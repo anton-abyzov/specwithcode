@@ -41,10 +41,12 @@ import {
   consentCovers,
   encodeStreamChunk,
   OPENAI_DECISIONS_MODEL,
+  LIVE_AGENT_CLOUD_SPEECH,
   LIVE_AGENT_MAX_TURN_TEXT,
   LIVE_AGENT_VISION_MODELS,
   narrowerMode,
   reviewedVisionPreset,
+  speechBackendOf,
   type LiveAgentConfig,
   type LiveAgentDecider,
   type LiveAgentGrant,
@@ -201,9 +203,17 @@ function plannerRecipient(config: LiveAgentConfig): string {
   }
 }
 
-/** Every company that receives the screen or the request in a session with this config. */
-export function recipientsOf(config: LiveAgentConfig, jev: string | null): string[] {
+/**
+ * Every company that receives the screen, the request or the voice in a session with this
+ * config. OpenAI speech sends the microphone audio of each request to OpenAI, so consent names it.
+ */
+export function recipientsOf(
+  config: LiveAgentConfig,
+  jev: string | null,
+  cloudSpeech: boolean = LIVE_AGENT_CLOUD_SPEECH,
+): string[] {
   const list = [plannerRecipient(config)];
+  if (speechBackendOf(config, cloudSpeech) === "openai-realtime") list.push("OpenAI");
   if (config.decider === "openai-decisions") list.push("OpenAI");
   if (config.decider === "jev" && jev !== null) list.push(jev);
   return [...new Set(list)];

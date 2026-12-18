@@ -496,6 +496,24 @@ protocol SpeechBackend: AnyObject {
                events: SpeechSegmentEvents) -> SpeechSegment?   // nil: cannot start
 }
 
+/// Optional for a segment: how it heard, for the final's trace. Speech queue. Never words.
+protocol SpeechSegmentTrace: AnyObject {
+  /// Uptime when this segment's first audio left the Mac.
+  var firstSent: Double? { get }
+  /// The backend id whose text this segment reports.
+  var producer: String { get }
+  /// Why this segment used the recognizer on this Mac in place of its backend.
+  var fallback: String? { get }
+}
+
+/// One utterance's trace, handed over just before its final. Uptimes; never words.
+struct SpeechTrace: Equatable {
+  var firstPartial: Double?
+  var firstSent: Double?
+  var speech: String?
+  var fallback: String?
+}
+
 /// The on-device recognizer. Its recognizer delivers on the speech queue, so segments need no hop.
 @available(macOS 14, *)
 final class AppleSpeechBackend: SpeechBackend {
@@ -586,6 +604,8 @@ final class LiveAgentSpeech {
   /// Fix 11: false when no microphone buffer came for 2 s while listening, true when they return.
   var onMic: ((Bool) -> Void)?
   var onNoSpeech: (() -> Void)?
+  /// Utterance and its trace, on main just before its `onFinal`.
+  var onTrace: ((Int, SpeechTrace) -> Void)?
   /// Inline voice checks report a mid-check recognizer drop immediately as noRecognizer instead of
   /// letting an empty final read as sound without words.
   var reportRecognizerFailure = false
@@ -596,7 +616,8 @@ final class LiveAgentSpeech {
   // Main thread.
   private var micTimer: Timer?
 
-  private let queue = DispatchQueue(label: "persi.agent.speech", qos: .userInitiated)
+  /// The speech queue. A backend that keeps its own state confines it here.
+  let queue = DispatchQueue(label: "persi.agent.speech", qos: .userInitiated)
   private lazy var operations: OperationQueue = {
     let operations = OperationQueue()
     operations.underlyingQueue = queue
@@ -633,6 +654,9 @@ final class LiveAgentSpeech {
   private var segments: [Int: SpeechSegment] = [:]
   /// When each ended utterance's sound stopped, until its final goes out.
   private var spokeUntil: [Int: Double] = [:]
+  /// Each utterance's trace until its final, and the utterance each live segment belongs to.
+  private var traces: [Int: SpeechTrace] = [:]
+  private var owners: [Int: Int] = [:]
   /// Holds the recognizer main hands over, so another backend can build Apple segments from it.
   let apple = AppleSpeechBackend()
   /// Speech queue. Replace it only before `start()`.
@@ -1001,6 +1025,8 @@ final class LiveAgentSpeech {
     segments.removeAll()
     spokeUntil.removeAll()
     ends.removeAll()
+    traces.removeAll()
+    owners.removeAll()
     endpoint.reset()
     preroll.removeAll()
     prerollFrames = 0
@@ -1089,10 +1115,12 @@ final class LiveAgentSpeech {
       case .startSegment(let generation): startSegment(generation)
       case .endSegment(let generation): segments[generation]?.endAudio()
       case .cancelSegment(let generation):
+        note(generation)
         segments[generation]?.cancel()
         segments[generation] = nil
       case .partial(let number, let revision, let text):
         if revision == 1 {
+          traces[number, default: SpeechTrace()].firstPartial = ProcessInfo.processInfo.systemUptime
           Self.trace.info("first partial ms=\(Int((ProcessInfo.processInfo.systemUptime - self.speechBegan) * 1000))")
         }
         let source = audioGeneration
@@ -1104,6 +1132,7 @@ final class LiveAgentSpeech {
         let until = spokeUntil.removeValue(forKey: number)
         let reason = ends.removeValue(forKey: number)
         let ended = text.isEmpty ? nil : until
+        let trace = traces.removeValue(forKey: number)
         if let until {
           Self.trace.info("final ms=\(Int((ProcessInfo.processInfo.systemUptime - until) * 1000)) empty=\(text.isEmpty)")
         }
@@ -1113,6 +1142,7 @@ final class LiveAgentSpeech {
           // Close a pending partial even on mute, but never act on its words.
           let current = self.engineGeneration == source
           if current, !text.isEmpty, let reason { self.onEnd?(number, reason) }
+          if current, let trace { self.onTrace?(number, trace) }
           self.onFinal?(number, revision, current ? text : "", current ? ended : nil)
         }
       }
@@ -1133,7 +1163,9 @@ final class LiveAgentSpeech {
     let events = SpeechSegmentEvents(
       result: { [weak self] text, isFinal in self?.segmentResult(generation, text: text, isFinal: isFinal) },
       failed: { [weak self] unavailable in self?.segmentFailed(generation, unavailable: unavailable) })
+    if let number = log.current { owners[generation] = number }
     guard let segment = backend.segment(on: queue, preroll: preroll, events: events) else {
+      owners[generation] = nil
       reportRecognizerDrop()
       apply(log.failed(generation))
       return
@@ -1145,6 +1177,7 @@ final class LiveAgentSpeech {
 
   private func segmentResult(_ generation: Int, text: String, isFinal: Bool) {
     guard segments[generation] != nil else { return }
+    if isFinal { note(generation) }
     apply(log.result(generation, text: text, isFinal: isFinal))
     if isFinal { segments[generation] = nil }
   }
@@ -1152,8 +1185,20 @@ final class LiveAgentSpeech {
   private func segmentFailed(_ generation: Int, unavailable: Bool) {
     guard segments[generation] != nil else { return }
     if unavailable { reportRecognizerDrop() }
+    note(generation)
     apply(log.failed(generation))
     segments[generation]?.cancel()
     segments[generation] = nil
+  }
+
+  /// A segment is done: what it says about how it heard joins its utterance's trace.
+  private func note(_ generation: Int) {
+    guard let number = owners.removeValue(forKey: generation) else { return }
+    guard let segment = segments[generation] as? SpeechSegmentTrace else { return }
+    var trace = traces[number] ?? SpeechTrace()
+    if trace.firstSent == nil { trace.firstSent = segment.firstSent }
+    trace.speech = segment.producer
+    if trace.fallback == nil { trace.fallback = segment.fallback }
+    traces[number] = trace
   }
 }

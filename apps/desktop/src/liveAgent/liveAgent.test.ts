@@ -70,6 +70,8 @@ const {
   PERSI_CHOSEN_TEXT,
   WITHHELD_TEXT,
   heldInputText,
+  SPEECH_NOTE_EVERY_MS,
+  speechFallbackText,
 } = await import("./liveAgentLoop.ts");
 const { makeLiveAgentSettingsBridge } = await import("./liveAgentSettingsBridge.ts");
 const { makeLiveAgentActivation, makeLiveAgentShortcut, shortcutAfter } =
@@ -83,6 +85,8 @@ const {
   SETTINGS_CHANGED,
   START_NO_PERMISSION,
   CHECKLIST_MAX_MS,
+  SPEECH_KEY_REFRESH_MS,
+  speechUnavailableText,
 } = await import("./LiveAgentSession.ts");
 type HelperRequestBody = import("./LiveAgentPipe.ts").HelperRequestBody;
 type LoopGrants = import("./liveAgentLoop.ts").LoopGrants;
@@ -457,6 +461,7 @@ const defaults: Record<HelperReplyOp, Answer> = {
   listen: () => ({ error: "unsupported" }),
   recordable: (body) => ({ on: body.op === "recordable" && body.on }),
   textWindow: (body) => ({ visible: body.op === "textWindow" && body.visible }),
+  speechKey: () => ({ error: "unsupported" }),
 };
 
 function loopRig(
@@ -5058,6 +5063,7 @@ function helperWire(
           reply({ id: request.id, op: "recordable", on: request.on });
         if (request.op === "textWindow")
           reply({ id: request.id, op: "textWindow", visible: request.visible });
+        if (request.op === "speechKey") reply({ id: request.id, op: "speechKey", ok: true });
         // A request the person makes as the panel appears can share a read with the reply.
         if (request.op === "start")
           reply(
@@ -5810,6 +5816,155 @@ describe("a session on this Mac", () => {
     expect(sessions.running).toBe(true);
     sessions.stop();
     cancel.resolve();
+  });
+
+  describe("OpenAI speech at session start", () => {
+    const SECRET = "ek_test_SYNTHETIC";
+    const speechConfig: LiveAgentConfig = { ...config, speechBackend: "openai-realtime" };
+    const speechSecret = vi.fn(
+      async (_signal?: AbortSignal) =>
+        ({
+          ok: true,
+          value: { secret: SECRET, expiresAtMs: 1_900_000_000_000, model: "gpt-live-transcribe" },
+        }) as const,
+    );
+    const rows: TimingRow[] = [];
+    let timers: { ms: number; run: () => void; live: boolean }[];
+
+    const begin = async (cloudSpeech: boolean, capabilities: readonly LiveAgentCapability[]) => {
+      wire = helperWire(cancel.promise, undefined, granted, { capabilities });
+      child.stdio[3] = wire.socket;
+      timers = [];
+      rows.length = 0;
+      speechSecret.mockClear();
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      const sessions = new LiveAgentSessions({
+        host: mac,
+        server: {
+          ...server,
+          getConfig: vi.fn(async () => ({ ok: true, value: speechConfig }) as const),
+          speechSecret,
+        } as never,
+        notify,
+        record: (row) => rows.push(row),
+        cloudSpeech,
+        after: (ms, run) => {
+          const timer = { ms, run, live: true };
+          timers.push(timer);
+          return () => {
+            timer.live = false;
+          };
+        },
+      });
+      expect(await sessions.start()).toEqual({ ok: true, value: { state: "started" } });
+      await flush();
+      await flush();
+      return sessions;
+    };
+    const hello = () => wire.received.find((request) => request.op === "hello")!;
+    const refresh = () =>
+      timers.filter((timer) => timer.live && timer.ms === SPEECH_KEY_REFRESH_MS);
+
+    it("sends the backend, then a secret before start, and a new one every 45 minutes until stop", async () => {
+      const sessions = await begin(true, ["cloudSpeech"]);
+      expect(hello()).toMatchObject({ speechBackend: "openai-realtime" });
+      expect(wire.ops()).toEqual(["hello", "speechKey", "start"]);
+      expect(speechSecret).toHaveBeenCalledTimes(1);
+      expect(wire.received[1]).toMatchObject({ secret: SECRET, model: "gpt-live-transcribe" });
+      expect(notify).not.toHaveBeenCalled();
+      expect(refresh()).toHaveLength(1);
+      refresh()[0]!.live = false;
+      timers.find((timer) => timer.ms === SPEECH_KEY_REFRESH_MS)!.run();
+      await flush();
+      await flush();
+      expect(wire.ops().filter((op) => op === "speechKey")).toHaveLength(2);
+      expect(refresh()).toHaveLength(1);
+      // The session ends: no refresh is left behind.
+      sessions.stop();
+      expect(refresh()).toHaveLength(0);
+      cancel.resolve();
+
+      // The secret crosses the wire once per speechKey request and nowhere else.
+      const outside = [
+        ...wire.received.filter((request) => request.op !== "speechKey"),
+        ...notify.mock.calls,
+        ...rows,
+      ];
+      expect(JSON.stringify(outside)).not.toContain(SECRET);
+      expect(JSON.stringify(outside)).not.toContain("SYNTHETIC");
+    });
+
+    it("starts on this Mac with one note when the helper cannot use OpenAI speech", async () => {
+      const sessions = await begin(true, []);
+      expect(hello()).toMatchObject({ speechBackend: "openai-realtime" });
+      expect(wire.ops()).toEqual(["hello", "start"]);
+      expect(speechSecret).not.toHaveBeenCalled();
+      expect(notify.mock.calls).toEqual([[speechUnavailableText("helper")]]);
+      expect(sessions.running).toBe(true);
+      sessions.stop();
+      cancel.resolve();
+    });
+
+    it.each([
+      [
+        "no_speech_key",
+        /add an OpenAI API key in Settings\. Using speech recognition on this Mac\./,
+      ],
+      ["key_rejected", /did not accept the API key\. Using speech recognition on this Mac\./],
+      ["speech_unavailable", /not available right now\. Using speech recognition on this Mac\./],
+    ] as const)(
+      "starts on this Mac with one plain note when no secret comes (%s)",
+      async (error, note) => {
+        speechSecret.mockResolvedValueOnce({ ok: false, error } as never);
+        const sessions = await begin(true, ["cloudSpeech"]);
+        expect(wire.ops()).toEqual(["hello", "start"]);
+        expect(notify).toHaveBeenCalledTimes(1);
+        expect(notify.mock.calls[0]![0]).toMatch(note);
+        expect(sessions.running).toBe(true);
+        sessions.stop();
+        cancel.resolve();
+      },
+    );
+
+    it("sends nothing new with the flag off, even when OpenAI speech is saved", async () => {
+      const sessions = await begin(false, ["cloudSpeech"]);
+      expect(Object.hasOwn(hello(), "speechBackend")).toBe(false);
+      expect(wire.ops()).toEqual(["hello", "start"]);
+      expect(speechSecret).not.toHaveBeenCalled();
+      expect(refresh()).toHaveLength(0);
+      expect(notify).not.toHaveBeenCalled();
+      sessions.stop();
+      cancel.resolve();
+    });
+
+    it("keeps setup and its voice check on this Mac", async () => {
+      wire = helperWire(cancel.promise, undefined, granted, {
+        capabilities: ["cloudSpeech"],
+        permissionsAfter: granted,
+      });
+      child.stdio[3] = wire.socket;
+      speechSecret.mockClear();
+      const sessions = new LiveAgentSessions({
+        host: mac,
+        server: {
+          ...server,
+          getConfig: vi.fn(async () => ({ ok: true, value: speechConfig }) as const),
+          speechSecret,
+        } as never,
+        notify,
+        record: () => undefined,
+        cloudSpeech: true,
+      });
+      const reading = sessions.permissions();
+      await flush();
+      expect(Object.hasOwn(hello(), "speechBackend")).toBe(false);
+      expect(wire.ops()).not.toContain("speechKey");
+      expect(speechSecret).not.toHaveBeenCalled();
+      cancel.resolve();
+      await flush();
+      child.emit("close", 0);
+      await reading.catch(() => undefined);
+    });
   });
 
   it("never sends the text window to a settings probe, so a probe cannot reset its frame", async () => {
@@ -7642,5 +7797,139 @@ describe("concurrent requests and sampled Guide", () => {
     await flush();
     expect(r.server.handoff).toHaveBeenCalledTimes(1);
     expect(r.turnRequests).toHaveLength(0);
+  });
+});
+
+describe("OpenAI speech in the turn loop", () => {
+  const spoken = (r: ReturnType<typeof loopRig>) =>
+    r.sent.flatMap((body) => (body.op === "say" ? [body.text] : []));
+  const fallback = { event: "speechFallback", from: "openai-realtime", reason: "timeout" } as const;
+
+  it("asks this Mac's service for a speech secret with the owner proof, no body, and reads only the fixed shape", async () => {
+    const calls: { url: string; init: RequestInit | undefined }[] = [];
+    const answer = (status: number, body: unknown) =>
+      new LiveAgentServer({
+        place: async () => ({ httpBaseUrl: new URL("http://127.0.0.1:3773"), proof: "test-proof" }),
+        token: async () => "test-token",
+        fetch: async (url, init) => {
+          calls.push({ url: String(url), init });
+          return new Response(JSON.stringify(body), {
+            status,
+            headers: { "content-type": "application/json" },
+          });
+        },
+      }).speechSecret();
+    const value = {
+      secret: "ek_test_SYNTHETIC",
+      expiresAtMs: 1_900_000_000_000,
+      model: "gpt-live-transcribe",
+    };
+    expect(await answer(200, value)).toEqual({ ok: true, value });
+    expect(calls[0]!.url).toBe("http://127.0.0.1:3773/api/desktop/live-agent/speech-secret");
+    expect(calls[0]!.init).toMatchObject({
+      method: "POST",
+      redirect: "error",
+      credentials: "omit",
+    });
+    expect(calls[0]!.init?.body).toBeUndefined();
+    expect(calls[0]!.init?.headers).toMatchObject({ authorization: "Bearer test-token" });
+    expect(await answer(409, { error: "no_speech_key" })).toEqual({
+      ok: false,
+      error: "no_speech_key",
+    });
+    expect(await answer(200, { ...value, secret: "has space" })).toEqual({
+      ok: false,
+      error: "unavailable",
+    });
+    expect(await answer(200, { ...value, extra: 1 })).toEqual({ ok: false, error: "unavailable" });
+  });
+
+  it("runs exactly the same request for a final with the new optional keys as for one without", async () => {
+    const run = async (extra: object) => {
+      const r = loopRig("act", { turns: [stream("press #1\ndone\n")] });
+      r.loop.handle({
+        event: "final",
+        utterance: 1,
+        revision: 1,
+        text: "show me what matters here",
+        turnStartMsAgo: 1_500,
+        firstSoundMsAgo: 1_200,
+        audioEndMsAgo: 300,
+        ...extra,
+      });
+      r.advance(400);
+      await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+      r.loop.close();
+      return r;
+    };
+    const plain = await run({});
+    const cloud = await run({
+      firstSentMsAgo: 1_100,
+      firstPartialMsAgo: 900,
+      speech: "openai-realtime",
+    });
+    // Act ids are random per act; everything else on the wire is the same.
+    const wire = (r: ReturnType<typeof loopRig>) =>
+      r.sent.map((body) => ("actId" in body ? { ...body, actId: "act" } : body));
+    expect(cloud.sent.some((body) => body.op === "act")).toBe(true);
+    expect(wire(cloud)).toEqual(wire(plain));
+    expect(cloud.turnRequests).toEqual(plain.turnRequests);
+    expect(cloud.states).toEqual(plain.states);
+    expect(cloud.labels).toEqual(plain.labels);
+    const [row] = cloud.rows;
+    // Numbers and the backend id only: offsets from the start of the turn, never words.
+    expect(row?.speech).toBe("openai-realtime");
+    expect(row?.voiceMs).toEqual({ ...plain.rows[0]!.voiceMs, firstSent: 400, firstPartial: 600 });
+    expect(plain.rows[0]).not.toHaveProperty("speech");
+    expect(plain.rows[0]!.voiceMs).not.toHaveProperty("firstSent");
+    const { speech: _speech, voiceMs: _voice, ...rest } = row!;
+    const { voiceMs: _plainVoice, ...plainRest } = plain.rows[0]!;
+    expect(rest).toEqual(plainRest);
+    expect(JSON.stringify(cloud.rows)).not.toContain("matters");
+  });
+
+  it("shows one note on the pill, never aloud, at most once a minute", async () => {
+    const r = loopRig("act", { turns: [stream("done\n"), stream("done\n"), stream("done\n")] });
+    const note = speechFallbackText("timeout");
+    const final = (utterance: number, text: string) =>
+      r.loop.handle({ event: "final", utterance, revision: 1, text, speech: "apple" });
+    r.loop.handle(fallback);
+    final(1, "show me what matters here");
+    expect(r.labels).toEqual([note]);
+    r.advance(400);
+    await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+    // The request ran as usual.
+    expect(r.turnRequests).toHaveLength(1);
+    // Within the minute: no second note.
+    r.advance(5_000);
+    r.loop.handle(fallback);
+    final(2, "show me the next thing");
+    r.advance(400);
+    await vi.waitFor(() => expect(r.rows).toHaveLength(2));
+    expect(r.labels.filter((label) => label === note)).toHaveLength(1);
+    r.advance(SPEECH_NOTE_EVERY_MS);
+    r.loop.handle({ ...fallback, reason: "no_key" });
+    final(3, "show me one more thing");
+    r.advance(400);
+    await vi.waitFor(() => expect(r.rows).toHaveLength(3));
+    expect(r.labels.filter((label) => label.startsWith("OpenAI speech"))).toEqual([
+      note,
+      speechFallbackText("no_key"),
+    ]);
+    for (const text of spoken(r)) expect(text).not.toMatch(/OpenAI speech/);
+    r.loop.close();
+  });
+
+  it("still shows the note when the final starts no request", async () => {
+    const r = loopRig("act");
+    r.loop.handle({ event: "speaking", on: true });
+    r.loop.handle(fallback);
+    // Persi is speaking: the final is retired and runs nothing.
+    r.loop.handle({ event: "final", utterance: 1, revision: 1, text: "show me what matters" });
+    await flush();
+    expect(r.turnRequests).toHaveLength(0);
+    expect(r.labels).toEqual([speechFallbackText("timeout")]);
+    expect(spoken(r)).toEqual([]);
+    r.loop.close();
   });
 });

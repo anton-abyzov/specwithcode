@@ -874,6 +874,18 @@ describe("LiveAgentSettings", () => {
     expect(switches[1]!.props["aria-checked"]).toBe(false);
   });
 
+  it("shows Speech to text with the voice options, on this Mac until the person chooses", async () => {
+    const bridge = fakeBridge(configured);
+    setBridge(bridge);
+    await render();
+    const more = text().indexOf("More options");
+    const speech = text().indexOf("Speech to text");
+    expect(speech).toBeGreaterThan(more);
+    expect(text().indexOf("Speak replies")).toBeGreaterThan(speech);
+    expect(text()).toContain("Apple speech recognition. Your audio never leaves this Mac.");
+    expect(bridge.saveConfig).not.toHaveBeenCalled();
+  });
+
   it("keeps Persi Jarvis out of screen recordings until the person turns it on", async () => {
     const bridge = fakeBridge(configured);
     setBridge(bridge);

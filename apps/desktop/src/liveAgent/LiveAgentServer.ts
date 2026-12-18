@@ -36,6 +36,7 @@ import {
   parseProjectsResponse,
   parseRouteError,
   parseSessionEnded,
+  parseSpeechSecret,
   parseStatusResponse,
   parseStreamChunk,
   type LiveAgentBridgeError,
@@ -48,6 +49,7 @@ import {
   type LiveAgentHandoffStatus,
   type LiveAgentMode,
   type LiveAgentProject,
+  type LiveAgentSpeechSecret,
   type LiveAgentStatus,
   type LiveAgentStreamChunk,
   type LiveAgentTurnRequest,
@@ -297,6 +299,19 @@ export class LiveAgentServer {
       LIVE_AGENT_ROUTES.config,
       { method: "PUT", body: checked },
       parseConfig,
+      signal,
+    );
+  }
+
+  /**
+   * A short-lived OpenAI client secret for the helper's speech connection. The service mints it
+   * with the key it keeps; the answer goes only to the helper and is never logged.
+   */
+  speechSecret(signal?: AbortSignal): Promise<Result<LiveAgentSpeechSecret>> {
+    return this.#json(
+      LIVE_AGENT_ROUTES.speechSecret,
+      { method: "POST" },
+      parseSpeechSecret,
       signal,
     );
   }

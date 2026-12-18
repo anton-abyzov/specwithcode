@@ -51,7 +51,7 @@ enum AgentWire {
   static let states = ["idle", "listening", "thinking", "working", "waiting", "paused", "error", "done"]
   static let capabilities = ["capture", "elements", "ink", "input", "speech", "voice", "takeover", "companion",
                              "handoff", "apps", "folders", "openContext", "focusFrame", "facts", "waitTarget",
-                             "micWatch", "quiet", "recordable", "listen", "textWindow"]
+                             "micWatch", "quiet", "recordable", "listen", "textWindow", "cloudSpeech"]
   static let withheld = ["secure_input", "locked", "persi_front", "denied_app", "no_permission", "no_display",
                          "no_frame", "stopped"]
   static let actOutcomes = ["done", "refused", "stale_target", "unknown_effect", "stopped"]
@@ -63,7 +63,7 @@ enum AgentWire {
   static let stopReasons = ["escape", "stop_button", "lock", "sleep", "user_switch", "quit", "tap_lost",
                             "pipe_closed", "permission_revoked", "idle_timeout", "error"]
   static let ops = ["hello", "permissions", "start", "observe", "act", "waitChange", "fly", "ink", "confirm",
-                    "handoff", "say", "state", "cancel", "apps", "folders", "facts", "recordable", "listen", "textWindow"]
+                    "handoff", "say", "state", "cancel", "apps", "folders", "facts", "recordable", "listen", "textWindow", "speechKey"]
   // t83 gestures: kept in their own lists, as protocol.ts keeps them, and joined where read.
   static let gestureCapabilities = ["drag", "draw", "inkText", "inkPath", "inkStay", "place", "hitTest", "windowFrame"]
   static let gestureOps = ["hitTest"]
@@ -108,6 +108,15 @@ enum AgentWire {
   static let minPlacePercent = 10
   static let changeKinds = ["frame", "region", "element"]
   static let utteranceEnds = ["silence", "noise", "cap", "finish"]
+  /// Why one utterance used the recognizer on this Mac in place of the chosen backend.
+  static let speechFallbackReasons = ["no_key", "connect_failed", "timeout", "provider_error", "expired"]
+
+  /// A speech backend id, as protocol.ts `SPEECH_BACKEND` reads it.
+  static func speechBackend(_ value: Any?) -> String? {
+    guard let text = value as? String,
+          text.range(of: #"^[a-z0-9][a-z0-9-]{0,39}\z"#, options: .regularExpression) != nil else { return nil }
+    return text
+  }
   static let maxFolderResults = 20
   static let maxFolderQuery = 100
   static let maxFolderPath = 1024
@@ -1004,7 +1013,8 @@ enum AgentLookDetail {
 
 struct AgentRequest {
   enum Body {
-    case hello(version: Int, mode: AgentMode)
+    /// `speechBackend`: the speech to text the desktop chose; only `openai-realtime` changes anything.
+    case hello(version: Int, mode: AgentMode, speechBackend: String? = nil)
     case permissions(action: String, name: AgentPermission?, sample: Data? = nil, inline: String? = nil)
     case start(mode: AgentMode, speak: Bool, recipients: [String])
     /// `yield`: when Persi (or with `any` a protected app) is in front, bring the app used last forward.
@@ -1030,6 +1040,8 @@ struct AgentRequest {
     case listen(on: Bool)
     /// The separate text window: shown or not, font, size and the reset counter (display only).
     case textWindow(visible: Bool, font: String, size: Int, reset: Int)
+    /// A short-lived OpenAI client secret. Held in memory only; never logged or echoed.
+    case speechKey(secret: String, model: String)
   }
 
   let id: Int
@@ -1057,6 +1069,7 @@ struct AgentRequest {
     case .recordable: return "recordable"
     case .listen: return "listen"
     case .textWindow: return "textWindow"
+    case .speechKey: return "speechKey"
     }
   }
 
@@ -1064,9 +1077,10 @@ struct AgentRequest {
   var json: AgentJSONObject {
     var result: AgentJSONObject = ["id": id, "op": op]
     switch body {
-    case .hello(let version, let mode):
+    case .hello(let version, let mode, let speechBackend):
       result["version"] = version
       result["mode"] = mode.rawValue
+      if let speechBackend { result["speechBackend"] = speechBackend }
     case .permissions(let action, let name, let sample, let inline):
       if let inline { result["inline"] = inline }
       if let sample { result["sample"] = sample.base64EncodedString() }
@@ -1144,6 +1158,9 @@ struct AgentRequest {
       result["font"] = font
       result["size"] = size
       result["reset"] = reset
+    case .speechKey(let secret, let model):
+      result["secret"] = secret
+      result["model"] = model
     }
     return result
   }
@@ -1171,9 +1188,18 @@ struct AgentRequest {
     let make = { (body: Body) in AgentRequest(id: id, body: body) }
     switch v["op"] as? String {
     case "hello":
-      guard J.keys(v, ["id", "op", "version", "mode"]), let version = J.int(v["version"], 1, AgentWire.maxID),
-            let mode = J.oneOf(AgentWire.modes, v["mode"]).flatMap(AgentMode.init(rawValue:)) else { return nil }
-      return make(.hello(version: version, mode: mode))
+      guard J.keys(v, ["id", "op", "version", "mode"], ["speechBackend"]),
+            let version = J.int(v["version"], 1, AgentWire.maxID),
+            let mode = J.oneOf(AgentWire.modes, v["mode"]).flatMap(AgentMode.init(rawValue:)),
+            v["speechBackend"] == nil || AgentWire.speechBackend(v["speechBackend"]) != nil else { return nil }
+      return make(.hello(version: version, mode: mode, speechBackend: AgentWire.speechBackend(v["speechBackend"])))
+    case "speechKey":
+      // Printable ASCII without spaces, as protocol.ts `SPEECH_SECRET` and `SPEECH_MODEL` read them.
+      guard J.keys(v, ["id", "op", "secret", "model"]), let secret = v["secret"] as? String,
+            secret.range(of: #"^[\x21-\x7e]{1,512}\z"#, options: .regularExpression) != nil,
+            let model = v["model"] as? String,
+            model.range(of: #"^[a-z0-9][a-z0-9.-]{0,63}\z"#, options: .regularExpression) != nil else { return nil }
+      return make(.speechKey(secret: secret, model: model))
     case "permissions":
       guard J.keys(v, ["id", "op", "action"], ["name", "sample", "inline"]),
             let action = J.oneOf(AgentWire.permissionActions, v["action"]) else { return nil }
@@ -1442,6 +1468,7 @@ enum AgentMessages {
     case "listen": return J.keys(v, ["id", "op", "listening"]) && J.bool(v["listening"]) != nil
     case "recordable": return J.keys(v, ["id", "op", "on"]) && J.bool(v["on"]) != nil
     case "textWindow": return J.keys(v, ["id", "op", "visible"]) && J.bool(v["visible"]) != nil
+    case "speechKey": return J.keys(v, ["id", "op", "ok"]) && v["ok"] as? Bool == true
     case "cancel":
       // `held`: what may still be down when `released` is false, as a stop event names it.
       return J.keys(v, ["id", "op", "stopped", "released"], ["held"]) && J.bool(v["stopped"]) != nil
@@ -1553,8 +1580,12 @@ enum AgentMessages {
       return J.keys(v, ["event", "utterance"]) && J.int(v["utterance"], 1, AgentWire.maxID) != nil
     case "partial", "final":
       // Only a final says how long ago speech ended, on the helper's monotonic clock, and why.
-      let optional = v["event"] as? String == "final" ? ["audioEndMsAgo", "end", "turnStartMsAgo", "firstSoundMsAgo"] : []
+      let optional = v["event"] as? String == "final"
+        ? ["audioEndMsAgo", "end", "turnStartMsAgo", "firstSoundMsAgo", "firstSentMsAgo", "firstPartialMsAgo", "speech"] : []
       return J.keys(v, ["event", "utterance", "revision", "text"], optional)
+        && J.optional(v["firstSentMsAgo"], { J.int($0, 0, 120_000) != nil })
+        && J.optional(v["firstPartialMsAgo"], { J.int($0, 0, 120_000) != nil })
+        && J.optional(v["speech"], { AgentWire.speechBackend($0) != nil })
         && J.optional(v["turnStartMsAgo"], { J.int($0, 0, 120_000) != nil })
         && J.optional(v["firstSoundMsAgo"], { J.int($0, 0, 120_000) != nil })
         && (v["audioEndMsAgo"] == nil || J.int(v["audioEndMsAgo"], 0, 60_000) != nil)
@@ -1562,6 +1593,9 @@ enum AgentMessages {
         && J.int(v["utterance"], 1, AgentWire.maxID) != nil
         && J.int(v["revision"], 1, AgentWire.maxID) != nil
         && J.label(v["text"], AgentWire.maxText, allowEmpty: true) != nil
+    case "speechFallback":
+      return J.keys(v, ["event", "from", "reason"]) && AgentWire.speechBackend(v["from"]) != nil
+        && J.oneOf(AgentWire.speechFallbackReasons, v["reason"]) != nil
     case "quiet":
       return J.keys(v, ["event", "utterance", "revision"]) && J.int(v["utterance"], 1, AgentWire.maxID) != nil
         && J.int(v["revision"], 1, AgentWire.maxID) != nil
@@ -2340,6 +2374,17 @@ enum AgentRules {
   }
 
   /// How long ago speech ended, in whole ms on the uptime clock; nil when unknown or over a minute.
+  /// A cloud session's final keys: when audio first went out, when words first showed and whose
+  /// text it is. Clamped like `turnStartMsAgo`, so a final is never refused for its trace.
+  static func speechTrace(_ trace: SpeechTrace, now: Double) -> AgentJSONObject {
+    let ago = { (t: Double) in Int(min(120_000, max(0, (now - t) * 1000)).rounded()) }
+    var keys: AgentJSONObject = [:]
+    if let first = trace.firstSent { keys["firstSentMsAgo"] = ago(first) }
+    if let first = trace.firstPartial { keys["firstPartialMsAgo"] = ago(first) }
+    if let speech = trace.speech { keys["speech"] = speech }
+    return keys
+  }
+
   static func audioEndMsAgo(spokeUntil: Double?, now: Double) -> Int? {
     guard let spokeUntil, spokeUntil.isFinite, now.isFinite else { return nil }
     let ms = max(0, ((now - spokeUntil) * 1000).rounded())
@@ -2942,6 +2987,10 @@ final class AgentController {
   private let input = LiveInput()
   private let takeover = LiveTakeover()
   private let speech = LiveAgentSpeech()
+  /// Set at hello when the desktop chose OpenAI; nil keeps the recognizer here alone.
+  private var cloudSpeech: OpenAISpeechBackend?
+  /// Each utterance's trace until its final event.
+  private var speechTraces: [Int: SpeechTrace] = [:]
   private var turn = ListenTurn()
   /// The mic-silent warning the desktop was last told about.
   private var micSilentSent = false
@@ -2994,6 +3043,7 @@ final class AgentController {
       self.emit(["event": "quiet", "utterance": utterance, "revision": revision])
     }
     speech.onEnd = { [weak self] utterance, reason in self?.utteranceEnds[utterance] = reason }
+    speech.onTrace = { [weak self] utterance, trace in self?.speechTraces[utterance] = trace }
     speech.onMic = { [weak self] flowing in
       guard let self else { return }
       // Only a recovery reports a stopped stream: the input that comes back may be another device.
@@ -3194,6 +3244,12 @@ final class AgentController {
       reply(id, op, ["on": on])
       return
     }
+    // Any time after hello, before start included: the next connection uses it. Never echoed.
+    if case .speechKey(let secret, let model) = request.body, phase != .hello {
+      cloudSpeech?.link.setKey(secret: secret, model: model)
+      reply(id, op, ["ok": true])
+      return
+    }
     // Display only too: Settings may change the text window at any time; it shows in a session.
     if case .textWindow(let visible, let font, let size, let reset) = request.body, phase != .hello {
       textWindow.apply(TextWindowSettings(visible: visible, font: TextWindowFont(font), size: CGFloat(size), reset: reset))
@@ -3206,12 +3262,12 @@ final class AgentController {
       return
     }
     if phase == .hello {
-      guard case .hello(let version, let mode) = request.body else {
+      guard case .hello(let version, let mode, let speechBackend) = request.body else {
         if case .state = request.body { return }
         fail(id, op, "not_started")
         return
       }
-      hello(id, version: version, mode: mode)
+      hello(id, version: version, mode: mode, speechBackend: speechBackend)
       return
     }
     switch request.body {
@@ -3625,16 +3681,23 @@ final class AgentController {
     if speech { capabilities.append("speech") }
     capabilities += ["voice", "takeover", "companion", "handoff", "apps", "folders", "openContext", "focusFrame", "facts", "waitTarget"]
     if speech { capabilities += ["micWatch", "quiet"] }
-    capabilities += ["recordable", "listen", "textWindow"]
+    // cloudSpeech: the desktop may choose OpenAI; every turn still has the recognizer here to fall back on.
+    capabilities += ["recordable", "listen", "textWindow", "cloudSpeech"]
     // t83: drag, draw, text and path ink that can stay, window places, the drop hit test and the
     // window frame. Held keys, insert and zoom are not in this helper.
     return capabilities + AgentWire.gestureCapabilities
   }
 
-  private func hello(_ id: Int, version: Int, mode: AgentMode) {
+  private func hello(_ id: Int, version: Int, mode: AgentMode, speechBackend: String?) {
     guard version == AgentWire.version else {
       fail(id, "hello", "version_mismatch")
       return
+    }
+    // Before anything listens. Any other id keeps the recognizer here, as without the key.
+    if speechBackend == OpenAISpeechBackend.id {
+      let backend = OpenAISpeechBackend(apple: speech.apple, link: OpenAISpeechLink(queue: speech.queue))
+      cloudSpeech = backend
+      speech.backend = backend
     }
     self.mode = mode
     chosenMode = mode
@@ -3702,6 +3765,7 @@ final class AgentController {
     speech.setMuted(false)
     emit(["event": "mute", "on": false])
     speech.start()
+    cloudSpeech?.link.warm()
   }
 
   private func endVoice(_ reason: MicStatus = .off) {
@@ -3711,6 +3775,7 @@ final class AgentController {
     turn.end(reason)
     if active {
       speech.stop()
+      cloudSpeech?.link.close()
       companion.voiceDisabled()
       emit(["event": "mute", "on": true])
     }
@@ -4490,6 +4555,7 @@ final class AgentController {
     poll?.invalidate()
     takeover.stop()
     speech.stop()
+    cloudSpeech?.link.close()
     capture.stop()
     webAccess.restore()
     ink.clearAll()
@@ -4601,6 +4667,17 @@ final class AgentController {
       event["turnStartMsAgo"] = Int(min(120_000, max(0, (stamp - turn.started) * 1000)).rounded())
       if let first = turn.firstSound {
         event["firstSoundMsAgo"] = Int(min(120_000, max(0, (stamp - first) * 1000)).rounded())
+      }
+    }
+    if kind == "final" {
+      let trace = speechTraces.removeValue(forKey: utterance)
+      speechTraces = speechTraces.filter { $0.key > utterance }
+      if let cloudSpeech, let trace {
+        // Before the final: the desktop attaches the note to the state change the final starts.
+        if let reason = trace.fallback {
+          emit(["event": "speechFallback", "from": cloudSpeech.id, "reason": reason])
+        }
+        if !clean.isEmpty { event.merge(AgentRules.speechTrace(trace, now: stamp)) { $1 } }
       }
     }
     // The desktop must see the final (including cancellation) before mute retires speculation.

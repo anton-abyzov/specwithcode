@@ -26,6 +26,7 @@ import {
   parseTurnRequest,
   isDisplayOnlyPatch,
   isFolderPath,
+  speechBackendOf,
   type LiveAgentMode,
   type LiveAgentProject,
   type LiveAgentRouteError,
@@ -63,6 +64,7 @@ import * as LiveAgentConfigLayer from "./LiveAgentConfig.ts";
 import * as LiveAgentDeciderLayer from "./LiveAgentDecider.ts";
 import * as LiveAgentModelsLayer from "./LiveAgentModels.ts";
 import * as LiveAgentSpendLayer from "./LiveAgentSpend.ts";
+import { LiveAgentCloudSpeech, mintSpeechSecret } from "./LiveAgentSpeechSecret.ts";
 
 const decode = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
 
@@ -82,6 +84,8 @@ const STATUS: Record<LiveAgentRouteError, number> = {
   busy: 429,
   codex_unavailable: 409,
   key_rejected: 409,
+  no_speech_key: 409,
+  speech_unavailable: 502,
   internal: 500,
 };
 
@@ -138,6 +142,8 @@ export const routeLayer = HttpRouter.use((router) =>
     const decider = yield* LiveAgentDeciderLayer.LiveAgentDecider;
     const ask = yield* LiveAgentAskLayer.LiveAgentAsk;
     const updateHold = yield* ServiceUpdateHold.optional;
+    const send = yield* LiveAgentModelsLayer.LiveAgentFetch;
+    const cloudSpeech = yield* LiveAgentCloudSpeech;
 
     /** The refusal for this request, or null when it is the desktop main process of this Mac. */
     const authorize = Effect.gen(function* () {
@@ -319,6 +325,27 @@ export const routeLayer = HttpRouter.use((router) =>
           // display-only change keeps the version and every grant.
           if (!isDisplayOnlyPatch(patch)) yield* models.revokeAll;
           return json(saved.success);
+        }),
+      ),
+    );
+
+    // A short-lived OpenAI secret for the helper's transcription socket. The request carries
+    // nothing; the key stays here, and the secret is answered once, uncached and unlogged.
+    yield* router.add(
+      "POST",
+      LIVE_AGENT_ROUTES.speechSecret,
+      route(
+        Effect.gen(function* () {
+          const current = yield* store.read;
+          if (!current.enabled) return refuse("disabled");
+          if (speechBackendOf(current, cloudSpeech) === "apple") return refuse("not_configured");
+          const key = yield* store.speechKey(current);
+          if (key === null) return refuse("no_speech_key");
+          const minted = yield* mintSpeechSecret(key, send);
+          if (typeof minted === "string") return refuse(minted);
+          // The settings changed while OpenAI answered: the secret was asked for the old ones.
+          if ((yield* store.read).version !== current.version) return refuse("busy");
+          return json(minted);
         }),
       ),
     );

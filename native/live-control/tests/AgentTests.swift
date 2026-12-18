@@ -33,7 +33,9 @@ struct AgentTests {
           let equals = text.range(of: "=", range: declaration.upperBound..<text.endIndex),
           let open = text.range(of: "[", range: equals.upperBound..<text.endIndex),
           let close = text.range(of: "]", range: open.upperBound..<text.endIndex) else { return [] }
+    // Comments may quote values ("openai-realtime"); only the list's own strings count.
     let body = String(text[open.upperBound..<close.lowerBound])
+      .replacingOccurrences(of: #"/\*[\s\S]*?\*/|//[^\n]*"#, with: "", options: .regularExpression)
     let pattern = try! NSRegularExpression(pattern: "\"([^\"]*)\"")
     return pattern.matches(in: body, range: NSRange(body.startIndex..., in: body)).compactMap {
       Range($0.range(at: 1), in: body).map { String(body[$0]) }
@@ -278,6 +280,7 @@ struct AgentTests {
       ("CONFIRM_ANSWERS", AgentWire.confirmAnswers), ("HANDOFF_ANSWERS", AgentWire.handoffAnswers),
       ("LIVE_AGENT_HELPER_ERRORS", AgentWire.helperErrors), ("LIVE_AGENT_STOP_REASONS", AgentWire.stopReasons),
       ("LIVE_AGENT_HELPER_OPS", AgentWire.ops),
+      ("LIVE_AGENT_SPEECH_FALLBACK_REASONS", AgentWire.speechFallbackReasons),
     ]
     for (name, mirror) in lists { expect(tsList(protocolText, name) == mirror, "\(name) mirror") }
     expect(AgentMode.allCases.map(\.rawValue) == AgentWire.modes, "mode order")

@@ -1,0 +1,177 @@
+import {
+  LIVE_AGENT_DEFAULT_CONFIG,
+  type LiveAgentConfig,
+  type LiveAgentConfigPatch,
+} from "@specweave-studio/shared/liveAgent/protocol";
+import { act, useState, type ReactNode } from "react";
+import { create, type ReactTestInstance, type ReactTestRenderer } from "react-test-renderer";
+import { describe, expect, it, vi } from "vite-plus/test";
+
+vi.mock("../../i18n", () => {
+  const tx = (text: string, values?: Record<string, string>): string =>
+    text.replace(/\{(\w+)\}/g, (_, name: string) => values?.[name] ?? "");
+  return { useTx: () => tx };
+});
+vi.mock("./settingsLayout", () => ({
+  SettingsSection: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+  SettingsRow: (props: {
+    title: ReactNode;
+    description?: ReactNode;
+    control?: ReactNode;
+    children?: ReactNode;
+  }) => (
+    <section>
+      <h3>{props.title}</h3>
+      <div>{props.description}</div>
+      {props.control}
+      {props.children}
+    </section>
+  ),
+}));
+vi.mock("../ui/button", () => ({
+  Button: (props: React.ComponentProps<"button">) => <button type="button" {...props} />,
+}));
+vi.mock("../ui/input", () => ({
+  Input: ({
+    size: _size,
+    font: _font,
+    ...props
+  }: React.ComponentProps<"input"> & { font?: string }) => <input {...props} />,
+}));
+vi.mock("../ui/radio-group", () => ({
+  RadioGroup: (props: {
+    "aria-label": string;
+    value: string;
+    onValueChange: (value: string) => void;
+    children: ReactNode;
+  }) => (
+    <div
+      role="radiogroup"
+      aria-label={props["aria-label"]}
+      data-value={props.value}
+      data-change={props.onValueChange}
+    >
+      {props.children}
+    </div>
+  ),
+  Radio: ({ value }: { value: string }) => <span data-radio={value} />,
+}));
+
+import { SpeechBackendChoice } from "./SpeechBackendChoice";
+
+const SECRET = "sk-test-SYNTHETIC-0000";
+const PLANNER_KEY_LINE =
+  "Uses the OpenAI API key saved above. Add a separate key here to use a different one.";
+const NO_KEY_LINE =
+  "Add an OpenAI API key to use this. Until then Persi Jarvis uses speech recognition on this Mac.";
+
+let renderer: ReactTestRenderer;
+
+/** Renders the row over an in-memory config that a save patches, as the server would. */
+async function render(initial: Partial<LiveAgentConfig>, cloud: boolean) {
+  const save = vi.fn(async (_patch: LiveAgentConfigPatch) => true);
+  function Harness() {
+    const [config, setConfig] = useState<LiveAgentConfig>({
+      ...LIVE_AGENT_DEFAULT_CONFIG,
+      ...initial,
+    });
+    return (
+      <SpeechBackendChoice
+        config={config}
+        busy={false}
+        cloud={cloud}
+        save={async (patch) => {
+          await save(patch);
+          const { speechApiKey, ...rest } = patch;
+          setConfig((current) => ({
+            ...current,
+            ...rest,
+            ...(speechApiKey === undefined ? {} : { hasSpeechKey: speechApiKey !== "" }),
+          }));
+          return true;
+        }}
+      />
+    );
+  }
+  await act(async () => {
+    renderer = create(<Harness />);
+  });
+  return save;
+}
+
+const text = () => JSON.stringify(renderer.toJSON());
+const hosts = (match: (node: ReactTestInstance) => boolean) =>
+  renderer.root.findAll((node) => typeof node.type === "string" && match(node));
+const group = () => hosts((node) => node.props.role === "radiogroup")[0]!;
+const choose = (value: string) => act(async () => group().props["data-change"](value));
+const click = (label: string) =>
+  act(async () =>
+    hosts((node) => node.type === "button" && node.children.join("") === label)[0]!.props.onClick(),
+  );
+
+describe("SpeechBackendChoice", () => {
+  it("states this Mac with no choice when cloud speech is off, even for a saved OpenAI choice", async () => {
+    await render({ speechBackend: "openai-realtime" }, false);
+    expect(text()).toContain("On this Mac");
+    expect(text()).not.toContain("OpenAI");
+    expect(hosts((node) => node.props.role === "radiogroup")).toHaveLength(0);
+    expect(hosts((node) => node.type === "button" || node.type === "input")).toHaveLength(0);
+  });
+
+  it("starts on this Mac and switches to OpenAI only by its option", async () => {
+    const save = await render({}, true);
+    expect(group().props["data-value"]).toBe("apple");
+    expect(text()).not.toContain("OpenAI API key for speech");
+    await choose("openai-realtime");
+    expect(save).toHaveBeenCalledExactlyOnceWith({ speechBackend: "openai-realtime" });
+    expect(group().props["data-value"]).toBe("openai-realtime");
+    expect(text()).toContain("OpenAI API key for speech");
+    expect(text()).toContain("$0.017 per minute of audio");
+    expect(text()).toContain("that request uses speech recognition on this Mac");
+    await choose("apple");
+    expect(save).toHaveBeenLastCalledWith({ speechBackend: "apple" });
+    expect(text()).not.toContain("OpenAI API key for speech");
+  });
+
+  it("names the key speech uses in each key state", async () => {
+    await render({ speechBackend: "openai-realtime", provider: "openai", hasKey: false }, true);
+    expect(text()).toContain(NO_KEY_LINE);
+    await render({ speechBackend: "openai-realtime", provider: "openai", hasKey: true }, true);
+    expect(text()).toContain(PLANNER_KEY_LINE);
+    expect(text()).not.toContain(NO_KEY_LINE);
+    await render({ speechBackend: "openai-realtime", provider: "codex-plan", hasKey: true }, true);
+    expect(text()).toContain(NO_KEY_LINE);
+    await render(
+      { speechBackend: "openai-realtime", provider: "openai", hasKey: true, hasSpeechKey: true },
+      true,
+    );
+    expect(text()).toContain("Speech uses this key.");
+    expect(text()).not.toContain(PLANNER_KEY_LINE);
+  });
+
+  it("keeps a saved speech key removable after switching back to this Mac", async () => {
+    const save = await render({ speechBackend: "apple", hasSpeechKey: true }, true);
+    expect(group().props["data-value"]).toBe("apple");
+    expect(text()).toContain("OpenAI API key for speech");
+    expect(text()).toContain("Not used now: speech runs on this Mac.");
+    expect(text()).not.toContain("per minute of audio");
+    await click("Remove");
+    expect(save).toHaveBeenCalledExactlyOnceWith({ speechApiKey: "" });
+    expect(text()).not.toContain("OpenAI API key for speech");
+  });
+
+  it("saves only the speech key, never shows it, and can remove it", async () => {
+    const save = await render({ speechBackend: "openai-realtime" }, true);
+    await click("Add key");
+    const field = hosts((node) => node.type === "input" && node.props.type === "password")[0]!;
+    await act(async () => field.props.onChange({ target: { value: SECRET } }));
+    const form = hosts((node) => node.type === "form")[0]!;
+    await act(async () => form.props.onSubmit({ preventDefault() {} }));
+    expect(save).toHaveBeenCalledExactlyOnceWith({ speechApiKey: SECRET });
+    expect(text()).not.toContain(SECRET);
+    expect(text()).toContain("Saved");
+    await click("Remove");
+    expect(save).toHaveBeenLastCalledWith({ speechApiKey: "" });
+    expect(text()).toContain("No key saved");
+  });
+});

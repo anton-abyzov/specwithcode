@@ -58,6 +58,7 @@ import { InfoTip } from "./AskPersiInfoTip";
 import { usePrimarySettings } from "../../hooks/useSettings";
 import { DECIDER_MEASURED, JEV_SUGGESTED, suggestsJev } from "./liveAgentDeciderText";
 import { LiveAgentTextWindowRows } from "./LiveAgentTextWindowRows";
+import { SpeechBackendChoice } from "./SpeechBackendChoice";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
 
 type Tx = ReturnType<typeof useTx>;
@@ -1009,6 +1010,7 @@ function LiveAgentControls({ bridge }: { readonly bridge: HandsBridge }) {
         <summary className="cursor-pointer px-4 py-3 text-sm font-medium">
           {tx("More options")}
         </summary>
+        <SpeechBackendChoice config={config} busy={busy} save={save} />
         <SettingsRow
           id="live-agent-speak"
           title={tx("Speak replies")}
@@ -1299,7 +1301,7 @@ function VoiceIntroduction(props: {
   );
 }
 
-function ChoiceRow<Value extends string>(props: {
+export function ChoiceRow<Value extends string>(props: {
   readonly id: string;
   readonly title: string;
   readonly titleInfo?: ReactNode;
@@ -1447,7 +1449,7 @@ export function decisionsKeySource(
     : tx("No key for checks yet.");
 }
 
-function KeyRow(props: {
+export function KeyRow(props: {
   readonly id: string;
   readonly title: string;
   readonly description: string;
