@@ -139,6 +139,24 @@ case "${1:-all}" in
       "$src/tests/CloudSpeechTests.swift" -o "$out"
     "$out"
     ;;
+  livevoice)
+    # GPT-Live voice (1953), offline: speech generated here with say at three rates goes through
+    # the tap's resampler and 20 ms framing, the half-duplex gate, and the reply player into a
+    # silent output, then the helper's request path on a socket pair. No microphone, speaker,
+    # network, window or key. A directory argument keeps the clips for the evidence.
+    clips=${2:-$(mktemp -d "${TMPDIR:-/tmp}/persi-livevoice.XXXXXX")}
+    mkdir -p "$clips"
+    say() { /usr/bin/say -v Samantha --file-format=WAVE --data-format="LEI16@$2" -o "$clips/$1.wav" "$3"; }
+    say open-main-16k 16000 "Open main dot py in VS Code"
+    say kubernetes-44k 44100 "Check the Kubernetes pods on Cloudflare"
+    say stop-48k 48000 "Stop. Open the README instead."
+    say reply-24k 24000 "Opened main dot py."
+    "${compiler[@]}" -target "$agent_host" -parse-as-library "${panel[@]}" "${agent[@]}" \
+      "$src/tests/LiveVoiceTests.swift" -o "$out"
+    "$out" packages/shared/src/liveAgent "$clips/reply-24k.wav" "$clips/open-main-16k.wav" \
+      "$clips/kubernetes-44k.wav" "$clips/stop-48k.wav"
+    [[ -n ${2:-} ]] || rm -rf "$clips"
+    ;;
   agent)
     shipped "$out.helper"
     "${compiler[@]}" -target "$agent_host" -parse-as-library "${panel[@]}" "${agent[@]}" \
@@ -298,5 +316,5 @@ case "${1:-all}" in
       apps/desktop/src/screenShare/ScreenControlDeps.test.ts \
       apps/desktop/src/ipc/methods/computerUse.test.ts
     ;;
-  *) echo "Usage: $0 access|resolver|panel|selection|hud|speech|voicecheck [dir]|localspeech [dir]|render|render-companion <dir>|textwindow [dir]|bench|agent|shipped|cloudspeech|apps <names-file>|streams|capture-soak [looks]|agent-live|all" >&2; exit 2 ;;
+  *) echo "Usage: $0 access|resolver|panel|selection|hud|speech|voicecheck [dir]|localspeech [dir]|render|render-companion <dir>|textwindow [dir]|bench|agent|shipped|cloudspeech|livevoice [dir]|apps <names-file>|streams|capture-soak [looks]|agent-live|all" >&2; exit 2 ;;
 esac

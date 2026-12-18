@@ -675,6 +675,10 @@ final class LiveAgentSpeech {
   private var owners: [Int: Int] = [:]
   /// Holds the recognizer main hands over, so another backend can build Apple segments from it.
   let apple = AppleSpeechBackend()
+  /// GPT-Live voice (1953): every tap buffer as 24 kHz mono PCM16, while the engine listens. Nil
+  /// sends nothing. Speech queue; set it with `setVoiceTap`.
+  private var voiceTap: ((Data) -> Void)?
+  private let voicePCM = SpeechPCM24k()
   /// Speech queue. Replace it only before `start()`.
   lazy var backend: SpeechBackend = apple
   private var reportedRecognizerFailure = false
@@ -825,6 +829,12 @@ final class LiveAgentSpeech {
       for channel in 0..<channels { target[channel].update(from: source[channel], count: frames) }
     }
     return copy
+  }
+
+  /// GPT-Live voice: hands each listened buffer, resampled, to `tap` on the speech queue; nil stops it.
+  /// The engine runs only while listening and not while a line plays, so neither sends anything.
+  func setVoiceTap(_ tap: ((Data) -> Void)?) {
+    queue.async { [weak self] in self?.voiceTap = tap }
   }
 
   /// `playing` says whether a spoken line is current. A hold that no line and no tail explains
@@ -1127,6 +1137,10 @@ final class LiveAgentSpeech {
         guard let self, self.engineGeneration == source else { return }
         self.onLevel?(level)
       }
+    }
+    if let voiceTap {
+      let pcm = voicePCM.convert(buffer)
+      if !pcm.isEmpty { voiceTap(pcm) }
     }
     let event = endpoint.feed(level, at: t) { Self.onsetSlices(buffer) }
     switch event {
