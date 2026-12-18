@@ -1940,7 +1940,7 @@ export function HandsSteps({
                 {tx("What leaves this Mac")}
                 <InfoTip label={tx("About {topic}", { topic: tx("What leaves this Mac") })}>
                   {tx(
-                    "The model gets a screen picture, the front app, control names and positions, your request, the pointer and earlier steps.",
+                    "The model gets a screen picture, the front app, control names and positions, your request, the pointer, earlier steps and your last few requests in this session.",
                   ) +
                     (config.decider !== "off"
                       ? " " + tx("Checks get the request, action, target and app as text only.")
