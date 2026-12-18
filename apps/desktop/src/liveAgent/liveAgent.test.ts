@@ -5389,12 +5389,6 @@ describe("a session on this Mac", () => {
   ] as const)("keeps follow-ups past %s only when it is a pause", async (_, reason, kept) => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const followUp = new RecentTargets(() => 0);
-    followUp.confirm(
-      followUpTarget(
-        { name: "Visual Studio Code", bundleId: "com.microsoft.VSCode", pid: 99 },
-        null,
-      ),
-    );
     const sessions = new LiveAgentSessions({
       host: mac,
       server: server as never,
@@ -5404,6 +5398,13 @@ describe("a session on this Mac", () => {
     });
     expect(await sessions.start()).toEqual({ ok: true, value: { state: "started" } });
     await flush();
+    // A request of this session opened the editor.
+    followUp.confirm(
+      followUpTarget(
+        { name: "Visual Studio Code", bundleId: "com.microsoft.VSCode", pid: 99 },
+        null,
+      ),
+    );
     const idleFirst = reason === "then stop" || reason === "then save";
     if (reason === null) sessions.stop();
     else
@@ -5425,6 +5426,45 @@ describe("a session on this Mac", () => {
     }
     expect(followUp.size).toBe(kept);
   });
+
+  it.each([
+    ["the same settings", 1, 1],
+    ["settings or consent changed elsewhere", 2, 0],
+  ] as const)(
+    "after an idle stop, the next start keeps follow-ups only under %s",
+    async (_, version, kept) => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      const followUp = new RecentTargets(() => 0);
+      const sessions = new LiveAgentSessions({
+        host: mac,
+        server: server as never,
+        notify,
+        record: () => undefined,
+        followUp,
+      });
+      expect(await sessions.start()).toEqual({ ok: true, value: { state: "started" } });
+      await flush();
+      // A request of this session opened the editor.
+      followUp.confirm(
+        followUpTarget(
+          { name: "Visual Studio Code", bundleId: "com.microsoft.VSCode", pid: 99 },
+          null,
+        ),
+      );
+      wire.socket.push(
+        encodeHelperMessage({ event: "stop", reason: "idle_timeout", released: true })!,
+      );
+      await flush();
+      child.emit("close", null);
+      await flush();
+      expect(followUp.size).toBe(1);
+      // The next start reads the settings again; it stops before the helper, which is enough.
+      server.getConfig.mockResolvedValueOnce({ ok: true, value: { ...config, version } } as never);
+      server.status.mockResolvedValueOnce({ ok: false, error: "unavailable" } as never);
+      expect(await sessions.start()).toEqual({ ok: false, error: "unavailable" });
+      expect(followUp.size).toBe(kept);
+    },
+  );
 
   const pendingScroll = async () => {
     const sessions = await started();

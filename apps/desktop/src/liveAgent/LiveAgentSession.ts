@@ -309,6 +309,8 @@ export class LiveAgentSessions {
    * that stopped when idle, so a pause keeps it; every other end of a session clears it.
    */
   readonly #followUp: RecentTargets;
+  /** The settings version the follow-ups were kept under over an idle stop; null when none. */
+  #followUpVersion: number | null = null;
   // An explicit Stop also withdraws starts waiting for another helper to exit.
   #stops = 0;
 
@@ -336,6 +338,7 @@ export class LiveAgentSessions {
   configSaved(config: LiveAgentConfig | null = null): void {
     const live = this.#live;
     // A save between sessions (a consent withdrawn after an idle stop) forgets the follow-ups.
+    // One saved during a settings probe or elsewhere changes the version the next start checks.
     if (!live) return this.#followUp.clear();
     live.grants.recheckSoon();
     if (config === null) return;
@@ -433,6 +436,10 @@ export class LiveAgentSessions {
     const config = await this.#deps.server.getConfig(live.controller.signal);
     if (live.halted) return refuse("unavailable");
     if (!config.ok) return refuse(config.error);
+    // Follow-ups kept over an idle stop hold only under the settings and consent they were kept
+    // under: a change saved anywhere else since (another window, another device) forgets them.
+    if (this.#followUpVersion !== config.value.version || !config.value.enabled)
+      this.#followUp.clear();
     if (!config.value.enabled) return refuse("disabled");
     const status = await this.#deps.server.status(live.controller.signal);
     if (live.halted) return refuse("unavailable");
@@ -710,6 +717,7 @@ export class LiveAgentSessions {
     live.loop?.close();
     // Stop, Esc twice, a lost grant, a settings or consent change, lock, sleep and quit forget.
     if (!live.probe && !live.keepFollowUp) this.#followUp.clear();
+    else if (!live.probe) this.#followUpVersion = live.config?.version ?? null;
     live.speechRefresh?.();
     live.speechRefresh = null;
     live.speechWait?.();
