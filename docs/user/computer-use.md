@@ -712,9 +712,12 @@ initials. Persi Jarvis never clicks, drags, types or draws on them. It says
 
 ### Share one app or the whole screen
 
-Choose what to share in setup under **What leaves this Mac**. The pill shows
-your choice. Switching between apps and the whole screen keeps your existing
-recipient agreement. The providers you approved handle what they receive
+Choose what to share in setup under **What leaves this Mac**, or on
+**Settings > Persi Jarvis** under **What Persi Jarvis sees**. The pill shows
+your choice. Your agreement names what you share, so any change (one app to
+the whole screen, the whole screen to one app, or one app to another) asks you
+to agree again before the next start, whether you start from setup, Settings,
+the sidebar, the shortcut or the menu. The providers you approved handle what they receive
 under their own terms. Your spoken request goes to the planner as text just
 like a typed request. Choosing an app does not change your voice settings:
 with OpenAI speech, OpenAI still receives microphone audio.
@@ -730,12 +733,19 @@ is in front, Persi Jarvis declines the request. It can bring the chosen app
 forward from Persi.
 
 With one app shared, use controls in that app or resize its front window.
-Jarvis refuses to launch apps, open files or folders, visit sites by command,
-place several windows or send a task to another agent. It also refuses paste
-and shortcuts for switching or hiding apps, quitting, locking the Mac,
-changing Spaces, Mission Control, Spotlight, the Dock, Force Quit, screenshots,
-logging out and the Fn key. An app can still open a window in another app
-when you use a control. Jarvis will not act in that other app.
+Persi Jarvis refuses to launch apps, open files or folders, visit sites by
+command, place several windows, offer or bring forward another app's window,
+or send a task to another agent. It also refuses paste and shortcuts for
+switching or hiding apps, quitting, locking the Mac, changing Spaces, Mission
+Control, Spotlight, the Dock, the menu bar and status menus, Show Desktop,
+VoiceOver, Force Quit, screenshots, logging out and the Fn key. An app can
+still open a window in another app when you use a control. Persi Jarvis will
+not act in that other app. Any other app in front, a protected one too, gets
+the same answer: Persi Jarvis is only using the app you chose.
+
+If the chosen app leaves the front during a drag or a drawing, Persi Jarvis
+lets go of the mouse button and any held key where the pointer is. It sends
+no Escape and no move back, so nothing lands in the app now in front.
 
 ### What is sent, to whom and when
 

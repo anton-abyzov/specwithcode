@@ -2978,8 +2978,9 @@ struct AgentTests {
     expect(oneApp.text == "Inkwell → Planner · Approved: OpenAI, OpenRouter"
              && oneApp.detail.hasPrefix("Only Inkwell and requests go to Planner."),
            "one shared app replaces the screen label and keeps every approved recipient")
-    expect(CompanionRecipients(sharedApp: "Inkwell").label(practicing: false).text == "Inkwell only",
-           "a local one-app share names the app")
+    expect(CompanionRecipients(sharedApp: "Inkwell").label(practicing: false)
+             == ("Inkwell only", "Only Inkwell is visible to Persi Jarvis on this Mac"),
+           "a local one-app share names the app, and Persi Jarvis by its full name")
     func wave(_ input: Bool, _ silent: Bool = false, level: CGFloat = 0, reply: Bool = false,
               stopped: Bool = false, reduced: Bool = false) -> CGFloat? {
       CompanionSpeech.strength(listening: input, silent: silent, level: level, speaking: reply,

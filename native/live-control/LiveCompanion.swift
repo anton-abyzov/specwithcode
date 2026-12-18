@@ -1411,7 +1411,7 @@ struct CompanionRecipients {
   func label(practicing: Bool) -> (text: String, detail: String) {
     if practicing { return ("Voice check", "Local voice practice") }
     guard let planner = names.first else {
-      if let app = sharedApp { return ("\(app) only", "Only \(app) is visible to Jarvis on this Mac") }
+      if let app = sharedApp { return ("\(app) only", "Only \(app) is visible to Persi Jarvis on this Mac") }
       return ("Local only", "Nothing leaves this Mac")
     }
     let audio = speechKeyAvailable ? " · Audio → OpenAI" : ""
