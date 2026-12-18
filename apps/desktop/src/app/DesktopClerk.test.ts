@@ -12,60 +12,62 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import { beforeEach, vi } from "vite-plus/test";
 
-const { createClerkBridgeMock, electronMock, macLock, storageAdapter, storageMock } = vi.hoisted(() => {
-  type Listener = (...args: any[]) => unknown;
-  const handlers = new Map<string, Listener>();
-  const listeners = new Map<string, Listener[]>();
-  // Electron's profile lock on macOS, and when macInstanceLock.ts says to take it.
-  const macLock = {
-    timing: "skip" as "skip" | "early" | "after-install",
-    granted: true,
-    requests: [] as string[],
-  };
-  // Electron's ipcMain and app, as far as the Clerk wiring touches them.
-  const electronMock = {
-    handlers,
-    listeners,
-    ipcMain: {
-      handle: (channel: string, listener: Listener) => {
-        if (handlers.has(channel)) {
-          throw new Error(`Attempted to register a second handler for '${channel}'`);
-        }
-        handlers.set(channel, listener);
+const { createClerkBridgeMock, electronMock, macLock, storageAdapter, storageMock } = vi.hoisted(
+  () => {
+    type Listener = (...args: any[]) => unknown;
+    const handlers = new Map<string, Listener>();
+    const listeners = new Map<string, Listener[]>();
+    // Electron's profile lock on macOS, and when macInstanceLock.ts says to take it.
+    const macLock = {
+      timing: "skip" as "skip" | "early" | "after-install",
+      granted: true,
+      requests: [] as string[],
+    };
+    // Electron's ipcMain and app, as far as the Clerk wiring touches them.
+    const electronMock = {
+      handlers,
+      listeners,
+      ipcMain: {
+        handle: (channel: string, listener: Listener) => {
+          if (handlers.has(channel)) {
+            throw new Error(`Attempted to register a second handler for '${channel}'`);
+          }
+          handlers.set(channel, listener);
+        },
+        removeHandler: (channel: string) => {
+          handlers.delete(channel);
+        },
       },
-      removeHandler: (channel: string) => {
-        handlers.delete(channel);
+      app: {
+        hasSingleInstanceLock: () => false,
+        requestSingleInstanceLock: () => {
+          macLock.requests.push("requestSingleInstanceLock");
+          return macLock.granted;
+        },
+        on: (name: string, listener: Listener) => {
+          listeners.set(name, [...(listeners.get(name) ?? []), listener]);
+        },
+        removeListener: (name: string, listener: Listener) => {
+          listeners.set(
+            name,
+            (listeners.get(name) ?? []).filter((candidate) => candidate !== listener),
+          );
+        },
       },
-    },
-    app: {
-      hasSingleInstanceLock: () => false,
-      requestSingleInstanceLock: () => {
-        macLock.requests.push("requestSingleInstanceLock");
-        return macLock.granted;
+    };
+    return {
+      electronMock,
+      macLock,
+      createClerkBridgeMock: vi.fn(),
+      storageAdapter: {
+        getItem: vi.fn(),
+        setItem: vi.fn(),
+        removeItem: vi.fn(),
       },
-      on: (name: string, listener: Listener) => {
-        listeners.set(name, [...(listeners.get(name) ?? []), listener]);
-      },
-      removeListener: (name: string, listener: Listener) => {
-        listeners.set(
-          name,
-          (listeners.get(name) ?? []).filter((candidate) => candidate !== listener),
-        );
-      },
-    },
-  };
-  return {
-    electronMock,
-    macLock,
-    createClerkBridgeMock: vi.fn(),
-    storageAdapter: {
-      getItem: vi.fn(),
-      setItem: vi.fn(),
-      removeItem: vi.fn(),
-    },
-    storageMock: vi.fn(),
-  };
-});
+      storageMock: vi.fn(),
+    };
+  },
+);
 
 vi.mock("electron", () => ({ ipcMain: electronMock.ipcMain, app: electronMock.app }));
 
@@ -313,7 +315,10 @@ describe("DesktopClerk on an installed Mac app", () => {
       }).pipe(
         Effect.provide(layerDesktopClerk(false, events, "darwin")),
         Effect.provideService(ElectronApp.ElectronApp, electronApp),
-        Effect.provideService(ElectronWindow.ElectronWindow, {} as ElectronWindow.ElectronWindow["Service"]),
+        Effect.provideService(
+          ElectronWindow.ElectronWindow,
+          {} as ElectronWindow.ElectronWindow["Service"],
+        ),
         Effect.provideService(DesktopWindow.DesktopWindow, desktopWindow),
       ),
     };
@@ -342,7 +347,10 @@ describe("DesktopClerk on an installed Mac app", () => {
       assert.isTrue(Exit.isSuccess(exit));
       assert.equal(quit.mock.calls.length, 0);
       // The lock lives in the profile folder, so it is taken after userData is set.
-      assert.deepEqual(events, ["setPath:userData:/tmp/app-data/SpecWithCode", "createClerkBridge"]);
+      assert.deepEqual(events, [
+        "setPath:userData:/tmp/app-data/SpecWithCode",
+        "createClerkBridge",
+      ]);
       assert.deepEqual(macLock.requests, ["requestSingleInstanceLock"]);
       assert.deepEqual(registeredEvents, ["open-url", "second-instance"]);
     });

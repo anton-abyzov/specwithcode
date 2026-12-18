@@ -24,9 +24,7 @@ describe("macInstanceLockTiming", () => {
     const execPath = "/Applications/Persi.app/Contents/MacOS/Persi";
     expect(macInstanceLockTiming({ platform: "linux", isPackaged: true, execPath })).toBe("skip");
     expect(macInstanceLockTiming({ platform: "win32", isPackaged: true, execPath })).toBe("skip");
-    expect(macInstanceLockTiming({ platform: "darwin", isPackaged: false, execPath })).toBe(
-      "skip",
-    );
+    expect(macInstanceLockTiming({ platform: "darwin", isPackaged: false, execPath })).toBe("skip");
     expect(mac("/usr/local/bin/node")).toBe("skip");
   });
 });
@@ -34,14 +32,14 @@ describe("macInstanceLockTiming", () => {
 describe("holdsInstanceLock", () => {
   it("asks for the lock only when this process does not hold it yet", () => {
     const requestSingleInstanceLock = vi.fn(() => true);
-    expect(holdsInstanceLock({ hasSingleInstanceLock: () => true, requestSingleInstanceLock })).toBe(
-      true,
-    );
+    expect(
+      holdsInstanceLock({ hasSingleInstanceLock: () => true, requestSingleInstanceLock }),
+    ).toBe(true);
     expect(requestSingleInstanceLock).not.toHaveBeenCalled();
 
-    expect(holdsInstanceLock({ hasSingleInstanceLock: () => false, requestSingleInstanceLock })).toBe(
-      true,
-    );
+    expect(
+      holdsInstanceLock({ hasSingleInstanceLock: () => false, requestSingleInstanceLock }),
+    ).toBe(true);
     expect(requestSingleInstanceLock).toHaveBeenCalledTimes(1);
   });
 
