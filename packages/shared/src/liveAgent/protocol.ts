@@ -76,9 +76,10 @@ export const LIVE_AGENT_PROTOCOL_VERSION = 6;
  * Bumped when the consent text changes; older consent no longer covers a session. 2: the product
  * always acts (Guide and Dry run are gone), so people who had chosen either agree again. 3: the
  * text names everything a step sends (the front app, control places, what was said or typed, the
- * pointer and the earlier steps), not only the picture and the request.
+ * pointer and the earlier steps), not only the picture and the request. 4: the setup text also
+ * names the last few requests of the session, which each step already sent.
  */
-export const LIVE_AGENT_CONSENT_VERSION = 3;
+export const LIVE_AGENT_CONSENT_VERSION = 4;
 
 /** Base64 of one JPEG frame. The whole observe record must still fit the record cap. */
 export const LIVE_AGENT_MAX_FRAME_BASE64 = LIVE_AGENT_MAX_RECORD_BYTES - 64 * 1024;
