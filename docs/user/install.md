@@ -186,7 +186,7 @@ background service.
 
 To let your main machine start work on this one, run the installer with `--join` (1.0.44 and
 later). To only reach this machine from your other devices, run `specwithcode connect` instead;
-see [Remote access](./remote-access.md#specwithcode-connect).
+see [Remote access](./remote-access.md#remote-access-through-persi).
 
 ```bash
 curl -fsSL https://github.com/anton-abyzov/persi/releases/latest/download/install.sh | bash -s -- --join --coordinator '<main-machine-environment-id>'
@@ -277,7 +277,7 @@ Releases ship a server archive for Linux x64 and arm64 (`studio-<version>-linux-
 It runs on Node.js 22.20 or later 22.x and needs no compiler. For a server-only install,
 control it from the desktop app on another computer, the web app or a phone. [Linux worker](./linux-worker.md)
 walks through install, the user service and pairing it with your main computer as a fleet worker.
-To only reach it from your other devices, [Persi](./remote-access.md#specwithcode-connect)
+To only reach it from your other devices, [Persi](./remote-access.md#remote-access-through-persi)
 needs no Tailscale.
 
 ## Windows Subsystem for Linux
@@ -302,10 +302,8 @@ command cannot reach the app, start or update the desktop app and try again.
 
 ## Phone app
 
-Persi has a phone app for iPhone and Android. Open
-[specwithcode.com/get](https://specwithcode.com/get) on the phone: it opens the App Store on
-an iPhone and Google Play on an Android phone. You can also search the store for
-"Persi".
+Get Persi for [iPhone and iPad](https://apps.apple.com/app/id6824245458) or
+[Android](https://play.google.com/store/apps/details?id=com.specwithcode.android).
 
 To reach a computer from the phone:
 

@@ -33,11 +33,11 @@
       <source media="(prefers-color-scheme: dark)" srcset="assets/readme/persi-jarvis-mark-dark.png" />
       <img src="assets/readme/persi-jarvis-mark-light.png" width="32" alt="" />
     </picture>
+    <br/><b>Persi Jarvis for Mac</b>
   </a>
-  <br/><b>Persi Jarvis for Mac</b>
 </p>
 
-Speak or type one request at a time. Wait for each result before asking for the next step.
+Try these requests one at a time, by voice or text. Wait for each result before asking for the next step.
 
 1. “Open Persi releases on GitHub in a new tab.”
 2. “Scroll down.”
@@ -55,7 +55,7 @@ Speak or type one request at a time. Wait for each result before asking for the 
 
 Your browser decides whether to open a tab or a window. Opening a specific page may need a model. Check that the latest release is still visible after scrolling.
 
-With an inbox already on screen, try “Point to Maya’s message about the launch.” Jarvis marks the visible row and leaves the message closed. A separate example starts with a draft and stops for your confirmation before Send.
+In the inbox example, “Point to Maya’s message about the launch” highlights a visible row and leaves the message closed. A separate example starts with a draft and stops for your confirmation before Send.
 
 Jarvis is off by default. It needs Apple silicon and macOS 14 or later. Spoken requests are in English. Move the mouse to pause. [Setup, permissions and limits](docs/user/computer-use.md#persi-jarvis-on-mac)
 

@@ -25,8 +25,8 @@
       <source media="(prefers-color-scheme: dark)" srcset="assets/readme/persi-jarvis-mark-dark.png" />
       <img src="assets/readme/persi-jarvis-mark-light.png" width="32" alt="" />
     </picture>
+    <br/><b>在 Mac 上使用 Persi Jarvis</b>
   </a>
-  <br/><b>在 Mac 上使用 Persi Jarvis</b>
 </p>
 
 用英语说出每条指令，也可以打字。等上一步完成，再发出下一条指令。
@@ -47,7 +47,7 @@
 
 这是操作示意。浏览器设置决定页面在新标签页还是新窗口中打开。指定页面可能需要模型协助。滚动后，请先确认最新版本仍在屏幕上。
 
-收件箱已显示时，试试 “Point to Maya’s message about the launch.” Jarvis 只标出可见的邮件，不打开邮件。另一个例子中，草稿已写好，点击确认后才会发送。
+收件箱已显示时，试试 “Point to Maya’s message about the launch.” Jarvis 只标出可见的邮件，不打开邮件。发送示例从一封已写好的草稿开始，停在请求确认的画面。
 
 Jarvis 需要 Apple 芯片和 macOS 14 或更高版本，默认关闭。语音指令支持英语。移动鼠标即可暂停。[设置、权限和限制](docs/user/computer-use.md#persi-jarvis-on-mac)
 
