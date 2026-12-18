@@ -671,14 +671,14 @@ export const routineInFlight = Effect.fn("ScheduledTaskService.routineInFlight")
       isPersonStopRequest({ cause: row.cause ?? undefined, message: row.message }),
     )
   )
-    return true;
+    return "This thread was stopped. Resume it before running this routine.";
   const active = yield* sql<{
     held: number;
   }>`SELECT status='queued' AND json_extract(payload_json,'$.queueHeld')=1 AS held
     FROM orchestration_v2_projection_runs WHERE thread_id=${threadId}
     AND status IN ('preparing','queued','starting','running','waiting')`;
-  if (active.some((row) => row.held === 1)) return true;
-  if (!scheduled || active.length === 0) return false;
+  if (active.some((row) => row.held === 1)) return "The thread queue is on hold.";
+  if (!scheduled || active.length === 0) return null;
   const [row] = yield* sql<{
     result_json: string;
   }>`SELECT result_json FROM scheduled_task_run_receipts
@@ -687,9 +687,9 @@ export const routineInFlight = Effect.fn("ScheduledTaskService.routineInFlight")
       AND json_extract(result_json,'$.threadId')=${threadId}
       AND json_extract(result_json,'$.state')='dispatched'
     ORDER BY started_at DESC LIMIT 1`;
-  if (!row) return false;
+  if (!row) return null;
   const occurrence = decodeOccurrence(row.result_json);
-  if (occurrence._tag === "None") return true;
+  if (occurrence._tag === "None") return "Could not verify the previous routine run.";
   const outcome = yield* followOccurrence(occurrence.value, nowMs);
-  return outcome.type === "pending";
+  return outcome.type === "pending" ? "Waiting for the previous routine run." : null;
 });

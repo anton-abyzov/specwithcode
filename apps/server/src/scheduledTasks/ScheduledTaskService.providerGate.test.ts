@@ -9,6 +9,8 @@ import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 import * as Sqlite from "../persistence/Sqlite.ts";
+import { TeamRules, teamRulesOf } from "../teamRules/TeamRules.ts";
+import { parseTeamRulesText } from "@specweave-studio/shared/teamRules";
 import { routineCopyOf } from "./ScheduledTaskCopies.ts";
 import { definitionHashOf } from "./ScheduledTaskDefinitionHash.ts";
 import { followOccurrence } from "./ScheduledTaskOccurrence.ts";
@@ -1453,10 +1455,13 @@ it.effect(
       })}`;
       yield* run((service) =>
         Effect.gen(function* () {
-          yield* service.upsert(taskInput({ check: { command: "synthetic" } }));
+          const { task } = yield* service.upsert(taskInput({ check: { command: "synthetic" } }));
           yield* fireNext;
           assert.equal(state.checks, 0);
           assert.deepEqual(state.sent, []);
+          const manual = yield* service.runNow({ id: task.id }).pipe(Effect.flip);
+          assert.include(manual.message, "thread was stopped");
+          assert.equal(state.checks, 0);
           yield* sql`UPDATE orchestration_v2_projection_threads SET payload_json=${JSON.stringify({ limitRecovery: { runId: "stopped", autoResume: true, explicitArm: true } })} WHERE thread_id=${THREAD}`;
           yield* state.poll!;
           assert.equal(state.checks, 1);
@@ -1464,4 +1469,52 @@ it.effect(
         }),
       );
     }).pipe(Effect.provide(Sqlite.layerMemory)),
+);
+
+it.effect("team rules judge the resolved Daily account, not the creation snapshot", () =>
+  Effect.gen(function* () {
+    yield* TestClock.setTime(START);
+    const parsed = parseTeamRulesText(
+      JSON.stringify({ version: 1, owner: "Acme", ai: { providers: ["codex"] } }),
+    );
+    if (!parsed.ok) throw new Error(parsed.issues.join());
+    const rules = teamRulesOf({
+      status: "active",
+      rules: parsed.rules,
+      fingerprint: "r",
+      warnings: [],
+    });
+    const { state, run } = yield* harness([claudeReady, codexWithModel], routineSettings);
+    yield* run((service) =>
+      Effect.gen(function* () {
+        const { task } = yield* service.upsert(
+          taskInput({ modelTrack: "daily", modelPinned: false }),
+        );
+        const result = yield* service
+          .runNow({ id: task.id })
+          .pipe(Effect.provideService(TeamRules, rules));
+        assert.equal(result.task.lastRunStatus, "succeeded", result.task.lastRunError ?? "");
+        assert.equal(state.sent[0]?.instanceId, "codex");
+      }),
+    );
+  }).pipe(Effect.provide(Sqlite.layerMemory)),
+);
+
+it.effect("refuses an enabled per-token pin before it can schedule a check", () =>
+  Effect.gen(function* () {
+    const paid = {
+      ...claudeReady,
+      auth: { status: "authenticated" as const, type: "apiKey", apiKeyBilling: true },
+    };
+    const { state, run } = yield* harness([paid], routineSettings);
+    yield* run((service) =>
+      Effect.gen(function* () {
+        const error = yield* service
+          .upsert(taskInput({ modelPinned: true, modelSelection: daily }))
+          .pipe(Effect.flip);
+        assert.include(error.message, "bills per use");
+        assert.deepEqual(state.sent, []);
+      }),
+    );
+  }).pipe(Effect.provide(Sqlite.layerMemory)),
 );

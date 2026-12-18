@@ -116,6 +116,7 @@ import {
 import { followDispatchedOccurrences } from "./ScheduledTaskFollow.ts";
 import { makeReplaceUnchanged, type ReplaceUnchanged } from "./ScheduledTaskReplaceUnchanged.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import { isPaidModelOn } from "@specweave-studio/shared/providerFallback";
 import { resolveProjectSettings } from "@specweave-studio/shared/projectSettings";
 import {
   asOwnThreadRoutine,
@@ -349,6 +350,24 @@ export const layer = Layer.effect(
       );
     // A routine made under another machine's grant runs only within that grant.
     const workGrants = yield* WorkGrants.WorkGrants;
+    const routingContextFor = (task: Pick<ScheduledTask, "id" | "projectId">) =>
+      providerRegistry === undefined || serverSettings === undefined
+        ? Effect.succeed(null)
+        : Effect.all([
+            serverSettings.getSettings,
+            projects.get(task.projectId).pipe(Effect.map(Option.getOrNull)),
+          ]).pipe(
+            Effect.map(([settings, project]) => ({
+              rule: resolveProjectSettings(settings, task.projectId, project).settings,
+              project,
+            })),
+            Effect.mapError((cause) =>
+              taskError("Cannot read the routine's project settings.", {
+                taskId: task.id,
+                cause,
+              }),
+            ),
+          );
     const grantHold = makeRoutineGrantGate({ sql, grants: workGrants, projects });
     /**
      * A grant routine's own thread runs as that grant's work: its origin is
@@ -922,7 +941,12 @@ export const layer = Layer.effect(
           return yield* taskError(said, { taskId: active.id });
         }
         // After the coordinator gate, so a copy at rest is never turned off here.
-        const grant = yield* grantHold(active);
+        // Only a pin or a thread-following fire actually uses the saved selection.
+        // Resolve project mode once so grant, team rules and dispatch agree.
+        const routingContext = yield* routingContextFor(active);
+        const usesTrack =
+          routingContext !== null && routineTrack(active, routingContext.rule) !== null;
+        const grant = yield* grantHold(active, usesTrack);
         if (grant !== null && grant.kind !== "run") {
           if (grant.kind === "off") yield* notifyChanged;
           if (trigger === "scheduled")
@@ -967,23 +991,22 @@ export const layer = Layer.effect(
                     DateTime.toEpochMillis(startedAt),
                   ).pipe(
                     Effect.provideService(SqlClient.SqlClient, sql),
-                    Effect.orElseSucceed(() => true),
-                    Effect.map((busy): RoutineCoordinatorHold | null =>
-                      busy
-                        ? {
-                            kind: "wait",
-                            reason: "Waiting for the previous routine run or a held queue.",
-                          }
-                        : null,
+                    Effect.orElseSucceed(() => "Could not verify the routine thread's status."),
+                    Effect.map((reason): RoutineCoordinatorHold | null =>
+                      reason ? { kind: "wait", reason } : null,
                     ),
                   ),
             ),
           );
-        if (trigger === "scheduled" && (yield* dispatchHold(active.threadId)) !== null)
-          return active;
+        const blockedThread = yield* dispatchHold(active.threadId);
+        if (blockedThread !== null) {
+          if (trigger === "scheduled") return active;
+          const reason = blockedThread.kind === "rest" ? blockedThread.note : blockedThread.reason;
+          if (webhook !== undefined) return yield* new WebhookDeliverySkipped({ reason });
+          return yield* taskError(reason, { taskId: active.id });
+        }
         yield* markRunning(active, startedAtIso);
         yield* Ref.set(admitted, true);
-        yield* notifyChanged;
 
         // A scheduled occurrence that waited for its provider keeps its fire
         // key, so its later dispatch is the same message, sent once. A
@@ -1012,6 +1035,8 @@ export const layer = Layer.effect(
                 ),
               )
             : null;
+        // A blocked retry stays quiet until the route or the outcome changes.
+        if (!pending?.waitingForProvider) yield* notifyChanged;
         const fireKey =
           pending?.fireKey ??
           (webhook === undefined
@@ -1080,7 +1105,9 @@ export const layer = Layer.effect(
               );
         // A check runs a shell command with no approval, so it needs full access
         // whatever mode the thread runs in.
-        const finalSelection = boundThread?.modelSelection ?? active.modelSelection;
+        const finalSelection = isModelPinned(active)
+          ? active.modelSelection
+          : (boundThread?.modelSelection ?? active.modelSelection);
         // An own thread is moved to the routine's mode before the turn (syncOwnThreadMode).
         const runMode =
           active.ownThread && boundThread !== null
@@ -1092,7 +1119,7 @@ export const layer = Layer.effect(
           (active.check === null || active.check === undefined
             ? null
             : teamRulesRoutineRefusal(teamRules, "full-access")) ??
-          (teamRules.status !== "active"
+          (teamRules.status !== "active" || usesTrack
             ? null
             : teamRulesSelectionRefusal(teamRules, {
                 driver:
@@ -1155,17 +1182,11 @@ export const layer = Layer.effect(
           teamRulesRefusal !== null ||
           narrowCheckRefusal !== null
             ? Effect.succeed(null)
-            : Effect.all([
-                providerRegistry.getProviders,
-                serverSettings === undefined ? Effect.succeed(null) : serverSettings.getSettings,
-                projects.get(active.projectId).pipe(Effect.map(Option.getOrNull)),
-              ]).pipe(
-                Effect.flatMap(([providers, settings, project]) =>
+            : providerRegistry.getProviders.pipe(
+                Effect.flatMap((providers) =>
                   Effect.gen(function* () {
-                    const rule =
-                      settings === null
-                        ? null
-                        : resolveProjectSettings(settings, active.projectId, project).settings;
+                    const rule = routingContext?.rule ?? null;
+                    const project = routingContext?.project ?? null;
                     const selection =
                       active.threadId === null || routineTrack(active, rule) !== null
                         ? active.modelSelection
@@ -1515,7 +1536,12 @@ export const layer = Layer.effect(
             countRun: deferral === null,
             disable: once.disable || watchMet,
           });
-          yield* notifyChanged;
+          if (
+            !pending?.waitingForProvider ||
+            !routeDeferral ||
+            active.lastRunError !== lastRunError
+          )
+            yield* notifyChanged;
         }
         return completed;
       }).pipe(
@@ -1730,6 +1756,15 @@ export const layer = Layer.effect(
 
     const upsert: ScheduledTaskService["Service"]["upsert"] = (input, options) =>
       Effect.gen(function* () {
+        if (input.enabled && input.modelPinned && providerRegistry) {
+          const pinnedProvider = (yield* providerRegistry.getProviders).find(
+            (p) => p.instanceId === input.modelSelection.instanceId,
+          );
+          if (isPaidModelOn(pinnedProvider, input.modelSelection.model))
+            return yield* taskError(
+              "This model bills per use. Select a subscription or a local model for this routine.",
+            );
+        }
         // A turned-off routine runs nothing, so one saved before the rules can
         // still be edited or switched off. Every enabled save is judged.
         const rules = yield* teamRulesForThread(projects, {
@@ -2014,10 +2049,28 @@ export const layer = Layer.effect(
           return yield* taskError(hold.kind === "rest" ? hold.note : hold.reason, {
             taskId: task.id,
           });
-        const grant = yield* grantHold(task);
+        const context = yield* routingContextFor(task);
+        const grant = yield* grantHold(
+          task,
+          context !== null && routineTrack(task, context.rule) !== null,
+        );
         if (grant !== null && grant.kind !== "run") {
           if (grant.kind === "off") yield* notifyChanged;
           return yield* taskError(grant.note, { taskId: task.id });
+        }
+        // A manual click cannot silently release Stop or reserve a command
+        // that cannot start. The dispatch checks again under the thread gate.
+        if (task.threadId !== null) {
+          const reason = yield* routineInFlight(
+            task,
+            task.threadId,
+            false,
+            DateTime.toEpochMillis(yield* localNow),
+          ).pipe(
+            Effect.provideService(SqlClient.SqlClient, sql),
+            Effect.orElseSucceed(() => "Could not verify the routine thread's status."),
+          );
+          if (reason !== null) return yield* taskError(reason, { taskId: task.id });
         }
         // Code may not raise the routine's existing thread to Full access (1550 AC-10).
         yield* refuseOwnThreadRaise(task, options?.ranBy, threadManagement);

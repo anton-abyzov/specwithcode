@@ -237,16 +237,10 @@ function blockedOn(
       endsAtMs: usageResetAt(provider, 100, input.nowMs, model),
     };
   const key =
-    model === null ? null : fallbackSelectionKey({ instanceId: provider.instanceId, model });
-  const until =
     model === null
-      ? undefined
-      : input.cooldowns?.get(
-          fallbackSelectionKey({
-            instanceId: provider.instanceId,
-            model: normalizeModelKey(model),
-          }),
-        );
+      ? null
+      : fallbackSelectionKey({ instanceId: provider.instanceId, model: normalizeModelKey(model) });
+  const until = key === null ? undefined : input.cooldowns?.get(key);
   if (
     until !== undefined ||
     (key !== null && input.heldSources?.has(key)) ||
@@ -337,7 +331,16 @@ function originReady(
  * a later read.
  */
 export function routineRoute(raw: RouteInput): RoutineRoute {
-  const input = { ...raw, cooldowns: raw.cooldowns ?? routineCooldowns(raw.runs, raw.nowMs) };
+  const heldSources = new Set<string>();
+  for (const key of raw.heldSources ?? []) {
+    const at = key.indexOf("\u0000");
+    if (at >= 0) heldSources.add(key.slice(0, at + 1) + normalizeModelKey(key.slice(at + 1)));
+  }
+  const input = {
+    ...raw,
+    heldSources,
+    cooldowns: raw.cooldowns ?? routineCooldowns(raw.runs, raw.nowMs),
+  };
   const fire: RoutineRoute = { type: "fire", modelSelection: input.modelSelection, note: null };
   const holds = activeHolds(input);
   const wait = (reason: string, until: number | null = null): RoutineRoute => ({
@@ -352,7 +355,8 @@ export function routineRoute(raw: RouteInput): RoutineRoute {
     input.allowed?.(p, slug) !== false &&
     blockedOn(p, slug, input, holds) === null &&
     canTakeTurn(p, slug) &&
-    (providerUsedPercent(p, input.nowMs, slug) ?? 0) < (rule?.providerLimitSwitchAtPercent ?? 100);
+    (providerUsedPercent(p, input.nowMs, slug) ?? 0) <
+      (rule?.providerLimitAction === "switch" ? (rule.providerLimitSwitchAtPercent ?? 100) : 100);
   // Filter before resolution as well as after: a named paid route or a held
   // source in the first slot must not hide an eligible subscription behind it.
   const fallback = (
@@ -362,9 +366,7 @@ export function routineRoute(raw: RouteInput): RoutineRoute {
   ) => {
     if (!rule || rule.providerLimitAction !== "switch" || input.pinned) return null;
     const providers = input.candidates
-      .map((p) =>
-        p.instanceId === instance ? p : { ...p, models: p.models.filter((m) => usable(p, m.slug)) },
-      )
+      .map((p) => ({ ...p, models: p.models.filter((m) => usable(p, m.slug)) }))
       .filter((p) => p.instanceId === instance || p.models.length > 0);
     const target = resolveProviderFallback({
       providers,
@@ -378,7 +380,7 @@ export function routineRoute(raw: RouteInput): RoutineRoute {
       nowMs: input.nowMs,
       belowPercent: rule.providerLimitSwitchAtPercent ?? 100,
       anyReady: true,
-      limitedInstanceIds: new Set([...holds.keys(), instance]),
+      limitedInstanceIds: new Set([...holds.keys(), ...(input.heldAccounts ?? [])]),
     });
     const to = providers.find((p) => p.instanceId === target?.instanceId);
     return target && to && usable(to, target.model) ? target : null;
@@ -404,7 +406,7 @@ export function routineRoute(raw: RouteInput): RoutineRoute {
     let reset: number | null = null;
     for (const entry of order) {
       const provider = input.candidates.find((p) => p.instanceId === entry.instanceId);
-      if (!provider) continue;
+      if (!provider || input.allowed?.(provider, entry.model) === false) continue;
       if (usable(provider, entry.model)) {
         return choose(
           entry,
@@ -412,19 +414,16 @@ export function routineRoute(raw: RouteInput): RoutineRoute {
         );
       }
       const stop = blockedOn(provider, entry.model, input, holds);
-      reset ??= stop?.endsAtMs ?? null;
+      if (!stop?.limit) continue;
+      if (stop.endsAtMs !== null) reset = Math.min(reset ?? Infinity, stop.endsAtMs);
       if (
-        stop &&
-        (rule.providerLimitAction !== "switch" ||
-          (stop.endsAtMs !== null &&
-            stop.endsAtMs - input.nowMs <= (rule.providerLimitWaitUnderMinutes ?? 0) * 60_000))
+        rule.providerLimitAction !== "switch" ||
+        (reset !== null &&
+          reset - input.nowMs <= (rule.providerLimitWaitUnderMinutes ?? 0) * 60_000)
       )
-        break;
+        return wait(stop.detail, reset);
     }
-    if (
-      first &&
-      !(reset !== null && reset - input.nowMs <= (rule.providerLimitWaitUnderMinutes ?? 0) * 60_000)
-    ) {
+    if (first) {
       const target = fallback(first.instanceId, first.model, first.options);
       if (target)
         return choose(

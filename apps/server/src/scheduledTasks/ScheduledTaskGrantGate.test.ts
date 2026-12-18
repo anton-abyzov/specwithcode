@@ -156,6 +156,17 @@ describe("routineGrantRefusal", () => {
         task,
         ...input,
       });
+    const narrowed = policy({
+      accounts: { kind: "listed", instanceIds: [ProviderInstanceId.make("claude")] },
+    });
+    assert.isNull(refusal({ policy: narrowed, usesTrack: true }));
+    assert.equal(
+      refusal({
+        policy: policy({ accounts: { kind: "listed", instanceIds: [] } }),
+        usesTrack: true,
+      }),
+      ROUTINE_GRANT_ACCOUNT_NOTE,
+    );
     assert.equal(
       refusal({ policy: policy({ accounts: { kind: "none" } }) }),
       ROUTINE_GRANT_ACCOUNT_NOTE,

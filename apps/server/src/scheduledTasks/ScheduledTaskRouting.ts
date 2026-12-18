@@ -21,6 +21,7 @@ import {
   type ProviderFallbackRule,
 } from "@specweave-studio/shared/providerFallback";
 import { unprovenBillingHold } from "@specweave-studio/shared/modelTrackRules";
+import { compareModelVersions, modelFamily } from "@specweave-studio/shared/modelTiers";
 import { billingOf } from "@specweave-studio/shared/taskRouting";
 import * as DateTime from "effect/DateTime";
 
@@ -38,7 +39,7 @@ const listed = (provider: ServerProvider, slug: string) =>
   provider.models.find((model) => model.slug === slug || model.aliases?.includes(slug));
 
 /** Even a named fallback may be a key, a paid router, or an unverified account. */
-export function unattendedSource(provider: ServerProvider, slug: string) {
+export function unattendedSource(provider: ServerProvider, slug: string, subscriptionOnly = false) {
   const billing = billingOf(provider, listed(provider, slug));
   const plan =
     provider.driver === "antigravity" &&
@@ -46,7 +47,7 @@ export function unattendedSource(provider: ServerProvider, slug: string) {
   return (
     !isHeldSource(provider, slug) &&
     unprovenBillingHold(provider, slug) === null &&
-    (billing === "subscription" || billing === "local" || plan)
+    (billing === "subscription" || (!subscriptionOnly && billing === "local") || plan)
   );
 }
 
@@ -64,16 +65,17 @@ export function routineOrder(
     for (const family of ["haiku", "sonnet"]) {
       const slugs = new Set(
         providers
-          .flatMap((p) => p.models.map((m) => m.slug))
+          .flatMap((p) => p.models.filter((m) => !m.isLegacy).map((m) => m.slug))
           .filter((slug) => normalizeModelKey(slug).split("-").includes(family)),
       );
-      for (const model of slugs) {
+      const version = (slug: string) => modelFamily(slug)?.version ?? [];
+      for (const model of [...slugs].sort((a, b) => compareModelVersions(version(b), version(a)))) {
         for (const { provider, slug } of providersForModel({
           providers,
           model: { slug: model },
           order,
         })) {
-          if (billingOf(provider, listed(provider, slug)) === "subscription")
+          if (!listed(provider, slug)?.isLegacy && unattendedSource(provider, slug, true))
             light.push({ instanceId: provider.instanceId, model: slug });
         }
       }
@@ -88,11 +90,18 @@ export function routineOrder(
           ? [...light, ...lanes.routine]
           : light;
   const choices: ModelSelection[] = [];
+  const seen = new Set<string>();
   for (const row of rows ?? []) {
     const source = providers.find((p) => p.instanceId === row.instanceId);
     if (!source || !listed(source, row.model) || !unattendedSource(source, row.model)) continue;
     if (isExcludedFallbackModel(rule.providerLimitExcludedModels, row.instanceId, row.model))
       continue;
+    const key = fallbackSelectionKey({
+      instanceId: row.instanceId,
+      model: normalizeModelKey(row.model),
+    });
+    if (seen.has(key)) continue;
+    seen.add(key);
     choices.push(withoutTrackUltracode(withRunnableTrackOptions(row, providers)));
   }
   return choices;

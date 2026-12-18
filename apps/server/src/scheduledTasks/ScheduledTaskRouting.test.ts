@@ -5,7 +5,7 @@ import {
   type ServerProvider,
 } from "@specweave-studio/contracts";
 import { fallbackSelectionKey } from "@specweave-studio/shared/providerFallback";
-import { routineCooldowns, routineTrack } from "./ScheduledTaskRouting.ts";
+import { routineCooldowns, routineTrack, routineOrder } from "./ScheduledTaskRouting.ts";
 import { routineRoute } from "./ScheduledTaskProviderRoute.ts";
 import { provider } from "../studio/fixtures.ts";
 
@@ -82,4 +82,117 @@ describe("routine routing", () => {
       modelSelection: { instanceId: "plan" },
     });
   });
+});
+
+const plan = (id: string, slug: string, usedPercent = 0, resetIn = 240): ServerProvider => {
+  const base = provider(id, "claudeAgent", now);
+  return {
+    ...base,
+    auth: { status: "authenticated", type: "subscription" },
+    models: [{ slug, name: slug, isCustom: false, capabilities: null }],
+    usageLimits: {
+      ...base.usageLimits!,
+      windows: [
+        {
+          id: "five_hour",
+          kind: "session",
+          label: "Session",
+          usedPercent,
+          resetsAt: new Date(now + resetIn * 60_000).toISOString(),
+        },
+      ],
+    },
+  };
+};
+const daily = (
+  providers: ServerProvider[],
+  action: "switch" | "wait" | "ask",
+  heldSources?: Set<string>,
+) => {
+  const [primary, second, other] = providers.map((p) => ({
+    instanceId: p.instanceId,
+    model: p.models[0]!.slug,
+  }));
+  return routineRoute({
+    providers,
+    candidates: providers,
+    threadId: null,
+    thread: null,
+    runs: [],
+    openFailures: new Map(),
+    modelSelection: primary,
+    nowMs: now,
+    track: "daily",
+    ...(heldSources ? { heldSources } : {}),
+    rule: {
+      ...DEFAULT_SERVER_SETTINGS,
+      providerLimitAction: action,
+      providerLimitWaitUnderMinutes: 15,
+      providerLimitSwitchAtPercent: 90,
+      modelLanes: { routine: [primary!, second!], complex: [] },
+      providerLimitFallbackModels: other ? [other] : [],
+    },
+  });
+};
+it.each(["wait", "ask"] as const)(
+  "respects %s for real limits and ignores early switching or signed-out sources",
+  (action) => {
+    const first = plan("a", "claude-sonnet-4-5", 92);
+    const second = plan("b", "claude-haiku-4-5");
+    expect(daily([first, second], action)).toMatchObject({
+      type: "fire",
+      modelSelection: { instanceId: "a" },
+    });
+    expect(
+      daily([{ ...first, auth: { status: "unauthenticated" } }, second], action),
+    ).toMatchObject({ type: "fire", modelSelection: { instanceId: "b" } });
+    const held = new Set([
+      fallbackSelectionKey({ instanceId: first.instanceId, model: "claude-sonnet-4.5" }),
+    ]);
+    expect(daily([first, second], action, held).type).toBe("defer");
+  },
+);
+it("waits for the soonest near reset even with a ready fallback", () => {
+  const decision = daily(
+    [
+      plan("a", "claude-sonnet-4-5", 100),
+      plan("b", "claude-haiku-4-5", 100, 10),
+      plan("c", "claude-opus-5-5"),
+    ],
+    "switch",
+  );
+  expect(decision).toMatchObject({ type: "defer", untilMs: now + 600_000 });
+});
+it("prefers current lightweight releases, accepts OAuth and lists each source once", () => {
+  const a = plan("a", "claude-haiku-4-5");
+  const p = {
+    ...a,
+    models: [
+      { ...a.models[0]!, slug: "claude-haiku-3-5", isLegacy: true },
+      { ...a.models[0]!, slug: "claude-haiku-4-1" },
+      ...a.models,
+    ],
+  };
+  const oauth = {
+    ...plan("antigravity", pick.model),
+    driver: provider("antigravity", "antigravity", now).driver,
+    auth: { status: "authenticated" as const, type: "oauth-personal" },
+  };
+  const order = routineOrder(
+    "lightweight",
+    [p, oauth],
+    {
+      ...DEFAULT_SERVER_SETTINGS,
+      modelLanes: {
+        routine: [{ instanceId: p.instanceId, model: a.models[0]!.slug }],
+        complex: [],
+      },
+    },
+    now,
+  );
+  expect(order.map((entry) => entry.model)).toEqual([
+    "claude-haiku-4-5",
+    "claude-haiku-4-1",
+    pick.model,
+  ]);
 });

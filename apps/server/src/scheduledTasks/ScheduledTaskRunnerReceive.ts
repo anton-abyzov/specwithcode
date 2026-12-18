@@ -16,6 +16,7 @@ import * as Schema from "effect/Schema";
 import type * as Semaphore from "effect/Semaphore";
 import type { SqlError } from "effect/sql/SqlError";
 
+import { routineAccountAllowed } from "./ScheduledTaskGrantGate.ts";
 import { accountInGrant, projectInGrant } from "../fleet/workGrantPolicy.ts";
 import type { ReceiverCaller } from "../handoff/HandoffReceiver.ts";
 import { othersRoutineRefusal } from "../mcp/routineOwnership.ts";
@@ -451,7 +452,11 @@ export const makeRunnerReceive = (parts: RunnerReceiveParts) => {
             : routine.modelSelection;
           if (
             !kept.has("modelSelection") &&
-            !accountInGrant(grant.accounts, routine.modelSelection.instanceId)
+            !routineAccountAllowed(
+              grant.accounts,
+              routine.modelSelection,
+              !routine.modelPinned && !!routine.modelTrack && routine.modelTrack !== "project",
+            )
           )
             return yield* refuseTransfer(
               403,

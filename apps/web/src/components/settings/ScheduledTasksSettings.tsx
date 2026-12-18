@@ -1,3 +1,4 @@
+import { isPaidModelOn } from "@specweave-studio/shared/providerFallback";
 import { resolveProjectSettings } from "@specweave-studio/shared/projectSettings";
 import { RoutineTrackPicker } from "./RoutineTrackPicker";
 import { useTx } from "../../i18n";
@@ -731,6 +732,20 @@ function ScheduledTaskEditorDialog({
         draft.modelPinned
           ? "Add a title, prompt, project, and model."
           : "Add a title, prompt, and project.",
+      );
+      return;
+    }
+    if (
+      draft.enabled &&
+      draft.modelPinned &&
+      isPaidModelOn(
+        providers.find((p) => p.instanceId === selection.instanceId),
+        selection.model,
+      )
+    ) {
+      reportFailure(
+        "This model bills per use",
+        "Select a subscription or a local model for this routine.",
       );
       return;
     }

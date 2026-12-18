@@ -51,6 +51,18 @@ export const ROUTINE_GRANT_CHECK_FAILED_NOTE =
 
 type GrantProject = Parameters<typeof projectInGrant>[2];
 
+/** A track's saved model is only a snapshot. The fire filters the actual
+ * selection by the current grant. An empty account grant never starts a check. */
+export function routineAccountAllowed(
+  accounts: StudioWorkGrantAccounts,
+  selection: ScheduledTask["modelSelection"],
+  usesTrack: boolean,
+) {
+  return usesTrack
+    ? accounts.kind === "all" || (accounts.kind === "listed" && accounts.instanceIds.length > 0)
+    : accountInGrant(accounts, selection.instanceId);
+}
+
 /** Why a routine recorded under `recorded`'s grant may no longer run, or null. */
 export function routineGrantRefusal(input: {
   readonly coordinatorEnvironmentId: string;
@@ -60,6 +72,7 @@ export function routineGrantRefusal(input: {
   readonly project: GrantProject | undefined;
   /** The routine as it would run; omitted, its sign-in and mode are not checked. */
   readonly task?: Pick<ScheduledTask, "runtimeMode" | "modelSelection"> | undefined;
+  readonly usesTrack?: boolean;
   /** What the routine recorded when it was saved: a fallback cap for a policy without one. */
   readonly recorded?: ScheduledTaskGrantedBy | undefined;
   /** Epoch milliseconds: a grant past its time limit is refused like a revoked one. */
@@ -81,7 +94,7 @@ export function routineGrantRefusal(input: {
   )
     return ROUTINE_GRANT_PROJECT_NOTE;
   if (input.task === undefined) return null;
-  if (!accountInGrant(grant.accounts, input.task.modelSelection.instanceId))
+  if (!routineAccountAllowed(grant.accounts, input.task.modelSelection, input.usesTrack === true))
     return ROUTINE_GRANT_ACCOUNT_NOTE;
   const cap = input.policy.runtimeCap ?? input.recorded?.runtimeCap ?? null;
   if (
@@ -150,6 +163,7 @@ export const makeRoutineGrantGate =
   (deps: RoutineGrantGateDeps) =>
   (
     task: Pick<ScheduledTask, "id" | "projectId" | "runtimeMode" | "modelSelection">,
+    usesTrack = false,
   ): Effect.Effect<RoutineGrantHold | null> =>
     Effect.gen(function* () {
       const recorded = yield* readRoutineGrant(task.id).pipe(
@@ -181,6 +195,7 @@ export const makeRoutineGrantGate =
             ? undefined
             : { id: row.value.projectId, workspaceSettings: row.value.workspaceSettings ?? null },
           task,
+          usesTrack,
           recorded,
           now: yield* Clock.currentTimeMillis,
         });
