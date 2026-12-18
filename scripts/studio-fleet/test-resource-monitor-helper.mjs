@@ -78,6 +78,18 @@ test("a helper for another target or a dynamically linked Linux one is refused",
   assert.throws(() => inspectExecutable(elf(0x3e, [1], 1)), /not an ELF executable/);
   assert.throws(() => inspectExecutable(elf(0x3e, [])), /no program headers/);
   assert.throws(() => inspectExecutable(elf(0x3e, [4])), /nothing to load/);
+  // A shared object that needs a library has no loader entry of its own, and is not static.
+  const needsLibrary = Buffer.concat([elf(0x3e, [1, 2]), Buffer.alloc(32)]);
+  needsLibrary.writeBigUInt64LE(176n, 64 + 56 + 8); // PT_DYNAMIC file offset
+  needsLibrary.writeBigUInt64LE(32n, 64 + 56 + 32); // and size: two entries
+  assert.equal(inspectExecutable(needsLibrary).dynamicLoader, false); // no DT_NEEDED yet
+  needsLibrary.writeBigInt64LE(1n, 176); // DT_NEEDED
+  assert.throws(() => assertHelperFor(needsLibrary, "linux", "x64"), /must be static/);
+  // A file cut off inside its program headers or its load segment cannot start.
+  assert.throws(() => inspectExecutable(elf(0x3e, [1]).subarray(0, 68)), /Truncated/);
+  const cutShort = elf(0x3e, [1]);
+  cutShort.writeBigUInt64LE(4096n, 64 + 32);
+  assert.throws(() => inspectExecutable(cutShort), /cut short/);
   assert.throws(() => inspectExecutable(machO(0x0100000c, 6)), /not a Mach-O executable/);
   assert.throws(() => inspectExecutable(machO(0x0100000c).subarray(0, 8)), /neither/);
   assert.throws(() => resourceMonitorBundlePath(undefined, undefined), /No resource monitor path/);

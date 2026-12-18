@@ -50,7 +50,8 @@ const MACH_O_CPUS = new Map([
 
 /**
  * What an executable file is, from its header: its platform and architecture, and for Linux
- * whether it needs a dynamic loader (a static file runs on every distribution).
+ * whether it needs a dynamic loader or a shared library (a static file runs on every
+ * distribution).
  */
 export function inspectExecutable(bytes) {
   if (bytes.length >= 64 && bytes.readUInt32BE(0) === 0x7f454c46) {
@@ -68,10 +69,25 @@ export function inspectExecutable(bytes) {
     let loadable = false;
     for (let index = 0; index < count; index++) {
       const offset = headers + index * entrySize;
-      assert.ok(offset + 4 <= bytes.length, "Truncated ELF program headers");
+      assert.ok(offset + entrySize <= bytes.length, "Truncated ELF program headers");
       const type = bytes.readUInt32LE(offset);
+      const start = Number(bytes.readBigUInt64LE(offset + 8));
+      const size = Number(bytes.readBigUInt64LE(offset + 32));
       if (type === 3) dynamicLoader = true; // PT_INTERP
-      if (type === 1) loadable = true; // PT_LOAD
+      if (type === 1) {
+        loadable = true; // PT_LOAD
+        assert.ok(start + size <= bytes.length, "The ELF helper is cut short");
+      }
+      if (type === 2) {
+        // PT_DYNAMIC: a static position-independent file has one too, with no DT_NEEDED in
+        // it. A library it needs would have to be found by a loader on the host.
+        assert.ok(start + size <= bytes.length, "The ELF helper is cut short");
+        for (let entry = start; entry + 16 <= start + size; entry += 16) {
+          const tag = bytes.readBigInt64LE(entry);
+          if (tag === 0n) break; // DT_NULL
+          if (tag === 1n) dynamicLoader = true; // DT_NEEDED
+        }
+      }
     }
     assert.ok(loadable, "The ELF helper has nothing to load");
     return { platform: "linux", arch, dynamicLoader };
