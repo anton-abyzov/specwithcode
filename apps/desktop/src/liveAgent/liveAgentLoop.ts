@@ -824,7 +824,7 @@ export const WITHHELD_TEXT: Readonly<Record<WithheldReason, string>> = {
   secure_input: "A password field is active, so I can't look. Click elsewhere and ask again.",
   locked: "This Mac is locked. Unlock it and ask again.",
   persi_front:
-    "Persi Jarvis doesn't act in Persi itself, and no other app could come forward. Click the window you mean, then ask again.",
+    "Persi Jarvis doesn't act in Persi itself, and no other app could come forward. Name the app you mean and ask again.",
   denied_app:
     "That app is protected, so I don't look at it or act in it. Ask me about another app.",
   no_permission: "Persi isn't allowed to record the screen yet.",

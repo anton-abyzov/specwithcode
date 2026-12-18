@@ -4375,6 +4375,8 @@ describe("the owner's first real test, replayed offline", () => {
     expect(said(empty)).toEqual([WITHHELD_TEXT.no_frame]);
     expect(WITHHELD_TEXT.no_frame).not.toMatch(/permission|allow|screen recording/i);
     expect(WITHHELD_TEXT.persi_front).not.toMatch(/switch/i);
+    // Never a step to pick a window first: the person names the app instead.
+    expect(WITHHELD_TEXT.persi_front).not.toMatch(/\b(?:click|select)\b/i);
   });
 
   it("says plainly when Persi stays in front, without sending him elsewhere", async () => {
