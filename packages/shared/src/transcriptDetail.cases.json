@@ -68,10 +68,10 @@
         }
       ],
       "normal": ["u1", "n1", "fold", "n2", "live"],
-      "concise": ["u1", "n2", "live"]
+      "concise": ["u1", "n1", "fold", "n2", "live"]
     },
     {
-      "name": "a failed step the running turn has moved past folds with the steps around it",
+      "name": "running steps around a failed command",
       "running": true,
       "rows": [
         {
@@ -93,10 +93,10 @@
         }
       ],
       "normal": ["u1", "live"],
-      "concise": ["u1", "live"]
+      "concise": ["u1", "fold", "f1", "live"]
     },
     {
-      "name": "settled turn folds behind one row before its reply",
+      "name": "settled turn with an earlier message and a failed step",
       "running": false,
       "rows": [
         {
@@ -129,7 +129,7 @@
         }
       ],
       "normal": ["u1", "fold", "r1"],
-      "concise": ["u1", "fold", "r1"]
+      "concise": ["u1", "n1", "fold", "f1", "fold", "r1"]
     },
     {
       "name": "a turn without steps never folds",
@@ -204,10 +204,10 @@
         }
       ],
       "normal": ["u1", "fold", "a1"],
-      "concise": ["u1", "a1", "fold"]
+      "concise": ["u1", "fold", "a1"]
     },
     {
-      "name": "a failed step before the approval a turn waits on folds with the steps after it",
+      "name": "a failed step before an approval",
       "running": false,
       "platforms": ["ios"],
       "$why": "Web and desktop show approvals as a card above the composer, not as a timeline row.",
@@ -234,7 +234,7 @@
         }
       ],
       "normal": ["u1", "fold", "a1"],
-      "concise": ["u1", "a1", "fold"]
+      "concise": ["u1", "f1", "fold", "a1"]
     },
     {
       "name": "a failed step that is the running turn's latest row shows on its own in Folded steps",
@@ -259,7 +259,7 @@
         }
       ],
       "normal": ["u1", "fold", "f1"],
-      "concise": ["u1", "live"]
+      "concise": ["u1", "fold", "f1"]
     }
   ]
 }

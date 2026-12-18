@@ -423,15 +423,26 @@ describe.each(["concise", "normal", "verbose"] as const)("one thread in %s", (le
 
       // AC-10: the fold names every failure it hides, collapsed or open.
       const fold = turnFold(element);
-      expect(fold?.getAttribute("aria-expanded")).toBe(level === "verbose" ? "true" : "false");
-      expect(failureCounts(fold)).toEqual(EXPECTED_COUNTS);
+      if (level === "concise") {
+        expect(fold).toBeNull();
+        expect(text(element.querySelector('[data-outcome-chip="failed"]'))).toBe("exit 2");
+        expect(text(element.querySelector('[data-outcome-chip="declined"]'))).toBe("declined");
+        expect(itemRow(element, "file_change", "build.ts")).toBeDefined();
+      } else {
+        expect(fold?.getAttribute("aria-expanded")).toBe(level === "verbose" ? "true" : "false");
+        expect(failureCounts(fold)).toEqual(EXPECTED_COUNTS);
+      }
 
       await unfoldEverything(element);
       const headers = [...element.querySelectorAll("[data-tool-group-header]")];
       expect(headers.length).toBeGreaterThan(0);
       const failingHeaders = headers.filter((header) => failureCounts(header).failed !== "");
-      expect(failingHeaders).toHaveLength(1);
-      expect(failureCounts(failingHeaders[0])).toEqual(EXPECTED_COUNTS);
+      if (level === "concise") {
+        expect(failingHeaders).toHaveLength(0);
+      } else {
+        expect(failingHeaders).toHaveLength(1);
+        expect(failureCounts(failingHeaders[0])).toEqual(EXPECTED_COUNTS);
+      }
 
       // Failed, declined and stopped rows keep their chip.
       const chips = [...element.querySelectorAll("[data-outcome-chip]")].map((chip) => [

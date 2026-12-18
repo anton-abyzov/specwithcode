@@ -1,7 +1,7 @@
 /**
  * What the project coordinator's conversation shows of its own work at each
  * timeline detail level. Normal is the conversation as it always was. Concise
- * keeps one reply per turn. Verbose adds each turn's steps under its last reply,
+ * groups only routine receipts. Verbose adds each turn's steps under its last reply,
  * and the running turn's steps above the live progress line.
  *
  * @module coordinatorActivity
@@ -59,12 +59,6 @@ export type RunActivity = {
 };
 
 export type CoordinatorConversationView = {
-  readonly hiddenMessageIds: ReadonlySet<string>;
-  /**
-   * Concise: the hidden replies each shown reply stands in for, oldest first, so
-   * the thread cards and attachments they carried move to the reply that shows.
-   */
-  readonly foldedIntoMessageId: ReadonlyMap<string, ReadonlyArray<string>>;
   readonly activityByMessageId: ReadonlyMap<string, RunActivity>;
   readonly liveActivity: RunActivity | null;
 };
@@ -73,6 +67,8 @@ const ACTIVE_RUN = new Set(["queued", "preparing", "starting", "running", "waiti
 const DETAIL_LIMIT = 200;
 
 type Category =
+  | "approval"
+  | "question"
   | "worker"
   | "message"
   | "threads"
@@ -85,6 +81,8 @@ type Category =
   | "other";
 
 const CATEGORY_ORDER: ReadonlyArray<Category> = [
+  "approval",
+  "question",
   "worker",
   "threads",
   "message",
@@ -103,6 +101,10 @@ function bareToolName(name: string): string {
 
 function categorize(item: ActivityItem): Category | null {
   switch (item.type) {
+    case "approval_request":
+      return "approval";
+    case "user_input_request":
+      return "question";
     case "subagent":
       return "worker";
     case "command_execution":
@@ -149,6 +151,10 @@ function repeated(count: number, phrase: string): string {
 // Countable work names its count, as the thread view's summaries do.
 function categoryPhrase(category: Category, count: number): string {
   switch (category) {
+    case "approval":
+      return plural(count, "requested approval", "requested # approvals");
+    case "question":
+      return plural(count, "asked a question", "asked # questions");
     case "worker":
       return plural(count, "started 1 worker", "started # workers");
     case "command":
@@ -415,8 +421,6 @@ function activityOf(runId: string, runItems: ReadonlyArray<ActivityItem>): RunAc
 }
 
 const EMPTY_VIEW: CoordinatorConversationView = {
-  hiddenMessageIds: new Set(),
-  foldedIntoMessageId: new Map(),
   activityByMessageId: new Map(),
   liveActivity: null,
 };
@@ -427,7 +431,7 @@ export function coordinatorConversationView(input: {
   readonly runs: ReadonlyArray<ActivityRun>;
   readonly detail: TimelineDetail;
 }): CoordinatorConversationView {
-  if (input.detail === "normal") return EMPTY_VIEW;
+  if (input.detail !== "verbose") return EMPTY_VIEW;
   // A reply that is not a notice belongs to its run; the last one is the run's answer.
   const repliesByRun = new Map<string, string[]>();
   for (const message of input.messages) {
@@ -435,17 +439,6 @@ export function coordinatorConversationView(input: {
     const replies = repliesByRun.get(message.runId) ?? [];
     replies.push(message.id);
     repliesByRun.set(message.runId, replies);
-  }
-  if (input.detail === "concise") {
-    const foldedIntoMessageId = new Map<string, ReadonlyArray<string>>();
-    for (const replies of repliesByRun.values()) {
-      if (replies.length > 1) foldedIntoMessageId.set(replies.at(-1)!, replies.slice(0, -1));
-    }
-    return {
-      ...EMPTY_VIEW,
-      hiddenMessageIds: new Set([...foldedIntoMessageId.values()].flat()),
-      foldedIntoMessageId,
-    };
   }
   // One pass over the items, so a long history costs its length, not runs × items.
   const itemsByRun = new Map<string, ActivityItem[]>();
@@ -469,22 +462,6 @@ export function coordinatorConversationView(input: {
     else activityByMessageId.set(answer!, activity);
   }
   return { ...EMPTY_VIEW, activityByMessageId, liveActivity };
-}
-
-/**
- * What a shown reply carries in Concise: the entries of the replies it stands
- * in for, oldest first, then its own, without repeats.
- */
-export function withFoldedReplies<T>(
-  view: CoordinatorConversationView,
-  messageId: string,
-  own: ReadonlyArray<T>,
-  of: (hiddenMessageId: string) => ReadonlyArray<T>,
-): ReadonlyArray<T> {
-  const folded = view.foldedIntoMessageId.get(messageId);
-  if (folded === undefined) return own;
-  const merged = [...folded.flatMap(of), ...own];
-  return merged.filter((value, index) => merged.indexOf(value) === index);
 }
 
 export type WakeReplyMessage = {
@@ -512,12 +489,6 @@ const MARKDOWN_LINK = /\[([^\]]*)\]\([^)]*\)/g;
 const SUMMARY_LINK = /\[([^\]]+)\]\(studio:\/\/thread\/([^)\s]+)\)/;
 
 const plainText = (text: string) => text.replace(MARKDOWN_LINK, "$1").trim();
-
-/** A reply with nothing the reader needs: no news, question or failure. */
-function hasSubstance(text: string): boolean {
-  const plain = plainText(text);
-  return plain.length > STATUS_ONLY_LIMIT || SUBSTANCE.test(plain);
-}
 
 /** A short reply that only says the worker is still going, with no news or question. */
 export function isStatusOnlyReply(text: string): boolean {
@@ -563,13 +534,12 @@ export function checkedWakeReplies(
   const checked = new Map<string, CheckedWorker>();
   for (const [runId, worker] of wakeByRun) {
     if (personRuns.has(runId)) continue;
-    // Results only folds a run's earlier replies into its last one, so all of them count.
     const replies = repliesByRun.get(runId) ?? [];
-    const reply = replies.at(-1);
-    if (reply === undefined || !isStatusOnlyReply(reply.text)) continue;
-    if (replies.some((each) => hasSubstance(each.text) || (each.attachmentCount ?? 0) > 0))
-      continue;
-    checked.set(reply.id, worker);
+    if (replies.some((reply) => (reply.attachmentCount ?? 0) > 0)) continue;
+    const readable = replies.filter((reply) => reply.text.trim());
+    if (readable.every((reply) => isStatusOnlyReply(reply.text))) {
+      for (const reply of readable) checked.set(reply.id, worker);
+    }
   }
   return checked;
 }
@@ -612,5 +582,84 @@ export function groupCheckedWakes(
     if (worker !== undefined) members.push(id);
   }
   close();
+  return groups;
+}
+
+/** Missing key means render the original row. Null consumes a duplicate or empty row. */
+export function conciseActivityGroups(
+  rows: readonly {
+    id: string;
+    runId: string | null;
+    empty: boolean;
+    answered?: boolean;
+    boundaryAfter?: boolean;
+  }[],
+  items: readonly ActivityItem[],
+  failed: ReadonlySet<string>,
+) {
+  const byRun = new Map<string, ActivityItem[]>();
+  for (const item of items) {
+    if (!item.runId) continue;
+    const list = byRun.get(item.runId);
+    if (list) list.push(item);
+    else byRun.set(item.runId, [item]);
+  }
+  const groups = new Map<
+    string,
+    { activities: readonly RunActivity[]; items: readonly ActivityItem[] } | null
+  >();
+  const seen = new Set<string>();
+  let current: { activities: RunActivity[]; items: ActivityItem[] } | undefined;
+  let reset = false;
+  for (const row of rows) {
+    if (reset) current = undefined;
+    reset = !!row.boundaryAfter;
+    if (!row.empty) {
+      if (row.answered && row.runId && !failed.has(row.runId)) seen.add(row.runId);
+      current = undefined;
+      continue;
+    }
+    const id = row.runId;
+    if (!id || seen.has(id)) {
+      groups.set(row.id, null);
+      continue;
+    }
+    seen.add(id);
+    const steps = ownItems(byRun.get(id) ?? []);
+    const activity = activityOf(id, steps);
+    if (failed.has(id) || activity?.steps.some((step) => step.failed)) {
+      current = undefined;
+      // The existing failure link also works before history has loaded.
+      if (!failed.has(id) && activity)
+        groups.set(row.id, {
+          activities: [{ ...activity, summary: "Step failed · " + activity.summary }],
+          items: steps,
+        });
+      continue;
+    }
+    groups.set(row.id, null);
+    if (!activity || activity.summary === "Thought") continue;
+    const significant = steps.some((item) => {
+      const category = categorize(item);
+      return (
+        category === "approval" ||
+        category === "question" ||
+        category === "edit" ||
+        category === "worker" ||
+        category === "message"
+      );
+    });
+    if (significant) {
+      groups.set(row.id, { activities: [activity], items: steps });
+      current = undefined;
+      continue;
+    }
+    if (!current) {
+      current = { activities: [], items: [] };
+      groups.set(row.id, current);
+    }
+    current.activities.push(activity);
+    for (const step of steps) current.items.push(step);
+  }
   return groups;
 }

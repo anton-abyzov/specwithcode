@@ -4441,7 +4441,7 @@ describe("timelineDetail", () => {
       ).toContain("attachment");
     });
 
-    it("folds a failed turn's commands, failed one included, and counts it on the fold", () => {
+    it("keeps a failure next to its explanation and folds only preceding work", () => {
       const failure = command("failed-cmd", 3, "failed");
       const timelineEntries = [
         user("user", 0),
@@ -4456,24 +4456,25 @@ describe("timelineDetail", () => {
         timelineEntries,
         timelineDetail: "concise",
       });
-      expect(rows.find((row) => row.kind === "turn-fold")).toMatchObject({ failedCount: 1 });
-      expect(rows.map((row) => row.id)).not.toContain("note");
-      expect(rows.map((row) => row.id)).toContain("error");
-      expect(rows.some((row) => row.kind === "work")).toBe(false);
+      expect(rows.map((row) => row.id)).toEqual([
+        "user",
+        "note",
+        "work-toggle:cmd",
+        "failed-cmd",
+        "error",
+      ]);
       const expanded = deriveMessagesTimelineRows({
         ...settled,
         latestRun: { ...settled.latestRun, status: "failed" },
         timelineEntries,
         timelineDetail: "concise",
-        expandedRunIds: new Set([runId]),
+        expandedWorkGroupIds: new Set(["work-group:cmd"]),
       });
-      expect(expanded.map((row) => row.id)).toContain("note");
       expect(
-        expanded.some(
-          (row) =>
-            row.kind === "work" && row.groupedEntries.some((entry) => entry.id === "failed-cmd"),
+        expanded.flatMap((row) =>
+          row.kind === "work" ? row.groupedEntries.map((entry) => entry.id) : [],
         ),
-      ).toBe(true);
+      ).toEqual(["cmd", "failed-cmd"]);
     });
 
     it("folds work without a run under a prompt that has one into that turn's single fold", () => {
@@ -4527,6 +4528,36 @@ describe("timelineDetail", () => {
       expect(rows.some((row) => row.kind === "turn-fold")).toBe(false);
       expect(rows.some((row) => row.kind === "work")).toBe(true);
     });
+
+    it.each(["access_request", "thread_created", "subagent", "user_input_request"])(
+      "preserves work order around %s cards",
+      (type) => {
+        const timelineEntries = [
+          user("user", 0),
+          command("before", 1),
+          {
+            id: "card",
+            kind: "event" as const,
+            createdAt: at(2),
+            projectedItem: { item: { type, runId, id: "card", status: "completed" } } as never,
+          },
+          command("after", 3),
+          assistant("final", 4),
+        ];
+        const rows = deriveMessagesTimelineRows({
+          ...settled,
+          timelineEntries,
+          timelineDetail: "concise",
+        });
+        expect(rows.slice(0, 5).map((row) => row.id)).toEqual([
+          "user",
+          "work-toggle:before",
+          "card",
+          "work-toggle:after",
+          "final",
+        ]);
+      },
+    );
 
     it("folds a stopped turn in concise and names the stop", () => {
       const timelineEntries = [
@@ -4598,7 +4629,7 @@ describe("timelineDetail", () => {
       expect(rows.map((row) => row.id)).toContain("final");
     });
 
-    it("gathers every command of the running turn into the live row, failed ones too", () => {
+    it("keeps the failed command before a note and only trailing work live", () => {
       const timelineEntries = [
         user("user", 0),
         command("cmd-1", 2),
@@ -4611,11 +4642,11 @@ describe("timelineDetail", () => {
         timelineEntries,
         timelineDetail: "concise",
       });
-      expect(rows.some((row) => row.kind === "work")).toBe(false);
+      expect(rows.filter((row) => row.kind === "work").map((row) => row.id)).toEqual(["failed"]);
       const live = rows.find((row) => row.kind === "work-live");
       expect(
         live?.kind === "work-live" ? live.groupedEntries.map((entry) => entry.id) : [],
-      ).toEqual(["cmd-1", "failed", "cmd-2"]);
+      ).toEqual(["cmd-2"]);
       expect(rows.map((row) => row.id)).toContain("latest-note");
     });
 
@@ -4631,7 +4662,7 @@ describe("timelineDetail", () => {
       expect(concise.map((row) => row.id)).toEqual(["user", "final"]);
     });
 
-    it("keeps only the latest commentary of the active run above one live row", () => {
+    it("keeps active replies on either side of the preceding work", () => {
       const timelineEntries = [
         user("user", 0),
         assistant("first-note", 1, "Looking around"),
@@ -4652,19 +4683,20 @@ describe("timelineDetail", () => {
       expect(rows.map((row) => row.id)).toEqual([
         "user",
         "working-indicator-row",
+        "first-note",
+        "work-toggle:cmd-1",
         "latest-note",
         "live-activity-row",
       ]);
       const live = rows.find((row) => row.kind === "work-live");
       expect(
         live?.kind === "work-live" ? live.groupedEntries.map((entry) => entry.id) : [],
-      ).toEqual(["cmd-1", "cmd-2", "cmd-3"]);
+      ).toEqual(["cmd-2", "cmd-3"]);
     });
 
     it("folds a finished turn into one duration line, without listing its tools", () => {
       const timelineEntries = [
         user("user", 0),
-        assistant("note", 1),
         command("cmd-1", 2),
         command("cmd-2", 3),
         thought("thought", 4),
@@ -4688,7 +4720,7 @@ describe("timelineDetail", () => {
       expect(rows.map((row) => row.id)).toEqual(["user", `turn-fold:${runId}`, "final"]);
     });
 
-    it("folds a failed run's commentary while keeping its final result", () => {
+    it("preserves a failed run’s explanation and result", () => {
       const timelineEntries = [
         user("user", 0),
         assistant("note", 1),
@@ -4703,7 +4735,7 @@ describe("timelineDetail", () => {
         timelineDetail: "concise",
       });
       const ids = rows.map((row) => row.id);
-      expect(ids).not.toContain("note");
+      expect(ids).toContain("note");
       expect(ids).toContain("final");
       expect(ids).not.toContain("thought");
       expect(
@@ -4732,7 +4764,7 @@ describe("timelineDetail", () => {
       const ids = rows.map((row) => row.id);
       expect(ids).toContain("user");
       expect(ids).toContain("steer");
-      expect(ids).not.toContain("before-steer");
+      expect(ids).toContain("before-steer");
       // The kept commentary stays after the steer that prompted it.
       expect(ids.indexOf("after-steer")).toBeGreaterThan(ids.indexOf("steer"));
     });
@@ -4763,7 +4795,7 @@ describe("timelineDetail", () => {
       const ids = rows.map((row) => row.id);
       expect(ids).toContain("a1");
       expect(ids.indexOf("a1")).toBeLessThan(ids.indexOf("u2"));
-      expect(ids).not.toContain("a2-note");
+      expect(ids).toContain("a2-note");
       expect(ids.indexOf("a2-latest")).toBeGreaterThan(ids.indexOf("u2"));
     });
 

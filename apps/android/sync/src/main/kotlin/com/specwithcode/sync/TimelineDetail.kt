@@ -7,8 +7,8 @@ import com.specwithcode.sync.TranscriptRow.Kind
  * app's Show setting; the phone keeps its own choice. The rule is docs/transcript-detail.md.
  */
 enum class TimelineDetail(val rawValue: String, val label: String, val summary: String) {
-    /** Results only: your messages, each turn's reply and one fold per turn. */
-    Concise("concise", "Results only", "Hide thinking, tool runs and in-between messages; one line per turn, opened on tap"),
+    /** Results only: your messages, replies and adjacent groups of steps. */
+    Concise("concise", "Results only", "Group routine steps between messages. Tap for details."),
 
     /** Folded steps: finished turns fold; the running turn folds each run of steps. */
     Normal("normal", "Folded steps", "Fold finished turns and tool groups"),
@@ -72,9 +72,10 @@ object TranscriptFolding {
         running: Boolean,
         expandedFolds: Set<String>,
     ): List<TranscriptRow> {
-        if (active && detail == TimelineDetail.Normal) return foldStepRuns(segment, running, expandedFolds)
-        // Results only never shows thinking, opened or not.
-        val rows = if (detail == TimelineDetail.Concise) segment.filter { !it.isReasoning } else segment
+        if (active || detail == TimelineDetail.Concise) {
+            return foldStepRuns(segment, running, expandedFolds, detail == TimelineDetail.Concise, active)
+        }
+        val rows = segment
         val lastReply = rows.indexOfLast { (it.kind as? Kind.Assistant)?.markdown?.isNotEmpty() == true }
         val stepIds = HashSet<String>()
         val steps = rows.filterIndexed { index, row ->
@@ -102,13 +103,6 @@ object TranscriptFolding {
                 running = running,
             ),
         )
-        if (active) {
-            // A turn in progress in Results only: its latest reply, then its live work.
-            val kept = rows.filter { it.id !in stepIds }
-            val tools = steps.filter { !it.isAssistant }
-            if (tools.isEmpty()) return kept
-            return kept + foldRow + (if (expanded) tools else emptyList())
-        }
         if (expanded) return rows.toMutableList().apply { add(firstStep, foldRow) }
         val folded = rows.filter { it.id !in stepIds }.toMutableList()
         val at = rows.subList(0, firstStep).count { it.id !in stepIds }
@@ -123,16 +117,17 @@ object TranscriptFolding {
      * latest row: once the agent has moved on, it folds with the steps around it and the fold
      * counts it. The rule is docs/transcript-detail.md.
      */
-    private fun foldStepRuns(segment: List<TranscriptRow>, running: Boolean, expandedFolds: Set<String>): List<TranscriptRow> {
+    private fun foldStepRuns(segment: List<TranscriptRow>, running: Boolean, expandedFolds: Set<String>, concise: Boolean, active: Boolean): List<TranscriptRow> {
         val result = ArrayList<TranscriptRow>(segment.size)
         val run = mutableListOf<TranscriptRow>()
         fun flush(trailing: Boolean) {
             val first = run.firstOrNull() ?: return
             val live = running && trailing
-            if (run.size == 1 && !live) {
+            if (!concise && run.size == 1 && !live) {
                 result += first
             } else {
-                val id = liveFoldId(first)
+                val anchor = if (concise && result.singleOrNull()?.isUser == true) result.first() else first
+                val id = if (active) liveFoldId(anchor) else foldId(anchor)
                 val expanded = id in expandedFolds
                 result += TranscriptRow(
                     id,
@@ -149,8 +144,17 @@ object TranscriptFolding {
             run.clear()
         }
         for ((index, row) in segment.withIndex()) {
+            if (concise) {
+                val reply = row.kind as? Kind.Assistant
+                if (row.isReasoning || (reply != null && !reply.streaming && reply.markdown.isBlank())) continue
+                if (row.isConciseBoundary) {
+                    flush(trailing = false)
+                    result += row
+                    continue
+                }
+            }
             val latest = index == segment.lastIndex
-            if (row.isFoldableStep || (row.isFailedTool && !latest)) {
+            if (row.isFoldableStep || (!concise && row.isFailedTool && !latest)) {
                 run += row
             } else {
                 flush(trailing = false)
@@ -192,7 +196,15 @@ object TranscriptFolding {
     }
 
     private val TranscriptRow.isUser: Boolean get() = kind is Kind.User
-    private val TranscriptRow.isAssistant: Boolean get() = kind is Kind.Assistant
+    private val visibleTools = setOf("studio_thread_send", "studio_thread_launch", "studio_thread_create", "delegate_task", "request_user_input", "apply_patch")
+
+    private val TranscriptRow.isConciseBoundary: Boolean
+        get() = when (val step = kind) {
+            is Kind.Subagent -> true
+            is Kind.Tool -> step.symbol == "pencil" ||
+                (step.symbol == "wrench.and.screwdriver" && step.detail?.removePrefix(ToolPresentation.TOOL_LINE_PREFIX) in visibleTools)
+            else -> false
+        }
     private val TranscriptRow.isReasoning: Boolean get() = kind is Kind.Reasoning
 
     /** Thinking, a tool call, a command or a finished agent that did not fail. */

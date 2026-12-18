@@ -2,7 +2,15 @@
 import { act } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 // The fixtures install their module stand-ins first, so they load before anything they replace.
-import { state, container, render, prompt, shell } from "./ProjectWorkspace.test-fixtures";
+import {
+  state,
+  container,
+  render,
+  prompt,
+  shell,
+  root,
+  recreateRoot,
+} from "./ProjectWorkspace.test-fixtures";
 import { setConversationFindState } from "../find/conversationFindStore";
 import { COORDINATOR_MESSAGE_WINDOW } from "./CoordinatorConversation";
 
@@ -295,7 +303,88 @@ describe("coordinator reply sources", () => {
     await render();
     expect(sourceRows()).toHaveLength(1);
     expect(sourceRows()[0]!.closest("article")?.getAttribute("data-follow-anchor")).toBe(
-      "split-reply-3",
+      "split-reply-1",
     );
   });
+});
+
+it("groups six routine runs, preserves the finding and keeps live and restored rows in order", async () => {
+  state.timelineDetail = "concise";
+  const messages = Array.from({ length: 9 }, (_, index) => ({
+    id: "reply-" + index,
+    runId: "run-" + index,
+    role: "assistant",
+    createdBy: "agent",
+    text: index === 6 ? "Coordinator found a missing receipt." : "",
+    attachments: [],
+    streaming: false,
+  }));
+  state.messages = messages.slice(0, 4);
+  state.turnItems = messages.slice(0, 8).map((m, ordinal) => ({
+    id: "step-" + ordinal,
+    runId: m.runId,
+    ordinal,
+    type: "command_execution",
+    status: "completed",
+  }));
+  await render();
+  const groups = () =>
+    Array.from(
+      container.querySelectorAll<HTMLDetailsElement>(
+        "details.sws-run-activity:not([data-run-activity])",
+      ),
+    );
+  expect(groups()).toHaveLength(1);
+  groups()[0]!.open = true;
+  state.messages = messages;
+  await render();
+  expect(groups()[0]!.open).toBe(true);
+  expect(groups()[0]!.querySelectorAll("[data-run-activity]")).toHaveLength(6);
+  expect(groups()[0]!.querySelector("summary")?.textContent).toContain("6 runs");
+  expect(groups()).toHaveLength(2);
+  expect(container.textContent).toContain("Coordinator found a missing receipt.");
+  expect(container.querySelector("[data-metadata-only-activity]")).toBeNull();
+  await act(async () => root.unmount());
+  recreateRoot();
+  state.messages = structuredClone(messages);
+  await render();
+  expect(groups()).toHaveLength(2);
+  expect(groups()[0]!.open).toBe(false);
+  expect(groups()[0]!.nextElementSibling?.textContent).toContain("missing receipt");
+  state.timelineDetail = "verbose";
+  await render();
+  expect(container.querySelectorAll("[data-metadata-only-activity]")).toHaveLength(8);
+});
+
+it("does not replay activity after an attachment-only reply", async () => {
+  state.timelineDetail = "concise";
+  const reply = {
+    runId: "files",
+    role: "assistant",
+    createdBy: "agent",
+    text: "",
+    streaming: false,
+  };
+  state.messages = [
+    {
+      ...reply,
+      id: "result",
+      attachments: [
+        {
+          type: "file",
+          id: "file",
+          name: "result.pdf",
+          mimeType: "application/pdf",
+          sizeBytes: 12,
+        },
+      ],
+    },
+    { ...reply, id: "tail", attachments: [] },
+  ];
+  state.turnItems = [
+    { runId: "files", ordinal: 0, type: "command_execution", status: "completed" },
+  ];
+  await render();
+  expect(container.querySelector('[data-follow-anchor="result"]')).not.toBeNull();
+  expect(container.querySelector("details.sws-run-activity")).toBeNull();
 });
