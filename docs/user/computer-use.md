@@ -329,9 +329,10 @@ Persi Jarvis finds an app or a folder by its name on this Mac, with no model, an
 Persi Jarvis matches these direct requests on this Mac. You can also name the app in front, as in “Maximize VS Code”. To resize another app, it opens that app first. Persi Jarvis never clicks a window's buttons or double clicks a title bar to do this. It reads the size back before it reports done, and a window that cannot change size gets a plain answer. A split checks both windows before moving either, then checks both sizes. If you interrupt a move or an app needs more space, the layout may be partly changed. Check the windows before asking again. Persi Jarvis never acts in Persi itself.
 With Persi in front, a request brings the app you used last forward and works
 there, and the pill names that app before a step runs. “Make this window
-bigger” and the other window requests are the exception: you were looking at
-Persi, so nothing is resized. Persi Jarvis names the app that is now in front,
-and asking again changes its window.
+bigger”, “put it back” and the other requests about “this window” are the
+exception: you were looking at Persi, so nothing is resized. Persi Jarvis names
+the app that is now in front, and asking again changes its window. A request
+that names the app, such as “Maximize Calendar”, changes it at once.
 
 ### Advanced options
 
