@@ -490,10 +490,10 @@ class ApplyRecoveryTests(updater_base.ApplyRecovery):
    if self.restarted:raise subprocess.TimeoutExpired(['/bin/ps'],30)
    return copy.deepcopy(self.before)
   self.snapshot_since=slow_reading;self.snapshot=snapshot
-  with self.assertRaisesRegex(AssertionError,'did not become ready within 300 s'):self.execute()
+  with self.assertRaisesRegex(AssertionError,'verification snapshot failed: TimeoutExpired'):self.execute()
   self.assertLessEqual(len(calls),6,calls);self.assertLessEqual(clock[0]-1000,300+61)
   result=json.loads(self.output.read_text())
-  self.assertIn('within 300 s',result['error']);self.assertEqual(result['readinessDeadlineSeconds'],300)
+  self.assertEqual(result['verificationSnapshotAttempts'],len(calls));self.assertEqual(result['readinessDeadlineSeconds'],300)
   # Worst case after the wait ends: one reading in flight, the failure snapshot and rollback
   # checks, then bootout, the stop wait and bootstrap, all inside the agent's 900 s.
   self.assertLess(update.READY_BY_SECONDS_FROM_START+61+60+60+60+30+60,900)
@@ -511,7 +511,7 @@ class ApplyRecoveryTests(updater_base.ApplyRecovery):
    return copy.deepcopy(self.before)
   self.snapshot_since=slow_reading;self.snapshot=snapshot
   # The install gate's settle wait before the restart is time spent too.
-  with self.assertRaisesRegex(AssertionError,'did not become ready within %d s'%(80-update.INSTALL_GATE_SETTLE_SECONDS)):self.execute()
+  with self.assertRaisesRegex(AssertionError,'verification snapshot failed: TimeoutExpired'):self.execute()
   self.assertLessEqual(clock[0]-1000,update.READY_BY_SECONDS_FROM_START+30)
   self.assertEqual(json.loads(self.output.read_text())['readyBySecondsFromStart'],update.READY_BY_SECONDS_FROM_START)
  def test_preparation_too_slow_to_leave_time_for_the_restart_changes_nothing(self):
@@ -678,7 +678,7 @@ class ApplyRecoveryTests(updater_base.ApplyRecovery):
    return copy.deepcopy(self.before)
   self.snapshot_since=always_slow_after_restart;self.snapshot=snapshot
   # The original failure is raised, not a timeout escaping the rollback.
-  with self.assertRaisesRegex(AssertionError,'did not become ready'):self.execute()
+  with self.assertRaisesRegex(AssertionError,'verification snapshot failed'):self.execute()
   result=json.loads(self.output.read_text())
   self.assertEqual(result['rollback'],'held-for-safe-review');self.assertEqual(self.launchd,RESTART)
   self.assertEqual(json.loads((self.own/'installation.json').read_text())['archiveSha256'],self.sha)
@@ -706,7 +706,7 @@ class ApplyRecoveryTests(updater_base.ApplyRecovery):
   self.assertFalse((self.own/'updates'/update.INSTALL_GATE_FILE).exists())
  def test_without_the_install_gate_the_same_service_never_becomes_ready_nor_rolls_back(self):
   self.gated_service=True
-  with patch.object(update,'write_install_gate'),self.assertRaisesRegex(AssertionError,'did not become ready'):self.execute()
+  with patch.object(update,'write_install_gate'),self.assertRaisesRegex(AssertionError,'verification snapshot failed'):self.execute()
   result=json.loads(self.output.read_text())
   self.assertEqual(result['result'],'update-failed');self.assertIn('rollbackError',result)
   self.assertFalse(any(self.gate_readings))

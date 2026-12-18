@@ -3,6 +3,7 @@
  * counts the runs each machine actually started, on its own scheduler and its
  * own database.
  */
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import type { ScheduledTask } from "@specweave-studio/contracts";
 import * as Effect from "effect/Effect";
@@ -26,6 +27,8 @@ import {
   STANDBY,
   shownOn,
 } from "./ScheduledTaskRunner.testkit.ts";
+import { ServiceUpdateHold } from "../serviceUpdate/ServiceUpdateHold.ts";
+import { awaitGateOpen, makeGatedHold } from "../serviceUpdate/UpdateInstallGate.testkit.ts";
 import { RUNNER_CAPABILITIES } from "./ScheduledTaskRunnerWire.ts";
 import { RESTING_ROUTINE_NOTE } from "./ScheduledTaskCoordinatorGate.ts";
 import { routineCopyOf } from "./ScheduledTaskCopies.ts";
@@ -66,6 +69,61 @@ const move = (from: Machine, to: Machine, task: ScheduledTask) =>
     copy: copyOf(task),
     boundThreadId: null,
   });
+
+it.effect("a peer can inspect a runner but cannot change it during update verification", () =>
+  Effect.gen(function* () {
+    yield* start;
+    const gated = yield* makeGatedHold();
+    const { machines } = yield* fleet(["alpha", "beta"]).pipe(
+      Effect.provideService(ServiceUpdateHold, gated.hold),
+    );
+    const [alpha, beta] = machines as [Machine, Machine];
+    yield* beta.seed();
+    const receive = beta.transfer!.receive;
+    const caller = callerFrom(alpha);
+    const change = {
+      op: "runner-disarm",
+      sourceProjectId: alpha.projectId,
+      routineIds: [ROUTINE],
+    } as const;
+    yield* receive(caller, { op: "status" });
+    assert.equal((yield* Effect.flip(receive(caller, change))).status, 503);
+    assert.isNull(yield* beta.record);
+    yield* gated.clear;
+    assert.isTrue(yield* awaitGateOpen(gated.hold));
+    yield* receive(caller, change);
+    assert.equal((yield* beta.record)?.state, "disarmed");
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect("reconciling the same runner leaves the verification baseline intact", () =>
+  Effect.gen(function* () {
+    yield* start;
+    const { machines } = yield* fleet(["alpha"]);
+    const [alpha] = machines as [Machine];
+    yield* alpha.seed();
+    const record = {
+      taskId: ROUTINE,
+      state: "settled" as const,
+      runnerEnvironmentId: alpha.environmentId,
+      runnerLabel: null,
+      revision: 1,
+      acked: [],
+      operationId: null,
+      operation: null,
+      definitionHash: "definition",
+    };
+    const snapshot = alpha.sql`SELECT updated_at FROM scheduled_task_runners`;
+    yield* alpha.runner.records.write(record);
+    const before = yield* snapshot;
+    assert.lengthOf(before, 1);
+    yield* TestClock.adjust("1 second");
+    yield* alpha.runner.records.write(record);
+    assert.deepEqual(yield* snapshot, before);
+    yield* alpha.runner.records.write({ ...record, runnerLabel: "Alpha" });
+    assert.notDeepEqual(yield* snapshot, before);
+  }),
+);
 
 it.effect("two machines that both coordinate fire a due slot exactly once", () =>
   Effect.gen(function* () {
