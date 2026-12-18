@@ -5,6 +5,7 @@ import type { ShareMeasure } from "@specweave-studio/shared/usageMachineShare";
 import { ProviderInstanceIcon } from "../../chat/ProviderInstanceIcon";
 import { Skeleton } from "../../ui/skeleton";
 import { type ShareIdentityOf, ShareSwatch, formatMeasure } from "./UsageMachinesCharts";
+import { noUseWords, unpricedNote, unpricedOnly } from "./machineUseWords";
 import type {
   AccountGrid,
   GridAccount,
@@ -153,15 +154,27 @@ function UseCell({
   }
   const value = valueOf(cell.usage, measure);
   const other = cell.otherUsage === null ? 0 : valueOf(cell.otherUsage, measure);
-  const unpriced = measure === "cost" ? cell.usage.unpricedRequests : 0;
+  const note = measure === "cost" ? unpricedNote(cell.usage.unpricedRequests) : null;
+  // Use with no price has an API-equivalent cost of 0; it is still use.
+  const noPrice = unpricedOnly(measure, cell.usage);
   return (
     <div
       className="flex min-w-0 flex-col gap-1"
-      data-use={value > 0 ? "some" : "none"}
+      data-use={value > 0 || noPrice ? "some" : "none"}
       data-use-tokens={cell.usage.tokens}
     >
-      <span className={value > 0 ? "text-foreground tabular-nums" : "text-muted-foreground"}>
-        {value > 0 ? formatMeasure(value, measure) : "No use in this period"}
+      <span
+        className={
+          value > 0
+            ? "text-foreground tabular-nums"
+            : "text-muted-foreground [overflow-wrap:anywhere]"
+        }
+      >
+        {value > 0
+          ? formatMeasure(value, measure)
+          : noPrice
+            ? `${formatMeasure(cell.usage.tokens, "tokens")} tokens, no price known`
+            : noUseWords(state, false)}
       </span>
       <span aria-hidden className="usage-accounts-track" data-empty={value > 0 ? undefined : ""}>
         <span
@@ -175,12 +188,7 @@ function UseCell({
           + {formatMeasure(other, measure)} on other accounts of this provider here
         </span>
       ) : null}
-      {unpriced > 0 ? (
-        <span className="text-muted-foreground">
-          {unpriced} {unpriced === 1 ? "request has" : "requests have"} no price, so the cost shown
-          is too low
-        </span>
-      ) : null}
+      {note && !noPrice ? <span className="text-muted-foreground">{note}</span> : null}
     </div>
   );
 }

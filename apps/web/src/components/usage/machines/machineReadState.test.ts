@@ -21,6 +21,8 @@ describe("machineReadState", () => {
       [input({ state: "live", report }), { connected: true, reading: false }, "reporting", true],
       [input({ state: "live", report }), { connected: true, reading: true }, "updating", true],
       [input({ note: "reading" }), { connected: true, reading: true }, "reading", false],
+      // The frame before a range's first read starts is a read, not a machine needing an update.
+      [input({ note: "reading" }), { connected: true, reading: false }, "reading", false],
       [input({ note: "could not report" }), { connected: true, reading: false }, "failed", false],
       [input({ state: "cached", report }), { connected: true, reading: false }, "failed", true],
       [

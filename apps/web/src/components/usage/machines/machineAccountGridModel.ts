@@ -148,7 +148,10 @@ function entryOfProvider(provider: ServerProvider): GridEntry {
       plan: auth.label ?? null,
       signIn,
       instance: maskedAccountText(instanceName),
-      perToken: isOpenModelGroup(group) || isPerTokenProvider({ ...provider, auth }),
+      // An open model on its own key bills per token; a local runtime (Ollama, LM Studio) does not.
+      perToken:
+        (isOpenModelGroup(group) && auth.type !== "local") ||
+        isPerTokenProvider({ ...provider, auth }),
     },
     // Keyed by the sign-in shown, so a machine's last known account still finds its use.
     accountKey:

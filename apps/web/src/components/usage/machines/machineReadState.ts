@@ -61,7 +61,16 @@ export function machineReadState(
       pending: false,
     };
   }
-  if (options.reading) return { kind: "reading", words: "Reading…", hasReport, pending: true };
+  // Asked and not yet answered. Before the first read of a range starts, the input already
+  // says so ("reading"): that frame is a read, not a machine that cannot report.
+  if (options.reading || input.note === "reading") {
+    return {
+      kind: "reading",
+      words: hasReport ? `Reading…, showing its ${lastReport(input)}` : "Reading…",
+      hasReport,
+      pending: true,
+    };
+  }
   if (input.state === "cached" || input.note === "could not report") {
     return {
       kind: "failed",

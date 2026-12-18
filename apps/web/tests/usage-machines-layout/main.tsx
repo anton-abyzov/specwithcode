@@ -2,7 +2,8 @@
 // wires it. Query: ?scene=<scene>&theme=light|dark, scene one of loaded, pending (a first
 // visit), warm-pending (reading, with only an out-of-reach machine's kept report), partial,
 // refreshing, settling, failed (first visit), failed-warm (every read failed, kept reports
-// stand in) and needs-update (Studio Mac cannot report; others answer).
+// stand in), retry-warm (Try again after that: reading again over the kept reports) and
+// needs-update (Studio Mac cannot report; others answer).
 // settling answers one machine every 400 ms, the way a slow read lands.
 import type { UsageMachineReport } from "@specweave-studio/contracts";
 import { usageAccountKey } from "@specweave-studio/shared/usageAccountKey";
@@ -29,7 +30,7 @@ function answerOf(index: number, settled: number): Answer {
   const machine = MACHINES[index]!;
   if (!machine.connected) return null;
   if (scene === "pending" || scene === "warm-pending") return null;
-  if (scene === "failed-warm") return "failed";
+  if (scene === "failed-warm" || scene === "retry-warm") return "failed";
   if (scene === "needs-update" && index === 0) return null;
   if (scene === "settling") return index < settled ? reportOf(machine, index) : null;
   if (scene === "failed") return "failed";
@@ -83,7 +84,7 @@ function Harness() {
   const readingOf = (index: number): boolean => {
     const machine = MACHINES[index]!;
     if (!machine.connected) return false;
-    if (scene === "pending" || scene === "warm-pending" || scene === "refreshing") return true;
+    if (["pending", "warm-pending", "refreshing", "retry-warm"].includes(scene)) return true;
     if (scene === "settling") return index >= settled;
     if (scene === "partial") return index > 3;
     return false;
@@ -103,7 +104,7 @@ function Harness() {
           answer: answerOf(index, settled),
           // pending and failed are a first visit: nothing was kept from before.
           kept:
-            scene === "failed-warm"
+            scene === "failed-warm" || scene === "retry-warm"
               ? KEPT_REPORT
               : machine.connected || scene === "pending" || scene === "failed"
                 ? null

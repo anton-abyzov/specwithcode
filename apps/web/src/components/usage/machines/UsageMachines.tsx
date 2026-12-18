@@ -37,6 +37,13 @@ import {
   buildSubscriptionViews,
 } from "./machineShareView";
 import { MachineAccounts } from "./MachineAccounts";
+import {
+  noUseWords,
+  unpricedNote,
+  unpricedOnly,
+  useFromLastReport,
+  useUnknown,
+} from "./machineUseWords";
 import { UsageMachinesSkeleton } from "./UsageMachinesSkeleton";
 import type { AccountGrid } from "./machineAccountGridModel";
 import type { MachineReadState } from "./machineReadState";
@@ -122,10 +129,11 @@ function machineDetail(
   if (native > 0) parts.push(`outside the app ${formatMeasure(native, measure)}`);
   if (unsplit > 0) parts.push(`not split ${formatMeasure(unsplit, measure)}`);
   if (parts.length === 0) {
-    // Nothing recorded means no use only when the machine reported; otherwise say why it is unknown.
-    if (state && (!state.hasReport || state.kind === "reading"))
-      return `Use not known: ${state.words.toLowerCase()}`;
-    return machine.holds ? "Signed in, no use in this period" : "No use";
+    // Nothing recorded means no use only when a report stands for the machine.
+    if (state && useUnknown(state)) return `Use not known: ${state.words.toLowerCase()}`;
+    if (unpricedOnly(measure, machine.total))
+      return `${formatMeasure(machine.total.tokens, "tokens")} tokens with no price`;
+    return noUseWords(state, machine.holds);
   }
   return parts.join(" · ");
 }
@@ -196,8 +204,8 @@ function SubscriptionCard({
               }`
             : ""}
           {unpriced ? " · no price is known for this provider, so it is shown in tokens" : ""}
-          {measure === "cost" && view.subscription.total.unpricedRequests > 0
-            ? ` · ${view.subscription.total.unpricedRequests} requests have no price, so the cost shown is too low`
+          {measure === "cost" && unpricedNote(view.subscription.total.unpricedRequests)
+            ? ` · ${unpricedNote(view.subscription.total.unpricedRequests)}`
             : ""}
           {view.resetDayWhole
             ? ` · ${formatDayShort(view.period.sinceDay)} is counted as a whole day for a machine with no hourly record of it`
@@ -220,6 +228,8 @@ function SubscriptionCard({
         {view.subscription.machines.map((machine) => {
           const identity = identityOf(machine.machineId);
           const silent = view.subscription.silentHolders.includes(identity.name);
+          // A machine with no report has no amount or share to show, only why.
+          const unknown = useUnknown(states.get(machine.machineId));
           return (
             <li key={machine.machineId} className="usage-share-machine">
               <span className="translate-y-px">
@@ -229,11 +239,15 @@ function SubscriptionCard({
                 {identity.name}
               </span>
               <span className="usage-share-machine-value tabular-nums">
-                <span className="text-foreground">
-                  {formatMeasure(measureOf(machine.total, measure), measure)}
+                <span className={unknown ? "text-muted-foreground" : "text-foreground"}>
+                  {unknown
+                    ? "Not known"
+                    : unpricedOnly(measure, machine.total)
+                      ? "No price"
+                      : formatMeasure(measureOf(machine.total, measure), measure)}
                 </span>
                 <span className="min-w-9 text-right text-muted-foreground">
-                  {formatPercent(shareOf(machine), 0)}
+                  {unknown ? "" : formatPercent(shareOf(machine), 0)}
                 </span>
               </span>
               <span className="usage-share-machine-detail text-muted-foreground">
@@ -345,10 +359,12 @@ const TABLE_UNIT: Record<ShareMeasure, string> = {
 function ShareTable({
   views,
   identityOf,
+  states,
   measure: pageMeasure,
 }: {
   readonly views: readonly SubscriptionView[];
   readonly identityOf: ShareIdentityOf;
+  readonly states: ReadonlyMap<string, MachineReadState>;
   readonly measure: ShareMeasure;
 }) {
   const unsplit = views.some((view) =>
@@ -386,38 +402,51 @@ function ShareTable({
               </TableCell>
             </TableRow>
           );
-          const rows = view.subscription.machines.map((machine) => (
-            <TableRow key={`${view.accountKey}:${machine.machineId}`}>
-              <TableCell className="whitespace-normal">
-                <span className="flex min-w-36 items-center gap-1.5">
-                  <ShareSwatch kind="app" machineId={machine.machineId} identityOf={identityOf} />
-                  {identityOf(machine.machineId).name}
-                </span>
-              </TableCell>
-              <TableCell className="text-right tabular-nums">
-                {cell(measureOf(machine.app, measure))}
-              </TableCell>
-              <TableCell className="text-right tabular-nums">
-                {cell(measureOf(machine.native, measure))}
-              </TableCell>
-              {unsplit ? (
-                <TableCell className="text-right tabular-nums">
-                  {cell(measureOf(machine.unsplit, measure))}
+          const rows = view.subscription.machines.map((machine) => {
+            const state = states.get(machine.machineId);
+            const unknown = useUnknown(state);
+            return (
+              <TableRow
+                key={`${view.accountKey}:${machine.machineId}`}
+                data-use-known={unknown ? "no" : "yes"}
+              >
+                <TableCell className="whitespace-normal">
+                  <span className="flex min-w-36 items-center gap-1.5">
+                    <ShareSwatch kind="app" machineId={machine.machineId} identityOf={identityOf} />
+                    {identityOf(machine.machineId).name}
+                  </span>
                 </TableCell>
-              ) : null}
-              <TableCell className="text-right tabular-nums">
-                {formatMeasure(measureOf(machine.total, measure), measure)}
-              </TableCell>
-              <TableCell className="text-right tabular-nums">
-                {formatPercent(
-                  view.segments
-                    .filter((segment) => segment.machineId === machine.machineId)
-                    .reduce((sum, segment) => sum + segment.share, 0),
-                  0,
-                )}
-              </TableCell>
-            </TableRow>
-          ));
+                <TableCell className="text-right tabular-nums">
+                  {cell(measureOf(machine.app, measure))}
+                </TableCell>
+                <TableCell className="text-right tabular-nums">
+                  {cell(measureOf(machine.native, measure))}
+                </TableCell>
+                {unsplit ? (
+                  <TableCell className="text-right tabular-nums">
+                    {cell(measureOf(machine.unsplit, measure))}
+                  </TableCell>
+                ) : null}
+                <TableCell className="text-right tabular-nums">
+                  {unknown
+                    ? `Not known: ${state?.words.toLowerCase() ?? ""}`
+                    : unpricedOnly(measure, machine.total)
+                      ? "No price"
+                      : formatMeasure(measureOf(machine.total, measure), measure)}
+                </TableCell>
+                <TableCell className="text-right tabular-nums">
+                  {unknown
+                    ? ""
+                    : formatPercent(
+                        view.segments
+                          .filter((segment) => segment.machineId === machine.machineId)
+                          .reduce((sum, segment) => sum + segment.share, 0),
+                        0,
+                      )}
+                </TableCell>
+              </TableRow>
+            );
+          });
           const estimate = outside ? (
             <TableRow key={`${view.accountKey}:outside`}>
               <TableCell className="whitespace-normal">
@@ -587,11 +616,11 @@ export function UsageMachines({
   // nobody can see yet: it is not listed as idle.
   const waitingKeys = new Set(
     inputs
-      .filter(
-        (input) =>
-          !machineStates.get(input.machineId)?.hasReport ||
-          machineStates.get(input.machineId)?.pending,
-      )
+      .filter((input) => {
+        const state = machineStates.get(input.machineId);
+        // No report, a read still under way, or only an old report: "no use" cannot be said.
+        return !state?.hasReport || state.pending || useFromLastReport(state);
+      })
       .flatMap((input) => input.heldAccountKeys),
   );
   const kept = views.filter((view) =>
@@ -686,10 +715,9 @@ export function UsageMachines({
       {someFailed ? (
         <div
           className="-mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground"
-          role="status"
           data-machines-some-failed
         >
-          <span>
+          <span role="status">
             Could not read{" "}
             {failedMachines.length <= 3
               ? failedMachines.map((input) => identityOf(input.machineId).name).join(", ")
@@ -737,12 +765,19 @@ export function UsageMachines({
                   ? "No machine to ask."
                   : pendingMachines.length > 0
                     ? "No use reported yet. Some machines are still reading."
-                    : states.some((state) => !state.hasReport)
-                      ? "No use in the reports that arrived. Machines without a report are listed above."
-                      : "No subscription use recorded on these machines in this period."}
+                    : !states.some((state) => state.hasReport)
+                      ? "No machine sent a report for this period. Each one's state is listed above."
+                      : states.some((state) => !state.hasReport || useFromLastReport(state))
+                        ? "No use in the reports shown. Some machines have no report or only an old one, listed above."
+                        : "No subscription use recorded on these machines in this period."}
               </p>
             ) : layout === "table" ? (
-              <ShareTable views={used} identityOf={identityOf} measure={measure} />
+              <ShareTable
+                views={used}
+                identityOf={identityOf}
+                states={machineStates}
+                measure={measure}
+              />
             ) : (
               used.map((view) => (
                 <SubscriptionCard

@@ -1,7 +1,7 @@
 // Headless checks of Usage > Machines on invented data (increment 1938). Run after building:
 //   node node_modules/vite-plus/bin/vp build --config apps/web/tests/usage-machines-layout/vite.config.ts
 //   node apps/web/tests/usage-machines-layout/verify.mjs /absolute/owned/report-dir
-// Checks six scenes (loaded, first load, partial, refreshing, settling one machine at a time,
+// Checks ten scenes (loaded, first visit, warm first visit, partial, refreshing, settling one machine at a time,
 // every machine failed) at three widths and
 // two text sizes: nothing is cut off, split mid-word, wider than the page or drawn over
 // other text; loading never reads as "no use"; identities stay distinct; cost says it is an
@@ -120,6 +120,7 @@ const SCENES = [
   "settling",
   "failed",
   "failed-warm",
+  "retry-warm",
   "needs-update",
 ];
 const problems = [];
@@ -128,7 +129,11 @@ for (const scene of SCENES) {
   for (const theme of ["light", "dark"]) {
     for (const width of [360, 768, 1280]) {
       for (const size of [100, 200]) {
-        if (theme === "dark" && (width !== 1280 || size !== 100)) continue;
+        if (
+          theme === "dark" &&
+          !((width === 1280 && size === 100) || (width === 360 && size === 200))
+        )
+          continue;
         const page = await browser.newPage({
           viewport: { width, height: 900 },
           deviceScaleFactor: 2,
@@ -173,7 +178,7 @@ for (const scene of SCENES) {
         // Loading and failure never read as no use.
         // A machine that already answered may say "No use"; one still reading may not. The
         // refresh and settled scenes have answers on every row that says it.
-        if (["pending", "warm-pending", "partial", "failed"].includes(scene)) {
+        if (["pending", "warm-pending", "partial", "failed", "retry-warm"].includes(scene)) {
           if (has(/no use in this period/i))
             problems.push(`${tag}: says "No use in this period" before every machine answered`);
           if (has(/No subscription use recorded/))
@@ -216,12 +221,27 @@ for (const scene of SCENES) {
                 `${tag}: ${id} rows sum to ${sums.shown[id] ?? 0} tokens, report holds ${held}`,
               );
         }
-        if (scene === "partial") {
-          const busy = await page.locator("[aria-busy='true'], [role='status']").count();
-          if (busy === 0) problems.push(`${tag}: nothing tells assistive tech the view is loading`);
+        if (scene === "partial" || scene === "retry-warm") {
+          // The status line is always mounted; it must say something while machines read.
+          const status = (await page.locator("[role='status']").allInnerTexts()).join(" ").trim();
+          if (!status) problems.push(`${tag}: nothing tells assistive tech the view is loading`);
           if (/\bno report\b/i.test(text))
             problems.push(`${tag}: a machine still reading says "no report"`);
         }
+        if (scene === "retry-warm" && !has(/Reading…, showing its last report/))
+          problems.push(`${tag}: a machine reading again over its kept report does not say so`);
+        // A machine with no report shows no amount and no share, in the cards.
+        const unknownRows = await page.evaluate(() =>
+          [...document.querySelectorAll(".usage-share-machine")]
+            .map((row) => row.innerText)
+            .filter((line) => /Use not known/.test(line) && /\$|%/.test(line)),
+        );
+        for (const line of unknownRows)
+          problems.push(
+            `${tag}: a machine with no report shows an amount: ${line.replace(/\s+/g, " ")}`,
+          );
+        if (has(/No use in this period[\s\S]{0,80}no price/i))
+          problems.push(`${tag}: use with no price is called no use`);
         if (scene === "failed-warm") {
           if ((await page.locator("[data-machines-some-failed]").count()) === 0)
             problems.push(`${tag}: reads that failed behind kept reports are not named`);
@@ -271,7 +291,7 @@ for (const scene of SCENES) {
           ])
             if (!text.includes(expected)) problems.push(`${tag}: "${expected}" is not shown whole`);
         }
-        if (scene === "loaded") {
+        if (["loaded", "partial", "refreshing", "needs-update"].includes(scene)) {
           // The table view: grouped by subscription, each group naming its unit.
           await page
             .getByRole("radio", { name: "Table" })
@@ -286,6 +306,17 @@ for (const scene of SCENES) {
           for (const group of groups)
             if (!/API-equivalent cost|tokens|requests/.test(group))
               problems.push(`${tag} table: "${group.trim()}" names no unit`);
+          // A machine with no report shows why, never $0.00 or 0%.
+          for (const row of await page.locator("[data-use-known='no']").allInnerTexts())
+            if (/\$|%/.test(row) || !/Not known/.test(row))
+              problems.push(
+                `${tag} table: a machine with no report reads "${row.replace(/\s+/g, " ")}"`,
+              );
+          if (
+            scene === "needs-update" &&
+            (await page.locator("[data-use-known='no']").count()) === 0
+          )
+            problems.push(`${tag} table: the machine that cannot report is not marked unknown`);
           await page.screenshot({
             path: NodePath.join(output, `${scene}-table-${theme}-${width}-${size}.png`),
             fullPage: true,

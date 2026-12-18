@@ -131,6 +131,8 @@ export function UsageMachinesSection({
     const ids = askKey === "" ? [] : (askKey.split("\n") as EnvironmentId[]);
     const key = `${range.sinceDay}|${range.untilDay}`;
     const mine = (round.current += 1);
+    // Reads still in flight after unmount neither land nor overwrite a newer saved report.
+    let live = true;
     // A refresh of the same range keeps what is shown until each machine answers again.
     setRead((previous) => startReadRound(previous, { rangeKey: key, round: mine, ids }));
     for (const environmentId of ids) {
@@ -154,7 +156,7 @@ export function UsageMachinesSection({
         )
         .catch((): Answer => ({ kind: "failed" }))
         .then((answer) => {
-          if (round.current !== mine) return;
+          if (!live || round.current !== mine) return;
           // A failed refresh falls back to the kept report, named as such.
           setRead((previous) =>
             settleReadRound(previous, { round: mine, machineId: environmentId, answer }),
@@ -164,6 +166,9 @@ export function UsageMachinesSection({
           }
         });
     }
+    return () => {
+      live = false;
+    };
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- refreshKey and retryKey re-read.
   }, [askKey, range.sinceDay, range.untilDay, readReport, refreshKey, retryKey]);
 

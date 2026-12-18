@@ -241,6 +241,43 @@ describe("buildAccountGrid", () => {
     expect(cell.usage).toEqual({ costUsd: 0.5, tokens: 50, requests: 3, unpricedRequests: 1 });
   });
 
+  it("does not call a local open-model runtime billed per token", () => {
+    const grid = buildAccountGrid({
+      machines: [
+        {
+          machineId: "desk",
+          name: "desk",
+          online: true,
+          providers: [
+            provider({
+              instanceId: "claudeAgent_ollama",
+              displayName: "Ollama",
+              openModelPreset: "ollama",
+              auth: { status: "authenticated", type: "local", label: "Local" },
+            } as never),
+          ],
+          report: {
+            cells: [
+              {
+                day: range.sinceDay,
+                accountKey: "ollama:instance:claudeAgent_ollama",
+                model: "qwen3",
+                origin: "app",
+                tokens: 50,
+                costUsd: 0,
+                requests: 3,
+                unpricedRequests: 3,
+                sessions: 1,
+              },
+            ],
+          } as never,
+        },
+      ],
+      ...range,
+    });
+    expect(grid.rows[0]!.cells[0]!.accounts[0]!.perToken).toBe(false);
+  });
+
   it("leaves out a provider no machine is signed in to or used", () => {
     const grid = buildAccountGrid({
       machines: [
