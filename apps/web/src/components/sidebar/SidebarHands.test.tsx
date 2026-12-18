@@ -3,6 +3,7 @@ import { create, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 
 import { deferredPromise } from "../../../test/deferredPromise";
+import { takeHandsResume } from "../settings/liveAgentBridge";
 import { SidebarHands } from "./SidebarHands";
 
 const { navigate, notify } = vi.hoisted(() => ({ navigate: vi.fn(), notify: vi.fn() }));
@@ -52,7 +53,7 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-async function mount(storage?: Map<string, string>) {
+async function mount(storage?: Map<string, string>, shared = false) {
   const bridge = {
     getConfig: vi.fn(),
     status: vi.fn(),
@@ -60,6 +61,8 @@ async function mount(storage?: Map<string, string>) {
     saveConfig: vi.fn(),
     permissionAction: vi.fn(),
     start: vi.fn(),
+    // The desktop's shared activation; without it the button falls back to `start`.
+    ...(shared ? { activate: vi.fn() } : {}),
   };
   vi.stubGlobal("window", {
     dispatchEvent: vi.fn(),
@@ -217,4 +220,59 @@ it("opens setup for missing macOS access instead of a dead-end notice", async ()
     expect.objectContaining({ type: "persi-hands-welcome" }),
   );
   expect(notify).not.toHaveBeenCalled();
+});
+
+it("starts through the shortcut's activation and opens no window once set up", async () => {
+  const bridge = await mount(undefined, true);
+  const activate = bridge.activate!;
+  activate.mockResolvedValueOnce({ ok: true, value: { state: "started" } });
+  await click();
+  // Clicked again while it runs: the same session comes forward.
+  activate.mockResolvedValueOnce({ ok: true, value: { state: "focused" } });
+  await click();
+  expect(activate).toHaveBeenCalledTimes(2);
+  expect(activate.mock.calls).toEqual([[], []]);
+  expect(bridge.start).not.toHaveBeenCalled();
+  expect(window.dispatchEvent).not.toHaveBeenCalledWith(
+    expect.objectContaining({ type: "persi-hands-welcome" }),
+  );
+  expect(notify).not.toHaveBeenCalled();
+});
+
+it.each(["consent_required", "not_configured"])(
+  "opens setup on the needed step, not on Welcome, each time a %s start is refused",
+  async (error) => {
+    const bridge = await mount(undefined, true);
+    bridge.activate!.mockResolvedValue({ ok: false, error });
+    for (const _ of [1, 2]) {
+      await click();
+      expect(window.dispatchEvent).toHaveBeenLastCalledWith(
+        expect.objectContaining({ type: "persi-hands-welcome" }),
+      );
+      expect(takeHandsResume()).toBe(true);
+    }
+    expect(bridge.start).not.toHaveBeenCalled();
+    expect(bridge.saveConfig).not.toHaveBeenCalled();
+    expect(notify).not.toHaveBeenCalled();
+  },
+);
+
+it("opens the whole welcome for a first run, with no step skipped", async () => {
+  const bridge = await mount(undefined, true);
+  bridge.activate!.mockResolvedValue({ ok: false, error: "disabled" });
+  await click();
+  expect(window.dispatchEvent).toHaveBeenLastCalledWith(
+    expect.objectContaining({ type: "persi-hands-welcome" }),
+  );
+  expect(takeHandsResume()).toBe(false);
+});
+
+it("tells a refusal that setup cannot fix once, from the button", async () => {
+  const bridge = await mount(undefined, true);
+  bridge.activate!.mockResolvedValue({ ok: false, error: "rules_hold" });
+  await click();
+  expect(notify).toHaveBeenCalledTimes(1);
+  expect(window.dispatchEvent).not.toHaveBeenCalledWith(
+    expect.objectContaining({ type: "persi-hands-welcome" }),
+  );
 });
