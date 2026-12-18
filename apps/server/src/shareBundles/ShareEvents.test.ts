@@ -88,6 +88,7 @@ it.effect("keeps history for 90 days from deletion and preserves re-imports", ()
       yield* log.append({ kind, bundleId });
     yield* log.recordAccess(target, key, 0, "open", 10);
     yield* TestClock.setTime(120 * dayMs);
+    yield* sql`UPDATE share_access_rollup SET deleted_at=${120 * dayMs} WHERE bundle_id=${bundleId}`;
     yield* log.append({ kind: "deleted", bundleId });
     yield* log.append({ ...target, kind: "refused", clientKey: key, outcome: "denied" });
     yield* log.append({ kind: "imported", bundleId });
@@ -111,77 +112,88 @@ it.effect("evicts the oldest access event before owner actions at 100000 rows", 
   }).pipe(Effect.provide(memory)),
 );
 
-it.effect("audits successful service calls, skips previews and refuses unlinked machines", () =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem;
-    const path = yield* Path.Path;
-    const project = yield* fs.makeTempDirectoryScoped().pipe(Effect.flatMap(fs.realPath));
-    const projectId = ProjectId.make("fixture");
-    yield* fs.writeFileString(path.join(project, "index.html"), "example");
-    const sql = yield* SqlClient.SqlClient;
-    yield* migrate;
-    const service = yield* BundleService.BundleService.pipe(
-      Effect.provide(
-        BundleService.layer.pipe(
-          Layer.provide(
-            Layer.mergeAll(
-              BundleStore.layer,
-              ServerSettings.layerTest({ shareWebLinks: true }),
-              Layer.mock(ServerEnvironment)({}),
-              Layer.succeed(SensitivePathsHomeDirectory, project),
-              Layer.mock(ProjectStoreV2)({
-                get: () =>
-                  Effect.succeedSome({
-                    workspaceRoot: project,
-                    deletedAt: null,
-                    workspaceSettings: { kind: "code" },
-                  } as never),
-              }),
-              Layer.mock(ProjectionStoreV2)({}),
+it.effect.each([false, true])(
+  "returns each committed bundle action with failing audit writes: %s",
+  (failAudit) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const project = yield* fs.makeTempDirectoryScoped().pipe(Effect.flatMap(fs.realPath));
+      const projectId = ProjectId.make("fixture");
+      yield* fs.writeFileString(path.join(project, "index.html"), "example");
+      const sql = yield* SqlClient.SqlClient;
+      yield* migrate;
+      const service = yield* BundleService.BundleService.pipe(
+        Effect.provide(
+          BundleService.layer.pipe(
+            Layer.provide(
+              Layer.mergeAll(
+                BundleStore.layer,
+                ServerSettings.layerTest({ shareWebLinks: true }),
+                Layer.mock(ServerEnvironment)({}),
+                Layer.succeed(SensitivePathsHomeDirectory, project),
+                Layer.mock(ProjectStoreV2)({
+                  get: () =>
+                    Effect.succeedSome({
+                      workspaceRoot: project,
+                      deletedAt: null,
+                      workspaceSettings: { kind: "code" },
+                    } as never),
+                }),
+                Layer.mock(ProjectionStoreV2)({}),
+              ),
             ),
           ),
         ),
-      ),
-    );
-    const selection = {
-      projectId,
-      title: "Book",
-      items: [{ kind: "path", relativePath: "index.html" }],
-    } as const;
-    const { digest } = yield* service.preview(selection);
-    const {
-      manifest: { id, rootHash },
-    } = yield* service.freeze({ ...selection, digest });
-    const input = { bundleId: id, rootHash, channel: "private-link", permission: "view" } as const;
-    expect(yield* service.sharing!.grant(input).pipe(Effect.flip)).toMatchObject({
-      code: "not-available",
-    });
-    const { grant } = yield* service.sharing!.grant({ ...input, channel: "file" });
-    const output = path.join(project, "book.zip");
-    yield* service.exportZip({ id, path: output });
-    yield* service.delete({ id });
-    expect((yield* service.sharing!.get(grant.grantId)).revokedAt).not.toBeNull();
-    yield* service.importZip({ path: output });
-    yield* service.sharing!.grant({ ...input, channel: "file" }).pipe(Effect.flip);
-    const copy = { projectId, id, folder: "copy", settings: [] };
-    yield* service.addToProject({ ...copy, dryRun: true });
-    yield* service.addToProject({ ...copy, dryRun: false });
-    expect(
-      (yield* shareEvents(sql).list({ bundleId: id })).map((e) => e.kind).toReversed(),
-    ).toEqual([
-      "made",
-      "granted",
-      "exported",
-      "revoked",
-      "deleted",
-      "imported",
-      "added_to_project",
-    ]);
-  }).pipe(
-    Effect.provide(
-      Layer.merge(memory, ServerConfig.layerTest(process.cwd(), { prefix: "bundle-audit-" })).pipe(
-        Layer.provideMerge(NodeServices.layer),
+      );
+      if (failAudit)
+        yield* sql`CREATE TRIGGER reject_post_commit BEFORE INSERT ON share_events
+      WHEN NEW.kind IN ('made','exported','deleted','imported','added_to_project')
+      BEGIN SELECT RAISE(ABORT,'fixture'); END`;
+      const selection = {
+        projectId,
+        title: "Book",
+        items: [{ kind: "path", relativePath: "index.html" }],
+      } as const;
+      const { digest } = yield* service.preview(selection);
+      const {
+        manifest: { id, rootHash },
+      } = yield* service.freeze({ ...selection, digest });
+      const input = {
+        bundleId: id,
+        rootHash,
+        channel: "private-link",
+        permission: "view",
+      } as const;
+      expect(yield* service.sharing!.grant(input).pipe(Effect.flip)).toMatchObject({
+        code: "not-available",
+      });
+      const { grant } = yield* service.sharing!.grant({ ...input, channel: "file" });
+      const output = path.join(project, "book.zip");
+      yield* service.exportZip({ id, path: output });
+      yield* service.delete({ id });
+      expect((yield* service.sharing!.get(grant.grantId)).revokedAt).not.toBeNull();
+      expect(yield* sql`SELECT deleted_at IS NOT NULL AS marked FROM share_grants`).toEqual([
+        { marked: 1 },
+      ]);
+      yield* service.importZip({ path: output });
+      yield* service.sharing!.grant({ ...input, channel: "file" }).pipe(Effect.flip);
+      const copy = { projectId, id, folder: "copy", settings: [] };
+      yield* service.addToProject({ ...copy, dryRun: true });
+      yield* service.addToProject({ ...copy, dryRun: false });
+      expect(
+        (yield* shareEvents(sql).list({ bundleId: id })).map((e) => e.kind).toReversed(),
+      ).toEqual(
+        failAudit
+          ? ["granted", "revoked"]
+          : ["made", "granted", "exported", "revoked", "deleted", "imported", "added_to_project"],
+      );
+    }).pipe(
+      Effect.provide(
+        Layer.merge(
+          memory,
+          ServerConfig.layerTest(process.cwd(), { prefix: "bundle-audit-" }),
+        ).pipe(Layer.provideMerge(NodeServices.layer)),
       ),
     ),
-  ),
 );

@@ -53,6 +53,7 @@ import {
 import { folderCopyLanGateOpen } from "@specweave-studio/contracts";
 import * as Cache from "effect/Cache";
 import * as Cause from "effect/Cause";
+import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Crypto from "effect/Crypto";
 import * as Deferred from "effect/Deferred";
@@ -1310,6 +1311,25 @@ function foldLegacyProjectSettings(
   };
 }
 
+// Only ProjectRuntimeAccess supplies this after checking the answer provenance.
+const isSettingsWriteError = Schema.is(ServerSettingsError);
+export const WebLinksPerson = Context.Reference<boolean>("persi/settings/WebLinksPerson", {
+  defaultValue: () => false,
+});
+
+/** Both the live setting and a recorded person decision are required, including after restart. */
+export function webLinksEnabled(
+  settings: ServerSettingsService["Service"],
+  sql: SqlClient.SqlClient,
+) {
+  return settings.getSettings.pipe(
+    Effect.flatMap((value) =>
+      value.shareWebLinks ? shareEvents(sql).lastToggle : Effect.succeed(false),
+    ),
+    Effect.orElseSucceed(() => false),
+  );
+}
+
 const make = Effect.gen(function* () {
   const { settingsPath, stateDir } = yield* ServerConfig.ServerConfig;
   const fs = yield* FileSystem.FileSystem;
@@ -2361,6 +2381,13 @@ const make = Effect.gen(function* () {
   ) =>
     writeSemaphore.withPermits(1)(
       Effect.gen(function* () {
+        if (patch.shareWebLinks !== undefined && !(yield* WebLinksPerson)) {
+          return yield* new ServerSettingsError({
+            settingsPath,
+            operation: "write-file",
+            refusal: "Only a person using Persi can change Web links.",
+          });
+        }
         const current = yield* getSettingsFromCache;
         const updated = restoreRedactedProviderSettingsSecrets(
           current,
@@ -2419,7 +2446,38 @@ const make = Effect.gen(function* () {
               yield* dropUnusedTombstone;
               return yield* Effect.failCause(materializedExit.cause);
             }
-            const writeExit = yield* Effect.exit(writeSettingsAtomically(next, true));
+            const write = writeSettingsAtomically(next, true);
+            // A file edit may already have set the raw value to true. Explicit
+            // confirmation still needs a receipt. Roll it back if the file fails.
+            const writeExit = yield* Effect.exit(
+              patch.shareWebLinks === true
+                ? sql
+                    .withTransaction(
+                      Effect.gen(function* () {
+                        const events = shareEvents(sql);
+                        if (!current.shareWebLinks || !(yield* events.lastToggle)) {
+                          yield* events.insertInTransaction(
+                            { kind: "web_links_toggled", outcome: "on" },
+                            yield* Clock.currentTimeMillis,
+                          );
+                        }
+                        yield* write;
+                      }),
+                    )
+                    .pipe(
+                      Effect.mapError((cause) =>
+                        isSettingsWriteError(cause)
+                          ? cause
+                          : new ServerSettingsError({
+                              settingsPath,
+                              operation: "write-file",
+                              refusal: "Persi could not record the Web links decision.",
+                              cause,
+                            }),
+                      ),
+                    )
+                : write,
+            );
             if (Exit.isFailure(writeExit)) {
               yield* rollbackSecretChanges;
               yield* dropUnusedTombstone;
@@ -2431,20 +2489,8 @@ const make = Effect.gen(function* () {
         yield* pendingOverrides.saved;
         yield* Cache.set(settingsCache, cacheKey, next);
         yield* emitChange(next);
-        if (current.shareWebLinks !== next.shareWebLinks) {
-          yield* shareEvents(sql)
-            .append({ kind: "web_links_toggled", outcome: next.shareWebLinks ? "on" : "off" })
-            .pipe(
-              Effect.mapError(
-                (cause) =>
-                  new ServerSettingsError({
-                    settingsPath,
-                    refusal: "Web links were saved, but the history could not be written.",
-                    operation: "write-file",
-                    cause,
-                  }),
-              ),
-            );
+        if (patch.shareWebLinks === false && current.shareWebLinks) {
+          yield* shareEvents(sql).afterCommit({ kind: "web_links_toggled", outcome: "off" });
         }
 
         // The instance outlived its tombstone: keep its sign-in, drop the tombstone.

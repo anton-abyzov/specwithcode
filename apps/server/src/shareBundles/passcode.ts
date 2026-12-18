@@ -4,9 +4,10 @@ import { passcodeWords } from "./passcodeWords.ts";
 
 function derive(text: string, salt: Buffer) {
   const normalized = text
+    .replace(/\p{Default_Ignorable_Code_Point}/gu, "")
     .normalize("NFKC")
     .toLowerCase()
-    .replace(/[\s\p{Dash_Punctuation}]+/gu, " ")
+    .replace(/[\s\p{Dash_Punctuation}_.,\u2212]+/gu, " ")
     .trim();
   return new Promise<Buffer>((resolve, reject) =>
     NodeCrypto.scrypt(
@@ -29,6 +30,7 @@ export async function generatePasscode() {
 }
 
 export async function matchesPasscode(text: string, hash: string) {
+  if (text.length > 256) return false;
   const bytes = Buffer.from(hash, "base64");
   return (
     bytes.length === 48 &&

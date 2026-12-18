@@ -9,7 +9,7 @@ import * as Schedule from "effect/Schedule";
 import * as SqlClient from "effect/sql/SqlClient";
 import { readConnectOrigin } from "../cloud/config.ts";
 import { ServerEnvironment } from "../environment/ServerEnvironment.ts";
-import { ServerSettingsService } from "../serverSettings.ts";
+import { ServerSettingsService, webLinksEnabled } from "../serverSettings.ts";
 import { makeGrants, type Grants } from "./Grants.ts";
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
@@ -410,9 +410,10 @@ export const layer = Layer.effect(
     const settings = yield* ServerSettingsService;
     const environment = yield* ServerEnvironment;
     const secrets = yield* ServerSecretStore.ServerSecretStore;
-    const linksEnabled = settings.getSettings.pipe(
-      Effect.flatMap((s) =>
-        s.shareWebLinks
+    const sql = yield* SqlClient.SqlClient;
+    const linksEnabled = webLinksEnabled(settings, sql).pipe(
+      Effect.flatMap((enabled) =>
+        enabled
           ? readConnectOrigin.pipe(
               Effect.provideService(ServerEnvironment, environment),
               Effect.provideService(ServerSecretStore.ServerSecretStore, secrets),
@@ -424,7 +425,7 @@ export const layer = Layer.effect(
     );
     const { shareBundlesDir } = yield* ServerConfig.ServerConfig;
     const sharing = makeGrants(
-      yield* SqlClient.SqlClient,
+      sql,
       yield* BundleStore.BundleStore,
       linksEnabled,
       undefined,

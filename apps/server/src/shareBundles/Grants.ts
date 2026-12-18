@@ -140,6 +140,11 @@ export function makeGrants(
       .withTransaction(
         Effect.gen(function* () {
           const now = yield* Clock.currentTimeMillis;
+          if (bundleId !== undefined) {
+            // This transaction precedes the filesystem rename, even for a missing folder.
+            yield* sql`UPDATE share_grants SET deleted_at=${now} WHERE bundle_id=${bundleId} AND deleted_at IS NULL`;
+            yield* sql`UPDATE share_access_rollup SET deleted_at=${now} WHERE bundle_id=${bundleId} AND deleted_at IS NULL`;
+          }
           const expiring = !grantId && !bundleId;
           const targets = yield* sql<{
             grant_id: string;
@@ -168,32 +173,54 @@ export function makeGrants(
   const audit = (
     kind: "made" | "exported" | "imported" | "added_to_project" | "deleted",
     bundleId: ShareBundleId,
-  ) => events.append({ kind, bundleId }).pipe(Effect.mapError(failure));
+  ) => events.afterCommit({ kind, bundleId });
   // The filesystem rename cannot share a transaction with SQLite. Recover
   // deletion receipts after a crash, counting damaged folders as present too.
   const reconcile = Effect.gen(function* () {
     if (!bundleFolders) return;
     const candidates = yield* sql<{ bundle_id: ShareBundleId }>`
-      SELECT bundle_id FROM share_grants WHERE deleted_at IS NULL AND (revoked_at IS NOT NULL OR expired_at IS NOT NULL)
+      SELECT bundle_id FROM share_grants WHERE deleted_at IS NULL
       UNION SELECT bundle_id FROM share_access_rollup WHERE deleted_at IS NULL
       UNION SELECT bundle_id FROM share_events WHERE kind IN ('made','imported','deleted')
         GROUP BY bundle_id HAVING max(id) = max(CASE WHEN kind!='deleted' THEN id END)`;
     if (!candidates.length) return;
     const folders = yield* bundleFolders;
     for (const { bundle_id } of candidates) {
-      if (!folders.has(bundle_id)) yield* audit("deleted", bundle_id);
+      if (!folders.has(bundle_id)) {
+        yield* finish(undefined, bundle_id);
+        yield* audit("deleted", bundle_id);
+      }
     }
   });
   return {
     grant,
     get,
+    // History reads retain expired rows. A link lookup must recheck the local
+    // record because an imported archive can reuse a deleted bundle id.
+    resolveLink: (grantId: string) =>
+      Effect.gen(function* () {
+        const grant = yield* get(grantId);
+        if (
+          (grant.channel !== "private-link" && grant.channel !== "public-link") ||
+          grant.revokedAt !== null ||
+          grant.expiredAt !== null ||
+          grant.expiresAt <= (yield* Clock.currentTimeMillis) ||
+          !(yield* linksEnabled)
+        )
+          return null;
+        const bundle = yield* store.get(grant.bundleId);
+        return bundle.local.origin === "own" && bundle.manifest.rootHash === grant.rootHash
+          ? { grant, bundle }
+          : null;
+      }).pipe(Effect.orElseSucceed(() => null)),
     moveGrant,
     recordAccountGrant,
     audit,
     revoke: (grantId: string) => exclusive(finish(grantId).pipe(Effect.andThen(get(grantId)))),
     remove: (id: ShareBundleId, remove: BundleStore["Service"]["remove"]) =>
       exclusive(
-        remove(id, () => finish(undefined, id)).pipe(
+        finish(undefined, id).pipe(
+          Effect.andThen(() => remove(id)),
           Effect.tap(() => audit("deleted", id)),
           Effect.uninterruptible,
         ),

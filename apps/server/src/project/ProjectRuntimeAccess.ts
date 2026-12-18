@@ -102,9 +102,13 @@ export const make = Effect.gen(function* () {
               });
             }
           }
-          const saved = yield* mutation === undefined
-            ? settings.updateSettings(patch)
-            : settings.updateProviderInstance(mutation, patch);
+          const save =
+            mutation === undefined
+              ? settings.updateSettings(patch)
+              : settings.updateProviderInstance(mutation, patch);
+          const saved = yield* Object.hasOwn(patch, "shareWebLinks")
+            ? save.pipe(Effect.provideService(ServerSettings.WebLinksPerson, true))
+            : save;
           // A global default remains a default. Only an explicit project save changes existing chats.
           const projects = [
             ...new Set([

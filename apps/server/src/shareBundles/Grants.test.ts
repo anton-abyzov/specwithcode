@@ -3,6 +3,7 @@ import {
   AuthSettingsWriteScope,
   AuthFilesystemReadScope,
   ShareBundleId,
+  ShareBundleError,
   type ShareBundleDetail,
   type CardAnswerProvenance,
   WsShareBundlesRpcGroup,
@@ -128,6 +129,60 @@ describe("grant history", () => {
         ]);
       }),
   );
+  it.effect("revokes and timestamps both tables even if the bundle folder is already gone", () =>
+    Effect.gen(function* () {
+      const { sql, sharing } = yield* fixture;
+      const { grant } = yield* sharing.grant(input);
+      yield* shareEvents(sql).recordAccess(grant, "a".repeat(16), 0, "open");
+      yield* TestClock.adjust("1 hour");
+      const missing = new ShareBundleError({ code: "not_found", message: "Missing bundle." });
+      expect(yield* sharing.remove(id, () => Effect.fail(missing)).pipe(Effect.flip)).toBe(missing);
+      expect((yield* sharing.get(grant.grantId)).revokedAt).toBe(3600000);
+      expect(
+        yield* sql`SELECT deleted_at FROM share_grants UNION ALL SELECT deleted_at FROM share_access_rollup`,
+      ).toEqual([{ deleted_at: 3600000 }, { deleted_at: 3600000 }]);
+    }),
+  );
+  it.effect("resolves only the original own content, even when the id is re-imported", () =>
+    Effect.gen(function* () {
+      const { sql } = yield* fixture;
+      let current = yield* store.get(id);
+      const sharing = makeGrants(
+        sql,
+        { get: () => Effect.suspend(() => Effect.succeed(current)) },
+        Effect.succeed(true),
+      );
+      const { grant } = yield* sharing.grant(input);
+      const lookup = sharing.resolveLink(grant.grantId);
+      expect((yield* lookup)?.bundle).toEqual(current);
+      const original = current;
+      current = { ...original, manifest: { ...original.manifest, rootHash: target.rootHash } };
+      expect(yield* lookup).toBeNull();
+      current = {
+        ...original,
+        local: {
+          origin: "received",
+          signerFingerprint: "fixture",
+          importedAt: "2026-12-18T00:00:00.000Z",
+        },
+      };
+      expect(yield* lookup).toBeNull();
+    }),
+  );
+  it.effect("rolls back a grant, move and revocation if the event cannot commit", () =>
+    Effect.gen(function* () {
+      const { sql, sharing } = yield* fixture;
+      const pub = { ...input, channel: "public-link", confirmedTitle: "Book" } as const;
+      const { grant } = yield* sharing.grant(pub);
+      yield* sql`CREATE TRIGGER reject_events BEFORE INSERT ON share_events BEGIN SELECT RAISE(ABORT,'fixture'); END`;
+      yield* sharing.grant(pub).pipe(Effect.flip);
+      yield* sharing
+        .moveGrant({ ...target, grantId: grant.grantId, confirmedTitle: "Book" })
+        .pipe(Effect.flip);
+      yield* sharing.revoke(grant.grantId).pipe(Effect.flip);
+      expect((yield* sharing.grants()).grants).toEqual([grant]);
+    }),
+  );
   it.effect("recovers a missing deletion receipt without treating damaged folders as deleted", () =>
     Effect.gen(function* () {
       const { sql } = yield* fixture;
@@ -188,9 +243,8 @@ describe("grant history", () => {
       yield* sharing.moveGrant({ ...target, grantId: grant.grantId }).pipe(Effect.flip);
       expect((yield* sharing.get(grant.grantId)).expiredAt).toBe(3600000);
       const active = yield* sharing.grant({ ...input, channel: "file" });
-      yield* sharing.remove(id, (key, end) =>
+      yield* sharing.remove(id, () =>
         Effect.gen(function* () {
-          yield* end!(key);
           expect((yield* sharing.get(active.grant.grantId)).revokedAt).not.toBeNull();
         }),
       );

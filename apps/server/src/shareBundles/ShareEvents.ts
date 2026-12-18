@@ -44,18 +44,21 @@ export function shareEvents(sql: SqlClient.SqlClient) {
         return yield* Effect.die("Invalid client key");
       yield* sql`INSERT INTO share_events(bundle_id,grant_id,kind,at,client_key,outcome)
  VALUES(${"bundleId" in entry ? entry.bundleId : null},${"grantId" in entry ? entry.grantId : null},${entry.kind},${at},${key},${"outcome" in entry ? entry.outcome : null})`;
-      // The event limit can evict even the deletion marker. Keep the retention
-      // deadline independently on grant and counter rows, including moved grants.
-      if (entry.kind === "deleted") {
-        yield* sql`UPDATE share_grants SET deleted_at=${at} WHERE bundle_id=${entry.bundleId} AND deleted_at IS NULL`;
-        yield* sql`UPDATE share_access_rollup SET deleted_at=${at} WHERE bundle_id=${entry.bundleId} AND deleted_at IS NULL`;
-      }
       yield* sql`DELETE FROM share_events WHERE id IN (
  SELECT id FROM share_events ORDER BY (kind NOT IN ('first_opened','refused','passcode_failed','passcode_locked')), at, id
  LIMIT (SELECT max(0,count(*)-100000) FROM share_events))`;
     });
   const append = (entry: Entry) =>
     sql.withTransaction(Clock.currentTimeMillis.pipe(Effect.flatMap((at) => insert(entry, at))));
+  // A completed filesystem action is never retried just because audit storage failed.
+  const afterCommit = (entry: Entry) =>
+    append(entry).pipe(
+      Effect.catch(() => Effect.logWarning("shareBundles.audit.failed", { kind: entry.kind })),
+    );
+  const lastToggle = sql<{ outcome: string }>`SELECT outcome FROM share_events
+    WHERE kind='web_links_toggled' ORDER BY id DESC LIMIT 1`.pipe(
+    Effect.map((rows) => rows[0]?.outcome === "on"),
+  );
   const list = ({ bundleId, grantId, beforeId }: ShareEventsInput) => sql<ShareEvent>`
  SELECT id,bundle_id AS bundleId,grant_id AS grantId,kind,at,client_key AS clientKey,outcome
  FROM share_events WHERE ${bundleId === undefined ? sql`1` : sql`bundle_id=${bundleId}`}
@@ -119,5 +122,14 @@ export function shareEvents(sql: SqlClient.SqlClient) {
         }
       }),
     );
-  return { append, insertInTransaction: insert, list, recordAccess, dailyBytes, prune };
+  return {
+    append,
+    afterCommit,
+    lastToggle,
+    insertInTransaction: insert,
+    list,
+    recordAccess,
+    dailyBytes,
+    prune,
+  };
 }
