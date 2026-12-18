@@ -1366,6 +1366,12 @@ export const LIVE_AGENT_FILE_EXTENSIONS = [
   "md",
   "yaml",
   "yml",
+  "html",
+  "htm",
+  "css",
+  "scss",
+  "vue",
+  "svelte",
 ] as const;
 const FILE_EXTENSION_SET: ReadonlySet<string> = new Set(LIVE_AGENT_FILE_EXTENSIONS);
 

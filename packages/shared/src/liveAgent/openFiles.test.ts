@@ -46,7 +46,16 @@ describe("parseFileRequest", () => {
 
   it("stops reading source file names as web addresses, and keeps real sites", () => {
     // Before: "open index.ts" visited https://index.ts/ with no model call.
-    for (const text of ["open index.ts", "open main.go", "open Program.cs", "open package.json"]) {
+    for (const text of [
+      "open index.ts",
+      "open main.go",
+      "open Program.cs",
+      "open package.json",
+      "open index.html",
+      "open styles.css",
+      "open App.vue",
+    ]) {
+      expect(parseFileRequest(text), text).toMatchObject({ kind: "named", sure: true });
       expect(matchSite(text), text).toBeNull();
       expect(instant(text)?.some((line) => line.startsWith("visit")) ?? false, text).toBe(false);
     }

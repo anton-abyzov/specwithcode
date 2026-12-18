@@ -3041,7 +3041,8 @@ enum AgentFolderPath {
 /// extension is on `LIVE_AGENT_FILE_EXTENSIONS`. Pure.
 enum AgentFilePath {
   static let extensions = ["py", "ts", "tsx", "js", "jsx", "mjs", "cjs", "go", "rs", "cs", "java", "kt", "swift",
-                           "rb", "php", "c", "cpp", "h", "json", "toml", "md", "yaml", "yml"]
+                           "rb", "php", "c", "cpp", "h", "json", "toml", "md", "yaml", "yml",
+                           "html", "htm", "css", "scss", "vue", "svelte"]
 
   static func allowed(_ path: String) -> Bool {
     guard AgentFolderPath.allowed(path) else { return false }
