@@ -5,6 +5,7 @@
 //   &view=speech    the speech model list alone, with every download state
 //   &guide=new|hinted   the first-call guide's local flag; without it the guide counts as done
 //   &connection=<code>|wait and &vision=<code>|wait set the two compatible server checks
+//   &start=provider_auth|provider_model|...   refuse a Claude session after setup
 //   &keybad=1       OpenAI refuses the saved key when the model list is read
 //   &planwait=1     the ChatGPT plan check never answers, so the page stays on Checking
 //   &localmodel=absent|partial|downloading|verifying|failed|ready   local speech on, with the
@@ -16,6 +17,7 @@
 // page and screenshots each step.
 import {
   LIVE_AGENT_CONSENT_VERSION,
+  LIVE_AGENT_ROUTE_ERRORS,
   LIVE_AGENT_DEFAULT_CONFIG,
   defaultDecider,
   type LiveAgentConfig,
@@ -32,6 +34,7 @@ import {
   type LiveAgentPlanTier,
 } from "@specweave-studio/shared/liveAgent/planStatus";
 import {
+  anthropicPrices,
   compatibleRouteId,
   type LiveAgentRouteCheckRequest,
   type LiveAgentConnectionCode,
@@ -64,6 +67,14 @@ const openai = {
   decider: "openai-decisions",
   capUsd: 10,
 } as const;
+const claude = {
+  enabled: true,
+  provider: "anthropic",
+  hasKey: true,
+  model: "claude-haiku-5-5",
+  prices: anthropicPrices("claude-haiku-5-5"),
+  decider: "planner",
+} as const;
 const server = {
   enabled: true,
   provider: "openai-compatible",
@@ -86,6 +97,8 @@ const STATES: Record<string, Partial<LiveAgentConfig>> = {
   denied: {},
   taken: {},
   configured: openai,
+  claude,
+  claudeMissing: { ...claude, decider: "openai-decisions" },
   astra: { ...openai, model: "gpt-6.3-astra", prices: { inputPerM: 8, outputPerM: 40 } },
   custom: server,
   failedPicture: {
@@ -192,11 +205,14 @@ const ok = <T,>(value: T) => ({ ok: true as const, value });
 function status(): LiveAgentStatus {
   // As the server's recipientsOf names them.
   const host = config.provider === "openai-compatible" ? new URL(config.baseUrl).hostname : "";
-  const planner = !host
-    ? "OpenAI"
-    : ["localhost", "127.0.0.1", "[::1]"].includes(host)
-      ? "Local server"
-      : host;
+  const planner =
+    config.provider === "anthropic"
+      ? "Anthropic"
+      : !host
+        ? "OpenAI"
+        : ["localhost", "127.0.0.1", "[::1]"].includes(host)
+          ? "Local server"
+          : host;
   const recipients = [planner];
   if (config.decider === "openai-decisions") recipients.push("OpenAI");
   const jev = jevLabel();
@@ -208,7 +224,7 @@ function status(): LiveAgentStatus {
         ? "disabled"
         : !config.model
           ? "no_model"
-          : config.provider === "openai" && !config.hasKey
+          : (config.provider === "openai" || config.provider === "anthropic") && !config.hasKey
             ? "no_key"
             : config.decider === "jev" && !jevKeySaved()
               ? "no_decision_key"
@@ -236,6 +252,12 @@ function status(): LiveAgentStatus {
 /** What a start answers for the setup as it is now: started, or the refusal the Mac gives. */
 function startResult() {
   const { ready, reason } = status();
+  if (ready && config.provider === "anthropic") {
+    const failure = LIVE_AGENT_ROUTE_ERRORS.find(
+      (code) => code.startsWith("provider_") && code === params.get("start"),
+    );
+    if (failure) return { ok: false as const, error: failure };
+  }
   if (ready) return ok({ state: "started" as const });
   const error =
     reason === "disabled" || reason === "consent_required" || reason === "rules_hold"
@@ -354,7 +376,18 @@ const bridge = {
       patch.shortcut === "Control+Alt+X"
     )
       return { ok: false as const, error: "shortcut_taken" as const };
-    const { apiKey, decisionsApiKey, speechApiKey, requireVision: _requireVision, ...rest } = patch;
+    const {
+      apiKey,
+      decisionsApiKey,
+      speechApiKey,
+      expectedVersion,
+      requireVision: _requireVision,
+      ...rest
+    } = patch;
+    if (expectedVersion !== undefined && expectedVersion !== config.version)
+      return { ok: false as const, error: "bad_request" as const };
+    const switching = patch.provider !== undefined && patch.provider !== config.provider;
+    const modelChanged = patch.model !== undefined && patch.model !== config.model;
     // As the server does: the plan is saved with its own model and no prices.
     const plan =
       patch.provider === "codex-plan" && config.provider !== "codex-plan"
@@ -364,7 +397,8 @@ const bridge = {
       ...config,
       ...rest,
       ...plan,
-      ...(apiKey ? { hasKey: true } : {}),
+      ...(switching || modelChanged ? { consent: null } : {}),
+      ...(switching || apiKey !== undefined ? { hasKey: !!apiKey } : {}),
       ...(decisionsApiKey ? { hasDecisionsKey: true } : {}),
       ...(speechApiKey === undefined ? {} : { hasSpeechKey: !!speechApiKey }),
       ...(patch.speechBackend || speechApiKey !== undefined ? { consent: null } : {}),
@@ -413,7 +447,7 @@ const bridge = {
     }
     return ok(report());
   },
-  routeCheck: async ({ check, baseUrl, model }: LiveAgentRouteCheckRequest) => {
+  routeCheck: async ({ check, baseUrl, model, provider }: LiveAgentRouteCheckRequest) => {
     const code = params.get(check);
     if (code === "wait") await new Promise<never>(() => {});
     if (check === "vision") {
@@ -427,6 +461,18 @@ const bridge = {
           config = { ...config, visionCheck: verdict };
       }
       return ok({ check, code: (code ?? "ok") as LiveAgentVisionCode, ms: 920 });
+    }
+    if (provider === "anthropic") {
+      const models = ["claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5"].map((id) => ({
+        id,
+        vision: true,
+        prices: anthropicPrices(id),
+      }));
+      return ok({
+        check,
+        code: (code ?? "listed") as LiveAgentConnectionCode,
+        models: code ? [] : models,
+      });
     }
     const route = compatibleRouteId(baseUrl);
     const id =

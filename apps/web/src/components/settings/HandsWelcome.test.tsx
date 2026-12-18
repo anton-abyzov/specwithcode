@@ -1309,6 +1309,66 @@ it("checks a custom server before saving and never forwards a typed key to a cha
   expect(text()).toContain("Billed by api.example.com");
 });
 
+it("binds a Claude choice to the checked key and version without sending a screen or saving on lookup", async () => {
+  const { bridge, click, pick, buttons } = await mount({
+    enabled: true,
+    version: 12,
+    hasKey: true,
+  });
+  await click("Continue");
+  await pick("Claude");
+  // A saved OpenAI key and a Claude Code credential are both ineligible.
+  expect(disabledButton("List Claude models")).toBe(true);
+  const key = tree.root.findByType(Input);
+  await editField(key, "synthetic-session");
+  expect(disabledButton("List Claude models")).toBe(true);
+  const apiKey = "sk-ant-api03-synthetic-example";
+  await editField(key, apiKey);
+  const prices = { inputPerM: 0.1, outputPerM: 0.5 };
+  const models = [
+    { id: "claude-haiku-5-5", vision: true, prices },
+    { id: "claude-opus-5-5", vision: false, prices: { inputPerM: 4, outputPerM: 20 } },
+    { id: "claude-sonnet-5-5", vision: true, prices: null },
+    { id: "claude-fable-5-2", vision: true, prices },
+  ];
+  const listed = ok({ check: "connection" as const, code: "listed" as const, models });
+  bridge.routeCheck.mockResolvedValueOnce(listed).mockResolvedValueOnce(listed);
+  await click("List Claude models");
+  expect(bridge.routeCheck).toHaveBeenCalledExactlyOnceWith({
+    provider: "anthropic",
+    check: "connection",
+    baseUrl: "",
+    model: "",
+    expectedVersion: 12,
+    apiKey,
+  });
+  expect(disabledButton("Continue")).toBe(true);
+  expect(buttons("Claude Opus")).toHaveLength(0);
+  expect(buttons("Claude Sonnet")).toHaveLength(0);
+  expect(buttons("Claude Fable")).toHaveLength(0);
+  expect(text()).toContain("$2.50");
+  await act(async () => buttons("Claude Haiku 5.5")[0]!.props.onClick());
+  expect(disabledButton("Continue")).toBe(false);
+  const replacement = apiKey + "-other";
+  await editField(key, replacement);
+  expect(disabledButton("Continue")).toBe(true);
+  expect(buttons("Claude Haiku")).toHaveLength(0);
+  await click("List Claude models");
+  expect(bridge.saveConfig).not.toHaveBeenCalled();
+  await act(async () => buttons("Claude Haiku 5.5")[0]!.props.onClick());
+  await click("Continue");
+  expect(bridge.saveConfig).toHaveBeenCalledExactlyOnceWith({
+    provider: "anthropic",
+    baseUrl: "",
+    apiKey: replacement,
+    model: "claude-haiku-5-5",
+    prices,
+    expectedVersion: 12,
+  });
+  expect(bridge.start).not.toHaveBeenCalled();
+  expect(bridge.visionModels).not.toHaveBeenCalled();
+});
+
 it("uses the checked model's rates and drops proof when the OpenRouter model or key changes", async () => {
   const { bridge, click, pick } = await mount({ enabled: true });
   await click("Continue");

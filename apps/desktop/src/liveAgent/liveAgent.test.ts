@@ -649,6 +649,30 @@ describe("the turn loop", () => {
   });
 
   it.each([
+    ["provider_auth", /Anthropic API key/],
+    ["provider_billing", /Anthropic API balance/],
+    ["provider_rate_limited", /Anthropic is limiting/],
+  ] as const)(
+    "keeps a Claude failure on its own route without a retry (%s)",
+    async (code, next) => {
+      const planStatus = vi.fn();
+      const r = loopRig("act", {
+        grants: () => ({ grant: { ...grant, provider: "anthropic" }, check: async () => true }),
+        server: (base) => ({ ...base, planStatus }),
+        turns: [async () => ({ ok: true, end: { reason: "error", code } })],
+      });
+      r.typed("show me what matters here");
+      r.advance(400);
+      await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+      expect(r.sent.flatMap((body) => (body.op === "say" ? [body.text] : [])).at(-1)).toMatch(next);
+      expect(r.count("act")).toBe(0);
+      expect(planStatus).not.toHaveBeenCalled();
+      expect(r.turnRequests).toHaveLength(1);
+      r.loop.close();
+    },
+  );
+
+  it.each([
     [
       "limit_reached",
       1_797_910_401_000,
@@ -5733,7 +5757,7 @@ describe("a session on this Mac", () => {
       // As the activate channel does: the shared start answers after hello, then the panel.
       expect(await sessions.start()).toEqual({ ok: true, value: { state: "started" } });
       const up = vi.fn();
-      const panel = sessions.panelUp().then((value) => {
+      const panel = sessions.panelError().then((value) => {
         up();
         return value;
       });
@@ -5741,15 +5765,62 @@ describe("a session on this Mac", () => {
       expect(up).not.toHaveBeenCalled();
       if (result === "stop") sessions.stop();
       pending.resolve({ ok: true, value: grant });
-      expect(await panel).toBe(result === "ready");
+      expect(await panel).toBe(result === "ready" ? null : "unavailable");
       // A second press brings the same panel forward, never a second session.
       if (result === "ready") {
         expect(await sessions.start()).toEqual({ ok: true, value: { state: "focused" } });
-        expect(await sessions.panelUp()).toBe(true);
+        expect(await sessions.panelError()).toBeNull();
       }
       await flush();
       expect(wire.ops()).not.toContain("listen");
       sessions.stop();
+      cancel.resolve();
+    },
+  );
+
+  it.each(["panel", "start"] as const)(
+    "tells a Claude refusal that closed the session before its caller asked (%s)",
+    async (via) => {
+      server.getConfig.mockResolvedValueOnce({
+        ok: true,
+        value: { ...config, provider: "anthropic" },
+      } as const);
+      server.startSession.mockResolvedValueOnce({ ok: false, error: "provider_billing" } as never);
+      const sessions = new LiveAgentSessions({
+        host: mac,
+        server: server as never,
+        notify,
+        record: () => undefined,
+      });
+      const closed = async () => {
+        await flush();
+        child.emit("close", 0);
+        await flush();
+      };
+      if (via === "start") {
+        // The refusal and the helper's exit both land before the setup start reads the session.
+        const start = sessions.start.bind(sessions);
+        sessions.start = async () => {
+          const result = await start();
+          await closed();
+          return result;
+        };
+        expect(await sessions.startForPanel(true)).toEqual({
+          ok: false,
+          error: "provider_billing",
+        });
+      } else {
+        expect(await sessions.start()).toEqual({ ok: true, value: { state: "started" } });
+        await closed();
+        expect(await sessions.panelError()).toBe("provider_billing");
+      }
+      // After Stop the refusal answers nothing.
+      sessions.stop();
+      expect(await sessions.panelError()).toBe("unavailable");
+      expect(notify).toHaveBeenCalledTimes(1);
+      expect(notify.mock.calls[0]?.[0]).toMatch(/Anthropic API balance/);
+      expect(wire.ops()).not.toContain("start");
+      expect(wire.ops()).not.toContain("listen");
       cancel.resolve();
     },
   );

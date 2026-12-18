@@ -11,6 +11,13 @@ export interface PlannerCall {
   readonly context: string;
   /** Base64 JPEG, sent in memory as a data URL. Omitted for text-only calls (risk scores). */
   readonly jpeg?: string;
+  /** Claude validates every proposed line against this exact frame before releasing any. */
+  readonly frame?: {
+    readonly width: number;
+    readonly height: number;
+    readonly elements: readonly number[];
+    readonly grid: boolean;
+  };
   readonly maxOutputTokens: number;
   /** Only for an OpenAI preset that takes it; other adapters ignore it. */
   readonly reasoningEffort?: "none" | "low";
@@ -20,7 +27,12 @@ export interface PlannerCall {
 export type PlannerEvent =
   | { readonly type: "headers" }
   | { readonly type: "text"; readonly text: string }
-  | { readonly type: "usage"; readonly inputTokens: number; readonly outputTokens: number }
+  | {
+      readonly type: "usage";
+      readonly inputTokens: number;
+      readonly outputTokens: number;
+      readonly costUsd?: number;
+    }
   | {
       readonly type: "end";
       readonly reason: "stop" | "length" | "refused" | "error";
@@ -69,15 +81,29 @@ export const finiteCount = (value: unknown): number | null =>
  * are skipped. `[DONE]` is passed through. An event the connection cut before its blank line is
  * dropped, as the SSE standard says: it may be missing its end.
  */
-export async function* sseData(body: ReadableStream<Uint8Array>): AsyncGenerator<string> {
+export async function* sseData(
+  body: ReadableStream<Uint8Array>,
+  namedSignal?: AbortSignal,
+): AsyncGenerator<string> {
+  const strictNamed = namedSignal !== undefined;
+  let name: string | null = null;
+  let received = 0;
   const decoder = new TextDecoder("utf-8", { fatal: true });
   const reader = body.getReader();
+  const cancel = () => {
+    void reader.cancel().catch(() => undefined);
+  };
+  namedSignal?.addEventListener("abort", cancel, { once: true });
   let buffer = "";
   let data: string[] = [];
   let size = 0;
   try {
     for (;;) {
+      namedSignal?.throwIfAborted();
       const { done, value } = await reader.read();
+      namedSignal?.throwIfAborted();
+      if (strictNamed && value && (received += value.byteLength) > 2 * MAX_EVENT_CHARS)
+        throw new PlannerFailure("stream_too_large");
       let text: string;
       try {
         text = done ? decoder.decode() : decoder.decode(value, { stream: true });
@@ -93,7 +119,13 @@ export async function* sseData(body: ReadableStream<Uint8Array>): AsyncGenerator
         const width = buffer.startsWith("\r\n", index) ? 2 : 1;
         buffer = buffer.slice(index + width);
         if (line === "") {
-          if (data.length > 0) yield data.join("\n");
+          if (data.length > 0) {
+            const payload = data.join("\n");
+            if (strictNamed && (!name || parseEvent(payload)?.type !== name))
+              throw new PlannerFailure("provider_bad_output");
+            yield payload;
+          } else if (strictNamed && name !== null) throw new PlannerFailure("provider_bad_output");
+          name = null;
           data = [];
           size = 0;
           continue;
@@ -101,16 +133,25 @@ export async function* sseData(body: ReadableStream<Uint8Array>): AsyncGenerator
         if (line.startsWith(":")) continue;
         const colon = line.indexOf(":");
         const field = colon === -1 ? line : line.slice(0, colon);
-        if (field !== "data") continue;
         const value = colon === -1 ? "" : line.slice(colon + (line[colon + 1] === " " ? 2 : 1));
+        if (strictNamed && field === "event") {
+          if (name !== null) throw new PlannerFailure("provider_bad_output");
+          name = value;
+        }
+        if (field !== "data") continue;
         size += value.length;
         if (size > MAX_EVENT_CHARS) throw new PlannerFailure("provider_bad_output");
         data.push(value);
       }
       if (buffer.length > MAX_EVENT_CHARS) throw new PlannerFailure("provider_bad_output");
-      if (done) return;
+      if (done) {
+        if (strictNamed && (name !== null || data.length || buffer.trim()))
+          throw new PlannerFailure("provider_bad_output");
+        return;
+      }
     }
   } finally {
+    namedSignal?.removeEventListener("abort", cancel);
     await reader.cancel().catch(() => undefined);
   }
 }

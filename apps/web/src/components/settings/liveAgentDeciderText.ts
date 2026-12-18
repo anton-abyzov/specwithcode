@@ -8,8 +8,32 @@ import {
 
 /** A model's name for people: the preset's label, or the id a custom server or plan uses. */
 export function friendlyModel(id: string): string {
+  const claude = /^claude-(haiku|sonnet|opus|fable)-(\d+)(?:-(\d))?(?:-\d{8})?$/.exec(id);
+  if (claude) {
+    const family = claude[1]!;
+    return (
+      "Claude " +
+      family.charAt(0).toUpperCase() +
+      family.slice(1) +
+      " " +
+      claude[2] +
+      (claude[3] ? "." + claude[3] : "")
+    );
+  }
   if (id === OPENAI_DECISIONS_MODEL) return DECISIONS_MODEL_LABEL;
   return LIVE_AGENT_VISION_MODELS.find((preset) => preset.value === id)?.label ?? id;
+}
+
+/** A saved Claude name alone does not mean this Mac can still authenticate it. */
+export function claudeModelLabel(
+  config: Pick<LiveAgentConfig, "model" | "hasKey">,
+  tx: (text: string, values?: Record<string, string>) => string,
+): string {
+  if (!config.model) return tx("Not chosen yet");
+  const model = friendlyModel(config.model);
+  return config.hasKey
+    ? tx("{model} with your Anthropic key", { model })
+    : tx("{model}, no Anthropic key saved", { model });
 }
 
 /**
@@ -102,6 +126,11 @@ export function deciderNote(
         "Very fast, low-cost risk rating. OpenRouter or TypeSafe, as set for Jev, bills it.",
       );
     case "planner":
+      if (planner.provider === "anthropic")
+        return tx(
+          "{model} rates its own steps. Each check adds a request billed to your Anthropic API account.",
+          { model: planner.model },
+        );
       return plan
         ? tx(
             "{model} also rates its own steps. Nothing goes to another company. Each checked step uses one more turn of your plan. No key needed.",

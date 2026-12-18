@@ -125,6 +125,8 @@ export const TEAM_RULES_KNOWN_PROVIDERS: ReadonlyArray<string> = [
   "openaiLive",
   // A Ask Persi planner on an OpenAI-compatible server the owner chose (1884).
   "openai-compatible",
+  // A Persi Jarvis planner on the owner's own Anthropic API key (1942).
+  "anthropic",
 ];
 
 const CREDENTIAL_NAME = /KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|COOKIE/i;

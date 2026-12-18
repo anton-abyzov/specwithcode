@@ -1,3 +1,4 @@
+import type { LiveAgentConnectionCode } from "@specweave-studio/shared/liveAgent/modelRoutes";
 import { LIVE_AGENT_NAME } from "@specweave-studio/shared/liveAgent/names";
 import type { LiveAgentPlanChoice } from "@specweave-studio/shared/liveAgent/planStatus";
 import type {
@@ -167,6 +168,23 @@ export function keyRejected(error: string): boolean {
   return error === "key_rejected";
 }
 
+/** Setup discovery and the fresh access check at session start use the same recovery steps. */
+export const CLAUDE_CONNECTION_PROBLEMS: Record<
+  Exclude<LiveAgentConnectionCode, "listed" | "ok">,
+  string
+> = {
+  key_missing: "Enter your Anthropic API key to list models.",
+  key_rejected: "Anthropic refused this key. Check its access or enter another Anthropic API key.",
+  model_missing:
+    "No supported Claude model with image access and known prices was found. Check model access in Anthropic Console or try another key.",
+  billing: "Check your credits and spending limit in Anthropic Console before trying again.",
+  rate_limited: "Anthropic’s rate limit was reached. Wait and try again.",
+  overloaded: "Anthropic is busy. Try again later.",
+  timeout: "Anthropic took too long to answer. Try again.",
+  unreachable: "Couldn’t reach Anthropic. Check your connection and try again.",
+  not_compatible: "Couldn’t read Anthropic’s model list. Update Persi and try again.",
+};
+
 /** Every bridge, route and start refusal as one plain sentence. Unknown codes get a generic one. */
 export function liveAgentErrorText(error: string, tx: ReturnType<typeof useTx>): string {
   const name = LIVE_AGENT_NAME;
@@ -227,6 +245,22 @@ export function liveAgentErrorText(error: string, tx: ReturnType<typeof useTx>):
       );
     case "key_rejected":
       return tx("OpenAI did not accept this API key. Paste another key to continue.");
+    case "provider_auth":
+      return tx(CLAUDE_CONNECTION_PROBLEMS.key_rejected);
+    case "provider_model":
+      return tx(
+        "This Claude model is no longer available to your key. List Claude models and choose another.",
+      );
+    case "provider_billing":
+      return tx(CLAUDE_CONNECTION_PROBLEMS.billing);
+    case "provider_overloaded":
+      return tx(CLAUDE_CONNECTION_PROBLEMS.overloaded);
+    case "provider_rate_limited":
+      return tx(CLAUDE_CONNECTION_PROBLEMS.rate_limited);
+    case "provider_timeout":
+      return tx(CLAUDE_CONNECTION_PROBLEMS.timeout);
+    case "provider_unavailable":
+      return tx(CLAUDE_CONNECTION_PROBLEMS.unreachable);
     case "shortcut_taken":
       return tx(
         "That shortcut is already used by another feature or app. Choose Change to pick another.",

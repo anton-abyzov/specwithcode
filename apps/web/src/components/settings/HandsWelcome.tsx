@@ -42,6 +42,7 @@ import {
   isServerRoute,
   useServerRoutes,
 } from "./AskPersiRoutes";
+import { ClaudePlanner } from "./ClaudePlanner";
 import { ProviderLogo } from "../ProviderLogo";
 import { InfoTip } from "./AskPersiInfoTip";
 import { ReadinessNote } from "./AskPersiReadinessNote";
@@ -525,6 +526,8 @@ export function HandsSteps({
   const [key, setKey] = useState("");
   const [replaceKey, setReplaceKey] = useState(false);
   const routes = useServerRoutes(choice, setup?.config);
+  const [claudeDraft, setClaudeDraft] = useState<LiveAgentConfigPatch | null>(null);
+  const claude = claudeDraft?.expectedVersion === setup?.config.version ? claudeDraft : null;
   // Last page.
   // The last page shows the summary, or one of its choices in its place.
   const [view, setView] = useState<View>("summary");
@@ -755,6 +758,7 @@ export function HandsSteps({
   }
   /** A new model choice drops the previous choice's error. */
   function pick(next: string) {
+    if (next !== choice) setClaudeDraft(null);
     setChoice(next);
     setError("");
     // Another provider: the OpenAI key's model list does not apply.
@@ -781,18 +785,21 @@ export function HandsSteps({
     setPendingPane(null);
     // A model list belongs to the key it was read with; every visit reads it again.
     routes.reset();
+    setClaudeDraft(null);
     if (next === "model") setListed(null);
     if (next === "model" && config) {
       // A saved choice comes back selected, even when only its key is missing. Never pick a
       // metered model for someone.
       const preset = savedPreset(config);
       setChoice(
-        config.provider === "openai-compatible"
-          ? compatibleRouteId(config.baseUrl)
-          : (config.provider === "codex-plan" || (!preset && nothingConnected(config, false))) &&
-              planOffered
-            ? PLAN
-            : (preset?.value ?? ""),
+        config.provider === "anthropic"
+          ? "anthropic"
+          : config.provider === "openai-compatible"
+            ? compatibleRouteId(config.baseUrl)
+            : (config.provider === "codex-plan" || (!preset && nothingConnected(config, false))) &&
+                planOffered
+              ? PLAN
+              : (preset?.value ?? ""),
       );
     }
     if (next === "review" && config && !options.back) setCap(String(config.capUsd));
@@ -807,6 +814,12 @@ export function HandsSteps({
     const saved = patch ? await bridge.saveConfig(patch) : await bridge.getConfig();
     if (!active.current) return;
     if (!saved.ok) {
+      if (patch?.provider === "anthropic" && saved.error === "bad_request") {
+        setClaudeDraft(null);
+        if (await read())
+          setError(tx("Couldn’t save Claude. Check the key and list models again."));
+        return;
+      }
       if (patch?.requireVision && saved.error === "bad_request") {
         setError(tx("Couldn’t save this model. Check the connection and picture again."));
         return;
@@ -1285,7 +1298,7 @@ export function HandsSteps({
       if (changing) return openReview();
       await openAccess(shortened.current);
     } else if (next.status.reason)
-      setError(statusReasonText(next.status.reason, next.config.decider, tx));
+      setError(statusReasonText(next.status.reason, next.config.decider, tx, next.config.provider));
   }
   async function choosePlan() {
     if (!setup) return;
@@ -1326,6 +1339,21 @@ export function HandsSteps({
   async function chooseModel() {
     if (!setup) return;
     if (choice === PLAN) return choosePlan();
+    if (choice === "anthropic") {
+      if (!claude) return;
+      const saved = await read(claude);
+      if (!saved) return;
+      setClaudeDraft(null);
+      if (
+        saved.config.provider !== "anthropic" ||
+        saved.config.model !== claude.model ||
+        !saved.config.hasKey
+      ) {
+        setError(tx("Setup changed. Check your choice again."));
+        return;
+      }
+      return afterSave(saved);
+    }
     const preset = LIVE_AGENT_VISION_MODELS.find((p) => p.value === choice);
     if (!preset) return;
     let current: Setup | undefined = setup;
@@ -1444,7 +1472,9 @@ export function HandsSteps({
       });
       if (!saved?.status.ready) {
         if (saved?.status.reason)
-          setError(statusReasonText(saved.status.reason, saved.config.decider, tx));
+          setError(
+            statusReasonText(saved.status.reason, saved.config.decider, tx, saved.config.provider),
+          );
         else if (saved) fail("unavailable");
         return;
       }
@@ -1715,12 +1745,25 @@ export function HandsSteps({
   const shown = preset && !OFFERED.includes(preset) ? [...OFFERED, preset] : OFFERED;
   const needsKey = config?.provider !== "openai" || !config.hasKey || replaceKey;
   // The server's fields or the plan's status take the room the other choices' notes would use.
-  const expanded = !!routes.current || choice === PLAN;
-  const modelColumn = cn(
-    "grid content-start gap-2",
-    planOffered &&
-      shown.length + 1 === SERVER_ROUTES.length &&
-      "sm:row-span-3 sm:grid-rows-subgrid",
+  const expanded = !!routes.current || choice === PLAN || choice === "anthropic";
+  // Balance the two columns whether or not the ChatGPT plan is available.
+  const claudeOnLeft = !planOffered && shown.length < SERVER_ROUTES.length;
+  const modelColumn = "grid content-start gap-2";
+  const claudeCard = (
+    <ChoiceCard
+      logo={<ProviderLogo brand="claude" className="mt-0.5" />}
+      checked={choice === "anthropic"}
+      disabled={busy}
+      onSelect={() => pick("anthropic")}
+      quiet={expanded}
+      title={tx("Claude")}
+      note={tx("Connect directly with your Anthropic API key. Anthropic bills each use.")}
+      badge={
+        config?.provider === "anthropic" && config.model ? (
+          <Badge tone="success">{tx("Saved")}</Badge>
+        ) : undefined
+      }
+    />
   );
   const modelPage =
     config && showPlanOptions && planShown && planPick ? (
@@ -1806,8 +1849,10 @@ export function HandsSteps({
                   />
                 );
               })}
+              {claudeOnLeft && claudeCard}
             </div>
             <div className={modelColumn}>
+              {!claudeOnLeft && claudeCard}
               {SERVER_ROUTES.map((id) => {
                 return (
                   <ChoiceCard
@@ -1843,7 +1888,19 @@ export function HandsSteps({
               })}
             </div>
           </div>
-          {routes.current ? (
+          {choice === "anthropic" ? (
+            <ClaudePlanner
+              key={config.version}
+              config={config}
+              bridge={bridge}
+              busy={busy}
+              selected={claude?.model}
+              onSelect={(patch) => {
+                setError("");
+                setClaudeDraft(patch);
+              }}
+            />
+          ) : routes.current ? (
             <RoutePanel
               key={routes.current.id}
               draft={routes.current}
@@ -2017,7 +2074,7 @@ export function HandsSteps({
       className="text-sm font-medium text-warning-foreground"
     >
       {tx("One step before {name} opens.", { name: LIVE_AGENT_NAME })}{" "}
-      {statusReasonText(why, config.decider, tx)}
+      {statusReasonText(why, config.decider, tx, config.provider)}
     </span>
   );
   // While the check is missing its key, explain the choice in place of the launch instructions.
@@ -2418,7 +2475,7 @@ export function HandsSteps({
       )}
       {!ready && status.reason && !needsCheckKey && !needsJev && !whyShown && (
         <p role="alert" className="mt-3 text-sm text-warning-foreground">
-          {statusReasonText(status.reason, config.decider, tx)}
+          {statusReasonText(status.reason, config.decider, tx, config.provider)}
         </p>
       )}
       {ready && !editing && (
@@ -2802,6 +2859,7 @@ export function HandsSteps({
               disabled={
                 busy ||
                 !choice ||
+                (choice === "anthropic" && !claude) ||
                 (!!routes.current && !routes.keep && !routes.patch) ||
                 planBlocked
               }

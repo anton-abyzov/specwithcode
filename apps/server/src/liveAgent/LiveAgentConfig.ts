@@ -45,7 +45,12 @@ import {
   type LiveAgentConfigPatch,
   type LiveAgentVisionCheck,
 } from "@specweave-studio/shared/liveAgent/protocol";
-import { compatibleRouteId, visionCheckFor } from "@specweave-studio/shared/liveAgent/modelRoutes";
+import {
+  anthropicPrices,
+  compatibleRouteId,
+  isAnthropicApiKey,
+  visionCheckFor,
+} from "@specweave-studio/shared/liveAgent/modelRoutes";
 import { LIVE_AGENT_NAME } from "@specweave-studio/shared/liveAgent/names";
 import { LIVE_AGENT_PLAN_DEFAULT_MODEL } from "@specweave-studio/shared/liveAgent/planStatus";
 import * as Context from "effect/Context";
@@ -97,6 +102,13 @@ export const LIVE_AGENT_CONFIG_FILE = "live-agent.json";
  */
 export const SPEECH_DEFAULT = 2;
 export const OPENAI_ORIGIN = "https://api.openai.com";
+export const ANTHROPIC_ORIGIN = "https://api.anthropic.com";
+
+/** Only a Developer API key belongs in this slot, never an admin, OAuth or session credential.
+ * A Claude credential copied into another draft cannot be submitted to that route by mistake. */
+export function acceptsPlannerKey(provider: LiveAgentConfig["provider"], key: string): boolean {
+  return provider === "anthropic" ? isAnthropicApiKey(key) : !/^sk-ant-/i.test(key);
+}
 
 export class LiveAgentConfigError extends Schema.TaggedError<LiveAgentConfigError>()(
   "LiveAgentConfigError",
@@ -117,6 +129,7 @@ type Stored = Omit<LiveAgentConfig, "hasKey" | "hasDecisionsKey" | "hasSpeechKey
 
 /** Where the key may be sent; null when the provider uses no key. */
 export function keyOrigin(config: Pick<LiveAgentConfig, "provider" | "baseUrl">): string | null {
+  if (config.provider === "anthropic") return config.baseUrl === "" ? ANTHROPIC_ORIGIN : null;
   if (config.provider === "openai") return OPENAI_ORIGIN;
   if (config.provider !== "openai-compatible" || config.baseUrl === "") return null;
   try {
@@ -242,6 +255,7 @@ export function applyPatch(
   patch: LiveAgentConfigPatch,
   followDefault: { readonly decisionsAllowed: boolean } | null = null,
 ): Stored | null {
+  if (patch.expectedVersion !== undefined && patch.expectedVersion !== current.version) return null;
   // Display only: nothing else moves, not even a check that follows its default, and the version
   // stays, so no grant or consent depends on it.
   if (isDisplayOnlyPatch(patch)) return { ...current, ...patch };
@@ -250,6 +264,7 @@ export function applyPatch(
     decisionsApiKey: _decisionsApiKey,
     speechApiKey: _speechApiKey,
     requireVision: _requireVision,
+    expectedVersion: _expectedVersion,
     ...fields
   } = patch;
   // No client chooses another mode: an older settings page may still send one.
@@ -263,6 +278,13 @@ export function applyPatch(
     ...current,
     ...fields,
     ...(toPlan ? { model: LIVE_AGENT_PLAN_DEFAULT_MODEL } : {}),
+    ...(fields.provider !== undefined &&
+    fields.provider !== current.provider &&
+    !toPlan &&
+    (fields.provider === "anthropic" || current.provider === "anthropic") &&
+    fields.model === undefined
+      ? { model: "" }
+      : {}),
     mode: "act",
     version: current.version + 1,
   };
@@ -280,8 +302,25 @@ export function applyPatch(
     (field) => consentValue(withUrl, field) !== consentValue(current, field),
   );
   const repriced = PRICE_FIELDS.some((field) => withUrl[field] !== current[field]);
-  if (patch.apiKey !== undefined && patch.apiKey !== "" && keyOrigin(withUrl) === null) return null;
-  const priced = repriced && patch.prices === undefined ? { ...withUrl, prices: null } : withUrl;
+  if (
+    patch.apiKey &&
+    (keyOrigin(withUrl) === null || !acceptsPlannerKey(withUrl.provider, patch.apiKey))
+  )
+    return null;
+  if (
+    [patch.decisionsApiKey, patch.speechApiKey].some(
+      (key) => key && !acceptsPlannerKey("openai", key),
+    )
+  )
+    return null;
+  const direct = withUrl.provider === "anthropic";
+  const directPrices = direct ? anthropicPrices(withUrl.model) : null;
+  if (direct && (patch.baseUrl || (withUrl.model && !directPrices))) return null;
+  const priced = direct
+    ? { ...withUrl, prices: directPrices }
+    : repriced && patch.prices === undefined
+      ? { ...withUrl, prices: null }
+      : withUrl;
   const { visionCheck: _check, ...unchecked } = priced;
   const checked = repriced ? unchecked : priced;
   // Changing or removing a key can switch which API account pays for speech. Do not
@@ -375,7 +414,8 @@ const make = Effect.gen(function* () {
               bound.id === ref.id &&
               origin !== null &&
               bound.provider === config.provider &&
-              bound.origin === origin
+              bound.origin === origin &&
+              acceptsPlannerKey(config.provider, bound.key)
               ? bound.key
               : null;
           }),
@@ -548,7 +588,13 @@ const make = Effect.gen(function* () {
     lock.withPermits(1)(
       Effect.gen(function* () {
         const current = yield* load;
-        if (current.stored.version !== config.version) return null;
+        if (
+          current.stored.version !== config.version ||
+          current.stored.provider !== config.provider ||
+          current.stored.baseUrl !== config.baseUrl ||
+          current.stored.model !== config.model
+        )
+          return null;
         const key = yield* read(current);
         return key === null ? null : Redacted.make(key);
       }),
