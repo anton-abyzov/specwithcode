@@ -2505,9 +2505,27 @@ export const ru: PhraseCatalog = {
   Prompt: "Промпт",
   "What should the agent do each time this runs?": "Что агент должен делать при каждом запуске?",
   "Use a specific model": "Использовать конкретную модель",
-  "Every run uses this model.": "Каждый запуск использует эту модель.",
-  "The routine's thread starts on this model, then each run uses what its next turn would, switching to a provider with room when one runs out.":
-    "Тред рутины начинается на этой модели, затем каждый запуск использует то, что использовал бы следующий ход, переключаясь на провайдера со свободным лимитом, когда текущий исчерпан.",
+  "Runs wait if this model is already at its limit.":
+    "Если лимит этой модели исчерпан, рутина ждёт.",
+  "Persi checks availability before each run, including in an existing thread.":
+    "Persi проверяет доступность перед каждым запуском, даже в существующем треде.",
+  "Routine track": "Трек рутины",
+  "Project default": "По умолчанию для проекта",
+  Lightweight: "Лёгкий",
+  "This reminder follows the conversation’s next model.":
+    "Это напоминание использует модель для следующего сообщения в чате.",
+  "This project uses One model. Choose a track to override it for this routine.":
+    "В проекте выбрана одна модель. Для этой рутины можно выбрать отдельный трек.",
+  "This project uses Daily. The routine follows changes to the project default.":
+    "Проект использует трек «Повседневные». Рутина учитывает изменения настроек проекта по умолчанию.",
+  "Projects on Tracks use Daily. Projects on One model keep their selection.":
+    "В проектах с треками используется трек «Повседневные». В проектах с одной моделью сохраняется выбранная модель.",
+  "Checks the Daily track for an available model on every run.":
+    "При каждом запуске ищет доступную модель в треке «Повседневные».",
+  "Tries Haiku, then Sonnet on a subscription. If switching is allowed, Daily is next.":
+    "Сначала пробует Haiku, затем Sonnet по подписке. Если переключение разрешено, дальше идёт трек «Повседневные».",
+  "Checks the Complex track for an available model on every run.":
+    "При каждом запуске ищет доступную модель в треке «Сложные».",
   "This routine uses a legacy interval below one minute. Saving updates it to at least one minute.":
     "Эта рутина использует устаревший интервал меньше минуты. При сохранении он станет не меньше минуты.",
   Schedule: "Расписание",

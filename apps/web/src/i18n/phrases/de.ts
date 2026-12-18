@@ -2520,9 +2520,27 @@ export const de: PhraseCatalog = {
   Prompt: "Prompt",
   "What should the agent do each time this runs?": "Was soll der Agent bei jedem Lauf tun?",
   "Use a specific model": "Bestimmtes Modell verwenden",
-  "Every run uses this model.": "Jeder Lauf verwendet dieses Modell.",
-  "The routine's thread starts on this model, then each run uses what its next turn would, switching to a provider with room when one runs out.":
-    "Der Thread der Routine startet mit diesem Modell, danach nutzt jeder Lauf das, was sein nächster Turn nutzen würde, und wechselt zu einem Anbieter mit freiem Kontingent, wenn einer ausgeschöpft ist.",
+  "Runs wait if this model is already at its limit.":
+    "Ist das Limit dieses Modells bereits erreicht, wartet die Routine.",
+  "Persi checks availability before each run, including in an existing thread.":
+    "Persi prüft die Verfügbarkeit vor jedem Lauf, auch in bestehenden Threads.",
+  "Routine track": "Modellspur der Routine",
+  "Project default": "Projektstandard",
+  Lightweight: "Leicht",
+  "This reminder follows the conversation’s next model.":
+    "Diese Erinnerung verwendet das nächste Modell der Unterhaltung.",
+  "This project uses One model. Choose a track to override it for this routine.":
+    "Dieses Projekt verwendet ein einzelnes Modell. Wähle für diese Routine eine andere Modellspur.",
+  "This project uses Daily. The routine follows changes to the project default.":
+    "Dieses Projekt verwendet „Täglich“. Die Routine übernimmt Änderungen am Projektstandard.",
+  "Projects on Tracks use Daily. Projects on One model keep their selection.":
+    "Projekte mit Modellspuren verwenden „Täglich“. Bei einem einzelnen Modell bleibt die Auswahl bestehen.",
+  "Checks the Daily track for an available model on every run.":
+    "Sucht vor jedem Lauf in der Spur „Täglich“ nach einem verfügbaren Modell.",
+  "Tries Haiku, then Sonnet on a subscription. If switching is allowed, Daily is next.":
+    "Versucht im Abo zuerst Haiku, dann Sonnet. Wenn ein Wechsel erlaubt ist, folgt „Täglich“.",
+  "Checks the Complex track for an available model on every run.":
+    "Sucht vor jedem Lauf in der Spur „Komplex“ nach einem verfügbaren Modell.",
   "This routine uses a legacy interval below one minute. Saving updates it to at least one minute.":
     "Diese Routine nutzt ein altes Intervall unter einer Minute. Beim Speichern wird es auf mindestens eine Minute angehoben.",
   Schedule: "Zeitplan",

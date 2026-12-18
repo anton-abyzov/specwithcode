@@ -2486,9 +2486,27 @@ export const ko: PhraseCatalog = {
   Prompt: "프롬프트",
   "What should the agent do each time this runs?": "실행할 때마다 에이전트가 무엇을 해야 하나요?",
   "Use a specific model": "특정 모델 사용",
-  "Every run uses this model.": "모든 실행에서 이 모델을 사용합니다.",
-  "The routine's thread starts on this model, then each run uses what its next turn would, switching to a provider with room when one runs out.":
-    "루틴의 스레드는 이 모델로 시작하고, 이후 각 실행은 다음 턴이 사용할 모델을 사용하며, 한도가 소진되면 여유가 있는 제공업체로 전환합니다.",
+  "Runs wait if this model is already at its limit.":
+    "이 모델이 이미 한도에 도달했으면 루틴이 대기합니다.",
+  "Persi checks availability before each run, including in an existing thread.":
+    "Persi는 기존 스레드에서도 실행할 때마다 모델을 사용할 수 있는지 확인합니다.",
+  "Routine track": "루틴 트랙",
+  "Project default": "프로젝트 기본값",
+  Lightweight: "경량",
+  "This reminder follows the conversation’s next model.":
+    "이 알림은 대화의 다음 턴에 사용할 모델을 따릅니다.",
+  "This project uses One model. Choose a track to override it for this routine.":
+    "이 프로젝트는 단일 모델을 사용합니다. 이 루틴에만 다른 설정을 적용하려면 트랙을 선택하세요.",
+  "This project uses Daily. The routine follows changes to the project default.":
+    "이 프로젝트는 일상 트랙을 사용합니다. 프로젝트 기본값이 바뀌면 루틴에도 반영됩니다.",
+  "Projects on Tracks use Daily. Projects on One model keep their selection.":
+    "트랙을 사용하는 프로젝트는 일상 트랙을 사용합니다. 단일 모델 프로젝트는 선택한 모델을 유지합니다.",
+  "Checks the Daily track for an available model on every run.":
+    "실행할 때마다 일상 트랙에서 사용 가능한 모델을 찾습니다.",
+  "Tries Haiku, then Sonnet on a subscription. If switching is allowed, Daily is next.":
+    "구독으로 Haiku를 먼저 시도한 후 Sonnet을 시도합니다. 전환이 허용되면 다음으로 일상 트랙을 시도합니다.",
+  "Checks the Complex track for an available model on every run.":
+    "실행할 때마다 복잡 트랙에서 사용 가능한 모델을 찾습니다.",
   "This routine uses a legacy interval below one minute. Saving updates it to at least one minute.":
     "이 루틴은 1분 미만의 이전 방식 간격을 사용합니다. 저장하면 최소 1분으로 업데이트됩니다.",
   Schedule: "일정",
