@@ -293,7 +293,7 @@ export const make = Effect.gen(function* () {
     yield* method(LIVE_AGENT_SHAREABLE_APPS_CHANNEL, async () => ({
       ok: true,
       value: await shareableApps(
-        (signal) => liveControlHelperPath(environment, signal),
+        async (signal) => liveControlHelperPath(environment, signal),
         async (path) => snapShotIconDataUrl(await appFileIcon(path, environment.platform)) ?? null,
         listAgentApps,
       ),

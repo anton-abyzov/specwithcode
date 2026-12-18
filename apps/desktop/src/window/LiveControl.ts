@@ -35,8 +35,11 @@ type Host = Pick<
   "platform" | "isPackaged" | "resourcesPath" | "rootDir"
 >;
 
-/** The session and the one-shot app picker must run the same signed helper. */
-export async function liveControlHelperPath(host: Host, signal: AbortSignal): Promise<string> {
+/**
+ * The session and the one-shot app picker must run the same signed helper. A release returns
+ * the path synchronously so opening a session adds no await before spawn.
+ */
+export function liveControlHelperPath(host: Host, signal: AbortSignal): string | Promise<string> {
   return host.isPackaged
     ? NodePath.join(host.resourcesPath, "voice", MAC_LIVE_CONTROL_NAME)
     : developmentHelper(host.rootDir, signal);
@@ -314,7 +317,8 @@ async function openOverlay(
   Electron.powerMonitor.on("user-did-resign-active", stop);
   Electron.app.on("before-quit", stop);
   try {
-    const path = await liveControlHelperPath(host, build.signal);
+    const helper = liveControlHelperPath(host, build.signal);
+    const path = typeof helper === "string" ? helper : await helper;
     // A development compile can span a lock, user switch or new remote view.
     if (agent) {
       const reason = agentUnavailable();
