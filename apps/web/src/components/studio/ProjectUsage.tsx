@@ -37,6 +37,7 @@ import { UsageShareBar } from "../usage/UsageShareBar";
 import { HostLimits } from "./shell/HostLimits";
 import { SubscriptionUsageSummary } from "./shell/ProjectUsageIndicator";
 import { ProjectUsageTrend } from "./ProjectUsageTrend";
+import "./projectUsage.css";
 
 const CLI_ICON: Record<string, { driver: string; agentId?: string }> = {
   claude: { driver: "claudeAgent" },
@@ -193,11 +194,13 @@ export function ProjectUsage({
     projectWorkspace.usage({ environmentId, input: { projectId } }),
   );
   const [sort, setSort] = useState<"share" | "name">("share");
-  const [filters, setFilters] = useState<UsageFilters>(ALL_FILTERS);
+  const [selectedFilters, setFilters] = useState<UsageFilters>(ALL_FILTERS);
   const [showIdle, setShowIdle] = useState(false);
   const data = query.data;
   const folder = data?.folderSessions ?? null;
   const facts = useMemo(() => (data ? usageFacts(data) : []), [data]);
+  // Refresh can leave only idle threads. A hidden filter must not hide them too.
+  const filters = facts.length ? selectedFilters : ALL_FILTERS;
   const dayFacts = useMemo(() => (data ? usageDayFacts(data) : []), [data]);
   const options = useMemo(() => filterOptions(facts), [facts]);
   const filtered = useMemo(() => facts.filter((fact) => matches(fact, filters)), [facts, filters]);
@@ -311,7 +314,7 @@ export function ProjectUsage({
         </p>
         <HostLimits projectEnvironmentId={environmentId} pooled={<SubscriptionUsageSummary />} />
       </section>
-      <div className="project-section-title project-report-title">
+      <div className="project-section-title">
         <h2 id="project-usage-heading">Project usage</h2>
         <div className="flex flex-wrap items-center gap-2">
           {data && query.isPending ? (
@@ -345,7 +348,7 @@ export function ProjectUsage({
         query.isPending ? (
           <UsageLoading />
         ) : null
-      ) : facts.length === 0 && gaps.length === 0 && threadRows.length === 0 ? (
+      ) : facts.length === 0 && gaps.length === 0 && data.threads.length === 0 ? (
         <p className="project-muted mt-4" role="status">
           No usage recorded yet. Run a thread or CLI session in this project to see its totals.
         </p>
@@ -389,7 +392,11 @@ export function ProjectUsage({
                 />
               ) : null}
               {filtering ? (
-                <button className="project-control" onClick={() => setFilters(ALL_FILTERS)}>
+                <button
+                  type="button"
+                  className="project-control"
+                  onClick={() => setFilters(ALL_FILTERS)}
+                >
                   Clear filters
                 </button>
               ) : null}
@@ -630,6 +637,7 @@ export function ProjectUsage({
                       <tr key={thread.threadId}>
                         <th>
                           <button
+                            type="button"
                             className="project-text-link"
                             onClick={() => onOpenThread(thread.threadId as ThreadId)}
                           >
@@ -651,6 +659,7 @@ export function ProjectUsage({
               </div>
               {idleThreads > 0 ? (
                 <button
+                  type="button"
                   className="project-text-link"
                   onClick={() => setShowIdle((value) => !value)}
                 >

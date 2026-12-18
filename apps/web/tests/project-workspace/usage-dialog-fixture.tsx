@@ -1,7 +1,14 @@
 // Only the host snapshots and the response time of the project query are synthetic.
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Atom } from "effect/reactivity";
 import { useEnvironmentQuery as fixtureQuery } from "./mocks";
+
+type Phase = "loading" | "ready" | "refreshing" | "stale" | "failed" | "empty" | "idle";
+declare global {
+  interface Window {
+    setUsagePhase?: (phase: Phase) => void;
+  }
+}
 
 const now = Date.now();
 const reset = (hours: number) => new Date(now + hours * 3_600_000).toISOString();
@@ -45,20 +52,35 @@ const hosts = names.map((label, index) => {
 export const environmentPresentations = { presentationsAtom: Atom.make(new Map(hosts)) };
 
 export function useEnvironmentQuery(query: unknown) {
-  const report = fixtureQuery(query).data;
-  report.threads[0].title =
-    "Compare the measurements across the development machines and investigate the missing weekly report";
-  const [phase, setPhase] = useState("loading");
-  window.setUsagePhase = setPhase;
+  const source = fixtureQuery(query).data;
+  const [phase, setPhase] = useState<Phase>("loading");
+  useEffect(() => {
+    window.setUsagePhase = setPhase;
+    return () => {
+      delete window.setUsagePhase;
+    };
+  }, []);
+  const report = {
+    ...source,
+    threads: source.threads.map((thread, index) =>
+      index === 0
+        ? {
+            ...thread,
+            title:
+              "Compare the measurements across the development machines and investigate the missing weekly report",
+          }
+        : thread,
+    ),
+  };
   const failed = phase === "failed" || phase === "stale";
   return {
     data:
       phase === "loading" || phase === "failed"
         ? null
-        : phase === "empty"
+        : phase === "empty" || phase === "idle"
           ? {
               ...report,
-              threads: [],
+              threads: phase === "idle" ? report.threads.filter((t) => !t.models.length) : [],
               models: [],
               daily: [],
               folderSessions: null,

@@ -17,6 +17,9 @@ const state = vi.hoisted(() => ({
   ratio: null as number | null | undefined,
   partial: false,
   isFailure: false,
+  isPending: false,
+  noReport: false,
+  refresh: vi.fn(),
   costUnknown: 2,
   folder: null as unknown,
   threads: [] as unknown[],
@@ -25,27 +28,30 @@ const state = vi.hoisted(() => ({
 vi.mock("../../studio/projectWorkspace", () => ({ projectWorkspace: { usage: () => ({}) } }));
 vi.mock("../../state/query", () => ({
   useEnvironmentQuery: () => ({
-    refresh: () => {},
+    refresh: state.refresh,
+    isPending: state.isPending,
     isFailure: state.isFailure,
     error: null,
-    data: {
-      readAt: new Date().toISOString(),
-      cacheReadRatio: state.ratio,
-      coverage: {
-        threads: 2,
-        threadsWithUsage: 2,
-        missingThreads: 0,
-        partialTurns: state.partial ? 1 : 0,
-        missingTurns: 0,
-        costUnknownTurns: state.costUnknown,
-        completeTurns: 2,
-      },
-      totals: t(100, 80, 30),
-      models: [],
-      threads: state.threads,
-      daily: state.daily,
-      folderSessions: state.folder,
-    },
+    data: state.noReport
+      ? null
+      : {
+          readAt: new Date().toISOString(),
+          cacheReadRatio: state.ratio,
+          coverage: {
+            threads: 2,
+            threadsWithUsage: 2,
+            missingThreads: 0,
+            partialTurns: state.partial ? 1 : 0,
+            missingTurns: 0,
+            costUnknownTurns: state.costUnknown,
+            completeTurns: 2,
+          },
+          totals: t(100, 80, 30),
+          models: [],
+          threads: state.threads,
+          daily: state.daily,
+          folderSessions: state.folder,
+        },
   }),
 }));
 vi.mock("./shell/ProjectUsageIndicator", () => ({
@@ -91,6 +97,9 @@ beforeEach(() => {
   state.ratio = null;
   state.partial = false;
   state.isFailure = false;
+  state.isPending = false;
+  state.noReport = false;
+  state.refresh.mockReset();
   state.costUnknown = 2;
   state.folder = null;
   state.daily = [];
@@ -119,6 +128,7 @@ beforeEach(() => {
 });
 afterEach(async () => {
   await act(async () => root.unmount());
+  vi.useRealTimers();
   container.remove();
 });
 async function render() {
@@ -169,9 +179,59 @@ describe("Project usage presentation", () => {
     expect(container.querySelector(".project-usage-gaps.project-notice")).toBeNull();
   });
 
+  it("can retry a failed first read and recover to an empty report without inventing totals", async () => {
+    vi.useFakeTimers();
+    state.noReport = true;
+    state.isPending = true;
+    await render();
+    const refresh = () => container.querySelector<HTMLButtonElement>("button")!;
+    const status = () => container.querySelector('[role="status"]')?.textContent;
+    const loading = status();
+    expect(loading).toBeTruthy();
+    expect(refresh().disabled).toBe(true);
+    expect(container.querySelector('[aria-busy="true"]')).not.toBeNull();
+    await act(async () => {
+      vi.advanceTimersByTime(4000);
+    });
+    expect(status()).toBeTruthy();
+    expect(status()).not.toBe(loading);
+
+    state.isPending = false;
+    state.isFailure = true;
+    await render();
+    expect(container.querySelector('[role="alert"]')).not.toBeNull();
+    expect(container.querySelector('[aria-busy="true"]')).toBeNull();
+    expect(status()).toBeUndefined();
+    refresh().click();
+    expect(state.refresh).toHaveBeenCalledOnce();
+
+    // A retry can still carry the preceding failure until the new read resolves.
+    state.isPending = true;
+    await render();
+    refresh().click();
+    expect(state.refresh).toHaveBeenCalledOnce();
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+    state.isPending = false;
+    state.isFailure = false;
+    state.noReport = false;
+    state.threads = [];
+    state.costUnknown = 0;
+    await render();
+    expect(refresh().disabled).toBe(false);
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+    expect(status()).toMatch(/no usage/i);
+    expect(summary("Tokens")).toBeUndefined();
+  });
+
   it("marks a retained report stale when the transport fails without an error message", async () => {
     await render();
     expect(summary("Tokens")).toBe("130");
+    state.isPending = true;
+    await render();
+    expect(summary("Tokens")).toBe("130");
+    expect(container.querySelector('[role="status"]')).not.toBeNull();
+    expect(container.querySelector('[aria-busy="true"]')).toBeNull();
+    state.isPending = false;
     state.isFailure = true;
     await render();
     expect(summary("Tokens")).toBe("130");

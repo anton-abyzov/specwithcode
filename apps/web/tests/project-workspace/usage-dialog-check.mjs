@@ -2,6 +2,7 @@
 // Centering an offscreen control used to scroll the popup as well as the body.
 export async function checkUsageDialog() {
   const dialog = document.querySelector('[role="dialog"]');
+  const surface = dialog.querySelector(".project-settings-dialog");
   const body = dialog.querySelector(".project-settings-body");
   const report = body.querySelector(".project-usage-insights");
   const title = dialog.querySelector('[data-slot="dialog-title"]');
@@ -28,6 +29,10 @@ export async function checkUsageDialog() {
       "Outer dialog scrolls",
     );
     assert(
+      surface.scrollTop === 0 && surface.scrollHeight <= surface.clientHeight + 1,
+      "Settings surface scrolls",
+    );
+    assert(
       rect(dialog).top >= 0 && rect(dialog).bottom <= innerHeight + 1,
       "Dialog exceeds window",
     );
@@ -39,6 +44,18 @@ export async function checkUsageDialog() {
         "Lost dialog controls",
       );
     }
+  };
+  const select = async (label, value) => {
+    const trigger = report.querySelector(`[aria-label="${label}"]`);
+    trigger.click();
+    const option = () =>
+      [...document.querySelectorAll('[role="option"]')].find((el) => el.textContent === value);
+    await until(option, "Missing option " + value);
+    option().click();
+    await until(
+      () => trigger.textContent === value && trigger.getAttribute("aria-expanded") === "false",
+      "Cannot select " + value,
+    );
   };
   await document.fonts.ready;
   await Promise.all(dialog.getAnimations().map((a) => a.finished));
@@ -69,7 +86,7 @@ export async function checkUsageDialog() {
   assert(scale.length > 0, "No daily scale");
   for (const tick of scale) {
     assert(
-      rect(tick).height <= parseFloat(getComputedStyle(tick).lineHeight) + 1,
+      tick.offsetHeight <= parseFloat(getComputedStyle(tick).lineHeight) + 1,
       "Split axis value",
     );
     assert(rect(tick).left >= rect(body).left, "Axis value outside the pane");
@@ -106,6 +123,24 @@ export async function checkUsageDialog() {
     "Did not reach the end",
   );
   const scrolled = Math.round(body.scrollTop);
+  await select("Show limits for", "Pooled across machines");
+  const pooled = report.querySelector(".sws-usage-summary");
+  assert(pooled?.querySelector(".sws-usage-window-blocked"), "Missing pooled reset");
+  pooled.scrollIntoView({ block: "center" });
+  checkFrame();
+  for (const el of pooled.querySelectorAll(
+    ".sws-usage-provider, .sws-usage-window > span, .sws-usage-plan, footer > *",
+  )) {
+    assert(el.scrollWidth <= el.clientWidth + 1, "Clipped pooled " + el.textContent);
+  }
+  // A new report may contain only idle workers. A previous source filter must
+  // not turn those threads into an empty project with no way to see them.
+  await select("Filter by source", "Coordinator");
+  window.setUsagePhase("idle");
+  await until(() => !report.querySelector(".project-usage-filters"), "Old report persisted");
+  assert(report.querySelector("button.project-text-link"), "Idle worker lost after refresh");
+  body.scrollTop = body.scrollHeight;
+  assert(body.scrollTop > 0, "Section switch must start with a scrolled pane");
   dialog.querySelector('[data-tab="general"]').click();
   await until(() => body.querySelector("#project-settings-name"), "Cannot leave Usage");
   assert(body.scrollTop === 0, "Section reused the Usage offset");
