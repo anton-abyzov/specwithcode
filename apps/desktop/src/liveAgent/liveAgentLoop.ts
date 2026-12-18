@@ -2230,17 +2230,23 @@ export class LiveAgentLoop {
       // Settled before any open or site grammar, which would read "main.py" as a web address.
       const fileAsk = indexed && !answer ? parseFileRequest(task.text) : null;
       let fileLook: ObserveFrame | null = null;
+      // Invariant: with a protected app in front, words the file grammar took never end in a look
+      // that brings another app forward and then a planner turn, a named control, a file or a
+      // folder opened there. Only words that settle on this Mac as a site visit ("open docs.rs",
+      // "open docs.rs in Chrome") look again past it, as a site always did, and only that visit
+      // or an app's launch may follow (`#behindProtected`).
+      let fileDenied = false;
       if (fileAsk || (answer && choice && "file" in choice)) {
         // No control walk: the app, its window and its document are enough. It looks past
         // Persi only, never past a protected app: a file request or an answer about a tie with
         // 1Password in front is refused as any look there is, and never brings a hidden editor
-        // forward. Words that may be a site ("open docs.rs") keep the look a site always had:
-        // with a protected app in front they go to the usual grammar below, never to an editor.
-        // A code editor the words name ("open utils.py in Cursor") makes them a file request.
+        // forward. A code editor the words name ("open utils.py in Cursor", "in the editor")
+        // makes them a file request; a browser this Mac does not visit by itself ("in Vivaldi",
+        // "in the browser") is the planner's, which never looks past a protected app.
         const siteWords =
           fileAsk !== null &&
           !fileAsk.sure &&
-          (parseOpenRequest(task.text) !== null || onlyLaunches(task.text)) &&
+          onlyLaunches(task.text) &&
           !(fileAsk.app !== null && namesEditor(fileAsk.app, await this.#appIndex(gen)));
         if (this.#stale(gen) || task.finished) return;
         const look = await this.#observe(task, gen, "persi", false, undefined, {
@@ -2249,7 +2255,8 @@ export class LiveAgentLoop {
         });
         // "denied": a site's words with a protected app in front. The usual grammar looks again,
         // as it always did for a site, and never treats the app it brings forward as in front.
-        if (look !== "denied") {
+        if (look === "denied") fileDenied = true;
+        else {
           if (!look || this.#stale(gen) || task.finished) return;
           if (answer && choice && "file" in choice) {
             const plan = await resolveFileAnswer(
@@ -2373,6 +2380,12 @@ export class LiveAgentLoop {
           apps: () => index ?? this.#appIndex(gen),
         });
         if (this.#stale(gen) || task.finished) return;
+        if (
+          fileDenied &&
+          plan.kind !== "pass" &&
+          !(plan.kind === "run" && plan.steps.every((step) => step.command.verb === "open"))
+        )
+          return this.#behindProtected(task, gen);
         if (plan.kind !== "pass") return this.#openPlan(task, plan, first, gen);
         task.resolved = plan.resolved;
         task.note = plan.missing;
@@ -2416,6 +2429,8 @@ export class LiveAgentLoop {
           first = { ...first, yieldedFrom };
         match = matchInstant(task.text, instantContext(first));
       }
+      if (fileDenied && !(match && match.lines.every((line) => /^(?:open|visit) /.test(line))))
+        return this.#behindProtected(task, gen);
       if (match) return this.#instant(task, match, first, gen);
       if (scrollRepeat(task.text)) {
         this.#lastScroll = undefined;
@@ -2440,6 +2455,18 @@ export class LiveAgentLoop {
     }
     this.#clocks(task, this.#mode === "guide" ? "guide" : "act");
     await this.#run(task, gen, first);
+  }
+
+  /**
+   * A file request's words with a protected app in front that settled as no site visit: refused
+   * as the look there is, before anything in the window brought forward is planned or opened.
+   */
+  async #behindProtected(task: Task, gen: number): Promise<void> {
+    task.local = true;
+    task.withheld = "denied_app";
+    this.#clocks(task, "instant");
+    await this.#say(WITHHELD_TEXT.denied_app, gen).catch(() => null);
+    if (!this.#stale(gen) && !task.finished) this.#finish(task, "refused");
   }
 
   /** Says a quick answer and ends the request; the front app's name comes from a look with no elements. */

@@ -1,3 +1,6 @@
+// @effect-diagnostics nodeBuiltinImport:off
+import * as NodeFS from "node:fs";
+
 import { describe, expect, it } from "vite-plus/test";
 
 import { ENTRY_FILE_HOSTS, matchInstant, matchSite } from "./instantCommands.ts";
@@ -10,6 +13,7 @@ import {
   pickEntry,
   titleParts,
 } from "./openFiles.ts";
+import { VoiceIntent } from "./voiceIntent.ts";
 
 const vscode = { name: "Code", bundleId: "com.microsoft.VSCode" };
 const chrome = { name: "Google Chrome", bundleId: "com.google.Chrome" };
@@ -88,6 +92,52 @@ describe("parseFileRequest", () => {
     expect(parseFileRequest("open the utils.py file in Vivaldi")).toMatchObject({ sure: true });
   });
 
+  it("leaves a second step after the app to the planner, as the open grammar does", () => {
+    for (const text of [
+      "open main.py in Cursor and run it",
+      "open the main file in Cursor and save",
+      "open docs.rs in Chrome and search",
+      "open main.py in VS Code then run the tests",
+      "open main.py in Cursor or Zed",
+      "open the entry file in Cursor but not the tests",
+      "open main.py in Cursor after the build",
+      "open main.py in Cursor before lunch",
+      "open main.py with Cursor to edit it",
+      "open main.py in Cursor for review",
+      "open main.py in Cursor from GitHub",
+      "open main.py in Cursor about the bug",
+    ])
+      expect(parseFileRequest(text), text).toBeNull();
+  });
+
+  it("takes my, our and the before the editor's name", () => {
+    expect(parseFileRequest("open main.py in my code editor")).toEqual({
+      kind: "named",
+      name: "main.py",
+      app: "code editor",
+      sure: true,
+    });
+    expect(parseFileRequest("open the main file in my code editor")).toEqual({
+      kind: "entry",
+      app: "code editor",
+      sure: true,
+    });
+    expect(parseFileRequest("open utils.py in my code editor")).toEqual({
+      kind: "named",
+      name: "utils.py",
+      app: "code editor",
+      sure: false,
+    });
+    expect(parseFileRequest("open main.py in our editor")).toMatchObject({ app: "editor" });
+    expect(parseFileRequest("open main.py in the editor")).toMatchObject({ app: "editor" });
+    // A scope stays a scope.
+    expect(parseFileRequest("open the main file in my project")).toEqual({
+      kind: "entry",
+      app: null,
+      sure: true,
+    });
+  });
+
   it("knows the start of a file request on partial speech", () => {
     for (const text of [
       "open the main",
@@ -110,6 +160,41 @@ describe("parseFileRequest", () => {
       "open the main menu and click Settings",
       "go to amazon.com and search for shoes",
       "go to amazon.com",
+    ])
+      expect(mayBeFileRequest(text), text).toBe(false);
+  });
+
+  it("holds the partial file names and project words people say", () => {
+    for (const text of [
+      "Show me the file called main",
+      "Show me the file named main dot",
+      "Show me vite dot config",
+      "Show me vite dot config dot",
+      "Show me vite dot config dot t",
+      "open vite.config.t",
+      "Show me this project's",
+      "Show me this project's main",
+      "open the main.py file in",
+      "open main dot py in my code",
+    ])
+      expect(mayBeFileRequest(text), text).toBe(true);
+  });
+
+  it("never holds a request that only starts like a file word", () => {
+    for (const text of [
+      "go to the start of this video",
+      "show me the start of the meeting",
+      "jump to the start of the track",
+      "open the file in Finder and delete it",
+      "open the file from John",
+      "open the entry for today",
+      "open the main in Safari and click login",
+      "show me the file with Preview",
+      "open the startup from yesterday",
+      "open main.py in Cursor and run it",
+      "go to amazon dot com",
+      "show me my projects",
+      "show me the main points of this article",
     ])
       expect(mayBeFileRequest(text), text).toBe(false);
   });
@@ -167,5 +252,111 @@ describe("entry files", () => {
   it("splits editor titles into the parts that may name a project", () => {
     expect(titleParts("● main.py — billing")).toEqual(["main.py", "billing"]);
     expect(titleParts("billing – main.py [~/code/billing]")).toEqual(["billing", "main.py"]);
+  });
+});
+
+describe("speculative plans around file requests", () => {
+  /** The user's phrases in the docs' file section, each also with "dot" for every dot in a name. */
+  function documentedPhrases(): string[] {
+    const doc = NodeFS.readFileSync(
+      new URL("../../../../docs/user/computer-use.md", import.meta.url),
+      "utf8",
+    );
+    const start = doc.indexOf("### Open a file of the project in front");
+    const section = doc.slice(start, doc.indexOf("\n### ", start + 1));
+    const quoted = [...section.matchAll(/“([^”]+)”/g)].map((m) => m[1]!.replace(/[.!?]+$/, ""));
+    const phrases: string[] = [];
+    let last = "";
+    for (const phrase of quoted) {
+      // "I found main.py and app.py. Which one?" is what Persi says, not a request, and "and run
+      // it" is the second step that makes a request your model's.
+      if (/^(?:I|and) /.test(phrase)) continue;
+      // "in Vivaldi", "in the browser": the app slot of the request before it.
+      const full = /^in /.test(phrase) ? `${last.replace(/ in .*$/, "")} ${phrase}` : phrase;
+      if (/^(?:open|show)/i.test(full)) last = full;
+      phrases.push(full, full.replace(/(\w)\.(\w)/g, "$1 dot $2"));
+    }
+    return [...new Set(phrases)];
+  }
+
+  it("never plans on any growing partial of a documented file request", () => {
+    const phrases = documentedPhrases();
+    // The docs still list the requests this table is about.
+    expect(phrases).toEqual(
+      expect.arrayContaining([
+        "Open main.py",
+        "Open main dot py",
+        "Open the main file",
+        "Open the entry file of this project",
+        "Open main.py in Cursor",
+        "Open main dot py in Cursor",
+        "Open docs.rs in Vivaldi",
+        "Open docs dot rs in the browser",
+        "Open utils.py in Cursor",
+        "Open utils.py in the editor",
+        "the second one",
+      ]),
+    );
+    for (const phrase of [
+      ...phrases,
+      "Show me the file called main dot py",
+      "Open the file named vite dot config dot ts",
+    ]) {
+      const voice = new VoiceIntent();
+      const words = phrase.split(" ");
+      for (let n = 1; n <= words.length; n++) {
+        const partial = words.slice(0, n).join(" ");
+        voice.onPartial(1, n, partial, n * 10_000);
+        expect(
+          voice.onTick(n * 10_000 + 5_000).map((action) => action.type),
+          partial,
+        ).not.toContain("plan");
+      }
+    }
+  });
+
+  it("still plans on a pause in ordinary requests", () => {
+    const ordinary = [
+      "go to the start of this video",
+      "show me the start of the meeting",
+      "jump to the start of the track",
+      "open the file in Finder and delete it",
+      // "open the file from John" and "open the startup from yesterday" are held by the instant
+      // grammar's app launch, not by files.
+      "show me the file from John",
+      "open the entry for today",
+      "open the main in Safari and click login",
+      "show me the file with Preview",
+      "show me the startup from yesterday",
+      "open the main menu and click Settings",
+      "go to amazon.com and search for shoes",
+      "scroll down to the comments section",
+      "show me my unread emails",
+      "reply to the last message",
+      "find the download button on this page",
+      "go to the settings page and turn on dark mode",
+      "show me how to export this as a PDF",
+      "close all the other tabs",
+      "what does this error mean",
+      "read me the first paragraph",
+      "summarize this page for me",
+      "add a new row to the table",
+      "jump to the next chapter of the video",
+      "show me the main points of this article",
+      "show me my projects",
+      "write a reply to this email",
+      "explain this chart to me",
+      "sort this table by date",
+      "translate this paragraph into Spanish",
+    ];
+    expect(ordinary.length).toBeGreaterThanOrEqual(25);
+    for (const text of ordinary) {
+      const voice = new VoiceIntent();
+      voice.onPartial(1, 1, text, 0);
+      expect(
+        voice.onTick(400).map((action) => action.type),
+        text,
+      ).toEqual(["plan"]);
+    }
   });
 });

@@ -88,10 +88,14 @@ const SCOPE = `(?:(?:of|in|for|from) (?:this|the|my|our) ${PROJECT})`;
 const ENTRY = `(?:(?:main|entry|start|startup|starting) (?:source )?(?:file|script|module)|(?:main )?entry ?point|entry-point)`;
 /** One spoken file name: "main.py", "main dot py", "vite.config.ts". */
 const NAME = "([A-Za-z0-9_][A-Za-z0-9_-]*(?:(?:\\.| dot )[A-Za-z0-9_-]+)+)";
-const APP = "(?:in|with|using) (?:the )?([\\p{L}\\p{N}][\\p{L}\\p{N} .'&+_-]{0,40})";
+const APP = "(?:in|with|using) (?:(?:the|my|our) )?([\\p{L}\\p{N}][\\p{L}\\p{N} .'&+_-]{0,40})";
 
+/**
+ * Words that make the app slot more than an app: a scope ("this project"), or a second step
+ * ("in Cursor and run it", "in Chrome then search"), which is the planner's, as on `parseOpenRequest`.
+ */
 const NOT_AN_APP =
-  /^(?:this|the|my|our)\b|\b(?:project|repo|repository|codebase|code base|workspace|file|folder)\b/i;
+  /^(?:this|the|my|our)\b|\b(?:project|repo|repository|codebase|code base|workspace|file|folder|and|then|or|but|after|before|to|for|from|about)\b/i;
 
 /** The file name the words spell, or null when it is not one plain file name with a listed extension. */
 function spokenFileName(raw: string): string | null {
@@ -147,11 +151,63 @@ export function parseFileRequest(text: string): FileRequest | null {
   return { kind: "named", name, app, sure };
 }
 
+/** Web endings a written or spoken "name dot ending" stops at: "amazon dot com" is a site. */
+const WEB_ENDINGS: ReadonlySet<string> = new Set([
+  "com",
+  "org",
+  "net",
+  "io",
+  "dev",
+  "ai",
+  "co",
+  "app",
+  "gov",
+  "edu",
+  "uk",
+  "us",
+  "de",
+]);
+
+/** The words of a complete file name or entry phrase: "main.py", "main dot py file", "the main file". */
+function completeFileWords(words: string): boolean {
+  if (new RegExp(`^${ENTRY}$`, "i").test(words)) return true;
+  const named = /^(?:file (?:(?:called|named) )?)?(.+?)(?: file)?$/.exec(words);
+  return named !== null && spokenFileName(named[1]!) !== null;
+}
+
+/** The words of a file name or entry phrase not yet complete: "the main", "file called main", "vite dot config dot". */
+function growingFileWords(words: string): boolean {
+  if (words === "") return true;
+  if (
+    /^(?:main|entry|start|startup|starting)(?: (?:source|file|script|module|entry|point))*$/.test(
+      words,
+    )
+  )
+    return true;
+  const said = /^(file(?: (?:called|named))?(?: |$))?(.*)$/.exec(words)!;
+  const saidFile = said[1] !== undefined;
+  const raw = said[2]!.replace(/ file$/, "");
+  if (raw === "") return saidFile;
+  const spoken = /(?:^| )dot(?: |$)/.test(raw);
+  const name = raw.replace(/ dot(?: |$)/g, ".");
+  if (!/^[a-z0-9_][a-z0-9_-]*(?:\.[a-z0-9_-]*)*$/.test(name)) return false;
+  const parts = name.split(".");
+  // "file called main": a stem after the word "file" may still get its extension.
+  if (parts.length === 1) return saidFile;
+  if (parts.slice(1, -1).some((part) => part === "")) return false;
+  const last = parts.at(-1)!;
+  if (LIVE_AGENT_FILE_EXTENSIONS.some((listed) => listed.startsWith(last))) return true;
+  // "vite dot config" may still become "vite dot config dot ts"; "amazon dot com" is a site.
+  return spoken && !WEB_ENDINGS.has(last);
+}
+
 /**
  * Words that may still become a file request as more is said: "open the main", "show me main
- * dot", "open main.py in". Speech waits for the final words instead of planning on them, which
- * only costs a planner head start, never what runs. Anything more ("open the main menu", "go to
- * amazon.com and search") is not held.
+ * dot", "open main.py in", "show me the file called main", "show me this project's". Speech waits
+ * for the final words instead of planning on them, which only costs a planner head start, never
+ * what runs. Anything more is not held: a second step ("open the file in Finder and delete it"),
+ * an app or a scope after words that are no complete file name ("open the main in Safari", "go
+ * to the start of this video", "open the entry for today").
  */
 export function mayBeFileRequest(text: string): boolean {
   if (typeof text !== "string" || text.length > 300) return false;
@@ -163,25 +219,31 @@ export function mayBeFileRequest(text: string): boolean {
   const rest = go[1]!
     .toLowerCase()
     .replace(/\s+/g, " ")
-    // "in Cursor", "with Visual Studio", "of this project": an app or a scope as it is said.
-    .replace(/ (?:in|with|using|of|for|from)(?: [\p{L}\p{N}.'&+_-]+){0,4}$/u, "")
-    .replace(new RegExp(`^(?:(?:the|this|my|our) )?(?:${PROJECT}'?s )?`, "i"), "")
-    .replace(/^(?:the|this|my|our) /, "")
-    .replace(/ file$/, "");
-  if (
-    /^(?:main|entry|start|startup|starting)(?: (?:source|file|script|module|entry|point))*$/.test(
-      rest,
+    // "this project's main file", "the project's", as it is said.
+    .replace(
+      new RegExp(
+        `^(?:(?:the|this|my|our) )?${PROJECT}(?:['’]s(?: |$)|s (?=main|entry|start))`,
+        "i",
+      ),
+      "",
     )
+    .replace(/^(?:the|this|my|our) /, "");
+  // "of this project" as it is said, after a complete file name or entry phrase.
+  const scope = new RegExp(
+    `^(.+) (?:of|in|for|from)(?: (?:this|the|my|our)(?: ${PROJECT}(?:'?s)?)?)?$`,
+    "i",
+  ).exec(rest);
+  if (scope && completeFileWords(scope[1]!)) return true;
+  // "in Cursor", "with Visual Studio", "in my code" as it is said, after a complete name: one
+  // app, never a second step.
+  const app = /^(.+?) (?:in|with|using)((?: [\p{L}\p{N}.'&+_-]+){0,5})$/u.exec(rest);
+  if (
+    app &&
+    !/ (?:and|then|or|but|after|before|to|for|from|about|in|with|using)(?= |$)/.test(app[2]!) &&
+    completeFileWords(app[1]!)
   )
     return true;
-  const name =
-    /^(?:file(?: called| named)?(?: |$))?(?:([a-z0-9_][a-z0-9_-]*)(?:\.| dot ?)([a-z]*))?$/.exec(
-      rest,
-    );
-  if (!name) return false;
-  if (name[1] === undefined) return rest.startsWith("file");
-  const ext = name[2]!;
-  return LIVE_AGENT_FILE_EXTENSIONS.some((listed) => listed.startsWith(ext));
+  return growingFileWords(rest);
 }
 
 // ---------------------------------------------------------------------------------------------

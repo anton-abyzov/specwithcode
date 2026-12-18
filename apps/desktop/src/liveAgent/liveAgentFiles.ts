@@ -11,7 +11,6 @@
  * no folder is listed, nothing is searched and no file is run. Every path is checked again with
  * `isFilePath` and opened only as a plain file, never through a link.
  */
-import * as NodeFS from "node:fs";
 
 import {
   BROWSER_BUNDLE_IDS,
@@ -292,33 +291,51 @@ async function editorFor(request: FileRequest, lookup: FileLookup): Promise<AppE
 }
 
 /**
- * Whether the app the words name is a code editor ("open utils.py in Cursor"): such words are a
- * file request, never a site, whatever the file's name.
+ * The kind of app the words name: "editor" for a code editor, "the editor", "my code editor" or a
+ * name that only code editors match ("Code" with VS Code and VS Code Insiders), "browser" likewise
+ * for browsers, else null. A choice between two editors is still an editor: the words never mean
+ * a site.
+ */
+function namedKind(
+  app: string,
+  apps: readonly AppEntry[],
+  front: string,
+): "editor" | "browser" | null {
+  const generic = genericKind(app);
+  if (generic !== null) return generic;
+  const match = matchApp(app, apps, front);
+  const entries =
+    match.kind === "one" ? [match.entry] : match.kind === "choose" ? match.entries : [];
+  if (entries.length === 0) return null;
+  if (entries.every((entry) => isFolderEditor(entry.bundleId))) return "editor";
+  if (entries.every((entry) => BROWSER_BUNDLE_IDS.has(entry.bundleId.toLowerCase())))
+    return "browser";
+  return null;
+}
+
+/**
+ * Whether the app the words name is a code editor ("open utils.py in Cursor", "in the editor"):
+ * such words are a file request, never a site, whatever the file's name.
  */
 export function namesEditor(app: string | null, apps: readonly AppEntry[] | null): boolean {
-  if (app === null || genericKind(app) === "browser") return false;
-  const match = matchApp(app, apps ?? [], "");
-  return match.kind === "one" && isFolderEditor(match.entry.bundleId);
+  return app !== null && namedKind(app, apps ?? [], "") === "editor";
 }
 
 /**
  * The plan for a file request. Words that may be a site ("open docs.rs") pass to the usual grammar
  * when they name a browser ("open docs.rs in Vivaldi", "in the browser"), or with no code editor in
- * front unless they name one ("open utils.py in Cursor"). Anything
- * else is answered here and never goes to a planner: with an editor in front, "open server.py"
- * never becomes a web address, even when the file is not found.
+ * front unless they name one ("open utils.py in Cursor", "in the editor"). Anything else is
+ * answered here and never goes to a planner: with an editor in front, "open server.py" never
+ * becomes a web address, even when the file is not found.
  */
 export async function resolveFileOpen(request: FileRequest, lookup: FileLookup): Promise<FilePlan> {
   if (!request.sure) {
     // "Open docs.rs in Vivaldi", "in the browser": a browser the words name is the usual
     // grammar's, whatever is in front. A code editor they name makes them a file.
     if (request.app !== null) {
-      if (genericKind(request.app) === "browser") return { kind: "pass" };
-      const match = matchApp(request.app, (await lookup.apps()) ?? [], lookup.front.bundleId);
-      if (match.kind === "one" && BROWSER_BUNDLE_IDS.has(match.entry.bundleId.toLowerCase()))
-        return { kind: "pass" };
-      if (match.kind === "one" && isFolderEditor(match.entry.bundleId))
-        return settleFileOpen(request, lookup);
+      const kind = namedKind(request.app, (await lookup.apps()) ?? [], lookup.front.bundleId);
+      if (kind === "browser") return { kind: "pass" };
+      if (kind === "editor") return settleFileOpen(request, lookup);
     }
     if (!isFolderEditor(lookup.front.bundleId)) return { kind: "pass" };
   }
@@ -403,7 +420,7 @@ export async function resolveFileAnswer(
 /** The disk through Node, for Electron main: `lstat` only, and a bounded read of plain files. */
 export function nodeFileReader(
   fs: typeof import("node:fs/promises"),
-  noFollow: number = NodeFS.constants.O_NOFOLLOW,
+  noFollow: number = fs.constants.O_NOFOLLOW,
 ): FileReader {
   return {
     async kind(path) {
@@ -415,7 +432,7 @@ export function nodeFileReader(
       const stat = await fs.lstat(path).catch(() => null);
       if (!stat?.isFile() || stat.size > maxBytes) return null;
       // Opened without following a link, so a link swapped in after the check is refused.
-      const handle = await fs.open(path, NodeFS.constants.O_RDONLY | noFollow).catch(() => null);
+      const handle = await fs.open(path, fs.constants.O_RDONLY | noFollow).catch(() => null);
       if (!handle) return null;
       try {
         const buffer = Buffer.alloc(maxBytes + 1);

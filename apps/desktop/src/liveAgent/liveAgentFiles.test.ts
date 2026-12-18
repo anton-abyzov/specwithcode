@@ -4,6 +4,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { answerChoice } from "./liveAgentOpen.ts";
 import {
+  namesEditor,
   NO_PROJECT_TEXT,
   resolveFileAnswer,
   resolveFileOpen,
@@ -279,6 +280,50 @@ describe("resolveFileOpen", () => {
     expect((await plan("open utils.py in Terminal", {})).plan).toMatchObject({
       kind: "ask",
       text: "I open files only in a code editor.",
+    });
+  });
+
+  it("takes the editor, a code editor or one of two editors as an editor, and two browsers as a browser", async () => {
+    // VS Code and Cursor are both installed: "the editor" with no editor in front is a choice of two.
+    const two = [
+      { ...VSCODE, running: false },
+      { bundleId: "com.todesktop.230313mzl4w4u92", names: ["Cursor"], running: false },
+      {
+        bundleId: "com.microsoft.VSCodeInsiders",
+        names: ["Code Insiders", "Code"],
+        running: false,
+      },
+      { bundleId: "com.apple.Safari", names: ["Safari"], running: true },
+      { bundleId: "com.vivaldi.Vivaldi", names: ["Vivaldi Web"], running: false },
+      { bundleId: "com.brave.Browser", names: ["Brave Web"], running: false },
+    ];
+    for (const app of ["editor", "the editor", "code editor", "my code editor", "IDE", "Code"])
+      expect(namesEditor(app, two), app).toBe(true);
+    for (const app of ["browser", "Web", "Safari", "Vivaldi Web", "Nothing Here"])
+      expect(namesEditor(app, two), app).toBe(false);
+    const apps = async () => two;
+    const safari = { apps, front: { bundleId: "com.apple.Safari", name: "Safari" } };
+    for (const text of [
+      "open utils.py in the editor",
+      "open utils.py in my code editor",
+      "open utils.py in Code",
+    ])
+      expect((await plan(text, { [`${B}/utils.py`]: "file" }, safari)).plan, text).toMatchObject({
+        kind: "ask",
+        text: NO_PROJECT_TEXT,
+      });
+    // With VS Code in front, "the editor" is the one in front.
+    expect(
+      (await plan("open utils.py in the editor", { [`${B}/utils.py`]: "file" }, { apps })).plan,
+    ).toMatchObject({
+      kind: "run",
+      step: { command: { path: `${B}/utils.py`, app: VSCODE.bundleId } },
+    });
+    // Two browsers of one name are a browser: the site grammar's, never a file.
+    expect(
+      (await plan("open docs.rs in Web", { [`${B}/docs.rs`]: "file" }, { apps })).plan,
+    ).toEqual({
+      kind: "pass",
     });
   });
 

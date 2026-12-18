@@ -341,7 +341,7 @@ Persi Jarvis finds the project from the file the editor window shows, or from th
 
 It checks only those few places. It never searches the disk, never looks in another project and never runs a file. A file opens only in a code editor, never in Terminal or a script launcher. With a protected app in front, such as 1Password or System Settings, it opens nothing and never brings an editor forward from behind it. No model hears these requests, spoken or typed, and file and folder paths stay on this Mac. A project inside a hidden folder is not found.
 
-A name that is also a website, such as “Open docs.rs”, opens the file only with a code editor in front. Name a browser to open the site instead: “Open docs.rs in Chrome” opens it on this Mac, and with a browser Persi Jarvis does not match by itself, such as “in Vivaldi” or “in the browser”, your model plans the request. Name a code editor, as in “Open utils.py in Cursor”, to open the file.
+A name that is also a website, such as “Open docs.rs”, opens the file only with a code editor in front. Name a browser to open the site instead: “Open docs.rs in Chrome” opens it on this Mac, and with a browser Persi Jarvis does not match by itself, such as “in Vivaldi” or “in the browser”, your model plans the request, unless a protected app is in front: then it opens nothing. Name a code editor, as in “Open utils.py in Cursor”, or say “in the editor”, to open the file. A second step after the app, such as “and run it”, goes to your model.
 
 ### Advanced options
 

@@ -8532,11 +8532,17 @@ describe("opening by name and the progress rule (t80)", () => {
       expect(await firstLook("scroll down")).not.toHaveProperty("document");
     });
 
+    /** The usual index and Vivaldi, a browser the site grammar does not visit by itself. */
+    const withVivaldi = () => ({
+      generation: 1,
+      apps: [...INDEX, { bundleId: "com.vivaldi.Vivaldi", names: ["Vivaldi"], running: true }],
+    });
     /** 1Password in front and VS Code behind it: "persi" is refused, "any" brings VS Code forward. */
     const behindProtected = (paths: readonly string[], locked: () => boolean = () => true) => {
       const front = editor("main.py — Billing");
       return fileRig(paths, {
         answers: {
+          apps: withVivaldi,
           observe: (body) =>
             !locked()
               ? front()
@@ -8591,6 +8597,112 @@ describe("opening by name and the progress rule (t80)", () => {
       await vi.waitFor(() => expect(r.rows).toHaveLength(1));
       expect(r.acts()).toEqual([{ verb: "visit", url: "https://docs.rs/", app: null }]);
       expect(r.server.turn).not.toHaveBeenCalled();
+    });
+
+    it("never plans or opens in a window brought from behind a protected app (invariant table)", async () => {
+      // Every request the file grammar or its look touches, with 1Password in front and VS Code
+      // behind it. Only words that settle on this Mac as a site visit look past 1Password; all
+      // else is refused as the look there is, before any planner turn or open.
+      const table: readonly (readonly [text: string, visit: string | null])[] = [
+        ["open main.py", null],
+        ["open main dot py", null],
+        ["open the main file", null],
+        ["open the entry file of this project", null],
+        ["show me main.py", null],
+        ["jump to main.py", null],
+        ["open app.py in Cursor", null],
+        ["open utils.py in Cursor", null],
+        ["open main.py in my code editor", null],
+        ["open the main file in my code editor", null],
+        // A generic editor, and two editors installed: still an editor, never a site.
+        ["open utils.py in the editor", null],
+        ["open utils.py in the code editor", null],
+        ["open utils.py in my code editor", null],
+        ["open utils dot py in the editor", null],
+        ["open utils.py in Code", null],
+        // A browser the site grammar does not visit by itself is the planner's: refused here.
+        ["open docs.rs in Vivaldi", null],
+        ["open docs.rs in the browser", null],
+        ["show me docs.rs", null],
+        // Settled on this Mac as a site visit: the one look past 1Password a site always had.
+        ["open docs.rs", "https://docs.rs/"],
+        ["open docs.rs in Chrome", "https://docs.rs/"],
+      ];
+      for (const [text, visit] of table) {
+        const r = behindProtected([`${B}/main.py`, `${B}/utils.py`, `${B}/docs.rs`]);
+        r.typed(text);
+        await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+        const pulled = r.sent.some((body) => body.op === "observe" && body.yield === "any");
+        // The invariant: a look that brought an app forward is never followed by a planner turn
+        // or by anything opened but a site or an app.
+        if (pulled) {
+          expect(r.server.turn, text).not.toHaveBeenCalled();
+          expect(
+            r.acts().every((command) => command.verb === "visit" || command.verb === "open"),
+            text,
+          ).toBe(true);
+        }
+        expect(
+          r.acts().some((command) => command.verb === "openFile" || command.verb === "openFolder"),
+          text,
+        ).toBe(false);
+        if (visit) {
+          expect(r.acts(), text).toMatchObject([{ verb: "visit", url: visit }]);
+        } else {
+          expect(pulled, text).toBe(false);
+          expect(r.says(), text).toEqual([WITHHELD_TEXT.denied_app]);
+          expect(r.acts(), text).toEqual([]);
+          expect(r.server.turn, text).not.toHaveBeenCalled();
+          expect(r.rows[0], text).toMatchObject({ outcome: "refused", withheld: "denied_app" });
+        }
+      }
+    });
+
+    it("takes the editor or a code editor of two as an editor, never a site", async () => {
+      const safari = () =>
+        frameBody({ app: { name: "Safari", bundleId: "com.apple.Safari", pid: 7 } });
+      for (const text of ["open utils.py in the editor", "open utils.py in my code editor"]) {
+        const r = fileRig([`${B}/utils.py`], { answers: { observe: safari } });
+        r.typed(text);
+        await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+        expect(r.says(), text).toEqual(["I can't tell which project is in front."]);
+        onlyOpened(r);
+        expect(r.acts(), text).toEqual([]);
+      }
+      for (const text of ["open utils.py in the editor", "open main.py in my code editor"]) {
+        const r = fileRig([`${B}/utils.py`, `${B}/main.py`]);
+        r.typed(text);
+        await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+        expect(r.acts(), text).toEqual([
+          {
+            verb: "openFile",
+            path: `${B}/${text.includes("utils") ? "utils" : "main"}.py`,
+            app: "com.microsoft.VSCode",
+          },
+        ]);
+        onlyOpened(r);
+      }
+    });
+
+    it("leaves a second step after the app to the planner, as before files", async () => {
+      for (const text of [
+        "open main.py in Cursor and run it",
+        "open the main file in Cursor and save",
+        "open docs.rs in Chrome and search",
+      ]) {
+        const r = fileRig([`${B}/main.py`, `${B}/docs.rs`]);
+        r.typed(text);
+        await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+        expect(
+          r.acts().some((command) => command.verb === "openFile"),
+          text,
+        ).toBe(false);
+        expect(
+          r.says().some((line) => /couldn't find an app|which project/i.test(line)),
+          text,
+        ).toBe(false);
+        expect(r.server.turn, text).toHaveBeenCalled();
+      }
     });
 
     it("passes a site that names a browser on, never to the editor in front", async () => {
