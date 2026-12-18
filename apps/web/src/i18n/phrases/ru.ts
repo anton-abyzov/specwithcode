@@ -1,3 +1,4 @@
+import { shareBundlesRu } from "./shareBundles/ru";
 import type { PhraseCatalog } from "../phrases";
 import { sharedModelSetupRu } from "./sharedModelSetup/ru";
 import { projectModelsRu } from "./projectModels/ru";
@@ -32,6 +33,7 @@ import { storageReclaimRu } from "./storageReclaim/ru";
 
 /** Russian Settings titles and labels. "тред" for thread, as in the message catalog. */
 export const ru: PhraseCatalog = {
+  ...shareBundlesRu,
   ...sharedModelSetupRu,
   ...projectModelsRu,
   ...settingsAreasRu,

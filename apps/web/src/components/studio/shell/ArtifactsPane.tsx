@@ -176,6 +176,8 @@ export function ArtifactsPane(props: {
           </p>
         ) : null}
         <ProjectArtifactsLibrary
+          folders={others ? undefined : props.artifacts.library?.folders}
+          projectId={others ? undefined : props.projectId}
           environmentId={props.environmentId}
           workspaceRoot={workspaceRoot}
           artifacts={others ? props.artifacts.others : props.artifacts.artifacts}

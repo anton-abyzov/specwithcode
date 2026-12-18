@@ -106,6 +106,7 @@ function fixture() {
     } as ElectronWindow.ElectronWindow["Service"]),
     Layer.succeed(ElectronDialog.ElectronDialog, {
       showMessageBox: (options) => Effect.promise(() => dialog(options)),
+      pickSaveFile: () => Effect.succeedNone,
       pickFolder: () => Effect.die("unexpected folder picker"),
       pickFiles: () => Effect.die("unexpected file picker"),
       showErrorBox: () => Effect.die("unexpected error dialog"),
