@@ -4537,8 +4537,9 @@ final class AgentController {
     // An empty transcript retires any speculation for this utterance without
     // authorizing a new desktop request. Never adjust the UI on a partial.
     let (clean, change) = companion.routeSpeech(words, utterance: utterance, final: kind == "final")
-    // "Bigger" and the like change the reply's look; they are not a request to show.
-    if !(kind == "final" && change != nil && clean.isEmpty) { textWindow.setRequest(clean.isEmpty ? words : clean) }
+    // "Bigger" and the like change the reply's look, partial or final: `clean` is empty for them,
+    // and an empty request keeps the last one shown.
+    textWindow.setRequest(clean)
     if kind == "partial" { companion.setPartial(words, utterance: utterance) } else {
       companion.endDictation(utterance, empty: words.isEmpty)
       if !words.isEmpty { lastRequest = now }
