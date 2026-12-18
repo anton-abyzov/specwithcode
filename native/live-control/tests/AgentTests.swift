@@ -2209,6 +2209,7 @@ struct AgentTests {
     expect(fanEvents.count == 2 && !fan.speaking && fan.lastEnd == "noise", "a steady fan ends the utterance as noise")
     blow(-38, 1)
     expect(fanEvents.count == 2, "the fan alone never starts a request")
+    let settled = fan
     var louderRoom = fan
     for i in 0..<50 { _ = louderRoom.feed(-33, at: at + Double(i) * 0.02) }
     expect(!louderRoom.speaking && louderRoom.threshold > -22,
@@ -2240,6 +2241,111 @@ struct AgentTests {
     expect(!ringing.speaking, "one drop followed by a ringing tone does not start a request")
     expect(fanEvents.count == 3 && fan.speaking,
            "a voice with a syllable 9 dB above the fan peak starts after the floor settles")
+    // The same fan, a faint voice: it can rise before its first dip, space syllables up to 250 ms
+    // apart, arrive in 10 ms callbacks and straddle the start threshold. Clicks, keys, a ring,
+    // a held tone and a fan that changes speed never start.
+    let base = at
+    let play = { (state: SpeechEndpoint, from: Double, step: Double, buffers: [(Float, [Float])])
+      -> (SpeechEndpoint, [Double]) in
+      var e = state
+      var starts: [Double] = []
+      for (i, buffer) in buffers.enumerated() {
+        if case .start(let onset)? = e.feed(buffer.0, at: from + Double(i) * step, slices: { buffer.1 }) {
+          starts.append(onset)
+        }
+      }
+      return (e, starts)
+    }
+    let mix = { (slices: [Float]) -> Float in
+      10 * log10(slices.map { pow(10, $0 / 10) }.reduce(0, +) / Float(slices.count))
+    }
+    let dip: (Float, [Float]) = (-28, [-25.6, -33.6])
+    let hum: (Float, [Float]) = (-28, [-28, -28])
+    let still: (Float, [Float]) = (-38, [-38, -38])
+    let rise: (Float, [Float]) = (-28, [-30, -26.5])
+    let (normal, normalStarts) = play(settled, base, 0.02, Array(repeating: (-24, []), count: 15))
+    expect(normal.speaking && normalStarts == [base], "a softer voice still starts the next request")
+    let (fan37, _) = play(settled, base, 0.02, Array(repeating: (-37, [-37, -37]), count: 75))
+    let (risingOne, risingOneStarts) = play(fan37, base + 1.5, 0.02,
+                                            [(-28, [-31, -26])] + Array(repeating: (-28, [-25, -33]), count: 20))
+    expect(risingOne.speaking && risingOneStarts == [base + 1.5], "a word that rises before its first dip starts over a -37 dB fan")
+    let (risingTwo, risingTwoStarts) = play(settled, base, 0.02,
+                                            [rise, rise] + Array(repeating: (-28, [-25, -33]), count: 23))
+    expect(risingTwo.speaking && risingTwoStarts == [base], "two rising buffers before the dips still start over a -38 dB fan")
+    expect(risingOne.floor == fan37.floor && risingTwo.floor == settled.floor, "an onset being decided never lifts the floor")
+    let (afterClick, afterClickStarts) = play(fan37, base + 1.5, 0.02, [(-28, [-25.2, -38])] + Array(repeating: (-37, [-37, -37]), count: 15)
+                                              + [rise, rise] + Array(repeating: (-28, [-25, -33]), count: 10))
+    expect(afterClick.speaking && afterClickStarts.count == 1 && abs(afterClickStarts[0] - base - 1.82) < 1e-9, "a click over a -37 dB fan does not shut out the next faint word")
+    let (spaced, spacedStarts) = play(settled, base, 0.02, (0..<25).map { $0 % 5 == 0 ? dip : hum })
+    expect(spaced.speaking && spacedStarts == [base], "syllables 100 ms apart start")
+    let (slow, slowStarts) = play(settled, base, 0.02, [rise] + (0..<25).map { $0 % 12 == 0 ? dip : hum })
+    expect(slow.speaking && slowStarts == [base], "a rise and syllables 240 ms apart start")
+    let (straddle, straddleStarts) = play(settled, base, 0.02, (0..<100).map { ($0 / 2) % 2 == 0 ? dip : (-24, [-24, -24]) })
+    expect(straddle.speaking && straddleStarts.first == base, "speech straddling the threshold keeps its attack time")
+    let (word, wordStarts) = play(settled, base, 0.02, [dip, hum, dip] + Array(repeating: (-22, [-22, -22]), count: 4))
+    expect(word.speaking && wordStarts == [base], "a short word rising from faint speech into a loud vowel starts")
+    for frames in [480, 512] {
+      let format = AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 1)!
+      let pcm = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(frames))!
+      pcm.frameLength = AVAudioFrameCount(frames)
+      let step = Double(frames) / 48_000
+      var short = settled
+      var starts: [Double] = []
+      for k in 0..<40 {
+        let db: Float = k == 0 ? -31 : k == 1 ? -27.5 : -30 + 3.6 * cos(2 * .pi * Float(k - 2) / 15)
+        for i in 0..<frames { pcm.floatChannelData![0][i] = pow(10, db / 20) }
+        let time = base + Double(k) * step
+        if case .start(let onset)? = short.feed(LiveAgentSpeech.level(pcm), at: time, slices: { LiveAgentSpeech.onsetSlices(pcm) }) {
+          starts.append(onset)
+        }
+      }
+      expect(short.speaking && starts == [base + step], "10 ms callbacks of \(frames) frames still find the syllables")
+    }
+    let (paused, _) = play(risingTwo, base + 0.5, 0.02, Array(repeating: still, count: 30))
+    expect(!paused.speaking && paused.lastEnd == "silence", "a pause after a faint request ends as silence")
+    let (again, againStarts) = play(paused, base + 1.1, 0.02, [rise, rise] + Array(repeating: (-28, [-25, -33]), count: 10))
+    expect(again.speaking && againStarts == [base + 1.1], "a second faint request in the same fan noise still starts")
+    let (twoDips, _) = play(settled, base, 0.02, [dip, dip] + Array(repeating: hum, count: 13))
+    expect(!twoDips.speaking, "two dips 20 ms apart and then a flat hum do not start")
+    for period in [8, 10, 12] {
+      let train = (0..<100).map { i -> (Float, [Float]) in
+        switch i % period {
+        case 0: return (i / period) % 2 == 0 ? (-28, [-25.2, -38]) : (-28.5, [-26, -32.5])
+        case 1: return (-37.5, [-37, -38])
+        default: return still
+        }
+      }
+      expect(!play(settled, base, 0.02, train).0.speaking, "clicks \(period * 20) ms apart never start a request")
+    }
+    let keys: Set<Int> = [0, 5, 9, 14, 17, 22, 28, 31, 36, 40, 47, 51, 54, 60, 63, 69, 74, 78, 83, 88]
+    let typing = (0..<100).map { i -> (Float, [Float]) in
+      if keys.contains(i) { return i % 3 == 0 ? (-22.8, [-20, -27]) : (-26.6, [-24, -31]) }
+      if keys.contains(i - 1) { return (-37.5, [-37, -38]) }
+      if keys.contains(i - 3) { return (-30, [-38, -27]) }
+      return still
+    }
+    expect(!play(settled, base, 0.02, typing).0.speaking, "typing over the fan never starts a request")
+    let ring = (0..<50).map { i -> (Float, [Float]) in
+      let slices = [2 * i, 2 * i + 1].map { -25.5 - 0.35 * Float($0 % 23) }
+      return (mix(slices), slices)
+    }
+    expect(!play(settled, base, 0.02, ring).0.speaking, "a ringing tone that decays twice does not start a request")
+    var steps: [(Float, [Float])] = []
+    for cycle in 0..<4 {
+      for i in 0..<15 {
+        let level: Float = (i % 2 == 0 ? -27.5 : -27.8) - Float(cycle % 2)
+        steps.append((level, [level, level]))
+      }
+      steps += Array(repeating: still, count: 15)
+    }
+    steps += (0..<75).map { i -> (Float, [Float]) in
+      let level: Float = i % 2 == 0 ? -27.5 : -27.8
+      return (level, [level, level])
+    }
+    let heldFan = play(settled, base, 0.02, Array(steps.suffix(75).prefix(20))).0
+    expect(!heldFan.speaking && heldFan.floor > -36, "a louder fan is learned once its onset is rejected")
+    let stepped = play(settled, base, 0.02, steps).0
+    expect(!stepped.speaking && stepped.floor > -29.5, "a fan that changes speed is learned, never heard as speech")
     var wobble = SpeechEndpoint()
     var w = 0.0
     var wobbleEnds = 0

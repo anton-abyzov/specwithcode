@@ -31,6 +31,21 @@ struct SpeechEndpoint {
   static let steadyBelow: Float = 10
   /// After a steady noise ends speech, the next start needs this much above that noise.
   static let overNoise: Float = 8
+  /// A faint voice over that noise must show syllables: dips of more than `steadySpread` dB, each
+  /// after a new rise, no more than `syllableGap` apart and at least `dipSpacing` apart to count
+  /// twice. Speech has 4 to 6 syllables a second.
+  static let syllableGap = 0.3
+  static let dipSpacing = 0.03
+  /// An undecided faint onset is settled within the preroll, so its start keeps the first syllable.
+  static let faintWindow = 0.35
+
+  /// A faint onset over the noise, followed across callbacks in 10 ms slices.
+  private struct FaintOnset {
+    let opened: Double
+    var peak = -Float.infinity
+    var lastDip: Double?
+    var dips = 0
+  }
 
   private(set) var floor: Float = -60
   private(set) var speaking = false
@@ -38,8 +53,11 @@ struct SpeechEndpoint {
   private(set) var spokeUntil: Double?
   private var startedAt: Double?
   private var above: Double?
-  private var softOnset = false
-  private var repeatedDip = false
+  /// The measured peak of the steady noise that ended a request, while that noise goes on.
+  private var noisePeak: Float?
+  private var faint: FaintOnset?
+  /// A rejected onset cannot reopen until the level falls back to the noise.
+  private var faintArmed = true
   private var startupPeak: Float = -100
   private var startupFall: Float = 0
   private var below: Double?
@@ -76,24 +94,42 @@ struct SpeechEndpoint {
     startupFall = max(startupFall, startupPeak - db)
   }
 
-  /// A click can raise an entire buffer's average. Require sound throughout the buffer
-  /// and a dip in two different buffers before the attack ends. A single ring can decay once.
-  private mutating func softSpeech(_ levels: [Float], at t: Double) -> Bool {
-    guard levels.count >= 2, levels.allSatisfy({ $0.isFinite && $0 > steadyHigh + 3 }) else {
-      return false
-    }
-    let continuing = softOnset && above != nil
-    if continuing && repeatedDip { return true }
-    var peak = -Float.infinity
-    for level in levels {
-      peak = max(peak, level)
-      if peak - level > Self.steadySpread {
-        repeatedDip = continuing
-        return true
+  /// Follows a faint onset over the noise that ended the last request. Nil: no onset, so the
+  /// floor may learn this level. False: an onset still undecided, so the floor holds. True:
+  /// syllables. A click or a key falls back to the noise inside its slices; a held tone, a fan
+  /// and a decaying ring never dip twice after a new rise in time.
+  private mutating func faintSpeech(_ level: Float, at t: Double, noise: Float, slices: () -> [Float]) -> Bool? {
+    if faint == nil {
+      // The floor follows the noise from above after a rejected onset, so allow it 1 dB.
+      guard faintArmed, floor < noise + 1, level > max(noise + Self.overNoise, -52) else {
+        if level <= noise + Self.overNoise { faintArmed = true }
+        return nil
       }
     }
-    // A flat buffer can bridge two dips, but cannot complete an unconfirmed onset.
-    return softOnset && above.map { t - $0 < Self.attack } == true
+    let levels = slices()
+    var onset = faint ?? FaintOnset(opened: t)
+    let rejected = levels.isEmpty || !levels.allSatisfy { $0.isFinite && $0 > noise + 3 }
+    if !rejected {
+      for (index, db) in levels.enumerated() {
+        onset.peak = max(onset.peak, db)
+        guard onset.peak - db > Self.steadySpread else { continue }
+        let at = t + Double(index) * 0.01
+        if onset.lastDip.map({ at - $0 >= Self.dipSpacing - 1e-6 }) ?? true {
+          onset.dips += 1
+          onset.lastDip = at
+        }
+        onset.peak = db
+      }
+    }
+    let valid = onset.dips >= 2
+    if rejected || !valid && (t - (onset.lastDip ?? onset.opened) > Self.syllableGap
+                              || t - onset.opened > Self.faintWindow) {
+      faint = nil
+      faintArmed = level <= noise + Self.overNoise
+      return nil
+    }
+    faint = onset
+    return valid
   }
 
   mutating func feed(_ raw: Float, at t: Double, slices: () -> [Float] = { [] }) -> Event? {
@@ -111,16 +147,18 @@ struct SpeechEndpoint {
     }
     guard speaking else {
       // Once the floor catches up with a fan, a softer voice may clear its measured peak
-      // by 8 dB but miss the usual 12 dB margin. Require a syllable, never just a louder fan.
-      let soft = lastEnd == "noise" && floor <= steadyHigh && level <= threshold
-        && level > max(steadyHigh + Self.overNoise, -52) && softSpeech(slices(), at: t)
-      guard level > threshold || soft else {
-        if level > -90 { floor += (level - floor) * 0.1 }
+      // by 8 dB but miss the usual 12 dB margin. Require syllables, never just a louder fan.
+      var syllables: Bool?
+      if let noise = noisePeak { syllables = faintSpeech(level, at: t, noise: noise, slices: slices) }
+      guard level > threshold || syllables == true else {
+        // An undecided onset must not lift the floor past the noise and shut itself out.
+        if syllables == nil, level > -90 { floor += (level - floor) * 0.1 }
         above = nil
         return nil
       }
-      // A weak rise cannot count toward the sustained attack of a louder sound.
-      if soft != softOnset { above = nil; softOnset = soft }
+      // An undecided rise never charges the attack of a louder sound. Once its syllables are
+      // confirmed, the attack runs from its onset, through louder vowels and softer syllables.
+      if syllables == true, let opened = faint?.opened { above = min(above ?? opened, opened) }
       let first = above ?? t
       if first - start < Self.calibration {
         // A mic warming up can rise from silence to room noise. Wait for
@@ -145,6 +183,7 @@ struct SpeechEndpoint {
       above = first
       guard t - first >= Self.attack else { return nil }
       speaking = true
+      faint = nil
       began = first
       voice = min(previous, level)
       spike = false
@@ -180,6 +219,8 @@ struct SpeechEndpoint {
     spokeUntil = quiet
     lastEnd = "silence"
     if quietFloor > -90 { floor = max(floor, quietFloor) }
+    // A pause over the same noise keeps it for the next faint request; a changed room does not.
+    if let noise = noisePeak, quietFloor > noise + 3 || quietFloor < noise - Self.steadySpread { noisePeak = nil }
     voice = -100
     return .end(at: t)
   }
@@ -221,6 +262,7 @@ struct SpeechEndpoint {
     guard t - from >= Self.steady else { return nil }
     let noise = steadyHigh
     let event = finish(t, reason: "noise", until: from)
+    noisePeak = noise
     // The noise goes on: the next start needs a voice clearly above it, a soft one included.
     floor = max(floor, noise - (12 - Self.overNoise))
     return event
@@ -233,6 +275,9 @@ struct SpeechEndpoint {
     steadyFrom = nil
     spokeUntil = until
     lastEnd = reason
+    noisePeak = nil
+    faint = nil
+    faintArmed = true
     voice = -100
     return .end(at: t)
   }
@@ -667,12 +712,13 @@ final class LiveAgentSpeech {
   }
 
   // A Bluetooth callback can span 100 ms. Its average hides the rise and
-  // fall of a syllable. During startup, compare complete 10 ms slices only.
+  // fall of a syllable, so compare complete 10 ms slices. A callback of 10 ms
+  // or less is one slice; the endpoint follows slices across callbacks.
   static func onsetSlices(_ buffer: AVAudioPCMBuffer) -> [Float] {
     guard MicRecovery.usable(buffer) else { return [] }
     let width = max(1, Int(buffer.format.sampleRate * 0.01))
     let count = Int(buffer.frameLength) / width
-    guard count >= 2 else { return [] }
+    guard count >= 1 else { return [level(buffer)] }
     return (0..<count).map { i in level(buffer, frames: i * width..<(i + 1) * width) }
   }
 
