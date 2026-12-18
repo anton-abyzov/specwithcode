@@ -3,9 +3,10 @@
  * before the old one is let go, and the old one stays active when the new one cannot be had, so a
  * saved shortcut is always the one that works or the save is refused.
  */
-import type {
-  LiveAgentBridgeError,
-  LiveAgentConfig,
+import {
+  LIVE_AGENT_SETUP_REFUSALS,
+  type LiveAgentBridgeError,
+  type LiveAgentConfig,
 } from "@specweave-studio/shared/liveAgent/protocol";
 import type { StartResult } from "./LiveAgentSession.ts";
 import { ShortcutSuppression, type SuppressingContents } from "../snapShot/shortcutSuppression.ts";
@@ -173,7 +174,8 @@ export function makeLiveAgentShortcut(
 
 /** Keep the OS registration throughout setup. Only the talk callback changes destination.
  * Each document holds its own claim through blur/hide, until close, navigation or a crash.
- * Menu and shortcut presses share one completion, including refusal and setup routing. */
+ * The sidebar button, the menu and the shortcut share this one activation: the same start, the
+ * same "bring a running session forward", and the same routing of a refusal to setup. */
 export function makeLiveAgentActivation(options: {
   start: () => Promise<StartResult>;
   tested: (shortcut: string, taken?: boolean) => void;
@@ -181,32 +183,45 @@ export function makeLiveAgentActivation(options: {
   refused: (reason: LiveAgentBridgeError) => void;
 }) {
   const setup = new ShortcutSuppression(() => undefined);
-  let opening: { talk: boolean } | null = null;
-  const open = (showSetup?: () => void, talk = false) => {
-    if (setup.suppressed) return showSetup?.();
-    if (opening) {
-      // A shortcut may join a pending menu launch. The menu alone never listens.
-      opening.talk ||= talk;
-      return;
+  let opening: { talk: boolean; done: Promise<StartResult> } | null = null;
+  /**
+   * Starts or brings forward a session. A refusal with its next step in setup calls `showSetup`;
+   * any other is told as a notice, unless `quiet`: the sidebar button tells its own. Answers the
+   * start's result; a call that joins a pending one answers that one's.
+   */
+  const open = (showSetup?: () => void, talk = false, quiet = false): Promise<StartResult> => {
+    if (setup.suppressed) {
+      // The setup window is open and testing the shortcut: it is the next step already.
+      showSetup?.();
+      return Promise.resolve({ ok: false, error: "not_configured" });
     }
-    const request = { talk };
-    opening = request;
-    void options.start().then(
+    if (opening) {
+      // A shortcut may join a pending menu launch. The menu and the sidebar never listen. The
+      // first caller decides who tells a refusal, so it is told once.
+      opening.talk ||= talk;
+      return opening.done;
+    }
+    const request = { talk, quiet };
+    const done = options.start().then(
       (result) => {
         opening = null;
         if (result.ok) {
           if (request.talk && !setup.suppressed) options.opened();
-          return;
+          return result;
         }
-        if (showSetup && ["disabled", "consent_required", "not_configured"].includes(result.error))
-          return showSetup();
-        options.refused(result.error);
+        if (showSetup && LIVE_AGENT_SETUP_REFUSALS.includes(result.error)) showSetup();
+        else if (!request.quiet) options.refused(result.error);
+        return result;
       },
       () => {
         opening = null;
-        options.refused("unavailable");
+        if (!request.quiet) options.refused("unavailable");
+        return { ok: false, error: "unavailable" } as const;
       },
     );
+    // The same object, so a shortcut that joins turns on listening for this start.
+    opening = Object.assign(request, { done });
+    return done;
   };
   return {
     open,
@@ -217,7 +232,7 @@ export function makeLiveAgentActivation(options: {
     },
     press: (shortcut: string, showSetup: () => void) => {
       if (setup.suppressed) options.tested(shortcut);
-      else open(showSetup, true);
+      else void open(showSetup, true);
     },
   };
 }

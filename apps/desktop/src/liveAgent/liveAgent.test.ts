@@ -38,6 +38,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 
 import { rig as screenShareRig } from "../screenShare/screenShareSession.testkit.ts";
 import { HELD_WARNING, liveControlGate } from "../window/liveControlGate.ts";
+import type { StartResult } from "./LiveAgentSession.ts";
 
 const spawn = vi.fn();
 const execFile = vi.fn();
@@ -4419,6 +4420,77 @@ describe("the Ask Persi shortcut (finding 33)", () => {
     expect(show).toHaveBeenCalledOnce();
   });
 
+  it("gives the sidebar button, the menu and the shortcut one activation and one setup routing", async () => {
+    const opened = vi.fn();
+    const refused = vi.fn();
+    const pending: Array<PromiseWithResolvers<StartResult>> = [];
+    const start = vi.fn(() => {
+      const next = Promise.withResolvers<StartResult>();
+      pending.push(next);
+      return next.promise;
+    });
+    const activation = makeLiveAgentActivation({ start, tested: vi.fn(), opened, refused });
+    const menuSetup = vi.fn();
+    const keySetup = vi.fn();
+    const iconSetup = vi.fn();
+    // The three routes, as main wires them: the icon is quiet and never listens.
+    const icon = () => activation.open(iconSetup, false, true);
+    const menu = () => activation.open(menuSetup);
+    const key = () => activation.press("Control+Alt+H", keySetup);
+    const settle = async (result: StartResult) => {
+      pending.shift()!.resolve(result);
+      await Promise.resolve();
+      await Promise.resolve();
+    };
+
+    // Ready: each route starts, then brings the running session forward. Nothing opens setup.
+    let clicked = icon();
+    await settle({ ok: true, value: { state: "started" } });
+    expect(await clicked).toEqual({ ok: true, value: { state: "started" } });
+    clicked = icon();
+    await settle({ ok: true, value: { state: "focused" } });
+    expect(await clicked).toEqual({ ok: true, value: { state: "focused" } });
+    menu();
+    await settle({ ok: true, value: { state: "focused" } });
+    key();
+    await settle({ ok: true, value: { state: "focused" } });
+    expect(start).toHaveBeenCalledTimes(4);
+    // Only the talk shortcut asks to listen.
+    expect(opened).toHaveBeenCalledTimes(1);
+    expect([iconSetup, menuSetup, keySetup, refused].map((fn) => fn.mock.calls.length)).toEqual([
+      0, 0, 0, 0,
+    ]);
+
+    // A refusal that setup fixes goes to setup on every route, never to a notice.
+    for (const route of [icon, menu, key]) {
+      const done = route();
+      await settle({ ok: false, error: "consent_required" });
+      if (route === icon) expect(await done).toEqual({ ok: false, error: "consent_required" });
+    }
+    expect([iconSetup, menuSetup, keySetup].map((fn) => fn.mock.calls.length)).toEqual([1, 1, 1]);
+    expect(refused).not.toHaveBeenCalled();
+
+    // Any other refusal is told once: by main for the menu and the shortcut, by the icon itself.
+    clicked = icon();
+    await settle({ ok: false, error: "rules_hold" });
+    expect(await clicked).toEqual({ ok: false, error: "rules_hold" });
+    expect(refused).not.toHaveBeenCalled();
+    menu();
+    await settle({ ok: false, error: "rules_hold" });
+    expect(refused.mock.calls).toEqual([["rules_hold"]]);
+    expect(iconSetup).toHaveBeenCalledTimes(1);
+
+    // A click while a shortcut start is pending joins it: one start, one answer for both.
+    const calls = start.mock.calls.length;
+    key();
+    clicked = icon();
+    expect(start).toHaveBeenCalledTimes(calls + 1);
+    await settle({ ok: true, value: { state: "started" } });
+    expect(await clicked).toEqual({ ok: true, value: { state: "started" } });
+    expect(start).toHaveBeenCalledTimes(calls + 1);
+    expect(opened).toHaveBeenCalledTimes(2);
+  });
+
   it("reports the lost saved spelling inline in setup and only notifies outside", () => {
     const { registry } = shortcuts();
     const tested = vi.fn();
@@ -5292,6 +5364,41 @@ describe("a session on this Mac", () => {
       expect(wire.ops().includes("listen")).toBe(result === "ready");
       expect(notify).toHaveBeenCalledTimes(result === "internal" || result === "changed" ? 1 : 0);
       if (result !== "ready") expect(server.endSession).toHaveBeenCalledWith(grant.session);
+      sessions.stop();
+      cancel.resolve();
+    },
+  );
+
+  it.each(["ready", "stop"] as const)(
+    "answers the sidebar button once its panel is up, without listening (%s)",
+    async (result) => {
+      const pending = Promise.withResolvers<Awaited<ReturnType<typeof server.startSession>>>();
+      server.startSession.mockReturnValueOnce(pending.promise);
+      const sessions = new LiveAgentSessions({
+        host: mac,
+        server: server as never,
+        notify,
+        record: () => undefined,
+      });
+      // As the activate channel does: the shared start answers after hello, then the panel.
+      expect(await sessions.start()).toEqual({ ok: true, value: { state: "started" } });
+      const up = vi.fn();
+      const panel = sessions.panelUp().then((value) => {
+        up();
+        return value;
+      });
+      await flush();
+      expect(up).not.toHaveBeenCalled();
+      if (result === "stop") sessions.stop();
+      pending.resolve({ ok: true, value: grant });
+      expect(await panel).toBe(result === "ready");
+      // A second press brings the same panel forward, never a second session.
+      if (result === "ready") {
+        expect(await sessions.start()).toEqual({ ok: true, value: { state: "focused" } });
+        expect(await sessions.panelUp()).toBe(true);
+      }
+      await flush();
+      expect(wire.ops()).not.toContain("listen");
       sessions.stop();
       cancel.resolve();
     },

@@ -1309,6 +1309,11 @@ export interface DesktopLiveAgentBridge {
   ) => Promise<DesktopLiveAgentResult>;
   readonly cancelVoiceCheck?: (id: string) => Promise<DesktopLiveAgentResult>;
   readonly start: (options?: { readonly listen: boolean }) => Promise<DesktopLiveAgentResult>;
+  /**
+   * The sidebar button: the same activation as the File menu and the talk shortcut, without
+   * listening. Absent on desktop builds before it.
+   */
+  readonly activate?: () => Promise<DesktopLiveAgentResult>;
 }
 
 export interface DesktopBridge extends DesktopUpdateBridge, DesktopArtifactAppsBridge {
