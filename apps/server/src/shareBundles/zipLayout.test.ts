@@ -63,6 +63,10 @@ it.each([0xffffffff, 0x100000000])("writes exact ZIP64 sizes at %i", async (size
   expect(local.readBigUInt64LE(local.length - 16)).toBe(BigInt(size));
   expect(local.readBigUInt64LE(local.length - 8)).toBe(BigInt(size));
   expect(zip.directory.readBigUInt64LE(46 + 3 + 4)).toBe(BigInt(size));
+  expect(zip.directory.readUInt32LE(42)).toBe(0xffffffff);
+  const following = zip.directory.subarray(46 + 3 + 28);
+  expect(following.readUInt16LE(30)).toBe(28);
+  expect(following.readBigUInt64LE(following.length - 8)).toBe(BigInt(zip.members[1]!.offset));
   expect(zip.end.readBigUInt64LE(48)).toBe(BigInt(zip.directoryOffset));
   expect(zip.end.readBigUInt64LE(64)).toBe(BigInt(zip.length - 98));
   await count(zip);
@@ -72,7 +76,11 @@ it.each([0xffffffff, 0x100000000])("writes exact ZIP64 offsets at %i", async (of
   expect(zip.members[1]!.offset).toBe(offset);
   const central = zip.directory.subarray(49);
   expect(central.readUInt32LE(42)).toBe(0xffffffff);
-  expect(central.readUInt16LE(30)).toBe(12);
+  expect(central.readUInt16LE(30)).toBe(28);
+  expect(central.readUInt32LE(20)).toBe(0xffffffff);
+  expect(central.readUInt32LE(24)).toBe(0xffffffff);
+  expect(central.readBigUInt64LE(central.length - 24)).toBe(8n);
+  expect(central.readBigUInt64LE(central.length - 16)).toBe(8n);
   expect(central.readBigUInt64LE(central.length - 8)).toBe(BigInt(offset));
   await count(zip);
 });

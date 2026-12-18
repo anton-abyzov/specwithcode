@@ -5,10 +5,12 @@
  * and scan (`Selection.ts`); a freeze streams each file into the store while it
  * is read, then refuses unless what it saw has the digest the owner confirmed.
  */
+import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 
 import {
+  ARTIFACT_SNAPSHOT_LIMITS,
   type ProjectId,
   type ShareBundleDetail,
   type ShareExportInput,
@@ -29,7 +31,13 @@ import * as Schema from "effect/Schema";
 import * as Option from "effect/Option";
 
 import * as NodePath from "node:path";
-import { freezePage, readHtmlRender } from "../artifactSnapshots/SnapshotService.ts";
+import { resolveAttachmentRelativePath } from "../attachmentPaths.ts";
+import {
+  parseAttachmentFileExtension,
+  parseThreadSegmentFromAttachmentId,
+  toSafeThreadAttachmentSegment,
+} from "../attachmentStore.ts";
+import { freezePage } from "../artifactSnapshots/SnapshotService.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import { bundleSigner } from "./BundleSigning.ts";
 import { generator } from "./kinds.ts";
@@ -52,6 +60,60 @@ const isBundleError = Schema.is(ShareBundleError);
 
 const refuse = (code: ShareBundleError["code"], message: string, path?: string) =>
   new ShareBundleError({ code, message, ...(path === undefined ? {} : { path }) });
+
+const readHtmlRender = (attachmentsDir: string, threadId: string, attachmentId: string) =>
+  Effect.gen(function* () {
+    const segment = toSafeThreadAttachmentSegment(threadId);
+    const filePath =
+      segment !== null &&
+      parseThreadSegmentFromAttachmentId(attachmentId) === segment &&
+      parseAttachmentFileExtension(attachmentId) === "html"
+        ? resolveAttachmentRelativePath({
+            attachmentsDir,
+            relativePath: `${attachmentId}.html`,
+          })
+        : null;
+    if (filePath === null) {
+      return yield* refuse("not_found", "That page is not in this thread.");
+    }
+    return yield* Effect.tryPromise({
+      try: async () => {
+        const file = await NodeFSP.open(
+          filePath,
+          NodeFS.constants.O_RDONLY |
+            (NodeFS.constants.O_NOFOLLOW ?? 0) |
+            (NodeFS.constants.O_NONBLOCK ?? 0),
+        );
+        try {
+          const before = await file.stat({ bigint: true });
+          if (!before.isFile() || before.nlink !== 1n)
+            throw refuse("not_found", "That page is no longer kept.");
+          if (before.size > ARTIFACT_SNAPSHOT_LIMITS.maxPageBytes)
+            throw refuse("too_large", "This page is too large to share.");
+          const buffer = Buffer.alloc(Number(before.size));
+          let offset = 0;
+          while (offset < buffer.length) {
+            const { bytesRead } = await file.read(buffer, offset, buffer.length - offset);
+            if (!bytesRead) break;
+            offset += bytesRead;
+          }
+          const after = await file.stat({ bigint: true });
+          if (
+            offset !== buffer.length ||
+            before.ctimeNs !== after.ctimeNs ||
+            before.mtimeNs !== after.mtimeNs ||
+            before.size !== after.size
+          )
+            throw refuse("changed", "That page changed while being read.");
+          return buffer.toString("utf8");
+        } finally {
+          await file.close();
+        }
+      },
+      catch: (cause) =>
+        isBundleError(cause) ? cause : refuse("not_found", "That page is no longer kept."),
+    });
+  });
 
 /** A refusal thrown inside the walk or a read, or a failure nobody named. */
 const refusalOf = (cause: unknown): ShareBundleError => {
@@ -143,6 +205,7 @@ export const make = (options: BundleServiceOptions) =>
           try: () => generator(input, selection, writer),
           catch: refusalOf,
         });
+        yield* Effect.tryPromise({ try: () => output.prepare(root), catch: refusalOf });
         const seen = new Set<string>();
         for (const item of input.items) {
           if (item.kind !== "html-render") continue;
@@ -162,7 +225,9 @@ export const make = (options: BundleServiceOptions) =>
             Effect.flatMap((html) => freezePage(html, options.identity.homeDirs)),
             Effect.mapError((error) =>
               refuse(
-                error.code === "too_large" || error.code === "failed" ? error.code : "not_found",
+                error.code === "too_large" || error.code === "failed" || error.code === "changed"
+                  ? error.code
+                  : "not_found",
                 error.message,
               ),
             ),
@@ -188,13 +253,8 @@ export const make = (options: BundleServiceOptions) =>
       const root = yield* projectRoot(input.projectId);
       return yield* store.put((writer) =>
         Effect.gen(function* () {
-          const {
-            preview: seen,
-            entries,
-            startPage,
-            matches,
-          } = yield* collect(input, root, writer);
-          if (!matches(input.digest))
+          const { preview: seen, entries, startPage } = yield* collect(input, root, writer);
+          if (seen.digest !== input.digest)
             return yield* refuse(
               "preview_mismatch",
               "The files changed after the preview. Preview again and confirm the new list.",

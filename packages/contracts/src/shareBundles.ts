@@ -79,7 +79,7 @@ export const ShareSelectionChoices = Schema.Struct({
   addBack: ChoicePaths,
   /** Included paths to leave out. */
   remove: ChoicePaths,
-  /** Files with a token finding whose name the owner typed to include them. */
+  /** Files with a token finding whose name the owner typed, including generated bundle paths. */
   includeFlagged: ChoicePaths,
 });
 export type ShareSelectionChoices = typeof ShareSelectionChoices.Type;
@@ -247,7 +247,7 @@ const BundleTitle = Schema.String.check(
 );
 
 export const SharePreviewInput = Schema.Struct({
-  /** Supply the final title and drawings for exact generated sizes before confirming. */
+  /** Preview and freeze use the same drawings and title (default Persi). */
   title: Schema.optional(BundleTitle),
   whiteboards: Schema.optional(Whiteboards),
   projectId: ProjectId,
@@ -325,9 +325,13 @@ export const SharePreview = Schema.Struct({
         path: Schema.String,
         size: NonNegativeInt,
         role: Schema.Literals(["index", "view", "export"]),
+        scan: Schema.optional(ShareScanState),
       }),
     ),
   ),
+  noView: Schema.optional(Schema.Array(Schema.String)),
+  /** Generated names already occupied by an owner file or directory. */
+  skippedGenerated: Schema.optional(Schema.Array(Schema.String)),
   noImage: Schema.optional(Schema.Array(Schema.String)),
   pages: Schema.Array(SharePreviewPage),
   excluded: Schema.Array(SharePreviewExcluded),

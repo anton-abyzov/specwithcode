@@ -1,3 +1,6 @@
+// @effect-diagnostics nodeBuiltinImport:off -- independently verify the stored hash and CRC.
+import * as NodeCrypto from "node:crypto";
+import * as NodeZlib from "node:zlib";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
 import { ProjectId, ThreadId } from "@specweave-studio/contracts";
@@ -16,7 +19,11 @@ import * as BundleStore from "./BundleStore.ts";
 
 const projectId = ProjectId.make("synthetic");
 const threadId = ThreadId.make("synthetic-thread");
-const input = { projectId, items: [{ kind: "path", relativePath: "." }] } as const;
+const input = {
+  projectId,
+  title: "Example",
+  items: [{ kind: "path", relativePath: "." }],
+} as const;
 const config = ServerConfig.layerTest(process.cwd(), { prefix: "bundle-service-" }).pipe(
   Layer.provideMerge(NodeServices.layer),
 );
@@ -120,15 +127,25 @@ describe("BundleService", () => {
             .code,
         ).toBe("preview_mismatch");
       }
-      const initial = yield* service.preview(input);
-      const late = yield* service.freeze({ ...request, digest: initial.digest });
-      expect(late.manifest.entries.filter((entry) => entry.role === "export")).toHaveLength(2);
+      const initial = yield* service.preview({ ...input, title: request.title });
+      expect(
+        (yield* service.freeze({ ...request, digest: initial.digest }).pipe(Effect.flip)).code,
+      ).toBe("preview_mismatch");
+      const blobs = path.join(state.shareBundlesDir, "blobs");
+      for (const shard of yield* fs.readDirectory(blobs)) {
+        expect(shard).not.toContain(".staging-");
+        expect(yield* fs.readDirectory(path.join(blobs, shard))).toEqual([]);
+      }
+      expect(yield* fs.readDirectory(path.join(state.shareBundlesDir, "bundles"))).toEqual([]);
       const { manifest } = yield* service.freeze({ ...request, digest: seen.digest });
       expect(manifest.startPage).toBe("index.html");
       expect(manifest.entries).toHaveLength(6);
       expect(manifest.entries.reduce((sum, e) => sum + e.size, 0)).toBe(seen.totalBytes);
       for (const entry of manifest.entries) {
-        const content = yield* fs.readFileString(store.blobPath(entry.sha256)!);
+        const bytes = yield* fs.readFile(store.blobPath(entry.sha256)!);
+        expect(NodeCrypto.createHash("sha256").update(bytes).digest("hex")).toBe(entry.sha256);
+        expect(NodeZlib.crc32(bytes).toString(16).padStart(8, "0")).toBe(entry.crc32);
+        const content = new TextDecoder().decode(bytes);
         if (entry.type === "sheet") expect(content).toBe(source);
         if (entry.role === "view" || entry.role === "index" || entry.path.endsWith(".svg")) {
           expect(content).not.toMatch(/<script|Users\/synthetic/);
@@ -172,7 +189,7 @@ describe("BundleService", () => {
         expect(opened).toEqual(["flagged.txt", "index.html"]);
         expect(detail.local).toMatchObject({
           origin: "own",
-          source: input,
+          source: { projectId, items: input.items },
           exclusions: { "secret-name": 1, token: 1 },
           findings: { token: 1 },
           scan: { checked: 1 },
@@ -218,7 +235,7 @@ describe("BundleService", () => {
         const { service, fs, state, path, store, file, revoked } = yield* fixture;
         const freeze = Effect.gen(function* () {
           const { digest } = yield* service.preview(input);
-          return yield* service.freeze({ ...input, digest, title: "Fixture" });
+          return yield* service.freeze({ ...input, digest, title: "Example" });
         });
         const { manifest } = yield* freeze;
         const { id } = manifest;
@@ -271,7 +288,7 @@ describe("BundleService", () => {
       yield* fs.makeDirectory(state.attachmentsDir, { recursive: true });
       yield* fs.writeFileString(path.join(state.attachmentsDir, attachmentId + ".html"), "page");
       const page = { kind: "html-render", threadId, attachmentId } as const;
-      const mixed = { projectId, items: [...input.items, page] };
+      const mixed = { projectId, title: "Example", items: [...input.items, page] };
       const preview = yield* service.preview(mixed);
       expect(preview).toMatchObject({
         count: 2,
@@ -293,8 +310,62 @@ describe("BundleService", () => {
           .preview({ projectId, items: [page, { ...page, threadId: ThreadId.make("other") }] })
           .pipe(Effect.flip)).code,
       ).toBe("not_found");
+      const foreign = { ...mixed, items: [{ ...page, threadId: ThreadId.make("other") }] };
+      expect(
+        (yield* service.freeze({ ...foreign, digest: preview.digest }).pipe(Effect.flip)).code,
+      ).toBe("not_found");
       deleted.add(threadId);
       expect((yield* service.preview(mixed).pipe(Effect.flip)).code).toBe("not_found");
     }).pipe(Effect.provide(config)),
   );
 });
+
+it.effect(
+  "scans generated pages, preserves owner names, rejects new findings and refuses attachment links",
+  () =>
+    Effect.gen(function* () {
+      const { service, fs, path, state, project } = yield* fixture;
+      const attachmentId = createAttachmentId(threadId, "html")!;
+      const target = path.join(state.attachmentsDir, attachmentId + ".html");
+      yield* fs.makeDirectory(state.attachmentsDir, { recursive: true });
+      yield* fs.writeFileString(path.join(project, "PAGE-1.html"), "mine");
+      yield* fs.writeFileString(target, "hello");
+      const request = {
+        ...input,
+        items: [...input.items, { kind: "html-render" as const, threadId, attachmentId }],
+      };
+      const before = yield* service.preview(request);
+      expect(before.generated).toMatchObject([{ path: "page-2.html", scan: "checked" }]);
+      expect(before.scan.checked).toBe(3);
+      yield* fs.writeFileString(target, "ghp_" + "a1".repeat(18));
+      const seen = yield* service.preview(request);
+      expect(seen.findings).toMatchObject([
+        { path: "page-2.html", finding: "token", included: false },
+      ]);
+      expect(seen.excluded).toContainEqual({
+        path: "page-2.html",
+        reason: "token",
+        override: "type-name",
+      });
+      expect(seen.pages).toHaveLength(0);
+      expect(
+        (yield* service.freeze({ ...request, digest: before.digest }).pipe(Effect.flip)).code,
+      ).toBe("preview_mismatch");
+      const clean = yield* service.freeze({ ...request, digest: seen.digest });
+      expect(clean.manifest.entries.map((e) => e.path)).toEqual(["PAGE-1.html", "index.html"]);
+      const allowed = {
+        ...request,
+        choices: { addBack: [], remove: [], includeFlagged: ["page-2.html"] },
+      };
+      const preview = yield* service.preview(allowed);
+      expect(preview.findings[0]?.included).toBe(true);
+      expect(
+        (yield* service.freeze({ ...allowed, digest: preview.digest })).manifest.entries,
+      ).toHaveLength(3);
+      yield* fs.link(target, target + ".other");
+      expect((yield* service.preview(request).pipe(Effect.flip)).code).toBe("not_found");
+      yield* fs.remove(target);
+      yield* fs.symlink(target + ".other", target);
+      expect((yield* service.preview(request).pipe(Effect.flip)).code).toBe("not_found");
+    }).pipe(Effect.provide(config)),
+);

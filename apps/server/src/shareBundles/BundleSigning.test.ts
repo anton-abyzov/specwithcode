@@ -39,6 +39,13 @@ it.effect("reopens the machine key and authenticates every field", () =>
     const restart = yield* bundleSigner.pipe(Effect.provide(ServerSecretStore.layer));
     expect(yield* Effect.promise(() => restart(manifest))).toEqual(bytes);
     checkFields(bytes);
+    for (const extra of [
+      { ...manifest, unknown: "value" },
+      { ...manifest, entries: [{ ...manifest.entries[0]!, unknown: "value" }] },
+    ]) {
+      // Correctly signed, so rejection must come from the schema.
+      expect(verifyManifest(yield* Effect.promise(() => sign(extra)))).toBeNull();
+    }
   }).pipe(
     Effect.provide(
       ServerConfig.layerTest(process.cwd(), { prefix: "signing-" }).pipe(

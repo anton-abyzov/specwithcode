@@ -4,6 +4,8 @@ import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import { ShareBundleError, type ShareBundleManifest } from "@specweave-studio/contracts";
+import { HostProcessPlatform } from "@specweave-studio/shared/hostProcess";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import {
@@ -19,7 +21,10 @@ import { zipLayout, type ZipLayout } from "./zipLayout.ts";
 interface Policy {
   stateDir: string;
   home: string;
-  guard: Pick<SensitivePathGuard, "isDenied" | "matchesProtectedIdentity">;
+  guard: Pick<
+    SensitivePathGuard,
+    "isDenied" | "matchesProtectedIdentity" | "isProtectedFileIdentity"
+  >;
 }
 const refused = () =>
   new ShareBundleError({
@@ -35,9 +40,12 @@ const inside = (root: string, file: string) => {
   const rel = NodePath.relative(root, file);
   return rel !== ".." && !rel.startsWith(".." + NodePath.sep) && !NodePath.isAbsolute(rel);
 };
-export async function exportPath(raw: string, { stateDir, home, guard }: Policy) {
+async function checkedPath(raw: string, { stateDir, home, guard }: Policy) {
   if (!NodePath.isAbsolute(raw) || !raw.endsWith(".zip") || raw.includes("\0")) throw refused();
   const target = NodePath.join(await realpathNative(NodePath.dirname(raw)), NodePath.basename(raw));
+  const folder = NodePath.dirname(target);
+  const parent = await NodeFSP.lstat(folder, { bigint: true });
+  if (!parent.isDirectory()) throw refused();
   const state = await realpathNative(stateDir);
   const homes = new Set([home, await realpathNative(home)]);
   for (const file of [NodePath.resolve(raw), target]) {
@@ -51,12 +59,12 @@ export async function exportPath(raw: string, { stateDir, home, guard }: Policy)
         throw refused();
     }
   }
-  const stat = await NodeFSP.lstat(target).catch((e: NodeJS.ErrnoException) => {
+  const stat = await NodeFSP.lstat(target, { bigint: true }).catch((e: NodeJS.ErrnoException) => {
     if (e.code === "ENOENT") return null;
     throw e;
   });
   if (
-    (stat && !stat.isFile()) ||
+    (stat && (!stat.isFile() || (await guard.isProtectedFileIdentity(stat)))) ||
     (await guard.matchesProtectedIdentity(
       stat ? target : NodePath.dirname(target),
       new Map(),
@@ -64,7 +72,24 @@ export async function exportPath(raw: string, { stateDir, home, guard }: Policy)
     ))
   )
     throw refused();
-  return target;
+  return { target, folder, parent };
+}
+
+export async function exportPath(raw: string, policy: Policy) {
+  return (await checkedPath(raw, policy)).target;
+}
+
+const staleName =
+  /^\.persi-export-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.tmp$/;
+const staleAge = 24 * 60 * 60 * 1000;
+async function sweep(folder: string, now: number) {
+  for (const name of await NodeFSP.readdir(folder)) {
+    if (!staleName.test(name)) continue;
+    const path = NodePath.join(folder, name);
+    const stat = await NodeFSP.lstat(path).catch(() => null);
+    if (stat?.isFile() && stat.nlink === 1 && stat.mtimeMs < now - staleAge)
+      await NodeFSP.unlink(path).catch(() => undefined);
+  }
 }
 
 export const readBack = (file: string, layout: ZipLayout, manifest: ShareBundleManifest) =>
@@ -122,24 +147,69 @@ export const exportZip = (
   Effect.gen(function* () {
     if (canonicalJson(verifyManifest(signed)) !== canonicalJson(manifest)) return yield* damaged();
     const layout = zipLayout(manifest, signed);
-    const target = yield* Effect.tryPromise({ try: () => exportPath(raw, policy), catch: failed });
-    const temp = NodePath.join(NodePath.dirname(target), "." + NodeCrypto.randomUUID() + ".tmp");
+    const { target, folder, parent } = yield* Effect.tryPromise({
+      try: () => checkedPath(raw, policy),
+      catch: failed,
+    });
+    const same = (stat: NodeFS.BigIntStats) =>
+      stat.isDirectory() && stat.dev === parent.dev && stat.ino === parent.ino;
+    const assertParent = async () => {
+      const current = await checkedPath(raw, policy);
+      if (
+        current.target !== target ||
+        !same(current.parent) ||
+        !same(await NodeFSP.lstat(folder, { bigint: true }))
+      )
+        throw refused();
+    };
+    // Linux can address the pinned directory even if it has since been renamed.
+    // Windows has no directory fsync via Node. Still check identity before publishing.
+    const platform = yield* HostProcessPlatform;
+    const dir =
+      platform === "win32"
+        ? null
+        : yield* Effect.acquireRelease(
+            Effect.tryPromise({
+              try: () =>
+                NodeFSP.open(
+                  folder,
+                  NodeFS.constants.O_RDONLY |
+                    (NodeFS.constants.O_DIRECTORY ?? 0) |
+                    (NodeFS.constants.O_NOFOLLOW ?? 0),
+                ),
+              catch: failed,
+            }),
+            (handle) => Effect.promise(() => handle.close()),
+          );
+    const pinned = dir && platform === "linux" ? "/proc/self/fd/" + dir.fd : folder;
+    const name = ".persi-export-" + NodeCrypto.randomUUID() + ".tmp";
+    const temp = NodePath.join(pinned, name);
+    const now = yield* Clock.currentTimeMillis;
     const handle = yield* Effect.tryPromise({
-      try: () =>
-        NodeFSP.open(
+      try: async () => {
+        if (dir && !same(await dir.stat({ bigint: true }))) throw refused();
+        await assertParent();
+        await sweep(pinned, now);
+        await assertParent();
+        return NodeFSP.open(
           temp,
           NodeFS.constants.O_CREAT |
             NodeFS.constants.O_EXCL |
             NodeFS.constants.O_WRONLY |
             (NodeFS.constants.O_NOFOLLOW ?? 0),
           0o600,
-        ),
+        );
+      },
       catch: failed,
     });
+    let opened: NodeFS.BigIntStats | undefined;
     yield* Effect.gen(function* () {
-      yield* Effect.tryPromise({
+      const identity = yield* Effect.tryPromise({
         try: async () => {
           try {
+            const stat = await handle.stat({ bigint: true });
+            opened = stat;
+            await assertParent();
             await writeZip(layout, read, async (chunk) => {
               let offset = 0;
               while (offset < chunk.length) {
@@ -148,22 +218,57 @@ export const exportZip = (
                 offset += result.bytesWritten;
               }
             });
-            await handle.datasync();
+            await handle.sync();
+            return stat;
           } finally {
             await handle.close();
           }
         },
         catch: failed,
       });
+      const checkTemp = async () => {
+        await assertParent();
+        const stat = await NodeFSP.lstat(temp, { bigint: true });
+        if (stat.dev !== identity.dev || stat.ino !== identity.ino || stat.nlink !== 1n)
+          throw damaged();
+        await assertParent();
+      };
+      yield* Effect.tryPromise({ try: checkTemp, catch: failed });
       yield* readBack(temp, layout, manifest);
       yield* Effect.tryPromise({
         try: async () => {
-          if ((await exportPath(raw, policy)) !== target) throw refused();
-          await NodeFSP.rename(temp, target);
+          await checkTemp();
+          await NodeFSP.rename(temp, NodePath.join(pinned, NodePath.basename(target)));
+          await dir?.sync();
         },
         catch: failed,
       });
     }).pipe(
-      Effect.onError(() => Effect.promise(() => NodeFSP.unlink(temp).catch(() => undefined))),
+      Effect.onError(() =>
+        Effect.promise(async () => {
+          const original = opened;
+          if (!original) return;
+          const cleanup = async (file: string) => {
+            const stat = await NodeFSP.lstat(file, { bigint: true }).catch(() => null);
+            if (!stat || stat.dev !== original.dev || stat.ino !== original.ino) return false;
+            await NodeFSP.unlink(file).catch(() => undefined);
+            return true;
+          };
+          if ((await cleanup(temp)) || pinned !== folder) return;
+          // Without procfs, find a renamed sibling by the original directory identity.
+          const outer = NodePath.dirname(folder);
+          for (const entry of await NodeFSP.readdir(outer, { withFileTypes: true }).catch(
+            () => [],
+          )) {
+            if (!entry.isDirectory()) continue;
+            const path = NodePath.join(outer, entry.name);
+            const stat = await NodeFSP.lstat(path, { bigint: true }).catch(() => null);
+            if (stat && same(stat)) {
+              await cleanup(NodePath.join(path, name));
+              break;
+            }
+          }
+        }),
+      ),
     );
-  }).pipe(Effect.uninterruptible);
+  }).pipe(Effect.scoped, Effect.uninterruptible);

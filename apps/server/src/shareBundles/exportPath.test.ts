@@ -8,6 +8,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { ShareBundleId, type ShareBundleManifest } from "@specweave-studio/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as TestClock from "effect/testing/TestClock";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
 import { bundleSigner } from "./BundleSigning.ts";
@@ -21,6 +22,7 @@ const policy = () => ({
   stateDir: NodePath.join(root, "state"),
   guard: {
     isDenied: (file: string) => file.endsWith("denied.zip"),
+    isProtectedFileIdentity: async () => false,
     matchesProtectedIdentity: async (file: string) => file.endsWith("protected"),
   },
 });
@@ -132,5 +134,42 @@ it.effect.each([true, false])("removes partial output on stream failure, existin
     expect(result.code).toBe("failed");
     expect(yield* Effect.promise(() => NodeFSP.readdir(root))).toEqual(before);
     if (existing) expect(yield* Effect.promise(() => NodeFSP.readFile(file, "utf8"))).toBe("old");
+  }),
+);
+it.effect("refuses a replaced parent and cleans the pinned directory", () =>
+  Effect.gen(function* () {
+    const folder = NodePath.join(root, "destination");
+    const moved = folder + "-moved";
+    yield* Effect.promise(() => NodeFSP.mkdir(folder));
+    const swap: BlobReader = async function* () {
+      await NodeFSP.rename(folder, moved);
+      await NodeFSP.mkdir(folder);
+      yield Buffer.from("abc");
+    };
+    const error = yield* Effect.flip(
+      exportZip(NodePath.join(folder, "book.zip"), policy(), manifest, yield* signed, swap),
+    );
+    expect(error.code).toBe("invalid");
+    expect(yield* Effect.promise(() => NodeFSP.readdir(folder))).toEqual([]);
+    expect(yield* Effect.promise(() => NodeFSP.readdir(moved))).toEqual([]);
+  }),
+);
+it.effect("sweeps only stale Persi export temporaries beside the target", () =>
+  Effect.gen(function* () {
+    const stale = ".persi-export-01234567-0123-4567-89ab-0123456789ab.tmp";
+    const fresh = stale.replace("01234567-", "11234567-");
+    const unrelated = ".persi-export-other.tmp";
+    yield* TestClock.setTime(172800000);
+    yield* Effect.promise(async () => {
+      for (const name of [stale, fresh, unrelated]) {
+        const file = NodePath.join(root, name);
+        await NodeFSP.writeFile(file, "");
+        if (name !== fresh) await NodeFSP.utimes(file, 1, 1);
+      }
+    });
+    yield* exportZip(NodePath.join(root, "book.zip"), policy(), manifest, yield* signed, read);
+    const names = yield* Effect.promise(() => NodeFSP.readdir(root));
+    expect(names).not.toContain(stale);
+    expect(names).toEqual(expect.arrayContaining([fresh, unrelated, "book.zip"]));
   }),
 );

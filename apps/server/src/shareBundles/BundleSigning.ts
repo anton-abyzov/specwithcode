@@ -37,14 +37,14 @@ export const bundleSigner = Effect.gen(function* () {
     );
 });
 
-const isManifest = Schema.is(ShareBundleManifest);
+const decodeManifest = Schema.decodeUnknownSync(ShareBundleManifest, { onExcessProperty: "error" });
 export function verifyManifest(bytes: Uint8Array): ShareBundleManifest | null {
   try {
-    const { publicKey, signature, ...manifest } = JSON.parse(
+    const { publicKey, signature, ...fields } = JSON.parse(
       new TextDecoder("utf-8", { fatal: true }).decode(bytes),
     );
-    if (typeof publicKey !== "string" || typeof signature !== "string" || !isManifest(manifest))
-      return null;
+    if (typeof publicKey !== "string" || typeof signature !== "string") return null;
+    const manifest = decodeManifest(fields);
     const key = NodeCrypto.createPublicKey({
       key: Buffer.from(publicKey, "base64"),
       type: "spki",

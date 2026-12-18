@@ -85,7 +85,9 @@ export function zipLayout(manifest: ShareBundleManifest, signed: Uint8Array) {
     const size = entry.size;
     const sizes = size >= MAX32 ? [size, size] : [];
     const localExtra = extra(sizes);
-    const directoryExtra = extra(offset >= MAX32 ? [...sizes, offset] : sizes);
+    // Info-ZIP misreads offset-only records after a sentinel-sized member.
+    // Use all three sentinels and supply all three values in APPNOTE order.
+    const directoryExtra = extra(offset >= MAX32 || size >= MAX32 ? [size, size, offset] : []);
     const version = directoryExtra.length ? VERSION64 : 20;
     wide ||= version === VERSION64;
     const local = Buffer.alloc(30 + bytes.length + localExtra.length);
@@ -105,8 +107,12 @@ export function zipLayout(manifest: ShareBundleManifest, signed: Uint8Array) {
     record.writeUInt32LE(0x02014b50);
     record.writeUInt16LE(version, 4);
     local.copy(record, 6, 4, 28);
+    if (directoryExtra.length) {
+      record.writeUInt32LE(MAX32, 20);
+      record.writeUInt32LE(MAX32, 24);
+    }
     record.writeUInt16LE(directoryExtra.length, 30);
-    record.writeUInt32LE(Math.min(offset, MAX32), 42);
+    record.writeUInt32LE(directoryExtra.length ? MAX32 : offset, 42);
     bytes.copy(record, 46);
     directoryExtra.copy(record, 46 + bytes.length);
     central.push(record);
