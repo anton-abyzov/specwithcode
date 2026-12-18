@@ -21,3 +21,7 @@ export const useLocation = () => "";
 export const useNavigate = () => () => undefined;
 export const isAtomCommandInterrupted = () => false;
 export const squashAtomCommandFailure = () => new Error("fixture");
+export const useEnvironment = () => null;
+export const useServerConfigs = () => new Map();
+export const useSettingsProjectGroups = () => [];
+export const standaloneChatKeys = () => new Set();
