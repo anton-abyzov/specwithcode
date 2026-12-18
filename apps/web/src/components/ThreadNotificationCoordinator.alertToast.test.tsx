@@ -246,6 +246,7 @@ vi.mock("./ui/toast", () => ({
 import { __resetNotificationOwnerForTests } from "../threadNotifications";
 import { setNotificationsConnected } from "../notificationConnection";
 import { __resetNotificationHistoryForTests } from "../notificationHistory";
+import { setOpenSubagentPeek } from "../studio/subagentPeekStore";
 import { ThreadNotificationCoordinator } from "./ThreadNotificationCoordinator";
 
 let renderer: ReactTestRenderer | undefined;
@@ -317,6 +318,7 @@ beforeEach(() => {
     environmentLabel: undefined,
     ownerMachineId: undefined,
   });
+  setOpenSubagentPeek(null);
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal("window", new EventTarget());
   setNotificationsConnected(true);
@@ -457,5 +459,104 @@ describe("an input-needed card says which thread asks what (1772)", () => {
     state.blocker = null;
     await render();
     expect(state.close).toHaveBeenCalledWith("toast-1");
+  });
+});
+
+// 1936: a toast says where it comes from and stays off the subagent on screen.
+describe("toasts for a subagent and other threads (1936)", () => {
+  const description = () => {
+    const shown = state.add.mock.calls.at(-1)?.[0] as { description: unknown } | undefined;
+    return JSON.stringify(shown?.description);
+  };
+
+  const host = (overrides: Record<string, unknown> = {}) => ({
+    ...mockThreadShell(),
+    id: "parent",
+    title: "Ship the release",
+    lineage: { rootThreadId: "parent", parentThreadId: null, relationshipToParent: null },
+    pendingRuntimeRequest: null,
+    status: "running",
+    ...overrides,
+  });
+
+  beforeEach(() => {
+    state.inApp = false;
+    state.inputAlerts = true;
+    state.subagent = true;
+    state.creationSource = "mcp";
+  });
+
+  it("raises no toast for a subagent whose peek is open", async () => {
+    state.extraThreads = [host()];
+    state.active = { environmentId: "env-1", threadId: "parent" };
+    await act(() =>
+      setOpenSubagentPeek({
+        environmentId: "env-1",
+        hostThreadId: "parent",
+        subagentThreadId: "thread-1",
+      }),
+    );
+    await render();
+    state.approval = true;
+    await render();
+    expect(state.add).not.toHaveBeenCalled();
+  });
+
+  it("names a subagent's host while the host is on screen", async () => {
+    state.extraThreads = [host()];
+    state.active = { environmentId: "env-1", threadId: "parent" };
+    await render();
+    state.approval = true;
+    await render();
+    expect(state.add).toHaveBeenCalledTimes(1);
+    expect(description()).toContain("Subagent of Ship the release: Fix the login form");
+  });
+
+  it("withdraws the subagent's toast when its peek opens", async () => {
+    state.extraThreads = [host()];
+    state.active = { environmentId: "env-1", threadId: "parent" };
+    await render();
+    state.approval = true;
+    await render();
+    expect(state.add).toHaveBeenCalledTimes(1);
+    expect(state.close).not.toHaveBeenCalled();
+    await act(() =>
+      setOpenSubagentPeek({
+        environmentId: "env-1",
+        hostThreadId: "parent",
+        subagentThreadId: "thread-1",
+      }),
+    );
+    await render();
+    expect(state.close).toHaveBeenCalledWith("toast-1");
+  });
+
+  it("marks a toast from a thread that is not on screen", async () => {
+    state.subagent = false;
+    state.creationSource = "web";
+    await render();
+    state.input = true;
+    await render();
+    expect(state.add).toHaveBeenCalledTimes(1);
+    expect(description()).toContain("Another thread: Persi · Fix the login form");
+  });
+
+  it("keeps the parent's toast when its subagent asks for access", async () => {
+    let next = 0;
+    state.add.mockImplementation(() => `toast-${++next}`);
+    state.extraThreads = [
+      host({
+        pendingRuntimeRequest: {
+          id: "request-parent",
+          kind: "user_input",
+          createdAt: DateTime.makeUnsafe(state.requestTime),
+        },
+      }),
+    ];
+    await render();
+    state.approval = true;
+    await render();
+    expect(state.add).toHaveBeenCalledTimes(2);
+    expect(state.close).not.toHaveBeenCalled();
   });
 });

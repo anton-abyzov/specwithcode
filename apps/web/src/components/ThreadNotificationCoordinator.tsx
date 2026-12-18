@@ -63,7 +63,14 @@ import {
   useActiveNotificationThread,
   useOnScreenProjects,
 } from "../hooks/useActiveNotificationThread";
-import { alertQuestion, alertThreadLabel, alertThreadName } from "./threadAlertText";
+import {
+  alertQuestion,
+  alertSourceLabel,
+  alertSourceRelation,
+  alertThreadLabel,
+  alertThreadName,
+} from "./threadAlertText";
+import { isPeekedSubagent, useSubagentPeekStore } from "../studio/subagentPeekStore";
 import { isProjectCoordinatorThread } from "../studio/projectCoordinatorThreads";
 import { subagentHostThread } from "../studio/threadSubagents";
 import { resolveThreadAlertStatus } from "./Sidebar.logic";
@@ -406,7 +413,24 @@ function EnvironmentNotifications({
       alertToasts.withdraw(cachedTag);
     }
   }, [activeEnvironmentId, activeThreadId, alertToasts, environmentId]);
+  // A subagent open in its host's peek is on screen too. Its toast shares the
+  // host's tag, so only its own requests' toasts are withdrawn.
+  const openPeek = useSubagentPeekStore((store) => store.peek);
+  const latestPeek = useRef(openPeek);
+  useLayoutEffect(() => {
+    latestPeek.current = openPeek;
+  }, [openPeek]);
+  const peekedSubagentId =
+    openPeek?.environmentId === environmentId ? openPeek.subagentThreadId : null;
   const previous = useRef(new Map<ThreadId, NotificationState>());
+  // Opening a subagent's peek withdraws its own requests' toasts.
+  useEffect(() => {
+    const peeked = peekedSubagentId ? previous.current.get(peekedSubagentId as ThreadId) : null;
+    if (!peeked) return;
+    for (const { deliveryKey } of peeked.actions) {
+      if (deliveryKey !== null) alertToasts.withdraw(peeked.alertTag, deliveryKey);
+    }
+  }, [alertToasts, peekedSubagentId]);
   const previousConnection = useRef(connected);
   const nativeRefusals = useRef(new Map<string, number>());
   // Stalls come from time passing, not from a thread changing.
@@ -755,7 +779,20 @@ function EnvironmentNotifications({
                 : activeNow?.environmentId === environmentId &&
                   latest.current.threads?.find((candidate) => candidate.id === activeNow.threadId)
                     ?.projectId === thread.projectId;
-            const threadLabel = alertThreadLabel({ threadName, projectTitle, projectOnScreen });
+            // In the app it also says whose it is, against the thread on screen (1936).
+            const threadLabel = alertSourceLabel({
+              threadLabel: alertThreadLabel({ threadName, projectTitle, projectOnScreen }),
+              relation: alertSourceRelation({
+                environmentId,
+                threadId: thread.id,
+                hostThreadId,
+                active: activeNow,
+                peek: latestPeek.current,
+              }),
+              hostTitle:
+                latest.current.threads?.find((candidate) => candidate.id === hostThreadId)?.title ??
+                null,
+            });
             // Only a question or a report's decision is quoted: a plan, a sign-in or
             // an approval says what it needs in the title.
             const question =
@@ -881,7 +918,8 @@ function EnvironmentNotifications({
               (inAppNotificationsEnabled || needsUser) &&
               inApp &&
               (latestActiveThread.current?.environmentId !== environmentId ||
-                latestActiveThread.current?.threadId !== thread.id)
+                latestActiveThread.current?.threadId !== thread.id) &&
+              !isPeekedSubagent(latestPeek.current, environmentId, thread.id)
             ) {
               const toastId = toastManager.add({
                 type:
@@ -933,7 +971,8 @@ function EnvironmentNotifications({
                   },
                 },
               });
-              if (kind === "action") alertToasts.remember(alertTag, String(identity), toastId);
+              if (kind === "action")
+                alertToasts.remember(alertTag, String(identity), toastId, String(dedupeIdentity));
               return true;
             }
             if (
@@ -1067,6 +1106,7 @@ function EnvironmentNotifications({
     onNotification,
     onWithdraw,
     openChat,
+    peekedSubagentId,
     threads,
   ]);
 
