@@ -1,3 +1,9 @@
+import type { TranslatePhrase } from "../../i18n";
+import {
+  shareBundlePath,
+  isShareSettingsFolder,
+  sharePathPolicy,
+} from "@specweave-studio/shared/shareBundlePath";
 import type { EnvironmentId, ShareBundleDetail } from "@specweave-studio/contracts";
 import {
   squashAtomCommandFailure,
@@ -24,12 +30,6 @@ export function fingerprint(key: string) {
       ?.join("-") ?? ""
   );
 }
-import type { TranslatePhrase } from "../../i18n";
-import {
-  shareBundlePath,
-  isShareSettingsFolder,
-  sharePathPolicy,
-} from "@specweave-studio/shared/shareBundlePath";
 export function validFolder(folder: string) {
   const policy = sharePathPolicy(folder);
   return (

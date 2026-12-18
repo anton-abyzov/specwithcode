@@ -61,7 +61,7 @@ export function ImportBundleDialog({
     setPending(true);
     setFailed(false);
     try {
-      const path = window.desktopBridge?.getPathForFile(file);
+      const path = window.desktopBridge?.getPathForFile?.(file);
       if (!path || !path.toLowerCase().endsWith(".zip")) throw new Error();
       const detail = unwrap(await run({ environmentId, input: { path } }));
       setResult(detail);
