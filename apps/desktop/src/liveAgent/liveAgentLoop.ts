@@ -5011,11 +5011,13 @@ export class LiveAgentLoop {
     const scroll = command.verb === "scroll";
     const name = element?.name.trim();
     if (task.staleRetried || task.inputClosed || !(pointer || scroll)) return false;
+    // A local app launch has no original screen coordinates to compare.
+    const was = turn.obs;
+    if (was.op === "facts") return false;
     if (!scroll && (!element || !name)) return false;
     task.staleRetried = true;
     const fresh = await this.#observe(task, gen);
     if (!fresh) return this.#stale(gen) || task.finished;
-    const was = turn.obs;
     if (
       fresh.app.pid !== was.app.pid ||
       fresh.app.bundleId !== was.app.bundleId ||
