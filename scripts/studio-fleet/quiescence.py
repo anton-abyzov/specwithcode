@@ -293,7 +293,8 @@ def _assert_managed_tunnel(arguments, kernel_executable, tunnel, home):
 # it when it exits. It reads the machine and answers on a pipe, holds no database and ends when
 # the service closes that pipe, so it is not work: it never keeps an update waiting and no
 # update or reap signals it. Only the helper of a release in this user's release store counts,
-# and wherever kernel reads are at hand only the one of the release the service itself runs
+# and a capture, a reap and the idle-provider read also need the kernel to show the helper of
+# the release the service itself runs, started with no arguments and no terminal
 # (_assert_resource_monitor). The same name anywhere else, a second copy, one started in a
 # terminal or one with a process beneath it stays work.
 RESOURCE_MONITOR_MAX = 1
@@ -320,7 +321,8 @@ def _resource_monitors(root_pid, uid, home, descendants):
     """The service's own resource monitor among its descendants, by structure: a direct child of
     the root, owned by the service's user, running the helper of a release in this user's
     release store, with nothing beneath it. More than RESOURCE_MONITOR_MAX such processes are
-    none of them. A capture and a reap also prove it (_assert_resource_monitor)."""
+    none of them. A capture, a reap and the idle-provider read also prove it by kernel reads
+    (_assert_resource_monitor)."""
     if home is None:
         return []
     executable = _resource_monitor_executable(home)
@@ -330,19 +332,24 @@ def _resource_monitors(root_pid, uid, home, descendants):
     return found if len(found) <= RESOURCE_MONITOR_MAX else []
 
 
-def _assert_resource_monitor(service_arguments, kernel_executable, monitor):
-    """A structurally matched monitor is the helper of the release the service runs: the
-    service's kernel argv names <release>/bin.mjs (the verified launch.sh: node, then that
-    file) and the monitor is the file beside it. `kernel_executable`, when read, is the file ps
-    listed, as the file system resolves it. Node starts the helper by the resolved path of its
-    own bin.mjs, so both sides are resolved before comparing."""
+def _assert_resource_monitor(service_arguments, monitor, arguments, kernel_executable, known):
+    """A structurally matched monitor is the helper of the release the service runs, as the
+    service starts it: the service's kernel argv names <release>/bin.mjs (the verified launch.sh:
+    node, then that file) and the monitor is the file beside it; its own kernel argv is that path
+    alone; the kernel runs that file (ps lists the name a process chose, so a command started as
+    `exec -a <helper path>` is refused here); and the kernel (`known`, kernel_process) shows it
+    without a controlling terminal, so it is not one a person started in an app terminal. Node
+    starts the helper by the resolved path of its own bin.mjs, so paths are resolved before
+    comparing. Every read is required: one that is missing refuses."""
     listed = monitor['executable']
     release = posixpath.dirname(posixpath.dirname(posixpath.dirname(listed)))
     if not (isinstance(service_arguments, list) and len(service_arguments) >= 2
             and isinstance(service_arguments[1], str) and posixpath.basename(service_arguments[1]) == 'bin.mjs'
             and posixpath.isabs(service_arguments[1])
             and posixpath.realpath(posixpath.dirname(service_arguments[1])) == posixpath.realpath(release)
-            and kernel_executable in (None, posixpath.realpath(listed))):
+            and arguments == [listed]
+            and isinstance(kernel_executable, str) and kernel_executable == posixpath.realpath(listed)
+            and known is not None and known[1] is False):
         raise UnexpectedDescendants([monitor])
 
 
@@ -445,7 +452,8 @@ def _capture(pid, uid, executable, supervisor_argv, process_reader, argv_reader,
     for tunnel in first[5]:
         _assert_managed_tunnel(kernel(argv_reader, tunnel['pid']), kernel(executable_reader, tunnel['pid']), tunnel, home)
     for monitor in first[6]:
-        _assert_resource_monitor(kernel(argv_reader, pid), kernel(executable_reader, monitor['pid']), monitor)
+        _assert_resource_monitor(kernel(argv_reader, pid), monitor, kernel(argv_reader, monitor['pid']),
+                                 kernel(executable_reader, monitor['pid']), KERNEL_PROCESS(monitor['pid']))
     for item in first[4]:
         # ps reports a name the process chose; the kernel resolves the file it actually runs.
         if kernel(executable_reader, item['pid']) != item['executable']:
@@ -659,7 +667,7 @@ def _spared_browsers(processes, root_pid, uid, home, others):
     return spared
 
 
-def _reap_inventory(pid, uid, executable, supervisor_argv, process_reader, argv_reader):
+def _reap_inventory(pid, uid, executable, supervisor_argv, process_reader, argv_reader, executable_reader):
     """One inventory of the verified service for a reap: (processes, root, others, spared pids).
     The supervisor is the caffeinate the service started with the LaunchAgent's arguments."""
     home = studio_home_of(supervisor_argv)
@@ -678,8 +686,13 @@ def _reap_inventory(pid, uid, executable, supervisor_argv, process_reader, argv_
     root, _, supervisor, _, others, _, monitors = _owned_tree(processes, pid, uid, executable, home,
                                                               check_browsers=False, supervisor_of=supervisor_of)
     assert argv_reader(supervisor['pid']) == supervisor_argv, 'Supervisor arguments differ from the verified LaunchAgent'
-    for monitor in monitors:  # Spared only as the helper of the release the service runs.
-        _assert_resource_monitor(argv_reader(pid), None, monitor)
+    for monitor in monitors:  # Spared only as the helper of the release the service runs, proved as in a capture.
+        try:
+            proof = (argv_reader(pid), monitor, argv_reader(monitor['pid']), executable_reader(monitor['pid']),
+                     KERNEL_PROCESS(monitor['pid']))
+        except (AssertionError, OSError):
+            raise UnexpectedDescendants([monitor]) from None  # Unreadable, as while it exits: the next read settles it.
+        _assert_resource_monitor(*proof)
     return processes, root, others, _spared_browsers(processes, pid, uid, home, others)
 
 
@@ -836,9 +849,10 @@ def idle_providers(pid, uid, executable, supervisor_argv, *, process_reader=None
     idle_provider_trees does. `servers`, when given, receives {pid: kernel birth} of each
     server, so a caller can tell a server started since. Read-only: nothing is signalled."""
     argv_reader = argv_reader or read_argv
+    executable_reader = executable_reader or read_executable
     processes, _, others, spared = _reap_inventory(pid, uid, executable, supervisor_argv,
-                                                   process_reader or read_processes, argv_reader)
-    found = idle_provider_trees(processes, pid, uid, others, spared, argv_reader, executable_reader or read_executable,
+                                                   process_reader or read_processes, argv_reader, executable_reader)
+    found = idle_provider_trees(processes, pid, uid, others, spared, argv_reader, executable_reader,
                                 leftovers=leftovers)
     names = {}
     for item_pid, name in found.items():
@@ -945,7 +959,8 @@ def reap_descendants(pid, uid, executable, supervisor_argv, *, process_reader=No
     report = {} if report is None else report
     report.update(processCount=0, sparedBrowserCount=0, unverifiedCount=0, processes=[], signals=[],
                   survivors=[], budgetExceeded=False)
-    processes, root, others, spared = _reap_inventory(pid, uid, executable, supervisor_argv, process_reader, argv_reader)
+    processes, root, others, spared = _reap_inventory(pid, uid, executable, supervisor_argv, process_reader, argv_reader,
+                                                      executable_reader)
     chosen = select(processes, pid, uid, others, spared, argv_reader, executable_reader) if select else None
     targets, unverified = [], 0
     for item in others:
