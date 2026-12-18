@@ -646,7 +646,8 @@ const FIXED_GROUP_LABEL: Record<Exclude<WorkGroupKind, "project">, string> = {
   shared: "Shared by several threads",
   persi: "Persi app",
   apps: "Other apps",
-  system: "macOS and other users",
+  // Fallback only: the server names the system owner for its OS ("macOS and other users").
+  system: "System and other users",
 };
 
 const FIXED_GROUP_ORDER: ReadonlyArray<Exclude<WorkGroupKind, "project">> = [
@@ -689,7 +690,8 @@ export function workGroups(
   for (const owner of owners) {
     if (owner.kind === "persi") add("persi", "persi", FIXED_GROUP_LABEL.persi, owner);
     else if (owner.kind === "app") add("apps", "apps", FIXED_GROUP_LABEL.apps, owner);
-    else if (owner.kind === "system") add("system", "system", FIXED_GROUP_LABEL.system, owner);
+    else if (owner.kind === "system")
+      add("system", "system", owner.label || FIXED_GROUP_LABEL.system, owner);
     else if (owner.shared === true || owner.sharedThreadIds !== undefined)
       add("shared", "shared", FIXED_GROUP_LABEL.shared, owner);
     else {

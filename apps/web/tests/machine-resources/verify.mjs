@@ -170,6 +170,8 @@ try {
     "Shared by several threads",
     "Persi app",
     "Other apps",
+    "Compare two pricing pages",
+    "Morning briefing",
     "Each process is counted once",
   ];
   for (const theme of ["light", "dark"]) {
@@ -189,6 +191,12 @@ try {
       await section.getByRole("button", { name: /Character demo with WebGL/ }).click();
       const opened = await section.locator(".mr-lb-child").count();
       if (opened === 0) failures.push(`work-${theme}-${width}: thread did not open`);
+      await section.getByRole("button", { name: /Preview browser/ }).click();
+      const sharers = await section.locator(".mr-shared-thread").count();
+      if (sharers !== 2)
+        failures.push(
+          `work-${theme}-${width}: ${sharers} sharing threads under the shared browser`,
+        );
       const text = await section.innerText();
       for (const expected of BY_WORK_TEXT) {
         if (!text.includes(expected))

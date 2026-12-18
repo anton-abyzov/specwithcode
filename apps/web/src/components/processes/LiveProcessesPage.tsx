@@ -83,14 +83,16 @@ export function LiveProcessesPage() {
               // Keyed so a machine switch starts clean: no stale rows or signal in flight.
               <Fragment key={environment?.environmentId ?? "none"}>
                 <LiveProcessesByWork environmentId={environment?.environmentId ?? null} />
-                <p className="text-sm text-muted-foreground">
-                  {tx(
-                    "Below: Persi's own server and the processes it started, as its resource monitor sees them.",
-                  )}
-                </p>
                 <LiveProcessesPanel
                   environmentId={environment?.environmentId ?? null}
                   connectionPhase={environment?.connection.phase ?? null}
+                  intro={
+                    <p className="text-sm text-muted-foreground">
+                      {tx(
+                        "Below: Persi's own server and the processes it started, as its resource monitor sees them.",
+                      )}
+                    </p>
+                  }
                 />
               </Fragment>
             )}

@@ -773,9 +773,12 @@ function DiagnosticsAccessMessage({
 export function LiveProcessesPanel({
   environmentId,
   connectionPhase,
+  intro,
 }: {
   environmentId: EnvironmentId | null;
   connectionPhase: EnvironmentConnectionPhase | null;
+  /** Shown above the panel only when this window may read the machine's diagnostics. */
+  intro?: ReactNode;
 }) {
   const tx = useTx();
   const canMaintainEnvironment = useEnvironmentScope(environmentId, AuthEnvironmentMaintainScope);
@@ -938,6 +941,7 @@ export function LiveProcessesPanel({
 
   return (
     <>
+      {intro}
       <ResourceTelemetryDiagnostics environmentId={environmentId} />
 
       <SettingsSection

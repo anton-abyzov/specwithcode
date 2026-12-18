@@ -74,7 +74,7 @@ const byWorkOwners: ReadonlyArray<MachineResourceOwner> = [
     kind: "thread",
     label: "Preview browser",
     shared: true,
-    sharedThreadIds: [],
+    sharedThreadIds: ["chat-1" as ThreadId, "aide-1" as ThreadId],
     cpuCores: 0.6,
     memoryBytes: Math.round(1.1 * GB),
     processCount: 4,

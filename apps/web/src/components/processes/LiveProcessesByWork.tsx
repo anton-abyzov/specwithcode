@@ -172,9 +172,13 @@ export function LiveProcessesByWorkView(props: LiveProcessesByWorkViewProps): Re
                               ? group.owners.length === 1
                                 ? "thread"
                                 : "threads"
-                              : group.owners.length === 1
-                                ? "owner"
-                                : "owners"}
+                              : group.kind === "apps"
+                                ? group.owners.length === 1
+                                  ? "app"
+                                  : "apps"
+                                : group.owners.length === 1
+                                  ? "owner"
+                                  : "owners"}
                           </span>
                         </span>
                       </td>
@@ -188,6 +192,11 @@ export function LiveProcessesByWorkView(props: LiveProcessesByWorkViewProps): Re
                             key={owner.id}
                             owner={owner}
                             processes={processes.get(owner.id) ?? EMPTY_PROCESSES}
+                            participants={sharedParticipants(owner, snapshot.owners)}
+                            flagged={
+                              owner.id === snapshot.hotOwnerId ||
+                              owner.flags.includes("hidden-preview")
+                            }
                             open={toggled.has(`owner:${owner.id}`)}
                             onToggle={() => toggle(`owner:${owner.id}`)}
                             canAct={props.canAct}
@@ -210,17 +219,45 @@ export function LiveProcessesByWorkView(props: LiveProcessesByWorkViewProps): Re
   );
 }
 
+/**
+ * The threads sharing a browser, with only their preview controls and navigation, as on
+ * the Overview leaderboard: stopping a thread or closing its terminal does not belong here.
+ */
+function sharedParticipants(
+  owner: MachineResourceOwner,
+  owners: ReadonlyArray<MachineResourceOwner>,
+): ReadonlyArray<MachineResourceOwner> {
+  return (
+    owner.sharedThreadIds?.flatMap((id) => {
+      const thread = owners.find(
+        (candidate) => !candidate.sharedThreadIds && candidate.threadId === id,
+      );
+      if (!thread) return [];
+      return [
+        {
+          ...thread,
+          actions: thread.actions.filter(
+            (action) => action !== "stop-thread" && action !== "close-terminal",
+          ),
+        },
+      ];
+    }) ?? []
+  );
+}
+
 function OwnerRow(props: {
   readonly owner: MachineResourceOwner;
   readonly processes: ReadonlyArray<MachineResourceProcess>;
+  readonly participants: ReadonlyArray<MachineResourceOwner>;
+  readonly flagged: boolean;
   readonly open: boolean;
   readonly onToggle: () => void;
   readonly canAct: boolean;
   readonly renderActions: LiveProcessesByWorkViewProps["renderActions"];
 }): ReactNode {
-  const { owner, processes } = props;
+  const { owner, processes, participants } = props;
   const hasActions = ownerActionItems(owner, processes, props.canAct).length > 0;
-  const expandable = owner.processCount > 0 || hasActions;
+  const expandable = owner.processCount > 0 || hasActions || participants.length > 0;
   const open = expandable && props.open;
   const detail = ownerDetail(owner);
   const name = (
@@ -233,7 +270,12 @@ function OwnerRow(props: {
   );
   return (
     <>
-      <tr className="mr-lb-owner" data-kind={owner.kind} data-open={open ? "" : undefined}>
+      <tr
+        className="mr-lb-owner"
+        data-kind={owner.kind}
+        data-flagged={props.flagged ? "" : undefined}
+        data-open={open ? "" : undefined}
+      >
         <td>
           <div style={{ paddingInlineStart: 18 }}>
             {expandable ? (
@@ -272,7 +314,18 @@ function OwnerRow(props: {
         <OwnerProcessTree
           owner={owner}
           processes={processes}
-          actions={hasActions ? props.renderActions(owner, processes) : null}
+          actions={
+            participants.length > 0
+              ? participants.map((thread) => (
+                  <div key={thread.id} className="mr-shared-thread">
+                    <strong>{ownerLabel(thread)}</strong>
+                    {props.renderActions(thread, EMPTY_PROCESSES)}
+                  </div>
+                ))
+              : hasActions
+                ? props.renderActions(owner, processes)
+                : null
+          }
         />
       ) : null}
     </>
