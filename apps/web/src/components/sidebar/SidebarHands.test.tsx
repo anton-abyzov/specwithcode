@@ -241,6 +241,9 @@ it("tells him where to type in each step and never points at Persi's own chat", 
   // The window step says Persi is never the window it changes, and what to click first.
   expect(seen[1]).toContain("Persi Jarvis never changes Persi itself.");
   expect(seen[1]).toContain("Click a Calendar window first");
+  // No button in Persi on that step: pressing it would put Persi in front again.
+  expect(seen[1]).not.toContain("Show the bar");
+  expect(seen[0]).toContain("Show the bar");
   expect(text()).not.toContain("Studio");
 });
 
@@ -277,7 +280,7 @@ it("the hint names the bar and the shortcut once known, and asks the Mac nothing
     .findAll((c) => typeof c.children[0] === "string")
     .map((c) => c.children.join(""))
     .join(" ");
-  expect(words).toContain("Click in the Persi Jarvis bar to type");
+  expect(words).toContain("the Persi Jarvis bar appears. Click in it to type");
   expect(words).toContain("never on Persi");
   expect(bridge.getConfig).not.toHaveBeenCalled();
 });

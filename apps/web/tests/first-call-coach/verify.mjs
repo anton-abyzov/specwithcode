@@ -44,7 +44,11 @@ const VIEWS = [
   {
     name: "hint",
     query: "view=hint",
-    expect: ["Click in the Persi Jarvis bar to type", "Command + Shift + Space", "never on Persi"],
+    expect: [
+      "the Persi Jarvis bar appears. Click in it to type",
+      "Command + Shift + Space",
+      "never on Persi",
+    ],
   },
   {
     name: "coach-1",
@@ -60,15 +64,16 @@ const VIEWS = [
       "Persi Jarvis never changes Persi itself.",
       "Click a Calendar window first",
       HOW,
-      "Show the bar",
     ],
+    // A click in Persi would put Persi in front again: no button on this step.
+    reject: ["Show the bar"],
   },
   { name: "coach-3", query: "view=coach&step=3", expect: ["Try it, 3 of 3", "Highlight", HOW] },
   {
     name: "coach-2-no-shortcut",
     query: "view=coach&step=2&shortcut=0",
-    expect: ["Or click the microphone in the bar and say it.", "Show the bar"],
-    reject: ["Command +"],
+    expect: ["Or click the microphone in the bar and say it."],
+    reject: ["Command +", "Show the bar"],
   },
 ];
 
@@ -98,7 +103,7 @@ for (const theme of ["light", "dark"]) {
       for (const rejected of [...NEVER, ...(view.reject ?? [])])
         if (text.includes(rejected))
           problems.push(`${theme} ${view.name}: unexpected "${rejected}"`);
-      if (view.name === "coach-2" && theme === "light") {
+      if (view.name === "coach-1" && theme === "light") {
         await page.getByRole("button", { name: "Show the bar" }).click();
         const calls = await page.evaluate(() => window.showBar.length);
         if (calls !== 1) problems.push(`Show the bar sent ${calls} requests`);

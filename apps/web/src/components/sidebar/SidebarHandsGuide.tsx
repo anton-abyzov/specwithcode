@@ -51,14 +51,16 @@ export function FirstCallHint({
 }) {
   const tx = useTx();
   const title = useId();
+  // Shown before any session: there is no bar yet, so it says how the bar appears first.
   const how = shortcut
-    ? tx("Click in the {name} bar to type, or press {keys} and speak.", {
-        name: LIVE_AGENT_NAME,
-        keys: macShortcut(shortcut),
-      })
-    : tx("Click in the {name} bar to type, or click its microphone and speak.", {
-        name: LIVE_AGENT_NAME,
-      });
+    ? tx(
+        "Click this button and the {name} bar appears. Click in it to type, or press {keys} and speak.",
+        { name: LIVE_AGENT_NAME, keys: macShortcut(shortcut) },
+      )
+    : tx(
+        "Click this button and the {name} bar appears. Click in it to type, or click its microphone and speak.",
+        { name: LIVE_AGENT_NAME },
+      );
   return (
     <Popover open={open} onOpenChange={(next) => (next ? undefined : onDismiss())}>
       <PopoverPopup
@@ -122,19 +124,24 @@ export function FirstCallCoach({
       heading: tx("Open an app by name"),
       say: tx("“Open Calendar.”"),
       note: null,
+      showBar: true,
     },
     {
       heading: tx("Change a window"),
       say: tx("“Make this window bigger.”"),
+      // A click here in Persi would put Persi in front again, so this step has no button: the
+      // last click before typing is the Calendar window, then the bar, which keeps it in front.
       note: tx(
-        "{name} never changes Persi itself. Click a Calendar window first, so it is in front, then ask.",
+        "{name} never changes Persi itself. Click a Calendar window first, so it is in front, then click in the bar.",
         { name: LIVE_AGENT_NAME },
       ),
+      showBar: false,
     },
     {
       heading: tx("Point something out"),
       say: tx("“Highlight the search box.”"),
       note: tx("It points in the window in front."),
+      showBar: true,
     },
   ];
   const current = steps[Math.min(Math.max(step, 0), steps.length - 1)]!;
@@ -183,7 +190,7 @@ export function FirstCallCoach({
             <p className="text-muted-foreground">{how}</p>
           </div>
           {current.note && <p className="text-sm">{current.note}</p>}
-          {showBar && (
+          {showBar && current.showBar && (
             <div className="grid gap-1">
               <div>
                 <Button
