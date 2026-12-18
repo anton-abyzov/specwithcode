@@ -923,7 +923,7 @@ function ShareSession({
                 prepare={prepareLink}
                 onStale={invalidateLinkTarget}
                 disabled={saving || !write || !current.preview.count || !!current.preview.conflict}
-                onCreated={() => {}}
+                onCreated={() => setChanged(false)}
               />
             ) : (
               channels.slice(0, 2).map((label) => (

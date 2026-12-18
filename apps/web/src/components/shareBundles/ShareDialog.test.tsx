@@ -841,3 +841,20 @@ it("freezes again if the bundle was removed before the grant", async () => {
   expect(calls.freeze).toHaveBeenCalledTimes(2);
   expect(calls.grant).toHaveBeenCalledTimes(2);
 });
+
+it("requires a new freeze after a grant mismatch and clears the notice on success", async () => {
+  calls.links = true;
+  calls.grant.mockRejectedValueOnce({ code: "preview_mismatch" });
+  calls.grant.mockResolvedValueOnce(success({ url: "example", passcode: "words" }));
+  await render();
+  await click("Private link");
+  await click("Create link");
+  await next();
+  expect(button("Create link")).toBeUndefined();
+  expect(calls.preview).toHaveBeenCalledTimes(2);
+  expect(host.textContent).toContain("The files changed.");
+  await click("Private link");
+  await click("Create link");
+  expect(calls.freeze).toHaveBeenCalledTimes(2);
+  expect(host.textContent).not.toContain("The files changed.");
+});
