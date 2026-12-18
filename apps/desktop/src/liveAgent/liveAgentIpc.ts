@@ -12,6 +12,7 @@
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Optional local audio, only in a development home.
 import { open as openFile, constants } from "node:fs/promises";
 import {
+  isInputCard,
   LIVE_AGENT_SAMPLE_LIMIT,
   parseVoiceSample,
 } from "@specweave-studio/shared/liveAgent/protocol";
@@ -21,6 +22,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Electron from "electron";
+import { visibleTutorialCard } from "./liveAgentWindows.ts";
 import { liveControlGate } from "../window/liveControlGate.ts";
 import { DesktopWindow } from "../window/DesktopWindow.ts";
 
@@ -229,7 +231,7 @@ export const make = Effect.gen(function* () {
     });
   };
   const opened = () => {
-    void sessions.listen();
+    void sessions.listen(true, true);
   };
   const { open, press, test, lost } = makeLiveAgentActivation({ start, tested, opened, refused });
   const shortcut = makeLiveAgentShortcut(
@@ -399,9 +401,36 @@ export const make = Effect.gen(function* () {
       const error = await sessions.panelError();
       return error === null ? result : { ok: false, error };
     });
-    yield* method(LIVE_AGENT_START_CHANNEL, async (input) => {
+    yield* method(LIVE_AGENT_START_CHANNEL, async (input, owner) => {
       if (settings.saving()) return { ok: false, error: "unavailable" };
       if (input === undefined) return sessions.startForPanel();
+      // "Show the bar": the text field takes the keyboard; no microphone choice rides on it.
+      if (
+        typeof input === "object" &&
+        input !== null &&
+        !Array.isArray(input) &&
+        Object.hasOwn(input, "input") &&
+        (input as { input?: unknown }).input === true
+      ) {
+        if (Object.keys(input).length === 1) return sessions.startForPanel(undefined, true);
+        if (
+          Object.keys(input).length !== 2 ||
+          !("card" in input) ||
+          !Object.hasOwn(input, "card") ||
+          !isInputCard(input.card)
+        )
+          return { ok: false, error: "bad_request" };
+        // The renderer knows the card in CSS pixels. Only its owning window knows the global
+        // desktop coordinates and zoom. Snapshot both before the helper starts.
+        return sessions.startForPanel(
+          undefined,
+          visibleTutorialCard(
+            input.card,
+            owner.getContentBounds(),
+            owner.webContents.getZoomFactor(),
+          ),
+        );
+      }
       if (
         typeof input !== "object" ||
         !input ||

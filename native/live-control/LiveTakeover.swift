@@ -30,12 +30,51 @@ struct TakeoverMachine {
   private var anchor: CGPoint?
   private var lastInput: Double = -.infinity
   private var panelClickInput: UInt64?
+  // The configured stroke and an occurrence count only. No other key codes are retained.
+  private var talk: AgentKeys.Stroke?
+  private var talkDown: (at: Double, outside: UInt64)?
+  private var lastOutside: Double = -.infinity
+
+  mutating func configureTalk(_ canonical: String?, layout: AgentKeys.Layout) {
+    talk = nil
+    talkDown = nil
+    guard let canonical else { return }
+    let parts = canonical.lowercased().split(separator: "+").map(String.init)
+    let modifiers = ["command": "cmd", "control": "ctrl", "alt": "alt", "shift": "shift"]
+    let keys = parts.dropLast().compactMap { modifiers[$0] }
+    guard let key = parts.last, keys.count + 1 == parts.count, !keys.isEmpty,
+          AgentKeys.modifiers[key] == nil, keys.contains(where: { $0 != "shift" }) else { return }
+    talk = AgentKeys.chord(keys + [key == "enter" ? "return" : key], layout: layout)
+  }
+
+  /// Only the desktop's registered shortcut callback confirms a chord. A later external
+  /// press, including a repeat, invalidates it even if the modifiers are still held.
+  mutating func confirmTalk(at t: Double, since prior: UInt64? = nil) -> UInt64? {
+    defer { talkDown = nil }
+    guard let down = talkDown, down.outside == outsidePresses,
+          prior.map({ $0 &+ 1 == down.outside }) ?? true,
+          t >= down.at, t - down.at < 1, !paused else { return nil }
+    return down.outside
+  }
+
+  /// A fast answer may arrive before the talk modifiers have gone quiet. Never forgive
+  /// an input or resume a paused machine. All input counters remain bound while waiting.
+  func selectionDelay(at t: Double) -> Double? {
+    guard !paused else { return nil }
+    if quiet(at: t) { return 0 }
+    guard t - lastOutside >= Self.idleAfter, talkDown == nil else { return nil }
+    return max(0, Self.idleAfter - (t - lastInput))
+  }
   /// Every input the person made, working or not, plus every gap in what the tap saw. An act is
   /// refused when this moved since the frame it was planned on.
   private(set) var inputs: UInt64 = 0
   /// The same without pointer moves: keys, clicks, scrolls and gaps. An approved step compares
   /// this, since the person moves the pointer to the pill and away again.
   private(set) var presses: UInt64 = 0
+  /// During a question the person may move to the bar and type, or use the talk shortcut.
+  /// An outside click, scroll, ordinary keystroke or tap gap retires the window proposal
+  /// even while idle. This counter never weakens the input and quiet gates for an act.
+  private(set) var outsidePresses: UInt64 = 0
 
   mutating func setWorking(_ on: Bool, pointer: CGPoint?) {
     working = on
@@ -46,7 +85,12 @@ struct TakeoverMachine {
 
   /// The tap missed events (a timeout): whatever happened then counts as the person's input, and
   /// it pauses work in flight at once, like a key would (round 2, H2).
-  mutating func gap(at t: Double) -> [Output] { person(at: t) }
+  mutating func gap(at t: Double) -> [Output] {
+    outsidePresses &+= 1
+    lastOutside = t
+    talkDown = nil
+    return person(at: t)
+  }
 
   /// Round 2, H2: 1.5 s without the person's input, working or not, before a new act may post.
   func quiet(at t: Double) -> Bool { !paused && t - lastInput >= Self.idleAfter }
@@ -75,13 +119,24 @@ struct TakeoverMachine {
     return [.takeover]
   }
 
-  mutating func feed(_ input: Input, at t: Double) -> [Output] {
+  mutating func feed(_ input: Input, at t: Double, panelKey: Bool = false,
+                     flags: CGEventFlags = [], repeated: Bool = false) -> [Output] {
     switch input {
     case .tagged(let point):
       anchor = point
       return []
     case .key(let code):
-      if code == Int64(kVK_Escape) {
+      if !panelKey && code >= 0 {
+        outsidePresses &+= 1
+        let modifiers: CGEventFlags = [.maskCommand, .maskControl, .maskShift, .maskAlternate, .maskSecondaryFn]
+        if !repeated, let talk, code == Int64(talk.code), flags.intersection(modifiers) == talk.flags {
+          talkDown = (t, outsidePresses)
+        } else {
+          talkDown = nil
+          lastOutside = t
+        }
+      }
+      if !repeated && code == Int64(kVK_Escape) {
         if let escapeAt, t - escapeAt <= Self.doubleEscape {
           self.escapeAt = nil
           return [.stop]
@@ -102,6 +157,9 @@ struct TakeoverMachine {
       if continuous { panelClickInput = inputs }
       return output
     case .click, .scroll:
+      outsidePresses &+= 1
+      lastOutside = t
+      talkDown = nil
       return person(at: t)
     case .move(let point):
       guard let anchor else {
@@ -111,6 +169,7 @@ struct TakeoverMachine {
       }
       if hypot(point.x - anchor.x, point.y - anchor.y) > Self.tolerance {
         self.anchor = point
+        lastOutside = t
         return person(at: t, press: false)
       }
       if paused { lastInput = t }
@@ -273,8 +332,17 @@ final class LiveTakeover {
     return work()
   }
 
+  func configureTalk(_ shortcut: String?) {
+    let layout = shortcut == nil ? [:] : AgentKeys.layout()
+    locked { machine.configureTalk(shortcut, layout: layout) }
+  }
+  func confirmTalk(since prior: UInt64?) -> UInt64? {
+    locked { machine.confirmTalk(at: ProcessInfo.processInfo.systemUptime, since: prior) }
+  }
+  var selectionDelay: Double? { locked { machine.selectionDelay(at: ProcessInfo.processInfo.systemUptime) } }
   var running: Bool { locked { tap != nil } }
   var paused: Bool { locked { machine.paused } }
+  var outsidePresses: UInt64 { locked { machine.outsidePresses } }
   /// 1.5 s since the person's last input, and not paused.
   var quiet: Bool { locked { machine.quiet(at: ProcessInfo.processInfo.systemUptime) } }
   func forgive() { locked { machine.forgive() } }
@@ -438,7 +506,6 @@ final class LiveTakeover {
     }
     let input: TakeoverMachine.Input
     switch type {
-    case .keyDown where event.getIntegerValueField(.keyboardEventAutorepeat) != 0: input = .key(-1)
     case .keyDown: input = .key(event.getIntegerValueField(.keyboardEventKeycode))
     case .flagsChanged: input = .key(-1)
     case .leftMouseDown, .rightMouseDown, .otherMouseDown: input = .click
@@ -448,6 +515,7 @@ final class LiveTakeover {
     }
     emit(locked {
       let stamp = (now * 10_000).rounded() / 10
+      let repeated = type == .keyDown && event.getIntegerValueField(.keyboardEventAutorepeat) != 0
       if case .click = input {
         if type == .leftMouseDown && guide.insidePanel(event.location) {
           return machine.feed(.panelClick, at: now)
@@ -455,10 +523,10 @@ final class LiveTakeover {
         guide.down(event.location, at: stamp, primary: type == .leftMouseDown)
       } else if type == .leftMouseDragged && guide.insidePanel(event.location) {
         return machine.feed(.panelDrag(event.location), at: now)
-      } else if case .key(let code) = input, code >= 0, code != 53 {
+      } else if case .key(let code) = input, !repeated, code >= 0, code != 53 {
         guide.key(at: stamp)
       }
-      return machine.feed(input, at: now)
+      return machine.feed(input, at: now, panelKey: guide.panelIsKey, flags: event.flags, repeated: repeated)
     })
   }
 }

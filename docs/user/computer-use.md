@@ -410,6 +410,15 @@ With a session running, switch to an app other than Persi. Try one request at a 
 Persi Jarvis finds an app or a folder by its name on this Mac, with no model, and never opens Spotlight to look for it. If two apps or folders fit, it asks once, such as “I found Visual Studio Code and Visual Studio Code - Insiders. Which one?”. Answer “the second one” or say the name. If nothing fits, it says so and names any close ones. “The browser” or “my code editor” opens the one in front or the one running, and asks if several fit. If an app is missing but has a website, such as Slack, it opens the site and says so. Apart from a file of the project in front, it opens folders only, and never opens a folder in a terminal. Project and folder names stay on this Mac. When the model asks to open an app that is not here, it is told the closest app names on this Mac.
 
 Persi Jarvis matches these direct requests on this Mac. You can also name the app in front, as in “Maximize VS Code”. To resize another app, it opens that app first. Persi Jarvis never clicks a window's buttons or double clicks a title bar to do this. It reads the size back before it reports done, and a window that cannot change size gets a plain answer. A split checks both windows before moving either, then checks both sizes. If you interrupt a move or an app needs more space, the layout may be partly changed. Check the windows before asking again. Persi Jarvis never acts in Persi itself.
+With Persi in front, **“Make this window bigger”** looks for a window you recently used.
+Persi Jarvis names a clear match and changes it. If several fit, it suggests one and offers alternatives.
+Say or type **“yes”**, **“the second one”**, an app name or **“the reply”** within a minute.
+**“The bar”** opens the typing field. Choosing the reply changes its size and keeps the original answer visible.
+
+The suggestions stay on this Mac. Only the front window of each app is offered.
+A protected app in front blocks the request. Changing focus, stopping or taking over cancels the choice.
+If the app or window no longer matches, nothing is resized. **“Put it back”** only undoes a change
+Persi Jarvis made itself.
 
 ### Open a file of the project in front
 
@@ -555,8 +564,12 @@ reply ends the reply and then listens. With the mic off, a click on the
 microphone also ends the reply, then keeps the mic on. **Stop** ends the action
 and session.
 For audio replies, turn on **Speak replies** in **Settings → Persi Jarvis** before
-starting. If the field is hidden, click the mark to type. Press **Return** to
-send. Dictation leaves
+starting. To type, click the mark or the text field. The field takes the
+keyboard only after that click, so words typed anywhere else go to the app in
+front, Persi included. Press **Return** to send. In the first-call steps,
+**Show the bar** opens the typing field on the same display as the tips and
+leaves the card clear where space permits. Replies stay up until the next
+request or for up to two minutes. You can also say **“Show the bar”**. Dictation leaves
 your typed draft intact. The pill shows who receives your screen and whether OpenAI handles speech. The five bars move while listening or speaking and stay still with Reduce Motion. Answers
 and instructions appear over the current app.
 If background noise keeps dictation open, click the mark, then **Finish** beside the microphone.

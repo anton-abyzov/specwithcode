@@ -5,6 +5,7 @@ import {
   INSTANT_WINDOW_UNDO_MS,
   launchTarget,
   matchInstant,
+  namesAppIn,
   onlyLaunches,
   type InstantContext,
 } from "./instantCommands.ts";
@@ -387,6 +388,25 @@ describe("instant grammar: the front window's size", () => {
     expect(lines("zoom in", inCode)).toEqual(["press cmd+="]);
     expect(lines("type maximize", inCode)).toEqual(['type "maximize"']);
     expect(matchInstant("maximize Code", { ...base, app: notes })).toBeNull();
+  });
+
+  it("marks “this window” steps apart from ones that name the app in front (1884)", () => {
+    // With Persi in front, "this window" was Persi's; a named app is the person's own choice.
+    for (const text of ["Make this window bigger.", "make it smaller", "maximize", "put it back"])
+      expect(matchInstant(text, inCode)?.deicticWindow, text).toBe(true);
+    for (const text of ["maximize Code", "make VS Code full screen"])
+      expect(matchInstant(text, inCode), text).toEqual({ lines: ["window full"] });
+  });
+
+  it("finds the app in front named anywhere in a request, by name or alias (1884)", () => {
+    const chrome = { name: "Google Chrome", bundleId: "com.google.Chrome" };
+    expect(namesAppIn("make the Chrome window wider", chrome)).toBe(true);
+    expect(namesAppIn("Make the Google Chrome window a lot wider.", chrome)).toBe(true);
+    expect(namesAppIn("make VS Code taller", code)).toBe(true);
+    for (const text of ["make this window wider", "make it taller", "make the window wider"])
+      expect(namesAppIn(text, chrome), text).toBe(false);
+    expect(namesAppIn("make Safari wider", chrome)).toBe(false);
+    expect(namesAppIn("make it wider", undefined)).toBe(false);
   });
 
   it("reads back as a command the planner may also write, and the gate allows it in VS Code", () => {

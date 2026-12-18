@@ -269,6 +269,11 @@ function fakeHelper(socket: NodeNet.Socket) {
         return { id, op: "start", started: true };
       case "listen":
         return { id, op: "listen", listening: request.on };
+      case "windowTargets":
+      case "selectWindow":
+        return { id, op: request.op, error: "unsupported" };
+      case "showInput":
+        return { id, op: "showInput", shown: false };
       case "observe":
         return {
           id,

@@ -1252,7 +1252,74 @@ struct AgentTests {
     guide.watch(nil)
     guide.key(at: 508)
     expect(guide.hit(through: 509) == nil && guide.actionTime == nil, "only an armed lesson watches actions")
+    expect(AgentWire.parseRequest(#"{"id":2,"op":"say","text":"Which window?","speak":false,"windowQuestion":true}"#) != nil &&
+           AgentWire.parseRequest(#"{"id":2,"op":"say","text":"Which window?","speak":false,"windowQuestion":1}"#) == nil,
+           "only the question itself routes explicit reply resizes back to its ticket")
+    expect(AgentWire.parseRequest(#"{"id":3,"op":"start","mode":"act","recipients":["Local"],"speak":false,"talkShortcut":"Control+Alt+H"}"#) != nil,
+           "the desktop can supply its canonical talk chord")
+    expect(AgentWire.parseRequest(#"{"id":4,"op":"listen","on":true,"shortcut":true}"#) != nil &&
+           AgentWire.parseRequest(#"{"id":4,"op":"listen","on":false,"shortcut":true}"#) == nil,
+           "only a microphone request can confirm a talk key")
+    for (chord,code,mods) in [("Control+Alt+H", Int64(4), CGEventFlags([.maskControl, .maskAlternate])),
+                               ("Alt+Space", 49, [.maskAlternate]), ("Command+Shift+Space", 49, [.maskCommand, .maskShift])] {
+      var answer = TakeoverMachine()
+      answer.configureTalk(chord, layout: [:])
+      _ = answer.feed(.key(-1), at: 1)
+      _ = answer.feed(.key(code), at: 1.01, flags: mods)
+      expect(answer.selectionDelay(at: 1.02) == nil, "a matching key alone is no talk callback")
+      expect(answer.confirmTalk(at: 1.03) == 1 && answer.confirmTalk(at: 1.04) == nil, "one matching callback for " + chord)
+      _ = answer.feed(.key(-1), at: 1.1)
+      expect(!answer.quiet(at: 1.5) && abs((answer.selectionDelay(at: 1.5) ?? 0) - 1.1) < 0.001 &&
+             answer.selectionDelay(at: 2.61) == 0, "fast speech waits for the ordinary quiet gate")
+      expect(answer.outsidePresses == 1 && answer.inputs == 3 && answer.presses == 3,
+             "the talk chord never clears the real counters")
+      _ = answer.feed(.key(code), at: 3, flags: mods)
+      _ = answer.feed(.key(code), at: 3.01, flags: mods, repeated: true)
+      expect(answer.confirmTalk(at: 3.02) == nil && answer.outsidePresses == 3 && answer.selectionDelay(at: 3.2) == nil,
+             "a second press cannot be excused by one talk callback")
+      _ = answer.feed(.key(code), at: 4, flags: mods)
+      _ = answer.feed(.click, at: 4.01)
+      expect(answer.confirmTalk(at: 4.03) == nil, "a click during the shortcut invalidates the offer")
+      _ = answer.feed(.key(code), at: 5, flags: mods)
+      _ = answer.gap(at: 5.01)
+      expect(answer.confirmTalk(at: 5.04) == nil, "a tap gap is never a talk key")
+      _ = answer.feed(.key(code), at: 6, flags: mods.union(.maskSecondaryFn))
+      expect(answer.confirmTalk(at: 6.1) == nil, "all modifiers must match")
+      _ = answer.feed(.key(13), at: 7, flags: [.maskCommand])
+      expect(answer.confirmTalk(at: 7.1) == nil && answer.outsidePresses == 9, "Cmd+W always retires this offer")
+      let prior = answer.outsidePresses
+      _ = answer.feed(.key(13), at: 7.2, flags: [.maskCommand])
+      _ = answer.feed(.key(code), at: 7.3, flags: mods)
+      expect(answer.confirmTalk(at: 7.4, since: prior) == nil, "a real talk callback cannot pardon an earlier Cmd+W")
+      answer.setWorking(true, pointer: nil)
+      expect(answer.feed(.key(code), at: 8, flags: mods) == [.takeover] &&
+             answer.confirmTalk(at: 8.1) == nil && answer.selectionDelay(at: 8.1) == nil, "talk never overrides takeover")
+    }
+    expect(ReplyAdjustment.answerResize("make my text reply bigger") == "make the reply bigger" &&
+           ReplyAdjustment.answerResize("Please make the reply smaller.") == "make the reply smaller" &&
+           ReplyAdjustment.answerResize("make the bar bigger") == nil &&
+           ReplyAdjustment.answerResize("make this window bigger") == nil, "an explicit reply resize uses its original answer only")
+    expect(ReplyAdjustment.answerResize("Make the reply smaller, please.") == "make the reply smaller" &&
+           ReplyAdjustment.answerResize("make the reply smaller please") == "make the reply smaller" &&
+           ReplyAdjustment.answerResize("Make the reply smaller. Please.") == "make the reply smaller" &&
+           ReplyAdjustment.answerResize("Make the reply smaller please!") == "make the reply smaller" &&
+           ReplyAdjustment.parse("make the reply smaller, please", hasReply: true) == .scale(false),
+           "a trailing please keeps the asked direction")
+    expect(ReplyAdjustment.answerResize("Make your window bigger") == "make the reply bigger" &&
+           ReplyAdjustment.answerResize("make your window smaller.") == "make the reply smaller",
+           "Persi's own window during a window question goes to the original answer and closes the question")
     var machine = TakeoverMachine()
+    _ = machine.feed(.panelClick, at: 1)
+    _ = machine.feed(.key(20), at: 2, panelKey: true)
+    _ = machine.feed(.move(.zero), at: 3)
+    expect(machine.outsidePresses == 0 && machine.presses == 2, "answering in the bar leaves the offer alive but counts for input")
+    _ = machine.feed(.click, at: 4)
+    _ = machine.feed(.scroll, at: 5)
+    _ = machine.feed(.key(20), at: 6)
+    _ = machine.gap(at: 7)
+    machine.forgive()
+    expect(machine.outsidePresses == 4 && !machine.paused, "outside input and tap gaps revoke an idle offer even after typing")
+    machine = TakeoverMachine()
     let escape = Int64(53)
     expect(machine.feed(.key(escape), at: 10) == [.escape], "first Esc while idle")
     expect(TakeoverMachine.doubleEscape == 1.5 && CompanionEscape.window == TakeoverMachine.doubleEscape,
@@ -1383,6 +1450,7 @@ struct AgentTests {
     for speech in [false, true] {
       let offered = AgentController.helloCapabilities(speech: speech)
       expect(offered.contains("textWindow") && offered.contains("recordable"), "hello offers the text window")
+      expect(offered.contains("showInput"), "hello offers Show the bar")
       expect(offered.contains("files"), "hello offers opening a file in a code editor")
       expect(offered.allSatisfy { AgentWire.capabilities.contains($0) || AgentWire.gestureCapabilities.contains($0) },
              "hello offers only capabilities the contract lists")
@@ -1743,6 +1811,22 @@ struct AgentTests {
     else { expect(false, "observe with yield parses") }
     expect(AgentWire.parseRequest(#"{"id":3,"op":"observe","elements":true,"yield":"never"}"#) == nil,
            "an unknown yield is refused")
+    let offers: [pid_t: AgentYieldRules.Candidate] = [
+      1: .init(bundle: "dev.persi", host: true, regular: true),
+      2: .init(bundle: "com.example.helper", host: false, regular: true, protected: true),
+      3: .init(bundle: "com.apple.Terminal", host: false, regular: true),
+      4: .init(bundle: "com.apple.Notes", host: false, regular: true),
+      5: .init(bundle: "com.apple.iCal", host: false, regular: true),
+      6: .init(bundle: "com.example.holder", host: false, regular: true)
+    ]
+    var namesRead: [pid_t] = []
+    let ordinary = AgentYieldRules.choices(front: 1, persi: true, recent: [3, 5],
+      rows: [(1, 11), (2, 22), (3, 33), (4, 44), (5, 55), (5, 56), (6, 66)], candidates: offers, excluded: [6],
+      name: { namesRead.append($0); return $0 == 4 ? "Notes" : "Calendar" })
+    expect(namesRead == [5, 4] && ordinary.map(\.id) == [55, 44] && ordinary[0].more,
+           "only eligible names are read, most recent first, one front window per process")
+    expect(AgentYieldRules.choices(front: 2, persi: false, recent: [4], rows: [(4, 44)], candidates: offers,
+            excluded: [], name: { _ in "Notes" }).isEmpty, "no window behind an unavailable front")
     expect(AgentYieldRules.yields(reason: "persi_front", scope: .persi)
       && !AgentYieldRules.yields(reason: "persi_front", scope: nil)
       && !AgentYieldRules.yields(reason: "denied_app", scope: .persi)
@@ -2666,6 +2750,53 @@ struct AgentTests {
         }
       }
     }
+    // 1884 input visibility: a click on the mark or status never hides a field that shows but
+    // lacks the keyboard; it gives the field the keyboard, so typed words never reach the app in
+    // front. Only a click on a focused, empty field closes it, and a draft is never hidden.
+    expect(CompanionInputClick.decide(expanded: false, key: false, empty: true) == .open, "a click opens the field")
+    expect(CompanionInputClick.decide(expanded: true, key: false, empty: true) == .focus,
+           "a field opened by the shortcut takes the keyboard on a click instead of closing")
+    expect(CompanionInputClick.decide(expanded: true, key: false, empty: false) == .focus, "a draft is focused")
+    expect(CompanionInputClick.decide(expanded: true, key: true, empty: false) == .focus, "a focused draft stays")
+    expect(CompanionInputClick.decide(expanded: true, key: true, empty: true) == .close, "a focused empty field closes")
+    expect(CompanionInputClick.menuTitle(expanded: true, key: false, empty: true) == "Type a request"
+           && CompanionInputClick.menuTitle(expanded: true, key: true, empty: true) == "Hide input",
+           "the menu names what a click would do")
+    // A reply after "Show the bar" stays until the next request; otherwise 6 to 35 s as before.
+    expect(CompanionReply.seconds(characters: 10, held: false) == 6
+           && CompanionReply.seconds(characters: 300, held: false) == 20
+           && CompanionReply.seconds(characters: 5_000, held: false) == 35, "reading time unchanged")
+    expect(CompanionReply.seconds(characters: 10, held: true) == CompanionReply.heldSeconds
+           && CompanionReply.heldSeconds >= 60, "a held reply waits for the next request")
+    // A held reply stays readable, but after the usual reading time "make it bigger" is about the
+    // window in front again, never the reply: the refusal past Persi says to ask again.
+    expect(CompanionReply.referable(visible: true, shownAgo: 3, characters: 80), "a fresh reply is “it”")
+    expect(!CompanionReply.referable(visible: true, shownAgo: 30, characters: 80),
+           "a held reply past its reading time is not “it”")
+    expect(!CompanionReply.referable(visible: false, shownAgo: 1, characters: 80), "a hidden reply is not “it”")
+    expect(ReplyAdjustment.parse("make it bigger", hasReply: false) == nil
+           && ReplyAdjustment.parse("Make this window bigger.", hasReply: false) == nil
+           && ReplyAdjustment.parse("Make this window bigger.", hasReply: true) == nil,
+           "the tutorial's window step never resizes the reply")
+    let monitors = [CGRect(x: 0, y: 0, width: 1440, height: 900), CGRect(x: -1280, y: 100, width: 1280, height: 800)]
+    let card = CGRect(x: -900, y: 20, width: 420, height: 390)
+    if let (index, box) = CompanionPlacement.tutorial(card, primaryHeight: 900, screens: monitors) {
+      expect(index == 1 && box.maxY == 880, "the card stays on the upper left monitor in AppKit coordinates")
+      let bar = CompanionPlacement.fit(CGRect(x: -970, y: 770, width: 620, height: 100),
+                                       inside: monitors[index], avoiding: [box])
+      expect(monitors[index].contains(bar) && !bar.intersects(box), "the input opens clear of the tutorial")
+    } else { expect(false, "card has a display") }
+    expect(CompanionPlacement.tutorial(card, primaryHeight: 900, screens: [monitors[0]]) == nil,
+           "the unplugged monitor gives way to the available one")
+    // Show the bar never carries a microphone choice and is never a listen.
+    if let request = AgentWire.parseRequest(#"{"id":9,"op":"showInput","hold":true}"#),
+       case .showInput(let hold, nil) = request.body {
+      expect(hold && request.op == "showInput", "showInput parses")
+    } else {
+      expect(false, "showInput parses")
+    }
+    expect(AgentWire.parseRequest(#"{"id":9,"op":"showInput","hold":true,"on":true}"#) == nil,
+           "showInput refuses a microphone key")
     let canvas = CGRect(x: 0, y: 0, width: 600, height: 400)
     let button = CGRect(x: 180, y: 182, width: 240, height: 36)
     let pixels = CGRect(x: button.minX * sx, y: (982 - button.maxY) * sy,

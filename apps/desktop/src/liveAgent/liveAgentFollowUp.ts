@@ -230,6 +230,11 @@ export class RecentTargets {
     return this.#live().length;
   }
 
+  /** The most recently proven app window, including apps that don't have workspaces. */
+  latestWindow(): FollowUpTarget | null {
+    return this.#live().findLast((entry) => entry.target?.windowId != null)?.target ?? null;
+  }
+
   /** The newest confirmed target in an app that shows a workspace, with when it was confirmed. */
   latest(): { readonly target: FollowUpTarget; readonly at: number } | null {
     const entries = this.#live();
