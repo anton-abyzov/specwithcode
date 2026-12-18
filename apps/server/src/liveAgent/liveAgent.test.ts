@@ -1184,6 +1184,9 @@ it("refuses a plan client whose settings read back with a tool, project docs or 
   const { memories: _memories, ...withoutMemories } = STRICT_CONFIG.features;
   const { project_doc_max_bytes: _docs, ...withoutDocs } = STRICT_CONFIG;
   const { mcp_servers: _servers, ...withoutServers } = STRICT_CONFIG;
+  const { check_for_update_on_startup: _update, ...withoutUpdateCheck } = STRICT_CONFIG;
+  const { model_provider: _provider, ...withoutProvider } = STRICT_CONFIG;
+  const { forced_login_method: _login, ...withoutLogin } = STRICT_CONFIG;
   for (const config of [
     features({ view_image: true }),
     features({ code_mode_host: true }),
@@ -1199,6 +1202,9 @@ it("refuses a plan client whose settings read back with a tool, project docs or 
     withoutDocs,
     { ...STRICT_CONFIG, skills: { include_instructions: false } },
     withoutServers,
+    withoutUpdateCheck,
+    withoutProvider,
+    withoutLogin,
   ]) {
     // An answering stub: a client let through ends the step instead of waiting out the test.
     const stub = stubAppServer(answerScript, "chatgpt", { "config/read": { config } });
