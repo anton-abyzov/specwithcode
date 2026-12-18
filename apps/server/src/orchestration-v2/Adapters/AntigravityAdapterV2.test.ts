@@ -4,6 +4,7 @@ import {
   MessageId,
   NodeId,
   ProjectId,
+  ProviderDriverKind,
   ProviderInstanceId,
   ProviderSessionId,
   RunAttemptId,
@@ -436,6 +437,316 @@ describe("AntigravityAdapterV2 workspace changes", () => {
       ).pipe(Effect.exit);
       assert.isTrue(Exit.isFailure(fromA), "the previous workspace is no longer readable");
     }).pipe(Effect.provide(layerSession), Effect.scoped),
+  );
+
+  it.effect(
+    "forwards projectAdditionalDirectories on fresh session/new, mid-session updates, resumed sessions, and client fs",
+    () =>
+      Effect.gen(function* () {
+        const childProcessSpawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const serverConfig = yield* ServerConfig.ServerConfig;
+        const crypto = yield* Crypto.Crypto;
+        const mockAgentPath = yield* path.fromFileUrl(
+          new URL("../../../scripts/acp-mock-agent.ts", import.meta.url),
+        );
+        const workspace = yield* fileSystem.makeTempDirectoryScoped({
+          prefix: "studio-ag-main-",
+        });
+        const approvedExtra = yield* fileSystem.makeTempDirectoryScoped({
+          prefix: "studio-ag-extra-",
+        });
+        const approvedExtra2 = yield* fileSystem.makeTempDirectoryScoped({
+          prefix: "studio-ag-extra2-",
+        });
+        const outside = yield* fileSystem.makeTempDirectoryScoped({
+          prefix: "studio-ag-outside-",
+        });
+        const logDir = yield* fileSystem.makeTempDirectoryScoped({
+          prefix: "studio-ag-rpc-log-",
+        });
+        const requestLogPath = path.join(logDir, "requests.jsonl");
+        const extraFile = path.join(approvedExtra, "notes.md");
+        const outsideFile = path.join(outside, "secret.txt");
+        yield* fileSystem.writeFileString(extraFile, "from extra");
+        yield* fileSystem.writeFileString(outsideFile, "secret");
+
+        const readRpcRequests = (log: string) =>
+          Effect.gen(function* () {
+            const raw = yield* fileSystem.readFileString(log).pipe(Effect.orElseSucceed(() => ""));
+            return raw
+              .split("\n")
+              .filter((line) => line.trim().length > 0)
+              .map(
+                (line) =>
+                  JSON.parse(line) as {
+                    method?: string;
+                    params?: { sessionId?: string; additionalDirectories?: ReadonlyArray<string> };
+                  },
+              );
+          });
+
+        type RuntimeService = AcpSessionRuntime.AcpSessionRuntime["Service"];
+        let readTextFile: Parameters<RuntimeService["handleReadTextFile"]>[0] | undefined;
+        let writeTextFile: Parameters<RuntimeService["handleWriteTextFile"]>[0] | undefined;
+        const instanceId = ProviderInstanceId.make("antigravity-additional-folders-test");
+        const adapter = makeAntigravityAdapterV2({
+          instanceId,
+          crypto,
+          selfInvocation: yield* resolveSelfInvocation(),
+          fileSystem,
+          path,
+          idAllocator: yield* IdAllocator.IdAllocatorV2,
+          serverConfig,
+          makeRuntime: (input) =>
+            makeAntigravityAcpRuntime({
+              ...input,
+              childProcessSpawner,
+              spawn: {
+                command: process.execPath,
+                args: [mockAgentPath],
+                cwd: input.cwd,
+                env: {
+                  STUDIO_ACP_ANTIGRAVITY: "1",
+                  STUDIO_ACP_REQUEST_LOG_PATH: requestLogPath,
+                },
+              },
+            }).pipe(
+              Effect.provideService(Crypto.Crypto, crypto),
+              Effect.map((runtime): RuntimeService => ({
+                ...runtime,
+                handleReadTextFile: (handler) =>
+                  Effect.sync(() => {
+                    readTextFile = handler;
+                  }).pipe(Effect.andThen(runtime.handleReadTextFile(handler))),
+                handleWriteTextFile: (handler) =>
+                  Effect.sync(() => {
+                    writeTextFile = handler;
+                  }).pipe(Effect.andThen(runtime.handleWriteTextFile(handler))),
+              })),
+            ),
+          withProcess: (_stop, task) => task,
+          defaultModel: Effect.succeed(undefined),
+        });
+
+        const runtimePolicy = ProviderAdapterV2RuntimePolicy.make({
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          cwd: workspace,
+        });
+        const threadId = ThreadId.make("thread-antigravity-additional-folders");
+        const modelSelection = { instanceId, model: "gemini-test-low" } as const;
+        const session = yield* adapter.openSession({
+          threadId,
+          providerSessionId: ProviderSessionId.make(
+            "provider-session-antigravity-additional-folders",
+          ),
+          modelSelection,
+          runtimePolicy,
+        });
+        const providerThread = yield* session.ensureThread({
+          threadId,
+          modelSelection,
+          runtimePolicy,
+        });
+        const now = yield* DateTime.now;
+        const makeTurnInput = (
+          ordinal: number,
+          folders: ReadonlyArray<string>,
+          activeProviderThread = providerThread,
+        ) => ({
+          appThread: {
+            createdBy: "user" as const,
+            creationSource: "web" as const,
+            id: threadId,
+            projectId: ProjectId.make("project-antigravity-additional-folders"),
+            title: "Antigravity additional folders",
+            providerInstanceId: instanceId,
+            modelSelection,
+            runtimeMode: "full-access" as const,
+            interactionMode: "default" as const,
+            branch: null,
+            worktreePath: workspace,
+            activeProviderThreadId: activeProviderThread.id,
+            lineage: {
+              parentThreadId: null,
+              relationshipToParent: null,
+              rootThreadId: threadId,
+            },
+            forkedFrom: null,
+            createdAt: now,
+            updatedAt: now,
+            archivedAt: null,
+            settledOverride: null,
+            settledAt: null,
+            lastVisitedAt: null,
+            deletedAt: null,
+          },
+          threadId,
+          runId: RunId.make(`run-antigravity-additional-folders-${ordinal}`),
+          runOrdinal: ordinal,
+          providerTurnOrdinal: ordinal,
+          attemptId: RunAttemptId.make(`attempt-antigravity-additional-folders-${ordinal}`),
+          rootNodeId: NodeId.make(`node-antigravity-additional-folders-${ordinal}`),
+          providerThread: activeProviderThread,
+          message: {
+            createdBy: "user" as const,
+            creationSource: "web" as const,
+            messageId: MessageId.make(`message-antigravity-additional-folders-${ordinal}`),
+            text: `turn ${ordinal}`,
+            attachments: [],
+          },
+          modelSelection,
+          runtimePolicy,
+          projectAdditionalDirectories: folders,
+        });
+
+        // Turn 1 on a fresh 0-turn session (e.g. Codex -> Antigravity switch):
+        // the adapter replaces the unused open-time session so session/new carries approvedExtra.
+        yield* session.startTurn(makeTurnInput(1, [approvedExtra]));
+        yield* session.events.pipe(
+          Stream.filter((event) => event.type === "turn.terminal"),
+          Stream.runHead,
+        );
+
+        const afterTurn1 = yield* readRpcRequests(requestLogPath);
+        const sessionNewCalls1 = afterTurn1.filter((req) => req.method === "session/new");
+        assert.isAtLeast(sessionNewCalls1.length, 2);
+        assert.deepEqual(sessionNewCalls1.at(-1)?.params?.additionalDirectories, [
+          serverConfig.attachmentsDir,
+          approvedExtra,
+        ]);
+
+        if (readTextFile === undefined || writeTextFile === undefined) {
+          return yield* Effect.die("Antigravity sessions must serve client file requests");
+        }
+        const readRes = yield* readTextFile(
+          { sessionId: "mock-session-1", path: extraFile },
+          { requestId: "test-read-extra", method: "fs/read_text_file" },
+        );
+        assert.equal(readRes.content, "from extra");
+        const unrelated = yield* readTextFile(
+          { sessionId: "previous-session", path: extraFile },
+          { requestId: "test-previous-session", method: "fs/read_text_file" },
+        ).pipe(Effect.exit);
+        assert.isTrue(Exit.isFailure(unrelated), "another session cannot borrow the current grant");
+        const writtenExtra = path.join(approvedExtra, "written.md");
+        yield* writeTextFile(
+          { sessionId: "mock-session-1", path: writtenExtra, content: "updated" },
+          { requestId: "test-write-extra", method: "fs/write_text_file" },
+        );
+        assert.equal(yield* fileSystem.readFileString(writtenExtra), "updated");
+        const outsideRead = yield* readTextFile(
+          { sessionId: "mock-session-1", path: outsideFile },
+          { requestId: "test-read-outside", method: "fs/read_text_file" },
+        ).pipe(Effect.exit);
+        assert.isTrue(Exit.isFailure(outsideRead), "unapproved folders remain denied");
+
+        // Turn 2 adds a second project folder mid-session: re-activates via session/resume
+        // (preserving history, no extra session/new) with both folders.
+        yield* session.startTurn(makeTurnInput(2, [approvedExtra, approvedExtra2]));
+        yield* session.events.pipe(
+          Stream.filter((event) => event.type === "turn.terminal"),
+          Stream.runHead,
+        );
+        const afterTurn2 = yield* readRpcRequests(requestLogPath);
+        assert.equal(
+          afterTurn2.filter((req) => req.method === "session/new").length,
+          sessionNewCalls1.length,
+          "mid-session folder updates must not wipe the session with session/new",
+        );
+        const resumeOrLoadTurn2 = afterTurn2.filter(
+          (req) => req.method === "session/resume" || req.method === "session/load",
+        );
+        assert.isAtLeast(resumeOrLoadTurn2.length, 1);
+        assert.deepEqual(resumeOrLoadTurn2.at(-1)?.params?.additionalDirectories, [
+          serverConfig.attachmentsDir,
+          approvedExtra,
+          approvedExtra2,
+        ]);
+
+        // Removing all project folders must also remove access from the running
+        // client and the next native prompt without losing the conversation.
+        yield* session.startTurn(makeTurnInput(3, []));
+        yield* session.events.pipe(
+          Stream.filter((event) => event.type === "turn.terminal"),
+          Stream.runHead,
+        );
+        const lastActivation = (yield* readRpcRequests(requestLogPath)).findLast(
+          (req) => req.method === "session/resume" || req.method === "session/load",
+        );
+        assert.deepEqual(lastActivation?.params?.additionalDirectories, [
+          serverConfig.attachmentsDir,
+        ]);
+        const revoked = yield* writeTextFile(
+          { sessionId: "mock-session-1", path: writtenExtra, content: "denied" },
+          { requestId: "test-revoked", method: "fs/write_text_file" },
+        ).pipe(Effect.exit);
+        assert.isTrue(Exit.isFailure(revoked));
+        assert.equal(yield* fileSystem.readFileString(writtenExtra), "updated");
+
+        // Resumed session after server restart (openSession with initialNativeThreadId):
+        // first turn passes approvedExtra on session/resume even though openSession started without it.
+        const resumedRequestLogPath = path.join(logDir, "resumed-requests.jsonl");
+        const resumedAdapter = makeAntigravityAdapterV2({
+          instanceId,
+          crypto,
+          selfInvocation: yield* resolveSelfInvocation(),
+          fileSystem,
+          path,
+          idAllocator: yield* IdAllocator.IdAllocatorV2,
+          serverConfig,
+          makeRuntime: (input) =>
+            makeAntigravityAcpRuntime({
+              ...input,
+              childProcessSpawner,
+              spawn: {
+                command: process.execPath,
+                args: [mockAgentPath],
+                cwd: input.cwd,
+                env: {
+                  STUDIO_ACP_ANTIGRAVITY: "1",
+                  STUDIO_ACP_REQUEST_LOG_PATH: resumedRequestLogPath,
+                },
+              },
+            }).pipe(Effect.provideService(Crypto.Crypto, crypto)),
+          withProcess: (_stop, task) => task,
+          defaultModel: Effect.succeed(undefined),
+        });
+        const resumedSession = yield* resumedAdapter.openSession({
+          threadId,
+          providerSessionId: ProviderSessionId.make(
+            "provider-session-antigravity-additional-folders-resumed",
+          ),
+          initialNativeThreadId: "existing-ag-session",
+          modelSelection,
+          runtimePolicy,
+        });
+        const resumedProviderThread = {
+          ...providerThread,
+          nativeThreadRef: {
+            driver: ProviderDriverKind.make("antigravity"),
+            nativeId: "existing-ag-session",
+            strength: "strong" as const,
+          },
+        };
+        yield* resumedSession.startTurn(makeTurnInput(4, [approvedExtra], resumedProviderThread));
+        yield* resumedSession.events.pipe(
+          Stream.filter((event) => event.type === "turn.terminal"),
+          Stream.runHead,
+        );
+        const resumedRpcs = yield* readRpcRequests(resumedRequestLogPath);
+        const resumedActivations = resumedRpcs.filter(
+          (req) => req.method === "session/resume" || req.method === "session/load",
+        );
+        assert.isAtLeast(resumedActivations.length, 2);
+        assert.equal(resumedActivations.at(-1)?.params?.sessionId, "existing-ag-session");
+        assert.deepEqual(resumedActivations.at(-1)?.params?.additionalDirectories, [
+          serverConfig.attachmentsDir,
+          approvedExtra,
+        ]);
+      }).pipe(Effect.provide(layerSession), Effect.scoped),
   );
 });
 

@@ -3,6 +3,7 @@ import { holdFailedStopTeardown, withStopTeardown } from "../../process/stopTear
 import * as NodePath from "node:path";
 
 import {
+  fullAccessAcpProjectFolders,
   type ChatAttachment,
   type ModelSelection,
   type OrchestrationV2ConversationMessage,
@@ -188,6 +189,8 @@ function holdFolderUntilTeardownRecovers(
 
 export interface AcpAdapterV2RuntimeInput {
   readonly cwd: string;
+  /** Approved project folders beyond `cwd` for flavors that forward ACP `additionalDirectories`. */
+  readonly additionalDirectories?: ReadonlyArray<string>;
   /** Requested model for providers with a verified native startup option. */
   readonly modelSelection?: ModelSelection;
   /**
@@ -349,6 +352,15 @@ export interface AcpAdapterV2Flavor {
     policy: ProviderAdapter.ProviderAdapterV2RuntimePolicy,
   ) => string | undefined;
   /**
+   * Computes the full `additionalDirectories` list sent on ACP session lifecycle
+   * requests (`session/new`, `session/load`, `session/resume`, `session/fork`)
+   * from the turn's approved project folders. Flavors that omit this hook leave
+   * session lifecycle payloads unchanged.
+   */
+  readonly sessionAdditionalDirectories?: (
+    projectAdditionalDirectories: ReadonlyArray<string>,
+  ) => ReadonlyArray<string>;
+  /**
    * Opts the session into the ACP client `fs` capability. Agents read and write
    * files themselves under their own permission model unless a flavor sets
    * this. Requests pass the runtime policy guard, then these handlers, which
@@ -360,10 +372,12 @@ export interface AcpAdapterV2Flavor {
     readonly readTextFile: (
       request: EffectAcpSchema.ReadTextFileRequest,
       cwd: string | null,
+      additionalDirectories?: ReadonlyArray<string>,
     ) => Effect.Effect<EffectAcpSchema.ReadTextFileResponse, EffectAcpErrors.AcpError>;
     readonly writeTextFile: (
       request: EffectAcpSchema.WriteTextFileRequest,
       cwd: string | null,
+      additionalDirectories?: ReadonlyArray<string>,
     ) => Effect.Effect<EffectAcpSchema.WriteTextFileResponse, EffectAcpErrors.AcpError>;
   };
   /**
@@ -2066,6 +2080,15 @@ export function makeAcpAdapterV2(
         const clientPolicyGrants = makeAcpClientPolicyGrants();
         let latestRuntimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy =
           input.runtimePolicy;
+        let latestProjectAdditionalDirectories: ReadonlyArray<string> = [];
+        let activeSessionAdditionalDirectories: ReadonlyArray<string> = [];
+        const promptedNativeSessionIds = new Set<string>();
+        const replacedFreshNativeSessionIds = new Map<string, string>();
+        const sameDirectories = (
+          left: ReadonlyArray<string>,
+          right: ReadonlyArray<string>,
+        ): boolean =>
+          left.length === right.length && left.every((entry, index) => entry === right[index]);
         const events = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterV2Event>();
         const activeTurn = yield* Ref.make<ActiveAcpTurn | null>(null);
         const activeSessionId = yield* Ref.make<string | null>(null);
@@ -2541,8 +2564,14 @@ export function makeAcpAdapterV2(
             flavor,
             input.runtimePolicy.manualWorktreesBlocked,
           );
+          const sessionAdditionalDirectories = flavor.sessionAdditionalDirectories?.(
+            latestProjectAdditionalDirectories,
+          );
           return {
             cwd: input.runtimePolicy.cwd ?? process.cwd(),
+            ...(sessionAdditionalDirectories?.length
+              ? { additionalDirectories: sessionAdditionalDirectories }
+              : {}),
             modelSelection: latestModelSelection,
             runtimePolicy: input.runtimePolicy,
             mcpServers: mcpContext.servers,
@@ -6263,16 +6292,31 @@ export function makeAcpAdapterV2(
           // closed, also when the workspace contains them or a link points in.
           const clientFileSystem = flavor.clientFileSystem;
           if (clientFileSystem !== undefined) {
+            const fileContext = (request: { path: string; sessionId: string }) =>
+              Effect.gen(function* () {
+                const { policy } = yield* clientPolicyContext;
+                yield* refuseProtectedClientPath(request.path, policy.cwd);
+                const current = yield* Ref.get(activeSessionId);
+                // A late request from a different session cannot borrow the active
+                // turn's project grants. The workspace and attachment rules remain.
+                const folders =
+                  current === request.sessionId && fullAccessAcpProjectFolders(policy)
+                    ? latestProjectAdditionalDirectories
+                    : [];
+                return { cwd: policy.cwd, folders };
+              });
             yield* targetRuntime.handleReadTextFile((request) =>
-              clientPolicyContext.pipe(
-                Effect.tap(({ policy }) => refuseProtectedClientPath(request.path, policy.cwd)),
-                Effect.flatMap(({ policy }) => clientFileSystem.readTextFile(request, policy.cwd)),
+              fileContext(request).pipe(
+                Effect.flatMap(({ cwd, folders }) =>
+                  clientFileSystem.readTextFile(request, cwd, folders),
+                ),
               ),
             );
             yield* targetRuntime.handleWriteTextFile((request) =>
-              clientPolicyContext.pipe(
-                Effect.tap(({ policy }) => refuseProtectedClientPath(request.path, policy.cwd)),
-                Effect.flatMap(({ policy }) => clientFileSystem.writeTextFile(request, policy.cwd)),
+              fileContext(request).pipe(
+                Effect.flatMap(({ cwd, folders }) =>
+                  clientFileSystem.writeTextFile(request, cwd, folders),
+                ),
               ),
             );
           }
@@ -6977,6 +7021,8 @@ export function makeAcpAdapterV2(
             });
         yield* Ref.set(activeSessionId, started.sessionId);
         yield* Ref.set(activeSessionSetup, started);
+        activeSessionAdditionalDirectories =
+          flavor.sessionAdditionalDirectories?.(latestProjectAdditionalDirectories) ?? [];
         if (input.initialNativeThreadId === undefined || !Result.isSuccess(initialStart)) {
           yield* Ref.update(freshNativeSessionIds, (current) =>
             new Set(current).add(started.sessionId),
@@ -7012,6 +7058,8 @@ export function makeAcpAdapterV2(
             const fresh = yield* runtime.start();
             yield* Ref.set(activeSessionId, fresh.sessionId);
             yield* Ref.set(activeSessionSetup, fresh);
+            activeSessionAdditionalDirectories =
+              flavor.sessionAdditionalDirectories?.(latestProjectAdditionalDirectories) ?? [];
             yield* Ref.update(freshNativeSessionIds, (current) =>
               new Set(current).add(fresh.sessionId),
             );
@@ -7020,16 +7068,28 @@ export function makeAcpAdapterV2(
               detail: `ACP session ${sessionId} was retired: its restored history is invalid for the model`,
             });
           }
-          const activationOptions = acpMcpActivation(threadId, self);
+          const sessionAdditionalDirectories = flavor.sessionAdditionalDirectories?.(
+            latestProjectAdditionalDirectories,
+          );
+          const activationOptions: AcpSessionRuntime.AcpSessionActivationOptions = {
+            ...acpMcpActivation(threadId, self),
+            ...(sessionAdditionalDirectories?.length
+              ? { additionalDirectories: sessionAdditionalDirectories }
+              : {}),
+          };
           prepareTerminalEnvironment(threadId, sessionId);
-          const activated = canLoadSession
-            ? yield* runtime.loadSession(sessionId, activationOptions)
-            : canResumeSession
-              ? yield* runtime.resumeSession(sessionId, activationOptions)
-              : yield* new ProviderAdapter.ProviderAdapterProtocolError({
-                  driver,
-                  detail: `ACP driver cannot load or resume session ${sessionId}`,
-                });
+          const preferResume = flavor.preferResumeSession === true && canResumeSession;
+          const activated = preferResume
+            ? yield* runtime.resumeSession(sessionId, activationOptions)
+            : canLoadSession
+              ? yield* runtime.loadSession(sessionId, activationOptions)
+              : canResumeSession
+                ? yield* runtime.resumeSession(sessionId, activationOptions)
+                : yield* new ProviderAdapter.ProviderAdapterProtocolError({
+                    driver,
+                    detail: `ACP driver cannot load or resume session ${sessionId}`,
+                  });
+          activeSessionAdditionalDirectories = sessionAdditionalDirectories ?? [];
           rememberTerminalEnvironment(activated.sessionId, threadId);
           yield* forgetFreshNativeSession(sessionId, activated.sessionId);
           return activated;
@@ -7587,6 +7647,7 @@ export function makeAcpAdapterV2(
           yield* Ref.set(runtimeRestartRequired, false);
           yield* Ref.set(activeSessionId, null);
           yield* Ref.set(activeSessionSetup, null);
+          activeSessionAdditionalDirectories = [];
           yield* Ref.set(activeSelection, null);
           yield* Ref.set(activeInteractionMode, null);
           yield* Ref.set(snapshot, {
@@ -7614,45 +7675,110 @@ export function makeAcpAdapterV2(
             // Install the incoming thread policy before load/resume so those
             // requests can never inherit the previously active thread's policy.
             latestRuntimePolicy = turnInput.runtimePolicy;
+            latestProjectAdditionalDirectories =
+              flavor.sessionAdditionalDirectories &&
+              fullAccessAcpProjectFolders(turnInput.runtimePolicy)
+                ? (turnInput.projectAdditionalDirectories ?? [])
+                : [];
             latestModelSelection = turnInput.modelSelection;
-            const requestedSessionId = yield* nativeThreadId(driver, turnInput.providerThread);
+            const rawRequestedSessionId = yield* nativeThreadId(driver, turnInput.providerThread);
+            let requestedSessionId =
+              replacedFreshNativeSessionIds.get(rawRequestedSessionId) ?? rawRequestedSessionId;
             const restartAfterInterrupt = yield* restartRuntimeAfterTeardownIfRequired(
               turnInput.threadId,
             );
-            const needsSessionActivation =
-              (yield* Ref.get(activeSessionId)) !== requestedSessionId || restartAfterInterrupt;
-            if (needsSessionActivation) {
+            const desiredSessionAdditionalDirectories = flavor.sessionAdditionalDirectories?.(
+              latestProjectAdditionalDirectories,
+            );
+            const additionalDirectoriesChanged =
+              desiredSessionAdditionalDirectories !== undefined &&
+              !sameDirectories(
+                desiredSessionAdditionalDirectories,
+                activeSessionAdditionalDirectories,
+              );
+            const currentActiveSessionId = yield* Ref.get(activeSessionId);
+            const isUnpromptedFreshSession =
+              additionalDirectoriesChanged &&
+              !restartAfterInterrupt &&
+              currentActiveSessionId === requestedSessionId &&
+              turnInput.providerTurnOrdinal <= 1 &&
+              !promptedNativeSessionIds.has(requestedSessionId) &&
+              (yield* Ref.get(freshNativeSessionIds)).has(requestedSessionId);
+            if (isUnpromptedFreshSession) {
+              // openSession creates the initial 0-turn native session before the first
+              // turn supplies projectAdditionalDirectories. Replace the unused runtime so
+              // session/new receives the approved project folders from the start.
+              const previousFreshSessionId = requestedSessionId;
+              const fresh = yield* startReplacementAcpRuntime(turnInput.threadId, (candidate) =>
+                Effect.gen(function* () {
+                  if (candidate.sessionId !== previousFreshSessionId) {
+                    replacedFreshNativeSessionIds.set(previousFreshSessionId, candidate.sessionId);
+                  }
+                  yield* Ref.update(freshNativeSessionIds, (ids) => {
+                    const next = new Set(ids);
+                    next.delete(previousFreshSessionId);
+                    next.add(candidate.sessionId);
+                    return next;
+                  });
+                  yield* Ref.set(activeSessionId, candidate.sessionId);
+                  yield* Ref.set(activeSessionSetup, candidate);
+                  activeSessionAdditionalDirectories = desiredSessionAdditionalDirectories;
+                  yield* Ref.set(activeSelection, null);
+                  yield* Ref.set(activeInteractionMode, null);
+                }),
+              );
+              requestedSessionId = fresh.sessionId;
+            } else if (
+              currentActiveSessionId !== requestedSessionId ||
+              restartAfterInterrupt ||
+              additionalDirectoriesChanged
+            ) {
+              // If the agent cannot reactivate, fail before prompting with stale roots.
               const activated = yield* activateSession(requestedSessionId, turnInput.threadId);
               yield* Ref.set(activeSessionId, activated.sessionId);
               yield* Ref.set(activeSessionSetup, activated);
-              yield* configureSession(activated, turnInput.modelSelection, turnInput.runtimePolicy);
+              yield* Ref.set(activeSelection, null);
+              yield* Ref.set(activeInteractionMode, null);
+            }
+            const configuredSelection = yield* Ref.get(activeSelection);
+            const configuredInteractionMode = yield* Ref.get(activeInteractionMode);
+            if (
+              configuredSelection === null ||
+              !modelSelectionsEqual(configuredSelection, turnInput.modelSelection) ||
+              configuredInteractionMode !== turnInput.runtimePolicy.interactionMode
+            ) {
+              const currentSessionSetup = yield* Ref.get(activeSessionSetup);
+              if (currentSessionSetup === null) {
+                return yield* new ProviderAdapter.ProviderAdapterProtocolError({
+                  driver,
+                  detail: `ACP session ${requestedSessionId} has no active setup metadata`,
+                });
+              }
+              yield* configureSession(
+                currentSessionSetup,
+                turnInput.modelSelection,
+                turnInput.runtimePolicy,
+                configuredSelection,
+              );
               yield* Ref.set(activeSelection, turnInput.modelSelection);
               yield* Ref.set(activeInteractionMode, turnInput.runtimePolicy.interactionMode);
-            } else {
-              const configuredSelection = yield* Ref.get(activeSelection);
-              const configuredInteractionMode = yield* Ref.get(activeInteractionMode);
-              if (
-                configuredSelection === null ||
-                !modelSelectionsEqual(configuredSelection, turnInput.modelSelection) ||
-                configuredInteractionMode !== turnInput.runtimePolicy.interactionMode
-              ) {
-                const currentSessionSetup = yield* Ref.get(activeSessionSetup);
-                if (currentSessionSetup === null) {
-                  return yield* new ProviderAdapter.ProviderAdapterProtocolError({
-                    driver,
-                    detail: `ACP session ${requestedSessionId} has no active setup metadata`,
-                  });
-                }
-                yield* configureSession(
-                  currentSessionSetup,
-                  turnInput.modelSelection,
-                  turnInput.runtimePolicy,
-                  configuredSelection,
-                );
-                yield* Ref.set(activeSelection, turnInput.modelSelection);
-                yield* Ref.set(activeInteractionMode, turnInput.runtimePolicy.interactionMode);
-              }
             }
+            const effectiveProviderThread =
+              requestedSessionId === rawRequestedSessionId
+                ? turnInput.providerThread
+                : {
+                    ...turnInput.providerThread,
+                    nativeThreadRef: {
+                      driver,
+                      nativeId: requestedSessionId,
+                      strength: "strong" as const,
+                    },
+                    nativeConversationHeadRef: null,
+                  };
+            const effectiveTurnInput =
+              effectiveProviderThread === turnInput.providerThread
+                ? turnInput
+                : { ...turnInput, providerThread: effectiveProviderThread };
             yield* synchronizeAcpPermissions(runtime, turnInput.runtimePolicy.runtimeMode);
             yield* Ref.set(lastTurnRoute, {
               threadId: turnInput.threadId,
@@ -7726,7 +7852,7 @@ export function makeAcpAdapterV2(
               );
             }
             const context: ActiveAcpTurn = {
-              input: turnInput,
+              input: effectiveTurnInput,
               providerTurnId,
               nativeThreadId: requestedSessionId,
               nativeTurnId,
@@ -7773,6 +7899,8 @@ export function makeAcpAdapterV2(
               }
             }
             yield* Ref.set(activeTurn, context);
+            if (flavor.sessionAdditionalDirectories)
+              promptedNativeSessionIds.add(requestedSessionId);
             // Direct Stop closes and recreates the old runtime before reaching
             // this reset. The quarantine remains session-scoped by design.
             yield* Ref.set(stoppedRunQuarantine, false);
@@ -7789,7 +7917,7 @@ export function makeAcpAdapterV2(
               providerTurn: runningTurn,
             });
             const activeProviderThread: OrchestrationV2ProviderThread = {
-              ...turnInput.providerThread,
+              ...effectiveProviderThread,
               providerSessionId: input.providerSessionId,
               status: "active",
               contextUsage: context.contextUsage,
@@ -7973,6 +8101,10 @@ export function makeAcpAdapterV2(
                             );
                             yield* Ref.set(activeSessionId, candidate.sessionId);
                             yield* Ref.set(activeSessionSetup, candidate);
+                            activeSessionAdditionalDirectories =
+                              flavor.sessionAdditionalDirectories?.(
+                                latestProjectAdditionalDirectories,
+                              ) ?? [];
                             yield* Ref.set(activeSelection, null);
                             yield* Ref.set(activeInteractionMode, null);
                           }),
@@ -8366,7 +8498,14 @@ export function makeAcpAdapterV2(
                   yield* awaitRuntimeTeardown();
                   const nextRuntimePolicy = threadInput.runtimePolicy ?? latestRuntimePolicy;
                   latestRuntimePolicy = nextRuntimePolicy;
-                  const sessionId = yield* nativeThreadId(driver, threadInput.providerThread);
+                  const rawSessionId = yield* nativeThreadId(driver, threadInput.providerThread);
+                  const sessionId = replacedFreshNativeSessionIds.get(rawSessionId) ?? rawSessionId;
+                  if (
+                    (yield* Ref.get(activeSessionId)) !== sessionId ||
+                    !fullAccessAcpProjectFolders(nextRuntimePolicy)
+                  ) {
+                    latestProjectAdditionalDirectories = [];
+                  }
                   latestModelSelection = threadInput.modelSelection ?? input.modelSelection;
                   const previousItemIdentityVersion = itemIdentityVersion;
                   useProviderThreadIdentity(threadInput.providerThread);
@@ -8856,16 +8995,19 @@ export function makeAcpAdapterV2(
                       loadingIndex: 0,
                     });
                     prepareTerminalEnvironment(snapshotInput.providerThread.appThreadId, sessionId);
-                    const activated = yield* runtime.loadSession(
-                      sessionId,
-                      acpMcpActivation(snapshotInput.providerThread.appThreadId, self),
-                    );
+                    latestProjectAdditionalDirectories = [];
+                    const snapshotFolders = flavor.sessionAdditionalDirectories?.([]);
+                    const activated = yield* runtime.loadSession(sessionId, {
+                      ...acpMcpActivation(snapshotInput.providerThread.appThreadId, self),
+                      ...(snapshotFolders ? { additionalDirectories: snapshotFolders } : {}),
+                    });
                     rememberTerminalEnvironment(
                       activated.sessionId,
                       snapshotInput.providerThread.appThreadId,
                     );
                     yield* Ref.set(activeSessionId, activated.sessionId);
                     yield* Ref.set(activeSessionSetup, activated);
+                    activeSessionAdditionalDirectories = snapshotFolders ?? [];
                     yield* Ref.set(activeSelection, null);
                     yield* Ref.set(activeInteractionMode, null);
                     yield* forgetFreshNativeSession(sessionId, activated.sessionId);
@@ -8920,6 +9062,7 @@ export function makeAcpAdapterV2(
                   yield* awaitRuntimeTeardown();
                   itemIdentityVersion = 2;
                   prepareTerminalEnvironment(rollbackInput.providerThread.appThreadId);
+                  latestProjectAdditionalDirectories = [];
                   const replacement = yield* startReplacementAcpRuntime(
                     rollbackInput.providerThread.appThreadId,
                     (candidate) =>
@@ -8934,6 +9077,10 @@ export function makeAcpAdapterV2(
                           new Set(current).add(candidate.sessionId),
                         );
                         yield* Ref.set(activeSessionSetup, candidate);
+                        activeSessionAdditionalDirectories =
+                          flavor.sessionAdditionalDirectories?.(
+                            latestProjectAdditionalDirectories,
+                          ) ?? [];
                         yield* Ref.set(activeSelection, null);
                         yield* Ref.set(activeInteractionMode, null);
                         yield* Ref.set(promptInstructionStates, new Map());
@@ -9005,6 +9152,8 @@ export function makeAcpAdapterV2(
                   useProviderThreadIdentity(forkInput.sourceProviderThread);
                   // The forked session lives in whatever process this spawns,
                   // so its thread env and MCP bridge belong to the target.
+                  // A new thread gets its own grants on its first validated turn.
+                  latestProjectAdditionalDirectories = [];
                   yield* restartRuntimeAfterTeardownIfRequired(forkInput.targetThreadId);
                   if (!capabilities.threads.canForkThread) {
                     return yield* new ProviderAdapter.ProviderAdapterProtocolError({
@@ -9023,13 +9172,19 @@ export function makeAcpAdapterV2(
                     forkInput.sourceProviderThread,
                   );
                   prepareTerminalEnvironment(forkInput.targetThreadId);
-                  const forked = yield* runtime.forkSession(
-                    sourceSessionId,
-                    acpMcpActivation(forkInput.targetThreadId, self),
+                  const forkedAdditionalDirectories = flavor.sessionAdditionalDirectories?.(
+                    latestProjectAdditionalDirectories,
                   );
+                  const forked = yield* runtime.forkSession(sourceSessionId, {
+                    ...acpMcpActivation(forkInput.targetThreadId, self),
+                    ...(forkedAdditionalDirectories?.length
+                      ? { additionalDirectories: forkedAdditionalDirectories }
+                      : {}),
+                  });
                   rememberTerminalEnvironment(forked.sessionId, forkInput.targetThreadId);
                   yield* Ref.set(activeSessionId, forked.sessionId);
                   yield* Ref.set(activeSessionSetup, forked);
+                  activeSessionAdditionalDirectories = forkedAdditionalDirectories ?? [];
                   yield* Ref.set(activeSelection, null);
                   yield* Ref.set(activeInteractionMode, null);
                   itemIdentityVersion = 2;
