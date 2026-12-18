@@ -427,6 +427,17 @@ it.layer(NodeServices.layer)("server settings", (it) => {
       assert.isTrue(yield* ServerSettingsModule.webLinksEnabled(settings, sql));
     }).pipe(Effect.provide(layerServerSettings())),
   );
+  it.effect("preserves the missing approval refusal when the on event is ignored", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const toggle = yield* personSettings;
+      yield* sql`CREATE TRIGGER ignore_on BEFORE INSERT ON share_events WHEN NEW.outcome='on'
+        BEGIN SELECT RAISE(IGNORE); END`;
+      const error = yield* toggle(true).pipe(Effect.flip);
+      assert.equal(error.message, "Missing Web links approval.");
+      assert.equal(error.refusal, "Missing Web links approval.");
+    }).pipe(Effect.provide(layerServerSettings())),
+  );
   it.effect("rolls back the on event when the settings rename fails", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;

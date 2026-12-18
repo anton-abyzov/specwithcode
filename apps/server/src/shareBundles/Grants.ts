@@ -34,8 +34,12 @@ export function makeGrants(
   bundleFolders?: Effect.Effect<ReadonlySet<string>, ShareBundleError>,
 ) {
   const events = shareEvents(sql);
-  // Serialize validation through commit with the entire revoke-before-remove operation.
+  // Lock order: import/reconcile, grant changes, then the store writer. Imports
+  // never acquire the grant permit, and revocation only needs the grant permit.
+  const withImportPermit = Semaphore.makeUnsafe(1).withPermits(1);
   const exclusive = Semaphore.makeUnsafe(1).withPermits(1);
+  const withBothPermits = <A, E, R>(work: Effect.Effect<A, E, R>) =>
+    withImportPermit(exclusive(work));
   const rows = (bundleId?: ShareBundleId, grantId?: string) => sql<ShareGrant>`
  SELECT g.grant_id AS grantId,g.bundle_id AS bundleId,g.root_hash AS rootHash,g.channel,g.permission,
  g.created_at AS createdAt,g.expires_at AS expiresAt,g.revoked_at AS revokedAt,g.expired_at AS expiredAt,
@@ -140,11 +144,19 @@ export function makeGrants(
       .withTransaction(
         Effect.gen(function* () {
           const now = yield* Clock.currentTimeMillis;
-          if (bundleId !== undefined) {
-            // This transaction precedes the filesystem rename, even for a missing folder.
-            yield* sql`UPDATE share_grants SET deleted_at=${now} WHERE bundle_id=${bundleId} AND deleted_at IS NULL`;
-            yield* sql`UPDATE share_access_rollup SET deleted_at=${now} WHERE bundle_id=${bundleId} AND deleted_at IS NULL`;
-          }
+          // Retain exactly the rows changed by this attempt. Re-imported bundles
+          // can share both an id and a deletion timestamp with an older copy.
+          const stamped =
+            bundleId === undefined
+              ? undefined
+              : {
+                  grants: yield* sql<{ key: number }>`UPDATE share_grants SET deleted_at=${now}
+              WHERE bundle_id=${bundleId} AND deleted_at IS NULL RETURNING rowid AS key`,
+                  rollups: yield* sql<{
+                    key: number;
+                  }>`UPDATE share_access_rollup SET deleted_at=${now}
+              WHERE bundle_id=${bundleId} AND deleted_at IS NULL RETURNING rowid AS key`,
+                };
           const expiring = !grantId && !bundleId;
           const targets = yield* sql<{
             grant_id: string;
@@ -167,6 +179,7 @@ export function makeGrants(
               now,
             );
           }
+          return stamped;
         }),
       )
       .pipe(Effect.mapError(failure));
@@ -215,23 +228,25 @@ export function makeGrants(
       }).pipe(Effect.orElseSucceed(() => null)),
     moveGrant,
     // Keep publication and its import receipt together relative to reconciliation.
-    withImportPermit: exclusive,
+    withImportPermit,
     recordAccountGrant,
     audit,
     revoke: (grantId: string) => exclusive(finish(grantId).pipe(Effect.andThen(get(grantId)))),
     remove: (id: ShareBundleId, remove: BundleStore["Service"]["remove"]) =>
-      exclusive(
+      withBothPermits(
         finish(undefined, id).pipe(
-          Effect.andThen(() =>
+          Effect.flatMap((stamped) =>
             remove(id).pipe(
               Effect.tapError((error) =>
-                error.code === "not_found"
+                error.code === "not_found" || !stamped
                   ? Effect.void
                   : sql
                       .withTransaction(
                         Effect.gen(function* () {
-                          yield* sql`UPDATE share_grants SET deleted_at=NULL WHERE bundle_id=${id}`;
-                          yield* sql`UPDATE share_access_rollup SET deleted_at=NULL WHERE bundle_id=${id}`;
+                          yield* sql`UPDATE share_grants SET deleted_at=NULL WHERE bundle_id=${id}
+                            AND rowid IN (SELECT value FROM json_each(${JSON.stringify(stamped.grants.map((row) => row.key))}))`;
+                          yield* sql`UPDATE share_access_rollup SET deleted_at=NULL WHERE bundle_id=${id}
+                            AND rowid IN (SELECT value FROM json_each(${JSON.stringify(stamped.rollups.map((row) => row.key))}))`;
                         }),
                       )
                       .pipe(Effect.mapError(failure)),
@@ -242,7 +257,7 @@ export function makeGrants(
           Effect.uninterruptible,
         ),
       ),
-    sweep: exclusive(
+    sweep: withBothPermits(
       finish().pipe(
         Effect.andThen(reconcile),
         Effect.andThen(Clock.currentTimeMillis),

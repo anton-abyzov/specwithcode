@@ -163,6 +163,69 @@ describe("grant history", () => {
       expect(yield* sharing.get(grant.grantId)).toMatchObject({ revokedAt: 0, opens: 1 });
     }),
   );
+  it.effect("undoes only the failed deletion when incarnations share a timestamp", () =>
+    Effect.gen(function* () {
+      const { sharing, sql } = yield* fixture;
+      const events = shareEvents(sql);
+      const makeHistory = Effect.gen(function* () {
+        const { grant } = yield* sharing.grant({ ...input, channel: "file" });
+        yield* events.recordAccess(grant, "a".repeat(16), 0, "open");
+        return grant.grantId;
+      });
+      const prior = yield* makeHistory;
+      yield* sharing.remove(id, () => Effect.void);
+      yield* sharing.audit("imported", id);
+      const current = yield* makeHistory;
+      const failed = new ShareBundleError({ code: "failed", message: "Rename failed." });
+      expect(yield* sharing.remove(id, () => Effect.fail(failed)).pipe(Effect.flip)).toBe(failed);
+      const marks = (key: string) => sql`SELECT deleted_at FROM share_grants WHERE grant_id=${key}
+        UNION ALL SELECT deleted_at FROM share_access_rollup WHERE grant_id=${key}`;
+      expect(yield* marks(prior)).toEqual([{ deleted_at: 0 }, { deleted_at: 0 }]);
+      expect(yield* marks(current)).toEqual([{ deleted_at: null }, { deleted_at: null }]);
+      yield* events.prune(91 * dayMs);
+      expect(yield* marks(prior)).toEqual([]);
+      expect(yield* sharing.get(current)).toMatchObject({ revokedAt: 0, opens: 1 });
+    }),
+  );
+  it.effect("commits revocation during a paused import ahead of queued sweep and delete", () =>
+    Effect.gen(function* () {
+      const { sharing, sql } = yield* fixture;
+      const { grant } = yield* sharing.grant(input);
+      const started = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      const importing = yield* Effect.forkChild(
+        sharing.withImportPermit(
+          Effect.gen(function* () {
+            yield* Deferred.succeed(started, undefined);
+            yield* Deferred.await(release);
+            yield* sharing.audit("imported", next);
+          }),
+        ),
+      );
+      yield* Deferred.await(started);
+      const sweep = yield* Effect.forkChild(sharing.sweep, { startImmediately: true });
+      const deletion = yield* Effect.forkChild(
+        sharing.remove(next, () => Effect.void),
+        { startImmediately: true },
+      );
+      const revoked = yield* sharing.revoke(grant.grantId);
+      expect(revoked.revokedAt).toBe(0);
+      expect(yield* sql`SELECT kind FROM share_events ORDER BY id`).toEqual([
+        { kind: "granted" },
+        { kind: "revoked" },
+      ]);
+      expect(importing.pollUnsafe()).toBeUndefined();
+      expect(sweep.pollUnsafe()).toBeUndefined();
+      expect(deletion.pollUnsafe()).toBeUndefined();
+      yield* Deferred.succeed(release, undefined);
+      yield* Fiber.join(importing);
+      yield* Fiber.join(sweep);
+      yield* Fiber.join(deletion);
+      expect((yield* sharing.events({ bundleId: next })).events.map((event) => event.kind)).toEqual(
+        ["deleted", "imported"],
+      );
+    }),
+  );
   it.effect("returns unknown for inactive, non-link, disabled and missing grants", () =>
     Effect.gen(function* () {
       const { sharing, sql } = yield* fixture;

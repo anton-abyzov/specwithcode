@@ -1490,13 +1490,14 @@ const make = Effect.gen(function* () {
         yield* Ref.set(approved, id);
       }
     },
-    Effect.mapError(
-      (cause) =>
-        new ServerSettingsError({
-          settingsPath,
-          operation: "write-file",
-          cause,
-        }),
+    Effect.mapError((cause) =>
+      isSettingsWriteError(cause)
+        ? cause
+        : new ServerSettingsError({
+            settingsPath,
+            operation: "write-file",
+            cause,
+          }),
     ),
   );
 
