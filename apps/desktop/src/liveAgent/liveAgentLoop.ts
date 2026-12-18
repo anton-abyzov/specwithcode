@@ -1769,11 +1769,21 @@ export class LiveAgentLoop {
     );
   }
 
+  /**
+   * Why a look or step ended outside the one shared app, or null. Any app in front but that one
+   * and Persi is `other_app`, a protected app too: what is protected is not told apart there.
+   */
+  #outsideReason(reason: string | undefined): "other_app" | "shared_app_away" | null {
+    if (reason === "other_app" || reason === "shared_app_away") return reason;
+    return reason === "denied_app" && this.#share?.kind === "app" ? "other_app" : null;
+  }
+
   async #outside(task: Task, gen: number, reason: WithheldReason = "other_app"): Promise<void> {
     if (this.#stale(gen) || task.finished || this.#dropSpeculative(task)) return;
-    task.withheld = reason;
+    const why = this.#outsideReason(reason) ?? reason;
+    task.withheld = why;
     task.steps.push("refused");
-    await this.#say(withheldText(reason, this.#share), gen).catch(() => null);
+    await this.#say(withheldText(why, this.#share), gen).catch(() => null);
     if (!this.#stale(gen)) this.#finish(task, "refused");
   }
 
@@ -4279,6 +4289,12 @@ export class LiveAgentLoop {
     }
     if ("withheld" in reply) {
       if (reply.withheld !== "stopped" && this.#dropSpeculative(task)) return null;
+      // With one app shared, a protected app in front is any other app: the clean end outside it.
+      const outside = this.#share?.kind === "app" ? this.#outsideReason(reply.withheld) : null;
+      if (outside) {
+        await this.#outside(task, gen, outside);
+        return null;
+      }
       if (options.deniedPasses && reply.withheld === "denied_app" && offered === "persi") {
         // A protected app is in front, and a "persi" look never yields past it: the caller
         // decides, and the yield is still the request's to spend.
@@ -5387,12 +5403,9 @@ export class LiveAgentLoop {
       this.#finish(task, "stopped");
       return null;
     }
-    if (
-      reply &&
-      "withheld" in reply &&
-      (reply.withheld === "other_app" || reply.withheld === "shared_app_away")
-    ) {
-      await this.#outside(task, gen, reply.withheld);
+    const outside = reply && "withheld" in reply ? this.#outsideReason(reply.withheld) : null;
+    if (outside) {
+      await this.#outside(task, gen, outside);
       return null;
     }
     if (!reply || "error" in reply || "withheld" in reply) return null;
@@ -6357,12 +6370,9 @@ export class LiveAgentLoop {
       this.#finish(task, "stopped");
       return null;
     }
-    if (
-      reply &&
-      "withheld" in reply &&
-      (reply.withheld === "other_app" || reply.withheld === "shared_app_away")
-    ) {
-      await this.#outside(task, gen, reply.withheld);
+    const outside = reply && "withheld" in reply ? this.#outsideReason(reply.withheld) : null;
+    if (outside) {
+      await this.#outside(task, gen, outside);
       return null;
     }
     if (reply && "withheld" in reply && reply.withheld === "persi_front") {
@@ -7205,8 +7215,10 @@ export class LiveAgentLoop {
         }
         return;
       case "refused":
-        if (reply.reason === "other_app" || reply.reason === "shared_app_away")
-          return this.#outside(task, gen, reply.reason);
+        {
+          const outside = this.#outsideReason(reply.reason);
+          if (outside) return this.#outside(task, gen, outside);
+        }
         if (reply.reason !== undefined && yours(reply.reason) !== null)
           return this.#yours(task, turn, line, reply.reason, gen, "refused");
         this.#history(task, line, "refused", reply.reason);

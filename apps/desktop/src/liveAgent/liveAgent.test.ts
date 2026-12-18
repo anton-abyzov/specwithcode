@@ -4040,6 +4040,35 @@ describe("sharing only one app", () => {
     expect(r.count("act")).toBe(0);
   });
 
+  // The first look, the check before the keys, and the look after a pointer move.
+  it.each([
+    ["the check before the keys", "press cmd+c\ndone\n", 1],
+    ["the look after a pointer move", "move 10 20\ndone\n", 1],
+    ["the first look", "done\n", 0],
+  ] as const)(
+    "ends cleanly outside the shared app when a protected app is in front at %s",
+    async (_, plan, at) => {
+      const safari = frameBody({ app: { name: "Safari", bundleId: "com.apple.Safari", pid: 7 } });
+      let looks = 0;
+      const r = loopRig("act", {
+        grants,
+        turns: [stream(plan)],
+        answers: {
+          observe: () => (looks++ < at ? safari : { withheld: "denied_app" }),
+          facts: () => ({ withheld: "denied_app" }),
+        },
+      });
+      r.typed("copy this");
+      await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+      expect(says(r)).toContain("I'm only using Safari.");
+      expect(says(r).join(" ")).not.toContain("protected");
+      expect(says(r).join(" ")).not.toContain("could not be checked");
+      expect(r.rows[0]?.outcome).toBe("refused");
+      expect(JSON.stringify(r.rows)).not.toContain("denied_app");
+      r.loop.close();
+    },
+  );
+
   it("ends a request on the native app boundary and never re-plans after refusal", async () => {
     const r = loopRig("act", {
       grants,

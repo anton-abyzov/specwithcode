@@ -3517,6 +3517,12 @@ struct AgentTests {
                                deniedFront: true) == "persi_front", "then Persi in front")
     expect(AgentRules.withheld(stopped: false, screen: true, secureInput: false, unlocked: true, hostFront: false,
                                deniedFront: true) == "denied_app", "then a denylisted app")
+    expect(AgentRules.withheld(stopped: false, screen: true, secureInput: false, unlocked: true, hostFront: false,
+                               deniedFront: true, otherApp: true) == "other_app",
+           "with one app shared, a protected app in front is any other app")
+    expect(AgentRules.withheld(stopped: false, screen: true, secureInput: false, unlocked: true, hostFront: true,
+                               deniedFront: false, otherApp: true) == "persi_front",
+           "Persi in front is still Persi with one app shared")
     expect(AgentRules.withheld(stopped: true, screen: false, secureInput: true, unlocked: false, hostFront: true,
                                deniedFront: true) == "stopped", "a stopped session sends nothing")
     secureInputHolder()

@@ -2890,8 +2890,10 @@ enum AgentRules {
     if secureInput { return "secure_input" }
     if sharedAway { return "shared_app_away" }
     if hostFront { return "persi_front" }
-    if deniedFront { return "denied_app" }
+    // With one app shared, any other app in front is just that, a protected one too: which apps are
+    // protected is not told apart there.
     if otherApp { return "other_app" }
+    if deniedFront { return "denied_app" }
     return nil
   }
 }
