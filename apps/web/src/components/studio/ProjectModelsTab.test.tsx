@@ -133,7 +133,11 @@ vi.mock("../settings/SettingsGroup", () => ({
   SettingsGroup: (props: { children: ReactNode }) => <div>{props.children}</div>,
 }));
 vi.mock("../settings/ThreadModelModeSetting", () => ({
-  ThreadModelModeSetting: () => <p>New threads use</p>,
+  ThreadModelModeSetting: (props: { personal?: boolean }) => (
+    <p data-thread-model-mode-personal={String(Boolean(props.personal))}>
+      {props.personal ? "New topics use" : "New threads use"}
+    </p>
+  ),
 }));
 vi.mock("../ui/switch", () => ({
   Switch: (props: {
@@ -446,5 +450,36 @@ describe("Project settings > Models", () => {
     await click(customize());
     // The mocked run saved on no machine: Customize stays on.
     expect(customize().getAttribute("aria-checked")).toBe("true");
+  });
+
+  it("shows both One model and Tracks parts when machines use different modes", async () => {
+    // Viewed machine M5 uses One model, while m4 uses Tracks and owns a Daily track override.
+    await render(
+      [
+        machine("M5", { own: { threadModelMode: "model" } }),
+        machine("m4", {
+          own: {
+            threadModelMode: "tracks",
+            modelLanes: { routine: [opus, sonnet] } as never,
+          },
+        }),
+      ],
+      true,
+    );
+    expect(
+      container
+        .querySelector("[data-thread-model-mode-personal]")
+        ?.getAttribute("data-thread-model-mode-personal"),
+    ).toBe("true");
+    // One model picker renders with an explicit scope note naming both sides.
+    expect(container.textContent).toContain("Recommended model for threads");
+    expect(container.querySelector("[data-project-models-worker-scope]")?.textContent).toContain(
+      "Applies on machines using One model (M5). Machines on Tracks (m4) use the Daily and Complex tracks below.",
+    );
+    // Daily and Complex tracks also render, and m4's Daily override is counted in the banner.
+    expect(part("daily")).toBeTruthy();
+    expect(part("complex")).toBeTruthy();
+    expect(container.textContent).toContain("Global setup, with 1 part of its own");
+    expect(part("daily").getAttribute("data-owned")).toBe("true");
   });
 });

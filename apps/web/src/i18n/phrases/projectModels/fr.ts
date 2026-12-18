@@ -25,8 +25,6 @@ export const projectModelsFr: PhraseCatalog = {
   "Make global the same on all machines": "Aligner le global sur toutes les machines",
   "Not connected, so not shown or changed here: {machines}.":
     "Non connectées, donc ni affichées ni modifiées ici : {machines}.",
-  "Not the same on every machine: Tracks on {tracks}; One model on {model}.":
-    "Pas identique sur chaque machine : Pistes sur {tracks} ; Un seul modèle sur {model}.",
   "Not the same on every machine: this project's own on {owners}; following global on {followers}.":
     "Pas identique sur chaque machine : valeur propre au projet sur {owners} ; suit le global sur {followers}.",
   "Not the same on every machine: {owners} hold different values.":
@@ -46,8 +44,6 @@ export const projectModelsFr: PhraseCatalog = {
     "Ce projet varie selon la machine : activé sur {onNames}, désactivé sur {offNames}. Basculer l’active sur toutes les machines.",
   "This project follows Settings > Models. Changes there apply here.":
     "Ce projet suit Réglages > Modèles. Les modifications faites là-bas s’appliquent ici.",
-  "Threads the coordinator starts, including the ones a routine needs, start on the top model of their track and move down the list when it runs out.":
-    "Les fils que le coordinateur lance, y compris ceux dont une routine a besoin, démarrent sur le premier modèle de leur piste et descendent dans la liste quand il est épuisé.",
   "Use this on all {count} machines": "Utiliser ceci sur les {count} machines",
   "Use this on the machine": "Utiliser ceci sur la machine",
   "Using your global setup": "Utilise votre configuration globale",
@@ -56,4 +52,57 @@ export const projectModelsFr: PhraseCatalog = {
     "{parts} : propre à ce projet. Tout le reste suit Réglages > Modèles.",
   "Still following Settings > Models. A part becomes this project's own when you change it.":
     "Suit toujours Réglages > Modèles. Une partie devient propre à ce projet quand vous la modifiez.",
+  "Applies on machines using One model ({machines}). Machines on Tracks ({tracks}) use the Daily and Complex tracks below.":
+    "S'applique aux machines en mode Un seul modèle ({machines}). Les machines sur Pistes ({tracks}) utilisent la Piste Quotidienne et la Piste Complexe ci-dessous.",
+  "Applies to new threads without a named model and unpinned routines once a machine reconnects. The coordinator's model, explicit model picks, and pinned routines do not change.":
+    "S'applique aux nouveaux fils sans modèle indiqué et aux routines non épinglées dès qu'une machine se reconnecte. Le modèle du coordinateur, les choix explicites et les routines épinglées ne changent pas.",
+  "Applies to new topics without a named model and unpinned routines once a machine reconnects. Persi's model, explicit model picks, and pinned routines do not change.":
+    "S'applique aux nouveaux sujets sans modèle indiqué et aux routines non épinglées dès qu'une machine se reconnecte. Le modèle de Persi, les choix explicites et les routines épinglées ne changent pas.",
+  "Choosing Tracks or One model applies it to all connected machines.":
+    "Choisir Pistes ou Un seul modèle l'applique à toutes les machines connectées.",
+  "Connected machines use different defaults for new threads without a named model. Pick a mode to apply it to connected machines. Explicit model picks and pinned routines do not change.":
+    "Les machines connectées utilisent des valeurs par défaut différentes pour les nouveaux fils sans modèle indiqué. Choisis un mode à appliquer aux machines connectées. Les choix explicites et les routines épinglées ne changent pas.",
+  "Connected machines use different modes for new threads without a named model and unpinned routines. Pick a mode to apply it to connected machines. The coordinator's model, explicit model picks, and pinned routines do not change.":
+    "Les machines connectées utilisent des modes différents pour les nouveaux fils sans modèle indiqué et les routines non épinglées. Choisis un mode à appliquer aux machines connectées. Le modèle du coordinateur, les choix explicites et les routines épinglées ne changent pas.",
+  "Connected machines use different modes for new topics without a named model and unpinned routines. Pick a mode to apply it to connected machines. Persi's model, explicit model picks, and pinned routines do not change.":
+    "Les machines connectées utilisent des modes différents pour les nouveaux sujets sans modèle indiqué et les routines non épinglées. Choisis un mode à appliquer aux machines connectées. Le modèle de Persi, les choix explicites et les routines épinglées ne changent pas.",
+  "Default mode for new threads without a named model once a machine reconnects. Explicit model picks and pinned routines do not change.":
+    "Mode par défaut pour les nouveaux fils sans modèle indiqué dès qu'une machine se reconnecte. Les choix explicites et les routines épinglées ne changent pas.",
+  "Follows global": "Suit le global",
+  "Machine details": "Détails par machine",
+  "Machine details for all {count} machines": "Détails pour les {count} machines",
+  "Mode by machine": "Mode par machine",
+  "Needs app update (not changed here): {machines}.":
+    "Mise à jour de l'app requise (non modifié ici) : {machines}.",
+  "Needs app update, not changed here": "Mise à jour de l'app requise, non modifié ici",
+  "New threads use": "Les nouveaux fils utilisent",
+  "New threads use saved": "Mode des nouveaux fils enregistré",
+  "New threads without a named model and unpinned routines start on the Complex track for hard work, else the Daily track, and fall back when a limit hits. The coordinator's model, explicit model picks, and pinned routines do not change.":
+    "Les nouveaux fils sans modèle indiqué et les routines non épinglées démarrent sur la Piste Complexe pour les tâches complexes, sinon sur la Piste Quotidienne, puis basculent en cas de limite. Le modèle du coordinateur, les choix explicites et les routines épinglées ne changent pas.",
+  "New threads without a named model start on the Complex track for hard work, else the Daily track. Explicit model picks and pinned routines do not change.":
+    "Les nouveaux fils sans modèle indiqué démarrent sur la Piste Complexe pour les tâches complexes, sinon sur la Piste Quotidienne. Les choix explicites et les routines épinglées ne changent pas.",
+  "New threads without a named model take the model below, or the machine default if unset. The coordinator's model, explicit model picks, and pinned routines do not change.":
+    "Les nouveaux fils sans modèle indiqué utilisent le modèle ci-dessous, ou celui par défaut de la machine s'il n'est pas défini. Le modèle du coordinateur, les choix explicites et les routines épinglées ne changent pas.",
+  "New threads without a named model use the machine's default model. Explicit model picks and pinned routines do not change.":
+    "Les nouveaux fils sans modèle indiqué utilisent le modèle par défaut de la machine. Les choix explicites et les routines épinglées ne changent pas.",
+  "New topics use": "Les nouveaux sujets utilisent",
+  "New topics use saved": "Mode des nouveaux sujets enregistré",
+  "New topics without a named model and unpinned routines start on the Complex track for hard work, else the Daily track, and fall back when a limit hits. Persi's model, explicit model picks, and pinned routines do not change.":
+    "Les nouveaux sujets sans modèle indiqué et les routines non épinglées démarrent sur la Piste Complexe pour les tâches complexes, sinon sur la Piste Quotidienne, puis basculent en cas de limite. Le modèle de Persi, les choix explicites et les routines épinglées ne changent pas.",
+  "New topics without a named model take the model below, or the machine default if unset. Persi's model, explicit model picks, and pinned routines do not change.":
+    "Les nouveaux sujets sans modèle indiqué utilisent le modèle ci-dessous, ou celui par défaut de la machine s'il n'est pas défini. Le modèle de Persi, les choix explicites et les routines épinglées ne changent pas.",
+  "Not connected (not changed here): {machines}.":
+    "Non connectées (non modifiées ici) : {machines}.",
+  "Not connected, not changed here": "Non connectée, non modifiée ici",
+  "Not saved on {machines}. Reconnect or update the app and try again.":
+    "Non enregistré sur {machines}. Reconnecte ou mets à jour l'app puis réessaie.",
+  "One model": "Un seul modèle",
+  "Project override": "Remplacement du projet",
+  "Tracks (Recommended)": "Pistes (Recommandé)",
+  "Tracks on {tracks}; One model on {model}.": "Pistes sur {tracks} ; Un seul modèle sur {model}.",
+  "Unavailable machines keep their current setting until reconnected or updated.":
+    "Les machines indisponibles gardent leur réglage actuel jusqu'à reconnexion ou mise à jour.",
+  "Varies by machine": "Varie selon la machine",
+  "new thread model choice": "choix du modèle des nouveaux fils",
+  "new topic model choice": "choix du modèle des nouveaux sujets",
 };

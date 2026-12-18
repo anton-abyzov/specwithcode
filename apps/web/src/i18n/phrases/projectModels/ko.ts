@@ -24,8 +24,6 @@ export const projectModelsKo: PhraseCatalog = {
   "Make global the same on all machines": "모든 기기에서 전역을 똑같이 맞추기",
   "Not connected, so not shown or changed here: {machines}.":
     "연결되지 않아 여기서 표시하거나 변경하지 않음: {machines}.",
-  "Not the same on every machine: Tracks on {tracks}; One model on {model}.":
-    "기기마다 다릅니다: {tracks}에서는 트랙, {model}에서는 단일 모델.",
   "Not the same on every machine: this project's own on {owners}; following global on {followers}.":
     "기기마다 다릅니다: {owners}에서는 이 프로젝트 자체 값, {followers}에서는 전역을 따릅니다.",
   "Not the same on every machine: {owners} hold different values.":
@@ -45,8 +43,6 @@ export const projectModelsKo: PhraseCatalog = {
     "이 프로젝트는 기기마다 다릅니다: {onNames}에서는 켬, {offNames}에서는 끔. 전환하면 모든 기기에서 켜집니다.",
   "This project follows Settings > Models. Changes there apply here.":
     "이 프로젝트는 설정 > 모델을 따릅니다. 그곳의 변경이 여기에도 적용됩니다.",
-  "Threads the coordinator starts, including the ones a routine needs, start on the top model of their track and move down the list when it runs out.":
-    "코디네이터가 시작하는 스레드(루틴에 필요한 스레드 포함)는 트랙의 맨 위 모델로 시작하고, 그 모델이 소진되면 목록 아래로 내려갑니다.",
   "Use this on all {count} machines": "{count}개 기기 모두에 사용",
   "Use this on the machine": "이 기기에 사용",
   "Using your global setup": "전역 설정 사용 중",
@@ -55,4 +51,56 @@ export const projectModelsKo: PhraseCatalog = {
     "{parts}: 이 프로젝트 자체 값. 나머지는 모두 설정 > 모델을 따릅니다.",
   "Still following Settings > Models. A part becomes this project's own when you change it.":
     "계속 설정 > 모델을 따릅니다. 변경한 부분만 이 프로젝트의 자체 설정이 됩니다.",
+  "Applies on machines using One model ({machines}). Machines on Tracks ({tracks}) use the Daily and Complex tracks below.":
+    "단일 모델을 사용하는 기기({machines})에 적용됩니다. 트랙을 사용하는 기기({tracks})는 아래의 일상 트랙과 복잡 트랙을 사용합니다.",
+  "Applies to new threads without a named model and unpinned routines once a machine reconnects. The coordinator's model, explicit model picks, and pinned routines do not change.":
+    "기기가 다시 연결되면 모델이 지정되지 않은 새 스레드와 고정되지 않은 루틴에 적용됩니다. 코디네이터 모델, 직접 선택한 모델, 고정된 루틴은 바뀌지 않습니다.",
+  "Applies to new topics without a named model and unpinned routines once a machine reconnects. Persi's model, explicit model picks, and pinned routines do not change.":
+    "기기가 다시 연결되면 모델이 지정되지 않은 새 주제와 고정되지 않은 루틴에 적용됩니다. Persi 모델, 직접 선택한 모델, 고정된 루틴은 바뀌지 않습니다.",
+  "Choosing Tracks or One model applies it to all connected machines.":
+    "트랙 또는 단일 모델을 선택하면 연결된 모든 기기에 적용됩니다.",
+  "Connected machines use different defaults for new threads without a named model. Pick a mode to apply it to connected machines. Explicit model picks and pinned routines do not change.":
+    "연결된 기기마다 모델이 지정되지 않은 새 스레드의 기본 모드가 다릅니다. 모드를 선택하면 연결된 기기에 적용됩니다. 직접 선택한 모델과 고정된 루틴은 바뀌지 않습니다.",
+  "Connected machines use different modes for new threads without a named model and unpinned routines. Pick a mode to apply it to connected machines. The coordinator's model, explicit model picks, and pinned routines do not change.":
+    "연결된 기기마다 모델이 지정되지 않은 새 스레드와 고정되지 않은 루틴의 모드가 다릅니다. 모드를 선택하면 연결된 기기에 적용됩니다. 코디네이터 모델, 직접 선택한 모델, 고정된 루틴은 바뀌지 않습니다.",
+  "Connected machines use different modes for new topics without a named model and unpinned routines. Pick a mode to apply it to connected machines. Persi's model, explicit model picks, and pinned routines do not change.":
+    "연결된 기기마다 모델이 지정되지 않은 새 주제와 고정되지 않은 루틴의 모드가 다릅니다. 모드를 선택하면 연결된 기기에 적용됩니다. Persi 모델, 직접 선택한 모델, 고정된 루틴은 바뀌지 않습니다.",
+  "Default mode for new threads without a named model once a machine reconnects. Explicit model picks and pinned routines do not change.":
+    "기기가 다시 연결되면 모델이 지정되지 않은 새 스레드에 적용되는 기본 모드입니다. 직접 선택한 모델과 고정된 루틴은 바뀌지 않습니다.",
+  "Follows global": "전역 설정 따름",
+  "Machine details": "기기별 세부 정보",
+  "Machine details for all {count} machines": "전체 {count}대 기기 세부 정보",
+  "Mode by machine": "기기별 모드",
+  "Needs app update (not changed here): {machines}.":
+    "앱 업데이트 필요(여기서는 변경 안 됨): {machines}.",
+  "Needs app update, not changed here": "앱 업데이트 필요, 여기서는 변경 안 됨",
+  "New threads use": "새 스레드 사용 모드",
+  "New threads use saved": "새 스레드 사용 모드를 저장했습니다",
+  "New threads without a named model and unpinned routines start on the Complex track for hard work, else the Daily track, and fall back when a limit hits. The coordinator's model, explicit model picks, and pinned routines do not change.":
+    "모델이 지정되지 않은 새 스레드와 고정되지 않은 루틴은 어려운 작업은 복잡 트랙, 그 외에는 일상 트랙에서 시작하며 한도에 도달하면 대체 모델로 전환합니다. 코디네이터 모델, 직접 선택한 모델, 고정된 루틴은 바뀌지 않습니다.",
+  "New threads without a named model start on the Complex track for hard work, else the Daily track. Explicit model picks and pinned routines do not change.":
+    "모델이 지정되지 않은 새 스레드는 어려운 작업은 복잡 트랙, 그 외에는 일상 트랙에서 시작합니다. 직접 선택한 모델과 고정된 루틴은 바뀌지 않습니다.",
+  "New threads without a named model take the model below, or the machine default if unset. The coordinator's model, explicit model picks, and pinned routines do not change.":
+    "모델이 지정되지 않은 새 스레드는 아래 모델 또는 미설정 시 기기 기본 모델을 사용합니다. 코디네이터 모델, 직접 선택한 모델, 고정된 루틴은 바뀌지 않습니다.",
+  "New threads without a named model use the machine's default model. Explicit model picks and pinned routines do not change.":
+    "모델이 지정되지 않은 새 스레드는 기기의 기본 모델을 사용합니다. 직접 선택한 모델과 고정된 루틴은 바뀌지 않습니다.",
+  "New topics use": "새 주제 사용 모드",
+  "New topics use saved": "새 주제 사용 모드를 저장했습니다",
+  "New topics without a named model and unpinned routines start on the Complex track for hard work, else the Daily track, and fall back when a limit hits. Persi's model, explicit model picks, and pinned routines do not change.":
+    "모델이 지정되지 않은 새 주제와 고정되지 않은 루틴은 어려운 작업은 복잡 트랙, 그 외에는 일상 트랙에서 시작하며 한도에 도달하면 대체 모델로 전환합니다. Persi 모델, 직접 선택한 모델, 고정된 루틴은 바뀌지 않습니다.",
+  "New topics without a named model take the model below, or the machine default if unset. Persi's model, explicit model picks, and pinned routines do not change.":
+    "모델이 지정되지 않은 새 주제는 아래 모델 또는 미설정 시 기기 기본 모델을 사용합니다. Persi 모델, 직접 선택한 모델, 고정된 루틴은 바뀌지 않습니다.",
+  "Not connected (not changed here): {machines}.": "연결 안 됨(여기서는 변경 안 됨): {machines}.",
+  "Not connected, not changed here": "연결 안 됨, 여기서는 변경 안 됨",
+  "Not saved on {machines}. Reconnect or update the app and try again.":
+    "{machines}에 저장되지 않았습니다. 다시 연결하거나 앱을 업데이트한 뒤 다시 시도하세요.",
+  "One model": "단일 모델",
+  "Project override": "프로젝트 재정의",
+  "Tracks (Recommended)": "트랙 (권장)",
+  "Tracks on {tracks}; One model on {model}.": "{tracks}에서는 트랙, {model}에서는 단일 모델.",
+  "Unavailable machines keep their current setting until reconnected or updated.":
+    "사용할 수 없는 기기는 다시 연결되거나 업데이트될 때까지 현재 설정을 유지합니다.",
+  "Varies by machine": "기기마다 다름",
+  "new thread model choice": "새 스레드 모델 선택",
+  "new topic model choice": "새 주제 모델 선택",
 };

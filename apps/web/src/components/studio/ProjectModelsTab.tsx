@@ -1,4 +1,3 @@
-import type { ServerSettings } from "@specweave-studio/contracts";
 import { describeModel } from "@specweave-studio/shared/modelIdentity";
 import { type ReactNode, useMemo, useState } from "react";
 
@@ -93,9 +92,19 @@ export function ProjectModelsTab(props: {
     [connectedEnvironments, targets],
   );
   const view = target?.settings;
-  const usesTracks = view?.threadModelMode === "tracks";
+  const trackMachines = targets
+    .filter((candidate) => candidate.settings.threadModelMode === "tracks")
+    .map((candidate) => candidate.label);
+  const modelMachines = targets
+    .filter((candidate) => candidate.settings.threadModelMode === "model")
+    .map((candidate) => candidate.label);
+  const anyTracks =
+    targets.length > 0 ? trackMachines.length > 0 : view?.threadModelMode === "tracks";
+  const anyModel =
+    targets.length > 0 ? modelMachines.length > 0 : view?.threadModelMode !== "tracks";
+  const mixedModes = anyTracks && anyModel;
   const parts = projectModelPartsFor({
-    usesTracks,
+    usesTracks: anyTracks,
     personal: props.personal,
     advisor: advisorSettingsAvailable(connectedEnvironments),
   });
@@ -228,14 +237,6 @@ export function ProjectModelsTab(props: {
     );
   };
 
-  const modes = new Map<ServerSettings["threadModelMode"], string[]>();
-  for (const candidate of targets) {
-    const mode = candidate.settings.threadModelMode;
-    modes.set(mode, [...(modes.get(mode) ?? []), candidate.label]);
-  }
-  const modeWords = (mode: ServerSettings["threadModelMode"]) =>
-    machineNameWords(modes.get(mode) ?? [], locale);
-
   const editor = (part: ProjectModelPartId): ReactNode => {
     switch (part) {
       case "daily":
@@ -251,7 +252,7 @@ export function ProjectModelsTab(props: {
       case "reviewDepth":
         return <AdversarialReviewSettings part="depth" />;
       case "limits":
-        return usesTracks ? (
+        return anyTracks ? (
           <>
             <ProviderLimitSettings part="policy" />
             <FoldedSettingsSection
@@ -278,27 +279,25 @@ export function ProjectModelsTab(props: {
   return (
     <div className="flex min-w-0 flex-col gap-3" data-project-models>
       {props.coordinator}
-      <ThreadModelModeSetting />
-      {modes.size > 1 ? (
-        <p
-          className="project-muted"
-          title={`${modeWords("tracks").title}; ${modeWords("model").title}`}
-        >
-          {tx("Not the same on every machine: Tracks on {tracks}; One model on {model}.", {
-            tracks: modeWords("tracks").text,
-            model: modeWords("model").text,
-          })}
-        </p>
+      <ThreadModelModeSetting personal={props.personal} />
+      {anyModel ? (
+        mixedModes ? (
+          <div className="flex min-w-0 flex-col gap-2" data-project-models-worker>
+            <p className="project-muted" data-project-models-worker-scope>
+              {tx(
+                "Applies on machines using One model ({machines}). Machines on Tracks ({tracks}) use the Daily and Complex tracks below.",
+                {
+                  machines: machineNameWords(modelMachines, locale).text,
+                  tracks: machineNameWords(trackMachines, locale).text,
+                },
+              )}
+            </p>
+            {props.worker}
+          </div>
+        ) : (
+          props.worker
+        )
       ) : null}
-      {usesTracks ? (
-        <p className="project-muted">
-          {tx(
-            "Threads the coordinator starts, including the ones a routine needs, start on the top model of their track and move down the list when it runs out.",
-          )}
-        </p>
-      ) : (
-        props.worker
-      )}
       <div
         className="flex flex-wrap items-center gap-3 rounded-xl border border-border/60 bg-muted/30 px-3 py-2.5"
         data-project-models-banner={owned.length > 0 ? "own" : "global"}
