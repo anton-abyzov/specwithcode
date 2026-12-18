@@ -705,7 +705,7 @@ async function create(s, channel, title, copy) {
   ]) {
     if (!expected) continue;
     const field = dialog.getByRole("textbox", {
-      name: label === "Copy link" ? "Link" : "Passcode",
+      name: label === "Copy link" ? "Share link" : "Passcode",
       exact: true,
     });
     NodeAssert.ok(
@@ -744,6 +744,7 @@ async function scenarios(s) {
   await other.goto(s.view.url);
   await viewer(s, other, false);
   await isolation(s);
+  await slotChecks(s);
   await deleteRace(s);
   s.receiver = await ui(s, true);
   await receiveTests(s);
@@ -759,6 +760,89 @@ function target(m) {
 }
 function issue(s, m, permission = "copy", channel = "public-link") {
   return s.run(s.sharing.grant({ ...target(m), permission, channel }));
+}
+// Hold real gate leases without moving data. The wrapper still traverses
+// the HTTP router, even with both pools full. No browser timing sets the order.
+async function slotChecks(s) {
+  const { gate, run, E } = s;
+  const Scope = await dep("effect/Scope"),
+    Exit = await dep("effect/Exit");
+  const first = await issue(s, s.small),
+    second = await issue(s, s.small);
+  const scopes = new Set(),
+    order = [];
+  async function hold({ grant }, visitor, size, label) {
+    const scope = Scope.makeUnsafe();
+    scopes.add(scope);
+    const lease = await run(
+      E.gen(function* () {
+        const ticket = yield* gate.register(grant.grantId);
+        return yield* gate.transfer(
+          ticket,
+          grant,
+          s.sharing.access,
+          () => visitor.toString(16).padStart(16, "0"),
+          "file",
+          size,
+          E.succeed(true),
+        );
+      }).pipe(Scope.provide(scope)),
+    );
+    NodeAssert.ok(lease, "expected admission");
+    if (label) order.push(label);
+    return async () => {
+      await run(Scope.close(scope, Exit.void));
+      scopes.delete(scope);
+    };
+  }
+  try {
+    await check(() => !gate.occupied && !gate.smallOccupied && !gate.waiting);
+    const releaseSmall = await hold(first, 0, MiB);
+    for (let i = 1; i < 128; i++) await hold(first, i % 4, MiB);
+    NodeAssert.equal(gate.smallOccupied, 128);
+    const overflow = hold(first, 4, MiB);
+    await check(() => gate.waiting === 1);
+    for (let i = 0; i < 128; i++) await hold(second, i % 4, MiB);
+    NodeAssert.equal(gate.smallOccupied, 256);
+    const release = await hold(first, 5, 3 * MiB);
+    for (let i = 0; i < 7; i++) await hold(i < 4 ? first : second, i % 3, 3 * MiB);
+    NodeAssert.equal(gate.occupied, 8);
+    const wrapper = await probe(s, first.url);
+    NodeAssert.equal(wrapper.status, 200);
+    NodeAssert.equal(gate.waiting, 1);
+    // After release the first grant holds 4, the second 3. An idle
+    // visitor on the second grant outranks both earlier arrivals.
+    const active = hold(first, 0, 3 * MiB, "active");
+    await check(() => gate.waiting === 2);
+    const idle = hold(first, 6, 3 * MiB, "idle");
+    await check(() => gate.waiting === 3);
+    const other = hold(second, 7, 3 * MiB, "idle below half");
+    await check(() => gate.waiting === 4);
+    await release();
+    await (
+      await other
+    )();
+    await (
+      await idle
+    )();
+    await (
+      await active
+    )();
+    NodeAssert.deepEqual(order, ["idle below half", "idle", "active"]);
+    await releaseSmall();
+    await overflow;
+    NodeAssert.equal(gate.smallOccupied, 256);
+    NodeAssert.equal(gate.waiting, 0);
+    await note("Slot checks", {
+      smallPerGrant: 128,
+      smallTotal: gate.smallOccupied,
+      wrapper: wrapper.status,
+      order,
+    });
+  } finally {
+    for (const scope of scopes) await run(Scope.close(scope, Exit.void));
+  }
+  NodeAssert.deepEqual([gate.occupied, gate.smallOccupied, gate.waiting], [0, 0, 0]);
 }
 async function tally(s, issued) {
   const [row] = await s.run(
@@ -897,7 +981,7 @@ async function gallery(s, m, count, mode) {
     ms: Math.round(performance.now() - begin),
     waitTimeouts: stats.rows.filter((r) => !r.admitted && r.waitMs >= 14900).length,
   };
-  NodeAssert.ok(stats.concurrent <= (count === 40 ? 256 : 3));
+  NodeAssert.ok(stats.concurrent <= (count === 40 ? 64 : 3));
   NodeAssert.equal(data.slot429, 0);
   NodeAssert.equal(data.writerBytes, data.recordedAssetBytes);
   if (count === 1) {
@@ -1110,8 +1194,6 @@ async function dialog(s, issued, mode, message = "Bundle imported") {
     clearInterval(timer);
   }
   await shot(page, mode + "-result");
-  if (s.receiverMessage && (await dialog.getByText(s.receiverMessage, { exact: true }).count()))
-    message = s.receiverMessage;
   NodeAssert.ok(
     await dialog.getByText(message, { exact: true }).count(),
     "unexpected receive result",
@@ -1210,7 +1292,7 @@ async function locks(s) {
       "POST",
       new URLSearchParams({ passcode: code }).toString(),
     );
-  const message = "This share is busy or locked. Try again later.";
+  const message = "This share is busy. Try again in a moment.";
   s.readerIp = "192.0.2.21";
   const both = Promise.withResolvers(),
     release = Promise.withResolvers();
@@ -1251,9 +1333,7 @@ async function locks(s) {
   } finally {
     await lockedPage.close();
   }
-  // T-13 copy is tracked separately. Assert the actual receiver errors
-  // independently of the presentation so a collapsed response cannot pass.
-  await dialog(s, link, "locked", "Could not receive this bundle.");
+  await dialog(s, link, "locked", "Too many attempts. Try again later.");
   NodeAssert.deepEqual(
     results.busy.requests,
     Array.from({ length: 3 }, () => [503, "1"]),
@@ -1301,7 +1381,7 @@ async function stops(s) {
   const row = page
     .locator("li")
     .filter({ has: page.getByText("course-large", { exact: true }) })
-    .filter({ has: page.getByText(/Private link · Allow copies/) });
+    .filter({ has: page.getByText(/Private link · Copies allowed/) });
   const revoke = row.getByRole("button", { name: /^Revoke · course-large · Private link/ });
   await revoke.waitFor();
   await revoke.scrollIntoViewIfNeeded();
