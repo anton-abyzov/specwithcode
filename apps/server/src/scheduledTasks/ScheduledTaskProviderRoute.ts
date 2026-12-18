@@ -10,6 +10,7 @@ import {
   type TaskRoutingDecision,
   type ServerProvider,
 } from "@specweave-studio/contracts";
+import { complexFallsBackToDaily } from "@specweave-studio/contracts";
 import { providersChecking } from "@specweave-studio/shared/coordinatorDefault";
 import { withRunnableTrackOptions } from "@specweave-studio/shared/modelTracks";
 import {
@@ -33,6 +34,7 @@ import {
   UNOPENABLE_HOLD_MS,
 } from "../orchestration-v2/ProviderFallbackWorker.ts";
 import { projectCompatibleProviders } from "../project/ProjectProviderCompatibility.ts";
+import { complexUnavailableMessage } from "../project/TaskRouting.ts";
 import { heldInstances, heldLimitSources } from "../orchestration-v2/UnopenableHolds.ts";
 import {
   readRoutineOutcomes,
@@ -389,6 +391,15 @@ export function routineRoute(raw: RouteInput): RoutineRoute {
   if (input.track && !input.pinned) {
     if (!rule) return wait("Routine settings are unavailable.");
     const order = routineOrder(input.track, input.candidates, rule, input.nowMs);
+    // A Complex routine with nothing to try never falls back to its saved
+    // model: with the Daily fallback switch off that is a setting to change,
+    // and with it on neither track has a source a routine may use (1934).
+    if (input.track === "complex" && order.length === 0)
+      return wait(
+        complexFallsBackToDaily(rule.modelLanes)
+          ? "No eligible complex route is ready on the Complex or Daily track. Models billed per use are skipped."
+          : complexUnavailableMessage("the Complex track has no model a routine can use"),
+      );
     const first = order[0] ?? input.modelSelection;
     const baseline = input.modelSelection ?? first;
     const choose = (pick: ModelSelection, reason: string): RoutineRoute => ({

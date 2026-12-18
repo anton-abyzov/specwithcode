@@ -204,3 +204,110 @@ it("prefers current lightweight releases, accepts OAuth and lists each source on
     pick.model,
   ]);
 });
+
+describe("a Complex routine and the Daily fallback switch (1934)", () => {
+  const a = plan("a", "claude-sonnet-4-5");
+  const b = plan("b", "claude-haiku-4-5");
+  const entry = (p: ServerProvider) => ({ instanceId: p.instanceId, model: p.models[0]!.slug });
+  const complex = (input: {
+    providers: ServerProvider[];
+    lanes: (typeof DEFAULT_SERVER_SETTINGS)["modelLanes"];
+    action?: "switch" | "wait" | "ask";
+    pinned?: boolean;
+    heldSources?: Set<string>;
+  }) =>
+    routineRoute({
+      providers: input.providers,
+      candidates: input.providers,
+      threadId: null,
+      thread: null,
+      runs: [],
+      openFailures: new Map(),
+      // The saved snapshot: the model the routine was created with.
+      modelSelection: entry(a),
+      nowMs: now,
+      track: "complex",
+      ...(input.pinned ? { pinned: true } : {}),
+      ...(input.heldSources ? { heldSources: input.heldSources } : {}),
+      rule: {
+        ...DEFAULT_SERVER_SETTINGS,
+        providerLimitAction: input.action ?? "switch",
+        providerLimitWaitUnderMinutes: 15,
+        providerLimitSwitchAtPercent: 90,
+        modelLanes: input.lanes,
+      },
+    });
+  const empty = { routine: [entry(a), entry(b)], complex: [], complexEmpty: true };
+
+  it("takes Daily in its order when Complex is empty and the switch is on", () => {
+    expect(complex({ providers: [a, b], lanes: empty })).toMatchObject({
+      type: "fire",
+      modelSelection: { instanceId: "a" },
+    });
+    const limited = plan("a", "claude-sonnet-4-5", 100);
+    expect(complex({ providers: [limited, b], lanes: empty })).toMatchObject({
+      type: "fire",
+      modelSelection: { instanceId: "b" },
+    });
+  });
+  it.each(["switch", "wait", "ask"] as const)(
+    "defers with the setting to change when the switch is off (%s), never the saved model",
+    (action) => {
+      const route = complex({
+        providers: [a, b],
+        lanes: { ...empty, complexFallsBackToDaily: false },
+        action,
+      });
+      expect(route.type).toBe("defer");
+      expect(route).toMatchObject({
+        reason: expect.stringContaining('"Use Daily when Complex has no model" is off'),
+      });
+    },
+  );
+  it("defers when Daily is exhausted too, and waits for a near reset", () => {
+    const route = complex({
+      providers: [plan("a", "claude-sonnet-4-5", 100, 10), plan("b", "claude-haiku-4-5", 100)],
+      lanes: empty,
+    });
+    expect(route).toMatchObject({ type: "defer", untilMs: now + 600_000 });
+  });
+  it("respects wait and ask on a limited Daily entry and skips a held one", () => {
+    const limited = plan("a", "claude-sonnet-4-5", 100);
+    for (const action of ["wait", "ask"] as const)
+      expect(complex({ providers: [limited, b], lanes: empty, action }).type).toBe("defer");
+    const held = new Set([fallbackSelectionKey(entry(a))]);
+    expect(complex({ providers: [a, b], lanes: empty, heldSources: held })).toMatchObject({
+      type: "fire",
+      modelSelection: { instanceId: "b" },
+    });
+  });
+  it("tries Complex first, then Daily, and stays on Complex when the switch is off", () => {
+    const lanes = { routine: [entry(a)], complex: [entry(b)] };
+    expect(complex({ providers: [a, b], lanes })).toMatchObject({
+      type: "fire",
+      modelSelection: { instanceId: "b" },
+    });
+    const out = plan("b", "claude-haiku-4-5", 100);
+    expect(complex({ providers: [a, out], lanes })).toMatchObject({
+      type: "fire",
+      modelSelection: { instanceId: "a" },
+    });
+    expect(
+      complex({ providers: [a, out], lanes: { ...lanes, complexFallsBackToDaily: false } }).type,
+    ).toBe("defer");
+  });
+  it("skips a Daily entry billed per use and keeps a pinned routine on its model", () => {
+    const key = { ...a, auth: { status: "authenticated" as const, type: "apiKey" } };
+    expect(complex({ providers: [key, b], lanes: empty })).toMatchObject({
+      type: "fire",
+      modelSelection: { instanceId: "b" },
+    });
+    expect(
+      complex({
+        providers: [a, b],
+        lanes: { ...empty, complexFallsBackToDaily: false },
+        pinned: true,
+      }),
+    ).toMatchObject({ type: "fire", modelSelection: { instanceId: "a" } });
+  });
+});
