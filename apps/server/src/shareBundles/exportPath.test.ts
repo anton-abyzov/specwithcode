@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off -- synthetic filesystem fixtures and link tests.
+import * as NodeChildProcess from "node:child_process";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import * as NodeOS from "node:os";
@@ -187,4 +188,16 @@ it.effect.skipIf(NodeOS.userInfo().uid === 0 || NodeOS.userInfo().uid === -1)(
       yield* exportZip(file, policy(), manifest, bytes, read);
       yield* readBack(file, zipLayout(manifest, bytes), manifest);
     }).pipe(Effect.scoped),
+);
+it.effect.each(["directory", "FIFO"])("refuses a %s destination", (kind) =>
+  Effect.gen(function* () {
+    if (kind === "FIFO" && NodeOS.userInfo().uid === -1) return;
+    const file = NodePath.join(root, "existing.zip");
+    if (kind === "directory") yield* Effect.promise(() => NodeFSP.mkdir(file));
+    else yield* Effect.sync(() => NodeChildProcess.execFileSync("mkfifo", [file]));
+    const error = yield* Effect.flip(exportZip(file, policy(), manifest, yield* signed, read));
+    expect(error.code).toBe("invalid");
+    const stat = yield* Effect.promise(() => NodeFSP.lstat(file));
+    expect(kind === "directory" ? stat.isDirectory() : stat.isFIFO()).toBe(true);
+  }),
 );

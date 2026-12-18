@@ -3,11 +3,16 @@ import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import type { ZipLayout } from "./zipLayout.ts";
 
-export type BlobReader = (hash: string, start: number, end: number) => AsyncIterable<Uint8Array>;
+export type BlobReader = (
+  hash: string,
+  start: number,
+  end: number,
+  expectedSize?: number,
+) => AsyncIterable<Uint8Array>;
 export type Sink = (chunk: Uint8Array) => Promise<void>;
 
 export const readBlobs = (blobPath: (hash: string) => string | null): BlobReader =>
-  async function* (hash, start, end) {
+  async function* (hash, start, end, expectedSize) {
     if (end <= start) return;
     const path = blobPath(hash);
     if (!path) throw new Error("Invalid blob name.");
@@ -16,6 +21,14 @@ export const readBlobs = (blobPath: (hash: string) => string | null): BlobReader
       NodeFS.constants.O_RDONLY | (NodeFS.constants.O_NOFOLLOW ?? 0),
     );
     try {
+      // The range cap would otherwise hide extra bytes at the end of a blob.
+      if (expectedSize !== undefined) {
+        const { size } = await file.stat();
+        if (size !== expectedSize)
+          throw new Error(
+            size > expectedSize ? "Oversized bundle file." : "Incomplete bundle file.",
+          );
+      }
       yield* file.createReadStream({ start, end: end - 1, autoClose: false });
     } finally {
       await file.close();
@@ -54,7 +67,7 @@ export async function* zipRange(
     const to = Math.min(size, end - dataOffset);
     if (to <= from) continue;
     let remaining = to - from;
-    for await (const chunk of read(sha256, from, to)) {
+    for await (const chunk of read(sha256, from, to, size)) {
       remaining -= chunk.length;
       if (remaining < 0) throw new Error("Oversized bundle file.");
       yield chunk;

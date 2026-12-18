@@ -1,3 +1,5 @@
+// @effect-diagnostics nodeBuiltinImport:off -- synthetic RSA signature for the key-type rejection test.
+import * as NodeCrypto from "node:crypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import { ShareBundleId, type ShareBundleManifest } from "@specweave-studio/contracts";
@@ -39,6 +41,11 @@ it.effect("reopens the machine key and authenticates every field", () =>
     const restart = yield* bundleSigner.pipe(Effect.provide(ServerSecretStore.layer));
     expect(yield* Effect.promise(() => restart(manifest))).toEqual(bytes);
     checkFields(bytes);
+    const record = JSON.parse(bytes.toString());
+    for (const field of ["signature", "publicKey"]) {
+      const nonCanonical = { ...record, [field]: record[field] + " " };
+      expect(verifyManifest(Buffer.from(JSON.stringify(nonCanonical)))).toBeNull();
+    }
     for (const extra of [
       { ...manifest, unknown: "value" },
       { ...manifest, entries: [{ ...manifest.entries[0]!, unknown: "value" }] },
@@ -94,3 +101,24 @@ function checkFields(bytes: Buffer) {
       key,
     ).toBeNull();
 }
+
+it("preserves the canonical v1 bytes and sorts integer-like keys lexically", () => {
+  expect(canonicalJson({ b: 1, "10": 2, "2": 3, a: 4 })).toBe('{"10":2,"2":3,"a":4,"b":1}');
+  expect(canonicalJson({ b: undefined, a: [undefined, 2] })).toBe('{"a":[null,2]}');
+  const expected =
+    '{"createdAt":"2026-12-18T00:00:00.000Z","entries":[{"crc32":"00000000","path":"index.html","role":"index","sha256":"0000000000000000000000000000000000000000000000000000000000000000","size":0,"type":"page"}],"id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","replaces":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","rootHash":"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","startPage":"index.html","title":"Book","version":1}';
+  expect(canonicalJson(manifest)).toBe(expected);
+  expect(signedBytes(manifest)).toEqual(Buffer.from("persi-share-v1\n" + expected));
+});
+it("refuses non-object roots and signatures made with RSA", () => {
+  for (const value of ["null", "[]", "true", "42", '"text"'])
+    expect(verifyManifest(Buffer.from(value))).toBeNull();
+  const pair = NodeCrypto.generateKeyPairSync("rsa", { modulusLength: 2048 });
+  const publicKey = pair.publicKey.export({ type: "spki", format: "der" }).toString("base64");
+  const signature = NodeCrypto.sign("sha256", signedBytes(manifest), pair.privateKey).toString(
+    "base64",
+  );
+  expect(
+    verifyManifest(Buffer.from(canonicalJson({ ...manifest, publicKey, signature }))),
+  ).toBeNull();
+});

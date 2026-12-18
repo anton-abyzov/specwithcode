@@ -110,8 +110,13 @@ const readHtmlRender = (attachmentsDir: string, threadId: string, attachmentId: 
           await file.close();
         }
       },
-      catch: (cause) =>
-        isBundleError(cause) ? cause : refuse("not_found", "That page is no longer kept."),
+      catch: (cause) => {
+        if (isBundleError(cause)) return cause;
+        const code = (cause as NodeJS.ErrnoException | null)?.code;
+        return code === "ENOENT" || code === "ENOTDIR" || code === "ELOOP"
+          ? refuse("not_found", "That page is no longer kept.")
+          : refuse("failed", "That page could not be read.");
+      },
     });
   });
 
@@ -176,6 +181,7 @@ export const make = (options: BundleServiceOptions) =>
     const projects = yield* ProjectStore.ProjectStoreV2;
     const projections = yield* ProjectionStore.ProjectionStoreV2;
     const guard = yield* WorkspaceSensitivePaths.sensitivePathGuard;
+    const home = yield* WorkspaceSensitivePaths.SensitivePathsHomeDirectory;
 
     const projectRoot = (projectId: ProjectId) =>
       projects.get(projectId).pipe(
@@ -305,7 +311,7 @@ export const make = (options: BundleServiceOptions) =>
       });
       yield* exportZip(
         input.path,
-        { guard, home: NodeOS.homedir(), stateDir: config.stateDir },
+        { guard, home, stateDir: config.stateDir },
         manifest,
         signed,
         readBlobs(store.blobPath),

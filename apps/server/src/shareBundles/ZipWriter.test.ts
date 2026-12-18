@@ -15,7 +15,7 @@ const files = [Buffer.from("hello"), Buffer.alloc(127, 42)];
 const manifest: ShareBundleManifest = {
   version: 1,
   id: ShareBundleId.make("b".repeat(32)),
-  title: "Bundle",
+  title: "Café Course",
   createdAt: "2026-12-18T03:04:06.000Z",
   rootHash: "a".repeat(64),
   entries: files.map((file, i) => ({
@@ -64,10 +64,16 @@ it.effect("writes identical STORE archives with UTC timestamps, UTF-8 and the ma
       message,
     }));
     expect(archive.entryCount).toBe(3);
-    for (const name of ["Bundle/a.txt", "Bundle/folder/é.txt", "Bundle/persi-share.json"]) {
+    for (const name of [
+      "Café Course/a.txt",
+      "Café Course/folder/é.txt",
+      "Café Course/persi-share.json",
+    ]) {
       const entry = yield* archive.next;
       expect(entry?.fileName).toBe(name);
       expect(entry?.compressionMethod).toBe(0);
+      expect(entry!.versionMadeBy >>> 8).toBe(3);
+      expect(entry!.externalFileAttributes >>> 16).toBe(0o100644);
       expect(entry!.generalPurposeBitFlag & 2048).toBe(2048);
       expect(entry!.lastModFileTime).toBe((3 << 11) + (4 << 5) + 3);
       expect(entry!.lastModFileDate).toBe((46 << 9) + (12 << 5) + 18);
@@ -114,7 +120,7 @@ it("matches seeded arbitrary slices and opens only the requested blob spans", as
       zip.members.flatMap((m) => {
         const from = Math.max(0, start - m.dataOffset),
           to = Math.min(m.size, end - m.dataOffset);
-        return m.sha256 && from < to ? [[m.sha256, from, to]] : [];
+        return m.sha256 && from < to ? [[m.sha256, from, to, m.size]] : [];
       }),
     );
   }
@@ -181,8 +187,65 @@ it.effect("opens a ZIP64 directory with 65,537 members using the existing archiv
       message,
     }));
     expect(archive.entryCount).toBe(65537);
-    expect((yield* archive.next)?.fileName).toBe("Bundle/0");
+    expect((yield* archive.next)?.fileName).toBe("Café Course/0");
     const result = NodeChildProcess.spawnSync("unzip", ["-tqq", path]);
     if (!result.error) expect(result.status, result.stdout.toString()).toBe(0);
   }).pipe(Effect.scoped),
 );
+it("extracts Unicode folder and member names and bytes with system unzip -o", async (ctx) => {
+  if (NodeChildProcess.spawnSync("unzip", ["-v"]).error)
+    return ctx.skip("System unzip is not installed.");
+  await fixture(async (path) => {
+    const out = NodePath.join(NodePath.dirname(path), "extracted");
+    const result = NodeChildProcess.spawnSync("unzip", ["-o", path, "-d", out], {
+      encoding: "utf8",
+    });
+    expect(result.status, result.stdout + result.stderr).toBe(0);
+    const names = async (dir: string) =>
+      (await NodeFSP.readdir(dir)).map((name) => name.normalize("NFC")).sort();
+    expect(await names(out)).toEqual(["Café Course"]);
+    const folder = NodePath.join(out, "Café Course");
+    expect(await names(folder)).toEqual(["a.txt", "folder", "persi-share.json"]);
+    expect(await names(NodePath.join(folder, "folder"))).toEqual(["é.txt"]);
+    for (const [index, entry] of manifest.entries.entries())
+      expect(await NodeFSP.readFile(NodePath.join(folder, entry.path))).toEqual(files[index]);
+    expect(await NodeFSP.readFile(NodePath.join(folder, "persi-share.json"))).toEqual(zip.signed);
+  });
+});
+it("refuses invalid ranges and streams with incorrect lengths", async () => {
+  for (const [start, end] of [
+    [-1, 0],
+    [2, 1],
+    [0, zip.length + 1],
+    [0, 1.5],
+  ] as const)
+    await expect(Array.fromAsync(zipRange(zip, read, start, end))).rejects.toThrow(
+      "Invalid zip range.",
+    );
+  for (const difference of [-1, 1]) {
+    const wrong: BlobReader = async function* (_hash, start, end) {
+      yield Buffer.alloc(end - start + difference);
+    };
+    await expect(writeZip(zip, wrong, async () => {})).rejects.toThrow(
+      difference < 0 ? "Incomplete bundle file." : "Oversized bundle file.",
+    );
+  }
+});
+it("checks the full size of a touched disk blob even for a partial range", async () => {
+  await fixture(async (file) => {
+    const member = zip.members[0]!;
+    for (const difference of [-1, 1]) {
+      await NodeFSP.writeFile(file, Buffer.alloc(member.size + difference));
+      await expect(
+        Array.fromAsync(
+          zipRange(
+            zip,
+            readBlobs(() => file),
+            member.dataOffset,
+            member.dataOffset + 1,
+          ),
+        ),
+      ).rejects.toThrow(difference < 0 ? "Incomplete bundle file." : "Oversized bundle file.");
+    }
+  });
+});

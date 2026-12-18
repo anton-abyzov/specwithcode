@@ -5,13 +5,19 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { ServerSecretStore } from "../auth/ServerSecretStore.ts";
 
-export const canonicalJson = (value: unknown) =>
-  JSON.stringify(value, (_key, item: unknown) => {
-    if (item === null || typeof item !== "object" || Array.isArray(item)) return item;
-    return Object.fromEntries(
-      Object.entries(item).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
-    );
-  });
+// Emit pairs directly. Rebuilding an object would reorder integer-like keys.
+export function canonicalJson(value: unknown): string {
+  if (value === null || typeof value !== "object") return JSON.stringify(value);
+  if (Array.isArray(value))
+    return "[" + Array.from(value, (item) => canonicalJson(item ?? null)).join(",") + "]";
+  const pairs: string[] = [];
+  for (const [key, item] of Object.entries(value).sort(([a], [b]) =>
+    a < b ? -1 : a > b ? 1 : 0,
+  )) {
+    if (item !== undefined) pairs.push(JSON.stringify(key) + ":" + canonicalJson(item));
+  }
+  return "{" + pairs.join(",") + "}";
+}
 export const signedBytes = (manifest: ShareBundleManifest) =>
   Buffer.from("persi-share-v1\n" + canonicalJson(manifest));
 

@@ -93,6 +93,7 @@ it("counts more than 65535 entries in ZIP64", async () => {
     Buffer.from("{}"),
   );
   expect(zip.end.readUInt32LE()).toBe(0x06064b50);
+  expect(zip.end[13]).toBe(3);
   expect(zip.end.readBigUInt64LE(32)).toBe(65537n);
   expect(zip.end.readUInt16LE(86)).toBe(65535);
   await count(zip);

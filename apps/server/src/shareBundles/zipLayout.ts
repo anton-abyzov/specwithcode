@@ -10,6 +10,8 @@ import {
 const MAX32 = 0xffffffff;
 const MAX16 = 0xffff;
 const VERSION64 = 45;
+const UNIX_HOST = 3 << 8;
+const REGULAR_FILE = (0o100644 << 16) >>> 0;
 
 export function topFolder(title: string) {
   let name = "";
@@ -38,7 +40,7 @@ function endRecords(count: number, offset: number, size: number, wide: boolean) 
   if (zip64) {
     records.writeUInt32LE(0x06064b50);
     records.writeBigUInt64LE(44n, 4);
-    records.writeUInt16LE(VERSION64, 12);
+    records.writeUInt16LE(UNIX_HOST | VERSION64, 12);
     records.writeUInt16LE(VERSION64, 14);
     records.writeBigUInt64LE(BigInt(count), 24);
     records.writeBigUInt64LE(BigInt(count), 32);
@@ -105,7 +107,8 @@ export function zipLayout(manifest: ShareBundleManifest, signed: Uint8Array) {
     localExtra.copy(local, 30 + bytes.length);
     const record = Buffer.alloc(46 + bytes.length + directoryExtra.length);
     record.writeUInt32LE(0x02014b50);
-    record.writeUInt16LE(version, 4);
+    record.writeUInt16LE(UNIX_HOST | version, 4);
+    record.writeUInt32LE(REGULAR_FILE, 38);
     local.copy(record, 6, 4, 28);
     if (directoryExtra.length) {
       record.writeUInt32LE(MAX32, 20);

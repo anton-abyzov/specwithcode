@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off -- independently verify the stored hash and CRC.
+import * as NodeOS from "node:os";
 import * as NodeCrypto from "node:crypto";
 import * as NodeZlib from "node:zlib";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -13,7 +14,10 @@ import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
 import { ProjectStoreV2 } from "../orchestration-v2/ProjectStore.ts";
 import { ProjectionStoreV2 } from "../orchestration-v2/ProjectionStore.ts";
-import { SensitivePaths } from "../workspace/WorkspaceSensitivePaths.ts";
+import {
+  SensitivePaths,
+  SensitivePathsHomeDirectory,
+} from "../workspace/WorkspaceSensitivePaths.ts";
 import * as BundleService from "./BundleService.ts";
 import * as BundleStore from "./BundleStore.ts";
 
@@ -38,8 +42,13 @@ const fixture = Effect.gen(function* () {
   const deleted = new Set<ThreadId>();
   const opened: string[] = [];
   const revoked: string[] = [];
+  const exported: string[] = [];
   const service = yield* BundleService.make({
     identity: { homeDirs: ["/Users/synthetic"], userNames: ["synthetic"] },
+    onExported: (id) =>
+      Effect.sync(() => {
+        exported.push(id);
+      }),
     onOpened: async (name) => {
       opened.push(name);
     },
@@ -54,6 +63,7 @@ const fixture = Effect.gen(function* () {
     Effect.provide(
       Layer.mergeAll(
         ServerSecretStore.layer,
+        Layer.succeed(SensitivePathsHomeDirectory, project),
         Layer.succeed(BundleStore.BundleStore, store),
         Layer.succeed(
           ProjectStoreV2,
@@ -87,7 +97,7 @@ const fixture = Effect.gen(function* () {
       ),
     ),
   );
-  return { service, store, fs, file, path, project, state, opened, revoked, deleted };
+  return { service, store, fs, file, path, project, state, opened, revoked, deleted, exported };
 });
 
 describe("BundleService", () => {
@@ -389,18 +399,56 @@ it.effect("abandons staged originals when a generated PNG exceeds the blob quota
       ],
     };
     const preview = yield* service.preview(request);
-    expect(preview.generated?.[0]).toMatchObject({ path: name + ".png", size: png.length });
+    expect(preview.generated?.find((e) => e.path === name + ".png")?.size).toBe(png.length);
     expect(
       (yield* service.freeze({ ...request, digest: preview.digest }).pipe(Effect.flip)).code,
     ).toBe("quota");
     expect(opened).toEqual([name, name]);
     const blobs = path.join(state.shareBundlesDir, "blobs");
     const shards = yield* fs.readDirectory(blobs);
-    expect(shards).toHaveLength(1);
+    expect(shards.length).toBeGreaterThan(0);
     for (const shard of shards) {
       expect(shard).toMatch(/^[0-9a-f]{2}$/);
       expect(yield* fs.readDirectory(path.join(blobs, shard))).toEqual([]);
     }
     expect(yield* fs.readDirectory(path.join(state.shareBundlesDir, "bundles"))).toEqual([]);
   }).pipe(Effect.provide(config)),
+);
+it.effect("uses the configured home and emits exported only on success", () =>
+  Effect.gen(function* () {
+    const { service, fs, path, project, exported } = yield* fixture;
+    const { digest } = yield* service.preview(input);
+    const {
+      manifest: { id },
+    } = yield* service.freeze({ ...input, digest });
+    yield* fs.makeDirectory(path.join(project, ".ssh"));
+    const error = yield* Effect.flip(
+      service.exportZip({ id, path: path.join(project, ".ssh", "book.zip") }),
+    );
+    expect(error.code).toBe("invalid");
+    expect(exported).toEqual([]);
+    yield* service.exportZip({ id, path: path.join(project, "book.zip") });
+    expect(exported).toEqual([id]);
+  }).pipe(Effect.provide(config)),
+);
+it.effect.skipIf(NodeOS.userInfo().uid <= 0)(
+  "distinguishes missing and unreadable rendered pages",
+  () =>
+    Effect.gen(function* () {
+      const { service, fs, path, state } = yield* fixture;
+      const attachmentId = createAttachmentId(threadId, "html")!;
+      const file = path.join(state.attachmentsDir, attachmentId + ".html");
+      const request = {
+        ...input,
+        items: [{ kind: "html-render" as const, threadId, attachmentId }],
+      };
+      yield* fs.makeDirectory(state.attachmentsDir, { recursive: true });
+      expect((yield* Effect.flip(service.preview(request))).code).toBe("not_found");
+      yield* fs.writeFileString(file, "hello");
+      yield* fs.chmod(file, 0);
+      expect(yield* Effect.flip(service.preview(request))).toMatchObject({
+        code: "failed",
+        message: "That page could not be read.",
+      });
+    }).pipe(Effect.provide(config)),
 );
