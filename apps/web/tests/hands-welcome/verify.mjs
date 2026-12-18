@@ -81,7 +81,12 @@ const PLAN_STATES = {
   codex_missing: ["Codex is not installed", "Settings > Providers > Codex"],
   signed_out: ["Not signed in", "codex login", "Sign in with ChatGPT"],
   api_key: ["Signed in with an API key", "bills per use", "codex login"],
-  untested_version: ["Untested Codex version", "0.177.3 has not been tested"],
+  untested_version: [
+    "Untested Codex version",
+    "Codex 0.180.0 has not been tested with Persi Jarvis",
+    "It was tested with 0.177.3, 0.177.4, 0.178.0 and 0.179.0",
+    "Choose another model, or check again after a Persi update",
+  ],
   no_model: ["Model not offered", "does not offer GPT-6.1 Terra"],
   limit_reached: ["Limit reached", "Steps are refused until it resets at"],
   check_failed: ["Couldn’t check", "Check again"],
@@ -1094,6 +1099,12 @@ for (const pass of ["light", "dark", "reduced"].filter((p) => !only[0] || only.i
       const usable = state === "ready" || state === "limit_reached";
       if (disabled === usable)
         failures.push(`plan ${state} ${pass} ${width}: Continue is ${disabled ? "off" : "on"}`);
+      // A Continue that is off says why, next to it.
+      const why = dialog.getByText("Continue turns on when your ChatGPT plan is ready.", {
+        exact: false,
+      });
+      if (disabled && !(await why.isVisible()))
+        failures.push(`plan ${state} ${pass} ${width}: Continue is off with no reason`);
     }
     // The plan's model and speed: Terra first and recommended, the cost of Faster and Ultrafast
     // said plainly.

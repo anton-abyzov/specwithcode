@@ -12,6 +12,7 @@ import {
   MAX_UNUSED_WARMUPS,
   MAX_WARM_FAILURES,
   WARMUP_TEXT,
+  codexArgs,
   limitOf,
   planCodexBinary,
   resolvePlanTier,
@@ -24,6 +25,23 @@ import { resolveCodexReleaseAsset } from "../../provider/CodexInstallation.ts";
 
 const USER_AGENT =
   "persi_live_agent/0.177.3 (Mac OS 27.2.1; arm64) unknown (persi_live_agent; 1.0.0)";
+/** A tested client's `config/read` under the plan's arguments: every strict setting read back. */
+const STRICT_CONFIG = {
+  model_provider: "openai",
+  forced_login_method: "chatgpt",
+  web_search: "disabled",
+  project_doc_max_bytes: 0,
+  check_for_update_on_startup: false,
+  analytics: { enabled: false },
+  skills: { include_instructions: false, bundled: { enabled: false } },
+  mcp_servers: {},
+  features: Object.fromEntries(
+    codexArgs().flatMap((arg) => {
+      const key = /^features\.(\w+)=false$/.exec(arg)?.[1];
+      return key === undefined ? [] : [[key, false]];
+    }),
+  ),
+};
 const MODEL = "gpt-6.1-terra";
 const SYSTEM = "fixed system text";
 
@@ -165,7 +183,7 @@ function appServer(
         }
         const results: Record<string, unknown> = {
           initialize: { userAgent: USER_AGENT },
-          "config/read": { config: {} },
+          "config/read": { config: STRICT_CONFIG },
           "account/read": options.account?.value ?? { account: { type: "chatgpt" } },
           "model/list": models,
           "account/rateLimits/read": options.limits?.value ?? {
@@ -963,11 +981,14 @@ describe("the Codex binary the plan route runs (t101)", () => {
   });
 
   it("runs Persi's own copy when the codex on PATH is an untested version", () => {
-    const brew = { executablePath: "/opt/brew/codex", source: "local", version: "0.178.0" };
+    const brew = { executablePath: "/opt/brew/codex", source: "local", version: "0.180.0" };
     const managed = { executablePath: "/persi/codex", version: "0.177.3" };
     expect(planCodexBinary(brew, managed)).toBe("/persi/codex");
     expect(planCodexBinary(brew, null)).toBe("/opt/brew/codex");
-    expect(planCodexBinary({ ...brew, version: "0.177.1" }, managed)).toBe("/opt/brew/codex");
-    expect(planCodexBinary(brew, { ...managed, version: "0.176.0" })).toBe("/opt/brew/codex");
+    expect(planCodexBinary(brew, { ...managed, version: "0.172.0" })).toBe("/opt/brew/codex");
+    // 0.179.0 passed the rerun tool-call and disk checks: used where it is.
+    expect(planCodexBinary({ ...brew, version: "0.179.0" }, managed)).toBe("/opt/brew/codex");
+    // Exact releases only: a patch nobody measured is not tested by its line.
+    expect(planCodexBinary({ ...brew, version: "0.177.1" }, managed)).toBe("/persi/codex");
   });
 });
