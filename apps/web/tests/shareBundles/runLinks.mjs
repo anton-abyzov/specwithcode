@@ -1,4 +1,4 @@
-import * as NodeZlib from "node:zlib";
+import { slotChecks, measurements } from "./linkMeasurements.mjs";
 // Node 22.20, installed workspace dependencies, Chrome with PDF support, openssl,
 // ffmpeg (libx264), zip and git. No account or external service. STUDIO_CHROME
 // selects a local browser. Optional first argument is the evidence directory.
@@ -52,9 +52,19 @@ const exec = (cmd, args, opts) =>
   });
 const scratch = process.argv[3];
 if (!scratch) {
-  const dir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "persi-links-"));
+  let child, dir, deadline, escalation;
+  const signals = ["SIGINT", "SIGTERM", "SIGHUP"];
+  function stop() {
+    process.exitCode = 1;
+    if (!child?.pid || escalation) return;
+    child.kill("SIGTERM");
+    escalation = setTimeout(() => child.kill("SIGKILL"), 5000);
+  }
+  for (const signal of signals) process.on(signal, stop);
   try {
-    const child = NodeChildProcess.spawnSync(
+    dir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "persi-links-"));
+    if (process.exitCode) throw new Error("Interrupted during setup");
+    child = NodeChildProcess.spawn(
       process.execPath,
       [
         "--experimental-strip-types",
@@ -75,9 +85,24 @@ if (!scratch) {
         },
       },
     );
-    process.exitCode = child.status ?? 1;
+    deadline = setTimeout(
+      () => {
+        console.error("Link checks exceeded 15 minutes.");
+        stop();
+      },
+      15 * 60 * 1000,
+    );
+    const status = await new Promise((resolve, reject) => {
+      child.once("error", reject);
+      child.once("close", resolve);
+    });
+    process.exitCode ||= status ?? 1;
   } finally {
-    await NodeFSP.rm(dir, { recursive: true, force: true });
+    clearTimeout(deadline);
+    clearTimeout(escalation);
+    child = undefined;
+    if (dir) await NodeFSP.rm(dir, { recursive: true, force: true, maxRetries: 3 });
+    for (const signal of signals) process.off(signal, stop);
   }
 } else {
   await NodeFSP.mkdir(report, { recursive: true });
@@ -744,12 +769,12 @@ async function scenarios(s) {
   await other.goto(s.view.url);
   await viewer(s, other, false);
   await isolation(s);
-  await slotChecks(s);
+  await slotChecks(s, { dep, issue, check, probe, note });
   await deleteRace(s);
   s.receiver = await ui(s, true);
   await receiveTests(s);
   await locks(s);
-  await measurements(s);
+  await measurements(s, { issue, newPage, tally, check, shot, report, note });
   await stops(s);
   await NodeFSP.writeFile(NodePath.join(report, "requests.json"), JSON.stringify(s.seen, null, 2));
   await note("Complete", true);
@@ -761,266 +786,12 @@ function target(m) {
 function issue(s, m, permission = "copy", channel = "public-link") {
   return s.run(s.sharing.grant({ ...target(m), permission, channel }));
 }
-// Hold real gate leases without moving data. The wrapper still traverses
-// the HTTP router, even with both pools full. No browser timing sets the order.
-async function slotChecks(s) {
-  const { gate, run, E } = s;
-  const Scope = await dep("effect/Scope"),
-    Exit = await dep("effect/Exit");
-  const first = await issue(s, s.small),
-    second = await issue(s, s.small);
-  const scopes = new Set(),
-    order = [],
-    pending = [];
-  // Observe rejections immediately, even if an earlier assertion fails.
-  // The original promise still throws when its admission is awaited.
-  function queue(...args) {
-    const job = hold(...args);
-    pending.push(job);
-    void job.catch(() => {});
-    return job;
-  }
-  async function hold({ grant }, visitor, size, label) {
-    const scope = Scope.makeUnsafe();
-    scopes.add(scope);
-    const lease = await run(
-      E.gen(function* () {
-        const ticket = yield* gate.register(grant.grantId);
-        return yield* gate.transfer(
-          ticket,
-          grant,
-          s.sharing.access,
-          () => visitor.toString(16).padStart(16, "0"),
-          "file",
-          size,
-          E.succeed(true),
-        );
-      }).pipe(Scope.provide(scope)),
-    );
-    NodeAssert.ok(lease, "expected admission");
-    if (label) order.push(label);
-    return async () => {
-      await run(Scope.close(scope, Exit.void));
-      scopes.delete(scope);
-    };
-  }
-  try {
-    await check(() => !gate.occupied && !gate.smallOccupied && !gate.waiting);
-    const releaseSmall = await hold(first, 0, MiB);
-    for (let i = 1; i < 128; i++) await hold(first, i % 4, MiB);
-    const smallPerGrant = gate.smallOccupied;
-    NodeAssert.equal(smallPerGrant, 128);
-    const overflow = queue(first, 4, MiB);
-    await check(() => gate.waiting === 1);
-    for (let i = 0; i < 128; i++) await hold(second, i % 4, MiB);
-    NodeAssert.equal(gate.smallOccupied, 256);
-    await releaseSmall();
-    await overflow;
-    NodeAssert.equal(gate.smallOccupied, 256);
-    const release = await hold(first, 5, 3 * MiB);
-    for (let i = 0; i < 7; i++) await hold(i < 4 ? first : second, i % 3, 3 * MiB);
-    NodeAssert.equal(gate.occupied, 8);
-    const wrapper = await probe(s, first.url);
-    NodeAssert.equal(wrapper.status, 200);
-    NodeAssert.equal(gate.waiting, 0);
-    // After release the first grant holds 4, the second 3. An idle
-    // visitor on the second grant outranks both earlier arrivals.
-    const active = queue(first, 0, 3 * MiB, "active");
-    await check(() => gate.waiting === 1);
-    const idle = queue(first, 6, 3 * MiB, "idle");
-    await check(() => gate.waiting === 2);
-    const other = queue(second, 7, 3 * MiB, "idle below half");
-    await check(() => gate.waiting === 3);
-    await release();
-    for (const admission of [other, idle, active]) {
-      const end = await admission;
-      await end();
-    }
-    NodeAssert.deepEqual(order, ["idle below half", "idle", "active"]);
-
-    NodeAssert.equal(gate.waiting, 0);
-    await note("Slot checks", {
-      smallPerGrant,
-      smallTotal: gate.smallOccupied,
-      wrapper: wrapper.status,
-      order,
-    });
-  } finally {
-    for (const { grant } of [first, second]) gate.invalidate(grant.grantId);
-    await Promise.allSettled(pending);
-    for (const scope of scopes) await run(Scope.close(scope, Exit.void));
-  }
-  NodeAssert.deepEqual([gate.occupied, gate.smallOccupied, gate.waiting], [0, 0, 0]);
-}
 async function tally(s, issued) {
   const [row] = await s.run(
     s.sql`SELECT coalesce(sum(opens),0) opens,coalesce(sum(files),0) files,coalesce(sum(zip_starts),0) zips, coalesce(sum(bytes_sent),0) bytes FROM share_access_rollup WHERE grant_id=${issued.grant.grantId}`,
   );
   return row;
 }
-// Exact wire size, valid 1x1 PNG. Put padding in an ancillary chunk before IDAT.
-function png(bytes) {
-  const chunk = (type, data) => {
-    const part = Buffer.alloc(data.length + 12);
-    part.writeUInt32BE(data.length);
-    part.write(type, 4);
-    data.copy(part, 8);
-    part.writeUInt32BE(NodeZlib.crc32(part.subarray(4, -4)), part.length - 4);
-    return part;
-  };
-  const header = Buffer.from(
-    "89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c489",
-    "hex",
-  );
-  const pixels = chunk("IDAT", NodeZlib.deflateSync(Buffer.from([0, 120, 93, 199, 255])));
-  const end = chunk("IEND", Buffer.alloc(0));
-  return Buffer.concat([
-    header,
-    chunk("paDd", Buffer.alloc(bytes - header.length - pixels.length - end.length - 12)),
-    pixels,
-    end,
-  ]);
-}
-async function makePage(s, count, size) {
-  const name = "gallery-" + count + "-" + size;
-  const dir = NodePath.join(s.project, name, "source");
-  await NodeFSP.mkdir(dir, { recursive: true });
-  const image = png(size);
-  let html =
-    "<style>body{font:20px system-ui}img{margin:4px;width:100px;height:80px}</style><p>Gallery</p>";
-  for (let i = 0; i < count; i++) {
-    await NodeFSP.writeFile(NodePath.join(dir, i + ".png"), image);
-    html += '<img data-src="' + i + '.png">';
-  }
-  await NodeFSP.writeFile(NodePath.join(dir, "index.html"), html);
-  const m = await s.freeze(name);
-  NodeAssert.equal(
-    m.entries.filter((e) => e.path.endsWith(".png") && e.size === size).length,
-    count,
-  );
-  return m;
-}
-async function gallery(s, m, count, mode) {
-  const issued = await issue(s, m),
-    page = await newPage(s);
-  await page.goto(issued.url, { waitUntil: "domcontentloaded" });
-  const frame = page.frameLocator("iframe");
-  await frame.locator("img").first().waitFor({ state: "attached" });
-  const content = page.frames().find((f) => f.url().endsWith("/f/index.html"));
-  const cdp = await page.context().newCDPSession(content);
-  const rate = 1250000;
-  const before = await tally(s, issued);
-  const stats = { rows: [], active: 0, concurrent: 0 };
-  s.stats = stats;
-  const first = s.seen.length;
-  let received = 0;
-  const urls = new Set();
-  cdp.on("Network.responseReceived", ({ requestId, response }) => {
-    if (response.url.endsWith(".png")) urls.add(requestId);
-  });
-  cdp.on("Network.dataReceived", ({ requestId, dataLength }) => {
-    if (urls.has(requestId)) received += dataLength;
-  });
-  await cdp.send("Network.enable");
-  await cdp.send("Network.emulateNetworkConditions", {
-    offline: false,
-    latency: 0,
-    downloadThroughput: rate,
-    uploadThroughput: rate,
-  });
-  // Diagnostic repeat with bounded buffering. Meter reads from the actual
-  // response stream, across the whole page, before handing data to HTTP/2.
-  let next = 0;
-  if (mode.startsWith("paced"))
-    s.pace = async (bytes) => {
-      next = Math.max(next, performance.now()) + (1000 * bytes) / rate;
-      await NodeTimersPromises.setTimeout(Math.max(0, next - performance.now()));
-    };
-  const begin = performance.now();
-  try {
-    stats.blockSecond = count === 1 && mode === "cancel";
-    await content.evaluate(() => {
-      for (const img of document.images) img.src = img.dataset.src;
-    });
-    if (mode === "cancel") {
-      await check(() => received >= 65536);
-      await page.goto("about:blank");
-    } else {
-      await frame
-        .locator("img")
-        .first()
-        .evaluate(
-          async (el) => {
-            const images = [...el.ownerDocument.images];
-            await Promise.allSettled(images.map((img) => img.decode()));
-          },
-          undefined,
-          { timeout: 120000 },
-        );
-      const loaded = await frame
-        .locator("img")
-        .evaluateAll((images) => images.filter((img) => img.naturalWidth).length);
-      const failed = s.seen.slice(first).filter((e) => e.status === 429);
-      NodeAssert.equal(loaded + failed.length, count);
-      await shot(page, "gallery-" + count + "-" + mode);
-    }
-  } finally {
-    await page.close();
-    s.pace = null;
-    await check(
-      () => stats.active === 0 && !s.gate.occupied && !s.gate.smallOccupied && !s.gate.waiting,
-    );
-    s.stats = null;
-  }
-  const rows = s.seen.slice(first).filter((e) => e.resource.endsWith(".png"));
-  const rejected = rows.filter((r) => r.status === 429);
-  NodeAssert.ok(rejected.every((r) => r.retry === "15"));
-  const totals = await tally(s, issued);
-  const data = {
-    count,
-    mode,
-    requested: rows.length,
-    slot429: rejected.length,
-    peakConcurrent: stats.concurrent,
-    writerBytes: stats.rows.reduce((n, r) => n + (r.sent ?? 0), 0),
-    browserBytes: received,
-    edgeBytes: rows.reduce((a, e) => a + e.bytes, 0),
-    recordedAssetBytes: totals.bytes - before.bytes,
-    ms: Math.round(performance.now() - begin),
-    waitTimeouts: stats.rows.filter((r) => !r.admitted && r.waitMs >= 14900).length,
-  };
-  NodeAssert.ok(stats.concurrent <= (count === 40 ? 64 : 3));
-  NodeAssert.equal(data.slot429, 0);
-  NodeAssert.equal(data.writerBytes, data.recordedAssetBytes);
-  if (count === 1) {
-    NodeAssert.ok(received > 0 && data.recordedAssetBytes < MiB);
-    NodeAssert.ok(
-      data.recordedAssetBytes >= received && data.recordedAssetBytes <= received + 65536,
-    );
-  }
-  if (mode !== "cancel") {
-    NodeAssert.equal(data.edgeBytes, data.recordedAssetBytes);
-    NodeAssert.equal(data.edgeBytes, received);
-    NodeAssert.ok(data.ms >= (0.95 * received * 1000) / rate, "browser throttle inactive");
-  }
-  await NodeFSP.writeFile(
-    NodePath.join(report, "gallery-" + count + "-" + mode + ".json"),
-    JSON.stringify({ data, requests: rows, admissions: stats.rows }, null, 2),
-  );
-  await note("Gallery " + count + " " + mode, data);
-}
-async function measurements(s) {
-  await note("Browser throttle");
-  await gallery(s, await makePage(s, 1, MiB), 1, "cancel");
-  for (const n of [6, 12, 24, 40]) {
-    const m = await makePage(s, n, n === 40 ? 128 * 1024 : 3 * MiB);
-    await gallery(s, m, n, "browser");
-    if (n === 12) for (let trial = 1; trial <= 3; trial++) await gallery(s, m, n, "paced-" + trial);
-    if (n === 24) await gallery(s, m, n, "paced-1");
-    if (n === 24 || n === 40) await gallery(s, m, n, "cancel");
-  }
-}
-
 async function viewer(s, page, copy) {
   const since = s.seen.length;
   const label = copy ? "private" : "public",
@@ -1201,6 +972,16 @@ async function dialog(s, issued, mode, message = "Bundle imported") {
   } finally {
     clearInterval(timer);
   }
+  if (mode === "busy" || mode === "locked") {
+    const field = dialog.locator('input[type="password"]');
+    NodeAssert.ok(
+      await field.evaluate(
+        (el, expected) => el.value === expected,
+        mode === "busy" ? issued.passcode : "",
+      ),
+      "unexpected passcode retention",
+    );
+  }
   await shot(page, mode + "-result");
   NodeAssert.ok(
     await dialog.getByText(message, { exact: true }).count(),
@@ -1300,18 +1081,17 @@ async function locks(s) {
       "POST",
       new URLSearchParams({ passcode: code }).toString(),
     );
-  const message = "This share is busy. Try again in a moment.";
+  const message = "This share is busy. Try again later.";
   s.readerIp = "192.0.2.21";
-  const both = Promise.withResolvers(),
-    release = Promise.withResolvers();
+  const release = Promise.withResolvers();
   let occupied = 0;
   s.compare = async () => {
-    if (++occupied === 2) both.resolve();
+    occupied++;
     await release.promise;
   };
   const jobs = [post("192.0.2.22", "wrong"), post("192.0.2.23", "wrong")];
   try {
-    await both.promise;
+    await check(() => occupied === 2, 15000);
     const browser = await newPage(s);
     try {
       await browser.goto(link.url);
