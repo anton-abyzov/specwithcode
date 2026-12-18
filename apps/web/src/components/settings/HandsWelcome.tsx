@@ -516,6 +516,7 @@ export function HandsSteps({
   const [asked, setAsked] = useState<readonly LiveAgentPermissionName[]>([]);
   const [pendingPane, setPendingPane] = useState<LiveAgentPermissionName | null>(null);
   const [error, setError] = useState("");
+  const [lostVoice, setLostVoice] = useState(false);
   const [activity, setActivity] = useState<"idle" | "working" | "recheck">("idle");
   const busy = activity !== "idle";
   // Model page.
@@ -556,6 +557,7 @@ export function HandsSteps({
   /** Opens a choice of the last page in its place: More options or the safety check. */
   function openView(next: View, opener: string) {
     if (next === "more") cancelRecheck();
+    setLostVoice(false);
     record({ page: "review", view: next }, opener);
     setView(next);
   }
@@ -654,6 +656,10 @@ export function HandsSteps({
   const readiness = setupReadiness({ report: lastReport, check: accessCheck, status, consent });
   const { access } = readiness;
   const hearAllowed = access.groups.find((g) => g.spec.id === "hear")?.granted ?? false;
+  // Restored voice access ends the hold, so a later loss is named only at the next Agree.
+  useEffect(() => {
+    if (hearAllowed) setLostVoice(false);
+  }, [hearAllowed]);
   const report = access.read ? lastReport : null;
   const missingVoice = (["microphone", "speech"] as const).filter(
     (name) => !voiceGrantMet(report?.permissions[name]),
@@ -674,8 +680,32 @@ export function HandsSteps({
       ? liveAgentErrorText(probe.error, tx)
       : undefined;
   // A queued read may finish on another page. Access and review have their own retry messages.
+  // Voice access lost at Agree belongs to the summary only, with the one action that restores it.
+  const lostVoiceName: "microphone" | "speech" | null =
+    lostVoice && page === "review" && !editing && report && !hearAllowed
+      ? report.permissions.microphone !== "granted"
+        ? "microphone"
+        : "speech"
+      : null;
+  const lostVoiceState = lostVoiceName ? report?.permissions[lostVoiceName] : undefined;
+  const lostVoiceText = !lostVoiceName
+    ? ""
+    : lostVoiceState === "restricted"
+      ? lostVoiceName === "microphone"
+        ? tx(
+            "Microphone access changed. This Mac’s administrator restricts it, so start with typing.",
+          )
+        : tx(
+            "Speech Recognition access changed. This Mac’s administrator restricts it, so start with typing.",
+          )
+      : lostVoiceName === "microphone"
+        ? tx("Microphone access changed. Allow Microphone in System Settings or start with typing.")
+        : tx(
+            "Speech Recognition access changed. Allow it in System Settings or start with typing.",
+          );
   const visibleError =
     error ||
+    lostVoiceText ||
     (typeof probe !== "string" &&
     (page === "sample" || page === "voice" || (page === "welcome" && showVoiceAccess))
       ? liveAgentErrorText(probe.error, tx)
@@ -746,6 +776,7 @@ export function HandsSteps({
     setCheckKey("");
     setReplaceKey(false);
     setView("summary");
+    setLostVoice(false);
     setChanging(false);
     setPendingPane(null);
     // A model list belongs to the key it was read with; every visit reads it again.
@@ -892,6 +923,7 @@ export function HandsSteps({
    */
   async function openAccess(orReview = false, back = false) {
     const opener = page === "voice" ? "allow-hear" : undefined;
+    setLostVoice(false);
     const current = await refresh();
     if (!active.current) return;
     if (!current) {
@@ -1377,10 +1409,19 @@ export function HandsSteps({
     await afterSave(next);
   }
   async function launch() {
+    setLostVoice(false);
     if (!setup || !status || !canStart(readiness)) return;
-    // A start reads macOS itself: a permission turned off since the last look stops here, named.
+    // Keep the choice on the button. Losing voice access must not turn an agreement
+    // to listen into a typing-only session without telling the person.
     const fresh = await refresh();
     if (!active.current || !fresh?.ready) return;
+    if (
+      hearAllowed &&
+      (fresh.permissions.microphone !== "granted" || !voiceGrantMet(fresh.permissions.speech))
+    ) {
+      setLostVoice(true);
+      return;
+    }
     const current = await bridge.getConfig();
     if (!active.current) return;
     if (!current.ok) return fail(current.error);
@@ -1410,12 +1451,7 @@ export function HandsSteps({
     }
     if (!active.current) return;
     // A new grant must never upgrade the typing button the person actually pressed.
-    const result = await bridge.start({
-      listen:
-        hearAllowed &&
-        fresh.permissions.microphone === "granted" &&
-        voiceGrantMet(fresh.permissions.speech),
-    });
+    const result = await bridge.start({ listen: hearAllowed });
     if (!active.current) return;
     if (result.ok) {
       // The launcher shows the first-call steps, once, now that a session runs.
@@ -2680,7 +2716,17 @@ export function HandsSteps({
           {visibleError && (
             <p role="alert" className="flex items-start gap-2 text-sm text-error-foreground">
               <AlertCircleIcon aria-hidden className="mt-0.5 size-4 shrink-0" />
-              {visibleError}
+              <span className="flex-1">{visibleError}</span>
+              {!error && lostVoiceName && lostVoiceState !== "restricted" && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={busy}
+                  onClick={() => void run(() => allow(lostVoiceName))}
+                >
+                  {lostVoiceState === "missing" ? tx("Allow") : tx("Open System Settings")}
+                </Button>
+              )}
             </p>
           )}
         </div>
@@ -2790,8 +2836,8 @@ export function HandsSteps({
             >
               {hearAllowed
                 ? consent
-                  ? tx("Start listening")
-                  : tx("Agree and start listening")
+                  ? tx("Listen once")
+                  : tx("Agree and listen once")
                 : consent
                   ? tx("Start with typing")
                   : tx("Agree and start with typing")}
@@ -2801,7 +2847,7 @@ export function HandsSteps({
           <p id={startHint} className="w-full text-right text-xs text-muted-foreground">
             {hearAllowed
               ? tx(
-                  "Say or type one request in the bar at the top of your screen. Then the mic turns off.",
+                  "The mic turns off after one request or 8 seconds without speech. Press your shortcut to speak again, or click the mic to keep listening.",
                 )
               : tx("The mic stays off. Type your request in the bar at the top of your screen.")}
           </p>
