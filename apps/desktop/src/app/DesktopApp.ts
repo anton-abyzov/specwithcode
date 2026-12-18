@@ -61,7 +61,7 @@ import { refreshMacIconAfterUpdate } from "../updates/macIconRefresh.ts";
 import { isDesktopOffscreenTest } from "../electron/DesktopOffscreen.ts";
 import { runElectronSelfInstall } from "../install/electronSelfInstall.ts";
 import type { SelfInstallOutcome } from "../install/macSelfInstall.ts";
-import { holdsInstanceLock, macInstanceLockTiming } from "./macInstanceLock.ts";
+import { macHandsOverAfterInstall, macInstanceLockTiming } from "./macInstanceLock.ts";
 import * as DesktopSnapShot from "../snapShot/DesktopSnapShot.ts";
 import * as QuickEntry from "../quickEntry/QuickEntryWindow.ts";
 import * as DesktopWslBackend from "../wsl/DesktopWslBackend.ts";
@@ -644,12 +644,14 @@ const startup = Effect.gen(function* () {
   // its install dialogs: with a Persi already open on this profile, that one
   // comes forward and this copy quits, so the Dock shows one Persi.
   if (
-    macInstanceLockTiming({
-      platform: environment.platform,
-      isPackaged: environment.isPackaged,
-      execPath: process.execPath,
-    }) === "after-install" &&
-    !holdsInstanceLock(Electron.app)
+    macHandsOverAfterInstall(
+      macInstanceLockTiming({
+        platform: environment.platform,
+        isPackaged: environment.isPackaged,
+        execPath: process.execPath,
+      }),
+      Electron.app,
+    )
   ) {
     yield* logStartupInfo("another Persi is open with this profile; handing over to it");
     yield* electronApp.exit(0);

@@ -31,7 +31,7 @@ import {
 import { clerkTokenFilePath, withOwnerOnlyTokenFile } from "./DesktopClerkTokenStorage.ts";
 import * as DesktopUserData from "./DesktopUserData.ts";
 import * as DesktopEnvironment from "./DesktopEnvironment.ts";
-import { holdsInstanceLock, macInstanceLockTiming } from "./macInstanceLock.ts";
+import { macInstanceLockTiming, macPrimaryBeforeReady } from "./macInstanceLock.ts";
 
 declare const __STUDIO_BUILD_CLERK_PUBLISHABLE_KEY__: string | undefined;
 
@@ -141,19 +141,23 @@ export const make = Effect.gen(function* () {
       }).pipe(Effect.orDie),
   );
   // After userData is set: Electron keys the lock on the profile folder.
-  const isPrimaryInstance =
-    bridge.isPrimaryInstance &&
-    (macInstanceLockTiming({
-      platform: environment.platform,
-      isPackaged: environment.isPackaged,
-      execPath: process.execPath,
-    }) !== "early" ||
-      holdsInstanceLock(Electron.app));
+  const macLock = macInstanceLockTiming({
+    platform: environment.platform,
+    isPackaged: environment.isPackaged,
+    execPath: process.execPath,
+  });
+  const isPrimaryInstance = bridge.isPrimaryInstance && macPrimaryBeforeReady(macLock, Electron.app);
+  if (!isPrimaryInstance && macLock === "early") {
+    // Leave now, before the runtime layers, startup I/O or ready can run
+    // beside the running Persi; it already got second-instance and comes forward.
+    Electron.app.exit(0);
+  }
   // Chromium opens its GPU caches at the first event-loop turn, before ready, so
   // this runs here, synchronously. Only the instance holding the profile lock
-  // may touch them; outside Electron (tests) there is no version to key on.
+  // may touch them (a disk-image copy takes it only after its install step);
+  // outside Electron (tests) there is no version to key on.
   const electronVersion: string | undefined = process.versions.electron;
-  if (isPrimaryInstance && electronVersion !== undefined) {
+  if (isPrimaryInstance && macLock !== "after-install" && electronVersion !== undefined) {
     yield* DesktopUserData.clearStaleGpuCaches({ userDataPath, electronVersion });
   }
 

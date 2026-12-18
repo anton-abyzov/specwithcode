@@ -44,6 +44,9 @@ const { createClerkBridgeMock, electronMock, macLock, storageAdapter, storageMoc
           macLock.requests.push("requestSingleInstanceLock");
           return macLock.granted;
         },
+        exit: (code: number) => {
+          macLock.requests.push(`exit:${code}`);
+        },
         on: (name: string, listener: Listener) => {
           listeners.set(name, [...(listeners.get(name) ?? []), listener]);
         },
@@ -142,7 +145,7 @@ describe("DesktopClerk", () => {
   beforeEach(() => {
     macLock.timing = "skip";
     macLock.granted = true;
-    macLock.requests.length = 0;
+    macLock.requests = [];
     createClerkBridgeMock.mockReset();
     storageMock.mockReset();
     electronMock.handlers.clear();
@@ -283,7 +286,7 @@ describe("DesktopClerk", () => {
 describe("DesktopClerk on an installed Mac app", () => {
   beforeEach(() => {
     macLock.granted = true;
-    macLock.requests.length = 0;
+    macLock.requests = [];
     createClerkBridgeMock.mockReset();
     storageMock.mockReset();
     electronMock.handlers.clear();
@@ -334,13 +337,15 @@ describe("DesktopClerk on an installed Mac app", () => {
       assert.isTrue(Exit.hasInterrupts(exit));
       assert.equal(quit.mock.calls.length, 1);
       assert.deepEqual(registeredEvents, []);
-      assert.deepEqual(macLock.requests, ["requestSingleInstanceLock"]);
+      // It exits at once, before any other startup work races the first Persi.
+      assert.deepEqual(macLock.requests, ["requestSingleInstanceLock", "exit:0"]);
     });
   });
 
   it.effect("the first Persi on macOS takes the lock after choosing its profile folder", () => {
     macLock.timing = "early";
     const events: string[] = [];
+    macLock.requests = events;
     const { quit, registeredEvents, run } = configureWith(events);
     return Effect.gen(function* () {
       const exit = yield* run;
@@ -350,8 +355,8 @@ describe("DesktopClerk on an installed Mac app", () => {
       assert.deepEqual(events, [
         "setPath:userData:/tmp/app-data/SpecWithCode",
         "createClerkBridge",
+        "requestSingleInstanceLock",
       ]);
-      assert.deepEqual(macLock.requests, ["requestSingleInstanceLock"]);
       assert.deepEqual(registeredEvents, ["open-url", "second-instance"]);
     });
   });

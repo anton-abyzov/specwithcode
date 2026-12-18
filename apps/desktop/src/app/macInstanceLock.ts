@@ -40,6 +40,27 @@ export interface InstanceLockApp {
 }
 
 /**
+ * Whether this process is the one Persi for its profile, as far as the Mac
+ * lock decides before the app is ready. A refused `early` lock means another
+ * Persi runs; the caller exits at once, before any startup work, so nothing
+ * here races the running one. `after-install` defers to the install step.
+ */
+export function macPrimaryBeforeReady(timing: MacInstanceLockTiming, app: InstanceLockApp): boolean {
+  return timing !== "early" || holdsInstanceLock(app);
+}
+
+/**
+ * After the install step: a disk-image or translocated copy that keeps
+ * running hands over when another Persi with this profile holds the lock.
+ */
+export function macHandsOverAfterInstall(
+  timing: MacInstanceLockTiming,
+  app: InstanceLockApp,
+): boolean {
+  return timing === "after-install" && !holdsInstanceLock(app);
+}
+
+/**
  * True when this process holds the lock, taking it if it is free. Asks only
  * once: a later Clerk SDK that also locks on macOS keeps working.
  */

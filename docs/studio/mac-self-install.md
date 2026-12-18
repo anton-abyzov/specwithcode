@@ -67,7 +67,9 @@ Finder or the Dock at the same path. `open -n` (the install and rename relaunch 
 another path, or a Dock tile whose bundle moved would otherwise start a second Persi with its own
 Dock icon. With the lock, the second launch quits and the running Persi comes forward. A
 disk-image copy takes the lock after the install dialogs above, so "Switch to it" and "Open it"
-still show. A second profile (another `HOME` or Persi home folder) still runs side by side.
+still show. The profile folder lives under the user's `HOME` (`~/Library/Application Support`), so
+a Persi started with another `HOME` still runs side by side; another Persi home folder under the
+same `HOME` shares the profile and hands over to the running Persi.
 
 Persi never edits the Dock's preferences to remove a tile. A tile left from an earlier copy, such as
 the disk-image copy in the recent-apps part of the Dock, stays until the user removes it. Safe
