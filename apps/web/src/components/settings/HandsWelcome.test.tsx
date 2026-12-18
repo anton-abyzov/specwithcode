@@ -531,9 +531,6 @@ it("offers the matching System Settings pane for lost voice access and keeps the
   expect(bridge.permissionAction).toHaveBeenCalledExactlyOnceWith("speech", "openPane");
   expect(text()).toContain("Speech Recognition access changed");
   expect(bridge.start).not.toHaveBeenCalled();
-  bridge.permissions.mockResolvedValue(
-    ok({ ...report, permissions: { ...report.permissions, microphone: "restricted" as const } }),
-  );
   await click("Agree and start with typing");
   expect(bridge.start).toHaveBeenCalledExactlyOnceWith({ listen: false });
 });

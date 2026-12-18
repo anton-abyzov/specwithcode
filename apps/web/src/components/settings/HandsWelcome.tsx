@@ -923,6 +923,7 @@ export function HandsSteps({
    */
   async function openAccess(orReview = false, back = false) {
     const opener = page === "voice" ? "allow-hear" : undefined;
+    setLostVoice(false);
     const current = await refresh();
     if (!active.current) return;
     if (!current) {
