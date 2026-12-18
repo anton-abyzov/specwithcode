@@ -36,6 +36,7 @@ const state = vi.hoisted(() => ({
   toasts: [] as string[],
   afterRequest: undefined as ((action: string) => void) | undefined,
   sessionLookupFails: false,
+  noDialogs: false,
 }));
 
 vi.mock("react", () => ({
@@ -143,7 +144,7 @@ vi.mock("../lib/composerDraftUploads", () => ({
   releaseComposerDraftUploads: () => state.localEffects.push("release-uploads"),
 }));
 vi.mock("../localApi", () => ({
-  readLocalApi: () => ({ dialogs: { confirm: state.confirm } }),
+  readLocalApi: () => (state.noDialogs ? null : { dialogs: { confirm: state.confirm } }),
 }));
 vi.mock("../threadRoutes", () => ({
   resolveThreadRouteRef: () => null,
@@ -232,9 +233,18 @@ beforeEach(() => {
   state.toasts = [];
   state.afterRequest = undefined;
   state.sessionLookupFails = false;
+  state.noDialogs = false;
 });
 
 describe("thread action permissions", () => {
+  it("cannot interrupt remote work if no confirmation dialog is available", async () => {
+    state.scopes.get(secondary)!.add(AuthOrchestrationOperateScope);
+    Object.assign(state.threads[0]!, { runtime: { status: "running" } });
+    state.noDialogs = true;
+    const result = await useThreadActions().settleThread(target);
+    expect(result._tag).toBe("Failure");
+    expect(state.requests).toEqual([]);
+  });
   it.each(operations)("$name requires the target environment's grant", async ({ run }) => {
     const result = await run(useThreadActions(), target);
     expect(result._tag).toBe("Failure");

@@ -815,18 +815,21 @@ export function useThreadActions() {
       const blocker = resolved ? describeThreadResolveBlocker(resolved.thread, Date.now()) : null;
       if (resolved && blocker !== null) {
         const localApi = readLocalApi();
-        if (localApi) {
-          const confirmation = await settlePromise(() =>
-            localApi.dialogs.confirm(threadStopAndResolveMessage(resolved!.thread, blocker), {
-              variant: "destructive",
-              confirmLabel: "Stop and resolve",
-            }),
+        if (!localApi) {
+          return AsyncResult.failure(
+            Cause.fail(new Error(`${blocker}. Wait for it to finish or stop it before resolving.`)),
           );
-          if (confirmation._tag === "Failure") return confirmation;
-          // Declining is a cancel, not a resolve: callers skip both the error
-          // toast and the navigation they do after a settled thread.
-          if (!confirmation.value) return AsyncResult.failure(Cause.interrupt());
         }
+        const confirmation = await settlePromise(() =>
+          localApi.dialogs.confirm(threadStopAndResolveMessage(resolved!.thread, blocker), {
+            variant: "destructive",
+            confirmLabel: "Stop and resolve",
+          }),
+        );
+        if (confirmation._tag === "Failure") return confirmation;
+        // Declining is a cancel, not a resolve: callers skip both the error
+        // toast and the navigation they do after a settled thread.
+        if (!confirmation.value) return AsyncResult.failure(Cause.interrupt());
         const stopped = await interruptThreadTurnMutation({
           environmentId: target.environmentId,
           input: { threadId: target.threadId },

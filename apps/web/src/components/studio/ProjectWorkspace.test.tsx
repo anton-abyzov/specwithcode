@@ -709,6 +709,7 @@ describe("project coordinator surface", () => {
       container.querySelector<HTMLButtonElement>('[aria-label="Resolve thread"]')!.click(),
     );
     expect(container.querySelector('[aria-label="Resolve thread"]')).not.toBeNull();
+    expect(container.querySelector(".sws-resolve-note")?.textContent).toContain("offline");
   });
   it("resolves through the native thread API without starting a provider", async () => {
     await render();

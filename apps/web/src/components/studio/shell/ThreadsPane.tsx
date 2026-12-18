@@ -108,6 +108,7 @@ import { useProjectThreadIncrementProgress } from "../../../studio/useThreadIncr
 import { useSidebarThreadPlans } from "../../sidebar/SidebarPlanProgress";
 import { ProjectPaneBar, type ProjectPaneBarProps } from "./ProjectPaneBar";
 import { Tip } from "./Tip";
+import type { ResolveNotice } from "../../../studio/projectThreadResolution";
 import { ThreadRowRequests } from "./ThreadRowRequests";
 import { ThreadUnpinButton, threadRowMenuHandlers } from "./threadRowMenu";
 import { UnplannedThreadChip, UnplannedThreadsFilter } from "./UnplannedThreads";
@@ -192,6 +193,7 @@ export function ThreadsPane({
    * on the machine that runs it, so this is not `canChangeThread`, which is about this machine.
    * Without it the row follows `canChangeThread`, then `canChange`.
    */
+  resolveNotice?: (thread: EnvironmentThreadShell) => ResolveNotice | undefined;
   resolveBlockedReason?: (thread: EnvironmentThreadShell) => string | null;
   machineLabels?: ReadonlyMap<string, string>;
   onToggleResolved: (thread: EnvironmentThreadShell) => void;
@@ -524,6 +526,7 @@ export function ThreadsPane({
   const unplannedCount = allThreads.filter(
     (thread) => isUnplanned(thread) && freshUnplanned.has(thread.id),
   ).length;
+  const [blockedClick, setBlockedClick] = useState<string | null>(null);
   const [unplannedOnly, setUnplannedOnly] = useState(false);
   // The filter lets go by itself once nothing is left to count (linked, cleared,
   // dismissed in another window or switched off), so a later unplanned thread
@@ -1167,9 +1170,18 @@ export function ThreadsPane({
                     const settled = thread.settledOverride === "settled";
                     const archived = thread.archivedAt !== null;
                     const action = archived || settled ? "Reopen" : "Resolve";
+                    const resolveKey = scopedThreadKey(
+                      scopeThreadRef(thread.environmentId, thread.id),
+                    );
                     const resolveBlockedText = props.resolveBlockedReason?.(thread) ?? null;
                     const resolveBlocked =
                       resolveBlockedText === null ? null : say(resolveBlockedText);
+                    const notice =
+                      resolveBlocked !== null
+                        ? blockedClick === resolveKey
+                          ? { pending: false, message: resolveBlocked }
+                          : undefined
+                        : props.resolveNotice?.(thread);
                     // The group heading already says "Working" or "Needs you"; a row
                     // names only a more specific state, such as "Answer needed".
                     const statusWord =
@@ -1396,9 +1408,14 @@ export function ThreadsPane({
                                     : !props.canChange
                               }
                               // Blocked says why on hover and on click: a disabled button does neither.
-                              aria-disabled={resolveBlocked !== null || undefined}
+                              aria-busy={notice?.pending || undefined}
+                              aria-disabled={
+                                resolveBlocked !== null || notice?.pending || undefined
+                              }
                               aria-label={action}
                               onClick={() => {
+                                if (notice?.pending) return;
+                                setBlockedClick(resolveBlocked === null ? null : resolveKey);
                                 if (resolveBlocked !== null) {
                                   toastManager.add({
                                     // One notice per thread, however often it is clicked.
@@ -1423,6 +1440,14 @@ export function ThreadsPane({
                             </button>
                           </Tip>
                         </article>
+                        {notice && (
+                          <p
+                            className="sws-resolve-note"
+                            role={notice.pending ? "status" : "alert"}
+                          >
+                            {notice.message}
+                          </p>
+                        )}
                         <ThreadRowRequests
                           attention={props.attention}
                           thread={thread}

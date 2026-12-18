@@ -60,6 +60,8 @@ curl -fsSL https://specwithcode.com/install.sh | bash
 
 ## What it does
 
+In a project's Threads pane, **Resolve** can close a failed thread even when a usage limit holds its queue. It uses no model or credits. **Reopen** leaves those messages paused. Resume the queue or send a message when you want them to run. Routine deliveries cannot release this hold.
+
 <table>
 <tr>
 <td colspan="2">
