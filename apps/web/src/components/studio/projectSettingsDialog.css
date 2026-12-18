@@ -71,6 +71,14 @@
   font-size: var(--text-2xl);
   line-height: 1.25;
 }
+.project-usage-insights :is(.project-usage-trend-plot, .project-usage-trend-axis) {
+  margin-left: 3rem;
+}
+.project-usage-insights .project-usage-trend-grid small {
+  top: 0;
+  translate: 0 -50%;
+  white-space: nowrap;
+}
 .project-usage-insights .project-table-scroll {
   overscroll-behavior-inline: contain;
 }

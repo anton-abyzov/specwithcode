@@ -65,6 +65,15 @@ export async function checkUsageDialog() {
   await until(() => report.querySelector("dl") && !refresh.disabled, "Report did not load");
   const transitionMs = Math.round(performance.now() - started);
   checkFrame();
+  const scale = report.querySelectorAll(".project-usage-trend-grid small:not(:empty)");
+  assert(scale.length > 0, "No daily scale");
+  for (const tick of scale) {
+    assert(
+      rect(tick).height <= parseFloat(getComputedStyle(tick).lineHeight) + 1,
+      "Split axis value",
+    );
+    assert(rect(tick).left >= rect(body).left, "Axis value outside the pane");
+  }
   const totals = report.querySelector("dl").innerText;
   refresh.click();
   await until(() => refresh.disabled, "Duplicate refresh possible");
