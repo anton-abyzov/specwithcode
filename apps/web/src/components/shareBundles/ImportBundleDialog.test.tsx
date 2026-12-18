@@ -94,15 +94,13 @@ it("rejects empty and throwing bridges and allows the same file to be picked aga
     })
     .mockReturnValue("/fixture/demo.zip");
   vi.stubGlobal("desktopBridge", { getPathForFile });
-  calls.importZip
-    .mockRejectedValueOnce(new Error("busy"))
-    .mockResolvedValueOnce({
-      _tag: "Success",
-      value: {
-        manifest: { id: "example", title: "Example" },
-        local: { origin: "received", signerFingerprint: "abcd" },
-      },
-    });
+  calls.importZip.mockRejectedValueOnce(new Error("busy")).mockResolvedValueOnce({
+    _tag: "Success",
+    value: {
+      manifest: { id: "example", title: "Example" },
+      local: { origin: "received", signerFingerprint: "abcd" },
+    },
+  });
   await render(dialog());
   const input = host.querySelector("input")!;
   const file = new File(["zip"], "demo.zip");
