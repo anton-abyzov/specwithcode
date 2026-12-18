@@ -336,6 +336,7 @@ it.effect(
       };
       const before = yield* service.preview(request);
       expect(before.generated).toMatchObject([{ path: "page-2.html", scan: "checked" }]);
+      expect(before.skippedGenerated).toEqual([]);
       expect(before.scan.checked).toBe(3);
       yield* fs.writeFileString(target, "ghp_" + "a1".repeat(18));
       const seen = yield* service.preview(request);
@@ -368,4 +369,38 @@ it.effect(
       yield* fs.symlink(target + ".other", target);
       expect((yield* service.preview(request).pipe(Effect.flip)).code).toBe("not_found");
     }).pipe(Effect.provide(config)),
+);
+it.effect("abandons staged originals when a generated PNG exceeds the blob quota", () =>
+  Effect.gen(function* () {
+    const { service, fs, path, state, project, file, opened } = yield* fixture;
+    yield* fs.remove(file);
+    const name = "board.excalidraw";
+    yield* fs.writeFileString(path.join(project, name), "{}");
+    const png = Buffer.alloc(1024 * 1024);
+    png.write("89504e470d0a1a0a", "hex");
+    const request = {
+      ...input,
+      whiteboards: [
+        {
+          path: name,
+          pngBase64: png.toString("base64"),
+          svgBase64: Buffer.from("<svg/>").toString("base64"),
+        },
+      ],
+    };
+    const preview = yield* service.preview(request);
+    expect(preview.generated?.[0]).toMatchObject({ path: name + ".png", size: png.length });
+    expect(
+      (yield* service.freeze({ ...request, digest: preview.digest }).pipe(Effect.flip)).code,
+    ).toBe("quota");
+    expect(opened).toEqual([name, name]);
+    const blobs = path.join(state.shareBundlesDir, "blobs");
+    const shards = yield* fs.readDirectory(blobs);
+    expect(shards).toHaveLength(1);
+    for (const shard of shards) {
+      expect(shard).toMatch(/^[0-9a-f]{2}$/);
+      expect(yield* fs.readDirectory(path.join(blobs, shard))).toEqual([]);
+    }
+    expect(yield* fs.readDirectory(path.join(state.shareBundlesDir, "bundles"))).toEqual([]);
+  }).pipe(Effect.provide(config)),
 );

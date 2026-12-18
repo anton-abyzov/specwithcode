@@ -9,6 +9,7 @@ import {
 } from "@specweave-studio/contracts";
 import { expect, it, beforeEach, afterEach } from "vite-plus/test";
 import { generator } from "./kinds.ts";
+import { HostProcessPlatform } from "@specweave-studio/shared/hostProcess";
 import type { SelectionOptions } from "./Selection.ts";
 
 let root: string;
@@ -222,4 +223,26 @@ it("keeps originals without views for damaged and oversized office documents", a
   expect(result.preview.noView?.toSorted()).toEqual(names);
   expect(result.entries.filter((e) => e.role === "original")).toHaveLength(4);
   expect(result.entries.some((e) => e.role === "view")).toBe(false);
+});
+it("drops a drawing when the selected board has a reserved name", async (ctx) => {
+  if (HostProcessPlatform.defaultValue() === "win32")
+    return ctx.skip("Windows cannot create device filenames.");
+  const path = "CON.excalidraw";
+  await NodeFSP.writeFile(NodePath.join(root, path), "{}");
+  const result = await preview({ whiteboards: [{ ...board, path }] });
+  expect(result.preview.excluded).toMatchObject([{ path, reason: "unsafe-name" }]);
+  expect(result.entries).toEqual([]);
+});
+it("keeps valid long originals when generated suffixes would exceed the segment limit", async () => {
+  const path = "b".repeat(242) + ".excalidraw";
+  const form = "f".repeat(242) + ".form.json";
+  await NodeFSP.writeFile(NodePath.join(root, path), "{}");
+  await NodeFSP.writeFile(
+    NodePath.join(root, form),
+    JSON.stringify({ title: "Q", v: 1, kind: "form", items: [] }),
+  );
+  const result = await preview({ whiteboards: [{ ...board, path }] });
+  expect(result.preview.noImage).toEqual([path]);
+  expect(result.preview.noView).toEqual([form]);
+  expect(result.entries.map((e) => e.path).sort()).toEqual([path, form, "index.html"]);
 });

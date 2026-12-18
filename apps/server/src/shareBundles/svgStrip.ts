@@ -25,8 +25,7 @@ function render(node: XmlElement): string {
   for (const [key, raw] of Object.entries(node.attrs)) {
     let value = raw;
     if (key === "href" || key === "xlink:href") {
-      if (node.name === "image" && value.startsWith("data:"))
-        value = value.replace(/[ \r\n\t]/g, "");
+      if (node.name === "image" && /^data:/i.test(value)) value = value.replace(/[ \r\n\t]/g, "");
       if (!fragment.test(value) && !(node.name === "image" && image.test(value))) continue;
     } else {
       if (!attributes.has(key)) continue;
@@ -70,6 +69,7 @@ function drawingDocument(source: string) {
     /<!--([\s\S]*?)-->|<\?[^?]*\?>|<!\[CDATA\[([\s\S]*?)\]\]>|<(?:"[^"<]*"|'[^'<]*'|[^<>"'])+>|[^<]+/gy;
   const parts = ["<" + container + ">"];
   let position = 0;
+  let depth = 0;
   while (position < source.length) {
     const match = token.exec(source);
     if (!match) throw new Error("Malformed SVG.");
@@ -85,8 +85,11 @@ function drawingDocument(source: string) {
     }
     if (cdata !== undefined)
       parts.push("<" + textNode + ">", escapeHtml(cdata), "</" + textNode + ">");
-    else if (raw.startsWith("<")) parts.push(raw);
-    else if (!raw.trim() && (parts.length === 1 || position === source.length)) continue;
+    else if (raw.startsWith("<")) {
+      if (raw.startsWith("</")) depth--;
+      else if (!raw.endsWith("/>")) depth++;
+      parts.push(raw);
+    } else if (!raw.trim() && depth === 0) continue;
     else parts.push("<" + textNode + ">", raw, "</" + textNode + ">");
   }
   parts.push("</" + container + ">");

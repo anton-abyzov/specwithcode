@@ -208,7 +208,7 @@ export function generator(
     let name: string;
     do {
       name = "page-" + ++pageNumber + ".html";
-    } while (occupied(name));
+    } while (owners.has(shareBundlePathKey(name)));
     digest.update(JSON.stringify([info.threadId, info.attachmentId, name]));
     await generate(name, "view", bytes, true);
     if (scans.has(name)) pages.push(info);
@@ -262,7 +262,7 @@ export function generator(
               /* Keep the original. */
             }
           }
-          if (html === undefined) noView.push(path);
+          if (html === undefined || !shareBundlePath(path + ".html").ok) noView.push(path);
           else await generate(path + ".html", "view", html);
         }
         return blob;
@@ -387,19 +387,23 @@ export function generator(
     const selected = new Set(plan.files.map((f) => f.path));
     const included = new Set(base.files.map((f) => f.path));
     const boards = drawings(input, included, (path) => {
-      if (shareEntryTypeOf(path) !== "whiteboard" || !shareBundlePath(path).ok) return false;
+      if (shareEntryTypeOf(path) !== "whiteboard") return false;
       if (selected.has(path)) return true;
       const source = plan.base ? plan.base + "/" + path : path;
+      if (plan.excluded.has(source)) return true;
+      if (!shareBundlePath(path).ok) return false;
       return (
-        plan.excluded.has(".") ||
-        plan.excluded.has(source) ||
-        [...plan.excluded.keys()].some((p) => source.startsWith(p + "/"))
+        plan.excluded.has(".") || [...plan.excluded.keys()].some((p) => source.startsWith(p + "/"))
       );
     });
     for (const file of base.files) {
       if (file.type !== "whiteboard") continue;
       const board = boards.get(file.path);
-      if (!board) {
+      if (
+        !board ||
+        !shareBundlePath(file.path + ".png").ok ||
+        !shareBundlePath(file.path + ".svg").ok
+      ) {
         noImage.push(file.path);
         continue;
       }

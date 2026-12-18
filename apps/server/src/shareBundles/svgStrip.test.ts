@@ -57,3 +57,7 @@ it("preserves interleaved words and safe drawing attributes", () => {
   ])
     expect(svg).toContain(part);
 });
+it("accepts trailing comments and whitespace in mixed-case embedded raster URLs", () => {
+  const result = svgStrip('<svg><image href="DATA:image/png;base64,YQ\n=="/></svg>\n<!-- end -->');
+  expect(result).toContain('href="DATA:image/png;base64,YQ=="');
+});
