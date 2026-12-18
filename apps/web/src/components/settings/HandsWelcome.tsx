@@ -1923,6 +1923,19 @@ export function HandsSteps({
     page === (MODEL_REASONS.includes(why) ? "model" : "review") &&
     !editing &&
     !showPlanOptions;
+  const resumeReason = whyShown && why && config && (
+    <span
+      role="status"
+      data-resume-reason={why}
+      className="text-sm font-medium text-warning-foreground"
+    >
+      {tx("One step before {name} opens.", { name: LIVE_AGENT_NAME })}{" "}
+      {statusReasonText(why, config.decider, tx)}
+    </span>
+  );
+  // While the check is missing its key, explain the choice in place of the launch instructions.
+  // The shortcut and stop instructions return as soon as the person can agree and start.
+  const explainKey = whyShown && why === "no_decision_key";
   // The Voice row uses the same Hear reading as the Start button.
   const summary = config
     ? setupSummary(
@@ -2559,8 +2572,9 @@ export function HandsSteps({
           <DialogDescription
             className={cn("text-base text-muted-foreground", !leftAligned && "max-w-md")}
           >
-            {copy[page]}
+            {explainKey ? resumeReason : copy[page]}
           </DialogDescription>
+          {!explainKey && resumeReason}
           {page === "welcome" &&
             showVoiceAccess &&
             (report ? (
@@ -2642,16 +2656,6 @@ export function HandsSteps({
                 />
               )}
             </>
-          )}
-          {whyShown && why && config && (
-            <p
-              role="status"
-              data-resume-reason={why}
-              className="text-sm font-medium text-warning-foreground"
-            >
-              {tx("One step before {name} opens.", { name: LIVE_AGENT_NAME })}{" "}
-              {statusReasonText(why, config.decider, tx)}
-            </p>
           )}
           {page === "model" && modelPage}
           {page === "review" && reviewPage}
