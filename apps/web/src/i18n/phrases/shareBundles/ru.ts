@@ -1,4 +1,5 @@
 export const shareBundlesRu = {
+  "Could not download the zip.": "Не удалось скачать ZIP.",
   Sharing: "Обмен файлами",
   Mine: "Мои",
   Received: "Полученные",

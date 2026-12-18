@@ -102,93 +102,95 @@ export function AddToProjectDialog({
         <DialogHeader>
           <DialogTitle>{done ? tx("Added to project") : tx("Add to project")}</DialogTitle>
         </DialogHeader>
-        <DialogPanel className="space-y-4 text-sm">
-          <p className="break-words font-medium">
-            <bdi>{detail.manifest.title}</bdi>
-          </p>
-          {done ? (
-            <p className="break-words">
-              <bdi>{project?.title}</bdi> / <bdi>{folder}</bdi>
+        <DialogPanel>
+          <div className="space-y-4">
+            <p className="break-words font-medium">
+              <bdi>{detail.manifest.title}</bdi>
             </p>
-          ) : (
-            <>
-              {detail.local.origin === "received" && (
-                <p>
-                  {tx(
-                    "These files come from another person. They will become ordinary project files.",
-                  )}
-                </p>
-              )}
-              <label className="block">
-                {tx("Project")}
-                <select
-                  className="mt-1 block w-full rounded-md border bg-background p-2"
-                  disabled={busy || !!review}
-                  value={projectId}
-                  onChange={(e) => {
-                    setProjectId(e.target.value);
-                    reset();
-                  }}
-                >
-                  <option value="">{tx("Choose a project")}</option>
-                  {projects.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {projectDisplayTitle(p, p.title)}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="block">
-                {tx("New folder name")}
-                <Input
-                  value={folder}
-                  disabled={busy || !!review}
-                  onChange={(e) => {
-                    setFolder(e.target.value);
-                    reset();
-                  }}
-                />
-              </label>
-              {review && review.risks.length > 0 && (
-                <>
+            {done ? (
+              <p className="break-words">
+                <bdi>{project?.title}</bdi> / <bdi>{folder}</bdi>
+              </p>
+            ) : (
+              <>
+                {detail.local.origin === "received" && (
                   <p>
                     {tx(
-                      "These files can run code or configure tools. Select each settings file you want to copy.",
+                      "These files come from another person. They will become ordinary project files.",
                     )}
                   </p>
-                  <ul className="divide-y">
-                    {review.risks.map((r) => (
-                      <li className="py-2 [overflow-wrap:anywhere]" key={r.path}>
-                        {r.kind === "settings" ? (
-                          <label className="flex items-center gap-2">
-                            <Checkbox
-                              disabled={busy}
-                              checked={settings.includes(r.path)}
-                              onCheckedChange={(checked) =>
-                                setSettings((old) =>
-                                  checked ? [...old, r.path] : old.filter((p) => p !== r.path),
-                                )
-                              }
-                            />
-                            <bdi>{r.path}</bdi>
-                          </label>
-                        ) : (
-                          <bdi>{r.path}</bdi>
-                        )}
-                      </li>
+                )}
+                <label className="block">
+                  {tx("Project")}
+                  <select
+                    className="mt-1 block w-full rounded-md border bg-background p-2"
+                    disabled={busy || !!review}
+                    value={projectId}
+                    onChange={(e) => {
+                      setProjectId(e.target.value);
+                      reset();
+                    }}
+                  >
+                    <option value="">{tx("Choose a project")}</option>
+                    {projects.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {projectDisplayTitle(p, p.title)}
+                      </option>
                     ))}
-                  </ul>
-                </>
-              )}
-            </>
-          )}
-          {failed && (
-            <p role="alert">
-              {done
-                ? tx("Could not open a draft.")
-                : tx("Check the project and choose a new folder that does not exist.")}
-            </p>
-          )}
+                  </select>
+                </label>
+                <label className="block">
+                  {tx("New folder name")}
+                  <Input
+                    value={folder}
+                    disabled={busy || !!review}
+                    onChange={(e) => {
+                      setFolder(e.target.value);
+                      reset();
+                    }}
+                  />
+                </label>
+                {review && review.risks.length > 0 && (
+                  <>
+                    <p>
+                      {tx(
+                        "These files can run code or configure tools. Select each settings file you want to copy.",
+                      )}
+                    </p>
+                    <ul className="divide-y">
+                      {review.risks.map((r) => (
+                        <li className="py-2 [overflow-wrap:anywhere]" key={r.path}>
+                          {r.kind === "settings" ? (
+                            <label className="flex items-center gap-2">
+                              <Checkbox
+                                disabled={busy}
+                                checked={settings.includes(r.path)}
+                                onCheckedChange={(checked) =>
+                                  setSettings((old) =>
+                                    checked ? [...old, r.path] : old.filter((p) => p !== r.path),
+                                  )
+                                }
+                              />
+                              <bdi>{r.path}</bdi>
+                            </label>
+                          ) : (
+                            <bdi>{r.path}</bdi>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  </>
+                )}
+              </>
+            )}
+            {failed && (
+              <p role="alert">
+                {done
+                  ? tx("Could not open a draft.")
+                  : tx("Check the project and choose a new folder that does not exist.")}
+              </p>
+            )}
+          </div>
         </DialogPanel>
         <DialogFooter className="flex-wrap">
           <Button disabled={busy} variant="outline" onClick={onClose}>

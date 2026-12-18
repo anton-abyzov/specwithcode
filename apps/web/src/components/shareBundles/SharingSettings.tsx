@@ -13,6 +13,7 @@ import { useProjects } from "../../state/entities";
 import { useEnvironmentQuery } from "../../state/query";
 import { useEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { formatLibrarySize } from "../../studio/projectPaneModel";
 import { shareBundles } from "../../studio/shareBundles";
 import { useSettingsScope } from "../settings/SettingsScopeContext";
 import {
@@ -71,7 +72,22 @@ export function BundleList({ environmentId }: { environmentId: EnvironmentId }) 
       setPending(false);
     }
   }
-  const size = new Intl.NumberFormat(locale, { style: "unit", unit: "byte", unitDisplay: "short" });
+  const units: Record<string, string> = {
+    bytes: "byte",
+    KB: "kilobyte",
+    MB: "megabyte",
+    GB: "gigabyte",
+    TB: "terabyte",
+  };
+  function size(bytes: number) {
+    const [amount, unit] = formatLibrarySize(bytes).split(" ");
+    return new Intl.NumberFormat(locale, {
+      style: "unit",
+      unit: units[unit!]!,
+      unitDisplay: unit === "bytes" ? "long" : "short",
+      maximumFractionDigits: 1,
+    }).format(Number(amount));
+  }
   const date = new Intl.DateTimeFormat(locale, { dateStyle: "medium" });
   const rows = query.data?.bundles ?? [];
   if (!read) return <p>{tx("File access is required.")}</p>;
@@ -122,7 +138,7 @@ export function BundleList({ environmentId }: { environmentId: EnvironmentId }) 
                       <div className="min-w-32 flex-1 text-sm [overflow-wrap:anywhere]">
                         <bdi className="font-medium">{label(row)}</bdi>
                         <p className="text-muted-foreground">
-                          {size.format(row.totalBytes)}
+                          {size(row.totalBytes)}
                           {"createdAt" in row && " · " + date.format(new Date(row.createdAt))}
                           {"projectId" in row && row.projectId && (
                             <>

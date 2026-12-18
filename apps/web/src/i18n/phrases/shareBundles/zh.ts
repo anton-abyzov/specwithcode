@@ -1,4 +1,5 @@
 export const shareBundlesZh = {
+  "Could not download the zip.": "无法下载 ZIP。",
   Sharing: "共享",
   Mine: "我的",
   Received: "已接收",

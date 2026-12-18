@@ -59,24 +59,32 @@ function Viewing({ environmentId, id, base }: Props & { base: string }) {
   const detail = query.data;
   const open = useAtomCommand(shareBundles.open, { reportFailure: false });
   const [add, setAdd] = useState(false);
-  const [scripts, setScripts] = useState(false);
-  const [retry, setRetry] = useState(0);
+  const [attempt, setAttempt] = useState({ scripts: false });
+  const { scripts } = attempt;
+  const [downloading, setDownloading] = useState(false);
+  const [downloadFailed, setDownloadFailed] = useState(false);
   const [url, setUrl] = useState("");
   const [failed, setFailed] = useState(false);
   const origin = detail?.local.origin;
   useEffect(() => {
     if (!origin) return;
     let stale = false;
-    setFailed(false);
-    setUrl("");
+
     async function load() {
       try {
-        const view = unwrap(await open({ environmentId, input: { id, runScripts: scripts } }));
+        const view = unwrap(
+          await open({ environmentId, input: { id, runScripts: attempt.scripts } }),
+        );
+        if (
+          !view.relativeUrl.startsWith("/api/share-bundles/view/" + id + ".") ||
+          !view.relativeUrl.endsWith("/")
+        )
+          throw new Error();
         const src = resolveAssetUrl(base, view.relativeUrl);
         if (
           !src ||
           new URL(src).origin !== new URL(base).origin ||
-          view.scripts !== (origin === "own" || scripts)
+          view.scripts !== (origin === "own" || attempt.scripts)
         )
           throw new Error();
         if (!stale) setUrl(src);
@@ -88,7 +96,30 @@ function Viewing({ environmentId, id, base }: Props & { base: string }) {
     return () => {
       stale = true;
     };
-  }, [base, environmentId, id, open, origin, scripts, retry]);
+  }, [base, environmentId, id, open, origin, attempt]);
+  async function download() {
+    if (!url || downloading) return;
+    setDownloadFailed(false);
+    const zip = url + "zip";
+    if (window.desktopBridge || location.protocol === "studio:") {
+      setDownloading(true);
+      try {
+        const result = await window.desktopBridge?.downloadShareZip?.(zip);
+        setDownloadFailed(result !== "completed" && result !== "cancelled");
+      } catch {
+        setDownloadFailed(true);
+      } finally {
+        setDownloading(false);
+      }
+    } else {
+      const link = document.createElement("a");
+      link.href = zip;
+      link.download = detail?.manifest.title + ".zip";
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      link.click();
+    }
+  }
   if (query.isFailure || failed)
     return (
       <div>
@@ -97,7 +128,9 @@ function Viewing({ environmentId, id, base }: Props & { base: string }) {
           variant="outline"
           onClick={() => {
             query.refresh();
-            setRetry((r) => r + 1);
+            setFailed(false);
+            setUrl("");
+            setAttempt({ scripts: false });
           }}
         >
           {tx("Retry")}
@@ -112,14 +145,28 @@ function Viewing({ environmentId, id, base }: Props & { base: string }) {
           <bdi>{detail.manifest.title}</bdi>
         </h1>
         {origin === "received" && !scripts && (
-          <Button variant="outline" disabled={!url} onClick={() => setScripts(true)}>
+          <Button
+            variant="outline"
+            disabled={!url}
+            onClick={() => {
+              setUrl("");
+              setAttempt({ scripts: true });
+            }}
+          >
             {tx("Run scripts")}
           </Button>
         )}
+        <Button variant="outline" disabled={!url || downloading} onClick={() => void download()}>
+          {tx("Download zip")}
+        </Button>
         {write && <Button onClick={() => setAdd(true)}>{tx("Add to project")}</Button>}
       </div>
+      {downloadFailed && <p role="alert">{tx("Could not download the zip.")}</p>}
       <SenderNotice detail={detail} />
       {url ? (
+        // The script-free wrapper and its entries enforce separate response CSPs.
+        // A sandbox on this outer frame also disables Chromium’s PDF viewer.
+        // oxlint-disable-next-line react/iframe-missing-sandbox
         <iframe
           className="min-h-72 w-full flex-1 rounded-lg border bg-white"
           title={detail.manifest.title}

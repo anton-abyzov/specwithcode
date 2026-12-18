@@ -1,4 +1,5 @@
 export const shareBundlesFr = {
+  "Could not download the zip.": "Impossible de télécharger le zip.",
   Sharing: "Partage",
   Mine: "Mes lots",
   Received: "Reçus",

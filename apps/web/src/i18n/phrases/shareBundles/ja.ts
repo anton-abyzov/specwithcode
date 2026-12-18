@@ -1,4 +1,5 @@
 export const shareBundlesJa = {
+  "Could not download the zip.": "ZIPをダウンロードできませんでした。",
   Sharing: "共有",
   Mine: "自分のバンドル",
   Received: "受信済み",

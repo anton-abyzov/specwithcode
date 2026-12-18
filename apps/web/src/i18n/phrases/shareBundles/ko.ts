@@ -1,4 +1,5 @@
 export const shareBundlesKo = {
+  "Could not download the zip.": "ZIP을 다운로드할 수 없습니다.",
   Sharing: "공유",
   Mine: "내 번들",
   Received: "받은 번들",
