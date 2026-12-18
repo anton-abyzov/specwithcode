@@ -162,8 +162,12 @@ it("sends one hour when selected and only explicit Close discards the receipt", 
 it.each(["off", "offline"])(
   "blocks submission and a late prepared bundle when %s",
   async (mode) => {
-    const pending = Promise.withResolvers<Awaited<ReturnType<typeof prepare>>>();
-    prepare.mockReturnValueOnce(pending.promise);
+    let finish!: (value: Awaited<ReturnType<typeof prepare>>) => void;
+    prepare.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
     const view = () => render(<LinkActions {...props} />);
     await view();
     await click("Private link");
@@ -173,7 +177,7 @@ it.each(["off", "offline"])(
     else state.phase = "disconnected";
     await view();
     await act(async () =>
-      pending.resolve({ bundleId: ShareBundleId.make("a".repeat(32)), rootHash: "hash" }),
+      finish({ bundleId: ShareBundleId.make("a".repeat(32)), rootHash: "hash" }),
     );
     await click("Create link");
     expect(prepare).toHaveBeenCalledOnce();
