@@ -97,7 +97,9 @@ import SWCWire
       thread, environmentId: "env", projectTitle: nil, machineLabel: "M5", machineOnline: true
     )
     #expect(!row.needsAttention)
-    #expect(row.activity == .working)
+    #expect(!row.waitsOnUser)
+    #expect(row.activity == .idle)
+    #expect(row.waitReason == "Waiting for subagents")
     #expect(row.preview == "Waiting for subagents")
 
     // Increment 1925 PR #1782 multi-sentence no-user-action report keeps background CI wait.
@@ -109,7 +111,9 @@ import SWCWire
       thread, environmentId: "env", projectTitle: nil, machineLabel: "M5", machineOnline: true
     )
     #expect(!prRow.needsAttention)
-    #expect(prRow.activity == .working)
+    #expect(!prRow.waitsOnUser)
+    #expect(prRow.activity == .idle)
+    #expect(prRow.waitReason == "Waiting for background work")
     #expect(prRow.preview == "Waiting for background work")
 
     // Genuine blockers (including take-backs and flattened multi-item asks) still require attention.
