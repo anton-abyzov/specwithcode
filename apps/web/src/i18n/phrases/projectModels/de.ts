@@ -24,8 +24,6 @@ export const projectModelsDe: PhraseCatalog = {
   "Make global the same on all machines": "Global auf allen Rechnern angleichen",
   "Not connected, so not shown or changed here: {machines}.":
     "Nicht verbunden, daher hier weder angezeigt noch geändert: {machines}.",
-  "Not the same on every machine: Tracks on {tracks}; One model on {model}.":
-    "Nicht auf jedem Rechner gleich: Spuren auf {tracks}; Ein Modell auf {model}.",
   "Not the same on every machine: this project's own on {owners}; following global on {followers}.":
     "Nicht auf jedem Rechner gleich: eigener Wert dieses Projekts auf {owners}; folgt global auf {followers}.",
   "Not the same on every machine: {owners} hold different values.":
@@ -45,8 +43,6 @@ export const projectModelsDe: PhraseCatalog = {
     "Dieses Projekt unterscheidet sich je nach Rechner: an auf {onNames}, aus auf {offNames}. Umschalten schaltet es auf allen Rechnern an.",
   "This project follows Settings > Models. Changes there apply here.":
     "Dieses Projekt folgt Einstellungen > Modelle. Änderungen dort gelten auch hier.",
-  "Threads the coordinator starts, including the ones a routine needs, start on the top model of their track and move down the list when it runs out.":
-    "Threads, die der Koordinator startet, auch die für eine Routine, beginnen mit dem obersten Modell ihrer Spur und gehen in der Liste nach unten, wenn es ausgeschöpft ist.",
   "Use this on all {count} machines": "Auf allen {count} Rechnern verwenden",
   "Use this on the machine": "Auf dem Rechner verwenden",
   "Using your global setup": "Globale Einrichtung wird verwendet",
@@ -55,4 +51,57 @@ export const projectModelsDe: PhraseCatalog = {
     "{parts}: eigener Wert dieses Projekts. Alles andere folgt Einstellungen > Modelle.",
   "Still following Settings > Models. A part becomes this project's own when you change it.":
     "Folgt weiterhin Einstellungen > Modelle. Ein Teil gehört erst diesem Projekt, wenn du ihn änderst.",
+  "Applies on machines using One model ({machines}). Machines on Tracks ({tracks}) use the Daily and Complex tracks below.":
+    "Gilt für Rechner mit Ein Modell ({machines}). Rechner mit Spuren ({tracks}) nutzen unten Spur Täglich und Spur Komplex.",
+  "Applies to new threads without a named model and unpinned routines once a machine reconnects. The coordinator's model, explicit model picks, and pinned routines do not change.":
+    "Gilt für neue Threads ohne genanntes Modell und nicht angeheftete Routinen, sobald ein Rechner wieder verbunden ist. Das Modell des Koordinators, explizite Modellwahlen und angeheftete Routinen ändern sich nicht.",
+  "Applies to new topics without a named model and unpinned routines once a machine reconnects. Persi's model, explicit model picks, and pinned routines do not change.":
+    "Gilt für neue Themen ohne genanntes Modell und nicht angeheftete Routinen, sobald ein Rechner wieder verbunden ist. Persis Modell, explizite Modellwahlen und angeheftete Routinen ändern sich nicht.",
+  "Choosing Tracks or One model applies it to all connected machines.":
+    "Die Wahl von Spuren oder Ein Modell gilt für alle verbundenen Rechner.",
+  "Connected machines use different defaults for new threads without a named model. Pick a mode to apply it to connected machines. Explicit model picks and pinned routines do not change.":
+    "Verbundene Rechner verwenden unterschiedliche Standards für neue Threads ohne genanntes Modell. Wähle einen Modus für alle verbundenen Rechner. Explizite Modellwahlen und angeheftete Routinen ändern sich nicht.",
+  "Connected machines use different modes for new threads without a named model and unpinned routines. Pick a mode to apply it to connected machines. The coordinator's model, explicit model picks, and pinned routines do not change.":
+    "Verbundene Rechner verwenden unterschiedliche Modi für neue Threads ohne genanntes Modell und nicht angeheftete Routinen. Wähle einen Modus für alle verbundenen Rechner. Das Modell des Koordinators, explizite Modellwahlen und angeheftete Routinen ändern sich nicht.",
+  "Connected machines use different modes for new topics without a named model and unpinned routines. Pick a mode to apply it to connected machines. Persi's model, explicit model picks, and pinned routines do not change.":
+    "Verbundene Rechner verwenden unterschiedliche Modi für neue Themen ohne genanntes Modell und nicht angeheftete Routinen. Wähle einen Modus für alle verbundenen Rechner. Persis Modell, explizite Modellwahlen und angeheftete Routinen ändern sich nicht.",
+  "Default mode for new threads without a named model once a machine reconnects. Explicit model picks and pinned routines do not change.":
+    "Standardmodus für neue Threads ohne genanntes Modell, sobald ein Rechner wieder verbunden ist. Explizite Modellwahlen und angeheftete Routinen ändern sich nicht.",
+  "Follows global": "Folgt Global",
+  "Machine details": "Rechnerdetails",
+  "Machine details for all {count} machines": "Rechnerdetails für alle {count} Rechner",
+  "Mode by machine": "Modus je Rechner",
+  "Needs app update (not changed here): {machines}.":
+    "App-Update erforderlich (hier nicht geändert): {machines}.",
+  "Needs app update, not changed here": "App-Update erforderlich, hier nicht geändert",
+  "New threads use": "Neue Threads nutzen",
+  "New threads use saved": "„Neue Threads nutzen“ gespeichert",
+  "New threads without a named model and unpinned routines start on the Complex track for hard work, else the Daily track, and fall back when a limit hits. The coordinator's model, explicit model picks, and pinned routines do not change.":
+    "Neue Threads ohne genanntes Modell und nicht angeheftete Routinen starten bei anspruchsvoller Arbeit auf Spur Komplex, sonst auf Spur Täglich, und wechseln bei einem Limit. Das Modell des Koordinators, explizite Modellwahlen und angeheftete Routinen ändern sich nicht.",
+  "New threads without a named model start on the Complex track for hard work, else the Daily track. Explicit model picks and pinned routines do not change.":
+    "Neue Threads ohne genanntes Modell starten bei anspruchsvoller Arbeit auf Spur Komplex, sonst auf Spur Täglich. Explizite Modellwahlen und angeheftete Routinen ändern sich nicht.",
+  "New threads without a named model take the model below, or the machine default if unset. The coordinator's model, explicit model picks, and pinned routines do not change.":
+    "Neue Threads ohne genanntes Modell nutzen das Modell unten oder sonst den Rechnerstandard. Das Modell des Koordinators, explizite Modellwahlen und angeheftete Routinen ändern sich nicht.",
+  "New threads without a named model use the machine's default model. Explicit model picks and pinned routines do not change.":
+    "Neue Threads ohne genanntes Modell nutzen das Standardmodell des Rechners. Explizite Modellwahlen und angeheftete Routinen ändern sich nicht.",
+  "New topics use": "Neue Themen nutzen",
+  "New topics use saved": "„Neue Themen nutzen“ gespeichert",
+  "New topics without a named model and unpinned routines start on the Complex track for hard work, else the Daily track, and fall back when a limit hits. Persi's model, explicit model picks, and pinned routines do not change.":
+    "Neue Themen ohne genanntes Modell und nicht angeheftete Routinen starten bei anspruchsvoller Arbeit auf Spur Komplex, sonst auf Spur Täglich, und wechseln bei einem Limit. Persis Modell, explizite Modellwahlen und angeheftete Routinen ändern sich nicht.",
+  "New topics without a named model take the model below, or the machine default if unset. Persi's model, explicit model picks, and pinned routines do not change.":
+    "Neue Themen ohne genanntes Modell nutzen das Modell unten oder sonst den Rechnerstandard. Persis Modell, explizite Modellwahlen und angeheftete Routinen ändern sich nicht.",
+  "Not connected (not changed here): {machines}.":
+    "Nicht verbunden (hier nicht geändert): {machines}.",
+  "Not connected, not changed here": "Nicht verbunden, hier nicht geändert",
+  "Not saved on {machines}. Reconnect or update the app and try again.":
+    "Nicht gespeichert auf {machines}. Verbinde erneut oder aktualisiere die App und versuche es wieder.",
+  "One model": "Ein Modell",
+  "Project override": "Projekt-Überschreibung",
+  "Tracks (Recommended)": "Spuren (Empfohlen)",
+  "Tracks on {tracks}; One model on {model}.": "Spuren auf {tracks}; Ein Modell auf {model}.",
+  "Unavailable machines keep their current setting until reconnected or updated.":
+    "Nicht verfügbare Rechner behalten ihre aktuelle Einstellung, bis sie wieder verbunden oder aktualisiert sind.",
+  "Varies by machine": "Je nach Rechner unterschiedlich",
+  "new thread model choice": "Modellwahl für neue Threads",
+  "new topic model choice": "Modellwahl für neue Themen",
 };
