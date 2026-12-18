@@ -8,6 +8,7 @@ import {
   failureNotice,
   RESOLVED_NOTICE_PREFIX,
   resolvedNoticeMessage,
+  withBranchLine,
   worktreeSetFailureNotice,
   worktreeSetOpenedSummary,
 } from "./ThreadFinishActionService.ts";
@@ -211,6 +212,27 @@ describe("pull request refusal notices", () => {
     expect(message).toBe(
       "Found app #1, umbrella #2 already open.\nCould not link them to each other: app: not allowed",
     );
+    // With the branch, a later clean pass can find it and mark it resolved.
+    expect(
+      worktreeSetFailureNotice(
+        [],
+        [{ label: "app", number: 1, created: false }],
+        ["app: not allowed"],
+        "feat/jarvis",
+      ),
+    ).toBe(
+      "Found app #1 already open.\nCould not link them to each other: app: not allowed\n\nBranch: feat/jarvis",
+    );
+  });
+
+  it("names the branch once on every blocked notice about opening (1926)", () => {
+    expect(withBranchLine("Did not open a pull request: fenced", "feat/x")).toBe(
+      "Did not open a pull request: fenced\n\nBranch: feat/x",
+    );
+    const named =
+      "Could not open every pull request: a: x\n\nRepository: a\nBranch: feat/x\nWorktree: /w";
+    expect(withBranchLine(named, "feat/x")).toBe(named);
+    expect(withBranchLine("x", undefined)).toBe("x");
   });
 
   it("summarizes opened and found pull requests and rewrites a resolved notice (1926)", () => {

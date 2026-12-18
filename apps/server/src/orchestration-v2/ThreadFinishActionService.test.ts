@@ -19,6 +19,7 @@ import {
   latestStartedRun,
   mergeStep,
   RESOLVED_NOTICE_TITLE,
+  landedOutcome,
   resolvedBlockedNotices,
   threadFinished,
 } from "./ThreadFinishActionService.ts";
@@ -332,6 +333,30 @@ describe("failureNotice", () => {
     );
     expect(leaked).toContain("fatal:");
     expect(leaked).not.toContain(FAKE_GITHUB_TOKEN_1);
+  });
+});
+
+describe("landedOutcome (1926)", () => {
+  const pr = (state: "open" | "merged" | "closed", headRef = "feat/x") => ({
+    number: 1782,
+    title: "Jarvis speed",
+    url: "https://github.com/anton-abyzov/persi/pull/1782",
+    baseRef: "main",
+    headRef,
+    state,
+  });
+
+  it("names a merged or closed pull request for the branch the checkout is on", () => {
+    expect(landedOutcome({ refName: "feat/x", pr: pr("merged") }, "feat/x")).toBe(
+      "#1782 was merged",
+    );
+    expect(landedOutcome({ refName: "feat/x", pr: pr("closed") }, "feat/x")).toBe(
+      "#1782 was closed",
+    );
+    expect(landedOutcome({ refName: "feat/x", pr: pr("open") }, "feat/x")).toBeNull();
+    expect(landedOutcome({ refName: "feat/x", pr: null }, "feat/x")).toBeNull();
+    expect(landedOutcome({ refName: "main", pr: pr("merged") }, "feat/x")).toBeNull();
+    expect(landedOutcome({ refName: "feat/x", pr: pr("merged", "feat/y") }, "feat/x")).toBeNull();
   });
 });
 

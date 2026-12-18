@@ -421,13 +421,21 @@ describe("GitHubCli.listPullRequestsByHead", () => {
         url: "https://github.com/neworg/site/pull/1782",
         headRepository: { name: "site", nameWithOwner: "neworg/site" },
       };
+      // acme forked it back since: that owner's own fork still comes first.
+      const ownFork = {
+        ...node(1790, "feature/a"),
+        isCrossRepository: true,
+        headRepository: { name: "site", nameWithOwner: "acme/site" },
+      };
       const { layer } = harness({
         remotes,
         api: {
           graphql: () =>
             Effect.succeed(
               encodeJson({
-                data: { repository: { nameWithOwner: "neworg/site", h0: { nodes: [moved] } } },
+                data: {
+                  repository: { nameWithOwner: "neworg/site", h0: { nodes: [moved, ownFork] } },
+                },
               }),
             ),
         },
@@ -446,7 +454,10 @@ describe("GitHubCli.listPullRequestsByHead", () => {
         const rows = yield* Fiber.join(listed);
         assert.deepStrictEqual(
           rows.map((pr) => [pr.number, pr.headRepositoryPreviousNameWithOwner]),
-          [[1782, "acme/web"]],
+          [
+            [1790, undefined],
+            [1782, "acme/web"],
+          ],
         );
       }).pipe(Effect.provide(layer));
     },

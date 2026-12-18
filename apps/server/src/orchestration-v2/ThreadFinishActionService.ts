@@ -159,7 +159,7 @@ export function checkoutSignature(
     VcsStatusResult,
     "refName" | "hasUpstream" | "aheadCount" | "aheadOfDefaultCount"
   > & {
-    readonly pr?: VcsStatusResult["pr"];
+    readonly pr?: Pick<NonNullable<VcsStatusResult["pr"]>, "number" | "state"> | null;
   },
 ): string {
   return [
@@ -475,6 +475,7 @@ export function worktreeSetFailureNotice(
   problems: ReadonlyArray<string>,
   opened: ReadonlyArray<WorktreeSetOutcome> = [],
   linkProblems: ReadonlyArray<string> = [],
+  branch?: string,
 ): string {
   const parsed = problems.map((problem) => {
     const [head = problem, ...rest] = problem.split("\n");
@@ -503,7 +504,27 @@ export function worktreeSetFailureNotice(
   const blocks = parsed
     .filter((entry) => entry.rest.length > 0)
     .map((entry) => [`Repository: ${entry.label}`, ...entry.rest].join("\n"));
-  return [first, ...blocks].join("\n\n");
+  return withBranchLine([first, ...blocks].join("\n\n"), branch);
+}
+
+/**
+ * `message` with a closing "Branch: <branch>" line unless it already names the branch, so a
+ * later pass that opens the branch's pull requests can mark it resolved.
+ */
+export function withBranchLine(message: string, branch: string | undefined): string {
+  if (branch === undefined || `${message}\n`.includes(`\nBranch: ${branch}\n`)) return message;
+  return `${message}\n\nBranch: ${branch}`;
+}
+
+/** "#N was merged" when the checkout's pull request for `branch` merged or closed, else null. */
+export function landedOutcome(
+  status: Pick<VcsStatusResult, "refName" | "pr">,
+  branch: string,
+): string | null {
+  const pr = status.pr;
+  if (pr === null || pr.state === "open" || status.refName !== branch || pr.headRef !== branch)
+    return null;
+  return `#${pr.number} was ${pr.state}`;
 }
 
 /** How a blocked notice starts once its pull requests are open; the web shows it calm. */
@@ -816,7 +837,9 @@ export const make = Effect.gen(function* () {
   }) {
     const { thread, path } = input;
     const ready: Array<{ readonly label: string; readonly cwd: string }> = [];
-    const signatures: string[] = [];
+    const statuses: VcsStatusResult[] = [];
+    // Members whose pull request for the branch already merged or closed.
+    const landed: string[] = [];
     // Members that may still owe a pull request: unreadable, or on the branch with uncommitted work.
     let unsettled = 0;
     for (const member of input.members) {
@@ -827,24 +850,49 @@ export const make = Effect.gen(function* () {
         continue;
       yield* git.invalidateStatus(cwd);
       const status = yield* git.status({ cwd }).pipe(Effect.option);
+      const label = member.id ?? (member.relativePath || path.basename(member.repository));
       if (Option.isNone(status) || !branchReadyForPullRequest(status.value, thread.branch)) {
         if (
           Option.isNone(status) ||
           (status.value.refName === thread.branch && status.value.hasWorkingTreeChanges)
         )
           unsettled += 1;
+        else {
+          const outcome = landedOutcome(status.value, thread.branch);
+          if (outcome !== null) landed.push(`${label} ${outcome}`);
+        }
         continue;
       }
-      signatures.push(checkoutSignature(cwd, status.value));
-      ready.push({
-        label: member.id ?? (member.relativePath || path.basename(member.repository)),
-        cwd,
-      });
+      statuses.push(status.value);
+      ready.push({ label, cwd });
     }
-    if (ready.length === 0) return;
+    if (ready.length === 0) {
+      // Opened by hand and merged or closed since: the earlier failure no longer stands.
+      if (unsettled === 0 && landed.length > 0)
+        yield* resolveBlocked(thread.id, thread.branch, `${landed.join("; ")}.`);
+      return;
+    }
     // The same failure is reported once per checkout state of the set, as
     // the single-repository path does.
-    const checkout = signatures.join("\n");
+    const signatureOf = (opened: ReadonlyArray<WorktreeSetOutcome>) =>
+      ready
+        .map((entry, index) => {
+          const status = statuses[index]!;
+          const pr = opened.find((outcome) => outcome.label === entry.label);
+          // A pull request this pass opened is in the next pass's status: count it now, so
+          // the same remaining failure is not reported again.
+          return checkoutSignature(
+            entry.cwd,
+            pr === undefined || status.pr !== null
+              ? status
+              : {
+                  ...status,
+                  pr: { number: pr.number, state: "open" as const },
+                },
+          );
+        })
+        .join("\n");
+    const checkout = signatureOf([]);
     const startedAt = DateTime.toEpochMillis(yield* DateTime.now);
     const previous = reported.get(thread.id);
     if (failureAlreadyReported(previous, checkout, startedAt)) return;
@@ -935,12 +983,13 @@ export const make = Effect.gen(function* () {
     const unseenLinkProblems = !opened.some((pr) => pr.created) && linkProblems.length > 0;
     if (problems.length > 0 || unseenLinkProblems) {
       const detail = [...problems, ...linkProblems].join("; ");
-      reported.set(thread.id, { checkout, detail, at: startedAt });
+      const settled = signatureOf(opened);
+      reported.set(thread.id, { checkout: settled, detail, at: startedAt });
       if (failureNoticeDue(previous, checkout, detail))
         yield* notice(
           thread.id,
           "blocked",
-          worktreeSetFailureNotice(problems, opened, linkProblems),
+          worktreeSetFailureNotice(problems, opened, linkProblems, thread.branch),
         );
     } else {
       reported.delete(thread.id);
@@ -978,6 +1027,9 @@ export const make = Effect.gen(function* () {
     yield* git.invalidateStatus(cwd);
     const status = yield* git.status({ cwd });
     const branch = thread.branch;
+    // Opened by hand and merged or closed since: the earlier failure no longer stands.
+    const landed = landedOutcome(status, branch);
+    if (landed !== null) yield* resolveBlocked(threadId, branch, `${landed}.`);
     // A binding left on a branch whose pull request already landed, here or before a repository move.
     if (branchLanded(thread.pullRequests ?? [], branch)) return;
     if (!branchReadyForPullRequest(status, branch)) return;
@@ -997,7 +1049,11 @@ export const make = Effect.gen(function* () {
     if (createEffect !== null) {
       const verdict = yield* sideEffect(createEffect);
       if (verdict.kind === "refuse") {
-        yield* notice(threadId, "blocked", `Did not open a pull request: ${verdict.message}`);
+        yield* notice(
+          threadId,
+          "blocked",
+          withBranchLine(`Did not open a pull request: ${verdict.message}`, branch),
+        );
         return;
       }
     }

@@ -774,14 +774,15 @@ export const make = Effect.gen(function* () {
     );
     if (!ownerMatch) return rows;
     const headOwner = ownerMatch[1]!.toLowerCase();
-    // A transferred repository's rows also answer to the owner the checkout still names.
-    return rows
-      .filter(
-        (row) =>
-          row.headRepositoryOwnerLogin?.toLowerCase() === headOwner ||
-          row.headRepositoryPreviousNameWithOwner?.split("/")[0]?.toLowerCase() === headOwner,
-      )
-      .slice(0, limit);
+    // A transferred repository's rows also answer to the owner the checkout still names, after
+    // the rows whose head that owner holds now (a fork it made since keeps its place first).
+    const owned = rows.filter((row) => row.headRepositoryOwnerLogin?.toLowerCase() === headOwner);
+    const formerlyOwned = rows.filter(
+      (row) =>
+        row.headRepositoryOwnerLogin?.toLowerCase() !== headOwner &&
+        row.headRepositoryPreviousNameWithOwner?.split("/")[0]?.toLowerCase() === headOwner,
+    );
+    return [...owned, ...formerlyOwned].slice(0, limit);
   });
 
   const toSummaries = (rows: ReadonlyArray<NormalizedGitHubPullRequestRecord>) =>
