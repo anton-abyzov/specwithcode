@@ -71,6 +71,7 @@ import {
   type AgentOverlay,
 } from "../window/LiveControl.ts";
 import { LiveAgentLoop, type LoopServer, type TimingRow } from "./liveAgentLoop.ts";
+import { RecentTargets } from "./liveAgentFollowUp.ts";
 import { heldButtonsText } from "./liveAgentGestures.ts";
 import { LiveAgentPipe } from "./LiveAgentPipe.ts";
 import { markLocalSpeechLoadFailed } from "./localSpeechModel.ts";
@@ -150,6 +151,8 @@ export interface LiveAgentSessionDeps {
   readonly cloudSpeech?: boolean;
   /** Whether the local model may run here; `LIVE_AGENT_LOCAL_SPEECH` on Apple silicon when left out. */
   readonly localSpeech?: boolean;
+  /** The follow-up record; a session makes its own, and a test may hand one in to read it. */
+  readonly followUp?: RecentTargets;
   /** The local model's absolute folder (`localSpeechModel.ts`), resolved in main for the server's home. */
   readonly speechModelFolder?: () => string | null | Promise<string | null>;
 }
@@ -289,6 +292,8 @@ interface Live {
    * process after the helper is gone. Non-null keeps control blocked once the gate is back (H3).
    */
   mayBeHeld: string[] | null;
+  /** The helper stopped after its idle limit: the follow-up record outlives this session. */
+  keepFollowUp?: boolean;
 }
 
 export class LiveAgentSessions {
@@ -299,6 +304,11 @@ export class LiveAgentSessions {
   readonly #cloudSpeech: boolean;
   readonly #localSpeech: boolean;
   #live: Live | null = null;
+  /**
+   * What recent Persi Jarvis requests opened, for follow-ups. Memory only. It outlives a helper
+   * that stopped when idle, so a pause keeps it; every other end of a session clears it.
+   */
+  readonly #followUp: RecentTargets;
   // An explicit Stop also withdraws starts waiting for another helper to exit.
   #stops = 0;
 
@@ -310,6 +320,7 @@ export class LiveAgentSessions {
     this.#after = deps.after ?? timer;
     this.#cloudSpeech = deps.cloudSpeech ?? LIVE_AGENT_CLOUD_SPEECH;
     this.#localSpeech = deps.localSpeech ?? (LIVE_AGENT_LOCAL_SPEECH && process.arch === "arm64");
+    this.#followUp = deps.followUp ?? new RecentTargets(this.#now);
   }
 
   get running(): boolean {
@@ -694,6 +705,8 @@ export class LiveAgentSessions {
     delete live.pendingInput;
     if (!live.probe && this.#live === live) this.#starting = null;
     live.loop?.close();
+    // Stop, Esc twice, a lost grant, a settings or consent change, lock, sleep and quit forget.
+    if (!live.probe && !live.keepFollowUp) this.#followUp.clear();
     live.speechRefresh?.();
     live.speechRefresh = null;
     live.speechWait?.();
@@ -964,6 +977,8 @@ export class LiveAgentSessions {
           live.practice.onSignal?.(event.signal);
         return;
       case "stop":
+        // Only the idle limit is a pause: the person may speak again within the record's time.
+        if (event.reason === "idle_timeout") live.keepFollowUp = true;
         this.#stop(live);
         return;
       case "permissions":
@@ -1159,6 +1174,7 @@ export class LiveAgentSessions {
         now: this.#now,
         after: this.#after,
         record: this.#deps.record,
+        followUp: this.#followUp,
         lost: () => {
           if (this.#live === live) {
             this.#deps.notify("The session ended because its permission from Persi ended.");
