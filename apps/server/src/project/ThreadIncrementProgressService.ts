@@ -55,6 +55,7 @@ import {
   withWorkspaceLease,
   withWorkspaceLeases,
 } from "../workspace/workspaceLease.ts";
+import { getBoardAutoStartQueuedReasons } from "./BoardAutoStartQueuedReasons.ts";
 import { canonicalRootPath, moveProjectBoardCard, readProjectBoard } from "./ProjectBoard.ts";
 import { readProjectBoardIncrement } from "./ProjectBoardIncrement.ts";
 import * as SpecweaveSetup from "./SpecweaveSetup.ts";
@@ -1064,10 +1065,12 @@ export const make = Effect.gen(function* () {
     Effect.gen(function* () {
       const project = yield* folderProjectOf(input.projectId);
       const now = yield* Clock.currentTimeMillis;
+      const queuedReasons = getBoardAutoStartQueuedReasons(input.projectId);
       const result = yield* Effect.promise(() =>
         readProjectBoard(project.workspaceRoot, {
           now,
           cacheDir: boardCopiesDir,
+          ...(queuedReasons === undefined ? {} : { queuedReasons }),
           ...(input.query === undefined ? {} : { query: input.query }),
           ...(input.doneLimit === undefined ? {} : { doneLimit: input.doneLimit }),
         }),
@@ -1085,11 +1088,13 @@ export const make = Effect.gen(function* () {
     Effect.gen(function* () {
       const project = yield* folderProjectOf(input.projectId);
       const now = yield* Clock.currentTimeMillis;
+      const queuedReasons = getBoardAutoStartQueuedReasons(input.projectId);
       const increment = yield* Effect.promise(() =>
         readProjectBoardIncrement(project.workspaceRoot, {
           incrementId: input.incrementId,
           now,
           cacheDir: boardCopiesDir,
+          ...(queuedReasons === undefined ? {} : { queuedReasons }),
           ...(input.includeDone === undefined ? {} : { includeDone: input.includeDone }),
         }),
       );
