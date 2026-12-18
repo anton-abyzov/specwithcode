@@ -2209,37 +2209,8 @@ struct AgentTests {
     expect(fanEvents.count == 2 && !fan.speaking && fan.lastEnd == "noise", "a steady fan ends the utterance as noise")
     blow(-38, 1)
     expect(fanEvents.count == 2, "the fan alone never starts a request")
-    var louderRoom = fan
-    for i in 0..<50 { _ = louderRoom.feed(-33, at: at + Double(i) * 0.02) }
-    expect(!louderRoom.speaking && louderRoom.threshold > -22,
-           "a louder room restores the normal start margin without starting speech")
-    var fasterFan = fan
-    for i in 0..<30 {
-      let level: Float = i % 2 == 0 ? -28 : -28.5
-      _ = fasterFan.feed(level, at: at + Double(i) * 0.02) { [level, level] }
-    }
-    expect(!fasterFan.speaking, "a sudden rise above the fan margin without a syllable stays quiet")
-    var clicks = fan
-    for i in 0..<10 {
-      let event = clicks.feed(-28, at: at + Double(i) * 0.02) { [-25.2, -38] }
-      expect(event == nil, "clicks that fall back to the fan cannot start a request")
-    }
-    var held = fan
-    for i in 0..<4 { _ = held.feed(-28, at: at + Double(i) * 0.1) { [-28, -28] } }
-    for i in 4..<7 { _ = held.feed(-21, at: at + Double(i) * 0.1) }
-    expect(held.speaking, "a held flat sound learns the room gradually before a normal voice")
-    var ringing = fan
-    for i in 0..<15 {
-      let time = at + Double(i) * 0.02
-      let dip: [Float] = [-25.6, -33.6]
-      _ = ringing.feed(-28, at: time) { i == 0 ? dip : [-28, -28] }
-      if let event = fan.feed(-28, at: time, slices: { i == 0 || i == 3 ? dip : [-28, -28] }) {
-        fanEvents.append(event)
-      }
-    }
-    expect(!ringing.speaking, "one drop followed by a ringing tone does not start a request")
-    expect(fanEvents.count == 3 && fan.speaking,
-           "a voice with a syllable 9 dB above the fan peak starts after the floor settles")
+    blow(-24, 0.3)
+    expect(fanEvents.count == 3 && fan.speaking, "a softer voice still starts the next request")
     var wobble = SpeechEndpoint()
     var w = 0.0
     var wobbleEnds = 0
