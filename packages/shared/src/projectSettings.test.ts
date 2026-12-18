@@ -483,3 +483,69 @@ describe("projectThreadModel", () => {
     expect(projectThreadModel(off, projectId, { defaultModelSelection: saved })).toBeNull();
   });
 });
+
+describe("a project's empty Complex track and Daily fallback switch", () => {
+  const fable = createModelSelection(ProviderInstanceId.make("claudeAgent"), "claude-fable-5-2");
+  const sol = createModelSelection(ProviderInstanceId.make("codex"), "gpt-6.1-sol");
+  const lanesOf = (
+    machine: (typeof DEFAULT_SERVER_SETTINGS)["modelLanes"],
+    own: NonNullable<
+      (typeof DEFAULT_SERVER_SETTINGS)["projectSettingsOverrides"][ProjectId]["modelLanes"]
+    >,
+  ) =>
+    resolveProjectSettings(
+      {
+        ...DEFAULT_SERVER_SETTINGS,
+        modelLanes: machine,
+        projectSettingsOverrides: { [projectId]: { modelLanes: own } },
+      },
+      projectId,
+    ).settings.modelLanes;
+
+  it("follows a machine's empty Complex when the project has no lanes of its own", () => {
+    const machine = { complex: [], routine: [sol], complexEmpty: true } as const;
+    expect(
+      resolveProjectSettings({ ...DEFAULT_SERVER_SETTINGS, modelLanes: machine }, projectId)
+        .settings.modelLanes,
+    ).toEqual(machine);
+  });
+
+  it("reads a project's own [] as the built-in order over a machine's empty Complex", () => {
+    expect(lanesOf({ complex: [], routine: [], complexEmpty: true }, { complex: [] })).toEqual({
+      complex: [],
+      routine: [],
+    });
+  });
+
+  it("keeps a project's empty Complex over a machine list", () => {
+    expect(
+      lanesOf({ complex: [fable], routine: [sol] }, { complex: [], complexEmpty: true }),
+    ).toEqual({ complex: [], routine: [sol], complexEmpty: true });
+  });
+
+  it("takes only the switch from a project that sets the switch alone", () => {
+    expect(
+      lanesOf(
+        { complex: [], routine: [sol], complexEmpty: true },
+        { complexFallsBackToDaily: false },
+      ),
+    ).toEqual({ complex: [], routine: [sol], complexEmpty: true, complexFallsBackToDaily: false });
+    // A project's on overrides a machine's off; with no project value the machine's applies.
+    expect(
+      lanesOf(
+        { complex: [fable], routine: [], complexFallsBackToDaily: false },
+        { complexFallsBackToDaily: true },
+      ).complexFallsBackToDaily,
+    ).toBe(true);
+    expect(
+      lanesOf({ complex: [fable], routine: [], complexFallsBackToDaily: false }, { routine: [sol] })
+        .complexFallsBackToDaily,
+    ).toBe(false);
+  });
+
+  it("ignores a stray complexEmpty beside a Complex list the project does not set", () => {
+    expect(
+      lanesOf({ complex: [fable], routine: [] }, { routine: [sol], complexEmpty: true }),
+    ).toEqual({ complex: [fable], routine: [sol] });
+  });
+});

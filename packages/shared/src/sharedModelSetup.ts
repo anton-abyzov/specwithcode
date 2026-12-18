@@ -18,6 +18,8 @@
  */
 import * as DateTime from "effect/DateTime";
 import {
+  complexFallsBackToDaily,
+  isComplexTrackEmpty,
   MACHINE_SETUP_SECTION_KEYS,
   MACHINE_SETUP_SECTIONS,
   type MachineSetupSection,
@@ -148,7 +150,15 @@ export function sectionValues(
   switch (section) {
     case "tracks":
       return {
-        modelLanes: { routine: settings.modelLanes.routine, complex: settings.modelLanes.complex },
+        // Only non-default flags, so a copy shared before they existed still reads as equal.
+        modelLanes: {
+          routine: settings.modelLanes.routine,
+          complex: settings.modelLanes.complex,
+          ...(isComplexTrackEmpty(settings.modelLanes) ? { complexEmpty: true } : {}),
+          ...(complexFallsBackToDaily(settings.modelLanes)
+            ? {}
+            : { complexFallsBackToDaily: false }),
+        },
         defaultModelProviders: settings.defaultModelProviders,
       };
     case "review":

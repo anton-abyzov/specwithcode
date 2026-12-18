@@ -727,3 +727,83 @@ describe("sharedModelSetup", () => {
     ).toEqual({});
   });
 });
+
+describe("sharedModelSetup with an empty Complex track", () => {
+  const emptyOff = (current: ServerSettings) =>
+    apply(current, {
+      modelLanes: {
+        complex: [],
+        routine: [sonnet],
+        complexEmpty: true,
+        complexFallsBackToDaily: false,
+      },
+    });
+
+  it("adds no flag keys for the defaults, so a copy shared before them still matches", () => {
+    expect(sectionValues(settings([fable], [sonnet]), "tracks").modelLanes).toEqual({
+      routine: [sonnet],
+      complex: [fable],
+    });
+    const m4 = sharedFrom([fable]);
+    expect(publishLocalEdits(m4, M4, T1)).toBeNull();
+  });
+
+  it("carries an empty Complex and the switch off to a peer, and a reset back", () => {
+    const base = enableSharing(machineSetupValues(settings([fable])), M5, T0);
+    const m5 = apply(settings([]), base);
+    const m4 = emptyOff(apply(settings([]), base));
+    expect(sectionValues(m4, "tracks").modelLanes).toEqual({
+      routine: [sonnet],
+      complex: [],
+      complexEmpty: true,
+      complexFallsBackToDaily: false,
+    });
+    const m4Shared = published(m4, M4, T1);
+    const taken = apply(
+      m5,
+      mergeSharedModelSetup(m5, exchangeOf(m4Shared.sharedModelSetup), M5, T2)!,
+    );
+    expect(taken.modelLanes).toEqual({
+      complex: [],
+      routine: [sonnet],
+      complexEmpty: true,
+      complexFallsBackToDaily: false,
+    });
+
+    // M5 puts the built-in order back and the switch on; m4 follows.
+    const reset = published(
+      apply(taken, {
+        modelLanes: {
+          complex: [],
+          routine: [sonnet],
+          complexEmpty: false,
+          complexFallsBackToDaily: true,
+        },
+      }),
+      M5,
+      T3,
+    );
+    const back = apply(
+      m4Shared,
+      mergeSharedModelSetup(m4Shared, exchangeOf(reset.sharedModelSetup), M4, T4)!,
+    );
+    expect(back.modelLanes).toEqual({ complex: [], routine: [sonnet] });
+    expect(mergeSharedModelSetup(back, exchangeOf(reset.sharedModelSetup), M4, T4)).toBeNull();
+  });
+
+  it("takes an older peer's section, which has no flags, as the defaults", () => {
+    const base = enableSharing(machineSetupValues(settings([fable])), M5, T0);
+    const m4 = published(emptyOff(apply(settings([]), base)), M4, T1);
+    // An older M5 publishes its tracks with only the two lists.
+    const older = apply(apply(settings([]), base), {
+      modelLanes: { complex: [astra], routine: [] },
+    });
+    const olderShared = published(older, M5, T2);
+    const next = apply(
+      m4,
+      mergeSharedModelSetup(m4, exchangeOf(olderShared.sharedModelSetup), M4, T3)!,
+    );
+    expect(next.modelLanes).toEqual({ complex: [astra], routine: [] });
+    expect(publishLocalEdits(next, M4, T4)).toBeNull();
+  });
+});

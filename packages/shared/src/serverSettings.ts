@@ -410,6 +410,28 @@ function withoutBlockedSetupKeys(
   return { ...next, ...followed } as ServerSettingsPatch;
 }
 
+/**
+ * The machine's tracks after a `modelLanes` write: both lists from the patch,
+ * each flag from the patch when it names one, else the saved value, so an
+ * older client that sends only the lists keeps them. Only non-default flags
+ * stay: `complexEmpty` while Complex is `[]`, and the switch when off.
+ */
+export function mergeModelLanesPatch(
+  current: ServerSettings["modelLanes"],
+  patch: NonNullable<ServerSettingsPatch["modelLanes"]>,
+): ServerSettings["modelLanes"] {
+  const complexEmpty = patch.complexEmpty ?? current.complexEmpty;
+  const fallsBack = patch.complexFallsBackToDaily ?? current.complexFallsBackToDaily;
+  // A caller that skipped decoding may leave a list out: it is empty, as decoding reads it.
+  const complex = patch.complex ?? [];
+  return {
+    complex,
+    routine: patch.routine ?? [],
+    ...(complexEmpty === true && complex.length === 0 ? { complexEmpty: true } : {}),
+    ...(fallsBack === false ? { complexFallsBackToDaily: false } : {}),
+  };
+}
+
 export function applyServerSettingsPatch(
   current: ServerSettings,
   rawPatch: ServerSettingsPatch,
@@ -567,7 +589,9 @@ export function applyServerSettingsPatch(
       : {}),
     // Policy replacement: deepMerge would keep a cleared class tier or exclusion.
     ...(patch.taskRouting !== undefined ? { taskRouting: patch.taskRouting } : {}),
-    ...(patch.modelLanes !== undefined ? { modelLanes: patch.modelLanes } : {}),
+    ...(patch.modelLanes !== undefined
+      ? { modelLanes: mergeModelLanesPatch(current.modelLanes, patch.modelLanes) }
+      : {}),
     ...(patch.sharedModelSetup !== undefined
       ? {
           sharedModelSetup: applySharedModelSetupPatch(
