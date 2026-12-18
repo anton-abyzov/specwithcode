@@ -95,9 +95,19 @@ export function sharePathPolicy(path: string) {
   const git = segments.includes(".git");
   const leaf = segments.pop()!;
   const settings = settingsFiles.has(leaf) || segments.some((part) => settingsFolders.has(part));
-  const imitates =
-    ((git || settings) && key !== path.normalize("NFC").toLowerCase()) ||
-    key.split("/").some((part) => part === ".gıt" || part === ".gi\u0307t");
+  // Only the sensitive segment itself can be an imitation. Compatibility
+  // folding in a sibling name (Straße/AGENTS.md) is unrelated to consent.
+  const imitates = path.split("/").some((segment) =>
+    shareBundlePathKey(segment)
+      .split("/")
+      .some(
+        (part) =>
+          part === ".gıt" ||
+          part === ".gi\u0307t" ||
+          ((part === ".git" || settingsFolders.has(part) || settingsFiles.has(part)) &&
+            part !== segment.normalize("NFC").toLowerCase()),
+      ),
+  );
   return { key, git, settings, imitates };
 }
 

@@ -351,7 +351,14 @@ export const make = (options: BundleServiceOptions) =>
         Effect.gen(function* () {
           const root = yield* projectRoot(input.projectId);
           const bundle = yield* store.get(input.id);
-          return yield* addToProject(input, root, bundle, readBlobs(store.blobPath), guard);
+          return yield* addToProject(
+            input,
+            root,
+            bundle,
+            readBlobs(store.blobPath),
+            guard,
+            config.stateDir,
+          );
         }),
       delete: remove,
     });

@@ -142,10 +142,12 @@ export const signerKeyFingerprint = (publicKey: string) =>
   NodeCrypto.createHash("sha256").update(Buffer.from(publicKey, "base64")).digest("hex");
 
 const summaryOf = ({
-  manifest,
-  local,
-  senderKeyChanged,
-}: ShareBundleDetail): ShareBundleSummary => ({
+  detail: { manifest, local, senderKeyChanged },
+  linked,
+}: {
+  detail: ShareBundleDetail;
+  linked: boolean;
+}): ShareBundleSummary => ({
   id: manifest.id,
   title: manifest.title,
   createdAt: manifest.createdAt,
@@ -156,9 +158,9 @@ const summaryOf = ({
   ...(local.origin === "own" ? { projectId: local.source.projectId } : {}),
   ...(manifest.replaces === undefined
     ? {}
-    : senderKeyChanged
-      ? { senderKeyChanged: true }
-      : { replaces: manifest.replaces }),
+    : linked
+      ? { replaces: manifest.replaces }
+      : { senderKeyChanged: senderKeyChanged ?? false }),
 });
 
 /** Count the files still present without following links in a damaged folder. */
@@ -264,9 +266,9 @@ export const make = (
       bundle: ShareBundleDetail,
       lookup: (id: ShareBundleId) => Promise<ShareBundleDetail | null>,
       cache = new Map<ShareBundleId, string | null>(),
-    ): Promise<ShareBundleDetail> => {
+    ) => {
       const { id, replaces } = bundle.manifest;
-      if (!replaces) return bundle;
+      if (!replaces) return { detail: bundle, linked: false };
       const previous = id === replaces ? null : await lookup(replaces);
       const keyOf = async (detail: ShareBundleDetail) => {
         const key = detail.manifest.id;
@@ -274,7 +276,12 @@ export const make = (
         return cache.get(key);
       };
       const signer = previous && (await keyOf(previous));
-      return { ...bundle, senderKeyChanged: !signer || signer !== (await keyOf(bundle)) };
+      const current = signer && (await keyOf(bundle));
+      const known = Boolean(signer && current);
+      return {
+        detail: { ...bundle, senderKeyChanged: known && signer !== current },
+        linked: known && signer === current,
+      };
     };
 
     const readAll = async () => {
@@ -376,7 +383,7 @@ export const make = (
       Effect.tryPromise({
         try: async () => {
           const bundle = await readBundle(id);
-          return bundle && withRelationship(bundle, readBundle);
+          return bundle && (await withRelationship(bundle, readBundle)).detail;
         },
         catch: () => failed("That bundle could not be read."),
       }).pipe(
@@ -606,8 +613,9 @@ export const make = (
                   try: () => write.finish(manifest, draft),
                   catch: () => failed("The bundle could not be saved."),
                 });
-                return yield* Effect.promise(() =>
-                  withRelationship({ manifest, local: draft.local }, readBundle),
+                return yield* Effect.promise(
+                  async () =>
+                    (await withRelationship({ manifest, local: draft.local }, readBundle)).detail,
                 );
               }).pipe(
                 // Never release the writer permit or roll back blobs while a file

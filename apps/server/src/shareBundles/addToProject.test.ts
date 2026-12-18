@@ -14,7 +14,7 @@ import {
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
-import { addToProject } from "./addToProject.ts";
+import { addToProject as copyBundle } from "./addToProject.ts";
 import type { BlobReader } from "./ZipWriter.ts";
 
 const input = {
@@ -52,6 +52,18 @@ const read: BlobReader = async function* () {
   yield Buffer.from("a");
   yield Buffer.from("b");
 };
+const addToProject = (
+  request: Parameters<typeof copyBundle>[0],
+  project: string,
+  detail: ShareBundleDetail,
+  source: BlobReader,
+  policy: Parameters<typeof copyBundle>[4],
+) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const state = yield* fs.makeTempDirectoryScoped();
+    return yield* copyBundle(request, project, detail, source, policy, state);
+  });
 const fixture = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const root = yield* fs.makeTempDirectoryScoped().pipe(Effect.flatMap(fs.realPath));
@@ -76,6 +88,7 @@ it.effect(
         "AGENTS.md",
         "Claude.MD",
       ].map((path) => "sub/" + path);
+      settings.push("Straße/AGENTS.md", "❤️ notes/CLAUDE.md", "Ⅻ/AGENTS.md", ".claude/ﬁle.md");
       const html = ["a.HTML", "b.htm", "c.XHTML", "d.xht"];
       scripts.push("image.SVG", "file.jſ");
       const detail = bundle(
@@ -192,7 +205,10 @@ it.effect.each(["symlink", "hard link", "renamed parent", "short read", "read fa
         ).pipe(Effect.flip),
       ).toMatchObject({ code: "invalid" });
       expect(yield* fs.exists(NodePath.join(folder, "first"))).toBe(false);
-      if (attack === "symlink" || attack === "renamed parent") {
+      if (
+        (yield* HostProcessPlatform) === "linux" &&
+        (attack === "symlink" || attack === "renamed parent")
+      ) {
         // Preserve a foreign replacement. Never recursively delete the folder around it.
         expect(yield* fs.exists(NodePath.join(folder, "nested"))).toBe(true);
         expect(yield* fs.exists(NodePath.join(folder, "nested-old"))).toBe(false);
@@ -293,14 +309,17 @@ it.effect.each(
     { kind, mode: "unpinned" },
   ]),
 )(
-  "undoes a $kind created through a swapped parent and keeps unrelated entries ($mode)",
+  "preserves outside files after a $kind create through a swapped parent ($mode)",
   ({ kind, mode }) =>
     Effect.gen(function* () {
       const { fs, root, folder } = yield* fixture;
       const outside = yield* fs.makeTempDirectoryScoped().pipe(Effect.flatMap(fs.realPath));
       const sentinel = NodePath.join(outside, "keep");
       yield* fs.writeFileString(sentinel, "unrelated");
-      const detail = bundle([entry(kind === "file" ? "parent/new" : "parent/new/item")]);
+      const detail = bundle([
+        entry("parent/keep"),
+        entry(kind === "file" ? "parent/new" : "parent/new/item"),
+      ]);
       const parent = NodePath.join(folder, "parent");
       let swapped = false;
       const swap = async (path: string) => {
@@ -310,7 +329,8 @@ it.effect.each(
         swapped = true;
       };
       // Exercise the non-procfs branch even when this test runs on Linux.
-      const action = addToProject(input, root, detail, read, guard, swap);
+      const state = yield* fs.makeTempDirectoryScoped().pipe(Effect.flatMap(fs.realPath));
+      const action = copyBundle(input, root, detail, read, guard, state, swap);
       const failure = yield* (
         mode === "native"
           ? action
@@ -319,9 +339,71 @@ it.effect.each(
       expect(failure.code).toBe("invalid");
       expect(failure.message).toContain("may still contain files");
       expect(swapped).toBe(true);
-      expect(yield* fs.readDirectory(outside)).toEqual(["keep"]);
+      const pinned = mode === "native" && (yield* HostProcessPlatform) === "linux";
+      expect((yield* fs.readDirectory(outside)).sort()).toEqual(
+        pinned ? ["keep"] : ["keep", "new"],
+      );
       expect(yield* fs.readFileString(sentinel)).toBe("unrelated");
-      expect(yield* fs.exists(parent + "-old")).toBe(false);
-      expect((yield* Effect.promise(() => NodeFSP.lstat(parent))).isSymbolicLink()).toBe(true);
+      let retained = folder;
+      if (!pinned) {
+        expect(yield* fs.exists(folder)).toBe(false);
+        const stray = NodePath.join(outside, "new");
+        expect(failure.message).toContain(stray);
+        if (kind === "file") expect(yield* fs.readFileString(stray)).toBe("");
+        else expect(yield* fs.readDirectory(stray)).toEqual([]);
+        const dirs = yield* fs.readDirectory(state);
+        expect(dirs).toHaveLength(1);
+        const privateDir = NodePath.join(state, dirs[0]!);
+        if ((yield* HostProcessPlatform) !== "win32") {
+          const permissions = yield* Effect.promise(() => NodeFSP.stat(privateDir));
+          expect(permissions.mode & 0o777).toBe(0o700);
+        }
+        retained = NodePath.join(privateDir, "copy");
+        expect(failure.message).toContain(retained);
+      }
+      expect(yield* fs.exists(NodePath.join(retained, "parent-old"))).toBe(false);
+      expect(
+        (yield* Effect.promise(() =>
+          NodeFSP.lstat(NodePath.join(retained, "parent")),
+        )).isSymbolicLink(),
+      ).toBe(true);
+    }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect.each(["private", "unavailable", "foreign"])(
+  "keeps integrity errors during unpinned rollback with %s storage",
+  (mode) =>
+    Effect.gen(function* () {
+      const { root, folder, fs } = yield* fixture;
+      const state = yield* fs.makeTempDirectoryScoped().pipe(Effect.flatMap(fs.realPath));
+      const storage = mode === "unavailable" ? NodePath.join(state, "missing") : state;
+      const detail = bundle([{ ...entry("bad"), sha256: "0".repeat(64) }]);
+      const create = async (path: string) => {
+        if (mode === "foreign" && NodePath.basename(path) === "bad")
+          await NodeFSP.writeFile(NodePath.join(folder, "keep"), "unrelated");
+      };
+      const error = yield* copyBundle(input, root, detail, read, guard, storage, create).pipe(
+        Effect.provideService(HostProcessPlatform, "win32"),
+        Effect.flip,
+      );
+      expect(error.code).toBe("integrity");
+      expect(error.message).toContain("SHA-256");
+      expect(yield* fs.exists(folder)).toBe(false);
+      if (mode === "private") {
+        expect(yield* fs.readDirectory(state)).toEqual([]);
+        expect(error.message).not.toContain("may still contain");
+      } else if (mode === "unavailable") {
+        const names = yield* fs.readDirectory(root);
+        expect(names).toEqual([expect.stringMatching(/^copy[.]persi-incomplete-[a-f0-9]{8}$/)]);
+        const saved = NodePath.join(root, names[0]!);
+        expect(error.message).toContain(saved);
+        expect(yield* fs.readFileString(NodePath.join(saved, "bad"))).toBe("ab");
+      } else {
+        const dirs = yield* fs.readDirectory(state);
+        const saved = NodePath.join(state, dirs[0]!, "copy");
+        expect(error.message).toContain(saved);
+        expect(yield* fs.readDirectory(saved)).toEqual(["keep"]);
+        expect(yield* fs.readFileString(NodePath.join(saved, "keep"))).toBe("unrelated");
+      }
     }).pipe(Effect.provide(NodeServices.layer)),
 );

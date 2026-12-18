@@ -67,18 +67,19 @@ const inspect = (path: string) =>
     throw error;
   });
 
-// A non-pinned parent may have been swapped just before exclusive creation.
-// Undo only the empty entry seen on the descriptor or immediately after mkdir.
-async function removeEmpty(path: string, identity: Identity) {
-  const current = await inspect(path);
-  if (!current || !same(identity, current)) return;
+// Only a held Linux parent makes the name safe to remove after a swap.
+// A path outside that handle might already point at somebody else's file.
+async function removePinnedEmpty(path: string, identity: Identity) {
+  const current = await stat(path);
+  if (!same(identity, current)) throw changed();
   if (current.isDirectory()) await NodeFSP.rmdir(path);
   else if (current.isFile() && current.size === 0n) await NodeFSP.unlink(path);
+  else throw changed();
 }
 
 // Remove children first and preserve unrelated entries. A renamed directory
 // can still be identified among siblings under its original parent.
-async function rollback(
+async function cleanRecorded(
   platform: NodeJS.Platform,
   project: string,
   root: Identity,
@@ -130,6 +131,58 @@ async function rollback(
   if (incomplete) throw changed();
 }
 
+// Without descriptor-relative paths, never unlink through a mutable project
+// parent. Atomically move the tree into a private directory on the same volume
+// and check its identity again before removing any recorded children.
+async function quarantine(
+  platform: NodeJS.Platform,
+  stateDir: string,
+  root: Identity,
+  created: CreatedEntry[],
+): Promise<string | null> {
+  const first = created[0]!;
+  const destination = first.path;
+  const checkSource = async () => {
+    if (
+      !same(root, await stat(NodePath.dirname(destination))) ||
+      !same(first.identity, await stat(destination))
+    )
+      throw changed();
+  };
+  let privateDir: string | undefined;
+  let moved: string | undefined;
+  try {
+    const state = await realpathNative(stateDir);
+    if ((await stat(state)).dev !== first.identity.dev) throw changed();
+    privateDir = await NodeFSP.mkdtemp(NodePath.join(state, "share-rollback-"));
+    const parent = await stat(privateDir);
+    const target = NodePath.join(privateDir, "copy");
+    await checkSource();
+    await NodeFSP.rename(destination, target);
+    moved = target;
+    if (!same(first.identity, await stat(target))) return target;
+    await cleanRecorded(platform, privateDir, parent, [
+      { ...first, path: target, parent },
+      ...created.slice(1),
+    ]);
+    return null;
+  } catch {
+    if (moved) return moved;
+    // Never copy across devices or recursively remove a tree in the project.
+    const incomplete = destination + ".persi-incomplete-" + NodeCrypto.randomUUID().slice(0, 8);
+    try {
+      await checkSource();
+      if (await inspect(incomplete)) return destination;
+      await NodeFSP.rename(destination, incomplete);
+      return incomplete;
+    } catch {
+      return destination;
+    }
+  } finally {
+    if (privateDir) await NodeFSP.rmdir(privateDir).catch(() => undefined);
+  }
+}
+
 type Guard = Pick<SensitivePathGuard, "isDenied" | "matchesProtectedIdentity">;
 async function copy(
   platform: NodeJS.Platform,
@@ -138,6 +191,7 @@ async function copy(
   { manifest, local }: ShareBundleDetail,
   read: BlobReader,
   guard: Guard,
+  stateDir: string,
   signal: AbortSignal,
   beforeCreate?: BeforeCreate,
 ): Promise<ShareAddToProjectResult> {
@@ -218,6 +272,18 @@ async function copy(
   if (exists) throw refuse("That folder already exists.");
   if (input.dryRun) return result;
   const project = await pin(platform, root, identities.get(root)!);
+  let stray: string | undefined;
+  const failedCreate = async (name: string, path: string, identity: Identity) => {
+    if (platform === "linux") {
+      try {
+        await removePinnedEmpty(name, identity);
+        return;
+      } catch {
+        // Preserve the original refusal and identify any remaining entry.
+      }
+    }
+    stray = await realpathNative(path).catch(() => path);
+  };
   const createFolder = async (path: string) => {
     const parent = NodePath.dirname(path);
     await check(parent);
@@ -236,7 +302,7 @@ async function copy(
       try {
         await check(path);
       } catch (error) {
-        await removeEmpty(name, created);
+        await failedCreate(name, path, created);
         throw error;
       }
       createdEntries.push({ path, identity: created, parent: identities.get(parent)! });
@@ -275,7 +341,7 @@ async function copy(
           } catch (error) {
             await handle.close();
             closed = true;
-            await removeEmpty(name, identity);
+            await failedCreate(name, target, identity);
             throw error;
           }
           createdEntries.push({ path: target, identity, parent: identities.get(parent)! });
@@ -311,13 +377,26 @@ async function copy(
     await check(destination);
     return result;
   } catch (error) {
-    // Never recursively remove a replacement at the requested name.
-    try {
-      if (createdEntries.length)
-        await rollback(platform, project.path, identities.get(root)!, createdEntries);
-    } catch {
-      const reason = isBundleError(error) ? error.message : "Persi could not copy the bundle.";
-      throw refuse(reason + " The new folder may still contain files.");
+    let remaining: string | null = null;
+    if (createdEntries.length) {
+      const expected = identities.get(root)!;
+      if (platform === "linux") {
+        try {
+          await cleanRecorded(platform, project.path, expected, createdEntries);
+        } catch {
+          remaining = destination;
+        }
+      } else remaining = await quarantine(platform, stateDir, expected, createdEntries);
+    }
+    if (remaining || stray) {
+      const original = isBundleError(error) ? error : refuse("Persi could not copy the bundle.");
+      throw new ShareBundleError({
+        code: original.code,
+        message:
+          original.message +
+          (remaining ? " The new folder may still contain files at " + remaining + "." : "") +
+          (stray ? " An empty entry may remain at " + stray + "." : ""),
+      });
     }
     throw error;
   } finally {
@@ -331,11 +410,22 @@ export const addToProject = (
   bundle: ShareBundleDetail,
   read: BlobReader,
   guard: Guard,
+  stateDir: string,
   beforeCreate?: BeforeCreate,
 ) =>
   Effect.flatMap(HostProcessPlatform, (platform) =>
     Effect.callback<ShareAddToProjectResult, ShareBundleError>((resume, signal) => {
-      const pending = copy(platform, input, root, bundle, read, guard, signal, beforeCreate).then(
+      const pending = copy(
+        platform,
+        input,
+        root,
+        bundle,
+        read,
+        guard,
+        stateDir,
+        signal,
+        beforeCreate,
+      ).then(
         (value) => resume(Effect.succeed(value)),
         (cause: unknown) =>
           resume(

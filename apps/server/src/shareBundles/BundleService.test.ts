@@ -103,6 +103,24 @@ const fixture = Effect.gen(function* () {
 });
 
 describe("BundleService", () => {
+  it.effect("does not warn about a changed key after deleting an own predecessor", () =>
+    Effect.gen(function* () {
+      const { service } = yield* fixture;
+      const { digest } = yield* service.preview(input);
+      const first = yield* service.freeze({ ...input, digest });
+      const replaces = first.manifest.id;
+      const second = yield* service.freeze({ ...input, digest, replaces });
+      const id = second.manifest.id;
+      expect((yield* service.list).bundles.find((row) => row.id === id)).toMatchObject({
+        replaces,
+      });
+      yield* service.delete({ id: replaces });
+      const row = (yield* service.list).bundles.find((row) => row.id === id);
+      expect(row).toMatchObject({ senderKeyChanged: false });
+      expect(row).not.toHaveProperty("replaces");
+      expect((yield* service.get({ id })).senderKeyChanged).toBe(false);
+    }).pipe(Effect.provide(config)),
+  );
   it.effect("exports, receives and re-exports identical bytes with non-ASCII paths", () =>
     Effect.gen(function* () {
       const { service, fs, path, project } = yield* fixture;

@@ -500,6 +500,20 @@ it.effect("resolves a linked parent without allowing links to state or a secret 
   }).pipe(Effect.provide(config)),
 );
 
+it.effect("imports ordinary settings beside compatibility-folded names", () =>
+  Effect.gen(function* () {
+    const { load } = yield* fixture;
+    const entries = ["Straße/AGENTS.md", "❤️ notes/CLAUDE.md", "Ⅻ/AGENTS.md", ".claude/ﬁle.md"].map(
+      (path) => ({ ...file, path }),
+    );
+    const result = yield* load([
+      ...entries.map(({ path }) => ({ ...data, name: "Book/" + path })),
+      header({ ...manifest, entries, rootHash: shareBundleRootHash(entries) }),
+    ]);
+    expect(result.manifest.entries).toEqual(entries);
+  }).pipe(Effect.provide(config)),
+);
+
 it.effect("resolves replacements on each read in either arrival order and after deletion", () =>
   Effect.gen(function* () {
     const { load, store } = yield* fixture;
@@ -507,24 +521,26 @@ it.effect("resolves replacements on each read in either arrival order and after 
     const different = { ...same, id: ShareBundleId.make("c".repeat(32)) };
     for (const item of [same, different]) {
       const received = yield* load([data, header(item, item === same ? keys : other)]);
-      expect(received.senderKeyChanged).toBe(true);
+      expect(received.senderKeyChanged).toBe(false);
       expect(received.local).not.toHaveProperty("senderKeyChanged");
     }
-    const check = (id: typeof same.id, changed: boolean) =>
+    const check = (id: typeof same.id, changed: boolean | null) =>
       Effect.gen(function* () {
         const row = (yield* store.list).find((row) => row.id === id);
-        expect((yield* store.get(id)).senderKeyChanged).toBe(changed);
-        if (changed) {
-          expect(row).toMatchObject({ senderKeyChanged: true });
+        expect((yield* store.get(id)).senderKeyChanged).toBe(changed ?? false);
+        if (changed !== false) {
+          expect(row).toMatchObject({ senderKeyChanged: changed ?? false });
           expect(row).not.toHaveProperty("replaces");
         } else expect(row).toMatchObject({ replaces: manifest.id });
       });
-    yield* check(same.id, true);
+    yield* check(same.id, null);
+    yield* check(different.id, null);
     yield* load([data, signed]);
     yield* check(same.id, false);
     yield* check(different.id, true);
     yield* store.remove(manifest.id);
-    yield* check(same.id, true);
+    yield* check(same.id, null);
+    yield* check(different.id, null);
   }).pipe(Effect.provide(config)),
 );
 
