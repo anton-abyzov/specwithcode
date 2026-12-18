@@ -103,29 +103,30 @@ export function redirectSettingsEntry(input: {
   const entry = cause === "enter" ? settingsEntrySearch(search, readSettingsOriginProject()) : null;
   // Old menu actions and saved links used anchors on Tracks. Keep the requested
   // machine (including remote read-only views) and the specific control.
-  if (location.pathname === "/settings/models" && /^live-agent(?:-|$)/.test(location.hash)) {
-    throw redirect({
-      to: "/settings/jarvis",
-      search: { ...location.search, ...entry },
-      hash: location.hash,
-      replace: true,
-    });
-  }
-  if (entry === null) {
+  const jarvis =
+    location.pathname === "/settings/models" && /^live-agent(?:-|$)/.test(location.hash);
+  if (entry === null && !jarvis) {
     if (location.pathname === "/settings") {
       throw redirect({ to: "/settings/general", replace: true });
     }
     return;
   }
   throw redirect({
-    to: location.pathname === "/settings" ? "/settings/general" : location.pathname,
+    to: jarvis
+      ? "/settings/jarvis"
+      : location.pathname === "/settings"
+        ? "/settings/general"
+        : location.pathname,
     // Every axis is sent so the retain middleware treats this as an explicit target.
-    search: {
-      ...location.search,
-      project: entry.project,
-      machine: entry.machine,
-      checkout: entry.checkout,
-    },
+    search:
+      entry === null
+        ? { ...location.search }
+        : {
+            ...location.search,
+            project: entry.project,
+            machine: entry.machine,
+            checkout: entry.checkout,
+          },
     hash: location.hash,
     replace: true,
   });

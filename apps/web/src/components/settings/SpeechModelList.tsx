@@ -12,7 +12,7 @@ export interface SpeechModel {
   readonly id: string;
   readonly name: string;
   readonly detail: string;
-  readonly kind: "builtin" | "download";
+  readonly kind: "builtin" | "download" | "cloud";
   /** Download size in bytes; only for `download`. */
   readonly sizeBytes?: number;
   readonly state: "ready" | "available" | "downloading" | "verifying" | "failed";
@@ -149,7 +149,7 @@ export function SpeechModelList({
             {inUse ? (
               <span className="flex shrink-0 items-center gap-1 text-sm font-medium text-gold-strong">
                 <CheckIcon aria-hidden className="size-4" />
-                {tx("In use")}
+                {model.kind === "cloud" ? tx("Selected") : tx("In use")}
               </span>
             ) : verifying || (model.blocked && model.state !== "ready") ? null : downloading ? (
               <Button

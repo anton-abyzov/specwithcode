@@ -1,5 +1,10 @@
 import { liveAgentRoute } from "@specweave-studio/shared/liveAgent/modelRoutes";
-import type { LiveAgentConfig } from "@specweave-studio/shared/liveAgent/protocol";
+import {
+  speechAudioRecipients,
+  type LiveAgentConfig,
+} from "@specweave-studio/shared/liveAgent/protocol";
+
+import { hasSpeechKey, speechBilling, speechKeySource } from "./jarvisSpeech";
 
 type Tx = (phrase: string, values?: Record<string, string>) => string;
 
@@ -22,7 +27,11 @@ export function setupSummary(
   const { decider, prices } = config;
   const check = decider === "openai-decisions" ? "OpenAI" : decider === "jev" ? jev : null;
   const separate = check && check !== route.recipient ? check : null;
-  const destinations = [route.recipient, separate].filter((name): name is string => !!name);
+  const audio = speechAudioRecipients(config);
+  const cloud = audio.length > 0;
+  const destinations = [
+    ...new Set([route.recipient, separate, ...audio].filter((name): name is string => !!name)),
+  ];
   const model =
     route.id === "codex-plan"
       ? tx("{model} through Codex.", { model: label })
@@ -58,7 +67,7 @@ export function setupSummary(
           : tx("No risk rating. Built-in rules still ask first.");
 
   // Only the first hop is known. A loopback service may forward data, even if its price is zero.
-  const leaves =
+  const screen =
     (decider === "jev" && !jev) || (!route.local && !route.recipient)
       ? tx("Nothing is sent until setup is finished.")
       : route.recipient
@@ -75,7 +84,14 @@ export function setupSummary(
               "{name} gets your request and each step as text only. Screen images go to your local server.",
               { name: separate },
             )
-          : tx("Persi sends nothing off this Mac. Your local server may forward requests.");
+          : cloud
+            ? tx("Screen images go to your local server, which may forward requests.")
+            : tx("Persi sends nothing off this Mac. Your local server may forward requests.");
+  const leaves = cloud
+    ? screen +
+      " " +
+      tx("OpenAI receives microphone audio for each spoken request when a key is available.")
+    : screen;
 
   const priced = prices && (prices.inputPerM > 0 || prices.outputPerM > 0);
   const metered =
@@ -119,16 +135,24 @@ export function setupSummary(
     metered || decider === "jev" || decider === "openai-decisions"
       ? tx("Limit {cap} per session.", { cap })
       : "",
+    cloud
+      ? speechBilling(tx) + " " + tx("Your ChatGPT subscription does not cover transcription.")
+      : "",
   ]
     .filter(Boolean)
     .join(" ");
 
-  // LiveAgentSpeech requires on-device recognition. The ElevenLabs sample is separate from live replies.
-  const input = hearAllowed ? tx("Speech to text on this Mac.") : tx("Type your request.");
+  const input = !hearAllowed
+    ? tx("Type your request.")
+    : cloud && hasSpeechKey(config)
+      ? tx("GPT-Live Transcribe, with this Mac as backup.")
+      : tx("Speech to text on this Mac.");
   const replies = config.speak
     ? tx("Replies spoken with your Mac voice.")
     : tx("Text replies only.");
-  const voice = input + " " + replies;
+  const voice = [input, cloud ? speechKeySource(config, tx) : "", replies]
+    .filter(Boolean)
+    .join(" ");
 
   return { model, safety, destinations, leaves, cost, voice, local: route.local };
 }

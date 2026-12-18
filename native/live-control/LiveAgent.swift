@@ -3835,6 +3835,7 @@ final class AgentController {
         DispatchQueue.main.async { self?.emit(["event": "speechKeyLost", "reason": reason]) }
       }
       cloudSpeech = backend
+      companion.openAISpeech = true
       speech.backend = backend
     } else {
       fellBack = chooseSpeech(speechBackend, model: speechModel)

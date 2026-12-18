@@ -8997,6 +8997,26 @@ describe("opening by name and the progress rule (t80)", () => {
       }
     });
 
+    it("opens the named release page without changing the destination of a plain GitHub request", async () => {
+      for (const [text, url] of [
+        [
+          "Open Persi releases on GitHub in a new tab.",
+          "https://github.com/anton-abyzov/persi/releases",
+        ],
+        [
+          "Open github.com/anton-abyzov/persi/releases in a new tab.",
+          "https://github.com/anton-abyzov/persi/releases",
+        ],
+        ["Open github.com in a new tab.", "https://github.com/"],
+      ] as const) {
+        const r = fileRig([]);
+        r.typed(text);
+        await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+        expect(r.acts(), text).toMatchObject([{ verb: "visit", url }]);
+        expect(r.server.turn).not.toHaveBeenCalled();
+      }
+    });
+
     it("visits a site in a new tab with an editor in front, never an app called a new tab", async () => {
       for (const text of [
         "open docs.rs in a new tab",

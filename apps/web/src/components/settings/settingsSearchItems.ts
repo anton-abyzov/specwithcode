@@ -855,6 +855,8 @@ export const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "live-agent",
+    desktopOnly: true,
+    macOnly: true,
     title: LIVE_AGENT_SETTINGS_LABEL,
     to: "/settings/jarvis",
     searchTerms: [
@@ -865,6 +867,8 @@ export const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "live-agent-speech",
+    desktopOnly: true,
+    macOnly: true,
     title: "Speech to text",
     to: "/settings/jarvis",
     searchTerms: [

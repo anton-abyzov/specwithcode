@@ -47,7 +47,7 @@ export const ACCESS_GROUPS: readonly GroupSpec[] = [
   {
     id: "hear",
     title: "Hear",
-    purpose: "Hear you when you talk. Speech becomes text on this Mac.",
+    purpose: "Hear spoken requests. Choose where speech becomes text in Voice.",
     macName: "Microphone and Speech Recognition",
     names: ["microphone", "speech"],
     Icon: EarIcon,

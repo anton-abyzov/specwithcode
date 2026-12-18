@@ -3150,12 +3150,8 @@ export function onlyDisplayChanged(before: LiveAgentConfig, after: LiveAgentConf
   );
 }
 
-/**
- * OpenAI real-time transcription is offered only while this is true. It is set from a measured
- * comparison with the recognizer on this Mac, on the same generated speech; when false the
- * choice is not shown, a saved choice reads as `apple`, and the server mints no speech secret.
- */
-export const LIVE_AGENT_CLOUD_SPEECH: boolean = false;
+/** Offer the choice. Only an explicit selection and separate audio consent allow cloud speech. */
+export const LIVE_AGENT_CLOUD_SPEECH: boolean = true;
 
 /**
  * The local speech model is offered only while this is true and the helper has `localSpeech`.

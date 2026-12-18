@@ -6,12 +6,11 @@ import {
   FASTEST_VISION_MODEL,
   LIVE_AGENT_VISION_MODELS,
   consentCovers,
-  LIVE_AGENT_CLOUD_SPEECH,
+  speechAudioRecipients,
   parseConfigPatch,
   practicePhase,
   practiceSaid,
   STEP_TIME_PHRASE,
-  speechBackendOf,
   stepSeconds,
   type LiveAgentConfig,
   type LiveAgentConfigPatch,
@@ -68,17 +67,8 @@ import {
   planTierRuns,
   type LiveAgentPlanTier,
 } from "@specweave-studio/shared/liveAgent/planStatus";
-import { SPEECH_MODELS, MAC_SPEECH_MODEL, SpeechModelList } from "./SpeechModelList";
-import {
-  choosesLocalSpeech,
-  localSpeechListModel,
-  localSpeechMissing,
-  LocalSpeechMissingNote,
-  retryLocalSpeech,
-  useLocalSpeechFlag,
-  WithLocalSpeech,
-  type LocalSpeechModel,
-} from "./LocalSpeechModel";
+import { JarvisSpeechSetup } from "./JarvisSpeechSetup";
+import { choosesLocalSpeech, useLocalSpeechFlag, WithLocalSpeech } from "./LocalSpeechModel";
 import { voiceGrantMet } from "./speechAccess";
 import {
   Fragment,
@@ -170,7 +160,11 @@ const descriptions = {
     KeyboardIcon,
   ],
   microphone: ["Microphone", "Listen once after setup or when you press your shortcut.", MicIcon],
-  speech: ["Speech Recognition", "Turn speech into words on this Mac.", AudioLinesIcon],
+  speech: [
+    "Speech Recognition",
+    "Use Apple speech recognition for local requests and backup.",
+    AudioLinesIcon,
+  ],
 } as const;
 
 const MODEL_NOTES: Readonly<Record<string, string>> = {
@@ -589,7 +583,8 @@ export function HandsSteps({
     (chord) => setConflicts(chord ? [chord] : []),
   );
   const status = setup?.status;
-  const consent = !!setup && consentCovers(setup.config, setup.status.recipients);
+  const audio = speechAudioRecipients(config ?? null);
+  const consent = !!setup && consentCovers(setup.config, setup.status.recipients, audio);
   // The ChatGPT plan is offered once this Mac can check it; a saved plan the server still lets
   // run is shown too. A build without the check never names it.
   const planWorks = config?.provider === "codex-plan" && status?.reason !== "codex_unavailable";
@@ -1400,7 +1395,11 @@ export function HandsSteps({
     }
     if (!consent) {
       const saved = await read({
-        consent: { recipients: [...status.recipients], version: LIVE_AGENT_CONSENT_VERSION },
+        consent: {
+          recipients: [...status.recipients],
+          version: LIVE_AGENT_CONSENT_VERSION,
+          ...(audio.length > 0 ? { audio: [...audio] } : {}),
+        },
       });
       if (!saved?.status.ready) {
         if (saved?.status.reason)
@@ -2187,6 +2186,7 @@ export function HandsSteps({
                 min: usd.format(LIVE_AGENT_CAP_USD.min),
                 max: usd.format(LIVE_AGENT_CAP_USD.max),
               })}
+              {audio.length > 0 && " " + tx("OpenAI transcription is billed separately.")}
             </p>
           </div>
           <Input
@@ -2436,14 +2436,6 @@ export function HandsSteps({
   );
 
   // Voice step -------------------------------------------------------------------------------
-  const appleOnly = (
-    <SpeechModelList
-      label={tx("Speech to text")}
-      models={SPEECH_MODELS}
-      current={MAC_SPEECH_MODEL.id}
-      disabled={busy}
-    />
-  );
   const voicePage = config && (
     <div className="mt-3 grid w-full gap-5 text-left">
       <section aria-labelledby="ask-persi-talk-keys" className="grid gap-2">
@@ -2476,7 +2468,14 @@ export function HandsSteps({
           {tx("Speech to text")}
         </h3>
         <WithLocalSpeech environmentId={environmentId}>
-          {(local) => (local ? speechChoice(config, local) : appleOnly)}
+          {(local) => (
+            <JarvisSpeechSetup
+              config={config}
+              local={local}
+              busy={busy}
+              save={(patch) => void run(() => read(patch))}
+            />
+          )}
         </WithLocalSpeech>
         {access.read && !hearAllowed && (
           <p role="alert" className="flex flex-wrap items-center gap-x-2 text-sm">
@@ -2512,41 +2511,6 @@ export function HandsSteps({
       </div>
     </div>
   );
-  // Speech to text with the local model offered beside the Mac's own recognizer. Use saves at once,
-  // like the shortcut above; nothing downloads without its own click.
-  function speechChoice(saved: LiveAgentConfig, local: LocalSpeechModel) {
-    const backend = speechBackendOf(saved, LIVE_AGENT_CLOUD_SPEECH, true);
-    const missing = localSpeechMissing(saved, local);
-    const current =
-      backend === "parakeet-v3"
-        ? missing
-          ? MAC_SPEECH_MODEL.id
-          : backend
-        : backend === "apple"
-          ? MAC_SPEECH_MODEL.id
-          : backend;
-    return (
-      <>
-        <SpeechModelList
-          label={tx("Speech to text")}
-          models={[MAC_SPEECH_MODEL, localSpeechListModel(local, tx)]}
-          current={current}
-          disabled={busy || local.pending}
-          onUse={(id) =>
-            void run(() =>
-              read({ speechBackend: id === MAC_SPEECH_MODEL.id ? "apple" : "parakeet-v3" }),
-            )
-          }
-          onDownload={() => retryLocalSpeech(local)}
-          onCancel={() => local.cancel()}
-        />
-        {missing && <LocalSpeechMissingNote />}
-        {local.failure !== null && local.status !== null && (
-          <p className="text-xs text-error-foreground">{local.failure}</p>
-        )}
-      </>
-    );
-  }
   // Leaves the voice step and saves a changed spoken-replies choice.
   async function finishVoice() {
     if (config && speakDraft !== config.speak) {
