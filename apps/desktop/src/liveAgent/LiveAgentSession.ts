@@ -35,6 +35,7 @@ import {
   isCompatibleHello,
   narrowerMode,
   onlyDisplayChanged,
+  sameLiveAgentShare,
   permissionsReady,
   possibleModes,
   requiredPermissions,
@@ -386,9 +387,9 @@ export class LiveAgentSessions {
   // while config, the helper or its hello is outstanding.
   #starting: Promise<StartResult> | null = null;
 
-  start(): Promise<StartResult> {
+  start(reviewedVersion?: number): Promise<StartResult> {
     if (this.#starting) return this.#starting;
-    const starting = this.#start().finally(() => {
+    const starting = this.#start(reviewedVersion).finally(() => {
       if (this.#starting === starting) this.#starting = null;
     });
     this.#starting = starting;
@@ -396,12 +397,15 @@ export class LiveAgentSessions {
   }
 
   /** Shortcuts may queue a turn after hello. Setup must also wait for the grant and native panel. */
-  async startForPanel(listen?: boolean): Promise<StartResult> {
+  async startForPanel(listen?: boolean, reviewedVersion?: number): Promise<StartResult> {
     const stops = this.#stops;
-    const result = await this.start();
+    const result = await this.start(reviewedVersion);
     if (!result.ok) return result;
     const live = this.#live;
     if (!live || live.probe || live.halted || this.#stops !== stops)
+      return { ok: false, error: "unavailable" };
+    // A concurrent shortcut can have started a different session. Never turn its mic on.
+    if (reviewedVersion !== undefined && live.config?.version !== reviewedVersion)
       return { ok: false, error: "unavailable" };
     if (listen !== undefined) void this.listen(listen);
     return (await live.running.promise) && this.#live === live && !live.halted
@@ -419,7 +423,7 @@ export class LiveAgentSessions {
     return (await live.running.promise) && this.#live === live && !live.halted;
   }
 
-  async #start(): Promise<StartResult> {
+  async #start(reviewedVersion?: number): Promise<StartResult> {
     // The person can keep the voice check open for up to 55 s. Only wait for short probes
     // or a helper that is already shutting down, a stopped session's too (M-06): a start in
     // its teardown waits for the gate instead of being told something else holds it.
@@ -449,6 +453,10 @@ export class LiveAgentSessions {
     const config = await this.#deps.server.getConfig(live.controller.signal);
     if (live.halted) return refuse("unavailable");
     if (!config.ok) return refuse(config.error);
+    if (reviewedVersion !== undefined && config.value.version !== reviewedVersion) {
+      this.#deps.notify(SETTINGS_CHANGED);
+      return refuse("unavailable");
+    }
     // Follow-ups kept over an idle stop hold only under the settings and consent they were kept
     // under: a change saved anywhere else since (another window, another device) forgets them.
     if (this.#followUpVersion !== config.value.version || !config.value.enabled)
@@ -1084,6 +1092,14 @@ export class LiveAgentSessions {
       return drop();
     }
     let config = live.config;
+    // Refuse a new scope even if the server also changed the settings version while starting.
+    if (
+      (config && !sameLiveAgentShare(config.share, grant.value.share)) ||
+      (live.grants.grant && !sameLiveAgentShare(live.grants.grant.share, grant.value.share))
+    ) {
+      this.#deps.notify(SETTINGS_CHANGED);
+      return drop();
+    }
     if (config === null || grant.value.configVersion !== config.version) {
       const fresh = await this.#deps.server.getConfig(live.controller.signal).catch(() => null);
       if (live.halted) return drop();
@@ -1103,6 +1119,10 @@ export class LiveAgentSessions {
         this.#deps.notify(SETTINGS_CHANGED);
         return drop();
       }
+    }
+    if (!sameLiveAgentShare(config.share, grant.value.share)) {
+      this.#deps.notify(SETTINGS_CHANGED);
+      return drop();
     }
     if (!consentCovers(config, grant.value.recipients)) {
       this.#deps.notify("Confirm who receives the screen in Settings first.");
@@ -1243,6 +1263,7 @@ export class LiveAgentSessions {
         mode: grant.mode,
         speak: live.config?.speak ?? false,
         recipients: grant.recipients,
+        share: grant.share,
       })
       .catch(() => null);
     if (live.halted) return false;

@@ -35,6 +35,13 @@ type Host = Pick<
   "platform" | "isPackaged" | "resourcesPath" | "rootDir"
 >;
 
+/** The session and the one-shot app picker must run the same signed helper. */
+export async function liveControlHelperPath(host: Host, signal: AbortSignal): Promise<string> {
+  return host.isPackaged
+    ? NodePath.join(host.resourcesPath, "voice", MAC_LIVE_CONTROL_NAME)
+    : developmentHelper(host.rootDir, signal);
+}
+
 // Only an unpackaged checkout needs a compiler. Never fall back to checkout code in a release.
 // On Apple silicon, while the feature is on or PERSI_LOCAL_SPEECH_BUILD=1, a library staged by
 // `node scripts/stage-mac-local-speech.ts` adds the local speech engine. That build has its
@@ -295,9 +302,7 @@ async function openOverlay(
   Electron.powerMonitor.on("user-did-resign-active", stop);
   Electron.app.on("before-quit", stop);
   try {
-    const path = host.isPackaged
-      ? NodePath.join(host.resourcesPath, "voice", MAC_LIVE_CONTROL_NAME)
-      : await developmentHelper(host.rootDir, build.signal);
+    const path = await liveControlHelperPath(host, build.signal);
     // A development compile can span a lock, user switch or new remote view.
     if (agent) {
       const reason = agentUnavailable();

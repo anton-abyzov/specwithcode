@@ -190,8 +190,8 @@ model, access, voice and the summary. Nothing opens Settings.
      reset, or choose another model. **Check again** runs a new check, and
      coming back to the window checks again too. A Codex signed in with an API
      key is refused, because it bills per use; no paid key is used in its
-     place. Each step sends OpenAI, through Codex, a picture of your screen,
-     the front app, the names and places of the controls on screen, what you
+     place. Each planning step sends OpenAI, through Codex, a picture of the
+     screen or app you shared, the app name, the controls and their positions, what you
      said or typed, the pointer position, the earlier steps of this task and
      your last few requests in this session, with the app's fixed
      instructions. The plan covers
@@ -273,7 +273,9 @@ model, access, voice and the summary. Nothing opens Settings.
    **Continue** saves your choice and goes on; nothing on this page is
    required.
 5. Review the model, safety check, data sharing, cost and voice settings.
-   The model gets a screen image, the front app, control names and positions,
+   In **What leaves this Mac**, choose **Whole screen** or one running app.
+   A change saves immediately and stops any active session. The model gets
+   the shared picture, the app name, control names and positions,
    your request, the pointer, earlier steps and your last few requests in
    this session. A separate check gets the
    request, action, target and app as text only. With a local model and
@@ -287,7 +289,7 @@ model, access, voice and the summary. Nothing opens Settings.
    opens that choice in place. By measurement, Jev on OpenRouter takes about 0.1 s per
    checked step and OpenAI Decisions about 0.2 s, while Same model on a fast
    model adds about 1.4 s and stops no more than the built-in rules.
-   The model sees your screen and picks each step. The safety check never
+   The model sees what you share and picks each step. The safety check never
    picks a step: before each click, typing or key press it rates how likely
    the step is to be unwanted or hard to undo, and a risky one asks you
    first. If the check is late, fails or has no key, Persi Jarvis asks you
@@ -586,23 +588,48 @@ other checks that a person is there are yours. So is a signature or your
 initials. Persi Jarvis never clicks, drags, types or draws on them. It says
 "This one is yours." and stops.
 
+### Share one app or the whole screen
+
+Choose what to share in setup under **What leaves this Mac**. The pill shows
+your choice. Switching between apps and the whole screen keeps your existing
+recipient agreement. The providers you approved handle what they receive
+under their own terms. Your spoken request goes to the planner as text just
+like a typed request. Choosing an app does not change your voice settings.
+
+| Choice                     | What the model can see                                                                                                                                           |
+| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Whole screen** (default) | The display under the pointer, with Persi and protected windows excluded.                                                                                        |
+| **Only one app**           | The selected app’s windows on that display, **including areas covered by other windows**. All other areas are black. The model gets controls only from this app. |
+
+If you close or minimize the app, or move it to another Space, the choice
+stays saved. Without a visible window there is no picture. If another app
+is in front, Persi Jarvis declines the request. It can bring the chosen app
+forward from Persi.
+
+With one app shared, use controls in that app or resize its front window.
+Jarvis refuses to launch apps, open files or folders, visit sites by command,
+place several windows or send a task to another agent. It also refuses paste
+and shortcuts for switching or hiding apps, quitting, locking the Mac,
+changing Spaces, Mission Control, Spotlight, the Dock, Force Quit, screenshots,
+logging out and the Fn key. An app can still open a window in another app
+when you use a control. Jarvis will not act in that other app.
+
 ### What is sent, to whom and when
 
-Nothing leaves the Mac until you start a session. While a session runs, each
-request sends these to the model you chose:
+During a session, a request that needs the model sends it the following data.
+Instant commands run locally.
 
-- A picture of the display under the pointer, at most 1280 pixels on its
-  long edge.
-- The recognized text of your request.
-- The names and roles of controls on screen, and the name of the app in
-  front.
+- The shared picture, at most 1280 pixels on its long edge.
+- Your typed request or the recognized text of your spoken request.
+- The names and roles of controls in the shared view, and the app name.
 - A short list of the steps already taken. Typed text in it is replaced by
   its length.
 - Your last four requests in this session, what each did and what Persi Jarvis
   said, so "the other one" or "again" makes sense. They stay in memory and
   are never saved. A request that was never sent, because the screen was
   withheld or it ran on this Mac with no model, is left out.
-- For a follow-up such as "Open Chapter 3", the name of the app in front and,
+- With the whole screen shared, for a follow-up such as "Open Chapter 3",
+  the name of the app in front and,
   when its window title shows one, its workspace name. Both are already in
   the picture.
 

@@ -219,6 +219,7 @@ export const OPEN_QUICK_ASK_IN_APP_CHANNEL = "desktop:open-quick-ask-in-app";
 export const QUICK_ASK_SHOWN_CHANNEL = "desktop:quick-ask-shown";
 export const QUICK_ASK_STATE_CHANGED_CHANNEL = "desktop:quick-ask-state-changed";
 // Ask Persi settings (macOS only). Each call goes main -> this Mac's server with the owner proof.
+export const LIVE_AGENT_SHAREABLE_APPS_CHANNEL = "desktop:live-agent-shareable-apps";
 export const LIVE_AGENT_GET_CONFIG_CHANNEL = "desktop:live-agent-get-config";
 export const LIVE_AGENT_SAVE_CONFIG_CHANNEL = "desktop:live-agent-save-config";
 export const LIVE_AGENT_VISION_MODELS_CHANNEL = "desktop:live-agent-vision-models";

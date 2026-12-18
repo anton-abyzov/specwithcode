@@ -38,6 +38,8 @@
  */
 import {
   LIVE_AGENT_DEFAULT_CONFIG,
+  LIVE_AGENT_SHARE_SCREEN,
+  isLiveAgentShare,
   defaultDecider,
   isDisplayOnlyPatch,
   parseConfig,
@@ -187,7 +189,8 @@ function parsePublished(text: string): Published | null {
       string,
       unknown
     >;
-    const parsed = parseConfig({ ...fields, hasKey: false });
+    // Only older files may omit the share. A malformed choice must never become whole screen.
+    const parsed = parseConfig({ share: LIVE_AGENT_SHARE_SCREEN, ...fields, hasKey: false });
     if (parsed === null) return null;
     const {
       hasKey: _hasKey,
@@ -245,6 +248,7 @@ export function applyPatch(
   // Display only: nothing else moves, not even a check that follows its default, and the version
   // stays, so no grant or consent depends on it.
   if (isDisplayOnlyPatch(patch)) return { ...current, ...patch };
+  if (Object.hasOwn(patch, "share") && !isLiveAgentShare(patch.share)) return null;
   const {
     apiKey: _apiKey,
     decisionsApiKey: _decisionsApiKey,
@@ -271,7 +275,9 @@ export function applyPatch(
   const { speechBackend, ...onThisMac } = merged;
   const next: Stored = speechBackend === "apple" ? onThisMac : merged;
   const decided =
-    followDefault !== null && patch.decider === undefined
+    followDefault !== null &&
+    patch.decider === undefined &&
+    !(patch.share && Object.keys(patch).length === 1)
       ? { ...next, decider: defaultDecider(next, followDefault.decisionsAllowed) }
       : next;
   const withUrl =

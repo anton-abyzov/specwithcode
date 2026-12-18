@@ -43,6 +43,14 @@ vi.mock("@tanstack/react-router", () => ({ useNavigate: () => vi.fn() }));
 vi.mock("../studio/VoiceSettings", () => ({ VoiceSettings: () => null }));
 vi.mock("./LiveAgentSettings", () => ({ statusReasonText: () => "check setup" }));
 vi.mock("../ui/dialog", () => ({ DialogTitle: "h2", DialogDescription: "p" }));
+vi.mock("../ui/select", () => ({
+  Select: "share-picker",
+  SelectGroup: "div",
+  SelectItem: "option",
+  SelectTrigger: "button",
+  SelectPopup: "div",
+  SelectGroupLabel: "p",
+}));
 vi.mock("../ui/input", () => ({ Input: "input" }));
 // The popup needs a DOM. Exercise its controlled text entry here.
 vi.mock("../ui/autocomplete", () => ({
@@ -104,7 +112,7 @@ async function mount(
   initial: Partial<LiveAgentConfig> = {},
   granted = true,
   answer: Partial<LiveAgentStatus> = {},
-  extra: Pick<HandsBridge, "planStatus" | "planChoose" | "testShortcut"> = {},
+  extra: Pick<HandsBridge, "planStatus" | "planChoose" | "testShortcut" | "shareableApps"> = {},
   resume = false,
 ) {
   const events = new EventTarget();
@@ -236,6 +244,33 @@ async function mount(
     openVoiceOptions,
   };
 }
+
+it("saves a single-app selection once and keeps it selected if the app closes", async () => {
+  const share = {
+    kind: "app",
+    name: "Safari",
+    bundleId: "com.apple.Safari",
+    path: "/Applications/Safari.app",
+  } as const;
+  const consent = { recipients: ["OpenAI"], version: LIVE_AGENT_CONSENT_VERSION };
+  const shareableApps = vi.fn(async () =>
+    ok([{ bundleId: share.bundleId, name: share.name, path: share.path, icon: null }]),
+  );
+  const { bridge, toReview } = await mount({ ...chosen, consent }, true, {}, { shareableApps });
+  await toReview();
+  const picker = () => tree.root.find((el) => String(el.type) === "share-picker");
+  expect(text()).toContain("What leaves this Mac: Whole screen");
+  await act(async () => picker().props.onOpenChange(true));
+  const option = tree.root.findAllByType("option").find((el) => el.props.value?.kind === "app");
+  shareableApps.mockResolvedValue(ok([]));
+  await act(async () => picker().props.onValueChange(option!.props.value));
+  expect(bridge.saveConfig.mock.calls).toEqual([[{ share }]]);
+  expect(text()).toContain("What leaves this Mac: Only Safari");
+  expect(text()).toContain("even parts behind other apps");
+  expect(text()).toContain("Safari isn't open right now.");
+  expect(await bridge.getConfig()).toMatchObject({ value: { share, consent } });
+  expect(bridge.start).not.toHaveBeenCalled();
+});
 
 it("retries a busy permission read in place without opening the mic or starting a session", async () => {
   const { bridge, click, close, toReview, openVoiceOptions } = await mount(chosen);

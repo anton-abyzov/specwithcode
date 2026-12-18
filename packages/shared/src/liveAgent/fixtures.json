@@ -1,6 +1,6 @@
 {
   "$comment": "Protocol fixtures shared by packages/shared/src/liveAgent/liveAgent.test.ts and the Swift helper tests. Each helper line is exactly what crosses fd 3, without its newline. The Next lists hold additions behind new hello capabilities (contract t80); the helper lane moves them into the main lists when the Swift wire reads them. The Gestures lists hold the t83 drag, draw, ink text and path, place and hitTest shapes; the helper lane moves them into the main lists when the Swift wire reads them, and gesturePlans holds the event plans both sides must agree on.",
-  "protocolVersion": 6,
+  "protocolVersion": 7,
   "credentialLabels": {
     "confirm": [
       "One‑time code",
@@ -235,7 +235,7 @@
     },
     {
       "name": "hello",
-      "line": "{\"id\":1,\"op\":\"hello\",\"version\":6,\"mode\":\"guide\"}",
+      "line": "{\"id\":1,\"op\":\"hello\",\"version\":7,\"mode\":\"guide\"}",
       "valid": true
     },
     {
@@ -255,8 +255,68 @@
     },
     {
       "name": "start",
-      "line": "{\"id\":3,\"op\":\"start\",\"mode\":\"act\",\"speak\":true,\"recipients\":[\"OpenAI\"]}",
+      "line": "{\"id\":3,\"op\":\"start\",\"mode\":\"act\",\"speak\":true,\"recipients\":[\"OpenAI\"],\"share\":{\"kind\":\"screen\"}}",
       "valid": true
+    },
+    {
+      "name": "start one app",
+      "line": "{\"id\":3,\"op\":\"start\",\"mode\":\"act\",\"speak\":true,\"recipients\":[\"OpenAI\"],\"share\":{\"kind\":\"app\",\"bundleId\":\"com.apple.Safari\",\"name\":\"Safari\",\"path\":\"/Applications/Safari.app\"}}",
+      "valid": true
+    },
+    {
+      "name": "start without share",
+      "line": "{\"id\":3,\"op\":\"start\",\"mode\":\"act\",\"speak\":true,\"recipients\":[\"OpenAI\"]}",
+      "valid": false
+    },
+    {
+      "name": "start share null",
+      "line": "{\"id\":3,\"op\":\"start\",\"mode\":\"act\",\"speak\":true,\"recipients\":[\"OpenAI\"],\"share\":null}",
+      "valid": false
+    },
+    {
+      "name": "start screen share with an extra key",
+      "line": "{\"id\":3,\"op\":\"start\",\"mode\":\"act\",\"speak\":true,\"recipients\":[\"OpenAI\"],\"share\":{\"kind\":\"screen\",\"bundleId\":\"com.apple.Safari\"}}",
+      "valid": false
+    },
+    {
+      "name": "start app share without path",
+      "line": "{\"id\":3,\"op\":\"start\",\"mode\":\"act\",\"speak\":true,\"recipients\":[\"OpenAI\"],\"share\":{\"kind\":\"app\",\"bundleId\":\"com.apple.Safari\",\"name\":\"Safari\"}}",
+      "valid": false
+    },
+    {
+      "name": "start share unknown kind",
+      "line": "{\"id\":3,\"op\":\"start\",\"mode\":\"act\",\"speak\":true,\"recipients\":[\"OpenAI\"],\"share\":{\"kind\":\"window\"}}",
+      "valid": false
+    },
+    {
+      "name": "start share bundle id with a space",
+      "line": "{\"id\":3,\"op\":\"start\",\"mode\":\"act\",\"speak\":true,\"recipients\":[\"OpenAI\"],\"share\":{\"kind\":\"app\",\"bundleId\":\"com.apple Safari\",\"name\":\"Safari\",\"path\":\"/Applications/Safari.app\"}}",
+      "valid": false
+    },
+    {
+      "name": "start share relative path",
+      "line": "{\"id\":3,\"op\":\"start\",\"mode\":\"act\",\"speak\":true,\"recipients\":[\"OpenAI\"],\"share\":{\"kind\":\"app\",\"bundleId\":\"com.apple.Safari\",\"name\":\"Safari\",\"path\":\"Applications/Safari.app\"}}",
+      "valid": false
+    },
+    {
+      "name": "start share path with dot dot",
+      "line": "{\"id\":3,\"op\":\"start\",\"mode\":\"act\",\"speak\":true,\"recipients\":[\"OpenAI\"],\"share\":{\"kind\":\"app\",\"bundleId\":\"com.apple.Safari\",\"name\":\"Safari\",\"path\":\"/Applications/../tmp/Safari.app\"}}",
+      "valid": false
+    },
+    {
+      "name": "start share path without .app",
+      "line": "{\"id\":3,\"op\":\"start\",\"mode\":\"act\",\"speak\":true,\"recipients\":[\"OpenAI\"],\"share\":{\"kind\":\"app\",\"bundleId\":\"com.apple.Safari\",\"name\":\"Safari\",\"path\":\"/Applications/Safari\"}}",
+      "valid": false
+    },
+    {
+      "name": "start share translocated path",
+      "line": "{\"id\":3,\"op\":\"start\",\"mode\":\"act\",\"speak\":true,\"recipients\":[\"OpenAI\"],\"share\":{\"kind\":\"app\",\"bundleId\":\"com.apple.Safari\",\"name\":\"Safari\",\"path\":\"/private/var/folders/ab/T/AppTranslocation/1/d/Safari.app\"}}",
+      "valid": false
+    },
+    {
+      "name": "start share protected app",
+      "line": "{\"id\":3,\"op\":\"start\",\"mode\":\"act\",\"speak\":true,\"recipients\":[\"OpenAI\"],\"share\":{\"kind\":\"app\",\"bundleId\":\"com.apple.keychainaccess\",\"name\":\"Keychain Access\",\"path\":\"/System/Applications/Utilities/Keychain Access.app\"}}",
+      "valid": false
     },
     {
       "name": "observe",
@@ -435,12 +495,12 @@
     },
     {
       "name": "start with a repeated recipient",
-      "line": "{\"id\":3,\"op\":\"start\",\"mode\":\"act\",\"speak\":true,\"recipients\":[\"OpenAI\",\"OpenAI\"]}",
+      "line": "{\"id\":3,\"op\":\"start\",\"mode\":\"act\",\"speak\":true,\"recipients\":[\"OpenAI\",\"OpenAI\"],\"share\":{\"kind\":\"screen\"}}",
       "valid": false
     },
     {
       "name": "start without a recipient",
-      "line": "{\"id\":3,\"op\":\"start\",\"mode\":\"guide\",\"speak\":true,\"recipients\":[]}",
+      "line": "{\"id\":3,\"op\":\"start\",\"mode\":\"guide\",\"speak\":true,\"recipients\":[],\"share\":{\"kind\":\"screen\"}}",
       "valid": false
     },
     {
@@ -720,42 +780,42 @@
     },
     {
       "name": "hello with a speech backend",
-      "line": "{\"id\":1,\"op\":\"hello\",\"version\":6,\"mode\":\"act\",\"speechBackend\":\"openai-realtime\"}",
+      "line": "{\"id\":1,\"op\":\"hello\",\"version\":7,\"mode\":\"act\",\"speechBackend\":\"openai-realtime\"}",
       "valid": true
     },
     {
       "name": "hello with an unknown speech backend id",
-      "line": "{\"id\":1,\"op\":\"hello\",\"version\":6,\"mode\":\"act\",\"speechBackend\":\"local-model-2\"}",
+      "line": "{\"id\":1,\"op\":\"hello\",\"version\":7,\"mode\":\"act\",\"speechBackend\":\"local-model-2\"}",
       "valid": true
     },
     {
       "name": "hello with an uppercase speech backend",
-      "line": "{\"id\":1,\"op\":\"hello\",\"version\":6,\"mode\":\"act\",\"speechBackend\":\"OpenAI\"}",
+      "line": "{\"id\":1,\"op\":\"hello\",\"version\":7,\"mode\":\"act\",\"speechBackend\":\"OpenAI\"}",
       "valid": false
     },
     {
       "name": "hello with an empty speech backend",
-      "line": "{\"id\":1,\"op\":\"hello\",\"version\":6,\"mode\":\"act\",\"speechBackend\":\"\"}",
+      "line": "{\"id\":1,\"op\":\"hello\",\"version\":7,\"mode\":\"act\",\"speechBackend\":\"\"}",
       "valid": false
     },
     {
       "name": "hello with a speech backend that is not a string",
-      "line": "{\"id\":1,\"op\":\"hello\",\"version\":6,\"mode\":\"act\",\"speechBackend\":true}",
+      "line": "{\"id\":1,\"op\":\"hello\",\"version\":7,\"mode\":\"act\",\"speechBackend\":true}",
       "valid": false
     },
     {
       "name": "hello with the local speech model",
-      "line": "{\"id\":1,\"op\":\"hello\",\"version\":6,\"mode\":\"act\",\"speechBackend\":\"parakeet-v3\",\"speechModel\":\"/Users/example/Library/Application Support/Persi/voice/parakeet-tdt-0.6b-v3-int8\"}",
+      "line": "{\"id\":1,\"op\":\"hello\",\"version\":7,\"mode\":\"act\",\"speechBackend\":\"parakeet-v3\",\"speechModel\":\"/Users/example/Library/Application Support/Persi/voice/parakeet-tdt-0.6b-v3-int8\"}",
       "valid": true
     },
     {
       "name": "hello with a relative speech model folder",
-      "line": "{\"id\":1,\"op\":\"hello\",\"version\":6,\"mode\":\"act\",\"speechBackend\":\"parakeet-v3\",\"speechModel\":\"voice/parakeet\"}",
+      "line": "{\"id\":1,\"op\":\"hello\",\"version\":7,\"mode\":\"act\",\"speechBackend\":\"parakeet-v3\",\"speechModel\":\"voice/parakeet\"}",
       "valid": false
     },
     {
       "name": "hello with a speech model folder that is not a string",
-      "line": "{\"id\":1,\"op\":\"hello\",\"version\":6,\"mode\":\"act\",\"speechBackend\":\"parakeet-v3\",\"speechModel\":7}",
+      "line": "{\"id\":1,\"op\":\"hello\",\"version\":7,\"mode\":\"act\",\"speechBackend\":\"parakeet-v3\",\"speechModel\":7}",
       "valid": false
     },
     {
@@ -807,7 +867,7 @@
   "helperMessages": [
     {
       "name": "hello reply",
-      "line": "{\"id\":1,\"op\":\"hello\",\"version\":6,\"capabilities\":[\"capture\",\"ink\",\"speech\"],\"permissions\":{\"microphone\":\"granted\",\"speech\":\"granted\",\"screen\":\"relaunch\",\"accessibility\":\"missing\",\"inputMonitoring\":\"notRequired\"}}",
+      "line": "{\"id\":1,\"op\":\"hello\",\"version\":7,\"capabilities\":[\"capture\",\"ink\",\"speech\"],\"permissions\":{\"microphone\":\"granted\",\"speech\":\"granted\",\"screen\":\"relaunch\",\"accessibility\":\"missing\",\"inputMonitoring\":\"notRequired\"}}",
       "type": "reply"
     },
     {
@@ -838,6 +898,21 @@
     {
       "name": "observe withheld",
       "line": "{\"id\":4,\"op\":\"observe\",\"withheld\":\"secure_input\"}",
+      "type": "reply"
+    },
+    {
+      "name": "observe withheld other_app",
+      "line": "{\"id\":4,\"op\":\"observe\",\"withheld\":\"other_app\"}",
+      "type": "reply"
+    },
+    {
+      "name": "observe withheld shared_app_away",
+      "line": "{\"id\":4,\"op\":\"observe\",\"withheld\":\"shared_app_away\"}",
+      "type": "reply"
+    },
+    {
+      "name": "act refused other_app",
+      "line": "{\"id\":9,\"op\":\"act\",\"outcome\":\"refused\",\"reason\":\"other_app\",\"t\":1}",
       "type": "reply"
     },
     {
@@ -1177,7 +1252,7 @@
     },
     {
       "name": "unknown capability",
-      "line": "{\"id\":1,\"op\":\"hello\",\"version\":6,\"capabilities\":[\"drive\"],\"permissions\":{\"microphone\":\"granted\",\"speech\":\"granted\",\"screen\":\"relaunch\",\"accessibility\":\"missing\",\"inputMonitoring\":\"notRequired\"}}",
+      "line": "{\"id\":1,\"op\":\"hello\",\"version\":7,\"capabilities\":[\"drive\"],\"permissions\":{\"microphone\":\"granted\",\"speech\":\"granted\",\"screen\":\"relaunch\",\"accessibility\":\"missing\",\"inputMonitoring\":\"notRequired\"}}",
       "type": null
     },
     {
@@ -1242,7 +1317,7 @@
     },
     {
       "name": "hello with recordable",
-      "line": "{\"id\":1,\"op\":\"hello\",\"version\":6,\"capabilities\":[\"capture\",\"recordable\"],\"permissions\":{\"microphone\":\"granted\",\"speech\":\"granted\",\"screen\":\"granted\",\"accessibility\":\"granted\",\"inputMonitoring\":\"notRequired\"}}",
+      "line": "{\"id\":1,\"op\":\"hello\",\"version\":7,\"capabilities\":[\"capture\",\"recordable\"],\"permissions\":{\"microphone\":\"granted\",\"speech\":\"granted\",\"screen\":\"granted\",\"accessibility\":\"granted\",\"inputMonitoring\":\"notRequired\"}}",
       "type": "reply"
     },
     {
@@ -1277,12 +1352,12 @@
     },
     {
       "name": "hello with cloud speech",
-      "line": "{\"id\":1,\"op\":\"hello\",\"version\":6,\"capabilities\":[\"capture\",\"speech\",\"textWindow\",\"cloudSpeech\"],\"permissions\":{\"microphone\":\"granted\",\"speech\":\"granted\",\"screen\":\"granted\",\"accessibility\":\"granted\",\"inputMonitoring\":\"notRequired\"}}",
+      "line": "{\"id\":1,\"op\":\"hello\",\"version\":7,\"capabilities\":[\"capture\",\"speech\",\"textWindow\",\"cloudSpeech\"],\"permissions\":{\"microphone\":\"granted\",\"speech\":\"granted\",\"screen\":\"granted\",\"accessibility\":\"granted\",\"inputMonitoring\":\"notRequired\"}}",
       "type": "reply"
     },
     {
       "name": "hello with the local speech model built in",
-      "line": "{\"id\":1,\"op\":\"hello\",\"version\":6,\"capabilities\":[\"capture\",\"speech\",\"textWindow\",\"localSpeech\"],\"permissions\":{\"microphone\":\"granted\",\"speech\":\"notRequired\",\"screen\":\"granted\",\"accessibility\":\"granted\",\"inputMonitoring\":\"notRequired\"}}",
+      "line": "{\"id\":1,\"op\":\"hello\",\"version\":7,\"capabilities\":[\"capture\",\"speech\",\"textWindow\",\"localSpeech\"],\"permissions\":{\"microphone\":\"granted\",\"speech\":\"notRequired\",\"screen\":\"granted\",\"accessibility\":\"granted\",\"inputMonitoring\":\"notRequired\"}}",
       "type": "reply"
     },
     {
@@ -1532,6 +1607,7 @@
       {
         "name": "redacted config",
         "body": {
+          "share": { "kind": "screen" },
           "version": 3,
           "enabled": true,
           "provider": "openai-compatible",
@@ -1555,6 +1631,7 @@
       {
         "name": "config carrying a key",
         "body": {
+          "share": { "kind": "screen" },
           "version": 3,
           "enabled": true,
           "provider": "openai-compatible",
@@ -1579,6 +1656,7 @@
       {
         "name": "config without hasKey",
         "body": {
+          "share": { "kind": "screen" },
           "version": 3,
           "enabled": true,
           "provider": "openai-compatible",
@@ -1601,6 +1679,7 @@
       {
         "name": "config with early action",
         "body": {
+          "share": { "kind": "screen" },
           "version": 3,
           "enabled": true,
           "provider": "openai-compatible",
@@ -1861,6 +1940,7 @@
       {
         "name": "grant",
         "body": {
+          "share": { "kind": "screen" },
           "session": "session-1234",
           "expiresAtMs": 1765800000000,
           "configVersion": 3,
@@ -1877,6 +1957,7 @@
       {
         "name": "grant with an empty model",
         "body": {
+          "share": { "kind": "screen" },
           "session": "session-1234",
           "expiresAtMs": 1765800000000,
           "configVersion": 3,
@@ -1893,6 +1974,7 @@
       {
         "name": "grant with no recipient",
         "body": {
+          "share": { "kind": "screen" },
           "session": "session-1234",
           "expiresAtMs": 1765800000000,
           "configVersion": 3,
@@ -1909,6 +1991,7 @@
       {
         "name": "grant without a mode",
         "body": {
+          "share": { "kind": "screen" },
           "session": "session-1234",
           "expiresAtMs": 1765800000000,
           "configVersion": 3,
@@ -3088,7 +3171,7 @@
   "helperMessagesGestures": [
     {
       "name": "hello with gesture capabilities",
-      "line": "{\"id\":1,\"op\":\"hello\",\"version\":6,\"capabilities\":[\"capture\",\"ink\",\"input\",\"drag\",\"draw\",\"inkText\",\"inkPath\",\"inkStay\",\"place\",\"hitTest\",\"windowFrame\"],\"permissions\":{\"microphone\":\"granted\",\"speech\":\"granted\",\"screen\":\"granted\",\"accessibility\":\"granted\",\"inputMonitoring\":\"granted\"}}",
+      "line": "{\"id\":1,\"op\":\"hello\",\"version\":7,\"capabilities\":[\"capture\",\"ink\",\"input\",\"drag\",\"draw\",\"inkText\",\"inkPath\",\"inkStay\",\"place\",\"hitTest\",\"windowFrame\"],\"permissions\":{\"microphone\":\"granted\",\"speech\":\"granted\",\"screen\":\"granted\",\"accessibility\":\"granted\",\"inputMonitoring\":\"granted\"}}",
       "type": "reply"
     },
     {

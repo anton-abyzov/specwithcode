@@ -32,6 +32,7 @@ import {
 } from "@specweave-studio/shared/liveAgent/protocol";
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 
+import { modelShareText } from "./askPersiSummary";
 import { useTx } from "../../i18n";
 import { ArrowRightIcon, MonitorIcon, MousePointer2Icon } from "lucide-react";
 import { PersiMark } from "../PersiMark";
@@ -477,7 +478,10 @@ function LiveAgentControls({
     setBusy(true);
     setNotice(null);
     try {
-      const result = await bridge.start();
+      const result =
+        bridge.shareableApps && config
+          ? await bridge.start({ reviewedVersion: config.version })
+          : await bridge.start();
       if (!alive.current) return;
       if (result.ok) {
         setError(null);
@@ -497,7 +501,7 @@ function LiveAgentControls({
     } finally {
       if (alive.current) setBusy(false);
     }
-  }, [bridge, errorText, load]);
+  }, [bridge, config, errorText, load]);
 
   if (config === null) {
     return (
@@ -1158,6 +1162,7 @@ function LiveAgentControls({
           />
 
           <ConsentRow
+            share={config.share}
             recipients={recipients}
             consented={consented}
             changed={config.consent !== null && !consented}
@@ -1964,6 +1969,7 @@ function PermissionsRow(props: {
 }
 
 export function ConsentRow(props: {
+  readonly share?: LiveAgentConfig["share"];
   readonly recipients: readonly string[];
   readonly consented: boolean;
   readonly changed: boolean;
@@ -1991,9 +1997,7 @@ export function ConsentRow(props: {
       literal
       description={
         // The same list the setup summary shows (`HandsWelcome.tsx`): consent covers all of it.
-        tx(
-          "The model gets a screen picture, the front app, control names and positions, your request, the pointer, earlier steps and your last few requests in this session.",
-        ) +
+        modelShareText(props.share, tx) +
         (props.checks
           ? " " + tx("Checks get the request, action, target and app as text only.")
           : "") +

@@ -29,6 +29,8 @@ import {
   LIVE_AGENT_MAX_SAY_TEXT,
   LIVE_AGENT_MAX_TURN_LINES,
   LIVE_AGENT_PROTOCOL_VERSION,
+  isLiveAgentShare,
+  LIVE_AGENT_WITHHELD,
   consentCovers,
   decisionScore,
   defaultDecider,
@@ -964,7 +966,9 @@ describe("voice intent", () => {
     voice.onSpeaking(true, 2000);
     voice.onSpeaking(false, 2400);
     expect(voice.onFinal(5, 1, "mail is open", 2900), "own voice again").toEqual([]);
-    expect(voice.onFinal(6, 1, "open calendar", 3100)).toMatchObject([{ type: "run", utterance: 6 }]);
+    expect(voice.onFinal(6, 1, "open calendar", 3100)).toMatchObject([
+      { type: "run", utterance: 6 },
+    ]);
   });
 });
 
@@ -1251,6 +1255,22 @@ describe("server routes", () => {
         expect(parse(row.body) !== null, `${route}: ${row.name}`).toBe(row.valid);
     }
     expect(parseConfig(LIVE_AGENT_DEFAULT_CONFIG)).not.toBeNull();
+  });
+
+  it("requires the selected share on the wire and measures absolute app paths in UTF-8 bytes", () => {
+    const { share: _share, ...missing } = LIVE_AGENT_DEFAULT_CONFIG;
+    expect(parseConfig(missing)).toBeNull();
+    const app = { kind: "app", bundleId: "org.example.notes", name: "Notes", path: "/Notes.app" };
+    expect(isLiveAgentShare(app)).toBe(true);
+    expect(isLiveAgentShare({ ...app, path: "/" + "雨".repeat(350) + ".app" })).toBe(false);
+    for (const path of [
+      "/./Notes.app",
+      "/Apps//Notes.app",
+      "/Apps/../Notes.app",
+      "/AppTranslocation/Notes.app",
+    ])
+      expect(parseConfigPatch({ share: { ...app, path } })).toBeNull();
+    expect(LIVE_AGENT_WITHHELD.slice(-2)).toEqual(["other_app", "shared_app_away"]);
   });
 
   it("reads the recordings setting as optional and off, and only it alone as display-only", () => {

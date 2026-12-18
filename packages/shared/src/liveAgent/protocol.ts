@@ -14,6 +14,7 @@
  * Coordinates are frame pixels of the observation they name, origin top left. Every parser here
  * fails closed: an unknown key, a wrong type or an oversized value yields null.
  */
+import { isDeniedApp } from "./protectedApps.ts";
 import { isCanonicalKey } from "./commandLines.ts";
 import { LIVE_AGENT_HARD_TURNS } from "./progress.ts";
 import {
@@ -71,7 +72,7 @@ export * from "./limits.ts";
 // Version and limits
 
 /** Bumped on any change a peer built against the previous version would misread. */
-export const LIVE_AGENT_PROTOCOL_VERSION = 6;
+export const LIVE_AGENT_PROTOCOL_VERSION = 7;
 /**
  * Bumped when the consent text changes; older consent no longer covers a session. 2: the product
  * always acts (Guide and Dry run are gone), so people who had chosen either agree again. 3: the
@@ -637,6 +638,51 @@ export interface ScreenElement {
   readonly h: number;
 }
 
+/** A bundle path identifies the selected installation on this Mac. Never include it in a turn. */
+export interface LiveAgentShareableApp {
+  readonly bundleId: string;
+  readonly name: string;
+  readonly path: string;
+  readonly icon: string | null;
+}
+
+export type LiveAgentShare =
+  | { readonly kind: "screen" }
+  | ({ readonly kind: "app" } & Omit<LiveAgentShareableApp, "icon">);
+
+export const LIVE_AGENT_SHARE_SCREEN: LiveAgentShare = { kind: "screen" };
+export const LIVE_AGENT_SHAREABLE_APPS_MAX = 30;
+
+export function isLiveAgentShare(value: unknown): value is LiveAgentShare {
+  if (!isRecord(value)) return false;
+  if (value.kind === "screen") return keys(value, ["kind"]);
+  return (
+    value.kind === "app" &&
+    keys(value, ["kind", "name", "bundleId", "path"]) &&
+    label(value.name, 200) &&
+    label(value.bundleId, 255) &&
+    /^[A-Za-z0-9][A-Za-z0-9-]*(\.[A-Za-z0-9][A-Za-z0-9-]*)+$/.test(value.bundleId) &&
+    !isDeniedApp(value.bundleId) &&
+    label(value.path, 1024) &&
+    value.path.startsWith("/") &&
+    value.path.endsWith(".app") &&
+    !/\/(?:\.{0,2}|AppTranslocation)\//.test(value.path) &&
+    new TextEncoder().encode(value.path).length <= 1024
+  );
+}
+
+/** Bundle display names are untrusted text. Keep local paths out of provider requests. */
+export function sharedAppLabel(share: Extract<LiveAgentShare, { kind: "app" }>): string {
+  return share.name.includes("/") ? "the selected app" : share.name;
+}
+
+/** A re-grant may never widen or change the helper's original capture filter. */
+export function sameLiveAgentShare(a: LiveAgentShare, b: LiveAgentShare): boolean {
+  if (!isLiveAgentShare(a) || !isLiveAgentShare(b)) return false;
+  if (a.kind === "screen") return b.kind === "screen";
+  return b.kind === "app" && a.bundleId === b.bundleId && a.path === b.path && a.name === b.name;
+}
+
 export interface FrontApp {
   readonly name: string;
   readonly bundleId: string;
@@ -691,6 +737,8 @@ export const LIVE_AGENT_WITHHELD = [
   "no_display",
   "no_frame",
   "stopped",
+  "other_app",
+  "shared_app_away",
 ] as const;
 export type WithheldReason = (typeof LIVE_AGENT_WITHHELD)[number];
 
@@ -778,6 +826,7 @@ export type HelperRequest =
         readonly mode: LiveAgentMode;
         readonly speak: boolean;
         readonly recipients: readonly string[];
+        readonly share: LiveAgentShare;
       }
     >
   | Req<
@@ -1908,7 +1957,8 @@ function readRequest(v: Rec): HelperRequest | null {
       case "start":
         // The panel shows the active recipient while sharing, so there is always one.
         return (
-          keys(v, ["id", "op", "mode", "speak", "recipients"]) &&
+          keys(v, ["id", "op", "mode", "speak", "recipients", "share"]) &&
+          isLiveAgentShare(v.share) &&
           oneOf(LIVE_AGENT_MODES, v.mode) &&
           bool(v.speak) &&
           recipientList(v.recipients) &&
@@ -2708,6 +2758,7 @@ export interface LiveAgentConsent {
 
 /** What GET answers. The key itself never leaves the server; `hasKey` says whether one is set. */
 export interface LiveAgentConfig {
+  readonly share: LiveAgentShare;
   /** Bumped by the server on every saved change; a grant pins it. */
   readonly version: number;
   readonly enabled: boolean;
@@ -2778,6 +2829,7 @@ export interface LiveAgentVisionCheck {
 
 /** What PUT takes. `apiKey` is write-only: a string sets it, an empty string clears it. */
 export type LiveAgentConfigPatch = {
+  readonly share?: LiveAgentShare;
   /** Setup requires a matching server-side vision pass before any settings or key are written. */
   readonly requireVision?: true;
   readonly enabled?: boolean;
@@ -2815,6 +2867,7 @@ export const LIVE_AGENT_TEXT_FONTS = ["system", "serif", "rounded", "monospaced"
 export const LIVE_AGENT_TEXT_FONT_MAX = 64;
 
 export const LIVE_AGENT_DEFAULT_CONFIG: LiveAgentConfig = {
+  share: LIVE_AGENT_SHARE_SCREEN,
   version: 0,
   enabled: false,
   provider: "openai",
@@ -3015,6 +3068,7 @@ export const isVisionCheck = (value: unknown): value is LiveAgentVisionCheck =>
   int(value.atMs, 0, Number.MAX_SAFE_INTEGER);
 
 const CONFIG_CHECKS = {
+  share: isLiveAgentShare,
   enabled: bool,
   provider: (v: unknown) => oneOf(LIVE_AGENT_PROVIDERS, v),
   model: (v: unknown) => typeof v === "string" && MODEL.test(v),
@@ -3270,6 +3324,7 @@ export function parseSessionRequest(value: unknown): LiveAgentSessionRequest | n
  * instant commands included; a hold, a config change or a refusal ends it on the server.
  */
 export interface LiveAgentGrant {
+  readonly share: LiveAgentShare;
   readonly session: string;
   /** On the server's wall clock; the desktop also ends the session on its own timer. */
   readonly expiresAtMs: number;
@@ -3289,6 +3344,7 @@ export function parseGrant(value: unknown): LiveAgentGrant | null {
     keys(value, [
       "session",
       "expiresAtMs",
+      "share",
       "configVersion",
       "provider",
       "model",
@@ -3301,6 +3357,7 @@ export function parseGrant(value: unknown): LiveAgentGrant | null {
     typeof value.session === "string" &&
     SESSION_ID.test(value.session) &&
     int(value.expiresAtMs, 0, MAX_T) &&
+    isLiveAgentShare(value.share) &&
     int(value.configVersion, 0, MAX_T) &&
     oneOf(LIVE_AGENT_PROVIDERS, value.provider) &&
     typeof value.model === "string" &&
@@ -3971,6 +4028,7 @@ export interface LiveAgentStartResult {
 
 /** What the desktop preload exposes to the settings UI. Only the desktop app on this Mac has it. */
 export interface LiveAgentBridge {
+  shareableApps?(): Promise<LiveAgentBridgeResult<readonly LiveAgentShareableApp[]>>;
   visionModels?(version: number): Promise<LiveAgentBridgeResult<readonly string[]>>;
   /** The connection or vision check of an OpenAI-compatible address. Absent on older desktops. */
   routeCheck?(
@@ -3982,7 +4040,9 @@ export interface LiveAgentBridge {
   status(): Promise<LiveAgentBridgeResult<LiveAgentStatus>>;
   permissions(): Promise<LiveAgentBridgeResult<LiveAgentPermissionReport>>;
   start(options?: {
-    readonly listen: boolean;
+    readonly listen?: boolean;
+    /** The setup or Settings page must start the same screen choice the person reviewed. */
+    readonly reviewedVersion?: number;
   }): Promise<
     LiveAgentBridgeResult<LiveAgentStartResult, LiveAgentStartRefusal | LiveAgentBridgeError>
   >;

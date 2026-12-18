@@ -643,6 +643,53 @@ it.effect(
   },
 );
 
+it.effect(
+  "pins the selected app, keeps consent, revokes the old grant and keeps paths out of provider calls",
+  () => {
+    const h = harness();
+    return Effect.gen(function* () {
+      const { json, call, main } = yield* h.client;
+      const share = {
+        kind: "app",
+        bundleId: "org.example.Inkwell",
+        name: "Inkwell",
+        path: "/Apps/private/Inkwell.app",
+      };
+      yield* json("PUT", LIVE_AGENT_ROUTES.config, READY);
+      const old = yield* startGrant(json, "guide");
+      const saved = yield* json("PUT", LIVE_AGENT_ROUTES.config, { share });
+      expect(saved.body).toMatchObject({ version: 2, share, consent: READY.consent, hasKey: true });
+      expect((yield* json("POST", LIVE_AGENT_ROUTES.turn, turnBody(old))).body.error).toBe(
+        "grant_revoked",
+      );
+      for (const invalid of [
+        { ...share, path: "/AppTranslocation/Notes.app" },
+        { ...share, bundleId: "com.apple.keychainaccess" },
+      ])
+        expect((yield* json("PUT", LIVE_AGENT_ROUTES.config, { share: invalid })).status).toBe(400);
+      const grant = yield* json("POST", LIVE_AGENT_ROUTES.session, {
+        action: "start",
+        mode: "guide",
+      });
+      expect(grant.body).toMatchObject({ share, configVersion: 2 });
+      h.provider.onCall((upstream) => {
+        upstream.push(delta("done\n"));
+        upstream.push(completed(25, 1));
+        upstream.close();
+      });
+      const request = { ...turnBody(grant.body.session as string), app: { name: "Inkwell" } };
+      yield* Effect.promise(async () =>
+        (await call("POST", LIVE_AGENT_ROUTES.turn, request, main)).text(),
+      );
+      expect(h.provider.calls).toHaveLength(1);
+      const prompt = h.provider.calls[0]!.body;
+      expect(prompt).toContain("Everything else in the picture is black");
+      expect(prompt).not.toContain(share.path);
+      expect(h.logs.join("\n")).not.toContain(share.name);
+    }).pipe(Effect.provide(h.socket));
+  },
+);
+
 it.effect("starts a session only when every gate passes, and a change ends the grant", () => {
   const rules = { state: { status: "none" } as TeamRulesState };
   const h = harness({ rules });
@@ -2689,6 +2736,7 @@ it.effect("round 3 H11: a key is handed out only for the config version publishe
 
 it("round 5 L-01: a server away from this Mac needs both prices, not one", () => {
   const remote = {
+    share: { kind: "screen" },
     version: 1,
     enabled: true,
     provider: "openai-compatible",
@@ -3052,10 +3100,16 @@ it.effect("loads an older file in Act with speech off once, then keeps the perso
     expect(published.speechDefault).toBe(LiveAgentConfig.SPEECH_DEFAULT);
     expect(published.speak).toBe(true);
     // A file written before this change: no marker, Guide chosen, replies spoken.
-    const { speechDefault: _marker, ...older } = published;
+    const { speechDefault: _marker, share: _share, ...older } = published;
     yield* fs.writeFileString(file, JSON.stringify({ ...older, mode: "guide" }));
     let store = yield* restartedStore;
-    expect(yield* store.read).toMatchObject({ mode: "act", speak: false });
+    expect(yield* store.read).toMatchObject({
+      mode: "act",
+      speak: false,
+      share: { kind: "screen" },
+      hasKey: true,
+      consent: READY.consent,
+    });
     // A save names the marker, and a later explicit choice is kept across a restart.
     expect(yield* store.save({ speak: true, mode: "dry-run" })).toMatchObject({
       mode: "act",

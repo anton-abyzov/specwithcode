@@ -51,6 +51,7 @@ vi.mock("electron", () => ({ app, powerMonitor: power }));
 vi.mock("node:child_process", () => ({ spawn, execFile }));
 vi.mock("../electron/DesktopOffscreen.ts", () => ({ isDesktopOffscreenTest: () => false }));
 
+const { shareableApps } = await import("./liveAgentApps.ts");
 const { LiveAgentPipe, PipeClosedError } = await import("./LiveAgentPipe.ts");
 const { GrantKeeper, LiveAgentServer } = await import("./LiveAgentServer.ts");
 const {
@@ -110,6 +111,7 @@ const clearHeld = () => {
 };
 
 const grant: LiveAgentGrant = {
+  share: { kind: "screen" },
   session: "session-0001",
   expiresAtMs: Number.MAX_SAFE_INTEGER,
   configVersion: 1,
@@ -121,6 +123,13 @@ const grant: LiveAgentGrant = {
   grid: false,
   capUsd: 2,
 };
+
+const safariShare = {
+  kind: "app",
+  name: "Safari",
+  path: "/Applications/Safari.app",
+  bundleId: "com.apple.Safari",
+} as const;
 
 const granted: LiveAgentPermissions = {
   microphone: "granted",
@@ -3875,6 +3884,113 @@ describe("code review 2 fixes in the turn loop", () => {
   });
 });
 
+describe("sharing only one app", () => {
+  const grants = () => ({
+    grant: { ...grant, decider: "planner" as const, share: safariShare },
+    check: async () => true,
+  });
+  const says = (r: ReturnType<typeof loopRig>) =>
+    r.sent.flatMap((body) => (body.op === "say" ? [body.text] : []));
+
+  it("treats a bad app list as empty before resolving any icons", async () => {
+    const icon = vi.fn(async () => null);
+    const { kind: _kind, ...app } = safariShare;
+    const read = (apps: unknown[]) =>
+      shareableApps(
+        async () => "helper",
+        icon,
+        async () => JSON.stringify({ apps }),
+      );
+    expect(await read([app, { ...app, path: "/tmp/../Notes.app" }])).toEqual([]);
+    expect(await read([app, { ...app, bundleId: "com.apple.keychainaccess" }])).toEqual([]);
+    expect(await read(Array(31).fill(app))).toEqual([]);
+    expect(
+      await shareableApps(
+        async () => "helper",
+        icon,
+        async () => {
+          throw new Error("timeout");
+        },
+      ),
+    ).toEqual([]);
+    expect(icon).not.toHaveBeenCalled();
+    expect(await read([app, app])).toEqual([{ ...app, icon: null }]);
+    expect(icon).toHaveBeenCalledTimes(1);
+  });
+
+  it("sends no picture, text or checks from another app, including when the helper withholds a look", async () => {
+    for (const [reply, line] of [
+      [{ withheld: "shared_app_away" }, "I can't see Safari right now."],
+      [{ withheld: "other_app" }, "I'm only using Safari."],
+      [
+        frameBody({ app: { name: "Notes", bundleId: "com.apple.Notes", pid: 28 } }),
+        "I'm only using Safari.",
+      ],
+    ] as const) {
+      const r = loopRig("act", { grants, answers: { observe: () => reply } });
+      r.typed("explain the colors on this page");
+      await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+      expect(says(r)).toContain(line);
+      expect(r.turnRequests).toEqual([]);
+      expect(r.server.decide).not.toHaveBeenCalled();
+      expect(r.count("act")).toBe(0);
+    }
+  });
+
+  it("does not look up installed apps, folders or files and blocks cross-app plans before checking them", async () => {
+    for (const task of ["open Notes", "open notes.txt", "make this look better"]) {
+      const installedApp = vi.fn(async () => true);
+      const r = loopRig("act", {
+        grants,
+        installedApp,
+        capabilities: ["apps", "files", "folders", "openContext"],
+        turns: [stream("press cmd+tab\ndone\n")],
+      });
+      r.typed(task);
+      await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+      expect(says(r)).toContain("I'm only using Safari.");
+      expect(r.turnRequests.length).toBe(task.startsWith("open") ? 0 : 1);
+      expect(installedApp).not.toHaveBeenCalled();
+      expect(r.ops()).not.toContain("apps");
+      expect(r.ops()).not.toContain("folders");
+      expect(r.count("act")).toBe(0);
+      expect(r.server.decide).not.toHaveBeenCalled();
+      expect(JSON.stringify([r.turnRequests, r.rows])).not.toContain(safariShare.path);
+    }
+  });
+
+  it("drops an in-flight observation if a re-grant changed the share before it returned", async () => {
+    const live: LoopGrants & { grant: LiveAgentGrant } = grants();
+    const r = loopRig("act", {
+      grants: () => live,
+      answers: {
+        observe: () => {
+          live.grant = grant;
+          return frameBody();
+        },
+      },
+    });
+    r.typed("explain what I am looking at");
+    await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+    expect(r.turnRequests).toEqual([]);
+    expect(r.server.decide).not.toHaveBeenCalled();
+    expect(r.count("act")).toBe(0);
+  });
+
+  it("ends a request on the native app boundary and never re-plans after refusal", async () => {
+    const r = loopRig("act", {
+      grants,
+      answers: { act: () => ({ outcome: "refused", reason: "other_app", t: 30 }) },
+    });
+    r.typed("next tab");
+    await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+    expect(says(r)).toEqual(["I'm only using Safari."]);
+    expect(r.count("act")).toBe(1);
+    expect(r.turnRequests).toEqual([]);
+    expect(r.rows[0]?.outcome).toBe("refused");
+  });
+});
+
 describe("pauses, memory and plans that do nothing", () => {
   const says = (r: ReturnType<typeof loopRig>) =>
     r.sent.flatMap((body) => (body.op === "say" ? [body.text] : []));
@@ -5293,6 +5409,7 @@ const mac = {
 } as const;
 
 const config: LiveAgentConfig = {
+  share: { kind: "screen" },
   version: 1,
   enabled: true,
   provider: "openai",
@@ -5469,6 +5586,52 @@ describe("a session on this Mac", () => {
     expect(wire.ops()).toEqual(["hello", "start"]);
     return sessions;
   };
+
+  it("starts the helper with the pinned app, then stops when whole screen is selected", async () => {
+    server.getConfig.mockResolvedValueOnce({ ok: true, value: { ...config, share: safariShare } });
+    server.startSession.mockResolvedValueOnce({
+      ok: true,
+      value: { ...grant, share: safariShare },
+    });
+    const sessions = await started();
+    expect(wire.received[1]).toMatchObject({ op: "start", share: safariShare });
+    sessions.configSaved({ ...config, version: 2 });
+    await flush();
+    expect(notify).toHaveBeenCalledWith(SETTINGS_CHANGED);
+    expect(wire.ops().at(-1)).toBe("cancel");
+    cancel.resolve();
+  });
+
+  it("does not start from an outdated review even if the saved recipients still match", async () => {
+    const sessions = new LiveAgentSessions({
+      host: mac,
+      server: server as never,
+      notify,
+      record: () => undefined,
+    });
+    expect(await sessions.startForPanel(true, config.version - 1)).toEqual({
+      ok: false,
+      error: "unavailable",
+    });
+    expect(spawn).not.toHaveBeenCalled();
+    expect(notify).toHaveBeenCalledWith(SETTINGS_CHANGED);
+  });
+
+  it("does not start the helper if the grant widens an app to the screen", async () => {
+    server.getConfig.mockResolvedValueOnce({ ok: true, value: { ...config, share: safariShare } });
+    const sessions = new LiveAgentSessions({
+      host: mac,
+      server: server as never,
+      notify,
+      record: () => undefined,
+    });
+    await sessions.start();
+    await flush();
+    expect(wire.ops()).not.toContain("start");
+    expect(server.endSession).toHaveBeenCalledWith(grant.session);
+    expect(notify).toHaveBeenCalledWith(SETTINGS_CHANGED);
+    cancel.resolve();
+  });
 
   it("shares one start across repeated presses before the helper connects", async () => {
     const sessions = new LiveAgentSessions({

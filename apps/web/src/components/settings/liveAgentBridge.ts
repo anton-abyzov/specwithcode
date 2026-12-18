@@ -1,5 +1,10 @@
 import { LIVE_AGENT_NAME } from "@specweave-studio/shared/liveAgent/names";
 import type { LiveAgentPlanChoice } from "@specweave-studio/shared/liveAgent/planStatus";
+import {
+  isLiveAgentShare,
+  LIVE_AGENT_SHAREABLE_APPS_MAX,
+  type LiveAgentShareableApp,
+} from "@specweave-studio/shared/liveAgent/protocol";
 import type {
   PracticeSignal,
   LiveAgentBridge,
@@ -45,6 +50,29 @@ type PermissionActions = {
 };
 
 export type HandsBridge = LiveAgentBridge & PermissionActions;
+
+/** A failed list never changes the saved share or offers arbitrary URLs as app icons. */
+export async function listShareableApps(
+  bridge: HandsBridge,
+): Promise<readonly LiveAgentShareableApp[]> {
+  try {
+    const result = await bridge.shareableApps?.();
+    if (
+      !result?.ok ||
+      !Array.isArray(result.value) ||
+      result.value.length > LIVE_AGENT_SHAREABLE_APPS_MAX
+    )
+      return [];
+    return result.value.filter(
+      ({ bundleId, name, path, icon }) =>
+        isLiveAgentShare({ kind: "app", bundleId, name, path }) &&
+        (icon === null ||
+          (typeof icon === "string" && /^data:image\/png;base64,[A-Za-z0-9+/]+=*$/.test(icon))),
+    );
+  } catch {
+    return [];
+  }
+}
 
 /** Only the surface that opened this microphone check may stop it. */
 export function useVoicePractice(bridge: HandsBridge) {

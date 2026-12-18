@@ -2,6 +2,10 @@ import { compatibleRouteId, visionCheckFor } from "@specweave-studio/shared/live
 import { LIVE_AGENT_NAME } from "@specweave-studio/shared/liveAgent/names";
 import {
   LIVE_AGENT_CAP_USD,
+  LIVE_AGENT_SHARE_SCREEN,
+  sameLiveAgentShare,
+  type LiveAgentShare,
+  type LiveAgentShareableApp,
   LIVE_AGENT_CONSENT_VERSION,
   FASTEST_VISION_MODEL,
   LIVE_AGENT_VISION_MODELS,
@@ -47,7 +51,15 @@ import { ProviderLogo } from "../ProviderLogo";
 import { InfoTip } from "./AskPersiInfoTip";
 import { ReadinessNote } from "./AskPersiReadinessNote";
 import { canStart, mergeVoiceGrants, setupReadiness } from "./askPersiReadiness";
-import { setupSummary } from "./askPersiSummary";
+import {
+  Select,
+  SelectGroup,
+  SelectGroupLabel,
+  SelectItem,
+  SelectPopup,
+  SelectTrigger,
+} from "../ui/select";
+import { modelShareText, setupSummary } from "./askPersiSummary";
 import { LIVE_AGENT_STARTED, nothingConnected, planWalk } from "./liveAgentGuide";
 import {
   PlanChoicePanel,
@@ -82,6 +94,8 @@ import {
 import { voiceGrantMet } from "./speechAccess";
 import {
   Fragment,
+  useCallback,
+  useMemo,
   useEffect,
   useId,
   useLayoutEffect,
@@ -133,6 +147,7 @@ import {
   rememberLiveAgentShortcut,
   liveAgentErrorText,
   type HandsBridge,
+  listShareableApps,
   takeHandsFlight,
   takeHandsResume,
   useVoicePractice,
@@ -294,6 +309,109 @@ export default function HandsWelcome({ onClose }: { onClose: () => void }) {
         </div>
       </DialogPopup>
     </Dialog>
+  );
+}
+
+/** A local app choice takes effect on save, without changing the recipients. */
+function SharePicker({
+  bridge,
+  share,
+  busy,
+  choose,
+}: {
+  bridge: HandsBridge;
+  share: LiveAgentShare;
+  busy: boolean;
+  choose: (value: LiveAgentShare) => void;
+}) {
+  const tx = useTx();
+  const ticket = useRef(0);
+  const [apps, setApps] = useState<readonly LiveAgentShareableApp[] | null>(null);
+  const refresh = useCallback(async () => {
+    const id = ++ticket.current;
+    const result = await listShareableApps(bridge);
+    if (id === ticket.current) setApps(result);
+  }, [bridge]);
+  useEffect(() => {
+    if (share.kind === "app") void refresh();
+    return () => {
+      ++ticket.current;
+    };
+  }, [share.kind, refresh]);
+
+  // Base UI keeps these objects in memory. Only opaque indices enter the DOM, never an app path.
+  const rows = useMemo(
+    () =>
+      (apps ?? []).map(({ icon, bundleId, name, path }) => ({
+        icon,
+        value: { kind: "app" as const, bundleId, name, path },
+      })),
+    [apps],
+  );
+  const current = rows.find((row) => sameLiveAgentShare(row.value, share));
+  const choice = share.kind === "app" ? tx("Only {app}", { app: share.name }) : tx("Whole screen");
+  const missing = share.kind === "app" && !current;
+  const badge = (icon?: string | null) =>
+    icon ? (
+      <img src={icon} alt="" className="size-4 shrink-0" />
+    ) : (
+      <MonitorIcon className="size-4" aria-hidden />
+    );
+  return (
+    <div className="grid w-fit max-w-36 gap-1">
+      <Select<LiveAgentShare>
+        disabled={busy}
+        value={share}
+        isItemEqualToValue={sameLiveAgentShare}
+        itemToStringValue={(value) =>
+          value.kind === "screen"
+            ? "screen"
+            : String(rows.findIndex((row) => sameLiveAgentShare(row.value, value)))
+        }
+        itemToStringLabel={(value) => (value.kind === "app" ? value.name : tx("Whole screen"))}
+        onOpenChange={(open) => {
+          if (open) void refresh();
+        }}
+        onValueChange={(value) => {
+          if (value && !sameLiveAgentShare(value, share)) choose(value);
+        }}
+      >
+        <SelectTrigger
+          size="sm"
+          className="w-auto min-w-0 max-w-36"
+          aria-label={tx("What leaves this Mac: {choice}", { choice })}
+        >
+          {badge(current?.icon)}
+          <span className="truncate">{choice}</span>
+        </SelectTrigger>
+        <SelectPopup align="end" matchTriggerWidth={false} className="max-w-72">
+          <SelectItem value={LIVE_AGENT_SHARE_SCREEN}>{tx("Whole screen")}</SelectItem>
+          <SelectGroup>
+            <SelectGroupLabel>{tx("Only one app")}</SelectGroupLabel>
+            {missing && (
+              <SelectItem value={share}>
+                {badge()}
+                {share.name}
+              </SelectItem>
+            )}
+            {rows.map(({ value, icon }) => (
+              <SelectItem key={value.bundleId + value.path} value={value}>
+                {badge(icon)}
+                <span className="truncate">{value.name}</span>
+              </SelectItem>
+            ))}
+          </SelectGroup>
+          <p className="px-2 py-1.5 text-xs text-muted-foreground">
+            {tx("Open an app to see it here.")}
+          </p>
+        </SelectPopup>
+      </Select>
+      {missing && apps && (
+        <p aria-live="polite" className="wrap-anywhere text-xs text-muted-foreground">
+          {tx("{app} isn't open right now.", { app: share.name })}
+        </p>
+      )}
+    </div>
   );
 }
 
@@ -796,6 +914,8 @@ export function HandsSteps({
     const result = await bridge.status();
     if (!active.current) return;
     if (!result.ok) {
+      // A successful share change is already in force even if the status check failed.
+      if (patch?.share) setSetup((previous) => previous && { ...previous, config: saved.value });
       fail(result.error);
       return;
     }
@@ -1389,7 +1509,10 @@ export function HandsSteps({
     const current = await bridge.getConfig();
     if (!active.current) return;
     if (!current.ok) return fail(current.error);
-    if (current.value.version !== setup.config.version) {
+    if (
+      current.value.version !== setup.config.version ||
+      !sameLiveAgentShare(current.value.share, setup.config.share)
+    ) {
       setListed(null);
       // Everything is read again from the first page, so nothing earlier is offered as Back.
       trail.current = [];
@@ -1398,6 +1521,7 @@ export function HandsSteps({
       if (await read()) setError(tx("Setup changed. Review the new choices before starting."));
       return;
     }
+    let reviewedVersion = setup.config.version;
     if (!consent) {
       const saved = await read({
         consent: { recipients: [...status.recipients], version: LIVE_AGENT_CONSENT_VERSION },
@@ -1408,10 +1532,16 @@ export function HandsSteps({
         else if (saved) fail("unavailable");
         return;
       }
+      if (!sameLiveAgentShare(saved.config.share, setup.config.share)) {
+        setError(tx("Setup changed. Review the new choices before starting."));
+        return;
+      }
+      reviewedVersion = saved.config.version;
     }
     if (!active.current) return;
     // A new grant must never upgrade the typing button the person actually pressed.
     const result = await bridge.start({
+      ...(bridge.shareableApps ? { reviewedVersion } : {}),
       listen:
         hearAllowed &&
         fresh.permissions.microphone === "granted" &&
@@ -2305,9 +2435,7 @@ export function HandsSteps({
               <>
                 {tx("What leaves this Mac")}
                 <InfoTip label={tx("About {topic}", { topic: tx("What leaves this Mac") })}>
-                  {tx(
-                    "The model gets a screen picture, the front app, control names and positions, your request, the pointer, earlier steps and your last few requests in this session.",
-                  ) +
+                  {modelShareText(config.share, tx) +
                     (config.decider !== "off"
                       ? " " + tx("Checks get the request, action, target and app as text only.")
                       : "") +
@@ -2316,11 +2444,25 @@ export function HandsSteps({
               </>
             }
             detail={
-              <span className="text-foreground" data-summary="leaves">
+              <span className="text-foreground" data-summary="leaves" aria-live="polite">
                 {recipients.length === 0
                   ? tx("Nothing is sent until setup is finished.")
                   : summary.leaves}
               </span>
+            }
+            action={
+              bridge.shareableApps && (
+                <SharePicker
+                  bridge={bridge}
+                  share={config.share}
+                  busy={busy}
+                  choose={(share) =>
+                    void run(async () => {
+                      await read({ share });
+                    })
+                  }
+                />
+              )
             }
           />
           <SummaryRow
