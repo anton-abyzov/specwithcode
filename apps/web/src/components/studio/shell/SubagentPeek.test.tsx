@@ -298,7 +298,7 @@ describe("SubagentPeek", () => {
     expect(footer).toContain("Answer the access card above.");
     expect(footer).toContain("To redirect this delegated task, reply in Persi Jarvis for Mac.");
 
-    await renderPeek(makeShell(null), entryOf("provider"));
+    await renderPeek(makeShell(null), entryOf("provider_native"));
     expect(container.querySelector("footer")?.textContent).toContain(
       "To redirect this subagent, reply in Persi Jarvis for Mac.",
     );
