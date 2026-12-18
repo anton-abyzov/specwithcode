@@ -32,8 +32,9 @@ export async function generatePasscode() {
   return { passcode, hash };
 }
 
-export async function matchesPasscode(text: string, hash: string) {
+export async function matchesPasscode(text: string, hash: string | null | undefined) {
   if (!text || text.length > 512) return false;
+  if (typeof hash !== "string" || !/^[A-Za-z0-9+/]{64}$/.test(hash)) return false;
   const normalized = normalize(text);
   if (!normalized || normalized.length > 256) return false;
   const bytes = Buffer.from(hash, "base64");

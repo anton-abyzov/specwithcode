@@ -72,7 +72,7 @@ import * as SchemaTransformation from "effect/SchemaTransformation";
 import * as Semaphore from "effect/Semaphore";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
-import { shareEvents } from "./shareBundles/ShareEvents.ts";
+import { shareEvents, settingsGeneration } from "./shareBundles/ShareEvents.ts";
 import * as SqlClient from "effect/sql/SqlClient";
 import { writeFileStringAtomically } from "./atomicWrite.ts";
 import { makePendingProjectOverrides } from "./serverSettingsPendingOverrides.ts";
@@ -769,6 +769,9 @@ export class ServerSettingsService extends Context.Service<
     /** Read the current settings. */
     readonly getSettings: Effect.Effect<ServerSettings, ServerSettingsError>;
 
+    /** The person decision verified for this loaded settings file. */
+    readonly approvedWebLinksEvent?: Effect.Effect<number | null>;
+
     /** Patch settings and persist. Returns the new full settings object. */
     readonly updateSettings: (
       patch: ServerSettingsPatch,
@@ -1324,7 +1327,15 @@ export function webLinksEnabled(
 ) {
   return settings.getSettings.pipe(
     Effect.flatMap((value) =>
-      value.shareWebLinks ? shareEvents(sql).lastToggle : Effect.succeed(false),
+      value.shareWebLinks && settings.approvedWebLinksEvent
+        ? settings.approvedWebLinksEvent.pipe(
+            Effect.flatMap((id) =>
+              id === null
+                ? Effect.succeed(false)
+                : shareEvents(sql).lastToggle.pipe(Effect.map((latest) => latest === id)),
+            ),
+          )
+        : Effect.succeed(false),
     ),
     Effect.orElseSucceed(() => false),
   );
@@ -1397,6 +1408,39 @@ const make = Effect.gen(function* () {
       candidates === null ? candidates : new Set([...candidates].filter((d) => !decided(d))),
     );
 
+  const receiptName = "share-web-links-approval";
+  const approved = yield* Ref.make<number | null>(null);
+  const events = shareEvents(sql);
+  const invalidateApproval = (source: "file" | "person") =>
+    Effect.gen(function* () {
+      yield* Ref.set(approved, null);
+      // The changed file generation already fails closed if either cleanup fails.
+      yield* secretStore
+        .remove(receiptName)
+        .pipe(Effect.catch(() => Effect.logWarning("shareBundles.approval.remove.failed")));
+      yield* events.afterCommit({ kind: "web_links_toggled", outcome: "off", source });
+    });
+  const verifyApproval = (enabled: boolean) =>
+    Effect.gen(function* () {
+      const saved = yield* secretStore
+        .get(receiptName)
+        .pipe(Effect.orElseSucceed(() => Option.none<Uint8Array>()));
+      const id = yield* events.lastToggle.pipe(Effect.orElseSucceed(() => null));
+      if (Option.isSome(saved) && enabled) {
+        if (
+          id !== null &&
+          (yield* settingsGeneration(settingsPath, id).pipe(Effect.orElseSucceed(() => null))) ===
+            new TextDecoder().decode(saved.value)
+        ) {
+          yield* Ref.set(approved, id);
+          return true;
+        }
+      }
+      if (id !== null || Option.isSome(saved) || (yield* Ref.get(approved)) !== null)
+        yield* invalidateApproval("file");
+      return false;
+    });
+
   const writeSettingsAtomically = Effect.fnUntraced(
     // `holdsPending`: written from the cached settings, so it saves every pending seed.
     function* (settings: ServerSettings, holdsPending: boolean) {
@@ -1425,13 +1469,20 @@ const make = Effect.gen(function* () {
       );
       const sparseSettingsJson = yield* encodeServerSettingsJson(sparse);
 
-      return yield* writeFileStringAtomically({
+      yield* writeFileStringAtomically({
         filePath: settingsPath,
         contents: `${pendingOverrides.recordIn(sparseSettingsJson, holdsPending)}\n`,
       }).pipe(
         Effect.provideService(FileSystem.FileSystem, fs),
         Effect.provideService(Path.Path, pathService),
       );
+      if (settings.shareWebLinks) {
+        const id = yield* events.lastToggle;
+        if (id === null) return yield* Effect.fail(new Error("Missing Web links approval."));
+        const generation = yield* settingsGeneration(settingsPath, id);
+        yield* secretStore.set(receiptName, new TextEncoder().encode(generation));
+        yield* Ref.set(approved, id);
+      }
     },
     Effect.mapError(
       (cause) =>
@@ -1562,6 +1613,9 @@ const make = Effect.gen(function* () {
         settings = decoded.value;
       }
     }
+
+    if (!(yield* verifyApproval(settings.shareWebLinks)) && settings.shareWebLinks)
+      settings = { ...settings, shareWebLinks: false };
 
     const providerHistory = yield* sql<{
       readonly providerName: string;
@@ -2388,7 +2442,15 @@ const make = Effect.gen(function* () {
             refusal: "Only a person using Persi can change Web links.",
           });
         }
-        const current = yield* getSettingsFromCache;
+        const cached = yield* getSettingsFromCache;
+        // Do not let an unrelated settings save renew an externally edited file
+        // while the watcher is still debouncing its change.
+        const current =
+          cached.shareWebLinks &&
+          patch.shareWebLinks === undefined &&
+          !(yield* verifyApproval(true))
+            ? { ...cached, shareWebLinks: false }
+            : cached;
         const updated = restoreRedactedProviderSettingsSecrets(
           current,
           yield* update(current),
@@ -2451,13 +2513,12 @@ const make = Effect.gen(function* () {
             // confirmation still needs a receipt. Roll it back if the file fails.
             const writeExit = yield* Effect.exit(
               patch.shareWebLinks === true
-                ? sql
-                    .withTransaction(
+                ? events
+                    .toggleTransaction(
                       Effect.gen(function* () {
-                        const events = shareEvents(sql);
                         if (!current.shareWebLinks || !(yield* events.lastToggle)) {
                           yield* events.insertInTransaction(
-                            { kind: "web_links_toggled", outcome: "on" },
+                            { kind: "web_links_toggled", outcome: "on", source: "person" },
                             yield* Clock.currentTimeMillis,
                           );
                         }
@@ -2479,6 +2540,19 @@ const make = Effect.gen(function* () {
                 : write,
             );
             if (Exit.isFailure(writeExit)) {
+              // SQL COMMIT can fail after rename. Restore the old file before
+              // releasing the write permit or publishing a cached change.
+              if (
+                patch.shareWebLinks === true &&
+                !current.shareWebLinks &&
+                (yield* Ref.get(approved)) !== null
+              ) {
+                yield* Ref.set(approved, null);
+                yield* secretStore.remove(receiptName).pipe(Effect.ignore);
+                yield* writeSettingsAtomically(current, true).pipe(
+                  Effect.catch(() => Effect.logWarning("shareBundles.approval.restore.failed")),
+                );
+              }
               yield* rollbackSecretChanges;
               yield* dropUnusedTombstone;
               return yield* Effect.failCause(writeExit.cause);
@@ -2486,12 +2560,15 @@ const make = Effect.gen(function* () {
             return materializedExit.value;
           }),
         );
+        if (
+          patch.shareWebLinks === false &&
+          (current.shareWebLinks ||
+            (yield* events.lastToggle.pipe(Effect.orElseSucceed(() => null))) !== null)
+        )
+          yield* invalidateApproval("person");
         yield* pendingOverrides.saved;
         yield* Cache.set(settingsCache, cacheKey, next);
         yield* emitChange(next);
-        if (patch.shareWebLinks === false && current.shareWebLinks) {
-          yield* shareEvents(sql).afterCommit({ kind: "web_links_toggled", outcome: "off" });
-        }
 
         // The instance outlived its tombstone: keep its sign-in, drop the tombstone.
         yield* Effect.forEach(
@@ -2910,6 +2987,7 @@ const make = Effect.gen(function* () {
   return {
     start,
     ready: Deferred.await(startedDeferred),
+    approvedWebLinksEvent: Ref.get(approved),
     getSettings: getSettingsFromCache.pipe(
       Effect.flatMap(materializeProviderEnvironmentSecrets),
       Effect.map(resolveTextGenerationProvider),

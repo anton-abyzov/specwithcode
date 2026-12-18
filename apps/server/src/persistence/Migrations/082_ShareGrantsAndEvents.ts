@@ -13,11 +13,12 @@ export default Effect.gen(function* () {
   yield* sql`CREATE INDEX IF NOT EXISTS share_grants_bundle ON share_grants(bundle_id)`;
   yield* sql`CREATE TABLE IF NOT EXISTS share_events (
     id INTEGER PRIMARY KEY, bundle_id TEXT, grant_id TEXT, kind TEXT NOT NULL,
-    at INTEGER NOT NULL, client_key TEXT, outcome TEXT
+    at INTEGER NOT NULL, client_key TEXT, outcome TEXT, toggle_source TEXT
   )`;
   yield* sql`CREATE INDEX IF NOT EXISTS share_events_bundle ON share_events(bundle_id, id)`;
   yield* sql`CREATE INDEX IF NOT EXISTS share_events_grant ON share_events(grant_id, id)`;
   yield* sql`CREATE INDEX IF NOT EXISTS share_events_deleted ON share_events(at) WHERE kind = 'deleted'`;
+  yield* sql`CREATE INDEX IF NOT EXISTS share_events_toggle ON share_events(id) WHERE kind='web_links_toggled'`;
   yield* sql`CREATE INDEX IF NOT EXISTS share_events_eviction ON share_events(
     (kind NOT IN ('first_opened','refused','passcode_failed','passcode_locked')), at, id
   )`;

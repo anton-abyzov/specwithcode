@@ -15,6 +15,13 @@ it.effect.each([false, true])(
       const before = yield* schema;
       yield* migrate;
       const after = yield* schema;
+      expect(
+        yield* sql`EXPLAIN QUERY PLAN SELECT id,outcome FROM share_events INDEXED BY share_events_toggle WHERE bundle_id IS NULL AND kind='web_links_toggled' ORDER BY id DESC LIMIT 1`,
+      ).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ detail: expect.stringContaining("share_events_toggle") }),
+        ]),
+      );
       expect(after).toEqual(expect.arrayContaining([...before]));
       expect(
         (yield* sql`SELECT name FROM sqlite_schema WHERE type='table' AND name LIKE 'share_%' ORDER BY name`).map(

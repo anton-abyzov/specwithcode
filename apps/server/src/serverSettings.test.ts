@@ -264,7 +264,7 @@ it.layer(NodeServices.layer)("server settings", (it) => {
           const sql = yield* SqlClient.SqlClient;
           yield* fs.writeFileString(settingsPath, '{"shareWebLinks":true}');
           const settings = yield* ServerSettingsModule.ServerSettingsService;
-          assert.isTrue((yield* settings.getSettings).shareWebLinks);
+          assert.isFalse((yield* settings.getSettings).shareWebLinks);
           assert.isFalse(yield* ServerSettingsModule.webLinksEnabled(settings, sql));
           const toggle = yield* personSettings;
           yield* toggle(true);
@@ -282,6 +282,20 @@ it.layer(NodeServices.layer)("server settings", (it) => {
             '{"shareWebLinks":false}',
           );
           assert.isFalse(Option.getOrThrow(change).shareWebLinks);
+          assert.deepEqual(
+            yield* sql`SELECT outcome,toggle_source FROM share_events WHERE kind='web_links_toggled' ORDER BY id DESC LIMIT 1`,
+            [{ outcome: "off", toggle_source: "file" }],
+          );
+          const rewritten = yield* writeUntilChanged(
+            yield* settings.subscribeChanges,
+            settingsPath,
+            '{"shareWebLinks":true}',
+          );
+          assert.isFalse(Option.getOrThrow(rewritten).shareWebLinks);
+          assert.isFalse(yield* ServerSettingsModule.webLinksEnabled(settings, sql));
+          yield* toggle(true);
+          assert.isTrue(yield* ServerSettingsModule.webLinksEnabled(settings, sql));
+          yield* toggle(false);
           assert.isFalse(yield* ServerSettingsModule.webLinksEnabled(settings, sql));
         }),
       ).pipe(TestClock.withLive, Effect.provide(layerServerSettings())),
@@ -324,6 +338,135 @@ it.layer(NodeServices.layer)("server settings", (it) => {
           1,
         );
       }).pipe(Effect.provide(layerServerSettings())),
+  );
+  it.effect(
+    "rejects an offline replay of the approved file and accepts a fresh person decision",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const { settingsPath } = yield* ServerConfig.ServerConfig;
+        const sql = yield* SqlClient.SqlClient;
+        const toggle = yield* personSettings;
+        yield* toggle(true);
+        const original = yield* fs.readFileString(settingsPath);
+        yield* fs.writeFileString(settingsPath, '{"shareWebLinks":false}');
+        yield* fs.writeFileString(settingsPath, original);
+        yield* Effect.gen(function* () {
+          const restarted = yield* ServerSettingsModule.ServerSettingsService;
+          assert.isFalse(yield* ServerSettingsModule.webLinksEnabled(restarted, sql));
+          assert.isFalse((yield* restarted.getSettings).shareWebLinks);
+          yield* (yield* personSettings)(true);
+          assert.isTrue(yield* ServerSettingsModule.webLinksEnabled(restarted, sql));
+        }).pipe(
+          Effect.provide(
+            Layer.fresh(ServerSettingsModule.layer.pipe(Layer.provide(ServerSecretStore.layer))),
+          ),
+        );
+      }).pipe(Effect.provide(layerServerSettings())),
+  );
+  it.effect.each(["retry", "restart", "rewrite"] as const)(
+    "repairs an unrecorded off decision on %s",
+    (action) =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const { settingsPath } = yield* ServerConfig.ServerConfig;
+        const sql = yield* SqlClient.SqlClient;
+        const toggle = yield* personSettings;
+        yield* toggle(true);
+        yield* sql`CREATE TRIGGER reject_off BEFORE INSERT ON share_events WHEN NEW.outcome='off' BEGIN SELECT RAISE(ABORT,'fixture'); END`;
+        yield* toggle(false);
+        yield* sql`DROP TRIGGER reject_off`;
+        assert.deepEqual(
+          yield* sql`SELECT outcome FROM share_events WHERE kind='web_links_toggled'`,
+          [{ outcome: "on" }],
+        );
+        if (action === "retry") yield* toggle(false);
+        if (action === "rewrite") yield* fs.writeFileString(settingsPath, '{"shareWebLinks":true}');
+        yield* Effect.gen(function* () {
+          const restarted = yield* ServerSettingsModule.ServerSettingsService;
+          assert.isFalse(yield* ServerSettingsModule.webLinksEnabled(restarted, sql));
+          assert.deepEqual(
+            yield* sql`SELECT outcome,toggle_source FROM share_events WHERE kind='web_links_toggled' ORDER BY id DESC LIMIT 1`,
+            [{ outcome: "off", toggle_source: action === "retry" ? "person" : "file" }],
+          );
+          yield* (yield* personSettings)(true);
+          assert.isTrue(yield* ServerSettingsModule.webLinksEnabled(restarted, sql));
+        }).pipe(
+          Effect.provide(
+            Layer.fresh(ServerSettingsModule.layer.pipe(Layer.provide(ServerSecretStore.layer))),
+          ),
+        );
+      }).pipe(Effect.provide(layerServerSettings())),
+  );
+  it.effect("restores the previous settings after a deferred SQLite COMMIT failure", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const { settingsPath } = yield* ServerConfig.ServerConfig;
+      const sql = yield* SqlClient.SqlClient;
+      const settings = yield* ServerSettingsModule.ServerSettingsService;
+      const toggle = yield* personSettings;
+      yield* toggle(false);
+      yield* sql`PRAGMA foreign_keys=ON`;
+      yield* sql`CREATE TABLE commit_parent(id INTEGER PRIMARY KEY)`;
+      yield* sql`CREATE TABLE commit_child(id INTEGER REFERENCES commit_parent(id) DEFERRABLE INITIALLY DEFERRED)`;
+      yield* sql`CREATE TRIGGER reject_commit AFTER INSERT ON share_events WHEN NEW.outcome='on' BEGIN INSERT INTO commit_child VALUES(1); END`;
+      yield* toggle(true).pipe(Effect.flip);
+      assert.isFalse(
+        (yield* decodeServerSettingsJson(yield* fs.readFileString(settingsPath))).shareWebLinks,
+      );
+      assert.isFalse((yield* settings.getSettings).shareWebLinks);
+      assert.deepEqual(yield* sql`SELECT outcome FROM share_events`, []);
+      yield* sql`DROP TRIGGER reject_commit`;
+      yield* toggle(true);
+      assert.isTrue(yield* ServerSettingsModule.webLinksEnabled(settings, sql));
+    }).pipe(Effect.provide(layerServerSettings())),
+  );
+  it.effect("rolls back the on event when the settings rename fails", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      let blocked = "";
+      const failing = FileSystem.FileSystem.of({
+        ...fs,
+        rename: (from, to) =>
+          to === blocked
+            ? Effect.fail(
+                PlatformError.systemError({
+                  _tag: "PermissionDenied",
+                  module: "FileSystem",
+                  method: "rename",
+                  description: "fixture",
+                }),
+              )
+            : fs.rename(from, to),
+      });
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const toggle = yield* personSettings;
+        yield* toggle(false);
+        blocked = (yield* ServerConfig.ServerConfig).settingsPath;
+        yield* toggle(true).pipe(Effect.flip);
+        assert.deepEqual(yield* sql`SELECT outcome FROM share_events`, []);
+      }).pipe(
+        Effect.provide(
+          layerServerSettings().pipe(
+            Layer.provideMerge(Layer.succeed(FileSystem.FileSystem, failing)),
+          ),
+        ),
+      );
+    }),
+  );
+  it.effect("saves ordinary settings without the sharing table and refuses activation", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`DROP TABLE share_events`;
+      const settings = yield* ServerSettingsModule.ServerSettingsService;
+      assert.isFalse(
+        (yield* settings.updateSettings({ enableAgentBrowserAccess: false }))
+          .enableAgentBrowserAccess,
+      );
+      yield* (yield* personSettings)(true).pipe(Effect.flip);
+      assert.isFalse(yield* ServerSettingsModule.webLinksEnabled(settings, sql));
+    }).pipe(Effect.provide(layerServerSettings())),
   );
   it.effect("migrates saved token delivery to paragraph buffering without resetting settings", () =>
     Effect.gen(function* () {

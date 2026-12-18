@@ -214,13 +214,30 @@ export function makeGrants(
           : null;
       }).pipe(Effect.orElseSucceed(() => null)),
     moveGrant,
+    // Keep publication and its import receipt together relative to reconciliation.
+    withImportPermit: exclusive,
     recordAccountGrant,
     audit,
     revoke: (grantId: string) => exclusive(finish(grantId).pipe(Effect.andThen(get(grantId)))),
     remove: (id: ShareBundleId, remove: BundleStore["Service"]["remove"]) =>
       exclusive(
         finish(undefined, id).pipe(
-          Effect.andThen(() => remove(id)),
+          Effect.andThen(() =>
+            remove(id).pipe(
+              Effect.tapError((error) =>
+                error.code === "not_found"
+                  ? Effect.void
+                  : sql
+                      .withTransaction(
+                        Effect.gen(function* () {
+                          yield* sql`UPDATE share_grants SET deleted_at=NULL WHERE bundle_id=${id}`;
+                          yield* sql`UPDATE share_access_rollup SET deleted_at=NULL WHERE bundle_id=${id}`;
+                        }),
+                      )
+                      .pipe(Effect.mapError(failure)),
+              ),
+            ),
+          ),
           Effect.tap(() => audit("deleted", id)),
           Effect.uninterruptible,
         ),

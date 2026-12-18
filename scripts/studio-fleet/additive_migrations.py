@@ -196,13 +196,15 @@ DECLARED = {
          "CREATE INDEX share_grants_bundle ON share_grants(bundle_id)"),
         ('table', 'share_events', 'share_events',
          "CREATE TABLE share_events ( id INTEGER PRIMARY KEY, bundle_id TEXT, grant_id TEXT, kind TEXT NOT "
-         "NULL, at INTEGER NOT NULL, client_key TEXT, outcome TEXT )"),
+         "NULL, at INTEGER NOT NULL, client_key TEXT, outcome TEXT, toggle_source TEXT )"),
         ('index', 'share_events_bundle', 'share_events',
          "CREATE INDEX share_events_bundle ON share_events(bundle_id, id)"),
         ('index', 'share_events_grant', 'share_events',
          "CREATE INDEX share_events_grant ON share_events(grant_id, id)"),
         ('index', 'share_events_deleted', 'share_events',
          "CREATE INDEX share_events_deleted ON share_events(at) WHERE kind = 'deleted'"),
+        ('index', 'share_events_toggle', 'share_events',
+         "CREATE INDEX share_events_toggle ON share_events(id) WHERE kind='web_links_toggled'"),
         ('index', 'share_events_eviction', 'share_events',
          "CREATE INDEX share_events_eviction ON share_events( (kind NOT IN "
          "('first_opened','refused','passcode_failed','passcode_locked')), at, id )"),

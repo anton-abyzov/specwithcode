@@ -16,6 +16,7 @@ import * as NodeSqliteClient from "@specweave-studio/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
 import * as TestClock from "effect/testing/TestClock";
 import * as SqlClient from "effect/sql/SqlClient";
+import { runMigrations } from "../persistence/Migrations.ts";
 import migrate from "../persistence/Migrations/082_ShareGrantsAndEvents.ts";
 import {
   CLOUD_ENDPOINT_RUNTIME_CONFIG,
@@ -105,6 +106,34 @@ it.effect("keeps history for 90 days from deletion and preserves re-imports", ()
     expect(yield* log.dailyBytes(grantId, 0)).toBe(0);
   }).pipe(Effect.provide(memory)),
 );
+it.effect.each([false, true])(
+  "protects the latest toggle during eviction and pruning (clock reversed: %s)",
+  (reversed) =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* migrate;
+      const events = shareEvents(sql);
+      yield* events.insertInTransaction(
+        { kind: "web_links_toggled", outcome: "on", source: "person" },
+        2000,
+      );
+      if (reversed)
+        yield* events.insertInTransaction(
+          { kind: "web_links_toggled", outcome: "off", source: "person" },
+          1000,
+        );
+      yield* sql`WITH RECURSIVE ids(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM ids WHERE n<${reversed ? 99998 : 99999})
+      INSERT INTO share_events(kind,at) SELECT 'made',n+3000 FROM ids`;
+      yield* events.insertInTransaction({ kind: "made", bundleId }, 150000);
+      yield* events.prune(100 * dayMs);
+      expect(yield* sql`SELECT count(*) AS n FROM share_events`).toEqual([{ n: 100000 }]);
+      expect(yield* events.lastToggle).toBe(reversed ? null : 1);
+      expect(yield* sql`SELECT outcome FROM share_events WHERE kind='web_links_toggled'`).toEqual([
+        { outcome: reversed ? "off" : "on" },
+      ]);
+    }).pipe(Effect.provide(memory)),
+);
+
 it.effect("evicts the oldest access event before owner actions at 100000 rows", () =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
@@ -127,7 +156,7 @@ it.effect.each([false, true])(
       const projectId = ProjectId.make("fixture");
       yield* fs.writeFileString(path.join(project, "index.html"), "example");
       const sql = yield* SqlClient.SqlClient;
-      yield* migrate;
+      yield* runMigrations({ toMigrationInclusive: 82 });
       const service = yield* BundleService.BundleService.pipe(
         Effect.provide(
           BundleService.layer.pipe(
@@ -172,7 +201,12 @@ it.effect.each([false, true])(
       expect(yield* service.sharing!.grant(input).pipe(Effect.flip)).toMatchObject({
         code: "not-available",
       });
-      yield* shareEvents(sql).append({ kind: "web_links_toggled", outcome: "on" });
+      const settings = yield* ServerSettings.ServerSettingsService;
+      const toggle = (shareWebLinks: boolean) =>
+        settings
+          .updateSettings({ shareWebLinks })
+          .pipe(Effect.provideService(ServerSettings.WebLinksPerson, true));
+      yield* toggle(true);
       // A person's approval alone cannot enable an unlinked machine.
       expect(yield* service.sharing!.grant(input).pipe(Effect.flip)).toMatchObject({
         code: "not-available",
@@ -191,12 +225,11 @@ it.effect.each([false, true])(
       expect(
         yield* persistConnectOrigin("https://prod-0123456789abcdef.spec-weave.com", "link"),
       ).toBe(true);
-      const settings = yield* ServerSettings.ServerSettingsService;
-      yield* settings.updateSettings({ shareWebLinks: false });
+      yield* toggle(false);
       expect(yield* service.sharing!.grant(input).pipe(Effect.flip)).toMatchObject({
         code: "not-available",
       });
-      yield* settings.updateSettings({ shareWebLinks: true });
+      yield* toggle(true);
       const { grant } = yield* service.sharing!.grant(input);
       expect(grant.channel).toBe("private-link");
       const output = path.join(project, "book.zip");
@@ -220,11 +253,8 @@ it.effect.each([false, true])(
       );
     }).pipe(
       Effect.provide(
-        Layer.mergeAll(
-          memory,
-          secretsLayer,
-          ServerSettings.layerTest({ shareWebLinks: true }),
-        ).pipe(
+        ServerSettings.layer.pipe(
+          Layer.provideMerge(Layer.merge(memory, secretsLayer)),
           Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "bundle-audit-" })),
           Layer.provideMerge(NodeServices.layer),
         ),

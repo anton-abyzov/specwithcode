@@ -12,6 +12,8 @@ import {
 import * as NodeSqliteClient from "@specweave-studio/shared/nodeSqliteClient";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as Deferred from "effect/Deferred";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
@@ -148,6 +150,69 @@ describe("grant history", () => {
       expect(
         yield* sql`SELECT deleted_at FROM share_grants UNION ALL SELECT deleted_at FROM share_access_rollup`,
       ).toEqual([{ deleted_at: 3600000 }, { deleted_at: 3600000 }]);
+    }),
+  );
+  it.effect("keeps revoked history beyond 90 days when removal fails", () =>
+    Effect.gen(function* () {
+      const { sharing, sql } = yield* fixture;
+      const { grant } = yield* sharing.grant(input);
+      yield* shareEvents(sql).recordAccess(grant, "a".repeat(16), 0, "open");
+      const failed = new ShareBundleError({ code: "failed", message: "Rename failed." });
+      expect(yield* sharing.remove(id, () => Effect.fail(failed)).pipe(Effect.flip)).toBe(failed);
+      yield* shareEvents(sql).prune(91 * dayMs);
+      expect(yield* sharing.get(grant.grantId)).toMatchObject({ revokedAt: 0, opens: 1 });
+    }),
+  );
+  it.effect("returns unknown for inactive, non-link, disabled and missing grants", () =>
+    Effect.gen(function* () {
+      const { sharing, sql } = yield* fixture;
+      const { grant } = yield* sharing.grant(input);
+      const file = yield* sharing.grant({ ...input, channel: "file" });
+      const account = yield* sharing.recordAccountGrant(input, "fixture", "view", 3600);
+      expect(
+        yield* makeGrants(sql, store, Effect.succeed(false)).resolveLink(grant.grantId),
+      ).toBeNull();
+      yield* sharing.revoke(grant.grantId);
+      for (const key of [grant.grantId, file.grant.grantId, account.grant.grantId, "f".repeat(32)])
+        expect(yield* sharing.resolveLink(key)).toBeNull();
+      const timed = yield* sharing.grant({ ...input, expiresInSeconds: 3600 });
+      yield* TestClock.adjust("1 hour");
+      expect(yield* sharing.resolveLink(timed.grant.grantId)).toBeNull();
+      yield* sharing.sweep;
+      yield* TestClock.setTime(0);
+      expect(yield* sharing.resolveLink(timed.grant.grantId)).toBeNull();
+    }),
+  );
+  it.effect("orders re-import after an in-flight missing-folder reconciliation", () =>
+    Effect.gen(function* () {
+      const { sql } = yield* fixture;
+      const scanned = yield* Deferred.make<void>();
+      const resume = yield* Deferred.make<void>();
+      const sharing = makeGrants(
+        sql,
+        store,
+        Effect.succeed(true),
+        undefined,
+        Effect.gen(function* () {
+          yield* Deferred.succeed(scanned, undefined);
+          yield* Deferred.await(resume);
+          return new Set<string>();
+        }),
+      );
+      yield* sharing.audit("made", id);
+      const sweep = yield* Effect.forkChild(sharing.sweep);
+      yield* Deferred.await(scanned);
+      const publish = yield* Effect.forkChild(
+        sharing.withImportPermit(sharing.audit("imported", id)),
+        { startImmediately: true },
+      );
+      yield* Deferred.succeed(resume, undefined);
+      yield* Fiber.join(sweep);
+      yield* Fiber.join(publish);
+      yield* shareEvents(sql).prune(91 * dayMs);
+      expect((yield* sharing.events({ bundleId: id })).events.map((e) => e.kind)).toEqual([
+        "imported",
+      ]);
     }),
   );
   it.effect("resolves only the original own content, even when the id is re-imported", () =>

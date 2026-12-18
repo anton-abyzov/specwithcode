@@ -363,12 +363,15 @@ export const make = (options: BundleServiceOptions) =>
         save(input).pipe(
           Effect.tap(() => options.sharing?.audit("exported", input.id) ?? Effect.void),
         ),
-      importZip: (input) =>
-        importZip(input.path, { guard, home, stateDir: config.stateDir }, store).pipe(
-          Effect.tap(
-            ({ manifest }) => options.sharing?.audit("imported", manifest.id) ?? Effect.void,
-          ),
-        ),
+      importZip: (input) => {
+        const publish = importZip(input.path, { guard, home, stateDir: config.stateDir }, store);
+        const sharing = options.sharing;
+        return sharing
+          ? sharing.withImportPermit(
+              publish.pipe(Effect.tap(({ manifest }) => sharing.audit("imported", manifest.id))),
+            )
+          : publish;
+      },
       addToProject: (input) =>
         Effect.gen(function* () {
           const root = yield* projectRoot(input.projectId);

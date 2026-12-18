@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off -- keyed client pseudonyms.
+import * as NodeFSP from "node:fs/promises";
 import * as NodeCrypto from "node:crypto";
 import type { ShareBundleId, ShareEvent, ShareEventsInput } from "@specweave-studio/contracts";
 import * as Clock from "effect/Clock";
@@ -28,7 +29,7 @@ export const storedClientKey = Effect.gen(function* () {
 type AccessKind = "first_opened" | "refused" | "passcode_failed" | "passcode_locked";
 type Target = { bundleId: ShareBundleId; grantId: string };
 type Entry =
-  | { kind: "web_links_toggled"; outcome: "on" | "off" }
+  | { kind: "web_links_toggled"; outcome: "on" | "off"; source: "person" | "file" }
   | {
       kind: "made" | "deleted" | "exported" | "imported" | "added_to_project";
       bundleId: ShareBundleId;
@@ -36,28 +37,61 @@ type Entry =
   | (Target & { kind: "granted" | "grant_moved" | "revoked" | "expired" })
   | (Target & { kind: AccessKind; clientKey: string; outcome: "allowed" | "denied" | "locked" });
 
+// Bind the decision to an app-written file generation. A nonce inside the file
+// alone would survive a true/false/true edit made while the server was stopped.
+export const settingsGeneration = (path: string, eventId: number) =>
+  Effect.tryPromise(async () => {
+    const info = await NodeFSP.stat(path, { bigint: true });
+    return [eventId, info.dev, info.ino, info.ctimeNs, info.mtimeNs, info.size].join(":");
+  });
+
 export function shareEvents(sql: SqlClient.SqlClient) {
   const insert = (entry: Entry, at: number) =>
     Effect.gen(function* () {
       const key = "clientKey" in entry ? entry.clientKey : null;
       if (key !== null && !/^[a-f0-9]{16}$/.test(key))
         return yield* Effect.die("Invalid client key");
-      yield* sql`INSERT INTO share_events(bundle_id,grant_id,kind,at,client_key,outcome)
- VALUES(${"bundleId" in entry ? entry.bundleId : null},${"grantId" in entry ? entry.grantId : null},${entry.kind},${at},${key},${"outcome" in entry ? entry.outcome : null})`;
+      yield* sql`INSERT INTO share_events(bundle_id,grant_id,kind,at,client_key,outcome,toggle_source)
+ VALUES(${"bundleId" in entry ? entry.bundleId : null},${"grantId" in entry ? entry.grantId : null},${entry.kind},${at},${key},${"outcome" in entry ? entry.outcome : null},${"source" in entry ? entry.source : null})`;
       yield* sql`DELETE FROM share_events WHERE id IN (
- SELECT id FROM share_events ORDER BY (kind NOT IN ('first_opened','refused','passcode_failed','passcode_locked')), at, id
+ SELECT id FROM share_events
+ WHERE id != coalesce((SELECT max(id) FROM share_events INDEXED BY share_events_toggle WHERE bundle_id IS NULL AND kind='web_links_toggled'),-1)
+ ORDER BY (kind NOT IN ('first_opened','refused','passcode_failed','passcode_locked')), at, id
  LIMIT (SELECT max(0,count(*)-100000) FROM share_events))`;
     });
-  const append = (entry: Entry) =>
-    sql.withTransaction(Clock.currentTimeMillis.pipe(Effect.flatMap((at) => insert(entry, at))));
+  // A deferred constraint can leave SQLite in a transaction after COMMIT
+  // fails. Keep the writer reserved until rollback, including on that path.
+  const toggleTransaction = <A, E, R>(work: Effect.Effect<A, E, R>) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const connection = yield* sql.reserve;
+        return yield* Effect.gen(function* () {
+          yield* sql`BEGIN IMMEDIATE`;
+          return yield* work.pipe(
+            Effect.tap(() => sql`COMMIT`),
+            Effect.onError(() => sql`ROLLBACK`.pipe(Effect.ignore)),
+          );
+        }).pipe(
+          Effect.provideService(sql.transactionService, [connection, 0]),
+          Effect.uninterruptible,
+        );
+      }),
+    );
+  const append = (entry: Entry) => {
+    const work = Clock.currentTimeMillis.pipe(Effect.flatMap((at) => insert(entry, at)));
+    return entry.kind === "web_links_toggled" ? toggleTransaction(work) : sql.withTransaction(work);
+  };
   // A completed filesystem action is never retried just because audit storage failed.
   const afterCommit = (entry: Entry) =>
     append(entry).pipe(
-      Effect.catch(() => Effect.logWarning("shareBundles.audit.failed", { kind: entry.kind })),
+      Effect.catchCause(() => Effect.logWarning("shareBundles.audit.failed", { kind: entry.kind })),
     );
-  const lastToggle = sql<{ outcome: string }>`SELECT outcome FROM share_events
-    WHERE kind='web_links_toggled' ORDER BY id DESC LIMIT 1`.pipe(
-    Effect.map((rows) => rows[0]?.outcome === "on"),
+  const lastToggle = sql<{
+    id: number;
+    outcome: string;
+  }>`SELECT id,outcome FROM share_events INDEXED BY share_events_toggle
+    WHERE bundle_id IS NULL AND kind='web_links_toggled' ORDER BY id DESC LIMIT 1`.pipe(
+    Effect.map((rows) => (rows[0]?.outcome === "on" ? rows[0].id : null)),
   );
   const list = ({ bundleId, grantId, beforeId }: ShareEventsInput) => sql<ShareEvent>`
  SELECT id,bundle_id AS bundleId,grant_id AS grantId,kind,at,client_key AS clientKey,outcome
@@ -126,6 +160,7 @@ export function shareEvents(sql: SqlClient.SqlClient) {
     append,
     afterCommit,
     lastToggle,
+    toggleTransaction,
     insertInTransaction: insert,
     list,
     recordAccess,

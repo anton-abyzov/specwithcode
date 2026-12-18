@@ -28,15 +28,15 @@ breeze briar brick bright broad broccoli bronze brook broom brown buckle build b
 burden burger burn burner burrow bush business bustle busy buyer cable cache calendar call calm
 camera camp candle candy canvas canyon caper capital captain carbon care carrot carry case cash
 casino castle catalog catalogue catch caught cause cedar ceiling cell cellar center centre
-cereal chain chalk chance channel charity chase check cheetah chef cheque cherry chess chestnut
-chews chili chilly chin choice choose chop chord chubby cider cite city clam clap class clay
-clean clear clerk clever click cliff climb clip clock close clothes club coal coarse coast coat
-cocoa code coffee coin collar college collie colonel color colorful colour column comb come
-company condor conduct cone conflict congress content contract cook cool copper copy coral corn
-corner cost costly cotton cough council counselor courier course court cozy crab crack craft
-crane crawl crazy cream creamy creek crew crime crisp cross crow crown cruel cruise cruiser
-crystal cube curl curly currant current curry curtain cymbal cypress dagger daily dairy daisy
-dance dancer daring dark dash data dawn dead deal dear death debt deck deep deer defence
+cereal chain chalk chance channel charity chase check checker cheetah chef cheque cherry chess
+chestnut chews chili chilly chin choice choose chop chord chubby cider cite city clam clap
+class clay clean clear clerk clever click cliff climb clip clock close clothes club coal coarse
+coast coat cocoa code coffee coin collar college collie colonel color colorful colour column
+comb come company condor conduct cone conflict congress content contract cook cool copper copy
+coral corn corner cost costly cotton cough council counselor courier course court cozy crab
+crack craft crane crawl crazy cream creamy creek crew crime crisp cross crow crown cruel cruise
+cruiser crystal cube curl curly currant current curry curtain cymbal cypress dagger daily dairy
+daisy dance dancer daring dark dash data dawn dead deal dear death debt deck deep deer defence
 defense denim depressed desert dessert device dialogue diamond dice dill direct director
 discuss disease dish division divorce doctor doll dollar donut door doubt dough doughnut dove
 down dozen draft drain draught drive drum dual duck dull eager early earn earnest echo effect
@@ -55,14 +55,14 @@ hold hole holiday hollow holly home homophone honor honour horn horror horse hos
 house human humor humour hurry hurt husky hyacinth icon increase industry island isle jackal
 jacket january jasmine jeans jelly jewel jewellery jewelry journey judgement judgment june just
 justice kale kernel ketchup kettle keyboards kill king kite knead knee knew knife knight knit
-knock knot know krill label labour lamb lamp land lane lasagna lasagne laser last late laugh
-lawn lawyer lead leader leaf leak lean leash leave leek leisure lemon lemur lens leopard less
-lessen lesson licence license licorice light like lily lime limited line linen link lion list
-listen lite litre little live llama load lock loose lose lotus loyal luck lucky lynx maggot
-magic magnet mail main major makeup male mallet mane manoeuvre manure mark marlin marry marsh
-martial mask mast mastiff match matches matter mayo mayor meal mean meat medal meet melon mend
-merry metal meteor meter metre middle might military milk mind minnow minute miss missed mist
-mitten mobile modern mold monday money moon moor moose more morning moss mould mourning
+knock knot know krill label labour ladybug lamb lamp land lane lasagna lasagne laser last late
+laugh lawn lawyer lead leader leaf leak lean leash leave leek leisure lemon lemur lens leopard
+less lessen lesson licence license licorice light like lily lime limited line linen link lion
+list listen lite litre little live llama load lock loose lose lotus loyal luck lucky lynx
+maggot magic magnet mail main major makeup male mallet mane manoeuvre manure mark marlin marry
+marsh martial mask mast mastiff match matches matter mayo mayor meal mean meat medal meet melon
+mend merry metal meteor meter metre middle might military milk mind minnow minute miss missed
+mist mitten mobile modern mold monday money moon moor moose more morning moss mould mourning
 moustache much mule murder muscle music mussel mustard muzzle nail national near neck need
 needle neighbor neighbour neither nest news next nice nickel night noise noon northeast nose
 notice nuts object offence offense often omelet online opal orange organise organize other pack
@@ -91,11 +91,11 @@ tenor terrible thanks theater theatre their theory there these theyre this thorn
 thumb thyme tick tide tied tiger timber tire toad toast today toilet tomato tonight tool touch
 tough toward towel tower town trailer train travel traveler traveller tray tricky trim trip
 triple trout true tune tunnel twig tyre tyres ugly valley value vase very vessel view violence
-vote waist wait walk wall waltz warehouse warm waste watch wave weak weapon wear weather weave
-week weekly weevil weigh weight welcome well whale wheel when where which while whistle white
-whole wide wild will wind winter wire wise wish with wolf wonder wood work world worm worn
-worst would wound wrap wrench wrestling wrist write writer writing wrong yacht yawn yell
-yoghurt yogurt yolk young zebra zigzag zucchini
+violinist visitor vote waist wait walk wall waltz warehouse warm waste watch wave weak weapon
+wear weather weave week weekly weevil weigh weight welcome well whale wheel when where which
+while whistle white whole wide wild will wind winter wire wise wish with wolf wonder wood work
+world worm worn worst would wound wrap wrench wrestling wrist write writer writing wrong yacht
+yawn yell yoghurt yogurt yolk young zebra zigzag zucchini
 `
     .trim()
     .split(/\s+/),
@@ -171,6 +171,9 @@ it("rejects empty and oversized input before normalization or scrypt as appropri
     expect(normalize).not.toHaveBeenCalled();
     for (const raw of ["_.,", "\u200b", "a".repeat(257), "a".padEnd(257), "\ufdfa".repeat(16)]) {
       expect(await matchesPasscode(raw, hash)).toBe(false);
+    }
+    for (const stored of [null, undefined, "garbage", hash + "!"]) {
+      expect(await matchesPasscode("valid input", stored)).toBe(false);
     }
     expect(scrypt).not.toHaveBeenCalled();
   } finally {
