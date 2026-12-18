@@ -61,7 +61,7 @@ it("keeps unlock out of links and escapes titles, groups and paths", () => {
 it("keeps narrow navigation scrollable above a shrinkable preview without scripts or external styles", () => {
   const path = "a".repeat(120) + "/" + "b".repeat(120) + ".html";
   const html = [...wrapperDocument(view, "Workshop", [{ path }], path)].join("");
-  const css = html.match(/<style>([\s\S]+?)<\/style>/)?.[1].replace(/\s+/g, "");
+  const css = html.match(/<style>([\s\S]+?)<\/style>/)?.[1]?.replace(/\s+/g, "");
   expect(css).toMatch(/nav\{[^}]*overflow:auto[^}]*overflow-wrap:anywhere/);
   expect(css).toMatch(/iframe\{[^}]*min-width:0[^}]*min-height:0/);
   expect(css).toMatch(
