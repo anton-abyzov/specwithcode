@@ -149,16 +149,39 @@ export function parseFileRequest(text: string): FileRequest | null {
 
 /**
  * Words that may still become a file request as more is said: "open the main", "show me main
- * dot", "open the file". Speech waits for the final words instead of planning on them; it only
- * costs a planner head start, never what runs.
+ * dot", "open main.py in". Speech waits for the final words instead of planning on them, which
+ * only costs a planner head start, never what runs. Anything more ("open the main menu", "go to
+ * amazon.com and search") is not held.
  */
-const MAYBE_FILE = new RegExp(
-  `^(?:(?:please|can|could|would|will|you|hey|ok|okay)\\s+)*${VERB}\\s+(?:(?:the|this|my|our)\\s+)?(?:${PROJECT}'?s\\s+)?(?:file\\b|(?:main|entry|start|startup|starting)\\b|[A-Za-z0-9_][A-Za-z0-9_-]*(?:\\.[A-Za-z0-9]|\\s+dot\\b))`,
-  "i",
-);
-
 export function mayBeFileRequest(text: string): boolean {
-  return typeof text === "string" && text.length <= 300 && MAYBE_FILE.test(text.trim());
+  if (typeof text !== "string" || text.length > 300) return false;
+  const go = new RegExp(
+    `^(?:(?:please|can|could|would|will|you|hey|ok|okay)\\s+)*${VERB}\\s+(.+)$`,
+    "i",
+  ).exec(text.trim().replace(/[\s,.!?]+$/, ""));
+  if (!go) return false;
+  const rest = go[1]!
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    // "in Cursor", "with Visual Studio", "of this project": an app or a scope as it is said.
+    .replace(/ (?:in|with|using|of|for|from)(?: [\p{L}\p{N}.'&+_-]+){0,4}$/u, "")
+    .replace(new RegExp(`^(?:(?:the|this|my|our) )?(?:${PROJECT}'?s )?`, "i"), "")
+    .replace(/^(?:the|this|my|our) /, "")
+    .replace(/ file$/, "");
+  if (
+    /^(?:main|entry|start|startup|starting)(?: (?:source|file|script|module|entry|point))*$/.test(
+      rest,
+    )
+  )
+    return true;
+  const name =
+    /^(?:file(?: called| named)?(?: |$))?(?:([a-z0-9_][a-z0-9_-]*)(?:\.| dot ?)([a-z]*))?$/.exec(
+      rest,
+    );
+  if (!name) return false;
+  if (name[1] === undefined) return rest.startsWith("file");
+  const ext = name[2]!;
+  return LIVE_AGENT_FILE_EXTENSIONS.some((listed) => listed.startsWith(ext));
 }
 
 // ---------------------------------------------------------------------------------------------

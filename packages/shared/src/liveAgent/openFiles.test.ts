@@ -97,6 +97,9 @@ describe("parseFileRequest", () => {
       "jump to main.py",
       "open this project's main",
       "please open the file",
+      "open main.py in",
+      "open the main file in Visual",
+      "open the entry file of this",
     ])
       expect(mayBeFileRequest(text), text).toBe(true);
     for (const text of [
@@ -104,6 +107,9 @@ describe("parseFileRequest", () => {
       "click the Search button",
       "scroll down a bit",
       "open Safari",
+      "open the main menu and click Settings",
+      "go to amazon.com and search for shoes",
+      "go to amazon.com",
     ])
       expect(mayBeFileRequest(text), text).toBe(false);
   });

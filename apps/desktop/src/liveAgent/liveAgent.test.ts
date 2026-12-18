@@ -8550,8 +8550,13 @@ describe("opening by name and the progress rule (t80)", () => {
     };
 
     it("never pulls a hidden editor from behind a protected app for a file", async () => {
-      for (const text of ["open main.py", "open the main file", "open app.py in Cursor"]) {
-        const r = behindProtected([`${B}/main.py`, `${B}/app.py`]);
+      for (const text of [
+        "open main.py",
+        "open the main file",
+        "open app.py in Cursor",
+        "open utils.py in Cursor",
+      ]) {
+        const r = behindProtected([`${B}/main.py`, `${B}/app.py`, `${B}/utils.py`]);
         r.typed(text);
         await vi.waitFor(() => expect(r.rows).toHaveLength(1));
         expect(r.says(), text).toEqual([WITHHELD_TEXT.denied_app]);
@@ -8586,6 +8591,39 @@ describe("opening by name and the progress rule (t80)", () => {
       await vi.waitFor(() => expect(r.rows).toHaveLength(1));
       expect(r.acts()).toEqual([{ verb: "visit", url: "https://docs.rs/", app: null }]);
       expect(r.server.turn).not.toHaveBeenCalled();
+    });
+
+    it("passes a site that names a browser on, never to the editor in front", async () => {
+      for (const [text, visit] of [
+        ["open docs.rs in Chrome", true],
+        ["open docs.rs in Vivaldi", false],
+        ["open docs.rs in the browser", false],
+      ] as const) {
+        const r = fileRig([`${B}/docs.rs`], {
+          answers: {
+            apps: () => ({
+              generation: 1,
+              apps: [
+                ...INDEX,
+                { bundleId: "com.vivaldi.Vivaldi", names: ["Vivaldi"], running: true },
+              ],
+            }),
+            observe: editor("main.py — Billing"),
+          },
+        });
+        r.typed(text);
+        await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+        expect(
+          r.acts().some((command) => command.verb === "openFile"),
+          text,
+        ).toBe(false);
+        // Chrome is in the site grammar; a browser it does not list is the planner's.
+        if (visit)
+          expect(r.acts(), text).toEqual([
+            { verb: "visit", url: "https://docs.rs/", app: "Google Chrome" },
+          ]);
+        else expect(r.server.turn, text).toHaveBeenCalled();
+      }
     });
 
     it("still looks past Persi's own window for a file", async () => {

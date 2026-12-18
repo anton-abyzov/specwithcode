@@ -1670,6 +1670,18 @@ describe("review round 1 fixes in the shared rules", () => {
         text,
       ).toEqual(["run"]);
     }
+    // Words that are no file request still plan on a pause.
+    for (const text of [
+      "open the main menu and click Settings",
+      "go to amazon.com and search for shoes",
+    ]) {
+      const voice = new VoiceIntent();
+      voice.onPartial(1, 1, text, 0);
+      expect(
+        voice.onTick(400).map((a) => a.type),
+        text,
+      ).toEqual(["plan"]);
+    }
   });
 
   it("promotes a plan only when the final has the same sign and punctuation (finding 17)", () => {

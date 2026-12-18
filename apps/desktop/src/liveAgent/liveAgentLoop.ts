@@ -194,6 +194,7 @@ import {
   within,
 } from "./liveAgentGestures.ts";
 import {
+  namesEditor,
   resolveFileAnswer,
   resolveFileOpen,
   type FileLookup,
@@ -2235,10 +2236,13 @@ export class LiveAgentLoop {
         // 1Password in front is refused as any look there is, and never brings a hidden editor
         // forward. Words that may be a site ("open docs.rs") keep the look a site always had:
         // with a protected app in front they go to the usual grammar below, never to an editor.
+        // A code editor the words name ("open utils.py in Cursor") makes them a file request.
         const siteWords =
           fileAsk !== null &&
           !fileAsk.sure &&
-          (parseOpenRequest(task.text) !== null || onlyLaunches(task.text));
+          (parseOpenRequest(task.text) !== null || onlyLaunches(task.text)) &&
+          !(fileAsk.app !== null && namesEditor(fileAsk.app, await this.#appIndex(gen)));
+        if (this.#stale(gen) || task.finished) return;
         const look = await this.#observe(task, gen, "persi", false, undefined, {
           document: true,
           deniedPasses: siteWords,

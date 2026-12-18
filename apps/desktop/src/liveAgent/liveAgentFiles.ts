@@ -292,6 +292,16 @@ async function editorFor(request: FileRequest, lookup: FileLookup): Promise<AppE
 }
 
 /**
+ * Whether the app the words name is a code editor ("open utils.py in Cursor"): such words are a
+ * file request, never a site, whatever the file's name.
+ */
+export function namesEditor(app: string | null, apps: readonly AppEntry[] | null): boolean {
+  if (app === null || genericKind(app) === "browser") return false;
+  const match = matchApp(app, apps ?? [], "");
+  return match.kind === "one" && isFolderEditor(match.entry.bundleId);
+}
+
+/**
  * The plan for a file request. Words that may be a site ("open docs.rs") pass to the usual grammar
  * when they name a browser ("open docs.rs in Vivaldi", "in the browser"), or with no code editor in
  * front unless they name one ("open utils.py in Cursor"). Anything
