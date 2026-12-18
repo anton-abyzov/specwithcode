@@ -574,6 +574,7 @@ export const ShareGrant = Schema.Struct({
 });
 export type ShareGrant = typeof ShareGrant.Type;
 export const ShareGrantResult = Schema.Struct({
+  url: Schema.optionalKey(Schema.String),
   grant: ShareGrant,
   passcode: Schema.optionalKey(Schema.String),
 });

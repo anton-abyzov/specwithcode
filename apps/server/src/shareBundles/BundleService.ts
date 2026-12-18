@@ -10,6 +10,8 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { readConnectOrigin } from "../cloud/config.ts";
 import { ServerEnvironment } from "../environment/ServerEnvironment.ts";
 import { ServerSettingsService, webLinksEnabled } from "../serverSettings.ts";
+import { storedLinkSigner } from "./linkSigning.ts";
+import { makeStreamGate } from "./streamGate.ts";
 import { makeGrants, type Grants } from "./Grants.ts";
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
@@ -413,23 +415,34 @@ export const layer = Layer.effect(
     const environment = yield* ServerEnvironment;
     const secrets = yield* ServerSecretStore.ServerSecretStore;
     const sql = yield* SqlClient.SqlClient;
-    const linksEnabled = webLinksEnabled(settings, sql).pipe(
+    const gate = settings.shareStreamGate ?? makeStreamGate();
+    const origin = webLinksEnabled(settings, sql).pipe(
       Effect.flatMap((enabled) =>
         enabled
           ? readConnectOrigin.pipe(
               Effect.provideService(ServerEnvironment, environment),
               Effect.provideService(ServerSecretStore.ServerSecretStore, secrets),
-              Effect.map((origin) => origin !== null),
             )
-          : Effect.succeed(false),
+          : Effect.succeed(null),
       ),
-      Effect.orElseSucceed(() => false),
+      Effect.orElseSucceed(() => null),
+      Effect.tap((value) =>
+        Effect.sync(() => {
+          if (!value) gate.invalidate();
+        }),
+      ),
     );
     const { shareBundlesDir } = yield* ServerConfig.ServerConfig;
     const sharing = makeGrants(
       sql,
       yield* BundleStore.BundleStore,
-      linksEnabled,
+      {
+        origin,
+        gate,
+        signer: storedLinkSigner.pipe(
+          Effect.provideService(ServerSecretStore.ServerSecretStore, secrets),
+        ),
+      },
       undefined,
       Effect.tryPromise({
         try: async () => new Set(await NodeFSP.readdir(NodePath.join(shareBundlesDir, "bundles"))),

@@ -15,6 +15,9 @@ import * as Semaphore from "effect/Semaphore";
 import type * as SqlClient from "effect/sql/SqlClient";
 import type { BundleStore } from "./BundleStore.ts";
 import * as Schema from "effect/Schema";
+import { shareLink } from "@specweave-studio/shared/shareLink";
+import type { StreamGate } from "./streamGate.ts";
+import type { linkSigner } from "./linkSigning.ts";
 import { shareEvents } from "./ShareEvents.ts";
 import { generatePasscode } from "./passcode.ts";
 
@@ -31,7 +34,11 @@ type Target = Pick<ShareGrantInput, "bundleId" | "rootHash" | "confirmedTitle">;
 export function makeGrants(
   sql: SqlClient.SqlClient,
   store: Pick<BundleStore["Service"], "get">,
-  linksEnabled: Effect.Effect<boolean>,
+  links: {
+    origin: Effect.Effect<string | null>;
+    signer: Effect.Effect<ReturnType<typeof linkSigner> | null>;
+    gate: StreamGate;
+  },
   allowed = sharingAllowed,
   bundleFolders?: Effect.Effect<ReadonlySet<string>, ShareBundleError>,
 ) {
@@ -58,7 +65,9 @@ export function makeGrants(
   const validate = (input: Target, channel: ShareChannel) =>
     Effect.gen(function* () {
       if (!allowed(channel)) return yield* refuse("Sharing is unavailable.", "not-available");
-      if ((channel === "public-link" || channel === "private-link") && !(yield* linksEnabled))
+      const link = channel === "public-link" || channel === "private-link";
+      const origin = link ? yield* links.origin : null;
+      if (link && !origin)
         return yield* refuse(
           "Enable Web links and link this machine to Connect first.",
           "not-available",
@@ -70,7 +79,7 @@ export function makeGrants(
         return yield* refuse("Preview this bundle again.", "preview_mismatch");
       if (channel === "public-link" && input.confirmedTitle !== manifest.title)
         return yield* refuse("Type the exact bundle title to confirm a public link.");
-      return manifest;
+      return { manifest, origin };
     });
   const create = (input: ShareGrantInput, principal: string | null) =>
     exclusive(
@@ -78,12 +87,15 @@ export function makeGrants(
         const seconds = input.expiresInSeconds === undefined ? 604800 : input.expiresInSeconds;
         if (!Number.isSafeInteger(seconds) || seconds < 3600 || seconds > 90 * 86400)
           return yield* refuse("Choose an expiry between one hour and 90 days.");
-        yield* validate(input, input.channel);
+        const { origin } = yield* validate(input, input.channel);
+        const grantId = NodeCrypto.randomBytes(16).toString("hex");
+        const signer = origin ? yield* links.signer : null;
+        if (origin && !signer) return yield* refuse("Sharing is unavailable.", "not-available");
+        const url = origin && signer ? shareLink(origin, signer.token(grantId)) : undefined;
         const verifier =
           input.channel === "private-link"
             ? yield* Effect.tryPromise({ try: generatePasscode, catch: failure })
             : undefined;
-        const grantId = NodeCrypto.randomBytes(16).toString("hex");
         return yield* sql.withTransaction(
           Effect.gen(function* () {
             const now = yield* Clock.currentTimeMillis;
@@ -95,6 +107,7 @@ export function makeGrants(
             );
             return {
               grant: yield* get(grantId),
+              ...(url ? { url } : {}),
               ...(verifier ? { passcode: verifier.passcode } : {}),
             };
           }),
@@ -118,27 +131,32 @@ export function makeGrants(
     exclusive(
       Effect.gen(function* () {
         const old = yield* get(input.grantId);
-        const manifest = yield* validate(input, old.channel);
+        const { manifest } = yield* validate(input, old.channel);
         if (manifest.replaces !== old.bundleId)
           return yield* refuse("Choose a replacement for the shared bundle.");
-        return yield* sql.withTransaction(
-          Effect.gen(function* () {
-            const now = yield* Clock.currentTimeMillis;
-            const changed =
-              yield* sql`UPDATE share_grants SET bundle_id=${input.bundleId},root_hash=${input.rootHash}
+        return yield* sql
+          .withTransaction(
+            Effect.gen(function* () {
+              const now = yield* Clock.currentTimeMillis;
+              const changed =
+                yield* sql`UPDATE share_grants SET bundle_id=${input.bundleId},root_hash=${input.rootHash}
  WHERE grant_id=${input.grantId} AND bundle_id=${old.bundleId} AND revoked_at IS NULL AND expired_at IS NULL AND expires_at>${now} RETURNING grant_id`;
-            if (!changed.length) return yield* refuse("This grant is no longer active.");
-            yield* events.insertInTransaction(
-              {
-                kind: "grant_moved",
-                grantId: input.grantId,
-                bundleId: input.bundleId,
-              },
-              now,
-            );
-            return yield* get(input.grantId);
-          }),
-        );
+              if (!changed.length) return yield* refuse("This grant is no longer active.");
+              yield* events.insertInTransaction(
+                {
+                  kind: "grant_moved",
+                  grantId: input.grantId,
+                  bundleId: input.bundleId,
+                },
+                now,
+              );
+              return yield* get(input.grantId);
+            }),
+          )
+          .pipe(
+            Effect.tap(() => Effect.sync(() => links.gate.invalidate(input.grantId))),
+            Effect.uninterruptible,
+          );
       }).pipe(Effect.mapError(failure)),
     );
   const finish = (grantId?: string, bundleId?: ShareBundleId) =>
@@ -181,10 +199,17 @@ export function makeGrants(
               now,
             );
           }
-          return stamped;
+          return { stamped, targets };
         }),
       )
-      .pipe(Effect.mapError(failure));
+      .pipe(
+        Effect.map(({ stamped, targets }) => {
+          for (const row of targets) links.gate.invalidate(row.grant_id);
+          return stamped;
+        }),
+        Effect.mapError(failure),
+        Effect.uninterruptible,
+      );
   const audit = (
     kind: "made" | "exported" | "imported" | "added_to_project" | "deleted",
     bundleId: ShareBundleId,
@@ -209,23 +234,25 @@ export function makeGrants(
   });
   return {
     grant,
+    links,
     get,
     // History reads retain expired rows. A link lookup must recheck the local
     // record because an imported archive can reuse a deleted bundle id.
     resolveLink: (grantId: string) =>
       Effect.gen(function* () {
+        const origin = yield* links.origin;
         const grant = yield* get(grantId);
         if (
           (grant.channel !== "private-link" && grant.channel !== "public-link") ||
           grant.revokedAt !== null ||
           grant.expiredAt !== null ||
           grant.expiresAt <= (yield* Clock.currentTimeMillis) ||
-          !(yield* linksEnabled)
+          !origin
         )
           return null;
         const bundle = yield* store.get(grant.bundleId);
         return bundle.local.origin === "own" && bundle.manifest.rootHash === grant.rootHash
-          ? { grant, bundle }
+          ? { grant, bundle, origin }
           : null;
       }).pipe(Effect.orElseSucceed(() => null)),
     moveGrant,

@@ -77,14 +77,25 @@ function parseTarget(target: string, now: number) {
   )
     return null;
   const base = prefix + "/" + claim + "." + mac;
-  const route =
+  const resource = parseResource(tail, query < 0 ? "" : target.slice(query));
+  if (!resource) return null;
+  return {
+    id: id as ShareBundleId,
+    rootHash,
+    origin,
+    scripts: flag === "1",
+    base,
+    ...resource,
+  };
+}
+export function parseResource(tail: string, query: string) {
+  const route: "entry" | "wrapper" | "zip" | null =
     tail === "" ? "wrapper" : tail === "zip" ? "zip" : tail.startsWith("f/") ? "entry" : null;
   if (!route) return null;
   let selected: string | undefined;
-  if (route === "entry" || query >= 0) {
-    if (route !== "entry" && (route !== "wrapper" || !target.startsWith("?open=", query)))
-      return null;
-    const raw = route === "entry" ? tail.slice(2) : target.slice(query + 6);
+  if (route === "entry" || query !== "") {
+    if (route !== "entry" && (route !== "wrapper" || !query.startsWith("?open="))) return null;
+    const raw = route === "entry" ? tail.slice(2) : query.slice(6);
     if (
       raw.length > 3 * SHARE_BUNDLE_MAX_PATH_BYTES ||
       /%2f|[\\#]/i.test(raw) ||
@@ -98,17 +109,9 @@ function parseTarget(target: string, now: number) {
     }
     if (!shareBundlePath(selected).ok) return null;
   }
-  return {
-    id: id as ShareBundleId,
-    rootHash,
-    origin,
-    scripts: flag === "1",
-    route,
-    base,
-    selected,
-  };
+  return { route, selected };
 }
-const unavailable = (status = 404) =>
+export const unavailable = (status = 404) =>
   HttpServerResponse.empty({
     status,
     headers: { ...refusalHeaders, ...(status === 405 ? { allow: "GET, HEAD" } : {}) },
@@ -180,12 +183,7 @@ export const makeLayer = (now: Effect.Effect<number>) =>
           if (
             local.origin !== parsed.origin ||
             manifest.id !== parsed.id ||
-            manifest.rootHash !== parsed.rootHash ||
-            manifest.entries.length > SHARE_BUNDLE_LIMITS.maxEntries ||
-            manifest.entries.some(
-              (e) => !Number.isSafeInteger(e.size) || !shareBundlePath(e.path).ok,
-            ) ||
-            shareBundleRootHash(manifest.entries) !== parsed.rootHash
+            manifest.rootHash !== parsed.rootHash
           )
             return unavailable();
           const base = url.value.origin + parsed.base;
@@ -197,66 +195,84 @@ export const makeLayer = (now: Effect.Effect<number>) =>
             appAncestors: ancestors,
             permission: "copy",
           };
-          if (parsed.route === "zip") {
-            const signed = yield* readSignature(NodePath.join(folder, "persi-share.json"));
-            if (!signed) return unavailable();
-            const verified = verifyManifest(signed);
-            if (!verified || canonicalJson(verified) !== canonicalJson(manifest))
-              return unavailable();
-            const layout = zipLayout(manifest, signed);
-            if (
-              !(yield* Effect.tryPromise((signal) =>
-                intactRange(layout, blobPath, request.headers, manifest.rootHash, signal),
-              ))
-            )
-              return unavailable();
-            return rangeResponse(
-              request,
-              {
-                ...refusalHeaders,
-                "content-type": "application/zip",
-                "content-disposition": attachment(topFolder(manifest.title) + ".zip"),
-              },
-              manifest.rootHash,
-              { layout, read: readBlobs(blobPath) },
-            );
-          }
-          const path = parsed.selected ?? manifest.startPage ?? manifest.entries[0]?.path;
-          const entry = manifest.entries.find((e) => e.path === path);
-          if (!entry) return unavailable();
-          if (parsed.route === "wrapper") {
-            const headers = wrapperHeaders(view);
-            if (request.method === "HEAD")
-              return HttpServerResponse.empty({ status: 200, headers });
-            // Store.get decodes a fresh manifest per request. Reuse its array only on
-            // the wrapper branch, after verification, never changing zip member order.
-            const rows = manifest.entries as Array<(typeof manifest.entries)[number]>;
-            rows.sort(byFolder);
-            const html = wrapperDocument(view, manifest.title, rows, entry.path);
-            return HttpServerResponse.stream(
-              Stream.fromIterable(html, { chunkSize: 32 }).pipe(Stream.encodeText),
-              { headers },
-            );
-          }
-          const destination = entryDestination(request.headers["sec-fetch-dest"]);
-          if (destination === 302)
-            return HttpServerResponse.redirect(openAddress(view, entry.path), {
-              status: 302,
-              headers: refusalHeaders,
-            });
-          const type = bundleType(entry.path, parsed.scripts, view.permission);
-          if (destination === 403 || !type.allowed) return unavailable(403);
-          const blob = blobPath(entry.sha256);
-          if (!blob) return unavailable();
-          const file = yield* openMediaFile(blob);
-          if (!file || file.info.size !== BigInt(entry.size)) return unavailable();
-          return rangeResponse(request, entryHeaders(view, type, entry.path), manifest.rootHash, {
-            file,
-            ranged: type.ranged,
-          });
+          return yield* serveBundle(request, { root, blobPath }, manifest, view, parsed);
         }).pipe(Effect.catch(() => Effect.succeed(unavailable()))),
       );
     }),
   );
 
 export const layer = makeLayer(Clock.currentTimeMillis);
+
+/** Shared after the caller has checked its own capability and local provenance. */
+export const serveBundle = (
+  request: HttpServerRequest.HttpServerRequest,
+  { root, blobPath }: Awaited<ReturnType<typeof canonicalBlobStore>>,
+  manifest: ShareBundleManifest,
+  view: Viewing,
+  parsed: NonNullable<ReturnType<typeof parseResource>>,
+) =>
+  Effect.gen(function* () {
+    const folder = NodePath.join(root, "bundles", manifest.id);
+    if (
+      (yield* Effect.tryPromise(() => realPath(folder))) !== folder ||
+      manifest.entries.length > SHARE_BUNDLE_LIMITS.maxEntries ||
+      manifest.entries.some((e) => !Number.isSafeInteger(e.size) || !shareBundlePath(e.path).ok) ||
+      shareBundleRootHash(manifest.entries) !== manifest.rootHash
+    )
+      return unavailable();
+    if (parsed.route === "zip") {
+      const signed = yield* readSignature(NodePath.join(folder, "persi-share.json"));
+      if (!signed) return unavailable();
+      const verified = verifyManifest(signed);
+      if (!verified || canonicalJson(verified) !== canonicalJson(manifest)) return unavailable();
+      const layout = zipLayout(manifest, signed);
+      if (
+        !(yield* Effect.tryPromise((signal) =>
+          intactRange(layout, blobPath, request.headers, manifest.rootHash, signal),
+        ))
+      )
+        return unavailable();
+      return rangeResponse(
+        request,
+        {
+          ...refusalHeaders,
+          "content-type": "application/zip",
+          "content-disposition": attachment(topFolder(manifest.title) + ".zip"),
+        },
+        manifest.rootHash,
+        { layout, read: readBlobs(blobPath) },
+      );
+    }
+    const path = parsed.selected ?? manifest.startPage ?? manifest.entries[0]?.path;
+    const entry = manifest.entries.find((e) => e.path === path);
+    if (!entry) return unavailable();
+    if (parsed.route === "wrapper") {
+      const headers = wrapperHeaders(view);
+      if (request.method === "HEAD") return HttpServerResponse.empty({ status: 200, headers });
+      // Store.get decodes a fresh manifest per request. Reuse its array only on
+      // the wrapper branch, after verification, never changing zip member order.
+      const rows = manifest.entries as Array<(typeof manifest.entries)[number]>;
+      rows.sort(byFolder);
+      const html = wrapperDocument(view, manifest.title, rows, entry.path);
+      return HttpServerResponse.stream(
+        Stream.fromIterable(html, { chunkSize: 32 }).pipe(Stream.encodeText),
+        { headers },
+      );
+    }
+    const destination = entryDestination(request.headers["sec-fetch-dest"]);
+    if (destination === 302)
+      return HttpServerResponse.redirect(openAddress(view, entry.path), {
+        status: 302,
+        headers: refusalHeaders,
+      });
+    const type = bundleType(entry.path, parsed.scripts, view.permission);
+    if (destination === 403 || !type.allowed) return unavailable(403);
+    const blob = blobPath(entry.sha256);
+    if (!blob) return unavailable();
+    const file = yield* openMediaFile(blob);
+    if (!file || file.info.size !== BigInt(entry.size)) return unavailable();
+    return rangeResponse(request, entryHeaders(view, type, entry.path), manifest.rootHash, {
+      file,
+      ranged: type.ranged,
+    });
+  });

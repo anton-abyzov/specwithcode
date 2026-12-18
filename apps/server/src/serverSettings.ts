@@ -72,6 +72,7 @@ import * as SchemaTransformation from "effect/SchemaTransformation";
 import * as Semaphore from "effect/Semaphore";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
+import { makeStreamGate, type StreamGate } from "./shareBundles/streamGate.ts";
 import { shareEvents, settingsGeneration } from "./shareBundles/ShareEvents.ts";
 import * as SqlClient from "effect/sql/SqlClient";
 import { writeFileStringAtomically } from "./atomicWrite.ts";
@@ -770,6 +771,7 @@ export class ServerSettingsService extends Context.Service<
     readonly getSettings: Effect.Effect<ServerSettings, ServerSettingsError>;
 
     /** The person decision verified for this loaded settings file. */
+    readonly shareStreamGate?: StreamGate;
     readonly approvedWebLinksEvent?: Effect.Effect<number | null>;
 
     /** Patch settings and persist. Returns the new full settings object. */
@@ -1410,9 +1412,11 @@ const make = Effect.gen(function* () {
 
   const receiptName = "share-web-links-approval";
   const approved = yield* Ref.make<number | null>(null);
+  const shareStreamGate = makeStreamGate();
   const events = shareEvents(sql);
   const invalidateApproval = (source: "file" | "person") =>
     Effect.gen(function* () {
+      shareStreamGate.invalidate();
       yield* Ref.set(approved, null);
       // The changed file generation already fails closed if either cleanup fails.
       yield* secretStore
@@ -2558,6 +2562,7 @@ const make = Effect.gen(function* () {
               // SQL COMMIT can fail after rename. Restore the old file before
               // releasing the write permit or publishing a cached change.
               if (patch.shareWebLinks === true && !current.shareWebLinks && renamed) {
+                shareStreamGate.invalidate();
                 yield* Ref.set(approved, null);
                 yield* secretStore.remove(receiptName).pipe(Effect.ignore);
                 yield* writeSettingsAtomically(current, true).pipe(
@@ -3000,6 +3005,7 @@ const make = Effect.gen(function* () {
   return {
     start,
     ready: Deferred.await(startedDeferred),
+    shareStreamGate,
     approvedWebLinksEvent: Ref.get(approved),
     getSettings: getSettingsFromCache.pipe(
       Effect.flatMap(materializeProviderEnvironmentSecrets),

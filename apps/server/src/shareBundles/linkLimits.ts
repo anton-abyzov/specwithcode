@@ -1,0 +1,144 @@
+import * as Effect from "effect/Effect";
+import * as Semaphore from "effect/Semaphore";
+import * as Option from "effect/Option";
+import type * as SqlClient from "effect/sql/SqlClient";
+import type { HttpServerRequest } from "effect/http";
+import {
+  arrivedOverConnect,
+  clientAddressKey,
+  makeCredentialFailureLimiter,
+} from "../auth/CredentialFailureLimiter.ts";
+import { requestRemoteAddress } from "../auth/utils.ts";
+import { matchesPasscode } from "./passcode.ts";
+import { dayMs, shareEvents } from "./ShareEvents.ts";
+
+export function linkClient(request: HttpServerRequest.HttpServerRequest) {
+  const peer = requestRemoteAddress(request);
+  if (!peer) return "unknown";
+  if (/^(?:127(?:\.\d{1,3}){3}|::1|localhost)$/i.test(peer) && arrivedOverConnect(request)) {
+    const forwarded = request.headers["cf-connecting-ip"]?.trim();
+    if (forwarded && forwarded.length <= 64) return clientAddressKey(forwarded);
+  }
+  return clientAddressKey(peer);
+}
+const minute = 60000;
+const lock = 15 * minute;
+const hour = 60 * minute;
+type Miss = { client_key: string; window_start: number; failures: number; blocked_until: number };
+type Target = { grantId: string; bundleId: import("@specweave-studio/contracts").ShareBundleId };
+export function makeLinkLimits(sql: SqlClient.SqlClient, compare = matchesPasscode) {
+  const events = shareEvents(sql);
+  const guesses = makeCredentialFailureLimiter();
+  const recent = new Map<string, number[]>();
+  const requests = (id: string, now: number) => {
+    const times = recent.get(id) ?? [];
+    while (times.length && times[0]! <= now - minute) times.shift();
+    if (times.length >= 120) return false;
+    if (!times.length && recent.size >= 1024) {
+      for (const [key, values] of recent) if (values.at(-1)! <= now - minute) recent.delete(key);
+    }
+    times.push(now);
+    recent.set(id, times);
+    return true;
+  };
+  const slots = Semaphore.makeUnsafe(2);
+  const pending = new Map<string, number>();
+  const check = (target: Target, key: string, previous: string, now: number) => {
+    const { grantId } = target;
+    return sql<Miss>`SELECT client_key,window_start,failures,blocked_until FROM share_link_misses
+      WHERE grant_id=${grantId} AND client_key IN (${key},${previous},'all')`.pipe(
+      Effect.map((rows) => {
+        const active = rows.filter(
+          (r) => r.blocked_until > now || (r.blocked_until === 0 && r.window_start > now - hour),
+        );
+        const local = active.filter((r) => r.client_key !== "all");
+        const total = active.find((r) => r.client_key === "all");
+        return {
+          blocked: active.some((r) => r.blocked_until > now),
+          failures: local.reduce((n, r) => n + r.failures, 0),
+          total: total?.failures ?? 0,
+          start: Math.min(now, ...local.map((r) => r.window_start)),
+          totalStart: total?.window_start ?? now,
+        };
+      }),
+    );
+  };
+  const attempt = (target: Target, keyAt: (at: number) => string, now: number, code: string) =>
+    slots
+      .withPermitsIfAvailable(1)(
+        Effect.gen(function* () {
+          const { grantId } = target;
+          const key = keyAt(now);
+          // A UTC day boundary must not clear an existing 15 minute block.
+          const previous = keyAt(now - dayMs);
+          const state = yield* check(target, key, previous, now);
+          const local = grantId + ":" + key;
+          if (
+            state.blocked ||
+            state.failures + (pending.get(local) ?? 0) >= 5 ||
+            state.total + (pending.get(grantId) ?? 0) >= 100
+          )
+            return "locked" as const;
+          const names = [local, grantId];
+          for (const name of names) pending.set(name, (pending.get(name) ?? 0) + 1);
+          return yield* Effect.gen(function* () {
+            const [row] = yield* sql<{
+              passcode_hash: string | null;
+            }>`SELECT passcode_hash FROM share_grants WHERE grant_id=${grantId} AND revoked_at IS NULL AND expired_at IS NULL AND expires_at>${now}`;
+            if (!row?.passcode_hash) return "unknown" as const;
+            if (yield* Effect.tryPromise(() => compare(code, row.passcode_hash)))
+              return "ok" as const;
+            return yield* sql.withTransaction(
+              Effect.gen(function* () {
+                const current = yield* check(target, key, previous, now);
+                if (current.blocked) return "locked" as const;
+                const clientLocked = current.failures + 1 >= 5;
+                const grantLocked = current.total + 1 >= 100;
+                const save = (
+                  bucket: string,
+                  start: number,
+                  failures: number,
+                  blocked: boolean,
+                ) => sql`
+            INSERT INTO share_link_misses(grant_id,client_key,window_start,failures,blocked_until)
+            VALUES(${grantId},${bucket},${start},${failures},${blocked ? now + lock : 0})
+            ON CONFLICT(grant_id,client_key) DO UPDATE SET window_start=excluded.window_start,
+              failures=excluded.failures,blocked_until=excluded.blocked_until`;
+                yield* sql`DELETE FROM share_link_misses WHERE grant_id=${grantId} AND client_key=${previous}`;
+                yield* save(key, current.start, current.failures + 1, clientLocked);
+                yield* save("all", current.totalStart, current.total + 1, grantLocked);
+                yield* events.insertInTransaction(
+                  { ...target, kind: "passcode_failed", clientKey: key, outcome: "denied" },
+                  now,
+                );
+                if (clientLocked || grantLocked)
+                  yield* events.insertInTransaction(
+                    { ...target, kind: "passcode_locked", clientKey: key, outcome: "locked" },
+                    now,
+                  );
+                return clientLocked || grantLocked ? ("locked" as const) : ("miss" as const);
+              }),
+            );
+          }).pipe(
+            Effect.ensuring(
+              Effect.sync(() => {
+                for (const name of names) {
+                  const count = pending.get(name)! - 1;
+                  if (count) pending.set(name, count);
+                  else pending.delete(name);
+                }
+              }),
+            ),
+            Effect.uninterruptible,
+          );
+        }),
+      )
+      .pipe(Effect.map((result) => Option.getOrElse(result, () => "busy" as const)));
+  return {
+    guesses,
+    requests,
+    attempt,
+    blocked: (target: Target, keyAt: (at: number) => string, now: number) =>
+      check(target, keyAt(now), keyAt(now - dayMs), now).pipe(Effect.map((state) => state.blocked)),
+  };
+}

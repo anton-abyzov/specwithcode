@@ -49,11 +49,18 @@ const store = {
       local: { origin: key === received ? "received" : "own" },
     } as ShareBundleDetail),
 };
+import { linkSigner } from "./linkSigning.ts";
+import { makeStreamGate } from "./streamGate.ts";
+const testLinks = (enabled = true) => ({
+  origin: Effect.succeed(enabled ? "https://prod-0123456789abcdef.spec-weave.com" : null),
+  signer: Effect.succeed(linkSigner(Buffer.alloc(32, 42))),
+  gate: makeStreamGate(),
+});
 const fixture = Effect.gen(function* () {
   const db = yield* Layer.build(NodeSqliteClient.layer({ filename: ":memory:" }));
   const sql = Context.get(db, SqlClient.SqlClient);
   yield* migrate.pipe(Effect.provide(db));
-  return { sql, sharing: makeGrants(sql, store, Effect.succeed(true)) };
+  return { sql, sharing: makeGrants(sql, store, testLinks()) };
 });
 const clientFor = (sharing: Grants, by: CardAnswerProvenance) =>
   RpcTest.makeClient(WsShareBundlesRpcGroup).pipe(
@@ -112,7 +119,7 @@ describe("grant history", () => {
           yield* sharing.grant({ ...input, rootHash: target.rootHash }).pipe(Effect.flip),
         ).toMatchObject({ code: "preview_mismatch" });
         expect(
-          yield* makeGrants(sql, store, Effect.succeed(true), () => false)
+          yield* makeGrants(sql, store, testLinks(), () => false)
             .grant(confirmed)
             .pipe(Effect.flip),
         ).toMatchObject({ code: "not-available" });
@@ -232,9 +239,7 @@ describe("grant history", () => {
       const { grant } = yield* sharing.grant(input);
       const file = yield* sharing.grant({ ...input, channel: "file" });
       const account = yield* sharing.recordAccountGrant(input, "fixture", "view", 3600);
-      expect(
-        yield* makeGrants(sql, store, Effect.succeed(false)).resolveLink(grant.grantId),
-      ).toBeNull();
+      expect(yield* makeGrants(sql, store, testLinks(false)).resolveLink(grant.grantId)).toBeNull();
       yield* sharing.revoke(grant.grantId);
       for (const key of [grant.grantId, file.grant.grantId, account.grant.grantId, "f".repeat(32)])
         expect(yield* sharing.resolveLink(key)).toBeNull();
@@ -254,7 +259,7 @@ describe("grant history", () => {
       const sharing = makeGrants(
         sql,
         store,
-        Effect.succeed(true),
+        testLinks(),
         undefined,
         Effect.gen(function* () {
           yield* Deferred.succeed(scanned, undefined);
@@ -285,7 +290,7 @@ describe("grant history", () => {
       const sharing = makeGrants(
         sql,
         { get: () => Effect.suspend(() => Effect.succeed(current)) },
-        Effect.succeed(true),
+        testLinks(),
       );
       const { grant } = yield* sharing.grant(input);
       const lookup = sharing.resolveLink(grant.grantId);
@@ -325,7 +330,7 @@ describe("grant history", () => {
       const service = makeGrants(
         sql,
         store,
-        Effect.succeed(true),
+        testLinks(),
         undefined,
         Effect.sync(() => folders),
       );
@@ -416,7 +421,7 @@ describe("grant history", () => {
             Effect.flip,
           ),
         ).toMatchObject({ code: "not-available" });
-        const client = yield* clientFor(makeGrants(sql, store, Effect.succeed(false)), person);
+        const client = yield* clientFor(makeGrants(sql, store, testLinks(false)), person);
         for (const channel of ["account", "private-link", "public-link"] as const) {
           expect(
             yield* client[WS_METHODS.shareBundlesGrant]({

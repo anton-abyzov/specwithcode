@@ -1,0 +1,226 @@
+import { shareTokenPattern } from "@specweave-studio/shared/shareLink";
+import * as Clock from "effect/Clock";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Stream from "effect/Stream";
+import * as SqlClient from "effect/sql/SqlClient";
+import {
+  HttpBody,
+  HttpRouter,
+  HttpServerResponse as Response,
+  type HttpServerRequest,
+} from "effect/http";
+import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import { ServerConfig } from "../config.ts";
+import { BundleService } from "./BundleService.ts";
+import { BundleStore } from "./BundleStore.ts";
+import { canonicalBlobStore } from "./ZipWriter.ts";
+import { parseResource, serveBundle, unavailable } from "./BundleViewHttp.ts";
+import { commonHeaders, refusalHeaders } from "./bundlePolicy.ts";
+import { shareEvents, storedClientKey } from "./ShareEvents.ts";
+import { linkClient, makeLinkLimits } from "./linkLimits.ts";
+import { unlockSeconds } from "./linkSigning.ts";
+
+type Request = HttpServerRequest.HttpServerRequest;
+const cookieName = "persi-share";
+function passcodePage(wrapper: string, head: boolean, miss = false) {
+  const headers = {
+    ...commonHeaders,
+    "content-type": "text/html; charset=utf-8",
+    "content-security-policy": `default-src 'none'; style-src 'unsafe-inline'; form-action ${wrapper}/; frame-ancestors 'none'; base-uri 'none'`,
+  };
+  if (head) return Response.empty({ status: 200, headers });
+  return Response.text(
+    `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Open a shared bundle</title>
+<style>body{font:1rem/1.5 system-ui;color:#172033;background:#f8fafc;margin:0}main{margin:12vh auto;max-width:28rem;padding:1.5rem}input,button{box-sizing:border-box;width:100%;margin-top:.75rem;padding:.8rem;border:1px solid #64748b;border-radius:.5rem;font:inherit}button{background:#244ea0;color:white;cursor:pointer}</style>
+<main><strong>Persi</strong><h1>Open a shared bundle</h1>${miss ? '<p role="alert">The passcode did not match.</p>' : ""}<form method="post" action="${wrapper}/"><label>Six-word passcode<input name="passcode" type="password" autocomplete="off" required maxlength="512"></label><button>Open bundle</button></form></main></html>`,
+    { headers, status: miss ? 403 : 200 },
+  );
+}
+const readForm = (request: Request) =>
+  Effect.gen(function* () {
+    if (
+      request.headers["content-type"]?.split(";")[0]?.trim().toLowerCase() !==
+      "application/x-www-form-urlencoded"
+    )
+      return 415 as const;
+    if (Number(request.headers["content-length"]) > 4096) return 413 as const;
+    const bytes = new Uint8Array(4096);
+    let size = 0;
+    yield* request.stream.pipe(
+      Stream.runForEachWhile((part) =>
+        Effect.sync(() => {
+          const offset = size;
+          size += part.byteLength;
+          if (size > 4096) return false;
+          bytes.set(part, offset);
+          return true;
+        }),
+      ),
+    );
+    if (size > 4096) return 413 as const;
+    const values = new URLSearchParams(new TextDecoder().decode(bytes.subarray(0, size))).getAll(
+      "passcode",
+    );
+    return values.length === 1 ? values[0]! : "";
+  });
+const unlockCookie = (request: Request) =>
+  request.headers.cookie
+    ?.split(";")
+    .map((s) => s.trim())
+    .find((s) => s.startsWith(cookieName + "="))
+    ?.slice(cookieName.length + 1) ?? "";
+
+export const routes = Layer.unwrap(
+  Effect.gen(function* () {
+    const { sharing } = yield* BundleService;
+    const store = yield* BundleStore;
+    const config = yield* ServerConfig;
+    const secrets = yield* ServerSecretStore.ServerSecretStore;
+    const sql = yield* SqlClient.SqlClient;
+    const events = shareEvents(sql);
+    const limits = makeLinkLimits(sql);
+    const blobs = yield* Effect.promise(() =>
+      canonicalBlobStore(config.shareBundlesDir, store.blobPath),
+    );
+    const handle = (request: Request) =>
+      Effect.gen(function* () {
+        if (!sharing) return unavailable();
+        const { links } = sharing;
+        const query = request.url.indexOf("?");
+        const path = query < 0 ? request.url : request.url.slice(0, query);
+        const match = /^\/s\/([^/]+)\/(.*)$/.exec(path);
+        const token = match?.[1] ?? "";
+        const id = shareTokenPattern.exec(token)?.[1];
+        const address = linkClient(request);
+        const ticket = id ? yield* links.gate.register(id) : null;
+        const origin = yield* links.origin;
+        if (!origin || request.headers.host?.toLowerCase() !== new URL(origin).host)
+          return unavailable();
+        const keyOf = yield* storedClientKey.pipe(
+          Effect.provideService(ServerSecretStore.ServerSecretStore, secrets),
+        );
+        const now = yield* Clock.currentTimeMillis;
+        const guessKey = keyOf("invalid", address, now);
+        const signer = id ? yield* links.signer : null;
+        if (!id || !ticket || !signer || signer.verify(token) !== id) {
+          yield* limits.guesses
+            .gate(guessKey)
+            .pipe(Effect.catch(() => Effect.fail("limited" as const)));
+          yield* limits.guesses.recordFailure(guessKey);
+          return unavailable();
+        }
+        if (!limits.requests(id, now)) return unavailable(429);
+        const resolved = yield* sharing.resolveLink(id);
+        if (!resolved || resolved.origin !== origin || ticket.stopped) return unavailable();
+        const { grant, bundle } = resolved;
+        const keyAt = (at: number) => keyOf(id, address, at);
+        const target = { grantId: id, bundleId: grant.bundleId };
+        const refused = (status = 403) =>
+          events
+            .afterCommit({ ...target, kind: "refused", clientKey: keyAt(now), outcome: "denied" })
+            .pipe(Effect.as(unavailable(status)));
+        const wrapper = origin + "/s/" + token;
+        const tail = match![2]!;
+        const unlocked = /^u\/([^/]+)\/(f\/.*)$/.exec(tail);
+        const resource = parseResource(
+          unlocked ? unlocked[2]! : tail,
+          query < 0 ? "" : request.url.slice(query),
+        );
+        if (!resource) return yield* refused(404);
+        const { route } = resource;
+        const privateLink = grant.channel === "private-link";
+        const head = request.method === "HEAD";
+        const live = links.origin.pipe(Effect.map((current) => current === origin));
+        if (request.method === "POST" && privateLink && route === "wrapper" && query < 0) {
+          if (yield* limits.blocked(target, keyAt, now)) return unavailable(429);
+          const code = yield* readForm(request);
+          if (typeof code === "number") return unavailable(code);
+          const result = yield* limits.attempt(target, keyAt, yield* Clock.currentTimeMillis, code);
+          const at = yield* Clock.currentTimeMillis;
+          if (result === "unknown" || !(yield* live) || ticket.stopped || at >= grant.expiresAt)
+            return unavailable();
+          if (result === "miss") return passcodePage(wrapper, false, true);
+          if (result !== "ok") return unavailable(429);
+          return Response.redirect(wrapper + "/", {
+            status: 303,
+            headers: {
+              ...refusalHeaders,
+              "set-cookie": `${cookieName}=${signer.unlock(id, at)}; Path=/s/${token}/; HttpOnly; Secure; SameSite=Lax; Max-Age=${unlockSeconds}`,
+            },
+          });
+        }
+        if (request.method !== "GET" && !head) return unavailable(405);
+        if (route === "zip" && grant.permission !== "copy") return yield* refused();
+        let files = wrapper;
+        let deadline = grant.expiresAt;
+        if (privateLink) {
+          // The opaque frame never authenticates via a cookie.
+          const unlock =
+            route === "entry"
+              ? (unlocked?.[1] ?? "")
+              : head && route === "wrapper"
+                ? ""
+                : unlockCookie(request);
+          const expiry = signer.expiry(id, unlock, now);
+          if (!expiry) {
+            if (route === "wrapper") {
+              if (yield* limits.blocked(target, keyAt, now)) return unavailable(429);
+              return passcodePage(wrapper, head);
+            }
+            if (route === "zip" && request.headers["sec-fetch-dest"] === "document")
+              return Response.redirect(wrapper + "/", { status: 302, headers: refusalHeaders });
+            return yield* refused();
+          }
+          deadline = Math.min(deadline, expiry);
+          files += "/u/" + unlock;
+        } else if (unlocked) return yield* refused(404);
+        const response = yield* serveBundle(
+          request,
+          blobs,
+          bundle.manifest,
+          {
+            wrapper,
+            files,
+            permission: grant.permission,
+            origin: "own",
+            runScripts: true,
+          },
+          resource,
+        );
+        if (!(yield* live) || ticket.stopped || (yield* Clock.currentTimeMillis) >= deadline)
+          return unavailable();
+        if (response.status === 403) return yield* refused();
+        if (response.body._tag !== "Stream") return response;
+        const length = response.headers["content-length"];
+        const transfer = yield* links.gate.transfer(
+          ticket,
+          grant,
+          events,
+          keyAt,
+          route === "wrapper" ? "open" : route === "zip" ? "zip" : "file",
+          length === undefined ? undefined : Number(length),
+          live,
+          deadline,
+        );
+        if (!transfer) return unavailable(429);
+        if (!(yield* transfer.valid)) return unavailable();
+        return Response.setBodyKeepHeaders(
+          response,
+          HttpBody.stream(
+            transfer.wrap(response.body.stream),
+            response.body.contentType,
+            response.body.contentLength,
+          ),
+        );
+      }).pipe(
+        Effect.catch((error) => Effect.succeed(unavailable(error === "limited" ? 429 : 404))),
+        Effect.withTracerEnabled(false),
+      );
+    return Layer.merge(
+      HttpRouter.add("*", "/s", () => unavailable()),
+      HttpRouter.add("*", "/s/*", handle),
+    );
+  }),
+);
+export const layer = routes.pipe(Layer.provide(ServerSecretStore.layer));
