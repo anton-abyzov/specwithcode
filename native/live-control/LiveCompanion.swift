@@ -2264,7 +2264,7 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     let baseWidth = fixedWidth + textNeed
     let natural = baseWidth + waveWidth + gap
     // Let the recipient row exceed the usual cap, but keep long transcripts bounded.
-    let disclosureWidth = destinations.names.count > 1 ? fixedWidth + waveWidth + gap + titleWidth + 4 : 0
+    let disclosureWidth = !stopped && !destinations.names.isEmpty ? fixedWidth + waveWidth + gap + titleWidth + 4 : 0
     let widest = min(area.width - 2 * m, ceil(max(640 * ui * max(1, type * 0.8), disclosureWidth)))
     let least = expanded ? ceil(470 * ui * max(1, type * 0.8)) : ceil(260 * ui)
     // Live words hold the pill at one width, so the mark does not slide with every word.
@@ -3161,8 +3161,12 @@ extension LiveCompanion {
     transcript = ""
     hinting = nil
     pointing = nil
-    destinations.speechKeyAvailable = look == .words
-    updateRecipient(destinations.speechKeyAvailable ? ["Local server", "OpenAI", "OpenRouter"] : [])
+    destinations.speechKeyAvailable = [.words, .needsClick, .listeningLoud].contains(look)
+    switch look {
+    case .words, .needsClick: updateRecipient(["Local server", "OpenAI", "OpenRouter"])
+    case .listeningLoud: updateRecipient(["OpenAI"])
+    default: updateRecipient([])
+    }
     switch look {
     case .replySpeaking:
       state = .done

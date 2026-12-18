@@ -306,7 +306,7 @@ function SummaryRow({
   children?: ReactNode;
 }) {
   return (
-    <div className="grid grid-cols-[9.5rem_1fr_auto] items-start gap-x-4 gap-y-2 py-2 max-sm:grid-cols-[1fr_auto]">
+    <div className="grid grid-cols-[9.5rem_1fr_auto] items-start gap-x-4 gap-y-2 py-1.5 max-sm:grid-cols-[1fr_auto] max-sm:py-2">
       <dt className="flex items-start gap-1 pt-0.5 text-sm text-muted-foreground max-sm:col-span-2">
         {label}
       </dt>
@@ -1650,9 +1650,7 @@ export function HandsSteps({
                   },
                 ),
     sample: hint,
-    voice: tx(
-      "After setup, press your shortcut to open the bar. Type there or, with voice access, say one request.",
-    ),
+    voice: tx("Use the shortcut to open the bar. Type anytime or speak with voice access."),
     model: showPlanOptions
       ? tx(
           "Your ChatGPT plan offers these models with pictures. Your choice is saved when you continue.",
@@ -2203,7 +2201,7 @@ export function HandsSteps({
     </div>
   );
   const reviewPage = config && status && summary && (
-    <div className="mt-4 w-full text-left">
+    <div className="mt-2 w-full text-left">
       {view === "check" ? (
         deciderEditor
       ) : view === "more" ? (
@@ -2310,6 +2308,12 @@ export function HandsSteps({
                   ) +
                     (config.decider !== "off"
                       ? " " + tx("Checks get the request, action, target and app as text only.")
+                      : "") +
+                    (audio.length > 0
+                      ? " " +
+                        tx(
+                          "After setup, OpenAI receives microphone audio for spoken requests when a key is available.",
+                        )
                       : "") +
                     (summary.local ? " " + tx("A local server may forward data.") : "")}
                 </InfoTip>
@@ -2437,7 +2441,7 @@ export function HandsSteps({
 
   // Voice step -------------------------------------------------------------------------------
   const voicePage = config && (
-    <div className="mt-3 grid w-full gap-5 text-left">
+    <div className="mt-1 grid w-full gap-3 text-left">
       <section aria-labelledby="ask-persi-talk-keys" className="grid gap-2">
         <div className="flex items-center justify-between gap-3">
           <h3 id="ask-persi-talk-keys" className="text-sm font-medium">
@@ -2495,7 +2499,7 @@ export function HandsSteps({
           </p>
         )}
       </section>
-      <div className="flex items-center justify-between gap-4 rounded-lg border px-3.5 py-3">
+      <div className="flex items-center justify-between gap-4 rounded-lg border px-3.5 py-2">
         <div>
           <p className="text-sm font-medium">{tx("Also speak replies")}</p>
           <p className="text-sm text-muted-foreground">

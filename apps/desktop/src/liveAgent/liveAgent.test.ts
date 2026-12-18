@@ -6552,6 +6552,22 @@ describe("a session on this Mac", () => {
       cancel.resolve();
     });
 
+    it("explains a refused renewal once without claiming the current key has expired", async () => {
+      const sessions = await begin(true, ["cloudSpeech"]);
+      speechSecret.mockResolvedValueOnce({ ok: false, error: "key_rejected" });
+      await fire(SPEECH_KEY_REFRESH_MS);
+      expect(speechTimers()).toHaveLength(0);
+      expect(notify.mock.calls[0]?.[0]).toMatch(/renew OpenAI speech.*did not accept the API key/);
+      expect(notify.mock.calls[0]?.[0]).not.toContain("Using speech recognition on this Mac");
+      clock.now += SPEECH_KEY_FORCED_EVERY_MS;
+      wire.socket.push(keyLostEvent("expired"));
+      await flush();
+      expect(speechSecret).toHaveBeenCalledTimes(2);
+      expect(notify).toHaveBeenCalledTimes(1);
+      sessions.stop();
+      cancel.resolve();
+    });
+
     it("stops both renewal paths when a retry finds the grant revoked", async () => {
       speechSecret
         .mockResolvedValueOnce({ ok: false, error: "timeout" })

@@ -181,14 +181,23 @@ export const SPEECH_KEY_FORCED_EVERY_MS = 60_000;
 
 const ON_THIS_MAC = "Using speech recognition on this Mac.";
 
-/** The one note a session shows when OpenAI speech was chosen but cannot run. */
+function speechRefusalReason(error: LiveAgentBridgeError): string | null {
+  if (error === "no_speech_key") return "To use OpenAI speech, add an OpenAI API key in Settings.";
+  if (error === "not_configured") return "OpenAI speech is off in Settings.";
+  if (error === "disabled") return "Persi Jarvis is off in Settings.";
+  if (error === "key_rejected") return "OpenAI did not accept the API key.";
+  if (error === "budget") return "This session reached its spending limit.";
+  if (error === "rules_hold") return "Current rules prevent OpenAI speech.";
+  if (error === "consent_required") return "Review screen and audio sharing in Settings first.";
+  if (error === "grant_revoked") return "Permission for this session ended.";
+  return null;
+}
+
+/** At startup there is no previous secret, so the helper is already using this Mac. */
 export function speechUnavailableText(error: LiveAgentBridgeError | "helper"): string {
   if (error === "helper") return `OpenAI speech needs a newer Persi on this Mac. ${ON_THIS_MAC}`;
-  if (error === "no_speech_key" || error === "not_configured")
-    return `OpenAI speech is not available: add an OpenAI API key in Settings. ${ON_THIS_MAC}`;
-  if (error === "key_rejected")
-    return `OpenAI speech is not available: OpenAI did not accept the API key. ${ON_THIS_MAC}`;
-  return `OpenAI speech is not available right now. ${ON_THIS_MAC}`;
+  const reason = speechRefusalReason(error) ?? "OpenAI speech is not available right now.";
+  return `${reason} ${ON_THIS_MAC}`;
 }
 
 /** Speech or typing the helper sends in the moment between its start reply and the loop. */
@@ -898,6 +907,11 @@ export class LiveAgentSessions {
       error !== "internal"
     ) {
       live.speechMint = "refused";
+      // A previous secret may still work until expiry. Only the helper knows when it switches.
+      if (!first) {
+        const reason = speechRefusalReason(error) ?? "Check Settings before your next session.";
+        this.#deps.notify(`Jarvis couldn't renew OpenAI speech. ${reason}`);
+      }
       return;
     }
     // A transient failure tries again soon, then at the usual pace. A secret in use is renewed at 45
