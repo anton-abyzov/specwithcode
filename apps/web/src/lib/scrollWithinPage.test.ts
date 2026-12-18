@@ -90,9 +90,11 @@ function shortPage(sectionAt: number, height: number, smooth = false) {
   };
   const calls = {
     layout: () => {},
+    scroll: () => {},
     user: () => {},
+    /** The newest timer still armed. */
     timer: () => {},
-    timerMs: [] as number[],
+    timers: [] as Array<{ ms: number; run: () => void; cancelled: boolean }>,
     watched: 0,
     stopped: 0,
   };
@@ -106,10 +108,15 @@ function shortPage(sectionAt: number, height: number, smooth = false) {
       calls.user = onInput;
       return () => void (calls.stopped += 1);
     },
+    watchScroll: (_scroller, onScroll) => {
+      calls.scroll = onScroll;
+      return () => void (calls.stopped += 1);
+    },
     after: (ms, run) => {
-      calls.timerMs.push(ms);
+      const timer = { ms, run, cancelled: false };
+      calls.timers.push(timer);
       calls.timer = run;
-      return () => {};
+      return () => void (timer.cancelled = true);
     },
   };
   const land = () => landOnPage(section, { smooth, margin: 12 }, overflowOf, host);
@@ -125,7 +132,7 @@ describe("landing on a page that is still loading", () => {
     page.height = 23989;
     calls.layout();
     expect(scroller.scrollTop).toBe(1019 - 12);
-    expect(calls.stopped).toBe(2);
+    expect(calls.stopped).toBe(3);
     // Let go: later reports move nothing.
     scroller.scrollTop = 5000;
     calls.layout();
@@ -172,23 +179,39 @@ describe("landing on a page that is still loading", () => {
     page.height = 23989;
     calls.layout();
     expect(jumps[1]).toEqual({ top: 1007, behavior: "smooth" });
-    expect(calls.stopped).toBe(2);
+    expect(calls.stopped).toBe(3);
   });
 
   it("stops following a page that stays too short for the jump", () => {
     const { page, scroller, calls, land } = shortPage(1019, 1351);
     land();
-    expect(calls.timerMs).toEqual([LANDING_HOLD_MS]);
+    expect(calls.timers.map((timer) => timer.ms)).toEqual([LANDING_HOLD_MS]);
     page.height = 1500;
     calls.layout();
     expect(scroller.scrollTop).toBe(840);
-    expect(calls.timerMs).toEqual([LANDING_HOLD_MS, LANDING_SETTLE_MS]);
-    calls.timer();
-    expect(calls.stopped).toBe(2);
-    // A later sample adds a row: the list stays where it is.
+    // One short wait, once; the long one stays as the ceiling.
     page.height = 1556;
     calls.layout();
-    expect(scroller.scrollTop).toBe(840);
+    expect(calls.timers.map((timer) => [timer.ms, timer.cancelled])).toEqual([
+      [LANDING_HOLD_MS, false],
+      [LANDING_SETTLE_MS, false],
+    ]);
+    calls.timer();
+    expect(calls.stopped).toBe(3);
+    expect(calls.timers.every((timer) => timer.cancelled)).toBe(true);
+    // A later sample adds a row: the list stays where it is.
+    const before = scroller.scrollTop;
+    page.height = 1612;
+    calls.layout();
+    expect(scroller.scrollTop).toBe(before);
+  });
+
+  it("does not shorten the wait when the page only shrank", () => {
+    const { page, calls, land } = shortPage(1019, 1351);
+    land();
+    page.height = 1300;
+    calls.layout();
+    expect(calls.timers.map((timer) => timer.ms)).toEqual([LANDING_HOLD_MS]);
   });
 
   it("never moves the page after the user scrolls, clicks or types", () => {
@@ -199,7 +222,7 @@ describe("landing on a page that is still loading", () => {
     page.height = 23989;
     calls.layout();
     expect(scroller.scrollTop).toBe(200);
-    expect(calls.stopped).toBe(2);
+    expect(calls.stopped).toBe(3);
   });
 
   it("gives up after the hold time, on the next landing there, and when told to", () => {
@@ -213,10 +236,10 @@ describe("landing on a page that is still loading", () => {
     const second = shortPage(1019, 1351);
     second.land();
     second.land();
-    expect(second.calls.stopped).toBe(2);
+    expect(second.calls.stopped).toBe(3);
     const release = second.land();
     release();
-    expect(second.calls.stopped).toBe(6);
+    expect(second.calls.stopped).toBe(9);
     second.page.height = 23989;
     second.calls.layout();
     expect(second.scroller.scrollTop).toBe(691);
@@ -228,9 +251,28 @@ describe("landing on a page that is still loading", () => {
     // Not a wheel or a key: a search in the page, say, scrolled it back up.
     scroller.scrollTop = 120;
     calls.layout();
-    expect(calls.stopped).toBe(2);
+    expect(calls.stopped).toBe(3);
     page.height = 23989;
     calls.layout();
+    expect(scroller.scrollTop).toBe(120);
+  });
+
+  it("lets go when something else scrolled back during or after a smooth jump", () => {
+    const { page, scroller, arrive, jumps, calls, land } = shortPage(1019, 1351, true);
+    land();
+    // The jump's own frames close in on the aim.
+    for (const top of [200, 500, 691]) {
+      arrive(top);
+      calls.scroll();
+    }
+    expect(calls.stopped).toBe(0);
+    // Then a search in the page scrolls it back up.
+    arrive(120);
+    calls.scroll();
+    expect(calls.stopped).toBe(3);
+    page.height = 23989;
+    calls.layout();
+    expect(jumps).toHaveLength(1);
     expect(scroller.scrollTop).toBe(120);
   });
 
@@ -242,7 +284,7 @@ describe("landing on a page that is still loading", () => {
     calls.layout();
     expect(jumps).toHaveLength(1);
     expect(scroller.scrollTop).toBe(691);
-    expect(calls.stopped).toBe(2);
+    expect(calls.stopped).toBe(3);
   });
 
   it("is replaced by a plain jump in the same page, and not by one in another", () => {
@@ -252,7 +294,7 @@ describe("landing on a page that is still loading", () => {
     other.land();
     expect(first.calls.stopped).toBe(0);
     scrollPageTo(first.section, { smooth: false, margin: 300 }, overflowOf);
-    expect(first.calls.stopped).toBe(2);
+    expect(first.calls.stopped).toBe(3);
     expect(other.calls.stopped).toBe(0);
     other.calls.user();
   });
@@ -263,6 +305,7 @@ describe("landing on a page that is still loading", () => {
       watchLayout: () => {
         throw new Error("watched");
       },
+      watchScroll: () => () => {},
       watchUser: () => () => {},
       after: () => () => {},
     };
@@ -301,6 +344,21 @@ describe("what a landing watches in the browser", () => {
     expect(changes).toBe(1);
     stop();
     expect(disconnected).toBe(1);
+  });
+
+  it("hears the scroller's own scroll events, and stops listening", () => {
+    const heard: Array<() => void> = [];
+    const scroller = Object.assign(box("auto", 0, null), {
+      addEventListener: (name: string, run: () => void) => name === "scroll" && heard.push(run),
+      removeEventListener: (_name: string, run: () => void) => heard.splice(heard.indexOf(run), 1),
+    });
+    let scrolls = 0;
+    const stop = domLandingHost.watchScroll(scroller, () => void (scrolls += 1));
+    heard[0]!();
+    expect(scrolls).toBe(1);
+    stop();
+    expect(heard).toHaveLength(0);
+    domLandingHost.watchScroll(box("auto", 0, null), () => {})();
   });
 
   it("hears a wheel, a touch, a press and a key anywhere, and stops listening", () => {

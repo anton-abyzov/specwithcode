@@ -108,6 +108,8 @@ function landing(scroller: ScrollBox, element: ScrollBox, margin: number) {
 export interface LandingHost {
   /** Calls `onChange` when the layout around `element` may have changed. Returns a stop. */
   watchLayout(scroller: ScrollBox, element: ScrollBox, onChange: () => void): () => void;
+  /** Calls `onScroll` whenever the scroller's position changed. Returns a stop. */
+  watchScroll(scroller: ScrollBox, onScroll: () => void): () => void;
   /** Calls `onInput` when the user scrolls or presses something. Returns a stop. */
   watchUser(scroller: ScrollBox, onInput: () => void): () => void;
   /** Calls `run` once after `ms`. Returns a cancel. */
@@ -132,6 +134,13 @@ export const domLandingHost: LandingHost = {
     }
     return () => observer.disconnect();
   },
+  watchScroll(scroller, onScroll) {
+    const target = scroller as Partial<EventTarget>;
+    if (typeof target.addEventListener !== "function") return () => {};
+    const options = { passive: true } as const;
+    target.addEventListener("scroll", onScroll, options);
+    return () => target.removeEventListener?.("scroll", onScroll, options);
+  },
   watchUser(_scroller, onInput) {
     if (typeof document === "undefined") return () => {};
     const options = { capture: true, passive: true } as const;
@@ -151,9 +160,11 @@ export const domLandingHost: LandingHost = {
  * the rows arrive stops at the page's end, short of the target; when the page grows, the jump
  * goes on to wherever it can now reach, with the same motion. A jump that reached its target
  * holds nothing. The hold ends when the target is in place, the moment the user scrolls,
- * clicks or types, when anything else moves the scroller or the target leaves the page, on
- * the next jump in the same scroller, `LANDING_SETTLE_MS` after the page first grew, or after
- * `LANDING_HOLD_MS`. Returns a function that ends the hold.
+ * clicks or types, when anything else moves the scroller away from where the jump is going
+ * (the browser keeping content in place counts, which only leaves the page where it is), when
+ * the target leaves the page, on the next jump in the same scroller, `LANDING_SETTLE_MS`
+ * after the page first grew, or after `LANDING_HOLD_MS` at the latest. Returns a function
+ * that ends the hold.
  */
 export function landOnPage(
   element: ScrollBox,
@@ -174,14 +185,19 @@ export function landOnPage(
   // distance, so anything that widens it is someone else's scroll.
   let away = Math.abs(scroller.scrollTop - aimed);
   let held = true;
-  let stopTimer = () => {};
+  let settling = false;
   const stops: Array<() => void> = [];
   const release = () => {
     if (!held) return;
     held = false;
-    stopTimer();
     for (const stop of stops) stop();
     if (landingHolds.get(scroller) === release) landingHolds.delete(scroller);
+  };
+  const follow = () => {
+    if (!held) return;
+    const nowAway = Math.abs(scroller.scrollTop - aimed);
+    if (nowAway > away + 1) release();
+    else away = nowAway;
   };
   const settle = () => {
     if (!held) return;
@@ -192,14 +208,13 @@ export function landOnPage(
     const now = landing(scroller, element, margin);
     // Nothing new to reach: the jump in flight, or a card that only changed its height.
     if (Math.abs(now.reachable - aimed) <= 1) {
-      const nowAway = Math.abs(scroller.scrollTop - aimed);
       // Further from the aim than before, with the page unchanged: something else scrolled.
-      if (!now.short || nowAway > away + 1) release();
-      else away = nowAway;
+      if (now.short) follow();
+      else release();
       return;
     }
+    const grew = now.reachable > aimed;
     aimed = now.reachable;
-    away = Math.abs(scroller.scrollTop - aimed);
     if (typeof scroller.scrollTo === "function") {
       scroller.scrollTo({ top: aimed, behavior: options.smooth ? "smooth" : "auto" });
     } else scroller.scrollTop = aimed;
@@ -209,14 +224,17 @@ export function landOnPage(
       release();
       return;
     }
-    // Still short after the page grew. Give the rest a moment, not the whole hold: a list
-    // that stays too short for the jump must not follow every later sample.
-    stopTimer();
-    stopTimer = host.after(LANDING_SETTLE_MS, release);
+    // Still short after the page grew. Give the rest a moment, once, not the whole hold: a
+    // list that stays too short for the jump must not follow every later sample.
+    if (grew && !settling) {
+      settling = true;
+      stops.push(host.after(LANDING_SETTLE_MS, release));
+    }
   };
   landingHolds.set(scroller, release);
-  stopTimer = host.after(LANDING_HOLD_MS, release);
+  stops.push(host.after(LANDING_HOLD_MS, release));
   stops.push(host.watchUser(scroller, release));
+  stops.push(host.watchScroll(scroller, follow));
   stops.push(host.watchLayout(scroller, element, settle));
   return release;
 }

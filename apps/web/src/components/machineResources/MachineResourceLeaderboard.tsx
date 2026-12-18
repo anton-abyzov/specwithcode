@@ -400,7 +400,10 @@ export function MachineResourceLeaderboard(): ReactNode {
   const endLanding = useRef<() => void>(() => {});
   useEffect(() => {
     if (section === null || hash !== MACHINE_RESOURCES_ANCHOR) {
-      if (hash !== MACHINE_RESOURCES_ANCHOR) scrolledFor.current = null;
+      if (hash !== MACHINE_RESOURCES_ANCHOR) {
+        scrolledFor.current = null;
+        endLanding.current();
+      }
       return;
     }
     if (scrolledFor.current === hash) return;
