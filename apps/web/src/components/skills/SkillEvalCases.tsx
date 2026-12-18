@@ -269,6 +269,23 @@ export function SkillEvalCases({
   );
 }
 
+function SaveTarget({ path, projectFolder }: { path: string; projectFolder: string | undefined }) {
+  const [showFull, setShowFull] = useState(false);
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <p className="min-w-0 text-sm">
+        {showFull ? "Full path" : "In this project"}:{" "}
+        <span className="wrap-anywhere font-mono text-xs" data-testid="eval-save-target">
+          {showFull ? path : evalsPathLabel(path, projectFolder)}
+        </span>
+      </p>
+      <Button size="xs" variant="outline" type="button" onClick={() => setShowFull(!showFull)}>
+        {showFull ? "Hide full path" : "Show full path"}
+      </Button>
+    </div>
+  );
+}
+
 function SkillEvalSaveBar({
   projectFolder,
   caseSet,
@@ -340,20 +357,19 @@ function SkillEvalSaveBar({
       {preview ? (
         <div className="space-y-2" aria-label="Save preview">
           {preview.targetPath ? (
-            <p className="text-sm">
-              In this project:{" "}
-              <span className="break-words font-mono text-xs" data-testid="eval-save-target">
-                {evalsPathLabel(preview.targetPath, projectFolder)}
-              </span>
-            </p>
+            <SaveTarget
+              key={preview.targetPath}
+              path={preview.targetPath}
+              projectFolder={projectFolder}
+            />
           ) : (
             <p className="text-sm">This updates the cases kept in app data.</p>
           )}
           {lines.length > 0 ? (
             <pre className="max-h-64 overflow-auto rounded-md bg-muted/40 p-2 font-mono text-2xs">
-              {lines.map((line, index) => (
+              {lines.map((line) => (
                 <div
-                  key={index}
+                  key={line.key}
                   className={
                     line.kind === "added"
                       ? "text-success-foreground"
@@ -395,18 +411,24 @@ function SkillEvalSaveBar({
 
 /** Lines of a unified diff, tagged for colour. */
 function diffLines(diff: string) {
+  const occurrences = new Map<string, number>();
   return diff
     .split(/\r?\n/)
     .filter((line) => !line.startsWith("===") && !line.startsWith("Index:"))
-    .map((text) => ({
-      kind:
-        text.startsWith("+") && !text.startsWith("+++")
-          ? ("added" as const)
-          : text.startsWith("-") && !text.startsWith("---")
-            ? ("removed" as const)
-            : ("same" as const),
-      text,
-    }));
+    .map((text) => {
+      const occurrence = occurrences.get(text) ?? 0;
+      occurrences.set(text, occurrence + 1);
+      return {
+        key: `${occurrence}:${text}`,
+        kind:
+          text.startsWith("+") && !text.startsWith("+++")
+            ? ("added" as const)
+            : text.startsWith("-") && !text.startsWith("---")
+              ? ("removed" as const)
+              : ("same" as const),
+        text,
+      };
+    });
 }
 
 function SkillEvalCaseForm({

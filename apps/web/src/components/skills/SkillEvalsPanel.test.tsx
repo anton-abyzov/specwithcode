@@ -250,6 +250,13 @@ describe("skill evals view", () => {
       "In this project: skills/fixture-skill/evals/evals.json",
     );
     expect(host.innerHTML).not.toContain("/work/project");
+    await click(button("Show full path"));
+    expect(host.querySelector('[data-testid="eval-save-target"]')?.textContent).toBe(
+      "/work/project/skills/fixture-skill/evals/evals.json",
+    );
+    expect(fake.save).toHaveBeenCalledTimes(1);
+    await click(button("Hide full path"));
+    expect(host.innerHTML).not.toContain("/work/project");
     expect(host.textContent).toContain("+new line");
     await click(button("Confirm and save"));
     expect(fake.save).toHaveBeenLastCalledWith(expect.anything(), true, "digest-a");
