@@ -1255,7 +1255,7 @@ struct AgentTests {
     expect(AgentWire.parseRequest(#"{"id":2,"op":"say","text":"Which window?","speak":false,"windowQuestion":true}"#) != nil &&
            AgentWire.parseRequest(#"{"id":2,"op":"say","text":"Which window?","speak":false,"windowQuestion":1}"#) == nil,
            "only the question itself routes explicit reply resizes back to its ticket")
-    expect(AgentWire.parseRequest(#"{"id":3,"op":"start","mode":"act","recipients":["Local"],"speak":false,"talkShortcut":"Control+Alt+H"}"#) != nil,
+    expect(AgentWire.parseRequest(#"{"id":3,"op":"start","mode":"act","recipients":["Local"],"speak":false,"share":{"kind":"screen"},"talkShortcut":"Control+Alt+H"}"#) != nil,
            "the desktop can supply its canonical talk chord")
     expect(AgentWire.parseRequest(#"{"id":4,"op":"listen","on":true,"shortcut":true}"#) != nil &&
            AgentWire.parseRequest(#"{"id":4,"op":"listen","on":false,"shortcut":true}"#) == nil,
