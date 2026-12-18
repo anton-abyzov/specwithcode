@@ -197,8 +197,12 @@ export function ProjectWorkspaceSettings({
   useLayoutEffect(() => {
     if (bodyRef.current) bodyRef.current.scrollTop = 0;
     const nav = selectedTab.current?.parentElement;
-    const revealTab = () =>
-      selectedTab.current?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+    const revealTab = () => {
+      const button = selectedTab.current;
+      if (button?.dataset.tab === tab) {
+        button.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+      }
+    };
     revealTab();
     if (!nav || typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(revealTab);
@@ -536,8 +540,8 @@ export function ProjectWorkspaceSettings({
       }}
     >
       <DialogPopup
-        className="h-[min(800px,90dvh)] w-[min(1000px,calc(100vw-32px))] max-w-none overflow-clip max-[760px]:h-[min(94dvh,calc(100dvh-16px))]"
-        viewportClassName="p-[8px]"
+        className="h-[min(800px,90dvh)] w-[min(1000px,100%)] max-w-none overflow-clip max-[760px]:h-[94dvh]"
+        viewportClassName="grid-rows-[0_minmax(0,1fr)_0] items-center"
         bottomStickOnMobile={false}
         initialFocus={focusName && tab === "general" ? nameInput : selectedTab}
       >

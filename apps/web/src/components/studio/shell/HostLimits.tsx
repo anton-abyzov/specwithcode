@@ -297,7 +297,7 @@ export function HostLimits({
         >
           <SelectTrigger
             size="xs"
-            className="h-auto min-h-7 w-52 max-w-full py-1 sm:h-auto"
+            className="h-auto min-h-7 w-52 max-w-full sm:h-auto"
             aria-label="Show limits for"
           >
             <SelectValue className="whitespace-normal wrap-anywhere" />
