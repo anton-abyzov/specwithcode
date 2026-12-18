@@ -479,16 +479,98 @@ enum MicRoute: String {
   }
 }
 
+/// Every call and both callbacks run on the speech queue.
+protocol SpeechSegment: AnyObject {
+  func append(_ buffer: AVAudioPCMBuffer)   // native-rate Float32, as the tap delivers it
+  func endAudio()                           // the backend still owes one final or one failure
+  func cancel()                             // nothing may be reported after this
+}
+struct SpeechSegmentEvents {
+  let result: (_ text: String, _ isFinal: Bool) -> Void
+  let failed: (_ unavailable: Bool) -> Void // true: the backend itself is down, not "no speech"
+}
+protocol SpeechBackend: AnyObject {
+  var id: String { get }
+  var ready: Bool { get }                   // main thread, never prompts
+  func segment(on queue: DispatchQueue, preroll: [AVAudioPCMBuffer],
+               events: SpeechSegmentEvents) -> SpeechSegment?   // nil: cannot start
+}
+
+/// The on-device recognizer. Its recognizer delivers on the speech queue, so segments need no hop.
+@available(macOS 14, *)
+final class AppleSpeechBackend: SpeechBackend {
+  let id = "apple"
+  /// Speech queue. Main owns the recognizer's lifetime and hands each new one over here.
+  var recognizer: SFSpeechRecognizer?
+
+  var ready: Bool { LiveAgentSpeech.available }
+
+  func segment(on queue: DispatchQueue, preroll: [AVAudioPCMBuffer],
+               events: SpeechSegmentEvents) -> SpeechSegment? {
+    guard let recognizer, recognizer.isAvailable else { return nil }
+    return AppleSpeechSegment(backend: self, recognizer: recognizer, preroll: preroll, events: events)
+  }
+}
+
+@available(macOS 14, *)
+private final class AppleSpeechSegment: SpeechSegment {
+  private static let trace = Logger(subsystem: "dev.persi.jarvis", category: "speech")
+  private let backend: AppleSpeechBackend
+  private let events: SpeechSegmentEvents
+  private let request = SFSpeechAudioBufferRecognitionRequest()
+  private var task: SFSpeechRecognitionTask?
+  private var done = false
+
+  init(backend: AppleSpeechBackend, recognizer: SFSpeechRecognizer, preroll: [AVAudioPCMBuffer],
+       events: SpeechSegmentEvents) {
+    self.backend = backend
+    self.events = events
+    request.requiresOnDeviceRecognition = true
+    request.shouldReportPartialResults = true
+    request.taskHint = .dictation
+    request.contextualStrings = LiveAgentSpeech.vocabulary
+    for buffer in preroll { request.append(buffer) }
+    task = recognizer.recognitionTask(with: request) { [weak self] result, error in
+      // The recognizer delivers on the speech queue.
+      self?.handle(result, error)
+    }
+  }
+
+  func append(_ buffer: AVAudioPCMBuffer) { request.append(buffer) }
+
+  func endAudio() { request.endAudio() }
+
+  func cancel() {
+    done = true
+    task?.cancel()
+  }
+
+  private func handle(_ result: SFSpeechRecognitionResult?, _ error: Error?) {
+    guard !done else { return }
+    if let result {
+      let text = AgentText.line(result.bestTranscription.formattedString, max: AgentWire.maxText)
+      if result.isFinal { done = true }
+      events.result(text, result.isFinal)
+      return
+    }
+    if let error {
+      let ns = error as NSError
+      Self.trace.notice("recognizer error=\(ns.code)")
+      // Read now: stop() may have taken the recognizer since this segment started.
+      let unavailable = LiveAgentSpeech.recognizerUnavailable(
+        domain: ns.domain, code: ns.code, available: backend.recognizer?.isAvailable == true)
+      done = true
+      events.failed(unavailable)
+      task?.cancel()
+    }
+  }
+}
+
 /// Rolling on-device recognition: bounded tasks (segments) under one logical utterance, a unique
 /// generation per task and exactly one final (an empty final is a cancel) per utterance.
 /// Nothing is written to disk.
 @available(macOS 14, *)
 final class LiveAgentSpeech {
-  private struct Recognition {
-    let request: SFSpeechAudioBufferRecognitionRequest
-    var task: SFSpeechRecognitionTask?
-  }
-
   var onPartial: ((Int, Int, String) -> Void)?
   /// Utterance, revision, text, and the uptime when its sound ended (nil for a cancel).
   var onFinal: ((Int, Int, String, Double?) -> Void)?
@@ -548,10 +630,13 @@ final class LiveAgentSpeech {
   private var preroll: [AVAudioPCMBuffer] = []
   private var prerollFrames: AVAudioFrameCount = 0
   private var log = SpeechUtterances()
-  private var segments: [Int: Recognition] = [:]
+  private var segments: [Int: SpeechSegment] = [:]
   /// When each ended utterance's sound stopped, until its final goes out.
   private var spokeUntil: [Int: Double] = [:]
-  private var taskRecognizer: SFSpeechRecognizer?
+  /// Holds the recognizer main hands over, so another backend can build Apple segments from it.
+  let apple = AppleSpeechBackend()
+  /// Speech queue. Replace it only before `start()`.
+  lazy var backend: SpeechBackend = apple
   private var reportedRecognizerFailure = false
 
   /// Why listening could not start. The voice check gives each its own signal.
@@ -673,7 +758,7 @@ final class LiveAgentSpeech {
       recognizer = Self.makeRecognizer()
       recognizer?.queue = operations
       let recognizer = self.recognizer
-      queue.async { [weak self] in self?.taskRecognizer = recognizer }
+      queue.async { [weak self] in self?.apple.recognizer = recognizer }
       feed(clip)
       return
     }
@@ -726,7 +811,7 @@ final class LiveAgentSpeech {
     // running and authorization again before it opens an audio device.
     silenceEngine()
     recognizer = nil
-    queue.async { [weak self] in self?.taskRecognizer = nil }
+    queue.async { [weak self] in self?.apple.recognizer = nil }
   }
 
   func setMuted(_ on: Bool) {
@@ -815,7 +900,7 @@ final class LiveAgentSpeech {
       recognizer = Self.makeRecognizer()
       recognizer?.queue = operations
       let recognizer = self.recognizer
-      queue.async { [weak self] in self?.taskRecognizer = recognizer }
+      queue.async { [weak self] in self?.apple.recognizer = recognizer }
     }
     guard recognizer != nil else { recover(source, "recognizer", recognition: true); return }
     startedAt = ProcessInfo.processInfo.systemUptime
@@ -912,7 +997,7 @@ final class LiveAgentSpeech {
 
   private func cancelAll() {
     apply(log.cancelAll())
-    for recognition in segments.values { recognition.task?.cancel() }
+    for segment in segments.values { segment.cancel() }
     segments.removeAll()
     spokeUntil.removeAll()
     ends.removeAll()
@@ -965,8 +1050,8 @@ final class LiveAgentSpeech {
         }
       }
     }
-    if let live = log.liveSegment, let recognition = segments[live] {
-      recognition.request.append(buffer)
+    if let live = log.liveSegment, let segment = segments[live] {
+      segment.append(buffer)
     } else if log.current == nil {
       preroll.append(buffer)
       prerollFrames += buffer.frameLength
@@ -1002,9 +1087,9 @@ final class LiveAgentSpeech {
     for action in actions {
       switch action {
       case .startSegment(let generation): startSegment(generation)
-      case .endSegment(let generation): segments[generation]?.request.endAudio()
+      case .endSegment(let generation): segments[generation]?.endAudio()
       case .cancelSegment(let generation):
-        segments[generation]?.task?.cancel()
+        segments[generation]?.cancel()
         segments[generation] = nil
       case .partial(let number, let revision, let text):
         if revision == 1 {
@@ -1045,44 +1130,30 @@ final class LiveAgentSpeech {
   }
 
   private func startSegment(_ generation: Int) {
-    guard let recognizer = taskRecognizer, recognizer.isAvailable else {
+    let events = SpeechSegmentEvents(
+      result: { [weak self] text, isFinal in self?.segmentResult(generation, text: text, isFinal: isFinal) },
+      failed: { [weak self] unavailable in self?.segmentFailed(generation, unavailable: unavailable) })
+    guard let segment = backend.segment(on: queue, preroll: preroll, events: events) else {
       reportRecognizerDrop()
       apply(log.failed(generation))
       return
     }
-    let request = SFSpeechAudioBufferRecognitionRequest()
-    request.requiresOnDeviceRecognition = true
-    request.shouldReportPartialResults = true
-    request.taskHint = .dictation
-    request.contextualStrings = Self.vocabulary
-    for buffer in preroll { request.append(buffer) }
     preroll.removeAll()
     prerollFrames = 0
-    var recognition = Recognition(request: request)
-    recognition.task = recognizer.recognitionTask(with: request) { [weak self] result, error in
-      // The recognizer delivers on the speech queue.
-      self?.handle(generation, result, error)
-    }
-    segments[generation] = recognition
+    segments[generation] = segment
   }
 
-  private func handle(_ generation: Int, _ result: SFSpeechRecognitionResult?, _ error: Error?) {
+  private func segmentResult(_ generation: Int, text: String, isFinal: Bool) {
     guard segments[generation] != nil else { return }
-    if let result {
-      let text = AgentText.line(result.bestTranscription.formattedString, max: AgentWire.maxText)
-      apply(log.result(generation, text: text, isFinal: result.isFinal))
-      if result.isFinal { segments[generation] = nil }
-      return
-    }
-    if let error {
-      let ns = error as NSError
-      Self.trace.notice("recognizer error=\(ns.code)")
-      if Self.recognizerUnavailable(domain: ns.domain, code: ns.code, available: taskRecognizer?.isAvailable == true) {
-        reportRecognizerDrop()
-      }
-      apply(log.failed(generation))
-      segments[generation]?.task?.cancel()
-      segments[generation] = nil
-    }
+    apply(log.result(generation, text: text, isFinal: isFinal))
+    if isFinal { segments[generation] = nil }
+  }
+
+  private func segmentFailed(_ generation: Int, unavailable: Bool) {
+    guard segments[generation] != nil else { return }
+    if unavailable { reportRecognizerDrop() }
+    apply(log.failed(generation))
+    segments[generation]?.cancel()
+    segments[generation] = nil
   }
 }
