@@ -120,3 +120,15 @@ it("keeps the data disclosure short for each route, safety check and reply mode"
     }
   }
 });
+
+it("names the plan and the OpenAI Decisions bill apart, and says the check needs its own key", () => {
+  const plan = { provider: "codex-plan", prices: null, hasKey: false } as const;
+  const row = summary({ ...plan, decider: "openai-decisions" });
+  expect(row.cost).toContain("Model: shared ChatGPT plan allowance");
+  expect(row.cost).toContain("Safety check: billed to your OpenAI API account.");
+  expect(row.safety).toBe("Needs an API key, not your plan.");
+  // Same model on the plan: one bill, no key.
+  const same = summary({ ...plan, decider: "planner" });
+  expect(same.cost).not.toContain("API account");
+  expect(same.cost).not.toContain("Model:");
+});

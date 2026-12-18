@@ -113,6 +113,12 @@ export const PeerCheckRequest = Schema.Struct({
       /** The provider the thread ran out on, and the account pools its track is out on. */
       driverKind: text(64),
       accountFingerprints: Schema.Array(fingerprint).check(Schema.isMaxLength(16)),
+      /**
+       * A Complex thread may run on the receiver's Daily entries that take
+       * complex work: the source's Complex is empty by choice and its Daily
+       * fallback switch is on (1934). Older machines ignore it and answer Complex only.
+       */
+      allowDailyFallback: Schema.optionalKey(Schema.Boolean),
     }),
   ).check(Schema.isMaxLength(100)),
 });

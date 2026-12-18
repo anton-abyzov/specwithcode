@@ -20,6 +20,7 @@ import {
 import ChatView from "../ChatView";
 import type { SubagentEntry } from "../../studio/threadSubagents";
 import { ProjectThreadHeader } from "./shell/ProjectThreadHeader";
+import { SubagentNeedsYouNotice } from "./shell/SubagentNeedsYouNotice";
 import { SubagentPeek } from "./shell/SubagentPeek";
 import { useRoutedThreadMessages } from "./ProjectRoutedReplies";
 
@@ -66,6 +67,12 @@ export function ProjectWorkerPane({
   return (
     <SelectedThreadShell value={thread}>
       <ProjectThreadHeader {...header} />
+      {/* A subagent's card sits in its own transcript: say which others wait, and open them. */}
+      <SubagentNeedsYouNotice
+        entries={header.subagents}
+        onPeek={header.onPeekSubagent}
+        openThreadId={peek?.threadId ?? null}
+      />
       <ProjectMessageRoutingContext
         value={{
           coordinatorThreadId: coordinatorId,

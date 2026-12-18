@@ -461,3 +461,26 @@ describe("newerReleaseOffers", () => {
     ).toEqual([]);
   });
 });
+
+describe("an emptied Complex track (1934)", () => {
+  it("is not a built-in track, and nothing is written to it", () => {
+    const emptied = settings({});
+    const plan = planModelReplacement({
+      settings: { ...emptied, modelLanes: { ...emptied.modelLanes, complexEmpty: true } },
+      providers,
+      from: { slug: "claude-fable-5-2" },
+      to: { slug: "claude-fable-5-3" },
+    });
+    expect(plan.builtIn).not.toContain("complex");
+    expect(plan.machine.complex).toBeUndefined();
+    // Left built-in, Complex runs Fable: the plan names it.
+    expect(
+      planModelReplacement({
+        settings: emptied,
+        providers,
+        from: { slug: "claude-fable-5-2" },
+        to: { slug: "claude-fable-5-3" },
+      }).builtIn,
+    ).toContain("complex");
+  });
+});

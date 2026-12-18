@@ -1,7 +1,7 @@
 import { formatDuration } from "@specweave-studio/shared/usageLimits";
 import { useState } from "react";
 
-import { getDriverOption } from "../../settings/providerDriverMeta";
+import { providerDisplayLabel } from "./providerGroups";
 import { Button } from "../../ui/button";
 import { AccountHeader } from "../AccountHeader";
 import type { SubscriptionRow as Row, SubscriptionWindow } from "./subscriptionRows";
@@ -168,7 +168,9 @@ export function SubscriptionRow({
   readonly now: number;
   readonly onSetDay: (renewalKey: string, day: number) => void;
 }) {
-  const label = row.displayName ?? getDriverOption(row.driver)?.label ?? String(row.driver);
+  const label =
+    row.displayName ??
+    providerDisplayLabel({ driver: row.driver, openModelPreset: row.openModelPreset ?? null });
   const loss = row.lastLoss;
   return (
     <div
@@ -178,6 +180,7 @@ export function SubscriptionRow({
       <div className="flex min-w-0 flex-col gap-1">
         <AccountHeader
           driver={row.driver}
+          openModelPreset={row.openModelPreset ?? null}
           label={label}
           plan={row.plan}
           maskNumber={row.maskNumber}

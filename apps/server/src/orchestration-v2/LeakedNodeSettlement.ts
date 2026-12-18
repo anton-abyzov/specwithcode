@@ -31,7 +31,8 @@ import * as IdAllocator from "./IdAllocator.ts";
  * Closes nodes and turn items a provider left open on a run that has ended:
  * Codex to-do lists, and reasoning or tool steps cut short by an interrupt.
  * Run finalization closes only the root and the run's subagents, so these
- * would read as running forever.
+ * would read as running forever. A secret or access card still waiting on a
+ * run that ended is closed as cancelled: the agent that asked has stopped.
  *
  * Each settle event is stamped with the thread's current updated time, so
  * the thread keeps its place in the list and its auto-archive date. The
@@ -43,7 +44,8 @@ export const LEAKED_NODE_SWEEP_INTERVAL = "5 minutes";
 export const LEAKED_NODE_MIN_AGE = Duration.minutes(10);
 export const LEAKED_NODE_BATCH = 200;
 
-type EndedStatus = "completed" | "interrupted" | "failed" | "cancelled";
+// A rolled-back run owns only request cards here; they settle as cancelled.
+type EndedStatus = "completed" | "interrupted" | "failed" | "cancelled" | "rolled_back";
 type SettledStatus = "completed" | "interrupted" | "failed" | "cancelled";
 
 const ENDED_STATUSES: ReadonlySet<string> = new Set([
@@ -99,7 +101,8 @@ const nativeParentJoin = (sql: SqlClient.SqlClient) => sql`
  * What a sweep may touch on a thread: this machine owns it, nothing runs or
  * waits on a person, and no provider reports background work. A run (or
  * runless root) still owning background-capable items or open subagent rows
- * is left whole.
+ * is left whole. A card on an ended run is settled with it, so only a runless
+ * card holds its root.
  */
 const quietFilters = (sql: SqlClient.SqlClient, environmentId: string | null) => sql`
   t.deleted_at IS NULL
@@ -126,9 +129,12 @@ const quietFilters = (sql: SqlClient.SqlClient, environmentId: string | null) =>
     LEFT JOIN orchestration_v2_projection_nodes bn ON bn.node_id = b.node_id
     WHERE b.thread_id = t.thread_id
       AND b.status IN ('pending', 'running', 'waiting')
-      AND b.type IN (
-        'command_execution', 'dynamic_tool', 'subagent',
-        'approval_request', 'user_input_request', 'secret_request', 'access_request'
+      AND (
+        b.type IN (
+          'command_execution', 'dynamic_tool', 'subagent',
+          'approval_request', 'user_input_request'
+        )
+        OR (b.type IN ('secret_request', 'access_request') AND r.run_id IS NULL)
       )
       AND (
         (r.run_id IS NOT NULL AND b.run_id = r.run_id)
@@ -219,7 +225,8 @@ export const selectLeakedOpenNodes = (
 /**
  * Open turn items on ended runs (and runless items under an ended root turn),
  * whatever their node's state. Background-capable and request items are left
- * to their owners, as are items directly on a runless root turn.
+ * to their owners, as are items directly on a runless root turn. A secret or
+ * access card on a run is the exception: once that run ended, nothing answers it.
  */
 export const selectLeakedOpenItems = (
   sql: SqlClient.SqlClient,
@@ -248,12 +255,22 @@ export const selectLeakedOpenItems = (
       AND root.kind = 'root_turn'
       AND root.run_id IS NULL
     WHERE i.status IN ('pending', 'running', 'waiting')
-      AND i.type NOT IN (
-        'command_execution', 'dynamic_tool', 'subagent',
-        'approval_request', 'user_input_request', 'secret_request', 'access_request'
+      AND (
+        i.type NOT IN (
+          'command_execution', 'dynamic_tool', 'subagent',
+          'approval_request', 'user_input_request', 'secret_request', 'access_request'
+        )
+        OR (i.type IN ('secret_request', 'access_request') AND i.run_id IS NOT NULL)
       )
       AND (n.node_id IS NULL OR n.kind <> 'subagent')
-      AND ${endedOwner(sql, sql`i.run_id`, input.olderThan)}
+      AND (
+        ${endedOwner(sql, sql`i.run_id`, input.olderThan)}
+        -- A rolled-back run never answers its card either.
+        OR (i.type IN ('secret_request', 'access_request')
+          AND r.status = 'rolled_back'
+          AND r.completed_at IS NOT NULL
+          AND r.completed_at <= ${input.olderThan})
+      )
       AND NOT EXISTS (
         SELECT 1 FROM orchestration_v2_projection_subagents os
         WHERE os.subagent_id = i.node_id
@@ -266,6 +283,7 @@ export const selectLeakedOpenItems = (
 
 /** A run or root that failed does not mean each step in it failed. */
 export function endedOwnerOutcome(status: EndedStatus): SettledStatus {
+  if (status === "rolled_back") return "cancelled";
   return status === "failed" ? "interrupted" : status;
 }
 
@@ -291,7 +309,8 @@ export interface LeakedItem {
 /**
  * The events that close one thread's leaked nodes and items. A node takes its
  * newest settled item's status when it has no open item left, else its run's
- * outcome; an item on a node closed here takes that node's status.
+ * outcome; an item on a node closed here takes that node's status. A secret or
+ * access card is cancelled, so it takes no answer.
  */
 export function planLeakedNodeSettlement(input: {
   readonly thread: { readonly id: ThreadId; readonly updatedAt: DateTime.Utc };
@@ -325,9 +344,11 @@ export function planLeakedNodeSettlement(input: {
   }
   for (const entry of input.items) {
     const item = entry.item;
-    const status =
-      (item.nodeId === null ? undefined : nodeStatus.get(item.nodeId)) ??
-      endedOwnerOutcome(entry.ownerStatus);
+    const card = item.type === "secret_request" || item.type === "access_request";
+    const status = card
+      ? "cancelled"
+      : ((item.nodeId === null ? undefined : nodeStatus.get(item.nodeId)) ??
+        endedOwnerOutcome(entry.ownerStatus));
     const completedAt = item.completedAt ?? entry.ownerCompletedAt;
     events.push({
       id: input.eventIds(),
@@ -341,6 +362,12 @@ export function planLeakedNodeSettlement(input: {
         status,
         completedAt,
         updatedAt: later(item.updatedAt, completedAt),
+        ...(item.type === "secret_request" && item.secretStatus === "pending"
+          ? { secretStatus: "cancelled" }
+          : {}),
+        ...(item.type === "access_request" && item.accessStatus === "pending"
+          ? { accessStatus: "cancelled" }
+          : {}),
         ...(item.type === "reasoning" ||
         item.type === "assistant_message" ||
         item.type === "proposed_plan"

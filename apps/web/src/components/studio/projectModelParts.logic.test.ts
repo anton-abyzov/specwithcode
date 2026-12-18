@@ -11,15 +11,19 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   planProjectPartSet,
+  planScopedSettingFieldClear,
+  planScopedSettingsPatch,
   snapshotProjectOverrideEdits,
   planProjectOverrideEdits,
   unreachableScopeMachines,
 } from "../settings/scopedSettings";
 import {
+  complexPartFields,
   describeProjectModelPart,
   describeProjectModelParts,
   ownedProjectModelParts,
   planProjectModelPartsReset,
+  projectModelPartLine,
   type ProjectModelPartTarget,
 } from "./projectModelParts.logic";
 
@@ -292,5 +296,87 @@ describe("project model parts", () => {
     const undone = planProjectOverrideEdits([after(a), after(b)], before);
     expect(stored(after(a), undone)).toEqual({ modelLanes: { routine: [opus] } });
     expect(stored(after(b), undone)).toBeUndefined();
+  });
+
+  describe("an empty Complex track and its Daily switch (1934)", () => {
+    const line = (value: unknown) =>
+      projectModelPartLine(
+        "complex",
+        value,
+        (selection) => selection.model,
+        () => "",
+      );
+
+    it("reads an owned empty Complex as No models, apart from the built-in order", () => {
+      const a = machine("a", { own: { modelLanes: { complex: [], complexEmpty: true } } });
+      const state = describeProjectModelPart("complex", targetsOf([a]), null);
+      expect(state.owned).toBe(true);
+      expect(state.resolved).toEqual({ complex: [], complexEmpty: true });
+      expect(line(state.resolved)).toBe("No models");
+      expect(line(state.global)).toBe("Built-in order");
+      expect(state.sameAsGlobal).toBe(false);
+      expect(line({ complex: [opus], complexFallsBackToDaily: false })).toBe(
+        "claude-opus-5-5. Use Daily: Off",
+      );
+    });
+
+    it("owns the Complex part when the project sets only the switch", () => {
+      const a = machine("a", { own: { modelLanes: { complexFallsBackToDaily: false } } });
+      const state = describeProjectModelPart("complex", targetsOf([a]), null);
+      expect(state.owned).toBe(true);
+      expect(state.resolved).toEqual({ complex: [], complexFallsBackToDaily: false });
+    });
+
+    it("resets the Complex part: its list, the empty mark and the switch follow the machine", () => {
+      const a = machine("a", {
+        own: {
+          modelLanes: {
+            routine: [opus],
+            complex: [],
+            complexEmpty: true,
+            complexFallsBackToDaily: false,
+          },
+        },
+      });
+      const plan = planProjectModelPartsReset(scopeOf([a]), [a], ["complex"]);
+      expect(stored(a, plan)).toEqual({ modelLanes: { routine: [opus] } });
+      const only = machine("b", {
+        own: { modelLanes: { complex: [], complexEmpty: true, complexFallsBackToDaily: false } },
+      });
+      expect(
+        stored(only, planProjectModelPartsReset(scopeOf([only]), [only], ["complex"])),
+      ).toBeUndefined();
+    });
+
+    it("clears the empty mark with the Complex row, and keeps the switch row", () => {
+      const a = machine("a", {
+        own: { modelLanes: { complex: [], complexEmpty: true, complexFallsBackToDaily: false } },
+      });
+      const plan = planScopedSettingFieldClear(scopeOf([a]), [a], "modelLanes", "complex");
+      expect(stored(a, plan)).toEqual({ modelLanes: { complexFallsBackToDaily: false } });
+    });
+
+    it("stores the empty list with its mark, also over a machine on the built-in order", () => {
+      const a = machine("a");
+      const plan = planScopedSettingsPatch(scopeOf([a]), [a], {
+        modelLanes: { complex: [], complexEmpty: true } as never,
+      });
+      expect(stored(a, plan)).toEqual({ modelLanes: { complex: [], complexEmpty: true } });
+    });
+
+    it("uses the view's Complex everywhere with its mark and switch", () => {
+      const a = machine("a", { own: { modelLanes: { complex: [], complexEmpty: true } } });
+      const b = machine("b", { global: { modelLanes: { complex: [opus], routine: [] } } });
+      const state = describeProjectModelPart("complex", targetsOf([a, b]), a.environmentId);
+      const plan = planProjectPartSet(
+        scopeOf([a, b]),
+        [a, b],
+        "modelLanes",
+        complexPartFields(state.resolved),
+      );
+      const own = { complex: [], complexEmpty: true, complexFallsBackToDaily: true };
+      expect(stored(a, plan)).toEqual({ modelLanes: own });
+      expect(stored(b, plan)).toEqual({ modelLanes: own });
+    });
   });
 });

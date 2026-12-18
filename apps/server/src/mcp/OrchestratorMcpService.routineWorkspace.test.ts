@@ -137,8 +137,19 @@ describe("routines scheduled over MCP", () => {
     const { run, saved } = world(
       withProjectMode("worktree", { newWorktreesStartFromOrigin: false }),
     );
-    await run((service) => service.scheduleTask(local, { projectId, prompt: "Check", schedule }));
-    expect(saved[0]?.workspaceStrategy).toEqual({ type: "root" });
+    await run((service) =>
+      service.scheduleTask(local, {
+        projectId,
+        prompt: "Check",
+        schedule,
+        modelTrack: "lightweight",
+      }),
+    );
+    expect(saved[0]).toMatchObject({
+      workspaceStrategy: { type: "root" },
+      modelTrack: "lightweight",
+      modelPinned: false,
+    });
   });
 
   it("keep a stored strategy on an update that does not rebind, and start in the folder on unbind", async () => {

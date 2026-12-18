@@ -3,6 +3,8 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   ALERT_QUESTION_MAX_LENGTH,
   alertQuestion,
+  alertSourceLabel,
+  alertSourceRelation,
   alertThreadLabel,
   alertThreadName,
 } from "./threadAlertText";
@@ -46,6 +48,69 @@ describe("alertThreadLabel", () => {
     expect(
       alertThreadLabel({ threadName: "Persi", projectTitle: "Persi", projectOnScreen: false }),
     ).toBe("Persi");
+  });
+});
+
+describe("alertSourceLabel (1936)", () => {
+  it("marks an alert from a thread that is not on screen", () => {
+    expect(
+      alertSourceLabel({ threadLabel: "Persi · CPU check", relation: "other", hostTitle: null }),
+    ).toBe("Another thread: Persi · CPU check");
+  });
+
+  it("names a subagent's host while the host is on screen", () => {
+    expect(
+      alertSourceLabel({ threadLabel: "Run tests", relation: "subagent", hostTitle: " Ship it " }),
+    ).toBe("Subagent of Ship it: Run tests");
+    expect(
+      alertSourceLabel({ threadLabel: "Run tests", relation: "subagent", hostTitle: "" }),
+    ).toBe("Subagent: Run tests");
+  });
+
+  it("leaves the label alone when no thread is on screen", () => {
+    expect(alertSourceLabel({ threadLabel: "CPU check", relation: "none", hostTitle: null })).toBe(
+      "CPU check",
+    );
+  });
+});
+
+describe("alertSourceRelation (1936)", () => {
+  const base = { environmentId: "m1", threadId: "child", hostThreadId: "host", peek: null };
+
+  it("is none with no thread on screen, or for the thread or peek on screen", () => {
+    expect(alertSourceRelation({ ...base, active: null })).toBe("none");
+    expect(
+      alertSourceRelation({ ...base, active: { environmentId: "m1", threadId: "child" } }),
+    ).toBe("none");
+    expect(
+      alertSourceRelation({
+        ...base,
+        active: { environmentId: "m1", threadId: "host" },
+        peek: { environmentId: "m1", hostThreadId: "host", subagentThreadId: "child" },
+      }),
+    ).toBe("none");
+  });
+
+  it("is subagent while the alert's host is on screen", () => {
+    expect(
+      alertSourceRelation({ ...base, active: { environmentId: "m1", threadId: "host" } }),
+    ).toBe("subagent");
+  });
+
+  it("is other for any other thread on screen, on any machine", () => {
+    expect(
+      alertSourceRelation({ ...base, active: { environmentId: "m1", threadId: "elsewhere" } }),
+    ).toBe("other");
+    expect(
+      alertSourceRelation({ ...base, active: { environmentId: "m2", threadId: "host" } }),
+    ).toBe("other");
+    expect(
+      alertSourceRelation({
+        ...base,
+        hostThreadId: "child",
+        active: { environmentId: "m1", threadId: "elsewhere" },
+      }),
+    ).toBe("other");
   });
 });
 

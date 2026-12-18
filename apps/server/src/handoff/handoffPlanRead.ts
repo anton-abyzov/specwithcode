@@ -292,7 +292,12 @@ export const makeHandoffPlanRead =
           nowMs,
         });
         if (state.kind === "none") return { track: null, ambiguous: false };
-        if (state.kind === "track") return { track: state.track, ambiguous: false };
+        if (state.kind === "track")
+          return {
+            track: state.track,
+            ambiguous: false,
+            allowDailyFallback: state.allowDailyFallback === true,
+          };
         // Held: a review keeps its reviewer's track; anything else is not known.
         return sourceReviewLock(candidate.shell).kind !== "none" ||
           candidate.shell.routing?.taskClass === "review"
@@ -316,6 +321,9 @@ export const makeHandoffPlanRead =
             track: track.track,
             driverKind: driver.slice(0, 64),
             accountFingerprints: fingerprintsOf(driver),
+            ...("allowDailyFallback" in track && track.allowDailyFallback
+              ? { allowDailyFallback: true }
+              : {}),
           },
         };
       });

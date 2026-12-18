@@ -36,11 +36,18 @@ export const DECIDER_LABELS: Readonly<Record<LiveAgentDecider, string>> = {
   planner: "Same model",
   off: "Built-in rules only",
 };
+/** The usual check order. On the ChatGPT plan `deciderOrder` puts the checks that need no key first. */
 export const DECIDER_ORDER: readonly LiveAgentDecider[] = [
   "openai-decisions",
   "jev",
   "planner",
   "off",
+];
+const PLAN_DECIDER_ORDER: readonly LiveAgentDecider[] = [
+  "planner",
+  "off",
+  "jev",
+  "openai-decisions",
 ];
 /** The one model OpenAI's Decisions API accepts (`OPENAI_DECISIONS_MODEL`, `gpt-6-luna`). */
 export const DECISIONS_MODEL_LABEL = "GPT-6 Luna";
@@ -53,40 +60,61 @@ export function deciderTitle(decider: LiveAgentDecider, tx: (text: string) => st
 }
 
 /**
- * What each check does with your steps, who gets them and who pays, in one or two lines.
- * `model` is the planner's name, for Same model.
+ * What each check does with your steps, who gets them, who pays and whether it needs a key, in
+ * one or two lines. `model` is the planner's name, for Same model. `needsOwnKey` is true when
+ * OpenAI Decisions has no OpenAI API key to use (`decisionsNeedsOwnKey`). OpenAI Decisions is a
+ * separate OpenAI API that takes only an API key, so on the ChatGPT plan it bills that API
+ * account, never the plan.
  */
 export function deciderNote(
   decider: LiveAgentDecider,
-  planner: { readonly provider: LiveAgentProvider; readonly model: string },
+  planner: {
+    readonly provider: LiveAgentProvider;
+    readonly model: string;
+    readonly needsOwnKey?: boolean;
+  },
   tx: (text: string, values?: Record<string, string>) => string,
 ): string {
+  const plan = planner.provider === "codex-plan";
+  // With an OpenAI key planner the key pays for every check, so none is called keyless there.
+  const keyless = planner.provider !== "openai";
   switch (decider) {
     case "openai-decisions":
-      return planner.provider === "codex-plan"
-        ? tx(
-            "OpenAI’s Decisions API rates each step on {model}. Billed to your OpenAI key, not your plan.",
-            { model: DECISIONS_MODEL_LABEL },
-          )
-        : tx("OpenAI’s Decisions API rates each step on {model}. Billed to your OpenAI key.", {
-            model: DECISIONS_MODEL_LABEL,
-          });
+      return plan
+        ? planner.needsOwnKey
+          ? tx(
+              "OpenAI’s Decisions API rates each step on {model}. Needs its own OpenAI API key and bills that API account, not your ChatGPT plan.",
+              { model: DECISIONS_MODEL_LABEL },
+            )
+          : tx(
+              "OpenAI’s Decisions API rates each step on {model}. Billed to your OpenAI API account, not your ChatGPT plan.",
+              { model: DECISIONS_MODEL_LABEL },
+            )
+        : keyless && planner.needsOwnKey
+          ? tx("OpenAI’s Decisions API rates each step on {model}. Needs its own OpenAI API key.", {
+              model: DECISIONS_MODEL_LABEL,
+            })
+          : tx("OpenAI’s Decisions API rates each step on {model}. Billed to your OpenAI key.", {
+              model: DECISIONS_MODEL_LABEL,
+            });
     case "jev":
       return tx(
         "Very fast, low-cost risk rating. OpenRouter or TypeSafe, as set for Jev, bills it.",
       );
     case "planner":
-      return planner.provider === "codex-plan"
+      return plan
         ? tx(
-            "{model} also rates its own steps. Nothing goes to another company. Each checked step uses one more turn of your plan.",
+            "{model} also rates its own steps on your ChatGPT plan. Nothing goes to another company. Each checked step uses one more turn of your plan. No key needed.",
             { model: planner.model },
           )
         : tx("{model} also rates its own steps. Nothing goes to another company.", {
             model: planner.model,
-          });
+          }) + (keyless ? " " + tx("No extra key needed.") : "");
     case "off":
-      return tx(
-        "No risk rating. It still asks before it sends, pays, deletes, types a password or submits a sign-in.",
+      return (
+        tx(
+          "No risk rating. It still asks before it sends, pays, deletes, types a password or submits a sign-in.",
+        ) + (keyless ? " " + tx("No key needed.") : "")
       );
   }
 }
@@ -120,7 +148,9 @@ export function missingKeyAlternatives(input: {
   readonly provider: LiveAgentProvider;
   readonly jevReady: boolean;
 }): readonly LiveAgentDecider[] {
-  return [...(input.jevReady ? (["jev"] as const) : []), "planner"];
+  const jev = input.jevReady ? (["jev"] as const) : [];
+  // On the ChatGPT plan the check that needs no key comes first, as in the picker.
+  return input.provider === "codex-plan" ? ["planner", ...jev] : [...jev, "planner"];
 }
 export const MISSING_DECISIONS_KEY =
   "OpenAI Decisions needs an OpenAI API key. Nothing is sent or charged until you add one or pick another check.";
@@ -166,4 +196,21 @@ export function suggestsJev(
     jev.apiKey.length > 0 &&
     jev.model.trim() === ""
   );
+}
+
+/** Whether OpenAI Decisions would need a key of its own: the planner holds no OpenAI key. */
+export function decisionsNeedsOwnKey(
+  config: Pick<LiveAgentConfig, "provider" | "hasKey" | "hasDecisionsKey">,
+): boolean {
+  return config.hasDecisionsKey !== true && !(config.provider === "openai" && config.hasKey);
+}
+
+/**
+ * The check order setup and Settings show. On the ChatGPT plan, which holds no OpenAI API key,
+ * the checks that need no key come first. A saved choice is never changed by the order.
+ */
+export function deciderOrder(
+  config: Pick<LiveAgentConfig, "provider">,
+): readonly LiveAgentDecider[] {
+  return config.provider === "codex-plan" ? PLAN_DECIDER_ORDER : DECIDER_ORDER;
 }

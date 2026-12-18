@@ -352,6 +352,7 @@ export const setup = (
           completedAt: at(run.completedAt),
         })),
         runtimeRequests: [],
+        turnItems: [],
         messages: thread.runs.map((run) => ({
           id: run.message.id,
           runId: run.id,

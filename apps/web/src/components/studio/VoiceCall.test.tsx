@@ -41,18 +41,28 @@ import {
   VoiceCallBar,
   type VoiceCall,
 } from "./VoiceCall";
+import { paneWords } from "../../studio/assistantTerms";
+import { REPLY_TIMEOUT_MESSAGE } from "../../studio/voiceCallReply";
 
 let root: Root;
 let container: HTMLDivElement;
 let call: VoiceCall;
 let bridge: NonNullable<Window["desktopBridge"]>;
 const ready = { supported: true, microphone: "granted" as const, reason: null };
-function Harness({ project }: { project?: string }) {
-  call = useVoiceCall(async () => null, null, project);
+function Harness({
+  project,
+  personal,
+  ask = async () => null,
+}: {
+  project?: string;
+  personal?: boolean;
+  ask?: (text: string, signal: AbortSignal) => Promise<string | null>;
+}) {
+  call = useVoiceCall(ask, null, project);
   return (
     <>
       <VoiceCallButton call={call} disabled={false} />
-      <VoiceCallBar call={call} />
+      <VoiceCallBar call={call} say={paneWords(personal)} />
     </>
   );
 }
@@ -96,6 +106,37 @@ it("a fresh user can use free macOS speech with no ElevenLabs key, after consent
   expect(state.update).toHaveBeenCalledWith({ voiceCallsAllowed: true });
   expect(state.openMicrophone).toHaveBeenCalledOnce();
   expect(call.state.phase).toBe("listening");
+  expect(container.textContent).toContain("Say something to the coordinator.");
+});
+
+it("asks the person to talk to Persi on the personal page", async () => {
+  await act(async () => {
+    root.render(<Harness personal />);
+  });
+  await act(async () => call.start());
+  await act(async () => call.allow());
+  expect(call.state.phase).toBe("listening");
+  expect(container.textContent).toContain("Say something to Persi.");
+});
+
+it("names Persi in a call notice on the personal page", async () => {
+  state.allowed = true;
+  vi.mocked(bridge.transcribeVoice!).mockResolvedValue("Plan my week");
+  await act(async () => {
+    root.render(
+      <Harness
+        personal
+        ask={async () => {
+          throw new Error(REPLY_TIMEOUT_MESSAGE);
+        }}
+      />,
+    );
+  });
+  await act(async () => call.start());
+  await sayPhrase();
+  expect(call.state.notice).toBe(REPLY_TIMEOUT_MESSAGE);
+  expect(container.textContent).toContain("Persi is still working on that.");
+  expect(container.textContent).not.toContain("coordinator");
 });
 
 /** One spoken phrase through the open microphone: a second of voice, then the silence that ends it. */

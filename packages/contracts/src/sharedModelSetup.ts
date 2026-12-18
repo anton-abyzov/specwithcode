@@ -113,11 +113,22 @@ export const SharedSetupSectionValue = Schema.Struct({
 });
 export type SharedSetupSectionValue = typeof SharedSetupSectionValue.Type;
 
+/** The Complex flags of `modelLanes` that a build before 1934 leaves out of a section. */
+export const SHARED_SETUP_LANE_FLAGS = ["complexEmpty", "complexFallsBackToDaily"] as const;
+export const SharedSetupLaneFlag = Schema.Literals(SHARED_SETUP_LANE_FLAGS);
+export type SharedSetupLaneFlag = typeof SharedSetupLaneFlag.Type;
+
 /** One shared section as this machine knows it. */
 export const SharedSetupSectionState = Schema.Struct({
   values: MachineSetupValues,
   stamp: SharedSetupStamp,
   seen: Schema.optionalKey(SharedSetupSeen),
+  /**
+   * Flags the section arrived without (relayed by an older build): `values`
+   * holds this machine's own value for each, so it never reads as an edit
+   * here, and it is never sent on. A copy of the same stamp that names them wins.
+   */
+  assumed: Schema.optionalKey(Schema.Array(SharedSetupLaneFlag)),
   /**
    * An edit made on this machine that a newer one from another machine
    * replaced before it could spread; offered back until dismissed.

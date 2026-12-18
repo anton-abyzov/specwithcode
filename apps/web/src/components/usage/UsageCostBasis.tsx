@@ -48,7 +48,7 @@ function allowanceText(allowance: UsageAllowance, nowMs: number) {
 
 function ProviderName({ provider }: { readonly provider: UsageProviderKind }) {
   const { label, driverKind } = PROVIDER_PRESENTATION[provider];
-  const brand = providerBrandFor({ driverKind });
+  const brand = providerBrandFor({ openModelPreset: null, driverKind });
   return (
     <span className="flex min-w-0 items-center gap-1.5">
       {brand ? <ProviderLogo brand={brand} className="size-3.5" /> : null}

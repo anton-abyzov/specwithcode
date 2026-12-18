@@ -1,3 +1,5 @@
+import * as Sqlite from "../persistence/Sqlite.ts";
+import { seedRoutineMessage } from "../scheduledTasks/ScheduledTaskRecovery.testkit.ts";
 import {
   DEFAULT_PROJECT_WORKSPACE_SETTINGS,
   DEFAULT_SERVER_SETTINGS,
@@ -1101,6 +1103,12 @@ describe("a provider that could not open, once it can", () => {
             ? { ...entry, status: ready ? ("ready" as const) : ("error" as const) }
             : entry,
       );
+      yield* seedRoutineMessage("t1", project.id, "scheduled-task-message:nightly");
+      state.providers = state.providers.map((p) =>
+        p.instanceId === copilotId
+          ? { ...p, auth: { status: "authenticated", type: "subscription" } }
+          : p,
+      );
       const failed = ownRun("r2", 2, stoppedAt + 20_000, "scheduled-task-message:nightly");
       state.threads = [onCopilot(failed)];
       state.runs.set("t1", [failed]);
@@ -1119,7 +1127,7 @@ describe("a provider that could not open, once it can", () => {
       yield* sweep();
       expect(copilotReads()).toBe(2);
       expect(ids(state.dispatched)).toEqual([["provider-retry:t1:r2", copilotId]]);
-    }),
+    }).pipe(Effect.provide(Sqlite.layerMemory)),
   );
 
   itEffect.effect("moves on when the retry fails again, however late it ran", () =>

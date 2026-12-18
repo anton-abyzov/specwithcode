@@ -11,6 +11,7 @@
  * another machine too; the coordinator still finds it by id. When the thread's own
  * machine cannot take the change, the double-click says why.
  */
+import type { ResolveNotice } from "../../../studio/projectThreadResolution";
 import { ThreadArtifactsMenu } from "../../chat/ThreadArtifacts";
 import { SkillsUsedMenu } from "../../chat/SkillsUsedMenu";
 import { TimelineDetailMenu } from "../../chat/TimelineDetailMenu";
@@ -113,6 +114,7 @@ export function ProjectThreadHeader(props: {
    * resolves on the machine that runs it, which need not be the viewed project's.
    */
   resolveBlockedReason: string | null;
+  resolveNotice?: ResolveNotice | undefined;
   expanded: boolean;
   onBack: () => void;
   onToggleResolved: () => void;
@@ -185,7 +187,17 @@ export function ProjectThreadHeader(props: {
   const resolveLabel = archived || settled ? "Reopen" : "Resolve";
   const { resolveBlockedReason, onToggleResolved } = props;
   // Blocked stays focusable and says why on hover and on click: a disabled button does neither.
+  const [blockedClick, setBlockedClick] = useState<string | null>(null);
+  const key = scopedThreadKey(threadRef);
+  const notice =
+    resolveBlockedReason !== null
+      ? blockedClick === key
+        ? { pending: false, message: say(resolveBlockedReason) }
+        : undefined
+      : props.resolveNotice;
   const toggleResolved = () => {
+    if (notice?.pending) return;
+    setBlockedClick(resolveBlockedReason === null ? null : key);
     if (resolveBlockedReason === null) {
       onToggleResolved();
       return;
@@ -230,7 +242,7 @@ export function ProjectThreadHeader(props: {
     });
   };
 
-  return (
+  const header = (
     <div className={cn("sws-pane-head sws-thread-head", isElectron && "drag-region")}>
       <Tip label={say("Back to threads (Esc)")}>
         <button
@@ -341,7 +353,8 @@ export function ProjectThreadHeader(props: {
           style={{ width: "auto", paddingInline: 8, gap: 5, flexShrink: 0 }}
           data-state={settled || archived ? "resolved" : "open"}
           aria-label={say(`${resolveLabel} thread`)}
-          aria-disabled={resolveBlockedReason !== null || undefined}
+          aria-busy={notice?.pending || undefined}
+          aria-disabled={resolveBlockedReason !== null || notice?.pending || undefined}
           onClick={toggleResolved}
         >
           {settled || archived ? <RotateCcwIcon aria-hidden /> : <CheckCircle2Icon aria-hidden />}
@@ -391,5 +404,15 @@ export function ProjectThreadHeader(props: {
         </button>
       </Tip>
     </div>
+  );
+  return (
+    <>
+      {header}
+      {notice && (
+        <p className="sws-resolve-note" role={notice.pending ? "status" : "alert"}>
+          {notice.message}
+        </p>
+      )}
+    </>
   );
 }

@@ -6,6 +6,7 @@ import {
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
+  ScheduledTaskId,
   ThreadId,
   TurnItemId,
   type OrchestrationV2ServerCommand,
@@ -13,6 +14,8 @@ import {
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Stream from "effect/Stream";
+import * as ProjectionStore from "./ProjectionStore.ts";
 import * as TestClock from "effect/testing/TestClock";
 
 import { fixtureProjectDatabase } from "../project/ProjectWorkspace.testkit.ts";
@@ -43,6 +46,7 @@ const adapter = {
 const layerDatabase = fixtureProjectDatabase([projectId]);
 const layerTest = Layer.mergeAll(
   layerDatabase,
+  ProjectionStore.layer.pipe(Layer.provide(layerDatabase)),
   ProviderReplayHarness.layerWithRegistry(
     { name: "early-room" },
     ProviderAdapterRegistry.layerFromAdapters([adapter]),
@@ -196,3 +200,176 @@ it.layer(layerTest)("resume when the same subscription clears early", (it) => {
     }),
   );
 });
+
+const guardMessage = (threadId: ThreadId, key: string) => ({
+  type: "message.dispatch" as const,
+  commandId: CommandId.make("guard:" + key),
+  threadId,
+  messageId: MessageId.make("scheduled-task-message:guard:" + key),
+  scheduledTaskId: ScheduledTaskId.make("guard"),
+  modelSelection: { instanceId, model: "queued-model" },
+  text: "Check the condition",
+  attachments: [],
+  dispatchMode: { type: "queue_after_active" as const },
+  createdBy: "agent" as const,
+  creationSource: "server" as const,
+});
+
+it.effect(
+  "a direct Resolve parks a limit-held guard exactly once through reload, replay and the next tick",
+  () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const store = yield* ProjectionStore.ProjectionStoreV2;
+      const events = yield* EventSink.EventSinkV2;
+      const { threadId, shell } = yield* limitedThread("parked");
+      const first = guardMessage(threadId, "first");
+      yield* orchestrator.dispatch(first);
+      const queued = (yield* store.getThreadProjection(threadId)).runs[1]!;
+      const { scheduledTaskId: _task, ...delivery } = guardMessage(threadId, "stale");
+      const lateFallback = {
+        ...delivery,
+        commandId: CommandId.make("limit-fallback:late"),
+        messageId: MessageId.make("limit-fallback:late"),
+      };
+      assert.equal(queued.status, "queued");
+      assert.isNotTrue(queued.queueHeld);
+      const settle = {
+        type: "thread.settle" as const,
+        threadId,
+        commandId: CommandId.make("settle:automatic"),
+      };
+      yield* orchestrator.dispatch(settle).pipe(Effect.flip);
+      assert.isNull((yield* shell).settledOverride);
+      const direct = { ...settle, directResolve: true, commandId: CommandId.make("settle:direct") };
+      const accepted = yield* orchestrator.dispatch(direct);
+      assert.isFalse(
+        accepted.storedEvents.some(
+          ({ event }) => event.type === "run.created" || event.type === "message.updated",
+        ),
+      );
+      yield* orchestrator.dispatch(direct);
+      yield* orchestrator.dispatch({ ...direct, commandId: CommandId.make("settle:double-click") });
+      assert.equal((yield* shell).settledOverride, "settled");
+      assert.equal((yield* shell).heldQueuedCount, 1);
+      const assertParked = (state: ProjectionStore.ProjectionStoreV2Shape) =>
+        Effect.gen(function* () {
+          const after = yield* state.getThreadProjection(threadId);
+          assert.equal(after.thread.settledOverride, "settled");
+          assert.equal(after.runs.length, 2);
+          assert.equal(after.runs[0]?.status, "failed");
+          assert.deepEqual(after.runs[1], {
+            ...queued,
+            queueHeld: true,
+            queueHeldForResolution: true,
+          });
+          assert.isFalse(yield* state.canStartQueuedRun(threadId));
+        });
+      yield* orchestrator.dispatch(lateFallback).pipe(Effect.flip);
+      yield* TestClock.adjust("6 hours");
+      yield* orchestrator.dispatch(guardMessage(threadId, "next")).pipe(Effect.flip);
+      yield* assertParked(store);
+      yield* Effect.flatMap(ProjectionStore.ProjectionStoreV2, assertParked).pipe(
+        Effect.provide(ProjectionStore.layer),
+      );
+      const last = yield* events.latestSequence({ threadId });
+      const recorded = yield* events.stream({ threadId, afterSequence: 0 }).pipe(
+        Stream.takeUntil((e) => e.sequence >= last),
+        Stream.runCollect,
+      );
+      yield* Effect.gen(function* () {
+        const replay = yield* ProjectionStore.ProjectionStoreV2;
+        for (const { event } of recorded) yield* replay.apply(event);
+        yield* assertParked(replay);
+      }).pipe(Effect.provide(ProjectionStore.layerMemory));
+      yield* orchestrator.dispatch({
+        type: "thread.unsettle",
+        threadId,
+        commandId: CommandId.make("undo:direct"),
+        reason: "user",
+      });
+      assert.equal((yield* shell).heldQueuedCount, 1);
+      yield* orchestrator.dispatch(guardMessage(threadId, "reopened")).pipe(Effect.flip);
+      assert.isFalse(yield* store.canStartQueuedRun(threadId));
+      assert.lengthOf((yield* store.getThreadProjection(threadId)).runs, 2);
+    }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect.each(["reset", "credits", "billing", "lifted", "resume"])(
+  "Resolve fences a late limit-%s before and after Reopen",
+  (kind) =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const { threadId, shell, run } = yield* limitedThread("fence-" + kind);
+      yield* orchestrator.dispatch(guardMessage(threadId, "park-" + kind));
+      const id = `limit-${kind}:${threadId}:${run.id}`;
+      yield* orchestrator.dispatch({
+        type: "thread.settle",
+        directResolve: true,
+        threadId,
+        commandId: CommandId.make("settle:" + kind),
+      });
+      for (const stage of ["settled", "active"] as const) {
+        if (stage === "active") {
+          yield* orchestrator.dispatch({
+            type: "thread.unsettle",
+            threadId,
+            commandId: CommandId.make("reopen:" + kind),
+            reason: "user",
+          });
+        }
+        const refusal = yield* orchestrator
+          .dispatch({
+            type: "message.dispatch",
+            threadId,
+            commandId: CommandId.make(id + ":" + stage),
+            messageId: MessageId.make(id + ":" + stage),
+            ...(kind === "lifted"
+              ? { limitBlockedReportRunId: run.id }
+              : kind === "resume"
+                ? { usageLimitContinuationOfRunId: run.id }
+                : { manualContinuationOfRunId: run.id }),
+            text: "Continue",
+            modelSelection: run.modelSelection,
+            attachments: [],
+            dispatchMode: { type: "start_immediately" },
+            createdBy: "user",
+            creationSource: "server",
+          })
+          .pipe(Effect.flip);
+        assert.equal(refusal._tag, "OrchestratorDispatchError");
+        assert.include(
+          String("cause" in refusal ? refusal.cause : ""),
+          "Resolve kept this queue on hold",
+        );
+        const current = yield* shell;
+        assert.equal(current.settledOverride, stage);
+        assert.equal(current.heldQueuedCount, 1);
+        assert.lengthOf((yield* orchestrator.getThreadProjection(threadId)).runs, 2);
+      }
+    }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("a fresh scheduled tick after reset reopens a resolved empty queue exactly once", () =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const { threadId, shell } = yield* limitedThread("empty");
+    yield* orchestrator.dispatch({
+      type: "thread.settle",
+      directResolve: true,
+      threadId,
+      commandId: CommandId.make("direct-empty"),
+    });
+    assert.equal((yield* shell).settledOverride, "settled");
+    yield* TestClock.adjust("6 hours");
+    const next = guardMessage(threadId, "after-reset");
+    yield* orchestrator.dispatch(next);
+    yield* orchestrator.dispatch(next);
+    const after = yield* orchestrator.getThreadProjection(threadId);
+    assert.isNull(after.thread.settledOverride);
+    assert.equal(after.runs.length, 2);
+    assert.equal(after.runs[0]?.status, "failed");
+    assert.equal(after.runs[1]?.userMessageId, next.messageId);
+    assert.notEqual(after.runs[1]?.status, "queued");
+  }).pipe(Effect.provide(layerTest)),
+);

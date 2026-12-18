@@ -17,7 +17,9 @@ import {
   withEffortSelection,
 } from "./effortLevel.ts";
 import {
+  complexFallsBackToDaily,
   DEFAULT_MODEL_TRACKS,
+  isComplexTrackEmpty,
   isPaidModelBilling,
   type ModelLane,
   type ModelLanes,
@@ -531,9 +533,26 @@ export function withoutTrackUltracode<S extends ModelSelection>(selection: S): S
   return trackEntryUltracode(selection) ? withTrackUltracode(selection, false) : selection;
 }
 
+/**
+ * The empty-track state and Daily fallback switch of `lanes`, only when they
+ * differ from the defaults, to spread into lanes rebuilt from it.
+ */
+export function complexTrackFlags(
+  lanes: ModelLanes | null | undefined,
+): Pick<ModelLanes, "complexEmpty" | "complexFallsBackToDaily"> {
+  return {
+    ...(isComplexTrackEmpty(lanes) ? { complexEmpty: true } : {}),
+    ...(complexFallsBackToDaily(lanes) ? {} : { complexFallsBackToDaily: false }),
+  };
+}
+
 export interface EffectiveModelLanes {
+  /** The fitted lists, with the flags of the saved lanes (`complexTrackFlags`). */
   readonly lanes: ModelLanes;
-  /** Lanes whose order is the built-in one: the person saved nothing for them. */
+  /**
+   * Lanes whose order is the built-in one: the person saved nothing for them.
+   * A Complex track emptied by choice is not built-in: it fits to no models.
+   */
   readonly builtIn: Readonly<Record<ModelLane, boolean>>;
   /** Per entry of `lanes`: whether it runs on any release of its family (built-in, or saved from a built-in row). */
   readonly family: Readonly<Record<ModelLane, ReadonlyArray<boolean>>>;
@@ -562,7 +581,7 @@ export function effectiveModelLanes(
     }));
   const builtIn = {
     routine: (lanes?.routine ?? []).length === 0,
-    complex: (lanes?.complex ?? []).length === 0,
+    complex: (lanes?.complex ?? []).length === 0 && !isComplexTrackEmpty(lanes),
   };
   const fit = (lane: ModelLane) => {
     if (builtIn[lane]) {
@@ -575,7 +594,7 @@ export function effectiveModelLanes(
   const routine = fit("routine");
   const complex = fit("complex");
   return {
-    lanes: { routine: routine.entries, complex: complex.entries },
+    lanes: { routine: routine.entries, complex: complex.entries, ...complexTrackFlags(lanes) },
     builtIn,
     family: { routine: routine.family, complex: complex.family },
   };
@@ -655,6 +674,7 @@ export function launchTrackLanes(
   return {
     routine: expand(fitted.routine, follows.routine),
     complex: expand(fitted.complex, follows.complex),
+    ...complexTrackFlags(fitted),
   };
 }
 

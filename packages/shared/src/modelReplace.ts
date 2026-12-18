@@ -9,6 +9,7 @@
  */
 import {
   DEFAULT_MODEL_TRACKS,
+  isComplexTrackEmpty,
   type ModelLanesOverride,
   type ModelSelection,
   type ModelTrack,
@@ -280,6 +281,8 @@ export function planModelReplacement(input: {
         ? settings.adversarialReview.reviewers
         : settings.modelLanes[TRACK_LANES[track]];
     if (list.length === 0) {
+      // A Complex track emptied by choice is not the built-in order: nothing to replace.
+      if (track === "complex" && isComplexTrackEmpty(settings.modelLanes)) continue;
       if (builtInRunsFamily(track, from) || builtInRunsFamily(track, to)) builtIn.push(track);
       continue;
     }

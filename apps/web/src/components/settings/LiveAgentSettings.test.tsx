@@ -409,6 +409,46 @@ describe("LiveAgentSettings", () => {
     expect(text()).not.toContain("Suggested here");
   });
 
+  it("lists the safety checks that need no key first on the ChatGPT plan, keeping the saved check", async () => {
+    // The radios in page order, which is also keyboard order, and the value the group holds.
+    const checks = () => {
+      const group = renderer.root.find(
+        (node) => typeof node.type !== "string" && node.props["aria-label"] === "Safety check",
+      );
+      const radios = group
+        .findAll((node) => typeof node.type === "string" && node.props["data-radio"] !== undefined)
+        .map((node) => node.props["data-radio"] as string);
+      return { radios, saved: group.props.value as string };
+    };
+    const plan = fakeBridge({
+      ...configured,
+      provider: "codex-plan",
+      hasKey: false,
+      decider: "openai-decisions",
+    });
+    setBridge(plan);
+    await render();
+    expect(checks()).toEqual({
+      radios: ["planner", "off", "jev", "openai-decisions"],
+      saved: "openai-decisions",
+    });
+    expect(text()).toContain(
+      "gpt-test also rates its own steps on your ChatGPT plan. Nothing goes to another company. Each checked step uses one more turn of your plan. No key needed.",
+    );
+    expect(text()).toContain(
+      "Needs its own OpenAI API key and bills that API account, not your ChatGPT plan.",
+    );
+    expect(text()).not.toContain("No extra key needed.");
+    expect(plan.saveConfig).not.toHaveBeenCalled();
+    act(() => renderer.unmount());
+    // With an OpenAI key, OpenAI Decisions stays first, and that key pays for every check, so
+    // none is called keyless.
+    setBridge(fakeBridge({ ...configured, decider: "openai-decisions" }));
+    await render();
+    expect(checks().radios).toEqual(["openai-decisions", "jev", "planner", "off"]);
+    expect(text()).not.toContain("No extra key needed.");
+  });
+
   it("uses Finder for Input Monitoring without promising a drag card", async () => {
     const bridge = fakeBridge({ ...configured, mode: "act" });
     const report = (await bridge.permissions()).value;
@@ -831,7 +871,9 @@ describe("LiveAgentSettings", () => {
     expect(text()).toContain(
       "OpenAI Decisions needs an OpenAI API key. Nothing is sent or charged until you add one or pick another check.",
     );
-    expect(text()).toContain("Billed to your OpenAI key, not your plan.");
+    expect(text()).toContain(
+      "Needs its own OpenAI API key and bills that API account, not your ChatGPT plan.",
+    );
     expect(text()).toContain("Each checked step uses one more turn of your plan.");
     // Each check saves at once here, so each says who gets the step before it is chosen.
     expect(text()).toContain("OpenAI gets the step, its target, the app and your request.");

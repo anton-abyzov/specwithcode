@@ -112,14 +112,15 @@ import { ShortcutWorks, TalkKeys, useShortcutTest } from "./TalkShortcut";
 import { statusReasonText } from "./LiveAgentSettings";
 import {
   DECIDER_MEASURED,
-  DECIDER_ORDER,
   JEV_SUGGESTED,
   MISSING_DECISIONS_KEY,
   MODEL_ROLE,
   SAFETY_CHECK_PAGE_LINE,
   SAFETY_CHECK_ROLE,
   deciderNote,
+  deciderOrder,
   deciderTitle,
+  decisionsNeedsOwnKey,
   friendlyModel,
   missingKeyAlternatives,
   suggestsJev,
@@ -193,11 +194,23 @@ const usd = { format: (n: number) => (Number.isInteger(n) ? wholeDollars : dolla
 
 export { friendlyModel };
 
-/** What each safety check does, in one line, with the planner named for Same model. */
-function deciderLine(decider: LiveAgentDecider, config: LiveAgentConfig, tx: Tx): string {
+/**
+ * What each safety check does, in one line, and whether it needs a key. `planner` is the
+ * planner's name for people (the plan's own label on the ChatGPT plan).
+ */
+function deciderLine(
+  decider: LiveAgentDecider,
+  config: LiveAgentConfig,
+  tx: Tx,
+  planner: string = friendlyModel(config.model),
+): string {
   return deciderNote(
     decider,
-    { provider: config.provider, model: friendlyModel(config.model) || tx("Your model") },
+    {
+      provider: config.provider,
+      model: planner || tx("Your model"),
+      needsOwnKey: decisionsNeedsOwnKey(config),
+    },
     tx,
   );
 }
@@ -422,6 +435,7 @@ export function HandsSteps({
 }) {
   const tx = useTx();
   const startHint = useId();
+  const continueHint = useId();
   const [setup, setSetup] = useState<Setup | null>(null);
   const [lastReport, setLastReport] = useState<LiveAgentPermissionReport | null>(null);
   // How the newest read of macOS went. A failed read never turns a held report into "missing".
@@ -597,6 +611,8 @@ export function HandsSteps({
   const planOffersChoice =
     !!bridge.planChoose && !!planShown && planShown.models.length > 0 && planChoosable(plan.check);
   const showPlanOptions = planOptions && page === "model" && choice === PLAN && planOffersChoice;
+  /** The plan is chosen but cannot be saved yet: Continue stays off and says why. */
+  const planBlocked = choice === PLAN && plan.supported && !planChoosable(plan.check);
   const readiness = setupReadiness({ report: lastReport, check: accessCheck, status, consent });
   const { access } = readiness;
   const hearAllowed = access.groups.find((g) => g.spec.id === "hear")?.granted ?? false;
@@ -1821,6 +1837,12 @@ export function HandsSteps({
   const sharedKey = config?.provider === "openai" && config.hasKey;
   const needsCheckKey =
     config?.decider === "openai-decisions" && !sharedKey && config.hasDecisionsKey !== true;
+  // The plan's own label for the Same model card, never the raw id.
+  const plannerLabel = config
+    ? ((config.provider === PLAN
+        ? planShown?.models.find((entry) => entry.id === config.model)?.label
+        : undefined) ?? friendlyModel(config.model))
+    : "";
   // Jev chosen without a provider or key: it is finished right in the summary.
   const needsJev = config?.decider === "jev" && status?.reason === "no_decision_key";
   // The Voice row uses the same Hear reading as the Start button.
@@ -1877,11 +1899,14 @@ export function HandsSteps({
   // key, or another check picked here in one click; the Safety check page says what each costs and
   // agreeing again comes with the next start. The check is never switched by itself, and Built-in
   // rules only is not offered as a way around a missing key. One line, so the summary keeps its
-  // height.
+  // height. On the ChatGPT plan it says why: OpenAI Decisions takes only an OpenAI API key, never
+  // the plan sign-in, so Same model, which needs no key, is offered first.
   const jevReady = jevSettings.provider !== "off" && jevSettings.apiKey.length > 0;
   const missingKeyLine = config && (
     <span role="alert" data-missing-check-key>
-      {tx("Add an OpenAI key below, or use")}{" "}
+      {config.provider === PLAN
+        ? (summary?.safety ?? tx("Needs an API key, not your plan."))
+        : tx("Add an OpenAI key below, or use")}{" "}
       {missingKeyAlternatives({ provider: config.provider, jevReady }).map((decider, index) => (
         <Fragment key={decider}>
           {index > 0 && ` ${tx("or")} `}
@@ -1897,7 +1922,9 @@ export function HandsSteps({
               })
             }
           >
-            {deciderTitle(decider, tx)}
+            {index === 0 && config.provider === PLAN
+              ? tx("Use {check}", { check: deciderTitle(decider, tx) })
+              : deciderTitle(decider, tx)}
           </Button>
         </Fragment>
       ))}
@@ -1926,7 +1953,7 @@ export function HandsSteps({
       <p className="text-xs text-muted-foreground">{tx(DECIDER_MEASURED)}</p>
       {jevSuggested && <p className="text-sm">{tx(JEV_SUGGESTED)}</p>}
       <div role="radiogroup" aria-label={tx("Safety check")} className="grid gap-2">
-        {DECIDER_ORDER.map((decider) => (
+        {deciderOrder(config).map((decider) => (
           <ChoiceCard
             key={decider}
             checked={config.decider === decider}
@@ -1938,7 +1965,7 @@ export function HandsSteps({
               });
             }}
             title={deciderTitle(decider, tx)}
-            note={deciderLine(decider, config, tx)}
+            note={deciderLine(decider, config, tx, plannerLabel)}
           />
         ))}
       </div>
@@ -2612,8 +2639,9 @@ export function HandsSteps({
                 busy ||
                 !choice ||
                 (!!routes.current && !routes.keep && !routes.patch) ||
-                (choice === PLAN && plan.supported && !planChoosable(plan.check))
+                planBlocked
               }
+              aria-describedby={planBlocked ? continueHint : undefined}
               onClick={() => void run(routes.current ? chooseServer : chooseModel)}
             >
               {tx("Continue")}
@@ -2623,6 +2651,13 @@ export function HandsSteps({
           <Button disabled={busy} onClick={() => back()}>
             {tx("Done")}
           </Button>
+        )}
+        {page === "model" && !showPlanOptions && planBlocked && (
+          <p id={continueHint} className="w-full text-right text-xs text-muted-foreground">
+            {plan.check.kind === "idle" || plan.check.kind === "checking"
+              ? tx("Checking your ChatGPT plan.")
+              : tx("Continue turns on when your ChatGPT plan is ready. Or choose another model.")}
+          </p>
         )}
         {page === "review" &&
           (editing ? (

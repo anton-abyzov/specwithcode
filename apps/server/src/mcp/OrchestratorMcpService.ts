@@ -164,7 +164,10 @@ import {
 } from "../orchestration-v2/DispatchModeLimit.ts";
 import * as ServerConfig from "../config.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
-import type { ProjectionRecordField } from "../orchestration-v2/ProjectionStore.ts";
+import {
+  pendingPersonCardCount,
+  type ProjectionRecordField,
+} from "../orchestration-v2/ProjectionStore.ts";
 import { answeredCardByPerson } from "../orchestration-v2/messageSenderNote.ts";
 import {
   assistantMayReach,
@@ -190,6 +193,7 @@ import {
   resolveProjectSettings,
   type ResolvedProjectSettings,
 } from "@specweave-studio/shared/projectSettings";
+import { routineDefinitionAllowed } from "../scheduledTasks/ScheduledTaskGrantGate.ts";
 import { checkAllowedFor, isModelPinned } from "../scheduledTasks/ScheduledTaskCheck.ts";
 import { providerUsageSummary } from "../usage/providerUsageSummary.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
@@ -522,6 +526,7 @@ function scheduledTaskSummary(task: ScheduledTask, mayRun: boolean): Orchestrato
     ...(task.check ? { check: task.check } : {}),
     ...(task.brief ? { brief: task.brief } : {}),
     ...(task.ownThread ? { ownThread: true } : {}),
+    ...(task.modelTrack === undefined ? {} : { modelTrack: task.modelTrack }),
     ...(isModelPinned(task) ? { pinnedModel: task.modelSelection } : {}),
     ...(task.definitionHash === undefined ? {} : { definitionHash: task.definitionHash }),
   };
@@ -1042,7 +1047,10 @@ export function threadSendHeldQueueReport(input: {
 }
 
 function threadDetail(
-  projection: Pick<OrchestrationV2ThreadProjection, "thread" | "runs" | "runtimeRequests">,
+  projection: Pick<
+    OrchestrationV2ThreadProjection,
+    "thread" | "runs" | "runtimeRequests" | "turnItems"
+  >,
   itemCount: number,
   servingEnvironmentId: EnvironmentId | null,
 ): OrchestratorMcpThreadDetail {
@@ -1080,9 +1088,9 @@ function threadDetail(
     relationshipToParent: projection.thread.lineage.relationshipToParent,
     runCount: projection.runs.length,
     itemCount,
-    pendingRequestCount: projection.runtimeRequests.filter(
-      (request) => request.status === "pending",
-    ).length,
+    pendingRequestCount:
+      projection.runtimeRequests.filter((request) => request.status === "pending").length +
+      pendingPersonCardCount(projection),
     ...heldQueuedMessagesField(projection.runs),
     archived: projection.thread.archivedAt !== null,
     ...threadSettlement(projection.thread),
@@ -1813,11 +1821,14 @@ const make = Effect.gen(function* () {
   const routineGrantOf = (
     work: WorkGrantContext | undefined,
     limits: { readonly runtimeMode: RuntimeMode },
-    modelSelection: ModelSelection,
+    task: ScheduledTaskUpsertInput,
   ) =>
     work === undefined
       ? Effect.succeed(undefined)
-      : assertAccountInGrant(work, modelSelection.instanceId).pipe(
+      : routineDefinitionAllowed(work.grant.accounts, task.projectId, task, serverSettings).pipe(
+          Effect.flatMap((allowed) =>
+            allowed ? Effect.void : assertAccountInGrant(work, task.modelSelection.instanceId),
+          ),
           Effect.as({
             grantedBy: {
               coordinatorEnvironmentId: work.grant.coordinatorEnvironmentId,
@@ -1988,11 +1999,12 @@ const make = Effect.gen(function* () {
         }
       }
       const target = yield* threadManagement
-        .getProjectThreadRecords({ projectId: shell.projectId, threadId }, [
-          "runs",
-          "runtimeRequests",
-          "contextTransfers",
-        ])
+        .getProjectThreadRecords(
+          { projectId: shell.projectId, threadId },
+          ["runs", "runtimeRequests", "contextTransfers", "turnItems"],
+          // Only the waiting person cards studio_thread_read counts as pending.
+          { turnItemTypes: ["secret_request", "access_request"], turnItemStatuses: ["waiting"] },
+        )
         .pipe(Effect.mapError(threadManagementFailure));
       return { parent, target } as const;
     });
@@ -3369,6 +3381,7 @@ const make = Effect.gen(function* () {
           interactionMode: limits.interactionMode,
           createdBy: "agent",
           creationSource: "mcp",
+          ...(input.modelTrack === undefined ? {} : { modelTrack: input.modelTrack }),
           modelPinned: input.modelSelection !== undefined,
           ...(input.check === undefined ? {} : { check: input.check }),
           ...(input.brief === undefined ? {} : { brief: input.brief }),
@@ -3387,7 +3400,7 @@ const make = Effect.gen(function* () {
         };
         const { task } = yield* scheduledTasks
           .upsert(upsertInput, {
-            ...(yield* routineGrantOf(work, limits, modelSelection)),
+            ...(yield* routineGrantOf(work, limits, upsertInput)),
             // An agent's or outside client's save is code (1550 AC-10).
             savedBy: mcpCallerProvenance(parent?.thread.id, scope.client),
           })
@@ -3516,6 +3529,7 @@ const make = Effect.gen(function* () {
           interactionMode: existing.interactionMode,
           createdBy: existing.createdBy,
           creationSource: existing.creationSource,
+          ...(input.modelTrack === undefined ? {} : { modelTrack: input.modelTrack }),
           ...(input.modelSelection === undefined
             ? {}
             : { modelPinned: input.modelSelection !== null }),
@@ -3534,7 +3548,7 @@ const make = Effect.gen(function* () {
             ? {}
             : { expectedDefinition: input.definitionHash }),
         };
-        const grant = yield* routineGrantOf(work, limits, upsertInput.modelSelection);
+        const grant = yield* routineGrantOf(work, limits, { ...existing, ...upsertInput });
         // Own-machine work edits the owner's routine as the owner: it keeps whose it is.
         const { task } = yield* scheduledTasks
           .upsert(upsertInput, {

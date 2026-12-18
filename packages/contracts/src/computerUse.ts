@@ -236,6 +236,53 @@ export function computerUsePermissionFromError(text: string): ComputerUsePermiss
   return undefined;
 }
 
+/** The longest full app name an access card shows next to the running name. */
+export const APP_FULL_NAME_MAX_LENGTH = 48;
+
+/**
+ * Characters a full app name on an access card never holds: controls, format
+ * characters (direction overrides and isolates, zero-width characters),
+ * private use, unassigned code points, lone surrogates, characters that
+ * render blank, any bracket (the card puts parentheses around the name), and
+ * stacks of three or more combining marks.
+ */
+const UNSAFE_APP_NAME_CHARACTER =
+  /[\p{Cc}\p{Cf}\p{Co}\p{Cn}\p{Cs}\p{Default_Ignorable_Code_Point}\p{Ps}\p{Pe}\u115F\u1160\u2800\u3164\uFFA0()]|\p{M}{3}/u;
+const WORD_CHARACTER = /[\p{L}\p{M}]/u;
+
+const plainAppName = (name: string) => name.normalize("NFC").replace(/\s+/gu, " ").trim();
+
+/** Whether `word` stands in `text` as a whole word, not inside another ("Arc" in "Search"). */
+function holdsWord(text: string, word: string): boolean {
+  for (let at = text.indexOf(word); at !== -1; at = text.indexOf(word, at + 1)) {
+    const before = Array.from(text.slice(0, at)).at(-1) ?? "";
+    const after = Array.from(text.slice(at + word.length))[0] ?? "";
+    if (!WORD_CHARACTER.test(before) && !WORD_CHARACTER.test(after)) return true;
+  }
+  return false;
+}
+
+/**
+ * The full name an access card may show after an app's running name, or
+ * undefined. It must be plain text of at most 48 characters, differ from the
+ * running name and hold it as a whole word: "Visual Studio Code" for "Code".
+ * A name that could hide, reverse or crowd out the running name is dropped,
+ * never cleaned up, and the card shows the running name alone.
+ */
+export function appFullName(
+  runningName: string,
+  candidate: string | undefined,
+): string | undefined {
+  if (candidate === undefined) return undefined;
+  const normalized = candidate.normalize("NFC");
+  if (UNSAFE_APP_NAME_CHARACTER.test(normalized)) return undefined;
+  const full = plainAppName(normalized);
+  const name = plainAppName(runningName).toLowerCase();
+  if (name === "" || full.length > APP_FULL_NAME_MAX_LENGTH) return undefined;
+  const lower = full.toLowerCase();
+  return lower !== name && holdsWord(lower, name) ? full : undefined;
+}
+
 /** What the desktop host reports back for one action. */
 export const ComputerUseActionResult = Schema.Struct({
   /** The host's platform, so agents know which shortcuts apply. */
@@ -263,6 +310,11 @@ export const ComputerUseActionResult = Schema.Struct({
   application: Schema.optional(
     Schema.Struct({
       name: TrimmedNonEmptyString,
+      /**
+       * The app's full name when it differs from `name` ("Visual Studio Code"
+       * for "Code"); see `appFullName` for what a card shows.
+       */
+      displayName: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(80))),
       bundleId: Schema.optional(Schema.String),
       icon: Schema.optional(AccessRequestIcon),
     }),

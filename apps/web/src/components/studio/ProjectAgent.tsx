@@ -22,6 +22,7 @@ import { Button } from "../ui/button";
 import { Checkbox } from "../ui/checkbox";
 import { useVoiceCall, VoiceCallBar, VoiceConsentDialog } from "./VoiceCall";
 import {
+  askPersiTip,
   belongsToProject,
   needsDecision,
   openDecision,
@@ -58,7 +59,7 @@ export function ProjectAgent(props: AgentProps) {
       <button
         type="button"
         className="sws-icon-button"
-        title="Ask Persi about this project"
+        title={askPersiTip(props.title)}
         aria-label="Ask Persi"
         onClick={() => setOpen(true)}
       >

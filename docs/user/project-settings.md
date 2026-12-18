@@ -242,6 +242,17 @@ connected machine that holds the project, and it no longer follows changes made 
 settings. Turning **Customize for this project** off resets every part after one confirmation,
 with Undo.
 
+**An empty Complex track.** Remove the last model from Complex, here or in **Settings > Models >
+Tracks**, and the track has no models. The card says **No models** and offers **Use the built-in
+order** to bring the built-in models back. Adding a model ends the empty state. The switch **Use
+Daily when Complex has no model** is on by default. While it is on, hard work starts on the first
+Daily model that can take it when Complex is empty or none of its models can run. Free models and
+sources billed per use are skipped. When it is off, hard work does not start until you add a
+Complex model, turn the switch on, or name a model. The project's Complex list and the switch are
+its own separately: a project can keep the machine's list and turn the switch off. **Reset to
+global** on the Complex track resets the list, the empty state and the switch together. Only Complex
+can be empty; removing the last Daily model brings back the built-in Daily order.
+
 **Automatic review** has three choices: **Follow global**, **On** and **Off**. It covers threads
 a person starts, work they hand to workers, and any thread whose own review is On. Work a routine
 started is not covered.

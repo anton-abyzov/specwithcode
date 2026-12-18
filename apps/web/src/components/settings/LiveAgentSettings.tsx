@@ -63,15 +63,16 @@ import { InfoTip } from "./AskPersiInfoTip";
 import { usePrimarySettings } from "../../hooks/useSettings";
 import {
   DECIDER_MEASURED,
-  DECIDER_ORDER,
   JEV_SUGGESTED,
   MISSING_DECISIONS_KEY,
   MODEL_ROLE_SHORT,
   SAFETY_CHECK_ROLE,
   SAFETY_CHECK_ROLE_SHORT,
   deciderNote,
+  deciderOrder,
   deciderSends,
   deciderTitle,
+  decisionsNeedsOwnKey,
   friendlyModel,
   suggestsJev,
 } from "./liveAgentDeciderText";
@@ -967,11 +968,19 @@ function LiveAgentControls({
           }
           description={`${tx(SAFETY_CHECK_ROLE)} ${tx(DECIDER_MEASURED)}`}
           value={config.decider}
-          options={DECIDER_ORDER.map((value) => ({
+          options={deciderOrder(config).map((value) => ({
             value,
             label: deciderTitle(value, tx),
             hint: [
-              deciderNote(value, { provider: config.provider, model: plannerName }, tx),
+              deciderNote(
+                value,
+                {
+                  provider: config.provider,
+                  model: plannerName,
+                  needsOwnKey: decisionsNeedsOwnKey(config),
+                },
+                tx,
+              ),
               deciderSends(value, tx),
             ]
               .filter(Boolean)

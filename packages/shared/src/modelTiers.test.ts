@@ -96,6 +96,14 @@ describe("tierOfModel", () => {
     // A saved track replaces its built-in order.
     expect(tierOfModel({ complex: [], routine: lanes.routine }, "claude-opus-5-5")).toBeNull();
   });
+
+  it("still reads Fable as Complex work when the Complex track was emptied (1934)", () => {
+    // On purpose: an unrouted thread on Fable keeps a Complex limit fallback,
+    // which never drops hard work to a free Daily model.
+    const emptied = { complex: [], routine: [], complexEmpty: true };
+    expect(tierOfModel(emptied, "claude-fable-5-2")).toBe("complex");
+    expect(tierOfModel(emptied, "gpt-6-luna")).toBe("routine");
+  });
 });
 
 describe("tierFallbackOrder", () => {

@@ -600,6 +600,8 @@ export const StudioWorkGrantsSnapshot = Schema.Struct({
       account: Schema.NullOr(Schema.String),
       /** Whether the provider is signed in here. Absent when unknown and from older servers. */
       signedIn: Schema.optionalKey(Schema.Boolean),
+      /** The open-model preset of a Claude Code instance (`deepseek`), so it is drawn as its vendor. */
+      openModelPreset: Schema.optionalKey(Schema.String),
     }),
   ),
   /**

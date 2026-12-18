@@ -122,7 +122,7 @@ export function planStatusOf(input: {
   readonly tierSaved: boolean;
   readonly models: readonly LiveAgentPlanModel[];
 }): LiveAgentPlanStatus {
-  const text = describePlanState(input.state);
+  const text = describePlanState(input.state, undefined, input.version);
   return {
     state: input.state,
     sentence: text.sentence,

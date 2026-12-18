@@ -49,6 +49,8 @@ function CliIcon({ provider }: { provider: string }) {
   const icon = CLI_ICON[provider] ?? { driver: provider };
   return (
     <ProviderInstanceIcon
+      // Rows are per reporting provider: an open model already arrives as its vendor (`deepseek`).
+      openModelPreset={null}
       driverKind={ProviderDriverKind.make(icon.driver)}
       displayName={providerLabel(provider)}
       acpRegistryAgentId={icon.agentId}
