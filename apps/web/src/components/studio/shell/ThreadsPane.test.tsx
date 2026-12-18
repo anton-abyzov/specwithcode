@@ -933,4 +933,44 @@ describe("a row's own menu and pin", () => {
     expect(container.querySelector('[data-thread-id="merged"]')).not.toBeNull();
     expect(container.querySelector('[data-thread-id="quiet"]')).not.toBeNull();
   });
+
+  it("switches from Timeline back to List view when clicking the +N more needs-you pill", () => {
+    const asking = [1, 2, 3, 4, 5].map(
+      (idx) =>
+        ({
+          ...thread(`ask-${idx}`, `Need input ${idx}`),
+          hasPendingUserInput: true,
+        }) as unknown as EnvironmentThreadShell,
+    );
+    const attention = {
+      count: asking.length,
+      elsewhere: 0,
+      roots: asking.map((t) => ({
+        key: `${t.environmentId}:${t.id}`,
+        thread: t,
+        coordinator: false,
+        actions: [
+          {
+            threadId: t.id,
+            environmentId: t.environmentId,
+            reason: "input" as const,
+            createdAt: "2026-12-18T12:00:00Z",
+          },
+        ],
+        waits: [],
+        descendantWorking: false,
+      })),
+      remote: [],
+    };
+    render(false, asking, false, { attention: attention as never });
+    const toggle = container.querySelector<HTMLButtonElement>("[data-threads-view-toggle]")!;
+    act(() => toggle.click());
+    expect(container.querySelector("[data-dependency-timeline]")).not.toBeNull();
+
+    const morePill = container.querySelector<HTMLButtonElement>("[data-worker-ask-more]")!;
+    expect(morePill).not.toBeNull();
+    act(() => morePill.click());
+    expect(container.querySelector("[data-dependency-timeline]")).toBeNull();
+    expect(container.querySelector("#sws-threads-needs-you")).not.toBeNull();
+  });
 });

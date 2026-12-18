@@ -11,7 +11,10 @@ import type {
 } from "@specweave-studio/client-runtime/state/shell";
 import { threadRuntimeIsActive } from "@specweave-studio/client-runtime/state/shell";
 import { threadRunHealth } from "@specweave-studio/client-runtime/state/models";
-import { classifyCanonicalThreadStatus } from "@specweave-studio/client-runtime/state/thread-status-engine";
+import {
+  buildThreadDependencyGraph,
+  classifyCanonicalThreadStatus,
+} from "@specweave-studio/client-runtime/state/thread-status-engine";
 import {
   activeWorkPhrase,
   type RunHealth,
@@ -171,10 +174,33 @@ export function deriveSessions(
 ): SessionView[] {
   const projectByKey = new Map(projects.map((p) => [`${p.environmentId}:${p.id}`, p]));
   const threadByKey = new Map(threads.map((t) => [`${t.environmentId}:${t.id}`, t]));
-  return threads
-    .filter((thread) => thread.deletedAt === null && thread.archivedAt === null)
+  const openThreads = threads.filter(
+    (thread) => thread.deletedAt === null && thread.archivedAt === null,
+  );
+  const coordinatorIds = new Set<string>();
+  for (const project of projects) {
+    const cid = project.workspaceSettings?.coordinatorThreadId;
+    if (cid) coordinatorIds.add(cid);
+  }
+  const unreachable = new Set<string>();
+  for (const thread of threads) {
+    if (!connectedEnvironmentIds.has(thread.environmentId)) {
+      unreachable.add(thread.environmentId);
+    }
+  }
+  const dependencyGraph = buildThreadDependencyGraph({
+    roots: openThreads,
+    shells: threads,
+    coordinatorIds,
+    unreachable,
+    nowMs,
+  });
+  return openThreads
     .map((thread): SessionView => {
-      const status = resolveSidebarThreadStatus(thread);
+      const dependencies = dependencyGraph.get(`${thread.environmentId}:${thread.id}`);
+      const hasActiveDelegatedWork =
+        dependencies?.activeNodes.some((node) => node.kind === "subagent") === true;
+      const status = resolveSidebarThreadStatus(thread, { hasActiveDelegatedWork });
       const observedWorking = threadRuntimeIsActive(thread.runtime);
       // Disconnected shells cannot prove activity, so they cannot prove a stall.
       const health = connectedEnvironmentIds.has(thread.environmentId)
@@ -193,6 +219,7 @@ export function deriveSessions(
         thread,
         lead,
         coordinatorThreadId,
+        dependencies,
       });
       const observedReason =
         classifyProjectActions(observeProjectThread(thread, "live", questionGoesToLead))[0]
@@ -217,7 +244,12 @@ export function deriveSessions(
             : observedAttention
               ? [sessionAttentionLabel(observedAttention, thread), null]
               : canonical.group === "Waiting" || status === "waiting"
-                ? [canonical.waitLabel ?? "Waiting for background work", null]
+                ? waitingOnStep !== null && stepPhrase !== null
+                  ? [
+                      `${dependencies?.summaryLabel ?? stepPhrase} · ${formatMinutes(waitingOnStep.waitingMs)}`,
+                      waitingOnStep.label,
+                    ]
+                  : [canonical.waitLabel ?? "Waiting for background work", null]
                 : waitingOnStep !== null && stepPhrase !== null
                   ? [
                       `${stepPhrase} · ${formatMinutes(waitingOnStep.waitingMs)}`,

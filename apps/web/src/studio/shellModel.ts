@@ -889,6 +889,7 @@ export function threadTone(
   }
   if (canonical.group === "Working") return "working";
   if (canonical.group === "Waiting") return "background";
+  if (canonical.idleReason?.kind === "limited") return "idle";
   if (canonical.idleReason?.kind === "failed" || canonical.idleReason?.kind === "stalled")
     return "failed";
   if (canonical.idleReason?.kind === "held") return "held";
@@ -921,7 +922,13 @@ export function threadDelegationRow(
   /** The pane's wording (paneWords): "thread" reads "topic" in the personal assistant. */
   say: (text: string) => string = (text) => text,
 ): { readonly word: string; readonly tone: ThreadTone; readonly tip: string | null } | null {
-  if (ownTone !== "idle" && ownTone !== "background" && ownTone !== "working") return null;
+  if (
+    ownTone !== "idle" &&
+    ownTone !== "background" &&
+    ownTone !== "working" &&
+    !(ownTone === "failed" && thread.runtime?.status !== "failed")
+  )
+    return null;
   const root = attentionRootOf(attention, thread);
   if (root?.actions.length) return null;
   const words = threadDelegationWords(thread, state ?? NO_THREAD_DELEGATION);
@@ -1038,7 +1045,8 @@ export function threadStatusWord(
     return canonical.waitLabel ?? threadDependencyWait(thread) ?? "Waiting for background work";
   }
   if (canonical.group === "Working") return "Working";
-  // Idle sub-states: failures (including OOM), stalled, held, stopped.
+  // Idle sub-states: usage limit (outside Needs you), failures (including OOM), stalled, held, stopped.
+  if (canonical.idleReason?.kind === "limited") return canonical.idleReason.label;
   if (canonical.idleReason?.kind === "failed") return canonical.idleReason.label;
   if (canonical.idleReason?.kind === "stalled") return canonical.idleReason.label;
   if (canonical.idleReason?.kind === "held") return "Queue held";
