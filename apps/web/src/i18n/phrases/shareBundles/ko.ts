@@ -67,7 +67,8 @@ export const shareBundlesKo = {
   "Newer activity": "최근 활동",
   "Older activity": "이전 활동",
   "Link expired": "만료됨",
-  "Paused. This machine is not connected.": "일시 중지됨. 이 기기가 연결되어 있지 않습니다.",
+  "Paused. This machine is not connected.":
+    "일시 중지되었습니다. 이 컴퓨터가 연결되어 있지 않습니다.",
   "The share changed. Start again.": "공유 내용이 변경되었습니다. 처음부터 다시 시작하세요.",
   "This bundle is too large to receive.": "번들이 너무 커서 받을 수 없습니다.",
   "Open this link in the Persi desktop app.": "Persi 데스크톱 앱에서 이 링크를 여세요.",

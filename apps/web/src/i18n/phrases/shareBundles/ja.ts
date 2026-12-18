@@ -67,7 +67,7 @@ export const shareBundlesJa = {
   "Newer activity": "新しいアクティビティ",
   "Older activity": "古いアクティビティ",
   "Link expired": "有効期限切れ",
-  "Paused. This machine is not connected.": "一時停止中。このマシンは接続されていません。",
+  "Paused. This machine is not connected.": "一時停止中です。このマシンは接続されていません。",
   "The share changed. Start again.": "共有内容が変更されました。最初からやり直してください。",
   "This bundle is too large to receive.": "このバンドルは大きすぎて受け取れません。",
   "Open this link in the Persi desktop app.":

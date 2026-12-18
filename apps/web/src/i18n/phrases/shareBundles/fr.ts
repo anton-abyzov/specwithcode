@@ -68,7 +68,7 @@ export const shareBundlesFr = {
   "Newer activity": "Activités plus récentes",
   "Older activity": "Activités plus anciennes",
   "Link expired": "Expiré",
-  "Paused. This machine is not connected.": "En pause. Cet ordinateur n’est pas connecté.",
+  "Paused. This machine is not connected.": "En pause. Cette machine n’est pas connectée.",
   "The share changed. Start again.": "Le partage a changé. Recommencez.",
   "This bundle is too large to receive.": "Ce paquet est trop volumineux pour être reçu.",
   "Open this link in the Persi desktop app.": "Ouvrez ce lien dans l’application de bureau Persi.",

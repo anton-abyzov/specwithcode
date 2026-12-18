@@ -368,15 +368,17 @@ export function LinkGrantDialog({
 export function useLinkEnvironment(environmentId: EnvironmentId) {
   const environment = useEnvironment(environmentId);
   const cloud = usePrimaryCloudLinkState();
+  // The route to another machine says nothing about its Connect link.
+  // When we cannot read that machine's status the grant RPC checks it.
+  const primary = cloud.target?.environmentId === environmentId;
   const linked =
-    cloud.target?.environmentId === environmentId
-      ? cloud.data
-        ? cloud.data.linked && cloud.data.managedTunnelActive !== false
-        : cloud.isPending
-          ? undefined
-          : false
-      : environment?.relayManaged;
-  return { environment, linked };
+    primary && cloud.data
+      ? cloud.data.linked && cloud.data.managedTunnelActive !== false
+      : undefined;
+  const pending = primary && linked === undefined && cloud.isPending;
+  const setting = environment?.serverConfig?.settings.shareWebLinks;
+  const serving = setting && (pending ? undefined : (linked ?? true));
+  return { environment, setting, linked, serving };
 }
 
 export function LinkActions({
@@ -391,12 +393,10 @@ export function LinkActions({
 }) {
   const tx = useTx();
   const [channel, setChannel] = useState<LinkChannel | null>(null);
-  const { environment, linked } = useLinkEnvironment(environmentId);
+  const { environment, setting, linked, serving } = useLinkEnvironment(environmentId);
   const canGrant = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
-  const setting = environment?.serverConfig?.settings.shareWebLinks === true;
   const enabled = !!(
-    setting &&
-    linked &&
+    serving &&
     canGrant &&
     !disabled &&
     environment?.connection.phase === "connected"
@@ -419,7 +419,7 @@ export function LinkActions({
       >
         {tx("Public link")}
       </Button>
-      {!disabled && canGrant && (!setting || !linked) && (
+      {!disabled && canGrant && (setting === false || linked === false) && (
         <span className="w-full text-start text-xs text-muted-foreground">
           {tx("Turn on Web links and connect this machine to Connect.")}
         </span>

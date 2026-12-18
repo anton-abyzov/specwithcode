@@ -59,7 +59,7 @@ const calls = vi.hoisted(() => ({
   update: vi.fn(),
   revoke: vi.fn(),
   grant: vi.fn(),
-  linked: true,
+  linked: true as boolean | null | undefined,
   tunnel: true,
   grantsRefresh: vi.fn(),
   grants: [] as unknown[],
@@ -85,6 +85,7 @@ vi.mock("../../state/entities", () => ({
 vi.mock("../../state/environments", () => ({
   usePrimaryEnvironmentId: () => environmentId,
   useEnvironment: () => ({
+    relayManaged: false,
     serverConfig: calls.noConfig ? undefined : { settings: { shareWebLinks: calls.enabled } },
     connection: { phase: "connected" },
   }),
@@ -251,10 +252,7 @@ vi.mock("../../cloud/primaryCloudLinkState", () => ({
   usePrimaryCloudLinkState: () => ({
     target: { environmentId },
     isPending: calls.linked === undefined,
-    data:
-      calls.linked === undefined
-        ? null
-        : { linked: calls.linked, managedTunnelActive: calls.tunnel },
+    data: calls.linked == null ? null : { linked: calls.linked, managedTunnelActive: calls.tunnel },
   }),
 }));
 it("shows link actions on own bundles only when Web links and Connect are on", async () => {
@@ -371,6 +369,9 @@ it("refreshes both lists when the selected bundle no longer exists", async () =>
 });
 it.each([
   { noConfig: false, linked: undefined, tunnel: true, status: "Loading…" },
+  { noConfig: false, linked: null, tunnel: true, status: "Access active" },
+  { noConfig: false, linked: false, tunnel: false, secondary: true, status: "Access active" },
+  { noConfig: false, linked: undefined, tunnel: true, secondary: true, status: "Access active" },
   { noConfig: true, linked: true, tunnel: true, status: "Loading…" },
   {
     noConfig: false,
@@ -387,7 +388,9 @@ it.each([
   { noConfig: false, linked: true, tunnel: true, status: "Access active" },
 ])(
   "shows $status with config missing=$noConfig, linked=$linked, tunnel=$tunnel",
-  async ({ noConfig, linked, tunnel, status }) => {
+  async (scenario) => {
+    const { noConfig, linked, tunnel, status } = scenario;
+    const selected = "secondary" in scenario ? EnvironmentId.make("lan") : environmentId;
     Object.assign(calls, { noConfig, linked, tunnel });
     calls.grants = [
       {
@@ -404,7 +407,15 @@ it.each([
         bytesSent: 0,
       },
     ];
-    await render(<BundleList environmentId={environmentId} />);
+    await render(<BundleList environmentId={selected} />);
+    const hint = "Turn on Web links and connect this machine to Connect.";
+    expect(host.textContent?.includes(hint)).toBe(status.startsWith("Paused"));
+    if (!noConfig) {
+      const button = Array.from(host.querySelectorAll("button")).find(
+        (b) => b.textContent === "Private link",
+      );
+      expect(button?.disabled).toBe(status !== "Access active");
+    }
     expect(host.textContent).toContain("Copies allowed");
     expect(host.textContent).toContain("Copies allowed · " + status);
     if (noConfig) expect(host.textContent).not.toMatch(/Paused|Access active/);

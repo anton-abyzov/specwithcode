@@ -82,7 +82,7 @@ export function BundleList({ environmentId }: { environmentId: EnvironmentId }) 
     locale = useLocale(),
     navigate = useNavigate();
   const projects = useProjects();
-  const { environment, linked } = useLinkEnvironment(environmentId);
+  const { environment, setting: enabled, serving } = useLinkEnvironment(environmentId);
   const connection = environment?.connection;
   const primary = usePrimaryEnvironmentId();
   const canManage = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
@@ -181,13 +181,11 @@ export function BundleList({ environmentId }: { environmentId: EnvironmentId }) 
           : tx("Share with a person");
   const canReceive = write && canImport(environmentId, primary, isLocalEnvironmentDisabled());
   const [expanded, setExpanded] = useState<ShareBundleId | null>(null);
-  const enabled = environment?.serverConfig?.settings.shareWebLinks;
-  const serving = enabled && linked;
   const groupId = useId();
   const setting = (
     <WebLinksSetting
       environmentId={environmentId}
-      enabled={environment?.serverConfig?.settings.shareWebLinks === true}
+      enabled={enabled === true}
       disabled={!canManage || !environment?.serverConfig}
     />
   );
@@ -334,23 +332,20 @@ export function BundleList({ environmentId }: { environmentId: EnvironmentId }) 
                           {tx("Delete")}
                         </Button>
                       )}
-                      {!("damaged" in row) &&
-                        row.origin === "own" &&
-                        canManage &&
-                        environment?.serverConfig?.settings.shareWebLinks && (
-                          <div className="flex w-full flex-wrap gap-2">
-                            <LinkActions
-                              environmentId={environmentId}
-                              title={row.title}
-                              prepare={async () => ({ bundleId: row.id, rootHash: row.rootHash })}
-                              onCreated={grants.refresh}
-                              onStale={() => {
-                                query.refresh();
-                                grants.refresh();
-                              }}
-                            />
-                          </div>
-                        )}
+                      {!("damaged" in row) && row.origin === "own" && canManage && enabled && (
+                        <div className="flex w-full flex-wrap gap-2">
+                          <LinkActions
+                            environmentId={environmentId}
+                            title={row.title}
+                            prepare={async () => ({ bundleId: row.id, rootHash: row.rootHash })}
+                            onCreated={grants.refresh}
+                            onStale={() => {
+                              query.refresh();
+                              grants.refresh();
+                            }}
+                          />
+                        </div>
+                      )}
                       <div className="contents" id={groupId + row.id}>
                         {links
                           .filter((g) => grantState(g, now) === "active" || showPast)
