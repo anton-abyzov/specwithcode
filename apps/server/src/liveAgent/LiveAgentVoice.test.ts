@@ -32,8 +32,10 @@ import {
   initialHeard,
   LiveAgentVoice,
   layer as voiceLayer,
+  sayBudgetMs,
   settleHeard,
   VOICE_SETTLE_MS,
+  VOICE_TAIL_MS,
   voiceUsd,
 } from "./LiveAgentVoice.ts";
 
@@ -186,12 +188,30 @@ it("keeps one final per utterance and drops late punctuation and replays", () =>
   // The closing punctuation arrives after the reply began: no second utterance, no second final.
   state = hearDelta(state, ".", "e4", 2_100).state;
   expect(state.item).toBe(1);
-  // Words that come after the final with nothing heard since are its late tail, not a new turn.
+  // Words that come after the final with nothing heard since are its late tail, not a new turn:
+  // they come out as the corrected final of the same utterance.
   const tail = hearDelta(state, " now", "e6", 2_200, false);
-  expect(tail).toEqual({ state: expect.objectContaining({ item: 1, final: true }), chunk: null });
+  expect(tail).toEqual({
+    state: expect.objectContaining({ item: 1, final: true }),
+    chunk: { t: "transcript", item: 1, text: "Open main dot py now", final: true },
+  });
   state = tail.state;
   const next = hearDelta(state, "Stop", "e5", 3_000);
   expect(next.chunk).toEqual({ t: "transcript", item: 2, text: "Stop", final: false });
+});
+
+it("does not settle an utterance until the tail after the person's last voiced frame came", () => {
+  // The person stopped speaking at 0; GPT-Live's words lag behind with a gap of 950 ms.
+  let state = hearDelta(initialHeard, "Open main dot py in VS", "e1", 0).state;
+  expect(settleHeard(state, 950, 0).chunk).toBeNull();
+  state = hearDelta(state, " Code", "e2", 1_000).state;
+  expect(settleHeard(state, VOICE_TAIL_MS, 0).chunk).toBeNull();
+  expect(settleHeard(state, 1_000 + VOICE_SETTLE_MS, 0).chunk).toEqual({
+    t: "transcript",
+    item: 1,
+    text: "Open main dot py in VS Code",
+    final: true,
+  });
 });
 
 it.effect("opens no socket and falls back with the reason for every refusal before it", () =>
@@ -495,6 +515,85 @@ it.effect("Stop and a reader that goes away both close the socket and charge the
       yield* Fiber.interrupt(gone.fiber);
       expect(fake.sessions[1]!.closed()).toBe(true);
       expect(yield* spend.spent(GRANT)).toBeCloseTo(voiceUsd(30), 9);
+    }),
+  ),
+);
+
+it.effect("caps the reply window at about the time the released line takes to say", () =>
+  withVoice({}, ({ voice, fake }) =>
+    Effect.gen(function* () {
+      const { lines, send } = yield* read(voice);
+      const [session] = fake.sessions;
+      yield* session!.emit({ type: "session.input_transcript.delta", event_id: "i1", delta: "Hi" });
+      yield* TestClock.adjust(VOICE_SETTLE_MS);
+      yield* settle;
+      yield* send({ m: "say", item: 1, text: "Done." });
+      // The model talks on without a pause for a minute: only the line's share plays.
+      const voiced = Buffer.alloc(4_800, 1).toString("base64");
+      for (let i = 0; i < 600; i += 1) {
+        yield* TestClock.adjust("100 millis");
+        yield* session!.emit({ type: "session.output_audio.delta", delta: voiced });
+        yield* settle;
+      }
+      expect(lines.filter((line) => line.t === "audio")).toHaveLength(
+        Math.floor(sayBudgetMs("Done.") / 100),
+      );
+    }),
+  ),
+);
+
+it.effect("keeps the session open for a line released close to the idle limit", () =>
+  withVoice({}, ({ voice, fake }) =>
+    Effect.gen(function* () {
+      const { lines, send } = yield* read(voice);
+      const [session] = fake.sessions;
+      yield* send({ m: "audio", seq: 1, pcm: VOICED });
+      yield* session!.emit({ type: "session.input_transcript.delta", event_id: "i1", delta: "Hi" });
+      yield* TestClock.adjust(VOICE_TAIL_MS);
+      yield* settle;
+      // The planner works for most of a minute before its line comes.
+      yield* TestClock.adjust("56 seconds");
+      yield* send({ m: "say", item: 1, text: "Opened main.py." });
+      yield* TestClock.adjust("3 seconds");
+      expect(session!.closed()).toBe(false);
+      expect(lines.some((line) => line.t === "end")).toBe(false);
+    }),
+  ),
+);
+
+it.effect("answers a line it cannot speak as not found, so this Mac speaks it", () =>
+  withVoice({}, ({ voice, fake }) =>
+    Effect.gen(function* () {
+      const { id } = yield* read(voice);
+      const [session] = fake.sessions;
+      yield* session!.emit({ type: "session.input_transcript.delta", event_id: "i1", delta: "Hi" });
+      yield* TestClock.adjust(VOICE_SETTLE_MS);
+      yield* settle;
+      // A cough while the planner works starts a new utterance: the turn's line is stale.
+      yield* TestClock.adjust("200 millis");
+      yield* voice.send({ session: GRANT, voice: id, m: "audio", seq: 1, pcm: VOICED });
+      yield* session!.emit({ type: "session.input_transcript.delta", event_id: "i2", delta: "Hm" });
+      yield* settle;
+      expect(
+        yield* voice.send({ session: GRANT, voice: id, m: "say", item: 1, text: "Done." }),
+      ).toBe("not_found");
+      expect(session!.sent.some((event) => event.type === "session.commentary.append")).toBe(false);
+    }),
+  ),
+);
+
+it.effect("ends as revoked, not at the limit, when a mode change closed the meter first", () =>
+  withVoice({}, ({ voice, fake, spend, state }) =>
+    Effect.gen(function* () {
+      const { lines, fiber } = yield* read(voice);
+      // The mode change: the old grant ends and its meter closes before the next tick.
+      state.grantOk = false;
+      yield* spend.close(GRANT);
+      yield* fake.sessions[0]!.emit({ type: "session.usage.updated", usage: { seconds: 50 } });
+      yield* settle;
+      yield* Fiber.join(fiber);
+      expect(lines.at(-1)).toEqual({ t: "end", reason: "revoked" });
+      expect(lines.some((line) => line.t === "fallback")).toBe(false);
     }),
   ),
 );

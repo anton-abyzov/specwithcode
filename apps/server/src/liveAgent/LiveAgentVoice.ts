@@ -10,8 +10,10 @@
  * `session.commentary.append`): both models answered by themselves in the paid measurement, so
  * reply audio is forwarded only inside the window a released line opened, and only from a burst
  * that began after it (an answer of its own still running when the line arrives stays dropped).
- * Every other piece of the model's audio is dropped. What the model says inside the window is its
- * paraphrase of the line; the instructions, not this server, keep it faithful.
+ * The window is also capped at about the time the line takes to say (`sayBudgetMs`), so the model
+ * cannot talk on past it as Persi's voice. Every other piece of the model's audio is dropped. What
+ * the model says inside the window is its paraphrase of the line: this server bounds its length
+ * but does not check its words, so the instructions keep it faithful.
  *
  * Before any socket opens: the build switch and the team rule `openaiLive` (`liveVoiceChoice`),
  * the rules and consent that name "OpenAI GPT-Live" for both the replies and the audio, a key,
@@ -23,7 +25,8 @@
  * Every refusal or failure after the grant check is streamed as `fallback` then `end`: the desktop
  * serves that turn with the recognizer on this Mac and the system voice and shows the note. Input
  * is muted while reply audio plays (half duplex). The session closes after
- * `LIVE_AGENT_VOICE_IDLE_SECONDS` with no voiced frame. No key, audio or transcript text is logged.
+ * `LIVE_AGENT_VOICE_IDLE_SECONDS` with no voiced frame, released line or reply audio. No key,
+ * audio or transcript text is logged.
  */
 import {
   consentCovers,
@@ -64,6 +67,7 @@ import {
   fromBase64,
   initialUplink,
   levelDbfs,
+  pcmMillis,
   SQUELCH_QUIET_MS,
   stepUplinkAudio,
   toBase64,
@@ -83,6 +87,12 @@ import * as LiveAgentSpend from "./LiveAgentSpend.ts";
  * desktop's 2.5 s wait.
  */
 export const VOICE_SETTLE_MS = 900;
+/**
+ * GPT-Live's last input words came up to 1.6 s after the end of speech (`reports/measurement.md`):
+ * an utterance does not settle sooner than this after the person's last voiced frame, so a slow
+ * word at the end of the sentence still joins it before the turn takes its words.
+ */
+export const VOICE_TAIL_MS = 1_600;
 /** How often an open session re-checks its grant, the rules, idle time and its reservation. */
 const VOICE_TICK_MS = 1_000;
 /** Time reserved in the session cap at a time. */
@@ -93,6 +103,15 @@ const VOICE_MARGIN_SECONDS = 15;
 const VOICE_SAY_START_MS = 8_000;
 /** The reply window closes after this long with no reply audio. */
 const VOICE_SAY_GAP_MS = 1_500;
+/**
+ * The reply window's share of model audio for one released line: a fixed margin plus a slow
+ * speaking rate (80 ms a character, about 12 characters a second, slower than GPT-Live spoke in
+ * the measurement). Past it the model is no longer saying the line, so the rest is dropped.
+ */
+const VOICE_SAY_BASE_MS = 1_000;
+const VOICE_SAY_MS_PER_CHAR = 80;
+export const sayBudgetMs = (text: string) =>
+  VOICE_SAY_BASE_MS + VOICE_SAY_MS_PER_CHAR * text.length;
 const SEEN_LIMIT = 512;
 /** A reply chunk at or above this level is speech; GPT-Live's silence chunks sit far below. */
 const VOICE_REPLY_DBFS = -50;
@@ -182,15 +201,22 @@ export function hearDelta(
   if (delta === "") return { state, chunk: null };
   const fresh = state.item === 0 || state.final;
   if (fresh && WORDLESS.test(delta)) return { state, chunk: null };
-  if (state.final && !heardSince)
-    return {
-      state: {
-        ...state,
-        text: `${state.text}${delta}`.slice(0, LIVE_AGENT_MAX_TEXT * 2),
-        lastAt: at,
-      },
-      chunk: null,
+  if (state.final && !heardSince) {
+    const joined: HeardState = {
+      ...state,
+      text: `${state.text}${delta}`.slice(0, LIVE_AGENT_MAX_TEXT * 2),
+      lastAt: at,
     };
+    // The corrected final: a turn still waiting for this utterance takes the whole sentence.
+    const text = clean(joined.text);
+    return {
+      state: joined,
+      chunk:
+        WORDLESS.test(delta) || text === ""
+          ? null
+          : { t: "transcript", item: joined.item, text, final: true },
+    };
+  }
   const next: HeardState = fresh
     ? { ...state, item: state.item + 1, text: delta, lastAt: at, final: false }
     : { ...state, text: `${state.text}${delta}`.slice(0, LIVE_AGENT_MAX_TEXT * 2), lastAt: at };
@@ -201,12 +227,20 @@ export function hearDelta(
   };
 }
 
-/** The utterance settled when no new words came for `VOICE_SETTLE_MS`: its one final transcript. */
+/**
+ * When the current utterance may settle: `VOICE_SETTLE_MS` after its last words, and not before
+ * `VOICE_TAIL_MS` after the person's last voiced frame (`spokeAt`, null before any).
+ */
+export const settleDueAt = (state: HeardState, spokeAt: number | null): number =>
+  Math.max(state.lastAt + VOICE_SETTLE_MS, spokeAt === null ? 0 : spokeAt + VOICE_TAIL_MS);
+
+/** The utterance settled when no new words came for a while: its one final transcript. */
 export function settleHeard(
   state: HeardState,
   at: number,
+  spokeAt: number | null = null,
 ): { readonly state: HeardState; readonly chunk: TranscriptChunk | null } {
-  if (state.item === 0 || state.final || at - state.lastAt < VOICE_SETTLE_MS)
+  if (state.item === 0 || state.final || at < settleDueAt(state, spokeAt))
     return { state, chunk: null };
   const text = clean(state.text);
   return {
@@ -235,6 +269,10 @@ interface VoiceSession {
   muted: boolean;
   uplink: UplinkState;
   lastVoicedAt: number;
+  /** The person's last voiced frame; null before any. Only it holds an utterance from settling. */
+  spokeAt: number | null;
+  /** The last voiced frame, released line or forwarded reply audio: the idle close counts from it. */
+  activeAt: number;
   heard: HeardState;
   /** The latest delegation GPT-Live created in the current utterance; it starts nothing. */
   delegation: string | null;
@@ -243,7 +281,12 @@ interface VoiceSession {
    * Open from a released line until its reply stops. Audio outside it is dropped. `lastAudioAt`
    * is the reply's last spoken chunk, null before it started.
    */
-  speaking: { readonly since: number; lastAudioAt: number | null } | null;
+  speaking: {
+    readonly since: number;
+    lastAudioAt: number | null;
+    /** Model audio this window may still forward, from the lines it opened for. */
+    budgetMs: number;
+  } | null;
   /** When the model last sent a spoken (not silent) chunk, played or dropped; null before any. */
   modelAudioAt: number | null;
   reportedSeconds: number;
@@ -346,19 +389,34 @@ const make = Effect.gen(function* () {
           reservation,
           voiceUsd(VOICE_SLICE_SECONDS),
         );
-        if (grown === null) return yield* fail(s, "budget");
+        if (grown === null) {
+          // A mode change closes the old grant's meter before the tick ends its session: that is
+          // the grant ending, not the spending limit.
+          if (!(yield* models.check(s.grant)).ok) return yield* finish(s, { end: "revoked" });
+          return yield* fail(s, "budget");
+        }
         reservation = grown;
         s.reservation = grown;
         s.reservedSeconds += VOICE_SLICE_SECONDS;
       }
     });
 
-  const settle = (s: VoiceSession) =>
+  const settle = (s: VoiceSession): Effect.Effect<void> =>
     Effect.gen(function* () {
       if (s.finished) return;
-      const step = settleHeard(s.heard, yield* Clock.currentTimeMillis);
+      const at = yield* Clock.currentTimeMillis;
+      const step = settleHeard(s.heard, at, s.spokeAt);
       s.heard = step.state;
-      if (step.chunk !== null) s.emit(step.chunk);
+      if (step.chunk !== null) return s.emit(step.chunk);
+      // The person spoke until recently: look again once the tail had time to come.
+      if (s.heard.item !== 0 && !s.heard.final) {
+        const due = settleDueAt(s.heard, s.spokeAt);
+        if (due > at)
+          yield* Effect.forkIn(
+            Effect.sleep(due - at).pipe(Effect.andThen(Effect.suspend(() => settle(s)))),
+            s.scope,
+          );
+      }
     });
 
   const onEvent = (s: VoiceSession, event: GptLiveServerEvent) =>
@@ -380,8 +438,9 @@ const make = Effect.gen(function* () {
           }
           if (step.chunk === null) return;
           s.emit(step.chunk);
+          if (step.chunk.final) return;
           yield* Effect.forkIn(
-            Effect.sleep(VOICE_SETTLE_MS).pipe(Effect.andThen(settle(s))),
+            Effect.sleep(VOICE_SETTLE_MS).pipe(Effect.andThen(Effect.suspend(() => settle(s)))),
             s.scope,
           );
           return;
@@ -412,7 +471,15 @@ const make = Effect.gen(function* () {
             // The pause after the reply: the helper's queue drains and it unmutes.
             return;
           }
+          // Longer than the line takes to say: what follows is the model talking on by itself.
+          const ms = pcmMillis(fromBase64(event.delta).length);
+          if (ms > window.budgetMs) {
+            s.speaking = null;
+            return;
+          }
+          window.budgetMs -= ms;
           if (voiced) window.lastAudioAt = at;
+          s.activeAt = Math.max(s.activeAt, at);
           for (const piece of downlinkPieces(event.delta)) {
             s.audioSeq += 1;
             s.emit({ t: "audio", seq: s.audioSeq, pcm: toBase64(piece) });
@@ -462,7 +529,7 @@ const make = Effect.gen(function* () {
       if ("fallback" in choice) return yield* fail(s, choice.fallback);
       if (choice.model !== s.model) return yield* finish(s, { end: "revoked" });
       const at = yield* Clock.currentTimeMillis;
-      if (at - s.lastVoicedAt >= LIVE_AGENT_VOICE_IDLE_SECONDS * 1000)
+      if (at - s.activeAt >= LIVE_AGENT_VOICE_IDLE_SECONDS * 1000)
         return yield* finish(s, { end: "idle" });
       yield* keepReserved(s, at);
     });
@@ -533,6 +600,8 @@ const make = Effect.gen(function* () {
         muted: false,
         uplink: initialUplink,
         lastVoicedAt: openedAt,
+        spokeAt: null,
+        activeAt: openedAt,
         heard: initialHeard,
         delegation: null,
         audioSeq: 0,
@@ -594,7 +663,9 @@ const make = Effect.gen(function* () {
     Effect.gen(function* () {
       const s = sessions.get(request.voice);
       if (s === undefined || s.grant !== request.session) return "not_found" as const;
-      if (s.finished || s.connection === null) return "ok" as const;
+      // A line that cannot be spoken here is answered as such, so the Mac voice speaks it.
+      if (s.finished || s.connection === null)
+        return request.m === "say" ? ("not_found" as const) : ("ok" as const);
       const at = yield* Clock.currentTimeMillis;
       switch (request.m) {
         case "audio": {
@@ -603,7 +674,11 @@ const make = Effect.gen(function* () {
           const step = stepUplinkAudio(s.uplink, request.seq, fromBase64(request.pcm));
           s.uplink = step.state;
           if (step.duplicate) return "ok" as const;
-          if (step.state.quietMs === 0) s.lastVoicedAt = at;
+          if (step.state.quietMs === 0) {
+            s.lastVoicedAt = at;
+            s.spokeAt = at;
+            s.activeAt = Math.max(s.activeAt, at);
+          }
           for (const frame of step.forward)
             yield* push(s, { type: "session.input_audio.append", audio: toBase64(frame) });
           return "ok" as const;
@@ -618,15 +693,17 @@ const make = Effect.gen(function* () {
           s.muted = false;
           // The person could not be heard while the reply played: the idle time starts again.
           s.lastVoicedAt = Math.max(s.lastVoicedAt, at);
+          s.activeAt = Math.max(s.activeAt, at);
           yield* push(s, { type: "session.input_audio.unmute", event_id: eventId(s, "unmute") });
           return "ok" as const;
         case "say": {
           // Only the settled utterance the line answers: a later one superseded it.
+          // The answer is `not_found`, so the desktop speaks the line with the voice on this Mac.
           if (request.item !== s.heard.item || !s.heard.final) {
             yield* Effect.logInfo("live-agent voice line dropped").pipe(
               Effect.annotateLogs({ stage: "voice", why: "stale" }),
             );
-            return "ok" as const;
+            return "not_found" as const;
           }
           yield* push(s, {
             type: "session.commentary.append",
@@ -634,6 +711,9 @@ const make = Effect.gen(function* () {
             delegation_id: s.delegation,
             content: request.text,
           });
+          if (s.finished) return "not_found" as const;
+          // The reply has time to start and play: the idle close waits for it.
+          s.activeAt = Math.max(s.activeAt, at);
           // A second line of the same turn while the reply to the first still plays keeps that
           // window open: the reply runs on into the next line with no quiet the burst rule needs.
           const window = s.speaking;
@@ -642,7 +722,8 @@ const make = Effect.gen(function* () {
             window.lastAudioAt === null ||
             at - window.lastAudioAt > VOICE_SAY_GAP_MS
           )
-            s.speaking = { since: at, lastAudioAt: null };
+            s.speaking = { since: at, lastAudioAt: null, budgetMs: sayBudgetMs(request.text) };
+          else window.budgetMs += sayBudgetMs(request.text);
           return "ok" as const;
         }
         case "close":
