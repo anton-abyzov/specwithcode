@@ -11,7 +11,7 @@ import {
   LIVE_AGENT_MAX_COMMAND_LINE,
   LIVE_AGENT_MAX_RECORD_BYTES,
 } from "@specweave-studio/shared/liveAgent/limits";
-import { notDoneText, refusalCode } from "@specweave-studio/shared/liveAgent/progress";
+import { deniedText, notDoneText, refusalCode } from "@specweave-studio/shared/liveAgent/progress";
 import {
   LIVE_AGENT_CONSENT_VERSION,
   LIVE_AGENT_PROTOCOL_VERSION,
@@ -95,6 +95,7 @@ type HelperRequestBody = import("./LiveAgentPipe.ts").HelperRequestBody;
 type LoopGrants = import("./liveAgentLoop.ts").LoopGrants;
 type LoopServer = import("./liveAgentLoop.ts").LoopServer;
 type TimingRow = import("./liveAgentLoop.ts").TimingRow;
+type LoopDeps = import("./liveAgentLoop.ts").LoopDeps;
 type TurnResult = import("./LiveAgentServer.ts").TurnResult;
 
 const flush = () => new Promise<void>((resolve) => setImmediate(resolve));
@@ -479,6 +480,7 @@ function loopRig(
     capabilities?: readonly LiveAgentCapability[];
     /** Wall-clock ms from the rig's clock; real time when left out. */
     wallClock?: (now: number) => number;
+    files?: LoopDeps["files"];
   } = {},
 ) {
   const clock = { now: 1_000 };
@@ -529,6 +531,7 @@ function loopRig(
       server,
       ...(options.installedApp ? { installedApp: options.installedApp } : {}),
       ...(options.capabilities ? { capabilities: options.capabilities } : {}),
+      ...(options.files ? { files: options.files } : {}),
       grants: options.grants?.(clock) ?? { grant, check: async () => true },
       speak: false,
       confirmSeconds: 8,
@@ -7244,7 +7247,9 @@ describe("opening by name and the progress rule (t80)", () => {
               ? command.name
               : command.verb === "openFolder"
                 ? (command.app ?? "com.apple.finder")
-                : null;
+                : command.verb === "openFile"
+                  ? command.app
+                  : null;
           if (bundleId) {
             const entry = INDEX.find((app) => app.bundleId === bundleId);
             opened = { pid: 99, bundleId, name: entry?.names[0] ?? bundleId };
@@ -8401,6 +8406,545 @@ describe("opening by name and the progress rule (t80)", () => {
     expect(r.acts()).toEqual([{ verb: "open", name: "com.microsoft.VSCode" }]);
     expect(r.says()).toEqual(["I opened the app, but the rest isn't done. Tell me the next step."]);
     expect(r.rows[0]).toMatchObject({ outcome: "asked" });
+  });
+
+  describe("a file of the project in front", () => {
+    const B = "/Users/someone/code/billing";
+    /** VS Code in front, already running: the act's `opened` (pid 99) is this same app. */
+    const editor = (title: string) => {
+      let t = 30;
+      return () =>
+        frameBody({
+          t: (t += 10),
+          app: { name: "Code", bundleId: "com.microsoft.VSCode", pid: 99 },
+          window: { id: 3, title },
+        });
+    };
+    /** A fake disk: only these paths exist, all plain files. Nothing real is read. */
+    const files = (paths: readonly string[]) => ({
+      home: "/Users/someone",
+      reader: {
+        kind: async (path: string) => (paths.includes(path) ? ("file" as const) : null),
+        read: async () => null,
+      },
+    });
+    const fileRig = (paths: readonly string[], options: Parameters<typeof openRig>[0] = {}) =>
+      openRig({
+        capabilities: [...ALL, "files"],
+        files: files(paths),
+        answers: { observe: editor("main.py — Billing") },
+        ...options,
+      });
+    /** Nothing ran, typed, pressed or visited, and no model heard the request. */
+    const onlyOpened = (r: ReturnType<typeof openRig>) => {
+      expect(r.acts().every((command) => command.verb === "openFile")).toBe(true);
+      expect(r.server.turn).not.toHaveBeenCalled();
+      expect(r.server.decide).not.toHaveBeenCalled();
+    };
+
+    it("opens the named file in the editor in front, never the site of that name", async () => {
+      const r = fileRig([`${B}/main.py`]);
+      r.typed("open main.py");
+      await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+      expect(r.acts()).toEqual([
+        { verb: "openFile", path: `${B}/main.py`, app: "com.microsoft.VSCode" },
+      ]);
+      onlyOpened(r);
+      expect(r.rows[0]).toMatchObject({ outcome: "done", resolved: { kind: "file" } });
+    });
+
+    it("settles a spoken file request on this Mac after partial words", async () => {
+      const r = fileRig([`${B}/main.py`]);
+      const words = { utterance: 1, text: "open main.py" };
+      r.loop.handle({ event: "partial", ...words, revision: 1 });
+      r.advance(400);
+      await flush();
+      r.loop.handle({ event: "final", ...words, revision: 2 });
+      await vi.waitFor(() => {
+        r.advance(100);
+        expect(r.rows).toHaveLength(1);
+      });
+      expect(r.acts()).toEqual([
+        { verb: "openFile", path: `${B}/main.py`, app: "com.microsoft.VSCode" },
+      ]);
+      onlyOpened(r);
+      expect(r.rows[0]).toMatchObject({ source: "voice", outcome: "done" });
+    });
+
+    it("asks about a tie and opens the answer; says plainly what it cannot find", async () => {
+      const r = fileRig([`${B}/main.py`, `${B}/app.py`]);
+      r.typed("open the main file");
+      await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+      expect(r.says()).toEqual(["I found main.py and app.py. Which one?"]);
+      expect(r.acts()).toEqual([]);
+      r.typed("the second one");
+      await vi.waitFor(() => expect(r.rows).toHaveLength(2));
+      expect(r.acts()).toEqual([
+        { verb: "openFile", path: `${B}/app.py`, app: "com.microsoft.VSCode" },
+      ]);
+      onlyOpened(r);
+
+      const missing = fileRig([`${B}/app.py`]);
+      missing.typed("open index.ts");
+      await vi.waitFor(() => expect(missing.rows).toHaveLength(1));
+      expect(missing.says()).toEqual(["I didn't find index.ts in Billing."]);
+      expect(missing.acts()).toEqual([]);
+      onlyOpened(missing);
+    });
+
+    it("opens nothing with two projects, no project, or a helper that cannot", async () => {
+      for (const [options, said] of [
+        [
+          { answers: { observe: editor("Billing — Website") } },
+          "I can't tell if this window is Billing or Website, so I didn't open anything.",
+        ],
+        [{ answers: { observe: editor("Welcome") } }, "I can't tell which project is in front."],
+        [{ answers: { observe: () => frameBody() } }, "I can't tell which project is in front."],
+        [{ capabilities: ALL }, "This Mac can't open files by name yet."],
+      ] as const) {
+        const r = fileRig([`${B}/main.py`], options);
+        r.typed("open main.py");
+        await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+        expect(r.says()).toEqual([said]);
+        expect(r.acts()).toEqual([]);
+        onlyOpened(r);
+      }
+    });
+
+    it("never visits a file name with an editor in front, even when the file is elsewhere", async () => {
+      const r = fileRig([]);
+      r.typed("open server.py");
+      await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+      expect(r.says()).toEqual(["I didn't find server.py in Billing."]);
+      expect(r.acts()).toEqual([]);
+      onlyOpened(r);
+    });
+
+    it("looks past Persi only, and asks for the document only with the files capability", async () => {
+      const firstLook = async (text: string, capabilities?: readonly LiveAgentCapability[]) => {
+        const r = fileRig([`${B}/main.py`], capabilities ? { capabilities } : {});
+        r.typed(text);
+        await vi.waitFor(() => expect(r.sent.some((body) => body.op === "observe")).toBe(true));
+        return r.sent.find((body) => body.op === "observe");
+      };
+      // "Show me docs.rs" may be a page the planner finds: it never looked past a protected app.
+      expect(await firstLook("show me docs.rs")).toMatchObject({ yield: "persi", document: true });
+      expect(await firstLook("open main.py")).toMatchObject({ yield: "persi", document: true });
+      expect(await firstLook("open docs.rs")).toMatchObject({ yield: "persi", document: true });
+      // An older helper never gets a key it would refuse; no other look asks for the document.
+      expect(await firstLook("open main.py", ALL)).not.toHaveProperty("document");
+      expect(await firstLook("scroll down")).not.toHaveProperty("document");
+    });
+
+    /** The usual index and Vivaldi, a browser the site grammar does not visit by itself. */
+    const withVivaldi = () => ({
+      generation: 1,
+      apps: [...INDEX, { bundleId: "com.vivaldi.Vivaldi", names: ["Vivaldi"], running: true }],
+    });
+    /** 1Password in front and VS Code behind it: "persi" is refused, "any" brings VS Code forward. */
+    const behindProtected = (
+      paths: readonly string[],
+      locked: () => boolean = () => true,
+      capabilities?: readonly LiveAgentCapability[],
+    ) => {
+      const front = editor("main.py — Billing");
+      return fileRig(paths, {
+        ...(capabilities ? { capabilities } : {}),
+        answers: {
+          apps: withVivaldi,
+          observe: (body) =>
+            !locked()
+              ? front()
+              : body.op === "observe" && body.yield === "any"
+                ? { ...front(), yieldedFrom: "1Password" }
+                : body.op === "observe" && body.yield === undefined
+                  ? front()
+                  : { withheld: "denied_app" },
+        },
+      });
+    };
+
+    it("never pulls a hidden editor from behind a protected app for a file", async () => {
+      for (const text of [
+        "open main.py",
+        "open the main file",
+        "open app.py in Cursor",
+        "open utils.py in Cursor",
+      ]) {
+        const r = behindProtected([`${B}/main.py`, `${B}/app.py`, `${B}/utils.py`]);
+        r.typed(text);
+        await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+        expect(r.says(), text).toEqual([WITHHELD_TEXT.denied_app]);
+        expect(r.acts(), text).toEqual([]);
+        expect(r.rows[0], text).toMatchObject({ outcome: "refused", withheld: "denied_app" });
+        expect(
+          r.sent.some((body) => body.op === "observe" && body.yield === "any"),
+          text,
+        ).toBe(false);
+        onlyOpened(r);
+      }
+    });
+
+    it("never answers a tie in an editor brought from behind a protected app", async () => {
+      let locked = false;
+      const r = behindProtected([`${B}/main.py`, `${B}/app.py`], () => locked);
+      r.typed("open the main file");
+      await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+      expect(r.says()).toEqual(["I found main.py and app.py. Which one?"]);
+      locked = true;
+      r.typed("the second one");
+      await vi.waitFor(() => expect(r.rows).toHaveLength(2));
+      expect(r.says().at(-1)).toBe(WITHHELD_TEXT.denied_app);
+      expect(r.acts()).toEqual([]);
+      expect(r.rows[1]).toMatchObject({ outcome: "refused" });
+      onlyOpened(r);
+    });
+
+    it("opens a site, never a file, when a site-like name looks past a protected app", async () => {
+      const r = behindProtected([`${B}/docs.rs`]);
+      r.typed("open docs.rs");
+      await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+      expect(r.acts()).toEqual([{ verb: "visit", url: "https://docs.rs/", app: null }]);
+      expect(r.server.turn).not.toHaveBeenCalled();
+    });
+
+    it("never plans or opens in a window brought from behind a protected app (invariant table)", async () => {
+      // Every request the file grammar or its look touches, with 1Password in front and VS Code
+      // behind it. Only words that settle on this Mac as a site visit look past 1Password; all
+      // else is refused as the look there is, before any planner turn or open.
+      const table: readonly (readonly [text: string, visit: string | null])[] = [
+        ["open main.py", null],
+        ["open main dot py", null],
+        ["open the main file", null],
+        ["open the entry file of this project", null],
+        ["show me main.py", null],
+        ["jump to main.py", null],
+        ["open app.py in Cursor", null],
+        ["open utils.py in Cursor", null],
+        ["open main.py in my code editor", null],
+        ["open the main file in my code editor", null],
+        // A generic editor, and two editors installed: still an editor, never a site.
+        ["open utils.py in the editor", null],
+        ["open utils.py in the code editor", null],
+        ["open utils.py in my code editor", null],
+        ["open utils dot py in the editor", null],
+        ["open utils.py in Code", null],
+        // A browser the site grammar does not visit by itself is the planner's: refused here.
+        ["open docs.rs in Vivaldi", null],
+        ["open docs.rs in the browser", null],
+        ["show me docs.rs", null],
+        ["open docs.rs in my browser", null],
+        // Any other app the words name, known or not.
+        ["open utils.py in Slack", null],
+        ["open docs.rs in Terminal", null],
+        ["open docs.rs in Finder", null],
+        ["open docs.rs in Foobar", null],
+        // A second step is the planner's, which never looks past a protected app.
+        ["open main.py in Cursor and run it", null],
+        ["open the main file in Cursor and save", null],
+        ["open docs.rs in Chrome and search", null],
+        // Settled on this Mac as a site visit: the one look past 1Password a site always had.
+        ["open docs.rs", "https://docs.rs/"],
+        ["open docs.rs in Chrome", "https://docs.rs/"],
+      ];
+      for (const [text, visit] of table) {
+        const r = behindProtected([`${B}/main.py`, `${B}/utils.py`, `${B}/docs.rs`]);
+        r.typed(text);
+        await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+        const pulled = r.sent.some((body) => body.op === "observe" && body.yield === "any");
+        // The invariant: a look that brought an app forward is never followed by a planner turn
+        // or by anything opened but a site or an app.
+        if (pulled) {
+          expect(r.server.turn, text).not.toHaveBeenCalled();
+          expect(
+            r.acts().every((command) => command.verb === "visit" || command.verb === "open"),
+            text,
+          ).toBe(true);
+        }
+        expect(
+          r.acts().some((command) => command.verb === "openFile" || command.verb === "openFolder"),
+          text,
+        ).toBe(false);
+        if (visit) {
+          expect(r.acts(), text).toMatchObject([{ verb: "visit", url: visit }]);
+          expect(r.server.turn, text).not.toHaveBeenCalled();
+        } else {
+          expect(pulled, text).toBe(false);
+          expect(r.says(), text).toEqual([WITHHELD_TEXT.denied_app]);
+          expect(r.acts(), text).toEqual([]);
+          expect(r.server.turn, text).not.toHaveBeenCalled();
+          expect(r.rows[0], text).toMatchObject({ outcome: "refused", withheld: "denied_app" });
+        }
+      }
+    });
+
+    it("refuses launch words that are no site visit behind a protected app, with one look", async () => {
+      // The launch grammar takes these; the site grammar does not. With 1Password in front each
+      // is refused at the first look, with or without the helper's app index.
+      const phrases = [
+        "open up utils.py",
+        "open the utils.py",
+        "open my utils.py",
+        "open our utils.py",
+        "open up docs.rs",
+        "open the docs.rs",
+        "open my docs.rs",
+        "open foo-.py",
+        "switch to utils.py",
+        "switch to docs.rs",
+        "bring up foo-.py",
+        "bring up the docs.rs",
+      ];
+      for (const capabilities of [
+        [...ALL, "files", "openContext"],
+        [...ALL, "files"],
+      ] as const) {
+        for (const text of phrases) {
+          const label = `${text} (${capabilities.includes("openContext") ? "with" : "without"} openContext)`;
+          const r = behindProtected(
+            [`${B}/utils.py`, `${B}/docs.rs`, `${B}/foo-.py`],
+            () => true,
+            capabilities,
+          );
+          r.typed(text);
+          await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+          expect(r.says(), label).toEqual([WITHHELD_TEXT.denied_app]);
+          expect(r.rows[0], label).toMatchObject({ outcome: "refused", withheld: "denied_app" });
+          const looks = r.sent.filter((body) => body.op === "observe");
+          expect(
+            looks.some((body) => body.yield === "any"),
+            label,
+          ).toBe(false);
+          expect(looks, label).toHaveLength(1);
+          expect(r.server.turn, label).not.toHaveBeenCalled();
+          expect(r.acts(), label).toEqual([]);
+        }
+      }
+    });
+
+    it("visits a site in a new tab with an editor in front, never an app called a new tab", async () => {
+      for (const text of [
+        "open docs.rs in a new tab",
+        "open docs.rs in a tab",
+        "open docs.rs in a new Chrome tab",
+      ]) {
+        const r = fileRig([`${B}/docs.rs`]);
+        r.typed(text);
+        await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+        expect(r.acts(), text).toMatchObject([{ verb: "visit", url: "https://docs.rs/" }]);
+        expect(
+          r.says().some((line) => /couldn't find an app/i.test(line)),
+          text,
+        ).toBe(false);
+        expect(r.server.turn, text).not.toHaveBeenCalled();
+      }
+    });
+
+    it("opens a file in an editor with a five-word name on this Mac", async () => {
+      const r = fileRig([`${B}/main.py`]);
+      r.typed("open main.py in Visual Studio Code - Insiders");
+      // Settled on this Mac: the file opens in Insiders, the editor the words name.
+      await vi.waitFor(() => expect(r.acts()).toHaveLength(1));
+      expect(r.server.turn).not.toHaveBeenCalled();
+      expect(r.acts()).toEqual([
+        { verb: "openFile", path: `${B}/main.py`, app: "com.microsoft.VSCodeInsiders" },
+      ]);
+    });
+
+    it("refuses a spoken file request behind a protected app as a typed one", async () => {
+      for (const text of ["open utils.py in the editor", "open docs.rs in Vivaldi"]) {
+        const r = behindProtected([`${B}/utils.py`, `${B}/docs.rs`]);
+        r.loop.handle({ event: "final", utterance: 1, revision: 1, text });
+        await vi.waitFor(() => {
+          r.advance(100);
+          expect(r.rows).toHaveLength(1);
+        });
+        expect(
+          r.sent.some((body) => body.op === "observe" && body.yield === "any"),
+          text,
+        ).toBe(false);
+        expect(r.says(), text).toEqual([WITHHELD_TEXT.denied_app]);
+        expect(r.acts(), text).toEqual([]);
+        expect(r.server.turn, text).not.toHaveBeenCalled();
+      }
+    });
+
+    it("takes the editor or a code editor of two as an editor, never a site", async () => {
+      const safari = () =>
+        frameBody({ app: { name: "Safari", bundleId: "com.apple.Safari", pid: 7 } });
+      for (const text of ["open utils.py in the editor", "open utils.py in my code editor"]) {
+        const r = fileRig([`${B}/utils.py`], { answers: { observe: safari } });
+        r.typed(text);
+        await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+        expect(r.says(), text).toEqual(["I can't tell which project is in front."]);
+        onlyOpened(r);
+        expect(r.acts(), text).toEqual([]);
+      }
+      for (const text of ["open utils.py in the editor", "open main.py in my code editor"]) {
+        const r = fileRig([`${B}/utils.py`, `${B}/main.py`]);
+        r.typed(text);
+        await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+        expect(r.acts(), text).toEqual([
+          {
+            verb: "openFile",
+            path: `${B}/${text.includes("utils") ? "utils" : "main"}.py`,
+            app: "com.microsoft.VSCode",
+          },
+        ]);
+        onlyOpened(r);
+      }
+    });
+
+    it("leaves a second step after the app to the planner, as before files", async () => {
+      for (const text of [
+        "open main.py in Cursor and run it",
+        "open the main file in Cursor and save",
+        "open docs.rs in Chrome and search",
+      ]) {
+        const r = fileRig([`${B}/main.py`, `${B}/docs.rs`]);
+        r.typed(text);
+        await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+        expect(
+          r.acts().some((command) => command.verb === "openFile"),
+          text,
+        ).toBe(false);
+        expect(
+          r.says().some((line) => /couldn't find an app|which project/i.test(line)),
+          text,
+        ).toBe(false);
+        expect(r.server.turn, text).toHaveBeenCalled();
+      }
+    });
+
+    it("passes a site that names a browser on, never to the editor in front", async () => {
+      for (const [text, visit] of [
+        ["open docs.rs in Chrome", true],
+        ["open docs.rs in Vivaldi", false],
+        ["open docs.rs in the browser", false],
+      ] as const) {
+        const r = fileRig([`${B}/docs.rs`], {
+          answers: {
+            apps: () => ({
+              generation: 1,
+              apps: [
+                ...INDEX,
+                { bundleId: "com.vivaldi.Vivaldi", names: ["Vivaldi"], running: true },
+              ],
+            }),
+            observe: editor("main.py — Billing"),
+          },
+        });
+        r.typed(text);
+        await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+        expect(
+          r.acts().some((command) => command.verb === "openFile"),
+          text,
+        ).toBe(false);
+        // Chrome is in the site grammar; a browser it does not list is the planner's.
+        if (visit)
+          expect(r.acts(), text).toEqual([
+            { verb: "visit", url: "https://docs.rs/", app: "Google Chrome" },
+          ]);
+        else expect(r.server.turn, text).toHaveBeenCalled();
+      }
+    });
+
+    it("still looks past Persi's own window for a file", async () => {
+      const front = editor("main.py — Billing");
+      const r = fileRig([`${B}/main.py`], {
+        answers: {
+          observe: (body) =>
+            body.op === "observe" && body.yield !== undefined
+              ? { ...front(), yieldedFrom: "Persi" }
+              : front(),
+        },
+      });
+      r.typed("open main.py");
+      await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+      expect(r.acts()).toEqual([
+        { verb: "openFile", path: `${B}/main.py`, app: "com.microsoft.VSCode" },
+      ]);
+      onlyOpened(r);
+    });
+
+    it("settles spoken file requests on this Mac after pauses in growing words", async () => {
+      for (const [text, app] of [
+        ["open the entry file of this project", "com.microsoft.VSCode"],
+        ["open the main file in Cursor", "com.todesktop.230313mzl4w4u92"],
+        ["show me main.py", "com.microsoft.VSCode"],
+        ["jump to main.py", "com.microsoft.VSCode"],
+      ] as const) {
+        // After the act, the editor it opened in is in front.
+        let t = 30;
+        let rig: ReturnType<typeof fileRig> | null = null;
+        const r = (rig = fileRig([`${B}/main.py`], {
+          answers: {
+            observe: () =>
+              frameBody({
+                t: (t += 10),
+                app: rig?.sent.some((body) => body.op === "act")
+                  ? {
+                      name: app === "com.microsoft.VSCode" ? "Code" : "Cursor",
+                      bundleId: app,
+                      pid: 99,
+                    }
+                  : { name: "Code", bundleId: "com.microsoft.VSCode", pid: 99 },
+                window: { id: 3, title: "main.py — Billing" },
+              }),
+          },
+        }));
+        const words = text.split(" ");
+        for (let n = 1; n <= words.length; n++) {
+          r.loop.handle({
+            event: "partial",
+            utterance: 1,
+            text: words.slice(0, n).join(" "),
+            revision: n,
+          });
+          r.advance(400);
+          await flush();
+        }
+        r.loop.handle({ event: "final", utterance: 1, text, revision: words.length + 1 });
+        await vi.waitFor(() => {
+          r.advance(100);
+          expect(r.rows).toHaveLength(1);
+        });
+        expect(r.acts(), text).toEqual([{ verb: "openFile", path: `${B}/main.py`, app }]);
+        onlyOpened(r);
+        expect(r.rows[0], text).toMatchObject({ source: "voice", outcome: "done" });
+      }
+    });
+
+    it("says why the helper refused a file and ends refused", async () => {
+      for (const reason of [
+        "file_not_found",
+        "not_file",
+        "no_editor",
+        "terminal",
+        "denied_app",
+      ] as const) {
+        const r = fileRig([`${B}/main.py`], {
+          answers: {
+            observe: editor("main.py — Billing"),
+            act: () => ({ outcome: "refused", t: 20, reason }),
+          },
+        });
+        r.typed("open main.py");
+        await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+        expect(r.says(), reason).toEqual([
+          reason === "denied_app" ? deniedText() : notDoneText(reason),
+        ]);
+        expect(r.rows[0], reason).toMatchObject({ outcome: "refused" });
+        onlyOpened(r);
+      }
+    });
+
+    it("keeps a site that ends like a file a site when no editor is in front", async () => {
+      const r = fileRig([], { answers: { observe: () => frameBody() } });
+      r.typed("open docs.rs");
+      await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+      expect(r.acts()).toEqual([{ verb: "visit", url: "https://docs.rs/", app: null }]);
+    });
   });
 
   it("keeps today's exact-name lookup for a helper without the index", async () => {

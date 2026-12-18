@@ -445,6 +445,16 @@ export const ShareBundleList = Schema.Struct({
 });
 export type ShareBundleList = typeof ShareBundleList.Type;
 
+export const ShareBundleOpenInput = Schema.Struct({
+  id: ShareBundleId,
+  runScripts: Schema.optional(Schema.Boolean),
+});
+export const ShareBundleView = Schema.Struct({
+  relativeUrl: Schema.String,
+  scripts: Schema.Boolean,
+  expiresAt: Schema.Number,
+});
+
 export const ShareBundleIdInput = Schema.Struct({ id: ShareBundleId });
 export type ShareBundleIdInput = typeof ShareBundleIdInput.Type;
 

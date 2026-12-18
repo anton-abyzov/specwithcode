@@ -52,7 +52,7 @@ enum AgentWire {
   static let capabilities = ["capture", "elements", "ink", "input", "speech", "voice", "takeover", "companion",
                              "handoff", "apps", "folders", "openContext", "focusFrame", "facts", "waitTarget",
                              "micWatch", "quiet", "recordable", "listen", "textWindow", "cloudSpeech",
-                             "localSpeech", "labels", "chords"]
+                             "localSpeech", "labels", "chords", "files"]
   static let withheld = ["secure_input", "locked", "persi_front", "denied_app", "no_permission", "no_display",
                          "no_frame", "stopped"]
   static let actOutcomes = ["done", "refused", "stale_target", "unknown_effect", "stopped"]
@@ -594,6 +594,10 @@ enum AgentCommand: Equatable {
   /// A plain folder (`AgentFolderPath.allowed`) in the app with this bundle id, or Finder when nil.
   /// Only the desktop writes the path; this helper checks the disk again before opening it.
   case openFolder(path: String, app: String?)
+  /// One source file (`AgentFilePath.allowed`) in the code editor with this bundle id, or in the
+  /// file's default app when nil and that app is a code editor. Only the desktop writes the path;
+  /// this helper checks the disk and the app again and never runs the file.
+  case openFile(path: String, app: String?)
   /// A public https page (`AgentVisit.isURL`) in the default browser, or in the named app.
   case visit(url: String, app: String?)
   case arrange(AgentLayout, [String])
@@ -617,6 +621,7 @@ enum AgentCommand: Equatable {
     case .wait: return "wait"
     case .open: return "open"
     case .openFolder: return "openFolder"
+    case .openFile: return "openFile"
     case .visit: return "visit"
     case .arrange: return "arrange"
     case .window: return "window"
@@ -667,6 +672,7 @@ enum AgentCommand: Equatable {
     case .wait(let ms): return ["verb": verb, "ms": ms]
     case .open(let name): return ["verb": verb, "name": name]
     case .openFolder(let path, let app): return ["verb": verb, "path": path, "app": app ?? NSNull()]
+    case .openFile(let path, let app): return ["verb": verb, "path": path, "app": app ?? NSNull()]
     case .visit(let url, let app): return ["verb": verb, "url": url, "app": app ?? NSNull()]
     case .arrange(let layout, let apps): return ["verb": verb, "layout": layout.rawValue, "apps": apps]
     case .window(let action): return ["verb": verb, "action": action.rawValue]
@@ -759,6 +765,12 @@ enum AgentCommand: Equatable {
       if c["app"] is NSNull { return .openFolder(path: path, app: nil) }
       guard let app = J.label(c["app"], 255), AgentAppIndex.validBundleID(app) else { return nil }
       return .openFolder(path: path, app: app)
+    case "openFile":
+      guard J.keys(c, ["verb", "path", "app"]), let path = c["path"] as? String, AgentFilePath.allowed(path)
+      else { return nil }
+      if c["app"] is NSNull { return .openFile(path: path, app: nil) }
+      guard let app = J.label(c["app"], 255), AgentAppIndex.validBundleID(app) else { return nil }
+      return .openFile(path: path, app: app)
     case "visit":
       guard J.keys(c, ["verb", "url", "app"]), let url = c["url"] as? String, AgentVisit.isURL(url) else { return nil }
       if c["app"] is NSNull { return .visit(url: url, app: nil) }
@@ -1101,7 +1113,9 @@ struct AgentRequest {
     case permissions(action: String, name: AgentPermission?, sample: Data? = nil, inline: String? = nil)
     case start(mode: AgentMode, speak: Bool, recipients: [String])
     /// `yield`: when Persi (or with `any` a protected app) is in front, bring the app used last forward.
-    case observe(elements: AgentLookDetail, yield: AgentYield? = nil)
+    /// `document`: capability `files`, the desktop asks for a code editor's document. A desktop
+    /// that never asks never receives one.
+    case observe(elements: AgentLookDetail, yield: AgentYield? = nil, document: Bool = false)
     /// `focusObs`: a newer look (often a focus recheck) whose focus keys and text must go to.
     case act(obs: String, command: AgentCommand, dryRun: Bool, actId: String?, focusObs: String? = nil)
     /// `obs` with `region` (frame pixels of that look) or `element`: the acted place (fix 1).
@@ -1180,9 +1194,10 @@ struct AgentRequest {
       result["mode"] = mode.rawValue
       result["speak"] = speak
       result["recipients"] = recipients
-    case .observe(let elements, let scope):
+    case .observe(let elements, let scope, let document):
       result["elements"] = elements.json
       if let scope { result["yield"] = scope.rawValue }
+      if document { result["document"] = true }
     case .act(let obs, let command, let dryRun, let actId, let focusObs):
       result["obs"] = obs
       result["command"] = command.json
@@ -1322,9 +1337,11 @@ struct AgentRequest {
       else { return nil }
       return make(.start(mode: mode, speak: speak, recipients: recipients))
     case "observe":
-      guard J.keys(v, ["id", "op", "elements"], ["yield"]), let elements = AgentLookDetail(v["elements"]),
-            J.optional(v["yield"], { J.oneOf(AgentYield.allCases.map(\.rawValue), $0) != nil }) else { return nil }
-      return make(.observe(elements: elements, yield: (v["yield"] as? String).flatMap(AgentYield.init(rawValue:))))
+      guard J.keys(v, ["id", "op", "elements"], ["yield", "document"]), let elements = AgentLookDetail(v["elements"]),
+            J.optional(v["yield"], { J.oneOf(AgentYield.allCases.map(\.rawValue), $0) != nil }),
+            J.optional(v["document"], { J.bool($0) == true }) else { return nil }
+      return make(.observe(elements: elements, yield: (v["yield"] as? String).flatMap(AgentYield.init(rawValue:)),
+                           document: v["document"] != nil))
     case "act":
       guard J.keys(v, ["id", "op", "obs", "command", "dryRun"], ["actId", "focusObs"]), let obs = obsID(v["obs"]),
             let command = AgentCommand.read(v["command"]), let dryRun = J.bool(v["dryRun"]),
@@ -1627,9 +1644,12 @@ enum AgentMessages {
 
   static func window(_ value: Any?) -> Bool {
     if value is NSNull { return true }
-    guard let window = value as? AgentJSONObject, J.keys(window, ["id", "title"], ["frame"]) else { return false }
+    guard let window = value as? AgentJSONObject, J.keys(window, ["id", "title"], ["frame", "document"]) else {
+      return false
+    }
     return J.int(window["id"], 0, 4_294_967_295) != nil && J.label(window["title"], 200, allowEmpty: true) != nil
       && J.optional(window["frame"], { windowFrame($0) })
+      && J.optional(window["document"], { ($0 as? String).map(AgentFolderPath.allowed) ?? false })
   }
 
   /// Capability `windowFrame`: the window in frame pixels, wholly inside the largest frame.
@@ -2482,7 +2502,8 @@ enum AgentRules {
     if outcome == "refused" || outcome == "stale_target" { return .keep }
     switch command {
     case .typeElement(let n, _), .focusElement(let n): return outcome == "done" ? .element(n) : .unknown
-    case .click, .pressElement, .open, .openFolder, .visit, .arrange, .window, .drag, .draw, .place: return .unknown
+    case .click, .pressElement, .open, .openFolder, .openFile, .visit, .arrange, .window, .drag, .draw, .place:
+      return .unknown
     case .press(let keys, let then):
       // The second stroke of a chord runs a command nobody named here.
       guard outcome == "done", then == nil else { return .unknown }
@@ -2703,6 +2724,9 @@ enum AgentRules {
     case .openFolder(let path, _):
       // Only the folder's own name: never the rest of the path.
       return "Open the folder \(AgentText.line((path as NSString).lastPathComponent, max: 60))"
+    case .openFile(let path, _):
+      // Only the file's own name: never the rest of the path.
+      return "Open the file \(AgentText.line((path as NSString).lastPathComponent, max: 60))"
     case .visit(let url, let app):
       let host = AgentVisit.host(url) ?? url
       return "Open \(AgentText.line(host, max: 60))" + (app.map { " in \(AgentText.line($0, max: 40))" } ?? "")
@@ -3526,7 +3550,7 @@ final class AgentController {
       case .off: endVoice()
       }
       reply(id, "listen", ["listening": turn.status.live])
-    case .observe(let elements, let scope): observe(id, elements: elements, yield: scope)
+    case .observe(let elements, let scope, let document): observe(id, elements: elements, yield: scope, document: document)
     case .act(let obs, let command, let dryRun, let actId, let focusObs):
       act(id, obs: obs, command: command, dryRun: dryRun, actId: actId, focusObs: focusObs)
     case .waitChange(let after, let timeout, let obs, let region, let element):
@@ -4010,6 +4034,8 @@ final class AgentController {
     if AgentController.localSpeechBuilt { capabilities.append("localSpeech") }
     // VS Code's own test commands: its labels, read only for that routine, and two-stroke shortcuts.
     capabilities += ["labels", "chords"]
+    // files: `openFile` in a code editor, and a code editor's document in the observe window.
+    capabilities.append("files")
     // t83: drag, draw, text and path ink that can stay, window places, the drop hit test and the
     // window frame. Held keys, insert and zoom are not in this helper.
     return capabilities + AgentWire.gestureCapabilities
@@ -4336,7 +4362,7 @@ final class AgentController {
                                deniedFront: front.map(AgentExclusions.isProtected) ?? AgentPolicy.isDenied(bundle))
   }
 
-  private func observe(_ id: Int, elements: AgentLookDetail, yield scope: AgentYield? = nil) {
+  private func observe(_ id: Int, elements: AgentLookDetail, yield scope: AgentYield? = nil, document: Bool = false) {
     // An approval is for the step on the frame it was shown on; a new look ends it. The desktop's
     // recheck just before input (no elements) is not a new look, so the approved step survives it.
     if AgentRules.observeEndsApproval(elements: elements) {
@@ -4371,12 +4397,14 @@ final class AgentController {
           self.capture.flush()
           return
         }
-        self.look(id, elements: elements, yieldedFrom: from, deadline: AgentObserveRetry.deadline(started: started, now: self.now))
+        self.look(id, elements: elements, yieldedFrom: from, document: document,
+                  deadline: AgentObserveRetry.deadline(started: started, now: self.now))
       }
       return
     }
     pending[id] = Pending(op: "observe") { [weak self] in self?.fail(id, "observe", "stopped") }
-    look(id, elements: elements, yieldedFrom: nil, deadline: AgentObserveRetry.deadline(started: started, now: now))
+    look(id, elements: elements, yieldedFrom: nil, document: document,
+         deadline: AgentObserveRetry.deadline(started: started, now: now))
   }
 
   /// The name sent as `yieldedFrom`: the app that was in front, or Persi for this helper's own panel.
@@ -4435,7 +4463,7 @@ final class AgentController {
 
   /// One try for a frame. A transient miss tries again with a fresh stream until `deadline`, and
   /// only then answers `no_frame`.
-  private func look(_ id: Int, elements: AgentLookDetail, yieldedFrom: String?, deadline: TimeInterval,
+  private func look(_ id: Int, elements: AgentLookDetail, yieldedFrom: String?, document: Bool, deadline: TimeInterval,
                     baseline: UInt64? = nil, acts known: Int? = nil) {
     guard phase == .running, pending[id] != nil else { return }
     if let reason = withheldReason() {
@@ -4451,7 +4479,8 @@ final class AgentController {
     let warm = webAccess.prepare(NSWorkspace.shared.frontmostApplication, now: now)
     if warm > 0, deadline - now - warm >= AgentObserveRetry.minimumTry {
       DispatchQueue.main.asyncAfter(deadline: .now() + warm) { [weak self] in
-        self?.look(id, elements: elements, yieldedFrom: yieldedFrom, deadline: deadline, baseline: baseline, acts: known)
+        self?.look(id, elements: elements, yieldedFrom: yieldedFrom, document: document, deadline: deadline,
+                   baseline: baseline, acts: known)
       }
       return
     }
@@ -4472,7 +4501,8 @@ final class AgentController {
       DispatchQueue.main.async {
         guard self.pending[id] != nil else { return }
         self.capture.invalidate()
-        self.look(id, elements: elements, yieldedFrom: yieldedFrom, deadline: deadline, baseline: baseline, acts: acts)
+        self.look(id, elements: elements, yieldedFrom: yieldedFrom, document: document, deadline: deadline,
+                  baseline: baseline, acts: acts)
       }
     }
     capture.exclusions = AgentExclusions.current()
@@ -4484,13 +4514,13 @@ final class AgentController {
       self.capture.latest(for: display.displayID, wait: AgentObserveRetry.frameWait(now: self.now, deadline: deadline)) {
         frame in
         self.observed(id, elements: elements, frame: frame, inputs: baseline, acts: acts, yieldedFrom: yieldedFrom,
-                      retry: retry)
+                      document: document, retry: retry)
       }
     }
   }
 
   private func observed(_ id: Int, elements: AgentLookDetail, frame: AgentFrame?, inputs: UInt64, acts: Int,
-                        yieldedFrom: String?, retry: @escaping (String) -> Void) {
+                        yieldedFrom: String?, document: Bool, retry: @escaping (String) -> Void) {
     guard pending[id] != nil else { return }
     if let reason = withheldReason() {
       reply(id, "observe", ["withheld": reason])
@@ -4524,7 +4554,8 @@ final class AgentController {
     let cursor = map.frame(fromAppKit: mouse, primaryHeight: AgentDisplays.primaryHeight)
     DispatchQueue.global(qos: .userInitiated).async { [weak self] in
       let snapshot = LiveElements.snapshot(pid: pid, map: map, elements: read, budget: 0.45,
-                                           keepWindowFrame: elements == .focus)
+                                           keepWindowFrame: elements == .focus,
+                                           document: AgentFiles.readsDocument(asked: document, bundle: bundle))
       let jpeg = LiveCapture.encode(frame.image, budget: AgentWire.maxFrameBase64 - 16 * 1024)
       DispatchQueue.main.async {
         guard let self, self.pending[id] != nil else { return }
@@ -4576,6 +4607,8 @@ final class AgentController {
         if let ids = frame.view?.windows, ids.count <= 64 { body["visibleWindows"] = ids.map(Int.init) }
         body["window"] = snapshot.window.map { window -> AgentJSONObject in
           var item: AgentJSONObject = ["id": Int(window.id), "title": window.title]
+          // Only a code editor's document, only on this pipe: the desktop never sends it to a model.
+          if let document = snapshot.document { item["document"] = document }
           if let pixels = snapshot.windowFrame.flatMap({ AgentRules.windowPixels($0, map: map) }) {
             item["frame"] = ["x": pixels.x, "y": pixels.y, "w": pixels.w, "h": pixels.h]
           }

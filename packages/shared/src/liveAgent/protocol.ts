@@ -307,6 +307,14 @@ export type AgentCommand =
    */
   | { readonly verb: "openFolder"; readonly path: string; readonly app: string | null }
   /**
+   * Opens one source file (`isFilePath`) in `app`, a code editor's bundle id
+   * (`isFileEditor`), or in the file's default app when null and that app is a code editor.
+   * Only the desktop writes it, with a path it found in the project of the editor in front; no
+   * command line parses to this verb. The helper checks the disk and the app again and never runs
+   * the file: it opens it in the editor or refuses.
+   */
+  | { readonly verb: "openFile"; readonly path: string; readonly app: string | null }
+  /**
    * Opens a public https page (`isVisitUrl`) with the default browser, or with `app`: an installed
    * app that handles https and is not denied. An open browser gets a new tab. Needs no keyboard
    * focus; the helper answers `done` only when that browser is frontmost.
@@ -587,6 +595,11 @@ export const LIVE_AGENT_CAPABILITIES = [
   "labels",
   /** Runs `press` with `then`: the second stroke of a two-stroke shortcut, after its pending state. */
   "chords",
+  /**
+   * Runs `openFile`: one source file in a code editor, never in a terminal, a launcher or a
+   * script runner. Without it the desktop says this Mac can't open files by name yet.
+   */
+  "files",
 ] as const;
 /**
  * Capabilities of the t83 gestures, kept in their own list until the helper lane joins the two:
@@ -654,6 +667,12 @@ export interface FrontApp {
 export interface FrontWindow {
   readonly id: number;
   readonly title: string;
+  /**
+   * Capability `files`: the file the window of a code editor shows (`isFolderPath` rules), so
+   * "open the main file" finds its project. Sent only when the observe asked (`document`), never
+   * for another app, never sent to a model or written to a log.
+   */
+  readonly document?: string;
   /**
    * Capability `windowFrame`: the window in frame pixels, sent only when it lies wholly on the
    * observed display. A drag whose drop is outside it gets a `hitTest` first.
@@ -794,6 +813,12 @@ export type HelperRequest =
          * when a denied app is in front. When it cannot, it answers withheld as before.
          */
         readonly yield?: LiveAgentObserveYield;
+        /**
+         * Capability `files`, optional and only ever true: the window of a code editor in front
+         * carries its `document`. A helper attaches it only when asked, so a desktop that never
+         * asks never receives a key it cannot read.
+         */
+        readonly document?: true;
       }
     >
   | Req<
@@ -1388,15 +1413,20 @@ const BUNDLE_ID = /^[A-Za-z0-9][A-Za-z0-9.-]{0,254}$/;
 /** Path parts that are never opened: app bundles and other packages, caches, dependencies. */
 const FOLDER_PACKAGE =
   /\.(?:app|bundle|framework|plugin|kext|appex|xpc|pkg|mpkg|photoslibrary|musiclibrary|xcarchive|lproj)$/i;
+/**
+ * Lower case, compared without regard to case: macOS folders are case-insensitive, so
+ * `library` is `Library`. Mirrored in LiveInput.swift `AgentFolderPath`.
+ */
 const FOLDER_SKIPPED = new Set([
   "node_modules",
-  "Library",
-  "Caches",
-  "DerivedData",
-  "Pods",
-  ".Trash",
+  "library",
+  "caches",
+  "deriveddata",
+  "pods",
+  ".trash",
 ]);
-const FOLDER_ROOTS = /^\/(?:System|private|dev|bin|sbin|usr|etc|var|tmp|cores|opt|Library)(?:\/|$)/;
+const FOLDER_ROOTS =
+  /^\/(?:System|private|dev|bin|sbin|usr|etc|var|tmp|cores|opt|Library)(?:\/|$)/i;
 
 /**
  * A folder path `openFolder` may carry: absolute, normalised, no hidden part, no package, cache,
@@ -1421,8 +1451,62 @@ export function isFolderPath(path: string): boolean {
       part !== ".." &&
       !part.startsWith(".") &&
       !FOLDER_PACKAGE.test(part) &&
-      !FOLDER_SKIPPED.has(part),
+      !FOLDER_SKIPPED.has(part.toLowerCase()),
   );
+}
+
+/**
+ * File kinds `openFile` may open: source, manifest and text files an editor shows. Scripts a
+ * launcher runs (`sh`, `command`, `scpt`, `app`) are never on it. Lower case, mirrored in
+ * LiveInput.swift `AgentFilePath.extensions`.
+ */
+export const LIVE_AGENT_FILE_EXTENSIONS = [
+  "py",
+  "ts",
+  "tsx",
+  "js",
+  "jsx",
+  "mjs",
+  "cjs",
+  "go",
+  "rs",
+  "cs",
+  "java",
+  "kt",
+  "swift",
+  "rb",
+  "php",
+  "c",
+  "cpp",
+  "h",
+  "json",
+  "toml",
+  "md",
+  "yaml",
+  "yml",
+  "html",
+  "htm",
+  "css",
+  "scss",
+  "vue",
+  "svelte",
+] as const;
+const FILE_EXTENSION_SET: ReadonlySet<string> = new Set(LIVE_AGENT_FILE_EXTENSIONS);
+
+/** The extension of a file name, lower case, or null when it has none or starts with a dot. */
+export function fileExtension(name: string): string | null {
+  const dot = name.lastIndexOf(".");
+  return dot <= 0 || dot === name.length - 1 ? null : name.slice(dot + 1).toLowerCase();
+}
+
+/**
+ * A file path `openFile` may carry: every part passes the folder rules (`isFolderPath`) and the
+ * last part has an extension on `LIVE_AGENT_FILE_EXTENSIONS`. The helper checks the disk again.
+ */
+export function isFilePath(path: string): boolean {
+  if (!isFolderPath(path)) return false;
+  const ext = fileExtension(path.slice(path.lastIndexOf("/") + 1));
+  return ext !== null && FILE_EXTENSION_SET.has(ext);
 }
 const reason = (value: unknown): value is string => typeof value === "string" && REASON.test(value);
 
@@ -1536,6 +1620,13 @@ export function readAgentCommand(value: unknown): AgentCommand | null {
           keys(c, ["verb", "path", "app"]) &&
           typeof c.path === "string" &&
           isFolderPath(c.path) &&
+          (c.app === null || (label(c.app, 255) && BUNDLE_ID.test(c.app)))
+        );
+      case "openFile":
+        return (
+          keys(c, ["verb", "path", "app"]) &&
+          typeof c.path === "string" &&
+          isFilePath(c.path) &&
           (c.app === null || (label(c.app, 255) && BUNDLE_ID.test(c.app)))
         );
       case "visit":
@@ -1926,9 +2017,10 @@ function readRequest(v: Rec): HelperRequest | null {
         );
       case "observe":
         return (
-          keys(v, ["id", "op", "elements"], ["yield"]) &&
+          keys(v, ["id", "op", "elements"], ["yield", "document"]) &&
           (bool(v.elements) || v.elements === "focus") &&
-          optional(v.yield, (x) => oneOf(LIVE_AGENT_OBSERVE_YIELDS, x))
+          optional(v.yield, (x) => oneOf(LIVE_AGENT_OBSERVE_YIELDS, x)) &&
+          optional(v.document, (x) => x === true)
         );
       case "facts":
         return (
@@ -2093,9 +2185,10 @@ const readFrontApp = (app: unknown) =>
 const readWindow = (window: unknown) =>
   window === null ||
   (isRecord(window) &&
-    keys(window, ["id", "title"], ["frame"]) &&
+    keys(window, ["id", "title"], ["frame", "document"]) &&
     int(window.id, 0, 2 ** 32 - 1) &&
     label(window.title, 200, true) &&
+    optional(window.document, (path) => typeof path === "string" && isFolderPath(path)) &&
     optional(
       window.frame,
       (f) =>

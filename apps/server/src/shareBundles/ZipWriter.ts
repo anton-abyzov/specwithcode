@@ -1,6 +1,8 @@
 // @effect-diagnostics nodeBuiltinImport:off -- positional reads with no-follow.
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
+import * as NodePath from "node:path";
+import * as NodeUtil from "node:util";
 import type { ZipLayout } from "./zipLayout.ts";
 
 export type BlobReader = (
@@ -11,6 +13,29 @@ export type BlobReader = (
 ) => AsyncIterable<Uint8Array>;
 export type Sink = (chunk: Uint8Array) => Promise<void>;
 
+// Match openMediaFile's JS realpath, including Windows short-name handling.
+// The app home may be linked. Resolve only the trusted root, never a shard.
+const realPath = NodeUtil.promisify(NodeFS.realpath);
+export async function canonicalBlobStore(
+  directory: string,
+  lookup: (hash: string) => string | null,
+) {
+  const root = await realPath(directory);
+  const blobPath = (hash: string) => {
+    const path = lookup(hash);
+    if (!path) return null;
+    const relative = NodePath.relative(directory, path);
+    if (
+      NodePath.isAbsolute(relative) ||
+      relative === ".." ||
+      relative.startsWith(".." + NodePath.sep)
+    )
+      return null;
+    return NodePath.join(root, relative);
+  };
+  return { root, blobPath };
+}
+
 export const readBlobs = (blobPath: (hash: string) => string | null): BlobReader =>
   async function* (hash, start, end, expectedSize) {
     if (end <= start) return;
@@ -18,13 +43,27 @@ export const readBlobs = (blobPath: (hash: string) => string | null): BlobReader
     if (!path) throw new Error("Invalid blob name.");
     const file = await NodeFSP.open(
       path,
-      NodeFS.constants.O_RDONLY | (NodeFS.constants.O_NOFOLLOW ?? 0),
+      NodeFS.constants.O_RDONLY |
+        (NodeFS.constants.O_NOFOLLOW ?? 0) |
+        (NodeFS.constants.O_NONBLOCK ?? 0),
     );
     try {
+      // O_NOFOLLOW covers the leaf only. A shard can change after the HTTP
+      // preflight, so verify the opened descriptor before yielding any data.
+      const info = await file.stat({ bigint: true });
+      if (!info.isFile() || (await realPath(path)) !== path)
+        throw new Error("Bundle file changed.");
+      // Some volumes report inode zero when file identity is unavailable.
+      // Keep export and Add to project usable there after the path and file checks.
+      if (info.ino !== 0n) {
+        const current = await NodeFSP.lstat(path, { bigint: true });
+        if (!current.isFile() || current.dev !== info.dev || current.ino !== info.ino)
+          throw new Error("Bundle file changed.");
+      }
       // The range cap would otherwise hide extra bytes at the end of a blob.
       if (expectedSize !== undefined) {
-        const { size } = await file.stat();
-        if (size !== expectedSize)
+        const { size } = info;
+        if (size !== BigInt(expectedSize))
           throw new Error(
             size > expectedSize ? "Oversized bundle file." : "Incomplete bundle file.",
           );

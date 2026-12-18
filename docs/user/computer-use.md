@@ -316,6 +316,7 @@ With a session running, switch to an app other than Persi. Try one request at a 
 - **“Bring up Notes”** opens Notes or brings it forward.
 - **“Open VS Code”** opens Visual Studio Code. Any name people use works: “VSCode”, “Code”, “Chrome”, “Zoom”, or a small slip such as “slak”.
 - **“Open the billing project in VS Code”** opens that project's folder in VS Code. Say a project you added to Persi, or a folder on this Mac. Without an app name it opens in the editor in front, else in Finder.
+- **“Open main.py”** or **“Open the main file”** opens a file of the project in the code editor in front. See [Open a file of the project in front](#open-a-file-of-the-project-in-front).
 - **“Put this window on the left”** uses half the available display.
 - **“Maximize”** or **“Full screen”** makes the window in front full screen. **“Exit full screen”** leaves it. An app with no full screen fills the screen instead, and Persi Jarvis says so.
 - **“Fill the screen”** fills the space between the menu bar and the Dock on the window's own display. A window that is partly off the display moves onto it.
@@ -324,9 +325,23 @@ With a session running, switch to an app other than Persi. Try one request at a 
 - **“Put Safari and Notes side by side”** places Safari on the left and Notes on the right. Open one resizable window in each app on the same display and bring one to the front first.
 - **“Find the Search button”** points to a uniquely named visible control. It does not press the button. A descriptive search may use your model.
 
-Persi Jarvis finds an app or a folder by its name on this Mac, with no model, and never opens Spotlight to look for it. If two apps or folders fit, it asks once, such as “I found Visual Studio Code and Visual Studio Code - Insiders. Which one?”. Answer “the second one” or say the name. If nothing fits, it says so and names any close ones. “The browser” or “my code editor” opens the one in front or the one running, and asks if several fit. If an app is missing but has a website, such as Slack, it opens the site and says so. It opens folders only, never files, and never opens a folder in a terminal. Project and folder names stay on this Mac. When the model asks to open an app that is not here, it is told the closest app names on this Mac.
+Persi Jarvis finds an app or a folder by its name on this Mac, with no model, and never opens Spotlight to look for it. If two apps or folders fit, it asks once, such as “I found Visual Studio Code and Visual Studio Code - Insiders. Which one?”. Answer “the second one” or say the name. If nothing fits, it says so and names any close ones. “The browser” or “my code editor” opens the one in front or the one running, and asks if several fit. If an app is missing but has a website, such as Slack, it opens the site and says so. Apart from a file of the project in front, it opens folders only, and never opens a folder in a terminal. Project and folder names stay on this Mac. When the model asks to open an app that is not here, it is told the closest app names on this Mac.
 
 Persi Jarvis matches these direct requests on this Mac. You can also name the app in front, as in “Maximize VS Code”. To resize another app, it opens that app first. Persi Jarvis never clicks a window's buttons or double clicks a title bar to do this. It reads the size back before it reports done, and a window that cannot change size gets a plain answer. A split checks both windows before moving either, then checks both sizes. If you interrupt a move or an app needs more space, the layout may be partly changed. Check the windows before asking again. Persi Jarvis never acts in Persi itself.
+
+### Open a file of the project in front
+
+With a code editor in front, such as VS Code, Cursor, Zed, Xcode or a JetBrains IDE, you can open a file of the project that window shows.
+
+- **“Open main.py”** opens that file. Persi Jarvis looks in the project folder and its `src` folder.
+- **“Open the main file”** or **“Open the entry file of this project”** opens the file a project starts from. Persi Jarvis reads `package.json`, `pyproject.toml` and `Cargo.toml` first, then looks for the usual names, such as `main.py`, `app.py`, `src/index.ts`, `main.go`, `src/main.rs` or `Program.cs`.
+- **“Open main.py in Cursor”** opens it in another code editor.
+
+Persi Jarvis finds the project from the file the editor window shows, or from the window's title when it names one of your Persi projects. If it finds two files, it asks once, such as “I found main.py and app.py. Which one?”. Answer “the second one” or say the name. If it finds no file, or can't tell which project is in front, it says so and opens nothing.
+
+It checks only those few places. It never searches the disk, never looks in another project and never runs a file. A file opens only in a code editor, never in Terminal or a script launcher. With a protected app in front, such as 1Password or System Settings, it opens nothing and never brings an editor forward from behind it. No model hears these requests, spoken or typed, and file and folder paths stay on this Mac. A project inside a hidden folder is not found.
+
+A name that is also a website, such as “Open docs.rs”, opens the file only with a code editor in front. Name a browser to open the site instead: “Open docs.rs in Chrome” opens it on this Mac, and with a browser Persi Jarvis does not match by itself, such as “in Vivaldi” or “in the browser”, your model plans the request, unless a protected app is in front: then it opens nothing. Name a code editor, as in “Open utils.py in Cursor”, or say “in the editor”, to open the file. A second step after the app, such as “and run it”, goes to your model.
 
 ### Run tests in VS Code
 

@@ -28,6 +28,7 @@
  * older than the last partial closes the utterance without running it.
  */
 import { matchInstant, namedControl, withoutFillers } from "./instantCommands.ts";
+import { mayBeFileRequest, parseFileRequest } from "./openFiles.ts";
 import { parseOpenRequest } from "./openRequests.ts";
 import { parseRunTests } from "./runTests.ts";
 
@@ -338,6 +339,10 @@ export function lessonCommand(text: string): "repeat" | "back" | null {
   return null;
 }
 
+/** A bare answer by place, as `answerChoice` reads it: "the second one", "number two", "the last". */
+const TIE_ANSWER =
+  /^(?:the )?(?:number |option )?(?:first|1st|one|1|second|2nd|two|2|third|3rd|three|3|fourth|4th|four|4|last)(?: one)?$/i;
+
 /** The instant grammar and the lesson commands never plan on a partial. */
 const instantByDefault = (heard: string): boolean =>
   isInstantPhrase(withoutFillers(heard).text) || isInstantPhrase(heard);
@@ -349,6 +354,14 @@ const isInstantPhrase = (text: string): boolean =>
   parseOpenRequest(text) !== null ||
   // "Run the test" is a local routine in the editor in front, also settled with no model.
   parseRunTests(text) !== null ||
+  // "Open the entry file of this project", "show me main.py": a file of the project in front is
+  // found on this Mac with no model, and so is the start of one ("open the main", "show me main
+  // dot"). A plan on its partial would send the screen to a model for nothing.
+  parseFileRequest(text) !== null ||
+  mayBeFileRequest(text) ||
+  // "The second one": the answer to a question about a tie (two files, two apps) is settled on
+  // this Mac, with the question it answers. Alone it asks nothing a model could plan.
+  TIE_ANSWER.test(text.trim().replace(/[\s.!?]+$/, "")) ||
   namedControl(text) !== null ||
   // "Put Safari and Notes" may still become a local split, and "maximize" a window step. Wait
   // for the complete phrase.
