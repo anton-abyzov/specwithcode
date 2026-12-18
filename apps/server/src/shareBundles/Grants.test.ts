@@ -1,0 +1,206 @@
+import { expect, it } from "@effect/vitest";
+import {
+  AuthSettingsWriteScope,
+  AuthFilesystemReadScope,
+  ShareBundleId,
+  type ShareBundleDetail,
+  type CardAnswerProvenance,
+  WsShareBundlesRpcGroup,
+  WS_METHODS,
+} from "@specweave-studio/contracts";
+import * as NodeSqliteClient from "@specweave-studio/shared/nodeSqliteClient";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as SqlClient from "effect/sql/SqlClient";
+import * as TestClock from "effect/testing/TestClock";
+import * as RpcTest from "effect/rpc/RpcTest";
+import * as RpcAuthorization from "../auth/RpcAuthorization.ts";
+import { rpcInstrumentationLayer } from "../observability/RpcInstrumentation.ts";
+import migrate from "../persistence/Migrations/082_ShareGrantsAndEvents.ts";
+import { BundleService } from "./BundleService.ts";
+import { layerRpcHandlers } from "./BundleRpc.ts";
+import { makeGrants, type Grants } from "./Grants.ts";
+import { dayMs, shareEvents } from "./ShareEvents.ts";
+import { matchesPasscode } from "./passcode.ts";
+
+const id = ShareBundleId.make("a".repeat(32));
+const next = ShareBundleId.make("b".repeat(32));
+const received = ShareBundleId.make("c".repeat(32));
+const input = {
+  bundleId: id,
+  rootHash: "0".repeat(64),
+  channel: "private-link",
+  permission: "view",
+} as const;
+const target = { bundleId: next, rootHash: "1".repeat(64) };
+const store = {
+  get: (key: ShareBundleId) =>
+    Effect.succeed({
+      manifest: {
+        id: key,
+        title: "Book",
+        rootHash: key === next ? target.rootHash : input.rootHash,
+        ...(key === next ? { replaces: id } : {}),
+      },
+      local: { origin: key === received ? "received" : "own" },
+    } as ShareBundleDetail),
+};
+const fixture = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  yield* migrate;
+  return { sql, sharing: makeGrants(sql, store, Effect.succeed(true)) };
+});
+const clientFor = (sharing: Grants, by: CardAnswerProvenance) =>
+  RpcTest.makeClient(WsShareBundlesRpcGroup).pipe(
+    Effect.provide(
+      Layer.mergeAll(
+        layerRpcHandlers(Effect.succeed(by)),
+        RpcAuthorization.layer([AuthSettingsWriteScope, AuthFilesystemReadScope]),
+      ).pipe(
+        Layer.provide(rpcInstrumentationLayer),
+        Layer.provide(Layer.mock(BundleService)({ sharing })),
+      ),
+    ),
+  );
+const person = { presence: "person", route: "own-app" } as const;
+it.layer(NodeSqliteClient.layer({ filename: ":memory:" }))("grant history", (it) => {
+  it.effect("shows a private code once, stores only the verifier and returns access totals", () =>
+    Effect.gen(function* () {
+      const { sql, sharing } = yield* fixture;
+      const { grant, passcode } = yield* sharing.grant(input);
+      expect(grant.expiresAt - grant.createdAt).toBe(7 * dayMs);
+      expect(grant.grantId).toMatch(/^[a-f0-9]{32}$/);
+      const [row] = yield* sql<{
+        passcode_hash: string;
+      }>`SELECT * FROM share_grants WHERE grant_id=${grant.grantId}`;
+      expect(JSON.stringify(row)).not.toContain(passcode!);
+      expect(yield* Effect.promise(() => matchesPasscode(passcode!, row!.passcode_hash))).toBe(
+        true,
+      );
+      yield* shareEvents(sql).recordAccess(grant, "a".repeat(16), 10, "open", 12);
+      const saved = yield* sharing.get(grant.grantId);
+      expect(saved).toEqual({ ...grant, opens: 1, bytesSent: 12, lastOpenedAt: 10 });
+      expect(JSON.stringify(yield* sharing.grants())).not.toContain(row!.passcode_hash);
+    }),
+  );
+  it.effect(
+    "checks ownership, confirmation, policy, expiry bounds and replacement before moving",
+    () =>
+      Effect.gen(function* () {
+        const { sql, sharing } = yield* fixture;
+        const pub = { ...input, channel: "public-link" } as const;
+        const confirmed = { ...pub, confirmedTitle: "Book" };
+        for (const invalid of [
+          pub,
+          { ...pub, confirmedTitle: "book" },
+          { ...input, bundleId: received },
+          { ...input, rootHash: target.rootHash },
+          ...[0, 3599, 86400 * 90 + 1, Infinity].map((expiresInSeconds) => ({
+            ...confirmed,
+            expiresInSeconds,
+          })),
+        ])
+          yield* sharing.grant(invalid).pipe(Effect.flip);
+        yield* makeGrants(sql, store, Effect.succeed(true), () => false)
+          .grant(confirmed)
+          .pipe(Effect.flip);
+        const { grant } = yield* sharing.grant({ ...confirmed, expiresInSeconds: 90 * 86400 });
+        const grantId = grant.grantId;
+        expect(grant.expiresAt - grant.createdAt).toBe(90 * dayMs);
+        const move = { ...target, grantId, confirmedTitle: "Book" };
+        for (const change of [
+          { ...move, rootHash: input.rootHash },
+          { ...target, grantId },
+          { ...confirmed, grantId },
+          { ...confirmed, grantId, bundleId: received },
+        ])
+          yield* sharing.moveGrant(change).pipe(Effect.flip);
+        expect(yield* sharing.get(grantId)).toEqual(grant);
+        expect(yield* sharing.moveGrant(move)).toEqual({ ...grant, ...target });
+        yield* sharing.revoke(grantId);
+        yield* sharing.revoke(grantId);
+        expect((yield* sharing.events({ grantId })).events.map((e) => e.kind)).toEqual([
+          "revoked",
+          "grant_moved",
+          "granted",
+        ]);
+      }),
+  );
+  it.effect("expires once and revokes before removing a bundle", () =>
+    Effect.gen(function* () {
+      const { sharing } = yield* fixture;
+      const { grant } = yield* sharing.grant({ ...input, channel: "file", expiresInSeconds: 3600 });
+      yield* TestClock.adjust("1 hour");
+      yield* sharing.sweep;
+      yield* sharing.sweep;
+      expect((yield* sharing.events({ grantId: grant.grantId })).events.map((e) => e.kind)).toEqual(
+        ["expired", "granted"],
+      );
+      const active = yield* sharing.grant({ ...input, channel: "file" });
+      yield* sharing.remove(id, (key, end) =>
+        Effect.gen(function* () {
+          yield* end!(key);
+          expect((yield* sharing.get(active.grant.grantId)).revokedAt).not.toBeNull();
+        }),
+      );
+      expect((yield* sharing.events({ bundleId: id })).events[0]?.kind).toBe("deleted");
+    }),
+  );
+  it.effect(
+    "allows account recording internally only and refuses both link channels when disabled",
+    () =>
+      Effect.gen(function* () {
+        const { sharing, sql } = yield* fixture;
+        const client = yield* clientFor(makeGrants(sql, store, Effect.succeed(false)), person);
+        for (const channel of ["account", "private-link", "public-link"] as const) {
+          expect(
+            yield* client[WS_METHODS.shareBundlesGrant]({
+              ...input,
+              channel,
+              confirmedTitle: "Book",
+            }).pipe(Effect.flip),
+          ).toMatchObject({ code: "not-available" });
+        }
+        const { grant } = yield* sharing.recordAccountGrant(input, "fixture", "copy", 3600);
+        expect(grant.channel).toBe("account");
+        expect(
+          yield* sql`SELECT principal_ref FROM share_grants WHERE grant_id=${grant.grantId}`,
+        ).toEqual([{ principal_ref: "fixture" }]);
+        yield* sharing
+          .recordAccountGrant({ ...input, bundleId: received }, "fixture", "view", 3600)
+          .pipe(Effect.flip);
+      }).pipe(Effect.scoped),
+  );
+  it.effect("gates each RPC mutation on person provenance while leaving reads available", () =>
+    Effect.gen(function* () {
+      const { sharing } = yield* fixture;
+      const owner = yield* clientFor(sharing, person);
+      const {
+        grant: { grantId },
+      } = yield* owner[WS_METHODS.shareBundlesGrant]({ ...input, channel: "file" });
+      for (const route of [
+        "server",
+        "local-cli",
+        "worker-grant",
+        "management-key",
+        "mcp-client",
+      ] as const) {
+        const client = yield* clientFor(sharing, {
+          presence: route === "server" ? "system" : "code",
+          route,
+        });
+        expect(yield* client[WS_METHODS.shareBundlesGrant](input).pipe(Effect.flip)).toMatchObject({
+          code: "person_only",
+        });
+        expect(
+          yield* client[WS_METHODS.shareBundlesMoveGrant]({ ...target, grantId }).pipe(Effect.flip),
+        ).toMatchObject({ code: "person_only" });
+        expect(
+          yield* client[WS_METHODS.shareBundlesRevoke]({ grantId }).pipe(Effect.flip),
+        ).toMatchObject({ code: "person_only" });
+        expect((yield* client[WS_METHODS.shareBundlesGrants]({})).grants.length).toBeGreaterThan(0);
+        expect((yield* client[WS_METHODS.shareBundlesEvents]({ grantId })).events).toHaveLength(1);
+      }
+    }).pipe(Effect.scoped),
+  );
+});

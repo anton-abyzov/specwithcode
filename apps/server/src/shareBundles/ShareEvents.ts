@@ -1,5 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off -- keyed client pseudonyms.
-import { createHmac } from "node:crypto";
+import * as NodeCrypto from "node:crypto";
 import type { ShareBundleId, ShareEvent, ShareEventsInput } from "@specweave-studio/contracts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
@@ -11,10 +11,13 @@ const hourMs = 3600000;
 export const dayMs = 24 * hourMs;
 const utcDay = (at: number) => Math.floor(at / dayMs) * dayMs;
 export function clientKey(secret: Uint8Array, grantId: string, address: string, at: number) {
-  const key = createHmac("sha256", secret)
+  const key = NodeCrypto.createHmac("sha256", secret)
     .update(`share-access-v1\n${grantId}\n${utcDay(at)}`)
     .digest();
-  return createHmac("sha256", key).update(clientAddressKey(address)).digest("hex").slice(0, 16);
+  return NodeCrypto.createHmac("sha256", key)
+    .update(clientAddressKey(address))
+    .digest("hex")
+    .slice(0, 16);
 }
 export const storedClientKey = Effect.gen(function* () {
   const store = yield* ServerSecretStore;

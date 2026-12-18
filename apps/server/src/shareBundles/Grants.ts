@@ -1,5 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off -- independent 128-bit grant identifiers.
-import { randomBytes } from "node:crypto";
+import * as NodeCrypto from "node:crypto";
 import {
   ShareBundleError,
   type ShareBundleId,
@@ -14,16 +14,16 @@ import * as Effect from "effect/Effect";
 import * as Semaphore from "effect/Semaphore";
 import type * as SqlClient from "effect/sql/SqlClient";
 import type { BundleStore } from "./BundleStore.ts";
-import { shareEvents, dayMs } from "./ShareEvents.ts";
+import * as Schema from "effect/Schema";
+import { shareEvents } from "./ShareEvents.ts";
 import { generatePasscode } from "./passcode.ts";
 
 export const sharingAllowed = (_channel: ShareChannel) => true;
 const refuse = (message: string, code: ShareBundleError["code"] = "invalid") =>
   new ShareBundleError({ code, message });
+const isBundleError = Schema.is(ShareBundleError);
 const failure = (cause: unknown) =>
-  cause instanceof ShareBundleError
-    ? cause
-    : refuse("Persi could not update sharing history.", "failed");
+  isBundleError(cause) ? cause : refuse("Persi could not update sharing history.", "failed");
 type Target = Pick<ShareGrantInput, "bundleId" | "rootHash" | "confirmedTitle">;
 
 export function makeGrants(
@@ -76,7 +76,7 @@ export function makeGrants(
           input.channel === "private-link"
             ? yield* Effect.tryPromise({ try: generatePasscode, catch: failure })
             : undefined;
-        const grantId = randomBytes(16).toString("hex");
+        const grantId = NodeCrypto.randomBytes(16).toString("hex");
         return yield* sql.withTransaction(
           Effect.gen(function* () {
             const now = yield* Clock.currentTimeMillis;
