@@ -482,19 +482,37 @@ it.effect("caps a progressing visitor at two minutes even with no Content-Length
 it.effect("bounds small streams at 256 and extends only the progressing visitor's wait", () =>
   Effect.gen(function* () {
     const { gate, start } = yield* poolFixture;
+    const active = yield* start("a", 1048576);
     for (const key of ["a", "b", "c", "d"])
-      for (let i = 0; i < 64; i++) expect(yield* start(key, 1048576)).not.toBeNull();
+      for (let i = key === "a" ? 1 : 0; i < 64; i++)
+        expect(yield* start(key, 1048576)).not.toBeNull();
     expect(gate.smallOccupied).toBe(256);
     const own = yield* Effect.forkChild(start("a", 10), { startImmediately: true });
     const other = yield* Effect.forkChild(start("b", 10), { startImmediately: true });
-    const large = yield* start();
     yield* TestClock.adjust(10000);
-    yield* large!.wrap(Stream.succeed(chunk)).pipe(Stream.runDrain);
+    yield* active!.wrap(Stream.succeed(chunk)).pipe(Stream.runDrain);
     yield* TestClock.adjust(5000);
     expect(yield* Fiber.join(other)).toBeNull();
     expect(gate.waiting).toBe(1);
     gate.invalidate(grant.grantId);
     expect(yield* Fiber.join(own)).toBeNull();
+  }),
+);
+it.effect("completed and active small responses cannot extend a large wait", () =>
+  Effect.gen(function* () {
+    const { gate, start } = yield* poolFixture;
+    for (let i = 0; i < 3; i++) yield* start();
+    const waiting = yield* Effect.forkChild(start(), { startImmediately: true });
+    yield* TestClock.adjust(10000);
+    const small = Effect.gen(function* () {
+      const response = yield* start("a", 3);
+      yield* response!.wrap(Stream.succeed(chunk)).pipe(Stream.runDrain);
+    });
+    yield* Effect.scoped(small);
+    yield* small;
+    yield* TestClock.adjust(5000);
+    expect(gate.waiting).toBe(0);
+    expect(yield* Fiber.join(waiting)).toBeNull();
   }),
 );
 it.effect("admits B then both A waiters in order when A is at its client cap", () =>

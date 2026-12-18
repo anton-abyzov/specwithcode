@@ -33,6 +33,7 @@ import { HttpRouter, HttpServerResponse, HttpServerRequest } from "effect/http";
 import * as ServerConfig from "../config.ts";
 import { layerBrowserApiCors, layerHttpCompression, layerUnloggedSignedRequests } from "../http.ts";
 import { BundleStore, shareBundleRootHash } from "./BundleStore.ts";
+import * as Signing from "./BundleSigning.ts";
 import { canonicalJson, signedBytes } from "./BundleSigning.ts";
 import { byFolder, wrapperDocument } from "./bundlePolicy.ts";
 import { makeRoutes } from "./ShareLinkHttp.ts";
@@ -596,10 +597,12 @@ it.effect("isolates wrapper and ZIP starts per grant from per-client entries and
     } finally {
       serve.mockRestore();
     }
+    for (const range of ["bytes=-999999", "bytes=999999-"])
+      expect((yield* request(url + "zip", { range })).status).toBe(429);
     expect((yield* request(url + "zip", { range: "bytes=1-" }, "HEAD")).status).toBe(429);
     expect((yield* request(url + "zip", { range: "bytes=1-3" })).status).toBe(206);
     const file = url + "f/index.html";
-    for (let i = 0; i < 1195; i++)
+    for (let i = 0; i < 1193; i++)
       expect((yield* request(file, frame, i < 200 ? "GET" : "HEAD")).status).toBe(200);
     expect((yield* request(file, frame)).status).toBe(429);
     expect((yield* request(file, { ...frame, "cf-connecting-ip": "192.0.2.8" })).status).toBe(200);
@@ -955,4 +958,33 @@ it.effect(
       expect((yield* request(zip)).status).toBe(200);
       expect(yield* total).toEqual([{ starts: 3 }]);
     }),
+);
+
+it.effect("shares verified ZIP layouts across resumes and discards them on move and delete", () =>
+  Effect.gen(function* () {
+    const { sharing, request, grant, manifest, replacement } = yield* setup;
+    const first = yield* grant("copy"),
+      second = yield* grant("copy");
+    const read = (url: string) => request(url + "zip", { range: "bytes=1-1" });
+    const verify = vi.spyOn(Signing, "verifyManifest");
+    try {
+      expect((yield* read(first.url!)).status).toBe(206);
+      expect((yield* read(second.url!)).status).toBe(206);
+      expect(verify).toHaveBeenCalledTimes(1);
+      yield* sharing.moveGrant({
+        grantId: first.grant.grantId,
+        bundleId: replacement.id,
+        rootHash: replacement.rootHash,
+        confirmedTitle: replacement.title,
+      });
+      expect((yield* read(second.url!)).status).toBe(206);
+      expect(verify).toHaveBeenCalledTimes(2);
+      expect((yield* read(first.url!)).status).toBe(206);
+      expect(verify).toHaveBeenCalledTimes(3);
+      yield* sharing.remove(manifest.id, () => Effect.void);
+      expect(sharing.zipLayouts.has(manifest.id)).toBe(false);
+    } finally {
+      verify.mockRestore();
+    }
+  }),
 );

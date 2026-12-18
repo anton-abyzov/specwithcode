@@ -66,13 +66,12 @@ export function makeStreamGate(budget = 5 * 1024 ** 3) {
     let next: Waiter | undefined;
     let newcomer = false;
     for (const w of queue) {
+      if (w.small !== (pool === smallFiles)) continue;
       extend(w, at, ticket, client);
       if (at >= w.until && at < w.cap) {
-        for (const holders of [files, smallFiles])
-          for (const [holder, keyAt] of holders) extend(w, at, holder, keyAt);
+        for (const [holder, keyAt] of pool) extend(w, at, holder, keyAt);
       }
-      if (newcomer || w.small !== (pool === smallFiles) || w.ticket.stopped || at >= w.until)
-        continue;
+      if (newcomer || w.ticket.stopped || at >= w.until) continue;
       const count = held(pool, w.ticket.id, at, w.client);
       if (count >= (w.small ? 64 : 3)) continue;
       // First give an idle visitor a turn. Preserve FIFO within each group.
@@ -123,8 +122,7 @@ export function makeStreamGate(budget = 5 * 1024 ** 3) {
           const at = yield* Clock.currentTimeMillis;
           if (at >= cap) return;
           if (at >= w.until) {
-            for (const holders of [files, smallFiles])
-              for (const [holder, keyAt] of holders) extend(w, at, holder, keyAt);
+            for (const [holder, keyAt] of pool) extend(w, at, holder, keyAt);
             if (at >= w.until) return;
           }
           yield* Effect.sleep(w.until - at);

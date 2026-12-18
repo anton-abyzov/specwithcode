@@ -15,6 +15,7 @@ import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Semaphore from "effect/Semaphore";
 import type * as SqlClient from "effect/sql/SqlClient";
+import type { VerifiedLayouts } from "./BundleViewHttp.ts";
 import type { BundleStore } from "./BundleStore.ts";
 import * as Schema from "effect/Schema";
 import { shareLink } from "@specweave-studio/shared/shareLink";
@@ -45,6 +46,7 @@ export function makeGrants(
   bundleFolders?: Effect.Effect<ReadonlySet<string>, ShareBundleError>,
 ) {
   const events = shareEvents(sql);
+  const zipLayouts: VerifiedLayouts = new Map();
   // Import/reconcile is outermost. Deletion never holds the grant permit
   // and the store writer together. Revocation needs only the grant permit.
   const withImportPermit = Semaphore.makeUnsafe(1).withPermits(1);
@@ -203,7 +205,13 @@ export function makeGrants(
             }),
           )
           .pipe(
-            Effect.tap(() => Effect.sync(() => links.gate.invalidate(input.grantId))),
+            Effect.tap(() =>
+              Effect.sync(() => {
+                zipLayouts.delete(old.bundleId);
+                zipLayouts.delete(input.bundleId);
+                links.gate.invalidate(input.grantId);
+              }),
+            ),
             Effect.uninterruptible,
           );
       }).pipe(Effect.mapError(failure)),
@@ -254,6 +262,7 @@ export function makeGrants(
       )
       .pipe(
         Effect.map(({ stamped, targets }) => {
+          if (bundleId) zipLayouts.delete(bundleId);
           for (const row of targets) links.gate.invalidate(row.grant_id);
           return stamped;
         }),
@@ -283,6 +292,7 @@ export function makeGrants(
     }
   });
   return {
+    zipLayouts,
     grant,
     access,
     links,
