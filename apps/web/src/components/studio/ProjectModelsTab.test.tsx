@@ -30,6 +30,7 @@ function machine(
     global?: Partial<ServerSettings>;
     own?: ProjectSettingsOverrides;
     connected?: boolean;
+    overrideCap?: boolean;
     trackOverrides?: boolean;
   } = {},
 ) {
@@ -49,8 +50,8 @@ function machine(
       } as ServerSettings,
       environment: {
         capabilities: {
-          projectSettingsOverrides: true,
-          projectSettingsOverrideChanges: true,
+          projectSettingsOverrides: options.overrideCap !== false,
+          projectSettingsOverrideChanges: options.overrideCap !== false,
           projectTrackOverrides: options.trackOverrides !== false,
           advisor: true,
         },
@@ -133,7 +134,11 @@ vi.mock("../settings/SettingsGroup", () => ({
   SettingsGroup: (props: { children: ReactNode }) => <div>{props.children}</div>,
 }));
 vi.mock("../settings/ThreadModelModeSetting", () => ({
-  ThreadModelModeSetting: () => <p>New threads use</p>,
+  ThreadModelModeSetting: (props: { personal?: boolean }) => (
+    <p data-thread-model-mode-personal={String(Boolean(props.personal))}>
+      {props.personal ? "New topics use" : "New threads use"}
+    </p>
+  ),
 }));
 vi.mock("../ui/switch", () => ({
   Switch: (props: {
@@ -366,13 +371,21 @@ describe("Project settings > Models", () => {
     expect(lastWrites()).toEqual({ M5: { set: { adversarialReview: { reviewers: [opus] } } } });
   });
 
-  it("says which machines a save cannot reach", async () => {
-    await render([machine("M5"), machine("m3", { connected: false })]);
+  it("says which machines a save cannot reach without calling outdated connected machines disconnected", async () => {
+    await render([
+      machine("M5"),
+      machine("old-mac", { overrideCap: false }),
+      machine("m3", { connected: false }),
+    ]);
     expect(container.textContent).toContain("Not connected, so not shown or changed here: m3.");
+    expect(container.textContent).not.toContain("old-mac and m3");
     await click(customize());
     await click(container.querySelector('[data-auto="off"]'));
     expect(Object.keys(lastWrites())).toEqual(["M5"]);
     expect((state.run.mock.calls[0]![1] as { description: string }).description).toContain("m3");
+    expect((state.run.mock.calls[0]![1] as { description: string }).description).toContain(
+      "old-mac",
+    );
   });
 
   it("shows the project mode even when the machine uses the opposite mode", async () => {
@@ -446,5 +459,36 @@ describe("Project settings > Models", () => {
     await click(customize());
     // The mocked run saved on no machine: Customize stays on.
     expect(customize().getAttribute("aria-checked")).toBe("true");
+  });
+
+  it("shows both One model and Tracks parts when machines use different modes", async () => {
+    // Viewed machine M5 uses One model, while m4 uses Tracks and owns a Daily track override.
+    await render(
+      [
+        machine("M5", { own: { threadModelMode: "model" } }),
+        machine("m4", {
+          own: {
+            threadModelMode: "tracks",
+            modelLanes: { routine: [opus, sonnet] } as never,
+          },
+        }),
+      ],
+      true,
+    );
+    expect(
+      container
+        .querySelector("[data-thread-model-mode-personal]")
+        ?.getAttribute("data-thread-model-mode-personal"),
+    ).toBe("true");
+    // One model picker renders with an explicit scope note naming both sides.
+    expect(container.textContent).toContain("Recommended model for threads");
+    expect(container.querySelector("[data-project-models-worker-scope]")?.textContent).toContain(
+      "Applies on machines using One model (M5). Machines on Tracks (m4) use the Daily and Complex tracks below.",
+    );
+    // Daily and Complex tracks also render, and m4's Daily override is counted in the banner.
+    expect(part("daily")).toBeTruthy();
+    expect(part("complex")).toBeTruthy();
+    expect(container.textContent).toContain("Global setup, with 1 part of its own");
+    expect(part("daily").getAttribute("data-owned")).toBe("true");
   });
 });

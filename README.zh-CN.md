@@ -1,40 +1,71 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/readme/persi-lockup-dark.png" />
-    <img src="assets/readme/persi-lockup-light.png" width="340" alt="Persi" />
+    <img src="assets/readme/persi-lockup-light.png" width="264" alt="Persi" />
   </picture>
 </p>
 
-<p align="center"><sub>来自 <a href="https://github.com/anton-abyzov/specweave">SpecWeave</a> 的开发团队。官网：<a href="https://persi.dev/">persi.dev</a>。</sub></p>
-
 <p align="center"><a href="README.md">English</a> | 简体中文</p>
 
-<p align="center"><sub>本页内容落后于<a href="README.md">英文版</a>（2026 年 12 月 9 日更新），以英文版为准。</sub></p>
+<h3 align="center">One SI for all your work.</h3>
 
-<p align="center"><b>One SI for all your work.</b><br/>Persi 让你已经在用的 Claude Code、Codex 和 Copilot 在你自己的电脑上组成一个团队并行工作。每天早上，它还会汇总需要回复的邮件和当天日程，并且只发送你批准的回复。协调者把一个目标拆成多个并行任务；某个订阅到达上限时，线程可以按项目规则切换到另一个符合条件、已登录且仍有额度的服务继续（<a href="docs/user/usage.md#when-a-provider-runs-out">条件</a>）。</p>
+<p align="center">SI 是 super intelligence（超级智能）的缩写。Persi 让你常用的模型在自己的电脑上协作。</p>
 
-<p align="center">MIT 开源，无需注册账号。使用你自己的订阅或 API Key，Persi 不出售任何模型额度。</p>
+<p align="center">把目标交给项目协调者。它可以分配任务给 Claude Code、Codex 和 Copilot，再请另一个模型评审改动。个人助理可以汇总当天的日程和邮件，起草的回复由你确认后再发送。</p>
+
+<p align="center"><a href="https://persi.dev/download/"><b>下载 Persi</b></a> · <a href="#安装">安装说明</a> · <a href="https://persi.dev/">官网</a> · 来自 <a href="https://github.com/anton-abyzov/specweave">SpecWeave</a> 开发团队</p>
+
+<p align="center">MIT 开源。使用你自己的订阅或 API 密钥。单机使用无需注册 Persi 账号。</p>
+
+---
 
 <p align="center">
-  <img src="assets/readme/hero.webp" width="800" alt="真实运行：项目协调者启动一个 Claude Code 工作线程和一个 Codex 工作线程，随后由 Codex 进行评审。" />
-  <br/><sub>1.1.28 版本的真实运行（已压缩时间，演示项目）。</sub>
+  <a href="https://persi.dev/jarvis/">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="assets/readme/persi-jarvis-mark-dark.png" />
+      <img src="assets/readme/persi-jarvis-mark-light.png" width="32" alt="" />
+    </picture>
+    <br/><b>在 Mac 上使用 Persi Jarvis</b>
+  </a>
 </p>
+
+用英语说出每条指令，也可以打字。等上一步完成，再发出下一条指令。
+
+1. “Open Persi releases on GitHub in a new tab.”
+2. “Scroll down.”
+3. “Point to the latest release.”
+
+<p align="center">
+  <a href="https://persi.dev/jarvis/#how-it-works">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="assets/readme/persi-jarvis-release-dark.png" />
+      <img src="assets/readme/persi-jarvis-release-light.png" width="800" alt="GitHub 上的 Persi 发布页。指针标出带有 Latest 标签的版本。" />
+    </picture>
+  </a>
+  <br/><a href="https://persi.dev/jarvis/#how-it-works">查看分步演示</a>
+</p>
+
+这是操作示意。浏览器设置决定页面在新标签页还是新窗口中打开。指定页面可能需要模型协助。滚动后，请先确认最新版本仍在屏幕上。
+
+收件箱已显示时，试试 “Point to Maya’s message about the launch.” Jarvis 只标出可见的邮件，不打开邮件。发送示例从一封已写好的草稿开始，停在请求确认的画面。
+
+Jarvis 需要 Apple 芯片和 macOS 14 或更高版本，默认关闭。语音指令支持英语。移动鼠标即可暂停。[设置、权限和限制](docs/user/computer-use.md#persi-jarvis-on-mac)
 
 > 这是英文 README 的简要译本。内容如有出入，以 [英文版](README.md) 为准。
 
 ## 安装
 
-1. 在 [Releases](https://github.com/anton-abyzov/persi/releases/latest) 下载安装包。macOS 版需要 Apple 芯片和 macOS 13 或更高版本，已签名并公证；不支持 Intel Mac。Windows 10/11 安装包由 EasyChamp, Inc. 签名；Linux 安装包附带独立的 GPG 签名，校验方法见[安装说明](docs/user/install.md)。
+1. 在 [下载页面](https://persi.dev/download/) 下载安装包。macOS 版需要 Apple 芯片和 macOS 13 或更高版本，已签名并公证；不支持 Intel Mac。Windows 10/11 安装包由 EasyChamp, Inc. 签名；Linux 安装包附带独立的 GPG 签名，校验方法见[安装说明](docs/user/install.md)。
 2. 安装并登录至少一个编程智能体，例如 Claude Code 或 Codex。还需要 git。
 3. 打开一个项目文件夹，选择服务和模型，先交给它一个便于检查的小改动。
 
-在 Apple 芯片 Mac 或 Linux（x64 或 arm64，需要 glibc 和 systemd）上，也可以只安装本地服务（不含桌面应用）：
+在配备 Apple 芯片的 Mac 上，以下命令会打开已安装的 Persi，或下载并验证桌面应用。在 Linux 上，它会安装服务器并启动后台服务，需要 x64 或 arm64、glibc、systemd 和 GnuPG。
 
 ```sh
-curl -fsSL https://github.com/anton-abyzov/persi/releases/latest/download/install.sh | bash
+curl -fsSL https://persi.dev/install.sh | bash
 ```
 
-运行前请先阅读[安装脚本做了什么](docs/user/install.md#command-line)。
+在 `bash` 后加上 `-s -- --dry-run` 可以先预览步骤。在 Mac 上只安装服务器，请使用[命令行安装程序](docs/user/install.md#command-line)。
 
 如果它对你有用，欢迎[在 GitHub 上点个 Star](https://github.com/anton-abyzov/persi)，方便以后找到它。
 
