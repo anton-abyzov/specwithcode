@@ -68,6 +68,7 @@ export function guardedClient(resolve: Resolve = lookup, dial: Dial = NodeHttps.
       url.search ||
       url.hash ||
       !host ||
+      host.startsWith("[") ||
       host.length > 253 ||
       ("form" in input && Buffer.byteLength(input.form) > 4096)
     )
@@ -86,8 +87,7 @@ export function guardedClient(resolve: Resolve = lookup, dial: Dial = NodeHttps.
         .then(ok, () => fail(new TransportFailure()))
         .finally(() => limit.removeEventListener("abort", abort));
     });
-    const address = addresses[attempt % addresses.length];
-    if (!address || !addresses.every(publicAddress)) throw new UnsafeResponse();
+    if (!addresses.length || !addresses.every(publicAddress)) throw new UnsafeResponse();
     const post = "form" in input;
     const headers = {
       host,
@@ -103,35 +103,62 @@ export function guardedClient(resolve: Resolve = lookup, dial: Dial = NodeHttps.
             ...(input.cookie ? { cookie: input.cookie } : {}),
           }),
     };
-    const response = await new Promise<NodeHttp.IncomingMessage>((ok, fail) => {
-      const request = dial(
-        {
-          hostname: address,
-          port: 443,
-          servername: NodeNet.isIP(host) ? "" : host,
-          checkServerIdentity: (_, cert) => NodeTls.checkServerIdentity(host, cert),
-          rejectUnauthorized: true,
-          path: url.pathname,
-          agent: false,
-          method: post ? "POST" : "GET",
-          headers,
-          signal: timeout,
-          maxHeaderSize: 16384,
-        },
-        ok,
-      );
-      // The body can legitimately take over an hour at the sender's minimum
-      // transfer rate. DNS and the initial headers have much shorter deadlines.
-      const headersDue = AbortSignal.timeout(45000);
-      const stop = () => request.destroy(new TransportFailure());
-      headersDue.addEventListener("abort", stop, { once: true });
-      const clear = () => headersDue.removeEventListener("abort", stop);
-      request.once("response", clear);
-      request.once("close", clear);
-      request.on("error", () => fail(new TransportFailure()));
-      request.setTimeout(60000, () => request.destroy(new TransportFailure()));
-      request.end(post ? input.form : undefined);
-    });
+    // One DNS snapshot and header deadline across all connection attempts.
+    const headersDue = AbortSignal.timeout(45000);
+    let response: NodeHttp.IncomingMessage | undefined;
+    for (let i = 0; i < addresses.length; i++) {
+      if (timeout.aborted || headersDue.aborted) throw new TransportFailure();
+      const address = addresses[(attempt + i) % addresses.length]!;
+      response = await new Promise<NodeHttp.IncomingMessage | undefined>((ok, fail) => {
+        const request = dial(
+          {
+            hostname: address,
+            port: 443,
+            servername: NodeNet.isIP(host) ? "" : host,
+            checkServerIdentity: (_, cert) => NodeTls.checkServerIdentity(host, cert),
+            rejectUnauthorized: true,
+            path: url.pathname,
+            agent: false,
+            method: post ? "POST" : "GET",
+            headers,
+            signal: timeout,
+            maxHeaderSize: 16384,
+          },
+          ok,
+        );
+        const connectDue = AbortSignal.timeout(3000);
+        const stop = () => request.destroy(new TransportFailure());
+        headersDue.addEventListener("abort", stop, { once: true });
+        connectDue.addEventListener("abort", stop, { once: true });
+        const clear = () => {
+          headersDue.removeEventListener("abort", stop);
+          connectDue.removeEventListener("abort", stop);
+        };
+        request.once("response", clear);
+        request.once("close", clear);
+        let connected = false;
+        request.on("error", () => {
+          clear();
+          if (connected || timeout.aborted || headersDue.aborted) fail(new TransportFailure());
+          else ok(undefined);
+        });
+        request.setTimeout(60000, stop);
+        // Never queue the body until TCP connects. Once connected, even a TLS
+        // or response failure must not send the passcode to another address.
+        request.once("socket", (socket) => {
+          const send = () => {
+            if (request.destroyed) return;
+            connected = true;
+            connectDue.removeEventListener("abort", stop);
+            request.end(post ? input.form : undefined);
+          };
+          if (socket.connecting) socket.once("connect", send);
+          else send();
+        });
+      });
+      if (response) break;
+    }
+    if (!response) throw new TransportFailure();
     try {
       const size = inspect(response.statusCode ?? 0, response.headers);
       if (

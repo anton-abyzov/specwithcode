@@ -300,8 +300,12 @@ it.effect("looks offline and binds confirmation to the parsed host", () =>
   Effect.gen(function* () {
     const { publish, options, lookup } = yield* fixture("public");
     expect(yield* receiveLink({ link, step: "look" }, publish, options)).toEqual({ host });
+    const oversized = "https://" + "a".repeat(513 - 8 - path.length) + path;
+    expect(
+      (yield* receiveLink({ link: oversized, step: "look" }, publish, options).pipe(Effect.flip))
+        .code,
+    ).toBe("invalid");
     for (const value of [
-      "https://" + "a".repeat(513 - 8 - path.length) + path,
       link + "zip",
       link + "?x",
       link.replace("https", "http"),
@@ -645,16 +649,14 @@ it.live.each(["private", "public", "move", "wrong", "resume"])(
           );
         },
       );
+      const firstRange = Promise.withResolvers<void>();
+      const moved = Promise.withResolvers<void>();
       const client: typeof transport = async (...args) => {
         const bytes = await transport(...args);
-        if (replacement && ranges.length === 1)
-          await Effect.runPromise(
-            sharing.moveGrant({
-              grantId: sent.grant.grantId,
-              bundleId: replacement.manifest.id,
-              rootHash: replacement.manifest.rootHash,
-            }),
-          );
+        if (replacement && ranges.length === 1) {
+          firstRange.resolve();
+          await moved.promise;
+        }
         return bytes;
       };
       const pause = vi.fn(async (_seconds: number) => {});
@@ -668,7 +670,19 @@ it.live.each(["private", "public", "move", "wrong", "resume"])(
         { client, pause, ...(mode === "private" ? {} : { temp }) },
       );
       if (mode === "move" || mode === "wrong") {
-        const error = yield* receive.pipe(Effect.flip);
+        const fiber = yield* Effect.forkChild(receive.pipe(Effect.flip));
+        if (replacement) {
+          yield* Effect.gen(function* () {
+            yield* Effect.promise(() => firstRange.promise);
+            yield* sharing.moveGrant({
+              grantId: sent.grant.grantId,
+              bundleId: replacement.manifest.id,
+              rootHash: replacement.manifest.rootHash,
+            });
+          }).pipe(Effect.ensuring(Effect.sync(() => moved.resolve())));
+        }
+        const error = yield* Fiber.join(fiber);
+        if (replacement) expect(error.message).toBe("The share changed, start again.");
         expect(error.code).toBe(mode === "move" ? "changed" : "invalid");
         expect(methods).toEqual(mode === "move" ? ["POST", "GET", "GET"] : ["POST"]);
         expect(yield* received.list).toEqual([]);

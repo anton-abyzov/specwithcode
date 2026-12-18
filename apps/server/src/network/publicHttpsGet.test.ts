@@ -74,6 +74,7 @@ it("refuses non-public, metadata, mapped and mixed answers before dialing", asyn
     "https://" + "a".repeat(254),
     "http://example.test",
     "https://127.0.0.1",
+    "https://[2606:4700:4700::1111]/",
     "https://user@example.test",
     "https://example.test:44",
   ])
@@ -148,6 +149,78 @@ it("pins the checked address, verifies the hostname and checks DNS again per con
     await expect(client(new URL("/chunked", url), get, signal, () => 2)).rejects.toBeInstanceOf(
       UnsafeResponse,
     );
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
+it("falls back only before connect for POST and ranged GET and never replays a delivered POST", async () => {
+  const cert = createLanCertificate({
+    role: "source",
+    notBefore: DateTime.toDateUtc(DateTime.makeUnsafe("2020-01-01")),
+    notAfter: DateTime.toDateUtc(DateTime.makeUnsafe("2049-01-01")),
+  });
+  const seen: string[] = [];
+  const server = NodeHttps.createServer(
+    { key: cert.keyPem, cert: cert.certificatePem },
+    (req, res) => {
+      let body = "";
+      req.on("data", (chunk) => {
+        body += chunk.toString();
+      });
+      req.on("end", () => {
+        seen.push([req.method, req.headers.range ?? body].join(" "));
+        if (req.url === "/drop") req.socket.destroy();
+        else res.end("ok");
+      });
+    },
+  );
+  const listen = async (s: NodeHttps.Server) => {
+    await new Promise<void>((resolve) => s.listen(0, "127.0.0.1", resolve));
+    const address = s.address();
+    if (!address || typeof address === "string") throw new Error("Missing loopback port");
+    return address.port;
+  };
+  const port = await listen(server);
+  try {
+    const closed = NodeHttps.createServer();
+    const refused = await listen(closed);
+    await new Promise<void>((resolve) => closed.close(() => resolve()));
+    const v6 = "2606:4700:4700::1111",
+      v4 = "8.8.8.8";
+    const resolve = vi.fn(async () => [v6, v4]);
+    const tried: string[] = [];
+    const client = guardedClient(resolve, (options, reply) => {
+      tried.push(String(options.hostname));
+      expect(options.servername).toBe(url.hostname);
+      expect(options.agent).toBe(false);
+      return NodeHttps.request(
+        {
+          ...options,
+          hostname: "127.0.0.1",
+          port: options.hostname === v4 ? port : refused,
+          ca: cert.certificatePem,
+        },
+        reply,
+      );
+    });
+    const post = { form: "passcode=fixture" };
+    for (const request of [post, get]) {
+      expect((await client(url, request, signal, () => 2)).toString()).toBe("ok");
+      expect(tried.splice(0)).toEqual([v6, v4]);
+    }
+    expect(seen).toEqual(["POST passcode=fixture", "GET bytes=0-1"]);
+    resolve.mockResolvedValueOnce([v6, "1.1.1.1"]);
+    await expect(client(url, post, signal, () => 2)).rejects.toBeInstanceOf(TransportFailure);
+    expect(tried.splice(0)).toEqual([v6, "1.1.1.1"]);
+    resolve.mockResolvedValueOnce([v4, v6]);
+    await expect(client(new URL("/drop", url), post, signal, () => 2)).rejects.toBeInstanceOf(
+      TransportFailure,
+    );
+    expect(tried).toEqual([v4]);
+    expect(seen).toEqual(["POST passcode=fixture", "GET bytes=0-1", "POST passcode=fixture"]);
+    expect(resolve).toHaveBeenCalledTimes(4);
   } finally {
     server.closeAllConnections();
     await new Promise<void>((resolve) => server.close(() => resolve()));
