@@ -9,6 +9,8 @@
  * @module firstRunModels.logic
  */
 import {
+  complexFallsBackToDaily,
+  isComplexTrackEmpty,
   MODEL_TRACKS,
   type ModelLanes,
   type ModelSelection,
@@ -56,8 +58,13 @@ export function modelTrackLists(
 ): Readonly<Record<ModelTrack, ReadonlyArray<ModelSelection>>> {
   const saved = savedModelTracks(settings);
   const order = settings.defaultModelProviders ?? [];
+  // A Complex track emptied by choice fits to no models, not the built-in ones (1934).
   const { lanes } = effectiveModelLanes(
-    { routine: [...saved.daily], complex: [...saved.complex] },
+    {
+      routine: [...saved.daily],
+      complex: [...saved.complex],
+      ...(isComplexTrackEmpty(settings.modelLanes) ? { complexEmpty: true } : {}),
+    },
     providers,
     order,
   );
@@ -67,6 +74,16 @@ export function modelTrackLists(
     review:
       saved.review.length > 0 ? saved.review : defaultTrackSelections("review", providers, order),
   };
+}
+
+/**
+ * What a Complex track emptied by choice says, in Settings > Models and here:
+ * where hard work goes with "Use Daily when Complex has no model" on, and off.
+ */
+export function complexEmptyNote(fallsBack: boolean): string {
+  return fallsBack
+    ? "No models. Hard work starts on the Daily track."
+    : "No models. Hard work does not start until you add a model, turn on Use Daily, or name a model.";
 }
 
 /** The agents that are ready on the step: installed, on and signed in. */
@@ -118,6 +135,8 @@ export type ModelLine =
     }
   /** Agents are ready, and none of them runs a model of this list. */
   | { readonly track: ModelTrack; readonly kind: "empty" }
+  /** Complex has no models by choice; `fallsBack`: hard work starts on Daily. */
+  | { readonly track: "complex"; readonly kind: "no-models"; readonly fallsBack: boolean }
   /** Nothing ready reviews, or one model family is all the lists name. */
   | {
       readonly track: "review";
@@ -241,6 +260,12 @@ export function firstRunModels(input: {
         ],
       };
     }
+    if (track === "complex" && isComplexTrackEmpty(input.settings.modelLanes))
+      return {
+        track,
+        kind: "no-models",
+        fallsBack: complexFallsBackToDaily(input.settings.modelLanes),
+      };
     if (list.length === 0) return { track, kind: "empty" };
     return {
       track,

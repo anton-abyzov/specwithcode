@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Empty the Complex track.** In **Settings > Models > Tracks**, removing the last Complex model now leaves the track with no models. Before, the X did nothing and the built-in models came back. The card says where hard work goes, and **Use the built-in order** brings the built-in models back. A new switch on the card, **Use Daily when Complex has no model**, is on by default. While it is on, hard work starts on the first Daily model that can take it, skipping free models and sources billed per use. Off, hard work waits for a Complex model or a model you name. A project can set its own Complex list and switch ([Models for one project](docs/user/project-settings.md#models-for-one-project)).
+
 - **Choose a track for each routine.** In **Settings > Projects > Routines**, choose Daily, Lightweight or Complex, or follow the project default. Each run checks availability, even in an existing thread. A model that reports a limit without a reset stays out of automatic selection for one to five hours. [Routine routing](docs/user/routine-routing.md).
 
 - **Test the Persi Jarvis shortcut safely on Mac.** Press the keys in setup to see them light up without starting a session. Select **Change** if another app uses them. After setup, repeated presses share one session. If the screen is in use, Persi names the activity and tells you when to try again.

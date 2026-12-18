@@ -951,6 +951,7 @@ export const make = Effect.gen(function* () {
                     track: tracked.track,
                     driverKind: source?.driver ?? "",
                     accountFingerprints: [...tracked.fingerprints],
+                    ...(tracked.allowDailyFallback === true ? { allowDailyFallback: true } : {}),
                   },
                 ],
               });

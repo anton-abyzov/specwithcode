@@ -20,6 +20,7 @@ import {
   normalizeModelKey,
   type ProviderFallbackRule,
 } from "@specweave-studio/shared/providerFallback";
+import { complexWorkEntries } from "@specweave-studio/shared/dailyContinuation";
 import { unprovenBillingHold } from "@specweave-studio/shared/modelTrackRules";
 import { compareModelVersions, modelFamily } from "@specweave-studio/shared/modelTiers";
 import { billingOf } from "@specweave-studio/shared/taskRouting";
@@ -87,7 +88,9 @@ export function routineOrder(
   }
   const rows =
     track === "complex"
-      ? lanes.complex
+      ? // Complex, then the Daily entries that may take complex work while the
+        // Daily fallback switch is on (1934).
+        complexWorkEntries(lanes, providers)
       : track === "daily"
         ? lanes.routine
         : rule.providerLimitAction === "switch"

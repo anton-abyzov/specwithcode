@@ -1916,6 +1916,8 @@ export const ProjectSettingsOverrides = Schema.Struct({
   providerLimitTargetOrder: Schema.optionalKey(ProviderLimitTargetOrder),
   providerLimitUnknownUsageEligible: Schema.optionalKey(Schema.Boolean),
   taskRouting: Schema.optionalKey(TaskRoutingSettings),
+  // Field by field: `complexEmpty` goes with the project's own `complex`;
+  // `complexFallsBackToDaily` overrides the machine's switch when set.
   modelLanes: Schema.optionalKey(ModelLanesOverride),
   modelTiers: Schema.optionalKey(ProviderModelTiers),
   // Only the fields the project changed: the rest follow the machine. An
@@ -2327,7 +2329,10 @@ export const ServerSettings = Schema.Struct({
   /**
    * Ordered models for complex/creative work and for routine work. A worker
    * whose model nobody named starts on the first entry of its lane that can
-   * run now (see `@specweave-studio/shared/modelLanes`). Empty lists change nothing.
+   * run now (see `@specweave-studio/shared/modelLanes`). An empty list is the
+   * built-in order, unless `complexEmpty` marks Complex as empty by choice.
+   * `complexFallsBackToDaily: false` keeps complex work off Daily models. Only
+   * those two non-default flags are stored.
    */
   modelLanes: ModelLanes.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
   /**
@@ -2825,7 +2830,11 @@ export const ServerSettingsPatch = Schema.Struct({
   providerLimitUnknownUsageEligible: Schema.optionalKey(Schema.Boolean),
   /** Replaces the whole policy; the panel always sends every field. */
   taskRouting: Schema.optionalKey(TaskRoutingSettings),
-  /** Replaces both lists. */
+  /**
+   * Replaces both lists. A flag the patch leaves out (`complexEmpty`,
+   * `complexFallsBackToDaily`) keeps its saved value, so an older client's
+   * write does not clear it; adding a Complex model clears `complexEmpty`.
+   */
   modelLanes: Schema.optionalKey(ModelLanes),
   /** Replaces every provider's tier models. */
   modelTiers: Schema.optionalKey(ProviderModelTiers),
