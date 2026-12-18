@@ -4573,6 +4573,24 @@ describe("the owner's first real test, replayed offline", () => {
       r.loop.close();
     }
   });
+  it("settles punctuated spoken answers to a window question locally", async () => {
+    for (const [words, target] of [
+      ["Yes.", 8],
+      ["Yes, please.", 8],
+      ["Yeah, that one.", 8],
+      ["The second one.", 17],
+      ["Notes.", 17],
+    ] as const) {
+      const r = windows();
+      r.typed("Make this window bigger.");
+      await vi.waitFor(() => expect(r.rows[0]?.outcome).toBe("asked"));
+      r.loop.handle({ event: "final", utterance: 1, revision: 2, text: words });
+      await vi.waitFor(() => expect(r.rows, words).toHaveLength(2));
+      expect(r.sent.find((req) => req.op === "selectWindow")?.target, words).toBe(target);
+      expect(r.server.turn, words).not.toHaveBeenCalled();
+      r.loop.close();
+    }
+  });
   it("changes a sole ordinary window on the first request and names it, without guessing from a title", async () => {
     const r = windows({
       windowTargets: () => ({ persi: true, reply: false, windows: [calendar] }),

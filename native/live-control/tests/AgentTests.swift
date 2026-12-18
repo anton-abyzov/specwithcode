@@ -1300,6 +1300,8 @@ struct AgentTests {
            ReplyAdjustment.answerResize("make this window bigger") == nil, "an explicit reply resize uses its original answer only")
     expect(ReplyAdjustment.answerResize("Make the reply smaller, please.") == "make the reply smaller" &&
            ReplyAdjustment.answerResize("make the reply smaller please") == "make the reply smaller" &&
+           ReplyAdjustment.answerResize("Make the reply smaller. Please.") == "make the reply smaller" &&
+           ReplyAdjustment.answerResize("Make the reply smaller please!") == "make the reply smaller" &&
            ReplyAdjustment.parse("make the reply smaller, please", hasReply: true) == .scale(false),
            "a trailing please keeps the asked direction")
     expect(ReplyAdjustment.answerResize("Make your window bigger") == "make the reply bigger" &&

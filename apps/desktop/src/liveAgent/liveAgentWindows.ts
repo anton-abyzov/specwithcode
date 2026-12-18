@@ -176,7 +176,8 @@ export function answerWindow(
   if (/^(no|neither|never mind|cancel|none of (?:them|those))$/.test(phrase)) return "cancel";
   if (isBar(phrase)) return "bar";
   if (replyResize(phrase)) return options.includes("reply") ? "reply" : "ambiguous";
-  if (/^(yes|yeah|that one|yes,? that one)$/.test(phrase)) return options[0] ?? "ambiguous";
+  if (/^(yes|yeah|that one|(?:yes|yeah),? that one)$/.test(phrase))
+    return options[0] ?? "ambiguous";
   const picked = phrase
     .replace(/^(?:i (?:mean|meant) )?(?:the |your |my )?(?:front )?/, "")
     .replace(/ (?:one|window)$/, "");
