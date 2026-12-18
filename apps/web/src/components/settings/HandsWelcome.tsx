@@ -80,6 +80,7 @@ import {
 } from "./LocalSpeechModel";
 import { voiceGrantMet } from "./speechAccess";
 import {
+  Fragment,
   useEffect,
   useId,
   useLayoutEffect,
@@ -1863,37 +1864,35 @@ export function HandsSteps({
     </form>
   );
   // OpenAI Decisions with no key: nothing starts, so nothing is sent or charged. The way on is a
-  // key, or another check picked here in one click with what it costs. The check is never switched
-  // by itself, and Built-in rules only is not offered as a way around a missing key.
+  // key, or another check picked here in one click; the Safety check page says what each costs and
+  // agreeing again comes with the next start. The check is never switched by itself, and Built-in
+  // rules only is not offered as a way around a missing key. One line, so the summary keeps its
+  // height.
   const jevReady = jevSettings.provider !== "off" && jevSettings.apiKey.length > 0;
-  const missingKey = config && (
-    <div className="grid gap-3" data-missing-check-key>
-      {checkKeyField}
-      <div className="grid gap-2">
-        {missingKeyAlternatives({ provider: config.provider, jevReady }).map((decider) => (
-          <div key={decider} className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
-            <p className="min-w-0 flex-1 text-sm text-muted-foreground">
-              {deciderLine(decider, config, tx)}
-            </p>
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={busy}
-              onClick={() =>
-                void run(async () => {
-                  await read({ decider });
-                })
-              }
-            >
-              {tx("Use {check}", { check: deciderTitle(decider, tx) })}
-            </Button>
-          </div>
-        ))}
-        <p className="text-xs text-muted-foreground">
-          {tx("Another check asks you to agree again before the next start.")}
-        </p>
-      </div>
-    </div>
+  const missingKeyLine = config && (
+    <span role="alert" data-missing-check-key>
+      {tx("Add an OpenAI key below, or use")}{" "}
+      {missingKeyAlternatives({ provider: config.provider, jevReady }).map((decider, index) => (
+        <Fragment key={decider}>
+          {index > 0 && ` ${tx("or")} `}
+          <Button
+            size="sm"
+            variant="link"
+            className="h-auto p-0 align-baseline"
+            disabled={busy}
+            aria-label={tx("Use {check}", { check: deciderTitle(decider, tx) })}
+            onClick={() =>
+              void run(async () => {
+                await read({ decider });
+              })
+            }
+          >
+            {deciderTitle(decider, tx)}
+          </Button>
+        </Fragment>
+      ))}
+      .
+    </span>
   );
   const jevConnection = (hint = true) =>
     environmentId ? (
@@ -1944,9 +1943,8 @@ export function HandsSteps({
       )}
     </div>
   );
-  // The block below the row holds the key field and the other checks; the row says why.
   const deciderDetail = needsCheckKey ? (
-    <span role="alert">{tx(MISSING_DECISIONS_KEY)}</span>
+    missingKeyLine
   ) : needsJev ? (
     <span role="alert">
       {tx("Choose where Jev runs and add its key, or pick another safety check.")}
@@ -2103,7 +2101,7 @@ export function HandsSteps({
               </Button>
             }
           >
-            {needsCheckKey && missingKey}
+            {needsCheckKey && checkKeyField}
             {needsJev && jevConnection(false)}
             {jevSuggested && !needsCheckKey && (
               <div className="grid justify-items-start gap-1.5">

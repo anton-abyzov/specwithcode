@@ -1286,7 +1286,7 @@ describe("LiveAgentSettings", () => {
     expect(glanceText("model")).toContain("Terra, Ultrafast (runs at Faster) on your ChatGPT plan");
     expect(planChoose.mock.calls.every(([choice]) => choice.model === undefined)).toBe(true);
     expect(text()).toContain(
-      "Terra runs at Faster, which uses your plan about 2.5 times as fast as Standard.",
+      "so its steps run at Faster. That uses your plan about 2.5 times as fast as Standard.",
     );
     // Settings names the recommended speed but never picks it.
     expect(textOf(hosts((node) => node.props["data-plan-recommended-tier"] === true)[0]!)).toBe(

@@ -84,6 +84,9 @@ const chosen = {
 const text = () => JSON.stringify(tree.toJSON());
 /** Presses a control by the `data-return` name it is found again by after Back. */
 const opener = (name: string) => tree.root.find((el) => el.props["data-return"] === name);
+/** The missing-key line's inline checks, found by their spoken name. */
+const useCheck = (name: string) =>
+  tree.root.findAll((el) => el.type === "button" && el.props["aria-label"] === name);
 /** The summary's Voice row opens the voice step: shortcut, speech to text, spoken replies. */
 const changeVoice = () => act(async () => opener("change-voice").props.onClick());
 const textOf = (el: ReactTestInstance): string =>
@@ -1340,7 +1343,9 @@ it("asks for a separate OpenAI key for checks only beside another server, and sa
     { ready: false, reason: "no_decision_key", recipients: ["api.example.com", "OpenAI"] },
   );
   await click("Continue");
-  expect(text()).toContain("OpenAI Decisions needs an OpenAI API key.");
+  expect(textOf(tree.root.findByProps({ "data-missing-check-key": true }))).toBe(
+    "Add an OpenAI key below, or use Same model.",
+  );
   expect(text()).toContain(
     "api.example.com gets screen images, app details, your request and prior steps. OpenAI gets your request and each step as text.",
   );
@@ -1359,16 +1364,17 @@ it("blocks OpenAI Decisions without a key, never switches the check by itself an
     { ready: false, reason: "no_decision_key", recipients: ["OpenAI"] },
   );
   await click("Continue");
-  expect(text()).toContain(
-    "OpenAI Decisions needs an OpenAI API key. Nothing is sent or charged until you add one or pick another check.",
+  // One line keeps the summary its height: the key field below it, or another check in one click.
+  // Built-in rules only is never the way around a missing key.
+  expect(textOf(tree.root.findByProps({ "data-missing-check-key": true }))).toBe(
+    "Add an OpenAI key below, or use Jev or Same model.",
   );
-  // One click each, with what it costs. Built-in rules only is never the way around a missing key.
-  expect(buttons("Use Jev")).toHaveLength(1);
-  expect(buttons("Use Same model")).toHaveLength(1);
-  expect(buttons("Use Built-in rules only")).toHaveLength(0);
-  expect(text()).toContain("Each checked step uses one more turn of your plan.");
-  expect(text()).toContain("OpenRouter or TypeSafe, as set for Jev, bills it.");
-  expect(text()).toContain("Another check asks you to agree again before the next start.");
+  expect(useCheck("Use Jev")).toHaveLength(1);
+  expect(useCheck("Use Same model")).toHaveLength(1);
+  expect(useCheck("Use Built-in rules only")).toHaveLength(0);
+  expect(
+    tree.root.findAllByProps({ "aria-label": "OpenAI API key for safety checks" }),
+  ).not.toEqual([]);
   // Nothing was saved or started while the key is missing.
   expect(bridge.saveConfig).not.toHaveBeenCalled();
   expect(bridge.start).not.toHaveBeenCalled();
@@ -1384,8 +1390,8 @@ it("offers Jev for a missing key only once Jev has a provider and key", async ()
     { ready: false, reason: "no_decision_key", recipients: ["OpenAI"] },
   );
   await click("Continue");
-  expect(buttons("Use Jev")).toHaveLength(0);
-  expect(buttons("Use Same model")).toHaveLength(1);
+  expect(useCheck("Use Jev")).toHaveLength(0);
+  expect(useCheck("Use Same model")).toHaveLength(1);
 });
 
 it("offers an explicit restart instead of asking for an applied grant again", async () => {
@@ -1785,14 +1791,14 @@ it("starts a first plan setup on the recommended Faster speed and saves it on Co
   // Ultrafast on Terra: the line under the speeds says what runs.
   await act(async () => card("Ultrafast").props.onClick());
   expect(textOf(panel())).toContain(
-    "Terra runs at Faster, which uses your plan about 2.5 times as fast as Standard. Terra has no Ultrafast tier on your plan",
+    "Terra has no Ultrafast tier on your plan, so its steps run at Faster. That uses your plan about 2.5 times as fast as Standard.",
   );
   // A model without Faster: Standard is recommended, and the line says Faster runs at Standard.
   await act(async () => card("Astra").props.onClick());
   await act(async () => card("Faster").props.onClick());
   expect(recommended()).toBe("Recommended for Astra: Standard");
   expect(textOf(panel())).toContain(
-    "Astra runs at Standard, your plan’s normal rate. Astra has no faster tier on your plan, so its steps run at Standard.",
+    "Astra has no faster tier on your plan, so its steps run at Standard. On any speed",
   );
   await act(async () => card("Terra").props.onClick());
   await act(async () => card("Faster").props.onClick());

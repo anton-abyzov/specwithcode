@@ -970,8 +970,7 @@ for (const pass of ["light", "dark", "reduced"].filter((p) => !only[0] || only.i
     await toReview("Review your setup");
     await shot("21-review-own-server-decisions", [
       "llm.example.com",
-      "OpenAI Decisions needs an OpenAI API key",
-      "Use Same model",
+      "Add an OpenAI key below, or use Same model.",
       "OpenAI bills the check separately",
     ]);
     await dialog.getByLabel("OpenAI API key for safety checks").fill("sk-fixture-not-real");
@@ -979,7 +978,7 @@ for (const pass of ["light", "dark", "reduced"].filter((p) => !only[0] || only.i
     await shot(
       "22-review-own-server-check-key-saved",
       ["Uses its own OpenAI key", "OpenAI gets your request and each step as text"],
-      ["OpenAI Decisions needs an OpenAI API key", "Use Same model"],
+      ["Add an OpenAI key below"],
     );
     await changeModel();
     await shot("23-model-saved-server", [

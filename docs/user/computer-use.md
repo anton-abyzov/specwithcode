@@ -298,9 +298,11 @@ model, access, voice and the summary. Nothing opens Settings.
      your own server or your ChatGPT plan, the default stays **Same model**;
      choosing OpenAI Decisions there asks for an OpenAI key for these checks
      only, and says why. A check you chose yourself is kept. Without that key
-     nothing starts, and nothing is sent or charged. The summary offers the
-     key field, **Use Same model** and, once Jev is set up, **Use Jev**,
-     each with what it costs. It never switches the check for you.
+     nothing starts, and nothing is sent or charged. The summary says "Add an
+     OpenAI key below, or use Same model" (and Jev, once Jev is set up), with
+     the key field under it. **Same model** and **Jev** there switch the check
+     in one click; **Change** shows what each costs. It never switches the
+     check for you.
    - **Jev** runs on OpenRouter or TypeSafe. Paste its key in place, in the
      summary or under **Change**. The window shows **Saved** once a key is
      kept. In testing on OpenRouter it took about 0.1 s per checked step and stopped 32 of 33

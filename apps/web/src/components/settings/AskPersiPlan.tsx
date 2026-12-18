@@ -347,31 +347,54 @@ export function PlanChoicePanel({
           ))}
         </div>
         <p className="text-xs text-muted-foreground" role="note">
-          {/* The speed that really runs and what it uses, then why it differs from the pick. */}
+          {/* The speed that really runs and what it uses: when it differs from the pick, why. */}
           {chosen !== undefined && (
             <span className="text-foreground" data-plan-usage>
-              {`${planUsageLine(chosen, runs, tx)} `}
+              {`${
+                runs === tier
+                  ? planUsageLine(chosen, runs, tx)
+                  : [
+                      tier === "faster"
+                        ? tx(
+                            "{model} has no faster tier on your plan, so its steps run at Standard.",
+                            {
+                              model: chosen.label,
+                            },
+                          )
+                        : runs === "faster"
+                          ? tx(
+                              "{model} has no Ultrafast tier on your plan, so its steps run at Faster.",
+                              { model: chosen.label },
+                            )
+                          : tx(
+                              "{model} has no Ultrafast tier on your plan, so its steps run at Standard.",
+                              { model: chosen.label },
+                            ),
+                      planRunsUsage(chosen, runs, tx),
+                    ]
+                      .filter(Boolean)
+                      .join(" ")
+              } `}
             </span>
           )}
-          {chosen === undefined || runs === tier
-            ? null
-            : tier === "faster"
-              ? `${tx("{model} has no faster tier on your plan, so its steps run at Standard.", {
-                  model: chosen.label,
-                })} `
-              : runs === "faster"
-                ? `${tx("{model} has no Ultrafast tier on your plan, so its steps run at Faster.", {
-                    model: chosen.label,
-                  })} `
-                : `${tx(
-                    "{model} has no Ultrafast tier on your plan, so its steps run at Standard.",
-                    { model: chosen.label },
-                  )} `}
           {tx(LIVE_AGENT_PLAN_WARM_SENTENCE)}
         </p>
       </div>
     </div>
   );
+}
+
+/** After a sentence naming the speed that runs: how fast it uses the plan, or nothing at Standard. */
+function planRunsUsage(
+  model: Pick<LiveAgentPlanModel, "id">,
+  runs: LiveAgentPlanTier,
+  tx: Tx,
+): string {
+  if (runs === "standard") return "";
+  const usage = planTierUsage(model.id, runs);
+  return usage === null
+    ? tx("That uses your plan faster than Standard.")
+    : tx("That uses your plan about {times} times as fast as Standard.", { times: String(usage) });
 }
 
 /**
