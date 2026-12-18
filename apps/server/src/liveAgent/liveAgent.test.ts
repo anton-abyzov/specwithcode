@@ -5546,7 +5546,8 @@ describe("GPT-Live voice from the helper to OpenAI and back (1953)", () => {
         expect(d.delivered).toEqual([]);
         // Whatever the model may delegate starts nothing.
         yield* socket.emit({ type: "session.delegation.created", delegation: { id: "del_1" } });
-        yield* TestClock.adjust(LiveAgentVoice.VOICE_SETTLE_MS);
+        // The words settle once the tail after the last voiced frame had time to come.
+        yield* TestClock.adjust(LiveAgentVoice.VOICE_TAIL_MS);
         yield* until(() => d.delivered.length === 1, "the turn entry got the settled words");
         expect(d.delivered[0]).toMatchObject({
           utterance: 1,
@@ -5565,7 +5566,7 @@ describe("GPT-Live voice from the helper to OpenAI and back (1953)", () => {
         expect(d.chunks.filter((chunk) => chunk.t === "transcript" && chunk.final)).toHaveLength(1);
 
         // The planner's released line goes up as commentary, and only its reply plays.
-        expect(d.relay.say("Opened main.py in VS Code.")).toBe(true);
+        const said = d.relay.say("Opened main.py in VS Code.");
         yield* until(
           () => socket.sent.some((event) => event.type === "session.commentary.append"),
           "commentary sent",
@@ -5576,6 +5577,8 @@ describe("GPT-Live voice from the helper to OpenAI and back (1953)", () => {
           delegation_id: "del_1",
           content: "Opened main.py in VS Code.",
         });
+        // The server took the line, so the helper only shows it.
+        expect(yield* Effect.promise(() => said)).toBe(true);
         yield* socket.emit({ type: "session.output_audio.delta", delta: REPLY });
         yield* until(
           () => d.helper.some((request) => request.op === "voicePlay"),
