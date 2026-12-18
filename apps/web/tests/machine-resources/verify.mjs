@@ -111,6 +111,61 @@ try {
     await popup.waitFor({ state: "hidden" });
     await page.close();
   }
+  // Rows open onto their processes with the keyboard, stay open across closing the popover,
+  // and "Open thread" stays a separate control.
+  for (const width of [1280, 390]) {
+    const page = await browser.newPage({
+      viewport: { width, height: 760 },
+      deviceScaleFactor: 2,
+    });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(`${origin}/?state=hot&theme=light`);
+    const pill = page.locator("button.mr-pill");
+    const popup = page.locator('[data-slot="popover-popup"]');
+    await pill.click();
+    await popup.waitFor();
+    const toggle = popup.getByRole("button", {
+      name: "Character demo with WebGL: show processes",
+    });
+    await toggle.focus();
+    await page.keyboard.press("Enter");
+    await popup.locator(".mr-procs").first().waitFor();
+    const focused = await page.evaluate(() =>
+      document.activeElement?.getAttribute("aria-expanded"),
+    );
+    if (focused !== "true") failures.push(`rows-${width}: focus left the row after opening it`);
+    let text = await popup.innerText();
+    for (const expected of [
+      "The agent is idle. Processes it started are still running.",
+      "Preview tab: Lighthouse Run",
+      "12.4 cores",
+      "Show 1 more",
+      "and 6 smaller, counted in the total",
+    ]) {
+      if (!text.includes(expected)) failures.push(`rows-${width}: missing "${expected}"`);
+    }
+    if ((await popup.getByRole("button", { name: "Open thread" }).count()) < 1)
+      failures.push(`rows-${width}: "Open thread" is gone`);
+    const overflow = await popup.evaluate((el) => el.scrollWidth - el.clientWidth);
+    if (overflow > 1) failures.push(`rows-${width}: the popover scrolls sideways by ${overflow}px`);
+    await page.screenshot({ path: NodePath.join(output, `pill-rows-open-${width}.png`) });
+    await popup.getByRole("button", { name: "Show 1 more" }).click();
+    text = await popup.innerText();
+    if (!text.includes("Show fewer")) failures.push(`rows-${width}: "Show fewer" missing`);
+    await page.keyboard.press("Escape");
+    await popup.waitFor({ state: "hidden" });
+    await pill.click();
+    await popup.waitFor();
+    if ((await popup.locator(".mr-procs").count()) !== 1)
+      failures.push(`rows-${width}: the open row did not stay open after closing the popover`);
+    await popup.getByRole("button", { name: "Lighthouse Run: show processes" }).click();
+    await popup
+      .getByRole("button", { name: "Build and test the desktop app: show processes" })
+      .click();
+    await page.waitForTimeout(200);
+    await page.screenshot({ path: NodePath.join(output, `pill-rows-several-${width}.png`) });
+    await page.close();
+  }
   // Low disk space: said in words in the popover, in both modes.
   for (const theme of ["light", "dark"]) {
     const page = await browser.newPage({

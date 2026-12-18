@@ -9,6 +9,7 @@ import { useLocation } from "@tanstack/react-router";
 import { Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 
 import { useMachineResources } from "../../lib/machineResourcesState";
+import { prefersReducedMotion, scrollPageTo } from "../../lib/scrollWithinPage";
 import { useEnvironments, usePrimaryEnvironmentId } from "../../state/environments";
 import { useEnvironmentScopeAccess } from "../../state/session";
 import {
@@ -403,11 +404,8 @@ export function MachineResourceLeaderboard(): ReactNode {
     }
     if (scrolledFor.current === hash) return;
     scrolledFor.current = hash;
-    const still =
-      typeof window !== "undefined" &&
-      typeof window.matchMedia === "function" &&
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    section.scrollIntoView({ block: "start", behavior: still ? "auto" : "smooth" });
+    // Not scrollIntoView: it also scrolls the clipped shell around the page (see the helper).
+    scrollPageTo(section, { smooth: !prefersReducedMotion(), margin: 12 });
   }, [hash, section]);
 
   return (

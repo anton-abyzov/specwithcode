@@ -52,6 +52,11 @@ import {
 let renderer: ReactTestRenderer | null = null;
 let observed: ((entries: Array<{ isIntersecting: boolean }>) => void) | null = null;
 const scrollIntoView = vi.fn();
+const scrollPageTo = vi.hoisted(() => vi.fn((..._args: Array<unknown>) => true));
+vi.mock("../../lib/scrollWithinPage", () => ({
+  scrollPageTo,
+  prefersReducedMotion: () => true,
+}));
 
 class FakeIntersectionObserver {
   constructor(callback: (entries: Array<{ isIntersecting: boolean }>) => void) {
@@ -85,6 +90,7 @@ beforeEach(() => {
   ];
   observed = null;
   scrollIntoView.mockClear();
+  scrollPageTo.mockClear();
   vi.stubGlobal("IntersectionObserver", FakeIntersectionObserver);
 });
 
@@ -334,10 +340,13 @@ describe("MachineResourceLeaderboard (AC-10, AC-11)", () => {
     expect(root.findAll((node) => node.type === "table")).toHaveLength(0);
   });
 
-  it("scrolls into view when it arrives with the pill's link", async () => {
+  it("scrolls the page to itself, not every ancestor, when it arrives with the pill's link", async () => {
     state.hash = "machine-resources";
     const root = await renderLive();
     expect(root.find((node) => node.type === "section").props.id).toBe("machine-resources");
-    expect(scrollIntoView).toHaveBeenCalledTimes(1);
+    expect(scrollPageTo).toHaveBeenCalledTimes(1);
+    expect(scrollPageTo.mock.calls[0]![1]).toEqual({ smooth: false, margin: 12 });
+    // scrollIntoView would also move the clipped shell around the page.
+    expect(scrollIntoView).not.toHaveBeenCalled();
   });
 });

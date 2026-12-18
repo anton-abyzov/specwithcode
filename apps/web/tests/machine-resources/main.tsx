@@ -167,6 +167,8 @@ if (params.get("view") === "by-work") {
           machineName="Work Mac"
           onOpenThread={() => {}}
           onOpenLeaderboard={() => {}}
+          processSource={(_active, render) => render(leaderboardSnapshot)}
+          initialOpen={(params.get("open") ?? "").split(",").filter(Boolean)}
         />
         <button type="button" className="project-control sws-top-button sws-artifacts-button">
           <span>Artifacts</span>
