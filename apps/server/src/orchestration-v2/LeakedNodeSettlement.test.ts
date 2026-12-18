@@ -180,6 +180,19 @@ const todo = { type: "todo_list", planId: PlanId.make("plan:leaked"), steps: [] 
 const reasoning = { type: "reasoning", text: "Thinking", streaming: true };
 const webSearch = { type: "web_search", patterns: ["leaks"] };
 const command = { type: "command_execution", input: "sleep 999" };
+const secretCard = {
+  type: "secret_request",
+  label: "API key",
+  reason: "Need token",
+  secretStatus: "pending",
+};
+const accessCard = {
+  type: "access_request",
+  accessTitle: "Use Chrome",
+  reason: "Open tab",
+  subjects: [{ kind: "app", key: "app:chrome", label: "Chrome", detail: "Read tab" }],
+  accessStatus: "pending",
+};
 
 const base = (threadId: ThreadId) => ({ threadId, occurredAt: SEEDED });
 const created = (thread: OrchestrationV2AppThread): OrchestrationV2DomainEvent => ({
@@ -442,24 +455,6 @@ describe("LeakedNodeSettlement", () => {
           resolvedAt: null,
         },
       };
-      // Pending secret and access request items stay owned by their handlers.
-      const secret = endedThread("secret");
-      const secretNode = secret.child("secret-node", "tool_call");
-      const secretItem = itemOf(secretNode, "secret:req", "waiting", {
-        type: "secret_request",
-        label: "API key",
-        reason: "Need token",
-        secretStatus: "pending",
-      });
-      const access = endedThread("access");
-      const accessNode = access.child("access-node", "tool_call");
-      const accessItem = itemOf(accessNode, "access:req", "waiting", {
-        type: "access_request",
-        accessTitle: "Use Chrome",
-        reason: "Open tab",
-        subjects: [{ kind: "app", key: "app:chrome", label: "Chrome", detail: "Read tab" }],
-        accessStatus: "pending",
-      });
       // A deleted thread, and one another machine runs.
       const deleted = endedThread("deleted", "completed", { deletedAt: SEEDED });
       const deletedTodo = deleted.child("todo", "todo_list");
@@ -515,12 +510,6 @@ describe("LeakedNodeSettlement", () => {
         ...asking.events,
         node(askingTodo),
         question,
-        ...secret.events,
-        node(secretNode),
-        item(secretItem),
-        ...access.events,
-        node(accessNode),
-        item(accessItem),
         ...deleted.events,
         node(deletedTodo),
         ...remote.events,
@@ -589,6 +578,106 @@ describe("LeakedNodeSettlement", () => {
       for (const open of [shellItem, nativeItem, ...todoItems]) {
         assert.equal((yield* itemRow(open.id)).status, "running", open.id);
       }
+    }).pipe(Effect.provide(layerBase)),
+  );
+
+  it.effect("closes a secret or access card once its run has ended", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(NOW_MS);
+      // The run ended long ago, but its cards still wait on the person.
+      const secret = endedThread("secret");
+      const secretNode = secret.child("secret-node", "tool_call");
+      const secretItem = itemOf(secretNode, "secret:req", "waiting", secretCard);
+      const access = endedThread("access");
+      const accessNode = access.child("access-node", "tool_call");
+      const accessItem = itemOf(accessNode, "access:req", "waiting", accessCard);
+      // A rolled-back run never answers its card either.
+      const rolled = endedThread("rolled-back", "rolled_back");
+      const rolledNode = rolled.child("access-node", "tool_call");
+      const rolledItem = itemOf(rolledNode, "rolled-back:req", "waiting", accessCard);
+      // A run that ended five minutes ago.
+      const young = endedThread("young-card", "completed", {}, at("21:55:00"));
+      const youngNode = young.child("access-node", "tool_call");
+      const youngItem = itemOf(youngNode, "young-card:req", "waiting", accessCard);
+      // A card on a run that is still going.
+      const liveId = ThreadId.make("thread:live-card");
+      const liveRun = runOf(liveId, 1, "running");
+      const liveRoot = nodeOf({
+        threadId: liveId,
+        id: liveRun.rootNodeId!,
+        runId: liveRun.id,
+        rootNodeId: liveRun.rootNodeId!,
+        kind: "root_turn",
+        status: "running",
+      });
+      const liveNode = nodeOf({
+        threadId: liveId,
+        id: "live-card:access-node",
+        runId: liveRun.id,
+        rootNodeId: liveRoot.id,
+        kind: "tool_call",
+        status: "running",
+      });
+      const liveItem = itemOf(liveNode, "live-card:req", "waiting", accessCard);
+      yield* seed([
+        ...secret.events,
+        node(secretNode),
+        item(secretItem),
+        ...access.events,
+        node(accessNode),
+        item(accessItem),
+        ...rolled.events,
+        node(rolledNode),
+        item(rolledItem),
+        ...young.events,
+        node(youngNode),
+        item(youngItem),
+        created(threadOf(liveId)),
+        run(liveRun),
+        node(liveRoot),
+        node(liveNode),
+        item(liveItem),
+      ]);
+
+      const sql = yield* SqlClient.SqlClient;
+      const olderThan = DateTime.formatIso(
+        DateTime.subtractDuration(
+          DateTime.makeUnsafe(NOW_MS),
+          LeakedNodeSettlement.LEAKED_NODE_MIN_AGE,
+        ),
+      );
+      const query = { olderThan, limit: 50, environmentId: LOCAL };
+      const selected = yield* LeakedNodeSettlement.selectLeakedOpenItems(sql, query).pipe(
+        Effect.orDie,
+      );
+      assert.deepEqual(
+        selected.map((row) => row.thread_id),
+        [access.threadId, rolled.threadId, secret.threadId],
+      );
+
+      const sweeper = yield* LeakedNodeSettlement.make;
+      assert.equal(yield* sweeper.sweep(), 3);
+      const closedSecret = yield* itemRow(secretItem.id);
+      assert.equal(closedSecret.status, "cancelled");
+      assert.equal(closedSecret.payload.secretStatus, "cancelled");
+      assert.equal(closedSecret.payload.completedAt, DateTime.formatIso(ENDED));
+      const closedAccess = yield* itemRow(accessItem.id);
+      assert.equal(closedAccess.status, "cancelled");
+      assert.equal(closedAccess.payload.accessStatus, "cancelled");
+      assert.equal(closedAccess.payload.completedAt, DateTime.formatIso(ENDED));
+      const closedRolled = yield* itemRow(rolledItem.id);
+      assert.equal(closedRolled.status, "cancelled");
+      assert.equal(closedRolled.payload.accessStatus, "cancelled");
+      assert.equal(yield* nodeStatus(secretNode.id), "completed");
+      assert.equal(yield* nodeStatus(accessNode.id), "completed");
+
+      // A card whose run is live or ended only just now keeps waiting.
+      for (const open of [youngItem, liveItem]) {
+        const row = yield* itemRow(open.id);
+        assert.equal(row.status, "waiting", open.id);
+        assert.equal(row.payload.accessStatus, "pending", open.id);
+      }
+      assert.equal(yield* sweeper.sweep(), 0);
     }).pipe(Effect.provide(layerBase)),
   );
 
