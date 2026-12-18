@@ -1,4 +1,5 @@
 import {
+  consentCovers,
   LIVE_AGENT_CONSENT_VERSION,
   LIVE_AGENT_DEFAULT_CONFIG,
   LIVE_AGENT_VISION_MODELS,
@@ -1732,6 +1733,48 @@ it("opens a finished setup whose consent was cleared on the last page with one l
   });
   expect(bridge.start).toHaveBeenCalledOnce();
   expect(close).toHaveBeenCalledOnce();
+});
+
+it("asks only to agree again when the consent text changed since the person agreed", async () => {
+  // As after a release that raises the consent version: the saved agreement is for older text.
+  const stale = {
+    ...chosen,
+    consent: { recipients: ["OpenAI"], version: LIVE_AGENT_CONSENT_VERSION - 1 },
+  };
+  expect(consentCovers({ ...LIVE_AGENT_DEFAULT_CONFIG, ...stale }, ["OpenAI"])).toBe(false);
+  // The server's reading of it: set up, but not ready until the person agrees to the new text.
+  const answer = { ready: false, reason: "consent_required" as const };
+  const { bridge, click, close } = await resumeAt(stale, true, answer);
+  // Once agreed to the current text, the server reads it ready again.
+  bridge.saveConfig.mockImplementationOnce(async (patch) => {
+    if (patch.consent?.version === LIVE_AGENT_CONSENT_VERSION)
+      Object.assign(answer, { ready: true, reason: undefined });
+    return ok({ ...LIVE_AGENT_DEFAULT_CONFIG, ...stale, consent: patch.consent ?? null });
+  });
+  expect(text()).toContain("Ready when you are");
+  expect(text()).not.toContain("Turn on Persi Jarvis");
+  expect(text()).not.toContain("Choose a model");
+  expect(text()).not.toContain("Try the mic");
+  expect(tree.root.findAllByProps({ "data-resume-reason": "consent_required" })).toHaveLength(1);
+  expect(bridge.saveConfig).not.toHaveBeenCalled();
+  expect(bridge.start).not.toHaveBeenCalled();
+  await click("Agree and start listening");
+  expect(bridge.saveConfig).toHaveBeenCalledExactlyOnceWith({
+    consent: { recipients: ["OpenAI"], version: LIVE_AGENT_CONSENT_VERSION },
+  });
+  expect(bridge.start).toHaveBeenCalledOnce();
+  expect(close).toHaveBeenCalledOnce();
+});
+
+it("keeps Welcome for a finished setup that was turned off", async () => {
+  const { bridge } = await resumeAt({ ...chosen, enabled: false }, true, {
+    ready: false,
+    reason: "disabled",
+  });
+  expect(text()).toContain("Turn on Persi Jarvis");
+  expect(tree.root.findAllByProps({ "data-resume-reason": "disabled" })).toHaveLength(0);
+  expect(bridge.saveConfig).not.toHaveBeenCalled();
+  expect(bridge.start).not.toHaveBeenCalled();
 });
 
 it("opens on the model page when the model is what is missing", async () => {

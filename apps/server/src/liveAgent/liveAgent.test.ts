@@ -3007,6 +3007,12 @@ it.effect(
       // Withdrawn consent is asked for again too.
       yield* json("PUT", LIVE_AGENT_ROUTES.config, { consent: null });
       expect(yield* ready()).toBe("consent_required");
+      // So is an agreement to older consent text, as after a release that changes it.
+      const older = { ...READY.consent, version: LIVE_AGENT_CONSENT_VERSION - 1 };
+      yield* json("PUT", LIVE_AGENT_ROUTES.config, { consent: older });
+      expect(yield* ready()).toBe("consent_required");
+      yield* json("PUT", LIVE_AGENT_ROUTES.config, { consent: READY.consent });
+      expect(yield* ready()).toBe("ready");
     }).pipe(Effect.provide(h.socket));
   },
 );
