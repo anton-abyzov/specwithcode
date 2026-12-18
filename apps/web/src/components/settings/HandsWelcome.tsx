@@ -2368,6 +2368,7 @@ export function HandsSteps({
           size="sm"
           variant="ghost-muted"
           className="mt-2 -ml-2"
+          disabled={activity === "working"}
           data-return="more-options"
           onClick={() => openView("more", "more-options")}
         >
