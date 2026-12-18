@@ -214,6 +214,7 @@ export const makeRoutineGrantGate =
         // This machine's own sessions, no network; unreadable skips the fire.
         const managers = yield* deps.grants.managers;
         const row = yield* deps.projects.get(task.projectId);
+        const at = yield* Clock.currentTimeMillis;
         const note = routineGrantRefusal({
           coordinatorEnvironmentId: coordinator,
           policy,
@@ -224,13 +225,13 @@ export const makeRoutineGrantGate =
           task,
           usesTrack,
           recorded,
-          now: yield* Clock.currentTimeMillis,
+          now: at,
         });
         if (note === null)
           return {
             kind: "run",
             coordinatorEnvironmentId: coordinator,
-            accounts: effectiveGrant(policy!, managers).accounts,
+            accounts: effectiveGrant(policy!, managers, at).accounts,
           } as const;
         const now = DateTime.formatIso(yield* DateTime.now);
         yield* deps.sql`

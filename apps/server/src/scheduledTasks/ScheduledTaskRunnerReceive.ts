@@ -451,9 +451,13 @@ export const makeRunnerReceive = (parts: RunnerReceiveParts) => {
             ? task.modelSelection
             : routine.modelSelection;
           if (
-            !kept.has("modelSelection") &&
+            (!kept.has("modelSelection") ||
+              (routine.modelPinned ?? false) !== (task.modelPinned ?? false) ||
+              (routine.modelTrack ?? "project") !== (task.modelTrack ?? "project") ||
+              routine.schedule.type !== task.schedule.type) &&
             !(yield* routineDefinitionAllowed(grant.accounts, row.value.projectId, {
               ...routine,
+              modelSelection,
               ownThread: task.ownThread,
             }))
           )

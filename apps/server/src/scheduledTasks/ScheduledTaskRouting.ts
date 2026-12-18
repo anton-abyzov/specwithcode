@@ -188,7 +188,10 @@ export function routineCooldowns(rows: readonly RoutineOutcome[], nowMs: number)
 }
 
 /** Recent outcomes shared by scheduled dispatch and post-limit continuations. */
-export const readRoutineOutcomes = Effect.fn("readRoutineOutcomes")(function* (nowMs: number) {
+export const readRoutineOutcomes = Effect.fn("readRoutineOutcomes")(function* (
+  nowMs: number,
+  older: readonly { instanceId: string; stoppedAt: number }[] = [],
+) {
   const sql = yield* SqlClient.SqlClient;
   const epoch = (value: string | null) => {
     const ms = Date.parse(value ?? "");
@@ -211,15 +214,30 @@ export const readRoutineOutcomes = Effect.fn("readRoutineOutcomes")(function* (n
       AND json_extract(item.payload_json,'$.failure.class')='usage_limit'
     GROUP BY run.run_id
   `;
+  // A destination may still remember an unexpired weekly limit. Include
+  // that account when looking for later successes on other threads, even
+  // on a day with no new stops. Keep the normal scan bounded to one day.
+  const sources = new Set([
+    ...stops.map((row) => row.instance_id),
+    ...older.map((row) => row.instanceId),
+  ]);
+  const successSince =
+    older.length === 0
+      ? historySince
+      : DateTime.formatIso(
+          DateTime.makeUnsafe(
+            Math.min(nowMs - STOP_HISTORY_MS, ...older.map((row) => row.stoppedAt)),
+          ),
+        );
   const successes =
-    stops.length === 0
+    sources.size === 0
       ? []
       : yield* sql<{ instance_id: string; model: string; completed_at: string }>`
     SELECT provider_instance_id AS instance_id,json_extract(payload_json,'$.modelSelection.model') AS model,
       MAX(json_extract(payload_json,'$.startedAt')) AS completed_at
     FROM orchestration_v2_projection_runs
-    WHERE status='completed' AND completed_at>=${historySince}
-      AND provider_instance_id IN ${sql.in([...new Set(stops.map((row) => row.instance_id))])}
+    WHERE status='completed' AND completed_at>=${successSince}
+      AND provider_instance_id IN ${sql.in([...sources])}
     GROUP BY provider_instance_id,json_extract(payload_json,'$.modelSelection.model')
   `;
   return [

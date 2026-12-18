@@ -618,7 +618,19 @@ export const readRouteState = Effect.fn("ScheduledTaskService.readRouteState")(f
     const at = epoch(row.failed_at);
     if (at !== null) openFailures.set(row.instance_id, at);
   }
-  const outcomes = yield* readRoutineOutcomes(nowMs).pipe(Effect.mapError(fail));
+  const older = rows.flatMap((row) => {
+    const stoppedAt = epoch(row.completed_at);
+    const reset = epoch(row.limit_reset_at);
+    return row.instance_id &&
+      Number(row.limit_stop) === 1 &&
+      stoppedAt !== null &&
+      stoppedAt < nowMs - STOP_HISTORY_MS &&
+      reset !== null &&
+      reset > nowMs
+      ? [{ instanceId: row.instance_id, stoppedAt }]
+      : [];
+  });
+  const outcomes = yield* readRoutineOutcomes(nowMs, older).pipe(Effect.mapError(fail));
   return {
     thread:
       threads[0] === undefined
@@ -664,8 +676,7 @@ export const routeRoutineFire = Effect.fn("ScheduledTaskService.routeRoutineFire
     const older = state.runs.filter(
       (r) => r.limitStop && (r.completedAtMs ?? 0) < input.nowMs - STOP_HISTORY_MS,
     );
-    // A local success can release a weekly hold even on a day with no new
-    // stops (the global query has no sources to check on those days).
+    // Also accept local completions from older records without a start time.
     const history =
       older.length === 0
         ? state.outcomes

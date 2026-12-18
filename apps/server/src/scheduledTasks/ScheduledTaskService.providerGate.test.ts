@@ -1500,6 +1500,53 @@ it.effect("team rules judge the resolved Daily account, not the creation snapsho
   }).pipe(Effect.provide(Sqlite.layerMemory)),
 );
 
+it.effect(
+  "a successful turn on another thread clears an older weekly stop on the same account and model",
+  () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(START);
+      const { state, run, fireNext } = yield* harness(
+        [claudeReady, codexWithModel],
+        routineSettings,
+      );
+      yield* run((service) =>
+        Effect.gen(function* () {
+          yield* service.upsert(taskInput({ modelTrack: "daily" }));
+          yield* insertRun({
+            runId: "weekly",
+            ordinal: 1,
+            instanceId: daily.instanceId,
+            model: daily.model,
+            status: "failed",
+            completedAt: "2026-10-19T07:00:00.000Z",
+            userMessageId: "guard",
+            failure: {
+              class: "usage_limit",
+              resetAt: "2026-10-25T00:00:00.000Z",
+              message: "Limit",
+              retryable: false,
+            },
+          });
+          yield* fireNext;
+          assert.equal(state.sent.at(-1)?.instanceId, "codex");
+          yield* insertRun({
+            runId: "success",
+            threadId: "other-thread",
+            ordinal: 1,
+            instanceId: daily.instanceId,
+            model: daily.model,
+            status: "completed",
+            startedAt: "2026-10-21T06:51:00.000Z",
+            completedAt: "2026-10-21T06:51:04.000Z",
+            userMessageId: "recovered",
+          });
+          yield* fireNext;
+          assert.equal(state.sent.at(-1)?.instanceId, daily.instanceId);
+        }),
+      );
+    }).pipe(Effect.provide(Sqlite.layerMemory)),
+);
+
 it.effect("refuses an enabled per-token pin before it can schedule a check", () =>
   Effect.gen(function* () {
     const paid = {
