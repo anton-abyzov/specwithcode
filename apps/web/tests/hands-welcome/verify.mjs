@@ -917,7 +917,7 @@ for (const pass of ["light", "dark", "reduced"].filter((p) => !only[0] || only.i
     await button("More options").click();
     await closeInner("Escape on More options", () => page.keyboard.press("Escape"));
     await button("More options").click();
-    await closeInner("Back on More options", () => button("Back").click());
+    await closeInner("Back on More options", () => button("Back to the summary").click());
     await changeModel();
     await closeInner("Escape on the model page", () => page.keyboard.press("Escape"));
     await dialog.getByRole("button", { name: "Change" }).nth(1).click();

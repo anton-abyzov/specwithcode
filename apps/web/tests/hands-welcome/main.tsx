@@ -117,6 +117,15 @@ const STATES: Record<string, Partial<LiveAgentConfig>> = {
     prices: null,
     decider: "planner",
   },
+  // The ChatGPT plan with OpenAI Decisions and no OpenAI key: nothing can start until a key or
+  // another check is chosen.
+  planDecisions: {
+    enabled: true,
+    provider: "codex-plan",
+    model: "gpt-6.1-terra",
+    prices: null,
+    decider: "openai-decisions",
+  },
   revoked: { ...openai, consent: { recipients: ["OpenAI"], version: LIVE_AGENT_CONSENT_VERSION } },
 };
 let config: LiveAgentConfig = { ...LIVE_AGENT_DEFAULT_CONFIG, version: 1, ...STATES[state] };
@@ -126,8 +135,10 @@ let planState = (params.get("plan") ?? "ready") as LiveAgentPlanState;
 /** The plan's saved model and speed, as the plan choice route keeps them. */
 let planPicked: { model: string; tier: LiveAgentPlanTier } = {
   model: LIVE_AGENT_PLAN_DEFAULT_MODEL,
-  tier: "standard",
+  tier: (params.get("tier") as LiveAgentPlanTier | null) ?? "standard",
 };
+// &tier=<speed>: a speed saved before. Without it no speed file exists yet.
+let tierSaved = params.has("tier");
 /**
  * The image models a plan offers, as the server lists them after `model/list`: id, label, whether
  * it lists Faster, whether it lists Ultrafast.
@@ -152,6 +163,7 @@ function planStatus() {
     resetsAtMs: planState === "limit_reached" ? Date.now() + 2 * 3_600_000 : null,
     checkedAtMs: Date.now(),
     tier: planPicked.tier,
+    tierSaved,
     models:
       planState === "ready" || planState === "limit_reached"
         ? PLAN_MODELS.map(([id, label, faster, ultrafast]) => ({
@@ -434,6 +446,7 @@ const bridge = {
       config = { ...config, model: choice.model, consent: null, version: config.version + 1 };
     }
     planPicked = { ...planPicked, ...choice };
+    if (choice.tier !== undefined) tierSaved = true;
     return ok(planStatus());
   },
   // Until consent is saved, the sidebar button opens the window, as the Mac bridge does.
