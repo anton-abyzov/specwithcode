@@ -586,6 +586,8 @@ export const LIVE_AGENT_CAPABILITIES = [
   "showInput",
   /** Lists and selects ordinary windows locally. Also accepts tutorial bounds on `showInput`. */
   "windowTargets",
+  /** Match the registered talk chord to the desktop callback without exempting other input. */
+  "talkShortcut",
 ] as const;
 /**
  * Capabilities of the t83 gestures, kept in their own list until the helper lane joins the two:
@@ -800,6 +802,7 @@ export type HelperRequest =
         readonly mode: LiveAgentMode;
         readonly speak: boolean;
         readonly recipients: readonly string[];
+        readonly talkShortcut?: string;
       }
     >
   | Req<
@@ -884,7 +887,7 @@ export type HelperRequest =
       }
     >
   | Req<"handoff", { readonly text: string; readonly destination: string }>
-  | Req<"say", { readonly text: string; readonly speak: boolean }>
+  | Req<"say", { readonly text: string; readonly speak: boolean; readonly windowQuestion?: true }>
   | Req<
       "state",
       {
@@ -932,7 +935,7 @@ export type HelperRequest =
    */
   | Req<"recordable", { readonly on: boolean }>
   /** Open the input bar. Only an explicit true requests a single microphone turn. */
-  | Req<"listen", { readonly on: boolean }>
+  | Req<"listen", { readonly on: boolean; readonly shortcut?: true }>
   /**
    * Capability `textWindow`: the separate text window's settings, display only. It shows during a
    * session when `visible`. A `reset` different from the helper's saved one puts its frame back to
@@ -1956,7 +1959,11 @@ function readRequest(v: Rec): HelperRequest | null {
       case "start":
         // The panel shows the active recipient while sharing, so there is always one.
         return (
-          keys(v, ["id", "op", "mode", "speak", "recipients"]) &&
+          keys(v, ["id", "op", "mode", "speak", "recipients"], ["talkShortcut"]) &&
+          optional(
+            v.talkShortcut,
+            (x) => typeof x === "string" && x.length <= 64 && SHORTCUT.test(x),
+          ) &&
           oneOf(LIVE_AGENT_MODES, v.mode) &&
           bool(v.speak) &&
           recipientList(v.recipients) &&
@@ -1976,6 +1983,11 @@ function readRequest(v: Rec): HelperRequest | null {
           (v.frontOnly === undefined || (v.frontOnly === true && v.openBundle === undefined))
         );
       case "listen":
+        return (
+          keys(v, ["id", "op", "on"], ["shortcut"]) &&
+          bool(v.on) &&
+          (v.shortcut === undefined || (v.on === true && v.shortcut === true))
+        );
       case "recordable":
         return keys(v, ["id", "op", "on"]) && bool(v.on);
       case "showInput":
@@ -2058,7 +2070,8 @@ function readRequest(v: Rec): HelperRequest | null {
         );
       case "say":
         return (
-          keys(v, ["id", "op", "text", "speak"]) &&
+          keys(v, ["id", "op", "text", "speak"], ["windowQuestion"]) &&
+          (v.windowQuestion === undefined || v.windowQuestion === true) &&
           label(v.text, LIVE_AGENT_MAX_SAY_TEXT) &&
           bool(v.speak)
         );

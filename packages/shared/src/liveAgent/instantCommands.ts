@@ -954,6 +954,15 @@ export function windowRequest(
   const action = named ? "full" : size?.[2] === "smaller" ? "smaller" : "bigger";
   if (FRONT_WINDOW.test(target)) return { action, front: EXPLICIT_FRONT_WINDOW.test(target) };
   const name = target.replace(/^(?:the |my )?(.+) (?:window|app)$/, "$1");
+  // A bare size request usually concerns the current document ("make column A wider").
+  // Only route known app names here. Other named windows must say "window" or "app".
+  if (
+    size &&
+    name === target &&
+    !Object.hasOwn(APP_ALIASES, compactName(name)) &&
+    !/^(?:notes|safari|finder|preview|pages|numbers|keynote|photos|music|xcode|cursor)$/.test(name)
+  )
+    return null;
   if (!name || /^(?:it|this|that|the|my|your)(?: |$)/.test(name)) return null;
   return { action, name, front: false };
 }

@@ -946,6 +946,20 @@ enum ReplyAdjustment: Equatable {
     return !Set(list).isDisjoint(with: textSubjects.union(["read"]))
   }
 
+  /// A window question replaced the displayed answer. Route an explicit resize to
+  /// its ticket, where the original answer is held. The bar has its own controls.
+  static func answerResize(_ words: String) -> String? {
+    let phrase = normalized(words)
+    guard let size = phrase.split(separator: " ").last, ["larger", "bigger", "smaller"].contains(size),
+          phrase.hasPrefix("make "), phrase.count > 6 + size.count else { return nil }
+    let subject = String(phrase.dropFirst(5).dropLast(size.count + 1))
+    guard ["the reply", "my reply", "your reply", "the text reply", "my text reply", "your text reply",
+           "the response", "your response", "the answer", "your answer", "the jarvis reply",
+           "the reply window", "the response window", "the answer window", "the text window"].contains(subject)
+    else { return nil }
+    return "make the reply " + (size == "smaller" ? "smaller" : "bigger")
+  }
+
   static func parse(_ words: String, hasReply: Bool) -> Self? {
     let phrase = normalized(words)
     if resets.contains(phrase) { return .reset }

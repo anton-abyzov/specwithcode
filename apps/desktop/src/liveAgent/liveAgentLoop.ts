@@ -50,6 +50,7 @@
 import * as NodeCrypto from "node:crypto";
 
 import {
+  compactName,
   genericKind,
   matchApp,
   spokenName,
@@ -213,6 +214,7 @@ import {
   askWindow,
   NO_WINDOW,
   proposeWindow,
+  replyResize,
   sameTarget,
   showBar,
   WINDOW_CHANGED,
@@ -549,6 +551,23 @@ export interface LoopDeps {
   readonly followUp?: RecentTargets;
 }
 
+// A late application name is an answer, never a planner request. Keep only one-use
+// equality checks until the next request. No names, ticket, process or window survives.
+type ExpiredWindow = { readonly expiredName: (name: string) => boolean };
+function retiredWindow(choice: WindowQuestion): ExpiredWindow {
+  const key = NodeCrypto.randomBytes(32);
+  const digest = (name: string) => NodeCrypto.createHmac("sha256", key).update(name).digest("hex");
+  const names = new Set(
+    choice.options.flatMap((o) => (o === "reply" ? [] : [digest(compactName(o.app.name))])),
+  );
+  return { expiredName: (name) => names.has(digest(name)) };
+}
+function windowAnswer(text: string, choice: WindowQuestion | ExpiredWindow) {
+  return "expiredName" in choice
+    ? answerWindow(text, [], choice.expiredName)
+    : answerWindow(text, choice.options);
+}
+
 /** The question asked when two windows fit a follow-up; only the next request may answer it. */
 interface TargetChoice {
   readonly request: string;
@@ -711,7 +730,7 @@ interface Task {
   opened?: FollowUpTarget;
   /** The question about two windows this request may answer, taken when it started. */
   targetChoice?: TargetChoice | null | undefined;
-  windowChoice?: WindowQuestion | "expired" | null | undefined;
+  windowChoice?: WindowQuestion | ExpiredWindow | null | undefined;
   windowDeadline?: number;
 }
 
@@ -1573,7 +1592,7 @@ export class LiveAgentLoop {
   #choice: PendingChoice | null = null;
   /** The question last asked about two windows for a follow-up; only the next request answers. */
   #targetChoice: TargetChoice | null = null;
-  #windowChoice: WindowQuestion | "expired" | null = null;
+  #windowChoice: WindowQuestion | ExpiredWindow | null = null;
   #cancelWindowExpiry: (() => void) | null = null;
   /** The helper said the microphone sends no sound (fix 11). */
   #micSilent = false;
@@ -1630,6 +1649,7 @@ export class LiveAgentLoop {
     if (this.#closed) return;
     this.#closed = true;
     this.#expireWindow();
+    this.#windowChoice = null;
     this.#cancelTick?.();
     for (const cancel of this.#handoffs) cancel();
     this.#handoffs.clear();
@@ -2192,7 +2212,8 @@ export class LiveAgentLoop {
     const taken = this.#takeChoice();
     const targetTaken = this.#takeTargetChoice();
     const windowChoice = this.#windowChoice;
-    this.#expireWindow();
+    this.#cancelWindowExpiry?.();
+    this.#cancelWindowExpiry = null;
     this.#windowChoice = null;
     const carried = utterance !== null && this.#spent?.utterance === utterance ? this.#spent : null;
     // What came before: the plan this one replaces, else the request it finishes.
@@ -2200,7 +2221,10 @@ export class LiveAgentLoop {
     const prefix = carry?.prefix ?? "";
     const final = !bound && !carry && !this.#finalCapped;
     const fast = final ? speedInstruction(text) : null;
-    const split = final && this.#mode === "act" ? parallelRequest(fast ?? text) : null;
+    const split =
+      final && this.#mode === "act" && !(windowChoice && windowAnswer(text, windowChoice))
+        ? parallelRequest(fast ?? text)
+        : null;
     if (split) text = split.foreground;
     const instruction = `${prefix} ${text.trim()}`.trim();
     const task: Task = {
@@ -2347,11 +2371,11 @@ export class LiveAgentLoop {
       if (FORGET_WORDS.test(task.text.trim())) return this.#forget(task, gen);
       if (showBar(task.text)) return this.#showBar(task, gen);
       const question = task.windowChoice;
-      if (question && !windowRequest(task.text)) {
-        const answer = answerWindow(task.text, question === "expired" ? [] : question.options);
+      if (question && (replyResize(task.text) || !windowRequest(task.text))) {
+        const answer = windowAnswer(task.text, question);
         if (
           answer &&
-          (question === "expired" ||
+          ("expiredName" in question ||
             this.#deps.now() - question.at >= CHOICE_TTL_MS ||
             this.#mode !== "act" ||
             !this.#can("windowTargets"))
@@ -2366,8 +2390,15 @@ export class LiveAgentLoop {
             "I couldn’t tell which one you meant. Nothing changed.",
             gen,
           );
-        if (answer && question !== "expired")
-          return this.#selectWindow(task, question, answer, gen);
+        if (answer && !("expiredName" in question)) {
+          const direction = answer === "reply" ? replyResize(task.text) : null;
+          return this.#selectWindow(
+            task,
+            direction ? { ...question, action: direction } : question,
+            answer,
+            gen,
+          );
+        }
       }
       if (this.#mode === "act" && this.#can("windowTargets")) {
         const request = windowRequest(task.text);
@@ -2720,7 +2751,8 @@ export class LiveAgentLoop {
   #expireWindow(): void {
     this.#cancelWindowExpiry?.();
     this.#cancelWindowExpiry = null;
-    if (this.#windowChoice) this.#windowChoice = "expired";
+    if (this.#windowChoice && !("expiredName" in this.#windowChoice))
+      this.#windowChoice = retiredWindow(this.#windowChoice);
   }
 
   async #windowMessage(
@@ -2735,9 +2767,9 @@ export class LiveAgentLoop {
     if (choice) {
       task.ended = "ambiguous";
       // Never accept an answer before the helper acknowledges the question.
-      this.#windowChoice = "expired";
+      this.#windowChoice = retiredWindow(choice);
     }
-    const said = await this.#say(text, gen).catch(() => null);
+    const said = await this.#say(text, gen, !!choice).catch(() => null);
     if (this.#stale(gen) || task.finished) return;
     if (choice && said !== null) {
       this.#windowChoice = choice;
@@ -4871,13 +4903,14 @@ export class LiveAgentLoop {
   }
 
   /** Says one line; the helper's time when it was said, or null. */
-  async #say(text: string, gen?: number): Promise<number | null> {
+  async #say(text: string, gen?: number, windowQuestion = false): Promise<number | null> {
     const line = toSayText(text);
     if (!line || this.#closed || (gen !== undefined && this.#stale(gen))) return null;
     this.#task?.said.push(line);
     // Only the native synthesizer knows whether this line actually plays.
     const reply = await this.#deps.helper.request({
       op: "say",
+      ...(windowQuestion ? { windowQuestion: true as const } : {}),
       text: line,
       speak: this.#deps.speak,
     });

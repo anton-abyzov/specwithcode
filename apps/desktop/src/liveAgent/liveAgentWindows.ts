@@ -1,5 +1,5 @@
 /** Window questions are settled on this Mac. No title or model-generated text can select a window. */
-import { compactName, spokenName } from "@specweave-studio/shared/liveAgent/appNames";
+import { APP_ALIASES, compactName, spokenName } from "@specweave-studio/shared/liveAgent/appNames";
 import {
   namesFrontApp,
   type windowRequest,
@@ -9,12 +9,29 @@ import {
   isDeniedAppName,
   isTerminalApp,
 } from "@specweave-studio/shared/liveAgent/safetyRules";
+import { isInputCard, type InputCard } from "@specweave-studio/shared/liveAgent/protocol";
 import type {
   ObserveFrame,
   WindowAction,
   WindowTarget,
 } from "@specweave-studio/shared/liveAgent/protocol";
 import type { FollowUpTarget } from "./liveAgentFollowUp.ts";
+
+/** Intersect the CSS card with the owning window after zoom. A fully clipped card
+ * cannot identify a display. The bar should still open on the pointer's display. */
+export function visibleTutorialCard(
+  card: InputCard,
+  bounds: { x: number; y: number; width: number; height: number },
+  zoom: number,
+): InputCard | true {
+  const { x, y, width, height } = bounds;
+  const left = Math.max(0, Math.floor(card.x * zoom));
+  const top = Math.max(0, Math.floor(card.y * zoom));
+  const right = Math.min(width, Math.ceil((card.x + card.w) * zoom));
+  const bottom = Math.min(height, Math.ceil((card.y + card.h) * zoom));
+  const visible = { x: x + left, y: y + top, w: right - left, h: bottom - top };
+  return isInputCard(visible) ? visible : true;
+}
 
 type Resize = NonNullable<ReturnType<typeof windowRequest>>;
 type Pick = WindowTarget | "reply";
@@ -100,8 +117,17 @@ export function proposeWindow(
       return { options: [], ask: false };
     options.push(alternative);
   }
-  if (reply && (request.action === "bigger" || request.action === "smaller")) options.push("reply");
-  return { options, ask: options.length > 1 || !!(persi && best?.more && best !== confirmed) };
+  if (
+    reply &&
+    (!request.front || best) &&
+    (request.action === "bigger" || request.action === "smaller")
+  )
+    options.push("reply");
+  return {
+    options,
+    ask:
+      options[0] === "reply" || options.length > 1 || !!(persi && best?.more && best !== confirmed),
+  };
 }
 
 export function askWindow(options: readonly Pick[]): string {
@@ -121,9 +147,20 @@ export function askWindow(options: readonly Pick[]): string {
   );
 }
 
+/** The native helper forwards explicit adjustments during a question so that
+ * selectWindow can restore the answer that preceded the question. */
+export function replyResize(text: string): "bigger" | "smaller" | null {
+  const result =
+    /^make (?:the |my |your )?(?:text )?(?:reply|answer|response)(?: window)? (larger|bigger|smaller)[.!]*$/i.exec(
+      text.trim(),
+    );
+  return result ? (result[1]!.toLowerCase() === "smaller" ? "smaller" : "bigger") : null;
+}
+
 export function answerWindow(
   text: string,
   options: readonly Pick[],
+  expiredName?: (compact: string) => boolean,
 ): Pick | "bar" | "ambiguous" | "cancel" | null {
   const phrase = text
     .toLowerCase()
@@ -132,6 +169,7 @@ export function answerWindow(
     .replace(/(?:,? please)$/, "");
   if (/^(no|neither|never mind|cancel|none of (?:them|those))$/.test(phrase)) return "cancel";
   if (isBar(phrase)) return "bar";
+  if (replyResize(phrase)) return options.includes("reply") ? "reply" : "ambiguous";
   if (/^(yes|yeah|that one|yes,? that one)$/.test(phrase)) return options[0] ?? "ambiguous";
   const picked = phrase
     .replace(/^(?:i (?:mean|meant) )?(?:the |your |my )?(?:front )?/, "")
@@ -145,20 +183,30 @@ export function answerWindow(
   if (picked === "other") return options.length === 2 ? options[1]! : "ambiguous";
   if (/^(?:(?:jarvis|persi jarvis) )?(?:text(?: reply)?|reply|response|answer)$/.test(picked))
     return options.includes("reply") ? "reply" : "ambiguous";
-  if (/\b(?:or|and|but|not|instead|both)\b/.test(phrase) || /[?,;]/.test(phrase))
-    return "ambiguous";
+  // Match only whole answers. A question or clause that starts as an answer cannot
+  // append an action. Conjunctions in an independent new instruction are ordinary text.
   const matches = options.filter((item) => item !== "reply" && namesFrontApp(picked, item.app));
-  if (matches.length === 1) return matches[0]!;
-  // A different, complete request is handled normally. A fragment, a tie or a mixed answer
-  // expires here. Never give a model a candidate list or ask it to resolve a fragment.
+  const mixed = /\b(?:or|and|but|not|instead|both)\b|[?,;]/.test(phrase);
+  if (matches.length) return matches.length === 1 && !mixed ? matches[0]! : "ambiguous";
   if (
-    matches.length ||
-    options.some((o) => o !== "reply" && compactName(phrase).includes(compactName(o.app.name)))
+    /^(?:yes|yeah|no|neither|both|that one|not|i mean|i meant|instead|none|either)\b/.test(
+      phrase,
+    ) ||
+    /^(?:first|second|third|fourth|fifth|last|other|next|one|two|three|four|five|\d+)(?:$|[,?;]| (?:one|option|app|window|or|and|but|instead)\b)/.test(
+      picked,
+    ) ||
+    /^(?:(?:text )?(?:reply|response|answer)|(?:input |command )?bar|cancel)(?:$|[,?;]| (?:or|and|but|instead)\b)/.test(
+      picked,
+    )
   )
     return "ambiguous";
-  return /^(?:open|close|go|find|tell|show|write|make|type|press|click|scroll|maximize|full screen|fill|put|switch|start|launch|what|when|where|how|why|who)\b/.test(
-    phrase,
+  const lead = picked.split(/\s+(?:or|and|but|not|instead|then|please)\b|[,?;]/, 1)[0]!;
+  if (
+    options.some((o) => o !== "reply" && namesFrontApp(lead, o.app)) ||
+    expiredName?.(compactName(lead)) ||
+    Object.hasOwn(APP_ALIASES, compactName(lead)) ||
+    /^the .+ window$/.test(phrase)
   )
-    ? null
-    : "ambiguous";
+    return "ambiguous";
+  return null;
 }

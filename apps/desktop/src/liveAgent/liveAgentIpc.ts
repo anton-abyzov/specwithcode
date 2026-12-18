@@ -22,6 +22,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Electron from "electron";
+import { visibleTutorialCard } from "./liveAgentWindows.ts";
 import { liveControlGate } from "../window/liveControlGate.ts";
 import { DesktopWindow } from "../window/DesktopWindow.ts";
 
@@ -230,7 +231,7 @@ export const make = Effect.gen(function* () {
     });
   };
   const opened = () => {
-    void sessions.listen();
+    void sessions.listen(true, true);
   };
   const { open, press, test, lost } = makeLiveAgentActivation({ start, tested, opened, refused });
   const shortcut = makeLiveAgentShortcut(
@@ -420,23 +421,14 @@ export const make = Effect.gen(function* () {
           return { ok: false, error: "bad_request" };
         // The renderer knows the card in CSS pixels. Only its owning window knows the global
         // desktop coordinates and zoom. Snapshot both before the helper starts.
-        const { x, y, width, height } = owner.getContentBounds();
-        const zoom = owner.webContents.getZoomFactor();
-        const card = {
-          x: x + Math.round(input.card.x * zoom),
-          y: y + Math.round(input.card.y * zoom),
-          w: Math.ceil(input.card.w * zoom),
-          h: Math.ceil(input.card.h * zoom),
-        };
-        if (
-          !isInputCard(card) ||
-          card.x < x - 1 ||
-          card.y < y - 1 ||
-          card.x + card.w > x + width + 2 ||
-          card.y + card.h > y + height + 2
-        )
-          return { ok: false, error: "bad_request" };
-        return sessions.startForPanel(undefined, card);
+        return sessions.startForPanel(
+          undefined,
+          visibleTutorialCard(
+            input.card,
+            owner.getContentBounds(),
+            owner.webContents.getZoomFactor(),
+          ),
+        );
       }
       if (
         typeof input !== "object" ||

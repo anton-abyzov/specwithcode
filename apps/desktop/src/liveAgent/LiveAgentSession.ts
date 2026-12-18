@@ -14,6 +14,7 @@
  *   and buttons (waited on for `AGENT_RELEASE_WAIT_MS`), then stdin ends, SIGTERM, and SIGKILL
  *   after 1 s.
  */
+import { canonicalAccelerator } from "../quickEntry/GlobalShortcutRegistry.ts";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
@@ -287,6 +288,7 @@ interface Live {
   early: HelperEvent[] | null;
   /** Scoped to this helper. A refused grant or Stop discards the requested input mode. */
   pendingInput?: boolean;
+  pendingShortcut?: boolean;
   /** Settles once the helper exited and the gate is free again, or it never started. */
   readonly exited: PromiseWithResolvers<void>;
   /**
@@ -371,15 +373,24 @@ export class LiveAgentSessions {
 
   /** Only the final setup action and the talk shortcut request a turn. The initial
    * start resolves after hello, before the grant and native panel are ready. */
-  async listen(on = true): Promise<boolean> {
+  async listen(on = true, fromShortcut = false): Promise<boolean> {
     const live = this.#live;
     if (!live || live.probe || live.halted || !live.pipe) return false;
     if (!live.loop) {
       live.pendingInput = on;
+      live.pendingShortcut = fromShortcut;
       return true;
     }
     if (!live.capabilities.includes("listen")) return false;
-    const reply = await live.pipe.request({ op: "listen", on }).catch(() => null);
+    const reply = await live.pipe
+      .request({
+        op: "listen",
+        on,
+        ...(on && fromShortcut && live.capabilities.includes("talkShortcut")
+          ? { shortcut: true as const }
+          : {}),
+      })
+      .catch(() => null);
     return !!reply && !("error" in reply) && reply.listening;
   }
 
@@ -750,6 +761,7 @@ export class LiveAgentSessions {
     live.halted = true;
     live.running.resolve(false);
     delete live.pendingInput;
+    delete live.pendingShortcut;
     if (!live.probe && this.#live === live) this.#starting = null;
     live.loop?.close();
     // Stop, Esc twice, a lost grant, a settings or consent change, lock, sleep and quit forget.
@@ -1253,17 +1265,25 @@ export class LiveAgentSessions {
       live.pendingInput !== undefined &&
       !early.some(({ event }) => event === "typed" || event === "mute" || event === "final")
     ) {
-      void this.listen(live.pendingInput);
+      void this.listen(live.pendingInput, live.pendingShortcut);
     }
     delete live.pendingInput;
+    delete live.pendingShortcut;
     if (live.mode !== live.applied) void this.#reconcile(live);
   }
 
   /** `start` with the grant's mode and recipients; a running helper takes it as a mode change. */
   async #startHelper(live: Live, pipe: LiveAgentPipe, grant: LiveAgentGrant): Promise<boolean> {
+    const talkShortcut =
+      live.capabilities.includes("talkShortcut") && live.config
+        ? canonicalAccelerator(live.config.shortcut, "darwin")
+        : null;
     const started = await pipe
       .request({
         op: "start",
+        ...(talkShortcut && /^(?:[A-Za-z0-9]+\+)+[A-Za-z0-9]+$/.test(talkShortcut)
+          ? { talkShortcut }
+          : {}),
         mode: grant.mode,
         speak: live.config?.speak ?? false,
         recipients: grant.recipients,

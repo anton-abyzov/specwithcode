@@ -1,4 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off -- The helper's fd 3 is a Node duplex socket.
+import { answerWindow, visibleTutorialCard } from "./liveAgentWindows.ts";
+import { windowRequest } from "@specweave-studio/shared/liveAgent/instantCommands";
 import { parallelRequest, pendingWatch, watchPhotoBooth } from "./liveRequests.ts";
 import * as NodeEvents from "node:events";
 import * as NodeFSP from "node:fs/promises";
@@ -4394,6 +4396,117 @@ describe("the owner's first real test, replayed offline", () => {
       },
     });
   }
+  it("clips a fractional-zoom card on the correct display and opens the bar even if fully clipped", () => {
+    const window = { x: -1600, y: 140, width: 800, height: 400 };
+    expect(visibleTutorialCard({ x: 420, y: -12, w: 250, h: 220 }, window, 1.25)).toEqual({
+      x: -1075,
+      y: 140,
+      w: 275,
+      h: 260,
+    });
+    expect(visibleTutorialCard({ x: 12, y: 500, w: 200, h: 180 }, window, 1.25)).toBe(true);
+  });
+  it("leaves unrelated commands alone even after a window offer is retired", () => {
+    for (const words of [
+      "Highlight the search box.",
+      "Reply to Anna",
+      "Next tab",
+      "Cancel that action",
+      "Point to the first tab",
+      "Explain this error",
+      "Read this",
+      "Search",
+      "Undo",
+      "Copy",
+      "Paste",
+      "Save",
+      "Zoom in",
+      "Reload",
+      "Move this down",
+      "Drag it",
+      "Select all",
+      "Quit Safari",
+      "Explain Calendar and Notes, please.",
+      "How do I copy and paste?",
+    ]) {
+      expect(answerWindow(words, [calendar, notes]), words).toBeNull();
+      expect(answerWindow(words, []), words).toBeNull();
+    }
+    for (const words of [
+      "Make column A wider",
+      "Make sidebar wider",
+      "Make brush bigger",
+      "Make chart bigger",
+      "Make image smaller",
+    ])
+      expect(windowRequest(words), words).toBeNull();
+    expect(windowRequest("Make Calendar bigger")).toMatchObject({
+      action: "bigger",
+      name: "calendar",
+    });
+  });
+  it("keeps the local question out of the next planner turn after takeover, expiry or a switch to Guide", async () => {
+    for (const route of ["active", "expired", "takeover", "guide"]) {
+      const r = windows();
+      r.typed("Make it bigger");
+      await vi.waitFor(() => expect(r.rows[0]?.outcome).toBe("asked"));
+      if (route === "expired") r.advance(61_000);
+      if (route === "takeover") {
+        r.loop.handle({ event: "takeover" });
+        r.loop.handle({ event: "idle" });
+      }
+      if (route === "guide") r.loop.setMode("guide");
+      const words =
+        route === "guide"
+          ? "Highlight the search box."
+          : route === "active"
+            ? "Make column A wider"
+            : "Explain this error";
+      r.typed(words);
+      await vi.waitFor(() => expect(r.server.turn, route).toHaveBeenCalled());
+      expect(r.turnRequests[0]?.task).toBe(words);
+      expect(JSON.stringify(r.turnRequests)).not.toMatch(
+        /Do you mean|Make it bigger|text reply|Notes/,
+      );
+      expect(r.count("selectWindow")).toBe(0);
+      r.loop.close();
+    }
+  });
+  it("never makes a sole reply stand in for this window and asks before changing it for an ambiguous request", async () => {
+    for (const [words, expected] of [
+      ["Make this window bigger", "refused"],
+      ["Make it bigger", "asked"],
+    ] as const) {
+      const r = windows({ windowTargets: () => ({ persi: true, windows: [], reply: true }) });
+      r.typed(words);
+      await vi.waitFor(() => expect(r.rows[0]?.outcome).toBe(expected));
+      expect(r.count("selectWindow")).toBe(0);
+      expect(r.server.turn).not.toHaveBeenCalled();
+    }
+  });
+  it("answers the original ticket locally with the requested reply direction and consumes the question", async () => {
+    for (const voice of [true, false]) {
+      const r = windows();
+      r.typed("Make this window bigger.");
+      await vi.waitFor(() => expect(r.rows[0]?.outcome).toBe("asked"));
+      expect(r.sent.find((req) => req.op === "say")).toMatchObject({ windowQuestion: true });
+      if (voice)
+        r.loop.handle({
+          event: "final",
+          utterance: 2,
+          revision: 1,
+          text: "make the reply smaller",
+        });
+      else r.typed("make my text reply smaller");
+      await vi.waitFor(() => expect(r.rows).toHaveLength(2));
+      expect(r.sent.find((req) => req.op === "selectWindow")).toMatchObject({ target: "smaller" });
+      expect(r.count("act")).toBe(0);
+      expect(r.server.turn).not.toHaveBeenCalled();
+      r.typed("Explain this page");
+      await vi.waitFor(() => expect(r.server.turn).toHaveBeenCalled());
+      expect(r.count("selectWindow")).toBe(1);
+    }
+  });
   it("changes a sole ordinary window on the first request and names it, without guessing from a title", async () => {
     const r = windows({
       windowTargets: () => ({ persi: true, reply: false, windows: [calendar] }),
@@ -4443,6 +4556,8 @@ describe("the owner's first real test, replayed offline", () => {
       ["the bar", null, 0],
       ["Calendar or Notes", null, 0],
       ["yes", null, 61_000],
+      ["Notes", null, 61_000],
+      ["the fourth one", null, 0],
       ["yes and click", null, 0],
     ] as const) {
       const r = windows({
@@ -6071,6 +6186,29 @@ describe("a session on this Mac", () => {
       cancel.resolve();
     },
   );
+
+  it("labels only the actual talk shortcut, separately from ordinary microphone requests", async () => {
+    wire = helperWire(cancel.promise, undefined, granted, { capabilities: ["talkShortcut"] });
+    child.stdio[3] = wire.socket;
+    const sessions = new LiveAgentSessions({
+      host: mac,
+      server: server as never,
+      notify,
+      record: () => undefined,
+    });
+    expect((await sessions.startForPanel()).ok).toBe(true);
+    await sessions.listen(true);
+    await sessions.listen(true, true);
+    expect(wire.received.find((r) => r.op === "start")).toMatchObject({
+      talkShortcut: "Control+Alt+H",
+    });
+    expect(wire.received.filter((r) => r.op === "listen").map((r) => r.shortcut)).toEqual([
+      undefined,
+      true,
+    ]);
+    sessions.stop();
+    cancel.resolve();
+  });
 
   it("forgets a queued turn if Stop wins the grant race", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });

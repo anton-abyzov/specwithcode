@@ -1236,9 +1236,56 @@ struct AgentTests {
     guide.watch(nil)
     guide.key(at: 508)
     expect(guide.hit(through: 509) == nil && guide.actionTime == nil, "only an armed lesson watches actions")
+    expect(AgentWire.parseRequest(#"{"id":2,"op":"say","text":"Which window?","speak":false,"windowQuestion":true}"#) != nil &&
+           AgentWire.parseRequest(#"{"id":2,"op":"say","text":"Which window?","speak":false,"windowQuestion":1}"#) == nil,
+           "only the question itself routes explicit reply resizes back to its ticket")
+    expect(AgentWire.parseRequest(#"{"id":3,"op":"start","mode":"act","recipients":["Local"],"speak":false,"talkShortcut":"Control+Alt+H"}"#) != nil,
+           "the desktop can supply its canonical talk chord")
+    expect(AgentWire.parseRequest(#"{"id":4,"op":"listen","on":true,"shortcut":true}"#) != nil &&
+           AgentWire.parseRequest(#"{"id":4,"op":"listen","on":false,"shortcut":true}"#) == nil,
+           "only a microphone request can confirm a talk key")
+    for (chord,code,mods) in [("Control+Alt+H", Int64(4), CGEventFlags([.maskControl, .maskAlternate])),
+                               ("Alt+Space", 49, [.maskAlternate]), ("Command+Shift+Space", 49, [.maskCommand, .maskShift])] {
+      var answer = TakeoverMachine()
+      answer.configureTalk(chord, layout: [:])
+      _ = answer.feed(.key(-1), at: 1)
+      _ = answer.feed(.key(code), at: 1.01, flags: mods)
+      expect(answer.selectionDelay(at: 1.02) == nil, "a matching key alone is no talk callback")
+      expect(answer.confirmTalk(at: 1.03) == 1 && answer.confirmTalk(at: 1.04) == nil, "one matching callback for " + chord)
+      _ = answer.feed(.key(-1), at: 1.1)
+      expect(!answer.quiet(at: 1.5) && abs((answer.selectionDelay(at: 1.5) ?? 0) - 1.1) < 0.001 &&
+             answer.selectionDelay(at: 2.61) == 0, "fast speech waits for the ordinary quiet gate")
+      expect(answer.outsidePresses == 1 && answer.inputs == 3 && answer.presses == 3,
+             "the talk chord never clears the real counters")
+      _ = answer.feed(.key(code), at: 3, flags: mods)
+      _ = answer.feed(.key(code), at: 3.01, flags: mods, repeated: true)
+      expect(answer.confirmTalk(at: 3.02) == nil && answer.outsidePresses == 3 && answer.selectionDelay(at: 3.2) == nil,
+             "a second press cannot be excused by one talk callback")
+      _ = answer.feed(.key(code), at: 4, flags: mods)
+      _ = answer.feed(.click, at: 4.01)
+      expect(answer.confirmTalk(at: 4.03) == nil, "a click during the shortcut invalidates the offer")
+      _ = answer.feed(.key(code), at: 5, flags: mods)
+      _ = answer.gap(at: 5.01)
+      expect(answer.confirmTalk(at: 5.04) == nil, "a tap gap is never a talk key")
+      _ = answer.feed(.key(code), at: 6, flags: mods.union(.maskSecondaryFn))
+      expect(answer.confirmTalk(at: 6.1) == nil, "all modifiers must match")
+      _ = answer.feed(.key(13), at: 7, flags: [.maskCommand])
+      expect(answer.confirmTalk(at: 7.1) == nil && answer.outsidePresses == 9, "Cmd+W always retires this offer")
+      let prior = answer.outsidePresses
+      _ = answer.feed(.key(13), at: 7.2, flags: [.maskCommand])
+      _ = answer.feed(.key(code), at: 7.3, flags: mods)
+      expect(answer.confirmTalk(at: 7.4, since: prior) == nil, "a real talk callback cannot pardon an earlier Cmd+W")
+      answer.setWorking(true, pointer: nil)
+      expect(answer.feed(.key(code), at: 8, flags: mods) == [.takeover] &&
+             answer.confirmTalk(at: 8.1) == nil && answer.selectionDelay(at: 8.1) == nil, "talk never overrides takeover")
+    }
+    expect(ReplyAdjustment.answerResize("make my text reply bigger") == "make the reply bigger" &&
+           ReplyAdjustment.answerResize("Please make the reply smaller.") == "make the reply smaller" &&
+           ReplyAdjustment.answerResize("make the bar bigger") == nil &&
+           ReplyAdjustment.answerResize("make this window bigger") == nil, "an explicit reply resize uses its original answer only")
     var machine = TakeoverMachine()
     _ = machine.feed(.panelClick, at: 1)
-    _ = machine.feed(.key(20), at: 2, panelOrShortcut: true)
+    _ = machine.feed(.key(20), at: 2, panelKey: true)
     _ = machine.feed(.move(.zero), at: 3)
     expect(machine.outsidePresses == 0 && machine.presses == 2, "answering in the bar leaves the offer alive but counts for input")
     _ = machine.feed(.click, at: 4)
