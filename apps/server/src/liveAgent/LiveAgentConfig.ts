@@ -12,7 +12,8 @@
  * Changing the provider, endpoint or model also clears the prices: they were the old model's.
  *
  * The OpenAI Decisions check has its own key, bound to OpenAI, so a non-OpenAI planner and the
- * Decisions check can both have a key.
+ * Decisions check can both have a key. OpenAI speech to text has one too, for the same reason.
+ * Choosing where speech becomes text (`speechBackend`) moves a recipient, so it clears consent.
  *
  * The safety check follows the planner until someone picks one: OpenAI Decisions for an OpenAI
  * planner when the team rules allow its model, else Same model (`defaultDecider`). The file marks
@@ -65,6 +66,8 @@ import * as ServerConfig from "../config.ts";
 export const LIVE_AGENT_KEY_SECRET = "live-agent-api-key";
 /** The OpenAI key used only for OpenAI Decisions checks, bound to `OPENAI_ORIGIN`. */
 export const LIVE_AGENT_DECISIONS_KEY_SECRET = "live-agent-decisions-api-key";
+/** The OpenAI key used only to mint real-time transcription secrets, bound to `OPENAI_ORIGIN`. */
+export const LIVE_AGENT_SPEECH_KEY_SECRET = "live-agent-speech-api-key";
 
 export type KeySlot = "a" | "b";
 /** Which slot holds a key kind's current record, and the id that record must carry. */
@@ -75,9 +78,14 @@ export interface KeyRef {
 export interface KeyRefs {
   readonly api: KeyRef | null;
   readonly decisions: KeyRef | null;
+  readonly speech: KeyRef | null;
 }
-const NO_KEYS: KeyRefs = { api: null, decisions: null };
-const KIND_SECRET = { api: LIVE_AGENT_KEY_SECRET, decisions: LIVE_AGENT_DECISIONS_KEY_SECRET };
+const NO_KEYS: KeyRefs = { api: null, decisions: null, speech: null };
+const KIND_SECRET = {
+  api: LIVE_AGENT_KEY_SECRET,
+  decisions: LIVE_AGENT_DECISIONS_KEY_SECRET,
+  speech: LIVE_AGENT_SPEECH_KEY_SECRET,
+};
 type KeyKind = keyof KeyRefs;
 
 /** The secret name of one key slot. */
@@ -105,7 +113,7 @@ export class LiveAgentConfigError extends Schema.TaggedError<LiveAgentConfigErro
   }
 }
 
-type Stored = Omit<LiveAgentConfig, "hasKey" | "hasDecisionsKey">;
+type Stored = Omit<LiveAgentConfig, "hasKey" | "hasDecisionsKey" | "hasSpeechKey">;
 
 /** Where the key may be sent; null when the provider uses no key. */
 export function keyOrigin(config: Pick<LiveAgentConfig, "provider" | "baseUrl">): string | null {
@@ -181,7 +189,12 @@ function parsePublished(text: string): Published | null {
     >;
     const parsed = parseConfig({ ...fields, hasKey: false });
     if (parsed === null) return null;
-    const { hasKey: _hasKey, hasDecisionsKey: _hasDecisionsKey, ...saved } = parsed;
+    const {
+      hasKey: _hasKey,
+      hasDecisionsKey: _hasDecisionsKey,
+      hasSpeechKey: _hasSpeechKey,
+      ...saved
+    } = parsed;
     const stored: Stored = {
       ...saved,
       // A file saved before the setting existed keeps the overlays out of recordings.
@@ -189,12 +202,16 @@ function parsePublished(text: string): Published | null {
       mode: "act",
       ...(speechDefault === SPEECH_DEFAULT ? {} : { speak: false }),
     };
-    const refs = keyRefs as { api?: unknown; decisions?: unknown } | null | undefined;
+    const refs = keyRefs as
+      | { api?: unknown; decisions?: unknown; speech?: unknown }
+      | null
+      | undefined;
     return {
       stored,
       refs: {
         api: parseRef(refs?.api ?? null),
         decisions: parseRef(refs?.decisions ?? null),
+        speech: parseRef(refs?.speech ?? null),
       },
       // A file from before the mark counts as picked: its check is never changed.
       deciderChosen: deciderChosen !== false,
@@ -209,7 +226,10 @@ function parsePublished(text: string): Published | null {
 
 const encode = (value: unknown) => new TextEncoder().encode(JSON.stringify(value));
 
-const CONSENT_FIELDS = ["provider", "baseUrl", "model", "decider"] as const;
+const CONSENT_FIELDS = ["provider", "baseUrl", "model", "decider", "speechBackend"] as const;
+/** An absent speech choice is the recognizer on this Mac: naming it moves no recipient. */
+const consentValue = (config: Stored, field: (typeof CONSENT_FIELDS)[number]) =>
+  field === "speechBackend" ? (config.speechBackend ?? "apple") : config[field];
 /** The prices belong to this provider, endpoint and model; any other one needs its own. */
 const PRICE_FIELDS = ["provider", "baseUrl", "model"] as const;
 
@@ -228,6 +248,7 @@ export function applyPatch(
   const {
     apiKey: _apiKey,
     decisionsApiKey: _decisionsApiKey,
+    speechApiKey: _speechApiKey,
     requireVision: _requireVision,
     ...fields
   } = patch;
@@ -251,7 +272,9 @@ export function applyPatch(
       : next;
   const withUrl =
     decided.provider === "openai-compatible" ? decided : { ...decided, baseUrl: "" as const };
-  const changed = CONSENT_FIELDS.some((field) => withUrl[field] !== current[field]);
+  const changed = CONSENT_FIELDS.some(
+    (field) => consentValue(withUrl, field) !== consentValue(current, field),
+  );
   const repriced = PRICE_FIELDS.some((field) => withUrl[field] !== current[field]);
   if (patch.apiKey !== undefined && patch.apiKey !== "" && keyOrigin(withUrl) === null) return null;
   const priced = repriced && patch.prices === undefined ? { ...withUrl, prices: null } : withUrl;
@@ -281,6 +304,13 @@ export class LiveAgentConfigStore extends Context.Service<
      * is OpenAI itself. Never another endpoint's key. Only the decision adapter reads it.
      */
     readonly decisionsKey: (
+      config: LiveAgentConfig,
+    ) => Effect.Effect<Redacted.Redacted<string> | null>;
+    /**
+     * The OpenAI key for real-time transcription: its own slot, else the planner's key when the
+     * planner is OpenAI itself. Never another endpoint's key. Only the speech secret route reads it.
+     */
+    readonly speechKey: (
       config: LiveAgentConfig,
     ) => Effect.Effect<Redacted.Redacted<string> | null>;
   }
@@ -350,15 +380,25 @@ const make = Effect.gen(function* () {
         ? Effect.succeed(own)
         : planKey(published),
     );
+  const ownSpeechKey = (published: Published) =>
+    keyIn("speech", published.refs.speech, OPENAI_ONLY);
+  const speechKeyFor = (published: Published) =>
+    Effect.flatMap(ownSpeechKey(published), (own) =>
+      own !== null || published.stored.provider !== "openai"
+        ? Effect.succeed(own)
+        : planKey(published),
+    );
 
   const redact = (published: Published) =>
     Effect.gen(function* () {
       const key = yield* planKey(published);
       const decisions = yield* ownDecisionsKey(published);
+      const speech = yield* ownSpeechKey(published);
       return {
         ...published.stored,
         hasKey: key !== null,
         hasDecisionsKey: decisions !== null,
+        hasSpeechKey: speech !== null,
         ...(published.modeChanged ? { modeChanged: true } : {}),
       } satisfies LiveAgentConfig;
     });
@@ -440,6 +480,8 @@ const make = Effect.gen(function* () {
           if (patch.apiKey !== undefined) writes.push({ kind: "api", value: patch.apiKey });
           if (patch.decisionsApiKey !== undefined)
             writes.push({ kind: "decisions", value: patch.decisionsApiKey });
+          if (patch.speechApiKey !== undefined)
+            writes.push({ kind: "speech", value: patch.speechApiKey });
           let refs: KeyRefs = current.refs;
           /** Slots written for this save, cleared again when it is not published. */
           const staged: string[] = [];
@@ -507,6 +549,7 @@ const make = Effect.gen(function* () {
     // The key of the published config itself, so the provider, origin and version agree.
     apiKey: (config) => published(config, planKey),
     decisionsKey: (config) => published(config, decisionsKeyFor),
+    speechKey: (config) => published(config, speechKeyFor),
   });
 });
 

@@ -1091,6 +1091,92 @@ describe("helper wire", () => {
       expect(possibleModes(row.permissions as LiveAgentPermissions), row.name).toEqual(row.modes);
     }
   });
+
+  it("reads the cloud speech wire strictly: hello backend, speechKey, speechFallback, final keys", () => {
+    const request = (value: unknown) => parseHelperRequest(JSON.stringify(value));
+    const message = (value: unknown) => parseHelperMessage(JSON.stringify(value));
+    const hello = { id: 1, op: "hello", version: LIVE_AGENT_PROTOCOL_VERSION, mode: "act" };
+    expect(request(hello)).not.toBeNull();
+    expect(request({ ...hello, speechBackend: "openai-realtime" })).not.toBeNull();
+    // Any short id parses; the helper decides what it runs.
+    expect(request({ ...hello, speechBackend: "apple" })).not.toBeNull();
+    for (const speechBackend of ["", "OpenAI", "-x", "a b", "a".repeat(41), 1, null, true])
+      expect(request({ ...hello, speechBackend }), String(speechBackend)).toBeNull();
+
+    const key = {
+      id: 2,
+      op: "speechKey",
+      secret: "ek_test_SYNTHETIC",
+      model: "gpt-live-transcribe",
+    };
+    expect(request(key)).not.toBeNull();
+    expect(encodeRequest(key as never)).not.toBeNull();
+    expect(request({ ...key, secret: "x".repeat(512) })).not.toBeNull();
+    for (const secret of ["", "ek test", "ek\ttest", "ek\u00e9", "x".repeat(513), 7, null])
+      expect(request({ ...key, secret }), JSON.stringify(secret)).toBeNull();
+    for (const model of ["", "GPT", ".gpt", "gpt live", "g".repeat(65), 1])
+      expect(request({ ...key, model }), String(model)).toBeNull();
+    expect(request({ id: 2, op: "speechKey", secret: "ek_test_SYNTHETIC" })).toBeNull();
+    expect(request({ ...key, expiresAtMs: 1 })).toBeNull();
+
+    // The reply only says it was taken; it never echoes the secret.
+    expect(message({ id: 2, op: "speechKey", ok: true })?.type).toBe("reply");
+    expect(message({ id: 2, op: "speechKey", error: "unsupported" })?.type).toBe("reply");
+    for (const bad of [
+      { id: 2, op: "speechKey", ok: false },
+      { id: 2, op: "speechKey" },
+      { id: 2, op: "speechKey", ok: true, secret: "ek_test_SYNTHETIC" },
+    ])
+      expect(message(bad), JSON.stringify(bad)).toBeNull();
+
+    for (const reason of ["no_key", "connect_failed", "timeout", "provider_error", "expired"])
+      expect(message({ event: "speechFallback", from: "openai-realtime", reason })?.type).toBe(
+        "event",
+      );
+    for (const bad of [
+      { event: "speechFallback", from: "openai-realtime", reason: "slow" },
+      { event: "speechFallback", from: "OpenAI", reason: "timeout" },
+      { event: "speechFallback", reason: "timeout" },
+      { event: "speechFallback", from: "openai-realtime" },
+      { event: "speechFallback", from: "openai-realtime", reason: "timeout", text: "words" },
+      { event: "speechFallback", from: "openai-realtime", reason: "timeout", utterance: 1 },
+    ])
+      expect(message(bad), JSON.stringify(bad)).toBeNull();
+
+    const final = { event: "final", utterance: 3, revision: 2, text: "open notes" };
+    const timed = { ...final, firstSentMsAgo: 900, firstPartialMsAgo: 700, speech: "apple" };
+    expect(message(timed)?.type).toBe("event");
+    expect(message({ ...final, speech: "openai-realtime", turnStartMsAgo: 2_000 })?.type).toBe(
+      "event",
+    );
+    expect(message({ ...final, firstSentMsAgo: 0, firstPartialMsAgo: 120_000 })?.type).toBe(
+      "event",
+    );
+    for (const bad of [
+      { ...final, firstSentMsAgo: 120_001 },
+      { ...final, firstSentMsAgo: -1 },
+      { ...final, firstPartialMsAgo: 1.5 },
+      { ...final, firstPartialMsAgo: "7" },
+      { ...final, speech: "Apple" },
+      { ...final, speech: "" },
+      // Partials carry none of the final's timing or backend keys.
+      { ...final, event: "partial", firstPartialMsAgo: 10 },
+      { ...final, event: "partial", speech: "apple" },
+      { ...final, event: "partial", firstSentMsAgo: 10 },
+    ])
+      expect(message(bad), JSON.stringify(bad)).toBeNull();
+
+    const helloReply = message({
+      id: 1,
+      op: "hello",
+      version: LIVE_AGENT_PROTOCOL_VERSION,
+      capabilities: ["capture", "cloudSpeech"],
+      permissions: fixtures.modeReadiness.rows[0]!.permissions,
+    });
+    expect(helloReply?.type === "reply" && helloReply.reply).toMatchObject({
+      capabilities: ["capture", "cloudSpeech"],
+    });
+  });
 });
 
 describe("server routes", () => {

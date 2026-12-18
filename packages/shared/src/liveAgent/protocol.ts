@@ -553,6 +553,11 @@ export const LIVE_AGENT_CAPABILITIES = [
    * latest reply and request. Without it the desktop never sends the op.
    */
   "textWindow",
+  /**
+   * Answers `speechKey`, sends `speechFallback`, and with hello `speechBackend: "openai-realtime"`
+   * streams each utterance to OpenAI. Without it the desktop sends no secret.
+   */
+  "cloudSpeech",
 ] as const;
 /**
  * Capabilities of the t83 gestures, kept in their own list until the helper lane joins the two:
@@ -714,7 +719,18 @@ export type StopReason = (typeof LIVE_AGENT_STOP_REASONS)[number];
 type Req<Op extends string, Body> = { readonly id: number; readonly op: Op } & Body;
 
 export type HelperRequest =
-  | Req<"hello", { readonly version: number; readonly mode: LiveAgentMode }>
+  | Req<
+      "hello",
+      {
+        readonly version: number;
+        readonly mode: LiveAgentMode;
+        /**
+         * Sent only for a choice other than the recognizer on this Mac. The helper uses OpenAI only
+         * for `openai-realtime`; any other id, or none, is Apple.
+         */
+        readonly speechBackend?: string;
+      }
+    >
   | Req<
       "permissions",
       {
@@ -870,7 +886,12 @@ export type HelperRequest =
         readonly size: number;
         readonly reset: number;
       }
-    >;
+    >
+  /**
+   * Capability `cloudSpeech`: a short-lived OpenAI client secret, before `start` and again while
+   * the session runs. Never logged, echoed in a reply, or sent in an event.
+   */
+  | Req<"speechKey", { readonly secret: string; readonly model: string }>;
 
 export const LIVE_AGENT_OBSERVE_YIELDS = ["persi", "any"] as const;
 export type LiveAgentObserveYield = (typeof LIVE_AGENT_OBSERVE_YIELDS)[number];
@@ -897,6 +918,7 @@ export const LIVE_AGENT_HELPER_OPS = [
   "recordable",
   "listen",
   "textWindow",
+  "speechKey",
 ] as const satisfies readonly HelperOp[];
 /** Ops behind the t83 capabilities; the helper lane joins them to `LIVE_AGENT_HELPER_OPS`. */
 export const LIVE_AGENT_GESTURE_OPS = ["hitTest"] as const satisfies readonly HelperOp[];
@@ -1053,6 +1075,8 @@ export type HelperReply =
   | Req<"recordable", { readonly on: boolean }>
   /** `visible`: what the text window setting is now. */
   | Req<"textWindow", { readonly visible: boolean }>
+  /** The secret is in use for the next connection. */
+  | Req<"speechKey", { readonly ok: true }>
   | Req<HelperReplyOp, { readonly error: HelperError }>;
 
 // Practice has no planner, screen or server. No audio crosses its boundary. The words of an inline
@@ -1117,6 +1141,21 @@ export type HelperEvent =
        * speech peak after speech (fix 6). `cap`: the utterance length cap.
        */
       readonly end?: LiveAgentUtteranceEnd;
+      /** Final only, optional: when the first audio of this utterance went to OpenAI. */
+      readonly firstSentMsAgo?: number;
+      /** Final only, optional: when the first partial text of this utterance arrived. */
+      readonly firstPartialMsAgo?: number;
+      /** Final only, optional: the backend id that produced the text. Never words. */
+      readonly speech?: string;
+    }
+  /**
+   * Capability `cloudSpeech`: OpenAI could not serve this utterance, so its text came from the
+   * recognizer on this Mac. At most one per utterance.
+   */
+  | {
+      readonly event: "speechFallback";
+      readonly from: string;
+      readonly reason: LiveAgentSpeechFallbackReason;
     }
   /**
    * Capability `quiet` (fix 4): the first quiet after speech in this utterance, at `revision`.
@@ -1148,6 +1187,14 @@ export type HelperEvent =
 
 export const LIVE_AGENT_UTTERANCE_ENDS = ["silence", "noise", "cap", "finish"] as const;
 export type LiveAgentUtteranceEnd = (typeof LIVE_AGENT_UTTERANCE_ENDS)[number];
+export const LIVE_AGENT_SPEECH_FALLBACK_REASONS = [
+  "no_key",
+  "connect_failed",
+  "timeout",
+  "provider_error",
+  "expired",
+] as const;
+export type LiveAgentSpeechFallbackReason = (typeof LIVE_AGENT_SPEECH_FALLBACK_REASONS)[number];
 
 export type HelperMessage =
   | { readonly type: "reply"; readonly reply: HelperReply }
@@ -1709,9 +1756,18 @@ function readRequest(v: Rec): HelperRequest | null {
     switch (v.op) {
       case "hello":
         return (
-          keys(v, ["id", "op", "version", "mode"]) &&
+          keys(v, ["id", "op", "version", "mode"], ["speechBackend"]) &&
           int(v.version, 1, MAX_ID) &&
-          oneOf(LIVE_AGENT_MODES, v.mode)
+          oneOf(LIVE_AGENT_MODES, v.mode) &&
+          optional(v.speechBackend, speechBackend)
+        );
+      case "speechKey":
+        return (
+          keys(v, ["id", "op", "secret", "model"]) &&
+          typeof v.secret === "string" &&
+          SPEECH_SECRET.test(v.secret) &&
+          typeof v.model === "string" &&
+          SPEECH_MODEL.test(v.model)
         );
       case "permissions": {
         if (
@@ -2079,6 +2135,8 @@ function readReply(v: Rec): HelperReply | null {
         return keys(v, ["id", "op", "on"]) && bool(v.on);
       case "textWindow":
         return keys(v, ["id", "op", "visible"]) && bool(v.visible);
+      case "speechKey":
+        return keys(v, ["id", "op", "ok"]) && v.ok === true;
       case "cancel":
         return (
           keys(v, ["id", "op", "stopped", "released"], ["held"]) &&
@@ -2141,9 +2199,20 @@ function readEvent(v: Rec): HelperEvent | null {
             v,
             ["event", "utterance", "revision", "text"],
             v.event === "final"
-              ? ["audioEndMsAgo", "end", "turnStartMsAgo", "firstSoundMsAgo"]
+              ? [
+                  "audioEndMsAgo",
+                  "end",
+                  "turnStartMsAgo",
+                  "firstSoundMsAgo",
+                  "firstSentMsAgo",
+                  "firstPartialMsAgo",
+                  "speech",
+                ]
               : [],
           ) &&
+          optional(v.firstSentMsAgo, (x) => int(x, 0, 120_000)) &&
+          optional(v.firstPartialMsAgo, (x) => int(x, 0, 120_000)) &&
+          optional(v.speech, speechBackend) &&
           optional(v.turnStartMsAgo, (x) => int(x, 0, 120_000)) &&
           optional(v.firstSoundMsAgo, (x) => int(x, 0, 120_000)) &&
           optional(v.audioEndMsAgo, (x) => int(x, 0, 60_000)) &&
@@ -2157,6 +2226,12 @@ function readEvent(v: Rec): HelperEvent | null {
           keys(v, ["event", "utterance", "revision"]) &&
           int(v.utterance, 1, MAX_ID) &&
           int(v.revision, 1, MAX_ID)
+        );
+      case "speechFallback":
+        return (
+          keys(v, ["event", "from", "reason"]) &&
+          speechBackend(v.from) &&
+          oneOf(LIVE_AGENT_SPEECH_FALLBACK_REASONS, v.reason)
         );
       case "mic":
         return keys(v, ["event", "state"]) && oneOf(["silent", "flowing"] as const, v.state);
@@ -2269,6 +2344,11 @@ export const LIVE_AGENT_ROUTES = {
    * name. Answered only on a live grant. Never sent to a model.
    */
   projects: `${LIVE_AGENT_ROUTE_PREFIX}/projects`,
+  /**
+   * POST, no body: a short-lived OpenAI client secret for real-time transcription, minted with
+   * the speech key. Answers a `LiveAgentSpeechSecret`. Only while OpenAI speech is chosen and on.
+   */
+  speechSecret: `${LIVE_AGENT_ROUTE_PREFIX}/speech-secret`,
 } as const;
 export const LIVE_AGENT_TURN_PATH = LIVE_AGENT_ROUTES.turn;
 export const LIVE_AGENT_DECIDE_PATH = LIVE_AGENT_ROUTES.decide;
@@ -2295,8 +2375,12 @@ export const LIVE_AGENT_ROUTE_ERRORS = [
   "busy",
   /** The plan planner was chosen, but the installed Codex CLI is not shown safe yet. */
   "codex_unavailable",
-  /** OpenAI refused the saved key (401 or 403) when its models were listed. */
+  /** OpenAI refused the saved key (401 or 403) when listing models or minting a speech secret. */
   "key_rejected",
+  /** OpenAI speech is chosen, but neither a speech key nor an OpenAI planner key is saved. */
+  "no_speech_key",
+  /** OpenAI could not mint a speech secret now: no answer in time, or an unexpected one. */
+  "speech_unavailable",
   "internal",
 ] as const;
 export type LiveAgentRouteError = (typeof LIVE_AGENT_ROUTE_ERRORS)[number];
@@ -2304,6 +2388,30 @@ export type LiveAgentRouteError = (typeof LIVE_AGENT_ROUTE_ERRORS)[number];
 export function parseRouteError(value: unknown): { readonly error: LiveAgentRouteError } | null {
   return isRecord(value) && keys(value, ["error"]) && oneOf(LIVE_AGENT_ROUTE_ERRORS, value.error)
     ? (value as { error: LiveAgentRouteError })
+    : null;
+}
+
+/** What `LIVE_AGENT_ROUTES.speechSecret` answers. The secret is never logged or echoed. */
+export interface LiveAgentSpeechSecret {
+  readonly secret: string;
+  /** When OpenAI stops accepting the secret for a new connection, in Unix milliseconds. */
+  readonly expiresAtMs: number;
+  readonly model: string;
+}
+
+/** The same bounds the helper's `speechKey` op takes: printable ASCII, no spaces. */
+const SPEECH_SECRET = /^[\x21-\x7e]{1,512}$/;
+const SPEECH_MODEL = /^[a-z0-9][a-z0-9.-]{0,63}$/;
+
+export function parseSpeechSecret(value: unknown): LiveAgentSpeechSecret | null {
+  return isRecord(value) &&
+    keys(value, ["secret", "expiresAtMs", "model"]) &&
+    typeof value.secret === "string" &&
+    SPEECH_SECRET.test(value.secret) &&
+    int(value.expiresAtMs, 1, MAX_T) &&
+    typeof value.model === "string" &&
+    SPEECH_MODEL.test(value.model)
+    ? (value as unknown as LiveAgentSpeechSecret)
     : null;
 }
 
@@ -2495,6 +2603,17 @@ export interface LiveAgentConfig {
   readonly mode: LiveAgentMode;
   readonly speak: boolean;
   /**
+   * Where speech becomes text: absent or `apple` is the recognizer on this Mac. Any other value
+   * is an explicit choice; read it only through `speechBackendOf`, which maps a value this build
+   * does not know to `apple`. Changing it ends grants, like the model address does.
+   */
+  readonly speechBackend?: string;
+  /**
+   * Whether an OpenAI key for speech is saved apart from the planner's key. Optional on the wire;
+   * a server that has no such key slot leaves it out.
+   */
+  readonly hasSpeechKey?: boolean;
+  /**
    * Show the pill, labels, ink and request text in screen recordings and screen sharing. Off by
    * default. Optional on the wire; absent means off. It never changes what the model sees.
    */
@@ -2539,6 +2658,9 @@ export type LiveAgentConfigPatch = {
   readonly apiKey?: string;
   /** Write-only like `apiKey`: the OpenAI key used only for OpenAI Decisions checks. */
   readonly decisionsApiKey?: string;
+  /** Write-only like `apiKey`: the OpenAI key used only for speech to text. */
+  readonly speechApiKey?: string;
+  readonly speechBackend?: string;
   readonly prices?: LiveAgentPrices | null;
   readonly decider?: LiveAgentDecider;
   readonly mode?: LiveAgentMode;
@@ -2794,6 +2916,13 @@ const DISPLAY_CHECKS = {
 
 const DISPLAY_FIELDS = Object.keys(DISPLAY_CHECKS) as (keyof typeof DISPLAY_CHECKS)[];
 
+/**
+ * A speech backend id. Any short id parses, so a file written by a build that knows more
+ * backends still loads here; `speechBackendOf` decides what this build does with it.
+ */
+const SPEECH_BACKEND = /^[a-z0-9][a-z0-9-]{0,39}$/;
+const speechBackend = (v: unknown) => typeof v === "string" && SPEECH_BACKEND.test(v);
+
 const fieldCheck = (field: string): ((value: unknown) => boolean) | undefined =>
   Object.hasOwn(CONFIG_CHECKS, field)
     ? CONFIG_CHECKS[field as keyof typeof CONFIG_CHECKS]
@@ -2807,10 +2936,19 @@ export function parseConfig(value: unknown): LiveAgentConfig | null {
     !keys(
       value,
       ["version", "hasKey", ...CONFIG_FIELDS],
-      ["hasDecisionsKey", "modeChanged", "visionCheck", ...DISPLAY_FIELDS],
+      [
+        "hasDecisionsKey",
+        "hasSpeechKey",
+        "speechBackend",
+        "modeChanged",
+        "visionCheck",
+        ...DISPLAY_FIELDS,
+      ],
     )
   )
     return null;
+  if (value.hasSpeechKey !== undefined && !bool(value.hasSpeechKey)) return null;
+  if (!optional(value.speechBackend, speechBackend)) return null;
   if (value.visionCheck !== undefined && !isVisionCheck(value.visionCheck)) return null;
   if (!int(value.version, 0, MAX_T) || !bool(value.hasKey)) return null;
   if (value.hasDecisionsKey !== undefined && !bool(value.hasDecisionsKey)) return null;
@@ -2828,7 +2966,15 @@ export function parseConfigPatch(value: unknown): LiveAgentConfigPatch | null {
     !keys(
       value,
       [],
-      [...CONFIG_FIELDS, ...DISPLAY_FIELDS, "apiKey", "decisionsApiKey", "requireVision"],
+      [
+        ...CONFIG_FIELDS,
+        ...DISPLAY_FIELDS,
+        "apiKey",
+        "decisionsApiKey",
+        "speechApiKey",
+        "speechBackend",
+        "requireVision",
+      ],
     )
   )
     return null;
@@ -2836,8 +2982,10 @@ export function parseConfigPatch(value: unknown): LiveAgentConfigPatch | null {
     if (field === "requireVision") {
       if (item !== true || value.provider !== "openai-compatible" || !value.baseUrl || !value.model)
         return null;
-    } else if (field === "apiKey" || field === "decisionsApiKey") {
+    } else if (field === "apiKey" || field === "decisionsApiKey" || field === "speechApiKey") {
       if (typeof item !== "string" || !API_KEY.test(item)) return null;
+    } else if (field === "speechBackend") {
+      if (!speechBackend(item)) return null;
     } else if (!fieldCheck(field)?.(item)) return null;
   }
   return value as LiveAgentConfigPatch;
@@ -2867,6 +3015,32 @@ export function onlyDisplayChanged(before: LiveAgentConfig, after: LiveAgentConf
       JSON.stringify(before[field as keyof LiveAgentConfig]) ===
         JSON.stringify(after[field as keyof LiveAgentConfig]),
   );
+}
+
+/**
+ * OpenAI real-time transcription is offered only while this is true. It is set from a measured
+ * comparison with the recognizer on this Mac, on the same generated speech; when false the
+ * choice is not shown, a saved choice reads as `apple`, and the server mints no speech secret.
+ */
+export const LIVE_AGENT_CLOUD_SPEECH: boolean = false;
+
+export const LIVE_AGENT_SPEECH_BACKENDS = ["apple", "openai-realtime"] as const;
+export type LiveAgentSpeechBackend = (typeof LIVE_AGENT_SPEECH_BACKENDS)[number];
+
+/** The OpenAI streaming transcription model and its published price per minute of audio sent. */
+export const LIVE_AGENT_CLOUD_SPEECH_MODEL = "gpt-live-transcribe";
+export const LIVE_AGENT_CLOUD_SPEECH_USD_PER_MINUTE = 0.017;
+
+/**
+ * The speech backend this build runs for a config. The one reader of `speechBackend`: an absent
+ * value, one this build does not know, or a cloud choice while the cloud route is switched off
+ * all mean the recognizer on this Mac.
+ */
+export function speechBackendOf(
+  config: Pick<LiveAgentConfig, "speechBackend"> | null,
+  cloud: boolean = LIVE_AGENT_CLOUD_SPEECH,
+): LiveAgentSpeechBackend {
+  return cloud && config?.speechBackend === "openai-realtime" ? "openai-realtime" : "apple";
 }
 
 /** Whether the overlays show in screen recordings and screen sharing; absent means off. */
