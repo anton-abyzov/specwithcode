@@ -248,8 +248,9 @@ export class RecentTargets {
       return ask(shown, recent.target);
     }
     // The helper brought forward the app the person used last, from behind Persi. Only the
-    // record can name its window; any other app or window is the person's to pick.
-    if (same === true || (same === null && (front.windows ?? 1) <= 1))
+    // record can name its window; any other app or window is the person's to pick. A window that
+    // cannot be told apart counts only when the helper said it is the app's one window here.
+    if (same === true || (same === null && front.windows !== undefined && front.windows <= 1))
       return { kind: "recent", target: merged, at: recent.at };
     return ask(shown, recent.target);
   }
@@ -269,9 +270,13 @@ export function windowText(target: FollowUpTarget): string {
     : `Bring the ${target.workspace} window to the front, then say it again.`;
 }
 
+/** Words an answer may carry around a name: "in the Python Test window, please". */
+const ANSWER_FILLER = /^(?:in|the|use|window|one|please|on|to|it|there|that|yes|ok|okay)$/;
+
 /**
- * The option an answer picks: "the first", "the second", or words naming one of them ("Python
- * Test", "in VS Code"). Null when it names neither or both.
+ * The option an answer picks: "the first", "the second", or a name with only filler words around
+ * it ("Python Test", "in VS Code"). Null when it names neither or both, and for any other words:
+ * "quit Safari" or "not Safari" is a new request, never an answer.
  */
 export function answerTarget(
   text: string,
@@ -287,16 +292,17 @@ export function answerTarget(
       ? 1
       : null;
   if (ordinal !== null) return options[ordinal]!;
-  const bare = words
-    .filter((word) => !/^(?:in|the|use|window|one|please|on|to)$/.test(word))
-    .join("");
+  const kept = words.filter((word) => !ANSWER_FILLER.test(word));
+  const spoken = kept.join(" ");
+  const bare = kept.join("");
+  if (bare === "") return null;
   const names = (target: FollowUpTarget) =>
     [target.workspace, target.app].filter((name): name is string => name !== null);
   const hits = options.filter(
     (target) =>
       names(target).some((name) => {
-        const own = nameWords(name).join(" ");
-        return own !== "" && said.includes(` ${own} `);
+        const own = nameWords(name).filter((word) => !ANSWER_FILLER.test(word));
+        return own.length > 0 && (own.join(" ") === spoken || own.join("") === bare);
       }) ||
       (APP_ALIASES[bare]?.some((id) => id.toLowerCase() === target.bundleId.toLowerCase()) ??
         false),

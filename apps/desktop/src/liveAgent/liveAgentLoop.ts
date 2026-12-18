@@ -2483,10 +2483,11 @@ export class LiveAgentLoop {
     return this.#askTarget(task, windowText(picked), [], gen);
   }
 
-  /** The front window is the target's, or the app has one window and nothing says otherwise. */
+  /** The front window is the target's, or the helper said the app has one window here. */
   #fits(target: FollowUpTarget, obs: ObserveFrame): boolean {
     const same = sameWindow(target, obs.app, obs.window);
-    return same === true || (same === null && (obs.visibleWindows?.length ?? 1) <= 1);
+    const windows = obs.visibleWindows?.length;
+    return same === true || (same === null && windows !== undefined && windows <= 1);
   }
 
   /** The front window as a target, keeping the workspace the record knew when it is that window. */

@@ -93,6 +93,9 @@ describe("the follow-up record", () => {
       );
     // The person's own front window is theirs to pick.
     expect(record.resolve(front(VSCODE, OTHER, true, 2)).kind).toBe("focus");
+    // A window count the helper never said is no proof of one window.
+    expect(record.resolve(front(VSCODE, OTHER, false)).kind).toBe("ask");
+    expect(record.resolve(front(VSCODE, OTHER, false, 1)).kind).toBe("recent");
   });
 
   it("keeps failures but never uses one as a target", () => {
@@ -154,6 +157,13 @@ describe("follow-up words and facts", () => {
     ["the first one", "Safari"],
     ["second", "Python Test"],
     ["open chapter 4", null],
+    ["in the Python Test window, please", "Python Test"],
+    ["quit Safari", null],
+    ["not Safari", null],
+    ["open Safari", null],
+    ["close Python Test", null],
+    ["search Safari for cats", null],
+    ["type hello in Visual Studio Code", null],
   ])("answers the question with %j", (text, picked) => {
     const options = [targetOf(SAFARI, null), targetOf(VSCODE, PYTHON)];
     expect(answerTarget(text, options)?.workspace ?? answerTarget(text, options)?.app ?? null).toBe(
