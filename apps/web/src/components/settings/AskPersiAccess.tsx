@@ -274,6 +274,9 @@ export function AccessRow({
           )
         ) : state === "restricted" ? null : (
           <Button
+            // Hear can move from Microphone to Speech Recognition. Retire the old button so
+            // the dialog resets focus as it does when any other permission is granted.
+            key={pending.name}
             size="sm"
             variant={opensSettings ? "outline" : "default"}
             disabled={busy}

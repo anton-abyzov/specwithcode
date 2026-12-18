@@ -1314,6 +1314,7 @@ for (const pass of ["light", "dark", "reduced"].filter((p) => !only[0] || only.i
     }
     // Keyboard only on access: every Allow is reachable and each grant ticks.
     await open("configured", "&perm=0");
+    const closesBeforeAccess = await closes();
     if (await tabTo("Continue")) {
       await page.keyboard.press("Enter");
       await dialog.getByText("Allow access on this Mac").waitFor();
@@ -1344,6 +1345,9 @@ for (const pass of ["light", "dark", "reduced"].filter((p) => !only[0] || only.i
         failures.push(`keyboard ${pass} ${width}: ${dropped} Allow presses changed nothing`);
     }
     await shot("44-keyboard-access-ready", ["3 of 3 allowed"]);
+    // The fixture stays mounted after Close. Reaching 3 of 3 on a retry can hide a lost Enter.
+    if ((await closes()) !== closesBeforeAccess)
+      failures.push(`keyboard ${pass} ${width}: granting access closed setup`);
     // The local speech model (1923) in the voice step, in each state it can be in. Without
     // ?localmodel= the voice step above offers Apple and OpenAI speech.
     for (const [model, expected, refuse] of [
