@@ -101,6 +101,8 @@ import { ProjectThreadCard, ProjectThreadChip } from "./ProjectThreadCards";
 import { RemoteWorkerCardList } from "./RemoteWorkerCards";
 import { CoordinatorAccessWaiting } from "./CoordinatorAccessWaiting";
 import { accessWaitingThreads } from "../../studio/accessWaiting";
+import { AuthOrchestrationOperateScope } from "@specweave-studio/contracts";
+import { useEnvironmentScope } from "../../state/session";
 import { dismissStudioRemoteWorker, useProjectRemoteWorkers } from "../../studio/fleet";
 import { placeRemoteWorkers } from "../../studio/remoteWorkerCards";
 import { CoordinatorMessageCard, CoordinatorOutgoingMessages } from "./CoordinatorMessageCard";
@@ -574,15 +576,19 @@ export function CoordinatorConversation({
   // Each worker started on another machine sits under the reply of the turn that
   // started it, so later messages follow it rather than stacking under it.
   const remote = useProjectRemoteWorkers(project.environmentId, project.id);
+  const canDismissRemoteWorkers = useEnvironmentScope(
+    project.environmentId,
+    AuthOrchestrationOperateScope,
+  );
   const handleDismissRemoteWorker = useMemo(
     () =>
-      canChange
+      canDismissRemoteWorkers
         ? (workerId: string) =>
             dismissStudioRemoteWorker(project.environmentId, project.id, workerId).then(
               () => undefined,
             )
         : undefined,
-    [canChange, project.environmentId, project.id],
+    [canDismissRemoteWorkers, project.environmentId, project.id],
   );
   const peer = useConversationCoordinatorMessages(project, onOpenThread, timestampFormat, [
     ...workers,

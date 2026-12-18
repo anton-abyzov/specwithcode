@@ -536,6 +536,16 @@ describe("RemoteStudioMcpClient over Persi", () => {
         );
         yield* Effect.gen(function* () {
           const client = yield* RemoteStudioMcpClient.RemoteStudioMcpClient;
+          // Transient invalid_dpop_proof during initial connect (with no reason body) never revokes.
+          override = new Response(JSON.stringify({ error: "invalid_dpop_proof" }), {
+            status: 401,
+            headers: {
+              "content-type": "application/json",
+              "www-authenticate": 'DPoP error="invalid_dpop_proof"',
+            },
+          });
+          expect((yield* failureOnly(read(client))).reason).toBe("unreachable");
+          expect(rejected).toEqual([]);
           expect(yield* read(client)).toEqual({ thread: remoteThread });
 
           for (const reason of ["time_window", "replay", "request_mismatch"] as const) {

@@ -181,11 +181,7 @@ const unauthorized = (input: {
   );
 };
 
-const TRANSIENT_DPOP_FAILURE_REASONS = new Set<DpopFailureReason>([
-  "time_window",
-  "replay",
-  "request_mismatch",
-]);
+const UNCOUNTED_DPOP_FAILURE_REASONS = new Set<DpopFailureReason>(["time_window", "replay"]);
 
 /** Proof-bound grant verified, but its DPoP proof failed verification (RFC 9449). */
 const invalidDpopProof = (reason: DpopFailureReason) =>
@@ -451,7 +447,7 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
       if (resolved._tag === "McpAuthUnavailable") {
         return authUnavailable();
       }
-      if (!TRANSIENT_DPOP_FAILURE_REASONS.has(resolved.reason)) {
+      if (!UNCOUNTED_DPOP_FAILURE_REASONS.has(resolved.reason)) {
         const blocked = yield* gateRequest(request).pipe(
           Effect.as(undefined),
           Effect.catch((error) => Effect.succeed(error)),

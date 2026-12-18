@@ -1398,7 +1398,11 @@ const make = Effect.gen(function* () {
     const paused = rows.filter((candidate) => candidate.state === "paused_auth");
     if (paused.length === 0) return;
     const knownMachines = yield* targets.load.pipe(
-      Effect.map((config) => new Set((config?.machines ?? []).map((machine) => machine.id))),
+      Effect.map((config) =>
+        config?.invalidEntries?.length
+          ? undefined
+          : new Set((config?.machines ?? []).map((machine) => machine.id)),
+      ),
       Effect.orElseSucceed(() => undefined),
     );
     for (const row of paused) {

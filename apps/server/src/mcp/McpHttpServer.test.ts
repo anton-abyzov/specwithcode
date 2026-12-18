@@ -1207,16 +1207,25 @@ it.effect("admits provider and OAuth client credentials and points only clients 
       }
       expect((yield* guess("198.51.100.10")).status).toBe(401);
 
-      // Permanent DPoP key mismatches still return invalid_dpop_proof with key_mismatch.
-      const dpopMismatch = yield* initializeWith({
-        authorization: "DPoP dpop-key-mismatch.signature",
-      });
-      expect(dpopMismatch.status).toBe(401);
-      expect(dpopMismatch.headers["www-authenticate"]).toBe('DPoP error="invalid_dpop_proof"');
-      expect(yield* dpopMismatch.json).toMatchObject({
-        error: "invalid_dpop_proof",
-        dpopFailureReason: "key_mismatch",
-      });
+      // Permanent DPoP key mismatches still return invalid_dpop_proof and count toward 429.
+      for (let attempt = 0; attempt < 30; attempt += 1) {
+        const dpopMismatch = yield* initializeWith({
+          authorization: "DPoP dpop-key-mismatch.signature",
+          "cf-connecting-ip": "198.51.100.12",
+        });
+        expect(dpopMismatch.status).toBe(401);
+        expect(dpopMismatch.headers["www-authenticate"]).toBe('DPoP error="invalid_dpop_proof"');
+        expect(yield* dpopMismatch.json).toMatchObject({
+          error: "invalid_dpop_proof",
+          dpopFailureReason: "key_mismatch",
+        });
+      }
+      expect(
+        (yield* initializeWith({
+          authorization: "DPoP dpop-key-mismatch.signature",
+          "cf-connecting-ip": "198.51.100.12",
+        })).status,
+      ).toBe(429);
 
       // Internal auth unavailability returns 503 (never 401) and is not rate-limited.
       for (let attempt = 0; attempt < 31; attempt += 1) {

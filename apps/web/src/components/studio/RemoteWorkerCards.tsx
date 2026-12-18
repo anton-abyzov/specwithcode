@@ -138,14 +138,15 @@ export function RemoteWorkerCard({
   /** The app is still finding out whether it reaches that machine. */
   checking?: boolean;
 }) {
-  const [confirmingDismiss, setConfirmingDismiss] = useState(false);
+  const [confirmingKey, setConfirmingKey] = useState<string | null>(null);
   const [dismissing, setDismissing] = useState(false);
   const [dismissError, setDismissError] = useState<string | null>(null);
   const status = remoteWorkerCardStatus(worker);
   const message = remoteWorkerCardMessage(worker, onOpen !== null, checking);
   const title = worker.title.trim() || "Untitled thread";
   const showDismiss = worker.state === "paused_auth" && onDismiss !== null;
-  const isConfirming = showDismiss && confirmingDismiss;
+  const dismissKey = worker.id + ":" + worker.updatedAt;
+  const isConfirming = showDismiss && confirmingKey === dismissKey;
 
   const handleConfirmDismiss = () => {
     if (!onDismiss || dismissing) return;
@@ -153,7 +154,7 @@ export function RemoteWorkerCard({
     setDismissError(null);
     void Promise.resolve(onDismiss())
       .then(() => {
-        setConfirmingDismiss(false);
+        setConfirmingKey(null);
       })
       .catch((error: unknown) => {
         setDismissError(
@@ -210,7 +211,7 @@ export function RemoteWorkerCard({
                   data-action="cancel-dismiss-remote-worker"
                   disabled={dismissing}
                   onClick={() => {
-                    setConfirmingDismiss(false);
+                    setConfirmingKey(null);
                     setDismissError(null);
                   }}
                 >
@@ -231,7 +232,7 @@ export function RemoteWorkerCard({
                   aria-label={`Stop following ${title} on ${worker.machineLabel}`}
                   onClick={() => {
                     setDismissError(null);
-                    setConfirmingDismiss(true);
+                    setConfirmingKey(dismissKey);
                   }}
                 >
                   Stop following
