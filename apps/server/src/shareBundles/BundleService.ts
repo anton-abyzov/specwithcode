@@ -11,7 +11,7 @@ import * as NodeOS from "node:os";
 import {
   type ProjectId,
   type ShareBundleDetail,
-  type ShareBundleEntry,
+  type ShareExportInput,
   ShareBundleError,
   type ShareBundleId,
   type ShareBundleIdInput,
@@ -20,9 +20,6 @@ import {
   type ShareFreezeInput,
   type SharePreview,
   type SharePreviewInput,
-  type SharePreviewPage,
-  type ShareSelectionItem,
-  shareEntryTypeOf,
 } from "@specweave-studio/contracts";
 import { isPersonalAssistantProject } from "@specweave-studio/shared/personalAssistant";
 import * as Context from "effect/Context";
@@ -31,12 +28,13 @@ import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as Option from "effect/Option";
 
-import { resolveAttachmentRelativePath } from "../attachmentPaths.ts";
-import {
-  parseAttachmentFileExtension,
-  parseThreadSegmentFromAttachmentId,
-  toSafeThreadAttachmentSegment,
-} from "../attachmentStore.ts";
+import * as NodePath from "node:path";
+import { freezePage, readHtmlRender } from "../artifactSnapshots/SnapshotService.ts";
+import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import { bundleSigner } from "./BundleSigning.ts";
+import { generator } from "./kinds.ts";
+import { exportZip } from "./exportPath.ts";
+import { readBlobs } from "./ZipWriter.ts";
 import * as ServerConfig from "../config.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
@@ -44,11 +42,8 @@ import * as WorkspaceSensitivePaths from "../workspace/WorkspaceSensitivePaths.t
 import * as BundleStore from "./BundleStore.ts";
 import type { ScanIdentity, ScanLimits } from "./contentScan.ts";
 import {
-  assemblePreview,
   type BundleLimits,
   NO_CHOICES,
-  planSelection,
-  readSelection,
   type SelectionOptions,
   SelectionRefusal,
 } from "./Selection.ts";
@@ -80,13 +75,15 @@ export interface BundleServiceOptions {
   readonly onOpened?: (sourcePath: string) => Promise<void>;
   /**
    * Signing seam (T-04): the exact `persi-share.json` bytes for a finished
-   * manifest. Until bundles are signed nothing is stored under that name.
+   * manifest.
    */
   readonly sign?: (manifest: ShareBundleManifest) => Promise<Uint8Array>;
   /**
    * Grants seam (T-08): ends every grant of a bundle before its folder is
    * removed. Grants do not exist yet, so there is nothing to end.
    */
+  /** T-08 records the exported event after the atomic rename. */
+  readonly onExported?: (id: ShareBundleId) => Effect.Effect<void, ShareBundleError>;
   readonly revokeGrants?: (id: ShareBundleId) => Effect.Effect<void, ShareBundleError>;
 }
 
@@ -101,6 +98,9 @@ export class BundleService extends Context.Service<
     ) => Effect.Effect<ShareBundleDetail, ShareBundleError>;
     readonly list: Effect.Effect<ShareBundleList, ShareBundleError>;
     readonly get: (input: ShareBundleIdInput) => Effect.Effect<ShareBundleDetail, ShareBundleError>;
+    readonly exportZip: (
+      input: ShareExportInput,
+    ) => Effect.Effect<ShareBundleIdInput, ShareBundleError>;
     readonly delete: (
       input: ShareBundleIdInput,
     ) => Effect.Effect<{ readonly id: ShareBundleId }, ShareBundleError>;
@@ -131,152 +131,119 @@ export const make = (options: BundleServiceOptions) =>
         }),
       );
 
-    /** The rendered pages of a selection: each must be a stored page of a thread of this project. */
-    const pagesOf = (projectId: ProjectId, items: ReadonlyArray<ShareSelectionItem>) =>
+    const secrets = yield* ServerSecretStore.ServerSecretStore;
+    const selection: SelectionOptions = { guard, ...options };
+    const collect = (
+      input: SharePreviewInput | ShareFreezeInput,
+      root: string,
+      writer?: BundleStore.BundleWriter,
+    ) =>
       Effect.gen(function* () {
-        const pages = new Map<string, SharePreviewPage>();
-        for (const item of items) {
+        const output = yield* Effect.try({
+          try: () => generator(input, selection, writer),
+          catch: refusalOf,
+        });
+        const seen = new Set<string>();
+        for (const item of input.items) {
           if (item.kind !== "html-render") continue;
-          const gone = () => refuse("not_found", "That page is not in a thread of this project.");
           const shell = yield* projections
             .getThreadShell(item.threadId)
             .pipe(Effect.mapError(() => refuse("failed", "The thread could not be read.")));
-          if (shell === null || shell.deletedAt !== null || shell.projectId !== projectId)
-            return yield* gone();
-          const segment = toSafeThreadAttachmentSegment(item.threadId);
-          const filePath =
-            segment !== null &&
-            parseThreadSegmentFromAttachmentId(item.attachmentId) === segment &&
-            parseAttachmentFileExtension(item.attachmentId) === "html"
-              ? resolveAttachmentRelativePath({
-                  attachmentsDir: config.attachmentsDir,
-                  relativePath: `${item.attachmentId}.html`,
-                })
-              : null;
-          if (filePath === null) return yield* gone();
-          const stat = yield* Effect.tryPromise({
-            try: () => NodeFSP.lstat(filePath),
-            catch: gone,
-          });
-          if (!stat.isFile()) return yield* gone();
-          pages.set(item.attachmentId, {
-            threadId: item.threadId,
-            attachmentId: item.attachmentId,
-            size: stat.size,
+          if (shell === null || shell.deletedAt !== null || shell.projectId !== input.projectId)
+            return yield* refuse("not_found", "That page is not in a thread of this project.");
+          const key = JSON.stringify([item.threadId, item.attachmentId]);
+          if (seen.has(key)) continue;
+          seen.add(key);
+          const { page } = yield* readHtmlRender(
+            config.attachmentsDir,
+            item.threadId,
+            item.attachmentId,
+          ).pipe(
+            Effect.flatMap((html) => freezePage(html, options.identity.homeDirs)),
+            Effect.mapError((error) =>
+              refuse(error.code === "too_large" ? "too_large" : "not_found", error.message),
+            ),
+          );
+          yield* Effect.tryPromise({
+            try: () =>
+              output.page(
+                { threadId: item.threadId, attachmentId: item.attachmentId, size: page.length },
+                page,
+              ),
+            catch: refusalOf,
           });
         }
-        return [...pages.values()];
+        return yield* Effect.tryPromise({ try: () => output.finish(root), catch: refusalOf });
       });
-
-    const selectionOptions = (pages: ReadonlyArray<SharePreviewPage>): SelectionOptions => ({
-      guard,
-      identity: options.identity,
-      ...(options.limits === undefined ? {} : { limits: options.limits }),
-      ...(options.scanLimits === undefined ? {} : { scanLimits: options.scanLimits }),
-      ...(options.onOpened === undefined ? {} : { onOpened: options.onOpened }),
-      // What the freeze will add to the picked files counts toward a bundle's limits.
-      generated: {
-        entries: pages.length,
-        bytes: pages.reduce((total, page) => total + page.size, 0),
-      },
-    });
 
     const preview = Effect.fn("BundleService.preview")(function* (input: SharePreviewInput) {
-      const root = yield* projectRoot(input.projectId);
-      const pages = yield* pagesOf(input.projectId, input.items);
-      const choices = input.choices ?? NO_CHOICES;
-      const selection = selectionOptions(pages);
-      return yield* Effect.tryPromise({
-        try: async () => {
-          const plan = await planSelection(root, input.items, choices, selection);
-          const readings = await readSelection(plan, choices, selection);
-          return assemblePreview({
-            projectId: input.projectId,
-            items: input.items,
-            choices,
-            plan,
-            readings,
-            pages,
-          });
-        },
-        catch: refusalOf,
-      });
+      return (yield* collect(input, yield* projectRoot(input.projectId))).preview;
     });
-
     const freeze = Effect.fn("BundleService.freeze")(function* (input: ShareFreezeInput) {
-      if (input.items.some((item) => item.kind === "html-render"))
-        return yield* refuse(
-          "not-yet-supported",
-          "A rendered page cannot be put in a bundle yet. Remove it from the selection to share the files.",
-        );
       const title = input.title.trim();
-      if (title.length === 0) return yield* refuse("invalid", "A bundle needs a title.");
+      if (!title) return yield* refuse("invalid", "A bundle needs a title.");
       const root = yield* projectRoot(input.projectId);
-      const choices = input.choices ?? NO_CHOICES;
-      const selection = selectionOptions([]);
       return yield* store.put((writer) =>
-        Effect.tryPromise({
-          try: async (): Promise<BundleStore.BundleDraft> => {
-            const plan = await planSelection(root, input.items, choices, selection);
-            // Each file is opened once: the bytes scanned are the bytes hashed and stored.
-            const readings = await readSelection(plan, choices, selection, () => writer.openBlob());
-            const seen = assemblePreview({
-              projectId: input.projectId,
-              items: input.items,
-              choices,
-              plan,
-              readings,
-              pages: [],
-            });
-            if (seen.digest !== input.digest)
-              throw refuse(
-                "preview_mismatch",
-                "The files changed after the preview, so nothing was shared. Preview again and confirm the new list.",
-              );
-            if (seen.conflict !== null)
-              throw refuse(
-                "path_conflict",
-                seen.conflict.kind === "same-name"
-                  ? `${seen.conflict.first} and ${seen.conflict.second} are one file on a disk that ignores case. Remove one of them.`
-                  : `${seen.conflict.first} is a file and also a folder of ${seen.conflict.second}. Remove one of them.`,
-                seen.conflict.second,
-              );
-            const entries: Array<ShareBundleEntry> = readings.flatMap((reading) =>
-              reading.outcome === "included" && reading.stored !== null
-                ? [
-                    {
-                      path: reading.file.path,
-                      size: reading.stored.size,
-                      sha256: reading.stored.sha256,
-                      crc32: reading.stored.crc32,
-                      type: shareEntryTypeOf(reading.file.path),
-                      role: "original" as const,
-                    },
-                  ]
-                : [],
+        Effect.gen(function* () {
+          const { preview: seen, entries, startPage } = yield* collect(input, root, writer);
+          if (seen.digest !== input.digest)
+            return yield* refuse(
+              "preview_mismatch",
+              "The files changed after the preview. Preview again and confirm the new list.",
             );
-            if (entries.length === 0)
-              throw refuse("invalid", "Nothing in this selection can be shared.");
-            return {
-              title,
-              entries,
-              ...(entries.some((entry) => entry.path === "index.html")
-                ? { startPage: "index.html" }
-                : {}),
-              ...(input.replaces === undefined ? {} : { replaces: input.replaces }),
-              local: {
-                origin: "own",
-                source: { projectId: input.projectId, items: input.items, choices },
-                exclusions: countBy(seen.excluded, (entry) => entry.reason),
-                scan: seen.scan,
-                findings: countBy(seen.findings, (entry) => entry.finding),
+          if (seen.conflict)
+            return yield* refuse(
+              "path_conflict",
+              "Two bundle paths conflict. Remove one of them.",
+              seen.conflict.second,
+            );
+          if (!entries.length)
+            return yield* refuse("invalid", "Nothing in this selection can be shared.");
+          const sign =
+            options.sign ??
+            (yield* bundleSigner.pipe(
+              Effect.provideService(ServerSecretStore.ServerSecretStore, secrets),
+              Effect.mapError(() => refuse("failed", "Persi could not load the signing key.")),
+            ));
+          return {
+            title,
+            entries,
+            startPage,
+            sign,
+            replaces: input.replaces,
+            local: {
+              origin: "own" as const,
+              source: {
+                projectId: input.projectId,
+                items: input.items,
+                choices: input.choices ?? NO_CHOICES,
               },
-              ...(options.sign === undefined ? {} : { sign: options.sign }),
-            };
-          },
-          catch: refusalOf,
+              exclusions: countBy(seen.excluded, (e) => e.reason),
+              scan: seen.scan,
+              findings: countBy(seen.findings, (e) => e.finding),
+            },
+          };
         }),
       );
+    });
+    const save = Effect.fn("BundleService.exportZip")(function* (input: ShareExportInput) {
+      const { manifest } = yield* store.get(input.id);
+      const signed = yield* Effect.tryPromise({
+        try: () =>
+          NodeFSP.readFile(
+            NodePath.join(config.shareBundlesDir, "bundles", manifest.id, "persi-share.json"),
+          ),
+        catch: () => refuse("integrity", "The signed manifest is missing."),
+      });
+      yield* exportZip(
+        input.path,
+        { guard, home: NodeOS.homedir(), stateDir: config.stateDir },
+        manifest,
+        signed,
+        readBlobs(store.blobPath),
+      );
+      if (options.onExported) yield* options.onExported(input.id);
+      return { id: input.id };
     });
 
     const remove = Effect.fn("BundleService.delete")(function* (input: ShareBundleIdInput) {
@@ -291,6 +258,7 @@ export const make = (options: BundleServiceOptions) =>
       freeze,
       list: store.list.pipe(Effect.map((bundles) => ({ bundles }))),
       get: (input) => store.get(input.id),
+      exportZip: save,
       delete: remove,
     });
   });
@@ -306,4 +274,6 @@ const machineIdentity = (): ScanIdentity => {
   return { homeDirs: [NodeOS.homedir()], userNames };
 };
 
-export const layer = Layer.effect(BundleService, make({ identity: machineIdentity() }));
+export const layer = Layer.effect(BundleService, make({ identity: machineIdentity() })).pipe(
+  Layer.provide(ServerSecretStore.layer),
+);

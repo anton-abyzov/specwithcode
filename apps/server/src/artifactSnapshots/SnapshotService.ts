@@ -31,7 +31,6 @@ import {
 } from "@specweave-studio/shared/officeSheet";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 
@@ -233,6 +232,69 @@ const writeNewFile = async (folder: string, slug: string, bytes: Uint8Array): Pr
   throw Object.assign(new Error("Every candidate name is taken."), { code: "EEXIST" });
 };
 
+export const readHtmlRender = (attachmentsDir: string, threadId: string, attachmentId: string) =>
+  Effect.gen(function* () {
+    const segment = toSafeThreadAttachmentSegment(threadId);
+    const filePath =
+      segment !== null &&
+      parseThreadSegmentFromAttachmentId(attachmentId) === segment &&
+      parseAttachmentFileExtension(attachmentId) === "html"
+        ? resolveAttachmentRelativePath({
+            attachmentsDir,
+            relativePath: `${attachmentId}.html`,
+          })
+        : null;
+    if (filePath === null) {
+      return yield* refuse("not_found", "That page is not in this thread.");
+    }
+    return yield* Effect.tryPromise({
+      try: async () => {
+        const file = await NodeFSP.open(
+          filePath,
+          NodeFS.constants.O_RDONLY |
+            (NodeFS.constants.O_NOFOLLOW ?? 0) |
+            (NodeFS.constants.O_NONBLOCK ?? 0),
+        );
+        try {
+          const before = await file.stat({ bigint: true });
+          if (!before.isFile() || before.nlink !== 1n)
+            throw refuse("not_found", "That page is no longer kept.");
+          if (before.size > MAX_PAGE_BYTES) throw tooLarge();
+          const buffer = Buffer.alloc(Number(before.size));
+          let offset = 0;
+          while (offset < buffer.length) {
+            const { bytesRead } = await file.read(buffer, offset, buffer.length - offset);
+            if (!bytesRead) break;
+            offset += bytesRead;
+          }
+          const after = await file.stat({ bigint: true });
+          if (
+            offset !== buffer.length ||
+            before.ctimeNs !== after.ctimeNs ||
+            before.mtimeNs !== after.mtimeNs ||
+            before.size !== after.size
+          )
+            throw refuse("failed", "That page changed while being read.");
+          return buffer.toString("utf8");
+        } finally {
+          await file.close();
+        }
+      },
+      catch: (cause) =>
+        cause instanceof ArtifactSnapshotError
+          ? cause
+          : refuse("not_found", "That page is no longer kept."),
+    });
+  });
+
+export const freezePage = (html: string, homeDirs: ReadonlyArray<string>) =>
+  Effect.gen(function* () {
+    const scrubbed = replaceHomePaths(html, homeDirs);
+    const page = new TextEncoder().encode(scrubbed.html);
+    if (page.byteLength > MAX_PAGE_BYTES) return yield* tooLarge();
+    return { page, scrubbed };
+  });
+
 export class SnapshotService extends Context.Service<
   SnapshotService,
   {
@@ -260,7 +322,6 @@ export class SnapshotService extends Context.Service<
 export const make = (options: { readonly homeDirs: ReadonlyArray<string> }) =>
   Effect.gen(function* () {
     const store = yield* SnapshotStore.SnapshotStore;
-    const fs = yield* FileSystem.FileSystem;
     const config = yield* ServerConfig.ServerConfig;
     const workspaceFiles = yield* WorkspaceFileSystem.WorkspaceFileSystem;
     const htmlRender = yield* HtmlRender.HtmlRender;
@@ -275,32 +336,6 @@ export const make = (options: { readonly homeDirs: ReadonlyArray<string> }) =>
             : Effect.fail(refuse("not_found", "That project is not on this machine.")),
         ),
       );
-
-    const readHtmlRender = (threadId: string, attachmentId: string) =>
-      Effect.gen(function* () {
-        const segment = toSafeThreadAttachmentSegment(threadId);
-        const filePath =
-          segment !== null &&
-          parseThreadSegmentFromAttachmentId(attachmentId) === segment &&
-          parseAttachmentFileExtension(attachmentId) === "html"
-            ? resolveAttachmentRelativePath({
-                attachmentsDir: config.attachmentsDir,
-                relativePath: `${attachmentId}.html`,
-              })
-            : null;
-        if (filePath === null) {
-          return yield* refuse("not_found", "That page is not in this thread.");
-        }
-        const info = yield* fs
-          .stat(filePath)
-          .pipe(Effect.mapError(() => refuse("not_found", "That page is no longer kept.")));
-        if (info.type !== "File") return yield* refuse("not_found", "That page is no longer kept.");
-        if (Number(info.size) > MAX_PAGE_BYTES) return yield* tooLarge();
-        // Stored already prepared by html_render: its bytes are kept as they are.
-        return yield* fs
-          .readFileString(filePath)
-          .pipe(Effect.mapError(() => refuse("failed", "That page could not be read.")));
-      });
 
     const readProjectFile = (projectId: ProjectId, rawPath: string) =>
       Effect.gen(function* () {
@@ -374,7 +409,11 @@ export const make = (options: { readonly homeDirs: ReadonlyArray<string> }) =>
         source.kind === "html-render"
           ? {
               kind: "page" as const,
-              html: yield* readHtmlRender(source.threadId, source.attachmentId),
+              html: yield* readHtmlRender(
+                config.attachmentsDir,
+                source.threadId,
+                source.attachmentId,
+              ),
               title: cleanTitle(input.title, "Page"),
               source: { threadId: source.threadId },
             }
@@ -389,9 +428,7 @@ export const make = (options: { readonly homeDirs: ReadonlyArray<string> }) =>
                 source: { projectId: source.projectId, path: read.relativePath },
               })),
             );
-      const scrubbed = replaceHomePaths(frozen.html, options.homeDirs);
-      const page = new TextEncoder().encode(scrubbed.html);
-      if (page.byteLength > MAX_PAGE_BYTES) return yield* tooLarge();
+      const { page, scrubbed } = yield* freezePage(frozen.html, options.homeDirs);
       return yield* store.put(
         {
           kind: frozen.kind,

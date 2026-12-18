@@ -201,7 +201,11 @@ describe("RPC authorization scopes", () => {
     ]) {
       expect(requiredScopeForRpcMethod(method)).toBe(AuthFilesystemReadScope);
     }
-    for (const method of [WS_METHODS.shareBundlesFreeze, WS_METHODS.shareBundlesDelete]) {
+    for (const method of [
+      WS_METHODS.shareBundlesFreeze,
+      WS_METHODS.shareBundlesDelete,
+      WS_METHODS.shareBundlesExportZip,
+    ]) {
       expect(requiredScopeForRpcMethod(method)).toBe(AuthFilesystemWriteScope);
     }
   });
@@ -214,6 +218,7 @@ describe("RPC authorization scopes", () => {
     for (const method of [
       WS_METHODS.shareBundlesPreview,
       WS_METHODS.shareBundlesFreeze,
+      WS_METHODS.shareBundlesExportZip,
       WS_METHODS.shareBundlesDelete,
     ]) {
       expect(RpcAuthorization.refusesOwnerOnlyRpc(method, coordinator), method).toBe(true);

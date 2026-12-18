@@ -525,6 +525,7 @@ const ARTIFACT_SNAPSHOT_PERSON_RPC_METHODS: ReadonlyArray<string> = [
 const SHARE_BUNDLE_PERSON_RPC_METHODS: ReadonlyArray<string> = [
   WS_METHODS.shareBundlesPreview,
   WS_METHODS.shareBundlesFreeze,
+  WS_METHODS.shareBundlesExportZip,
   WS_METHODS.shareBundlesDelete,
 ];
 

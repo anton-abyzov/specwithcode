@@ -6,6 +6,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import { createAttachmentId } from "../attachmentStore.ts";
+import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
 import { ProjectStoreV2 } from "../orchestration-v2/ProjectStore.ts";
 import { ProjectionStoreV2 } from "../orchestration-v2/ProjectionStore.ts";
@@ -45,6 +46,7 @@ const fixture = Effect.gen(function* () {
   }).pipe(
     Effect.provide(
       Layer.mergeAll(
+        ServerSecretStore.layer,
         Layer.succeed(BundleStore.BundleStore, store),
         Layer.succeed(
           ProjectStoreV2,
@@ -167,6 +169,7 @@ describe("BundleService", () => {
               : "{";
         yield* fs.writeFileString(path.join(folder, record), replacement);
         const totalBytes =
+          Number((yield* fs.stat(path.join(folder, "persi-share.json"))).size) +
           Number((yield* fs.stat(path.join(folder, "local.json"))).size) +
           Number((yield* fs.stat(path.join(folder, "manifest.json"))).size);
         expect((yield* service.list).bundles).toEqual([{ id, damaged: true, totalBytes }]);
@@ -197,7 +200,7 @@ describe("BundleService", () => {
     }).pipe(Effect.provide(config)),
   );
 
-  it.effect("previews a mixed selection with a page from this project and defers freezing it", () =>
+  it.effect("previews a mixed selection with a page from this project and freezes it", () =>
     Effect.gen(function* () {
       const { service, fs, path, state, deleted } = yield* fixture;
       const attachmentId = createAttachmentId(threadId, "html")!;
@@ -211,11 +214,16 @@ describe("BundleService", () => {
         totalBytes: 9,
         pages: [{ threadId, attachmentId, size: 4 }],
       });
+      const frozen = yield* service.freeze({ ...mixed, title: "Example", digest: preview.digest });
+      expect(frozen.manifest.entries).toContainEqual(
+        expect.objectContaining({ role: "view", path: "page-1.html", size: 4 }),
+      );
+      yield* fs.writeFileString(path.join(state.attachmentsDir, attachmentId + ".html"), "edit");
       expect(
         (yield* service
           .freeze({ ...mixed, title: "Example", digest: preview.digest })
           .pipe(Effect.flip)).code,
-      ).toBe("not-yet-supported");
+      ).toBe("preview_mismatch");
       expect(
         (yield* service
           .preview({ projectId, items: [page, { ...page, threadId: ThreadId.make("other") }] })

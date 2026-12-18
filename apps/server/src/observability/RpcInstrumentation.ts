@@ -295,6 +295,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.shareBundlesFreeze]: "shareBundles",
   [WS_METHODS.shareBundlesList]: "shareBundles",
   [WS_METHODS.shareBundlesGet]: "shareBundles",
+  [WS_METHODS.shareBundlesExportZip]: "shareBundles",
   [WS_METHODS.shareBundlesDelete]: "shareBundles",
   [WS_METHODS.composerDraftsGet]: "composerDrafts",
   [WS_METHODS.composerDraftsPut]: "composerDrafts",

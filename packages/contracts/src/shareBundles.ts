@@ -43,6 +43,10 @@ export const SHARE_BUNDLE_LIMITS = {
   /** Text read for one bundle. */
   scanMaxTotalBytes: 64 * MIB,
   maxTitleLength: 200,
+  maxWhiteboards: 20,
+  maxPngBytes: 4 * MIB,
+  maxSvgBytes: MIB,
+  maxWhiteboardBytes: 16 * MIB,
 } as const;
 
 const RelativePath = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(4096));
@@ -224,7 +228,28 @@ export function shareEntryTypeOf(path: string): ShareEntryType {
     : "file";
 }
 
+/** Up to 20 pairs, 4 MiB PNG and 1 MiB SVG per board, 16 MiB decoded in all.
+ * Keys are bundle-relative .excalidraw paths. Omit a pair when drawing failed. */
+const Whiteboards = Schema.Array(
+  Schema.Struct({
+    path: RelativePath,
+    pngBase64: Schema.String.check(
+      Schema.isMaxLength(4 * Math.ceil(SHARE_BUNDLE_LIMITS.maxPngBytes / 3)),
+    ),
+    svgBase64: Schema.String.check(
+      Schema.isMaxLength(4 * Math.ceil(SHARE_BUNDLE_LIMITS.maxSvgBytes / 3)),
+    ),
+  }),
+).check(Schema.isMaxLength(SHARE_BUNDLE_LIMITS.maxWhiteboards));
+const BundleTitle = Schema.String.check(
+  Schema.isMinLength(1),
+  Schema.isMaxLength(SHARE_BUNDLE_LIMITS.maxTitleLength),
+);
+
 export const SharePreviewInput = Schema.Struct({
+  /** Supply the final title and drawings for exact generated sizes before confirming. */
+  title: Schema.optional(BundleTitle),
+  whiteboards: Schema.optional(Whiteboards),
   projectId: ProjectId,
   items: Schema.Array(ShareSelectionItem).check(
     Schema.isMinLength(1),
@@ -294,6 +319,16 @@ export const SharePreview = Schema.Struct({
   /** The project folder the bundle's paths are relative to; empty for the project's own top. */
   base: Schema.String,
   files: Schema.Array(SharePreviewFile),
+  generated: Schema.optional(
+    Schema.Array(
+      Schema.Struct({
+        path: Schema.String,
+        size: NonNegativeInt,
+        role: Schema.Literals(["index", "view", "export"]),
+      }),
+    ),
+  ),
+  noImage: Schema.optional(Schema.Array(Schema.String)),
   pages: Schema.Array(SharePreviewPage),
   excluded: Schema.Array(SharePreviewExcluded),
   findings: Schema.Array(SharePreviewFinding),
@@ -312,10 +347,8 @@ export const ShareFreezeInput = Schema.Struct({
   choices: Schema.optional(ShareSelectionChoices),
   /** The digest of the preview the owner confirmed. */
   digest: ShareBundleSha256,
-  title: Schema.String.check(
-    Schema.isMinLength(1),
-    Schema.isMaxLength(SHARE_BUNDLE_LIMITS.maxTitleLength),
-  ),
+  title: BundleTitle,
+  whiteboards: Schema.optional(Whiteboards),
   /** The bundle this one is a new version of. */
   replaces: Schema.optional(ShareBundleId),
 });
@@ -450,3 +483,9 @@ export class ShareBundleError extends Schema.TaggedError<ShareBundleError>()("Sh
   /** The project-relative path the refusal is about, when there is one. */
   path: Schema.optional(Schema.String),
 }) {}
+
+export const ShareExportInput = Schema.Struct({
+  id: ShareBundleId,
+  path: Schema.String.check(Schema.isMinLength(1)),
+});
+export type ShareExportInput = typeof ShareExportInput.Type;
