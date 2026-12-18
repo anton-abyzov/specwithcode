@@ -79,6 +79,7 @@ export const shareBundlesRu = {
   "Resolve conflicting file names.": "Устраните конфликт имён файлов.",
   "Bundle storage is full.": "Хранилище архивов заполнено.",
   "This item cannot be shared yet.": "Этим элементом пока нельзя поделиться.",
+  "Sharing is unavailable.": "Сейчас нельзя поделиться.",
   "The zip could not be verified.": "Не удалось проверить архив.",
   "Open Persi on this computer to save the zip.":
     "Откройте Persi на этом компьютере, чтобы сохранить ZIP-архив.",

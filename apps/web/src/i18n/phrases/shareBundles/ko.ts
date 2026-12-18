@@ -79,6 +79,7 @@ export const shareBundlesKo = {
   "Resolve conflicting file names.": "파일 이름 충돌을 해결하세요.",
   "Bundle storage is full.": "묶음 저장 공간이 가득 찼습니다.",
   "This item cannot be shared yet.": "아직 이 항목을 공유할 수 없습니다.",
+  "Sharing is unavailable.": "공유 기능을 사용할 수 없습니다.",
   "The zip could not be verified.": "ZIP을 검증할 수 없습니다.",
   "Open Persi on this computer to save the zip.":
     "ZIP 파일을 저장하려면 이 컴퓨터에서 Persi를 여세요.",

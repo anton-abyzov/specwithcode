@@ -80,6 +80,7 @@ export const shareBundlesFr = {
   "Resolve conflicting file names.": "Corrigez les conflits de noms.",
   "Bundle storage is full.": "L’espace des lots est saturé.",
   "This item cannot be shared yet.": "Cet élément ne peut pas encore être partagé.",
+  "Sharing is unavailable.": "Le partage est indisponible.",
   "The zip could not be verified.": "Impossible de vérifier le zip.",
   "Open Persi on this computer to save the zip.":
     "Ouvrez Persi sur cet ordinateur pour enregistrer le ZIP.",

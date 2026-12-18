@@ -1,5 +1,5 @@
 import { expect, it } from "vite-plus/test";
-import { initialChoices, removeFile, restoreFile } from "./sharePreviewModel";
+import { errors, initialChoices, removeFile, restoreFile, sharePhrases } from "./sharePreviewModel";
 it("requires the exact file name for a token and revokes consent on removal", () => {
   const row = { path: "docs/key.md", reason: "token", override: "type-name" } as const;
   expect(restoreFile(initialChoices, row, "Key.md")).toBe(initialChoices);
@@ -31,4 +31,10 @@ it("revokes numbered page consent on changes to source files", () => {
     restoreFile(accepted, { path: "b", reason: "working-notes", override: "add-back" })
       .includeFlagged,
   ).toEqual(["docs/keep.txt"]);
+});
+
+it("distinguishes unavailable sharing from an unsupported item in the locale catalog", () => {
+  expect(errors["not-available"]).toBe("Sharing is unavailable.");
+  expect(errors["not-yet-supported"]).toBe("This item cannot be shared yet.");
+  expect(sharePhrases).toContain(errors["not-available"]);
 });

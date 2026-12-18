@@ -77,6 +77,7 @@ export const shareBundlesZh = {
   "Resolve conflicting file names.": "请解决文件名冲突。",
   "Bundle storage is full.": "文件包存储空间已满。",
   "This item cannot be shared yet.": "暂时无法分享此项目。",
+  "Sharing is unavailable.": "分享功能不可用。",
   "The zip could not be verified.": "无法验证 ZIP。",
   "Open Persi on this computer to save the zip.": "请在此电脑上打开 Persi 以保存 ZIP 文件。",
   "Connect to the environment to save a zip.": "请连接到环境以保存 ZIP 文件。",
