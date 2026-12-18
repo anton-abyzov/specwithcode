@@ -1,11 +1,11 @@
 # Choose a model for a routine
 
-| Routine track   | How Persi chooses                                                                                                                                  |
-| --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Project default | Daily in a project on Tracks. One model keeps the project’s usual behavior. A one-time reminder in an existing conversation follows its next turn. |
-| Daily           | Uses the project’s Daily order on every run.                                                                                                       |
-| Lightweight     | Tries subscription Haiku, then subscription Sonnet. If switching is allowed, Daily follows.                                                        |
-| Complex         | Starts with the project’s Complex order.                                                                                                           |
+| Routine track   | How Persi chooses                                                                                                                                                                                                       |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Project default | Daily in a project on Tracks. One model keeps the project’s usual behavior. A one-time reminder in an existing conversation follows its next turn.                                                                      |
+| Daily           | Uses the project’s Daily order on every run.                                                                                                                                                                            |
+| Lightweight     | Tries subscription Haiku, then subscription Sonnet. If switching is allowed, Daily follows.                                                                                                                             |
+| Complex         | Starts with the project’s Complex order. When Complex is empty or has no model that can run, it uses Daily, unless **Use Daily when Complex has no model** is off. Then the run waits and says which setting to change. |
 
 In **Settings > Projects > Routines**, open a routine or choose **New routine**. Leave **Use a specific model** off, pick a **Routine track** and save. A template in a project has the same track picker. Choose **Project default** to follow later changes to the project. The runner uses its own available accounts and the project’s limits.
 

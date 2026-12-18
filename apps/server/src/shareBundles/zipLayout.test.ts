@@ -98,3 +98,14 @@ it("counts more than 65535 entries in ZIP64", async () => {
   expect(zip.end.readUInt16LE(86)).toBe(65535);
   await count(zip);
 });
+
+it("keeps the existing T fixture byte-identical", async () => {
+  const chunks: Uint8Array[] = [];
+  await writeZip(layout(0), synthetic, async (chunk) => {
+    chunks.push(chunk);
+  });
+  const digest = await crypto.subtle.digest("SHA-256", Buffer.concat(chunks));
+  expect(Buffer.from(digest).toString("hex")).toBe(
+    "a44c67975c098706f3e74d47bb08e283e9a91153b3c101867204a2bd2455ca81",
+  );
+});

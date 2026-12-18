@@ -148,6 +148,29 @@ describe("modelTrackLists", () => {
 });
 
 describe("firstRunModels", () => {
+  it("lists no built-in Complex models for a Complex track emptied by choice (1934)", () => {
+    const emptied = (fallsBack?: boolean): ModelTrackSettings => ({
+      modelLanes: {
+        routine: [],
+        complex: [],
+        complexEmpty: true,
+        ...(fallsBack === undefined ? {} : { complexFallsBackToDaily: fallsBack }),
+      },
+      adversarialReview: { reviewers: [] },
+    });
+    expect(modelTrackLists(emptied(), [claude, codex]).complex).toEqual([]);
+    const on = firstRunModels({ settings: emptied(), providers: [claude, codex] });
+    expect(lineOf(on, "complex")).toEqual({ track: "complex", kind: "no-models", fallsBack: true });
+    // Daily and Review keep their lists.
+    expect(names(lineOf(on, "daily"))).toEqual([
+      "Claude Opus 5.5",
+      "Claude Sonnet 5.5",
+      "GPT-6.1 Sol",
+    ]);
+    const off = firstRunModels({ settings: emptied(false), providers: [claude, codex] });
+    expect(lineOf(off, "complex")).toMatchObject({ kind: "no-models", fallsBack: false });
+  });
+
   it("shows the three lists with Claude Code and Codex ready", () => {
     const result = firstRunModels({ settings: builtIn, providers: [claude, codex] });
     // 1339 built-in Daily order: Opus, Sonnet, Sol, then the free GPT-6 Luna; no Muse.

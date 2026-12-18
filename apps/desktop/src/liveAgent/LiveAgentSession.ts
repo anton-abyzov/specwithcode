@@ -70,6 +70,7 @@ import {
   openAgentOverlay,
   type AgentOverlay,
 } from "../window/LiveControl.ts";
+import { nodeFileReader } from "./liveAgentFiles.ts";
 import { LiveAgentLoop, type LoopServer, type TimingRow } from "./liveAgentLoop.ts";
 import { RecentTargets } from "./liveAgentFollowUp.ts";
 import { heldButtonsText } from "./liveAgentGestures.ts";
@@ -406,6 +407,16 @@ export class LiveAgentSessions {
     return (await live.running.promise) && this.#live === live && !live.halted
       ? result
       : { ok: false, error: "unavailable" };
+  }
+
+  /**
+   * After a start or a focus: whether the session's native panel is up. False once it stopped,
+   * or when it never came up (the person was told why).
+   */
+  async panelUp(): Promise<boolean> {
+    const live = this.#live;
+    if (!live || live.probe || live.halted) return false;
+    return (await live.running.promise) && this.#live === live && !live.halted;
   }
 
   async #start(): Promise<StartResult> {
@@ -1196,6 +1207,8 @@ export class LiveAgentSessions {
         },
         modeChanged: (mode) => this.#modeChanged(live, mode),
         requestId: () => `req-${NodeCrypto.randomBytes(16).toString("hex")}`,
+        // "Open main.py": fixed paths inside the project of the editor in front, never more.
+        files: { reader: nodeFileReader(NodeFSP), home: NodeOS.homedir() },
         // After a local model falls back, the helper reports Speech Recognition as it really is.
         appleSpeech: () => {
           const speech = live.permissions?.speech;

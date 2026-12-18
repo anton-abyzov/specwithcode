@@ -4,6 +4,8 @@ import * as DateTime from "effect/DateTime";
 import type { ShareBundleManifest } from "@specweave-studio/contracts";
 import {
   shareBundlePath,
+  isShareSettingsFolder,
+  sharePathPolicy,
   SHARE_BUNDLE_MANIFEST_NAME,
 } from "@specweave-studio/shared/shareBundlePath";
 
@@ -22,7 +24,19 @@ export function topFolder(title: string) {
   }
   name = name.replace(/[. ]+$/u, "");
   if (!name) return "bundle";
-  return shareBundlePath(name).ok ? name : "-" + name.slice(1);
+  const safe = (candidate: string) => {
+    const policy = sharePathPolicy(candidate);
+    return (
+      shareBundlePath(candidate).ok &&
+      !policy.git &&
+      !policy.imitates &&
+      !policy.settings &&
+      !isShareSettingsFolder(candidate)
+    );
+  };
+  if (safe(name)) return name;
+  const fallback = "-" + Array.from(name).slice(1).join("");
+  return safe(fallback) ? fallback : "bundle";
 }
 
 function extra(values: number[]) {

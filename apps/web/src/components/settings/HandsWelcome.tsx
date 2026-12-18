@@ -20,6 +20,7 @@ import {
   type LiveAgentPermissionReport,
   type LiveAgentPermissionName,
   type LiveAgentStatus,
+  type LiveAgentStatusReason,
 } from "@specweave-studio/shared/liveAgent/protocol";
 import type { EnvironmentId } from "@specweave-studio/contracts";
 import {
@@ -92,7 +93,7 @@ import { canHostVoiceCall } from "../../studio/voiceCallSupport";
 import { usePrimaryEnvironment } from "../../state/environments";
 import { StarOnGitHubButton } from "../github/StarOnGitHub";
 import { VoiceSettings } from "../studio/VoiceSettings";
-import { Button } from "../ui/button";
+import { Button, InlineButton } from "../ui/button";
 import { Dialog, DialogDescription, DialogPopup, DialogTitle } from "../ui/dialog";
 import { Input } from "../ui/input";
 import { Switch } from "../ui/switch";
@@ -104,7 +105,13 @@ import { macShortcut } from "./HandsArtwork";
 import { holdAppShortcuts } from "./appShortcutHold";
 import { ShortcutWorks, TalkKeys, useShortcutTest } from "./TalkShortcut";
 import { statusReasonText } from "./LiveAgentSettings";
-import { DECIDER_MEASURED, JEV_SUGGESTED, suggestsJev } from "./liveAgentDeciderText";
+import {
+  DECIDER_MEASURED,
+  JEV_SUGGESTED,
+  deciderOrder,
+  decisionsNeedsOwnKey,
+  suggestsJev,
+} from "./liveAgentDeciderText";
 import {
   HANDS_WELCOME_CLOSED,
   readLiveAgentBridge,
@@ -113,6 +120,7 @@ import {
   liveAgentErrorText,
   type HandsBridge,
   takeHandsFlight,
+  takeHandsResume,
   useVoicePractice,
 } from "./liveAgentBridge";
 
@@ -166,22 +174,49 @@ export function friendlyModel(id: string): string {
   return LIVE_AGENT_VISION_MODELS.find((preset) => preset.value === id)?.label ?? id;
 }
 
-/** What each safety check does, in one line. */
-function deciderLine(decider: LiveAgentDecider, config: LiveAgentConfig, tx: Tx): string {
+/**
+ * What each safety check does, in one line, and whether it needs a key. `planner` is the
+ * planner's name for people (the plan's own label on the ChatGPT plan).
+ */
+function deciderLine(
+  decider: LiveAgentDecider,
+  config: LiveAgentConfig,
+  tx: Tx,
+  planner: string = friendlyModel(config.model),
+): string {
   switch (decider) {
     case "openai-decisions":
-      return tx("{model} takes a quick second look before each click.", {
-        model: friendlyModel(OPENAI_DECISIONS_MODEL),
-      });
+      return (
+        tx("{model} takes a quick second look before each click.", {
+          model: friendlyModel(OPENAI_DECISIONS_MODEL),
+        }) +
+        (config.provider !== "openai" && decisionsNeedsOwnKey(config)
+          ? " " +
+            (config.provider === PLAN
+              ? tx(
+                  "Needs its own OpenAI API key and bills that API account, not your ChatGPT plan.",
+                )
+              : tx("Needs its own OpenAI API key."))
+          : "")
+      );
     case "jev":
       return tx("A very fast, low-cost check through OpenRouter or TypeSafe.");
     case "planner":
-      return tx("{model} checks its own steps. Nothing extra is sent.", {
-        model: friendlyModel(config.model) || tx("Your model"),
-      });
+      return config.provider === PLAN
+        ? tx(
+            "{model} checks its own steps on your ChatGPT plan. Nothing extra is sent. No key needed.",
+            {
+              model: planner || tx("Your model"),
+            },
+          )
+        : tx("{model} checks its own steps. Nothing extra is sent.", {
+            model: planner || tx("Your model"),
+          }) + (config.provider === "openai" ? "" : " " + tx("No extra key needed."));
     case "off":
-      return tx(
-        "No second look. It still asks before it sends, pays, deletes, types a password or submits a sign-in.",
+      return (
+        tx(
+          "No second look. It still asks before it sends, pays, deletes, types a password or submits a sign-in.",
+        ) + (config.provider === "openai" ? "" : " " + tx("No key needed."))
       );
   }
 }
@@ -191,7 +226,22 @@ const DECIDER_LABELS: Readonly<Record<LiveAgentDecider, string>> = {
   planner: "Same model",
   off: "Built-in rules only",
 };
-const DECIDER_ORDER: readonly LiveAgentDecider[] = ["openai-decisions", "jev", "planner", "off"];
+/** What a model change fixes: a window resumed for one of these opens on the model page. */
+const MODEL_REASONS: readonly (LiveAgentStatusReason | undefined)[] = [
+  "no_model",
+  "no_key",
+  "no_base_url",
+  "no_price",
+  "vision_failed",
+  "codex_unavailable",
+];
+/** What the last page fixes, with the model saved: agreeing, or the safety check's key or price. */
+const REVIEW_REASONS: readonly (LiveAgentStatusReason | undefined)[] = [
+  undefined,
+  "consent_required",
+  "no_decision_key",
+  "no_decision_price",
+];
 
 export default function HandsWelcome({ onClose }: { onClose: () => void }) {
   const primary = usePrimaryEnvironment();
@@ -201,6 +251,8 @@ export default function HandsWelcome({ onClose }: { onClose: () => void }) {
     primary?.entry.target._tag === "PrimaryConnectionTarget" && isThisMachineTarget(primary.entry);
   // The chevron left the sidebar button to open this window; it goes home when the window closes.
   const [flight] = useState(takeHandsFlight);
+  // Opened by a start that was refused: only the step still needed, not the whole welcome.
+  const [resume] = useState(takeHandsResume);
   // Close, Escape and a click outside leave an inner page first; only the main pages end the setup.
   const stepBack = useRef<(() => boolean) | null>(null);
   const popup = useRef<HTMLDivElement>(null);
@@ -235,6 +287,7 @@ export default function HandsWelcome({ onClose }: { onClose: () => void }) {
             stepBack={stepBack}
             environmentId={primary.environmentId}
             flight={flight}
+            resume={resume}
           />
         ) : (
           <div className="space-y-2 overflow-y-auto p-7">
@@ -396,6 +449,7 @@ export function HandsSteps({
   stepBack,
   environmentId,
   flight = null,
+  resume = false,
 }: {
   bridge: HandsBridge;
   onClose: () => void;
@@ -405,6 +459,11 @@ export function HandsSteps({
   environmentId?: EnvironmentId;
   /** Where the chevron was on screen when the sidebar button opened this window. */
   flight?: FlightOrigin | null;
+  /**
+   * The sidebar button, the talk shortcut or the File menu was refused for something setup fixes:
+   * open on that step with one line on why, not on Welcome. A first run keeps Welcome.
+   */
+  resume?: boolean;
 }) {
   const tx = useTx();
   const startHint = useId();
@@ -417,6 +476,14 @@ export function HandsSteps({
   // A recheck asked for while another task held the lock; it runs when that task ends.
   const recheckQueued = useRef(false);
   const [page, setPage] = useState<Page>("welcome");
+  // While a resumed window finds its step, Welcome is not shown, not even for a frame.
+  const [resuming, setResuming] = useState(resume);
+  const resumed = useRef(false);
+  // A resumed window that skipped Welcome also skips the steps already done: a saved model and
+  // allowed access go on to the last page, not to access and the voice step again.
+  const shortened = useRef(false);
+  // Why a resumed window opened, while the setup still says so.
+  const [why, setWhy] = useState<LiveAgentStatusReason | null>(null);
   const pageMotion = usePageMotion(page);
   // A page change removes the button that had focus. Put focus on the window at once: left on
   // the page body, the dialog moves it there a frame later, after a quick Tab may have reached
@@ -620,13 +687,16 @@ export function HandsSteps({
     routes.reset();
     if (next === "model") setListed(null);
     if (next === "model" && config) {
-      // A saved choice comes back selected. Never pick a metered model for someone.
+      // A saved choice comes back selected, even when only its key is missing. Never pick a
+      // metered model for someone.
+      const preset = savedPreset(config);
       setChoice(
         config.provider === "openai-compatible"
           ? compatibleRouteId(config.baseUrl)
-          : (config.provider === "codex-plan" || nothingConnected(config, false)) && planOffered
+          : (config.provider === "codex-plan" || (!preset && nothingConnected(config, false))) &&
+              planOffered
             ? PLAN
-            : (savedPreset(config)?.value ?? ""),
+            : (preset?.value ?? ""),
       );
     }
     if (next === "review" && config) setCap(String(config.capUsd));
@@ -758,6 +828,35 @@ export function HandsSteps({
     if (!current) return setPage("access");
     go(orReview && current.ready ? "review" : "access");
   }
+  /**
+   * A resumed window goes to the step still needed once the first read is in: the model page, or
+   * access and then the last page, where agreeing and a check's key are. A first run, or the
+   * feature turned off, keeps Welcome, which turns it on; so does a read that failed. Nothing is
+   * saved or started here: only the last page's button agrees and starts.
+   */
+  useEffect(() => {
+    if (!resuming || resumed.current) return;
+    if (!setup) {
+      if (error) setResuming(false);
+      return;
+    }
+    if (busy) return;
+    resumed.current = true;
+    const reason = setup.status.ready ? undefined : setup.status.reason;
+    const toModel = MODEL_REASONS.includes(reason);
+    if (!setup.config.enabled || (!toModel && !REVIEW_REASONS.includes(reason))) {
+      setResuming(false);
+      return;
+    }
+    setWhy(reason ?? null);
+    shortened.current = true;
+    void run(async () => {
+      if (toModel) go("model");
+      else await openAccess(true);
+    }).finally(() => {
+      if (active.current) setResuming(false);
+    });
+  }, [resuming, setup, busy, error]);
   /** The last page, with macOS read again: it never judges access from an earlier page's reading. */
   async function openReview() {
     go("review");
@@ -1010,7 +1109,7 @@ export function HandsSteps({
       )
     ) {
       if (changing) return openReview();
-      await openAccess();
+      await openAccess(shortened.current);
     } else if (next.status.reason)
       setError(statusReasonText(next.status.reason, next.config.decider, tx));
   }
@@ -1681,8 +1780,24 @@ export function HandsSteps({
   const sharedKey = config?.provider === "openai" && config.hasKey;
   const needsCheckKey =
     config?.decider === "openai-decisions" && !sharedKey && config.hasDecisionsKey !== true;
+  // OpenAI Decisions takes only an OpenAI API key, never the plan sign-in; Same model needs no key.
+  const planNoKey = needsCheckKey && config?.provider === PLAN;
+  // The plan's own label for the Same model card, never the raw id.
+  const plannerLabel = config
+    ? ((config.provider === PLAN
+        ? planShown?.models.find((entry) => entry.id === config.model)?.label
+        : undefined) ?? friendlyModel(config.model))
+    : "";
   // Jev chosen without a provider or key: it is finished right in the summary.
   const needsJev = config?.decider === "jev" && status?.reason === "no_decision_key";
+  // A resumed window says why on the page it opened for, until that reason is fixed.
+  const whyShown =
+    !!why &&
+    !!config &&
+    status?.reason === why &&
+    page === (MODEL_REASONS.includes(why) ? "model" : "review") &&
+    !editing &&
+    !showPlanOptions;
   // The Voice row uses the same Hear reading as the Start button.
   const summary = config
     ? setupSummary(
@@ -1755,7 +1870,7 @@ export function HandsSteps({
       <p className="text-xs text-muted-foreground">{tx(DECIDER_MEASURED)}</p>
       {jevSuggested && <p className="text-sm">{tx(JEV_SUGGESTED)}</p>}
       <div role="radiogroup" aria-label={tx("Safety check")} className="grid gap-2">
-        {DECIDER_ORDER.map((decider) => (
+        {deciderOrder(config).map((decider) => (
           <ChoiceCard
             key={decider}
             checked={config.decider === decider}
@@ -1771,7 +1886,7 @@ export function HandsSteps({
                 ? `${tx(DECIDER_LABELS[decider])} (${friendlyModel(OPENAI_DECISIONS_MODEL)})`
                 : tx(DECIDER_LABELS[decider])
             }
-            note={deciderLine(decider, config, tx)}
+            note={deciderLine(decider, config, tx, plannerLabel)}
           />
         ))}
       </div>
@@ -1779,7 +1894,21 @@ export function HandsSteps({
       {needsCheckKey && checkKeyField}
     </div>
   );
-  const deciderDetail = needsCheckKey ? (
+  const deciderDetail = planNoKey ? (
+    <>
+      <span role="alert">{summary?.safety}</span>{" "}
+      <InlineButton
+        disabled={busy}
+        onClick={() =>
+          void run(async () => {
+            await read({ decider: "planner" });
+          })
+        }
+      >
+        {tx("Use Same model")}
+      </InlineButton>
+    </>
+  ) : needsCheckKey ? (
     <span role="alert">{summary?.safety}</span>
   ) : needsJev ? (
     <span role="alert">
@@ -1997,7 +2126,7 @@ export function HandsSteps({
           <ChevronRightIcon aria-hidden className="size-4" />
         </Button>
       )}
-      {!ready && status.reason && !needsCheckKey && !needsJev && (
+      {!ready && status.reason && !needsCheckKey && !needsJev && !whyShown && (
         <p role="alert" className="mt-3 text-sm text-warning-foreground">
           {statusReasonText(status.reason, config.decider, tx)}
         </p>
@@ -2178,6 +2307,22 @@ export function HandsSteps({
   // Each grant makes the voice ring pulse once.
   const grants = page === "access" ? access.allowed : 0;
   const leftAligned = page === "model" || page === "review" || page === "voice";
+  if (resuming)
+    return (
+      <div ref={pageMotion} className="flex min-h-0 flex-1 flex-col">
+        <div data-slot="hands-body" className="min-h-0 flex-1 overflow-y-auto pb-8">
+          <AskPersiHero compact phase={null} />
+          <div className="flex flex-col items-center gap-2 px-6 pt-5 text-center sm:px-10">
+            <DialogTitle className="text-2xl font-semibold tracking-tight pe-0!">
+              {LIVE_AGENT_NAME}
+            </DialogTitle>
+            <DialogDescription className="max-w-md text-base text-muted-foreground">
+              {tx("Checking what is still needed…")}
+            </DialogDescription>
+          </div>
+        </div>
+      </div>
+    );
   return (
     <div ref={pageMotion} className="flex min-h-0 flex-1 flex-col">
       <div data-slot="hands-body" className="min-h-0 flex-1 overflow-y-auto">
@@ -2301,6 +2446,16 @@ export function HandsSteps({
               )}
             </>
           )}
+          {whyShown && why && config && (
+            <p
+              role="status"
+              data-resume-reason={why}
+              className="text-sm font-medium text-warning-foreground"
+            >
+              {tx("One step before {name} opens.", { name: LIVE_AGENT_NAME })}{" "}
+              {statusReasonText(why, config.decider, tx)}
+            </p>
+          )}
           {page === "model" && modelPage}
           {page === "review" && reviewPage}
           {visibleError && (
@@ -2368,7 +2523,10 @@ export function HandsSteps({
         )}
         {page === "access" &&
           (access.ready ? (
-            <Button disabled={busy} onClick={() => go("voice")}>
+            <Button
+              disabled={busy}
+              onClick={() => (shortened.current ? void run(() => openReview()) : go("voice"))}
+            >
               {access.all ? tx("Continue") : tx("Continue without Hear")}
             </Button>
           ) : (

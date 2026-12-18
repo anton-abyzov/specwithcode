@@ -1,6 +1,8 @@
 import { TrackCodexSpeed } from "./TrackCodexSpeed";
 import { projectThreadModel } from "@specweave-studio/shared/projectSettings";
 import {
+  complexFallsBackToDaily,
+  isComplexTrackEmpty,
   MAX_LANE_MODELS,
   MODEL_TRACK_LABELS,
   type ModelLanes,
@@ -55,10 +57,11 @@ import { ChevronDownIcon, Code2Icon, XIcon } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
 import { useMixedSwitch } from "./useMixedSwitch";
+import { ComplexDailyFallbackSwitch } from "./ComplexDailyFallbackSwitch";
 import { useTx } from "../../i18n";
 import { cn } from "../../lib/utils";
 import { getCustomModelOptionsByInstance } from "../../modelSelection";
-import { savedModelTracks } from "../../onboarding/firstRunModels.logic";
+import { complexEmptyNote, savedModelTracks } from "../../onboarding/firstRunModels.logic";
 import {
   applyProviderInstanceSettings,
   deriveProviderInstanceEntries,
@@ -659,17 +662,29 @@ function TrackCard(props: {
   readonly rule?: ReactNode;
   /** Review: read a source's usage again. */
   readonly onCheckUsage?: (provider: ServerProvider) => void;
-  readonly onSave: (models: ReadonlyArray<ModelSelection>) => void;
+  /** `empty`: true saves the track with no models by choice, false the built-in order. */
+  readonly onSave: (models: ReadonlyArray<ModelSelection>, empty?: boolean) => void;
   /** A project's part: no "Use the built-in order", since the part's own reset follows global again. */
   readonly projectPart?: boolean;
+  /** Complex has no models by choice (1934): the empty-state row shows instead of the built-in rows. */
+  readonly empty?: boolean;
+  /** The empty-state row's words. */
+  readonly emptyNote?: string;
+  /** Removing the last runnable row leaves the track with no models, not the built-in order. */
+  readonly emptyOnRemoveLast?: boolean;
 }) {
   const tx = useTx();
   const { track, saved, providers } = props;
   const [refusal, setRefusal] = useState<TrackEntryRefusal | null>(null);
-  const { save, undoTo } = useOrderSave(props.onSave);
+  const order = useOrderSave((change: { models: ReadonlyArray<ModelSelection>; empty?: boolean }) =>
+    props.onSave(change.models, change.empty),
+  );
+  const save = (models: ReadonlyArray<ModelSelection>) => order.save({ models });
+  const undoTo = (models: ReadonlyArray<ModelSelection>) => order.undoTo({ models });
   const rows = describeTrack({
     track,
     saved,
+    empty: props.empty,
     providers,
     sourceOrder: props.sourceOrder,
     nowMs: props.nowMs,
@@ -735,6 +750,8 @@ function TrackCard(props: {
   const [expanded, setExpanded] = useState<string | null>(null);
   const [chainNote, setChainNote] = useState<string | null>(null);
   const unlisted = rows.filter((row) => row.selection === null);
+  // The only runnable row: removing it leaves the track empty, not built-in.
+  const leavesEmpty = props.emptyOnRemoveLast === true && current.length === 1;
   // One row's options changed (its effort, its Ultracode). A built-in track
   // saves every built-in entry as it is, with only this row different.
   // "source" also moves the row to another source; otherwise only its options change.
@@ -757,6 +774,11 @@ function TrackCard(props: {
       hint={tx(TRACK_HINTS[track])}
       control={props.control}
     >
+      {props.empty ? (
+        <p className="px-3 py-2.5 text-sm text-muted-foreground" data-track-empty>
+          {tx(props.emptyNote ?? "No models.")}
+        </p>
+      ) : null}
       <SortableOrderList
         label={`${title} ${tx("order")}`}
         ids={movable.map(key)}
@@ -887,7 +909,12 @@ function TrackCard(props: {
                 variant="ghost-muted"
                 size="icon-xs"
                 aria-label={`${tx("Remove")} ${row.name}`}
-                onClick={() => save(current.filter((_, at) => at !== movable.indexOf(row)))}
+                disabled={props.mixed}
+                onClick={() =>
+                  leavesEmpty
+                    ? order.save({ models: [], empty: true })
+                    : save(current.filter((_, at) => at !== movable.indexOf(row)))
+                }
               >
                 <XIcon className="size-3" />
               </Button>
@@ -897,8 +924,14 @@ function TrackCard(props: {
       </SortableOrderList>
       <div className="flex flex-wrap items-center gap-2 border-t border-border/70 px-3 py-2">
         {props.picker(add, props.mixed || current.length >= MAX_LANE_MODELS)}
-        {props.projectPart ? null : saved.length > 0 ? (
-          <Button type="button" size="xs" variant="outline" onClick={() => save([])}>
+        {props.projectPart && !props.empty ? null : saved.length > 0 || props.empty ? (
+          <Button
+            type="button"
+            size="xs"
+            variant="outline"
+            disabled={props.mixed}
+            onClick={() => order.save({ models: [], empty: false })}
+          >
             {tx("Use the built-in order")}
           </Button>
         ) : (
@@ -908,9 +941,16 @@ function TrackCard(props: {
         )}
       </div>
       {refusal !== null ? <Note tone="warning">{tx(TRACK_ENTRY_REFUSALS[refusal])}</Note> : null}
+      {leavesEmpty ? (
+        <Note>
+          {tx("Removing {name} leaves this track with no models.", {
+            name: movable[0]?.name ?? "",
+          })}
+        </Note>
+      ) : null}
       {!props.projectPart && saved.length === 0 && unlisted.length > 0 ? (
         <Note>
-          {`${tx("Changing this list saves it as yours without")} ${unlisted
+          {`${tx(leavesEmpty ? "Other changes save it as yours without" : "Changing this list saves it as yours without")} ${unlisted
             .map((row) => row.name)
             .join(", ")}${tx(
             ': nothing here runs it yet. "Use the built-in order" brings it back.',
@@ -1148,7 +1188,7 @@ export function ModelTracksSettings(
 ) {
   const tx = useTx();
   const tracks = props.tracks ?? (["daily", "complex", "review"] as const);
-  const { scope, target } = useSettingsScope();
+  const { scope, target, targets } = useSettingsScope();
   const settings = useScopedSettings();
   const updateSettings = useUpdateScopedSettings();
   const { environments } = useEnvironments();
@@ -1166,6 +1206,17 @@ export function ModelTracksSettings(
   const reviewAutoWords = useMixedSwitch(
     (candidate) => candidate.adversarialReview?.autoOnFeatureComplete === true,
   );
+  const fallbackWords = useMixedSwitch((candidate) =>
+    complexFallsBackToDaily(candidate.modelLanes),
+  );
+  // An empty Complex track and its Daily switch (1934), only where every server in view stores them.
+  const emptyComplex = (targets?.length ? targets : [target]).every(
+    (candidate) =>
+      environments.find((environment) => environment.environmentId === candidate?.environmentId)
+        ?.serverConfig?.environment?.capabilities.emptyComplexTrack === true,
+  );
+  const complexEmpty = isComplexTrackEmpty(settings.modelLanes);
+  const fallsBack = complexFallsBackToDaily(settings.modelLanes);
 
   const review = settings.adversarialReview;
   const sourceOrder = settings.defaultModelProviders ?? [];
@@ -1174,12 +1225,16 @@ export function ModelTracksSettings(
   // Inside a project's model part (1733) a save goes to every machine and the
   // part around the card resets it, so the card has no reset or lock of its own.
   const projectPart = useProjectPartMode() !== null;
-  const save = (track: ModelTrack, models: ReadonlyArray<ModelSelection>) =>
+  const save = (track: ModelTrack, models: ReadonlyArray<ModelSelection>, empty?: boolean) =>
     track === "review"
       ? updateSettings({ adversarialReview: { reviewers: [...models] } })
       : // Only the edited lane: every machine and project keeps its own other lane.
         updateSettings({
-          modelLanes: { [TRACK_LANES[track]]: [...models] } as unknown as ModelLanes,
+          modelLanes: {
+            [TRACK_LANES[track]]: [...models],
+            // Any Complex save says whether it is empty by choice, so adding a model leaves that state.
+            ...(track === "complex" && emptyComplex ? { complexEmpty: empty === true } : {}),
+          } as unknown as ModelLanes,
         });
 
   const sourceName = (provider: ServerProvider) =>
@@ -1208,6 +1263,7 @@ export function ModelTracksSettings(
           const first = describeTrack({
             track,
             saved: saved[track],
+            empty: track === "complex" && complexEmpty,
             providers,
             sourceOrder,
             nowMs,
@@ -1287,7 +1343,14 @@ export function ModelTracksSettings(
           mixed={track === "review" ? mixedReview : mixedLanes}
           projectPart={projectPart}
           picker={picker(track)}
-          onSave={(models) => save(track, models)}
+          onSave={(models, empty) => save(track, models, empty)}
+          {...(track === "complex"
+            ? {
+                empty: complexEmpty,
+                emptyNote: complexEmptyNote(fallsBack),
+                emptyOnRemoveLast: emptyComplex,
+              }
+            : {})}
           {...(track === "review"
             ? {
                 authorFamilies,
@@ -1307,7 +1370,17 @@ export function ModelTracksSettings(
             ) : null
           }
           control={
-            track === "review" && props.reviewSwitch !== false ? (
+            track === "complex" && emptyComplex ? (
+              <ComplexDailyFallbackSwitch
+                checked={fallsBack}
+                mixedWords={fallbackWords}
+                onCheckedChange={(checked) =>
+                  updateSettings({
+                    modelLanes: { complexFallsBackToDaily: checked } as unknown as ModelLanes,
+                  })
+                }
+              />
+            ) : track === "review" && props.reviewSwitch !== false ? (
               // The note sits outside the label: a button inside it would take the label's click.
               <span className="flex items-center gap-1">
                 <label

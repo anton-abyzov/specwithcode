@@ -848,6 +848,27 @@ describe("partial object patches at project scope", () => {
         ),
       ),
     ).toEqual({ modelLanes: { complex: [fable], routine: [opus, sol] } });
+    // A Complex list saved where a server cannot send complexEmpty (no
+    // emptyComplexTrack) drops the project's own empty-by-choice flag, so a
+    // later reset to [] is the built-in order again, not an empty Complex.
+    const emptyOwn = machine(laptop, fable, {
+      own: { modelLanes: { complex: [], complexEmpty: true } },
+    });
+    const listed = written(
+      planScopedSettingsPatch(scope([laptop]), [emptyOwn], {
+        modelLanes: { complex: [astra] } as never,
+      }),
+    );
+    expect(listed).toEqual({ modelLanes: { complex: [astra] } });
+    expect(
+      written(
+        planScopedSettingsPatch(
+          scope([laptop]),
+          [machine(laptop, fable, { own: listed as Record<string, unknown> })],
+          { modelLanes: { complex: [] } as never },
+        ),
+      ),
+    ).toEqual({ modelLanes: { complex: [] } });
   });
 
   it("stores only the advisor fields a project changed, and resets only the advisor", () => {
@@ -1026,6 +1047,14 @@ describe("partial object patches at project scope", () => {
     expect(untouched.serverWrites).toEqual([]);
     expect(untouched.unavailableReason).toBeNull();
     expect(projectOverrideFieldClearChange(undefined, "advisor", "enabled")).toBeNull();
+    // Dropping Complex drops its empty-by-choice flag with it (1934).
+    expect(
+      projectOverrideFieldClearChange(
+        { modelLanes: { complex: [], complexEmpty: true, routine: [] } } as never,
+        "modelLanes",
+        "complex",
+      ),
+    ).toEqual({ set: { modelLanes: { routine: [] } } });
 
     // Two machines, one overriding the field: the row reads mixed.
     const split = [

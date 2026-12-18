@@ -404,6 +404,42 @@ describe("LiveAgentSettings", () => {
     expect(text()).not.toContain("Suggested here");
   });
 
+  it("lists the safety checks that need no key first on the ChatGPT plan, keeping the saved check", async () => {
+    // The radios in page order, which is also keyboard order, and the value the group holds.
+    const checks = () => {
+      const group = renderer.root.find(
+        (node) => typeof node.type !== "string" && node.props["aria-label"] === "Safety check",
+      );
+      const radios = group
+        .findAll((node) => typeof node.type === "string" && node.props["data-radio"] !== undefined)
+        .map((node) => node.props["data-radio"] as string);
+      return { radios, saved: group.props.value as string };
+    };
+    const plan = fakeBridge({
+      ...configured,
+      provider: "codex-plan",
+      hasKey: false,
+      decider: "openai-decisions",
+    });
+    setBridge(plan);
+    await render();
+    expect(checks()).toEqual({
+      radios: ["planner", "off", "jev", "openai-decisions"],
+      saved: "openai-decisions",
+    });
+    expect(text()).toContain(
+      "The model checks its own steps on your ChatGPT plan. Nothing extra is sent. No key needed.",
+    );
+    expect(text()).not.toContain("No extra key needed.");
+    expect(plan.saveConfig).not.toHaveBeenCalled();
+    act(() => renderer.unmount());
+    // With an OpenAI key, OpenAI Decisions stays first.
+    setBridge(fakeBridge({ ...configured, decider: "openai-decisions" }));
+    await render();
+    expect(checks().radios).toEqual(["openai-decisions", "jev", "planner", "off"]);
+    expect(text()).toContain("No extra key needed.");
+  });
+
   it("uses Finder for Input Monitoring without promising a drag card", async () => {
     const bridge = fakeBridge({ ...configured, mode: "act" });
     const report = (await bridge.permissions()).value;

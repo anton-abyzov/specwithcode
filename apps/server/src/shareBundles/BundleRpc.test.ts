@@ -7,6 +7,7 @@ import {
   EnvironmentId,
   ProjectId,
   ShareBundleError,
+  type ShareBundleDetail,
   ShareBundleId,
   ShareSelectionChoices,
   SHARE_BUNDLE_LIMITS,
@@ -43,6 +44,7 @@ const clientFor = (
   by: Effect.Effect<CardAnswerProvenance | undefined>,
   calls: string[],
   key?: typeof principal,
+  detail?: ShareBundleDetail,
 ) => {
   // A typed service error distinguishes a dispatched call from a refusal at either gate.
   const record = (name: string) =>
@@ -59,10 +61,12 @@ const clientFor = (
             BundleService.of({
               preview: () => record("preview"),
               freeze: () => record("freeze"),
+              importZip: () => record("importZip"),
+              addToProject: () => record("addToProject"),
               exportZip: () => record("exportZip"),
               delete: () => record("delete"),
               list: record("list"),
-              get: () => record("get"),
+              get: () => (detail ? Effect.succeed(detail) : record("get")),
             }),
           ),
         ),
@@ -78,6 +82,14 @@ const restricted = (client: Effect.Success<ReturnType<typeof clientFor>>) => [
     digest: "0".repeat(64),
   }).pipe(Effect.asVoid),
   client[WS_METHODS.shareBundlesDelete]({ id }).pipe(Effect.asVoid),
+  client[WS_METHODS.shareBundlesImportZip]({ path: "example.zip" }).pipe(Effect.asVoid),
+  client[WS_METHODS.shareBundlesAddToProject]({
+    id,
+    projectId: input.projectId,
+    folder: "copy",
+    dryRun: true,
+    settings: [],
+  }).pipe(Effect.asVoid),
   client[WS_METHODS.shareBundlesExportZip]({ id, path: "example.zip" }).pipe(Effect.asVoid),
 ];
 const validChoices = Schema.is(ShareSelectionChoices);
@@ -89,6 +101,18 @@ it.each(["addBack", "remove", "includeFlagged"])("caps %s at 20,000 paths", (fie
   expect(validChoices(choices)).toBe(false);
 });
 
+const manifest = {
+  version: 1 as const,
+  id,
+  title: "Synthetic",
+  createdAt: "2026-12-18T00:00:00.000Z",
+  rootHash: "0".repeat(64),
+  entries: [],
+};
+const received: ShareBundleDetail = {
+  manifest,
+  local: { origin: "received", signerFingerprint: "fixture", importedAt: manifest.createdAt },
+};
 describe("Share bundle RPCs (AC-18)", () => {
   it.effect.each([
     { name: "agent", by: session({ subject: "mcp-client" }) },
@@ -96,16 +120,35 @@ describe("Share bundle RPCs (AC-18)", () => {
     { name: "another machine's key", by: session({ principal }) },
     { name: "system", by: Effect.succeed(systemAnswerProvenance()) },
     { name: "missing provenance", by: Effect.sync(() => undefined) },
-  ])("refuses $name for preview, freeze, export and delete and allows list and get", ({ by }) =>
+  ])("refuses $name for received scripts, preview and writes and allows reads", ({ by }) =>
     Effect.gen(function* () {
       const calls: string[] = [];
       const client = yield* clientFor(by, calls);
       for (const action of restricted(client))
         expect(yield* action.pipe(Effect.flip)).toMatchObject({ code: "person_only" });
       expect(calls).toEqual([]);
-      yield* client[WS_METHODS.shareBundlesList]({}).pipe(Effect.flip);
-      yield* client[WS_METHODS.shareBundlesGet]({ id }).pipe(Effect.flip);
+      expect(yield* client[WS_METHODS.shareBundlesList]({}).pipe(Effect.flip)).toMatchObject({
+        code: "not_found",
+      });
+      expect(yield* client[WS_METHODS.shareBundlesGet]({ id }).pipe(Effect.flip)).toMatchObject({
+        code: "not_found",
+      });
       expect(calls).toEqual(["list", "get"]);
+      const viewer = yield* clientFor(by, [], undefined, received);
+      expect(
+        yield* viewer[WS_METHODS.shareBundlesOpen]({ id, runScripts: true }).pipe(Effect.flip),
+      ).toMatchObject({ code: "person_only" });
+      expect((yield* viewer[WS_METHODS.shareBundlesOpen]({ id })).scripts).toBe(false);
+    }).pipe(Effect.scoped),
+  );
+  it.effect("refuses a desktop path from a paired browser even for a person", () =>
+    Effect.gen(function* () {
+      const calls: string[] = [];
+      const client = yield* clientFor(session({ subject: "one-time-token" }), calls);
+      expect(
+        yield* client[WS_METHODS.shareBundlesImportZip]({ path: "example.zip" }).pipe(Effect.flip),
+      ).toMatchObject({ code: "person_only" });
+      expect(calls).toEqual([]);
     }).pipe(Effect.scoped),
   );
   it.effect("checks provenance again for every call on one connection", () =>
@@ -116,11 +159,19 @@ describe("Share bundle RPCs (AC-18)", () => {
         Effect.suspend(() => (person ? session({}) : Effect.succeed(systemAnswerProvenance()))),
         calls,
       );
-      for (const action of restricted(client)) yield* action.pipe(Effect.flip);
+      for (const action of restricted(client))
+        expect(yield* action.pipe(Effect.flip)).toMatchObject({ code: "not_found" });
       person = false;
       for (const action of restricted(client))
         expect(yield* action.pipe(Effect.flip)).toMatchObject({ code: "person_only" });
-      expect(calls).toEqual(["preview", "freeze", "delete", "exportZip"]);
+      expect(calls).toEqual([
+        "preview",
+        "freeze",
+        "delete",
+        "importZip",
+        "addToProject",
+        "exportZip",
+      ]);
     }).pipe(Effect.scoped),
   );
   it.effect("enforces the coordinator scope gate before dispatch even with person provenance", () =>
@@ -135,3 +186,34 @@ describe("Share bundle RPCs (AC-18)", () => {
     }).pipe(Effect.scoped),
   );
 });
+
+it.effect("gates only received script opt-in and never remembers it (AC-18)", () =>
+  Effect.gen(function* () {
+    const open = WS_METHODS.shareBundlesOpen;
+    const code = session({ subject: "mcp-client" });
+    const reader = yield* clientFor(code, [], undefined, received);
+    expect(yield* reader[open]({ id, runScripts: true }).pipe(Effect.flip)).toMatchObject({
+      code: "person_only",
+    });
+    expect((yield* reader[open]({ id })).scripts).toBe(false);
+    const person = yield* clientFor(session({}), [], undefined, received);
+    expect((yield* person[open]({ id, runScripts: true })).scripts).toBe(true);
+    expect((yield* person[open]({ id })).scripts).toBe(false);
+    const own = yield* clientFor(code, [], undefined, {
+      manifest,
+      local: {
+        origin: "own",
+        source: {
+          projectId: input.projectId,
+          items: [],
+          choices: { addBack: [], remove: [], includeFlagged: [] },
+        },
+        exclusions: {},
+        findings: {},
+        scan: { checked: 0, partlyChecked: 0, notCheckedBinary: 0, notCheckedBudget: 0 },
+      },
+    });
+    expect((yield* own[open]({ id, runScripts: true })).scripts).toBe(true);
+    expect((yield* own[open]({ id })).scripts).toBe(true);
+  }).pipe(Effect.scoped),
+);

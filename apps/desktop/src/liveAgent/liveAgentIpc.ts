@@ -37,6 +37,7 @@ import * as DesktopLocalService from "../backend/DesktopLocalService.ts";
 import * as ElectronDialog from "../electron/ElectronDialog.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import {
+  LIVE_AGENT_ACTIVATE_CHANNEL,
   LIVE_AGENT_GET_CONFIG_CHANNEL,
   LIVE_AGENT_PERMISSION_ACTION_CHANNEL,
   LIVE_AGENT_PERMISSIONS_CHANNEL,
@@ -115,8 +116,11 @@ export function startRefusalMessage(error: LiveAgentStartRefusal | LiveAgentBrid
 export class DesktopLiveAgent extends Context.Service<
   DesktopLiveAgent,
   {
-    /** File menu and shortcut: a running session comes forward; a refusal is shown. */
-    readonly open: (setup?: () => void) => void;
+    /**
+     * File menu, shortcut and sidebar button: a running session comes forward; a refusal is
+     * shown, or `setup` opens when its next step is there.
+     */
+    readonly open: (setup?: () => void) => Promise<StartResult>;
     readonly start: () => Promise<StartResult>;
   }
 >()("@specweave-studio/desktop/liveAgent/liveAgentIpc/DesktopLiveAgent") {}
@@ -384,6 +388,15 @@ export const make = Effect.gen(function* () {
         await run(macPermissions.showHelper(pane, owner, undefined, undefined, true));
       }
       return result;
+    });
+    // The sidebar button goes through the same activation as the menu and the shortcut. Its own
+    // window opens setup and tells a refusal, so main does neither. Like the menu, it never
+    // listens. Answers once the panel is up, so the first-call steps point at a running session.
+    yield* method(LIVE_AGENT_ACTIVATE_CHANNEL, async (input) => {
+      if (input !== undefined) return { ok: false, error: "bad_request" };
+      const result = await open(() => undefined, false, true);
+      if (!result.ok) return result;
+      return (await sessions.panelUp()) ? result : { ok: false, error: "unavailable" };
     });
     yield* method(LIVE_AGENT_START_CHANNEL, async (input) => {
       if (settings.saving()) return { ok: false, error: "unavailable" };

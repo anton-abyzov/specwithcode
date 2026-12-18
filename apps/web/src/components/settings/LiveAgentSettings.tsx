@@ -60,7 +60,7 @@ import {
 } from "./liveAgentBridge";
 import { InfoTip } from "./AskPersiInfoTip";
 import { usePrimarySettings } from "../../hooks/useSettings";
-import { DECIDER_MEASURED, JEV_SUGGESTED, suggestsJev } from "./liveAgentDeciderText";
+import { DECIDER_MEASURED, deciderOrder, JEV_SUGGESTED, suggestsJev } from "./liveAgentDeciderText";
 import { LiveAgentTextWindowRows } from "./LiveAgentTextWindowRows";
 import { SpeechBackendChoice } from "./SpeechBackendChoice";
 import { localSpeechOption, WithLocalSpeech } from "./LocalSpeechModel";
@@ -112,7 +112,7 @@ const DECIDERS: ReadonlyArray<{
   {
     value: "openai-decisions",
     label: "OpenAI Decisions",
-    hint: "GPT-6 Luna takes a quick second look. OpenAI gets the step, its target and your request.",
+    hint: "GPT-6 Luna takes a quick second look. OpenAI gets the step, its target and your request. Needs an OpenAI API key and bills that API account.",
   },
   {
     value: "jev",
@@ -122,14 +122,31 @@ const DECIDERS: ReadonlyArray<{
   {
     value: "planner",
     label: "Same model",
-    hint: "The model checks its own steps. Nothing extra is sent.",
+    hint: "The model checks its own steps. Nothing extra is sent. No extra key needed.",
   },
   {
     value: "off",
     label: "Built-in rules only",
-    hint: "No second look. It still asks before it sends, pays, deletes, types a password or submits a sign-in.",
+    hint: "No second look. It still asks before it sends, pays, deletes, types a password or submits a sign-in. No key needed.",
   },
 ];
+
+/**
+ * The safety checks in the order setup shows them: on the ChatGPT plan, which holds no OpenAI API
+ * key, the checks that need no key come first. Only the order and wording change; the saved check
+ * stays as it is.
+ */
+function deciderOptions(config: Pick<LiveAgentConfig, "provider">): typeof DECIDERS {
+  return deciderOrder(config).map((value) => {
+    const option = DECIDERS.find((candidate) => candidate.value === value)!;
+    return value === "planner" && config.provider === "codex-plan"
+      ? {
+          ...option,
+          hint: "The model checks its own steps on your ChatGPT plan. Nothing extra is sent. No key needed.",
+        }
+      : option;
+  });
+}
 
 const PERMISSION_LABELS: Readonly<Record<LiveAgentPermissionName, string>> = {
   microphone: "Microphone",
@@ -931,7 +948,7 @@ function LiveAgentControls({
             "A quick second look before each click, typing or key press. A risky step asks you first.",
           )} ${tx(DECIDER_MEASURED)}`}
           value={config.decider}
-          options={DECIDERS}
+          options={deciderOptions(config)}
           disabled={busy}
           onChange={(decider) => void save({ decider })}
         />

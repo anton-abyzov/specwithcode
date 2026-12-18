@@ -198,6 +198,7 @@ describe("RPC authorization scopes", () => {
       WS_METHODS.shareBundlesPreview,
       WS_METHODS.shareBundlesList,
       WS_METHODS.shareBundlesGet,
+      WS_METHODS.shareBundlesOpen,
     ]) {
       expect(requiredScopeForRpcMethod(method)).toBe(AuthFilesystemReadScope);
     }
@@ -205,6 +206,8 @@ describe("RPC authorization scopes", () => {
       WS_METHODS.shareBundlesFreeze,
       WS_METHODS.shareBundlesDelete,
       WS_METHODS.shareBundlesExportZip,
+      WS_METHODS.shareBundlesImportZip,
+      WS_METHODS.shareBundlesAddToProject,
     ]) {
       expect(requiredScopeForRpcMethod(method)).toBe(AuthFilesystemWriteScope);
     }
@@ -219,11 +222,17 @@ describe("RPC authorization scopes", () => {
       WS_METHODS.shareBundlesPreview,
       WS_METHODS.shareBundlesFreeze,
       WS_METHODS.shareBundlesExportZip,
+      WS_METHODS.shareBundlesImportZip,
+      WS_METHODS.shareBundlesAddToProject,
       WS_METHODS.shareBundlesDelete,
     ]) {
       expect(RpcAuthorization.refusesOwnerOnlyRpc(method, coordinator), method).toBe(true);
     }
-    for (const method of [WS_METHODS.shareBundlesList, WS_METHODS.shareBundlesGet]) {
+    for (const method of [
+      WS_METHODS.shareBundlesList,
+      WS_METHODS.shareBundlesGet,
+      WS_METHODS.shareBundlesOpen,
+    ]) {
       expect(RpcAuthorization.refusesOwnerOnlyRpc(method, coordinator), method).toBe(false);
     }
   });

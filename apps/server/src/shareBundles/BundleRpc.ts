@@ -4,6 +4,8 @@ import {
   WS_METHODS,
   WsShareBundlesRpcGroup,
 } from "@specweave-studio/contracts";
+import * as Clock from "effect/Clock";
+import { mintView } from "./BundleViewHttp.ts";
 import * as Effect from "effect/Effect";
 
 import { requirePerson } from "../auth/requirePerson.ts";
@@ -21,17 +23,36 @@ export const layerRpcHandlers = (session: Effect.Effect<CardAnswerProvenance | u
     Effect.gen(function* () {
       const bundles = yield* BundleService;
       const personOnly = (method: string) =>
-        requirePerson(session, {
-          method,
-          log: "shareBundles.refused",
-          refusal: () =>
-            new ShareBundleError({
-              code: "person_only",
-              message:
-                "Only a person using Persi on this machine can preview, make, export or delete a share bundle.",
-            }),
-        });
+        requirePerson(
+          method === WS_METHODS.shareBundlesImportZip
+            ? session.pipe(Effect.map((by) => (by?.route === "own-app" ? by : undefined)))
+            : session,
+          {
+            method,
+            log: "shareBundles.refused",
+            refusal: () =>
+              new ShareBundleError({
+                code: "person_only",
+                message:
+                  method === WS_METHODS.shareBundlesImportZip
+                    ? "Only a person using the Persi desktop app on this machine can import a bundle."
+                    : "Only a person using Persi on this machine can do this.",
+              }),
+          },
+        );
       return {
+        [WS_METHODS.shareBundlesOpen]: (input) =>
+          Effect.gen(function* () {
+            const { manifest, local } = yield* bundles.get(input);
+            if (local.origin === "received" && input.runScripts)
+              yield* Effect.void.pipe(personOnly(WS_METHODS.shareBundlesOpen));
+            return mintView(
+              manifest,
+              local.origin,
+              input.runScripts === true,
+              yield* Clock.currentTimeMillis,
+            );
+          }),
         [WS_METHODS.shareBundlesPreview]: (input) =>
           bundles.preview(input).pipe(personOnly(WS_METHODS.shareBundlesPreview)),
         [WS_METHODS.shareBundlesFreeze]: (input) =>
@@ -40,6 +61,10 @@ export const layerRpcHandlers = (session: Effect.Effect<CardAnswerProvenance | u
         [WS_METHODS.shareBundlesGet]: (input) => bundles.get(input),
         [WS_METHODS.shareBundlesExportZip]: (input) =>
           bundles.exportZip(input).pipe(personOnly(WS_METHODS.shareBundlesExportZip)),
+        [WS_METHODS.shareBundlesImportZip]: (input) =>
+          bundles.importZip(input).pipe(personOnly(WS_METHODS.shareBundlesImportZip)),
+        [WS_METHODS.shareBundlesAddToProject]: (input) =>
+          bundles.addToProject(input).pipe(personOnly(WS_METHODS.shareBundlesAddToProject)),
         [WS_METHODS.shareBundlesDelete]: (input) =>
           bundles.delete(input).pipe(personOnly(WS_METHODS.shareBundlesDelete)),
       };

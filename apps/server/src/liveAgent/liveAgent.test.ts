@@ -39,6 +39,7 @@ import {
 import { mergeRisk } from "@specweave-studio/shared/liveAgent/safetyRules";
 import type { TeamRulesState } from "@specweave-studio/shared/teamRules";
 import * as Clock from "effect/Clock";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
@@ -78,6 +79,7 @@ import {
   limitOf,
   lowestEffort,
   type CodexOpen,
+  WARMUP_TEXT,
 } from "./adapters/codexPlan.ts";
 import { openaiResponses, responsesBody } from "./adapters/openaiResponses.ts";
 import { chatEvents, openaiCompatible } from "./adapters/openaiCompatible.ts";
@@ -2052,6 +2054,32 @@ it.effect("finding 23: OpenAI Decisions has its own OpenAI key beside another pl
   }).pipe(Effect.provide(h.socket));
 });
 
+it.effect("OpenAI Decisions beside the ChatGPT plan with no key for checks starts nothing", () => {
+  const stub = planStub();
+  const h = harness({ codex: stub.open });
+  return Effect.gen(function* () {
+    const { json } = yield* h.client;
+    // An OpenAI key saved for the OpenAI planner, then the plan with OpenAI Decisions picked.
+    yield* json("PUT", LIVE_AGENT_ROUTES.config, READY);
+    const moved = yield* json("PUT", LIVE_AGENT_ROUTES.config, {
+      provider: "codex-plan",
+      decider: "openai-decisions",
+      consent: { recipients: ["OpenAI"], version: LIVE_AGENT_CONSENT_VERSION },
+    });
+    // The OpenAI key saved for the earlier planner is not a key for checks beside the plan.
+    expect(moved.body).toMatchObject({ decider: "openai-decisions", hasDecisionsKey: false });
+    // The plan sign-in is not a Decisions API key: the check is unavailable and nothing starts.
+    expect((yield* json("GET", LIVE_AGENT_ROUTES.status)).body).toMatchObject({
+      ready: false,
+      reason: "no_decision_key",
+    });
+    expect(
+      (yield* json("POST", LIVE_AGENT_ROUTES.session, { action: "start", mode: "act" })).body,
+    ).toEqual({ error: "not_configured" });
+    expect(h.provider.calls).toHaveLength(0);
+  }).pipe(Effect.provide(h.socket));
+});
+
 it.effect("finding 31: a failed settings write keeps the published key and ends the grant", () => {
   const h = harness();
   return Effect.gen(function* () {
@@ -2961,6 +2989,52 @@ it.effect(
       const saved = yield* store.save({ apiKey: "sk-resaved-key" });
       expect(saved.hasKey).toBe(true);
       expect(Redacted.value((yield* store.apiKey(saved))!)).toBe("sk-resaved-key");
+    }).pipe(Effect.provide(h.socket));
+  },
+);
+
+it.effect(
+  "keeps a finished setup ready across a restart and asks to agree again only on a consent change",
+  () => {
+    const h = harness();
+    return Effect.gen(function* () {
+      const { json } = yield* h.client;
+      yield* json("PUT", LIVE_AGENT_ROUTES.config, READY);
+      const ready = () =>
+        Effect.map(json("GET", LIVE_AGENT_ROUTES.status), (r) =>
+          r.body.ready ? "ready" : r.body.reason,
+        );
+      expect(yield* ready()).toBe("ready");
+      // A restarted service reads the same agreement from the file: nothing is kept in memory.
+      const store = yield* restartedStore;
+      expect(yield* store.read).toMatchObject({
+        enabled: true,
+        model: READY.model,
+        decider: READY.decider,
+        consent: READY.consent,
+      });
+      // Settings that change nothing that is sent keep the agreement.
+      for (const patch of [{ capUsd: 5 }, { shortcut: "Control+Alt+J" }, { speak: true }]) {
+        const saved = yield* json("PUT", LIVE_AGENT_ROUTES.config, patch);
+        expect(saved.status).toBe(200);
+        expect(saved.body.consent).toEqual(READY.consent);
+        expect(yield* ready()).toBe("ready");
+      }
+      // A safety check change asks again, even when the same company receives the screen.
+      const checked = yield* json("PUT", LIVE_AGENT_ROUTES.config, { decider: "off" });
+      expect(checked.body.consent).toBeNull();
+      expect(yield* ready()).toBe("consent_required");
+      yield* json("PUT", LIVE_AGENT_ROUTES.config, { consent: READY.consent });
+      expect(yield* ready()).toBe("ready");
+      // Withdrawn consent is asked for again too.
+      yield* json("PUT", LIVE_AGENT_ROUTES.config, { consent: null });
+      expect(yield* ready()).toBe("consent_required");
+      // So is an agreement to older consent text, as after a release that changes it.
+      const older = { ...READY.consent, version: LIVE_AGENT_CONSENT_VERSION - 1 };
+      yield* json("PUT", LIVE_AGENT_ROUTES.config, { consent: older });
+      expect(yield* ready()).toBe("consent_required");
+      yield* json("PUT", LIVE_AGENT_ROUTES.config, { consent: READY.consent });
+      expect(yield* ready()).toBe("ready");
     }).pipe(Effect.provide(h.socket));
   },
 );
@@ -3980,6 +4054,56 @@ it.effect("meters an OpenAI Decisions check at the tokens it reports, else the w
     );
   }).pipe(Effect.provide(h.socket));
 });
+
+it.effect(
+  "Same model on the ChatGPT plan grants nothing for a malformed or late answer and never pays for a check",
+  () =>
+    Effect.forEach(
+      [
+        { script: answerScript, late: false },
+        { script: () => [], late: true },
+      ],
+      ({ script, late }) => {
+        // The check's own turn has started once the stub sees a `turn/start` that is not the
+        // connection warm-up.
+        const started = Deferred.makeUnsafe<void>();
+        const stub = planStub({}, (turn, thread) => {
+          const input = stub.seen.at(-1)?.params?.input as
+            | ReadonlyArray<{ text: string }>
+            | undefined;
+          if (input?.[0]?.text !== WARMUP_TEXT) Deferred.doneUnsafe(started, Effect.void);
+          return script(turn, thread);
+        });
+        const h = harness({ codex: stub.open });
+        return Effect.gen(function* () {
+          const { json } = yield* h.client;
+          yield* json("PUT", LIVE_AGENT_ROUTES.config, READY);
+          // A key for OpenAI Decisions is saved, but the check is Same model on the plan.
+          const saved = yield* json("PUT", LIVE_AGENT_ROUTES.config, {
+            provider: "codex-plan",
+            decider: "planner",
+            decisionsApiKey: `sk-${CANARY}-decisions`,
+            consent: { recipients: ["OpenAI"], version: LIVE_AGENT_CONSENT_VERSION },
+          });
+          expect(saved.body).toMatchObject({ decider: "planner", hasDecisionsKey: true });
+          const session = yield* startGrant(json);
+          const asking = yield* Effect.forkChild(
+            json("POST", LIVE_AGENT_ROUTES.decide, decideBody(session)),
+          );
+          if (late) {
+            // The turn starts and never answers: the 2.5 s bound ends it, not a later deadline.
+            yield* Deferred.await(started);
+            yield* TestClock.adjust(2_500);
+          }
+          // Not a score, or no answer in time: no judgment, so the step asks first.
+          expect((yield* Fiber.join(asking)).body).toEqual({ command: "press #3", score: null });
+          expect(stub.seen.some((rpc) => rpc.method === "turn/start")).toBe(true);
+          // Nothing went to OpenAI Decisions or any other paid endpoint instead.
+          expect(h.provider.calls).toHaveLength(0);
+        }).pipe(Effect.provide(h.socket));
+      },
+    ),
+);
 
 it.effect("a speed cue uses the fastest plan tier for just that task", () => {
   const stub = planStub({

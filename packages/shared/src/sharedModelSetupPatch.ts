@@ -109,7 +109,19 @@ export function setupValuesPatch(values: MachineSetupValues): Record<string, unk
     if (value === undefined) continue;
     patch[key] =
       key === "modelLanes"
-        ? { routine: values.modelLanes?.routine ?? [], complex: values.modelLanes?.complex ?? [] }
+        ? {
+            routine: values.modelLanes?.routine ?? [],
+            complex: values.modelLanes?.complex ?? [],
+            // A flag the section names is written, so a reset on one machine
+            // reaches the others. A flag it leaves out (an older peer) keeps
+            // this machine's value; a Complex list still clears `complexEmpty`.
+            ...(typeof values.modelLanes?.complexEmpty === "boolean"
+              ? { complexEmpty: values.modelLanes.complexEmpty }
+              : {}),
+            ...(typeof values.modelLanes?.complexFallsBackToDaily === "boolean"
+              ? { complexFallsBackToDaily: values.modelLanes.complexFallsBackToDaily }
+              : {}),
+          }
         : value;
   }
   return patch;

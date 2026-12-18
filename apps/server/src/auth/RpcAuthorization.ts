@@ -520,12 +520,15 @@ const ARTIFACT_SNAPSHOT_PERSON_RPC_METHODS: ReadonlyArray<string> = [
 /**
  * The share bundle calls only a person makes (1930 AC-18): a preview reads the picked
  * files, a freeze keeps a copy of them, a delete removes one. The list and one
- * bundle's record stay open to any reader of this machine.
+ * bundle's record stay open to any reader of this machine. Open is conditional:
+ * BundleRpc checks the stored origin before allowing a received page to run scripts.
  */
 const SHARE_BUNDLE_PERSON_RPC_METHODS: ReadonlyArray<string> = [
   WS_METHODS.shareBundlesPreview,
   WS_METHODS.shareBundlesFreeze,
   WS_METHODS.shareBundlesExportZip,
+  WS_METHODS.shareBundlesImportZip,
+  WS_METHODS.shareBundlesAddToProject,
   WS_METHODS.shareBundlesDelete,
 ];
 

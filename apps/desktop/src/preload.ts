@@ -355,6 +355,7 @@ contextBridge.exposeInMainWorld("desktopBridge", {
               practiceId,
             }),
           start: (options) => liveAgentCall(IpcChannels.LIVE_AGENT_START_CHANNEL, options),
+          activate: () => liveAgentCall(IpcChannels.LIVE_AGENT_ACTIVATE_CHANNEL),
         } satisfies DesktopLiveAgentBridge,
       }
     : {}),

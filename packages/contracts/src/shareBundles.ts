@@ -307,7 +307,7 @@ export const ShareScanCounts = Schema.Struct({
 export type ShareScanCounts = typeof ShareScanCounts.Type;
 
 export const SharePathConflict = Schema.Struct({
-  kind: Schema.Literals(["same-name", "folder-and-file"]),
+  kind: Schema.Literals(["same-name", "folder-and-file", "folder-spelling"]),
   first: Schema.String,
   second: Schema.String,
 });
@@ -428,6 +428,7 @@ export const ShareBundleSummary = Schema.Struct({
   rootHash: ShareBundleSha256,
   /** The project an own bundle was made from. */
   projectId: Schema.optional(ProjectId),
+  senderKeyChanged: Schema.optional(Schema.Boolean),
   replaces: Schema.optional(ShareBundleId),
 });
 export type ShareBundleSummary = typeof ShareBundleSummary.Type;
@@ -444,12 +445,24 @@ export const ShareBundleList = Schema.Struct({
 });
 export type ShareBundleList = typeof ShareBundleList.Type;
 
+export const ShareBundleOpenInput = Schema.Struct({
+  id: ShareBundleId,
+  runScripts: Schema.optional(Schema.Boolean),
+});
+export const ShareBundleView = Schema.Struct({
+  relativeUrl: Schema.String,
+  scripts: Schema.Boolean,
+  expiresAt: Schema.Number,
+});
+
 export const ShareBundleIdInput = Schema.Struct({ id: ShareBundleId });
 export type ShareBundleIdInput = typeof ShareBundleIdInput.Type;
 
 export const ShareBundleDetail = Schema.Struct({
   manifest: ShareBundleManifest,
   local: ShareBundleLocalRecord,
+  /** Computed on read. The portable manifest retains the original signed claim. */
+  senderKeyChanged: Schema.optional(Schema.Boolean),
 });
 export type ShareBundleDetail = typeof ShareBundleDetail.Type;
 
@@ -493,3 +506,33 @@ export const ShareExportInput = Schema.Struct({
   path: Schema.String.check(Schema.isMinLength(1)),
 });
 export type ShareExportInput = typeof ShareExportInput.Type;
+
+export const ShareImportInput = Schema.Struct({ path: ShareExportInput.fields.path });
+export type ShareImportInput = typeof ShareImportInput.Type;
+export const ShareImportResult = Schema.Struct({
+  ...ShareBundleDetail.fields,
+  senderKeyChanged: Schema.Boolean,
+});
+export type ShareImportResult = typeof ShareImportResult.Type;
+
+export const ShareAddToProjectInput = Schema.Struct({
+  id: ShareBundleId,
+  projectId: ProjectId,
+  folder: RelativePath,
+  dryRun: Schema.Boolean,
+  settings: ChoicePaths,
+});
+export type ShareAddToProjectInput = typeof ShareAddToProjectInput.Type;
+export const ShareAddToProjectResult = Schema.Struct({
+  folder: RelativePath,
+  title: Schema.String,
+  origin: ShareBundleOrigin,
+  risks: Schema.Array(
+    Schema.Struct({
+      path: RelativePath,
+      kind: Schema.Literals(["html", "script", "settings"]),
+    }),
+  ),
+  written: Schema.Array(RelativePath),
+});
+export type ShareAddToProjectResult = typeof ShareAddToProjectResult.Type;

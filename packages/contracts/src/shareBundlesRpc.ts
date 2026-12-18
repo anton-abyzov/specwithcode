@@ -5,12 +5,18 @@ import { EnvironmentAuthorizationError } from "./auth.ts";
 import {
   ShareBundleDeleteResult,
   ShareBundleDetail,
+  ShareBundleOpenInput,
+  ShareBundleView,
   ShareBundleError,
   ShareBundleIdInput,
   ShareBundleList,
   ShareBundleListInput,
   ShareFreezeInput,
   ShareExportInput,
+  ShareImportInput,
+  ShareImportResult,
+  ShareAddToProjectInput,
+  ShareAddToProjectResult,
   SharePreview,
   SharePreviewInput,
 } from "./shareBundles.ts";
@@ -19,8 +25,11 @@ export const SHARE_BUNDLES_RPC_METHODS = {
   shareBundlesPreview: "shareBundles.preview",
   shareBundlesFreeze: "shareBundles.freeze",
   shareBundlesList: "shareBundles.list",
+  shareBundlesOpen: "shareBundles.open",
   shareBundlesGet: "shareBundles.get",
   shareBundlesExportZip: "shareBundles.exportZip",
+  shareBundlesImportZip: "shareBundles.importZip",
+  shareBundlesAddToProject: "shareBundles.addToProject",
   shareBundlesDelete: "shareBundles.delete",
 } as const;
 
@@ -33,10 +42,21 @@ export const shareBundlesRpcs = [
   Rpc.make(M.shareBundlesPreview, { payload: SharePreviewInput, success: SharePreview, error }),
   Rpc.make(M.shareBundlesFreeze, { payload: ShareFreezeInput, success: ShareBundleDetail, error }),
   Rpc.make(M.shareBundlesList, { payload: ShareBundleListInput, success: ShareBundleList, error }),
+  Rpc.make(M.shareBundlesOpen, { payload: ShareBundleOpenInput, success: ShareBundleView, error }),
   Rpc.make(M.shareBundlesGet, { payload: ShareBundleIdInput, success: ShareBundleDetail, error }),
   Rpc.make(M.shareBundlesExportZip, {
     payload: ShareExportInput,
     success: ShareBundleIdInput,
+    error,
+  }),
+  Rpc.make(M.shareBundlesImportZip, {
+    payload: ShareImportInput,
+    success: ShareImportResult,
+    error,
+  }),
+  Rpc.make(M.shareBundlesAddToProject, {
+    payload: ShareAddToProjectInput,
+    success: ShareAddToProjectResult,
     error,
   }),
   Rpc.make(M.shareBundlesDelete, {
