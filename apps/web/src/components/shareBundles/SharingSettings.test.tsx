@@ -250,7 +250,11 @@ it("shows activity and access, cancels or confirms revocation of the selected gr
 vi.mock("../../cloud/primaryCloudLinkState", () => ({
   usePrimaryCloudLinkState: () => ({
     target: { environmentId },
-    data: { linked: calls.linked, managedTunnelActive: calls.tunnel },
+    isPending: calls.linked === undefined,
+    data:
+      calls.linked === undefined
+        ? null
+        : { linked: calls.linked, managedTunnelActive: calls.tunnel },
   }),
 }));
 it("shows link actions on own bundles only when Web links and Connect are on", async () => {
@@ -366,6 +370,7 @@ it("refreshes both lists when the selected bundle no longer exists", async () =>
   expect(calls.grantsRefresh).toHaveBeenCalledOnce();
 });
 it.each([
+  { noConfig: false, linked: undefined, tunnel: true, status: "Loading…" },
   { noConfig: true, linked: true, tunnel: true, status: "Loading…" },
   {
     noConfig: false,

@@ -182,6 +182,7 @@ export function BundleList({ environmentId }: { environmentId: EnvironmentId }) 
   const canReceive = write && canImport(environmentId, primary, isLocalEnvironmentDisabled());
   const [expanded, setExpanded] = useState<ShareBundleId | null>(null);
   const enabled = environment?.serverConfig?.settings.shareWebLinks;
+  const serving = enabled && linked;
   const groupId = useId();
   const setting = (
     <WebLinksSetting
@@ -354,11 +355,7 @@ export function BundleList({ environmentId }: { environmentId: EnvironmentId }) 
                         {links
                           .filter((g) => grantState(g, now) === "active" || showPast)
                           .map((grant) => {
-                            const state = grantState(
-                              grant,
-                              now,
-                              enabled === undefined ? undefined : enabled && !!linked,
-                            );
+                            const state = grantState(grant, now, serving);
                             const name = channel(grant);
                             const context =
                               label(row) + " · " + name + " · " + stamp.format(grant.createdAt);
@@ -375,7 +372,7 @@ export function BundleList({ environmentId }: { environmentId: EnvironmentId }) 
                                       : tx("View only")}{" "}
                                     ·{" "}
                                     {state === "active"
-                                      ? enabled === undefined && grant.channel.endsWith("-link")
+                                      ? serving === undefined && grant.channel.endsWith("-link")
                                         ? tx("Loading…")
                                         : tx("Access active")
                                       : state === "paused"

@@ -370,7 +370,11 @@ export function useLinkEnvironment(environmentId: EnvironmentId) {
   const cloud = usePrimaryCloudLinkState();
   const linked =
     cloud.target?.environmentId === environmentId
-      ? cloud.data?.linked && cloud.data.managedTunnelActive !== false
+      ? cloud.data
+        ? cloud.data.linked && cloud.data.managedTunnelActive !== false
+        : cloud.isPending
+          ? undefined
+          : false
       : environment?.relayManaged;
   return { environment, linked };
 }
