@@ -46,6 +46,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import * as ServiceUpdateHold from "../serviceUpdate/ServiceUpdateHold.ts";
 import { AwayPeerError, type AwayPeerPost, makeAwayPeerPost } from "../away/awayPeerCall.ts";
 import * as FleetTargets from "../fleet/FleetTargets.ts";
 import type { ReceiverCaller } from "../handoff/HandoffReceiver.ts";
@@ -1020,7 +1021,7 @@ export const makeTransfer = ({ sql, scheduled, post, projects, label }: Transfer
 
     const pauseHere = makePauseHere(scheduled, sql);
 
-    const receive: ScheduledTaskTransfer["Service"]["receive"] = (caller, request) => {
+    const receiveRequest: ScheduledTaskTransfer["Service"]["receive"] = (caller, request) => {
       if (!("protocolVersion" in request)) {
         switch (request.op) {
           case "runner-stage":
@@ -1033,6 +1034,19 @@ export const makeTransfer = ({ sql, scheduled, post, projects, label }: Transfer
         }
       }
       return runner.locked(into.receive(caller, request));
+    };
+
+    const updateHold = yield* ServiceUpdateHold.optional;
+    const receive: ScheduledTaskTransfer["Service"]["receive"] = (caller, request) => {
+      const response = receiveRequest(caller, request);
+      if (request.op === "status") return response;
+      return updateHold
+        .admit("scheduled-task.transfer", response)
+        .pipe(
+          Effect.catchTag("ServiceUpdateInProgressError", (error) =>
+            Effect.fail(new RoutineTransferRefusal({ status: 503, message: error.message })),
+          ),
+        );
     };
 
     const moveForLink = makeLinkMove({
