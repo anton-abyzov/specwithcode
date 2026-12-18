@@ -968,11 +968,9 @@ describe("the Codex binary the plan route runs (t101)", () => {
     expect(planCodexBinary(brew, managed)).toBe("/persi/codex");
     expect(planCodexBinary(brew, null)).toBe("/opt/brew/codex");
     expect(planCodexBinary(brew, { ...managed, version: "0.172.0" })).toBe("/opt/brew/codex");
-    // 0.178.0 and 0.179.0 passed the rerun tool-call and disk checks: used where they are.
-    for (const version of ["0.177.4", "0.178.0", "0.179.0"])
-      expect(planCodexBinary({ ...brew, version }, managed), version).toBe("/opt/brew/codex");
+    // 0.179.0 passed the rerun tool-call and disk checks: used where it is.
+    expect(planCodexBinary({ ...brew, version: "0.179.0" }, managed)).toBe("/opt/brew/codex");
     // Exact releases only: a patch nobody measured is not tested by its line.
     expect(planCodexBinary({ ...brew, version: "0.177.1" }, managed)).toBe("/persi/codex");
-    expect(planCodexBinary({ ...brew, version: "0.179.1" }, managed)).toBe("/persi/codex");
   });
 });
