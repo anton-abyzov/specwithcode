@@ -1439,8 +1439,14 @@ const layerMakeRoutes = Layer.mergeAll(
       // Share bundles (1930): one store and one service for every connection.
       BundleService.layer.pipe(
         Layer.provide(
-          Layer.mergeAll(ProjectStore.layer, ProjectionStoreV2.layer, layerSensitivePaths),
+          Layer.mergeAll(
+            ProjectStore.layer,
+            ProjectionStoreV2.layer,
+            layerSensitivePaths,
+            layerServerEnvironment,
+          ),
         ),
+        Layer.provide(layerServerSettings),
         Layer.provideMerge(BundleStore.layer),
       ),
       layerMachineResources,

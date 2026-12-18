@@ -4,8 +4,8 @@ import {
   ChatAttachment as ChatAttachmentSchema,
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
   ProjectWorkspaceError,
-  fullAccessAcpProjectFolders,
-  providerEnforcesProjectFolders,
+  providerCanUseProjectFolders,
+  projectFolderAccessErrorMessage,
 } from "@specweave-studio/contracts";
 import type {
   ChatAttachment,
@@ -39,8 +39,6 @@ export function coordinatorRequiresFolderGrants(
   );
 }
 
-export const COORDINATOR_FOLDER_GUIDANCE =
-  "This project needs additional folder access. With the current restricted policy, choose Codex, Claude or Muse Code for the coordinator.";
 export interface CoordinatorFolderPolicy {
   runtimeMode: RuntimeMode;
   interactionMode: ProviderInteractionMode;
@@ -54,17 +52,13 @@ export function coordinatorFolderCompatibility(
   policy?: CoordinatorFolderPolicy,
   supportedRuntimeModes?: ReadonlyArray<RuntimeMode> | undefined,
 ): string | null {
-  const unrestrictedAcp =
-    driver === "acpRegistry" &&
-    policy !== undefined &&
-    fullAccessAcpProjectFolders(policy) &&
-    (!supportedRuntimeModes?.length || supportedRuntimeModes.includes("full-access"));
-  return requiresGrants &&
-    driver !== undefined &&
-    !providerEnforcesProjectFolders(driver) &&
-    !unrestrictedAcp
-    ? COORDINATOR_FOLDER_GUIDANCE
-    : null;
+  if (
+    !requiresGrants ||
+    driver === undefined ||
+    providerCanUseProjectFolders(driver, policy, supportedRuntimeModes)
+  )
+    return null;
+  return projectFolderAccessErrorMessage({ driver, runtimePolicy: policy, supportedRuntimeModes });
 }
 
 /** Only an actual user-authored message is eligible, including an attachment-only message. */

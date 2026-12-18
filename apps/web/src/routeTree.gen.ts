@@ -45,6 +45,7 @@ import { Route as SettingsModelDefaultsRouteImport } from './routes/settings.mod
 import { Route as SettingsMessagingRouteImport } from './routes/settings.messaging'
 import { Route as SettingsMachinesRouteImport } from './routes/settings.machines'
 import { Route as SettingsKeybindingsRouteImport } from './routes/settings.keybindings'
+import { Route as SettingsJarvisRouteImport } from './routes/settings.jarvis'
 import { Route as SettingsIntegrationsRouteImport } from './routes/settings.integrations'
 import { Route as SettingsGoogleRouteImport } from './routes/settings.google'
 import { Route as SettingsGeneralRouteImport } from './routes/settings.general'
@@ -252,6 +253,11 @@ const SettingsKeybindingsRoute = SettingsKeybindingsRouteImport.update({
   path: '/keybindings',
   getParentRoute: () => SettingsRoute,
 } as any)
+const SettingsJarvisRoute = SettingsJarvisRouteImport.update({
+  id: '/jarvis',
+  path: '/jarvis',
+  getParentRoute: () => SettingsRoute,
+} as any)
 const SettingsIntegrationsRoute = SettingsIntegrationsRouteImport.update({
   id: '/integrations',
   path: '/integrations',
@@ -420,6 +426,7 @@ export interface FileRoutesByFullPath {
   '/settings/general': typeof SettingsGeneralRoute
   '/settings/google': typeof SettingsGoogleRoute
   '/settings/integrations': typeof SettingsIntegrationsRouteWithChildren
+  '/settings/jarvis': typeof SettingsJarvisRoute
   '/settings/keybindings': typeof SettingsKeybindingsRoute
   '/settings/machines': typeof SettingsMachinesRoute
   '/settings/messaging': typeof SettingsMessagingRoute
@@ -481,6 +488,7 @@ export interface FileRoutesByTo {
   '/settings/diagnostics': typeof SettingsDiagnosticsRoute
   '/settings/general': typeof SettingsGeneralRoute
   '/settings/google': typeof SettingsGoogleRoute
+  '/settings/jarvis': typeof SettingsJarvisRoute
   '/settings/keybindings': typeof SettingsKeybindingsRoute
   '/settings/machines': typeof SettingsMachinesRoute
   '/settings/messaging': typeof SettingsMessagingRoute
@@ -546,6 +554,7 @@ export interface FileRoutesById {
   '/settings/general': typeof SettingsGeneralRoute
   '/settings/google': typeof SettingsGoogleRoute
   '/settings/integrations': typeof SettingsIntegrationsRouteWithChildren
+  '/settings/jarvis': typeof SettingsJarvisRoute
   '/settings/keybindings': typeof SettingsKeybindingsRoute
   '/settings/machines': typeof SettingsMachinesRoute
   '/settings/messaging': typeof SettingsMessagingRoute
@@ -612,6 +621,7 @@ export interface FileRouteTypes {
     | '/settings/general'
     | '/settings/google'
     | '/settings/integrations'
+    | '/settings/jarvis'
     | '/settings/keybindings'
     | '/settings/machines'
     | '/settings/messaging'
@@ -673,6 +683,7 @@ export interface FileRouteTypes {
     | '/settings/diagnostics'
     | '/settings/general'
     | '/settings/google'
+    | '/settings/jarvis'
     | '/settings/keybindings'
     | '/settings/machines'
     | '/settings/messaging'
@@ -737,6 +748,7 @@ export interface FileRouteTypes {
     | '/settings/general'
     | '/settings/google'
     | '/settings/integrations'
+    | '/settings/jarvis'
     | '/settings/keybindings'
     | '/settings/machines'
     | '/settings/messaging'
@@ -1045,6 +1057,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SettingsKeybindingsRouteImport
       parentRoute: typeof SettingsRoute
     }
+    '/settings/jarvis': {
+      id: '/settings/jarvis'
+      path: '/jarvis'
+      fullPath: '/settings/jarvis'
+      preLoaderRoute: typeof SettingsJarvisRouteImport
+      parentRoute: typeof SettingsRoute
+    }
     '/settings/integrations': {
       id: '/settings/integrations'
       path: '/integrations'
@@ -1294,6 +1313,7 @@ interface SettingsRouteChildren {
   SettingsGeneralRoute: typeof SettingsGeneralRoute
   SettingsGoogleRoute: typeof SettingsGoogleRoute
   SettingsIntegrationsRoute: typeof SettingsIntegrationsRouteWithChildren
+  SettingsJarvisRoute: typeof SettingsJarvisRoute
   SettingsKeybindingsRoute: typeof SettingsKeybindingsRoute
   SettingsMachinesRoute: typeof SettingsMachinesRoute
   SettingsMessagingRoute: typeof SettingsMessagingRoute
@@ -1330,6 +1350,7 @@ const SettingsRouteChildren: SettingsRouteChildren = {
   SettingsGeneralRoute: SettingsGeneralRoute,
   SettingsGoogleRoute: SettingsGoogleRoute,
   SettingsIntegrationsRoute: SettingsIntegrationsRouteWithChildren,
+  SettingsJarvisRoute: SettingsJarvisRoute,
   SettingsKeybindingsRoute: SettingsKeybindingsRoute,
   SettingsMachinesRoute: SettingsMachinesRoute,
   SettingsMessagingRoute: SettingsMessagingRoute,

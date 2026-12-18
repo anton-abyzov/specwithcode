@@ -113,26 +113,149 @@ export function providerEnforcesProjectFolders(driver: string | undefined): bool
 export function providerEnforcesNoShell(driver: string | undefined): boolean {
   return driver === "claudeAgent";
 }
-/** ACP folder context preserves existing unrestricted access; it never broadens permissions. */
-export function fullAccessAcpProjectFolders(policy: {
+/** These drivers can pass folder context only under existing unrestricted access. */
+export function providerSupportsFullAccessProjectFolders(driver: string | undefined): boolean {
+  return driver === "acpRegistry" || driver === "antigravity";
+}
+
+export interface ProjectFolderRuntimePolicy {
   readonly runtimeMode: string;
   readonly interactionMode: string;
   readonly approvalPolicy?: unknown;
   readonly sandboxPolicy?: unknown;
-}): boolean {
-  const sandbox = policy.sandboxPolicy;
+}
+
+function sandboxType(sandbox: unknown): unknown {
+  return typeof sandbox === "object" &&
+    sandbox !== null &&
+    !Array.isArray(sandbox) &&
+    "type" in sandbox
+    ? sandbox.type
+    : undefined;
+}
+
+function restrictsApproval(policy: ProjectFolderRuntimePolicy): boolean {
+  return policy.approvalPolicy !== undefined && policy.approvalPolicy !== "never";
+}
+
+function restrictsSandbox(policy: ProjectFolderRuntimePolicy): boolean {
+  return (
+    policy.sandboxPolicy !== undefined && sandboxType(policy.sandboxPolicy) !== "dangerFullAccess"
+  );
+}
+
+export function fullAccessAcpProjectFolders(policy: ProjectFolderRuntimePolicy): boolean {
   return (
     policy.runtimeMode === "full-access" &&
     policy.interactionMode === "default" &&
-    (policy.approvalPolicy === undefined || policy.approvalPolicy === "never") &&
-    (sandbox === undefined ||
-      (typeof sandbox === "object" &&
-        sandbox !== null &&
-        !Array.isArray(sandbox) &&
-        "type" in sandbox &&
-        sandbox.type === "dangerFullAccess"))
+    !restrictsApproval(policy) &&
+    !restrictsSandbox(policy)
   );
 }
+
+/** Shared by the picker, automatic routing and host dispatch. Never promote the policy. */
+export function providerCanUseProjectFolders(
+  driver: string | undefined,
+  policy?: ProjectFolderRuntimePolicy,
+  supportedRuntimeModes?: ReadonlyArray<string>,
+): boolean {
+  if (driver === "codex" && sandboxType(policy?.sandboxPolicy) === "externalSandbox") return false;
+  return (
+    providerEnforcesProjectFolders(driver) ||
+    (providerSupportsFullAccessProjectFolders(driver) &&
+      policy !== undefined &&
+      fullAccessAcpProjectFolders(policy) &&
+      (!supportedRuntimeModes?.length || supportedRuntimeModes.includes("full-access")))
+  );
+}
+
+const folderProviderNames = new Map([
+  ["antigravity", "Antigravity"],
+  ["cursor", "Cursor"],
+  ["opencode", "OpenCode"],
+  ["pi", "Pi"],
+  ["grok", "Grok"],
+]);
+const folderModeLabels = new Map([
+  ["approval-required", "Supervised"],
+  ["auto-accept-edits", "Auto-accept edits"],
+  ["auto", "Auto"],
+]);
+const approvalLabels = new Map<unknown, string>([
+  ["on-request", "Ask on request"],
+  ["on-failure", "Ask on failure"],
+  ["untrusted", "Ask for untrusted commands"],
+]);
+const sandboxLabels = new Map<unknown, string>([
+  ["readOnly", "Read only"],
+  ["workspaceWrite", "Workspace write"],
+  ["externalSandbox", "External sandbox"],
+]);
+
+/** Explain a refusal without recommending that the user broaden access. */
+export function projectFolderAccessErrorMessage(
+  input: {
+    readonly driver?: string | undefined;
+    readonly providerLabel?: string | undefined;
+    readonly runtimePolicy?: ProjectFolderRuntimePolicy | undefined;
+    readonly supportedRuntimeModes?: ReadonlyArray<string> | undefined;
+  } = {},
+): string {
+  const { driver, runtimePolicy: policy, supportedRuntimeModes: modes } = input;
+  const subject =
+    input.providerLabel?.trim() || folderProviderNames.get(driver ?? "") || "This provider";
+  const alternative = "Choose Codex, Claude or Muse Code to keep these permissions.";
+  if (driver === "codex" && sandboxType(policy?.sandboxPolicy) === "externalSandbox") {
+    return "Codex cannot use additional project folders with an external sandbox override. Choose Claude or Muse Code to keep these permissions.";
+  }
+  if (driver === undefined || providerEnforcesProjectFolders(driver)) {
+    return "This provider cannot use additional project folders under the current permissions. Some providers require Full access in Default mode.";
+  }
+  if (!providerSupportsFullAccessProjectFolders(driver)) {
+    return `${subject} does not support additional project folders. ${alternative}`;
+  }
+  if (modes?.length && !modes.includes("full-access")) {
+    return `${subject} does not support Full access, which it needs for additional project folders. ${alternative}`;
+  }
+  if (!policy) {
+    return `${subject} cannot confirm this thread's permission mode for additional project folders. ${alternative}`;
+  }
+  const reasons: string[] = [];
+  if (policy.runtimeMode !== "full-access") {
+    const mode = folderModeLabels.get(policy.runtimeMode) ?? "a restricted mode";
+    reasons.push(
+      `${subject} needs Full access to use additional project folders, but this thread is set to ${mode}.`,
+    );
+  }
+  if (policy.interactionMode !== "default") {
+    reasons.push(
+      `${subject} cannot use additional project folders while Plan mode is on. Exit Plan mode to use Default mode.`,
+    );
+  }
+  if (restrictsApproval(policy)) {
+    const label = approvalLabels.get(policy.approvalPolicy);
+    reasons.push(
+      label ? `The approval override is set to ${label}.` : "An approval override is active.",
+    );
+  }
+  if (restrictsSandbox(policy)) {
+    const label = sandboxLabels.get(sandboxType(policy.sandboxPolicy));
+    reasons.push(
+      label
+        ? `The sandbox override is set to ${label}.`
+        : "A restrictive sandbox override is active.",
+    );
+  }
+  if (reasons.length === 0)
+    return `${subject} cannot use additional project folders with this provider configuration. ${alternative}`;
+  if (restrictsApproval(policy) || restrictsSandbox(policy)) {
+    reasons.unshift(
+      `${subject} needs Full access without restrictive overrides for additional project folders.`,
+    );
+  }
+  return [...reasons, alternative].join(" ");
+}
+
 export const ProjectEnvironmentReadInput = Schema.Struct({
   projectId: ProjectId,
   /** Ask for the repositories found in the project folder. Older servers ignore it. */

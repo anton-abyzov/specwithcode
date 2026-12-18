@@ -1,0 +1,15 @@
+@keyframes jarvis-voice {
+  0%,
+  100% {
+    transform: scaleY(0.35);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-jarvis-wave="active"] > span {
+    animation: jarvis-voice 900ms ease-in-out infinite;
+  }
+}

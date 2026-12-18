@@ -41,6 +41,7 @@ export const SETTINGS_GLOBAL_PATHS: ReadonlySet<string> = new Set([
 export const SETTINGS_SINGLE_MACHINE_PATHS: ReadonlySet<string> = new Set([
   "/settings/providers",
   "/settings/models",
+  "/settings/jarvis",
   // The Models area's overview and usage read one machine, like Tracks (1709).
   "/settings/model-usage",
   "/settings/skills",
@@ -61,6 +62,7 @@ const SETTINGS_SET_UP_PATHS: ReadonlySet<string> = new Set(["/settings/skills"])
 
 /** Pages with no project to pick: "Set up on <machine>". */
 const SETTINGS_SET_UP_MACHINE_PATHS: ReadonlySet<string> = new Set([
+  "/settings/jarvis",
   "/settings/google",
   "/settings/writing-style",
   "/settings/updates",

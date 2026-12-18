@@ -106,13 +106,21 @@ export function coordinatorFailureText(input: {
   readonly machineLabel: string | null | undefined;
   /** "Claude Code · Opus 5.5": the profile and model the failed run used. */
   readonly profileLabel: string | null | undefined;
+  readonly canSwitchModel?: boolean;
   readonly nowMs: number;
   readonly dates?: ResetWhenOptions;
 }): CoordinatorFailureText {
   const { failure } = input;
   const machine = namedMachine(input.machineLabel);
   const named = nameMachineInText(failure.message, machine);
-  if (failure.errorClass !== "usage_limit") return { body: named, detail: null, usageLimit: false };
+  if (failure.errorClass !== "usage_limit") {
+    // Keep the host's complete setup guidance in details if there is no model to switch to.
+    const body =
+      input.canSwitchModel === false
+        ? named.replace(/, or choose another coordinator model\.$/, ".")
+        : named;
+    return { body, detail: body === named ? null : named, usageLimit: false };
+  }
   const who = input.profileLabel?.trim() || "This model";
   const where = machine ? ` on ${machine}` : "";
   const resetAt = coordinatorFailureResetAt(failure);
@@ -121,7 +129,7 @@ export function coordinatorFailureText(input: {
   const body =
     Number.isFinite(resetMs) && resetMs <= input.nowMs
       ? `${who}${where} hit its usage limit. The limit reset ${formatResetClock(resetMs, input.dates)}, so Retry should work.`
-      : `${who}${where} has no usage left.${resetSentence(resetAt, input.nowMs, input.dates)} Retry checks again, or pick another model.`;
+      : `${who}${where} has no usage left.${resetSentence(resetAt, input.nowMs, input.dates)} ${input.canSwitchModel === false ? "Retry checks again." : "Retry checks again, or pick another model."}`;
   return { body, detail: named === body ? null : named, usageLimit: true };
 }
 

@@ -354,7 +354,7 @@ const bridge = {
       patch.shortcut === "Control+Alt+X"
     )
       return { ok: false as const, error: "shortcut_taken" as const };
-    const { apiKey, decisionsApiKey, requireVision: _requireVision, ...rest } = patch;
+    const { apiKey, decisionsApiKey, speechApiKey, requireVision: _requireVision, ...rest } = patch;
     // As the server does: the plan is saved with its own model and no prices.
     const plan =
       patch.provider === "codex-plan" && config.provider !== "codex-plan"
@@ -366,6 +366,8 @@ const bridge = {
       ...plan,
       ...(apiKey ? { hasKey: true } : {}),
       ...(decisionsApiKey ? { hasDecisionsKey: true } : {}),
+      ...(speechApiKey === undefined ? {} : { hasSpeechKey: !!speechApiKey }),
+      ...(patch.speechBackend || speechApiKey !== undefined ? { consent: null } : {}),
       version: config.version + 1,
     };
     if (

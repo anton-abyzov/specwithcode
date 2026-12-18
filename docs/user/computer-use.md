@@ -268,18 +268,30 @@ model, access, voice and the summary. Nothing opens Settings.
    The keys light up as you hold them. **Shortcut works** confirms the test.
    While setup is open, the shortcut cannot start a session or turn on the
    microphone. If another app uses the shortcut, select **Change** and
-   press a new combination. **Speech to text** runs **On this Mac** with Apple's recognizer:
-   your audio never leaves the Mac. **Also speak replies** is off by default.
-   **Continue** saves your choice and goes on; nothing on this page is
-   required.
+   press a new combination. **Speech to text** defaults to **On this Mac**.
+   Apple recognizes speech locally. **Try voice** always runs locally, even if
+   you choose OpenAI. It checks your microphone and cannot test an API key.
+   **Also speak replies** is off by default. Your screen model, spoken replies
+   and composer dictation are separate choices.
+
+   **GPT-Live Transcribe** is optional. After you agree, OpenAI receives
+   microphone audio for spoken requests, including commands and text you
+   dictate. It [costs $0.017 per minute](https://developers.openai.com/api/docs/models/gpt-live-transcribe)
+   outside the session spending limit. A ChatGPT subscription does not cover it.
+   Supply an OpenAI API key for speech or use the OpenAI API key saved for
+   the screen model. The speech key takes priority. Without a usable key,
+   or if transcription fails, Jarvis falls back to Apple speech. Keep macOS
+   Speech Recognition enabled. You can switch back to **On this Mac** at any time.
+   **Continue** takes you to review.
+
 5. Review the model, safety check, data sharing, cost and voice settings.
    The model gets a screen image, the front app, control names and positions,
    your request, the pointer, earlier steps and your last few requests in
    this session. A separate check gets the
-   request, action, target and app as text only. With a local model and
+   request, action, target and app as text only. With local speech, a local model and
    local checks, Persi sends nothing off this Mac. A local server can still
-   forward requests. With a local model and a hosted check, only the check
-   goes off this Mac. Paid checks count toward your session limit even when
+   forward requests. Hosted checks receive text. If you choose OpenAI for
+   speech, it receives audio even when the screen model runs locally. Paid checks count toward your session limit even when
    the model runs locally or uses your ChatGPT plan. If the plan reaches
    its limit, the model row shows the reset time when available. It asks
    before steps that send, pay or delete, and before it types into a password
@@ -343,6 +355,21 @@ model, access, voice and the summary. Nothing opens Settings.
    **Agree and start with typing**. Press **Return** to send a typed request.
    Move the pointer to pause. **Stop** or **Esc** twice ends the action and session.
 
+### Find the latest Persi release
+
+Ask for one step at a time. Wait for the page to load before scrolling.
+
+1. **“Open Persi releases on GitHub in a new tab.”** The app opens the
+   [releases page](https://github.com/anton-abyzov/persi/releases) in your
+   browser. Your browser controls whether links open in tabs or windows.
+2. **“Scroll down.”** Skip this step if the release is already in view.
+3. **“Point to the latest release.”** With the release visible, the model
+   can highlight the result without clicking it.
+
+You can also try **“Point to Maya’s message about the launch”** with that
+message already visible in an inbox. This asks for a highlight on the screen.
+It does not search other accounts, open the message or send a reply.
+
 ### Try a window command
 
 With a session running, switch to an app other than Persi. Try one request at a time.
@@ -373,13 +400,13 @@ With a code editor in front, such as VS Code, Cursor, Zed, Xcode or a JetBrains 
 
 Persi Jarvis finds the project from the file the editor window shows, or from the window's title when it names one of your Persi projects. If it finds two files, it asks once, such as “I found main.py and app.py. Which one?”. Answer “the second one” or say the name. If it finds no file, or can't tell which project is in front, it says so and opens nothing.
 
-It checks only those few places. It never searches the disk, never looks in another project and never runs a file. A file opens only in a code editor, never in Terminal or a script launcher. With a protected app in front, such as 1Password or System Settings, it opens nothing and never brings an editor forward from behind it. No model hears these requests, spoken or typed, and file and folder paths stay on this Mac. A project inside a hidden folder is not found.
+It checks only those few places. It never searches the disk, never looks in another project and never runs a file. A file opens only in a code editor, never in Terminal or a script launcher. With a protected app in front, such as 1Password or System Settings, it opens nothing and never brings an editor forward from behind it. The screen model does not receive these requests. If you choose OpenAI for speech, it receives any names or paths you say aloud. A project inside a hidden folder is not found.
 
 A name that is also a website, such as “Open docs.rs”, opens the file only with a code editor in front. Name a browser to open the site instead: “Open docs.rs in Chrome” opens it on this Mac, and with a browser Persi Jarvis does not match by itself, such as “in Vivaldi” or “in the browser”, your model plans the request, unless a protected app is in front: then it opens nothing. Name a code editor, as in “Open utils.py in Cursor”, or say “in the editor”, to open the file. A second step after the app, such as “and run it”, goes to your model.
 
 ### Advanced options
 
-Open **Settings → Models → Persi Jarvis** on this Mac to change an existing setup.
+Open **Settings → Persi Jarvis** on this Mac to change an existing setup.
 The quickest way there: right-click the Persi Jarvis button in the sidebar (or
 focus it and press **Shift+F10**). Its menu shows the model and the safety
 check now in use, with **Change model…**, **Change safety check…** and **All
@@ -449,13 +476,13 @@ the same button retries one request. Pressing the shortcut while Persi speaks a
 reply ends the reply and then listens. With the mic off, a click on the
 microphone also ends the reply, then keeps the mic on. **Stop** ends the action
 and session.
-For audio replies, turn on **Speak replies** under **More options** before
+For audio replies, turn on **Speak replies** in **Settings → Persi Jarvis** before
 starting. If the field is hidden, click the mark to type. Press **Return** to
 send. Dictation leaves
-your typed draft intact. The pill shows who receives your screen. Answers
+your typed draft intact. The pill shows who receives your screen and whether OpenAI handles speech. The five bars move while listening or speaking and stay still with Reduce Motion. Answers
 and instructions appear over the current app.
 If background noise keeps dictation open, click the mark, then **Finish** beside the microphone.
-Persi waits for the Mac to finish recognizing the words before acting.
+Persi waits for the final transcript before acting. Spelling hints such as Cloudflare help recognition without turning dictated words into commands.
 
 Drag the mark to move it. Right-click it to change **Position**,
 **Overlay size** or **Text size**. The Mac remembers placement and size.
@@ -476,7 +503,7 @@ Changing provider settings ends a running session. Start it again to continue.
 
 The pill, labels, highlights and your request text are hidden from screen
 recordings and screen sharing by default. To record a demo, open **More
-options** in **Settings → Models → Persi Jarvis** and turn on **Show Persi
+options** in **Settings → Persi Jarvis** and turn on **Show Persi
 Jarvis in screen recordings**. When it is on, screen recorders, screenshots
 and the people you share your screen with see the pill, labels and your
 request text. The change applies at once, including during a session, and
@@ -490,7 +517,7 @@ off.
 
 Persi Jarvis can also show its replies and your request in a separate window,
 away from the microphone and the pill. It is off by default. Turn on **Text
-window** under **More options** in **Settings → Models → Persi Jarvis**, or
+window** under **More options** in **Settings → Persi Jarvis**, or
 right-click the Persi mark and choose **Show text window**. The window shows
 while a session runs.
 
@@ -592,8 +619,11 @@ initials. Persi Jarvis never clicks, drags, types or draws on them. It says
 
 ### What is sent, to whom and when
 
-Nothing leaves the Mac until you start a session. While a session runs, each
-request sends these to the model you chose:
+The microphone stays off until you start listening. With OpenAI speech,
+the app streams detected speech and a short lead-in to OpenAI. Background
+sounds can trigger recognition and incur charges while the mic stays on.
+Turn off the mic to end audio capture. During a session, requests that
+need the screen model send it the following information.
 
 - A picture of the display under the pointer, at most 1280 pixels on its
   long edge.
@@ -656,17 +686,16 @@ first, also when the field is labelled
 in German, French, Spanish, Italian, Portuguese, Dutch, Polish, Russian,
 Ukrainian, Turkish, Japanese, Chinese or Korean. If the check is on but gives no answer, the pill
 asks you instead for a step that could send, pay or delete, or whose target has no name; an
-ordinary named button runs as the built-in rules allow. Instant commands such as "scroll down" call
-no model and send nothing off this Mac. Before each step they ask this Mac's
+ordinary named button runs as the built-in rules allow. Instant commands such as “Scroll down” skip the screen model.
+OpenAI still receives spoken audio if you chose it for speech. Before each step they ask this Mac's
 Persi service that the session is still allowed.
 
 The panel names who receives the screen while a session shares it. Before
-the first start, and again whenever that list of companies changes, settings
-asks you to agree.
+the first start and whenever recipients change, the app asks you to agree.
+Sharing your screen does not grant permission to share audio.
 
 ### What is never captured
 
-- Audio. Speech is recognized on this Mac, and only the text goes out.
 - Persi's own windows and the windows of apps Persi Jarvis never acts in,
   such as password managers. They are left out before the picture is made.
   This includes the pill, labels, highlights and the text window, even when
@@ -792,7 +821,7 @@ Turn it on and click **Check again**. For **Persi (Dev)**, use
 the development copy selected by Finder. Its permissions are separate from
 the installed app. If macOS asks you to reopen the app, quit Persi and
 open it again. Persi asks only for what it uses and never grants a
-permission for you. **Settings → Models → Persi Jarvis** shows the same
+permission for you. **Settings → Persi Jarvis** shows the same
 states under **Permissions**.
 
 ### Limits

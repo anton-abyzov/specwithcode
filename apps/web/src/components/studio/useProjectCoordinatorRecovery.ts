@@ -1,4 +1,4 @@
-import { createElement } from "react";
+import { createElement, useState } from "react";
 import type {
   EnvironmentId,
   ProjectId,
@@ -11,7 +11,10 @@ import {
   resolveProjectSettings,
   type LegacyProjectSettingsFields,
 } from "@specweave-studio/shared/projectSettings";
-import { CoordinatorModelPicker } from "./shell/CoordinatorModelPicker";
+import {
+  CoordinatorModelPicker,
+  type CoordinatorRecoveryPicker,
+} from "./shell/CoordinatorModelPicker";
 import type { ProjectThreadModel } from "./shell/ProjectModelsPopover";
 import {
   coordinatorRequiresFolderGrants,
@@ -119,6 +122,7 @@ export function useProjectCoordinatorModelControls(input: {
   machines?: ReadonlyArray<{ readonly environmentId: string; readonly label?: string }>;
   projectTitle?: string;
 }) {
+  const [picker, setPicker] = useState<CoordinatorRecoveryPicker | null>(null);
   const defaults = input.environmentSettings
     ? resolveProjectSettings(input.environmentSettings, input.project.id, input.project).settings
     : null;
@@ -145,7 +149,10 @@ export function useProjectCoordinatorModelControls(input: {
         );
   return {
     compatibility,
+    switchModel: picker?.open,
     controls: createElement(CoordinatorModelPicker, {
+      key: JSON.stringify([input.project.environmentId, input.project.id]),
+      recoveryRef: setPicker,
       environmentId: input.project.environmentId,
       value: input.model ?? null,
       running: input.running ?? null,
@@ -153,13 +160,8 @@ export function useProjectCoordinatorModelControls(input: {
       fallbackOrder: input.fallbackOrder ?? [],
       requiresFolderGrants,
       folderPolicy,
-      disabled:
-        input.retrying ||
-        !input.canOperate ||
-        !input.connected ||
-        input.revision === null ||
-        input.loading,
-      saving: input.saving,
+      disabled: !input.canOperate || !input.connected || input.revision === null || input.loading,
+      saving: input.saving || input.retrying,
       onChange: input.onChange,
       onOpenSettings: input.onOpenSettings,
       ...(input.onOpenProjectUsage ? { onOpenProjectUsage: input.onOpenProjectUsage } : {}),

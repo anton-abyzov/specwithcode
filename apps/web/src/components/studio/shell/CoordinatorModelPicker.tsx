@@ -16,7 +16,7 @@ import {
   type ModelSelection,
   type ProviderInstanceId,
 } from "@specweave-studio/contracts";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { type Ref, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import { useEnvironmentSettings } from "../../../hooks/useSettings";
 import { getCustomModelOptionsByInstance } from "../../../modelSelection";
 import {
@@ -32,6 +32,10 @@ import { useAtomCommand } from "../../../state/use-atom-command";
 import { useMachineNickname } from "../../../studio/machineNickname";
 import { modelLabel } from "../../../studio/shellModel";
 import { Button } from "../../ui/button";
+import {
+  resolveModelPickerSelectedModel,
+  shouldIncludeModelPickerOption,
+} from "../../chat/modelPickerOptions";
 import { fallbackModelState, modelStateText, type ModelState } from "../../chat/ModelStateTag";
 import { ProviderModelPicker } from "../../chat/ProviderModelPicker";
 import { MachineLimitsButton, MachineLimitsPanel } from "./ProjectUsageIndicator";
@@ -108,7 +112,13 @@ function CoordinatorProviderRecovery(props: {
   );
 }
 
+export interface CoordinatorRecoveryPicker {
+  readonly open: () => void;
+}
+
 export function CoordinatorModelPicker(props: {
+  /** The failure card can open the mounted picker only when another row is selectable. */
+  recoveryRef?: Ref<CoordinatorRecoveryPicker | null>;
   environmentId: EnvironmentId;
   value: ModelSelection | null;
   /**
@@ -266,6 +276,11 @@ export function CoordinatorModelPicker(props: {
       entry?.snapshot?.supportedRuntimeModes,
     );
     if (compatibility) return compatibility;
+    // Use the host catalog. Picker display options omit tool support.
+    const reported = entry?.models.find(
+      (candidate) => candidate.slug === model || candidate.aliases?.includes(model),
+    );
+    if (reported?.toolCalls === false) return "This model cannot use coordinator tools.";
     return entry &&
       isProviderInstancePickerSelectable(entry) &&
       options.get(id)?.some((option) => option.slug === model && !option.isUnavailable)
@@ -278,6 +293,54 @@ export function CoordinatorModelPicker(props: {
     // On a fallback the saved row is the way back; say why it cannot be used yet.
     if (!running.onSwitchBack) return "Switching back isn't available here";
     return running.switching ? "Switching models…" : null;
+  };
+  const [menu, setMenu] = useState<"closed" | "chip" | "recovery">("closed");
+  const shownSlug = shown
+    ? (resolveModelPickerSelectedModel({
+        driverKind: shownEntry?.driverKind,
+        model: shown.model,
+        options: options.get(shown.instanceId) ?? [],
+      })?.slug ?? shown.model)
+    : null;
+  const hasAlternative =
+    Boolean(props.recoveryRef) &&
+    !props.disabled &&
+    (shown !== null || !modelsLoading) &&
+    available.some((entry) =>
+      options.get(entry.instanceId)?.some(
+        (option) =>
+          (entry.instanceId !== shown?.instanceId || option.slug !== shownSlug) &&
+          (!isSaved(entry.instanceId, option.slug) || running?.offPick === true) &&
+          shouldIncludeModelPickerOption({
+            entry,
+            option,
+            activeInstanceId: shown?.instanceId ?? entry.instanceId,
+            activeModel: shownSlug ?? "",
+          }) &&
+          getModelDisabledReason(entry.instanceId, option.slug) === null,
+      ),
+    );
+  const canSwitch = hasAlternative && !props.saving;
+  useImperativeHandle(
+    hasAlternative ? props.recoveryRef : null,
+    () => ({
+      open: () => {
+        if (canSwitch) setMenu("recovery");
+      },
+    }),
+    [canSwitch],
+  );
+  const recovering = menu === "recovery";
+  const availableMenu = recovering ? canSwitch : !props.disabled && !props.saving;
+  useEffect(() => {
+    if (!availableMenu) setMenu("closed");
+  }, [availableMenu]);
+  // Own both openings so closing recovery never reveals a previous chip popover.
+  const recoveryMenu = {
+    open: menu !== "closed" && availableMenu,
+    openOnAll: recovering,
+    onOpenChange: (open: boolean) =>
+      setMenu((current) => (!open ? "closed" : current === "closed" ? "chip" : current)),
   };
   // Options a model along the way could not run, kept so going back restores them.
   const heldOptions = useRef<HeldProjectModelOptions | null>(null);
@@ -348,6 +411,7 @@ export function CoordinatorModelPicker(props: {
           <ProviderModelPicker
             // The same instance once a model is saved, so focus stays on the trigger.
             key="model"
+            {...recoveryMenu}
             activeInstanceId={first.instanceId}
             model=""
             unset
@@ -430,6 +494,7 @@ export function CoordinatorModelPicker(props: {
       <span className="sws-model-pick" data-saving={props.saving ? "true" : undefined}>
         <ProviderModelPicker
           key="model"
+          {...recoveryMenu}
           activeInstanceId={current.instanceId}
           model={current.model}
           lockedProvider={null}
@@ -451,7 +516,7 @@ export function CoordinatorModelPicker(props: {
           usage={usage}
           title="Coordinator model"
           {...(props.projectTitle ? { titleContext: props.projectTitle } : {})}
-          {...(props.threads
+          {...(props.threads && !recovering
             ? {
                 frontView: {
                   render: ({ openPicker, close }) => (

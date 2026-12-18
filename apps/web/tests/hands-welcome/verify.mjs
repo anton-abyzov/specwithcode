@@ -795,6 +795,8 @@ for (const pass of ["light", "dark", "reduced"].filter((p) => !only[0] || only.i
         "On this Mac",
         "In use",
         "Default",
+        "GPT-Live Transcribe",
+        "$0.017",
         "Also speak replies",
         "Off by default",
         "Back",
@@ -803,7 +805,7 @@ for (const pass of ["light", "dark", "reduced"].filter((p) => !only[0] || only.i
       ["Download", "Cloud", "cloud", "Skip"],
     );
     await starLink("the voice step");
-    if ((await dialog.locator("[data-speech-model]").count()) !== 1)
+    if ((await dialog.locator("[data-speech-model]").count()) !== 2)
       failures.push(`voice ${pass} ${width}: a model that cannot be used is listed`);
     if (
       (await dialog
@@ -1309,6 +1311,7 @@ for (const pass of ["light", "dark", "reduced"].filter((p) => !only[0] || only.i
     }
     // Keyboard only on access: every Allow is reachable and each grant ticks.
     await open("configured", "&perm=0");
+    const closesBeforeAccess = await closes();
     if (await tabTo("Continue")) {
       await page.keyboard.press("Enter");
       await dialog.getByText("Allow access on this Mac").waitFor();
@@ -1339,8 +1342,11 @@ for (const pass of ["light", "dark", "reduced"].filter((p) => !only[0] || only.i
         failures.push(`keyboard ${pass} ${width}: ${dropped} Allow presses changed nothing`);
     }
     await shot("44-keyboard-access-ready", ["3 of 3 allowed"]);
+    // The fixture stays mounted after Close. Reaching 3 of 3 on a retry can hide a lost Enter.
+    if ((await closes()) !== closesBeforeAccess)
+      failures.push(`keyboard ${pass} ${width}: granting access closed setup`);
     // The local speech model (1923) in the voice step, in each state it can be in. Without
-    // ?localmodel= the voice step above lists only the Mac's own recognizer.
+    // ?localmodel= the voice step above offers Apple and OpenAI speech.
     for (const [model, expected, refuse] of [
       ["absent", ["NVIDIA Parakeet", "671 MB download.", "Download"], ["Try again"]],
       ["downloading", ["NVIDIA Parakeet", "42%", "Cancel"], ["Try again"]],
@@ -1354,8 +1360,8 @@ for (const pass of ["light", "dark", "reduced"].filter((p) => !only[0] || only.i
       const row = dialog.locator('[data-speech-model="parakeet-v3"]');
       await row.scrollIntoViewIfNeeded();
       await shot(`60-voice-local-${model}`, expected, ["Cloud", "cloud", "Skip", ...refuse]);
-      if ((await dialog.locator("[data-speech-model]").count()) !== 2)
-        failures.push(`voice local ${model} ${pass} ${width}: not two models listed`);
+      if ((await dialog.locator("[data-speech-model]").count()) !== 3)
+        failures.push(`voice local ${model} ${pass} ${width}: not three models listed`);
       if (
         model === "failed" &&
         !(await row.locator(".text-error-foreground", { hasText: LOCAL_NOT_PUBLISHED }).count())

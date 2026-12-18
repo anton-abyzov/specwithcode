@@ -197,10 +197,19 @@ describe("RPC authorization scopes", () => {
     for (const method of [
       WS_METHODS.shareBundlesPreview,
       WS_METHODS.shareBundlesList,
+      WS_METHODS.shareBundlesEvents,
+      WS_METHODS.shareBundlesGrants,
       WS_METHODS.shareBundlesGet,
       WS_METHODS.shareBundlesOpen,
     ]) {
       expect(requiredScopeForRpcMethod(method)).toBe(AuthFilesystemReadScope);
+    }
+    for (const method of [
+      WS_METHODS.shareBundlesGrant,
+      WS_METHODS.shareBundlesRevoke,
+      WS_METHODS.shareBundlesMoveGrant,
+    ]) {
+      expect(requiredScopeForRpcMethod(method)).toBe(AuthSettingsWriteScope);
     }
     for (const method of [
       WS_METHODS.shareBundlesFreeze,
@@ -224,12 +233,17 @@ describe("RPC authorization scopes", () => {
       WS_METHODS.shareBundlesExportZip,
       WS_METHODS.shareBundlesImportZip,
       WS_METHODS.shareBundlesAddToProject,
+      WS_METHODS.shareBundlesGrant,
+      WS_METHODS.shareBundlesRevoke,
+      WS_METHODS.shareBundlesMoveGrant,
       WS_METHODS.shareBundlesDelete,
     ]) {
       expect(RpcAuthorization.refusesOwnerOnlyRpc(method, coordinator), method).toBe(true);
     }
     for (const method of [
       WS_METHODS.shareBundlesList,
+      WS_METHODS.shareBundlesEvents,
+      WS_METHODS.shareBundlesGrants,
       WS_METHODS.shareBundlesGet,
       WS_METHODS.shareBundlesOpen,
     ]) {
@@ -551,6 +565,12 @@ describe("settings mutation authorization", () => {
       expect(
         yield* client[WS_METHODS.serverUpdateSettings]({
           patch: { defaultRuntimeMode: "full-access" },
+          providerInstanceMutation,
+        }).pipe(Effect.flip),
+      ).toMatchObject({ requiredPermission: AuthSettingsWriteScope });
+      expect(
+        yield* client[WS_METHODS.serverUpdateSettings]({
+          patch: { shareWebLinks: true },
           providerInstanceMutation,
         }).pipe(Effect.flip),
       ).toMatchObject({ requiredPermission: AuthSettingsWriteScope });

@@ -470,6 +470,8 @@ enum PersiPalette {
   static let keyline = pair(rgb(0xFFFFFF, 0.92), rgb(0x160B33, 0.85))
   static let echo = pair(rgb(0x6D4FB5), rgb(0xA88CF6))
   static let orbit = echo
+  static let speechCapsule = rgb(0x17122E)
+  static let speechIris = rgb(JarvisMarkOutlines.darkBubble)
   static let gold = rgb(0xFFC24D)
   static let planetEdge = rgb(0x9A6200)
   /// The Persi Jarvis bubble and the pointer on it, at rest and acting, from the mark's masters.
@@ -1062,6 +1064,7 @@ private final class CompanionBadge: NSView {
   var toggle: (() -> Void)?
   var drag: ((CGPoint, Bool) -> Void)?
   var options: (() -> NSMenu)?
+  var hasWave = false { didSet { if hasWave != oldValue { needsDisplay = true } } }
   /// False while the chevron is out on screen as the pointer.
   var chevron = true { didSet { if chevron != oldValue { needsDisplay = true } } }
   var look = MarkMotion.Look.rest { didSet { if look != oldValue { needsDisplay = true } } }
@@ -1098,7 +1101,10 @@ private final class CompanionBadge: NSView {
 
   override func draw(_ dirtyRect: NSRect) {
     guard let ctx = NSGraphicsContext.current?.cgContext else { return }
-    PersiArt.mark(ctx, in: markRect, chevron: chevron, look: look, appearance: effectiveAppearance)
+    // Keep the pointer visible beside the waveform. The compact layout folds voice back into the mark.
+    var pose = look
+    if hasWave { pose.level = 0 }
+    PersiArt.mark(ctx, in: markRect, chevron: chevron, look: pose, appearance: effectiveAppearance)
   }
 }
 
@@ -1318,6 +1324,74 @@ private final class CompanionKeys: NSView {
   }
 }
 
+/// The grant names the screen planner first. A later state update can rename only that entry.
+struct CompanionRecipients {
+  var names: [String] = []
+  var speechKeyAvailable = false
+
+  mutating func setPlanner(_ name: String) {
+    if names.isEmpty { names = [name] } else { names[0] = name }
+  }
+
+  func label(practicing: Bool) -> (text: String, detail: String) {
+    if practicing { return ("Voice check", "Local voice practice") }
+    guard let planner = names.first else { return ("Local only", "Nothing leaves this Mac") }
+    let audio = speechKeyAvailable ? " · Audio → OpenAI" : ""
+    // The grant deduplicates recipients. OpenAI may be approved for speech, checks or both.
+    let others = names.dropFirst().filter { $0 != planner && !(speechKeyAvailable && $0 == "OpenAI") }
+    let approved = others.isEmpty ? "" : " · Approved: " + others.joined(separator: ", ")
+    let detail = "Screen and requests go to \(planner)." +
+      (speechKeyAvailable ? " OpenAI receives speech audio." : "") +
+      (names.count > 1 ? " Approved recipients: " + names.joined(separator: ", ") : "")
+    return ("Screen → \(planner)" + audio + approved, detail)
+  }
+}
+
+/// A silent microphone warning means there are no input buffers. Pointer takeover
+/// pauses actions only, so it must not hide a microphone that is still listening.
+enum CompanionSpeech {
+  static func strength(listening: Bool, silent: Bool, level: CGFloat, speaking: Bool,
+                       stopped: Bool, reduced: Bool) -> CGFloat? {
+    guard !stopped, !reduced else { return nil }
+    if speaking { return 1 }
+    guard listening, !silent else { return nil }
+    return 0.5 + 0.5 * min(1, max(0, level))
+  }
+}
+
+/// The homepage speech wave. The mic button and its ring still show input level and mute.
+private final class SpeechWave: NSView {
+  private static let rest: [CGFloat] = [0.45, 0.78, 1, 0.62, 0.40]
+  private var time: Double?
+  private var strength: CGFloat = 1
+  override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+  func show(at seconds: Double?, strength: CGFloat = 1) {
+    guard seconds != time || self.strength != strength else { return }
+    time = seconds
+    self.strength = strength
+    needsDisplay = true
+  }
+
+  override func draw(_ dirtyRect: NSRect) {
+    let radius = bounds.height / 2
+    PersiPalette.speechCapsule.setFill()
+    NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius).fill()
+    let unit = bounds.width / 42
+    for (index, rest) in Self.rest.enumerated() {
+      let fraction = time.map { seconds in
+        let cycle = (seconds + Double(index) * 0.15) / 0.9
+        return 0.35 + strength * 0.65 * CGFloat((1 - cos(cycle * 2 * .pi)) / 2)
+      } ?? rest
+      let height = bounds.height * 0.68 * fraction
+      let bar = CGRect(x: bounds.midX + (CGFloat(index - 2) * 5.5 - 1.5) * unit,
+                       y: bounds.midY - height / 2, width: 3 * unit, height: height)
+      (index == 2 ? PersiPalette.gold : PersiPalette.speechIris).setFill()
+      NSBezierPath(roundedRect: bar, xRadius: bar.width / 2, yRadius: bar.width / 2).fill()
+    }
+  }
+}
+
 /// The round or capsule backing of a pill control, with the microphone's level bar.
 private final class CompanionDisc: NSView {
   var fill = NSColor.clear { didSet { needsDisplay = true } }
@@ -1380,16 +1454,7 @@ private final class CompanionDisc: NSView {
       ring.stroke()
       fill.setFill()
       NSBezierPath(ovalIn: disc).fill()
-      let scale = disc.width / 34
       PersiPalette.onIris.setFill()
-      for index in -1...1 {
-        let center = index == 0
-        let height = (hearing ? (center ? 10 + 10 * amount : 7 + 8 * amount)
-                              : (center ? 9 + 2 * amount : 6 + 1.5 * amount)) * scale
-        let bar = CGRect(x: bounds.midX + CGFloat(index) * 6 * scale - 1.5 * scale,
-                         y: bounds.midY - height / 2, width: 3 * scale, height: height)
-        NSBezierPath(roundedRect: bar, xRadius: bar.width / 2, yRadius: bar.width / 2).fill()
-      }
       if pinned {
         let dot = CGRect(x: disc.maxX - 9, y: disc.minY + 1, width: 6, height: 6)
         NSBezierPath(ovalIn: dot.insetBy(dx: -1.5, dy: -1.5)).fill()
@@ -1557,6 +1622,15 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
   private let mute = AgentPanelButton()
   private let finish = AgentPanelButton()
   private let micDisc = CompanionDisc()
+  private let speechWave = SpeechWave()
+  private var waveTime = 0.0
+  private var destinations = CompanionRecipients()
+  private var waveStrength: CGFloat? {
+    CompanionSpeech.strength(listening: speechAvailable && listening && !muted,
+                             silent: micSilent, level: micDisc.level, speaking: voice.speaking,
+                             stopped: stopped, reduced: reduceMotion)
+  }
+  private var waveActive: Bool { waveStrength != nil }
   private let finishDisc = CompanionDisc()
   private var practicing = false
   private var dictation: Int?
@@ -1666,6 +1740,7 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     status.setAccessibilityRole(.button)
     mute.isBordered = false
     mute.imagePosition = .imageOnly
+    glass.addSubview(speechWave)
     glass.addSubview(micDisc)
     glass.addSubview(finishDisc)
     let muteAction = closure { [weak self] in self?.toggleMicrophone() }
@@ -1799,11 +1874,23 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     render()
   }
 
+  func setSpeechKeyAvailable(_ available: Bool) {
+    guard destinations.speechKeyAvailable != available else { return }
+    destinations.speechKeyAvailable = available
+    refreshRecipient()
+    if panel.isVisible { layoutStatus() }
+  }
+
   private func updateRecipient(_ recipients: [String]) {
-    let names = recipients.joined(separator: ", ")
-    recipient.stringValue = names.isEmpty ? (practicing ? "Voice check" : "Local only") : "Screen → \(names)"
-    recipient.toolTip = names.isEmpty ? "Nothing leaves this Mac" : "Sharing the screen and your request with \(names)"
-    recipient.setAccessibilityLabel(recipient.toolTip)
+    destinations.names = recipients
+    refreshRecipient()
+  }
+
+  private func refreshRecipient() {
+    let label = destinations.label(practicing: practicing)
+    recipient.stringValue = label.text
+    recipient.toolTip = label.detail
+    recipient.setAccessibilityLabel(label.detail)
   }
 
   func windowDidBecomeKey(_ notification: Notification) { onPanelKey?(true) }
@@ -2175,8 +2262,14 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     let textNeed = max(titleWidth, expanded && !guidance ? 0 : lineWidth) + 4
     let separation = 14 * ui
     let controls = showControls ? mic + separation + stopWidth : 0
-    let natural = pad + markSide + inner + textNeed + inner + controls + right
-    let widest = min(area.width - 2 * m, ceil(640 * ui * max(1, type * 0.8)))
+    // Leave the full text and controls available on a small display.
+    let waveWidth = ceil(42 * ui)
+    let fixedWidth = pad + markSide + inner * 2 + controls + right
+    let baseWidth = fixedWidth + textNeed
+    let natural = baseWidth + waveWidth + gap
+    // Let the recipient row exceed the usual cap, but keep long transcripts bounded.
+    let disclosureWidth = !stopped && !destinations.names.isEmpty ? fixedWidth + waveWidth + gap + titleWidth + 4 : 0
+    let widest = min(area.width - 2 * m, ceil(max(640 * ui * max(1, type * 0.8), disclosureWidth)))
     let least = expanded ? ceil(470 * ui * max(1, type * 0.8)) : ceil(260 * ui)
     // Live words hold the pill at one width, so the mark does not slide with every word.
     let live = !expanded && !transcript.isEmpty && line.keys == 0 && line.detail.contains(transcript)
@@ -2210,7 +2303,13 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     mute.frame = CGRect(x: stop.frame.minX - separation - mic, y: m + (h - mic) / 2, width: mic, height: mic)
     micDisc.frame = mute.frame.insetBy(dx: -5, dy: -5)
     micDisc.isHidden = mute.isHidden
-    let x0 = m + pad + markSide + inner
+    let leading = m + pad + markSide + inner
+    let showWave = showControls && capsule >= min(baseWidth, 420 * ui) + waveWidth + gap
+    speechWave.isHidden = !showWave
+    badge.hasWave = showWave
+    let waveHeight = ceil(28 * ui)
+    speechWave.frame = CGRect(x: leading, y: m + (h - waveHeight) / 2, width: waveWidth, height: waveHeight)
+    let x0 = leading + (showWave ? waveWidth + gap : 0)
     let available = max(0, (showControls ? mute.frame.minX : m + capsule - right) - inner - x0)
     let top = m + floor((h - first - lead - second - extra) / 2)
     finish.isHidden = !expanded || dictation == nil || finishing == dictation || !listening || muted || !field.stringValue.isEmpty
@@ -2262,7 +2361,7 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     default: symbol = micStatus.warning ? "exclamationmark.circle" : "mic.slash.fill"
     }
     let size = max(15, mute.frame.height * 0.44)
-    mute.image = live ? nil : NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
+    mute.image = NSImage(systemSymbolName: live ? "mic.fill" : symbol, accessibilityDescription: nil)?
       .withSymbolConfiguration(.init(pointSize: size, weight: .medium))
     micDisc.microphone = true
     micDisc.live = live
@@ -2302,7 +2401,10 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
       if let text { transcript = text }
       else if state == .idle || state == .listening { transcript = "" }
     }
-    if let name { updateRecipient([name]) }
+    if let name {
+      destinations.setPlanner(name)
+      refreshRecipient()
+    }
     render()
     // The desktop re-sends the last state to focus a running session; the panel never activates.
     if panel.isVisible && !confirming && !handingOff { panel.orderFrontRegardless() }
@@ -2610,7 +2712,8 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
 
   private func animateMark() {
     badge.look = motion.look
-    guard motion.moving || (listening && !reduceMotion), panel.isVisible else { stopTicker(); return }
+    if !waveActive { waveTime = 0; speechWave.show(at: nil) }
+    guard motion.moving || waveActive || (speakingLine && !reduceMotion), panel.isVisible else { stopTicker(); return }
     guard ticker == nil else { return }
     lastTick = nil
     if #available(macOS 14, *) {
@@ -2634,13 +2737,20 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     lastTick = now
     motion.step(dt)
     micDisc.advance(dt)
+    if let strength = waveStrength {
+      waveTime += dt
+      speechWave.show(at: waveTime, strength: strength)
+    } else {
+      waveTime = 0
+      speechWave.show(at: nil)
+    }
     badge.look = motion.look
     // The light on the pointer's voice ring runs round while Persi works out what to do.
     if state.busy && !reduceMotion && mark.isVisible && flight == nil && homing == nil {
       pose.planetAngle += CGFloat(dt) * 1.8
       character.pose = pose
     }
-    if (!motion.moving && !(listening && !reduceMotion)) || !panel.isVisible { stopTicker() }
+    if (!motion.moving && !waveActive && !(speakingLine && !reduceMotion)) || !panel.isVisible { stopTicker() }
   }
 
   private func stopTicker() {
@@ -2729,12 +2839,13 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     onSpeaking?(true)
     if let sample { voice.play(sample, token: turn.token) }
     else { voice.speak(text, token: turn.token) }
+    animateMark()
   }
 
   private func voiceFinished(_ token: Int, _ spoken: Bool) {
     let done = saying.removeValue(forKey: token)
     // Only the current line ending turns listening back on, after its quiet tail.
-    if turns.finish(token) { onSpeaking?(false) }
+    if turns.finish(token) { onSpeaking?(false); animateMark() }
     done?(spoken)
   }
 
@@ -2977,7 +3088,7 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
 /// image over a plain stand-in desktop. Never orders a window, speaks, listens or posts input.
 extension LiveCompanion {
   enum Look: String, CaseIterable {
-    case startMic, firstTurn, reduced, hearing, words, persistent, timeout, denied, speechDenied, noMic, micFailed, recognitionFailed
+    case replySpeaking, startMic, firstTurn, reduced, hearing, words, persistent, timeout, denied, speechDenied, noMic, micFailed, recognitionFailed
     case pausedMic, timeoutWithQuestion, nextTurnReply, keepOn, nextTurnTyping, keepOnTyping, draftNotice
     case ready, listeningQuiet, listening, listeningLoud, thinking, acting, done, pointing, pointingRight, needsClick,
          escape, stopped, typing, choosing, micError, answerTopLeft, answerTopRight, answerBottomLeft, answerBottomRight, calloutCorner
@@ -3055,8 +3166,16 @@ extension LiveCompanion {
     transcript = ""
     hinting = nil
     pointing = nil
-    updateRecipient([])
+    destinations.speechKeyAvailable = [.words, .needsClick, .listeningLoud].contains(look)
     switch look {
+    case .words, .needsClick: updateRecipient(["Local server", "OpenAI", "OpenRouter"])
+    case .listeningLoud: updateRecipient(["OpenAI"])
+    default: updateRecipient([])
+    }
+    switch look {
+    case .replySpeaking:
+      state = .done
+      override = "The latest release is here."
     case .ready, .typing, .stopped, .startMic, .firstTurn, .reduced, .hearing, .persistent,
          .timeout, .denied, .speechDenied, .noMic, .micFailed, .recognitionFailed: state = .idle
     case .pausedMic: state = .idle
@@ -3065,7 +3184,7 @@ extension LiveCompanion {
       override = "I found two apps called Reader. Which one?"
     case .words:
       state = .listening
-      transcript = time > 0 && time < 2.9 ? "Open" : "Open Calendar"
+      transcript = time > 0 && time < 2.9 ? "Open" : "Open Persi releases on GitHub"
       dictation = 1
     case .choosing:
       state = .idle
@@ -3139,6 +3258,7 @@ extension LiveCompanion {
     layoutStatus()
     updateInput()
     badge.look = Self.renderMotion(look)
+    speechWave.show(at: (listening || look == .replySpeaking) && look != .reduced ? time : nil)
     if inputs[look] != nil {
       micDisc.reduced = look == .reduced
       micDisc.level = 0.62 + 0.36 * sin(time * 18)

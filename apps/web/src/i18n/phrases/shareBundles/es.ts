@@ -126,6 +126,7 @@ export const shareBundlesEs = {
   "Resolve conflicting file names.": "Resuelve los conflictos de nombres.",
   "Bundle storage is full.": "El almacenamiento de paquetes está lleno.",
   "This item cannot be shared yet.": "Este elemento aún no se puede compartir.",
+  "Sharing is unavailable.": "No se puede compartir en este momento.",
   "The zip could not be verified.": "No se pudo verificar el zip.",
   "Open Persi on this computer to save the zip.": "Abre Persi en este equipo para guardar el ZIP.",
   "Connect to the environment to save a zip.": "Conéctate al entorno para guardar un ZIP.",

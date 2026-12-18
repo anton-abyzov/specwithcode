@@ -46,15 +46,14 @@ const browser = await chromium.launch({
 
 const FALLBACK =
   "When OpenAI cannot transcribe a request, Persi Jarvis uses speech recognition on this Mac for that request and shows a note.";
-const PRICE =
-  "OpenAI lists $0.017 per minute of audio. It does not count toward the spend cap per session.";
+const PRICE = "Audio costs $0.017 per minute, outside the session cap.";
 const OPENAI_LABEL = "OpenAI real-time transcription (GPT-Live Transcribe)";
 const NEVER_AUDIO = "Audio, Persi's own windows and password fields are never sent.";
 const SENDS_AUDIO =
   "The microphone audio of each spoken request goes to OpenAI for speech to text. Persi's own windows and password fields are never sent.";
-const SPEECH_AGAIN = "You changed where speech becomes text. Agree again.";
-const PLANNER = "Uses the OpenAI API key saved above.";
-const NO_KEY = "Until then Persi Jarvis uses speech recognition on this Mac.";
+const SPEECH_AGAIN = "Your speech settings changed. Review them and agree again.";
+const PLANNER = "Uses the OpenAI API key saved for the model.";
+const NO_KEY = "Until then, speech recognition runs on this Mac.";
 const LOCAL = "On this Mac (local model)";
 const MISSING =
   "The local speech model is missing. Speech recognition on this Mac is used until it is downloaded again.";
@@ -66,8 +65,8 @@ const STATES = {
     reject: ["OpenAI", "radio"],
   },
   "on-this-mac": {
-    expect: ["On this Mac", OPENAI_LABEL, "does not cover it", "radio"],
-    reject: ["OpenAI API key for speech", PRICE],
+    expect: ["On this Mac", OPENAI_LABEL, "does not cover it", PRICE, "radio"],
+    reject: ["OpenAI API key for speech"],
     checked: "On this Mac",
   },
   "on-this-mac-saved-key": {
@@ -77,7 +76,7 @@ const STATES = {
       "Remove",
       "Not used now: speech runs on this Mac.",
     ],
-    reject: [PRICE, FALLBACK],
+    reject: [FALLBACK],
     checked: "On this Mac",
   },
   "openai-no-key": {
