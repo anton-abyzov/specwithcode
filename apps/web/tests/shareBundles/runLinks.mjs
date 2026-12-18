@@ -844,7 +844,7 @@ async function gallery(s, m, count, mode) {
   } finally {
     await page.close();
     s.pace = null;
-    await check(() => stats.active === 0);
+    await check(() => stats.active === 0 && !s.gate.occupied && !s.gate.waiting);
     s.stats = null;
   }
   const rows = s.seen.slice(first).filter((e) => e.resource.endsWith(".png"));
@@ -864,6 +864,12 @@ async function gallery(s, m, count, mode) {
     ms: Math.round(performance.now() - begin),
     waitTimeouts: stats.rows.filter((r) => !r.admitted && r.waitMs >= 14900).length,
   };
+  if (count !== 40) NodeAssert.ok(stats.concurrent <= 3);
+  if (mode !== "cancel") {
+    NodeAssert.equal(data.edgeBytes, data.recordedAssetBytes);
+    NodeAssert.equal(data.edgeBytes, received);
+    NodeAssert.ok(data.ms >= (0.95 * received * 1000) / rate, "browser throttle inactive");
+  }
   await NodeFSP.writeFile(
     NodePath.join(report, "gallery-" + count + "-" + mode + ".json"),
     JSON.stringify({ data, requests: rows, admissions: stats.rows }, null, 2),
@@ -876,7 +882,7 @@ async function measurements(s) {
     const m = await makePage(s, n, n === 40 ? 128 * 1024 : 3 * MiB);
     await gallery(s, m, n, "browser");
     if (n === 12) for (let trial = 1; trial <= 3; trial++) await gallery(s, m, n, "paced-" + trial);
-    if (n === 40) await gallery(s, m, n, "cancel");
+    if (n === 24 || n === 40) await gallery(s, m, n, "cancel");
   }
 }
 
@@ -953,6 +959,15 @@ async function viewer(s, page, copy) {
   });
 }
 
+// Vite, both services and the TLS adapter share one process. RSS can
+// retain free pages. Sample live JS plus external memory (includes buffers)
+// after collection at range boundaries on the interrupted receive only.
+function liveBytes() {
+  globalThis.gc();
+  globalThis.gc();
+  const { heapUsed, external } = process.memoryUsage();
+  return heapUsed + external;
+}
 async function receive(s, input) {
   const { guardedClient } = await load("network/publicHttpsGet"),
     { receiveLink } = await load("shareBundles/ReceiveLink");
@@ -991,6 +1006,8 @@ async function receive(s, input) {
   );
   const client = async (...args) => {
     const bytes = await transport(...args);
+    if (s.mode === "resume" && args[1].range && s.trace.length % 3 === 1)
+      s.trace.at(-1).liveMiB = Math.round(liveBytes() / MiB);
     if (s.mode === "move" && s.trace.length === 1)
       await s.run(
         s.sharing.moveGrant({ grantId: s.moving.grant.grantId, ...target(s.replacement) }),
@@ -1019,6 +1036,7 @@ async function dialog(s, issued, mode, message = "Bundle imported") {
   await shot(page, mode + "-host");
   if (issued.passcode) await dialog.locator("input").fill(issued.passcode);
   const start = performance.now();
+  const retained = liveBytes();
   const baseline = process.memoryUsage.rss();
   let peak = baseline;
   const timer = setInterval(() => {
@@ -1045,7 +1063,16 @@ async function dialog(s, issued, mode, message = "Bundle imported") {
   await dialog.waitFor({ state: "hidden" });
   NodeAssert.ok(s.trace.every((r, i) => i === 0 || r.matched));
   if (s.imported) NodeAssert.equal(s.imported.manifest.rootHash, issued.grant.rootHash);
+  const growthMiB = Math.max(
+    0,
+    ...s.trace.map((r) => (r.liveMiB ?? 0) - Math.round(retained / MiB)),
+  );
+  if (mode === "resume") {
+    NodeAssert.ok(s.trace.filter((r) => r.liveMiB).length >= 5);
+    NodeAssert.ok(growthMiB < 64, "more than four ranges retained");
+  }
   await note(mode, {
+    ...(mode === "resume" ? { growthMiB } : {}),
     elapsed,
     baselineMiB: Math.round(baseline / MiB),
     peakMiB: Math.round(peak / MiB),
@@ -1093,6 +1120,9 @@ async function receiveTests(s) {
     (await probe(s, s.moving.url + "f/pages/2.html", { "sec-fetch-dest": "iframe" })).status,
     404,
   );
+  const moved = await s.run(s.sharing.get(s.moving.grant.grantId));
+  NodeAssert.equal(moved.rootHash, s.replacement.rootHash);
+  await dialog(s, { url: s.moving.url, grant: moved }, "reconfirmed");
   const clean = await issue(s, await s.freeze("course-large"));
   const start = performance.now();
   await dialog(s, clean, "clean");
@@ -1105,6 +1135,7 @@ async function receiveTests(s) {
     spare++;
   }
   NodeAssert.ok(performance.now() - start < 60000 && spare <= 120);
+  NodeAssert.equal(spare, 119);
   await note("Start budget", { ...counts, consumed: 120 - spare, spare });
 }
 async function locks(s) {
@@ -1227,6 +1258,7 @@ async function stops(s) {
     ),
   );
   s.offset = 0;
+  NodeAssert.equal((await probe(s, s.view.url)).status, 200);
   const active = await issue(s, s.large);
   await cut(s, active, "off", async () => {
     await page.getByRole("switch").click();
@@ -1322,5 +1354,8 @@ async function deleteRace(s) {
   );
   NodeAssert.equal(failure.code, "failed");
   const after = await tally(s, issued);
+  NodeAssert.equal(after.bytes, 2 * before.bytes);
+  // Measure the lost writes without requiring that the bug persist.
+  NodeAssert.ok(calls.some((a) => a[3] === "open") && calls.some((a) => a[3] === "file"));
   await note("Failed delete", { before, during: calls.map((a) => a[3]), after });
 }
