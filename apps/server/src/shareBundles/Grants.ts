@@ -18,7 +18,7 @@ import * as Schema from "effect/Schema";
 import { shareEvents } from "./ShareEvents.ts";
 import { generatePasscode } from "./passcode.ts";
 
-export const sharingAllowed = (_channel: ShareChannel) => true;
+const sharingAllowed = (_channel: ShareChannel) => true;
 const refuse = (message: string, code: ShareBundleError["code"] = "invalid") =>
   new ShareBundleError({ code, message });
 const isBundleError = Schema.is(ShareBundleError);

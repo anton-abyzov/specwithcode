@@ -18,6 +18,7 @@ import {
   type ProjectSyncRepositoryFacts,
   projectSyncRpcs,
 } from "./projectSync.ts";
+import { requiredScopesForServerSettingsPatch } from "./settings.ts";
 import { SHARE_BUNDLES_RPC_METHODS, shareBundlesRpcs } from "./shareBundlesRpc.ts";
 import { SLACK_RPC_METHODS, slackRpcs } from "./slack.ts";
 
@@ -226,6 +227,14 @@ describe("live document session scopes (1480)", () => {
 });
 
 describe("share bundle scopes (1930 AC-18)", () => {
+  it("requires settings write access for both Web links setting values", () => {
+    expect(requiredScopesForServerSettingsPatch({ shareWebLinks: true })).toEqual([
+      AuthSettingsWriteScope,
+    ]);
+    expect(requiredScopesForServerSettingsPatch({ shareWebLinks: false })).toEqual([
+      AuthSettingsWriteScope,
+    ]);
+  });
   const expected = {
     [SHARE_BUNDLES_RPC_METHODS.shareBundlesPreview]: AuthFilesystemReadScope,
     [SHARE_BUNDLES_RPC_METHODS.shareBundlesList]: AuthFilesystemReadScope,

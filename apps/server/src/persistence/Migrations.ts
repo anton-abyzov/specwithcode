@@ -33,8 +33,8 @@ import Migration0077 from "./Migrations/077_ScheduledTaskCopyDefinitions.ts";
 import Migration0078 from "./Migrations/078_ProjectWorkspaceRootOptional.ts";
 import Migration0079 from "./Migrations/079_ProjectMemoryStats.ts";
 import Migration0080 from "./Migrations/080_ReportBlockerVerdict.ts";
-import Migration0082 from "./Migrations/082_ShareGrantsAndEvents.ts";
 import Migration0081 from "./Migrations/081_ShellThreadArchiveIndexes.ts";
+import Migration0082 from "./Migrations/082_ShareGrantsAndEvents.ts";
 
 // Import all migrations statically
 import Migration0001 from "./Migrations/001_OrchestrationEvents.ts";

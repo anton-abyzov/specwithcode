@@ -17,7 +17,8 @@ import * as Effect from "effect/Effect";
 import * as TestClock from "effect/testing/TestClock";
 import * as SqlClient from "effect/sql/SqlClient";
 import migrate from "../persistence/Migrations/082_ShareGrantsAndEvents.ts";
-import { clientKey, dayMs, shareEvents } from "./ShareEvents.ts";
+import { ServerSecretStore } from "../auth/ServerSecretStore.ts";
+import { clientKey, dayMs, shareEvents, storedClientKey } from "./ShareEvents.ts";
 
 const secret = Buffer.alloc(32, 23);
 const address = "2001:db8::1";
@@ -33,6 +34,24 @@ it("groups IPv6 by /64 and separates grants, UTC days and secrets", () => {
   expect(clientKey(secret, "b".repeat(32), address, 0)).not.toBe(key);
   expect(clientKey(Buffer.alloc(32), grantId, address, 0)).not.toBe(key);
 });
+it.effect("derives the same key after reopening the stored secret", () =>
+  Effect.gen(function* () {
+    const first = yield* storedClientKey;
+    const second = yield* storedClientKey;
+    expect(first(grantId, address, 0)).toBe(key);
+    expect(second(grantId, address, 0)).toBe(key);
+  }).pipe(
+    Effect.provide(
+      Layer.mock(ServerSecretStore)({
+        getOrCreateRandom: (name, size) => {
+          expect(name).toBe("share-access-v1");
+          expect(size).toBe(32);
+          return Effect.succeed(secret);
+        },
+      }),
+    ),
+  ),
+);
 const memory = NodeSqliteClient.layer({ filename: ":memory:" });
 it.effect("appends first access once per client per day and updates hourly counters", () =>
   Effect.gen(function* () {
