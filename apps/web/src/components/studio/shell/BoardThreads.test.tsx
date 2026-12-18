@@ -73,8 +73,14 @@ describe("useBoardThreads", () => {
   let root: Root;
   let container: HTMLDivElement;
   let seen: ReturnType<typeof useBoardThreads>;
-  function Probe({ threads }: { threads: EnvironmentThreadShell[] }) {
-    seen = useBoardThreads({ environmentId: "host" as EnvironmentId, threads });
+  function Probe({
+    threads,
+    coordinatorIds,
+  }: {
+    threads: EnvironmentThreadShell[];
+    coordinatorIds?: ReadonlySet<string>;
+  }) {
+    seen = useBoardThreads({ environmentId: "host" as EnvironmentId, threads, coordinatorIds });
     return <>{seen.loaders}</>;
   }
   beforeEach(() => {
@@ -191,5 +197,63 @@ describe("useBoardThreads", () => {
     expect(Array.from({ length: 40 }, (_, index) => read.has(`t${index}`))).not.toContain(false);
     expect(seen.cut).toBe(false);
     expect(seen.answered).toBe(true);
+  });
+
+  it("keeps a custom coordinator worker in Needs you while suppressing a nested subagent question", async () => {
+    runtime.links = new Map([
+      ["host:coord-worker", "0003-notify"],
+      ["host:nested-sub", "0003-notify"],
+    ]);
+    const customCoordinator = thread("custom-coord", "host", {
+      runtime: { status: "running" },
+    });
+    const coordinatorWorker = thread("coord-worker", "host", {
+      runtime: { status: "running" },
+      hasPendingUserInput: true,
+      lineage: {
+        rootThreadId: "custom-coord",
+        parentThreadId: "custom-coord",
+        relationshipToParent: "subagent",
+      },
+      source: {
+        creationSource: "mcp",
+        pendingRuntimeRequest: {
+          id: "ask-user:worker:1",
+          kind: "user_input",
+          createdAt: "2026-11-14T09:00:00Z",
+        },
+      },
+    });
+    const nestedSubagent = thread("nested-sub", "host", {
+      hasPendingUserInput: true,
+      lineage: {
+        rootThreadId: "custom-coord",
+        parentThreadId: "coord-worker",
+        relationshipToParent: "subagent",
+      },
+      source: {
+        creationSource: "mcp",
+        pendingRuntimeRequest: {
+          id: "ask-user:nested:1",
+          kind: "user_input",
+          createdAt: "2026-11-14T09:00:00Z",
+        },
+      },
+    });
+    await act(async () =>
+      root.render(
+        <Probe
+          threads={[customCoordinator, coordinatorWorker, nestedSubagent]}
+          coordinatorIds={new Set(["custom-coord"])}
+        />,
+      ),
+    );
+    const lines = seen.byIncrement.get("0003-notify")!;
+    const workerLine = lines.find((line) => line.thread.id === "coord-worker");
+    const nestedLine = lines.find((line) => line.thread.id === "nested-sub");
+    expect(workerLine?.needsYou).toBe(true);
+    expect(workerLine?.wait?.reason).toBe("input");
+    expect(nestedLine?.needsYou).toBe(false);
+    expect(nestedLine?.wait).toBeNull();
   });
 });

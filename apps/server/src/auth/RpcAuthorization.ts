@@ -122,6 +122,8 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.projectsThreadIncrementProgressRead]: AuthFilesystemReadScope,
   // The same permission as reading the threads themselves (1781 AC-04).
   [WS_METHODS.projectsThreadSkillUsesRead]: AuthOrchestrationReadScope,
+  // Skill evals (1928): cases come from the skill folder or app data.
+  [WS_METHODS.projectsSkillEvalsRead]: AuthFilesystemReadScope,
   [WS_METHODS.projectsIncrementsList]: AuthFilesystemReadScope,
   [WS_METHODS.projectsBoard]: AuthFilesystemReadScope,
   [WS_METHODS.projectsBoardIncrement]: AuthFilesystemReadScope,
@@ -232,6 +234,11 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.personalDataStatus]: AuthSettingsWriteScope,
   [WS_METHODS.personalDataSetAccess]: AuthSettingsWriteScope,
   [WS_METHODS.personalLinkPreview]: AuthSettingsWriteScope,
+  // Writing style (1903): guides and examples derived from the owner's mail and Slack.
+  [WS_METHODS.writingStyleStatus]: AuthSettingsWriteScope,
+  [WS_METHODS.writingStyleLearn]: AuthSettingsWriteScope,
+  [WS_METHODS.writingStyleUpdate]: AuthSettingsWriteScope,
+  [WS_METHODS.writingStyleDelete]: AuthSettingsWriteScope,
   [WS_METHODS.personalLinkLeave]: AuthSettingsWriteScope,
   [WS_METHODS.personalLinkSetRoutineOwner]: AuthSettingsWriteScope,
   [WS_METHODS.serverCleanOldAppVersions]: AuthSettingsWriteScope,
@@ -272,6 +279,7 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.pullRequestsLabelCandidates]: AuthOrchestrationReadScope,
   [WS_METHODS.sourceControlLookupRepository]: AuthOrchestrationReadScope,
   [WS_METHODS.subscribeProjectClones]: AuthOrchestrationReadScope,
+  [WS_METHODS.subscribeSkillEvalRuns]: AuthOrchestrationReadScope,
   [WS_METHODS.projectsListEntries]: AuthFilesystemReadScope,
   [WS_METHODS.projectsReadFile]: AuthFilesystemReadScope,
   [WS_METHODS.projectsSearchContents]: AuthFilesystemReadScope,
@@ -301,6 +309,7 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.subscribeWorktreeSetup]: AuthOrchestrationReadScope,
   [WS_METHODS.worktreeSetupCancel]: AuthOrchestrationOperateScope,
   [WS_METHODS.subscribeResourceTelemetry]: AuthDiagnosticsReadScope,
+  [WS_METHODS.serverSubscribeMachineResources]: AuthDiagnosticsReadScope,
   [WS_METHODS.vcsRefreshStatus]: AuthOrchestrationReadScope,
   [WS_METHODS.gitResolvePullRequest]: AuthOrchestrationReadScope,
   [WS_METHODS.vcsListRefs]: AuthOrchestrationReadScope,
@@ -458,6 +467,11 @@ export const PERSONAL_DATA_RPC_METHODS: ReadonlyArray<string> = [
   WS_METHODS.slackSetProjectAccess,
   WS_METHODS.slackDisconnect,
   WS_METHODS.slackRemove,
+  // The writing style learned from the owner's mail and Slack (1903).
+  WS_METHODS.writingStyleStatus,
+  WS_METHODS.writingStyleLearn,
+  WS_METHODS.writingStyleUpdate,
+  WS_METHODS.writingStyleDelete,
 ];
 
 /**
@@ -506,6 +520,21 @@ const ARTIFACT_SNAPSHOT_PERSON_RPC_METHODS: ReadonlyArray<string> = [
   WS_METHODS.artifactSnapshotsCopyToProject,
 ];
 
+/**
+ * The share bundle calls only a person makes (1930 AC-18): a preview reads the picked
+ * files, a freeze keeps a copy of them, a delete removes one. The list and one
+ * bundle's record stay open to any reader of this machine. Open is conditional:
+ * BundleRpc checks the stored origin before allowing a received page to run scripts.
+ */
+const SHARE_BUNDLE_PERSON_RPC_METHODS: ReadonlyArray<string> = [
+  WS_METHODS.shareBundlesPreview,
+  WS_METHODS.shareBundlesFreeze,
+  WS_METHODS.shareBundlesExportZip,
+  WS_METHODS.shareBundlesImportZip,
+  WS_METHODS.shareBundlesAddToProject,
+  WS_METHODS.shareBundlesDelete,
+];
+
 const OWNER_ONLY_RPC_METHODS: ReadonlySet<string> = new Set([
   WS_METHODS.clearCopilotSignInFailure,
   WS_METHODS.awayDecideAccess,
@@ -530,9 +559,14 @@ const OWNER_ONLY_RPC_METHODS: ReadonlySet<string> = new Set([
   // Approving a mod lets its code run in every window of this machine: a person's
   // call, never another machine's key that learned the mod's name and hash.
   WS_METHODS.modsApprove,
+  // Stops or pauses a thread's work from the machine leaderboard (1904): a person's
+  // call, never another machine's key that reached this socket.
+  WS_METHODS.serverRunMachineResourceAction,
   // A snapshot is made, removed or written into a project only by a person here (1747 AC-03);
   // the handlers also check that this connection is a person.
   ...ARTIFACT_SNAPSHOT_PERSON_RPC_METHODS,
+  // The handlers check again that this connection is a person.
+  ...SHARE_BUNDLE_PERSON_RPC_METHODS,
   ...SIGN_IN_VIEW_RPC_METHODS,
   ...PERSONAL_DATA_RPC_METHODS,
   ...TEAM_USAGE_OWNER_RPC_METHODS,
@@ -546,6 +580,12 @@ const ownerOnlyRpcMessage = (method: string) => {
     method === WS_METHODS.personalLinkSendContinuation
   ) {
     return "Open both machines through Persi on an approved device. A machine pairing alone cannot copy a personal chat.";
+  }
+  if (SHARE_BUNDLE_PERSON_RPC_METHODS.includes(method)) {
+    return "Only a person using this machine can preview, make or delete a share bundle.";
+  }
+  if (method === WS_METHODS.serverRunMachineResourceAction) {
+    return "Only a person using this machine can close, pause or stop its work from the leaderboard.";
   }
   return method === WS_METHODS.clearCopilotSignInFailure
     ? "Only this machine's owner can retry Copilot sign-in."

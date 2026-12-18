@@ -1,3 +1,4 @@
+import { shareBundlesRu } from "./shareBundles/ru";
 import type { PhraseCatalog } from "../phrases";
 import { sharedModelSetupRu } from "./sharedModelSetup/ru";
 import { projectModelsRu } from "./projectModels/ru";
@@ -18,6 +19,7 @@ import { skillInstallScopeRu } from "./skillInstallScope/ru";
 import { accountConnectorsRu } from "./accountConnectors/ru";
 import { mcpSignInRu } from "./mcpSignIn/ru";
 import { slackRu } from "./slack/ru";
+import { writingStyleRu } from "./writingStyle/ru";
 import { deviceStepsRu } from "./deviceSteps/ru";
 import { previewUnreachableRu } from "./previewUnreachable/ru";
 import { guidedAddRu } from "./guidedAdd/ru";
@@ -31,6 +33,7 @@ import { storageReclaimRu } from "./storageReclaim/ru";
 
 /** Russian Settings titles and labels. "тред" for thread, as in the message catalog. */
 export const ru: PhraseCatalog = {
+  ...shareBundlesRu,
   ...sharedModelSetupRu,
   ...projectModelsRu,
   ...settingsAreasRu,
@@ -39,6 +42,7 @@ export const ru: PhraseCatalog = {
   ...accountConnectorsRu,
   ...mcpSignInRu,
   ...slackRu,
+  ...writingStyleRu,
   ...deviceStepsRu,
   ...previewUnreachableRu,
   ...guidedAddRu,
@@ -2503,9 +2507,27 @@ export const ru: PhraseCatalog = {
   Prompt: "Промпт",
   "What should the agent do each time this runs?": "Что агент должен делать при каждом запуске?",
   "Use a specific model": "Использовать конкретную модель",
-  "Every run uses this model.": "Каждый запуск использует эту модель.",
-  "The routine's thread starts on this model, then each run uses what its next turn would, switching to a provider with room when one runs out.":
-    "Тред рутины начинается на этой модели, затем каждый запуск использует то, что использовал бы следующий ход, переключаясь на провайдера со свободным лимитом, когда текущий исчерпан.",
+  "Runs wait if this model is already at its limit.":
+    "Если лимит этой модели исчерпан, рутина ждёт.",
+  "Persi checks availability before each run, including in an existing thread.":
+    "Persi проверяет доступность перед каждым запуском, даже в существующем треде.",
+  "Routine track": "Трек рутины",
+  "Project default": "По умолчанию для проекта",
+  Lightweight: "Лёгкий",
+  "This reminder follows the conversation’s next model.":
+    "Это напоминание использует модель для следующего сообщения в чате.",
+  "This project uses One model. Choose a track to override it for this routine.":
+    "В проекте выбрана одна модель. Для этой рутины можно выбрать отдельный трек.",
+  "This project uses Daily. The routine follows changes to the project default.":
+    "Проект использует трек «Повседневные». Рутина учитывает изменения настроек проекта по умолчанию.",
+  "Projects on Tracks use Daily. Projects on One model keep their selection.":
+    "В проектах с треками используется трек «Повседневные». В проектах с одной моделью сохраняется выбранная модель.",
+  "Checks the Daily track for an available model on every run.":
+    "При каждом запуске ищет доступную модель в треке «Повседневные».",
+  "Tries Haiku, then Sonnet on a subscription. If switching is allowed, Daily is next.":
+    "Сначала пробует Haiku, затем Sonnet по подписке. Если переключение разрешено, дальше идёт трек «Повседневные».",
+  "Checks the Complex track for an available model on every run.":
+    "При каждом запуске ищет доступную модель в треке «Сложные».",
   "This routine uses a legacy interval below one minute. Saving updates it to at least one minute.":
     "Эта рутина использует устаревший интервал меньше минуты. При сохранении он станет не меньше минуты.",
   Schedule: "Расписание",
@@ -4137,6 +4159,12 @@ export const ru: PhraseCatalog = {
     "Не удалось подтвердить изменение на {machine}. Переключатель показывает то, что сообщает {machine}.",
   "{machine} runs a Persi version without this setting. Update {machine} first.":
     "На {machine} версия Persi без этой настройки. Сначала обновите {machine}.",
+  "Include pre-releases": "Включать предварительные выпуски",
+  "Install new Persi builds as soon as they are published, before they become the Latest release. Pre-releases arrive earlier and may be unstable or incomplete on some platforms. Turning this off never installs an older build.":
+    "Устанавливает новые сборки Persi сразу после публикации, ещё до того как они станут выпуском Latest. Предварительные выпуски приходят раньше и на некоторых платформах могут быть нестабильными или неполными. Выключение никогда не устанавливает более старую сборку.",
+  "This machine runs {version}, a pre-release. It stays on it until a newer release is out.":
+    "Эта машина работает на {version}, предварительном выпуске. Она останется на нём, пока не выйдет более новый выпуск.",
+  "Update {version} is a pre-release.": "Обновление {version} является предварительным выпуском.",
   "{name} can only run a project it has a copy of. Open a project on this machine first, then add it to {name} here.":
     "{name} может запускать только проект, копия которого на ней есть. Сначала откройте проект на этой машине, затем добавьте его на {name} здесь.",
   "{name} can only run a project it has a copy of. Add one, then choose {name} under Run on in a chat, or list it under Machines for workers in the project's settings.":
@@ -5131,8 +5159,11 @@ export const ru: PhraseCatalog = {
     "Тред может попросить более сильную модель проверить свой подход и продолжить работу. Каждая консультация расходует лимит модели-советника.",
   advisor: "советник",
   "Advisor model": "Модель-советник",
-  "Claude's own advisor can be the thread's own model. A brief always goes to another model, the next one in the order.":
-    "Собственный советник Claude может быть той же моделью, что и тред. Сводка всегда уходит другой модели, следующей в порядке.",
+  "Briefs normally go to a different model. Claude’s built-in advisor can use the thread’s model.":
+    "Обычно сводку получает другая модель. Встроенный советник Claude может использовать модель треда.",
+  "Fallback for long quota waits": "Замена модели при долгом ожидании квоты",
+  "If the advisor’s quota resets in more than 30 minutes, send the brief to another model family on this thread’s track. If none is available, try the thread’s model.":
+    "Если квота советника обновится больше чем через 30 минут, отправить сводку модели из другого семейства на том же треке. Если такой модели нет, попробовать модель треда.",
   "advisor model": "модель-советник",
   "Use the default advisor order": "Использовать порядок советников по умолчанию",
   "The Complex track": "Трек Complex",
@@ -6076,10 +6107,10 @@ export const ru: PhraseCatalog = {
     "Перед выпуском откройте завершённую карточку и прочитайте результаты тестов и замечания ревью.",
   Artifacts: "Артефакты",
   "Create an artifact": "Создайте артефакт",
-  "Artifacts are project outputs such as reports, spreadsheets, documents, and whiteboards. Ask an agent to make one, or use New on the Artifacts shelf.":
+  "Artifacts are project outputs such as reports, spreadsheets, documents, and whiteboards. Ask an agent to make one, or use New in the project's Artifacts tab.":
     "Артефакты хранят результаты проекта: отчёты, таблицы, документы и доски. Попросите агента сделать артефакт или выберите «Создать» в разделе «Артефакты».",
   "Open it from Artifacts": "Откройте в разделе «Артефакты»",
-  "Open the project's Artifacts shelf and select the file. You can also open an artifact from the card an agent shares in a thread.":
+  "Open the project's Artifacts tab and select the file. You can also open an artifact from the card an agent shares in a thread.":
     "Выберите файл в разделе «Артефакты» проекта или откройте карточку, которой агент поделился в треде.",
   "Edit where supported": "Отредактируйте в редакторе",
   "Edit sheets, documents, and whiteboards in their own editors. Use Save when the editor shows it. For a preview-only file, edit the source or ask the agent to revise it.":

@@ -86,13 +86,18 @@ that message in, the app archives the advisor's child thread; nobody has to ackn
 
 **Advisor model** names the model to try first, then the project's Complex track follows. Left at
 its default, the order is the Complex track alone, which starts with Claude Fable 5.2 when an
-account can run it now. The order never reads the Review track, though a model on both tracks can
+account can run it now. When the Complex track has no models by choice, only a saved **Advisor
+model** advises. The order never reads the Review track, though a model on both tracks can
 still both advise and review. The brief takes the first entry that can run now; Claude's own
 advisor takes the first entry without checking its usage first.
 
 Through Claude's own advisor, a thread on that first model is advised by the same model: a Fable
-5.2 thread gets Fable 5.2, with the whole conversation in view. A brief never goes to the thread's
-own model; the next entry in the order answers it. The composer's **Advisor** row names the
+5.2 thread gets Fable 5.2, with the whole conversation in view. A brief normally skips the thread's model.
+Persi can still use a healthy second account for the chosen advisor. Otherwise, with
+**Fallback for long quota waits** on, a confirmed quota reset more than 30 minutes away
+sends the brief immediately to another eligible family on the thread's Daily or Complex track.
+If the track is unclear or no such family is available, Persi tries the working model in a
+separate session. If neither can run, the normal advisor order continues. Exclusions and billing checks still apply. The composer's **Advisor** row names the
 advisor, says when it is the thread's own model, and names the model a brief would go to past the
 context limit. Each consult is titled with the model that answered.
 
@@ -109,6 +114,7 @@ the machine. A row's reset removes just its own field from the project's overrid
 | Row                                | Default           | Range               |
 | ---------------------------------- | ----------------- | ------------------- |
 | Let threads ask a stronger model   | Off               |                     |
+| Fallback for long quota waits      | On                |                     |
 | Advisor model                      | The Complex track |                     |
 | Claude's own advisor               | On                |                     |
 | Context limit for Claude's advisor | 200,000 tokens    | 50,000 to 1,000,000 |

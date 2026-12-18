@@ -62,6 +62,11 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   // Installs on other machines, like a fleet update.
   [WS_METHODS.projectsSkillsFleetPush]: AuthEnvironmentMaintainScope,
   [WS_METHODS.projectsSkillAuthoring]: AuthFilesystemWriteScope,
+  // Skill evals (1928). Save and draft widen below; a run spends model calls.
+  [WS_METHODS.projectsSkillEvalsSaveCases]: AuthFilesystemWriteScope,
+  [WS_METHODS.projectsSkillEvalsDraftCases]: AuthOrchestrationOperateScope,
+  [WS_METHODS.projectsSkillEvalsStart]: AuthOrchestrationOperateScope,
+  [WS_METHODS.projectsSkillEvalsCancel]: AuthOrchestrationOperateScope,
   [WS_METHODS.projectsSkillsStudioLink]: AuthOrchestrationOperateScope,
   // Skill repos, search and updates on this machine. Each widens per operation below.
   [WS_METHODS.projectsSkillRepos]: AuthOrchestrationReadScope,
@@ -73,6 +78,8 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.managedUpdatesEnroll]: AuthAccessWriteScope,
   [WS_METHODS.managedUpdatesRevoke]: AuthAccessWriteScope,
   [WS_METHODS.managedUpdatesCheck]: AuthEnvironmentMaintainScope,
+  // Closes, pauses or stops work Persi started on that machine (1904); owner-only on the server.
+  [WS_METHODS.serverRunMachineResourceAction]: AuthEnvironmentMaintainScope,
   [WS_METHODS.machineHandoffPrepare]: AuthOrchestrationOperateScope,
   [WS_METHODS.machineHandoffReceive]: AuthSourceControlWriteScope,
   // Provisioning reads the machine like Check readiness and installs like a server update.
@@ -341,6 +348,17 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.artifactSnapshotsDelete]: AuthFilesystemWriteScope,
   [WS_METHODS.artifactSnapshotsCopyToProject]: AuthFilesystemWriteScope,
 
+  // Share bundles (1930 AC-18): a preview reads the picked files; a freeze keeps a copy of them.
+  [WS_METHODS.shareBundlesPreview]: AuthFilesystemReadScope,
+  [WS_METHODS.shareBundlesList]: AuthFilesystemReadScope,
+  [WS_METHODS.shareBundlesGet]: AuthFilesystemReadScope,
+  [WS_METHODS.shareBundlesOpen]: AuthFilesystemReadScope,
+  [WS_METHODS.shareBundlesFreeze]: AuthFilesystemWriteScope,
+  [WS_METHODS.shareBundlesExportZip]: AuthFilesystemWriteScope,
+  [WS_METHODS.shareBundlesImportZip]: AuthFilesystemWriteScope,
+  [WS_METHODS.shareBundlesAddToProject]: AuthFilesystemWriteScope,
+  [WS_METHODS.shareBundlesDelete]: AuthFilesystemWriteScope,
+
   // Approving a mod lets its code run in every client of this host.
   [WS_METHODS.modsApprove]: AuthSettingsWriteScope,
   [WS_METHODS.modsDisable]: AuthSettingsWriteScope,
@@ -367,6 +385,18 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [SLACK_RPC_METHODS.slackSetProjectAccess]: AuthSettingsWriteScope,
   [SLACK_RPC_METHODS.slackDisconnect]: AuthSettingsWriteScope,
   [SLACK_RPC_METHODS.slackRemove]: AuthSettingsWriteScope,
+  // Writing style (1903): the profile is derived from the owner's mail and Slack.
+  [WS_METHODS.writingStyleStatus]: AuthSettingsWriteScope,
+  [WS_METHODS.writingStyleLearn]: AuthSettingsWriteScope,
+  [WS_METHODS.writingStyleUpdate]: AuthSettingsWriteScope,
+  [WS_METHODS.writingStyleDelete]: AuthSettingsWriteScope,
+  // Persi Jarvis's local speech model (1923): status reads the machine (a folder path) like
+  // Check readiness; download, cancel, verify and remove change it like a machine tool install.
+  [WS_METHODS.speechModelStatus]: AuthFilesystemReadScope,
+  [WS_METHODS.speechModelDownload]: AuthEnvironmentMaintainScope,
+  [WS_METHODS.speechModelCancel]: AuthEnvironmentMaintainScope,
+  [WS_METHODS.speechModelVerify]: AuthEnvironmentMaintainScope,
+  [WS_METHODS.speechModelRemove]: AuthEnvironmentMaintainScope,
   // "Use my Persi on this machine" (1448 D-12): the switch, what it shows and its undo.
   [WS_METHODS.personalLinkSetShared]: AuthSettingsWriteScope,
   [WS_METHODS.personalLinkShareStatus]: AuthSettingsWriteScope,
@@ -550,6 +580,17 @@ export function clientRpcRequiredScopes(
       return [AuthFilesystemWriteScope, AuthTerminalOperateScope];
     return [AuthFilesystemWriteScope];
   }
+  // A preview reads the skill folder; a confirmed save writes it.
+  if (method === WS_METHODS.projectsSkillEvalsSaveCases)
+    return (input as { confirm?: unknown } | null | undefined)?.confirm === true
+      ? [AuthFilesystemReadScope, AuthFilesystemWriteScope]
+      : [AuthFilesystemReadScope];
+  // Drafting and running read the skill and spend model calls.
+  if (
+    method === WS_METHODS.projectsSkillEvalsDraftCases ||
+    method === WS_METHODS.projectsSkillEvalsStart
+  )
+    return [AuthFilesystemReadScope, AuthOrchestrationOperateScope];
   if (method === WS_METHODS.projectsSkillCopies) {
     const operation = (input as { operation?: unknown } | undefined)?.operation;
     return operation === "read" || operation === "preview"

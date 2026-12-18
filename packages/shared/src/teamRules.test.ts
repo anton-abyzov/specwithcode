@@ -900,7 +900,9 @@ describe("teamRulesNormalizeRemote userinfo", () => {
     ]) {
       teamRulesNormalizeRemote(remote);
     }
-    expect(performance.now() - started).toBeLessThan(1_000);
+    // Catastrophic-only: the whole file takes under 80 ms on a slow runner; backtracking
+    // on these 200 KB remotes takes many seconds.
+    expect(performance.now() - started).toBeLessThan(2_000);
   });
 
   it("drops a password holding a raw @", () => {

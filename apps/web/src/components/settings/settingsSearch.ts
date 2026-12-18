@@ -38,6 +38,7 @@ export type SettingsPath =
   | "/settings/mods"
   | "/settings/messaging"
   | "/settings/google"
+  | "/settings/writing-style"
   | "/settings/connections"
   | "/settings/machines"
   | "/settings/chrome"
@@ -116,6 +117,7 @@ export interface SettingsSearchAvailability {
 export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
   "/settings/percy": "Persi",
   "/settings/google": "Google account",
+  "/settings/writing-style": "Writing style",
   "/settings/messaging": "Messaging",
   "/settings/machines": "Machines",
   "/settings/updates": "Updates",
@@ -165,7 +167,15 @@ export const SETTINGS_NAV_GROUPS: ReadonlyArray<{
   /** A small heading shown once above the first area that carries it. */
   readonly heading?: "AI";
 }> = [
-  { label: "Persi", paths: ["/settings/percy", "/settings/google", "/settings/messaging"] },
+  {
+    label: "Persi",
+    paths: [
+      "/settings/percy",
+      "/settings/google",
+      "/settings/writing-style",
+      "/settings/messaging",
+    ],
+  },
   {
     label: "Machines",
     paths: [
@@ -251,6 +261,7 @@ const SETTINGS_CATEGORY_SCOPES: Readonly<Record<SettingsPath, SettingsSearchScop
   "/settings/mods": null,
   "/settings/messaging": null,
   "/settings/google": null,
+  "/settings/writing-style": null,
   "/settings/privacy": null,
   "/settings/connections": "connections",
   "/settings/machines": null,

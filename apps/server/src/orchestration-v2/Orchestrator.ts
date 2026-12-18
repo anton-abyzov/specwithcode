@@ -82,7 +82,7 @@ import {
 } from "@specweave-studio/shared/threadPullRequests";
 import {
   ORCHESTRATION_V2_WORKSPACE_PREPARATION_FAILURE_CODE,
-  readBlockedPreviewQuestion,
+  readBlockedPageQuestion,
   manualCreditBindingMatches,
   manualCreditDispatchAllowed,
   type ChatAttachment,
@@ -195,7 +195,10 @@ import { CheckpointServiceV2 } from "./CheckpointService.ts";
 import { CommandPolicyV2, resolveMessageDispatchIntent } from "./CommandPolicy.ts";
 import { CommandReceiptStoreV2 } from "./CommandReceiptStore.ts";
 import { ContextHandoffServiceV2 } from "./ContextHandoffService.ts";
-import { CONTEXT_COMPACT_MESSAGE_PREFIX } from "./contextRecoveryIds.ts";
+import {
+  CONTEXT_COMPACT_MESSAGE_PREFIX,
+  CONTEXT_RETRY_MESSAGE_PREFIX,
+} from "./contextRecoveryIds.ts";
 import { notificationTurnItem } from "./Notification.ts";
 import {
   continuationFailedBeforePrompt,
@@ -589,6 +592,24 @@ function isAutomaticDelivery(command: {
   );
 }
 
+// Drain, Resume and Resolve must agree on a queue held implicitly by a
+// provider refusal. The pending turn may belong to a different account.
+function queueBlockedByLimit(
+  projection: Pick<
+    OrchestrationV2ThreadProjection,
+    "thread" | "runs" | "turnItems" | "providerSessions"
+  >,
+) {
+  const sessionError =
+    projection.providerSessions
+      .filter((session) => session.providerInstanceId === projection.thread.providerInstanceId)
+      .toSorted(
+        (left, right) =>
+          DateTime.toEpochMillis(right.updatedAt) - DateTime.toEpochMillis(left.updatedAt),
+      )[0]?.lastError ?? null;
+  return usageLimitBlockedRun(projection.runs, projection.turnItems, sessionError) !== null;
+}
+
 /**
  * Whether the thread's last run stopped on a usage limit that has not reset
  * yet, or reported no reset. Past a reported reset a new turn may run.
@@ -688,6 +709,34 @@ function isFallbackContinuation(
     !isNativeMaintenanceCommand(command) &&
     (isServerContinuation(command) ||
       SAME_PROVIDER_CONTINUATION_PREFIXES.some((prefix) => command.commandId.startsWith(prefix)))
+  );
+}
+
+const RESOLUTION_HOLD_REASON =
+  "Resolve kept this queue on hold. Continue the thread or resume its queue before running more work.";
+
+function hasResolutionHold(runs: ReadonlyArray<OrchestrationV2Run>): boolean {
+  return runs.some((run) => run.status === "queued" && run.queueHeldForResolution === true);
+}
+
+// The server also carries real replies from a person. Only recovery and
+// scheduled work are refused. A notification can arrive without releasing the hold.
+function resolutionBlocksDelivery(
+  command: Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>,
+): boolean {
+  return (
+    command.scheduledTaskId !== undefined ||
+    command.usageLimitContinuationOfRunId !== undefined ||
+    command.limitBlockedReportRunId !== undefined ||
+    isRestartDelivery(command) ||
+    isServerContinuation(command) ||
+    isFallbackContinuation(command) ||
+    (command.creationSource === "server" &&
+      (command.manualContinuationOfRunId !== undefined ||
+        command.messageId.startsWith(CONTEXT_COMPACT_MESSAGE_PREFIX) ||
+        command.messageId.startsWith(CONTEXT_RETRY_MESSAGE_PREFIX) ||
+        command.commandId.startsWith("server:idle-compact:") ||
+        command.commandId.startsWith("command:lost-work-wake:")))
   );
 }
 
@@ -2075,14 +2124,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
 
       // The limit already stopped this thread. Starting the queue would send
       // every waiting message and drop it from the queue as each one fails.
-      const sessionError =
-        projection.providerSessions
-          .filter((session) => session.providerInstanceId === projection.thread.providerInstanceId)
-          .toSorted(
-            (left, right) =>
-              DateTime.toEpochMillis(right.updatedAt) - DateTime.toEpochMillis(left.updatedAt),
-          )[0]?.lastError ?? null;
-      if (usageLimitBlockedRun(projection.runs, projection.turnItems, sessionError) !== null) {
+      if (queueBlockedByLimit(projection)) {
         return;
       }
       const nextRun = nextQueuedRun(projection);
@@ -2852,7 +2894,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     completedRunId: RunId,
   ) {
     const held = yield* projectionStore.getHeldQueuedRuns(threadId);
-    if (held.length === 0) return;
+    // Maintenance and notification turns can finish without anyone continuing
+    // the parked work. Only a deliberate send or queue resume releases it.
+    if (held.length === 0 || hasResolutionHold(held)) return;
     const projection = yield* projectionStore.getThreadRecords(
       threadId,
       ["runs", "messages", "turnItems"],
@@ -3740,16 +3784,43 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const automaticQueuedRuns = projection.runs.filter(
         (run) => run.status === "queued" && automaticMessageIds.has(run.userMessageId),
       );
+      // A usage limit keeps scheduled messages queued without a queueHeld
+      // bit. Match the queue drain's decision under this same thread lock.
+      // Only an explicit app Resolve may retain held work. Delivery receipts
+      // and automatic settlement must still account for every pending run.
+      const queued = projection.runs.filter(
+        (run) => run.status === "queued" && !automaticMessageIds.has(run.userMessageId),
+      );
+      let retainQueue = false;
+      if (command.directResolve && queued.length > 0) {
+        retainQueue = queued.every((run) => run.queueHeld === true);
+        if (!retainQueue) {
+          const { turnItems, providerSessions } = yield* loadProjectionForCommand(
+            command,
+            ["turnItems", "providerSessions"],
+            { turnItemTypes: ["error"] },
+          );
+          retainQueue = queueBlockedByLimit({
+            thread,
+            runs: projection.runs,
+            turnItems,
+            providerSessions,
+          });
+        }
+      }
       const activeRuns = projection.runs.filter(
         (run) =>
-          ["preparing", "queued", "starting", "running", "waiting"].includes(run.status) &&
-          !automaticQueuedRuns.includes(run),
+          ["preparing", "starting", "running", "waiting"].includes(run.status) ||
+          (!retainQueue && run.status === "queued" && !automaticMessageIds.has(run.userMessageId)),
       );
       const pendingRequests = projection.runtimeRequests.filter(
         (request) => request.status === "pending",
       );
       const blockingRequestExists = pendingRequests.some(
-        (request) => request.kind !== "user_input" || request.responseCapability.type !== "message",
+        (request) =>
+          retainQueue ||
+          request.kind !== "user_input" ||
+          request.responseCapability.type !== "message",
       );
       if (activeRuns.length > 0 || blockingRequestExists) {
         const blockers = [
@@ -3764,6 +3835,24 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           commandType: command.type,
           cause: `This thread can't be resolved yet: ${blockers.join(" and ")}. Stop it first, then resolve.`,
         });
+      }
+
+      if (retainQueue) {
+        const now = yield* DateTime.now;
+        for (const run of queued) {
+          if (run.queueHeldForResolution && run.queueHeld && !run.queueHeldForRestart) continue;
+          yield* emit(
+            events,
+            command,
+          )({
+            type: "run.updated",
+            threadId: command.threadId,
+            runId: run.id,
+            providerInstanceId: run.providerInstanceId,
+            occurredAt: now,
+            payload: { ...holdForPerson(run), queueHeldForResolution: true },
+          });
+        }
       }
 
       // Message-capable async questions do not keep provider callbacks alive.
@@ -6098,6 +6187,15 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           commandId: command.commandId,
           commandType: command.type,
           cause: handoffRefusal,
+        });
+      }
+      // A tick or recovery selected before Resolve may arrive after it.
+      // Reject it before it can clear settlement or re-enqueue the work.
+      if (resolutionBlocksDelivery(command) && hasResolutionHold(projection.runs)) {
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: RESOLUTION_HOLD_REASON,
         });
       }
       if (continuesUnofferedStartOnlyRun(command, projection))
@@ -9424,7 +9522,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const blockedPreview =
         runtimeRequest.responseCapability.type === "message" &&
         context.item?.type === "user_input_request"
-          ? readBlockedPreviewQuestion(command.requestId, context.item.questions)
+          ? readBlockedPageQuestion(command.requestId, context.item.questions)
           : null;
       const approvalTurnItem: typeof context.item =
         blockedPreview && context.item?.type === "user_input_request"
@@ -13767,16 +13865,20 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             cause: `Thread ${command.threadId} is not active.`,
           });
         }
-        const sessionError =
-          projection.providerSessions
-            .filter(
-              (session) => session.providerInstanceId === projection.thread.providerInstanceId,
-            )
-            .toSorted(
-              (left, right) =>
-                DateTime.toEpochMillis(right.updatedAt) - DateTime.toEpochMillis(left.updatedAt),
-            )[0]?.lastError ?? null;
-        if (usageLimitBlockedRun(projection.runs, projection.turnItems, sessionError) !== null) {
+        // Releasing an update or away hold cannot release a later Resolve hold.
+        // Check again here under the same thread lock as settlement.
+        if (
+          hasResolutionHold(projection.runs) &&
+          (command.commandId.startsWith("command:restart-queue-resume:") ||
+            command.commandId.startsWith("command:away-hold-released:"))
+        ) {
+          return yield* new OrchestratorDispatchError({
+            commandId: command.commandId,
+            commandType: command.type,
+            cause: RESOLUTION_HOLD_REASON,
+          });
+        }
+        if (queueBlockedByLimit(projection)) {
           return yield* new OrchestratorDispatchError({
             commandId: command.commandId,
             commandType: command.type,

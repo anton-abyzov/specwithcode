@@ -51,15 +51,42 @@ export const usePrimaryEnvironment = () => ({
   entry: { target: { _tag: "PrimaryConnectionTarget" } },
 });
 export const isThisMachineTarget = () => true;
+// The local speech model's host reads. The fixture passes a stand-in model through the seam, so
+// none of these is reached; they only keep the live connection out of the bundle.
+export const usePrimaryEnvironmentId = () => "fixture-environment";
+export const useServerConfigs = () => new Map();
+export const useEnvironmentQuery = () => ({ data: null, refresh: () => {} });
+export const serverEnvironment = {
+  speechModelStatus: () => null,
+  downloadSpeechModel: null,
+  cancelSpeechModel: null,
+  verifySpeechModel: null,
+  removeSpeechModel: null,
+};
+export const useEnvironmentScope = () => false;
+export const useAtomCommand = () => async () => ({ _tag: "Failure" });
 export const canHostVoiceCall = () => false;
 export const VoiceSettings = () => null;
-export const statusReasonText = (reason: string) =>
+// The same sentences as LiveAgentSettings' statusReasonText, for the reasons the fixture reaches.
+export const statusReasonText = (reason: string, decider?: string) =>
   ({
-    no_decision_key: "Choose where Jev runs and add its key, or pick another safety check.",
+    no_decision_key:
+      decider === "jev"
+        ? "Choose where Jev runs and add its key, or pick another safety check."
+        : "Add an OpenAI API key for OpenAI Decisions, or pick another safety check.",
     no_model: "Choose a model.",
     no_key: "Add an API key.",
+    consent_required: "Review who receives your screen, then agree.",
   })[reason] ?? reason;
 export const SettingsRow = () => null;
 export const TeamRulesLabel = () => null;
 export const useTeamRules = () => ({ summary: null, state: null });
 export const teamRulesDecisionModelLock = () => null;
+// The sidebar menu opens Settings through the router; the fixture records where it would go.
+export const useNavigate = () => (to: unknown) => {
+  (window as unknown as { __navigated?: unknown[] }).__navigated = [
+    ...((window as unknown as { __navigated?: unknown[] }).__navigated ?? []),
+    to,
+  ];
+  return Promise.resolve();
+};

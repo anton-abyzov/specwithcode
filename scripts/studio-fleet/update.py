@@ -1074,7 +1074,7 @@ def _apply(identity, expected, archive, archive_sha, output, *, allow_existing_b
         # need then runs once, however late: the page proof (after_proof: what the restart changed, the
         # same result) when it decides, else the full read, tried again only while it cannot be taken.
         ready_by = min(restarted_at + READINESS_DEADLINE_SECONDS, started + READY_BY_SECONDS_FROM_START)
-        wait_until_answering(identity, before['servicePid'], archive_sha, manifest['sourceCommit'], ready_by)
+        answering_pid = wait_until_answering(identity, before['servicePid'], archive_sha, manifest['sourceCommit'], ready_by)
         lap('readinessCheap')
         # Also for a release that may migrate: the page proof refuses any schema change other than
         # declared additive migrations' new tables and indexes and declared rebuilds (additive_migrations;
@@ -1092,7 +1092,9 @@ def _apply(identity, expected, archive, archive_sha, output, *, allow_existing_b
             widen = ({'widen_from': before['databaseCapture']['schema']['columns']} if allow_project_migrations else {})
         reads = (None if page_mode else after_proof.decide(
             own / 'userdata', held, kept, base['before'], before['rows'], capture_auth, progress, lap))
+        snapshot_attempts = 0
         while True:
+            snapshot_attempts += 1
             earlier, reads = reads, None  # The page proof's read stands in once; a retry reads in full.
             try:
                 if earlier is None:
@@ -1104,13 +1106,19 @@ def _apply(identity, expected, archive, archive_sha, output, *, allow_existing_b
                     after, current_auth, after_carried = _snapshot(identity, capture_auth, before['rows'], reads=earlier) \
                         if earlier else snapshot_since(identity, before['rows'], capture_auth, **widen)
                 if after['servicePid'] != before['servicePid']: break
+                last_refusal = 'previous service PID'
             # A process inventory that timed out twice is retried here like any other
             # not-yet-ready reading, rather than rolling back a service that is starting.
-            except (AssertionError, OSError, sqlite3.Error, subprocess.TimeoutExpired): pass
+            except (AssertionError, OSError, sqlite3.Error, subprocess.TimeoutExpired) as error:
+                last_refusal = describe_error(error)
             if time.monotonic() >= ready_by: break
             time.sleep(0.5)
-        assert after and after['servicePid'] != before['servicePid'], \
-            'Updated service did not become ready within %d s' % max(0, round(ready_by - restarted_at))
+        progress['verificationSnapshotAttempts'] = snapshot_attempts
+        if not after or after['servicePid'] == before['servicePid']:
+            if answering_pid is None:
+                raise AssertionError('Updated service did not become ready within %d s; last snapshot: %s' %
+                                     (max(0, round(ready_by - restarted_at)), last_refusal))
+            raise AssertionError('Updated service answered, but verification snapshot failed: ' + last_refusal)
         lap('readiness')
         kept.clear()  # The decided proof's lines, let go after readiness (after_proof.decide).
         lap('keptRelease')

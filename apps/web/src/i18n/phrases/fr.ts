@@ -1,3 +1,4 @@
+import { shareBundlesFr } from "./shareBundles/fr";
 import type { PhraseCatalog } from "../phrases";
 import { sharedModelSetupFr } from "./sharedModelSetup/fr";
 import { projectModelsFr } from "./projectModels/fr";
@@ -18,6 +19,7 @@ import { skillInstallScopeFr } from "./skillInstallScope/fr";
 import { accountConnectorsFr } from "./accountConnectors/fr";
 import { mcpSignInFr } from "./mcpSignIn/fr";
 import { slackFr } from "./slack/fr";
+import { writingStyleFr } from "./writingStyle/fr";
 import { deviceStepsFr } from "./deviceSteps/fr";
 import { previewUnreachableFr } from "./previewUnreachable/fr";
 import { guidedAddFr } from "./guidedAdd/fr";
@@ -31,6 +33,7 @@ import { storageReclaimFr } from "./storageReclaim/fr";
 
 /** French Settings titles and labels. "fil" for thread, as in the message catalog. */
 export const fr: PhraseCatalog = {
+  ...shareBundlesFr,
   ...sharedModelSetupFr,
   ...projectModelsFr,
   ...settingsAreasFr,
@@ -39,6 +42,7 @@ export const fr: PhraseCatalog = {
   ...accountConnectorsFr,
   ...mcpSignInFr,
   ...slackFr,
+  ...writingStyleFr,
   ...deviceStepsFr,
   ...previewUnreachableFr,
   ...guidedAddFr,
@@ -2526,9 +2530,27 @@ export const fr: PhraseCatalog = {
   Prompt: "Prompt",
   "What should the agent do each time this runs?": "Que doit faire l’agent à chaque exécution ?",
   "Use a specific model": "Utiliser un modèle précis",
-  "Every run uses this model.": "Chaque exécution utilise ce modèle.",
-  "The routine's thread starts on this model, then each run uses what its next turn would, switching to a provider with room when one runs out.":
-    "Le fil de la routine démarre sur ce modèle, puis chaque exécution utilise ce que son prochain tour utiliserait, en passant à un fournisseur disposant de marge quand l’un est épuisé.",
+  "Runs wait if this model is already at its limit.":
+    "Si ce modèle a déjà atteint sa limite, la routine attend.",
+  "Persi checks availability before each run, including in an existing thread.":
+    "Persi vérifie la disponibilité avant chaque exécution, même dans un fil existant.",
+  "Routine track": "Parcours de la routine",
+  "Project default": "Par défaut pour ce projet",
+  Lightweight: "Léger",
+  "This reminder follows the conversation’s next model.":
+    "Ce rappel utilise le prochain modèle de la conversation.",
+  "This project uses One model. Choose a track to override it for this routine.":
+    "Ce projet utilise un seul modèle. Choisis un parcours pour faire exception pour cette routine.",
+  "This project uses Daily. The routine follows changes to the project default.":
+    "Ce projet utilise le parcours quotidien. La routine suit les changements du réglage par défaut du projet.",
+  "Projects on Tracks use Daily. Projects on One model keep their selection.":
+    "Les projets avec parcours utilisent le parcours quotidien. Les projets à modèle unique conservent leur choix.",
+  "Checks the Daily track for an available model on every run.":
+    "Cherche un modèle disponible dans le parcours quotidien à chaque exécution.",
+  "Tries Haiku, then Sonnet on a subscription. If switching is allowed, Daily is next.":
+    "Essaie Haiku puis Sonnet sur abonnement. Si le changement est autorisé, le parcours quotidien prend le relais.",
+  "Checks the Complex track for an available model on every run.":
+    "Cherche un modèle disponible dans le parcours complexe à chaque exécution.",
   "This routine uses a legacy interval below one minute. Saving updates it to at least one minute.":
     "Cette routine utilise un ancien intervalle de moins d’une minute. L’enregistrer le porte à au moins une minute.",
   Schedule: "Planification",
@@ -4173,6 +4195,12 @@ export const fr: PhraseCatalog = {
     "Le changement n’a pas pu être confirmé sur {machine}. L’interrupteur indique ce que {machine} signale.",
   "{machine} runs a Persi version without this setting. Update {machine} first.":
     "{machine} utilise une version de Persi sans ce réglage. Mettez d’abord {machine} à jour.",
+  "Include pre-releases": "Inclure les préversions",
+  "Install new Persi builds as soon as they are published, before they become the Latest release. Pre-releases arrive earlier and may be unstable or incomplete on some platforms. Turning this off never installs an older build.":
+    "Installe les nouvelles versions de Persi dès leur publication, avant qu’elles deviennent la version Latest. Les préversions arrivent plus tôt et peuvent être instables ou incomplètes sur certaines plateformes. Désactiver cette option n’installe jamais une version plus ancienne.",
+  "This machine runs {version}, a pre-release. It stays on it until a newer release is out.":
+    "Cette machine exécute {version}, une préversion. Elle la garde jusqu’à la sortie d’une version plus récente.",
+  "Update {version} is a pre-release.": "La mise à jour {version} est une préversion.",
   "{name} can only run a project it has a copy of. Open a project on this machine first, then add it to {name} here.":
     "{name} ne peut exécuter qu’un projet dont elle a une copie. Ouvrez d’abord un projet sur cette machine, puis ajoutez-le à {name} ici.",
   "{name} can only run a project it has a copy of. Add one, then choose {name} under Run on in a chat, or list it under Machines for workers in the project's settings.":
@@ -5178,8 +5206,11 @@ export const fr: PhraseCatalog = {
     "Un fil peut demander à un modèle plus puissant de relire son approche, puis continuer son travail. Chaque consultation consomme l'usage du modèle conseiller.",
   advisor: "conseiller",
   "Advisor model": "Modèle conseiller",
-  "Claude's own advisor can be the thread's own model. A brief always goes to another model, the next one in the order.":
-    "Le conseiller propre à Claude peut être le modèle du fil lui-même. Un résumé va toujours à un autre modèle, le suivant dans l'ordre.",
+  "Briefs normally go to a different model. Claude’s built-in advisor can use the thread’s model.":
+    "Le résumé est généralement envoyé à un autre modèle. Le conseiller intégré de Claude peut utiliser le modèle du fil.",
+  "Fallback for long quota waits": "Solution de repli si le quota tarde à se renouveler",
+  "If the advisor’s quota resets in more than 30 minutes, send the brief to another model family on this thread’s track. If none is available, try the thread’s model.":
+    "Si le quota du conseiller se renouvelle dans plus de 30 minutes, envoyer le résumé à un modèle d’une autre famille sur la même piste que le fil. Si aucun n’est disponible, essayer le modèle du fil.",
   "advisor model": "modèle conseiller",
   "Use the default advisor order": "Utiliser l'ordre des conseillers par défaut",
   "The Complex track": "La piste Complex",
@@ -6130,10 +6161,10 @@ export const fr: PhraseCatalog = {
     "Avant de livrer, ouvrez la carte terminée et lisez les résultats des tests et les remarques de revue.",
   Artifacts: "Artefacts",
   "Create an artifact": "Créer un artefact",
-  "Artifacts are project outputs such as reports, spreadsheets, documents, and whiteboards. Ask an agent to make one, or use New on the Artifacts shelf.":
+  "Artifacts are project outputs such as reports, spreadsheets, documents, and whiteboards. Ask an agent to make one, or use New in the project's Artifacts tab.":
     "Les artefacts sont des livrables du projet, comme des rapports, des feuilles de calcul, des documents et des tableaux blancs. Demandez à un agent d’en créer un ou choisissez Nouveau dans Artefacts.",
   "Open it from Artifacts": "Ouvrir depuis Artefacts",
-  "Open the project's Artifacts shelf and select the file. You can also open an artifact from the card an agent shares in a thread.":
+  "Open the project's Artifacts tab and select the file. You can also open an artifact from the card an agent shares in a thread.":
     "Sélectionnez le fichier dans les artefacts du projet ou ouvrez-le depuis la carte partagée par l’agent dans le fil.",
   "Edit where supported": "Modifier dans l’éditeur",
   "Edit sheets, documents, and whiteboards in their own editors. Use Save when the editor shows it. For a preview-only file, edit the source or ask the agent to revise it.":

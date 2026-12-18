@@ -1,10 +1,11 @@
-import type {
-  EnvironmentId,
-  OrchestrationV2DomainEvent,
-  OrchestrationV2ThreadShell,
-  OrchestrationV2TurnItem,
-  Project,
-  ThreadId,
+import {
+  isProviderNativeSubagentThread,
+  type EnvironmentId,
+  type OrchestrationV2DomainEvent,
+  type OrchestrationV2ThreadShell,
+  type OrchestrationV2TurnItem,
+  type Project,
+  type ThreadId,
 } from "@specweave-studio/contracts";
 import {
   RelayApi,
@@ -382,7 +383,14 @@ function terminalWorkSinceStart(thread: OrchestrationV2ThreadShell, startedAt: n
 export function resolveAgentAwarenessRelayActiveThreadIds(input: {
   readonly environmentId: EnvironmentId;
   readonly startedAt: number;
-  readonly projects: ReadonlyArray<Pick<Project, "id" | "title">>;
+  readonly projects: ReadonlyArray<
+    Pick<Project, "id" | "title"> & {
+      readonly workspaceSettings?:
+        | { readonly coordinatorThreadId?: string | null | undefined }
+        | null
+        | undefined;
+    }
+  >;
   readonly threads: ReadonlyArray<OrchestrationV2ThreadShell>;
 }): ReadonlyArray<ThreadId> {
   const projectById = new Map(input.projects.map((project) => [project.id, project]));
@@ -570,9 +578,23 @@ export const make = Effect.gen(function* () {
     // domain event, so materializing the full shell here would make the cost
     // of one thread's activity proportional to how many threads exist.
     const threadShell = yield* threads.getThreadShell(threadId);
+    const isSubagentOrAdvisor =
+      threadShell !== null &&
+      (threadShell.lineage.relationshipToParent === "subagent" ||
+        threadShell.purpose === "advisor");
+    const subagentMayAwaitPerson =
+      threadShell !== null &&
+      threadShell.archivedAt === null &&
+      !isProviderNativeSubagentThread(threadShell) &&
+      threadShell.pendingRuntimeRequest !== null &&
+      threadShell.pendingRuntimeRequest.unreadablePage !== true &&
+      (threadShell.purpose === "advisor"
+        ? delegatedThreadAwaitsPerson(threadShell)
+        : threadShell.pendingRuntimeRequest.kind === "user_input" ||
+          delegatedThreadAwaitsPerson(threadShell));
     if (
-      threadShell?.lineage.relationshipToParent === "subagent" &&
-      !(threadShell.archivedAt === null && delegatedThreadAwaitsPerson(threadShell)) &&
+      isSubagentOrAdvisor &&
+      !subagentMayAwaitPerson &&
       !(yield* Ref.get(publishedStateByThreadRef)).has(threadId)
     ) {
       // A subagent projects activity only while it waits on the person, so
@@ -596,6 +618,9 @@ export const make = Effect.gen(function* () {
     });
     const publishIdentity = agentAwarenessPublishIdentity(snapshot.state);
     const publishedStateByThread = yield* Ref.get(publishedStateByThreadRef);
+    if (snapshot.state === null && isSubagentOrAdvisor && !publishedStateByThread.has(threadId)) {
+      return;
+    }
     if (
       (snapshot.state?.phase === "completed" || snapshot.state?.phase === "failed") &&
       !publishedStateByThread.has(threadId)

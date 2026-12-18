@@ -35,7 +35,10 @@ import * as Stream from "effect/Stream";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import { signalProcessGroup } from "../process/processGroup.ts";
-import { ProviderProcessSupervisor } from "../process/ProviderProcessSupervisor.ts";
+import {
+  CurrentProviderProcessOwner,
+  ProviderProcessSupervisor,
+} from "../process/ProviderProcessSupervisor.ts";
 import { isWindowsCommandNotFound } from "../processRunner.ts";
 import * as OpenCodeServerLedger from "./OpenCodeServerLedger.ts";
 import { withHeadlessBrowserEnvironment } from "./RuntimeInstructions.ts";
@@ -757,7 +760,7 @@ const makeOpenCodeRuntime = Effect.gen(function* () {
         Effect.andThen(killOpenCodeProcessGroup("SIGKILL")),
         Effect.ignore,
       );
-      yield* superviseProviderProcess(Number(child.pid));
+      yield* superviseProviderProcess(Number(child.pid), yield* CurrentProviderProcessOwner);
       // Registered before recording, so an interrupt while the ledger writes
       // still stops the group.
       yield* Scope.addFinalizer(runtimeScope, terminateChild);

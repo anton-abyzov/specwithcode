@@ -2,7 +2,9 @@ import { useNavigate } from "@tanstack/react-router";
 import { DownloadIcon } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { useEnvironments } from "~/state/environments";
+import { useAtomValue } from "@effect/atom-react";
+import { Atom } from "effect/reactivity";
+import { environmentCatalog } from "~/connection/catalog";
 import { isDesktopLocalConnectionTarget } from "~/connection/desktopLocal";
 import { useDismissedProviderUpdateNotificationKeys } from "../providerUpdateDismissal";
 import { ProviderUpdateEnvironmentRows } from "./ProviderUpdateEnvironmentRows";
@@ -23,14 +25,12 @@ import { stackedThreadToast, toastManager } from "./ui/toast";
  * remote) is ignored. Gating on this keeps non-WSL users on the unchanged
  * single-prompt flow.
  */
-function useHasLocalSecondaryEnvironment(): boolean {
-  const { environments } = useEnvironments();
-  return useMemo(
-    () =>
-      environments.some((environment) => isDesktopLocalConnectionTarget(environment.entry.target)),
-    [environments],
-  );
-}
+const hasLocalSecondaryEnvironmentAtom = Atom.make((get) => {
+  for (const entry of get(environmentCatalog.catalogValueAtom).entries.values()) {
+    if (isDesktopLocalConnectionTarget(entry.target)) return true;
+  }
+  return false;
+});
 
 /**
  * The provider update popover. With a WSL backend present it splits the update
@@ -38,7 +38,7 @@ function useHasLocalSecondaryEnvironment(): boolean {
  * single-prompt flow so non-WSL users see no change.
  */
 export function ProviderUpdateLaunchNotification() {
-  const hasLocalSecondary = useHasLocalSecondaryEnvironment();
+  const hasLocalSecondary = useAtomValue(hasLocalSecondaryEnvironmentAtom);
 
   return hasLocalSecondary ? (
     <ProviderUpdateEnvironmentsNotification />

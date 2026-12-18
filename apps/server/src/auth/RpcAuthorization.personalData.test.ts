@@ -61,8 +61,29 @@ describe("personal data stays with the machine's owner", () => {
         WS_METHODS.slackSetProjectAccess,
         WS_METHODS.slackDisconnect,
         WS_METHODS.slackRemove,
+        WS_METHODS.writingStyleStatus,
+        WS_METHODS.writingStyleLearn,
+        WS_METHODS.writingStyleUpdate,
+        WS_METHODS.writingStyleDelete,
       ]),
     );
+  });
+
+  it("refuses a coordinator key and a worker grant for the writing style, in the window's guard too (1903 AC-05)", () => {
+    // What a worker grant minted for another machine holds (`workerGrantMint.ts`).
+    const workerGrant = [AuthOrchestrationReadScope, AuthOrchestrationOperateScope];
+    for (const method of [
+      WS_METHODS.writingStyleStatus,
+      WS_METHODS.writingStyleLearn,
+      WS_METHODS.writingStyleUpdate,
+      WS_METHODS.writingStyleDelete,
+    ]) {
+      expect(refusesOwnerOnlyRpc(method, coordinator), method).toBe(true);
+      expect(requiredScopeForRpcMethod(method), method).toBe(AuthSettingsWriteScope);
+      expect(workerGrant, method).not.toContain(requiredScopeForRpcMethod(method));
+      expect(CLIENT_GUARDED_RPC_SCOPES[method], method).toBe(AuthSettingsWriteScope);
+      expect(clientRpcRequiredScopes(method, undefined), method).toEqual([AuthSettingsWriteScope]);
+    }
   });
 
   it("requires thread operation and refuses worker keys for every conversation copy step", () => {

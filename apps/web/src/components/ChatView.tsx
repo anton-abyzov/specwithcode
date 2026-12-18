@@ -95,7 +95,8 @@ import {
   switchThreadBackToPick,
 } from "./ChatView.logic";
 import * as DateTime from "effect/DateTime";
-import { restorePlanFollowUpComposer } from "./ChatView.logic";
+import { internLimitNextTurn, restorePlanFollowUpComposer } from "./ChatView.logic";
+import { composerOverlayState, newestLivePendingAccessRequest } from "./ChatView.composerOverlay";
 import { assistantCitationsToPlainText } from "@specweave-studio/shared/assistantCitations";
 import { prepareQueuedEditAttachments, recoverQueuedMessageEdit } from "./chat/queuedMessageEdit";
 import {
@@ -199,6 +200,8 @@ import {
   TerminalOpenInput,
   type WorktreeSetupSnapshot,
   isInlineRunTerminalId,
+  isPersonOnlyPendingUserInput,
+  isUnreadablePagePaymentCard,
   projectDisplayTitle,
 } from "@specweave-studio/contracts";
 import {
@@ -643,10 +646,12 @@ import {
   useThreadVisibleTurnItems,
   waitForThreadShell,
 } from "../state/entities";
+import { useCoordinatorFallbackShell } from "../state/coordinatorFallbackShell";
 import { environmentShell } from "../state/shell";
 import { ChatComposer, type ChatComposerHandle } from "./chat/ChatComposer";
 import { createPageScrollController, type PageScrollKey } from "./chat/pageScrollController";
 import { isTimelineScrollTarget } from "./chat/timelineScrollTarget";
+import { startSwitchComposerFocus } from "./chat/switchComposerFocus";
 import { DraftHeroHeadline } from "./chat/DraftHeroHeadline";
 import { fallbackModelState } from "./chat/ModelStateTag";
 import { DraftMachinePicker } from "./chat/DraftMachinePicker";
@@ -2002,6 +2007,7 @@ function useChatViewState(props: ChatViewProps) {
     layoutMode = "workspace",
     reviewOnly = false,
     transcriptOnly = false,
+    allowPendingRequestActions = false,
     suspendShortcuts = false,
     embeddedHeaderToolsTarget = null,
     forceExpandedMobileComposer = false,
@@ -3187,7 +3193,8 @@ function useChatViewState(props: ChatViewProps) {
         : null,
     [activeCoordinatorThreadId, activeThread],
   );
-  const coordinatorThreadShell = useThreadShell(activeCoordinatorTarget);
+  // Only the fields the fallback reads, so the coordinator's streamed updates do not render this view.
+  const activeCoordinatorShell = useCoordinatorFallbackShell(activeCoordinatorTarget);
   // 1396 AC-18: the coordinator's composer may offer SpecWeave once.
   const specweaveOffer = useMemo(
     () =>
@@ -3198,19 +3205,6 @@ function useChatViewState(props: ChatViewProps) {
         />
       ) : null,
     [activeCoordinatorThreadId, activeThread],
-  );
-  const activeCoordinatorShell = useMemo(
-    () =>
-      coordinatorThreadShell === null
-        ? null
-        : {
-            id: coordinatorThreadShell.id,
-            providerInstanceId: coordinatorThreadShell.providerInstanceId,
-            modelSelection: coordinatorThreadShell.modelSelection,
-            status: coordinatorThreadShell.runtime?.status ?? "idle",
-            lastErrorClass: coordinatorThreadShell.runtime?.lastErrorClass ?? null,
-          },
-    [coordinatorThreadShell],
   );
   // Environment settings with the active project's overrides applied.
   const activeProjectSettings = useMemo(
@@ -4118,21 +4112,11 @@ function useChatViewState(props: ChatViewProps) {
   const conversationProviderStatus =
     providerStatuses.find((status) => status.instanceId === activeRuntime?.providerInstanceId) ??
     activeProviderStatus;
-  // The newest access request this thread waits on: its card sits above the
-  // composer, and the timeline keeps a one-line note of it.
-  const pendingAccessRequest = useMemo(() => {
-    for (let index = serverVisibleTurnItems.length - 1; index >= 0; index -= 1) {
-      const row = serverVisibleTurnItems[index];
-      if (
-        row?.visibility === "local" &&
-        row.item.type === "access_request" &&
-        row.item.accessStatus === "pending"
-      ) {
-        return row.item;
-      }
-    }
-    return null;
-  }, [serverVisibleTurnItems]);
+  // The newest access card this thread's live run waits on, above the composer.
+  const pendingAccessRequest = useMemo(
+    () => newestLivePendingAccessRequest(serverVisibleTurnItems, serverProjection?.runs ?? []),
+    [serverProjection?.runs, serverVisibleTurnItems],
+  );
   const pendingAccessRequestAgentLabel = useMemo(() => {
     if (pendingAccessRequest === null) return null;
     const runInstanceId =
@@ -4169,10 +4153,16 @@ function useChatViewState(props: ChatViewProps) {
     () => derivePendingApprovals(pendingRequests.approvals),
     [pendingRequests.approvals],
   );
-  const pendingUserInputs = useMemo(
-    () => derivePendingUserInputs(pendingRequests.userInputs),
-    [pendingRequests.userInputs],
-  );
+  const pendingUserInputs = useMemo(() => {
+    const derived = derivePendingUserInputs(pendingRequests.userInputs);
+    if (!transcriptOnly || !allowPendingRequestActions) return derived;
+    return derived.filter((request) =>
+      isPersonOnlyPendingUserInput({
+        id: request.requestId,
+        unreadablePage: isUnreadablePagePaymentCard(request.requestId, request.questions),
+      }),
+    );
+  }, [allowPendingRequestActions, pendingRequests.userInputs, transcriptOnly]);
   const activePendingUserInput = pendingUserInputs[0] ?? null;
   const activePendingRequestKey = JSON.stringify([
     environmentId,
@@ -4399,7 +4389,12 @@ function useChatViewState(props: ChatViewProps) {
   // elsewhere the name stays the provider's own and is sent through untouched.
   const usageLimitsOffered =
     activeProviderStatus !== null &&
-    hasProviderUsageLimits(activeProviderStatus.driver, providerStatuses, usageLimitSources);
+    hasProviderUsageLimits(
+      activeProviderStatus.driver,
+      providerStatuses,
+      usageLimitSources,
+      activeProviderStatus.openModelPreset,
+    );
   // Answered locally from the last Limits snapshot; the agent never sees it.
   const openUsageLimits = useCallback(() => {
     const now = Date.now();
@@ -5312,11 +5307,19 @@ function useChatViewState(props: ChatViewProps) {
   // When context is enabled, keep a hidden, off-flow strip mounted so the composer
   // can measure whether its relocated controls fit. The visible chrome remains
   // content-driven: Git/environment context or controls that actually fit.
-  // A provider-native subagent cannot take messages: a status bar replaces the
-  // composer and its strips. Its approvals and questions are asked on the
-  // top-level parent thread.
+  // A provider-native subagent takes no messages: a status bar replaces the composer and
+  // its strips. Its approvals and questions are asked on the top-level parent thread.
+  const hasPendingRequestControls =
+    activePendingApproval !== null || pendingUserInputs.length > 0 || pendingAccessRequest !== null;
+  const composerGate = composerOverlayState({
+    transcriptOnly,
+    allowPendingRequestActions,
+    hasPendingRequestControls,
+    isProviderSubagent,
+    isRevertingCheckpoint,
+  });
+  const { showPendingOnlyOverlay, composerMounted } = composerGate;
   const showProviderSubagentBar = isProviderSubagent;
-  const composerMounted = !showProviderSubagentBar;
   const providerSubagentModels = selectedProviderEntry?.models ?? EMPTY_PROVIDER_MODELS;
   // Providers can report a dated id or alias (claude-haiku-4-5-20251001).
   const providerSubagentModelSlug = selectedProviderEntry
@@ -5351,24 +5354,31 @@ function useChatViewState(props: ChatViewProps) {
       activeEnvironment: activeEnvironmentOption,
       canPickEnvironment: stripEnvironments.length > 1,
     });
-  const mountComposerContextStrip = shouldShowComposerContextStrip({
-    isDraftHeroState,
-    persistInActiveThreads: settings.persistComposerContextStrip,
-    hasActiveProject: activeProject !== null && !showProviderSubagentBar,
-    isGitRepo,
-    showEnvironmentIndicator: showComposerEnvironmentIndicator,
-    hostsRestingComposerControls: routeKind === "server",
-  });
-  const showComposerContextStrip = shouldShowComposerContextStrip({
-    isDraftHeroState,
-    persistInActiveThreads: settings.persistComposerContextStrip,
-    hasActiveProject: activeProject !== null && !showProviderSubagentBar,
-    isGitRepo,
-    showEnvironmentIndicator: showComposerEnvironmentIndicator,
-    hostsRestingComposerControls: routeKind === "server" && restingComposerControlsVisible,
-  });
+  const mountComposerContextStrip =
+    !showPendingOnlyOverlay &&
+    shouldShowComposerContextStrip({
+      isDraftHeroState,
+      persistInActiveThreads: settings.persistComposerContextStrip,
+      hasActiveProject: activeProject !== null && !showProviderSubagentBar,
+      isGitRepo,
+      showEnvironmentIndicator: showComposerEnvironmentIndicator,
+      hostsRestingComposerControls: routeKind === "server",
+    });
+  const showComposerContextStrip =
+    !showPendingOnlyOverlay &&
+    shouldShowComposerContextStrip({
+      isDraftHeroState,
+      persistInActiveThreads: settings.persistComposerContextStrip,
+      hasActiveProject: activeProject !== null && !showProviderSubagentBar,
+      isGitRepo,
+      showEnvironmentIndicator: showComposerEnvironmentIndicator,
+      hostsRestingComposerControls: routeKind === "server" && restingComposerControlsVisible,
+    });
   const mountComposerModelStrip =
-    routeKind === "server" && !mountComposerContextStrip && !showProviderSubagentBar;
+    !showPendingOnlyOverlay &&
+    routeKind === "server" &&
+    !mountComposerContextStrip &&
+    !showProviderSubagentBar;
   const showComposerModelStrip = mountComposerModelStrip && restingComposerControlsVisible;
   const terminalShortcutLabelOptions = useMemo(
     () => ({
@@ -5754,6 +5764,7 @@ function useChatViewState(props: ChatViewProps) {
     showComposerModelStrip,
     showOpenInPicker,
     showPlanFollowUpPrompt,
+    composerGate,
     showProviderSubagentBar,
     showScrollToBottom,
     splitTerminalShortcutLabel,
@@ -6006,6 +6017,7 @@ function useChatViewActions(
     storeSplitTerminalVertical,
     supportsProviderSwitchingViaHandoff,
     supportsPullRequests,
+    suspendChatInput,
     switchGitRevision,
     terminalUiState,
     threadDetailLoading,
@@ -8616,15 +8628,34 @@ function useChatViewActions(
   // The viewer overlay's copy of the thread leaves focus with the viewer, so
   // its keys (arrows, zoom) work on open; a click puts it in the composer.
   const inViewerOverlay = useContext(InViewerOverlay);
-  useEffect(() => {
-    if (!activeThread?.id || terminalUiState.terminalOpen || inViewerOverlay) return;
-    const frame = window.requestAnimationFrame(() => {
-      focusComposer();
+  // Focus lands in the commit that shows the thread, so keys typed right after
+  // the click reach the composer; a not-yet-ready editor gets a few frames.
+  // Only a thread switch starts it: a layout change (the composer remounting,
+  // the terminal closing) never moves focus or the caret of a draft in
+  // progress. Never from a dialog, menu, search field or anything else that
+  // takes typing, never into a thread that leaves its input alone (review,
+  // transcript, behind the viewer overlay), and it ends at the first input
+  // from the person. It writes nothing: the composer places the new thread's
+  // caret itself.
+  const canTakeSwitchFocus = useEffectEvent(
+    () =>
+      !terminalUiState.terminalOpen &&
+      !inViewerOverlay &&
+      !suspendChatInput &&
+      shouldRefocusComposerOnWindowFocus(document.activeElement),
+  );
+  const takeSwitchFocus = useEffectEvent(() => composerRef.current?.takeFocus() === true);
+  const activeThreadIdForFocus = activeThread?.id;
+  useLayoutEffect(() => {
+    if (!activeThreadIdForFocus) return;
+    return startSwitchComposerFocus({
+      focus: () => takeSwitchFocus(),
+      canTakeFocus: () => canTakeSwitchFocus(),
+      requestFrame: (callback) => window.requestAnimationFrame(callback),
+      cancelFrame: (frame) => window.cancelAnimationFrame(frame),
+      eventTarget: document,
     });
-    return () => {
-      window.cancelAnimationFrame(frame);
-    };
-  }, [activeThread?.id, focusComposer, inViewerOverlay, terminalUiState.terminalOpen]);
+  }, [activeThreadIdForFocus, composerRef]);
 
   // Tabbing back into the app lands focus wherever it last was, often the right panel or the
   // body. Put it in the composer unless something that takes typing already holds it. The
@@ -10435,6 +10466,7 @@ export default function ChatView(props: ChatViewProps) {
     showComposerModelStrip,
     showOpenInPicker,
     showPlanFollowUpPrompt,
+    composerGate,
     showProviderSubagentBar,
     showScrollToBottom,
     splitTerminalShortcutLabel,
@@ -16161,46 +16193,50 @@ export default function ChatView(props: ChatViewProps) {
   // same pre-turn rule (ProviderFallbackWorker): the chip says "next on <model>"
   // only when the rule would really move it.
   const threadLimitRule = activeProjectSettings.settings;
-  const threadNextTurn = (() => {
-    if (!activeThreadShell || !supportsProviderSwitchingViaHandoff) return null;
-    const from = activeThreadShell.modelSelection;
-    const provider = providerStatuses.find(
-      (candidate) => candidate.instanceId === activeThreadShell.providerInstanceId,
-    );
-    if (
-      !shouldSwitchBeforeTurn({
-        provider,
-        model: from.model,
+  // Interned by value: the rule reads the clock on every render, and a fresh
+  // object would render the memoized composer again each time.
+  const threadNextTurn = internLimitNextTurn(
+    (() => {
+      if (!activeThreadShell || !supportsProviderSwitchingViaHandoff) return null;
+      const from = activeThreadShell.modelSelection;
+      const provider = providerStatuses.find(
+        (candidate) => candidate.instanceId === activeThreadShell.providerInstanceId,
+      );
+      if (
+        !shouldSwitchBeforeTurn({
+          provider,
+          model: from.model,
+          rule: threadLimitRule,
+          nowMs: renderNowMs,
+        })
+      )
+        return null;
+      const target = resolveProviderFallback({
+        providers: providerStatuses,
+        currentInstanceId: activeThreadShell.providerInstanceId,
+        currentModel: from.model,
+        currentOptions: from.options,
         rule: threadLimitRule,
         nowMs: renderNowMs,
-      })
-    )
-      return null;
-    const target = resolveProviderFallback({
-      providers: providerStatuses,
-      currentInstanceId: activeThreadShell.providerInstanceId,
-      currentModel: from.model,
-      currentOptions: from.options,
-      rule: threadLimitRule,
-      nowMs: renderNowMs,
-      belowPercent: threadLimitRule.providerLimitSwitchAtPercent,
-      anyReady: true,
-      proven: provenFallbackSelection(activeThreadShell, activeCoordinatorShell),
-      // The worker's own reading of the thread, so the chip never names a move it declines.
-      review: isReviewWork(activeThreadShell),
-      lane: activeThreadShell.routing?.lane,
-    });
-    if (target === null) return null;
-    if (target.instanceId === from.instanceId && target.model === from.model) return null;
-    return {
-      from: { instanceId: from.instanceId, model: from.model },
-      label: threadIdentityLabel(
-        providerInstanceEntries.find((entry) => entry.instanceId === target.instanceId) ?? null,
-        target.instanceId,
-        target.model,
-      ).model,
-    };
-  })();
+        belowPercent: threadLimitRule.providerLimitSwitchAtPercent,
+        anyReady: true,
+        proven: provenFallbackSelection(activeThreadShell, activeCoordinatorShell),
+        // The worker's own reading of the thread, so the chip never names a move it declines.
+        review: isReviewWork(activeThreadShell),
+        lane: activeThreadShell.routing?.lane,
+      });
+      if (target === null) return null;
+      if (target.instanceId === from.instanceId && target.model === from.model) return null;
+      return {
+        from: { instanceId: from.instanceId, model: from.model },
+        label: threadIdentityLabel(
+          providerInstanceEntries.find((entry) => entry.instanceId === target.instanceId) ?? null,
+          target.instanceId,
+          target.model,
+        ).model,
+      };
+    })(),
+  );
   // The models a limit moves this thread to, best first, for the limits view.
   const threadFallbackOrder =
     threadLimitRule.providerLimitAction === "switch"
@@ -16661,8 +16697,8 @@ export default function ChatView(props: ChatViewProps) {
             {/* Input bar — centered for an empty draft, docked after sending. */}
             <div
               ref={setComposerOverlayElement}
-              inert={isRevertingCheckpoint || transcriptOnly}
-              hidden={transcriptOnly}
+              inert={composerGate.inert}
+              hidden={composerGate.hidden}
               data-chat-composer-overlay="true"
               className={
                 isDraftHeroState
@@ -16740,7 +16776,7 @@ export default function ChatView(props: ChatViewProps) {
                                   }
                                 />
                               ) : null}
-                              {showProviderSubagentBar ? (
+                              {showProviderSubagentBar && !composerGate.showPendingOnlyOverlay ? (
                                 <ProviderSubagentBar
                                   provider={selectedProviderEntry ?? null}
                                   showInstanceBadge={
@@ -16764,6 +16800,7 @@ export default function ChatView(props: ChatViewProps) {
                               <QuestionLiveStatus announcement={answerAnnouncement} />
                               {!composerMounted ? null : (
                                 <ChatComposer
+                                  pendingRequestOnly={composerGate.showPendingOnlyOverlay}
                                   dictationSuspended={suspendChatInput}
                                   allowManualCodexCredits={!routesViaCoordinator(projectRouting)}
                                   canOperateThread={canOperateThread}

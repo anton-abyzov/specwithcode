@@ -68,6 +68,43 @@ describe("reportedBlockerState", () => {
     expect(storedBlockerVerdict({ role: "assistant", streaming: false, text: noted })).toBe("none");
   });
 
+  it("replays the M5 viral-video incident: none requiring Anton’s action clears and stays clear across review wakes", () => {
+    const nineThirtyFour =
+      "Increment 1924 remains open pending review. No PR or deployment is needed.\n\n**Blockers:** none requiring Anton’s action.";
+    expect(
+      storedBlockerVerdict({ role: "assistant", streaming: false, text: nineThirtyFour }),
+    ).toBe("none");
+    expect(
+      reportedBlockerState({
+        latest: report("The reviewer checked the revised cut and returned ship.", 38),
+        verdictReport: report(nineThirtyFour, 34),
+        latestUserMessageAt: at(37),
+        dismissedAt: null,
+        carries: true,
+      }),
+    ).toBeNull();
+  });
+
+  it("replays Increment 1925 PR #1782: No user action needed with pending merge/verification clears", () => {
+    const report1925 = [
+      "[Review Jarvis display and speech safeguards](studio://thread/t1) with zero findings. PR #1782 is awaiting CI.",
+      "",
+      "**Blockers:** No user action needed. Merge and live verification remain pending. Continuous camera streaming and independent foreground control remain unsupported.",
+    ].join("\n");
+    expect(storedBlockerVerdict({ role: "assistant", streaming: false, text: report1925 })).toBe(
+      "none",
+    );
+    expect(
+      reportedBlockerState({
+        latest: report(report1925, 40),
+        verdictReport: report(report1925, 40),
+        latestUserMessageAt: null,
+        dismissedAt: null,
+        carries: true,
+      }),
+    ).toBeNull();
+  });
+
   it("ends when the person dismisses it, and a later Blockers part opens a new one", () => {
     expect(
       reportedBlockerState({

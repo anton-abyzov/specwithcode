@@ -44,6 +44,8 @@ export class ServerBrowserContexts {
   /** Profile clears in progress; a context for that profile opens after its storage is gone. */
   private readonly clearing = new Map<string, Promise<void>>();
   private browser: Promise<Browser> | undefined;
+  /** The shared browser once launched, until it disconnects. */
+  private launchedBrowser: Browser | undefined;
   private closing: Promise<void> | undefined;
   /** Contexts that finished opening; a key in `contexts` and not here is still opening. */
   private readonly opened = new Map<string, BrowserContext>();
@@ -104,7 +106,9 @@ export class ServerBrowserContexts {
         const browser = await this.launch(options, () => chromium.launch(options));
         browser.on("disconnected", () => {
           if (this.browser === launched) this.browser = undefined;
+          if (this.launchedBrowser === browser) this.launchedBrowser = undefined;
         });
+        this.launchedBrowser = browser;
         return browser;
       });
       this.browser = launched;
@@ -180,6 +184,25 @@ export class ServerBrowserContexts {
     return NodePath.join(
       this.options.profilesDir,
       profileId === "." || profileId === ".." ? encoded.replaceAll(".", "%2E") : encoded,
+    );
+  }
+
+  /**
+   * Every browser this pool launched and still holds: the shared one and each persistent
+   * profile's, with that profile's folder. Read when the resource leaderboard asks.
+   */
+  liveBrowsers(): Array<{ readonly browser: Browser; readonly userDataDir?: string }> {
+    const live = new Map<Browser, string | undefined>();
+    if (this.launchedBrowser?.isConnected()) live.set(this.launchedBrowser, undefined);
+    for (const [key, context] of this.opened) {
+      const browser = context.browser();
+      if (!browser?.isConnected() || live.has(browser)) continue;
+      const [profileId, isolationKey] = JSON.parse(key) as [string, string | null];
+      const persistent = isolationKey === null && profileId !== INCOGNITO_BROWSER_PROFILE_ID;
+      live.set(browser, persistent ? this.profileDirectory(profileId) : undefined);
+    }
+    return [...live].map(([browser, userDataDir]) =>
+      userDataDir === undefined ? { browser } : { browser, userDataDir },
     );
   }
 

@@ -1,11 +1,22 @@
 /**
- * A subagent's transcript, read-only, sliding over its parent thread. It is not
- * a thread: there is no composer, no resolve and no list entry. Esc or the close
- * button returns to the parent.
+ * A subagent's transcript, read-only by default, sliding over its parent thread.
+ * It is not a thread: there is no free-form composer, no resolve and no list
+ * entry. When the subagent waits on a genuine person-only approval, access, or
+ * confirmation card, that card stays actionable inside the peek while the
+ * free-form composer remains hidden. Esc or the close button returns to the
+ * parent.
  */
 import { scopeThreadRef } from "@specweave-studio/client-runtime/environment";
+import { isLeadHandledPendingRequest } from "@specweave-studio/client-runtime/state/projectAttention";
 import type { EnvironmentThreadShell } from "@specweave-studio/client-runtime/state/shell";
-import type { EnvironmentId, ProjectId, ThreadId } from "@specweave-studio/contracts";
+import { derivePendingThreadRequests } from "@specweave-studio/client-runtime/state/thread-requests";
+import {
+  isPersonOnlyPendingUserInput,
+  isUnreadablePagePaymentCard,
+  type EnvironmentId,
+  type ProjectId,
+  type ThreadId,
+} from "@specweave-studio/contracts";
 import { ArrowLeftIcon, XIcon } from "lucide-react";
 import { useEffect, useMemo } from "react";
 
@@ -20,6 +31,7 @@ import {
 } from "../../../studio/threadSubagents";
 import { AgentElapsed } from "../../chat/AgentElapsed";
 import ChatView from "../../ChatView";
+import { isPendingPersonCardOnLiveRun } from "../../ChatView.composerOverlay";
 import { ModelBadge, useProviderEntriesByEnvironment } from "./ModelBadge";
 import { RoutingDecisionChip } from "./RoutingDecisionChip";
 import { SubagentsChip } from "./SubagentsChip";
@@ -63,6 +75,43 @@ export function SubagentPeek(props: {
   const projectId = thread?.projectId ?? projection?.thread.projectId ?? props.projectId;
   const status = entry?.status ?? null;
   const tone = status ? subagentStatusTone(status) : "idle";
+  // The same live-run check as ChatView's card, so the footer never asks for
+  // an answer the card cannot take.
+  const pendingAccessCard = useMemo(
+    () =>
+      (projection?.turnItems ?? []).some(
+        (item) =>
+          item.type === "access_request" &&
+          isPendingPersonCardOnLiveRun(item, projection?.runs ?? []),
+      ),
+    [projection?.turnItems, projection?.runs],
+  );
+  const hasActionablePendingRequest = useMemo(() => {
+    const pending = thread?.source?.pendingRuntimeRequest ?? null;
+    // A loaded projection's card decides an access or secret ask, by its run.
+    const personCard = pending?.access !== undefined || pending?.secretRequest === true;
+    if (
+      pending !== null &&
+      !(personCard && projection !== null) &&
+      pending.kind !== "dynamic_tool_call" &&
+      !isLeadHandledPendingRequest(pending)
+    ) {
+      return true;
+    }
+    if (projection === null) return false;
+    const turnItems = projection.turnItems ?? [];
+    if (turnItems.some((item) => isPendingPersonCardOnLiveRun(item, projection.runs ?? []))) {
+      return true;
+    }
+    const derived = derivePendingThreadRequests(projection);
+    if (derived.approvals.length > 0) return true;
+    return derived.userInputs.some((request) =>
+      isPersonOnlyPendingUserInput({
+        id: request.requestId,
+        unreadablePage: isUnreadablePagePaymentCard(request.requestId, request.questions),
+      }),
+    );
+  }, [projection, thread?.source?.pendingRuntimeRequest]);
   const childSubagents = useMemo(() => {
     if (!environmentId || !threadId || !props.onPeekSubagent) return NO_CHILD_SUBAGENTS;
     const subagents = threadSubagentEntries({
@@ -112,6 +161,10 @@ export function SubagentPeek(props: {
   }, [onClose]);
 
   if (!environmentId || !threadId) return null;
+  // Without a known origin, a delegate_task child is known by how it was created.
+  const delegated =
+    entry?.origin != null ? entry.origin === "app_owned" : thread?.source?.creationSource === "mcp";
+  const kind = delegated ? "delegated task" : "subagent";
 
   return (
     <section
@@ -136,7 +189,7 @@ export function SubagentPeek(props: {
           <h3>{title}</h3>
           <span className="sws-subagent-meta">
             <span className="sws-subagent-kind">
-              {entry?.origin === "app_owned" ? "Delegated task" : "Subagent"} of {props.parentTitle}
+              {delegated ? "Delegated task" : "Subagent"} of {props.parentTitle}
             </span>
             {entry && status ? (
               <span className="sws-subagent-status" data-tone={tone}>
@@ -191,6 +244,7 @@ export function SubagentPeek(props: {
             routeKind="server"
             layoutMode="embedded"
             transcriptOnly
+            allowPendingRequestActions={hasActionablePendingRequest}
             suspendShortcuts
             embeddedHeaderToolsTarget={null}
             reserveTitleBarControlInset={false}
@@ -199,7 +253,11 @@ export function SubagentPeek(props: {
       </div>
       {/* Subagents answer to the thread that started them; people talk only to threads. */}
       <footer className="sws-subagent-peek-note" role="note">
-        Read-only. To change this work, reply in{" "}
+        {pendingAccessCard
+          ? `Answer the access card above. To redirect this ${kind}, reply in `
+          : hasActionablePendingRequest
+            ? `Approval needed for this ${kind}. To redirect its work, reply in `
+            : "Read-only. To change this work, reply in "}
         <button type="button" onClick={onClose}>
           {props.parentTitle}
         </button>

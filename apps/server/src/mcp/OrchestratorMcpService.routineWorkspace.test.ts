@@ -8,7 +8,6 @@ import {
   type ScheduledTaskUpsertInput,
   type ServerSettings as ServerSettingsValue,
 } from "@specweave-studio/contracts";
-import { resolveProjectSettings } from "@specweave-studio/shared/projectSettings";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -28,8 +27,9 @@ import type * as McpInvocationContext from "./McpInvocationContext.ts";
 import * as OrchestratorMcpService from "./OrchestratorMcpService.ts";
 
 /**
- * Routines an agent makes over MCP that are not bound to its thread follow the
- * project's "Use worktrees" switch: the project folder unless it is on.
+ * Routines an agent makes over MCP start in the project folder, even with the
+ * project's "Use worktrees" switch on: they are upkeep, not building work
+ * (increment 1731). A routine saved earlier keeps its strategy.
  */
 const projectId = ProjectId.make("project");
 const codex = ProviderInstanceId.make("codex");
@@ -49,45 +49,8 @@ const withProjectMode = (
 });
 
 describe("scheduledTaskWorkspaceStrategy", () => {
-  const strategy = (settings: ServerSettingsValue | null, boundToThread = false) =>
-    OrchestratorMcpService.scheduledTaskWorkspaceStrategy({
-      boundToThread,
-      resolved: settings === null ? null : resolveProjectSettings(settings, projectId),
-      separateClones: false,
-    });
-
-  it("keeps the project folder unless the project's Use worktrees is on", () => {
-    expect(strategy(withProjectMode(null))).toEqual({ type: "root" });
-    expect(strategy(withProjectMode("local"))).toEqual({ type: "root" });
-    expect(strategy(null)).toEqual({ type: "root" });
-    // An environment-wide worktree default is not the project's own choice.
-    expect(strategy({ ...withProjectMode(null), defaultThreadEnvMode: "worktree" })).toEqual({
-      type: "root",
-    });
-  });
-
-  it("gives each run a worktree off main when Use worktrees is on", () => {
-    expect(strategy(withProjectMode("worktree"))).toEqual({
-      type: "worktree",
-      baseRef: "main",
-      startFromOrigin: true,
-    });
-    expect(strategy(withProjectMode("worktree", { newWorktreesStartFromOrigin: false }))).toEqual({
-      type: "worktree",
-      baseRef: "main",
-      startFromOrigin: false,
-    });
-  });
-
-  it("keeps the folder for a bound routine and for an umbrella folder", () => {
-    expect(strategy(withProjectMode("worktree"), true)).toEqual({ type: "root" });
-    expect(
-      OrchestratorMcpService.scheduledTaskWorkspaceStrategy({
-        boundToThread: false,
-        resolved: resolveProjectSettings(withProjectMode("worktree"), projectId),
-        separateClones: true,
-      }),
-    ).toEqual({ type: "root" });
+  it("starts every MCP-made routine in the project folder", () => {
+    expect(OrchestratorMcpService.scheduledTaskWorkspaceStrategy()).toEqual({ type: "root" });
   });
 });
 
@@ -170,20 +133,27 @@ const world = (settings: ServerSettingsValue) => {
 const schedule = { type: "interval", everyMs: 3_600_000 } as const;
 
 describe("routines scheduled over MCP", () => {
-  it("get a worktree per run when Use worktrees is on", async () => {
+  it("start in the project folder even when Use worktrees is on", async () => {
     const { run, saved } = world(
       withProjectMode("worktree", { newWorktreesStartFromOrigin: false }),
     );
-    await run((service) => service.scheduleTask(local, { projectId, prompt: "Check", schedule }));
-    expect(saved[0]?.workspaceStrategy).toEqual({
-      type: "worktree",
-      baseRef: "main",
-      startFromOrigin: false,
+    await run((service) =>
+      service.scheduleTask(local, {
+        projectId,
+        prompt: "Check",
+        schedule,
+        modelTrack: "lightweight",
+      }),
+    );
+    expect(saved[0]).toMatchObject({
+      workspaceStrategy: { type: "root" },
+      modelTrack: "lightweight",
+      modelPinned: false,
     });
   });
 
-  it("keep a stored strategy on an update that does not rebind, and follow the switch on unbind", async () => {
-    const { run, saved } = world(withProjectMode(null));
+  it("keep a stored strategy on an update that does not rebind, and start in the folder on unbind", async () => {
+    const { run, saved } = world(withProjectMode("worktree"));
     const id = ScheduledTaskId.make("task-1");
     await run((service) =>
       service.updateScheduledTask(local, { scheduledTaskId: id, prompt: "x" }),

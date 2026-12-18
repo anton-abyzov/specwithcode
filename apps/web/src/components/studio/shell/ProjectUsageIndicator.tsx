@@ -95,6 +95,7 @@ function ProviderSection({
     <section className="sws-usage-provider" aria-label={`${label} usage`}>
       <header>
         <ProviderInstanceIcon
+          openModelPreset={null}
           driverKind={provider.driver}
           displayName={label}
           showBadge={false}

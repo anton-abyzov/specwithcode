@@ -1031,8 +1031,9 @@ function run() {
 `;
 
 /**
- * The localizedName of a running app, matched by bundle id (argv[0]) or
- * bundle path (argv[1]); an empty string when it is not running.
+ * A running app matched by bundle id (argv[0]) or bundle path (argv[1]), as
+ * JSON: its localizedName and the path of the bundle it runs from. An empty
+ * string when it is not running.
  */
 export const JXA_RUNNING_APP_NAME_SCRIPT = `
 ObjC.import("AppKit");
@@ -1046,7 +1047,12 @@ function run(argv) {
     var url = app.bundleURL;
     var byId = bundleId !== "" && !id.isNil() && id.js === bundleId;
     var byPath = bundlePath !== "" && !url.isNil() && url.path.js === bundlePath;
-    if (byId || byPath) return app.localizedName.isNil() ? "" : app.localizedName.js;
+    if (byId || byPath) {
+      return JSON.stringify({
+        name: app.localizedName.isNil() ? "" : app.localizedName.js,
+        path: url.isNil() ? "" : url.path.js
+      });
+    }
   }
   return "";
 }

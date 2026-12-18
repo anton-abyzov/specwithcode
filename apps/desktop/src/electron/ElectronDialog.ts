@@ -1,3 +1,4 @@
+import * as FileSystem from "effect/FileSystem";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -93,6 +94,10 @@ export interface ElectronDialogPickFilesInput {
 export class ElectronDialog extends Context.Service<
   ElectronDialog,
   {
+    readonly pickSaveFile: (input: {
+      owner: Option.Option<Electron.BrowserWindow>;
+      defaultPath: string;
+    }) => Effect.Effect<Option.Option<string>, ElectronDialogPickFilesError, FileSystem.FileSystem>;
     readonly pickFolder: (
       input: ElectronDialogPickFolderInput,
     ) => Effect.Effect<Option.Option<string>, ElectronDialogPickFolderError>;
@@ -108,6 +113,39 @@ export class ElectronDialog extends Context.Service<
 
 /** @public Service construction is part of the canonical Effect module API. */
 export const make = ElectronDialog.of({
+  pickSaveFile: Effect.fn("desktop.electron.dialog.pickSaveFile")(function* ({
+    owner,
+    defaultPath,
+  }) {
+    const fs = yield* FileSystem.FileSystem;
+    const failed = (cause: unknown) =>
+      new ElectronDialogPickFilesError({
+        ownerWindowId: Option.isSome(owner) ? owner.value.id : null,
+        defaultPath,
+        cause,
+      });
+    while (true) {
+      const options: Electron.SaveDialogOptions = {
+        defaultPath,
+        properties: ["showOverwriteConfirmation", "createDirectory"],
+        filters: [{ name: "ZIP", extensions: ["zip"] }],
+      };
+      const result = yield* Effect.tryPromise({
+        try: () =>
+          Option.isSome(owner)
+            ? Electron.dialog.showSaveDialog(owner.value, options)
+            : Electron.dialog.showSaveDialog(options),
+        catch: failed,
+      });
+      if (result.canceled || !result.filePath) return Option.none();
+      const selected = result.filePath;
+      const target = selected.replace(/\.zip$/i, "") + ".zip";
+      // GTK may leave the suffix off. Its overwrite prompt only covered the path it returned.
+      if (target === selected || !(yield* fs.exists(target).pipe(Effect.mapError(failed))))
+        return Option.some(target);
+      defaultPath = target;
+    }
+  }),
   pickFolder: Effect.fn("desktop.electron.dialog.pickFolder")(function* (input) {
     const ownerWindowId = Option.match(input.owner, {
       onNone: () => null,

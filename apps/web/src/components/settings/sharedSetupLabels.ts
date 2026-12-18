@@ -39,8 +39,11 @@ export const LIST_LABELS: Readonly<Record<SetupListKey, string>> = {
 export const FIELD_LABELS: Readonly<Record<SetupFieldKey, string>> = {
   "review.tier": "Review tier",
   "review.autoOnFeatureComplete": "Review finished work automatically",
+  "tracks.complexEmpty": "Complex track has no models",
+  "tracks.complexFallsBackToDaily": "Use Daily when Complex has no model",
   "advisor.enabled": "Advisor",
   "advisor.model": "Advisor model",
+  "advisor.longWaitFallback": "Fallback for long quota waits",
   "advisor.claudeBuiltIn": "Claude's own advisor",
   "advisor.builtInContextLimit": "Advisor context limit",
   "advisor.maxConsultsPerRun": "Advisor consults per run",

@@ -100,6 +100,111 @@ describe("cliRelease", () => {
     );
   });
 
+  it("takes an unpromoted build only with Include pre-releases on, never a held one", () => {
+    const zip = (version: string) => [
+      { name: `studio-${version}-win32-x64.zip` },
+      { name: "SHA256SUMS-windows-linux" },
+    ];
+    const releases = [
+      // Attached for macOS only: no Windows zip yet.
+      { tag_name: "v1.2.7", prerelease: true, assets: [{ name: "Persi-1.2.7-arm64.dmg" }] },
+      {
+        tag_name: "v1.2.6",
+        prerelease: true,
+        body: "<!-- release-train: hold: smoke failed -->\nNotes",
+        assets: zip("1.2.6"),
+      },
+      { tag_name: "v1.2.5", prerelease: true, body: null, assets: zip("1.2.5") },
+      { tag_name: "v1.2.4", prerelease: false, assets: zip("1.2.4") },
+    ];
+    expect(newestCliReleaseVersion(releases, "stable", "win32-x64")).toBe("1.2.4");
+    expect(
+      newestCliReleaseVersion(releases, "stable", "win32-x64", { includePrereleases: false }),
+    ).toBe("1.2.4");
+    expect(
+      newestCliReleaseVersion(releases, "stable", "win32-x64", { includePrereleases: true }),
+    ).toBe("1.2.5");
+    // Suffixed tags never reach the stable channel: the service accepts plain X.Y.Z only.
+    const suffixed = [
+      { tag_name: "v1.3.0-rc.1", prerelease: false },
+      { tag_name: "v1.2.4", prerelease: false },
+    ];
+    for (const includePrereleases of [false, true]) {
+      expect(newestCliReleaseVersion(suffixed, "stable", undefined, { includePrereleases })).toBe(
+        "1.2.4",
+      );
+    }
+    // The developer channels keep matching by tag alone.
+    expect(
+      newestCliReleaseVersion(
+        [{ tag_name: "v1.2.8-nightly.20261217.1", prerelease: true }],
+        "nightly",
+      ),
+    ).toBe("1.2.8-nightly.20261217.1");
+  });
+
+  it("passes over a pre-release whose archive or checksum file is not uploaded yet", () => {
+    const on = { includePrereleases: true };
+    const zip = "studio-1.2.7-win32-x64.zip";
+    const ready = {
+      tag_name: "v1.2.6",
+      prerelease: true,
+      assets: [
+        { name: "studio-1.2.6-win32-x64.zip", state: "uploaded" },
+        { name: "SHA256SUMS-windows-linux", state: "uploaded" },
+      ],
+    };
+    const newest = (assets: ReadonlyArray<{ name: string; state?: string }>) =>
+      newestCliReleaseVersion(
+        [{ tag_name: "v1.2.7", prerelease: true, assets }, ready],
+        "stable",
+        "win32-x64",
+        on,
+      );
+    // The zip is listed but its checksum file is not attached yet.
+    expect(newest([{ name: zip, state: "uploaded" }, { name: "SHA256SUMS" }])).toBe("1.2.6");
+    // The checksum file is still uploading.
+    expect(
+      newest([
+        { name: zip, state: "uploaded" },
+        { name: "SHA256SUMS-windows-linux", state: "starter" },
+      ]),
+    ).toBe("1.2.6");
+    // The zip itself is still uploading.
+    expect(
+      newest([
+        { name: zip, state: "starter" },
+        { name: "SHA256SUMS-windows-linux", state: "uploaded" },
+      ]),
+    ).toBe("1.2.6");
+    expect(
+      newest([
+        { name: zip, state: "uploaded" },
+        { name: "SHA256SUMS-windows-linux", state: "uploaded" },
+      ]),
+    ).toBe("1.2.7");
+    // macOS and Linux archives are listed in SHA256SUMS.
+    expect(
+      newestCliReleaseVersion(
+        [
+          {
+            tag_name: "v1.2.7",
+            prerelease: true,
+            assets: [{ name: "studio-1.2.7-linux-x64.tar.gz" }],
+          },
+          {
+            tag_name: "v1.2.6",
+            prerelease: true,
+            assets: [{ name: "studio-1.2.6-linux-x64.tar.gz" }, { name: "SHA256SUMS" }],
+          },
+        ],
+        "stable",
+        "linux-x64",
+        on,
+      ),
+    ).toBe("1.2.6");
+  });
+
   it("prefers the single executable and falls back to the one commit-suffixed Node bundle", () => {
     const sum = "a".repeat(64);
     const of = (...names: string[]) => new Map(names.map((name) => [name, sum]));

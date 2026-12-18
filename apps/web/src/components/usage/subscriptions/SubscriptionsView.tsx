@@ -75,12 +75,17 @@ export function subscriptionLabel(account: LimitAccount): string {
 // A registry agent reads as itself (GitHub Copilot, Gemini CLI), never "ACP Registry" (1571).
 const driverLabel = (
   driver: LimitAccount["driver"],
-  provider?: { readonly displayName?: string | undefined; readonly iconUrl?: string | undefined },
+  provider?: {
+    readonly displayName?: string | undefined;
+    readonly iconUrl?: string | undefined;
+    readonly openModelPreset?: string | undefined;
+  },
 ) =>
   providerDisplayLabel({
     driver,
     displayName: provider?.displayName ?? null,
     iconUrl: provider?.iconUrl ?? null,
+    openModelPreset: provider?.openModelPreset ?? null,
   });
 
 /**
@@ -186,6 +191,8 @@ export function SubscriptionsView({
   const byKey = useMemo(() => {
     const map = new Map<string, LimitAccount>();
     for (const account of accounts) {
+      // An open model bills per token: it has no subscription key to share.
+      if (account.openModelPreset) continue;
       const key = limitAccountKey(account.driver, account.email, account.limits);
       if (key !== null) map.set(key, account);
     }
@@ -221,6 +228,8 @@ export function SubscriptionsView({
   const running = (driver: string, key: string, lastReadAt: number) =>
     span(driver, key, lastClosed.get(key) ?? Number.NEGATIVE_INFINITY, lastReadAt);
   for (const account of accounts) {
+    // An open model bills per token: its use never shares a subscription's token counts.
+    if (account.openModelPreset) continue;
     running(
       account.driver,
       limitAccountKey(account.driver, account.email, account.limits) ?? account.key,
@@ -269,6 +278,13 @@ export function SubscriptionsView({
   const colorOf = (accountKey: string) => {
     const account = byKey.get(accountKey);
     return account?.accentColor ?? (account ? barColor(account.driver) : "var(--foreground)");
+  };
+  // A row without a subscription key (an open model) still draws its own colour.
+  const rowColorOf = (row: (typeof rows)[number]) => {
+    const account =
+      (row.accountKey === null ? undefined : byKey.get(row.accountKey)) ??
+      accounts.find((candidate) => candidate.key === row.key);
+    return account?.accentColor ?? barColor(row.driver, row.openModelPreset);
   };
   // Settings patches merge, so one entry is enough and the others stay.
   // Saved under the row's renewal key: the account key, else the subscription Copilot names.
@@ -348,7 +364,7 @@ export function SubscriptionsView({
               <SubscriptionRow
                 key={row.key}
                 row={row}
-                color={colorOf(row.accountKey ?? "") ?? barColor(row.driver)}
+                color={rowColorOf(row)}
                 now={now}
                 onSetDay={setDay}
               />

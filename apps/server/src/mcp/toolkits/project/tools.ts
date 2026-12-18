@@ -347,7 +347,7 @@ const FolderCopyReceiveTool = Tool.make("studio_folder_copy_receive", {
 const ThreadLaunchTool = Tool.make("studio_thread_launch", {
   ...shared,
   description:
-    "Launch a top-level thread with a bound workspace. For child tasks use delegate_task. workspaceStrategy defaults to the project root or, with Use worktrees on, a new worktree from the project's checked-out branch, never the caller's worktree. For branch work name the branch in message. Shell-created worktrees don't bind to threads. Omit projectId, modelSelection and modes to inherit them (coordinators use the project worker model or host worker default). Outside Persi threads, pass projectId for the project's default model. Runtime and interaction modes cannot exceed the calling thread's modes or the outside agent's approved permissions. See scratch for projectless work. Only pending uploads can attach. Each call launches once without a retry key. Save threadId and track preparation via studio_thread_read or studio_thread_wait. Check studio_thread_list before retrying errors or lost responses. Every completed or failed run wakes the calling thread, even locally." +
+    "Launch a top-level thread with a bound workspace. For child tasks use delegate_task. workspaceStrategy defaults to the project root, never the caller's worktree; with Use worktrees on, only building work gets a new one. For branch work name the branch in message. Shell-created worktrees don't bind to threads. Omit projectId, modelSelection and modes to inherit them (coordinators use the project worker model or host worker default). Outside Persi threads, pass projectId for the project's default model. Runtime and interaction modes cannot exceed the calling thread's modes or the outside agent's approved permissions. See scratch for projectless work. Only pending uploads can attach. Each call launches once without a retry key. Save threadId and track preparation via studio_thread_read or studio_thread_wait. Check studio_thread_list before retrying errors or lost responses. Every completed or failed run wakes the calling thread, even locally." +
     " In a Persi conversation, search a paired machine through a worker launched here that names the machine and only its task; read its reply, and fetch a file into the inbox with studio_file_transfer direction get.",
   parameters: Schema.Struct({
     machine: Schema.optional(
@@ -391,6 +391,12 @@ const ThreadLaunchTool = Tool.make("studio_thread_launch", {
       description: `The thread's name: ${THREAD_TITLE_RULE}`,
     }),
     modelSelection: Schema.optional(ModelSelection),
+    speedInherited: Schema.optional(
+      Schema.Boolean.annotate({
+        description:
+          "Set by Persi for a launch from another machine whose speed nobody named: it is fitted to this machine's models instead of refused.",
+      }),
+    ),
     provider: Schema.optional(ProviderInstanceId).annotate({
       description:
         "A provider instance id from orchestrator_capabilities, when the user names a provider but no model: the thread starts on that provider's tier model (see tier). Ignored when modelSelection is passed. This machine only; for another machine pass modelSelection.",
@@ -407,7 +413,7 @@ const ThreadLaunchTool = Tool.make("studio_thread_launch", {
     workspaceStrategy: Schema.optional(
       OrchestrationV2ThreadLaunchWorkspaceStrategy.annotate({
         description:
-          "Where the thread runs. worktree creates and binds a new checkout from baseRef (startFromOrigin:true starts from the remote's commits; for a PR stack use the parent branch as baseRef and startFromOrigin:false). existing_worktree binds worktreePath, which must be one of the project's git worktrees. root uses the project checkout. On worktree and existing_worktree, repository picks one of the project's environment repositories (id or checkout path) to run git in; without it git runs in the project root. A baseRef missing in that repository fails rather than falling back to another branch. Omitted means root, not the caller's worktree, unless the project's Use worktrees setting is on: then a new worktree off the project's checked-out branch. A new worktree is made only when Use worktrees is on. With it off, the thread starts in the project folder on its checked-out branch even if the user asked for a worktree; the user turns the setting on in project settings, and the agent switches branches itself. Uncommitted changes are not copied.",
+          "Where the thread runs. worktree creates and binds a new checkout from baseRef (startFromOrigin:true starts from the remote's commits; for a PR stack use the parent branch as baseRef and startFromOrigin:false). existing_worktree binds worktreePath, which must be one of the project's git worktrees. root uses the project checkout. On worktree and existing_worktree, repository picks one of the project's environment repositories (id or checkout path) to run git in; without it git runs in the project root. A baseRef missing in that repository fails rather than falling back to another branch. Omitted means root, not the caller's worktree; with Use worktrees on, building work (increment \"new\", a feature or fix increment, or an edit while another thread runs in the project folder) gets a new worktree. A new worktree is made only when Use worktrees is on. With it off, the thread starts in the project folder on its checked-out branch even if the user asked for a worktree; the user turns the setting on in project settings, and the agent switches branches itself. Uncommitted changes are not copied.",
       }),
     ),
     userAskedForWorktree: Schema.optional(

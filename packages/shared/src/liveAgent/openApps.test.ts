@@ -1,3 +1,4 @@
+import { speedInstruction } from "./instantCommands.ts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -16,9 +17,11 @@ import {
   TurnProgress,
   outcomeKey,
   refusalCode,
+  refusalDetail,
   stopText,
   deniedText,
   LIVE_AGENT_HARD_TURNS,
+  type RefusalDetail,
 } from "./progress.ts";
 import {
   encodeHelperMessage,
@@ -100,6 +103,41 @@ describe("finding an app by the name people use", () => {
     ["Cursor", "com.todesktop.230313mzl4w4u92"],
   ])("%s opens %s", (query, bundleId) => {
     expect(opened(query)).toBe(bundleId);
+  });
+
+  it("prefers a Mac app over a matching virtual-machine shortcut without hiding unique shortcuts", () => {
+    const apple = { ...app("com.apple.iCal", ["Calendar"]), place: "system" } as const;
+    const proxy = app("com.parallels.winapp.calendar", ["Calendar"], true);
+    const byFolder = {
+      ...app("org.windows.calendar", ["Calendar"], true),
+      place: "proxy",
+    } as const;
+    for (const shortcut of [proxy, byFolder]) {
+      for (const entries of [
+        [shortcut, apple],
+        [apple, shortcut],
+      ]) {
+        expect(matchApp("Apple Calendar", entries)).toMatchObject({ kind: "one", entry: apple });
+        expect(matchApp("Calendar", entries)).toMatchObject({
+          kind: "one",
+          entry: apple,
+          tier: "exact",
+        });
+      }
+      expect(matchApp("Calendar", [shortcut])).toMatchObject({ kind: "one", entry: shortcut });
+    }
+    const active = app("org.local.calendar", ["Calendar"], true);
+    expect(matchApp("Calendar", [apple, active])).toMatchObject({ kind: "one", entry: active });
+    const tie = matchApp("Calendar", [
+      active,
+      proxy,
+      app("org.other.calendar", ["Calendar"], true),
+    ]);
+    expect(tie.kind).toBe("choose");
+    if (tie.kind === "choose") {
+      expect(tie.entries).toHaveLength(2);
+      expect(nameReply("app", "Calendar", tie)).toContain("first or second");
+    }
   });
 
   it("asks once, by name, when two apps fit as well", () => {
@@ -458,7 +496,7 @@ describe("plain open requests run with no model", () => {
 });
 
 describe("the step limit is a progress rule", () => {
-  it("stops after two turns that add nothing, well before the hard limit", () => {
+  it("stops when the next turn meets the same refusal, unless that turn proved a new step", () => {
     const progress = new TurnProgress();
     const refused = outcomeKey(
       "press",
@@ -468,14 +506,75 @@ describe("the step limit is a progress rule", () => {
     expect(progress.record({ proven: [], outcomes: [refused], front: "vscode:1" })).toEqual({
       go: true,
     });
-    expect(progress.record({ proven: [], outcomes: [refused], front: "vscode:1" })).toEqual({
-      go: true,
-    });
+    // Before 1884 this turn went on and a third turn met the same rule again.
     expect(progress.record({ proven: [], outcomes: [refused], front: "vscode:1" })).toEqual({
       go: false,
       reason: "stalled",
     });
-    expect(progress.turns).toBe(3);
+    expect(progress.turns).toBe(2);
+    const stale = outcomeKey("click", "stale_target", "stale_target");
+    const moving = new TurnProgress();
+    expect(moving.record({ proven: [], outcomes: [stale], front: "vscode:1" }).go).toBe(true);
+    expect(moving.record({ proven: ["a"], outcomes: [stale], front: "vscode:1" }).go).toBe(true);
+  });
+
+  it("never stops on one repeat after progress, of a transient refusal, or on another target (1884 review)", () => {
+    const at = (target: string, detail: RefusalDetail) => ({ target, detail });
+    const stale = (target: string, detail: RefusalDetail = "element_changed") =>
+      outcomeKey("pressElement", "stale_target", "stale_target", at(target, detail));
+    // The same stale press on the same target, twice, with nothing new: one repeat stops it.
+    const same = new TurnProgress();
+    expect(same.record({ proven: [], outcomes: [stale("t2")], front: "a" }).go).toBe(true);
+    expect(same.record({ proven: [], outcomes: [stale("t2")], front: "a" })).toEqual({
+      go: false,
+      reason: "stalled",
+    });
+    // A turn that proved a step is never the first half of a repeat: the next one settles.
+    const settling = new TurnProgress();
+    expect(settling.record({ proven: ["click-1"], outcomes: [stale("t2")], front: "a" }).go).toBe(
+      true,
+    );
+    expect(settling.record({ proven: ["click-1"], outcomes: [stale("t2")], front: "a" }).go).toBe(
+      true,
+    );
+    // The person's input, twice inside the helper's quiet window, is not a repeat.
+    const person = outcomeKey("click", "refused", "person_input", at("t1", "person_input"));
+    const busy = new TurnProgress();
+    expect(busy.record({ proven: [], outcomes: [person], front: "a" }).go).toBe(true);
+    expect(busy.record({ proven: [], outcomes: [person], front: "a" }).go).toBe(true);
+    // Another target, or another reason in the same bucket, is not the same refusal.
+    const moved = new TurnProgress();
+    expect(
+      moved.record({ proven: [], outcomes: [stale("t1", "unlisted_control")], front: "a" }).go,
+    ).toBe(true);
+    expect(moved.record({ proven: [], outcomes: [stale("t9", "no_hit")], front: "a" }).go).toBe(
+      true,
+    );
+    const bucket = (detail: RefusalDetail) =>
+      outcomeKey("click", "refused", "other", at("t1", detail));
+    const bucketed = new TurnProgress();
+    expect(bucketed.record({ proven: [], outcomes: [bucket("other")], front: "a" }).go).toBe(true);
+    expect(bucketed.record({ proven: [], outcomes: [bucket("other")], front: "a" }).go).toBe(true);
+    // Each of them still ends on the stall rule: two turns in a row with nothing new.
+    expect(bucketed.record({ proven: [], outcomes: [bucket("other")], front: "a" })).toEqual({
+      go: false,
+      reason: "stalled",
+    });
+  });
+
+  it("never runs longer because a refusal names its target (1884 review)", () => {
+    // A turn that did something new also met a refusal; then the same refusal on other targets.
+    // Without targets the second turn added nothing and the third stalled; it must stay so.
+    const stale = (target: string) =>
+      outcomeKey("click", "stale_target", "stale_target", { target, detail: "no_hit" });
+    const progress = new TurnProgress();
+    const first = { proven: ["open@a"], outcomes: [outcomeKey("open", "ok"), stale("t1")] };
+    expect(progress.record({ ...first, front: "a" }).go).toBe(true);
+    expect(progress.record({ proven: [], outcomes: [stale("t2")], front: "a" }).go).toBe(true);
+    expect(progress.record({ proven: [], outcomes: [stale("t3")], front: "a" })).toEqual({
+      go: false,
+      reason: "stalled",
+    });
   });
 
   it("keeps going while turns make progress, up to the hard limit", () => {
@@ -560,6 +659,12 @@ describe("the step limit is a progress rule", () => {
     expect(refusalCode("never draws in a file manager")).toBe("file_manager");
     expect(refusalCode("never clicks or scrolls in a terminal")).toBe("terminal");
     expect(refusalCode("never right or middle clicks in a terminal host")).toBe("terminal");
+    // The detail beside a code is a fixed word too: a reason with a name in it never passes.
+    expect(refusalDetail("ack_timeout")).toBe("ack_timeout");
+    expect(refusalDetail("element_changed")).toBe("element_changed");
+    expect(refusalDetail("never opens this app")).toBe("other");
+    expect(refusalDetail("vscode")).toBe("other");
+    expect(refusalDetail(undefined)).toBe("none");
   });
 
   it("accepts turn requests up to the hard limit", () => {
@@ -710,5 +815,81 @@ describe("spoken requests end to end: words to the app that opens", () => {
     const step = request!.steps[0]!;
     expect(step.kind).toBe("app");
     expect(opened(step.name)).toBe(bundleId);
+  });
+});
+
+describe("spoken launch vocabulary", () => {
+  const booth = { bundleId: "com.apple.PhotoBooth", names: ["Photo Booth"], running: false };
+  it("uses the local dictionary after exact names and keeps ties unresolved", () => {
+    const exact = { ...booth, bundleId: "example.boost", names: ["Photo Boost"] };
+    expect(matchApp("Photo Boost", [booth])).toMatchObject({
+      kind: "one",
+      tier: "alias",
+      entry: booth,
+    });
+    expect(matchApp("Photo Boost", [booth, exact])).toMatchObject({
+      kind: "one",
+      tier: "exact",
+      entry: exact,
+    });
+    expect(
+      matchApp("Photo Boost", [booth, exact, { ...exact, bundleId: "example.two" }]).kind,
+    ).toBe("choose");
+    expect(matchApp("Photo Boost", []).kind).toBe("none");
+  });
+  it.each([
+    "Jarvis, quickly open Photo Boost",
+    "open Photo Boost quickly!",
+    "swarm it, open Photo Boost",
+    "speed it up and open Photo Boost",
+    "ultra fast open Photo Boost",
+  ])("keeps %s on the local path", (text) => {
+    expect(parseOpenRequest(text)?.steps).toEqual([{ kind: "app", name: "Photo Boost" }]);
+  });
+  it.each([
+    "speed it up",
+    "swarm it",
+    "type do it faster",
+    "find the phrase speed it up",
+    "do not open Notes quickly",
+    "open Notes but not faster",
+    "write a story about going faster",
+    'open "Notes quickly"',
+    "show me how to do it faster",
+  ])("leaves literal or indirect requests alone: %s", (text) => {
+    expect(speedInstruction(text)).toBeNull();
+  });
+});
+
+describe("speed grammar boundaries", () => {
+  it.each([
+    "Open Notes quickly?",
+    "Launch Safari ultra fast?",
+    "Quickly open Notes?",
+    "Open Calendar, speed it up?",
+  ])("preserves questions %s", (text) => {
+    expect(speedInstruction(text)).toBeNull();
+    expect(parseOpenRequest(text)).toBeNull();
+  });
+  it.each([
+    "quickly do not open Notes",
+    "faster, do not delete that",
+    "swarm it, do not run tests",
+    'quickly open "Notes"',
+    "open Notes dont go faster",
+    "open Notes without going faster",
+    "quickly show me how not to go faster",
+  ])("rejects %s", (text) => expect(speedInstruction(text)).toBeNull());
+  it.each([
+    "open Notes, do it faster",
+    "open Notes do this faster",
+    "open Notes speed this up",
+    "open Notes swarm this",
+    "quick, open Notes",
+    "open Notes real quick",
+    "Okay, quickly open Notes",
+  ])("strips the whole cue in %s", (text) => {
+    expect(speedInstruction(text)).toBe("open Notes");
+    expect(parseOpenRequest(text)?.steps).toEqual([{ kind: "app", name: "Notes" }]);
   });
 });

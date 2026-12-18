@@ -1,3 +1,4 @@
+import { shareBundlesPt } from "./shareBundles/pt";
 import type { PhraseCatalog } from "../phrases";
 import { sharedModelSetupPt } from "./sharedModelSetup/pt";
 import { projectModelsPt } from "./projectModels/pt";
@@ -18,6 +19,7 @@ import { skillInstallScopePt } from "./skillInstallScope/pt";
 import { accountConnectorsPt } from "./accountConnectors/pt";
 import { mcpSignInPt } from "./mcpSignIn/pt";
 import { slackPt } from "./slack/pt";
+import { writingStylePt } from "./writingStyle/pt";
 import { deviceStepsPt } from "./deviceSteps/pt";
 import { previewUnreachablePt } from "./previewUnreachable/pt";
 import { guidedAddPt } from "./guidedAdd/pt";
@@ -31,6 +33,7 @@ import { storageReclaimPt } from "./storageReclaim/pt";
 
 /** Brazilian Portuguese Settings titles and labels, "você", as in the message catalog. */
 export const pt: PhraseCatalog = {
+  ...shareBundlesPt,
   ...sharedModelSetupPt,
   ...projectModelsPt,
   ...settingsAreasPt,
@@ -39,6 +42,7 @@ export const pt: PhraseCatalog = {
   ...accountConnectorsPt,
   ...mcpSignInPt,
   ...slackPt,
+  ...writingStylePt,
   ...deviceStepsPt,
   ...previewUnreachablePt,
   ...guidedAddPt,
@@ -2513,9 +2517,27 @@ export const pt: PhraseCatalog = {
   Prompt: "Prompt",
   "What should the agent do each time this runs?": "O que o agente deve fazer a cada execução?",
   "Use a specific model": "Usar um modelo específico",
-  "Every run uses this model.": "Toda execução usa este modelo.",
-  "The routine's thread starts on this model, then each run uses what its next turn would, switching to a provider with room when one runs out.":
-    "A thread da rotina começa neste modelo, e depois cada execução usa o que o próximo turno usaria, trocando para um provedor com folga quando um se esgota.",
+  "Runs wait if this model is already at its limit.":
+    "Se o modelo já atingiu o limite, a rotina aguarda.",
+  "Persi checks availability before each run, including in an existing thread.":
+    "O Persi verifica a disponibilidade antes de cada execução, inclusive em threads existentes.",
+  "Routine track": "Trilha da rotina",
+  "Project default": "Padrão do projeto",
+  Lightweight: "Leve",
+  "This reminder follows the conversation’s next model.":
+    "Este lembrete usa o próximo modelo da conversa.",
+  "This project uses One model. Choose a track to override it for this routine.":
+    "Este projeto usa um único modelo. Escolha uma trilha para substituir essa configuração nesta rotina.",
+  "This project uses Daily. The routine follows changes to the project default.":
+    "Este projeto usa a trilha diária. A rotina acompanha as mudanças no padrão do projeto.",
+  "Projects on Tracks use Daily. Projects on One model keep their selection.":
+    "Projetos com trilhas usam a trilha diária. Projetos com modelo único mantêm a seleção.",
+  "Checks the Daily track for an available model on every run.":
+    "Busca um modelo disponível na trilha diária a cada execução.",
+  "Tries Haiku, then Sonnet on a subscription. If switching is allowed, Daily is next.":
+    "Tenta primeiro o Haiku e depois o Sonnet por assinatura. Se a troca for permitida, segue para a trilha diária.",
+  "Checks the Complex track for an available model on every run.":
+    "Busca um modelo disponível na trilha complexa a cada execução.",
   "This routine uses a legacy interval below one minute. Saving updates it to at least one minute.":
     "Esta rotina usa um intervalo antigo de menos de um minuto. Salvar o atualiza para pelo menos um minuto.",
   Schedule: "Agendamento",
@@ -4152,6 +4174,12 @@ export const pt: PhraseCatalog = {
     "Não foi possível confirmar a alteração em {machine}. O interruptor mostra o que {machine} informa.",
   "{machine} runs a Persi version without this setting. Update {machine} first.":
     "{machine} usa uma versão do Persi sem esta configuração. Atualize {machine} primeiro.",
+  "Include pre-releases": "Incluir pré-lançamentos",
+  "Install new Persi builds as soon as they are published, before they become the Latest release. Pre-releases arrive earlier and may be unstable or incomplete on some platforms. Turning this off never installs an older build.":
+    "Instala novas compilações do Persi assim que são publicadas, antes de virarem a versão Latest. Pré-lançamentos chegam antes e podem ser instáveis ou incompletos em algumas plataformas. Desativar nunca instala uma compilação mais antiga.",
+  "This machine runs {version}, a pre-release. It stays on it until a newer release is out.":
+    "Esta máquina executa {version}, um pré-lançamento. Ela fica nele até sair uma versão mais nova.",
+  "Update {version} is a pre-release.": "A atualização {version} é um pré-lançamento.",
   "{name} can only run a project it has a copy of. Open a project on this machine first, then add it to {name} here.":
     "{name} só pode executar um projeto do qual tem uma cópia. Abra primeiro um projeto nesta máquina e depois adicione-o a {name} aqui.",
   "{name} can only run a project it has a copy of. Add one, then choose {name} under Run on in a chat, or list it under Machines for workers in the project's settings.":
@@ -5139,8 +5167,11 @@ export const pt: PhraseCatalog = {
     "Uma thread pode pedir a um modelo mais forte que revise sua abordagem e depois continuar trabalhando. Cada consulta gasta uso do modelo consultor.",
   advisor: "consultor",
   "Advisor model": "Modelo consultor",
-  "Claude's own advisor can be the thread's own model. A brief always goes to another model, the next one in the order.":
-    "O consultor do próprio Claude pode ser o mesmo modelo da thread. Um resumo sempre vai para outro modelo, o próximo da ordem.",
+  "Briefs normally go to a different model. Claude’s built-in advisor can use the thread’s model.":
+    "O resumo normalmente vai para outro modelo. O consultor integrado do Claude pode usar o modelo da thread.",
+  "Fallback for long quota waits": "Alternativa para esperas longas pela renovação da cota",
+  "If the advisor’s quota resets in more than 30 minutes, send the brief to another model family on this thread’s track. If none is available, try the thread’s model.":
+    "Se faltarem mais de 30 minutos para renovar a cota do consultor, envie o resumo a um modelo de outra família na mesma trilha da thread. Se nenhum estiver disponível, tente o modelo da thread.",
   "advisor model": "modelo consultor",
   "Use the default advisor order": "Usar a ordem padrão de consultores",
   "The Complex track": "A trilha Complex",
@@ -6078,10 +6109,10 @@ export const pt: PhraseCatalog = {
     "Antes de publicar, abra o cartão concluído e leia os resultados dos testes e as observações da revisão.",
   Artifacts: "Artefatos",
   "Create an artifact": "Crie um artefato",
-  "Artifacts are project outputs such as reports, spreadsheets, documents, and whiteboards. Ask an agent to make one, or use New on the Artifacts shelf.":
+  "Artifacts are project outputs such as reports, spreadsheets, documents, and whiteboards. Ask an agent to make one, or use New in the project's Artifacts tab.":
     "Artefatos são entregas do projeto, como relatórios, planilhas, documentos e quadros brancos. Peça a um agente ou use Novo em Artefatos.",
   "Open it from Artifacts": "Abra em Artefatos",
-  "Open the project's Artifacts shelf and select the file. You can also open an artifact from the card an agent shares in a thread.":
+  "Open the project's Artifacts tab and select the file. You can also open an artifact from the card an agent shares in a thread.":
     "Selecione o arquivo em Artefatos do projeto ou abra-o no cartão compartilhado pelo agente na conversa.",
   "Edit where supported": "Edite quando houver suporte",
   "Edit sheets, documents, and whiteboards in their own editors. Use Save when the editor shows it. For a preview-only file, edit the source or ask the agent to revise it.":

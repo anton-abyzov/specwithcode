@@ -1,5 +1,6 @@
 import {
   EventId,
+  GitCommandError,
   ProjectId,
   ProviderInstanceId,
   ThreadId,
@@ -407,5 +408,264 @@ describe("ThreadPullRequestServiceV2 reads", () => {
         );
       }),
     ),
+  );
+});
+
+describe("ThreadPullRequestServiceV2 sweep cost", () => {
+  const NOW = DateTime.makeUnsafe("2026-09-20T00:00:00.000Z");
+  const project: OrchestrationProjectShell = {
+    id: ProjectId.make("project-1"),
+    title: "Project",
+    workspaceRoot: "/workspace/project",
+    defaultModelSelection: null,
+    scripts: [],
+    repositoryIdentity: null,
+    createdAt: "2026-08-01T00:00:00.000Z",
+    updatedAt: "2026-08-01T00:00:00.000Z",
+  };
+  const branchThread = (
+    index: number,
+    overrides: Partial<OrchestrationV2ThreadShell> = {},
+  ): OrchestrationV2ThreadShell => {
+    const threadId = ThreadId.make(`thread-${index}`);
+    return {
+      id: threadId,
+      projectId: project.id,
+      title: `thread ${index}`,
+      providerInstanceId: ProviderInstanceId.make("codex"),
+      modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      branch: `feature/${index}`,
+      worktreePath: `/workspace/worktrees/${index}`,
+      activeProviderThreadId: null,
+      lineage: { rootThreadId: threadId, parentThreadId: null, relationshipToParent: null },
+      forkedFrom: null,
+      createdBy: "user",
+      creationSource: "web",
+      activeRunId: null,
+      latestRunId: null,
+      status: "idle",
+      pendingRuntimeRequest: null,
+      latestVisibleMessage: null,
+      latestUserMessageAt: null,
+      hasActionableProposedPlan: false,
+      itemCount: 0,
+      visibleItemCount: 0,
+      createdAt: NOW,
+      updatedAt: NOW,
+      archivedAt: null,
+      settledOverride: null,
+      settledAt: null,
+      lastVisitedAt: null,
+      deletedAt: null,
+      ...overrides,
+    };
+  };
+
+  /**
+   * Runs the activation backfill and `rounds` minute sweeps over `threads`,
+   * counting each branch lookup by its folder. Folders in `notRepositories`
+   * fail the way git fails in a folder with no repository.
+   */
+  const countLookups = (input: {
+    readonly threads: ReadonlyArray<OrchestrationV2ThreadShell>;
+    readonly notRepositories: ReadonlySet<string>;
+    readonly rounds: number;
+    readonly startAt?: DateTime.Utc;
+    /** Worktree folders deleted from disk. */
+    readonly gone?: ReadonlySet<string>;
+  }) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        if (input.startAt !== undefined) {
+          yield* TestClock.setTime(DateTime.toEpochMillis(input.startAt));
+        }
+        const activation = yield* Deferred.make<void>();
+        const reads = yield* Queue.unbounded<void>();
+        const lookups = new Map<string, number>();
+        const lookupsByBranch = new Map<string, number>();
+        const layerDependencies = Layer.mergeAll(
+          Layer.mock(Orchestrator.OrchestratorV2)({
+            streamDomainEvents: Stream.never,
+            getShellSnapshot: () =>
+              Queue.offer(reads, undefined).pipe(
+                Effect.as({
+                  schemaVersion: 2,
+                  snapshotSequence: 1,
+                  threads: input.threads,
+                  archivedThreads: [],
+                }),
+              ),
+          }),
+          Layer.mock(ProjectStore.ProjectStoreV2)({
+            listShells: () => Effect.succeed([project]),
+          }),
+          Layer.mock(GitManager.GitManager)({
+            branchPullRequest: ({ cwd, branch }) =>
+              Effect.suspend(() => {
+                lookups.set(cwd, (lookups.get(cwd) ?? 0) + 1);
+                lookupsByBranch.set(
+                  `${cwd} ${branch}`,
+                  (lookupsByBranch.get(`${cwd} ${branch}`) ?? 0) + 1,
+                );
+                // Git answers later, as a real lookup does: a pass's other
+                // lookups start before this one fails.
+                return input.notRepositories.has(cwd)
+                  ? Effect.andThen(
+                      Effect.yieldNow,
+                      Effect.fail(
+                        new GitCommandError({
+                          operation: "GitVcsDriver.listRemoteNames",
+                          command: "git",
+                          cwd,
+                          detail: "fatal: not a git repository",
+                          reason: "not_a_repository",
+                        }),
+                      ),
+                    )
+                  : Effect.succeed(null);
+              }),
+          }),
+          Layer.mock(PullRequestService.PullRequestService)({}),
+          Layer.mock(RepositoryIdentityResolver.RepositoryIdentityResolver)({
+            resolve: () =>
+              Effect.succeed({
+                canonicalKey: "github.com/example/project",
+                locator: {
+                  source: "git-remote" as const,
+                  remoteName: "origin",
+                  remoteUrl: "git@github.com:example/project.git",
+                },
+                provider: "github" as const,
+                displayName: "example/project",
+                owner: "example",
+                name: "project",
+              }),
+          }),
+          Layer.succeed(ServerActivation.ServerActivation, Deferred.await(activation)),
+          Layer.succeed(
+            Crypto.Crypto,
+            Crypto.make({
+              randomBytes: (size) => new Uint8Array(size).fill(1),
+              digest: (_algorithm, data) => Effect.succeed(data),
+            }),
+          ),
+          FileSystem.layerNoop({
+            exists: (path) => Effect.succeed(!(input.gone?.has(path) ?? false)),
+          }),
+        );
+        yield* Effect.gen(function* () {
+          const service = yield* ThreadPullRequestService.make;
+          yield* service.start();
+          yield* Deferred.succeed(activation, undefined);
+          yield* Queue.take(reads);
+          yield* service.drain;
+          for (let round = 0; round < input.rounds; round++) {
+            yield* TestClock.adjust("1 minute");
+            yield* Queue.take(reads);
+            yield* service.drain;
+          }
+        }).pipe(Effect.provide(layerDependencies));
+        return Object.assign(lookups, { byBranch: lookupsByBranch });
+      }),
+    );
+  const total = (
+    lookups: ReadonlyMap<string, number>,
+    keep: (cwd: string) => boolean = () => true,
+  ) => [...lookups].reduce((sum, [cwd, count]) => (keep(cwd) ? sum + count : sum), 0);
+
+  it.effect("backs off folders git finds no repository in", () =>
+    Effect.gen(function* () {
+      // 164 branch groups, 25 of them in deleted worktrees left on disk. All
+      // visited recently, so each would be looked up on every minute pass.
+      const visitedAt = DateTime.subtract(NOW, { minutes: 1 });
+      const threads = Array.from({ length: 164 }, (_, index) =>
+        branchThread(index, { lastVisitedAt: visitedAt }),
+      );
+      const notRepositories = new Set(threads.slice(0, 25).map((thread) => thread.worktreePath!));
+      const missing = (cwd: string) => notRepositories.has(cwd);
+      const lookups = yield* countLookups({ threads, notRepositories, rounds: 30, startAt: NOW });
+      // Before: each of the 25 failed on the backfill and on all 30 minute sweeps (775).
+      // Now: at minutes 0, 1, 3, 7 and 15, then not again before minute 31.
+      expect(total(lookups, missing)).toBe(25 * 5);
+      // Healthy folders are still looked up on every pass.
+      expect(total(lookups, (cwd) => !missing(cwd))).toBe(139 * 31);
+    }),
+  );
+
+  it.effect("looks up idle branches in turn and recent ones every minute", () =>
+    Effect.gen(function* () {
+      const recentAt = DateTime.subtract(NOW, { minutes: 10 });
+      const idleAt = DateTime.subtract(NOW, { days: 3 });
+      // 164 branch groups: 20 with recent work or a recent visit, 144 idle for days.
+      const threads = Array.from({ length: 164 }, (_, index) =>
+        index < 20
+          ? branchThread(index, {
+              createdAt: idleAt,
+              updatedAt: idleAt,
+              ...(index % 2 === 0
+                ? { latestRunCompletedAt: recentAt }
+                : { lastVisitedAt: recentAt }),
+            })
+          : branchThread(index, { createdAt: idleAt, updatedAt: idleAt }),
+      );
+      const recent = new Set(threads.slice(0, 20).map((thread) => thread.worktreePath!));
+      const lookups = yield* countLookups({
+        threads,
+        notRepositories: new Set(),
+        rounds: 6,
+        startAt: NOW,
+      });
+      // Before: all 164 on the backfill and on each of the 6 minute sweeps (1,148).
+      expect(total(lookups, (cwd) => recent.has(cwd))).toBe(20 * 7);
+      // Each idle branch once on the backfill and once in 6 sweeps, a sixth per sweep.
+      for (const thread of threads.slice(20)) expect(lookups.get(thread.worktreePath!)).toBe(2);
+      expect(total(lookups)).toBe(20 * 7 + 144 * 2);
+    }),
+  );
+
+  it.effect("looks a branch up once per pass in a folder several groups fall back to", () =>
+    Effect.gen(function* () {
+      const visitedAt = DateTime.subtract(NOW, { minutes: 1 });
+      // 20 branches each worked on from the project folder by one thread and
+      // from a since-deleted worktree by another: both look up the project folder.
+      const threads = Array.from({ length: 20 }, (_, index) => [
+        branchThread(index, { worktreePath: null, lastVisitedAt: visitedAt }),
+        branchThread(100 + index, { branch: `feature/${index}`, lastVisitedAt: visitedAt }),
+      ]).flat();
+      const gone = new Set(threads.flatMap((thread) => thread.worktreePath ?? []));
+      const lookups = yield* countLookups({
+        threads,
+        notRepositories: new Set(),
+        rounds: 5,
+        startAt: NOW,
+        gone,
+      });
+      // Before: 40 lookups per pass, two per branch (240 over the backfill and 5 passes).
+      expect([...lookups.byBranch.values()]).toEqual(Array.from({ length: 20 }, () => 6));
+      expect(total(lookups)).toBe(20 * 6);
+    }),
+  );
+
+  it.effect("backs a missing folder off once per pass however many branches it holds", () =>
+    Effect.gen(function* () {
+      const visitedAt = DateTime.subtract(NOW, { minutes: 1 });
+      // Six branches whose worktrees are gone, all falling back to a project
+      // folder git no longer finds a repository in.
+      const threads = Array.from({ length: 6 }, (_, index) =>
+        branchThread(index, { lastVisitedAt: visitedAt }),
+      );
+      const lookups = yield* countLookups({
+        threads,
+        notRepositories: new Set(["/workspace/project"]),
+        rounds: 30,
+        startAt: NOW,
+        gone: new Set(threads.flatMap((thread) => thread.worktreePath ?? [])),
+      });
+      // Before: six failures in the first pass jumped straight to the 30-minute cap.
+      // Now: the 1, 2, 4 and 8 minute steps, so minutes 0, 1, 3, 7 and 15.
+      expect([...lookups.byBranch.values()]).toEqual(Array.from({ length: 6 }, () => 5));
+    }),
   );
 });

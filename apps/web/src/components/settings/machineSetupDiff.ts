@@ -10,7 +10,11 @@ import type {
   ModelSelection,
   ServerProvider,
 } from "@specweave-studio/contracts";
-import { MACHINE_SETUP_SECTION_KEYS } from "@specweave-studio/contracts";
+import {
+  complexFallsBackToDaily,
+  isComplexTrackEmpty,
+  MACHINE_SETUP_SECTION_KEYS,
+} from "@specweave-studio/contracts";
 import { describeModel, isSameModel, sameModelOn } from "@specweave-studio/shared/modelIdentity";
 import { unprovenBillingHold } from "@specweave-studio/shared/modelTrackRules";
 import {
@@ -35,8 +39,11 @@ export type SetupListKey =
 export type SetupFieldKey =
   | "review.tier"
   | "review.autoOnFeatureComplete"
+  | "tracks.complexEmpty"
+  | "tracks.complexFallsBackToDaily"
   | "advisor.enabled"
   | "advisor.model"
+  | "advisor.longWaitFallback"
   | "advisor.claudeBuiltIn"
   | "advisor.builtInContextLimit"
   | "advisor.maxConsultsPerRun"
@@ -328,6 +335,18 @@ export function diffSetupValues(
   if (keys.has("modelLanes")) {
     rows("daily", current.modelLanes?.routine, next.modelLanes?.routine);
     rows("complex", current.modelLanes?.complex, next.modelLanes?.complex);
+    // The two Complex flags read by their meaning: absent is "has the
+    // built-in order" and "uses Daily" (1934).
+    field(
+      "tracks.complexEmpty",
+      isComplexTrackEmpty(current.modelLanes),
+      isComplexTrackEmpty(next.modelLanes),
+    );
+    field(
+      "tracks.complexFallsBackToDaily",
+      complexFallsBackToDaily(current.modelLanes),
+      complexFallsBackToDaily(next.modelLanes),
+    );
   }
   if (keys.has("defaultModelProviders"))
     push(
@@ -353,6 +372,7 @@ export function diffSetupValues(
     for (const name of [
       "enabled",
       "model",
+      "longWaitFallback",
       "claudeBuiltIn",
       "builtInContextLimit",
       "maxConsultsPerRun",

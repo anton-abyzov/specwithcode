@@ -14,6 +14,7 @@ import * as SlackSendCards from "./mcp/toolkits/slack/sendApproval.ts";
 import * as CoordinatorMessageOutbox from "./project/CoordinatorMessageOutbox.ts";
 import * as CoordinatorMessageRpc from "./project/CoordinatorMessageRpc.ts";
 import * as AssistantReachRpc from "./project/AssistantReachRpc.ts";
+import * as SkillEvalsRpc from "./skillEvals/SkillEvalsRpc.ts";
 import { teamRulesReachOff, teamRulesReachRefusal } from "@specweave-studio/shared/teamRules";
 import { currentTeamRules, watchTeamRules } from "./teamRules/TeamRules.ts";
 import * as Scheduler from "./scheduling/Scheduler.ts";
@@ -135,11 +136,16 @@ import * as ComposerDrafts from "./composerDrafts/ComposerDrafts.ts";
 import * as SnapshotViewHttp from "./artifactSnapshots/SnapshotViewHttp.ts";
 import * as SnapshotStore from "./artifactSnapshots/SnapshotStore.ts";
 import * as SnapshotService from "./artifactSnapshots/SnapshotService.ts";
+import * as BundleViewHttp from "./shareBundles/BundleViewHttp.ts";
+import * as BundleStore from "./shareBundles/BundleStore.ts";
+import * as BundleService from "./shareBundles/BundleService.ts";
 import * as HtmlRender from "./htmlRender/HtmlRender.ts";
 import * as TelegramBotApi from "./channels/TelegramBotApi.ts";
 import * as TelegramChannel from "./channels/TelegramChannel.ts";
 import * as StatusMonitor from "./statusPage/StatusMonitor.ts";
 import * as GoogleAccountService from "./integrations/google/GoogleAccountService.ts";
+import * as WritingStyleService from "./writingStyle/WritingStyleService.ts";
+import * as SpeechModelService from "./speechModel/SpeechModelService.ts";
 import * as GoogleApi from "./integrations/google/GoogleApi.ts";
 import * as GoogleOAuthRoute from "./integrations/google/googleOAuthRoute.ts";
 import * as GoogleSendApproval from "./mcp/toolkits/google/sendApproval.ts";
@@ -279,6 +285,10 @@ import * as NativeTelemetryClient from "./resourceTelemetry/NativeTelemetryClien
 import * as ResourceAttribution from "./resourceTelemetry/ResourceAttribution.ts";
 import * as ResourceMonitorBinary from "./resourceTelemetry/ResourceMonitorBinary.ts";
 import * as ResourceTelemetry from "./resourceTelemetry/ResourceTelemetry.ts";
+import * as MachineResourceActions from "./resourceTelemetry/MachineResourceActions.ts";
+import * as MachineResources from "./resourceTelemetry/MachineResources.ts";
+import * as ProcessOwners from "./resourceTelemetry/ProcessOwners.ts";
+import * as ThreadOwnerIndex from "./resourceTelemetry/ThreadOwnerIndex.ts";
 import * as UsageService from "./usage/UsageService.ts";
 import * as RuntimeLayer from "./orchestration-v2/runtimeLayer.ts";
 import * as ProjectStore from "./orchestration-v2/ProjectStore.ts";
@@ -430,6 +440,20 @@ const layerResourceDiagnostics = Layer.mergeAll(
   layerResourceTelemetry,
   ProcessDiagnostics.layer.pipe(Layer.provide(layerResourceTelemetry)),
   ProcessResourceMonitor.layer.pipe(Layer.provide(layerResourceTelemetry)),
+);
+
+// Machine resource leaderboard (1904). The thread index reads threads and project titles, so
+// it is built here, where both exist; the service also needs the preview browsers' owners,
+// which `ServerBrowser.layer` provides further down the route graph.
+const layerMachineResources = MachineResourceActions.layer.pipe(
+  Layer.provideMerge(MachineResources.layer),
+  Layer.provide(
+    ThreadOwnerIndex.layer.pipe(
+      Layer.provide(ThreadManagementService.layer),
+      Layer.provide(ProjectStore.layer),
+    ),
+  ),
+  Layer.provide(ProcessRunner.layer),
 );
 
 const layerRelayClient = Layer.unwrap(
@@ -638,7 +662,14 @@ const layerProjectFaviconResolver = ProjectFaviconResolver.layer.pipe(
   Layer.provide(StudioProjectFileLoader.layer),
 );
 
-const layerServerEnvironment = ServerEnvironment.layer.pipe(Layer.provide(ServerSecretStore.layer));
+// The descriptor's `machineResources` capability (1904) reads the settings and the resource
+// monitor through `Effect.serviceOption`, which adds no requirement: without these two provided
+// here the first build (under `layerAuth`) sees neither and the capability is never offered.
+// Both are the same layer values used elsewhere, so the build shares one instance of each.
+const layerServerEnvironment = ServerEnvironment.layer.pipe(
+  Layer.provide(ServerSecretStore.layer),
+  Layer.provide(Layer.merge(layerServerSettings, layerNativeTelemetry)),
+);
 
 // The local CLI reaches this service with the credential it publishes, never
 // through the database (auth/LocalCliCredential.ts).
@@ -796,6 +827,17 @@ const layerPersonalShareProvided = RuntimeLayer.layerPersonalShare.pipe(
 const layerCoordinatorLease = CoordinatorLease.layer.pipe(
   Layer.provide(HandoffPeers.layer),
   Layer.provide(Layer.merge(RemoteWorkers.layerFleetWorkers, ProjectionStoreV2.layer)),
+);
+
+// One instance each: the integrations below and the writing style learner share them.
+const layerGoogleAccount = GoogleAccountService.layer.pipe(Layer.provide(GoogleApi.layer));
+const layerSlackAccount = SlackAccountService.layer.pipe(Layer.provide(SlackApi.layer));
+// Reference my writing style (1903): learns from sent Gmail and the owner's Slack messages.
+// Google and Slack are merged too; settings and projects are the same layer values as below,
+// so each is built once (layers are shared by value).
+const layerWritingStyle = WritingStyleService.layer.pipe(
+  Layer.provideMerge(Layer.merge(layerGoogleAccount, layerSlackAccount)),
+  Layer.provide(Layer.merge(layerServerSettings, ProjectStore.layer)),
 );
 
 const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
@@ -1083,7 +1125,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
       { discard: true },
     ),
   ).pipe(
-    Layer.provideMerge(GoogleAccountService.layer.pipe(Layer.provide(GoogleApi.layer))),
+    Layer.provideMerge(layerGoogleAccount),
     Layer.provide(ThreadManagementService.layer),
     Layer.provide(ProjectionStoreV2.layer),
     Layer.provide(RuntimeLayer.layerEventSink),
@@ -1096,10 +1138,14 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
     Layer.effectDiscard(SlackSendCards.startSendApprovalCleanup),
   ).pipe(
     Layer.provideMerge(SlackSendApproval.layer),
-    Layer.provideMerge(SlackAccountService.layer.pipe(Layer.provide(SlackApi.layer))),
+    Layer.provideMerge(layerSlackAccount),
     Layer.provide(ProjectionStoreV2.layer),
     Layer.provide(RuntimeLayer.layerEventSink),
   ),
+  // Its RPC handlers are registered here, not in ws.ts, for the same reason as Slack's.
+  WritingStyleService.layerRpcHandlers,
+  // Persi Jarvis's local speech model (1923): downloads only on the owner's click, one at a time.
+  SpeechModelService.layerRpcHandlers.pipe(Layer.provide(SpeechModelService.layer)),
   // Subscribes to `account.rate-limits.updated` so usage bars track live
   // telemetry instead of waiting for the next status probe.
   ProviderUsageLimitsIngestion.layer,
@@ -1132,6 +1178,8 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   // The assistant's "Use all my projects" button (1687) needs the same
   // ProjectActionRequests and ProjectService instances layerOrchestrationApplication provides below.
   Layer.merge(ReplayMarkers.layer, AssistantReachRpc.layerRpcHandlers),
+  // Skill evals (1928): one run tracker for every connection.
+  SkillEvalsRpc.layerRpcHandlers,
 ).pipe(
   // Core Services
   Layer.provideMerge(layerOrchestrationApplication),
@@ -1210,6 +1258,9 @@ const layerRuntimeCoreDependencies = layerRuntimeCoreDependenciesBase.pipe(
   Layer.provideMerge(Layer.mergeAll(NativeAppIconResolver.layer, layerProjectFaviconResolver)),
   // Finds a repository a project declares on this machine, for launches and thread adds.
   Layer.provideMerge(layerDeclaredRepositories),
+  // Built before layerDeclaredRepositories, which builds the one shared ProjectWorkspaceService:
+  // that service looks for the writing style once, when it is built, for its project context.
+  Layer.provideMerge(layerWritingStyle),
   Layer.provideMerge(layerRepositoryIdentityResolver),
   Layer.provideMerge(layerServerEnvironment),
   // Who may run work here, from other machines: read by /mcp sign-in, the
@@ -1311,7 +1362,10 @@ const layerMakeRoutes = Layer.mergeAll(
     ),
     ServerHttp.layerOtlpTracesProxyRoute,
     ServerHttp.layerAssetRoute,
-    SnapshotViewHttp.layer.pipe(Layer.provide(SnapshotStore.layer)),
+    Layer.merge(
+      BundleViewHttp.layer,
+      SnapshotViewHttp.layer.pipe(Layer.provide(SnapshotStore.layer)),
+    ),
     ServerHttp.layerAttachmentUploadRoute,
     FolderTransferRoute.layer,
     HandoffRoute.layer,
@@ -1376,10 +1430,20 @@ const layerMakeRoutes = Layer.mergeAll(
   Layer.provide(layerPullRequestService),
   // Artifact snapshots (1747) share the step: the HTML render service under both needs the
   // preview browser provided below.
+  // The machine resource leaderboard shares the step: it reads the preview browsers' owners
+  // from the browser provided below.
   Layer.provide(
-    Layer.merge(
+    Layer.mergeAll(
       DesignRpc.layerWsHandlers,
       SnapshotService.layer.pipe(Layer.provide(HtmlRender.layer)),
+      // Share bundles (1930): one store and one service for every connection.
+      BundleService.layer.pipe(
+        Layer.provide(
+          Layer.mergeAll(ProjectStore.layer, ProjectionStoreV2.layer, layerSensitivePaths),
+        ),
+        Layer.provideMerge(BundleStore.layer),
+      ),
+      layerMachineResources,
     ),
   ),
   // Design-system proposals made over MCP are the ones Settings reviews over WebSocket.
@@ -1861,7 +1925,10 @@ const layerMakeServer = Layer.unwrap(
       Layer.provideMerge(layerRuntimeServices),
       Layer.provideMerge(
         McpSessionRegistry.layer.pipe(
-          Layer.provide(ServerEnvironment.layer.pipe(Layer.provideMerge(ServerSecretStore.layer))),
+          // The same layer value as the routes': a layer is built once per value, so a bare
+          // `ServerEnvironment.layer` here would be the instance everyone gets, without its
+          // settings and resource monitor (1904).
+          Layer.provide(Layer.merge(layerServerEnvironment, ServerSecretStore.layer)),
           Layer.provide(
             McpSessionRegistry.layerRetiredThreads.pipe(Layer.provide(layerPersistence)),
           ),
@@ -1874,6 +1941,10 @@ const layerMakeServer = Layer.unwrap(
       Layer.provideMerge(FetchHttpClient.layer),
       // Provider runtimes run below the server and are reaped with their sessions.
       Layer.provide(ProviderProcessSupervisor.layer),
+      // One owner registry for the whole server (1904): agent sessions, terminals, preview
+      // browsers and HTML renders register here, and the leaderboard reads it. A spawn site
+      // that misses it records into a silent default, so it stays at the bottom of the graph.
+      Layer.provide(ProcessOwners.layer),
       // PR reads, Git operations, and WebSocket discovery share one process limiter.
       Layer.provide(VcsProcess.layer),
       Layer.provideMerge(layerPlatformServices),

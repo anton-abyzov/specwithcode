@@ -17,6 +17,9 @@ import {
   isVersionMismatchDismissed,
   localBuildCommit,
   newerRelease,
+  offerableRelease,
+  outdatedServerTargetVersion,
+  resolveServerConfigVersionMismatch,
   resolveVersionMismatch,
   supportsDesktopAppUpdate,
 } from "./versionSkew";
@@ -92,6 +95,127 @@ describe("versionSkew", () => {
     expect(newerRelease("0.0.34", "0.0.30")).toBeNull();
     expect(newerRelease("0.0.34", null)).toBeNull();
     expect(resolveVersionMismatch("0.0.33", null, "0.0.30")?.targetVersion).toBe("0.0.34");
+  });
+
+  it("offers a listed pre-release only to a machine that opted in", () => {
+    const off = { prereleaseVersions: ["0.0.40"], targetIncludesPrereleases: false };
+    const on = { ...off, targetIncludesPrereleases: true };
+    expect(offerableRelease("0.0.40", off)).toBeNull();
+    expect(offerableRelease("0.0.40", on)).toBe("0.0.40");
+    // Promoted, or not listed by the feed: offered as before.
+    expect(offerableRelease("0.0.39", off)).toBe("0.0.39");
+    expect(offerableRelease(null, on)).toBeNull();
+  });
+
+  it("asks a host too old to connect for a promoted release while this app runs a pre-release", () => {
+    const off = {
+      prereleaseVersions: ["0.0.40"],
+      targetIncludesPrereleases: false,
+      latestPromotedVersion: "0.0.39",
+    };
+    expect(outdatedServerTargetVersion("0.0.40", "0.0.30", off)).toBe("0.0.39");
+    // Opted in, or this app's version is promoted: this app's own version, as before.
+    expect(
+      outdatedServerTargetVersion("0.0.40", "0.0.30", { ...off, targetIncludesPrereleases: true }),
+    ).toBe("0.0.40");
+    expect(outdatedServerTargetVersion("0.0.39", "0.0.30", off)).toBe("0.0.39");
+    // No promoted release above the host's own, or none known: no version is offered.
+    expect(outdatedServerTargetVersion("0.0.40", "0.0.39", off)).toBeNull();
+    expect(outdatedServerTargetVersion("0.0.40", undefined, off)).toBeNull();
+    expect(
+      outdatedServerTargetVersion("0.0.40", "0.0.30", { ...off, latestPromotedVersion: null }),
+    ).toBeNull();
+  });
+
+  it("does not hand a machine that has pre-releases off the one this app's feed found", () => {
+    const off = { prereleaseVersions: ["0.0.40"], targetIncludesPrereleases: false };
+    // Behind this app's own promoted version still: offered that, not 0.0.40.
+    expect(resolveVersionMismatch("0.0.33", null, "0.0.40", off)?.targetVersion).toBe("0.0.34");
+    // On this app's version: not behind because of a pre-release.
+    expect(resolveVersionMismatch("0.0.34", null, "0.0.40", off)).toBeNull();
+    expect(
+      resolveVersionMismatch("0.0.34", null, "0.0.40", { ...off, targetIncludesPrereleases: true })
+        ?.targetVersion,
+    ).toBe("0.0.40");
+  });
+
+  it("does not call a machine behind a pre-release this app runs unless it opted in", () => {
+    const off = { prereleaseVersions: ["0.0.34"], targetIncludesPrereleases: false };
+    expect(resolveVersionMismatch("0.0.33", null, null, off)).toBeNull();
+    expect(
+      resolveVersionMismatch("0.0.33", null, null, { ...off, targetIncludesPrereleases: true })
+        ?.targetVersion,
+    ).toBe("0.0.34");
+    // A promoted release above it is still offered.
+    expect(resolveVersionMismatch("0.0.33", null, "0.0.35", off)?.targetVersion).toBe("0.0.35");
+  });
+
+  it("still calls a machine behind a promoted release below the pre-release this app runs", () => {
+    const off = { prereleaseVersions: ["0.0.34"], targetIncludesPrereleases: false };
+    // 0.0.33 is promoted and running somewhere: a machine on 0.0.30 is behind it.
+    expect(resolveVersionMismatch("0.0.30", null, "0.0.33", off)?.targetVersion).toBe("0.0.33");
+    expect(resolveVersionMismatch("0.0.33", null, "0.0.33", off)).toBeNull();
+    // A pre-release the feed lists is never that floor.
+    expect(
+      resolveVersionMismatch("0.0.30", null, "0.0.33", {
+        ...off,
+        prereleaseVersions: ["0.0.34", "0.0.33"],
+      }),
+    ).toBeNull();
+  });
+
+  it("offers the newest promoted release while this app runs a pre-release", () => {
+    // This app runs 0.0.34, a pre-release; the feed's newest promoted release is 0.0.33.
+    const off = {
+      prereleaseVersions: ["0.0.34"],
+      targetIncludesPrereleases: false,
+      latestPromotedVersion: "0.0.33",
+    };
+    expect(resolveVersionMismatch("0.0.32", null, null, off)?.targetVersion).toBe("0.0.33");
+    expect(resolveVersionMismatch("0.0.33", null, null, off)).toBeNull();
+    // Never one at or below what the machine runs, never a pre-release.
+    expect(
+      resolveVersionMismatch("0.0.33", null, null, { ...off, latestPromotedVersion: "0.0.32" }),
+    ).toBeNull();
+    expect(
+      resolveVersionMismatch("0.0.32", null, null, {
+        ...off,
+        latestPromotedVersion: "0.0.33-rc.1",
+      }),
+    ).toBeNull();
+    // An opted-in machine is still offered this app's pre-release.
+    expect(
+      resolveVersionMismatch("0.0.32", null, null, { ...off, targetIncludesPrereleases: true })
+        ?.targetVersion,
+    ).toBe("0.0.34");
+    const config = {
+      environment: { serverVersion: "0.0.32" } as never,
+      settings: { includePrereleases: false },
+    };
+    expect(
+      resolveServerConfigVersionMismatch(config, null, ["0.0.34"], "0.0.33")?.targetVersion,
+    ).toBe("0.0.33");
+    expect(resolveServerConfigVersionMismatch(config, null, ["0.0.34"])).toBeNull();
+  });
+
+  it("reads the target's own setting from its config", () => {
+    const config = (includePrereleases?: boolean) => ({
+      environment: { serverVersion: "0.0.33" } as never,
+      ...(includePrereleases === undefined ? {} : { settings: { includePrereleases } }),
+    });
+    expect(
+      resolveServerConfigVersionMismatch(config(false), "0.0.40", ["0.0.40"])?.targetVersion,
+    ).toBe("0.0.34");
+    expect(resolveServerConfigVersionMismatch(config(), "0.0.40", ["0.0.40"])?.targetVersion).toBe(
+      "0.0.34",
+    );
+    expect(
+      resolveServerConfigVersionMismatch(config(true), "0.0.40", ["0.0.40"])?.targetVersion,
+    ).toBe("0.0.40");
+    // Without the feed's list, nothing changes from before.
+    expect(resolveServerConfigVersionMismatch(config(false), "0.0.40")?.targetVersion).toBe(
+      "0.0.40",
+    );
   });
 
   it("does not warn when the server is ahead of the client", () => {

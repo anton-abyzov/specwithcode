@@ -8,7 +8,12 @@
 import { APP_ALIASES, BROWSER_BUNDLE_IDS, compactName } from "./appNames.ts";
 import { LIVE_AGENT_MAX_SCROLL_PX } from "./limits.ts";
 import { LIVE_AGENT_SPOKEN_FIRST, LIVE_AGENT_SPOKEN_SECOND } from "./names.ts";
-import { isVisitUrl, type AgentCommand, type WindowAction } from "./protocol.ts";
+import {
+  LIVE_AGENT_FILE_EXTENSIONS,
+  isVisitUrl,
+  type AgentCommand,
+  type WindowAction,
+} from "./protocol.ts";
 import { checkPlacement, readSlot, type PlaceDisplay, type WindowSlot } from "./windowSlots.ts";
 import {
   allowedInMode,
@@ -304,8 +309,45 @@ export function withoutFillers(text: string): { readonly text: string; readonly 
   return { text: s, asked };
 }
 
+// Share the cue grammar so a trailing "do it faster" never leaves "do it" in an app name.
+const SPEED =
+  /(?:speed (?:it|this) up|swarm (?:it|this)|do (?:it|this) faster|faster|quickly|real quick|quick|ultra[ -]?fast|as fast as possible|at (?:full|top|maximum) speed)/
+    .source;
+const SPEED_ONLY = new RegExp(String.raw`^${SPEED}(?: please)?[.!]*$`, "i");
+const SPEED_PREFIX = new RegExp(String.raw`^${SPEED}(?: and)?\s*[:,]?\s+(.+)$`, "i");
+const SPEED_SUFFIX = new RegExp(String.raw`(?:,\s*|\s+)${SPEED}(?: please)?[.!]*$`, "i");
+const SPEED_ACTION =
+  /^(?:open|launch|start|bring up|switch to|pull up|scroll|zoom|move|resize|click|press|select|show|find|play|create|make|draw|build|prepare|review|analyze|write|do|run|check|arrange|go to|put|tile|snap|split|maximize|minimize|close|quit|visit|navigate|describe|explain|summarize|fix|reply|send|watch|monitor)\s+/i;
+
+function speedWords(text: string) {
+  return withoutFillers(text.trim().replace(/^(?:(?:ok|okay|hey),?\s+)+/i, "")).text;
+}
+
+/** A follow-up changes the running task only. It never supplies an action of its own. */
+export function isSpeedCue(text: string): boolean {
+  return !/[\r\n?]/.test(text) && SPEED_ONLY.test(speedWords(text));
+}
+
+/** Return the instruction for local matching, or null when no explicit boost was requested. */
+export function speedInstruction(text: string): string | null {
+  if (
+    /[\r\n?"“”‘’]|(?:^|\s)'|\b(?:how|phrase|words?|meaning|not|never|no|don['’]?t|without|type|say|called|named)\b/i.test(
+      text,
+    )
+  )
+    return null;
+  const words = speedWords(text);
+  const prefix = SPEED_PREFIX.exec(words);
+  if (prefix && SPEED_ACTION.test(prefix[1]!)) return prefix[1]!;
+  if (!SPEED_ACTION.test(words) || /\b(?:search|for|write)\b/i.test(words)) return null;
+  const rest = words.replace(SPEED_SUFFIX, "").trimEnd();
+  return rest !== words && SPEED_ACTION.test(rest) && !/\b(?:and|or|but|then)$/i.test(rest)
+    ? rest
+    : null;
+}
+
 function withoutCourtesy(text: string): string {
-  let s = withoutFillers(text).text;
+  let s = speedInstruction(text) ?? withoutFillers(text).text;
   for (;;) {
     // Only a bare "please" is dropped: "please, scroll down" keeps its comma, and a comma sends
     // the phrase to the planner.
@@ -410,11 +452,57 @@ const SITE_HOSTS: ReadonlyMap<string, string> = new Map(
   ]),
 );
 
+/** Words after a name that make it a page on the web: "LinkedIn page", "the Verge web site". */
+const WEB_WORDS = "(?:web ?site|web ?page|home ?page|main page|site|pages?)";
+/** Places inside a site people name after it: "LinkedIn profile", "GitHub notifications". */
+const SITE_PLACES =
+  /^(?:profile|feed|home|inbox|notifications|messages|jobs|settings|account|login|sign in)$/;
+
+/**
+ * Whether a name someone asked to open is a page on the web and not an app: it ends in a web
+ * word ("the Lincoln page", "LinkedIn profile page") or is a place at a known site ("LinkedIn
+ * profile"). Such a name that is no known site is the planner's to find, never "no such app".
+ */
+export function namesWebPage(name: string): boolean {
+  if (typeof name !== "string" || name.length > 100) return false;
+  const s = name.toLowerCase().replace(/\s+/g, " ").trim();
+  return new RegExp(`\\S\\s${WEB_WORDS}$`).test(s) || namesSitePlace(s);
+}
+
+/** Whether a name is a place at a known site: "LinkedIn profile", "linked in messages". */
+export function namesSitePlace(name: string): boolean {
+  if (typeof name !== "string" || name.length > 100) return false;
+  const s = name.toLowerCase().replace(/\s+/g, " ").trim();
+  const words = s.replace(/^(?:the |my )/, "").split(/[\s-]+/);
+  for (let lead = 1; lead <= 2 && lead < words.length; lead++) {
+    const site = words.slice(0, lead).join("");
+    if (KNOWN_SITES[site] !== undefined && SITE_PLACES.test(words.slice(lead).join(" ")))
+      return true;
+  }
+  return false;
+}
+
+/**
+ * Source and manifest file extensions that no site's name ends in. The ones that are also
+ * country sites (py, rs, md) are left out: "docs.rs" is a site.
+ */
+const SOURCE_FILE_ENDINGS: ReadonlySet<string> = new Set(
+  LIVE_AGENT_FILE_EXTENSIONS.filter((ext) => !["py", "rs", "md"].includes(ext)),
+);
+
+/** Entry file names that end like a country site (`ENTRY_FILES` in openFiles.ts). */
+export const ENTRY_FILE_HOSTS: ReadonlySet<string> = new Set([
+  "main.py",
+  "app.py",
+  "manage.py",
+  "main.rs",
+]);
+
 /** A spoken or written site: a known name or a literal domain ("x.com", "x dot com"). */
 export function siteUrl(slot: string): string | null {
   const written = slot
     .toLowerCase()
-    .replace(/\s+(?:website|site|page|web ?site|home ?page)$/, "")
+    .replace(new RegExp(`\\s+${WEB_WORDS}$`), "")
     .replace(/\s+dot\s+/g, ".")
     .trim();
   // "The" and "my" go before a name only: "the verge dot com" is not verge.com.
@@ -427,6 +515,10 @@ export function siteUrl(slot: string): string | null {
     );
   if (!domain) return null;
   const host = domain[1]!;
+  // "index.ts", "main.go", "package.json" are files: no site ends in a source file's extension.
+  // "main.py" and "app.py" are a project's entry files, never the sites of Paraguay.
+  if (SOURCE_FILE_ENDINGS.has(host.slice(host.lastIndexOf(".") + 1)) || ENTRY_FILE_HOSTS.has(host))
+    return null;
   const url = SITE_HOSTS.get(host) ?? `https://${spoken.includes("www.") ? "www." : ""}${host}/`;
   return isVisitUrl(url) ? url : null;
 }

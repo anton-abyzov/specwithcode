@@ -335,7 +335,7 @@ public enum ShellSummaries {
     for thread in snapshot.threads where include(thread.projectId) && isTopLevel(thread, coordinatorIds: coordinatorIds) {
       // A handed-off copy is listed through its continuation when that is known.
       if let next = thread.movedTo, next.isHandoff, listed.contains("\(next.environmentId ?? machine.environmentId)/\(next.threadId)") { continue }
-      var summary = threadSummary(thread, environmentId: machine.environmentId, projectTitle: titles[thread.projectId], machineLabel: machine.displayName, machineOnline: machine.online, machineSettling: machine.settling, providers: machine.providers)
+      var summary = threadSummary(thread, environmentId: machine.environmentId, projectTitle: titles[thread.projectId], machineLabel: machine.displayName, machineOnline: machine.online, machineSettling: machine.settling, providers: machine.providers, coordinatorIds: coordinatorIds)
       summary.placement = placement(thread, on: machine, directory: directory)
       summary.isCoordinatorWorker = isCoordinatorWorker(thread, coordinatorIds: coordinatorIds)
       byProject[thread.projectId, default: []].append(summary)
@@ -641,23 +641,23 @@ public enum ShellSummaries {
 
   // MARK: - Threads
 
-  public static func activity(_ thread: ThreadShell) -> ThreadActivity {
-    if ThreadAttention.personRequest(thread) != nil || (!thread.isSettled && thread.hasActionableProposedPlan) { return .needsYou }
+  public static func activity(_ thread: ThreadShell, coordinatorIds: Set<String> = []) -> ThreadActivity {
+    if ThreadAttention.personRequest(thread, coordinatorIds: coordinatorIds) != nil || (!thread.isSettled && thread.hasActionableProposedPlan && !ThreadAttention.reportsToParentAgent(thread, coordinatorIds: coordinatorIds)) { return .needsYou }
     if thread.status.isWorking || thread.activityRunStatus?.isWorking == true { return .working }
     if thread.status == .failed { return .failed }
     return .idle
   }
 
-  public static func preview(_ thread: ThreadShell) -> String? {
-    preview(thread, attention: ThreadAttention.attention(thread))
+  public static func preview(_ thread: ThreadShell, coordinatorIds: Set<String> = []) -> String? {
+    preview(thread, attention: ThreadAttention.attention(thread, coordinatorIds: coordinatorIds), coordinatorIds: coordinatorIds)
   }
 
   /// `preview` from attention the caller already read, so a row reads its
   /// thread's report once.
-  static func preview(_ thread: ThreadShell, attention: ThreadAttention.Attention) -> String? {
-    switch activity(thread) {
+  static func preview(_ thread: ThreadShell, attention: ThreadAttention.Attention, coordinatorIds: Set<String> = []) -> String? {
+    switch activity(thread, coordinatorIds: coordinatorIds) {
     case .needsYou:
-      guard let request = ThreadAttention.personRequest(thread) else { return "Plan ready" }
+      guard let request = ThreadAttention.personRequest(thread, coordinatorIds: coordinatorIds) else { return "Plan ready" }
       if request.isAccessRequest {
         return AccessRequestCopy.waitingSubtitle(request.access?.subjects.map(\.copyName) ?? [])
       }
@@ -676,14 +676,14 @@ public enum ShellSummaries {
       if let wait = attention.dependencyWait { return wait }
     }
     if let text = thread.latestVisibleMessage?.text, !text.isEmpty { return oneLine(text) }
-    if let blocker = thread.reportedBlocker, !blocker.isEmpty { return oneLine(blocker) }
+    if let blocker = thread.reportedBlocker, !blocker.isEmpty, !ThreadAttention.isNoBlockerText(blocker) { return oneLine(blocker) }
     return nil
   }
 
-  public static func threadSummary(_ thread: ThreadShell, environmentId: String, projectTitle: String?, machineLabel: String, machineOnline: Bool, machineSettling: Bool = false, providers: [ServerProviderSummary] = []) -> ThreadSummary {
-    let activity = activity(thread)
-    let attention = ThreadAttention.attention(thread)
-    let limitStop = activity == .failed && ThreadAttention.usageLimitStop(thread, environmentId: environmentId)
+  public static func threadSummary(_ thread: ThreadShell, environmentId: String, projectTitle: String?, machineLabel: String, machineOnline: Bool, machineSettling: Bool = false, providers: [ServerProviderSummary] = [], coordinatorIds: Set<String> = []) -> ThreadSummary {
+    let activity = activity(thread, coordinatorIds: coordinatorIds)
+    let attention = ThreadAttention.attention(thread, coordinatorIds: coordinatorIds)
+    let limitStop = activity == .failed && ThreadAttention.usageLimitStop(thread, environmentId: environmentId, coordinatorIds: coordinatorIds)
     let working = activity == .working || activity == .needsYou
     var summary = ThreadSummary(
       ref: ThreadRef(environmentId: environmentId, threadId: thread.id),
@@ -691,7 +691,7 @@ public enum ShellSummaries {
       projectTitle: projectTitle,
       title: ThreadTitle.shown(thread.title),
       activity: activity,
-      preview: preview(thread, attention: attention),
+      preview: preview(thread, attention: attention, coordinatorIds: coordinatorIds),
       updatedAt: thread.updatedAt,
       workStartedAt: working ? (thread.activityRunStartedAt ?? thread.latestRunStartedAt) : nil,
       isPinned: thread.isPinned,
@@ -708,7 +708,7 @@ public enum ShellSummaries {
     if activity == .working, attention.dependencyWait == nil { summary.stepStartedAt = thread.activeWork?.startedAt }
     summary.isDone = thread.status == .completed
     summary.waitReason = attention.dependencyWait
-    summary.asksForAccess = ThreadAttention.personRequest(thread)?.isAccessRequest == true
+    summary.asksForAccess = ThreadAttention.personRequest(thread, coordinatorIds: coordinatorIds)?.isAccessRequest == true
     summary.traits = traits(thread.modelSelection, providers: providers)
     summary.modelChoices = ModelChoice.available(providers: providers, current: thread.modelSelection)
     summary.modelSelection = thread.modelSelection

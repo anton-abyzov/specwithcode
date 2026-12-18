@@ -1,3 +1,4 @@
+import { shareBundlesJa } from "./shareBundles/ja";
 import type { PhraseCatalog } from "../phrases";
 import { sharedModelSetupJa } from "./sharedModelSetup/ja";
 import { projectModelsJa } from "./projectModels/ja";
@@ -18,6 +19,7 @@ import { skillInstallScopeJa } from "./skillInstallScope/ja";
 import { accountConnectorsJa } from "./accountConnectors/ja";
 import { mcpSignInJa } from "./mcpSignIn/ja";
 import { slackJa } from "./slack/ja";
+import { writingStyleJa } from "./writingStyle/ja";
 import { deviceStepsJa } from "./deviceSteps/ja";
 import { previewUnreachableJa } from "./previewUnreachable/ja";
 import { guidedAddJa } from "./guidedAdd/ja";
@@ -31,6 +33,7 @@ import { storageReclaimJa } from "./storageReclaim/ja";
 
 /** Japanese Settings titles and labels. "スレッド" for thread, as in the message catalog. */
 export const ja: PhraseCatalog = {
+  ...shareBundlesJa,
   ...sharedModelSetupJa,
   ...projectModelsJa,
   ...settingsAreasJa,
@@ -39,6 +42,7 @@ export const ja: PhraseCatalog = {
   ...accountConnectorsJa,
   ...mcpSignInJa,
   ...slackJa,
+  ...writingStyleJa,
   ...deviceStepsJa,
   ...previewUnreachableJa,
   ...guidedAddJa,
@@ -2509,9 +2513,27 @@ export const ja: PhraseCatalog = {
   Prompt: "プロンプト",
   "What should the agent do each time this runs?": "実行のたびにエージェントは何をすべきですか？",
   "Use a specific model": "特定のモデルを使用",
-  "Every run uses this model.": "すべての実行でこのモデルを使います。",
-  "The routine's thread starts on this model, then each run uses what its next turn would, switching to a provider with room when one runs out.":
-    "ルーティンのスレッドはこのモデルで始まり、その後の各実行は次のターンが使うモデルを使います。上限に達したら余裕のあるプロバイダーに切り替えます。",
+  "Runs wait if this model is already at its limit.":
+    "このモデルがすでに上限に達している場合、ルーティンは待機します。",
+  "Persi checks availability before each run, including in an existing thread.":
+    "既存のスレッドでも、Persi は実行のたびにモデルが利用可能か確認します。",
+  "Routine track": "ルーティンのトラック",
+  "Project default": "プロジェクトの既定値",
+  Lightweight: "軽量",
+  "This reminder follows the conversation’s next model.":
+    "このリマインダーには、会話の次のターンで使うモデルが適用されます。",
+  "This project uses One model. Choose a track to override it for this routine.":
+    "このプロジェクトでは単一のモデルを使用します。このルーティンだけ別の設定にするにはトラックを選択してください。",
+  "This project uses Daily. The routine follows changes to the project default.":
+    "このプロジェクトは「日常」を使用します。プロジェクトの既定値を変更すると、ルーティンにも反映されます。",
+  "Projects on Tracks use Daily. Projects on One model keep their selection.":
+    "トラックを使うプロジェクトでは「日常」を使用します。単一モデルの場合は選択したモデルを維持します。",
+  "Checks the Daily track for an available model on every run.":
+    "実行のたびに「日常」トラックで利用可能なモデルを探します。",
+  "Tries Haiku, then Sonnet on a subscription. If switching is allowed, Daily is next.":
+    "サブスクリプションの Haiku、Sonnet の順に試します。切り替えが許可されている場合は次に「日常」を試します。",
+  "Checks the Complex track for an available model on every run.":
+    "実行のたびに「複雑」トラックで利用可能なモデルを探します。",
   "This routine uses a legacy interval below one minute. Saving updates it to at least one minute.":
     "このルーティンは 1 分未満の旧形式の間隔を使っています。保存すると 1 分以上に更新されます。",
   Schedule: "スケジュール",
@@ -4140,6 +4162,12 @@ export const ja: PhraseCatalog = {
     "{machine} で変更を確認できませんでした。スイッチは {machine} が報告する状態を表示しています。",
   "{machine} runs a Persi version without this setting. Update {machine} first.":
     "{machine} の Persi にはこの設定がありません。先に {machine} を更新してください。",
+  "Include pre-releases": "プレリリースを含める",
+  "Install new Persi builds as soon as they are published, before they become the Latest release. Pre-releases arrive earlier and may be unstable or incomplete on some platforms. Turning this off never installs an older build.":
+    "新しい Persi のビルドを、Latest リリースになる前の公開直後にインストールします。プレリリースは早く届きますが、一部のプラットフォームでは不安定または不完全な場合があります。オフにしても古いビルドがインストールされることはありません。",
+  "This machine runs {version}, a pre-release. It stays on it until a newer release is out.":
+    "このマシンはプレリリースの {version} を実行しています。より新しいリリースが出るまでこのバージョンのままです。",
+  "Update {version} is a pre-release.": "アップデート {version} はプレリリースです。",
   "{name} can only run a project it has a copy of. Open a project on this machine first, then add it to {name} here.":
     "{name} が実行できるのは、コピーを持っているプロジェクトだけです。まずこのマシンでプロジェクトを開いてから、ここで {name} に追加してください。",
   "{name} can only run a project it has a copy of. Add one, then choose {name} under Run on in a chat, or list it under Machines for workers in the project's settings.":
@@ -5135,8 +5163,11 @@ export const ja: PhraseCatalog = {
     "スレッドはより強いモデルに進め方の確認を頼み、そのまま作業を続けられます。相談のたびにアドバイザーモデルの使用量を消費します。",
   advisor: "アドバイザー",
   "Advisor model": "アドバイザーモデル",
-  "Claude's own advisor can be the thread's own model. A brief always goes to another model, the next one in the order.":
-    "Claude 自身のアドバイザーは、スレッドと同じモデルの場合があります。要約は常に別のモデル、つまり順序の次のモデルに送られます。",
+  "Briefs normally go to a different model. Claude’s built-in advisor can use the thread’s model.":
+    "通常、要約は別のモデルに送られます。Claude の内蔵アドバイザーはスレッドと同じモデルを使用できます。",
+  "Fallback for long quota waits": "利用枠のリセットまで長く待つ場合の代替モデル",
+  "If the advisor’s quota resets in more than 30 minutes, send the brief to another model family on this thread’s track. If none is available, try the thread’s model.":
+    "アドバイザーの利用枠がリセットされるまで 30 分を超える場合は、このスレッドと同じトラックにある別のファミリーのモデルに要約を送ります。利用できるモデルがなければ、スレッドのモデルを試します。",
   "advisor model": "アドバイザーモデル",
   "Use the default advisor order": "既定のアドバイザー順序を使う",
   "The Complex track": "Complex トラック",
@@ -6085,10 +6116,10 @@ export const ja: PhraseCatalog = {
     "リリース前に完了したカードを開き、テスト結果とレビューの指摘を読みます。",
   Artifacts: "成果物",
   "Create an artifact": "成果物を作成する",
-  "Artifacts are project outputs such as reports, spreadsheets, documents, and whiteboards. Ask an agent to make one, or use New on the Artifacts shelf.":
+  "Artifacts are project outputs such as reports, spreadsheets, documents, and whiteboards. Ask an agent to make one, or use New in the project's Artifacts tab.":
     "成果物にはレポート、表計算、文書、ホワイトボードなどがあります。エージェントに依頼するか、「成果物」で「新規」を選びます。",
   "Open it from Artifacts": "成果物から開く",
-  "Open the project's Artifacts shelf and select the file. You can also open an artifact from the card an agent shares in a thread.":
+  "Open the project's Artifacts tab and select the file. You can also open an artifact from the card an agent shares in a thread.":
     "プロジェクトの「成果物」でファイルを選びます。エージェントがスレッドに共有したカードからも開けます。",
   "Edit where supported": "対応するエディターで編集する",
   "Edit sheets, documents, and whiteboards in their own editors. Use Save when the editor shows it. For a preview-only file, edit the source or ask the agent to revise it.":

@@ -1,4 +1,5 @@
 import AppKit
+import AVFoundation
 import Darwin
 
 /// Agent mode, offline: the wire mirror against the shared fixtures, coordinate maps, the luma
@@ -32,7 +33,9 @@ struct AgentTests {
           let equals = text.range(of: "=", range: declaration.upperBound..<text.endIndex),
           let open = text.range(of: "[", range: equals.upperBound..<text.endIndex),
           let close = text.range(of: "]", range: open.upperBound..<text.endIndex) else { return [] }
+    // Comments may quote values ("openai-realtime"); only the list's own strings count.
     let body = String(text[open.upperBound..<close.lowerBound])
+      .replacingOccurrences(of: #"/\*[\s\S]*?\*/|//[^\n]*"#, with: "", options: .regularExpression)
     let pattern = try! NSRegularExpression(pattern: "\"([^\"]*)\"")
     return pattern.matches(in: body, range: NSRange(body.startIndex..., in: body)).compactMap {
       Range($0.range(at: 1), in: body).map { String(body[$0]) }
@@ -93,7 +96,10 @@ struct AgentTests {
       ledgerAndLatch()
       takeover()
       speech()
+      listenTurn()
+      micNotices()
       capture()
+      recordings()
       secureNames()
       typing(folder)
       ink()
@@ -275,6 +281,8 @@ struct AgentTests {
       ("CONFIRM_ANSWERS", AgentWire.confirmAnswers), ("HANDOFF_ANSWERS", AgentWire.handoffAnswers),
       ("LIVE_AGENT_HELPER_ERRORS", AgentWire.helperErrors), ("LIVE_AGENT_STOP_REASONS", AgentWire.stopReasons),
       ("LIVE_AGENT_HELPER_OPS", AgentWire.ops),
+      ("LIVE_AGENT_SPEECH_FALLBACK_REASONS", AgentWire.speechFallbackReasons),
+      ("LIVE_AGENT_SPEECH_KEY_LOST_REASONS", AgentWire.speechKeyLostReasons),
     ]
     for (name, mirror) in lists { expect(tsList(protocolText, name) == mirror, "\(name) mirror") }
     expect(AgentMode.allCases.map(\.rawValue) == AgentWire.modes, "mode order")
@@ -406,6 +414,23 @@ struct AgentTests {
       case .none: return "none"
       }
     }
+    let calendar = app("com.apple.iCal", ["Calendar"], false)
+    let windows = app("com.parallels.winapp.calendar", ["Calendar"], true)
+    let proxy = AgentAppEntry.place(path: "/Users/test/Applications (Parallels)/Win/Calendar.app", bundleId: "vm.test")
+    expect(proxy == .proxy, "a Windows shortcut can also be identified by its folder")
+    expect(opened("Calendar", [windows, calendar]) == calendar.bundleId &&
+           opened("calendar", [calendar, windows]) == calendar.bundleId &&
+           opened("Apple Calendar", [windows, calendar]) == calendar.bundleId,
+           "running Windows Calendar never beats Mac Calendar")
+    expect(opened("Calendar", [windows]) == windows.bundleId, "a unique Windows app is still selectable")
+    expect(opened("Calendar", [app("org.one", ["Calendar"], false), app("org.two", ["Calendar"], false)]) == "choose",
+           "a genuine equal-rank tie must still ask")
+    expect(opened("Calendar", [app("org.active", ["Calendar"], true), calendar]) == "org.active",
+           "a running Mac app wins a name tie")
+    expect(AgentMessages.appEntry(windows.json), "place survives app entry validation")
+    var invalid = windows.json
+    invalid["place"] = "/Applications/example.app"
+    expect(!AgentMessages.appEntry(invalid), "a folder path cannot cross as a place")
     for (query, id) in [
       ("Visual Studio Code", "com.microsoft.VSCode"), ("visual studio code", "com.microsoft.VSCode"),
       ("Code", "com.microsoft.VSCode"), ("VS Code", "com.microsoft.VSCode"), ("VSCode", "com.microsoft.VSCode"),
@@ -539,6 +564,60 @@ struct AgentTests {
       == nil, "an app by bundle id only")
     expect(AgentRules.preview(.openFolder(path: "/Users/someone/work/billing", app: nil), target: nil, app: "")
       == "Open the folder billing", "the pill names the folder, never the path")
+    // openFile: one source file, in a code editor only, never run. The lists mirror the TypeScript.
+    expect(tsList(protocolText, "LIVE_AGENT_FILE_EXTENSIONS") == AgentFilePath.extensions, "file extensions mirror")
+    expect(Set(tsList(names, "FOLDER_EDITOR_BUNDLE_IDS")) == AgentFiles.editors, "editors mirror appNames.ts")
+    expect(AgentFiles.isEditor("com.microsoft.VSCode") && AgentFiles.isEditor("com.jetbrains.pycharm")
+      && !AgentFiles.isEditor("com.apple.Terminal") && !AgentFiles.isEditor("com.apple.Safari"), "code editors")
+    for path in ["/Users/someone/work/billing/main.py", "/Users/someone/work/billing/src/Program.cs"] {
+      expect(AgentFilePath.allowed(path), "a source file: \(path)")
+    }
+    for path in ["/Users/someone/work/billing/run.sh", "/Users/someone/work/billing/tool.command",
+                 "/Users/someone/work/billing", "/Users/someone/.config/main.py", "/Users/someone/work/../main.py",
+                 "/Users/someone/work/Tool.app/main.py", "/tmp/main.py", "/Users/someone/work/.py"] {
+      expect(!AgentFilePath.allowed(path), "not a file to open: \(path)")
+    }
+    expect(LiveInput.fileTarget("/Users/someone/work/billing/main.py", isRegular: true, isPackage: false) == nil,
+           "a plain source file opens")
+    expect(LiveInput.fileTarget("/Users/someone/work/billing/main.py", isRegular: false, isPackage: false)
+      == "not_file", "a folder or a device is never opened as a file")
+    expect(LiveInput.fileTarget("/Users/someone/.ssh/config.json", isRegular: true, isPackage: false) == "not_file",
+           "a link to a hidden file is refused where it leads")
+    expect(LiveInput.fileAppRefusal("com.apple.Terminal") == "terminal"
+      && LiveInput.fileAppRefusal("com.googlecode.iterm2") == "terminal"
+      && LiveInput.fileAppRefusal("com.1password.1password") == "denied_app"
+      && LiveInput.fileAppRefusal("org.python.PythonLauncher") == "no_editor"
+      && LiveInput.fileAppRefusal("com.apple.ScriptEditor2") == "no_editor"
+      && LiveInput.fileAppRefusal("com.apple.Automator") == "no_editor"
+      && LiveInput.fileAppRefusal("com.microsoft.VSCode") == nil
+      && LiveInput.fileAppRefusal("com.todesktop.230313mzl4w4u92") == nil,
+           "files open only in a code editor, never in a terminal, a launcher or a script runner")
+    expect(AgentCommand.read(["verb": "openFile", "path": "/Users/someone/work/billing/main.py",
+                              "app": "com.microsoft.VSCode"])
+      == .openFile(path: "/Users/someone/work/billing/main.py", app: "com.microsoft.VSCode"), "openFile reads")
+    expect(AgentCommand.read(["verb": "openFile", "path": "/Users/someone/work/billing/run.sh", "app": NSNull()])
+      == nil, "a script is never a file to open")
+    expect(AgentRules.preview(.openFile(path: "/Users/someone/work/billing/main.py", app: nil), target: nil, app: "")
+      == "Open the file main.py", "the pill names the file, never the path")
+    expect(AgentFiles.documentPath("file:///Users/someone/work/billing/src/main%20app.py")
+      == "/Users/someone/work/billing/src/main app.py"
+      && AgentFiles.documentPath("/Users/someone/work/billing/main.py") == "/Users/someone/work/billing/main.py"
+      && AgentFiles.documentPath("file:///Users/someone/.ssh/config") == nil
+      && AgentFiles.documentPath("https://example.com/main.py") == nil
+      && AgentFiles.documentPath("") == nil, "an editor's document is a plain path or nothing")
+    // An older desktop never asks for the document, so it never receives a key it cannot read.
+    expect(AgentFiles.readsDocument(asked: true, bundle: "com.microsoft.VSCode")
+      && !AgentFiles.readsDocument(asked: false, bundle: "com.microsoft.VSCode")
+      && !AgentFiles.readsDocument(asked: true, bundle: "com.apple.Safari"), "a document only when asked, only an editor's")
+    if case .observe(_, _, let document)? = AgentWire.parseRequest(
+      #"{"id":4,"op":"observe","elements":false,"yield":"persi","document":true}"#)?.body {
+      expect(document, "observe asks for the editor's document")
+    } else { expect(false, "observe with document parses") }
+    expect(AgentWire.parseRequest(#"{"id":4,"op":"observe","elements":false,"document":false}"#) == nil,
+           "document is only ever true")
+    expect(AgentMessages.window(["id": 7, "title": "main.py", "document": "/Users/someone/work/billing/main.py"])
+      && !AgentMessages.window(["id": 7, "title": "main.py", "document": "/Users/someone/.ssh/config"]),
+           "the observe window carries only a plain document path")
     expect(AgentFolders.pattern("bill*ing?") == "*billing*" && AgentFolders.pattern(" * ") == nil,
            "a folder query is a name, never a pattern")
     expect(AgentFolders.order("billing", ["/Users/a/x/billing-old", "/Users/a/billing", "/Users/a/x/y/billing"])
@@ -625,6 +704,15 @@ struct AgentTests {
       expect(resolve("Dock") == nil && resolve("../CoreServices/Dock") == nil, "other system agents are not scanned")
       expect(resolve("paper") != nil && resolve("Sketch") != nil, "user apps accept mixed case and links")
       expect(resolve("Pap") == nil && resolve("Incomplete") == nil, "no prefixes or incomplete bundles")
+      let proxy = root.appendingPathComponent("Applications (Parallels)")
+      let wrapper = proxy.appendingPathComponent("Paper.app/Contents")
+      try fm.createDirectory(at: wrapper, withIntermediateDirectories: true)
+      try Data().write(to: wrapper.appendingPathComponent("Info.plist"))
+      expect(AgentAppIndex.folders.first == "/System/Applications", "lookup starts with system apps")
+      expect(LiveInput.installedBundle("Paper", folders: [proxy.path, apps.path])?.path == apps.path + "/Paper.app",
+             "a proxy in the first folder never hides a native app in the next")
+      expect(LiveInput.installedBundle("Paper", folders: [proxy.path])?.path == proxy.path + "/Paper.app",
+             "a unique proxy still resolves before the index is ready")
     } catch { expect(false, "could not prepare temporary app directories: \(error)") }
   }
 
@@ -976,6 +1064,15 @@ struct AgentTests {
            "the outer corner maps inside the last pixel")
     var observation = AgentObservation(id: "o1", map: retina, t: 1, pid: 1, bundleID: "a", window: nil, elements: [],
                                        focused: nil, created: 0)
+    var launch = observation
+    launch.frameless = true
+    expect(!launch.permitsEffect(.open("com.apple.iCal")), "ordinary facts grant no launch")
+    launch.openBundle = "com.apple.iCal"
+    expect(launch.permitsEffect(.open("com.apple.iCal")), "an app context authorizes its exact bundle")
+    expect(!launch.permitsEffect(nil) && !launch.permitsEffect(.open("com.apple.Notes"))
+           && !launch.permitsEffect(.type("text")) && !launch.permitsEffect(.press(["cmd", "t"]))
+           && !launch.permitsEffect(.click(x: 20, y: 40, button: .left, count: 1))
+           && !launch.permitsEffect(.wait(1)), "a launch context binds no other effect or pointer")
     expect(!observation.stale(display: retina, now: 100), "fresh observation")
     expect(observation.stale(display: flat, now: 1), "a changed display is stale")
     expect(observation.stale(display: retina, now: 121), "an old observation is stale")
@@ -1263,6 +1360,101 @@ struct AgentTests {
     expect(outer == 1 && inner == 1 && stopping == 1 && flushed == 1 && change == 1, "nothing answers twice")
   }
 
+  /// The separate text window lives in this helper's process: looks, the window list under a
+  /// point and guide clicks leave it out, it follows the recordings setting, and it never takes
+  /// the keyboard. Dragging it is neither a guide hit nor the target.
+  @MainActor static func textWindow() {
+    for speech in [false, true] {
+      let offered = AgentController.helloCapabilities(speech: speech)
+      expect(offered.contains("textWindow") && offered.contains("recordable"), "hello offers the text window")
+      expect(offered.contains("files"), "hello offers opening a file in a code editor")
+      expect(offered.allSatisfy { AgentWire.capabilities.contains($0) || AgentWire.gestureCapabilities.contains($0) },
+             "hello offers only capabilities the contract lists")
+    }
+    let suite = "dev.persi.tests.agent.textwindow.\(getpid())"
+    let window = LiveTextWindow(defaults: UserDefaults(suiteName: suite))
+    defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+    let panels = NSApplication.shared.windows.filter { $0.title == "\(AgentNames.name) text" }
+    expect(panels.count >= 1, "the text window is one of this helper's windows")
+    for panel in panels {
+      expect(!panel.canBecomeKey && !panel.canBecomeMain && panel.styleMask.contains(.nonactivatingPanel),
+             "the text window never takes the keyboard or activates Persi")
+      expect(panel.sharingType == OverlaySharing.type(shown: OverlaySharing.shown), "it follows the recordings setting")
+      OverlaySharing.set(shown: true)
+      expect(panel.sharingType == .readOnly, "it shows in recordings when the setting is on")
+      OverlaySharing.set(shown: false)
+      expect(panel.sharingType == .none, "and hides again")
+    }
+    expect(!AgentCaptureRule.admits(pid: getpid(), bundle: Bundle.main.bundleIdentifier ?? "", open: { _ in true }),
+           "the text window's process is never in a look")
+    let big = CGRect(x: 0, y: 0, width: 1800, height: 1000)
+    let rows: [[String: Any]] = [
+      [kCGWindowOwnerPID as String: getpid(), kCGWindowLayer as String: 25, kCGWindowNumber as String: UInt32(9),
+       kCGWindowBounds as String: big.dictionaryRepresentation],
+      [kCGWindowOwnerPID as String: pid_t(40), kCGWindowLayer as String: 0, kCGWindowNumber as String: UInt32(7),
+       kCGWindowBounds as String: CGRect(x: 0, y: 0, width: 800, height: 600).dictionaryRepresentation],
+    ]
+    expect(AgentHitBelow.pick(rows, at: CGPoint(x: 10, y: 10), helper: getpid()).map { $0.pid == 40 } == true,
+           "a hit test under a near full-display text window finds the app below")
+    var guide = GuideClick()
+    guide.textWindow = CGRect(x: 100, y: 100, width: 400, height: 200)
+    expect(guide.insidePanel(CGPoint(x: 150, y: 150)) && !guide.insidePanel(CGPoint(x: 50, y: 50)),
+           "a drag on the text window is a panel click, not a guide hit")
+    window.setPassThrough(true)
+    expect(panels.allSatisfy { $0.ignoresMouseEvents }, "posted clicks pass through while an act runs")
+    window.setPassThrough(false)
+    expect(panels.allSatisfy { !$0.ignoresMouseEvents }, "and the person can drag it again after")
+  }
+
+  /// "Show Persi Jarvis in screen recordings": the setting picks the overlays' sharing type, for
+  /// open windows and later ones, and the helper's own looks leave its overlays out either way.
+  @MainActor static func recordings() {
+    expect(OverlaySharing.type(shown: false) == .none, "off hides the overlays from recordings")
+    expect(OverlaySharing.type(shown: true) == .readOnly, "on shows them to recordings, read only")
+    let panel = { NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered,
+                          defer: true) }
+    let open = panel()
+    OverlaySharing.register(open)
+    expect(!OverlaySharing.shown && open.sharingType == .none, "an overlay starts hidden from recordings")
+    OverlaySharing.set(shown: true)
+    expect(open.sharingType == .readOnly, "turning it on reaches an open overlay without a restart")
+    let later = panel()
+    OverlaySharing.register(later)
+    expect(later.sharingType == .readOnly, "an overlay made after the change follows it")
+    OverlaySharing.set(shown: false)
+    expect(open.sharingType == .none && later.sharingType == .none, "turning it off hides every overlay again")
+
+    let anyone: (pid_t) -> Bool = { _ in true }
+    for shown in [false, true] {
+      OverlaySharing.set(shown: shown)
+      let state = shown ? "on" : "off"
+      expect(!AgentCaptureRule.admits(pid: getpid(), bundle: "", open: anyone),
+             "the helper's own overlays are never in a look, setting \(state)")
+      expect(!AgentCaptureRule.admits(pid: 7, bundle: "x", own: 7, parent: 8, open: anyone)
+        && !AgentCaptureRule.admits(pid: 8, bundle: "x", own: 7, parent: 8, open: anyone),
+             "the helper and Persi are left out even when the exclusions miss them, setting \(state)")
+      expect(AgentCaptureRule.admits(pid: 40, bundle: "com.apple.Notes", own: 7, parent: 8, open: anyone),
+             "another app is still in the look, setting \(state)")
+      expect(!AgentCaptureRule.admits(pid: 41, bundle: "com.1password.1password", own: 7, parent: 8, open: anyone)
+        && !AgentCaptureRule.admits(pid: 40, bundle: "com.apple.Notes", own: 7, parent: 8, open: { _ in false }),
+             "protected and excluded apps stay out, setting \(state)")
+    }
+    OverlaySharing.set(shown: false)
+    textWindow()
+    // The one filter every look and wait uses is built from the rule, and nothing that captures,
+    // hit-tests or takes over reads a window's sharing type.
+    let sources = "native/live-control/"
+    let capture = (try? String(contentsOfFile: sources + "LiveCapture.swift", encoding: .utf8)) ?? ""
+    expect(capture.contains("AgentCaptureRule.admits(pid: app.processID"), "the capture filter uses the rule")
+    expect(capture.components(separatedBy: "SCContentFilter(").count == 2, "there is one capture filter")
+    for name in ["LiveCapture.swift", "LiveCaptureStreams.swift", "LiveTakeover.swift", "LiveAccess.swift",
+                 "LiveElements.swift", "LiveInput.swift", "LiveAgent.swift"] {
+      let text = (try? String(contentsOfFile: sources + name, encoding: .utf8)) ?? "sharingType"
+      expect(!text.contains("sharingType") && !text.contains("kCGWindowSharingState"),
+             "\(name) never decides by a window's sharing type")
+    }
+  }
+
   static func capture() {
     if #available(macOS 14, *) { captureReentry() }
     // Finding 9: Stop between window listing and its callback starts nothing.
@@ -1370,8 +1562,20 @@ struct AgentTests {
     expect(still.newest?.t == 100, "nor under another front view")
     still.confirm(t: 900, lastComplete: 7, view: CaptureView(pid: 10, windows: [81]), epoch: 1)
     expect(still.newest?.t == 100, "nor from another epoch")
+    let refresh = LiveCapture.Refresh(epoch: still.epoch, previous: still.newest?.t)
+    expect(!refresh.accepts(still.newest!, nowMs: 200, current: { _ in true }),
+           "a rejected frame cannot win a refresh just because its window returned")
     still.confirm(t: 900, lastComplete: 7, view: CaptureView(pid: 10, windows: [81]), epoch: 0)
     expect(still.newest?.t == 900, "a static screen keeps a fresh frame without a new stream")
+    expect(refresh.accepts(still.newest!, nowMs: 1700, current: { _ in true })
+      && !refresh.accepts(still.newest!, nowMs: 1700, current: { _ in false })
+      && !refresh.accepts(still.newest!, nowMs: 2400, current: { _ in true }),
+      "only a confirmed, current and still fresh frame can cancel the rebuild")
+    still.invalidate()
+    still.add(AgentFrame(image: lit, t: 1800, map: tiny, view: sampled.view, epoch: still.epoch),
+              grid: grid(20), admitted: true, epoch: still.epoch)
+    expect(!refresh.accepts(still.newest!, nowMs: 1900, current: { _ in true }),
+           "a late frame after withholding cannot settle the earlier refresh")
     expect(!LiveCapture.reusable(nil, nowMs: 300, current: { _ in true })
       && !LiveCapture.reusable(sampled, nowMs: 1600, current: { _ in true })
       && !LiveCapture.reusable(sampled, nowMs: 300, current: { _ in false })
@@ -1516,9 +1720,10 @@ struct AgentTests {
     // observe "yield": Persi or, with "any", a protected app in front.
     let plain = AgentWire.parseRequest(#"{"id":1,"op":"observe","elements":true}"#)
     let yielding = AgentWire.parseRequest(#"{"id":2,"op":"observe","elements":false,"yield":"persi"}"#)
-    if case .observe(let elements, let scope)? = plain?.body { expect(elements && scope == nil, "observe without yield") }
-    else { expect(false, "observe without yield parses") }
-    if case .observe(_, let scope)? = yielding?.body { expect(scope == .persi, "observe with yield") }
+    if case .observe(let elements, let scope, let document)? = plain?.body {
+      expect(elements == .controls && scope == nil && !document, "observe without yield")
+    } else { expect(false, "observe without yield parses") }
+    if case .observe(_, let scope, _)? = yielding?.body { expect(scope == .persi, "observe with yield") }
     else { expect(false, "observe with yield parses") }
     expect(AgentWire.parseRequest(#"{"id":3,"op":"observe","elements":true,"yield":"never"}"#) == nil,
            "an unknown yield is refused")
@@ -1808,6 +2013,41 @@ struct AgentTests {
   }
 
   static func speech() {
+    // The local model decodes the growing clip. These are decodes measured on generated clips.
+    let shown = LocalSpeechWords.shown
+    expect(shown(nil, "Stop.", false) == "" && shown("Stop.", "Stop why?", false) == ""
+      && shown("Stop watch.", "Stop watch stop.", false) == "Stop",
+           "one unfinished word is never shown: \"Stopwatch\" first reads \"Stop.\"")
+    expect(shown("No but", "Nobody repeats.", false) == "" && shown("Nobody repeats.", "Nobody replied.", false) == "",
+           "\"Nobody\" never shows as \"No\"")
+    expect(shown("Nobody replied to the", "Nobody replied to the email.", false) == "Nobody replied to",
+           "agreed words show, less the last")
+    expect(shown(nil, "Stop.", true) == "Stop." && shown("Open.", "Open Safari.", true) == "Open Safari.",
+           "quiet after the word: the decode stands, so a spoken Stop shows at once")
+    expect(LocalSpeechWords.spoken("M") == "" && LocalSpeechWords.spoken("Mm-hmm.") == "" && LocalSpeechWords.spoken("") == ""
+      && LocalSpeechWords.spoken("Mm, stop.") == "Mm, stop." && LocalSpeechWords.spoken("No.") == "No.",
+           "a hum is no request, a word is")
+    var levels = LocalSpeechLevels()
+    levels.add([Float](repeating: 0, count: 4800))
+    expect(!levels.tailQuiet() && levels.loudEnd == 0, "silence alone is not quiet after sound")
+    levels.add((0..<8000).map { Float(sin(Double($0) * 0.3)) * 0.3 })
+    expect(!levels.tailQuiet() && levels.loudEnd >= 12480, "sound is loud to its end")
+    levels.add([Float](repeating: 0.0005, count: 2880))
+    expect(levels.tailQuiet(), "150 ms of quiet after sound")
+    levels.add((0..<8000).map { Float(sin(Double($0) * 0.3)) * 0.3 })
+    let pause = levels.pause(from: 4800, to: 23680, force: false)
+    expect(pause.map { $0 > 12800 && $0 < 15680 } == true, "a pause between two sounds is found inside it")
+    expect(levels.pause(from: 4800, to: 12000, force: false) == nil && levels.pause(from: 4800, to: 12000, force: true) != nil,
+           "no pause in steady sound unless one is forced")
+    levels.drop(14400)
+    expect(levels.loudEnd == 23680 - 14400 - (23680 % 480), "positions follow the committed audio")
+    // A 90 ms tap near full scale, then speech about 28 dB under it: the tap is not the speech level.
+    var tapped = LocalSpeechLevels()
+    tapped.add([Float](repeating: 0.9, count: 1440))
+    tapped.add((0..<9600).map { Float(sin(Double($0) * 0.3)) * 0.05 })
+    expect(!tapped.tailQuiet(), "after a tap, speech is not a quiet tail: \"Stopwatch\" waits for two decodes")
+    tapped.add([Float](repeating: 0.0005, count: 2400))
+    expect(tapped.tailQuiet(), "speech then 150 ms of real quiet is a quiet tail")
     expect(AgentWire.parseRequest(#"{"id":7,"op":"permissions","action":"voiceCheck","name":"microphone"}"#) != nil,
            "only an explicit mic check can request voice practice")
     expect(AgentWire.parseRequest(#"{"id":7,"op":"permissions","action":"voiceCheck","name":"screen"}"#) == nil,
@@ -1822,6 +2062,112 @@ struct AgentTests {
     expect(AgentVoiceCheck.scene("Don't make it sunset") == "heard" && AgentVoiceCheck.scene("...") == "missed", "no command on negation or silence")
     expect(AgentVoiceCheck.meter(-82) == 0 && AgentVoiceCheck.meter(-5) == 100 && AgentVoiceCheck.meter(.nan) == 0, "finite bounded meter")
     expect(AgentMessages.event(["event":"practice", "signal":"sunset"]) && !AgentMessages.event(["event":"practice", "signal":"private words"]), "closed practice vocabulary")
+    // 1913: an inline check shows the words it recognized. They cross only as a bounded one-line
+    // `said:` signal, and the outcome never depends on what they ask for.
+    expect(VoiceCheckHearing.said("Open  Safari\nnow") == "said:Open Safari now", "words become one display line")
+    expect(VoiceCheckHearing.said(String(repeating: "a", count: 900)).utf16.count == VoiceCheckHearing.saidMax + 5, "bounded words")
+    expect(AgentMessages.event(["event":"practice", "signal":VoiceCheckHearing.said("open Safari")])
+      && AgentMessages.event(["event":"practice", "signal":VoiceCheckHearing.said(String(repeating: "a", count: 900))])
+      && !AgentMessages.event(["event":"practice", "signal":"said:" + String(repeating: "a", count: 601)])
+      && !AgentMessages.event(["event":"practice", "signal":"said:two\nlines"])
+      && !AgentMessages.event(["event":"practice", "signal":"heard", "words":"open Safari"]), "words cross only as a bounded said signal")
+    expect(VoiceCheckHearing.words("said:open Safari") == "open Safari" && VoiceCheckHearing.words("heard") == nil, "reads said words")
+    for request in ["Open Safari", "Click the red button", "Type my password", "Delete everything", "Hey Jarvis open LinkedIn"] {
+      expect(AgentVoiceCheck.scene(request) == "heard", "a request in the check is only heard: \(request)")
+    }
+    var hearing = VoiceCheckHearing()
+    expect(hearing.timedOut == "silence", "no sound ends as silence")
+    hearing.soundStarted()
+    expect(hearing.timedOut == "missed", "sound with no words ends as missed")
+    expect(VoiceCheckHearing.failure(LiveAgentSpeech.noAccess) == "noPermission"
+      && VoiceCheckHearing.failure("Allow microphone access or type.") == "noPermission"
+      && VoiceCheckHearing.failure("Allow Speech Recognition or type.") == "noPermission"
+      && VoiceCheckHearing.failure(LiveAgentSpeech.noRecognizer) == "noRecognizer"
+      && VoiceCheckHearing.failure("Set up on-device Dictation in Keyboard or type.") == "noRecognizer"
+      && VoiceCheckHearing.failure("Speech is unavailable. Try again or type.") == "noRecognizer"
+      && VoiceCheckHearing.failure(LiveAgentSpeech.noInput) == "noMicrophone"
+      && VoiceCheckHearing.failure(LiveAgentSpeech.noStart) == "noMicrophone"
+      && VoiceCheckHearing.failure(MicRoute.bluetooth.failure) == "noMicrophone"
+      && VoiceCheckHearing.failure(MicRoute.internalMic.failure) == "noMicrophone"
+      && VoiceCheckHearing.failure(MicRoute.other.failure) == "noMicrophone"
+      && VoiceCheckHearing.failure("anything else") == "unavailable", "each failure has its own signal")
+    expect(LiveAgentSpeech.recognizerUnavailable(domain: "kAFAssistantErrorDomain", code: 1110, available: false)
+      && LiveAgentSpeech.recognizerUnavailable(domain: "kLSRErrorDomain", code: 102, available: true)
+      && LiveAgentSpeech.recognizerUnavailable(domain: "kLSRErrorDomain", code: 201, available: true)
+      && LiveAgentSpeech.recognizerUnavailable(domain: "kLSRErrorDomain", code: 300, available: true)
+      && !LiveAgentSpeech.recognizerUnavailable(domain: "kLSRErrorDomain", code: 301, available: true)
+      && LiveAgentSpeech.recognizerUnavailable(domain: "kAFAssistantErrorDomain", code: 1101, available: true)
+      && LiveAgentSpeech.recognizerUnavailable(domain: "SFSpeechErrorDomain", code: 1, available: true)
+      && !LiveAgentSpeech.recognizerUnavailable(domain: "kAFAssistantErrorDomain", code: 1110, available: true)
+      && !LiveAgentSpeech.recognizerUnavailable(domain: "kAFAssistantErrorDomain", code: 203, available: true)
+      && !LiveAgentSpeech.recognizerUnavailable(domain: "kAFAssistantErrorDomain", code: 216, available: true)
+      && !LiveAgentSpeech.recognizerUnavailable(domain: NSCocoaErrorDomain, code: NSUserCancelledError, available: true),
+      "recognizer drop and local/service errors stay distinct from ordinary no-speech and cancellation")
+    expect(LiveAgentSpeech.immediateRecoveryFailure(reportRecognizerFailure: true, recognition: true, authorized: true) == LiveAgentSpeech.noRecognizer
+      && LiveAgentSpeech.immediateRecoveryFailure(reportRecognizerFailure: true, recognition: true, authorized: false) == nil
+      && LiveAgentSpeech.immediateRecoveryFailure(reportRecognizerFailure: true, recognition: false, authorized: true) == nil
+      && LiveAgentSpeech.immediateRecoveryFailure(reportRecognizerFailure: false, recognition: true, authorized: true) == nil,
+      "only authorized inline recognizer startup outage fails immediately as noRecognizer")
+    do {
+      // Authorized inline startup recognizer outage emits a single noRecognizer before onMic(false).
+      let inlineDrop = LiveAgentSpeech()
+      inlineDrop.reportRecognizerFailure = true
+      var events: [String] = []
+      inlineDrop.onMic = { flowing in if !flowing { events.append("noMicrophone") } }
+      inlineDrop.onFailure = { reason in events.append(VoiceCheckHearing.failure(reason)) }
+      let retried = inlineDrop.recoverAttempt(
+        stage: "recognizer",
+        recognition: true,
+        authorized: true,
+        unavailable: "Speech is unavailable. Try again or type.",
+        scheduleRetry: false
+      )
+      expect(!retried && events == ["noRecognizer"], "authorized inline recognizer startup outage gives single noRecognizer without onMic(false)")
+
+      // Unauthorized inline recognizer outage keeps permission-specific noPermission without onMic(false).
+      let inlineNoAuth = LiveAgentSpeech()
+      inlineNoAuth.reportRecognizerFailure = true
+      var noAuthEvents: [String] = []
+      inlineNoAuth.onMic = { flowing in if !flowing { noAuthEvents.append("noMicrophone") } }
+      inlineNoAuth.onFailure = { reason in noAuthEvents.append(VoiceCheckHearing.failure(reason)) }
+      let noAuthRetried = inlineNoAuth.recoverAttempt(
+        stage: "recognizer",
+        recognition: true,
+        authorized: false,
+        unavailable: "Allow Speech Recognition or type.",
+        scheduleRetry: false
+      )
+      expect(!noAuthRetried && noAuthEvents == ["noPermission"], "unauthorized inline startup outage preserves noPermission")
+
+      // Real microphone failure in inline mode still signals onMic(false) -> noMicrophone.
+      let inlineMic = LiveAgentSpeech()
+      inlineMic.reportRecognizerFailure = true
+      var micEvents: [String] = []
+      inlineMic.onMic = { flowing in if !flowing { micEvents.append("noMicrophone") } }
+      inlineMic.onFailure = { reason in micEvents.append(VoiceCheckHearing.failure(reason)) }
+      let micRetried = inlineMic.recoverAttempt(
+        stage: "format",
+        recognition: false,
+        authorized: true,
+        unavailable: "Speech is unavailable. Try again or type.",
+        scheduleRetry: false
+      )
+      expect(micRetried && micEvents == ["noMicrophone"], "real inline mic failure still ends via onMic(false)")
+
+      // Live session mode preserves retry recovery via onMic(false) before failing after retries exhaust.
+      let liveDrop = LiveAgentSpeech()
+      var liveEvents: [String] = []
+      liveDrop.onMic = { flowing in if !flowing { liveEvents.append("micOff") } }
+      liveDrop.onFailure = { reason in liveEvents.append("fail:" + reason) }
+      let r1 = liveDrop.recoverAttempt(stage: "recognizer", recognition: true, authorized: true, unavailable: "Set up on-device Dictation in Keyboard or type.", scheduleRetry: false)
+      let r2 = liveDrop.recoverAttempt(stage: "recognizer", recognition: true, authorized: true, unavailable: "Set up on-device Dictation in Keyboard or type.", scheduleRetry: false)
+      let r3 = liveDrop.recoverAttempt(stage: "recognizer", recognition: true, authorized: true, unavailable: "Set up on-device Dictation in Keyboard or type.", scheduleRetry: false)
+      let r4 = liveDrop.recoverAttempt(stage: "recognizer", recognition: true, authorized: true, unavailable: "Set up on-device Dictation in Keyboard or type.", scheduleRetry: false)
+      expect(r1 && r2 && r3 && !r4 && liveEvents == ["micOff", "micOff", "micOff", "fail:Set up on-device Dictation in Keyboard or type."],
+        "normal live session preserves 3 recovery retries before unavailableReason")
+    }
+    expect(VoiceCheckHearing.quiet < VoiceCheckHearing.longest, "silence is reported sooner than a long sentence is cut")
+    for signal in VoiceCheckHearing.signals { expect(AgentMessages.event(["event":"practice", "signal":signal]), "practice signal \(signal)") }
     expect(AgentVoiceCheck.answer("Find thirty minutes for us").contains("Nothing was scheduled"), "calendar practice is simulated")
     expect(AgentVoiceCheck.answer("Find 30 minutes for us.") == AgentVoiceCheck.answer("Find thirty minutes for us") &&
            !AgentVoiceCheck.answer("Find 90 minutes for us").contains("Everyone is free"), "only the sample duration matches")
@@ -1831,6 +2177,65 @@ struct AgentTests {
     expect(AgentVoiceCheck.answer("Did you hear LinkedIn?").contains("LinkedIn") &&
            !AgentVoiceCheck.answer("Did you hear Lincoln?").contains("LinkedIn"), "no silent name correction")
     expect(!AgentVoiceCheck.answer("private sample").contains("private"), "never read unknown words out loud")
+    var immediate = SpeechEndpoint()
+    for i in 0..<14 { _ = immediate.feed(i % 3 == 0 ? -28 : -19, at: Double(i) * 0.02) }
+    expect(immediate.speaking && immediate.floor < -50, "speech on the first buffer is not the room noise")
+    // Equal 100 ms averages can hide several syllables. A steady signal
+    // with the same average must still be classified as background noise.
+    for rate in [24_000, 48_000] {
+      let format = AVAudioFormat(standardFormatWithSampleRate: Double(rate), channels: 1)!
+      let frames = AVAudioFrameCount(rate / 10)
+      let pcm = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames)!
+      pcm.frameLength = frames
+      var startup = SpeechEndpoint()
+      for changing in [false, true] {
+        startup.reset()
+        for i in 0..<Int(frames) {
+          pcm.floatChannelData![0][i] = changing ? (i < Int(frames) / 2 ? 0.1 : 0.02) : sqrt(0.0052)
+        }
+        for i in 0..<5 {
+          _ = startup.feed(LiveAgentSpeech.level(pcm), at: Double(i) / 10) { LiveAgentSpeech.onsetSlices(pcm) }
+        }
+        expect(startup.speaking == changing, "recognize the changing sound inside a long audio buffer")
+      }
+      // The first rise is at 200 ms. The first dip can be in the next
+      // callback or in the very last buffer before the noise decision.
+      for dip in [3, 5] {
+        startup.reset()
+        var scans: [Int] = []
+        var events: [SpeechEndpoint.Event] = []
+        for tick in 0...6 {
+          for i in 0..<Int(frames) {
+            let early = i < Int(frames) / 2
+            let value: Float
+            switch tick {
+            case 0, 1: value = 0
+            case 2: value = early ? 0 : 0.1
+            case dip: value = early ? 0.1 : 0.02
+            default: value = sqrt(0.0052)
+            }
+            pcm.floatChannelData![0][i] = value
+          }
+          let event = startup.feed(LiveAgentSpeech.level(pcm), at: Double(tick) / 10) {
+            scans.append(tick)
+            return LiveAgentSpeech.onsetSlices(pcm)
+          }
+          if let event { events.append(event) }
+        }
+        expect(events == [.start(at: 0.2)] && startup.floor < -50, "keep a delayed first syllable across calibration")
+        expect(scans == Array(2...dip), "scan only pending startup buffers, once each")
+      }
+    }
+    for pop in [false, true] {
+      var noise = SpeechEndpoint()
+      _ = noise.feed(-80, at: 0)
+      if pop { _ = noise.feed(-15, at: 0.05) }
+      _ = noise.feed(-80, at: 0.1)
+      for tick in 2...6 {
+        _ = noise.feed(-42, at: Double(tick) / 10) { tick == 2 ? [-140, -42] : [-42, -42] }
+      }
+      expect(!noise.speaking && noise.floor == -42, "a previous pop cannot turn steady room noise into speech")
+    }
     var endpoint = SpeechEndpoint()
     var t = 0.0
     var events: [SpeechEndpoint.Event] = []
@@ -1913,6 +2318,40 @@ struct AgentTests {
     expect(wobbleEnds == 0 && wobble.speaking, "a level that swings 10 dB is speech, not a fan")
 
     // Fix 11: no buffer for 2 s while listening is reported once, and again when they return.
+    expect(MicRecovery.valid(rate: 24000, channels: 1) && MicRecovery.valid(rate: 48000, channels: 2)
+      && !MicRecovery.valid(rate: 0, channels: 1) && !MicRecovery.valid(rate: 48000, channels: 0)
+      && !MicRecovery.valid(rate: .nan, channels: 1), "native mic format changes and invalid routes")
+    let intFormat = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 24_000,
+                                  channels: 1, interleaved: false)!
+    let integer = AVAudioPCMBuffer(pcmFormat: intFormat, frameCapacity: 8)!
+    integer.frameLength = 8
+    let stereo = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 48_000,
+                               channels: 2, interleaved: true)!
+    let empty = AVAudioPCMBuffer(pcmFormat: stereo, frameCapacity: 8)!
+    for unusable in [integer, empty] {
+      expect(LiveAgentSpeech.copy(unusable) == nil && LiveAgentSpeech.level(unusable) == -100 &&
+             LiveAgentSpeech.onsetSlices(unusable).isEmpty, "reject invalid PCM before accessing samples")
+    }
+    empty.frameLength = 8
+    for i in 0..<16 { empty.floatChannelData![0][i] = Float(i) / 16 }
+    let copied = LiveAgentSpeech.copy(empty)
+    withExtendedLifetime(copied) {
+      expect(copied?.floatChannelData?[0][15] == Float(15) / 16, "a valid interleaved tap copies both channels")
+    }
+    expect(LiveAgentSpeech.level(empty, frames: 0..<9) == -100, "a slice cannot read past the last sample")
+    var recovery = MicRecovery()
+    expect(recovery.retry(authorized: false) == nil, "no retry after permission loss")
+    for delay in [0.2, 0.5, 1.0] {
+      expect(recovery.retry(authorized: true) == delay, "bounded route backoff")
+      expect(recovery.received(at: 0), "first buffer marks listening")
+      expect(!recovery.received(at: 1), "one second of audio does not reset a flapping route")
+    }
+    expect(recovery.retry(authorized: true) == nil, "a fourth route failure stops")
+    var stable = MicRecovery()
+    _ = stable.retry(authorized: true)
+    _ = stable.received(at: 0)
+    _ = stable.received(at: 5)
+    expect(stable.retry(authorized: true) == 0.2, "sustained audio restores retry budget")
     var mic = MicWatch()
     mic.reset(at: 0)
     expect(!mic.tick(at: 1.9), "under 2 s is not silence")
@@ -2033,13 +2472,22 @@ struct AgentTests {
     expect(turns.finish(b.token) && turns.current == nil, "its own finish ends speaking")
     expect(!turns.finish(b.token), "once")
 
+    var ramp = SpeechEndpoint()
+    for i in 0..<40 {
+      let level = min(Float(-40), -65 + Float(i) * 4)
+      expect(ramp.feed(level, at: Double(i) * 0.02) == nil, "a mic warming up into room noise does not start a command")
+    }
+
     var noisy = SpeechEndpoint()
     var time = 0.0
     while time < 2 {
-      _ = noisy.feed(-40, at: time)
+      let hum: Float = Int(time * 50) % 2 == 0 ? -40 : -42
+      expect(noisy.feed(hum, at: time) == nil, "ambient noise must never start a command")
       time += 0.02
     }
     expect(noisy.threshold > -30 && !noisy.speaking, "the threshold adapts to a loud room")
+    for i in 0..<10 { _ = noisy.feed(-19, at: time + Double(i) * 0.02) }
+    expect(noisy.speaking, "the next request still starts above a loud room")
 
     // A mic gate can close during calibration, then leave a fan above the old
     // absolute threshold after the speaker stops. Do not join two requests.
@@ -2914,11 +3362,12 @@ struct AgentTests {
     expect(!AgentRules.sameFacts(now: composer, assessed: ("AXComboBox", "Search"), exact: false),
            "a nested composer does not inherit a Search assessment")
     expect(!AgentRules.sameFacts(now: field, assessed: ("AXTextField", "PIN"), exact: true), "a renamed field is not")
-    expect(AgentRules.renewFocus(elements: true, observedActs: 1, posted: 1),
-           "a full turn can pin the newly focused editor after an act")
-    expect(!AgentRules.renewFocus(elements: false, observedActs: 1, posted: 1)
-           && !AgentRules.renewFocus(elements: true, observedActs: -1, posted: 1)
-           && !AgentRules.renewFocus(elements: true, observedActs: 1, posted: 2),
+    expect(AgentRules.renewFocus(elements: .controls, observedActs: 1, posted: 1)
+           && AgentRules.renewFocus(elements: .focus, observedActs: 1, posted: 1),
+           "an initial observation pins the editor even without a control walk")
+    expect(!AgentRules.renewFocus(elements: .recheck, observedActs: 1, posted: 1)
+           && !AgentRules.renewFocus(elements: .controls, observedActs: -1, posted: 1)
+           && !AgentRules.renewFocus(elements: .focus, observedActs: 1, posted: 2),
            "neither a short recheck nor a concurrent act can replace the pin")
     let editor = { (nested: Bool, window: UInt32?, actual: UInt32?) in
       AgentRules.matchesFocus(now: field, role: "AXComboBox", name: "Search", exact: false,
@@ -3124,8 +3573,9 @@ struct AgentTests {
     expect(AgentRules.admitInput(click, obs: "o1", actId: nil, uncertain: false, posted: [], approval: nil, now: 10,
                                  baseline: 5, inputs: 5) == nil, "nothing since the frame")
     // Integration: the desktop rechecks focus (no elements) after the pill; that keeps the approval.
-    expect(!AgentRules.observeEndsApproval(elements: false), "a recheck before input keeps the approval")
-    expect(AgentRules.observeEndsApproval(elements: true), "a new look ends the approval")
+    expect(!AgentRules.observeEndsApproval(elements: .recheck), "a recheck before input keeps the approval")
+    expect(AgentRules.observeEndsApproval(elements: .controls) && AgentRules.observeEndsApproval(elements: .focus),
+           "a new look ends the approval")
 
     // Finding 26: a final says when speech ended, on the uptime clock, never a made-up zero.
     expect(AgentRules.audioEndMsAgo(spokeUntil: 100, now: 100.52) == 520, "end of speech in ms")
@@ -3267,91 +3717,11 @@ struct AgentTests {
     expect(!AgentRules.mayContinueTyping(acked: true, sameFocus: true, before: nil, now: 16, typed: 16)
       && !AgentRules.mayContinueTyping(acked: true, sameFocus: true, before: 0, now: nil, typed: 16),
            "a field that does not show its text cannot prove it")
-    // t95 run 2: no posted key reached the listen tap, so every key came back unknown though its
-    // effect showed. A key the tap missed is done only when the front app visibly changed.
+    // A missed sequence cannot be confirmed by changing focus or an unrelated edit.
     do {
-      let page = AgentKeyEffect(pid: 7, windowTitle: "Research desk", windows: 2, focusRole: "AXWebArea",
-                                focusName: "Research desk", length: nil, selection: nil)
-      var tab = page
-      tab.windowTitle = "Launch blog post"
-      expect(AgentKeyEffect.change(page, tab, sameFocus: nil) == "title", "Cmd+3 showed another tab")
-      var find = page
-      find.focusRole = "AXTextField"
-      find.focusName = "Find"
-      expect(AgentKeyEffect.change(page, find, sameFocus: false) == "focus", "Cmd+F moved focus to the find field")
-      var note = AgentKeyEffect(pid: 9, windowTitle: "note.txt", windows: 1, focusRole: "AXTextArea", focusName: "",
-                                length: 40, selection: [23, 0])
-      var end = note
-      end.selection = [40, 0]
-      expect(AgentKeyEffect.change(note, end, sameFocus: true) == "selection", "Cmd+Down moved the caret")
-      var typed = note
-      typed.length = 52
-      typed.selection = [35, 0]
-      expect(AgentKeyEffect.change(note, typed, sameFocus: true) == "length", "typed text landed in the field")
-      expect(AgentKeyEffect.change(note, note, sameFocus: true) == nil, "a key that changed nothing is never done")
-      note.selection = [40, 0]
-      expect(AgentKeyEffect.change(note, end, sameFocus: true) == nil, "Cmd+Down with the caret already at the end")
-      expect(AgentKeyEffect.change(note, AgentKeyEffect(pid: 9), sameFocus: nil) == nil
-        && AgentKeyEffect.change(AgentKeyEffect(), note, sameFocus: nil) == nil,
-             "an app or field read that ran out of time proves nothing")
-      var untitled = note
-      untitled.windowTitle = nil
-      untitled.length = nil
-      expect(AgentKeyEffect.change(note, untitled, sameFocus: true) == nil, "a reading on one side only proves nothing")
-      // Review neon-45, H2: another app in front proves nothing; a prompt or the person may have
-      // brought it.
-      var other = note
-      other.pid = 3
-      expect(AgentKeyEffect.change(note, other, sameFocus: nil) == nil
-        && AgentKeyEffect.change(note, AgentKeyEffect(pid: 3), sameFocus: nil) == nil,
-             "another app came forward: never done")
-      // Review neon-45, M5: a name read on one side only, or on the same element, is no focus change.
-      var unnamed = note
-      unnamed.focusName = nil
-      expect(AgentKeyEffect.change(note, unnamed, sameFocus: true) == nil
-        && AgentKeyEffect.change(unnamed, note, sameFocus: nil) == nil
-        && AgentKeyEffect.change(note, unnamed, sameFocus: nil) == nil,
-             "a name unreadable on one side is a failed read")
-      var renamed = note
-      renamed.focusName = "Body"
-      expect(AgentKeyEffect.change(note, renamed, sameFocus: true) == nil, "the same element renamed is no focus move")
-      expect(AgentKeyEffect.change(note, renamed, sameFocus: nil) == "focus", "both names read and different")
-    }
-    // Review neon-45, C1 and H3: a key the tap missed is confirmed by its effect only for a live act,
-    // with no input from the person, on a tap that heard a key. Otherwise the effect is never read.
-    do {
-      var reads = 0
-      let effect = { () -> String? in
-        reads += 1
-        return "title"
-      }
-      expect(LiveInput.missedKey(live: true, ownerInput: false, tapHeardKeys: false, effect: effect) == .tapBlind
-        && reads == 0, "t95 run 2: a tap that heard no key fails closed and reads nothing")
-      expect(LiveInput.missedKey(live: false, ownerInput: false, tapHeardKeys: true, effect: effect) == .stopped
-        && reads == 0, "a stop or takeover during the wait reads nothing")
-      expect(LiveInput.missedKey(live: true, ownerInput: true, tapHeardKeys: true, effect: effect) == .ownerInput
-        && reads == 0, "the person's input during the wait reads nothing")
-      expect(LiveInput.missedKey(live: true, ownerInput: false, tapHeardKeys: true, effect: effect) == .effect("title")
-        && reads == 1, "a live act on a tap that hears keys is confirmed by what changed")
-      expect(LiveInput.missedKey(live: true, ownerInput: false, tapHeardKeys: true, effect: { nil }) == .unconfirmed,
-             "nothing changed")
       expect(LiveInput.keyTapDeaf(since: 4, keysNow: 4) && !LiveInput.keyTapDeaf(since: 4, keysNow: 5)
         && !LiveInput.keyTapDeaf(since: nil, keysNow: 0),
              "after a key the tap never heard, keys, text and gestures wait until it hears one")
-      // H2: the front app is read for a key's effect only when it is the one the key went to.
-      expect(LiveInput.keyEffectReadable(pid: 9, expected: 9, secureInput: false, holdBlocks: false, host: false,
-                                         protected: false), "the key's own app")
-      expect(!LiveInput.keyEffectReadable(pid: 9, expected: 9, secureInput: true, holdBlocks: false, host: false,
-                                          protected: false)
-        && !LiveInput.keyEffectReadable(pid: 9, expected: 9, secureInput: false, holdBlocks: true, host: false,
-                                        protected: false)
-        && !LiveInput.keyEffectReadable(pid: 9, expected: 9, secureInput: false, holdBlocks: false, host: true,
-                                        protected: false)
-        && !LiveInput.keyEffectReadable(pid: 9, expected: 9, secureInput: false, holdBlocks: false, host: false,
-                                        protected: true)
-        && !LiveInput.keyEffectReadable(pid: 3, expected: 9, secureInput: false, holdBlocks: false, host: false,
-                                        protected: false),
-             "never under secure input, for its holder, Persi, a protected app or another app")
       // The tap counts keyboard events by tag: the helper's stamps, its bare tag, and the person's.
       var keys = AgentTapKeys()
       keys.count(tag: LiveInput.tag(4), type: .keyDown)
@@ -3368,6 +3738,9 @@ struct AgentTests {
     }
     expect(!AgentRules.mayContinueTyping(acked: false, sameFocus: true, before: 0, now: 16, typed: 16),
            "events the tap never saw")
+    expect(AgentRules.typingStop(ackMissed: true) == "ack_timeout"
+      && AgentRules.typingStop(ackMissed: false) == "focus_changed",
+           "typing that stops on a missing ack says so, not that focus moved (1884 review)")
     expect(!AgentRules.mayContinueTyping(acked: true, sameFocus: false, before: 0, now: 16, typed: 16),
            "focus moved")
     // Round 3 "the live check and the mark are one step": a cancel that wins the claim stops the

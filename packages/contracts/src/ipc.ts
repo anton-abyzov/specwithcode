@@ -1272,7 +1272,17 @@ export type DesktopLiveAgentResult =
  * already checked there with the shared parsers.
  */
 export interface DesktopLiveAgentBridge {
+  /** Redirect this Mac's talk shortcut to setup for the lifetime of the subscription. */
+  readonly testShortcut?: (listener: (shortcut: string, taken: boolean) => void) => () => void;
+  readonly onNotice?: (listener: (error: string) => void) => () => void;
   readonly visionModels?: (version: number) => Promise<DesktopLiveAgentResult>;
+  /** A connection or picture check on the draft. The key is write-only. */
+  readonly routeCheck?: (request: {
+    readonly check: "connection" | "vision";
+    readonly baseUrl: string;
+    readonly model: string;
+    readonly apiKey?: string;
+  }) => Promise<DesktopLiveAgentResult>;
   readonly getConfig: () => Promise<DesktopLiveAgentResult>;
   readonly saveConfig: (
     patch: Readonly<Record<string, unknown>>,
@@ -1282,7 +1292,7 @@ export interface DesktopLiveAgentBridge {
   readonly planStatus?: (recheck: boolean) => Promise<DesktopLiveAgentResult>;
   /** Saves the plan's speed tier, model, or both, and answers the plan status. */
   readonly planChoose?: (choice: {
-    readonly tier?: "standard" | "faster";
+    readonly tier?: "standard" | "faster" | "ultrafast";
     readonly model?: string;
   }) => Promise<DesktopLiveAgentResult>;
   readonly permissions: () => Promise<DesktopLiveAgentResult>;
@@ -1298,7 +1308,12 @@ export interface DesktopLiveAgentBridge {
     },
   ) => Promise<DesktopLiveAgentResult>;
   readonly cancelVoiceCheck?: (id: string) => Promise<DesktopLiveAgentResult>;
-  readonly start: () => Promise<DesktopLiveAgentResult>;
+  readonly start: (options?: { readonly listen: boolean }) => Promise<DesktopLiveAgentResult>;
+  /**
+   * The sidebar button: the same activation as the File menu and the talk shortcut, without
+   * listening. Absent on desktop builds before it.
+   */
+  readonly activate?: () => Promise<DesktopLiveAgentResult>;
 }
 
 export interface DesktopBridge extends DesktopUpdateBridge, DesktopArtifactAppsBridge {
@@ -1576,6 +1591,8 @@ export interface DesktopBridge extends DesktopUpdateBridge, DesktopArtifactAppsB
   setWslBackendEnabled: (enabled: boolean) => Promise<DesktopWslState>;
   setWslDistro: (distro: string | null) => Promise<DesktopWslState>;
   setWslOnly: (enabled: boolean) => Promise<DesktopWslState>;
+  downloadShareZip?: (url: string) => Promise<ShareZipDownloadResult>;
+  pickSaveFile?: (title: string) => Promise<string | null>;
   pickFolder: (options?: PickFolderOptions) => Promise<string | null>;
   /** Optional while older desktop shells can host a newer web client. */
   pickProjectFavicon?: (initialPath?: string) => Promise<string | null>;
@@ -1771,6 +1788,8 @@ export interface ConfirmDialogOptions {
  */
 export interface LocalApi {
   dialogs: {
+    downloadShareZip?: (url: string) => Promise<ShareZipDownloadResult>;
+    pickSaveFile?: (title: string) => Promise<string | null>;
     pickFolder: (options?: PickFolderOptions) => Promise<string | null>;
     confirm: (message: string, options?: ConfirmDialogOptions) => Promise<boolean>;
   };
@@ -1791,3 +1810,6 @@ export interface LocalApi {
     setClientSettings: (settings: ClientSettings) => Promise<void>;
   };
 }
+
+export const ShareZipDownloadResult = Schema.Literals(["completed", "cancelled", "failed"]);
+export type ShareZipDownloadResult = typeof ShareZipDownloadResult.Type;

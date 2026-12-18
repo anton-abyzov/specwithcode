@@ -14,6 +14,7 @@ import {
   UsageLimitSourceId,
 } from "@specweave-studio/contracts";
 import { createModelSelection } from "@specweave-studio/shared/model";
+import { includePrereleasesFromSettingsText } from "@specweave-studio/shared/releasePromotion";
 import { assert, it } from "@effect/vitest";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -687,6 +688,26 @@ it.layer(NodeServices.layer)("server settings", (it) => {
         assert.isFalse(change?.sidebarAutoSettleOnMerge);
         assert.strictEqual(persisted.sidebarAutoSettleAfterDays, null);
         assert.isFalse(persisted.sidebarAutoSettleOnMerge);
+      }),
+    ).pipe(Effect.provide(layerServerSettings())),
+  );
+
+  it.effect("writes Include pre-releases in the shape the updaters read", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const serverConfig = yield* ServerConfig.ServerConfig;
+        const fileSystem = yield* FileSystem.FileSystem;
+        const serverSettings = yield* ServerSettingsModule.ServerSettingsService;
+        // The desktop updater and the CLI read the file text with this rule; the service agent
+        // mirrors it (scripts/studio-fleet/test-update-agent-prereleases.py).
+        const readWritten = fileSystem
+          .readFileString(serverConfig.settingsPath)
+          .pipe(Effect.map(includePrereleasesFromSettingsText));
+
+        yield* serverSettings.updateSettings({ includePrereleases: true });
+        assert.isTrue(yield* readWritten);
+        yield* serverSettings.updateSettings({ includePrereleases: false });
+        assert.isFalse(yield* readWritten);
       }),
     ).pipe(Effect.provide(layerServerSettings())),
   );

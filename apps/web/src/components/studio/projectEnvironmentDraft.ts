@@ -91,7 +91,7 @@ export function entryMatchesFolder(
   return entry?.kind === "folder" && entry.path === folder;
 }
 
-/** The short repository name shown on the update button: "specwithcode.git". */
+/** The short repository name shown on the update button: "persi.git". */
 export function repositoryShortName(url: string): string {
   const trimmed = url.replace(/\/+$/u, "");
   return trimmed.slice(Math.max(trimmed.lastIndexOf("/"), trimmed.lastIndexOf(":")) + 1) || url;

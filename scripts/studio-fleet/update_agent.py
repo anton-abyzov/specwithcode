@@ -835,12 +835,17 @@ class Agent(object):
             raise AgentError('Unreadable release list') from None
         _refuse_if(not isinstance(releases, list) or len(releases) > recovery.FEED_LIMIT,
                    'Unexpected bounded release list')
-        versions = [tag_version(item.get('tag_name')) for item in releases
-                    if isinstance(item, dict) and not item.get('draft')]
-        versions = [version for version in versions if version is not None]
+        listed = [(tag_version(item.get('tag_name')), item) for item in releases
+                  if isinstance(item, dict) and not item.get('draft')]
+        listed = [(version, item) for version, item in listed if version is not None]
+        versions = [version for version, _ in listed]
         _refuse_if(len(versions) != len(set(versions)), 'Ambiguous release versions')
         installed = version_tuple(self.inst['version'])
-        newer = [version for version in versions if version_tuple(version) > installed]
+        # check()'s promotion rule: an unpromoted build counts only with "Include pre-releases" on
+        # and while it is not held.
+        include = recovery.includes_prereleases(self)
+        newer = [version for version, item in listed if version_tuple(version) > installed
+                 and not recovery.unpromoted(self, item, version, include)]
         if newer:
             return 'available', max(newer, key=version_tuple)
         if len(releases) == recovery.FEED_LIMIT and self.inst['version'] not in versions:
@@ -1261,13 +1266,18 @@ class Agent(object):
             state['handledCheckRequestAt'], check_request = config['checkRequestedAt'], False
         due = (check_request or newer or (config['checkAutomatically'] and self.check_is_due())
                or (install_request and meta is None) or (state.get('availableVersion') and meta is None))
+        # The release train can hold a build after it was cached here, and a hold lasts less than the
+        # hourly check: before installing a build only "Include pre-releases" admits, ask GitHub again.
+        # Not a fresh check for a rejected download, so that is not retried every pass.
+        held_check = not due and meta is not None and bool(install_request or config['installAutomatically']) \
+            and recovery.admitted_by_setting(self, meta)
         fresh = False
-        if due:
+        if due or held_check:
             if check_request:
                 state['handledCheckRequestAt'] = config['checkRequestedAt']
             try:
                 meta = self.check()
-                fresh = True
+                fresh = bool(due)
             except AgentError as error:
                 state['checkedAt'] = None  # Failed discovery must not authorize cached fallback next pass.
                 state['automaticRetry'] = None

@@ -10,12 +10,63 @@
  * same distance is a tie too. Nothing found returns the nearest names. There is no confident guess.
  */
 
+/**
+ * Where an app's bundle lives, as a class the helper reads from its path; the path itself never
+ * crosses the pipe. `system`: system app directories. `proxy`: a
+ * shim that opens an app inside a virtual machine or a Windows layer (Parallels, VMware,
+ * CrossOver), never the Mac app of the same name.
+ */
+export const APP_PLACES = ["system", "applications", "home", "other", "proxy"] as const;
+export type AppPlace = (typeof APP_PLACES)[number];
+
 /** One installed or running app, as the helper's index lists it. No paths cross the pipe. */
 export interface AppEntry {
   readonly bundleId: string;
   /** File name without `.app`, display name, localized name and short name; first is primary. */
   readonly names: readonly string[];
   readonly running: boolean;
+  /** Absent from an older helper: the bundle id alone then decides `appRank`. */
+  readonly place?: AppPlace;
+}
+
+/**
+ * Bundle ids of shims that open an app in a virtual machine or a Windows layer. Lower case
+ * prefixes. The helper also marks shims by folder ("~/Applications (Parallels)").
+ */
+const PROXY_BUNDLE_PREFIXES = [
+  "com.parallels.winapp.",
+  "com.parallels.vm.",
+  "com.vmware.proxyapp.",
+  "com.codeweavers.crossoverhelper.",
+] as const;
+
+export function isProxyApp(entry: Pick<AppEntry, "bundleId" | "place">): boolean {
+  if (entry.place === "proxy") return true;
+  const id = entry.bundleId.toLowerCase();
+  return PROXY_BUNDLE_PREFIXES.some((prefix) => id.startsWith(prefix));
+}
+
+/**
+ * How strongly an app is meant when several share a name, lower first: a running Mac app, an
+ * Apple system app, /Applications, ~/Applications, anywhere else, and a virtual-machine shim
+ * last, whether or not it runs. Only apps of the best rank can tie.
+ */
+export function appRank(entry: AppEntry): number {
+  if (isProxyApp(entry)) return 5;
+  if (entry.running) return 0;
+  switch (entry.place) {
+    case "system":
+      return 1;
+    case "applications":
+      return 2;
+    case "home":
+      return 3;
+    case "other":
+      return 4;
+    default:
+      // An older helper: an Apple bundle id is the system app; the rest are equals.
+      return entry.bundleId.toLowerCase().startsWith("com.apple.") ? 1 : 4;
+  }
 }
 
 /** A project from the server's list or a folder the helper found. `id` is opaque to the matcher. */
@@ -78,6 +129,7 @@ export const APP_ALIASES: Readonly<Record<string, readonly string[]>> = {
   appstore: ["com.apple.AppStore"],
   ical: ["com.apple.iCal"],
   calendar: ["com.apple.iCal"],
+  applecalendar: ["com.apple.iCal"],
   addressbook: ["com.apple.AddressBook"],
   contacts: ["com.apple.AddressBook"],
   mail: ["com.apple.mail"],
@@ -91,6 +143,15 @@ export const APP_ALIASES: Readonly<Record<string, readonly string[]>> = {
   activitymonitor: ["com.apple.ActivityMonitor"],
   taskmanager: ["com.apple.ActivityMonitor"],
   textedit: ["com.apple.TextEdit"],
+  // Dictation variants are resolved only against the installed index, after exact names.
+  photoboost: ["com.apple.PhotoBooth"],
+  photoboot: ["com.apple.PhotoBooth"],
+  applephotobooth: ["com.apple.PhotoBooth"],
+  applechess: ["com.apple.Chess"],
+  chessgame: ["com.apple.Chess"],
+  applenotes: ["com.apple.Notes"],
+  applekeynote: ["com.apple.iWork.Keynote"],
+  microsoftpowerpoint: ["com.microsoft.Powerpoint"],
   firefox: ["org.mozilla.firefox"],
   edge: ["com.microsoft.edgemac"],
   microsoftedge: ["com.microsoft.edgemac"],
@@ -116,6 +177,7 @@ export const APP_ALIASES: Readonly<Record<string, readonly string[]>> = {
   vs: ["com.microsoft.VSCode", "com.microsoft.VSCodeInsiders", "com.vscodium"],
   maps: ["com.apple.Maps"],
   applemaps: ["com.apple.Maps"],
+  applepages: ["com.apple.iWork.Pages"],
   textmessages: ["com.apple.MobileSMS"],
   findmy: ["com.apple.findmy"],
   photoshop: ["com.adobe.Photoshop"],
@@ -290,6 +352,25 @@ interface Candidate<T> {
   readonly names: readonly string[];
   readonly bundleId?: string;
   readonly order: number;
+  /** `appRank`; absent for folders. */
+  readonly rank?: number;
+}
+
+/** The rank a virtual-machine shim gets: it never ties with a real Mac app at any tier. */
+const PROXY_RANK = 5;
+
+/**
+ * A tie among `distinct` narrowed by rank. An exact name or an alias keeps only the best rank
+ * (a running app, then the system's, then /Applications, then ~/Applications). Every tier drops
+ * a virtual-machine shim while a real Mac app is left.
+ */
+function byRank<T>(tier: NameTier, distinct: readonly Candidate<T>[]): readonly Candidate<T>[] {
+  if (distinct.length < 2 || distinct.every((c) => c.rank === undefined)) return distinct;
+  const real = distinct.filter((c) => c.rank !== PROXY_RANK);
+  const pool = real.length > 0 ? real : distinct;
+  if (tier !== "exact" && tier !== "alias") return pool;
+  const best = Math.min(...pool.map((c) => c.rank ?? PROXY_RANK));
+  return pool.filter((c) => (c.rank ?? PROXY_RANK) === best);
 }
 
 function initials(words: readonly string[]): string {
@@ -329,7 +410,7 @@ function rank<T>(
     );
     if (all.length === 0) return null;
     const plain = all.filter((c) => !INSTALLER.test(nameWords(c.names[0] ?? "")[0] ?? ""));
-    const distinct = plain.length > 0 ? plain : all;
+    const distinct = byRank(tier, plain.length > 0 ? plain : all);
     if (distinct.length === 1) return { kind: "one", entry: distinct[0]!.entry, tier };
     return {
       kind: "choose",
@@ -442,9 +523,10 @@ function rank<T>(
 }
 
 /**
- * The app a spoken name means, from the helper's index. Running apps come first among equals,
- * then the index order. A denied or protected app is still matched here; the safety rules and
- * the helper refuse it after, with their own reason.
+ * The app a spoken name means, from the helper's index. Among apps of one exact name or alias the
+ * best `appRank` wins, so the system Calendar opens over a Parallels shim named Calendar; a tie
+ * is asked only between real Mac apps of the same rank. Then the index order. A denied or
+ * protected app is still matched here; the safety rules and the helper refuse it after.
  */
 export function matchApp(
   raw: string,
@@ -457,7 +539,8 @@ export function matchApp(
       key: entry.bundleId.toLowerCase(),
       names: entry.names,
       bundleId: entry.bundleId,
-      order: (entry.running ? 0 : 1) * 1_000_000 + i,
+      order: appRank(entry) * 1_000_000 + i,
+      rank: appRank(entry),
     }))
     .filter((c) => c.names.length > 0);
   const ranked = rank(raw, candidates, "app", APP_ALIASES);
@@ -544,7 +627,19 @@ export function nameReply(
     e.name ?? e.names?.[0] ?? "";
   const noun = what === "app" ? "an app" : "a project or folder";
   const asked = spokenName(query.replace(/\s+(?:app|application)$/i, ""));
-  if (match.kind === "choose") return `I found ${list(match.entries.map(nameOf))}. Which one?`;
+  if (match.kind === "choose") {
+    const names = match.entries.map(nameOf);
+    const shown = new Set(names.map((name) => compactName(spokenName(name))));
+    if (shown.size === names.length) return `I found ${list(names)}. Which one?`;
+    // Two apps of one name can only be told apart by place in the list: say how to answer.
+    const count = ["two", "three", "four"][names.length - 2] ?? String(names.length);
+    const places = ["first", "second", "third", "fourth"].slice(0, names.length);
+    const noun = what === "app" ? "apps" : "projects or folders";
+    const which = places.slice(0, -1).join(", ") + " or " + places.at(-1);
+    return shown.size === 1
+      ? `I found ${count} ${noun} called ${spokenName(names[0] ?? asked)}. Say ${which}.`
+      : `I found ${list(names)}. Say ${which}.`;
+  }
   const generic = what === "app" ? genericKind(query) : null;
   if (generic !== null)
     return `I couldn't find ${generic === "browser" ? "a browser" : "a code editor"} on this Mac.`;

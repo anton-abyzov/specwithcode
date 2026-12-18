@@ -1,7 +1,12 @@
 import { ProviderDriverKind } from "@specweave-studio/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { groupResolver, providerDisplayLabel, providerGroupOf } from "./providerGroups";
+import {
+  groupResolver,
+  openModelPresetOfGroup,
+  providerDisplayLabel,
+  providerGroupOf,
+} from "./providerGroups";
 
 const acp = ProviderDriverKind.make("acpRegistry");
 const codex = ProviderDriverKind.make("codex");
@@ -89,5 +94,27 @@ describe("providerDisplayLabel (1571)", () => {
       }),
     ).toBe("DeepSeek");
     expect(providerDisplayLabel({ driver: ProviderDriverKind.make("codex") })).toBe("Codex");
+  });
+});
+
+describe("open models on Claude Code", () => {
+  it("count under their vendor, never Claude", () => {
+    const claude = ProviderDriverKind.make("claudeAgent");
+    expect(providerGroupOf({ driver: claude, openModelPreset: "deepseek" })).toMatchObject({
+      key: "deepseek",
+      label: "DeepSeek",
+    });
+    expect(providerGroupOf({ driver: claude, openModelPreset: "kimi" })).toMatchObject({
+      key: "kimi",
+      label: "Kimi",
+    });
+    expect(providerDisplayLabel({ driver: claude, openModelPreset: "ollama" })).toBe("Ollama");
+    expect(
+      openModelPresetOfGroup(providerGroupOf({ driver: claude, openModelPreset: "zai" })),
+    ).toBe("zai");
+    // No marker, or one Persi does not know, stays Claude.
+    expect(providerGroupOf({ driver: claude }).label).toBe("Claude");
+    expect(providerGroupOf({ driver: claude, openModelPreset: "mistral" }).key).toBe("claudeAgent");
+    expect(openModelPresetOfGroup(providerGroupOf({ driver: claude }))).toBeNull();
   });
 });

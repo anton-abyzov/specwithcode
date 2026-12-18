@@ -39,7 +39,7 @@ function nativeSnapshot(
   sequence = 1,
 ): ResourceMonitorSnapshotEvent {
   return {
-    version: 3,
+    version: 4,
     type: "snapshot",
     sequence,
     sampledAtUnixMs,
@@ -171,6 +171,53 @@ describe("resource telemetry process model", () => {
       "electron-utility",
     );
     expect(result.processes.find((process) => process.identity.pid === 301)?.depth).toBe(1);
+    expect(result.groups.electron.processCount).toBe(2);
+  });
+
+  it("keeps server descendants out of Electron when Electron main is the server's parent", () => {
+    const electronMainPid = 300;
+    const electronStart = 10_000;
+    const result = mergeProcesses({
+      serverPid: SERVER_PID,
+      sidecarPid: Option.none(),
+      electronRootPids: new Set([electronMainPid]),
+      electronRootStartTimes: new Map([[electronMainPid, electronStart]]),
+      fallbackSampledAtMs: BASE_TIME_MS,
+      nativeSnapshot: Option.some(
+        nativeSnapshot(BASE_TIME_MS, [
+          processSample({ pid: electronMainPid, ppid: 1, startTimeMs: electronStart }),
+          processSample({ pid: SERVER_PID, ppid: electronMainPid, startTimeMs: 11_000 }),
+          processSample({ pid: 200, ppid: SERVER_PID, startTimeMs: 12_000, name: "claude" }),
+          processSample({
+            pid: 201,
+            ppid: 200,
+            startTimeMs: 13_000,
+            name: "chrome-headless-shell",
+            command: "chrome-headless-shell --type=renderer",
+          }),
+          processSample({
+            pid: 301,
+            ppid: electronMainPid,
+            startTimeMs: 14_000,
+            name: "Persi Helper (Renderer)",
+            command: "Persi Helper (Renderer) --type=renderer",
+          }),
+        ]),
+      ),
+      desktopSnapshot: Option.none(),
+      previous: new Map(),
+      counters: emptyTelemetryCounters(),
+      updatePrevious: true,
+    });
+    const categoryOf = (pid: number) =>
+      result.processes.find((process) => process.identity.pid === pid)?.category;
+
+    expect(categoryOf(electronMainPid)).toBe("electron-main");
+    expect(categoryOf(SERVER_PID)).toBe("server");
+    expect(categoryOf(200)).toBe("server-child");
+    expect(categoryOf(201)).toBe("server-child");
+    expect(categoryOf(301)).toBe("electron-renderer");
+    expect(result.groups.backend.processCount).toBe(3);
     expect(result.groups.electron.processCount).toBe(2);
   });
 

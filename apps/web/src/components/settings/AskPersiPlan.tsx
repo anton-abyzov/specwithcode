@@ -10,9 +10,15 @@ import {
   LIVE_AGENT_PLAN_DISCLOSURE,
   LIVE_AGENT_PLAN_TIER_TEXT,
   LIVE_AGENT_PLAN_TIERS,
+  LIVE_AGENT_PLAN_WARM_SENTENCE,
   parsePlanStatus,
+  planCodexOlderThanTested,
+  planCodexTestedPhrase,
   planFastestModel,
   planModelStepMs,
+  planRecommendedTier,
+  planTierRuns,
+  planTierUsage,
   type LiveAgentPlanChoice,
   type LiveAgentPlanModel,
   type LiveAgentPlanState,
@@ -96,7 +102,9 @@ export function usePlanStatus(bridge: HandsBridge, wanted: boolean) {
         const result = await bridge.planStatus(recheck);
         if (ticket.current !== mine) return;
         const status = result.ok ? parsePlanStatus(result.value) : null;
-        if (status) return setCheck({ kind: "read", status });
+        // A check that could not finish (Codex slow to answer) is a failed one too.
+        if (status && !(quiet && status.state === "check_failed"))
+          return setCheck({ kind: "read", status });
         if (!quiet) setCheck({ kind: "failed", error: result.ok ? "unavailable" : result.error });
       } catch {
         if (ticket.current === mine && !quiet) setCheck({ kind: "failed", error: "unavailable" });
@@ -170,6 +178,7 @@ function PlanRadio({
   onSelect,
   title,
   badge,
+  tag,
   note,
 }: {
   checked: boolean;
@@ -177,6 +186,8 @@ function PlanRadio({
   onSelect: () => void;
   title: string;
   badge?: string;
+  /** A plain mark beside the title, such as a speed the model offers. */
+  tag?: string;
   note: string;
 }) {
   return (
@@ -208,6 +219,14 @@ function PlanRadio({
               {badge}
             </span>
           )}
+          {tag && (
+            <span
+              data-plan-tag
+              className="rounded-full border px-2 py-0.5 text-2xs font-medium text-muted-foreground"
+            >
+              {tag}
+            </span>
+          )}
         </span>
         <span className="text-xs text-muted-foreground">{note}</span>
       </span>
@@ -224,6 +243,7 @@ export function PlanChoicePanel({
   model,
   tier,
   savedModel,
+  showRecommended = true,
   onModel,
   onTier,
   disabled,
@@ -234,6 +254,8 @@ export function PlanChoicePanel({
   tier: LiveAgentPlanTier;
   /** The model consent was given for, when there is one; a different choice asks again. */
   savedModel?: string;
+  /** Marks the speed recommended for the chosen model (Faster where it is offered). */
+  showRecommended?: boolean;
   onModel: (id: string) => void;
   onTier: (tier: LiveAgentPlanTier) => void;
   disabled?: boolean;
@@ -242,8 +264,10 @@ export function PlanChoicePanel({
   const tx = useTx();
   const models = orderedPlanModels(status.models);
   const chosen = models.find((entry) => entry.id === model);
-  const noFaster = chosen !== undefined && !chosen.faster;
+  // What the chosen speed runs at on the chosen model, when the model lacks it.
+  const runs = chosen === undefined ? tier : planTierRuns(tier, chosen);
   const fastest = planFastestModel(models.map((entry) => entry.id));
+  const recommended = chosen === undefined ? undefined : planRecommendedTier(chosen);
   return (
     <div data-plan-choice className={cn("grid gap-3", className)}>
       {models.length > 0 && (
@@ -264,6 +288,7 @@ export function PlanChoicePanel({
                 disabled={disabled}
                 onSelect={() => onModel(entry.id)}
                 title={entry.label}
+                {...(entry.ultrafast ? { tag: tx("Ultrafast") } : {})}
                 {...(entry.id === fastest && entry.result === "recommended"
                   ? { badge: tx("Recommended, fastest") }
                   : entry.id === fastest
@@ -293,14 +318,26 @@ export function PlanChoicePanel({
           <span id="plan-tier-label">{tx("Speed")}</span>
           <InfoTip label={tx("About {topic}", { topic: tx("Speed") })}>
             {tx(
-              "Standard is the normal rate. Faster answers sooner but uses up your plan’s limits sooner. Neither buys credits.",
+              "Standard is the normal rate. Faster answers sooner but uses up your plan’s allowance sooner. Ultrafast answers fastest and uses it fastest, on models that offer it. A model without Ultrafast runs at Faster, or Standard. None of them buys credits.",
             )}
           </InfoTip>
+          {/* Said on the heading's own line, so the cards stay their usual height. */}
+          {showRecommended && recommended && chosen && (
+            <span
+              className="ml-auto text-xs font-normal text-muted-foreground"
+              data-plan-recommended-tier
+            >
+              {tx("Recommended for {model}: {tier}", {
+                model: chosen.label,
+                tier: tx(LIVE_AGENT_PLAN_TIER_TEXT[recommended].label),
+              })}
+            </span>
+          )}
         </p>
         <div
           role="radiogroup"
           aria-labelledby="plan-tier-label"
-          className="grid gap-1.5 sm:grid-cols-2"
+          className="grid gap-1.5 sm:grid-cols-3"
         >
           {LIVE_AGENT_PLAN_TIERS.map((value) => (
             <PlanRadio
@@ -309,20 +346,108 @@ export function PlanChoicePanel({
               disabled={disabled}
               onSelect={() => onTier(value)}
               title={tx(LIVE_AGENT_PLAN_TIER_TEXT[value].label)}
-              note={
-                value === "faster" && noFaster
-                  ? `${tx(LIVE_AGENT_PLAN_TIER_TEXT[value].sentence)} ${tx(
-                      "{model} has no faster tier on your plan, so its steps run at Standard.",
-                      { model: chosen.label },
-                    )}`
-                  : tx(LIVE_AGENT_PLAN_TIER_TEXT[value].sentence)
-              }
+              note={tx(LIVE_AGENT_PLAN_TIER_TEXT[value].sentence)}
             />
           ))}
         </div>
+        <p className="text-xs text-muted-foreground" role="note">
+          {/* The speed that really runs and what it uses: when it differs from the pick, why. */}
+          {chosen !== undefined && (
+            <span className="text-foreground" data-plan-usage>
+              {`${
+                runs === tier
+                  ? planUsageLine(chosen, runs, tx)
+                  : [
+                      tier === "faster"
+                        ? tx(
+                            "{model} has no faster tier on your plan, so its steps run at Standard.",
+                            {
+                              model: chosen.label,
+                            },
+                          )
+                        : runs === "faster"
+                          ? tx(
+                              "{model} has no Ultrafast tier on your plan, so its steps run at Faster.",
+                              { model: chosen.label },
+                            )
+                          : tx(
+                              "{model} has no Ultrafast tier on your plan, so its steps run at Standard.",
+                              { model: chosen.label },
+                            ),
+                      planRunsUsage(chosen, runs, tx),
+                    ]
+                      .filter(Boolean)
+                      .join(" ")
+              } `}
+            </span>
+          )}
+          {tx(LIVE_AGENT_PLAN_WARM_SENTENCE)}
+        </p>
       </div>
     </div>
   );
+}
+
+/** After a sentence naming the speed that runs: how fast it uses the plan, or nothing at Standard. */
+function planRunsUsage(
+  model: Pick<LiveAgentPlanModel, "id">,
+  runs: LiveAgentPlanTier,
+  tx: Tx,
+): string {
+  if (runs === "standard") return "";
+  const usage = planTierUsage(model.id, runs);
+  return usage === null
+    ? tx("That uses your plan faster than Standard.")
+    : tx("That is about {times} times the Standard rate.", { times: String(usage) });
+}
+
+/**
+ * What the speed that runs costs in plan allowance, in one line: Standard is the normal rate, a
+ * faster speed says how many times as fast it uses the plan where that rate is published.
+ */
+export function planUsageLine(
+  model: Pick<LiveAgentPlanModel, "id" | "label">,
+  runs: LiveAgentPlanTier,
+  tx: Tx,
+): string {
+  if (runs === "standard")
+    return tx("{model} runs at Standard, your plan’s normal rate.", { model: model.label });
+  const usage = planTierUsage(model.id, runs);
+  const tier = tx(LIVE_AGENT_PLAN_TIER_TEXT[runs].label);
+  return usage === null
+    ? tx("{model} runs at {tier}, which uses your plan faster than Standard.", {
+        model: model.label,
+        tier,
+      })
+    : tx("{model} runs at {tier}, which uses your plan about {times} times as fast as Standard.", {
+        model: model.label,
+        tier,
+        times: String(usage),
+      });
+}
+
+/**
+ * The chosen model and speed in a few words. A speed the model lacks says what its steps run at,
+ * such as "GPT-6.1 Terra, Ultrafast (runs at Faster)".
+ */
+export function planSummary(
+  entry: LiveAgentPlanModel | undefined,
+  model: string,
+  tier: LiveAgentPlanTier,
+  tx: Tx,
+): string {
+  const runs = entry === undefined ? tier : planTierRuns(tier, entry);
+  const chosen = tx(LIVE_AGENT_PLAN_TIER_TEXT[tier].label);
+  return tx("{model}, {tier}", {
+    model: entry?.label ?? model,
+    tier:
+      runs === tier
+        ? chosen
+        : tx("{tier} (runs at {runs})", {
+            tier: chosen,
+            runs: tx(LIVE_AGENT_PLAN_TIER_TEXT[runs].label),
+          }),
+  });
 }
 
 /** The model a setup starts from: the saved plan model when listed, else the recommended one. */
@@ -369,7 +494,7 @@ export function planText(status: LiveAgentPlanStatus, tx: Tx): PlanText {
         label: tx("Ready"),
         sentence: tx("Codex is signed in with ChatGPT."),
         next: tx(
-          "Each step uses your plan’s Codex limits, never bought credits. No API key is needed.",
+          "Uses the allowance ChatGPT and Codex share, never bought credits. No API key is needed.",
         ),
       };
     case "codex_missing":
@@ -403,14 +528,21 @@ export function planText(status: LiveAgentPlanStatus, tx: Tx): PlanText {
         tone: "problem",
         label: tx("Untested Codex version"),
         sentence: status.version
-          ? tx("Codex {version} has not been tested with {name}.", {
+          ? tx("Codex {version} has not been tested with {name}. It was tested with {tested}.", {
               version: status.version,
               name,
+              tested: planCodexTestedPhrase(),
             })
-          : tx("This Codex version has not been tested with {name}.", { name }),
-        next: tx(
-          "Update Persi, or install the Codex version it was tested with. Then check again.",
-        ),
+          : tx("This Codex version has not been tested with {name}. It was tested with {tested}.", {
+              name,
+              tested: planCodexTestedPhrase(),
+            }),
+        // Persi's own Codex is not installed while another Codex is on this Mac, so the way out
+        // is Codex itself (when it is older) or another model.
+        next:
+          status.version && planCodexOlderThanTested(status.version)
+            ? tx("Update Codex, or choose another model. Then check again.")
+            : tx("Choose another model, or check again after a Persi update."),
       };
     case "no_model":
       return {
@@ -430,7 +562,9 @@ export function planText(status: LiveAgentPlanStatus, tx: Tx): PlanText {
       return {
         tone: "wait",
         label: tx("Limit reached"),
-        sentence: tx("Your plan’s Codex limit is reached for now."),
+        sentence: tx(
+          "Your ChatGPT plan allowance, shared by ChatGPT and Codex, is reached for now.",
+        ),
         // t103: the plan cannot run now, so the next step names the routes that can.
         next: at
           ? tx(
@@ -576,6 +710,7 @@ export function PlanStatusPanel({
                   <button
                     type="button"
                     data-plan-choice-open
+                    data-return="plan-options"
                     disabled={disabled}
                     onClick={choice.onOpen}
                     className="w-fit text-start text-sm font-medium text-primary underline-offset-2 outline-hidden hover:underline focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"

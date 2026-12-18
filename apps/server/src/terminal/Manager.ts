@@ -89,6 +89,7 @@ import { launchctlGetenvSshAuthSock, makeSshAgentSocketLookup } from "./sshAgent
 import { withGitHubSpawnEnvironment } from "../sourceControl/gitHubSpawnEnvironment.ts";
 import * as PortScanner from "../preview/PortScanner.ts";
 import * as NativeTelemetryClient from "../resourceTelemetry/NativeTelemetryClient.ts";
+import * as ProcessOwners from "../resourceTelemetry/ProcessOwners.ts";
 import {
   ELEVATION_CLEANUP_TIMEOUT_SECONDS,
   type ElevatedCleanupFailureReason,
@@ -3244,6 +3245,15 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
                   eventStamp = advanceEventSequence(session);
                   return [true, state] as const;
                 });
+
+                if (registered) {
+                  // Machine resource leaderboard: the PTY and its children belong to this terminal.
+                  yield* (yield* ProcessOwners.ProcessOwnerRegistry).registerRoot({
+                    key: `terminal:${toSessionKey(session.threadId, session.terminalId)}`,
+                    pid: processPid,
+                    owner: ProcessOwners.terminalProcessOwner(session.threadId, session.terminalId),
+                  });
+                }
 
                 if (!registered) {
                   // Manager was disposed or this session was removed while spawn was in flight.

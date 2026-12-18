@@ -161,6 +161,10 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   /** Server reads a project's `modelLanes` and `adversarialReview` overrides field by
       field; an older server fills a partial one with defaults, so it gets whole values. */
   projectTrackOverrides: Schema.optionalKey(Schema.Boolean),
+  /** Server stores an empty-by-choice Complex track (`modelLanes.complexEmpty`)
+      and the `complexFallsBackToDaily` switch, and keeps both when a write leaves
+      them out. Older servers drop them, so clients offer neither there. */
+  emptyComplexTrack: Schema.optionalKey(Schema.Boolean),
   /** Server understands thread.snooze / thread.unsnooze commands. Same
       version-skew contract as threadSettlement. */
   threadSnooze: Schema.optionalKey(Schema.Boolean),
@@ -198,6 +202,10 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   /** Server understands regenerateTitle on thread.meta.update. Absent on
       older servers, so clients hide the action instead of sending it. */
   threadTitleRegeneration: Schema.optionalKey(Schema.Boolean),
+  /** Answers `server.subscribeMachineResources` and `server.runMachineResourceAction`
+      (the machine resource leaderboard). Absent on older servers, so clients show a plain
+      reason instead of subscribing. */
+  machineResources: Schema.optionalKey(Schema.Boolean),
   /** Accepts `thread.move-to-project`; older servers omit it. */
   threadProjectMove: Schema.optionalKey(Schema.Boolean),
   /** Accepts `design.move` and answers moved designs with `movedTo`; older servers omit it. */
@@ -432,6 +440,10 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
       (`pauseWorkForUpdates`). Absent on older servers, which drop the key and
       still pause work after their wait, so clients show no value for them. */
   updatePauseSetting: Schema.optionalKey(Schema.Boolean),
+  /** Has the per-machine "Include pre-releases" setting (`includePrereleases`).
+      Absent on older servers, which drop the key and stay on promoted releases,
+      so clients show the switch off and disabled for them. */
+  prereleaseUpdateSetting: Schema.optionalKey(Schema.Boolean),
   /** `projects.coordinatorSend` takes `spoken`: a phone sends the words alone
       and the machine adds the short-reply instruction (1886). Absent on older
       servers, which drop the key, so phones keep the written note for them. */

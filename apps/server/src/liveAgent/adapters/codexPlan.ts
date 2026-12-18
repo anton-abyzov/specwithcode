@@ -51,16 +51,20 @@
  * `REFUSAL_HOLD_MS` passes when no reset time is known. Without it each step re-read 99%, sent the
  * screen again, was refused again, and the setup went back to `ready`.
  *
- * Every thread and turn names its model, the service tier (`default`, or `priority` when Faster is
- * chosen and the model offers it) and, when the model lists reasoning efforts, the lowest one, so
+ * Every thread and turn names its model, the service tier (`default`; `priority` when Faster is
+ * chosen and the model offers it; `ultrafast` when Ultrafast is chosen and the model offers it,
+ * else `priority`, else `default`; see `resolvePlanTier`) and, when the model lists reasoning efforts, the lowest one, so
  * the person's own Codex defaults (another model, a higher effort, a tier) never apply to a screen
  * step. A model that lists no effort gets none named. A thread that reports another effort than the
  * one named is refused. Only a ChatGPT sign-in may plan: an API key or a cloud account bills per
  * use and is refused, and no paid key is ever used in its place.
  *
  * The client's tool set comes from OpenAI's model catalog, not from these flags, and a new client
- * version can change it without Persi seeing the outgoing tool list. So only a tested version
- * (`TESTED_CODEX_VERSIONS`, read from the `initialize` user agent) may plan; any other is refused.
+ * version can change it without Persi seeing the outgoing tool list. So only a tested release
+ * (`TESTED_CODEX_VERSIONS`, read from the `initialize` user agent) may plan; any other is refused,
+ * and the check names the release it saw. A feature-list check cannot stand in for the measured
+ * list: a tool the catalog adds needs no flag, and `experimentalFeature/list` reports
+ * `unified_exec` on while `config/read` reports it off under the same arguments (0.177.3 to 0.179.0).
  *
  * A cancel or the deadline rejects every pending request at once and is checked after each await,
  * before anything is sent: a turn cancelled while its thread starts never sends the screen, and a
@@ -71,7 +75,10 @@ import * as NodeReadline from "node:readline";
 
 import { parseCommandLine } from "@specweave-studio/shared/liveAgent/commandLines";
 import {
+  LIVE_AGENT_PLAN_TESTED_CODEX,
+  planCodexTested,
   planModelLeftOut,
+  planTierRuns,
   type LiveAgentPlanState,
   type LiveAgentPlanTier,
   type LiveAgentPlanTurn,
@@ -121,6 +128,12 @@ const STRICT_FEATURES = [
   "in_app_browser",
   "tool_suggest",
   "memories",
+  // Off by default, so a person may turn them on in config.toml for normal Codex use: the network
+  // proxy and the newer MCP and apps paths. Forced off and read back as false on 0.177.3, 0.177.4,
+  // 0.178.0 and 0.179.0, also over a config.toml that turns all three on.
+  "network_proxy",
+  "codex_apps_mcp_2026_07_28",
+  "mcp_2026_07_28",
 ];
 /** No analytics, no update check, no AGENTS.md from parent folders, no skills list. */
 const STRICT_SETTINGS = [
@@ -131,10 +144,11 @@ const STRICT_SETTINGS = [
   "skills.bundled.enabled=false",
 ];
 /**
- * Client versions whose tool set and refusals were measured offline. A version is added only
- * after the tool-call and disk checks are rerun on it.
+ * Exact client releases whose tool set and refusals were measured offline. A release is added
+ * only after the tool-call and disk checks are rerun on it; a patch of a tested release is not
+ * tested by itself.
  */
-export const TESTED_CODEX_VERSIONS: readonly string[] = ["0.177."];
+export const TESTED_CODEX_VERSIONS: readonly string[] = LIVE_AGENT_PLAN_TESTED_CODEX;
 const GUARDED_FEATURES = [
   ...DISABLED_FEATURES,
   ...STRICT_FEATURES,
@@ -220,6 +234,7 @@ export const WARMUP_TEXT = "Connection check. Reply with the single word: ready"
 /** The tier Codex is asked for on a turn. `default` is standard speed. */
 const STANDARD_TIER = "default";
 const PRIORITY_TIER = "priority";
+const ULTRAFAST_TIER = "ultrafast";
 /** Warm-ups a session may run ahead of its requests: the first warm thread and one spare. */
 export const MAX_UNUSED_WARMUPS = 2;
 /** Warm-ups that fail in a row before a session stops warming. */
@@ -249,6 +264,32 @@ export interface CodexPlanModel {
   readonly effort: string | null;
   /** Whether it offers the priority tier. */
   readonly priority: boolean;
+  /** Whether it offers the ultrafast tier. */
+  readonly ultrafast: boolean;
+}
+
+/**
+ * The service tier sent for a chosen tier on a model, and the tier that then runs. Ultrafast steps
+ * down to priority, then default, on a model without it; Faster steps down to default. Used by
+ * both the turn and its header, so the header always names what ran.
+ */
+export function resolvePlanTier(
+  chosen: LiveAgentPlanTier | undefined,
+  model: Pick<CodexPlanModel, "priority" | "ultrafast">,
+): {
+  readonly wire: typeof STANDARD_TIER | typeof PRIORITY_TIER | typeof ULTRAFAST_TIER;
+  readonly ran: LiveAgentPlanTier;
+} {
+  const ran = planTierRuns(chosen ?? "standard", {
+    faster: model.priority,
+    ultrafast: model.ultrafast,
+  });
+  const wire = {
+    standard: STANDARD_TIER,
+    faster: PRIORITY_TIER,
+    ultrafast: ULTRAFAST_TIER,
+  } as const;
+  return { wire: wire[ran], ran };
 }
 
 /** The plan check: never a credential, an email or a plan name, only what the setup shows. */
@@ -333,6 +374,12 @@ export class CodexPlanClient {
   private readonly ended = new Set<string>();
   /** The client version from the last handshake. */
   private version: string | null = null;
+  /**
+   * The release the latest handshake read, kept after its process closes: a handshake that refuses
+   * closes the process (which clears `version`) before the check reports, and the check still
+   * names the release it refused.
+   */
+  private seenVersion: string | null = null;
   /** The last limit the app-server reported, by a read or an update. Null: not known. */
   private limit: CodexPlanLimit | null = null;
   /**
@@ -405,8 +452,8 @@ export class CodexPlanClient {
   }
 
   /**
-   * The model, effort and tier a turn on this model runs on, once the model is checked. `faster`
-   * on a model without a priority tier runs at standard and says so.
+   * The model, effort and tier a turn on this model runs on, once the model is checked. A chosen
+   * tier the model lacks steps down (`resolvePlanTier`) and the tier that runs is named.
    */
   turnFacts(model: string, tier: LiveAgentPlanTier): LiveAgentPlanTurn | null {
     const info = this.models.get(model);
@@ -414,7 +461,7 @@ export class CodexPlanClient {
     return {
       model,
       effort: info.effort,
-      tier: tier === "faster" && info.priority ? "faster" : "standard",
+      tier: resolvePlanTier(tier, info).ran,
     };
   }
 
@@ -709,7 +756,7 @@ export class CodexPlanClient {
     } catch (cause) {
       return {
         state: cause instanceof CodexRefused ? cause.plan : "check_failed",
-        version: this.version,
+        version: this.version ?? this.seenVersion,
         effort: null,
         models,
       };
@@ -921,6 +968,7 @@ export class CodexPlanClient {
   };
 
   private handshake(): Promise<void> {
+    this.seenVersion = null;
     this.transport = this.open({ line: this.onLine, closed: this.onClosed });
     this.stats.processes += 1;
     const steps = (async () => {
@@ -929,6 +977,7 @@ export class CodexPlanClient {
         capabilities: null,
       });
       this.version = codexVersion(hello.userAgent);
+      this.seenVersion = this.version;
       if (!testedCodexVersion(hello.userAgent))
         throw new CodexRefused("provider_unavailable", "untested_version");
       this.notifyServer("initialized", null);
@@ -938,14 +987,18 @@ export class CodexPlanClient {
       accountRead.catch(() => undefined);
       const read = await configRead;
       const config = rec(read.config);
+      // Each guarded feature and strict setting must read back as set: one the client leaves out
+      // (renamed, dropped) is refused, never taken as off.
+      const features = config === null ? null : rec(config.features);
       if (
         config === null ||
+        features === null ||
         !codexNativeRouteVerified(config as never) ||
-        GUARDED_FEATURES.some((key) => rec(config.features)?.[key] === true) ||
+        GUARDED_FEATURES.some((key) => features[key] !== false) ||
         !strictSettingsHeld(config)
       )
         throw new CodexRefused("provider_unavailable");
-      const configured = rec(config.mcp_servers ?? {});
+      const configured = rec(config.mcp_servers);
       if (configured === null) throw new CodexRefused("provider_unavailable");
       this.servers = Object.fromEntries(
         Object.keys(configured).map((name) => [name, { enabled: false }]),
@@ -1114,7 +1167,7 @@ export class CodexPlanClient {
       // Named on every thread and turn, so the person's own Codex default never applies.
       const info = await this.modelReady(call.model, signal);
       const effort = info.effort;
-      const tier = options.tier === "faster" && info.priority ? PRIORITY_TIER : STANDARD_TIER;
+      const tier = resolvePlanTier(options.tier, info).wire;
       if (signal.aborted) throw new CodexRefused("provider_unavailable");
       await this.admitLimit(signal);
       if (signal.aborted) throw new CodexRefused("provider_unavailable");
@@ -1452,6 +1505,7 @@ function modelOf(entry: Rec | null): CodexPlanModel | null {
     label,
     effort,
     priority: tiers.some((tier) => tier?.id === PRIORITY_TIER),
+    ultrafast: tiers.some((tier) => tier?.id === ULTRAFAST_TIER),
   };
 }
 
@@ -1465,13 +1519,13 @@ export function lowestEffort(supported: unknown): string | null | undefined {
 }
 
 /**
- * Whether the plan's Codex limit is reached and when it resets, from an `account/rateLimits/read`
- * reply or an `account/rateLimits/updated` notification. The Codex bucket wins over the summary.
- * Bought credits never lift it: a spent plan with credits left is reached, since a step would
+ * Whether the plan's limit is reached and when it resets, from an `account/rateLimits/read`
+ * reply or an `account/rateLimits/updated` notification. The Codex bucket wins over the summary;
+ * a snapshot for another bucket is no reading of the plan limit (`codexSnapshot`). Bought credits never lift it: a spent plan with credits left is reached, since a step would
  * then be paid for from the credits.
  */
 export function limitOf(value: Rec): CodexPlanLimit | null {
-  const snapshot = rec(rec(value.rateLimitsByLimitId)?.codex) ?? rec(value.rateLimits);
+  const snapshot = codexSnapshot(value);
   if (snapshot === null) return null;
   const windows = [rec(snapshot.primary), rec(snapshot.secondary)].filter(
     (window): window is Rec => window !== null,
@@ -1501,7 +1555,7 @@ export function limitOf(value: Rec): CodexPlanLimit | null {
 export function fullestWindow(
   value: Rec,
 ): { readonly usedPercent: number; readonly resetsAtMs: number | null } | null {
-  const snapshot = rec(rec(value.rateLimitsByLimitId)?.codex) ?? rec(value.rateLimits);
+  const snapshot = codexSnapshot(value);
   let best: { usedPercent: number; resetsAtMs: number | null } | null = null;
   for (const window of [rec(snapshot?.primary), rec(snapshot?.secondary)]) {
     if (window === null || typeof window.usedPercent !== "number") continue;
@@ -1518,10 +1572,33 @@ export function fullestWindow(
   return best;
 }
 
+/**
+ * The Codex bucket of a limit reading, else the summary, unless the summary names another bucket
+ * (`limitId` set and not `codex`): that one says nothing about the plan limit, so it is null.
+ */
+function codexSnapshot(value: Rec): Rec | null {
+  const codex = rec(rec(value.rateLimitsByLimitId)?.codex);
+  if (codex !== null) return codex;
+  const summary = rec(value.rateLimits);
+  if (summary === null) return null;
+  const id = summary.limitId;
+  return id === undefined || id === null || id === "codex" ? summary : null;
+}
+
+/** Longer than any real `initialize` user agent (about 90 characters); refused unread. */
+const MAX_USER_AGENT = 1_000;
+/**
+ * A release with an optional pre-release, at most 9 + 1 + 9 + 1 + 9 + 61 = 90 characters, so the
+ * plan status can carry it (its ids hold 100). The suffix must start with `-` or `.`, so the last
+ * digits never compete with it and a long agent that does not match fails in linear time.
+ */
+const USER_AGENT_VERSION =
+  /^[A-Za-z0-9_.-]+\/(\d{1,9}\.\d{1,9}\.\d{1,9}(?:[-.][A-Za-z0-9.-]{1,60})?)(?:\s|$)/;
+
 /** The version in an `initialize` user agent, or null. */
 export function codexVersion(userAgent: unknown): string | null {
-  if (typeof userAgent !== "string") return null;
-  return /^[A-Za-z0-9_.-]+\/(\d+\.\d+\.\d+[A-Za-z0-9.-]*)(?:\s|$)/.exec(userAgent)?.[1] ?? null;
+  if (typeof userAgent !== "string" || userAgent.length > MAX_USER_AGENT) return null;
+  return USER_AGENT_VERSION.exec(userAgent)?.[1] ?? null;
 }
 
 /**
@@ -1529,14 +1606,14 @@ export function codexVersion(userAgent: unknown): string | null {
  * a plain release of a tested line passes; a pre-release, a missing or a malformed agent does not.
  */
 export function testedCodexVersion(userAgent: unknown): boolean {
-  if (typeof userAgent !== "string") return false;
+  if (typeof userAgent !== "string" || userAgent.length > MAX_USER_AGENT) return false;
   const version = /^[A-Za-z0-9_.-]+\/(\d+\.\d+\.\d+)(?:\s|$)/.exec(userAgent)?.[1];
   return version !== undefined && testedCodexRelease(version);
 }
 
 /** Whether a plain Codex version ("0.177.3") is one the plan route was tested on. */
 export function testedCodexRelease(version: string): boolean {
-  return TESTED_CODEX_VERSIONS.some((line) => version.startsWith(line));
+  return planCodexTested(version);
 }
 
 /**
@@ -1555,13 +1632,23 @@ export function planCodexBinary(
     : resolved.executablePath;
 }
 
-/** The settings read back must be the strict ones: no project docs, no skills, no analytics. */
+/**
+ * The settings read back must be the strict ones, each present: no project docs, no skills, no
+ * analytics, no update check, no web search, the OpenAI provider and a ChatGPT sign-in. Every
+ * tested release reports all of them, also over a config.toml that sets the opposite.
+ */
 function strictSettingsHeld(config: Rec): boolean {
-  const docBytes = config.project_doc_max_bytes;
-  if (docBytes !== undefined && docBytes !== null && docBytes !== 0) return false;
   const skills = rec(config.skills);
-  if (skills?.include_instructions === true || rec(skills?.bundled)?.enabled === true) return false;
-  return rec(config.analytics)?.enabled !== true;
+  return (
+    config.project_doc_max_bytes === 0 &&
+    skills?.include_instructions === false &&
+    rec(skills.bundled)?.enabled === false &&
+    rec(config.analytics)?.enabled === false &&
+    config.check_for_update_on_startup === false &&
+    config.web_search === "disabled" &&
+    config.model_provider === "openai" &&
+    config.forced_login_method === "chatgpt"
+  );
 }
 
 /** The promise, or a rejection as soon as the signal aborts. */

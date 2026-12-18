@@ -98,6 +98,7 @@ import {
   type OrchestrationV2WebSearchResult,
   type ProviderApprovalDecision,
   ProviderDriverKind,
+  ProviderSetupError,
   type ProviderInstanceId,
   type ProviderRequestKind,
   type ProviderUserInputAnswers,
@@ -522,6 +523,7 @@ export type ClaudeAgentSdkQueryOptions = Omit<
 const CLAUDE_TREE_REMEMBER_TIMEOUT_MS = 10_000;
 
 export interface ClaudeAgentSdkQueryOpenInput {
+  readonly instanceId?: ProviderInstanceId;
   readonly options: ClaudeAgentSdkQueryOptions;
   readonly threadId: ThreadId;
   readonly providerSessionId: OrchestrationV2ProviderSession["id"];
@@ -889,13 +891,35 @@ export const layerQueryRunner: Layer.Layer<
         // The server spawns the CLI itself, so Stop and every close can end what the CLI
         // started too (the SDK's own spawn and close end only the CLI).
         let owned: ReturnType<typeof spawnOwnedProcess> | null = null;
+        const setupFailure = (detail: string) =>
+          queryRunnerError(
+            new ProviderSetupError({
+              instanceId: input.instanceId ?? CLAUDE_DEFAULT_INSTANCE_ID,
+              operation: "session",
+              detail,
+            }),
+            "initialize",
+          );
+        const delivery = yield* Effect.try({
+          try: () => claudeMcpDeliveryOptions(input.options),
+          catch: () =>
+            setupFailure(
+              "Remove --sdk-url from the provider launch arguments to connect Persi tools privately.",
+            ),
+        });
         const queryRuntime = yield* Effect.try({
           try: () =>
             query({
               prompt,
               options: {
-                ...input.options,
+                ...delivery,
                 spawnClaudeCodeProcess: (spawnOptions) => {
+                  // The SDK chooses transport after we build options. Fail closed
+                  // before spawning even if a future SDK changes that decision.
+                  assertPrivateMcpArgs(
+                    spawnOptions.args,
+                    input.options.env?.[CLAUDE_STUDIO_MCP_AUTHORIZATION_ENV],
+                  );
                   owned = spawnOwnedProcess(spawnOptions);
                   return owned.child;
                 },
@@ -972,6 +996,38 @@ export const layerQueryRunner: Layer.Layer<
             );
           });
         });
+        // prepareTurn may open the process before any active turn exists.
+        // Do not publish a session whose private configuration was rejected.
+        if (delivery.mcpServersDelivery === "initialize") {
+          yield* Effect.tryPromise({
+            try: () => queryRuntime.initializationResult(),
+            catch: (cause) =>
+              cause instanceof Error && cause.message.includes("too old to read MCP servers")
+                ? setupFailure(claudeProcessEndedMessage(cause.message))
+                : queryRunnerError(cause, "initialize"),
+          }).pipe(
+            Effect.flatMap((result) =>
+              result.mcp_servers_applied === true
+                ? Effect.void
+                : Effect.fail(
+                    setupFailure(
+                      "Update Claude Code to connect Persi tools, then send another message in this thread.",
+                    ),
+                  ),
+            ),
+            Effect.timeout("30 seconds"),
+            Effect.mapError((error) =>
+              isClaudeAgentSdkQueryRunnerError(error)
+                ? error
+                : setupFailure(
+                    "Claude Code timed out while connecting Persi tools. Retry the turn.",
+                  ),
+            ),
+            Effect.onError(() =>
+              closeClaudeQuery(queryRuntime).pipe(Effect.ignore, Effect.ensuring(endOwnedTree)),
+            ),
+          );
+        }
         yield* logProtocolEvent({
           direction: "outgoing",
           stage: "decoded",
@@ -1485,6 +1541,60 @@ const STUDIO_MCP_SERVER_NAME = "studio-code";
  * environment, which only the same user can read.
  */
 export const CLAUDE_STUDIO_MCP_AUTHORIZATION_ENV = "SPECWITHCODE_STUDIO_MCP_AUTHORIZATION";
+
+export function assertPrivateMcpArgs(args: readonly string[], authorization: string | undefined) {
+  if (authorization && args.some((arg) => arg.includes(authorization))) {
+    throw new Error(
+      "Persi stopped the launch because the SDK put a private MCP header on the command line.",
+    );
+  }
+}
+
+// Open-model routes scrub subprocess variables. Claude Code also drops
+// environment-backed HTTP headers in that mode. Resolve only our header at
+// the SDK boundary, after policy hashing and outside the protocol logger.
+export function claudeMcpDeliveryOptions(
+  options: ClaudeAgentSdkQueryOptions,
+): ClaudeAgentSdkQueryOptions {
+  const server = options.mcpServers?.[STUDIO_MCP_SERVER_NAME];
+  const env = options.env;
+  if (server?.type !== "http" || !env) return options;
+  const settingsEnv = typeof options.settings === "object" ? options.settings?.env : undefined;
+  const scrub =
+    settingsEnv?.CLAUDE_CODE_SUBPROCESS_ENV_SCRUB ?? env.CLAUDE_CODE_SUBPROCESS_ENV_SCRUB;
+  if (!/^(1|true|yes|on)$/iu.test(scrub ?? "")) return options;
+  const authorization = env[CLAUDE_STUDIO_MCP_AUTHORIZATION_ENV];
+  if (
+    !authorization ||
+    server.headers?.Authorization !== `\${${CLAUDE_STUDIO_MCP_AUTHORIZATION_ENV}}`
+  )
+    return options;
+  // The SDK falls back to argv for --sdk-url even with initialize selected.
+  if (
+    Object.keys(options.extraArgs ?? {}).some(
+      (key) => key === "sdk-url" || key.startsWith("sdk-url="),
+    ) ||
+    options.executableArgs?.some((arg) => arg === "--sdk-url" || arg.startsWith("--sdk-url="))
+  ) {
+    throw new Error(
+      "Remove --sdk-url from the provider launch arguments to connect Persi tools privately.",
+    );
+  }
+  const childEnv = { ...env };
+  delete childEnv[CLAUDE_STUDIO_MCP_AUTHORIZATION_ENV];
+  return {
+    ...options,
+    env: childEnv,
+    mcpServersDelivery: "initialize",
+    mcpServers: {
+      ...options.mcpServers,
+      [STUDIO_MCP_SERVER_NAME]: {
+        ...server,
+        headers: { ...server.headers, Authorization: authorization },
+      },
+    },
+  };
+}
 
 export const CLAUDE_STUDIO_MCP_TOOL_WILDCARD = "mcp__studio-code__*";
 
@@ -3499,6 +3609,12 @@ function claudeResultSubtypeMessage(subtype: string): string | undefined {
 /** Shown when the Claude process exits, or Studio restarts, while a turn is running. */
 export const CLAUDE_PROCESS_ENDED_MESSAGE =
   "The Claude process stopped before this turn finished, for example because Persi restarted for an update. Send your message again to continue.";
+
+export function claudeProcessEndedMessage(detail: string) {
+  return detail.includes("too old to read MCP servers")
+    ? "Update Claude Code to connect Persi tools, then send another message in this thread."
+    : CLAUDE_PROCESS_ENDED_MESSAGE;
+}
 
 function providerFailureFromApiRetry(message: SDKAPIRetryMessage): OrchestrationV2ProviderFailure {
   const errorName = message.error.replaceAll("_", " ");
@@ -6458,7 +6574,9 @@ export function makeClaudeAdapterV2(
               : {
                   failure: makeProviderFailure({
                     cause: cause === undefined ? undefined : Cause.squash(cause),
-                    message: CLAUDE_PROCESS_ENDED_MESSAGE,
+                    message: claudeProcessEndedMessage(
+                      cause === undefined ? "" : Cause.pretty(cause),
+                    ),
                     class: "transport_error",
                   }),
                 }),
@@ -8832,6 +8950,21 @@ export function makeClaudeAdapterV2(
                   ),
                   Effect.asVoid,
                 );
+          const checkReconnectedQuery = Effect.fnUntraced(function* (live: ClaudeLiveQueryContext) {
+            yield* reconnectStudioMcp(live);
+            if (isStopping(live)) return false;
+            // A stream can exit while mcpServerStatus is pending, before
+            // startTurn has a turn to finalize. Never enqueue on its dead queue.
+            if ((yield* Ref.get(queryContext)) !== live || (yield* Deferred.isDone(live.closed))) {
+              return yield* new ProviderSetupError({
+                instanceId: adapterOptions.instanceId,
+                operation: "session",
+                detail:
+                  "Claude Code stopped while reconnecting Persi tools. Send another message to reconnect.",
+              });
+            }
+            return true;
+          });
           // A process Stop is closing is never handed to a new turn: the turn gets its own.
           if (
             existing !== null &&
@@ -8845,10 +8978,7 @@ export function makeClaudeAdapterV2(
             if (yield* restoreOpenedPermissionMode(existing)) {
               existing.deferredSelectionKey = null;
               existing.deferredSelectionNotice = null;
-              yield* reconnectStudioMcp(existing);
-              // A Stop can claim the process while the reconnect waits; it then gets
-              // replaced below like any process Stop is closing.
-              if (!isStopping(existing)) return existing;
+              if (yield* checkReconnectedQuery(existing)) return existing;
             }
           }
 
@@ -8912,8 +9042,7 @@ export function makeClaudeAdapterV2(
                   ...(blockedBy === undefined ? {} : { blockedBy }),
                 });
               }
-              yield* reconnectStudioMcp(existing);
-              if (!isStopping(existing)) return existing;
+              if (yield* checkReconnectedQuery(existing)) return existing;
             } else {
               const blockedBy = (yield* liveProcessBackgroundWork(existing))?.label;
               return yield* new ClaudeBackgroundWorkBlocksQueryReplacementError({
@@ -9012,6 +9141,7 @@ export function makeClaudeAdapterV2(
           });
           const querySession = yield* queryRunner
             .open({
+              instanceId: adapterOptions.instanceId,
               threadId: turnInput.threadId,
               providerSessionId: input.providerSessionId,
               // The SDK aborts the CLI's pending forms as its output ends.

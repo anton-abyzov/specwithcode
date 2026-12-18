@@ -126,24 +126,62 @@ export const ModelLaneList = Schema.Array(ModelSelection).check(
 export type ModelLaneList = typeof ModelLaneList.Type;
 
 /**
- * The ordered model lists per lane. An empty list leaves that lane's tasks
- * on today's model choice (and Auto tiers, when on).
+ * The Complex track was saved with no models. It counts only while `complex`
+ * is `[]`; without it an empty list is the built-in order. Only Complex can be
+ * empty by choice. No decoding default, so a write that leaves it out is seen.
+ */
+const ComplexEmptyFlag = Schema.optionalKey(Schema.Boolean);
+
+/**
+ * Whether complex work may start on a Daily model when no Complex model can
+ * run. Absent means on. No decoding default, so a write that leaves it out is seen.
+ */
+const ComplexFallsBackToDailyFlag = Schema.optionalKey(Schema.Boolean);
+
+/**
+ * The ordered model lists per lane. An empty list is the built-in order,
+ * unless `complexEmpty` marks Complex as empty by choice. Older builds drop
+ * the two flags when they decode, and read the built-in order with the
+ * Daily fallback on.
  */
 export const ModelLanes = Schema.Struct({
   complex: ModelLaneList.pipe(Schema.withDecodingDefault(Effect.succeed([]))),
   routine: ModelLaneList.pipe(Schema.withDecodingDefault(Effect.succeed([]))),
+  complexEmpty: ComplexEmptyFlag,
+  complexFallsBackToDaily: ComplexFallsBackToDailyFlag,
 });
 export type ModelLanes = typeof ModelLanes.Type;
 
 /**
  * A project's own tracks. A lane left out follows the machine's; an empty
- * list is the built-in order; a list is the project's own order.
+ * list is the built-in order, or no models when `complexEmpty` is true beside
+ * the project's own `complex`; a list is the project's own order. A
+ * `complexFallsBackToDaily` the project sets overrides the machine's switch.
  */
 export const ModelLanesOverride = Schema.Struct({
   complex: Schema.optionalKey(ModelLaneList),
   routine: Schema.optionalKey(ModelLaneList),
+  complexEmpty: ComplexEmptyFlag,
+  complexFallsBackToDaily: ComplexFallsBackToDailyFlag,
 });
 export type ModelLanesOverride = typeof ModelLanesOverride.Type;
+
+/** The empty-track state and the Daily fallback switch of a lanes value. */
+export interface ComplexTrackFlags {
+  readonly complex?: ReadonlyArray<unknown> | undefined;
+  readonly complexEmpty?: boolean | undefined;
+  readonly complexFallsBackToDaily?: boolean | undefined;
+}
+
+/** Complex was saved with no models: not the built-in order. */
+export function isComplexTrackEmpty(lanes: ComplexTrackFlags | null | undefined): boolean {
+  return (lanes?.complex ?? []).length === 0 && lanes?.complexEmpty === true;
+}
+
+/** Complex work may start on Daily when no Complex model can run. On unless set to false. */
+export function complexFallsBackToDaily(lanes: ComplexTrackFlags | null | undefined): boolean {
+  return lanes?.complexFallsBackToDaily !== false;
+}
 
 export const DEFAULT_MODEL_LANES: ModelLanes = { complex: [], routine: [] };
 

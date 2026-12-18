@@ -258,7 +258,7 @@ describe("a linked machine beside other machines of the project (AC-35)", () => 
       [m4],
     );
     expect(container.textContent).toContain(
-      "This machine needs an update before its coordinator can take messages.",
+      "This machine needs an update before the coordinator can take messages.",
     );
     expect(container.querySelector("[data-workers-only]")).toBeNull();
     expect(container.querySelector("[data-continue-here]")).toBeNull();

@@ -128,6 +128,17 @@ describe("RemoteWorkers", () => {
     }).pipe(Effect.provide(layer));
   });
 
+  it.live("sends the increment and task class so that machine picks the workspace", () => {
+    const { remote, layer } = setup({ studio_thread_launch: () => ({ result: launchAnswer }) });
+    return Effect.gen(function* () {
+      yield* allow();
+      const workers = yield* RemoteWorkers.RemoteWorkers;
+      yield* workers.launch(launchInput({ increment: "none", taskClass: "review" }));
+      const args = remote.toolCalls.find((call) => call.name === "studio_thread_launch")?.args;
+      expect(args).toMatchObject({ increment: "none", taskClass: "review" });
+    }).pipe(Effect.provide(layer));
+  });
+
   it.live(
     "launches canonical workers only into fresh verified admitted bindings, including transferred source projects",
     () => {
@@ -1104,6 +1115,36 @@ describe("RemoteWorkers", () => {
       expect(
         yield* sent({ explicitModelSelection: held, pickedModelSelection: undefined }),
       ).toMatchObject(held);
+    });
+  });
+
+  // That machine fits a speed nobody named; one the caller named is checked there (1907 AC-06).
+  it.live("marks an inherited or picked speed for fitting, never a named one", () => {
+    const fast = {
+      instanceId: ProviderInstanceId.make("codex"),
+      model: "gpt-5.5",
+      options: [{ id: "serviceTier", value: "ultrafast" }],
+    } as ModelSelection;
+    const sent = (input: Parameters<typeof launchInput>[0]) => {
+      const { remote, layer } = setup();
+      return Effect.gen(function* () {
+        yield* allow();
+        yield* (yield* RemoteWorkers.RemoteWorkers).launch(launchInput(input));
+        return remote.toolCalls.find((call) => call.name === "studio_thread_launch")?.args;
+      }).pipe(Effect.provide(layer));
+    };
+    return Effect.gen(function* () {
+      expect(yield* sent({ inheritedModelSelection: fast })).toMatchObject({
+        modelSelection: fast,
+        speedInherited: true,
+      });
+      expect(yield* sent({ pickedModelSelection: fast })).toMatchObject({
+        modelSelection: fast,
+        speedInherited: true,
+      });
+      const named = yield* sent({ explicitModelSelection: fast });
+      expect(named).toMatchObject({ modelSelection: fast });
+      expect(named).not.toHaveProperty("speedInherited");
     });
   });
 

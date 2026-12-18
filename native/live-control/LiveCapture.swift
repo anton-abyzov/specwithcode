@@ -228,6 +228,17 @@ struct AgentExclusions: Equatable {
   }
 }
 
+/// Which processes a look's filter may opt in. Never this helper, so none of its overlay windows
+/// (the pill, labels, ink, the request text) is ever in a picture the model gets, whatever their
+/// sharing type (`OverlaySharing`). Never its parent, a protected app, or a process `open` refuses
+/// (excluded now or not placed). Pure.
+enum AgentCaptureRule {
+  static func admits(pid: pid_t, bundle: String?, own: pid_t = getpid(), parent: pid_t = getppid(),
+                     open: (pid_t) -> Bool) -> Bool {
+    pid != own && pid != parent && !AgentPolicy.isDenied(bundle ?? "") && open(pid)
+  }
+}
+
 /// One display as captured. `origin` and `size` are Quartz global points (top-left origin);
 /// frame pixels map to points with one scale per axis. Never upscaled.
 struct AgentDisplayMap: Equatable {
@@ -758,13 +769,21 @@ struct AgentObservation {
   /// planned on this look, so its window check counts them as no change while they have not moved
   /// or grown (t95 run 2, B1; review neon-45, M4).
   var ahead: [UInt32: CGRect] = [:]
+  /// Only an explicit launch look may authorize an effect without a frame.
+  var openBundle: String? = nil
+
+  func permitsEffect(_ command: AgentCommand?) -> Bool {
+    if !frameless { return true }
+    guard let openBundle, case .open(let name)? = command else { return false }
+    return name == openBundle
+  }
 
   func permitsOnDisplay(_ command: AgentCommand) -> Bool {
     guard focusOnOtherDisplay else { return true }
     // App launch is independent of keyboard focus. Never route an input
     // event to a window that was absent from this display's image.
     switch command {
-    case .open, .openFolder, .visit, .wait: return true
+    case .open, .openFolder, .openFile, .visit, .wait: return true
     default: return false
     }
   }
@@ -946,7 +965,7 @@ final class LiveCapture: NSObject, SCStreamOutput, SCStreamDelegate {
   /// The display, the exclusions the filter was built under and the processes it opted in.
   private var streaming: (display: AgentDisplayMap, exclusions: AgentExclusions, included: Set<pid_t>)?
   /// The preparation in flight: its generation, its display and everyone waiting on it.
-  private var preparing: (generation: Int, display: UInt32, callbacks: [(Bool) -> Void])?
+  private var preparing: (generation: Int, display: UInt32, refresh: Refresh?, callbacks: [(Bool) -> Void])?
   /// A stop or an invalidation ends every callback of the older generation.
   private var gate = CaptureGate()
   /// The filter the current stream was built with; a frame is used only under the current one.
@@ -1155,6 +1174,18 @@ final class LiveCapture: NSObject, SCStreamOutput, SCStreamDelegate {
     return current(frame)
   }
 
+  /// While listing windows for a replacement, the same stream can still deliver a late frame.
+  /// Only a newer sample or a matching idle confirmation in the original epoch can win.
+  struct Refresh {
+    let epoch: Int
+    let previous: Double?
+
+    func accepts(_ frame: AgentFrame, nowMs: Double, current: (AgentFrame) -> Bool) -> Bool {
+      frame.epoch == epoch && (previous.map { frame.t > $0 } ?? true)
+        && LiveCapture.reusable(frame, nowMs: nowMs, current: current)
+    }
+  }
+
   func prepare(display: AgentDisplayMap?, within: TimeInterval = LiveCapture.prepareDeadline,
                completion: @escaping (Bool) -> Void) {
     guard let display, !gate.stopped else { completion(false); return }
@@ -1174,19 +1205,21 @@ final class LiveCapture: NSObject, SCStreamOutput, SCStreamDelegate {
       preparing = pending
       return
     }
+    var refresh: Refresh?
     if let streaming, streaming.display == display, filterStillValid(exclusions), stream != nil,
        includes(NSWorkspace.shared.frontmostApplication?.processIdentifier) {
       lock.lock()
       let cached = store.newest
+      refresh = Refresh(epoch: store.epoch, previous: cached?.t)
       lock.unlock()
-      // A static desktop can stop producing complete samples. Rebuild once
-      // for a fresh first frame rather than relabelling an old frame.
       if Self.reusable(cached, nowMs: helperTime, current: currentFrame) {
         completion(true)
         return
       }
     }
-    stopStream()
+    // Start listing immediately, without a grace period. Never keep a stream across a
+    // display change, a new exclusion or a front app missing from the filter.
+    if refresh == nil { stopStream() }
     #if PERSI_FIXTURE_DIAGNOSTICS
     preparationStarted = now
     preparationMs = 0
@@ -1198,7 +1231,7 @@ final class LiveCapture: NSObject, SCStreamOutput, SCStreamDelegate {
     #endif
     let wanted = exclusions
     let generation = gate.begin()
-    preparing = (generation, display.displayID, [completion])
+    preparing = (generation, display.displayID, refresh, [completion])
     // A preparation that has not settled by its deadline fails, never hangs its callers.
     DispatchQueue.main.asyncAfter(deadline: .now() + min(within, Self.prepareDeadline)) { [weak self] in
       guard let self, self.preparing?.generation == generation else { return }
@@ -1250,8 +1283,12 @@ final class LiveCapture: NSObject, SCStreamOutput, SCStreamDelegate {
 
   private func build(_ generation: Int, _ display: AgentDisplayMap, _ wanted: AgentExclusions,
                      _ content: SCShareableContent?, _ error: Error?) {
-    // Stopped or invalidated while the system listed windows: that already settled the waiters.
-    guard gate.isCurrent(generation) else { return }
+    // Stop, invalidation or a fresh sample may already have settled this preparation.
+    guard gate.isCurrent(generation), preparing?.generation == generation else { return }
+    if preparing?.refresh != nil {
+      preparing?.refresh = nil
+      stopStream()
+    }
     #if PERSI_FIXTURE_DIAGNOSTICS
     listedAt = now
     #endif
@@ -1263,7 +1300,9 @@ final class LiveCapture: NSObject, SCStreamOutput, SCStreamDelegate {
     // Opt in known processes only, each checked now: a process that starts later, a protected
     // app among them, is never composited into a sample of this filter.
     let included = content.applications.filter { app in
-      !AgentPolicy.isDenied(app.bundleIdentifier) && Self.open(pid: app.processID, wanted: wanted)
+      AgentCaptureRule.admits(pid: app.processID, bundle: app.bundleIdentifier) {
+        Self.open(pid: $0, wanted: wanted)
+      }
     }
     guard !included.isEmpty else { settle(generation, false); return }
     let filter = SCContentFilter(display: screen, including: included, exceptingWindows: [])
@@ -1462,6 +1501,18 @@ final class LiveCapture: NSObject, SCStreamOutput, SCStreamDelegate {
   /// so a callback may flush, wait again or stop: a nested call sees only the waiters still
   /// waiting and every waiter answers exactly once.
   private func deliver() {
+    if let pending = preparing, let refresh = pending.refresh, let stream,
+       let frame = lock.withLock({ store.newest }), frame.map.displayID == pending.display,
+       refresh.accepts(frame, nowMs: helperTime, current: currentFrame),
+       streams.isLive(ObjectIdentifier(stream)), includes(frame.view?.pid),
+       filterStillValid(exclusionsNow()), admits() {
+      #if PERSI_FIXTURE_DIAGNOSTICS
+      preparationMs = Int(((now - preparationStarted) * 1000).rounded())
+      reportSamples("late-frame")
+      #endif
+      // Settle before taking the waiter snapshot: a callback can request a frame or stop.
+      settle(pending.generation, true)
+    }
     lock.lock()
     let frame = store.newest
     let snapshot = store

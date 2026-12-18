@@ -31,6 +31,8 @@ import { resolveServerSelfUpdateCapability } from "../cloud/selfUpdate.ts";
 import { resolveServiceLauncherMode } from "../cloud/serviceLauncherClient.ts";
 import * as ServerConfig from "../config.ts";
 import * as ProcessRunner from "../processRunner.ts";
+import * as NativeTelemetryClient from "../resourceTelemetry/NativeTelemetryClient.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import { resolveServerEnvironmentLabel } from "./ServerEnvironmentLabel.ts";
 import { detectServerEnvironmentMachineKind } from "./ServerEnvironmentMachine.ts";
 import { readServerReleaseSourceCommit } from "./ServerReleaseManifest.ts";
@@ -351,6 +353,7 @@ export const make = Effect.gen(function* () {
       projectSettingsOverrideChanges: true,
       skillInstallScope: true,
       projectTrackOverrides: true,
+      emptyComplexTrack: true,
       terminalElevationPrompt: true,
       documentSessions: true,
       threadSnooze: true,
@@ -413,6 +416,7 @@ export const make = Effect.gen(function* () {
       linkedMembersSync: true,
       optionalProjectFolder: true,
       updatePauseSetting: true,
+      prereleaseUpdateSetting: true,
       spokenCoordinatorSend: true,
       linkedPlans: true,
       projectKnowledge: true,
@@ -447,6 +451,11 @@ export const make = Effect.gen(function* () {
   const agentActivityPublishingActive = yield* makeCachedAgentActivityPublishing(
     readAgentActivityPublishingActive(secrets),
   );
+  // The capability describes RPC support. Availability can change while a client
+  // stays connected, so the stream reports a disabled setting or a stopped monitor.
+  const machineResources =
+    Option.isSome(yield* Effect.serviceOption(ServerSettings.ServerSettingsService)) &&
+    Option.isSome(yield* Effect.serviceOption(NativeTelemetryClient.NativeTelemetryClient));
 
   return ServerEnvironment.of({
     getEnvironmentId: Effect.succeed(environmentId),
@@ -457,7 +466,11 @@ export const make = Effect.gen(function* () {
             const teamRules = teamRulesPeerRules(state);
             return {
               ...descriptor,
-              capabilities: { ...descriptor.capabilities, agentActivityPublishing },
+              capabilities: {
+                ...descriptor.capabilities,
+                agentActivityPublishing,
+                ...(machineResources ? { machineResources: true } : {}),
+              },
               ...(teamRules === undefined ? {} : { teamRules }),
             };
           }),

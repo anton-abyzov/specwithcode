@@ -60,12 +60,14 @@ curl -fsSL https://specwithcode.com/install.sh | bash
 
 ## What it does
 
+In a project's Threads pane, **Resolve** can close a failed thread even when a usage limit holds its queue. It uses no model or credits. **Reopen** leaves those messages paused. Resume the queue or send a message when you want them to run. Routine deliveries cannot release this hold.
+
 <table>
 <tr>
 <td colspan="2">
 <h3>Persi Jarvis: talk to your Mac</h3>
-<p>Press the talk shortcut (Control+Option+H) and say what you want, or type it. Persi Jarvis looks at the screen, opens and switches apps, makes a window bigger and puts it back, and points at the control you ask about with a label. Opening and switching apps runs on the Mac with no model call.</p>
-<p>You stay in control: move the mouse, click or type and it pauses; press Esc twice or say "stop" to end it. It never types in a terminal and never acts in Persi itself. Your voice is recognized on the Mac. Each request sends a picture of the display under the pointer, your words as text and the names of the controls on screen to the model you chose: your ChatGPT plan through the Codex app, an OpenAI API key, or your own OpenAI-compatible server. As an optional safety check, Jev on OpenRouter gets each click, typing or key press step and your request. Clicks, typing and scrolling are not yet reliable in testing, so check the result.</p>
+<p>Try the talk shortcut (Control+Option+H) in setup. The keys light up and the microphone stays off. After setup, press the shortcut and say what you want, or type it. Persi Jarvis looks at the screen, opens and switches apps, makes a window bigger and puts it back, and points at the control you ask about with a label. Opening and switching apps runs on the Mac with no model call.</p>
+<p>You stay in control: move the mouse, click or type and it pauses; press Esc twice or say "stop" to end it. It never types in a terminal and never acts in Persi itself. Your voice is recognized on the Mac. Each request sends a picture of the display under the pointer, your words as text and the names of the controls on screen to the model you chose. Setup offers your ChatGPT plan through Codex, an OpenAI API key, OpenRouter, Ollama on this Mac and custom OpenAI-compatible servers. For the last three, you can check the connection and have the model read a test picture before sharing your screen. As an optional safety check, Jev on OpenRouter gets each click, typing or key press step and your request. Clicks, typing and scrolling are not yet reliable in testing, so check the result.</p>
 <p><a href="docs/user/computer-use.md">Docs</a></p>
 </td>
 </tr>
@@ -92,6 +94,7 @@ curl -fsSL https://specwithcode.com/install.sh | bash
 <td width="42%" valign="top">
 <h3>Review by another model family</h3>
 <p>Start a review from the thread menu, or let one start when an increment finishes (off by default). A reviewer from the author's own model family is refused when the app can tell the family. Open the sparkles in the thread header to see which models worked and reviewed, and which skills they used.</p>
+<p>To test a skill, open <strong>Settings &gt; Skills</strong>, choose the skill and select <strong>Evals</strong>. Check the expected answers, then run Dev on your Claude subscription. Use the holdout once after editing. Compare the gain with the noise floor, time and output tokens per call.</p>
 <p><a href="docs/studio/adversarial-review.md">Docs</a></p>
 </td>
 <td width="58%">
@@ -131,6 +134,7 @@ curl -fsSL https://specwithcode.com/install.sh | bash
 <tr>
 <td colspan="2">
 <h3>Your machines, your phone</h3>
+<p>Hover over the CPU and memory meter in the project header to see who is using your machine. Open the leaderboard in Overview to compare tasks and other apps, inspect a process tree or pause a busy preview. Select a connected machine to see its own readings.</p>
 <p>Join a Mac, a Linux box or a Windows PC and run a thread where the code already is. Approve a command from the <a href="https://apps.apple.com/app/specwithcode/id6824245458">iPhone and iPad app</a> or the <a href="https://play.google.com/store/apps/details?id=com.specwithcode.android">Android app</a>. Connect reaches a machine through a managed link: 3 per account are free (founders keep 10 while the free pool has room), and an extra link will cost $8 a month or $80 a year once checkout opens. Tailscale or your own Cloudflare tunnel needs no link. An Apple Watch app is in the source as an opt-in build and is not in the App Store build yet. No picture here: the capture rig runs on one machine, with no phone attached.</p>
 <p><a href="docs/user/add-a-machine.md">Docs</a></p>
 </td>
@@ -171,6 +175,10 @@ Open a project and choose **Ask Persi** beside the voice menu. Type a task or en
 ### Find a control on your Mac
 
 Open **File → Live Control** (⌃⌘L) on Mac. The floating microphone listens for local commands like “Make it bigger.” Choose a supported window to type instead. Persi points to the match and asks for a separate click before each supported press. [See supported apps, models and privacy](docs/user/computer-use.md#live-control-on-mac).
+
+### Schedule a routine
+
+In **Settings > Projects > Routines**, [choose a track](docs/user/routine-routing.md) for each routine. Lightweight tries subscription Haiku and Sonnet first. A command check can skip a run without calling a model.
 
 ### The command line
 

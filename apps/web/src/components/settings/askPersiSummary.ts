@@ -1,0 +1,134 @@
+import { liveAgentRoute } from "@specweave-studio/shared/liveAgent/modelRoutes";
+import type { LiveAgentConfig } from "@specweave-studio/shared/liveAgent/protocol";
+
+type Tx = (phrase: string, values?: Record<string, string>) => string;
+
+interface SummaryInput {
+  config: LiveAgentConfig;
+  hearAllowed: boolean;
+  /** Display label, including speed when the plan offers it. */
+  model: string;
+  /** Jev's actual destination from the server, if connected. */
+  jev: string | null;
+  cap: string;
+}
+
+/** Display names only. Consent uses the server's exact recipient strings, including local servers. */
+export function setupSummary(
+  { config, model: label, jev, cap, hearAllowed }: SummaryInput,
+  tx: Tx,
+) {
+  const route = liveAgentRoute(config);
+  const { decider, prices } = config;
+  const check = decider === "openai-decisions" ? "OpenAI" : decider === "jev" ? jev : null;
+  const separate = check && check !== route.recipient ? check : null;
+  const destinations = [route.recipient, separate].filter((name): name is string => !!name);
+  const model =
+    route.id === "codex-plan"
+      ? tx("{model} through Codex.", { model: label })
+      : route.id === "openai"
+        ? tx("Your OpenAI API key.")
+        : route.id === "openrouter"
+          ? tx("Your OpenRouter key.")
+          : route.id === "ollama"
+            ? tx("Ollama on this Mac.")
+            : route.local
+              ? tx("Your server on this Mac.")
+              : route.name
+                ? tx("Your server at {host}.", { host: route.name })
+                : tx("Choose a server.");
+
+  const safety =
+    decider === "openai-decisions"
+      ? config.hasDecisionsKey
+        ? tx("Uses its own OpenAI key.")
+        : config.provider === "openai" && config.hasKey
+          ? tx("Uses the same OpenAI key.")
+          : config.provider === "codex-plan"
+            ? tx("Needs an API key, not your plan.")
+            : tx("Add an OpenAI key for safety checks.")
+      : decider === "jev"
+        ? jev
+          ? tx("Checks each step through {provider}.", { provider: jev })
+          : tx("Choose where Jev runs.")
+        : decider === "planner"
+          ? config.provider === "codex-plan"
+            ? tx("Rates its own steps for risk. Each checked step uses one more turn of your plan.")
+            : tx("Rates its own steps for risk.")
+          : tx("No risk rating. Built-in rules still ask first.");
+
+  // Only the first hop is known. A loopback service may forward data, even if its price is zero.
+  const leaves =
+    (decider === "jev" && !jev) || (!route.local && !route.recipient)
+      ? tx("Nothing is sent until setup is finished.")
+      : route.recipient
+        ? (route.recipient.length > 75
+            ? tx("Your server gets screen images, app details, your request and prior steps.")
+            : tx("{name} gets screen images, app details, your request and prior steps.", {
+                name: route.recipient,
+              })) +
+          (separate
+            ? " " + tx("{name} gets your request and each step as text.", { name: separate })
+            : "")
+        : separate
+          ? tx(
+              "{name} gets your request and each step as text only. Screen images go to your local server.",
+              { name: separate },
+            )
+          : tx("Persi sends nothing off this Mac. Your local server may forward requests.");
+
+  const priced = prices && (prices.inputPerM > 0 || prices.outputPerM > 0);
+  const metered =
+    route.cost === "api" || route.cost === "provider-billed" || (route.local && priced);
+  // Two bills, two labels: the plan pays for the model, the API account for OpenAI Decisions.
+  const planAndDecisions = route.cost === "plan" && decider === "openai-decisions";
+  const modelCost =
+    route.cost === "plan"
+      ? planAndDecisions
+        ? tx(
+            "Model: shared ChatGPT plan allowance, never bought credits. OpenAI’s terms and your data settings apply.",
+          )
+        : tx(
+            "Shared ChatGPT plan allowance, never bought credits. OpenAI’s terms and your data settings apply.",
+          )
+      : route.cost === "api"
+        ? tx("Billed to your OpenAI API account.")
+        : route.id === "openrouter"
+          ? check === "OpenRouter"
+            ? tx("OpenRouter bills the model and Jev checks.")
+            : tx("Billed to your OpenRouter account.")
+          : route.local
+            ? priced
+              ? tx("Local model at your entered prices.")
+              : tx("No local model charge.")
+            : route.name
+              ? tx("Billed by {host}.", { host: route.name })
+              : tx("Cost depends on your server.");
+  const checkCost = planAndDecisions
+    ? tx("Safety check: billed to your OpenAI API account.")
+    : decider === "openai-decisions" && (route.id !== "openai" || config.hasDecisionsKey)
+      ? tx("OpenAI bills the check separately.")
+      : decider === "jev" && (!jev || check !== route.recipient)
+        ? jev
+          ? tx("{provider} bills Jev checks.", { provider: jev })
+          : tx("Jev uses a separate key.")
+        : "";
+  const cost = [
+    modelCost,
+    checkCost,
+    metered || decider === "jev" || decider === "openai-decisions"
+      ? tx("Limit {cap} per session.", { cap })
+      : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+
+  // LiveAgentSpeech requires on-device recognition. The ElevenLabs sample is separate from live replies.
+  const input = hearAllowed ? tx("Speech to text on this Mac.") : tx("Type your request.");
+  const replies = config.speak
+    ? tx("Replies spoken with your Mac voice.")
+    : tx("Text replies only.");
+  const voice = input + " " + replies;
+
+  return { model, safety, destinations, leaves, cost, voice, local: route.local };
+}

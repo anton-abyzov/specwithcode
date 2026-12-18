@@ -1071,14 +1071,22 @@ it.effect("admits provider and OAuth client credentials and points only clients 
                 ? Effect.fail(new McpHttpServer.McpDeviceReapprovalRequired({}))
                 : request.headers.authorization === "Bearer expired-grant.signature"
                   ? Effect.fail(new McpHttpServer.McpCredentialStale({}))
-                  : Effect.succeed(
-                      request.headers.authorization === `Bearer ${clientToken}` ||
-                        // A proof-bound grant: the authenticator checks the proof itself.
-                        (request.headers.authorization === "DPoP bound-grant.signature" &&
-                          request.headers.dpop === "fresh-proof")
-                        ? clientScope
-                        : undefined,
-                    ),
+                  : request.headers.authorization === "DPoP dpop-transient.signature"
+                    ? Effect.fail(new McpHttpServer.McpDpopProofFailed({ reason: "time_window" }))
+                    : request.headers.authorization === "DPoP dpop-key-mismatch.signature"
+                      ? Effect.fail(
+                          new McpHttpServer.McpDpopProofFailed({ reason: "key_mismatch" }),
+                        )
+                      : request.headers.authorization === "DPoP auth-unavailable.signature"
+                        ? Effect.fail(new McpHttpServer.McpAuthUnavailable({}))
+                        : Effect.succeed(
+                            request.headers.authorization === `Bearer ${clientToken}` ||
+                              // A proof-bound grant: the authenticator checks the proof itself.
+                              (request.headers.authorization === "DPoP bound-grant.signature" &&
+                                request.headers.dpop === "fresh-proof")
+                              ? clientScope
+                              : undefined,
+                          ),
           }),
         ),
         // As in production, the thread service reaches the handlers layer,
@@ -1127,6 +1135,9 @@ it.effect("admits provider and OAuth client credentials and points only clients 
 
       const missing = yield* call(undefined);
       expect(missing.status).toBe(401);
+      expect(yield* missing.json).toMatchObject({
+        message: expect.stringContaining("Provider sign-in does not issue this credential"),
+      });
       expect(missing.headers["www-authenticate"]).toMatch(
         /^Bearer resource_metadata="http:\/\/[^"]+\/\.well-known\/oauth-protected-resource\/mcp"$/,
       );
@@ -1182,6 +1193,53 @@ it.effect("admits provider and OAuth client credentials and points only clients 
       for (let attempt = 0; attempt < 31; attempt += 1)
         expect((yield* guess("198.51.100.9", "expired-grant.signature")).status).toBe(401);
       expect((yield* guess("198.51.100.9")).status).toBe(401);
+
+      // Transient DPoP proof failures advertise RFC 9449 invalid_dpop_proof with
+      // their reason and do not count toward the credential failure limit.
+      for (let attempt = 0; attempt < 31; attempt += 1) {
+        const dpopTransient = yield* initializeWith({
+          authorization: "DPoP dpop-transient.signature",
+          "cf-connecting-ip": "198.51.100.10",
+        });
+        expect(dpopTransient.status).toBe(401);
+        expect(dpopTransient.headers["www-authenticate"]).toBe('DPoP error="invalid_dpop_proof"');
+        expect(yield* dpopTransient.json).toMatchObject({
+          error: "invalid_dpop_proof",
+          dpopFailureReason: "time_window",
+        });
+      }
+      expect((yield* guess("198.51.100.10")).status).toBe(401);
+
+      // Permanent DPoP key mismatches still return invalid_dpop_proof and count toward 429.
+      for (let attempt = 0; attempt < 30; attempt += 1) {
+        const dpopMismatch = yield* initializeWith({
+          authorization: "DPoP dpop-key-mismatch.signature",
+          "cf-connecting-ip": "198.51.100.12",
+        });
+        expect(dpopMismatch.status).toBe(401);
+        expect(dpopMismatch.headers["www-authenticate"]).toBe('DPoP error="invalid_dpop_proof"');
+        expect(yield* dpopMismatch.json).toMatchObject({
+          error: "invalid_dpop_proof",
+          dpopFailureReason: "key_mismatch",
+        });
+      }
+      expect(
+        (yield* initializeWith({
+          authorization: "DPoP dpop-key-mismatch.signature",
+          "cf-connecting-ip": "198.51.100.12",
+        })).status,
+      ).toBe(429);
+
+      // Internal auth unavailability returns 503 (never 401) and is not rate-limited.
+      for (let attempt = 0; attempt < 31; attempt += 1) {
+        const unavailable = yield* initializeWith({
+          authorization: "DPoP auth-unavailable.signature",
+          "cf-connecting-ip": "198.51.100.11",
+        });
+        expect(unavailable.status).toBe(503);
+        expect(yield* unavailable.json).toMatchObject({ error: "auth_unavailable" });
+      }
+      expect((yield* guess("198.51.100.11")).status).toBe(401);
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );

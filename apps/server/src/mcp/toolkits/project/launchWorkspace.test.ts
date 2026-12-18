@@ -38,7 +38,10 @@ import * as ProjectHandlers from "./handlers.ts";
 import {
   emptyThreadFolderLaunch,
   holdsSeparateClones,
+  launchPlacement,
   launchWorkspaceDefault,
+  readIncrementKind,
+  rootPlacementNotice,
 } from "./launchWorkspace.ts";
 import { ProjectToolkit } from "./tools.ts";
 
@@ -86,6 +89,83 @@ it("only the project's own Use worktrees choice gives a launch a worktree", () =
   ).toEqual({ type: "root" });
 });
 
+it("keeps worktrees for building work and the project folder for everything else", () => {
+  const pick = (input: Partial<Parameters<typeof launchPlacement>[0]>) =>
+    launchPlacement({
+      incrementRef: undefined,
+      incrementKind: undefined,
+      taskClass: undefined,
+      projectFolderBusy: false,
+      ...input,
+    });
+  const cases: Array<[Partial<Parameters<typeof launchPlacement>[0]>, string, string]> = [
+    [{ incrementRef: "new" }, "worktree", "new-increment"],
+    [{ incrementRef: " new ", taskClass: "review" }, "worktree", "new-increment"],
+    [{ incrementRef: "0007", incrementKind: "feature" }, "worktree", "building-increment"],
+    [{ incrementRef: "0007", incrementKind: "fix" }, "worktree", "building-increment"],
+    [
+      { incrementRef: "0007", incrementKind: "feature", taskClass: "review" },
+      "root",
+      "non-building-task",
+    ],
+    [{ incrementKind: "fix", taskClass: "research" }, "root", "non-building-task"],
+    [{ incrementKind: "feature" }, "worktree", "building-increment"],
+    [{ incrementRef: "0007", incrementKind: "marketing" }, "root", "non-building-increment"],
+    [{ incrementRef: "0007", incrementKind: "social-post" }, "root", "non-building-increment"],
+    [{ incrementRef: "0007", incrementKind: "owner-task" }, "root", "non-building-increment"],
+    [{ incrementRef: "0007", incrementKind: "release" }, "root", "non-building-increment"],
+    [{ incrementRef: "none" }, "root", "simple-task"],
+    [{ incrementRef: "none", taskClass: "code" }, "root", "simple-task"],
+    [{}, "root", "no-increment"],
+    [{ taskClass: "code" }, "root", "no-increment"],
+    [{ taskClass: "review" }, "root", "non-building-task"],
+    [{ taskClass: "research" }, "root", "non-building-task"],
+    [{ taskClass: "animation-final" }, "root", "non-building-task"],
+    [{ taskClass: "translation" }, "root", "non-building-task"],
+    // A busy project folder isolates anything that may edit; readers share it.
+    [{ incrementRef: "none", projectFolderBusy: true }, "worktree", "project-folder-busy"],
+    [{ projectFolderBusy: true }, "worktree", "project-folder-busy"],
+    [{ incrementKind: "social-post", projectFolderBusy: true }, "worktree", "project-folder-busy"],
+    [{ taskClass: "animation-draft", projectFolderBusy: true }, "worktree", "project-folder-busy"],
+    [{ taskClass: "review", projectFolderBusy: true }, "root", "non-building-task"],
+    [{ taskClass: "summary", projectFolderBusy: true }, "root", "non-building-task"],
+  ];
+  for (const [input, placement, reason] of cases)
+    expect({ input, ...pick(input) }).toEqual({ input, placement, reason });
+  expect(rootPlacementNotice("new-increment")).toBeUndefined();
+  expect(rootPlacementNotice("project-folder-busy")).toBeUndefined();
+  expect(rootPlacementNotice("simple-task")).toContain("studio_worktree_handoff");
+  // A folder of separate clones may not be a Git repository: the work is launched again.
+  expect(rootPlacementNotice("simple-task", { separateClones: true })).not.toContain(
+    "studio_worktree_handoff",
+  );
+  expect(rootPlacementNotice("simple-task", { separateClones: true })).toContain('increment "new"');
+});
+
+it("reads an increment's kind as the Board does", async () => {
+  const root = makeFolder({});
+  const write = (id: string, metadata: unknown) => {
+    const folder = NodePath.join(root, ".specweave", "increments", id);
+    NodeFS.mkdirSync(folder, { recursive: true });
+    NodeFS.writeFileSync(NodePath.join(folder, "metadata.json"), JSON.stringify(metadata));
+  };
+  write("0001-a", { kind: "social-post" });
+  write("0002-b", { type: "feature" });
+  write("0003-c", { kind: "fix" });
+  write("0004-tiktok-reel", {});
+  expect(await readIncrementKind({ root, incrementId: "0001-a" })).toBe("social-post");
+  expect(await readIncrementKind({ root, incrementId: "0002-b" })).toBe("feature");
+  expect(await readIncrementKind({ root, incrementId: "0003-c" })).toBe("fix");
+  // Only structured fields count, never the folder name or title.
+  expect(await readIncrementKind({ root, incrementId: "0004-tiktok-reel" })).toBe("feature");
+  write("0005-e", { title: "Release pipeline: add signing", tags: ["linkedin"] });
+  expect(await readIncrementKind({ root, incrementId: "0005-e" })).toBe("marketing");
+  write("0006-f", { title: "LinkedIn OAuth import" });
+  expect(await readIncrementKind({ root, incrementId: "0006-f" })).toBe("feature");
+  // A missing metadata file reads as a feature.
+  expect(await readIncrementKind({ root, incrementId: "0009-missing" })).toBe("feature");
+});
+
 it.effect("a coordinator's launch follows the project's Use worktrees switch", () =>
   Effect.gen(function* () {
     const coordinatorId = ThreadId.make("coordinator");
@@ -110,11 +190,14 @@ it.effect("a coordinator's launch follows the project's Use worktrees switch", (
       runtimeMode: "full-access",
       interactionMode: "default",
       activeRunId: "active-run",
+      lineage: { parentThreadId: null, relationshipToParent: null },
       archivedAt: null,
       deletedAt: null,
     } as unknown as OrchestrationV2ThreadShell;
     let settings = withProjectMode("worktree");
-    let workspaceRoot = "/repo";
+    // A single-repository project with SpecWeave set up, so "new" resolves.
+    let workspaceRoot = makeFolder({ ".git": "dir", ".specweave/config.json": "file" });
+    let peers: OrchestrationV2ThreadShell[] = [];
     let projectCoordinatorId = coordinatorId;
     const launched: ThreadLaunch.ThreadLaunchInput[] = [];
     const statusReads: string[] = [];
@@ -133,7 +216,7 @@ it.effect("a coordinator's launch follows the project's Use worktrees switch", (
         capabilities: new Set(["orchestration" as const]),
       }),
       Layer.mock(ThreadManagement.ThreadManagementService)({
-        listProjectThreads: () => Effect.succeed([]),
+        listProjectThreads: () => Effect.sync(() => [caller, ...peers]),
         getThreadShell: () => Effect.succeed(caller),
       }),
       Layer.mock(ThreadLaunch.ThreadLaunchService)({
@@ -219,33 +302,132 @@ it.effect("a coordinator's launch follows the project's Use worktrees switch", (
     // "none": this test is about the workspace, and "new" needs SpecWeave set up (1396).
     const base = { title: "Fix", message: "Fix it", modelSelection, increment: "none" } as const;
 
-    yield* handle(base);
+    // A simple task ("none") starts in the project folder, with a notice why, and reads no git.
+    const simple = yield* handle(base);
     expect(launched[0]?.modelSelection).toEqual({
       ...modelSelection,
       options: [{ id: "reasoning_effort", value: "medium" }],
     });
-    expect(launched[0]?.workspaceStrategy).toEqual({
+    expect(launched[0]?.workspaceStrategy).toEqual({ type: "root" });
+    expect(simple.at(-1)?.result).toMatchObject({
+      workspaceNotice: expect.stringContaining("studio_worktree_handoff"),
+    });
+    // The thread itself reads why it works in the project folder.
+    expect(launched[0]?.initialMessage?.text).toContain("this thread works in the project folder");
+    expect(statusReads).toEqual([]);
+
+    // A new feature gets today's worktree off the checked-out branch.
+    yield* handle({ ...base, increment: "new" });
+    expect(launched[1]?.workspaceStrategy).toEqual({
       type: "worktree",
       baseRef: "feature/base",
       startFromOrigin: true,
     });
-    expect(statusReads).toEqual(["/repo"]);
+    expect(statusReads).toEqual([workspaceRoot]);
 
-    // An explicit strategy wins over the switch.
+    // No increment and no task class is not building work; review and media classes neither.
+    yield* handle({ title: "Ask", message: "What does this do?", modelSelection });
+    expect(launched.pop()?.workspaceStrategy).toEqual({ type: "root" });
+    yield* handle({ ...base, increment: "new", taskClass: "review" });
+    expect(launched.pop()?.workspaceStrategy).toMatchObject({ type: "worktree" });
+    yield* handle({ ...base, increment: undefined, taskClass: "research" });
+    expect(launched.pop()?.workspaceStrategy).toEqual({ type: "root" });
+    yield* handle({ ...base, taskClass: "animation-final" });
+    expect(launched.pop()?.workspaceStrategy).toEqual({ type: "root" });
+
+    // An explicit strategy wins over the selector, either way.
     yield* handle({ ...base, workspaceStrategy: { type: "root" } });
-    expect(launched[1]?.workspaceStrategy).toEqual({ type: "root" });
+    expect(launched.pop()?.workspaceStrategy).toEqual({ type: "root" });
+    yield* handle({
+      ...base,
+      workspaceStrategy: { type: "worktree", baseRef: "main", startFromOrigin: false },
+    });
+    expect(launched.pop()?.workspaceStrategy).toMatchObject({ type: "worktree", baseRef: "main" });
+
+    // Another thread running in the project folder: an edit gets a worktree, a review shares it.
+    peers = [
+      {
+        ...caller,
+        id: ThreadId.make("busy"),
+        activeRunId: "busy-run",
+        worktreePath: null,
+      } as unknown as OrchestrationV2ThreadShell,
+    ];
+    yield* handle(base);
+    expect(launched.pop()?.workspaceStrategy).toMatchObject({
+      type: "worktree",
+      baseRef: "feature/base",
+    });
+    yield* handle({ ...base, taskClass: "review" });
+    expect(launched.pop()?.workspaceStrategy).toEqual({ type: "root" });
+    // A thread in its own worktree, or one with no run, does not hold the folder.
+    peers = [
+      { ...peers[0]!, worktreePath: "/elsewhere" },
+      { ...peers[0]!, id: ThreadId.make("idle"), activeRunId: null },
+    ] as OrchestrationV2ThreadShell[];
+    yield* handle(base);
+    expect(launched.pop()?.workspaceStrategy).toEqual({ type: "root" });
+    // A queued run that has not started yet holds the folder too.
+    peers = [{ ...peers[1]!, status: "queued" } as unknown as OrchestrationV2ThreadShell];
+    yield* handle(base);
+    expect(launched.pop()?.workspaceStrategy).toMatchObject({ type: "worktree" });
+    // A thread handed to this machine holds its folder; one running elsewhere or fenced does not.
+    const running = { ...peers[0]!, activeRunId: "run" } as unknown as OrchestrationV2ThreadShell;
+    peers = [{ ...running, ownerMachineId: "other", executionMachineId: "environment" }] as never;
+    yield* handle(base);
+    expect(launched.pop()?.workspaceStrategy).toMatchObject({ type: "worktree" });
+    peers = [{ ...running, ownerMachineId: "environment", executionMachineId: "other" }] as never;
+    yield* handle(base);
+    expect(launched.pop()?.workspaceStrategy).toEqual({ type: "root" });
+    peers = [
+      {
+        ...running,
+        // Here, so only the fence keeps it from holding the folder.
+        ownerMachineId: "other",
+        executionMachineId: "environment",
+        executionState: "fenced",
+      },
+    ] as never;
+    yield* handle(base);
+    expect(launched.pop()?.workspaceStrategy).toEqual({ type: "root" });
+    // A provider's own subagent working in the folder holds it, though it has no app run.
+    peers = [
+      { ...running, activeRunId: null, status: "idle", activityRunStatus: "running" },
+    ] as never;
+    yield* handle(base);
+    expect(launched.pop()?.workspaceStrategy).toMatchObject({ type: "worktree" });
+    // A finished run holds nothing, whatever its completion time says.
+    peers = [
+      {
+        ...peers[0]!,
+        activeRunId: null,
+        status: "completed",
+        activityRunStatus: undefined,
+        executionState: undefined,
+      },
+    ] as never;
+    yield* handle(base);
+    expect(launched.pop()?.workspaceStrategy).toEqual({ type: "root" });
+    peers = [];
 
     // With the switch off the thread starts in the project root without reading git.
     settings = withProjectMode("local");
-    yield* handle(base);
-    expect(launched[2]?.workspaceStrategy).toEqual({ type: "root" });
-    expect(statusReads).toHaveLength(1);
+    const reads = statusReads.length;
+    yield* handle({ ...base, increment: "new" });
+    expect(launched.pop()?.workspaceStrategy).toEqual({ type: "root" });
+    expect(statusReads).toHaveLength(reads);
 
-    // A folder of separate clones: the thread starts in its own folder with no repository yet.
+    // A folder of separate clones: a simple task stays in the project folder...
     settings = withProjectMode("worktree");
-    workspaceRoot = makeFolder({ "repositories/acme/api/.git": "dir" });
-    const umbrella = yield* handle(base);
-    expect(launched[3]?.workspaceStrategy).toEqual({
+    workspaceRoot = makeFolder({
+      "repositories/acme/api/.git": "dir",
+      ".specweave/config.json": "file",
+    });
+    yield* handle(base);
+    expect(launched.pop()?.workspaceStrategy).toEqual({ type: "root" });
+    // ...and a new feature starts in its own folder with no repository yet.
+    const umbrella = yield* handle({ ...base, increment: "new" });
+    expect(launched.pop()?.workspaceStrategy).toEqual({
       type: "worktree",
       baseRef: "HEAD",
       startFromOrigin: true,
@@ -254,9 +436,8 @@ it.effect("a coordinator's launch follows the project's Use worktrees switch", (
     expect(umbrella.at(-1)?.result).toMatchObject({
       workspaceNotice: expect.stringContaining("its own folder on its own branch"),
     });
-    expect(statusReads).toHaveLength(1);
     // An explicit root still wins there.
-    yield* handle({ ...base, workspaceStrategy: { type: "root" } });
+    yield* handle({ ...base, increment: "new", workspaceStrategy: { type: "root" } });
     expect(launched.pop()?.workspaceStrategy).toEqual({ type: "root" });
 
     // An increment that changes the umbrella's child gets a worktree set of it.
@@ -272,7 +453,7 @@ it.effect("a coordinator's launch follows the project's Use worktrees switch", (
     );
     NodeFS.writeFileSync(NodePath.join(incrementFolder, "spec.md"), "# Multi\n");
     const set = yield* handle({ ...base, increment: "0007" });
-    expect(launched[4]?.workspaceStrategy).toEqual({
+    expect(launched.at(-1)?.workspaceStrategy).toEqual({
       type: "worktree",
       baseRef: "feature/base",
       startFromOrigin: true,
@@ -281,7 +462,7 @@ it.effect("a coordinator's launch follows the project's Use worktrees switch", (
     expect(set.at(-1)?.result).toMatchObject({
       workspaceNotice: expect.stringContaining("one folder with a worktree of each"),
     });
-    expect(launched[4]?.initialMessage?.text).toContain("SpecWeave planning stays");
+    expect(launched.at(-1)?.initialMessage?.text).toContain("SpecWeave planning stays");
 
     // With task files and no declaration, their owners make the set.
     NodeFS.writeFileSync(
@@ -293,14 +474,33 @@ it.effect("a coordinator's launch follows the project's Use worktrees switch", (
       "# Multi\n\n### T-01 One\n- AC: AC-01 | Files: repositories/acme/api/src/a.ts | Test: x\n",
     );
     yield* handle({ ...base, increment: "0007" });
-    expect(launched[5]?.workspaceStrategy).toMatchObject({
+    expect(launched.at(-1)?.workspaceStrategy).toMatchObject({
+      repositories: ["repositories/acme/api"],
+    });
+
+    // A marketing increment is not building work: it stays in the project folder.
+    NodeFS.writeFileSync(
+      NodePath.join(incrementFolder, "metadata.json"),
+      JSON.stringify({ id: "0007-multi", status: "active", kind: "marketing" }),
+    );
+    const promo = yield* handle({ ...base, increment: "0007" });
+    expect(launched.at(-1)?.workspaceStrategy).toEqual({ type: "root" });
+    expect(promo.at(-1)?.result).toMatchObject({
+      workspaceNotice: expect.stringContaining("not building work"),
+    });
+    NodeFS.writeFileSync(
+      NodePath.join(incrementFolder, "metadata.json"),
+      JSON.stringify({ id: "0007-multi", status: "active", kind: "fix" }),
+    );
+    yield* handle({ ...base, increment: "0007" });
+    expect(launched.at(-1)?.workspaceStrategy).toMatchObject({
       repositories: ["repositories/acme/api"],
     });
 
     // Use worktrees off: the same launch stays in the project folder.
     settings = withProjectMode("local");
     yield* handle({ ...base, increment: "0007" });
-    expect(launched[6]?.workspaceStrategy).toEqual({ type: "root" });
+    expect(launched.at(-1)?.workspaceStrategy).toEqual({ type: "root" });
 
     // A worker inherits its own model as the baseline, but Daily sets the new effort.
     projectCoordinatorId = ThreadId.make("other-coordinator");
@@ -315,11 +515,11 @@ it.effect("a coordinator's launch follows the project's Use worktrees switch", (
       },
     };
     yield* handle({ title: "Daily worker", increment: "none", taskLane: "routine" });
-    expect(launched[7]?.routing).toMatchObject({
+    expect(launched.at(-1)?.routing).toMatchObject({
       baseline: caller.modelSelection,
       moved: true,
     });
-    expect(launched[7]?.modelSelection).toEqual(trackSelection);
+    expect(launched.at(-1)?.modelSelection).toEqual(trackSelection);
 
     // A named model that matches a Daily row with Ultracode on takes it (1506).
     const ultracode = { id: "ultracode", value: true };
@@ -341,7 +541,7 @@ it.effect("a coordinator's launch follows the project's Use worktrees switch", (
       increment: "none",
       modelSelection: { instanceId, model: trackSelection.model },
     });
-    expect(launched[8]?.modelSelection.options).toContainEqual(ultracode);
+    expect(launched.at(-1)?.modelSelection.options).toContainEqual(ultracode);
   }),
 );
 

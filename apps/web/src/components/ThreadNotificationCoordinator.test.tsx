@@ -37,6 +37,9 @@ const state = vi.hoisted(() => ({
   turnError: false,
   limited: false,
   subagent: false,
+  parentThreadId: "project-coordinator:project-1" as string | null,
+  purpose: undefined as string | undefined,
+  unreadablePage: false,
   level: undefined as string | undefined,
   creationSource: "web" as "web" | "provider" | "mcp",
   createdBy: "user" as "user" | "agent",
@@ -87,9 +90,10 @@ function mockThreadShell() {
     activeProviderThreadId: null,
     lineage: {
       rootThreadId: "thread-1",
-      parentThreadId: state.subagent ? "parent" : null,
+      parentThreadId: state.subagent ? state.parentThreadId : null,
       relationshipToParent: state.subagent ? "subagent" : null,
     },
+    ...(state.purpose ? { purpose: state.purpose } : {}),
     forkedFrom: null,
     createdBy: state.createdBy,
     creationSource: state.creationSource,
@@ -107,6 +111,7 @@ function mockThreadShell() {
       ? {
           id: state.requestId,
           kind: "user_input",
+          ...(state.unreadablePage ? { unreadablePage: true } : {}),
           createdAt: DateTime.makeUnsafe(state.requestTime),
         }
       : state.approval
@@ -308,6 +313,9 @@ beforeEach(() => {
     turnError: false,
     limited: false,
     subagent: false,
+    parentThreadId: "project-coordinator:project-1",
+    purpose: undefined,
+    unreadablePage: false,
     level: undefined,
     creationSource: "web",
     createdBy: "user",
@@ -370,7 +378,95 @@ describe("thread notifications", () => {
     await complete();
     expect(state.add).toHaveBeenCalledTimes(1);
     expect(state.add.mock.calls[0]?.[0]?.title).toBe("Thread completed");
-    expect(state.add.mock.calls[0]?.[0]?.description).toBe("Fix the login form");
+    expect(state.add.mock.calls[0]?.[0]?.description).toBe("Another thread: Fix the login form");
+  });
+
+  it("keeps nested subagents and advisors silent on non-action events and lead-handled questions", async () => {
+    state.subagent = true;
+    state.parentThreadId = "worker-parent";
+    state.creationSource = "mcp";
+    state.mode = "notifications-and-sound";
+    state.level = "all";
+    liveRows = [
+      {
+        ...mockThreadShell(),
+        id: "worker-parent",
+        lineage: {
+          rootThreadId: "worker-parent",
+          parentThreadId: "project-coordinator:project-1",
+          relationshipToParent: "subagent",
+        },
+        status: "running",
+      },
+      mockThreadShell(),
+    ];
+    await render();
+    // Completion, failure, plan, ordinary question, and unreadable-page card stay silent.
+    state.completedAt = "2026-09-13T09:05:00.000Z";
+    liveRows = [liveRows[0]!, mockThreadShell()];
+    await render();
+    state.completedAt = null;
+    state.turnError = true;
+    liveRows = [liveRows[0]!, mockThreadShell()];
+    await render();
+    state.turnError = false;
+    state.idle = true;
+    state.plan = true;
+    liveRows = [liveRows[0]!, mockThreadShell()];
+    await render();
+    state.plan = false;
+    state.input = true;
+    liveRows = [liveRows[0]!, mockThreadShell()];
+    await render();
+    state.requestId = `payment:v1:${"a".repeat(64)}:1`;
+    state.unreadablePage = true;
+    liveRows = [liveRows[0]!, mockThreadShell()];
+    await render();
+    expect(state.add).not.toHaveBeenCalled();
+    expect(state.sound).not.toHaveBeenCalled();
+
+    // Advisors stay silent even directly under the project coordinator.
+    state.parentThreadId = "project-coordinator:project-1";
+    state.purpose = "advisor";
+    state.unreadablePage = false;
+    state.requestId = "advisor-q-1";
+    liveRows = [mockThreadShell()];
+    await render();
+    expect(state.add).not.toHaveBeenCalled();
+  });
+
+  it("alerts once per host + request family for genuine person-only approvals on a nested subagent and withdraws on host open", async () => {
+    state.subagent = true;
+    state.parentThreadId = "worker-parent";
+    state.creationSource = "mcp";
+    state.mode = "notifications-and-sound";
+    state.inputAlerts = true;
+    const hostRow = {
+      ...mockThreadShell(),
+      id: "worker-parent",
+      lineage: {
+        rootThreadId: "worker-parent",
+        parentThreadId: "project-coordinator:project-1",
+        relationshipToParent: "subagent",
+      },
+      status: "running",
+    };
+    state.requestId = `payment:v1:${"c".repeat(64)}:1`;
+    state.input = true;
+    liveRows = [hostRow, mockThreadShell()];
+    await render();
+    expect(state.add).toHaveBeenCalledTimes(1);
+
+    // Reopening the same request family does not fire a duplicate notification.
+    state.requestId = `update-reopen:payment:v1:${"c".repeat(64)}:1`;
+    liveRows = [hostRow, mockThreadShell()];
+    await render();
+    expect(state.add).toHaveBeenCalledTimes(1);
+
+    // Opening the host thread withdraws the subagent's toast.
+    state.active = { environmentId: "env-1", threadId: "worker-parent" };
+    await render();
+    expect(state.close).toHaveBeenCalledWith("toast-1");
   });
 
   it("by default keeps a delegated worker's news quiet but alerts when it needs the person", async () => {
@@ -426,7 +522,7 @@ describe("thread notifications", () => {
     expect(state.add).toHaveBeenCalledTimes(1);
     const toast = state.add.mock.calls[0]?.[0];
     expect(toast?.title).toBe("Thread completed");
-    expect(toast?.description).toBe("Fix the login form");
+    expect(toast?.description).toBe("Another thread: Fix the login form");
     toast?.actionProps.onClick();
     expect(state.close).toHaveBeenCalledWith("toast-1");
     expect(state.navigate).toHaveBeenCalledWith({

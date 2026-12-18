@@ -260,6 +260,10 @@
       "types": "./src/serverSettings.ts",
       "import": "./src/serverSettings.ts"
     },
+    "./releasePromotion": {
+      "types": "./src/releasePromotion.ts",
+      "import": "./src/releasePromotion.ts"
+    },
     "./updatePause": {
       "types": "./src/updatePause.ts",
       "import": "./src/updatePause.ts"
@@ -384,6 +388,10 @@
       "types": "./src/liveAgent/protocol.ts",
       "import": "./src/liveAgent/protocol.ts"
     },
+    "./liveAgent/modelRoutes": {
+      "types": "./src/liveAgent/modelRoutes.ts",
+      "import": "./src/liveAgent/modelRoutes.ts"
+    },
     "./liveAgent/planStatus": {
       "types": "./src/liveAgent/planStatus.ts",
       "import": "./src/liveAgent/planStatus.ts"
@@ -431,6 +439,10 @@
     "./liveAgent/openRequests": {
       "types": "./src/liveAgent/openRequests.ts",
       "import": "./src/liveAgent/openRequests.ts"
+    },
+    "./liveAgent/openFiles": {
+      "types": "./src/liveAgent/openFiles.ts",
+      "import": "./src/liveAgent/openFiles.ts"
     },
     "./liveAgent/progress": {
       "types": "./src/liveAgent/progress.ts",
@@ -934,6 +946,10 @@
     "./previewEgressProxy": {
       "types": "./src/previewEgressProxy.ts",
       "import": "./src/previewEgressProxy.ts"
+    },
+    "./shareBundlePath": {
+      "types": "./src/shareBundlePath.ts",
+      "import": "./src/shareBundlePath.ts"
     }
   },
   "scripts": {

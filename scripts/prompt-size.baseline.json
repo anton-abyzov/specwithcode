@@ -15,7 +15,7 @@
   "tools:device": 1696,
   "tools:environment": 1214,
   "tools:fileTransfer": 2942,
-  "tools:google": 8986,
+  "tools:google": 9412,
   "tools:html": 10323,
   "tools:machines": 3311,
   "tools:office": 8179,
@@ -33,8 +33,9 @@
   "tools:pullRequests": 3493,
   "tools:report": 1426,
   "tools:resetAnnouncements": 1969,
-  "tools:slack": 5054,
+  "tools:slack": 5267,
   "tools:specweave": 4978,
   "tools:thread": 13804,
-  "tools:worktree": 4224
+  "tools:worktree": 4224,
+  "tools:writingStyle": 567
 }

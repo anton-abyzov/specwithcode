@@ -460,6 +460,17 @@ export const StudioFleetRemoteWorkersResult = Schema.Struct({
 });
 export type StudioFleetRemoteWorkersResult = typeof StudioFleetRemoteWorkersResult.Type;
 
+export const StudioFleetRemoteWorkerDismissInput = Schema.Struct({
+  id: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256)),
+});
+export type StudioFleetRemoteWorkerDismissInput = typeof StudioFleetRemoteWorkerDismissInput.Type;
+
+export const StudioFleetRemoteWorkerDismissResult = Schema.Struct({
+  id: Schema.String,
+  dismissed: Schema.Boolean,
+});
+export type StudioFleetRemoteWorkerDismissResult = typeof StudioFleetRemoteWorkerDismissResult.Type;
+
 /**
  * Which of this machine's projects a coordinator machine's workers may run
  * in: every project, the projects linked to that coordinator (a logical
@@ -589,6 +600,8 @@ export const StudioWorkGrantsSnapshot = Schema.Struct({
       account: Schema.NullOr(Schema.String),
       /** Whether the provider is signed in here. Absent when unknown and from older servers. */
       signedIn: Schema.optionalKey(Schema.Boolean),
+      /** The open-model preset of a Claude Code instance (`deepseek`), so it is drawn as its vendor. */
+      openModelPreset: Schema.optionalKey(Schema.String),
     }),
   ),
   /**

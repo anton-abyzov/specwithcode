@@ -58,6 +58,19 @@
   border-color: var(--foreground);
   background: color-mix(in srgb, var(--foreground) 85%, var(--background));
 }
+.sws-thread-card-action[data-action="confirm-dismiss-remote-worker"] {
+  border-color: color-mix(in srgb, var(--destructive) 45%, var(--border));
+  color: var(--destructive);
+}
+.sws-thread-card-confirm-note {
+  padding: 0 4px;
+  color: var(--muted-foreground);
+  font-size: var(--text-compact);
+  white-space: nowrap;
+}
+.sws-thread-card-confirm-note[data-tone="error"] {
+  color: var(--destructive-foreground);
+}
 .sws-thread-card-action:disabled {
   cursor: default;
   opacity: 0.6;

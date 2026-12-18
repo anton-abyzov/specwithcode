@@ -422,6 +422,7 @@ describe("installServiceUpdates", () => {
           }),
           applyPreferences: Effect.void,
           registerLocalServiceProbe: () => Effect.void,
+          registerServerSettingsPath: () => Effect.void,
           refreshActivation: Effect.void,
           stageForRun: () => Effect.void,
           get: Effect.succeed(appState(null)),

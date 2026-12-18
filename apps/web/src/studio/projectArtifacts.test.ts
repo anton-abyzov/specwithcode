@@ -1,6 +1,7 @@
 import type {
   DesignSummary,
   EnvironmentId,
+  ProjectId,
   ProjectLibrarySnapshot,
   ThreadId,
 } from "@specweave-studio/contracts";
@@ -23,6 +24,7 @@ import {
   projectRelativePath,
   searchArtifacts,
   shelfArtifacts,
+  splitProjectArtifacts,
   type ProjectArtifactsInput,
 } from "./projectArtifacts";
 
@@ -782,5 +784,87 @@ describe("a project file installed as an app (1776)", () => {
       "file:reports/brand.html",
       "report:t1:brand.html",
     ]);
+  });
+});
+
+describe("files only other projects' threads worked on (1905)", () => {
+  const tidebreak = { projectId: "p-tide" as ProjectId, title: "Tidebreak Run" };
+  const foreign = (name: string) => ({
+    path: `.specweave/increments/1832/reports/${name}`,
+    byteLength: 4,
+    modifiedAt: "2026-12-01T00:00:00.000Z",
+    increment: "1832",
+    project: tidebreak,
+  });
+
+  it("lists them apart, each naming its project, found by that name", () => {
+    const all = collectProjectArtifacts(
+      input({
+        library: library({
+          outputs: [
+            {
+              path: ".specweave/reports/own.md",
+              byteLength: 2,
+              modifiedAt: "2026-11-01T00:00:00.000Z",
+              increment: null,
+            },
+          ],
+          otherOutputs: [foreign("plan.md")],
+        }),
+      }),
+    );
+    // One flat list for direct callers; the split gives this project's and the others.
+    expect(all).toHaveLength(2);
+    const { artifacts, others } = splitProjectArtifacts(all);
+    expect(artifacts.map((item) => item.title)).toEqual(["own.md"]);
+    expect(others).toEqual([
+      expect.objectContaining({
+        title: "plan.md",
+        source: "output",
+        increment: "1832",
+        otherProject: { id: "p-tide", title: "Tidebreak Run" },
+      }),
+    ]);
+    expect(searchArtifacts(all, "tidebreak").map((item) => item.title)).toEqual(["plan.md"]);
+    expect(
+      sortArtifacts(all, { column: "thread", descending: false }).map((item) => item.title),
+    ).toEqual(["plan.md", "own.md"]);
+  });
+
+  it("counts a file as this project's once its thread named it, the hub registered it or it is pinned", () => {
+    const named = foreign("named.png");
+    const registered = foreign("registered.md");
+    const pinned = foreign("pinned.html");
+    const all = collectProjectArtifacts(
+      input({
+        library: library({
+          artifacts: [
+            {
+              id: "r",
+              title: "Registered",
+              location: registered.path,
+              kind: "file",
+              intentId: null,
+              createdAt: "2026-10-01T00:00:00.000Z",
+              missing: false,
+            },
+          ],
+          otherOutputs: [named, registered, pinned, foreign("other.md")],
+        }),
+        threadArtifacts: [
+          {
+            thread: thread("t1", "Our thread"),
+            entries: [{ id: "a", kind: "image", name: "named.png", path: `${ROOT}/${named.path}` }],
+          },
+        ],
+        pinned: new Set([`file:${pinned.path}`]),
+      }),
+    );
+    const { artifacts, others } = splitProjectArtifacts(all);
+    expect(others.map((item) => item.title)).toEqual(["other.md"]);
+    expect(artifacts.map((item) => item.id).toSorted()).toEqual(
+      [`file:${named.path}`, `file:${pinned.path}`, `file:${registered.path}`].toSorted(),
+    );
+    expect(artifacts.every((item) => item.otherProject === undefined)).toBe(true);
   });
 });

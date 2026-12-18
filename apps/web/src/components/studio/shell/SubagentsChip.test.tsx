@@ -91,6 +91,28 @@ describe("a subagent blocked on the person", () => {
     expect(document.body.textContent).toContain("1 working");
   });
 
+  it("marks the closed chip with a still waiting dot, which outranks the working pulse", async () => {
+    const renderChip = (entries: SubagentEntry[]) =>
+      act(() =>
+        root.render(<SubagentsChip environmentId="host" entries={entries} onPeek={vi.fn()} />),
+      );
+    await renderChip([entry("approve", { status: "waiting", awaitingPerson: "approval" })]);
+    const trigger = () => container.querySelector<HTMLButtonElement>(".sws-subagents-chip")!;
+    expect(trigger().getAttribute("data-awaiting")).toBe("true");
+    const dots = () => [...trigger().querySelectorAll<HTMLElement>(".sws-dot")];
+    expect(dots().map((dot) => dot.dataset.tone)).toEqual(["waiting"]);
+    expect(dots()[0]!.style.animation).toBe("none");
+    await renderChip([
+      entry("approve", { status: "waiting", awaitingPerson: "answer" }),
+      entry("busy"),
+    ]);
+    expect(trigger().getAttribute("data-running")).toBe("true");
+    expect(dots().map((dot) => dot.dataset.tone)).toEqual(["waiting"]);
+    await renderChip([entry("busy")]);
+    expect(trigger().hasAttribute("data-awaiting")).toBe(false);
+    expect(dots().map((dot) => dot.dataset.tone)).toEqual(["working"]);
+  });
+
   it("names what it waits on in the peek header", async () => {
     await act(() =>
       root.render(

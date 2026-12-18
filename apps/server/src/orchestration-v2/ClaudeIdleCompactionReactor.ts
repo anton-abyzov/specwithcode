@@ -235,20 +235,25 @@ export const make = Effect.gen(function* () {
   const sweep: ClaudeIdleCompactionReactor["Service"]["sweep"] = Effect.gen(function* () {
     const settings = yield* serverSettings.getSettings;
     const now = yield* Clock.currentTimeMillis;
+    // The policy comes from settings alone, so with every instance off (the
+    // default) no thread can be due: skip the read of every active thread.
+    const policies = new Map(
+      Object.keys(deriveProviderInstanceConfigMap(settings)).flatMap((key) => {
+        const instanceId = key as ProviderInstanceId;
+        const policy = claudeIdleCompactionPolicy(settings, instanceId);
+        return policy === null ? [] : [[instanceId, policy] as const];
+      }),
+    );
+    if (policies.size === 0) return;
     const snapshot = yield* threads.getShellSnapshot({
       location: "active",
       maxAgeMs: SWEEP_SHELL_SNAPSHOT_MAX_AGE_MS,
     });
     const live = new Set(snapshot.threads.map((thread) => thread.id as string));
     for (const id of compactedAfterRun.keys()) if (!live.has(id)) compactedAfterRun.delete(id);
-    const policies = new Map<ProviderInstanceId, { readonly minTokens: number } | null>();
     const due = snapshot.threads.flatMap((thread) => {
       if (!isIdleCompactionCandidate(thread, now)) return [];
-      const instanceId = thread.modelSelection.instanceId;
-      if (!policies.has(instanceId)) {
-        policies.set(instanceId, claudeIdleCompactionPolicy(settings, instanceId));
-      }
-      const policy = policies.get(instanceId);
+      const policy = policies.get(thread.modelSelection.instanceId);
       return policy ? [{ thread, minTokens: policy.minTokens }] : [];
     });
     yield* Effect.forEach(due, ({ thread, minTokens }) => compactThread(thread, minTokens), {

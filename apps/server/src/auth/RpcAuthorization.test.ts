@@ -1,4 +1,5 @@
 import {
+  ORCHESTRATION_V2_WS_METHODS,
   AuthAccessWriteScope,
   AuthEnvironmentMaintainScope,
   AuthDiagnosticsReadScope,
@@ -189,6 +190,50 @@ describe("RPC authorization scopes", () => {
       WS_METHODS.artifactSnapshotsCopyToProject,
     ]) {
       expect(requiredScopeForRpcMethod(method)).toBe(AuthFilesystemWriteScope);
+    }
+  });
+
+  it("previews and reads share bundles with file read, and makes or deletes them only with file write", () => {
+    for (const method of [
+      WS_METHODS.shareBundlesPreview,
+      WS_METHODS.shareBundlesList,
+      WS_METHODS.shareBundlesGet,
+      WS_METHODS.shareBundlesOpen,
+    ]) {
+      expect(requiredScopeForRpcMethod(method)).toBe(AuthFilesystemReadScope);
+    }
+    for (const method of [
+      WS_METHODS.shareBundlesFreeze,
+      WS_METHODS.shareBundlesDelete,
+      WS_METHODS.shareBundlesExportZip,
+      WS_METHODS.shareBundlesImportZip,
+      WS_METHODS.shareBundlesAddToProject,
+    ]) {
+      expect(requiredScopeForRpcMethod(method)).toBe(AuthFilesystemWriteScope);
+    }
+  });
+
+  it("keeps share bundle changes from another machine's coordinator key, and lets it list them", () => {
+    const coordinator = {
+      kind: "coordinator",
+      environmentId: EnvironmentId.make("env-m4"),
+    } as const;
+    for (const method of [
+      WS_METHODS.shareBundlesPreview,
+      WS_METHODS.shareBundlesFreeze,
+      WS_METHODS.shareBundlesExportZip,
+      WS_METHODS.shareBundlesImportZip,
+      WS_METHODS.shareBundlesAddToProject,
+      WS_METHODS.shareBundlesDelete,
+    ]) {
+      expect(RpcAuthorization.refusesOwnerOnlyRpc(method, coordinator), method).toBe(true);
+    }
+    for (const method of [
+      WS_METHODS.shareBundlesList,
+      WS_METHODS.shareBundlesGet,
+      WS_METHODS.shareBundlesOpen,
+    ]) {
+      expect(RpcAuthorization.refusesOwnerOnlyRpc(method, coordinator), method).toBe(false);
     }
   });
 
@@ -506,6 +551,13 @@ describe("settings mutation authorization", () => {
       expect(
         yield* client[WS_METHODS.serverUpdateSettings]({
           patch: { defaultRuntimeMode: "full-access" },
+          providerInstanceMutation,
+        }).pipe(Effect.flip),
+      ).toMatchObject({ requiredPermission: AuthSettingsWriteScope });
+      // Opting a machine into pre-releases is a settings change like any other.
+      expect(
+        yield* client[WS_METHODS.serverUpdateSettings]({
+          patch: { includePrereleases: true },
           providerInstanceMutation,
         }).pipe(Effect.flip),
       ).toMatchObject({ requiredPermission: AuthSettingsWriteScope });
@@ -1316,3 +1368,97 @@ describe("loose-file grant authorization (1728)", () => {
     }).pipe(Effect.scoped),
   );
 });
+
+describe("machine resource action authorization (1904 AC-12)", () => {
+  const group = WsRpcGroup.omit(
+    ...[...WsRpcGroup.requests.keys()].filter(
+      (
+        tag,
+      ): tag is Exclude<
+        keyof typeof RPC_REQUIRED_SCOPES,
+        typeof WS_METHODS.serverRunMachineResourceAction
+      > => tag !== WS_METHODS.serverRunMachineResourceAction,
+    ),
+  );
+  const run = (principal: Parameters<typeof RpcAuthorization.layer>[1]) =>
+    Effect.gen(function* () {
+      const handled: Array<string> = [];
+      const client = yield* RpcTest.makeClient(group).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            group.toLayerHandler(WS_METHODS.serverRunMachineResourceAction, (input) =>
+              Effect.sync(() => {
+                handled.push(input.ownerId);
+                return { ok: true };
+              }),
+            ),
+            RpcAuthorization.layer([AuthEnvironmentMaintainScope], principal),
+          ),
+        ),
+      );
+      const result = yield* client[WS_METHODS.serverRunMachineResourceAction]({
+        ownerId: "thread:t-1",
+        action: "stop-thread",
+      }).pipe(Effect.result);
+      return { handled, result };
+    }).pipe(Effect.scoped);
+
+  it.effect("refuses another machine's key with environment:maintain before the handler runs", () =>
+    Effect.gen(function* () {
+      const { handled, result } = yield* run({
+        kind: "coordinator",
+        environmentId: EnvironmentId.make("env-m4"),
+      });
+      expect(handled).toEqual([]);
+      expect(result).toMatchObject({
+        failure: {
+          _tag: "EnvironmentAuthorizationError",
+          message:
+            "Only a person using this machine can close, pause or stop its work from the leaderboard.",
+        },
+      });
+    }),
+  );
+
+  it.effect("lets a person's session with environment:maintain reach the handler", () =>
+    Effect.gen(function* () {
+      const { handled } = yield* run(undefined);
+      expect(handled).toEqual(["thread:t-1"]);
+    }),
+  );
+});
+
+it.effect("a read-only paired window cannot Resolve on the destination", () =>
+  Effect.gen(function* () {
+    const tag = ORCHESTRATION_V2_WS_METHODS.dispatchCommand;
+    const group = WsRpcGroup.omit(
+      ...[...WsRpcGroup.requests.keys()].filter(
+        (key): key is Exclude<keyof typeof RPC_REQUIRED_SCOPES, typeof tag> => key !== tag,
+      ),
+    );
+    let handled = false;
+    const client = yield* RpcTest.makeClient(group).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          group.toLayerHandler(tag, () =>
+            Effect.sync(() => {
+              handled = true;
+            }).pipe(Effect.andThen(Effect.die("should not dispatch"))),
+          ),
+          RpcAuthorization.layer([AuthOrchestrationReadScope]),
+        ),
+      ),
+    );
+    expect(
+      yield* client[tag]({
+        type: "thread.settle",
+        commandId: CommandId.make("resolve"),
+        threadId: ThreadId.make("remote"),
+      }).pipe(Effect.flip),
+    ).toMatchObject({
+      _tag: "EnvironmentAuthorizationError",
+      requiredPermission: AuthOrchestrationOperateScope,
+    });
+    expect(handled).toBe(false);
+  }).pipe(Effect.scoped),
+);

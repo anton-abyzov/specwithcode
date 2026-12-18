@@ -40,6 +40,9 @@ export const LIVE_AGENT_REFUSAL_CODES = [
   "app_not_found",
   "folder_not_found",
   "not_folder",
+  "file_not_found",
+  "not_file",
+  "no_editor",
   "not_browser",
   "terminal",
   "terminal_focus_unknown",
@@ -72,6 +75,9 @@ const REFUSAL_PATTERNS: ReadonlyArray<readonly [RegExp, RefusalCode]> = [
   [/^app_not_found$/, "app_not_found"],
   [/^folder_not_found$/, "folder_not_found"],
   [/^not_folder$|^package$/, "not_folder"],
+  [/^file_not_found$/, "file_not_found"],
+  [/^not_file$/, "not_file"],
+  [/^no_editor$|opens files only in a code editor/, "no_editor"],
   [/^not_browser$/, "not_browser"],
   [/cannot tell whether a terminal has focus/, "terminal_focus_unknown"],
   [/^terminal$|in a terminal/, "terminal"],
@@ -89,7 +95,7 @@ const REFUSAL_PATTERNS: ReadonlyArray<readonly [RegExp, RefusalCode]> = [
   [/risk check unavailable/, "risk_unavailable"],
   [/too long|not enough time/, "too_long"],
   [/^stale_target$|^stale_observation$|^unknown_observation$|target changed/, "stale_target"],
-  [/^unknown_effect$|^uncertain_effect$/, "unknown_effect"],
+  [/^unknown_effect$|^uncertain_effect$|^ack_timeout$/, "unknown_effect"],
   [/^draw_moves_files$|in a file manager/, "file_manager"],
 ];
 
@@ -101,6 +107,59 @@ export function refusalCode(reason: string | undefined): RefusalCode {
   return "other";
 }
 
+/**
+ * Which rule or helper path gave a refusal, beside its code, so a timing row can tell an ack that
+ * never came from an earlier uncertain step, or a moved control from a missing flight. Only these
+ * fixed words are kept; any other reason is `other`, and no reason at all is `none`.
+ */
+export const LIVE_AGENT_REFUSAL_DETAILS = [
+  "none",
+  "other",
+  // An effect that may have happened (`unknown_effect`).
+  "ack_timeout",
+  "uncertain_effect",
+  "focus_unverified",
+  "focus_changed",
+  "focus_not_target",
+  "event_failed",
+  "release_failed",
+  "typing_deadline",
+  "cancelled",
+  "user_input",
+  "not_front",
+  "layout_changed",
+  "layout_unverified",
+  "changed_between_steps",
+  "released_mid_drag",
+  "drop_target_changed",
+  "target_changed",
+  // A target that changed before the step (`stale_target`).
+  "no_hit",
+  "element_changed",
+  "unlisted_control",
+  "target_not_hit",
+  "target_renamed",
+  "outside_window",
+  "front_changed",
+  "focus_look",
+  "no_flight",
+  "stale_observation",
+  "unknown_observation",
+  // A step the helper refused.
+  "person_input",
+  "repeat_act",
+  "not_approved",
+] as const;
+export type RefusalDetail = (typeof LIVE_AGENT_REFUSAL_DETAILS)[number];
+
+const DETAILS: ReadonlySet<string> = new Set(LIVE_AGENT_REFUSAL_DETAILS);
+
+/** A helper reason as a fixed detail word; free text is never kept. */
+export function refusalDetail(reason: string | undefined): RefusalDetail {
+  if (reason === undefined) return "none";
+  return DETAILS.has(reason) ? (reason as RefusalDetail) : "other";
+}
+
 /** What one finished turn produced, in codes, counts and opaque keys only. */
 export interface TurnFacts {
   /**
@@ -108,7 +167,10 @@ export interface TurnFacts {
    * its arguments, the front window and the frame size before the step. Never text.
    */
   readonly proven: readonly string[];
-  /** One key per step outcome of this turn: verb, outcome and refusal code, never text. */
+  /**
+   * One key per step outcome of this turn: verb, outcome and refusal code, never text. A refused
+   * step's key may also carry an opaque target key and the refusal's detail word.
+   */
   readonly outcomes: readonly string[];
   /** The front app and window after the turn, as an opaque key (bundle id and window id). */
   readonly front: string;
@@ -118,13 +180,42 @@ export type TurnVerdict =
   | { readonly go: true }
   | { readonly go: false; readonly reason: "stalled" | "turn_limit" };
 
-/** The outcome key for one step: `open:refused:app_not_found`. */
-export function outcomeKey(verb: AgentVerb | "line", outcome: string, code?: RefusalCode): string {
-  return code === undefined ? `${verb}:${outcome}` : `${verb}:${outcome}:${code}`;
+/**
+ * The outcome key for one step: `open:refused:app_not_found`. A refusal may name `which` step it
+ * was, as an opaque target key and a detail word (`click:stale_target:stale_target:1a2b:no_hit`),
+ * so the repeat rule only matches the very same refusal on the very same target.
+ */
+export function outcomeKey(
+  verb: AgentVerb | "line",
+  outcome: string,
+  code?: RefusalCode,
+  which?: { readonly target: string; readonly detail: RefusalDetail },
+): string {
+  if (code === undefined) return `${verb}:${outcome}`;
+  const key = `${verb}:${outcome}:${code}`;
+  return which === undefined ? key : `${key}:${which.target}:${which.detail}`;
 }
 
 /** An outcome key with a refusal code (`verb:outcome:code`): something did not run or work. */
 const isRefusalKey = (key: string) => key.split(":").length >= 3;
+
+/** An outcome key without its target and detail: `verb:outcome:code`. */
+const outcomeKind = (key: string) => key.split(":").slice(0, 3).join(":");
+
+/**
+ * Refusals that may clear on their own between two fast turns, or whose code is a bucket of
+ * unrelated reasons: one repeat of these never stops a request (the stall rule still does). The
+ * helper refuses input for 1.5 s after the person's last input, and two warm turns fit in that.
+ */
+const TRANSIENT_REFUSALS: ReadonlySet<string> = new Set<RefusalCode>([
+  "person_input",
+  "risk_unavailable",
+  "other",
+]);
+
+/** A refusal key the repeat rule may match: a refusal whose code is not transient. */
+const isRepeatKey = (key: string) =>
+  isRefusalKey(key) && !TRANSIENT_REFUSALS.has(key.split(":")[2]!);
 
 /**
  * The progress rule. Feed it each finished turn; it says whether another turn may start. A turn
@@ -132,12 +223,18 @@ const isRefusalKey = (key: string) => key.split(":").length >= 3;
  * again is not new), brings a window to the front that no earlier turn had, or has an outcome no
  * earlier turn had. Only the first new refusal of a request counts: a planner that fails each
  * time in another way, or toggles between two windows, stalls like one that repeats itself.
+ * A turn that meets the very refusal the turn before it met (same verb, outcome, code, target and
+ * detail), with nothing else new, stops the request at once: another turn would plan the same step
+ * into the same rule. Only a turn that made no progress of its own is remembered for that, and a
+ * transient refusal (the person's input, an unanswered risk check, an unnamed reason) never is.
  */
 export class TurnProgress {
   #turns = 0;
   #idle = 0;
   #front: string | null = null;
   #refusalCredited = false;
+  /** The refusal keys of the turn before, for the repeat rule; empty after a turn that progressed. */
+  #lastRefusals: ReadonlySet<string> = new Set();
   readonly #seen = new Set<string>();
   readonly #provenSeen = new Set<string>();
   readonly #fronts = new Set<string>();
@@ -160,14 +257,23 @@ export class TurnProgress {
 
   record(facts: TurnFacts): TurnVerdict {
     this.#turns += 1;
-    const fresh = facts.outcomes.filter((key) => !this.#seen.has(key));
-    for (const key of facts.outcomes) this.#seen.add(key);
+    // What is new is judged without the target: a refusal on another target is not new progress,
+    // so naming the target only ever stops a request sooner, never later.
+    const kinds = facts.outcomes.map(outcomeKind);
+    const fresh = kinds.filter((key) => !this.#seen.has(key));
+    for (const key of kinds) this.#seen.add(key);
     const newStep = facts.proven.some((key) => !this.#provenSeen.has(key));
     for (const key of facts.proven) this.#provenSeen.add(key);
     const newFront =
       this.#front !== null && facts.front !== this.#front && !this.#fronts.has(facts.front);
     this.#fronts.add(facts.front);
     let newOutcome = fresh.some((key) => !isRefusalKey(key));
+    // Progress of the turn's own, before a first new refusal is credited: a turn that proved a
+    // step, brought a new window or did something new is never the start of a repeat.
+    const moved = newStep || newFront || newOutcome;
+    const repeated =
+      !moved && facts.outcomes.some((key) => isRepeatKey(key) && this.#lastRefusals.has(key));
+    this.#lastRefusals = moved ? new Set() : new Set(facts.outcomes.filter(isRepeatKey));
     if (!newOutcome && !this.#refusalCredited && fresh.some(isRefusalKey)) {
       this.#refusalCredited = true;
       newOutcome = true;
@@ -175,7 +281,7 @@ export class TurnProgress {
     const progressed = newStep || newFront || newOutcome;
     this.#front = facts.front;
     this.#idle = progressed ? 0 : this.#idle + 1;
-    if (this.#idle >= this.#stall) return { go: false, reason: "stalled" };
+    if (repeated || this.#idle >= this.#stall) return { go: false, reason: "stalled" };
     if (this.#turns >= this.#hard) return { go: false, reason: "turn_limit" };
     return { go: true };
   }
@@ -188,6 +294,7 @@ const DONE_PHRASES: Readonly<Partial<Record<AgentVerb, string>>> = {
   open: "opened the app",
   visit: "opened the page",
   openFolder: "opened the folder",
+  openFile: "opened the file",
   click: "clicked",
   pressElement: "clicked",
   focusElement: "picked the field",
@@ -206,6 +313,9 @@ const BLOCKER_TEXT: Readonly<Partial<Record<RefusalCode, string>>> = {
   app_not_found: "I couldn't find that app",
   folder_not_found: "I couldn't find that folder",
   not_folder: "that is not a folder",
+  file_not_found: "I couldn't find that file",
+  not_file: "that is not a file I open",
+  no_editor: "I open files only in a code editor",
   terminal: "the step would go into a terminal",
   terminal_focus_unknown: "I can't tell whether a terminal has keyboard focus",
   secure_field: "the next step is in a password field",
@@ -251,6 +361,8 @@ const FIXED_RULES: ReadonlySet<RefusalCode> = new Set<RefusalCode>([
   "credential",
   "shell_text",
   "not_folder",
+  "not_file",
+  "no_editor",
   "file_manager",
 ]);
 

@@ -159,12 +159,14 @@ export function AdvisorSettings(props: {
   const mixed = {
     enabled: mixedField("enabled"),
     model: mixedField("model"),
+    longWaitFallback: mixedField("longWaitFallback"),
     claudeBuiltIn: mixedField("claudeBuiltIn"),
     builtInContextLimit: mixedField("builtInContextLimit"),
     maxConsultsPerRun: mixedField("maxConsultsPerRun"),
     briefTokenBudget: mixedField("briefTokenBudget"),
   } satisfies Record<AdvisorField, boolean>;
   const enabledWords = useMixedSwitch((c) => (c.advisor ?? DEFAULT_ADVISOR_SETTINGS).enabled);
+  const quotaWords = useMixedSwitch((c) => c.advisor?.longWaitFallback ?? true);
   const builtInWords = useMixedSwitch((c) => (c.advisor ?? DEFAULT_ADVISOR_SETTINGS).claudeBuiltIn);
   // Rows other than the switch wait for it; a mixed selection keeps them usable.
   const off = !mixed.enabled && !advisor.enabled;
@@ -219,7 +221,7 @@ export function AdvisorSettings(props: {
         id="advisor-model"
         aria-disabled={off || undefined}
         title="Advisor model"
-        description="Claude's own advisor can be the thread's own model. A brief always goes to another model, the next one in the order."
+        description="Briefs normally go to a different model. Claude’s built-in advisor can use the thread’s model."
         resetAction={reset("model", tx("advisor model"), advisor.model !== null, {
           model: null,
         })}
@@ -267,6 +269,31 @@ export function AdvisorSettings(props: {
               )}
             </>
           )
+        }
+      />
+      <SettingsRow
+        {...shared("longWaitFallback")}
+        id="advisor-long-wait-fallback"
+        aria-disabled={off || undefined}
+        title="Fallback for long quota waits"
+        description="If the advisor’s quota resets in more than 30 minutes, send the brief to another model family on this thread’s track. If none is available, try the thread’s model."
+        resetAction={reset(
+          "longWaitFallback",
+          tx("Fallback for long quota waits"),
+          !advisor.longWaitFallback,
+          {
+            longWaitFallback: true,
+          },
+        )}
+        control={
+          <Switch
+            aria-label={tx("Fallback for long quota waits")}
+            mixed={mixed.longWaitFallback}
+            mixedWords={quotaWords}
+            disabled={off}
+            checked={mixed.longWaitFallback ? false : advisor.longWaitFallback}
+            onCheckedChange={(checked) => save({ longWaitFallback: Boolean(checked) })}
+          />
         }
       />
       <SettingsRow

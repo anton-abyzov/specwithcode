@@ -392,17 +392,30 @@ export function markdownDocument(text: string): MarkdownDocument {
 /** Parts that say what stops the work, whatever a model calls them. */
 const BLOCKER_LABELS =
   /^(blockers?|blocked(?: on| by)?|decision needed|needs? from you|question for you)$/i;
+/** Human-action nouns that qualify a no-blocker verdict without naming a task scope. */
+const NO_BLOCKER_ACTION_NOUN =
+  "(?:action|actions|decision|decisions|input|attention|approval|approvals|intervention|reply|response|review|sign[- ]?off|confirmation|help|step|steps)";
+/** A person actor (never self/agent/system) for no-blocker qualifiers. */
+const NO_BLOCKER_PERSON = "(?:you|(?:the )?(?:user|owner|human|person))";
+const NO_BLOCKER_NON_PERSON_PREFIX =
+  "(?!my\\b|our\\b|its\\b|me\\b|us\\b|the\\b|agent\\b|worker\\b|coordinator\\b|bot\\b|assistant\\b|model\\b|server\\b|client\\b|system\\b|ci\\b|build\\b|test\\b|app\\b)";
+const NO_BLOCKER_PERSON_POSS = `(?:your|(?:the )?(?:user|owner|human|person)['’]s|human|user|owner|manual|${NO_BLOCKER_NON_PERSON_PREFIX}[a-z][a-z0-9-]*['’]s)`;
+const NO_BLOCKER_FROM_PERSON = `(?:${NO_BLOCKER_PERSON}|a human|human|${NO_BLOCKER_NON_PERSON_PREFIX}[a-z][a-z0-9-]*)`;
 /**
  * Words that say when, or for whom, nothing blocks the work: `none for now`,
- * `none for you right now`, `nothing yet`. They qualify the verdict without
- * naming a blocker. Neither a scope nor the writer is in the list: `none for
- * the fix`, `none for #913` and `none on my side` often go on to ask the
- * reader for something else, so those stay open.
+ * `none for you right now`, `none requiring Anton’s action`, `nothing yet`.
+ * They qualify the verdict without naming a blocker. Neither a scope nor the
+ * writer is in the list: `none for the fix`, `none for #913`, `none for this
+ * check`, `none on my side`, and `none requiring my action` often go on to ask
+ * the reader for something else, so those stay open.
  */
-const NO_BLOCKER_WHEN =
-  "(?:for now|for the moment|for the time being|at this time|at this point|at the moment|at present|right now|just now|now|yet|so far|currently|today|for you(?: to decide)?|that needs? (?:you|a decision|your (?:decision|input|attention)))";
+/** Addressee and human-action qualifiers newly recognized as no-blocker openings. */
+const NO_HUMAN_ACTION_QUALIFIER = `(?:in this thread|(?:for|on) (?:you|the (?:user|owner)|a human)(?: to (?:decide|act|approve|review|do))?|(?:from|on) (?:you|your side|(?:the )?(?:user|owner)(?:['’]s side)?)|(?:that )?(?:needs?|needing|requires?|requiring|awaits?|awaiting|waiting (?:on|for)|pending) (?:${NO_BLOCKER_PERSON}|a decision|${NO_BLOCKER_PERSON_POSS} ${NO_BLOCKER_ACTION_NOUN}|(?:any )?${NO_BLOCKER_ACTION_NOUN} (?:from|by) ${NO_BLOCKER_FROM_PERSON}))`;
+const NO_BLOCKER_WHEN = `(?:for now|for the moment|for the time being|at this time|at this point|at the moment|at present|right now|just now|now|yet|so far|currently|today|${NO_HUMAN_ACTION_QUALIFIER})`;
 /** What `none` and `no blockers` may also carry: `none left`, `no blockers found`. */
 const NO_BLOCKER_COUNT = "(?:here|left|remain(?:ing)?|found|known|to report|that I know of)";
+/** Explicit no-human-action phrasing: `no action required`, `no decision needed from you`. */
+const NO_ACTION_NEEDED = `no (?:(?:open|outstanding|further|immediate|additional|pending|remaining|current) )?(?:(?:human|user|owner|manual|your) )?${NO_BLOCKER_ACTION_NOUN} (?:(?:is|are) )?(?:needed|required|necessary|pending|outstanding|waiting)(?: (?:from|by) ${NO_BLOCKER_FROM_PERSON})?`;
 /**
  * An opening clause that says nothing blocks the work. The verdict comes from
  * the opening clause alone: `none. I also fixed X` and `none for now. You will
@@ -410,7 +423,7 @@ const NO_BLOCKER_COUNT = "(?:here|left|remain(?:ing)?|found|known|to report|that
  * long the notes run, and `No access to staging` is one.
  */
 const NO_BLOCKER = new RegExp(
-  `^(?:no|n/?a|-+|—|(?:none|no(?: (?:open|outstanding|known|remaining|current|new))? blockers?)(?: (?:${NO_BLOCKER_WHEN}|${NO_BLOCKER_COUNT})){0,2}|(?:nothing|not blocked|unblocked|nothing (?:blocking|blocks)(?: (?:it|this|the work))?)(?: ${NO_BLOCKER_WHEN}){0,2})$`,
+  `^(?:no|n/?a|-+|—|(?:none|no(?: (?:open|outstanding|known|remaining|current|new))? blockers?)(?: (?:${NO_BLOCKER_WHEN}|${NO_BLOCKER_COUNT})){0,2}|(?:nothing|not blocked|unblocked|nothing (?:blocking|blocks)(?: (?:it|this|the work))?|${NO_ACTION_NEEDED})(?: ${NO_BLOCKER_WHEN}){0,2})$`,
   "i",
 );
 /**
@@ -452,12 +465,16 @@ export function reportBlockerVerdict(text: string): ReportBlockerVerdict | null 
     field !== undefined && typeof field.value !== "string" ? field.value : listItems(value);
   const parts = items.length > 1 ? items.map(plainBlockerText) : [plain];
   if (parts.every(saysNoBlocker)) return { kind: "none" };
+  const openText =
+    items.length > 1
+      ? parts.filter((part) => !saysNoBlocker(part)).join(field !== undefined ? "; " : " ")
+      : plain;
   return {
     kind: "open",
     text:
-      plain.length > MAX_REPORT_BLOCKER_LENGTH
-        ? `${plain.slice(0, MAX_REPORT_BLOCKER_LENGTH - 1).trimEnd()}…`
-        : plain,
+      openText.length > MAX_REPORT_BLOCKER_LENGTH
+        ? `${openText.slice(0, MAX_REPORT_BLOCKER_LENGTH - 1).trimEnd()}…`
+        : openText,
   };
 }
 
@@ -560,6 +577,42 @@ function saysNoBlocker(plain: string): boolean {
   if (plain.length === 0) return true;
   const opening = openingClause(plain);
   return NO_BLOCKER.test(opening) && !NO_BLOCKER_TAKEN_BACK.test(plain.slice(opening.length));
+}
+
+/** Opening clauses that explicitly negate human action (safe to suppress with trailing notes). */
+const EXPLICIT_NO_HUMAN_ACTION_OPENING = new RegExp(
+  `^(?:${NO_ACTION_NEEDED}(?:\\s|$)|.*\\s${NO_HUMAN_ACTION_QUALIFIER}(?:\\s|$))`,
+  "i",
+);
+/** Sentence break between an opening no-action clause and trailing informational prose. */
+const TRAILING_SENTENCE_BREAK = /^\s*[.!]+(?:\s+|$)/;
+/** Machine-step prefix (`On M5:`, `On M5,`) in trailing prose of a flattened blocker. */
+const TRAILING_MACHINE_STEP = /\bOn\s+[A-Z0-9][\w-]*\s*[:,]/;
+/** Human-action or question cues in trailing prose of a flattened blocker. */
+const TRAILING_HUMAN_ACTION_CUE =
+  /\?|\b(?:you|your|you['’]re|yours|anton|user|owner|human|approve|approval|approved|decide|decision|confirm|confirmation|choose|pick|select|reply|sign[ -]?in|log[ -]?in|password|secret|token|credential|permission|billing|payment|checkout|please|action needed|action required|needs? your|waiting on (?:you|the user|the owner|a human))\b/i;
+
+/**
+ * Whether an already-extracted `reportedBlocker` string states that no human
+ * action is needed (for example, carried on a shell sent by an older peer
+ * build). Multi-sentence strings whose opening clause explicitly negates human
+ * action (such as `"No user action needed. Merge and live verification remain pending."`)
+ * return true only when separated by a sentence break and the trailing prose
+ * carries no take-back, question, machine-step prefix, or human-action cue, so
+ * flattened multi-item blockers like `"None for now. Apple notarization key expired."`
+ * stay open.
+ */
+export function isNoBlockerText(text: string): boolean {
+  const trimmed = text.trim();
+  if (trimmed.length === 0) return true;
+  if (!saysNoBlocker(trimmed)) return false;
+  const opening = openingClause(trimmed);
+  const remainder = trimmed.slice(opening.length);
+  const trailing = remainder.replace(/^\s*[.!]+/, "").trim();
+  if (trailing.length === 0) return true;
+  if (!TRAILING_SENTENCE_BREAK.test(remainder)) return false;
+  if (!EXPLICIT_NO_HUMAN_ACTION_OPENING.test(opening)) return false;
+  return !TRAILING_MACHINE_STEP.test(trailing) && !TRAILING_HUMAN_ACTION_CUE.test(trailing);
 }
 
 /** The words before a blocker part's first clause break; a lone dash stays itself. */

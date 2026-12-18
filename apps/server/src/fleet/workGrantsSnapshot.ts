@@ -226,6 +226,7 @@ export const workGrantsSnapshot = (input: {
         label: provider.displayName ?? provider.instanceId,
         driver: provider.driver,
         account: Option.getOrNull(Option.fromNullishOr(provider.auth?.email)),
+        ...(provider.openModelPreset ? { openModelPreset: provider.openModelPreset } : {}),
         ...(provider.auth?.status === "authenticated"
           ? { signedIn: true }
           : provider.auth?.status === "unauthenticated"

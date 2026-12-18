@@ -1,7 +1,9 @@
+import { isNoBlockerText } from "@specweave-studio/shared/reportDocument";
 import { classifyProjectActions } from "@specweave-studio/shared/projectAttention";
 import {
   observeProjectThread,
   reportsToParentAgent,
+  subagentQuestionWait,
   threadDependencyWait,
 } from "@specweave-studio/client-runtime/state/projectAttention";
 import {
@@ -41,7 +43,12 @@ export type ProjectThreadGroup = (typeof PROJECT_THREAD_GROUPS)[number];
  * subagent's report goes to its parent agent, so it never blocks on the person.
  */
 export function threadBlocker(thread: EnvironmentThreadShell): string | null {
-  if (!thread.reportedBlocker || thread.archivedAt !== null) return null;
+  if (
+    !thread.reportedBlocker ||
+    isNoBlockerText(thread.reportedBlocker) ||
+    thread.archivedAt !== null
+  )
+    return null;
   if (reportsToParentAgent(thread) || threadDependencyWait(thread)) return null;
   if (thread.settledOverride === "settled" || threadRuntimeIsActive(thread.runtime)) return null;
   return thread.reportedBlocker;
@@ -76,10 +83,21 @@ export function threadAttentionNote(thread: EnvironmentThreadShell): string | nu
 export function projectThreadGroup(
   thread: EnvironmentThreadShell,
   hostOffline = false,
+  context: {
+    readonly lead?: EnvironmentThreadShell | undefined;
+    readonly coordinatorThreadId?: string | null;
+  } = {},
 ): ProjectThreadGroup {
   if (thread.archivedAt !== null) return "Resolved";
   if (hostOffline) return thread.settledOverride === "settled" ? "Resolved" : "Offline";
-  if (classifyProjectActions(observeProjectThread(thread)).length > 0) return "Needs you";
+  const coordinatorThreadId = context.coordinatorThreadId ?? null;
+  const question = subagentQuestionWait(thread, context.lead, coordinatorThreadId);
+  if (
+    classifyProjectActions(
+      observeProjectThread(thread, "live", question !== null, coordinatorThreadId),
+    ).length > 0
+  )
+    return "Needs you";
   if (thread.settledOverride === "settled") return "Resolved";
   if (threadDependencyWait(thread)) return "Working";
   if (threadRuntimeIsActive(thread.runtime)) return "Working";
@@ -137,8 +155,12 @@ export function projectThreads(
     )
     .sort(
       (a, b) =>
-        PROJECT_THREAD_GROUPS.indexOf(projectThreadGroup(a)) -
-          PROJECT_THREAD_GROUPS.indexOf(projectThreadGroup(b)) ||
+        PROJECT_THREAD_GROUPS.indexOf(
+          projectThreadGroup(a, false, { coordinatorThreadId: coordinatorId }),
+        ) -
+          PROJECT_THREAD_GROUPS.indexOf(
+            projectThreadGroup(b, false, { coordinatorThreadId: coordinatorId }),
+          ) ||
         threadActivityMs(b) - threadActivityMs(a) ||
         a.id.localeCompare(b.id),
     );

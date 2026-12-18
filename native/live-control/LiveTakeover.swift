@@ -140,7 +140,10 @@ struct GuideClick {
   private var result: (hit: Bool?, at: Double)?
   var panel: CGRect = .null
   var badge: CGRect = .null
-  func insidePanel(_ point: CGPoint) -> Bool { panel.contains(point) || badge.contains(point) }
+  var textWindow: CGRect = .null
+  func insidePanel(_ point: CGPoint) -> Bool {
+    panel.contains(point) || badge.contains(point) || textWindow.contains(point)
+  }
   var panelIsKey = false
 
   mutating func watch(_ rect: CGRect?) {
@@ -239,6 +242,10 @@ final class LiveTakeover {
   var watchingGuide: Bool { locked { guide.watching } }
   func excludePanel(_ frame: CGRect, badge: CGRect) {
     locked { guide.panel = frame; guide.badge = badge }
+  }
+  /// The text window while shown: dragging or resizing it is neither a guide hit nor the target.
+  func excludeTextWindow(_ frame: CGRect?) {
+    locked { guide.textWindow = frame ?? .null }
   }
   func setPanelKey(_ key: Bool) { locked { guide.panelIsKey = key } }
   var guideActionTime: Double? { locked { guide.actionTime } }

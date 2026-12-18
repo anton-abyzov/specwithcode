@@ -1,3 +1,4 @@
+import { shareBundlesZh } from "./shareBundles/zh";
 import type { PhraseCatalog } from "../phrases";
 import { sharedModelSetupZh } from "./sharedModelSetup/zh";
 import { projectModelsZh } from "./projectModels/zh";
@@ -18,6 +19,7 @@ import { skillInstallScopeZh } from "./skillInstallScope/zh";
 import { accountConnectorsZh } from "./accountConnectors/zh";
 import { mcpSignInZh } from "./mcpSignIn/zh";
 import { slackZh } from "./slack/zh";
+import { writingStyleZh } from "./writingStyle/zh";
 import { deviceStepsZh } from "./deviceSteps/zh";
 import { previewUnreachableZh } from "./previewUnreachable/zh";
 import { guidedAddZh } from "./guidedAdd/zh";
@@ -31,6 +33,7 @@ import { storageReclaimZh } from "./storageReclaim/zh";
 
 /** Simplified Chinese Settings titles and labels. "会话" for thread, as in the message catalog. */
 export const zh: PhraseCatalog = {
+  ...shareBundlesZh,
   ...sharedModelSetupZh,
   ...projectModelsZh,
   ...settingsAreasZh,
@@ -39,6 +42,7 @@ export const zh: PhraseCatalog = {
   ...accountConnectorsZh,
   ...mcpSignInZh,
   ...slackZh,
+  ...writingStyleZh,
   ...deviceStepsZh,
   ...previewUnreachableZh,
   ...guidedAddZh,
@@ -2416,9 +2420,25 @@ export const zh: PhraseCatalog = {
   Prompt: "提示词",
   "What should the agent do each time this runs?": "每次运行时智能体应该做什么？",
   "Use a specific model": "使用指定模型",
-  "Every run uses this model.": "每次运行都使用此模型。",
-  "The routine's thread starts on this model, then each run uses what its next turn would, switching to a provider with room when one runs out.":
-    "例行任务的会话先使用此模型，之后每次运行使用其下一轮会用的模型，额度用尽时切换到仍有余量的提供方。",
+  "Runs wait if this model is already at its limit.": "如果此模型已达到用量上限，例行任务会等待。",
+  "Persi checks availability before each run, including in an existing thread.":
+    "每次运行前，Persi 都会检查模型是否可用，即使在已有会话中也是如此。",
+  "Routine track": "例行任务轨道",
+  "Project default": "项目默认设置",
+  Lightweight: "轻量",
+  "This reminder follows the conversation’s next model.": "此提醒使用会话下一轮的模型。",
+  "This project uses One model. Choose a track to override it for this routine.":
+    "此项目使用单一模型。你可以为此例行任务单独选择轨道。",
+  "This project uses Daily. The routine follows changes to the project default.":
+    "此项目使用日常轨道。项目默认设置变更后，例行任务也会随之调整。",
+  "Projects on Tracks use Daily. Projects on One model keep their selection.":
+    "使用轨道的项目默认使用日常轨道。使用单一模型的项目保留原有选择。",
+  "Checks the Daily track for an available model on every run.":
+    "每次运行时都会在日常轨道中查找可用模型。",
+  "Tries Haiku, then Sonnet on a subscription. If switching is allowed, Daily is next.":
+    "先尝试订阅中的 Haiku，再尝试 Sonnet。如果允许切换，接下来会尝试日常轨道。",
+  "Checks the Complex track for an available model on every run.":
+    "每次运行时都会在复杂轨道中查找可用模型。",
   "This routine uses a legacy interval below one minute. Saving updates it to at least one minute.":
     "此例行任务使用了低于一分钟的旧版间隔。保存后会更新为至少一分钟。",
   Schedule: "计划",
@@ -3990,6 +4010,12 @@ export const zh: PhraseCatalog = {
     "无法确认 {machine} 上的更改。开关显示的是 {machine} 报告的状态。",
   "{machine} runs a Persi version without this setting. Update {machine} first.":
     "{machine} 上的 Persi 版本没有此设置。请先更新 {machine}。",
+  "Include pre-releases": "包含预发布版本",
+  "Install new Persi builds as soon as they are published, before they become the Latest release. Pre-releases arrive earlier and may be unstable or incomplete on some platforms. Turning this off never installs an older build.":
+    "新的 Persi 版本一发布就安装，不必等它成为 Latest 版本。预发布版本来得更早，在某些平台上可能不稳定或不完整。关闭此项绝不会安装更旧的版本。",
+  "This machine runs {version}, a pre-release. It stays on it until a newer release is out.":
+    "这台机器运行的是预发布版本 {version}。在有更新的版本发布之前，它会保持这个版本。",
+  "Update {version} is a pre-release.": "更新 {version} 是预发布版本。",
   "{name} can only run a project it has a copy of. Open a project on this machine first, then add it to {name} here.":
     "{name} 只能运行它有副本的项目。请先在这台电脑上打开一个项目，然后在这里把它添加到 {name}。",
   "{name} can only run a project it has a copy of. Add one, then choose {name} under Run on in a chat, or list it under Machines for workers in the project's settings.":
@@ -4943,8 +4969,11 @@ export const zh: PhraseCatalog = {
     "会话可以请更强的模型审查自己的思路，然后继续工作。每次咨询都会消耗顾问模型的用量。",
   advisor: "顾问",
   "Advisor model": "顾问模型",
-  "Claude's own advisor can be the thread's own model. A brief always goes to another model, the next one in the order.":
-    "Claude 自带的顾问可以与会话使用同一个模型。摘要总是发给另一个模型，即顺序中的下一个。",
+  "Briefs normally go to a different model. Claude’s built-in advisor can use the thread’s model.":
+    "摘要通常会发给其他模型。Claude 内置的顾问可以使用当前会话的模型。",
+  "Fallback for long quota waits": "配额重置等待时间过长时切换模型",
+  "If the advisor’s quota resets in more than 30 minutes, send the brief to another model family on this thread’s track. If none is available, try the thread’s model.":
+    "如果顾问的配额还需超过 30 分钟才能重置，则将摘要发送给当前会话所在轨道上其他系列的模型。如果没有可用的模型，则尝试使用当前会话的模型。",
   "advisor model": "顾问模型",
   "Use the default advisor order": "使用默认的顾问顺序",
   "The Complex track": "Complex 轨道",
@@ -5830,10 +5859,10 @@ export const zh: PhraseCatalog = {
     "发布前，打开已完成的卡片，查看测试结果和审查意见。",
   Artifacts: "制品",
   "Create an artifact": "创建制品",
-  "Artifacts are project outputs such as reports, spreadsheets, documents, and whiteboards. Ask an agent to make one, or use New on the Artifacts shelf.":
+  "Artifacts are project outputs such as reports, spreadsheets, documents, and whiteboards. Ask an agent to make one, or use New in the project's Artifacts tab.":
     "制品包括报告、电子表格、文档和白板等项目产出。请代理创建，或在制品面板中选择「新建」。",
   "Open it from Artifacts": "从制品面板打开",
-  "Open the project's Artifacts shelf and select the file. You can also open an artifact from the card an agent shares in a thread.":
+  "Open the project's Artifacts tab and select the file. You can also open an artifact from the card an agent shares in a thread.":
     "在项目的制品面板中选择文件，也可以从代理在线程中分享的卡片打开。",
   "Edit where supported": "在支持的编辑器中修改",
   "Edit sheets, documents, and whiteboards in their own editors. Use Save when the editor shows it. For a preview-only file, edit the source or ask the agent to revise it.":

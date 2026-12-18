@@ -69,16 +69,18 @@ export const makeManagedUpdatesRpc = (currentSession: AuthenticatedSession) =>
 export const makeLegacyServerUpdateRpc = Effect.gen(function* () {
   const serverSelfUpdate = yield* ServerSelfUpdate.ServerSelfUpdate;
   const serviceUpdatePreparation = yield* ServiceUpdatePreparation.ServiceUpdatePreparation;
+  // A person's "Update" from another machine honors this machine's "Include pre-releases"
+  // setting; fleet rollouts call ServerSelfUpdate directly and stay ungated.
   return {
     [WS_METHODS.serverUpdateServer]: (
       input: import("@specweave-studio/contracts").ServerSelfUpdateInput,
-    ) => serverSelfUpdate.update(input),
+    ) => serverSelfUpdate.update({ ...input, honorPrereleaseSetting: true }),
     [WS_METHODS.serverUpdateServerWithProgress]: (
       input: import("@specweave-studio/contracts").ServerSelfUpdateInput,
     ) =>
       Stream.callback<ServerSelfUpdateProgressEvent, ServerSelfUpdateError>((queue) =>
         serverSelfUpdate
-          .update(input, (stage) =>
+          .update({ ...input, honorPrereleaseSetting: true }, (stage) =>
             Queue.offer(queue, { type: "progress", stage }).pipe(Effect.asVoid),
           )
           .pipe(

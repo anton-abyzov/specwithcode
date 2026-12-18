@@ -105,6 +105,7 @@ const render = (
       | "onThreadMenu"
       | "onUnpin"
       | "canUnpinThread"
+      | "onOpen"
     >
   > = {},
 ) =>
@@ -575,6 +576,42 @@ describe("waiting threads a machine filter hides", () => {
     await act(async () => elsewhere.click());
     // 1 shown + 2 more = the 2 counted + the 1 alerting elsewhere.
     expect(container.querySelectorAll("[data-attention]")).toHaveLength(3);
+  });
+});
+
+describe("a parent under Needs you only for its subagent's ask", () => {
+  it("opens that subagent, where the ask can be answered", async () => {
+    const parent = { ...thread("parent", "Mac assistant") } as unknown as EnvironmentThreadShell;
+    const child = {
+      ...thread("child", "Run tests in the editor"),
+      runtime: { status: "running" },
+      hasPendingApprovals: true,
+      lineage: {
+        parentThreadId: "parent",
+        relationshipToParent: "subagent",
+        rootThreadId: "parent",
+      },
+    } as unknown as EnvironmentThreadShell;
+    const attention = aggregateProjectAttention({
+      members: [
+        {
+          environmentId: "host",
+          projectId: "aide",
+          coordinatorThreadId: "coordinator",
+          freshness: "live",
+          includeUserRoots: true,
+        },
+      ],
+      roots: [parent],
+      threads: [parent, child],
+    });
+    expect(attention.count).toBe(1);
+    const onOpen = vi.fn();
+    await render(false, [parent], false, { attention, onOpen });
+    const row = container.querySelector<HTMLElement>('[data-thread-id="parent"]')!;
+    expect(row.textContent).toContain("Approval requested · Run tests in the editor");
+    await act(async () => row.querySelector<HTMLButtonElement>(".sws-thread-open")!.click());
+    expect(onOpen).toHaveBeenCalledWith("child", "host");
   });
 });
 

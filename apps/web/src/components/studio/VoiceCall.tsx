@@ -228,7 +228,9 @@ export function useCoordinatorVoiceAsk(
   return useCallback(async (text, signal) => {
     if (!latest.current.loaded) {
       // Without the conversation so far, any old reply would look like the answer.
-      throw new Error("The coordinator conversation is still loading. Try again in a moment.");
+      throw new Error(
+        "The conversation with the coordinator is still loading. Try again in a moment.",
+      );
     }
     const waiter = new CoordinatorReplyWaiter(latest.current, text);
     let stopWaiting = () => {};
@@ -701,13 +703,20 @@ export function VoiceCallButton({ call, disabled }: { call: VoiceCall; disabled:
 }
 
 /** The live call strip above the composer: animated dots, what was heard, controls. */
-export function VoiceCallBar({ call }: { call: VoiceCall }) {
+export function VoiceCallBar({
+  call,
+  say = (text) => text,
+}: {
+  call: VoiceCall;
+  /** Rewords for the page, such as `paneWords` on the personal Persi page. */
+  say?: (text: string) => string;
+}) {
   const { state } = call;
   if (state.phase === "idle" || state.phase === "ended") return null;
   if (state.phase === "error") {
     return (
       <div className="sws-voice-call" data-phase="error" role="alert">
-        <p className="sws-voice-call-text">{state.error}</p>
+        <p className="sws-voice-call-text">{say(state.error ?? "")}</p>
         <span className="sws-voice-call-actions">
           {call.microphoneBlocked ? (
             <Tip label="Open microphone settings">
@@ -739,14 +748,14 @@ export function VoiceCallBar({ call }: { call: VoiceCall }) {
     (state.phase === "connecting" && call.setupPercent !== null
       ? `Downloading free speech files: ${call.setupPercent}%`
       : null) ??
-    state.notice ??
+    (state.notice === null ? null : say(state.notice)) ??
     (state.phase === "speaking" && state.spoken
       ? state.spoken
       : state.heard
         ? `“${state.heard}”`
         : call.projectName
           ? "Ask Persi about this project."
-          : "Say something to the coordinator.");
+          : say("Say something to the coordinator."));
   return (
     <div
       className="sws-voice-call"

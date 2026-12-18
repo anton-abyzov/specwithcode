@@ -102,7 +102,7 @@ describe("Persi orchestration provider instructions", () => {
   it("names the current Settings menu and no Agents area (1762)", () => {
     assert.include(
       STUDIO_CODE_ORCHESTRATION_INSTRUCTIONS,
-      "Persi Settings: Persi (Persi, Google account, Messaging); Machines (",
+      "Persi Settings: Persi (Persi, Google account, Writing style, Messaging); Machines (",
     );
     assert.include(STUDIO_CODE_ORCHESTRATION_INSTRUCTIONS, "`Settings > Providers > Antigravity`");
     assert.notInclude(STUDIO_CODE_ORCHESTRATION_INSTRUCTIONS, ["Settings", "Agents"].join(" > "));

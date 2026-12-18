@@ -25,6 +25,7 @@ import * as Layer from "effect/Layer";
 import * as Scope from "effect/Scope";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
+import * as ProcessOwners from "../resourceTelemetry/ProcessOwners.ts";
 import { signalProcessGroup } from "./processGroup.ts";
 import {
   PROCESS_TABLE_ARGS,
@@ -40,7 +41,25 @@ import {
 /** Nice value for provider runtimes: below the server, above nothing the user started. */
 export const PROVIDER_NICE = 10;
 
-export type SuperviseProviderProcess = (pid: number | undefined) => Effect.Effect<void>;
+/** The thread a provider runtime works for, recorded for the machine resource leaderboard. */
+export interface ProviderProcessOwner {
+  readonly threadId: string;
+  /** One process serving several threads, such as the Codex app-server. */
+  readonly shared?: boolean;
+}
+
+/** Only the adapter starting a thread's runtime knows the owner. Probes, inventory
+ * reads and long-lived servers shared across unrelated sessions have no such owner.
+ * Keep this in the launch effect, out of child environments and provider settings. */
+export const CurrentProviderProcessOwner = Context.Reference<ProviderProcessOwner | undefined>(
+  "specweave-studio/process/CurrentProviderProcessOwner",
+  { defaultValue: () => undefined },
+);
+
+export type SuperviseProviderProcess = (
+  pid: number | undefined,
+  owner?: ProviderProcessOwner,
+) => Effect.Effect<void>;
 
 export interface ProviderProcessSupervisorShape {
   readonly reserve: Effect.Effect<SuperviseProviderProcess, never, Scope.Scope>;
@@ -74,12 +93,47 @@ const describeTargets = (targets: ReadonlyArray<ReapTarget>) => ({
   processes: targets.filter((target) => target.kind === "process").length,
 });
 
+/** Records the runtime's thread for the machine resource leaderboard, until the reservation closes. */
+const recordOwner = (
+  reservation: Scope.Closeable,
+  owners: ProcessOwners.ProcessOwnerRegistryShape,
+  pid: number,
+  owner: ProviderProcessOwner | undefined,
+) =>
+  Effect.gen(function* () {
+    if (owner === undefined) return;
+    const key = `provider:${pid}`;
+    yield* owners.registerRoot({
+      key,
+      pid,
+      owner: {
+        kind: "thread",
+        threadId: owner.threadId,
+        role: "agent",
+        ...(owner.shared === true ? { shared: true } : {}),
+      },
+    });
+    yield* Scope.addFinalizer(reservation, owners.unregister({ key }));
+  });
+
+/** Other platforms: no priority or reaping, but the owner is still recorded. */
+const recordingOnly = (serverPid: number): ProviderProcessSupervisorShape => ({
+  reserve: Effect.gen(function* () {
+    const reservation = yield* Scope.fork(yield* Scope.Scope);
+    const owners = yield* ProcessOwners.ProcessOwnerRegistry;
+    return (pid: number | undefined, owner?: ProviderProcessOwner) =>
+      pid === undefined || !Number.isSafeInteger(pid) || pid <= 1 || pid === serverPid
+        ? Effect.void
+        : recordOwner(reservation, owners, pid, owner);
+  }),
+});
+
 export const make = Effect.fn("ProviderProcessSupervisor.make")(function* (
   host: ProviderProcessHost,
   options: ProviderProcessSupervisorOptions = {},
 ) {
   if (host.platform !== "darwin" && host.platform !== "linux") {
-    return unsupervised;
+    return recordingOnly(host.serverPid);
   }
   const ledgers = new Set<DescendantLedger>();
   const lower = (pid: number) => {
@@ -153,7 +207,8 @@ export const make = Effect.fn("ProviderProcessSupervisor.make")(function* (
   return ProviderProcessSupervisor.of({
     reserve: Effect.gen(function* () {
       const reservation = yield* Scope.fork(yield* Scope.Scope);
-      return (pid: number | undefined) =>
+      const owners = yield* ProcessOwners.ProcessOwnerRegistry;
+      return (pid: number | undefined, owner?: ProviderProcessOwner) =>
         Effect.gen(function* () {
           if (
             pid === undefined ||
@@ -164,6 +219,7 @@ export const make = Effect.fn("ProviderProcessSupervisor.make")(function* (
             return;
           }
           lower(pid);
+          yield* recordOwner(reservation, owners, pid, owner);
           const ledger = makeDescendantLedger(pid);
           ledgers.add(ledger);
           yield* Scope.addFinalizer(

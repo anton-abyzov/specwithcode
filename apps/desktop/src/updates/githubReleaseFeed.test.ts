@@ -13,23 +13,34 @@ import {
   parseUpdateManifest,
   selectMacZip,
   selectNewestRelease,
+  selectReleaseCandidates,
   versionFromTag,
   type GitHubRelease,
 } from "./githubReleaseFeed.ts";
 
 const release = (
   tagName: string,
-  options: { draft?: boolean; prerelease?: boolean; assets?: string[] } = {},
+  options: {
+    draft?: boolean;
+    prerelease?: boolean;
+    assets?: string[];
+    body?: string;
+    manifestState?: string;
+    manifestSize?: number;
+  } = {},
 ): GitHubRelease => ({
   tagName,
   draft: options.draft ?? false,
   prerelease: options.prerelease ?? false,
-  body: null,
+  body: options.body ?? null,
   publishedAt: null,
   assets: (options.assets ?? ["latest-mac.yml"]).map((name, index) => ({
     id: index + 1,
     name,
-    size: 1,
+    size: name === "latest-mac.yml" ? (options.manifestSize ?? 1) : 1,
+    ...(name === "latest-mac.yml" && options.manifestState !== undefined
+      ? { state: options.manifestState }
+      : {}),
   })),
 });
 
@@ -144,6 +155,98 @@ describe("githubReleaseFeed", () => {
     ).toBeNull();
   });
 
+  describe("with Include pre-releases", () => {
+    const pick = (
+      releases: ReadonlyArray<GitHubRelease>,
+      includePrereleases: boolean,
+      currentVersion = "1.2.4",
+    ) =>
+      selectNewestRelease({
+        releases,
+        currentVersion,
+        allowPrerelease: false,
+        includePrereleases,
+        manifestName: "latest-mac.yml",
+      })?.version ?? null;
+
+    it("takes a plain build GitHub flags as a prerelease only when it is on", () => {
+      const releases = [release("v1.2.6", { prerelease: true }), release("v1.2.5")];
+      expect(pick(releases, false)).toBe("1.2.5");
+      expect(pick(releases, true)).toBe("1.2.6");
+    });
+
+    it("orders a release candidate below its release and takes it only when on", () => {
+      const candidates = [release("v1.3.0-rc.1", { prerelease: true }), release("v1.2.5")];
+      expect(pick(candidates, false)).toBe("1.2.5");
+      expect(pick(candidates, true)).toBe("1.3.0-rc.1");
+      expect(pick([...candidates, release("v1.3.0")], true)).toBe("1.3.0");
+    });
+
+    it("never takes a nightly or preview developer build through the setting", () => {
+      const releases = [
+        release("v1.2.7-nightly.20261217.1", { prerelease: true }),
+        release("v1.2.7-preview.1", { prerelease: true }),
+        release("v1.2.5"),
+      ];
+      expect(pick(releases, true)).toBe("1.2.5");
+    });
+
+    it("passes a build the release train holds by", () => {
+      const held = release("v1.2.6", {
+        prerelease: true,
+        body: "<!-- release-train: hold: windows attach failed -->\nNotes",
+      });
+      expect(pick([held, release("v1.2.5")], true)).toBe("1.2.5");
+    });
+
+    it("counts a manifest still uploading or empty as absent on a pre-release", () => {
+      const open = release("v1.2.7", { prerelease: true, manifestState: "open" });
+      const empty = release("v1.2.6", { prerelease: true, manifestSize: 0 });
+      expect(pick([open, empty, release("v1.2.5")], true)).toBe("1.2.5");
+      expect(pick([release("v1.2.6", { prerelease: true, manifestState: "uploaded" })], true)).toBe(
+        "1.2.6",
+      );
+    });
+
+    it("never chooses a pre-release stranded below Latest", () => {
+      expect(pick([release("v1.2.5", { prerelease: true }), release("v1.2.6")], true)).toBe(
+        "1.2.6",
+      );
+    });
+
+    it("offers nothing at or below the running version, a pre-release included", () => {
+      const releases = [release("v1.2.6", { prerelease: true }), release("v1.2.4")];
+      expect(pick(releases, true, "1.2.6")).toBeNull();
+      expect(pick(releases, true, "1.2.7")).toBeNull();
+    });
+
+    it("lists every release this Mac may take, newest first, for a fallback", () => {
+      const candidates = selectReleaseCandidates({
+        releases: [
+          release("v1.2.5"),
+          release("v1.2.7", { prerelease: true }),
+          release("v1.2.6", { prerelease: true, assets: ["notes.txt"] }),
+        ],
+        currentVersion: "1.2.4",
+        allowPrerelease: false,
+        includePrereleases: true,
+        manifestName: "latest-mac.yml",
+      });
+      expect(candidates.map((candidate) => candidate.version)).toEqual(["1.2.7", "1.2.5"]);
+    });
+  });
+
+  it("keeps the upload state GitHub reports for an asset", () => {
+    const [parsed] = parseGitHubReleases([
+      {
+        tag_name: "v1.2.6",
+        prerelease: true,
+        assets: [{ id: 1, name: "latest-mac.yml", size: 400, state: "open" }],
+      },
+    ]);
+    expect(parsed?.assets).toEqual([{ id: 1, name: "latest-mac.yml", size: 400, state: "open" }]);
+  });
+
   it("parses electron-builder manifests and picks the zip for this Mac", () => {
     const manifest = parseUpdateManifest(MANIFEST);
     expect(manifest?.version).toBe("0.2.1");
@@ -207,6 +310,165 @@ describe("githubReleaseFeed", () => {
     expect(seen).toEqual([undefined, '"v1"']);
     expect(second).toBe(first);
     expect(second.map((entry) => entry.tagName)).toEqual(["v1.0.44"]);
+  });
+
+  it("revalidates page two by its own ETag when page one returns 304", async () => {
+    const cache = createReleaseFeedCache();
+    const feed = { owner: "acme", repo: "studio", token: null };
+    const page1Url = "https://api.github.com/repos/acme/studio/releases?per_page=30";
+    const page2Url = "https://api.github.com/repos/acme/studio/releases?per_page=30&page=2";
+    const page1 = Array.from({ length: 30 }, (_, idx) => ({
+      tag_name: `v1.4.${30 - idx}`,
+      assets: [],
+    }));
+    let page2Updated = false;
+    const calls: Array<{ url: string; etag: string | undefined }> = [];
+    const fetchImpl = async (url: string, init?: RequestInit) => {
+      const headers = init?.headers as Record<string, string>;
+      const sentEtag = headers["If-None-Match"];
+      calls.push({ url, etag: sentEtag });
+      if (url === page1Url) {
+        if (sentEtag === '"p1"') return new Response(null, { status: 304 });
+        return new Response(JSON.stringify(page1), {
+          status: 200,
+          headers: { etag: '"p1"', link: `<${page2Url}>; rel="next"` },
+        });
+      }
+      if (url === page2Url) {
+        if (!page2Updated) {
+          if (sentEtag === '"p2-v1"') return new Response(null, { status: 304 });
+          return new Response(
+            JSON.stringify([
+              { tag_name: "v1.3.2", assets: [] },
+              {
+                tag_name: "v1.3.1",
+                assets: [{ id: 1, name: "latest-mac.yml", size: 120, state: "uploaded" }],
+              },
+            ]),
+            { status: 200, headers: { etag: '"p2-v1"' } },
+          );
+        }
+        if (sentEtag === '"p2-v2"') return new Response(null, { status: 304 });
+        return new Response(
+          JSON.stringify([
+            {
+              tag_name: "v1.3.2",
+              assets: [{ id: 2, name: "latest-mac.yml", size: 120, state: "uploaded" }],
+            },
+            {
+              tag_name: "v1.3.1",
+              assets: [{ id: 1, name: "latest-mac.yml", size: 120, state: "uploaded" }],
+            },
+          ]),
+          { status: 200, headers: { etag: '"p2-v2"' } },
+        );
+      }
+      return new Response("[]", { status: 200 });
+    };
+
+    const hasManifest = (list: ReadonlyArray<{ assets: ReadonlyArray<{ name: string }> }>) =>
+      list.some((release) => release.assets.some((asset) => asset.name === "latest-mac.yml"));
+
+    // Lookup 1: discovers v1.3.1 on page 2 and caches each page with its own ETag.
+    const first = await fetchReleases(feed, fetchImpl, { cache, stopWhen: hasManifest });
+    expect(first.find((r) => r.assets.some((a) => a.name === "latest-mac.yml"))?.tagName).toBe(
+      "v1.3.1",
+    );
+
+    // Lookup 2: page 1 returns 304, page 2 now carries latest-mac.yml on v1.3.2.
+    page2Updated = true;
+    const second = await fetchReleases(feed, fetchImpl, { cache, stopWhen: hasManifest });
+    expect(second.find((r) => r.assets.some((a) => a.name === "latest-mac.yml"))?.tagName).toBe(
+      "v1.3.2",
+    );
+
+    // Lookup 3: both pages return 304 and reuse their cached answers.
+    const third = await fetchReleases(feed, fetchImpl, { cache, stopWhen: hasManifest });
+    expect(third.find((r) => r.assets.some((a) => a.name === "latest-mac.yml"))?.tagName).toBe(
+      "v1.3.2",
+    );
+
+    expect(calls).toEqual([
+      { url: page1Url, etag: undefined },
+      { url: page2Url, etag: undefined },
+      { url: page1Url, etag: '"p1"' },
+      { url: page2Url, etag: '"p2-v1"' },
+      { url: page1Url, etag: '"p1"' },
+      { url: page2Url, etag: '"p2-v2"' },
+    ]);
+  });
+
+  it("caps default pagination at 5 pages, honors maxPages, and stops on Link cycles", async () => {
+    const feed = { owner: "acme", repo: "studio", token: null };
+    const base = "https://api.github.com/repos/acme/studio/releases?per_page=30";
+    const makeFetch = (seen: string[]) => async (url: string) => {
+      seen.push(url);
+      const page = Number(new URL(url).searchParams.get("page") ?? "1");
+      if (page <= 5) {
+        const items = Array.from({ length: 30 }, (_, idx) => ({
+          tag_name: `v1.${10 - page}.${30 - idx}`,
+          assets: [],
+        }));
+        return new Response(JSON.stringify(items), {
+          status: 200,
+          headers: { link: `<${base}&page=${page + 1}>; rel="next"` },
+        });
+      }
+      return new Response(
+        JSON.stringify([
+          {
+            tag_name: "v1.0.1",
+            assets: [{ id: 151, name: "latest-mac.yml", size: 120, state: "uploaded" }],
+          },
+        ]),
+        { status: 200 },
+      );
+    };
+
+    const hasManifest = (list: ReadonlyArray<{ assets: ReadonlyArray<{ name: string }> }>) =>
+      list.some((release) => release.assets.some((asset) => asset.name === "latest-mac.yml"));
+
+    // Default cap bounds anonymous walks to 5 pages even when stopWhen never matches.
+    const defaultSeen: string[] = [];
+    const defaultReleases = await fetchReleases(feed, makeFetch(defaultSeen), {
+      cache: createReleaseFeedCache(),
+      stopWhen: hasManifest,
+    });
+    expect(defaultSeen).toHaveLength(5);
+    expect(defaultReleases).toHaveLength(150);
+
+    // An explicit maxPages override still reaches deeper pages.
+    const explicitSeen: string[] = [];
+    const explicitReleases = await fetchReleases(feed, makeFetch(explicitSeen), {
+      cache: createReleaseFeedCache(),
+      maxPages: 6,
+      stopWhen: hasManifest,
+    });
+    expect(explicitSeen).toHaveLength(6);
+    expect(explicitReleases).toHaveLength(151);
+
+    // Cyclic next link stops after visiting each URL once.
+    const cyclicCache = createReleaseFeedCache();
+    const cyclicSeen: string[] = [];
+    const page2 = `${base}&page=2`;
+    await fetchReleases(
+      feed,
+      async (url: string) => {
+        cyclicSeen.push(url);
+        if (url === page2) {
+          return new Response(JSON.stringify([{ tag_name: "v1.3.0", assets: [] }]), {
+            status: 200,
+            headers: { link: `<${base}>; rel="next"` },
+          });
+        }
+        return new Response(JSON.stringify([{ tag_name: "v1.4.0", assets: [] }]), {
+          status: 200,
+          headers: { link: `<${page2}>; rel="next"` },
+        });
+      },
+      { cache: cyclicCache, stopWhen: () => false },
+    );
+    expect(cyclicSeen).toEqual([base, page2]);
   });
 
   it("backs off after a rate limit until Retry-After passes", async () => {

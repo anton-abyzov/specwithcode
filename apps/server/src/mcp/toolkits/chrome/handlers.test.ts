@@ -10,6 +10,7 @@ import {
   type ExecutionEnvironmentDescriptor,
   type OrchestratorMcpMachineRef,
   OrchestratorMcpFailure,
+  PAYMENT_DECLINE,
   ProviderInstanceId,
   ThreadId,
 } from "@specweave-studio/contracts";
@@ -184,7 +185,14 @@ function cardThreads() {
     answers?: Record<string, string>;
   };
   const cards: Array<Card> = [];
-  const recorded: Array<{ requestId: string; questions: ReadonlyArray<{ question: string }> }> = [];
+  const recorded: Array<{
+    requestId: string;
+    questions: ReadonlyArray<{
+      header: string;
+      question: string;
+      options: ReadonlyArray<{ label: string; value?: string }>;
+    }>;
+  }> = [];
   let live = true;
   const layer = Layer.succeed(ThreadManagementService.ThreadManagementService, {
     getThreadShell: (threadId: ThreadId) =>
@@ -204,11 +212,7 @@ function cardThreads() {
           : [],
         runtimeRequests: cards,
       }),
-    dispatch: (command: {
-      type: string;
-      requestId: string;
-      questions: ReadonlyArray<{ question: string }>;
-    }) =>
+    dispatch: (command: { type: string } & (typeof recorded)[number]) =>
       Effect.sync(() => {
         recorded.push(command);
         cards.push({
@@ -859,6 +863,7 @@ describe("payment actions", () => {
       expect(Exit.isFailure(yield* click())).toBe(true);
       expect(cards.recorded).toHaveLength(1);
       expect(cards.recorded[0]!.questions[0]!.question).toContain("$42");
+      expect(cards.recorded[0]!.questions[0]!.options[0]!.label).toBe(PAYMENT_DECLINE);
       cards.answer("Allow once");
       a.chrome!.paymentProbe = { ...page, amount: "$43" };
       expect(Exit.isFailure(yield* click())).toBe(true);
@@ -914,7 +919,19 @@ it.effect(
           if (code === "page_error" || code === "timeout") {
             expect(cards.recorded).toHaveLength(1);
             expect(cards.recorded[0]!.requestId).toMatch(/^payment:/);
-            expect(cards.recorded[0]!.questions[0]!.question).toContain("could not read");
+            const question = cards.recorded[0]!.questions[0]!;
+            expect(question.header).toBe("Page unavailable");
+            expect(question.options.map((option) => option.label)).toEqual([
+              "Stop this action",
+              "I'll take over",
+            ]);
+            expect(question.options[0]!.value).toBe(PAYMENT_DECLINE);
+            const shown = [
+              question.header,
+              question.question,
+              ...question.options.map((option) => option.label),
+            ];
+            expect(shown.join("\n")).not.toMatch(/payment|card details|Amount/i);
           } else {
             expect(cards.recorded).toHaveLength(0);
             expect(JSON.stringify(result)).toContain("fixture failure");

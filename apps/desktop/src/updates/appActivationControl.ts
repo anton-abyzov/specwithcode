@@ -43,6 +43,11 @@ export interface AppActivationControlDeps {
   readonly installAutomatically: Effect.Effect<boolean>;
   /** True while an install stages the download: install-on-quit stays on. */
   readonly holdInstallOnQuit: Effect.Effect<boolean>;
+  /**
+   * True when the target (null: none in the state) must not install on quit: a pre-release
+   * dropped because "Include pre-releases" is off, whose file the updater may still hold.
+   */
+  readonly refusesInstallOnQuit?: (target: string | null) => Effect.Effect<boolean>;
   readonly setAutoInstallOnAppQuit: (value: boolean) => Effect.Effect<void>;
   readonly backgroundScope: Effect.Effect<Option.Option<Scope.Scope>>;
   readonly checkForUpdates: (reason: string) => Effect.Effect<boolean>;
@@ -157,8 +162,10 @@ export function makeAppActivationControl(deps: AppActivationControlDeps) {
     const swapGate = yield* readActivation(target);
     // A run installs this very release within seconds: stage it now, on an open gate.
     const forRun = runInstalls !== null && runInstalls === target && swapGate.gate === "open";
+    const refused =
+      deps.refusesInstallOnQuit === undefined ? false : yield* deps.refusesInstallOnQuit(target);
     const installOnQuit =
-      installOnQuitAllowed(yield* deps.installAutomatically, swapGate) || forRun;
+      !refused && (installOnQuitAllowed(yield* deps.installAutomatically, swapGate) || forRun);
     yield* deps.setAutoInstallOnAppQuit(installOnQuit || (yield* deps.holdInstallOnQuit));
     const after = yield* deps.getState;
     if (!sameActivation(after.swapGate, swapGate)) {

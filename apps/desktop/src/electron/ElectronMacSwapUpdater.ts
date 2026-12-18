@@ -15,14 +15,17 @@ import { pipeline } from "node:stream/promises";
 import {
   fetchReleases,
   GitHubFeedError,
+  hasReleaseAtOrBelow,
   isPlainAssetName,
   macUpdateManifestName,
   openReleaseAsset,
   parseUpdateManifest,
+  isUnpromotedRelease,
   selectMacZip,
-  selectNewestRelease,
+  selectReleaseCandidates,
   type GitHubFeed,
   type GitHubReleaseAsset,
+  type SelectedRelease,
   type UpdateManifestFile,
 } from "../updates/githubReleaseFeed.ts";
 import {
@@ -110,8 +113,25 @@ type FeedBase = Omit<GitHubFeed, "token"> & {
   readonly token: string | null | undefined;
 };
 
+// platformFeed.ts points a check at one release's downloads when GitHub's Latest release lacks
+// this platform's manifest. The swap updater lists the releases itself and picks the newest with
+// latest-mac.yml, so only the repository matters.
+const RELEASE_DOWNLOAD_URL =
+  /^https:\/\/github\.com\/([^/]+)\/([^/]+)\/releases\/download\/[^/]+\/?$/;
+
 function readFeed(options: ElectronUpdaterFeedUrl): FeedBase {
   const record = options as unknown as Record<string, unknown>;
+  const download =
+    record.provider === "generic" && typeof record.url === "string"
+      ? RELEASE_DOWNLOAD_URL.exec(record.url)
+      : null;
+  if (download?.[1] !== undefined && download[2] !== undefined) {
+    return {
+      owner: decodeURIComponent(download[1]),
+      repo: decodeURIComponent(download[2]),
+      token: null,
+    };
+  }
   if (
     record.provider !== "github" ||
     typeof record.owner !== "string" ||
@@ -157,10 +177,12 @@ export function makeMacSwapUpdater(
   let channel = "latest";
   let allowPrerelease = false;
   let allowDowngrade = false;
+  let includePrereleases = false;
   let autoInstallOnAppQuit = false;
   let candidate: Candidate | null = null;
-  // The manifest of a release never changes, so it is read once per asset.
-  let manifestCache: { readonly assetId: number; readonly text: string } | null = null;
+  // The manifest of a release never changes, so it is read once per asset. Several are kept: a
+  // check that passes a broken pre-release by reads that one's again otherwise.
+  const manifestCache = new Map<number, string>();
   let pending: Pending | null = null;
   let installStarted = false;
 
@@ -204,7 +226,9 @@ export function makeMacSwapUpdater(
     // The product's own release repository is public: no token, so a revoked `gh` login that
     // `gh auth token` still prints cannot fail the check with 401.
     if (isProductReleaseRepository(base)) return { ...base, token: null };
-    const token = base.token ?? (await resolveToken());
+    // null means the feed was built to send no token (platformFeed.ts reads the list anonymously);
+    // only a feed that never said asks the `gh` login.
+    const token = base.token === undefined ? await resolveToken() : base.token;
     return { ...base, token: token ?? null };
   };
 
@@ -236,51 +260,86 @@ export function makeMacSwapUpdater(
     }
   });
 
-  const check = async () => {
-    events.emit("checking-for-update");
-    const checkedFeedBase = feedBase;
-    const feed = await feedFor(checkedFeedBase);
-    const releases = await fetchReleases(feed, fetchImpl);
-    const selected = selectNewestRelease({
-      releases,
-      currentVersion: app.getVersion(),
-      allowPrerelease,
-      manifestName: macUpdateManifestName(channel),
-    });
-    if (selected === null) {
-      candidate = null;
-      events.emit("update-not-available");
-      return;
+  // The build this Mac takes from `selected`, or why it has none.
+  const readCandidate = async (
+    feed: GitHubFeed,
+    selected: SelectedRelease,
+    checkedFeedBase: FeedBase,
+  ): Promise<Candidate | string> => {
+    const manifestId = selected.manifestAsset.id;
+    let text = manifestCache.get(manifestId);
+    if (text === undefined) {
+      const manifestResponse = await openReleaseAsset(feed, manifestId, fetchImpl);
+      text = await manifestResponse.text();
+      manifestCache.set(manifestId, text);
     }
-    if (manifestCache?.assetId !== selected.manifestAsset.id) {
-      const manifestResponse = await openReleaseAsset(feed, selected.manifestAsset.id, fetchImpl);
-      manifestCache = { assetId: selected.manifestAsset.id, text: await manifestResponse.text() };
-    }
-    const manifest = parseUpdateManifest(manifestCache.text);
+    const manifest = parseUpdateManifest(text);
     if (manifest === null || manifest.version !== selected.version) {
-      throw new Error(
-        `Release ${selected.release.tagName} has an unreadable ${selected.manifestAsset.name}.`,
-      );
+      return `Release ${selected.release.tagName} has an unreadable ${selected.manifestAsset.name}.`;
     }
     const zip = selectMacZip(manifest, arch);
     const zipAsset =
       zip === null ? undefined : selected.release.assets.find((asset) => asset.name === zip.url);
-    if (zip === null || zipAsset === undefined || !isPlainAssetName(zip.url)) {
-      throw new Error(
-        `Release ${selected.release.tagName} has no app build for this Mac (${arch}).`,
-      );
+    // A pre-release's zip may still be uploading; the check tries the next release then.
+    const uploading =
+      zipAsset !== undefined &&
+      (zipAsset.state ?? "uploaded") !== "uploaded" &&
+      isUnpromotedRelease(selected.release, selected.version);
+    if (zip === null || zipAsset === undefined || uploading || !isPlainAssetName(zip.url)) {
+      return `Release ${selected.release.tagName} has no app build for this Mac (${arch}).`;
     }
-    candidate = {
+    return {
       version: selected.version,
       releaseNotes: selected.release.body,
       zip,
       zipAsset,
-      feedBase: checkedFeedBase as FeedBase,
+      feedBase: checkedFeedBase,
     };
-    events.emit("update-available", {
-      version: selected.version,
-      releaseNotes: selected.release.body ?? undefined,
+  };
+
+  const check = async () => {
+    events.emit("checking-for-update");
+    const checkedFeedBase = feedBase;
+    const feed = await feedFor(checkedFeedBase);
+    const manifestName = macUpdateManifestName(channel);
+    const currentVersion = app.getVersion();
+    const releases = await fetchReleases(feed, fetchImpl, {
+      stopWhen: (list) =>
+        selectReleaseCandidates({
+          releases: list,
+          currentVersion,
+          allowPrerelease,
+          includePrereleases,
+          manifestName,
+        }).length > 0 || hasReleaseAtOrBelow(list, currentVersion),
     });
+    const candidates = selectReleaseCandidates({
+      releases,
+      currentVersion,
+      allowPrerelease,
+      includePrereleases,
+      manifestName,
+    });
+    // Only the manifests this check may still read stay cached.
+    const listed = new Set(candidates.map((selected) => selected.manifestAsset.id));
+    for (const id of manifestCache.keys()) if (!listed.has(id)) manifestCache.delete(id);
+    for (const selected of candidates) {
+      const found = await readCandidate(feed, selected, checkedFeedBase as FeedBase);
+      if (typeof found === "string") {
+        // A pre-release gets its files one at a time and may never get them all: the next
+        // release is tried. A promoted release is complete, so a broken one is an error.
+        if (isUnpromotedRelease(selected.release, selected.version)) continue;
+        throw new Error(found);
+      }
+      candidate = found;
+      events.emit("update-available", {
+        version: found.version,
+        releaseNotes: found.releaseNotes ?? undefined,
+      });
+      return;
+    }
+    candidate = null;
+    events.emit("update-not-available");
   };
 
   const download = async () => {
@@ -398,6 +457,22 @@ export function makeMacSwapUpdater(
       }),
     setFullChangelog: () => Effect.void,
     setDisableDifferentialDownload: () => Effect.void,
+    setIncludePrereleases: (value) =>
+      Effect.sync(() => {
+        // A release found under the other setting is not offered again without a check.
+        if (value !== includePrereleases) candidate = null;
+        includePrereleases = value;
+      }),
+    discardDownload: (version) =>
+      Effect.promise(async () => {
+        if (candidate?.version === version) candidate = null;
+        if (installStarted || pending?.version !== version) return;
+        pending = null;
+        await leftoversRemoved;
+        await removeTree(workDir()).catch(() => undefined);
+      }),
+    // The swap reads install-on-quit and its staged copy at quit, so nothing is committed before.
+    installsOnAnyQuit: () => Effect.succeed(false),
     checkForUpdates: Effect.tryPromise({
       try: () => check().catch(fail),
       catch: (cause) => new ElectronUpdaterCheckForUpdatesError({ channel, cause }),

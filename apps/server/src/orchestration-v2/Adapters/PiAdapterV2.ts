@@ -55,6 +55,7 @@ import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import { CurrentProviderProcessOwner } from "../../process/ProviderProcessSupervisor.ts";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
@@ -445,6 +446,7 @@ export function makePiAdapterV2(
         cwd,
         env: launch.env,
       }).pipe(
+        Effect.provideService(CurrentProviderProcessOwner, { threadId: input.threadId }),
         Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, options.spawner),
         Effect.mapError(
           (cause) =>
@@ -2816,7 +2818,11 @@ export function makePiAdapterV2(
                   args: [...forkLaunch.args, "--fork", sourceFile],
                   cwd,
                   env: forkLaunch.env,
-                });
+                }).pipe(
+                  Effect.provideService(CurrentProviderProcessOwner, {
+                    threadId: forkInput.targetThreadId,
+                  }),
+                );
                 yield* Stream.fromQueue(forkConnection.events).pipe(
                   Stream.runDrain,
                   Effect.ignore,

@@ -628,6 +628,8 @@ export const launchRemote = Effect.fn("mcp.launchRemote")(function* (input: {
       message: params.message,
       // Resolved by the machine that runs the thread, against its own checkout.
       increment: params.increment,
+      // Decides there, with the increment, whether the thread gets a worktree (1731).
+      taskClass: params.taskClass,
       // Only a thread here can be woken when its worker finishes.
       reportBack: principal.kind === "thread" && (params.reportBack ?? true),
       delegation: input.assistantWorker

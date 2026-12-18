@@ -47,6 +47,7 @@ import * as Schema from "effect/Schema";
 import {
   ChevronRightIcon,
   LaptopIcon,
+  CpuIcon,
   LayoutGridIcon,
   PlusIcon,
   SearchIcon,
@@ -257,6 +258,9 @@ export default function StudioSidebar() {
   const actions = useThreadActions();
   const now = nowFromMinute(useNowMinute());
   const onOverview = useLocation({ select: (location) => location.pathname === "/" });
+  const onLiveProcesses = useLocation({
+    select: (location) => location.pathname === "/processes",
+  });
   const activeProjectKey = useParams({
     strict: false,
     select: (params) => (params as { projectKey?: string }).projectKey ?? null,
@@ -1039,6 +1043,15 @@ export default function StudioSidebar() {
             >
               <LayoutGridIcon aria-hidden />
               <span className="sws-side-row-label">{tx("Overview")}</span>
+            </Link>
+            <Link
+              to="/processes"
+              className="sws-side-row"
+              aria-current={onLiveProcesses ? "page" : undefined}
+              onClick={closeMobile}
+            >
+              <CpuIcon aria-hidden />
+              <span className="sws-side-row-label">{tx("Live Processes")}</span>
             </Link>
             {aideEnabled ? (
               <AssistantOfferRow

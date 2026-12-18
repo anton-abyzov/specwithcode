@@ -1,13 +1,20 @@
 import { ProjectAgent } from "./ProjectAgent";
 import { ComposerVoiceMenu } from "./ComposerVoiceMenu";
 import { needsYouLabel } from "@specweave-studio/client-runtime/state/projectAttention";
-import { answeredRuntimeRequestCopy } from "@specweave-studio/shared/projectAttention";
+import {
+  answeredRuntimeRequestCopy,
+  supersededMessageUserInputRequest,
+} from "@specweave-studio/shared/projectAttention";
 import * as DateTime from "effect/DateTime";
 import { environmentShell } from "../../state/shell";
 import { PageHiddenContext } from "../../state/shownPage";
 import { useProjectAttention } from "../../studio/useProjectAttention";
 import { paneWords } from "../../studio/assistantTerms";
-import { workerThreadsNeedingYou, workersNeedYouText } from "./ProjectWorkspaceSurface.logic";
+import {
+  headerArtifactsButtonShown,
+  workerThreadsNeedingYou,
+  workersNeedYouText,
+} from "./ProjectWorkspaceSurface.logic";
 import { hasProjectFolder } from "../../studio/sendToMachine";
 import { FolderlessPane } from "./AttachFolderEmptyState";
 import { ThreadArtifactsMenu } from "../chat/ThreadArtifacts";
@@ -16,7 +23,11 @@ import { useProjectThreadInventory } from "../../studio/useProjectThreadInventor
 import { ProjectExecutionHistory, ProjectThreadAvailability } from "./ProjectExecutionHistory";
 import { ProjectHandoffRecovery } from "./ProjectHandoffRecovery";
 import { ProjectFolderHealthNotice } from "./ProjectFolderHealthNotice";
-import { toggleProjectThreadResolution } from "../../studio/projectThreadResolution";
+import {
+  toggleProjectThreadResolution,
+  resolutionKey,
+  useResolutionFeedback,
+} from "../../studio/projectThreadResolution";
 import { threadRenameBlockedReason } from "../../studio/threadTitles";
 import { useThreadResolveBlockedReason } from "../../studio/useThreadResolveAccess";
 import { ProjectWorkspaceColumns } from "./ProjectWorkspaceColumns";
@@ -58,7 +69,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { useNavigate } from "@tanstack/react-router";
-import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
+import { RegistryContext, useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { PanelRightIcon, SettingsIcon } from "lucide-react";
 import * as Schema from "effect/Schema";
 import {
@@ -204,6 +215,7 @@ import { LibraryPane } from "./shell/LibraryPane";
 import { ProjectArtifactShelf } from "./shell/ProjectArtifactShelf";
 import { useProjectArtifacts } from "../../studio/useProjectArtifacts";
 import { ArtifactsPane, ProjectArtifactsButton } from "./shell/ArtifactsPane";
+import { MachineResourcePill } from "../machineResources/MachineResourcePill";
 import { missingFolderProjects } from "../design/gallery/boardOwner";
 import { useProjectDesigns } from "../design/useProjectDesigns";
 import { useBoardIncrementRoute } from "../../studio/useBoardIncrementRoute";
@@ -219,6 +231,7 @@ import {
   type ProjectPaneTab,
 } from "../../studio/projectPaneModel";
 import { listedRunningSubagents, listedThreadDelegation } from "../../studio/threadSubagents";
+import { usePublishSubagentPeek } from "../../studio/subagentPeekStore";
 import { useThreadSubagents } from "./shell/SubagentsChip";
 import { useOpenLink } from "../../browser/useOpenLink";
 import { ProjectWorkerPane } from "./ProjectWorkerPane";
@@ -1140,6 +1153,12 @@ export function ProjectWorkspaceSurface({
     [selectedThread, setOverviewOpen, setPaneTab, setSelected],
   );
   useProjectPaneDeepLink(showPaneTab);
+  // The header button and a thread chip's "All project artifacts" hide once the tab bar
+  // shows, so focus moves to the Artifacts tab they opened.
+  const showArtifactsTab = useCallback(() => {
+    showPaneTab("artifacts");
+    requestAnimationFrame(() => document.getElementById("sws-pane-tab-artifacts")?.focus());
+  }, [showPaneTab]);
   const showBoardTab = useCallback(() => showPaneTab("board"), [showPaneTab]);
   // A link naming an increment (`?increment=`) lands on the Board tab with its view open.
   const boardIncrement = useBoardIncrementRoute({
@@ -1509,13 +1528,19 @@ export function ProjectWorkspaceSurface({
     machineLabel: knownMachine,
     failureKey: coordinatorFailure?.runId ?? error ?? null,
   });
+  const registry = useContext(RegistryContext);
+  const resolution = useResolutionFeedback();
+  const currentThreadKey = useRef<string | null>(null);
+  currentThreadKey.current = selectedThread ? resolutionKey(selectedThread) : null;
   async function resolve(thread: EnvironmentThreadShell) {
-    const result = await toggleProjectThreadResolution(thread, actions, archived.refresh);
-    if (result?._tag === "Failure") {
-      const e = squashAtomCommandFailure(result);
-      setError(e instanceof Error ? e.message : say("Thread status could not be changed."));
-    }
-    return result;
+    const accepted = await resolution.run(
+      thread,
+      () => toggleProjectThreadResolution(thread, actions, archived.refresh),
+      say("Updating…"),
+      say("Thread status could not be changed."),
+    );
+    if (accepted) registry.refresh(environmentShell.stateAtom(thread.environmentId));
+    return accepted;
   }
   async function unpin(thread: EnvironmentThreadShell) {
     const result = await actions.confirmAndUnpinThread(
@@ -1529,7 +1554,7 @@ export function ProjectWorkspaceSurface({
   async function resolveOpenThread(thread: EnvironmentThreadShell) {
     const resolving = thread.archivedAt === null && thread.settledOverride !== "settled";
     const result = await resolve(thread);
-    if (!resolving || result?._tag === "Failure") return;
+    if (!resolving || !result || currentThreadKey.current !== resolutionKey(thread)) return;
     setFindQuery("");
     setPaneTab("threads");
     leaveThread();
@@ -1636,7 +1661,12 @@ export function ProjectWorkspaceSurface({
       (request) =>
         request.kind === "user_input" &&
         request.status === "pending" &&
-        !answeredRuntimeRequestCopy(request, coordinatorThread!.projection.runtimeRequests),
+        !answeredRuntimeRequestCopy(request, coordinatorThread!.projection.runtimeRequests) &&
+        !supersededMessageUserInputRequest(request, {
+          runs: coordinatorThread!.projection.runs ?? [],
+          nodes: coordinatorThread!.projection.nodes ?? [],
+          runtimeRequests: coordinatorThread!.projection.runtimeRequests ?? [],
+        }),
     );
   // The shell owns every project badge. Refresh that shared read model when
   // current detail disproves an old flag; do not ask the person to clear it.
@@ -1799,7 +1829,7 @@ export function ProjectWorkspaceSurface({
   });
   // Files, boards and the library live in a folder: the machine's library folder, else the project's.
   const artifactRoot = projectArtifacts.library?.workspaceRoot ?? project.workspaceRoot;
-  // The badges count what the Artifacts tab and the shelf list: nothing until there is a folder.
+  // The tab badge and the header button count the Artifacts tab's list: nothing until there is a folder.
   const artifactCount = visibleProjectArtifactCount(
     artifactRoot,
     projectArtifacts.artifacts.length,
@@ -1853,6 +1883,8 @@ export function ProjectWorkspaceSurface({
         ) ?? null)
       : null;
   const closeSubagentPeek = useCallback(() => setSubagentPeek(null), []);
+  // Alerts treat the peeked subagent as on screen.
+  usePublishSubagentPeek(selectedThread, subagentPeek);
   // Working subagents keep their thread's row busy: "Working · 2 subagents".
   const runningSubagents = useMemo(
     () =>
@@ -2024,11 +2056,13 @@ export function ProjectWorkspaceSurface({
                 ) : null}
               </div>
               <div className="project-header-actions sws-top-actions">
-                <ProjectArtifactsButton
-                  count={artifactCount}
-                  pressed={paneOpen && !selectedThread && paneTab === "artifacts"}
-                  onClick={() => showPaneTab("artifacts")}
-                />
+                <MachineResourcePill />
+                {headerArtifactsButtonShown({
+                  paneOpen,
+                  threadSelected: selectedThread !== null,
+                }) ? (
+                  <ProjectArtifactsButton count={artifactCount} onClick={showArtifactsTab} />
+                ) : null}
                 <Tip
                   label={`${paneOpen ? "Hide" : "Show"} overview${overviewShortcut ? ` (${overviewShortcut})` : ""}`}
                 >
@@ -2052,6 +2086,7 @@ export function ProjectWorkspaceSurface({
                 <ThreadArtifactsMenu
                   threadRef={coordinatorRef}
                   cwd={project.workspaceRoot ?? undefined}
+                  onShowProjectArtifacts={showArtifactsTab}
                 />
                 <TimelineDetailMenu
                   appearance="project"
@@ -2352,7 +2387,7 @@ export function ProjectWorkspaceSurface({
                           {say(notice)}
                         </p>
                       )}
-                    <VoiceCallBar call={voiceCall} />
+                    <VoiceCallBar call={voiceCall} say={say} />
                     <VoiceDictationBar dictation={dictation} />
                   </>
                 }
@@ -2435,6 +2470,7 @@ export function ProjectWorkspaceSurface({
                         call={voiceCall}
                         callDisabled={Boolean(blocked) || (!model && !coordinatorId)}
                         shortcut={shortcutLabelForCommand(keybindings, "composer.dictation.toggle")}
+                        say={say}
                       />
                       {coordinator && coordinatorTone ? (
                         <Tip
@@ -2619,6 +2655,7 @@ export function ProjectWorkspaceSurface({
                       connected &&
                       selectedThread.environmentId === project.environmentId,
                     resolveBlockedReason: resolveBlockedReason(selectedThread),
+                    resolveNotice: resolution.notice(selectedThread),
                     renameBlockedReason: threadRenameBlockedReason({
                       canOperate: canOperateSelectedThread,
                       connection: selectedThreadEnvironment?.connection,
@@ -2637,6 +2674,7 @@ export function ProjectWorkspaceSurface({
                     onToggleExpanded: () => setPaneExpanded((value) => !value),
                     onClose: hideOverview,
                     onOpenPullRequest: (url) => void openLink(url).catch(() => undefined),
+                    onShowProjectArtifacts: showArtifactsTab,
                     toolsSlotRef: setThreadToolsSlot,
                   }}
                 />
@@ -2670,6 +2708,7 @@ export function ProjectWorkspaceSurface({
                     }
                     threads={workers}
                     reviewCandidates={projectShells}
+                    coordinatorIds={coordinatorIds}
                     machineLabels={machineLabels}
                     onOpenThread={(thread) => openThread(thread.id, thread.environmentId)}
                     filterRoute={boardIncrement}
@@ -2796,6 +2835,7 @@ export function ProjectWorkspaceSurface({
                     thread.environmentId === project.environmentId && canOperate && connected
                   }
                   resolveBlockedReason={resolveBlockedReason}
+                  resolveNotice={resolution.notice}
                   machineLabels={machineLabels}
                   starters={workers.length === 0 ? starterList : null}
                   bulk={

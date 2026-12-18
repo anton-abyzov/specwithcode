@@ -5,11 +5,15 @@
  * the server: reads say only `hasKey`. No environment variable and never the voice key is used.
  *
  * Every saved change bumps `version`, which a session grant pins, so a change ends running grants.
+ * A change to display settings alone (`isDisplayOnlyPatch`: showing the overlays in screen
+ * recordings) keeps the version: it changes nothing a grant or consent covers, so a running
+ * session goes on and the desktop applies it to the open windows.
  * Changing the provider, endpoint, model or decision model clears consent: the recipients change.
  * Changing the provider, endpoint or model also clears the prices: they were the old model's.
  *
  * The OpenAI Decisions check has its own key, bound to OpenAI, so a non-OpenAI planner and the
- * Decisions check can both have a key.
+ * Decisions check can both have a key. OpenAI speech to text has one too, for the same reason.
+ * Choosing where speech becomes text (`speechBackend`) moves a recipient, so it clears consent.
  *
  * The safety check follows the planner until someone picks one: OpenAI Decisions for an OpenAI
  * planner when the team rules allow its model, else Same model (`defaultDecider`). The file marks
@@ -35,10 +39,13 @@
 import {
   LIVE_AGENT_DEFAULT_CONFIG,
   defaultDecider,
+  isDisplayOnlyPatch,
   parseConfig,
   type LiveAgentConfig,
   type LiveAgentConfigPatch,
+  type LiveAgentVisionCheck,
 } from "@specweave-studio/shared/liveAgent/protocol";
+import { compatibleRouteId, visionCheckFor } from "@specweave-studio/shared/liveAgent/modelRoutes";
 import { LIVE_AGENT_NAME } from "@specweave-studio/shared/liveAgent/names";
 import { LIVE_AGENT_PLAN_DEFAULT_MODEL } from "@specweave-studio/shared/liveAgent/planStatus";
 import * as Context from "effect/Context";
@@ -59,6 +66,8 @@ import * as ServerConfig from "../config.ts";
 export const LIVE_AGENT_KEY_SECRET = "live-agent-api-key";
 /** The OpenAI key used only for OpenAI Decisions checks, bound to `OPENAI_ORIGIN`. */
 export const LIVE_AGENT_DECISIONS_KEY_SECRET = "live-agent-decisions-api-key";
+/** The OpenAI key used only to mint real-time transcription secrets, bound to `OPENAI_ORIGIN`. */
+export const LIVE_AGENT_SPEECH_KEY_SECRET = "live-agent-speech-api-key";
 
 export type KeySlot = "a" | "b";
 /** Which slot holds a key kind's current record, and the id that record must carry. */
@@ -69,9 +78,14 @@ export interface KeyRef {
 export interface KeyRefs {
   readonly api: KeyRef | null;
   readonly decisions: KeyRef | null;
+  readonly speech: KeyRef | null;
 }
-const NO_KEYS: KeyRefs = { api: null, decisions: null };
-const KIND_SECRET = { api: LIVE_AGENT_KEY_SECRET, decisions: LIVE_AGENT_DECISIONS_KEY_SECRET };
+const NO_KEYS: KeyRefs = { api: null, decisions: null, speech: null };
+const KIND_SECRET = {
+  api: LIVE_AGENT_KEY_SECRET,
+  decisions: LIVE_AGENT_DECISIONS_KEY_SECRET,
+  speech: LIVE_AGENT_SPEECH_KEY_SECRET,
+};
 type KeyKind = keyof KeyRefs;
 
 /** The secret name of one key slot. */
@@ -99,18 +113,7 @@ export class LiveAgentConfigError extends Schema.TaggedError<LiveAgentConfigErro
   }
 }
 
-type Stored = Omit<LiveAgentConfig, "hasKey" | "hasDecisionsKey">;
-
-const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
-
-/** A server on this Mac: it needs no key and costs nothing. */
-export function isLoopbackEndpoint(baseUrl: string): boolean {
-  try {
-    return LOOPBACK.has(new URL(baseUrl).hostname);
-  } catch {
-    return false;
-  }
-}
+type Stored = Omit<LiveAgentConfig, "hasKey" | "hasDecisionsKey" | "hasSpeechKey">;
 
 /** Where the key may be sent; null when the provider uses no key. */
 export function keyOrigin(config: Pick<LiveAgentConfig, "provider" | "baseUrl">): string | null {
@@ -186,18 +189,29 @@ function parsePublished(text: string): Published | null {
     >;
     const parsed = parseConfig({ ...fields, hasKey: false });
     if (parsed === null) return null;
-    const { hasKey: _hasKey, hasDecisionsKey: _hasDecisionsKey, ...saved } = parsed;
+    const {
+      hasKey: _hasKey,
+      hasDecisionsKey: _hasDecisionsKey,
+      hasSpeechKey: _hasSpeechKey,
+      ...saved
+    } = parsed;
     const stored: Stored = {
       ...saved,
+      // A file saved before the setting existed keeps the overlays out of recordings.
+      showInRecordings: saved.showInRecordings === true,
       mode: "act",
       ...(speechDefault === SPEECH_DEFAULT ? {} : { speak: false }),
     };
-    const refs = keyRefs as { api?: unknown; decisions?: unknown } | null | undefined;
+    const refs = keyRefs as
+      | { api?: unknown; decisions?: unknown; speech?: unknown }
+      | null
+      | undefined;
     return {
       stored,
       refs: {
         api: parseRef(refs?.api ?? null),
         decisions: parseRef(refs?.decisions ?? null),
+        speech: parseRef(refs?.speech ?? null),
       },
       // A file from before the mark counts as picked: its check is never changed.
       deciderChosen: deciderChosen !== false,
@@ -212,7 +226,10 @@ function parsePublished(text: string): Published | null {
 
 const encode = (value: unknown) => new TextEncoder().encode(JSON.stringify(value));
 
-const CONSENT_FIELDS = ["provider", "baseUrl", "model", "decider"] as const;
+const CONSENT_FIELDS = ["provider", "baseUrl", "model", "decider", "speechBackend"] as const;
+/** An absent speech choice is the recognizer on this Mac: naming it moves no recipient. */
+const consentValue = (config: Stored, field: (typeof CONSENT_FIELDS)[number]) =>
+  field === "speechBackend" ? (config.speechBackend ?? "apple") : config[field];
 /** The prices belong to this provider, endpoint and model; any other one needs its own. */
 const PRICE_FIELDS = ["provider", "baseUrl", "model"] as const;
 
@@ -225,7 +242,16 @@ export function applyPatch(
   patch: LiveAgentConfigPatch,
   followDefault: { readonly decisionsAllowed: boolean } | null = null,
 ): Stored | null {
-  const { apiKey: _apiKey, decisionsApiKey: _decisionsApiKey, ...fields } = patch;
+  // Display only: nothing else moves, not even a check that follows its default, and the version
+  // stays, so no grant or consent depends on it.
+  if (isDisplayOnlyPatch(patch)) return { ...current, ...patch };
+  const {
+    apiKey: _apiKey,
+    decisionsApiKey: _decisionsApiKey,
+    speechApiKey: _speechApiKey,
+    requireVision: _requireVision,
+    ...fields
+  } = patch;
   // No client chooses another mode: an older settings page may still send one.
   // Moving to the plan without naming a model names the plan default, never Codex's own default
   // or a model chosen for another provider.
@@ -233,24 +259,32 @@ export function applyPatch(
     fields.provider === "codex-plan" &&
     current.provider !== "codex-plan" &&
     fields.model === undefined;
-  const next: Stored = {
+  const merged: Stored = {
     ...current,
     ...fields,
     ...(toPlan ? { model: LIVE_AGENT_PLAN_DEFAULT_MODEL } : {}),
     mode: "act",
     version: current.version + 1,
   };
+  // The recognizer on this Mac is saved as no choice at all: a build from before speech choices
+  // refuses a settings file that names one, and would lose every other setting with it.
+  const { speechBackend, ...onThisMac } = merged;
+  const next: Stored = speechBackend === "apple" ? onThisMac : merged;
   const decided =
     followDefault !== null && patch.decider === undefined
       ? { ...next, decider: defaultDecider(next, followDefault.decisionsAllowed) }
       : next;
   const withUrl =
     decided.provider === "openai-compatible" ? decided : { ...decided, baseUrl: "" as const };
-  const changed = CONSENT_FIELDS.some((field) => withUrl[field] !== current[field]);
+  const changed = CONSENT_FIELDS.some(
+    (field) => consentValue(withUrl, field) !== consentValue(current, field),
+  );
   const repriced = PRICE_FIELDS.some((field) => withUrl[field] !== current[field]);
   if (patch.apiKey !== undefined && patch.apiKey !== "" && keyOrigin(withUrl) === null) return null;
   const priced = repriced && patch.prices === undefined ? { ...withUrl, prices: null } : withUrl;
-  return changed && patch.consent === undefined ? { ...priced, consent: null } : priced;
+  const { visionCheck: _check, ...unchecked } = priced;
+  const checked = repriced ? unchecked : priced;
+  return changed && patch.consent === undefined ? { ...checked, consent: null } : checked;
 }
 
 export class LiveAgentConfigStore extends Context.Service<
@@ -262,6 +296,11 @@ export class LiveAgentConfigStore extends Context.Service<
       patch: LiveAgentConfigPatch,
       context?: SaveContext,
     ) => Effect.Effect<LiveAgentConfig, LiveAgentConfigError>;
+    /** A check of an unsaved address stays in memory until that address and model are saved. */
+    readonly recordVision: (
+      version: number,
+      check: LiveAgentVisionCheck,
+    ) => Effect.Effect<"active" | "draft" | "stale", LiveAgentConfigError>;
     /** The key bound to this config's provider and origin, or null. Only adapters read it. */
     readonly apiKey: (config: LiveAgentConfig) => Effect.Effect<Redacted.Redacted<string> | null>;
     /**
@@ -269,6 +308,13 @@ export class LiveAgentConfigStore extends Context.Service<
      * is OpenAI itself. Never another endpoint's key. Only the decision adapter reads it.
      */
     readonly decisionsKey: (
+      config: LiveAgentConfig,
+    ) => Effect.Effect<Redacted.Redacted<string> | null>;
+    /**
+     * The OpenAI key for real-time transcription: its own slot, else the planner's key when the
+     * planner is OpenAI itself. Never another endpoint's key. Only the speech secret route reads it.
+     */
+    readonly speechKey: (
       config: LiveAgentConfig,
     ) => Effect.Effect<Redacted.Redacted<string> | null>;
   }
@@ -283,6 +329,8 @@ const make = Effect.gen(function* () {
   const file = path.join(stateDir, LIVE_AGENT_CONFIG_FILE);
   const lock = yield* Semaphore.make(1);
   let cached: Published | null = null;
+  // Setup holds one unsaved choice per route, so probing a second route keeps the first.
+  const drafts = new Map<ReturnType<typeof compatibleRouteId>, LiveAgentVisionCheck>();
 
   const load = Effect.gen(function* () {
     if (cached !== null) return cached;
@@ -336,15 +384,25 @@ const make = Effect.gen(function* () {
         ? Effect.succeed(own)
         : planKey(published),
     );
+  const ownSpeechKey = (published: Published) =>
+    keyIn("speech", published.refs.speech, OPENAI_ONLY);
+  const speechKeyFor = (published: Published) =>
+    Effect.flatMap(ownSpeechKey(published), (own) =>
+      own !== null || published.stored.provider !== "openai"
+        ? Effect.succeed(own)
+        : planKey(published),
+    );
 
   const redact = (published: Published) =>
     Effect.gen(function* () {
       const key = yield* planKey(published);
       const decisions = yield* ownDecisionsKey(published);
+      const speech = yield* ownSpeechKey(published);
       return {
         ...published.stored,
         hasKey: key !== null,
         hasDecisionsKey: decisions !== null,
+        hasSpeechKey: speech !== null,
         ...(published.modeChanged ? { modeChanged: true } : {}),
       } satisfies LiveAgentConfig;
     });
@@ -371,6 +429,35 @@ const make = Effect.gen(function* () {
       yield* fs.rename(temp, file).pipe(Effect.tapError(() => fs.remove(temp).pipe(Effect.ignore)));
     });
 
+  const recordVision = (version: number, check: LiveAgentVisionCheck) =>
+    lock
+      .withPermits(1)(
+        Effect.gen(function* () {
+          const current = yield* load;
+          if (current.stored.version !== version) return "stale" as const;
+          if (!visionCheckFor({ ...current.stored, visionCheck: check })) {
+            // Trying a different server must not erase a failure of the active planner or change
+            // its grant, keys, consent or recipient. Do not write drafts to the settings file.
+            drafts.set(compatibleRouteId(check.baseUrl), check);
+            return "draft" as const;
+          }
+          const published = {
+            ...current,
+            stored: {
+              ...current.stored,
+              version: check.ok ? version : version + 1,
+              visionCheck: check,
+            },
+          };
+          yield* persist(published).pipe(
+            Effect.mapError((cause) => new LiveAgentConfigError({ reason: "persist", cause })),
+          );
+          cached = published;
+          return "active" as const;
+        }),
+      )
+      .pipe(Effect.uninterruptible);
+
   const otherSlot = (ref: KeyRef | null): KeySlot => (ref?.slot === "a" ? "b" : "a");
   /** Best effort: a slot left behind is named by no published file, so it is never read. */
   const clear = (name: string) => secrets.remove(name).pipe(Effect.ignore);
@@ -386,10 +473,19 @@ const make = Effect.gen(function* () {
             current.deciderChosen ? null : { decisionsAllowed: context.decisionsAllowed === true },
           );
           if (next === null) return yield* new LiveAgentConfigError({ reason: "invalid" });
+          // A setup draft can disappear on restart or be replaced by another check. Check the
+          // precondition under the same lock as publication, before even staging a new secret.
+          const route = compatibleRouteId(next.baseUrl);
+          const draft = drafts.get(route);
+          const checked = draft && visionCheckFor({ ...next, visionCheck: draft });
+          if (patch.requireVision && !(checked ?? visionCheckFor(next))?.ok)
+            return yield* new LiveAgentConfigError({ reason: "invalid" });
           const writes: Array<{ readonly kind: KeyKind; readonly value: string }> = [];
           if (patch.apiKey !== undefined) writes.push({ kind: "api", value: patch.apiKey });
           if (patch.decisionsApiKey !== undefined)
             writes.push({ kind: "decisions", value: patch.decisionsApiKey });
+          if (patch.speechApiKey !== undefined)
+            writes.push({ kind: "speech", value: patch.speechApiKey });
           let refs: KeyRefs = current.refs;
           /** Slots written for this save, cleared again when it is not published. */
           const staged: string[] = [];
@@ -418,7 +514,7 @@ const make = Effect.gen(function* () {
             refs = { ...refs, [kind]: ref };
           }
           const published: Published = {
-            stored: next,
+            stored: checked ? { ...next, visionCheck: checked } : next,
             refs,
             deciderChosen: current.deciderChosen || patch.decider !== undefined,
             // A saved change came from the settings page, where the note was shown.
@@ -426,6 +522,7 @@ const make = Effect.gen(function* () {
           };
           yield* persist(published).pipe(Effect.catch((cause) => failed(cause)));
           cached = published;
+          if (checked) drafts.delete(route);
           // Published: the slots the file no longer names are cleared.
           for (const { kind } of writes)
             for (const slot of ["a", "b"] as const)
@@ -452,9 +549,11 @@ const make = Effect.gen(function* () {
   return LiveAgentConfigStore.of({
     read: lock.withPermits(1)(Effect.flatMap(load, redact)),
     save,
+    recordVision,
     // The key of the published config itself, so the provider, origin and version agree.
     apiKey: (config) => published(config, planKey),
     decisionsKey: (config) => published(config, decisionsKeyFor),
+    speechKey: (config) => published(config, speechKeyFor),
   });
 });
 

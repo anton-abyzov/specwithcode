@@ -6,6 +6,7 @@ import {
   createEnvironmentRpcCommand,
   createEnvironmentRpcQueryAtomFamily,
   createEnvironmentGuardedRpcQueryAtomFamily,
+  createEnvironmentRpcSubscriptionAtomFamily,
 } from "./runtime.ts";
 
 /** Project identity always travels with the destination environment. No mount starts a worker. */
@@ -219,6 +220,36 @@ export function createProjectWorkspaceAtoms<R, E>(
     skillAuthoring: createEnvironmentRpcCommand(runtime, {
       label: "project-workspace:skill-authoring",
       tag: WS_METHODS.projectsSkillAuthoring,
+    }),
+    /** Skill evals (1928): a skill's cases and its recent runs. */
+    skillEvals: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "project-workspace:skill-evals",
+      tag: WS_METHODS.projectsSkillEvalsRead,
+      staleTimeMs: 5_000,
+      idleTtlMs: 60_000,
+    }),
+    /** Without `confirm` returns the diff and target path; with it writes. */
+    skillEvalsSaveCases: createEnvironmentRpcCommand(runtime, {
+      label: "project-workspace:skill-evals-save-cases",
+      tag: WS_METHODS.projectsSkillEvalsSaveCases,
+    }),
+    skillEvalsDraftCases: createEnvironmentRpcCommand(runtime, {
+      label: "project-workspace:skill-evals-draft-cases",
+      tag: WS_METHODS.projectsSkillEvalsDraftCases,
+    }),
+    /** Returns a run id at once; progress arrives on `skillEvalRuns`. */
+    skillEvalsStart: createEnvironmentRpcCommand(runtime, {
+      label: "project-workspace:skill-evals-start",
+      tag: WS_METHODS.projectsSkillEvalsStart,
+    }),
+    skillEvalsCancel: createEnvironmentRpcCommand(runtime, {
+      label: "project-workspace:skill-evals-cancel",
+      tag: WS_METHODS.projectsSkillEvalsCancel,
+    }),
+    /** Run snapshots: every tracked run first, then each change. */
+    skillEvalRuns: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "project-workspace:skill-eval-runs",
+      tag: WS_METHODS.subscribeSkillEvalRuns,
     }),
     skillStudioLink: createEnvironmentRpcCommand(runtime, {
       label: "project-workspace:skill-studio-link",

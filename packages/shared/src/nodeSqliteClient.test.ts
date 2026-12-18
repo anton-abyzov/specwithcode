@@ -286,7 +286,13 @@ it.effect(
     Effect.gen(function* () {
       const warnings: Array<unknown> = [];
       const captureLogs = Logger.make(({ logLevel, message }) => {
-        if (logLevel === "Warn") warnings.push(message);
+        // Permit waits are reported on their own; a zero threshold reports those too.
+        if (
+          logLevel === "Warn" &&
+          (message as ReadonlyArray<unknown>)[0] !== "slow SQLite permit wait"
+        ) {
+          warnings.push(message);
+        }
       });
       const spans: Array<Tracer.NativeSpan> = [];
       const recordingTracer = Tracer.make({
@@ -349,7 +355,12 @@ it.effect("also logs slow statements that fail, marked as failed", () =>
   Effect.gen(function* () {
     const warnings: Array<unknown> = [];
     const captureLogs = Logger.make(({ logLevel, message }) => {
-      if (logLevel === "Warn") warnings.push(message);
+      if (
+        logLevel === "Warn" &&
+        (message as ReadonlyArray<unknown>)[0] !== "slow SQLite permit wait"
+      ) {
+        warnings.push(message);
+      }
     });
 
     yield* Effect.gen(function* () {
@@ -525,4 +536,111 @@ it.effect(
         assert.strictEqual(afterCommit[0]?.revoked_at, "2026-12-14T12:00:00Z");
       }).pipe(Effect.provide(SqliteClient.layer({ filename })));
     }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("keeps single reads off open read scopes and leaves them a free reader", () =>
+  Effect.gen(function* () {
+    const { filename, other } = yield* makeTempDatabase;
+    yield* Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const read = sql`SELECT value FROM counters WHERE id = 1`.values;
+      const single = SqliteClient.withReadConnection(read);
+      const release = yield* Deferred.make<void>();
+      // Two scopes pin the snapshot that saw 0 and hold their readers across a yield.
+      const openScope = Effect.gen(function* () {
+        const entered = yield* Deferred.make<void>();
+        const fiber = yield* SqliteClient.withReadSnapshot(
+          sql,
+          Effect.gen(function* () {
+            const first = yield* read;
+            yield* Deferred.succeed(entered, undefined);
+            yield* Deferred.await(release);
+            // Nested reads reuse the scope's connection and snapshot.
+            return [
+              first,
+              yield* read,
+              yield* SqliteClient.withReadConnection(read),
+              yield* SqliteClient.withReadSnapshot(sql, read),
+            ];
+          }),
+        ).pipe(Effect.forkChild);
+        yield* Deferred.await(entered);
+        return fiber;
+      });
+      const scopes = [yield* openScope, yield* openScope];
+      yield* Effect.sync(() => other.exec("UPDATE counters SET value = 1 WHERE id = 1"));
+
+      // A single read neither waits for the scopes nor runs inside their snapshot.
+      assert.deepEqual(yield* single, [[1]]);
+      // A third scope would take the last reader, so it waits for one to end...
+      const third = yield* SqliteClient.withReadSnapshot(sql, read).pipe(Effect.forkChild);
+      // Unblocked, it would finish within these turns: it does no I/O.
+      for (let turn = 0; turn < 10; turn += 1) yield* Effect.yieldNow;
+      assert.isUndefined(third.pollUnsafe());
+      // ...while single reads keep going.
+      assert.deepEqual(yield* single, [[1]]);
+      assert.deepEqual(
+        yield* SqliteClient.withReadConnection(
+          sql<{ readonly cache_size: number }>`PRAGMA cache_size`.values,
+        ),
+        [[-Math.ceil(65536 / SqliteClient.READ_CONNECTION_POOL_SIZE)]],
+      );
+
+      yield* Deferred.succeed(release, undefined);
+      for (const scope of scopes) {
+        assert.deepEqual(yield* Fiber.join(scope), [[[0]], [[0]], [[0]], [[0]]]);
+      }
+      assert.deepEqual(yield* Fiber.join(third), [[1]]);
+    }).pipe(Effect.provide(SqliteClient.layer({ filename })));
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("reports the wait for a busy writer apart from the statement's own time", () =>
+  Effect.gen(function* () {
+    const warnings: Array<readonly [string, Record<string, unknown>]> = [];
+    const captureLogs = Logger.make(({ logLevel, message }) => {
+      if (logLevel === "Warn") warnings.push(message as readonly [string, Record<string, unknown>]);
+    });
+    yield* Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const entered = yield* Deferred.make<void>();
+      const go = yield* Deferred.make<void>();
+      // Only performance.now is faked, the clock the client times waits on.
+      yield* Effect.acquireRelease(
+        Effect.sync(() => vi.useFakeTimers({ toFake: ["performance"] })),
+        () => Effect.sync(() => vi.useRealTimers()),
+      );
+      // A write transaction holds the writer across a yield, then 60 ms pass
+      // while a single statement queues behind it.
+      const holder = yield* sql
+        .withTransaction(
+          Effect.gen(function* () {
+            yield* sql`SELECT 1`;
+            yield* Deferred.succeed(entered, undefined);
+            yield* Deferred.await(go);
+            yield* Effect.sync(() => vi.advanceTimersByTime(60));
+          }),
+        )
+        .pipe(Effect.forkChild);
+      yield* Deferred.await(entered);
+      const waiter = yield* sql`SELECT 2 AS two`.pipe(Effect.forkChild);
+      yield* Effect.yieldNow;
+      yield* Deferred.succeed(go, undefined);
+      yield* Fiber.join(holder);
+      assert.deepEqual(yield* Fiber.join(waiter), [{ two: 2 }]);
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          SqliteClient.layer({ filename: ":memory:", slowStatementThresholdMs: 40 }),
+          Logger.layer([captureLogs], { mergeWithExisting: false }),
+        ),
+      ),
+    );
+    // The wait is logged as a wait; the statement itself was fast and is not.
+    assert.deepEqual(
+      warnings.map(([text, fields]) => [text, fields.connection, fields.lease]),
+      [["slow SQLite permit wait", "writer", "statement"]],
+    );
+    assert.isAtLeast(warnings[0]![1].waitMs as number, 40);
+  }),
 );

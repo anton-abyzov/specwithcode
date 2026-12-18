@@ -47,10 +47,12 @@ const RETRY_MAX_DELAY_MS = 300_000;
 /**
  * Cap when the relay reports the machine itself unreachable: it is asleep or
  * off, so each retry only costs a relay request and a failed mint through its
- * tunnel. Returning to the app, the network coming back and an explicit retry
- * still reconnect at once.
+ * tunnel. Returning to the app does not cut this wait short (1902), so it is
+ * also the longest a machine that comes back waits to be found: five minutes.
+ * The network coming back, a wake from sleep and an explicit retry still
+ * reconnect at once.
  */
-export const OFFLINE_MACHINE_RETRY_MAX_DELAY_MS = 600_000;
+export const OFFLINE_MACHINE_RETRY_MAX_DELAY_MS = 300_000;
 /**
  * Cap for a machine this device had a session with in the last
  * {@link RECENT_CONNECTION_WINDOW_MS}: it was just here, so it is most likely
@@ -68,6 +70,18 @@ export const RECENT_CONNECTION_WINDOW_MS = 30 * 60_000;
  */
 export const KNOWN_MACHINE_RETRY_MAX_DELAY_MS = 120_000;
 export const KNOWN_CONNECTION_WINDOW_MS = 7 * 24 * 60 * 60_000;
+/**
+ * The soonest a window taking focus may bring forward the next attempt to a
+ * machine that was connected in the last {@link RECENT_CONNECTION_WINDOW_MS},
+ * counted from its latest failure. Focus never brings forward an attempt to
+ * any other failing machine, and never restarts the retry ladder (1902).
+ */
+export const FOCUS_RETRY_FLOOR_MS = 10_000;
+/**
+ * Spread of the attempts focus brings forward, so machines lost together do
+ * not all set up, fail and publish in the same moment the window comes back.
+ */
+export const FOCUS_RETRY_STAGGER_MS = 1_000;
 /** How often a live session refreshes the saved time of the last session (1517). */
 const LAST_CONNECTED_REFRESH = Duration.hours(1);
 const CONNECTION_ESTABLISHMENT_TIMEOUT = "15 seconds";
@@ -208,8 +222,10 @@ function backOffSilentRoute(previous: SilentRoute | undefined, now: bigint): Sil
  * lost the same server do not all reconnect in the same second. `random` is
  * in [0, 1).
  *
- * The long cap only applies to a connection that keeps failing. Returning to
- * the app, the network coming back, and an explicit retry all skip the wait.
+ * The long cap only applies to a connection that keeps failing. The network
+ * coming back, a wake from sleep and an explicit retry skip the wait. A
+ * window taking focus skips it only for this machine's own server and brings
+ * it forward for a machine connected recently (see `waitForRetrySignal`).
  */
 export function retryDelayMs(
   failureCount: number,
@@ -336,6 +352,31 @@ function nextReach(
         lossFailure: next.lastFailure ?? previous.lossFailure,
       };
   }
+}
+
+function sameOption<A>(left: Option.Option<A>, right: Option.Option<A>): boolean {
+  if (Option.isNone(left)) return Option.isNone(right);
+  return Option.isSome(right) && left.value === right.value;
+}
+
+/** Field by field; failures compare by identity, as each attempt makes a new one. */
+function sameConnectionState(
+  left: SupervisorConnectionState,
+  right: SupervisorConnectionState,
+): boolean {
+  return (
+    left.desired === right.desired &&
+    left.network === right.network &&
+    left.phase === right.phase &&
+    left.stage === right.stage &&
+    left.attempt === right.attempt &&
+    left.generation === right.generation &&
+    left.lastFailure === right.lastFailure &&
+    left.retryAt === right.retryAt &&
+    (left.lastConnectedAt ?? null) === (right.lastConnectedAt ?? null) &&
+    (left.lostAt ?? null) === (right.lostAt ?? null) &&
+    (left.lossFailure ?? null) === (right.lossFailure ?? null)
+  );
 }
 
 function failureFromExit<A>(
@@ -589,8 +630,22 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
       ),
     );
 
+  // Every publish on these refs reaches the shell, every open thread and the
+  // connection atoms, so a value that did not change is not published again
+  // (1902: a failed attempt published 5 times, 3 of them unchanged). Only the
+  // supervisor's own fiber writes them, so reading first cannot race.
+  const setOption = <A>(
+    ref: SubscriptionRef.SubscriptionRef<Option.Option<A>>,
+    next: Option.Option<A>,
+  ) =>
+    SubscriptionRef.get(ref).pipe(
+      Effect.flatMap((current) =>
+        sameOption(current, next) ? Effect.void : SubscriptionRef.set(ref, next),
+      ),
+    );
+
   const clearLease = Effect.all(
-    [SubscriptionRef.set(session, Option.none()), SubscriptionRef.set(prepared, Option.none())],
+    [setOption(session, Option.none()), setOption(prepared, Option.none())],
     { discard: true },
   );
 
@@ -600,7 +655,9 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
     const now = yield* Clock.currentTimeMillis;
     const current = yield* Ref.updateAndGet(reach, (previous) => nextReach(previous, next, now));
     if (next.phase === "connected") yield* rememberLastConnected(now);
-    yield* SubscriptionRef.set(state, { ...next, ...current });
+    const published = { ...next, ...current };
+    if (sameConnectionState(yield* SubscriptionRef.get(state), published)) return;
+    yield* SubscriptionRef.set(state, published);
   });
 
   const signal = Effect.fn("EnvironmentSupervisor.signal")(function* (next: SupervisorSignal) {
@@ -624,7 +681,7 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
   ) {
     if ("prepared" in progress) {
       preparedLabels.add(progress.prepared.label);
-      yield* SubscriptionRef.set(prepared, Option.some(progress.prepared));
+      yield* setOption(prepared, Option.some(progress.prepared));
     }
     yield* setState(
       connectingState(yield* Ref.get(intent), generation, attempt, lastFailure, progress.stage),
@@ -949,7 +1006,7 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
   ) {
     const switchingTo = yield* Ref.get(preferredRouteId);
     const attemptLoopback = yield* prefersLoopback;
-    yield* SubscriptionRef.set(prepared, Option.none());
+    yield* setOption(prepared, Option.none());
     const establishment = yield* Effect.raceAllFirst([
       exitUnlessInterrupted(
         establishTracedConnection(attempt, generation, lastFailure, pendingRetry),
@@ -1068,8 +1125,8 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
 
     const stableAfterMs = loopback ? LOOPBACK_BACKOFF_RESET_AFTER_MS : BACKOFF_RESET_AFTER_MS;
     const connectedAt = yield* Clock.currentTimeMillis;
-    yield* SubscriptionRef.set(prepared, Option.some(active.lease.prepared));
-    yield* SubscriptionRef.set(session, Option.some(active.lease.session));
+    yield* setOption(prepared, Option.some(active.lease.prepared));
+    yield* setOption(session, Option.some(active.lease.session));
     // Connected with a fresh credential: requests held back by an earlier refusal may try again.
     clearEnvironmentRequestCooldown(active.lease.prepared.environmentId);
     if (options?.learnRoutes !== undefined) {
@@ -1148,35 +1205,77 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
     return outcome;
   }, Effect.ensuring(clearLease));
 
-  // A machine that said how long to wait (`retryAfterMs`) is not asked again
-  // sooner because a window took focus.
+  // Waits out a retry delay and returns whether the ladder restarts. Any
+  // signal that ends the wait starts the next attempt at once.
+  //
+  // A window taking focus or coming back (`isFocusWakeup`) is not news about
+  // the machine: on its own it never ends the wait for a machine that keeps
+  // failing, and never restarts the ladder, or every focus would send one
+  // attempt to each unreachable machine and keep their waits at a few
+  // seconds (1902: 158 of 163 attempts failed in 36 minutes). Only this
+  // machine's own server is retried at once, as before. A machine connected
+  // in the last 30 minutes is most likely back soon, so focus brings its
+  // next attempt forward to {@link FOCUS_RETRY_FLOOR_MS} after its latest
+  // failure. A machine that said how long to wait (`retryAfterMs`) is not
+  // asked again sooner because a window took focus.
   const waitForRetrySignal = Effect.fnUntraced(function* (
     delayMs: number,
-    ignoreRetryHints: boolean,
+    options: {
+      readonly ignoreFocus: boolean;
+      readonly loopback: boolean;
+      readonly connectedRecently: boolean;
+      /** Publishes the wall-clock time of the next attempt when focus brings it forward. */
+      readonly retryAtChanged: (retryAt: number) => Effect.Effect<void>;
+    },
   ) {
-    // @effect-diagnostics-next-line raceFirstWithSleepToTimeout:off - the sleep is the retry delay (false), not a timeout around the signal loop
-    return yield* Effect.raceFirst(
-      Effect.sleep(delayMs).pipe(Effect.as(false)),
-      Effect.gen(function* () {
-        for (;;) {
-          const next = yield* Queue.take(signals);
-          switch (next._tag) {
-            case "Wakeup":
-              if (ignoreRetryHints && next.reason === "retry-hint") break;
-              if (ConnectionWakeups.isLocalBackendWakeup(next.reason) && !(yield* prefersLoopback))
-                break;
-              return ConnectionWakeups.resetsRetryBackoff(next.reason);
-            case "ConnectRequested":
-            case "DisconnectRequested":
-            case "RetryRequested":
-            case "NetworkChanged":
-              return false;
-            case "BetterRouteAvailable":
-              break;
-          }
-        }
-      }),
+    // Monotonic milliseconds, so a wall-clock correction during the wait
+    // cannot stretch or shorten it.
+    const monotonicMillis = Clock.monotonicTimeNanos.pipe(
+      Effect.map((nanos) => Number(nanos / 1_000_000n)),
     );
+    const failedAt = yield* monotonicMillis;
+    let deadline = failedAt + delayMs;
+    for (;;) {
+      const remaining = Math.max(0, deadline - (yield* monotonicMillis));
+      // @effect-diagnostics-next-line raceFirstWithSleepToTimeout:off - the sleep is the retry delay, not a timeout around the signal
+      const next = yield* Effect.raceFirst(
+        Effect.sleep(remaining).pipe(Effect.as(undefined)),
+        Queue.take(signals),
+      );
+      if (next === undefined) return false;
+      switch (next._tag) {
+        case "Wakeup": {
+          if (ConnectionWakeups.isLocalBackendWakeup(next.reason) && !options.loopback) break;
+          if (ConnectionWakeups.isFocusWakeup(next.reason)) {
+            if (options.ignoreFocus) break;
+            if (options.loopback) return true;
+            if (options.connectedRecently) {
+              const stagger = Math.round((yield* Random.next) * FOCUS_RETRY_STAGGER_MS);
+              const now = yield* monotonicMillis;
+              const earliest = Math.max(failedAt + FOCUS_RETRY_FLOOR_MS, now);
+              if (earliest + stagger < deadline) {
+                deadline = earliest + stagger;
+                yield* options.retryAtChanged((yield* Clock.currentTimeMillis) + deadline - now);
+              }
+            }
+            break;
+          }
+          // A page showing the machine offline asked: try now, on the same rung.
+          if (ConnectionWakeups.isRetryRequest(next.reason)) {
+            if (options.ignoreFocus) break;
+            return false;
+          }
+          return ConnectionWakeups.resetsRetryBackoff(next.reason);
+        }
+        case "ConnectRequested":
+        case "DisconnectRequested":
+        case "RetryRequested":
+        case "NetworkChanged":
+          return false;
+        case "BetterRouteAvailable":
+          break;
+      }
+    }
   });
 
   // A better route only matters to a live session, and a retry hint only cuts
@@ -1191,6 +1290,7 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
           next._tag === "BetterRouteAvailable" ||
           (next._tag === "Wakeup" &&
             (next.reason === "retry-hint" ||
+              ConnectionWakeups.isRetryRequest(next.reason) ||
               (ConnectionWakeups.isLocalBackendWakeup(next.reason) && !localBackendWakes))),
       }),
       Effect.map(
@@ -1326,7 +1426,8 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
         reason: error.reason,
       }));
       const failedIntent = yield* Ref.get(intent);
-      yield* setState({
+      const failedAt = yield* Clock.currentTimeMillis;
+      const backoffState = {
         desired: failedIntent.desired,
         network: failedIntent.network,
         phase: "backoff",
@@ -1334,9 +1435,16 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
         attempt,
         generation,
         lastFailure: error,
-        retryAt: (yield* Clock.currentTimeMillis) + delayMs,
+        retryAt: failedAt + delayMs,
+      } as const;
+      yield* setState(backoffState);
+      const applicationActivated = yield* waitForRetrySignal(delayMs, {
+        ignoreFocus: retryAfterFloorMs(error) > 0,
+        loopback: yield* prefersLoopback,
+        connectedRecently:
+          lastConnectedAt !== null && failedAt - lastConnectedAt < RECENT_CONNECTION_WINDOW_MS,
+        retryAtChanged: (retryAt) => setState({ ...backoffState, retryAt }),
       });
-      const applicationActivated = yield* waitForRetrySignal(delayMs, retryAfterFloorMs(error) > 0);
       if (applicationActivated) {
         resetRetryLadder();
       }

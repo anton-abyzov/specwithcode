@@ -3,10 +3,12 @@ name: Checks
 # Every pull request check in one run. The `changes` job reads the merge result's changed paths
 # and each gate runs only when its inputs changed:
 #   - No assistant attribution: every PR commit and every push to main.
-#   - PR Gate, PR Gate (packages), (server), (web) and (typecheck): scripts/studio-verify/pr-gate.sh,
-#     with the server suite, apps/web's suite and the typecheck gate in jobs of their own, the set
-#     release.sh's stage 1 runs, for anything but docs and Markdown. PR Gate itself only joins the
-#     results of every mandatory job, so its name stays the required check.
+#   - PR Gate, PR Gate (packages 1/3 to 3/3), (server), (web) and (typecheck):
+#     scripts/studio-verify/pr-gate.sh split into 3 fixed groups, with the server suite, apps/web's
+#     suite and the typecheck gate in jobs of their own, the set release.sh's stage 1 runs, for
+#     anything but docs and Markdown (and scripts/release/minor-request.json alone, which only
+#     gets its format checked). PR Gate itself only joins the results of every mandatory job,
+#     so its name stays the required check.
 #   - Native fingerprint diff: labels PRs that change the mobile native fingerprint (advisory).
 #   - Test growth: a job-summary note when a PR grows the test suite (advisory).
 #   - PR Gate (Google): the headless Google account check, for web, server and package changes.
@@ -55,6 +57,7 @@ jobs:
       fleet: ${{ steps.paths.outputs.fleet }}
       native: ${{ steps.paths.outputs.native }}
       release: ${{ steps.paths.outputs.release }}
+      release_request: ${{ steps.paths.outputs.release_request }}
       deps: ${{ steps.paths.outputs.deps }}
       workflows: ${{ steps.paths.outputs.workflows }}
     steps:
@@ -64,7 +67,10 @@ jobs:
         with:
           ref: ${{ github.sha }}
           fetch-depth: 2
-          sparse-checkout: .github
+          sparse-checkout: |
+            /.github/
+            /scripts/release/minor-request.json
+          sparse-checkout-cone-mode: false
       - id: paths
         name: Decide which checks run
         env:
@@ -85,10 +91,11 @@ jobs:
             out web_matrix "$full_web"
             out server_full true
             out server_matrix "$full_server"
+            out release_request false
             exit 0
           fi
           if [ "$EVENT" != pull_request ] || [ "$SKIP_PR" = true ]; then
-            for k in pr code web web_changed_only server first_run google slack fleet native release deps workflows; do out "$k" false; done
+            for k in pr code web web_changed_only server first_run google slack fleet native release release_request deps workflows; do out "$k" false; done
             out web_matrix '[]'
             out server_full false
             out server_matrix '[]'
@@ -97,9 +104,25 @@ jobs:
           files=$(git diff --no-renames --name-only HEAD^1 HEAD)
           wf=.github/workflows/checks.yml
           any() { grep -qE "$1" <<< "$files" && echo true || echo false; }
+          # scripts/release/minor-request.json is data that only release_plan.py reads (it
+          # refuses a malformed request), so it alone runs none of the code gates; the
+          # "Check the minor request" step below checks its format instead. Only an edit counts:
+          # a deletion keeps every gate.
+          request=scripts/release/minor-request.json
+          gate_files="$files"
+          release_request=false
+          if grep -qxF "$request" <<< "$files"; then
+            release_request=true
+            # Only a regular file: a symlink or another mode keeps every gate.
+            if git ls-tree HEAD -- "$request" | grep -q '^100644 blob '; then
+              gate_files=$(grep -vxF "$request" <<< "$files" || true)
+            fi
+          fi
+          out release_request "$release_request"
+          any_gate() { [ -n "$gate_files" ] && grep -qE "$1" <<< "$gate_files" && echo true || echo false; }
           shared_re="^(packages/|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|vite\.config\.ts$|patches/|scripts/studio-toolchain/|$wf$)"
           is_shared=$(any "$shared_re")
-          is_code=$(grep -qvE '(\.md$|^docs/|^\.github/ISSUE_TEMPLATE/)' <<< "$files" && echo true || echo false)
+          is_code=$([ -n "$gate_files" ] && grep -qvE '(\.md$|^docs/|^\.github/ISSUE_TEMPLATE/)' <<< "$gate_files" && echo true || echo false)
           is_web=$(any "^(apps/web/)|$shared_re")
           # Changes to the runner or shard assignment have no Vitest import edges.
           server_full=$(any '^(scripts/release/test-sharded\.mjs|apps/server/src/testUtils/(weightedShardSequencer\.ts|shardWeights\.json)|\.github/workflows/checks\.yml)$')
@@ -139,11 +162,43 @@ jobs:
           out first_run "$(any "^(apps/web/src/components/onboarding/|apps/web/src/onboarding/|apps/web/src/components/computerUse/|apps/web/src/components/settings/BrowserExtension|apps/web/src/components/chat/Access(Recommendation|Glyph)\.tsx$|apps/web/src/components/ui/|apps/web/src/i18n/|apps/web/src/index\.css$|apps/web/src/styles/|apps/web/index\.html$|apps/web/vite\.config\.|apps/web/tests/first-run-walk/|apps/web/tests/access-recommendation/|scripts/studio-verify/first-run-walk\.mjs$)|$shared_re")"
           out google "$(any "^(scripts/studio-google/|apps/server/src/integrations/google/|apps/server/src/mcp/toolkits/google/|apps/server/src/google/|apps/server/src/auth/|apps/server/src/scheduledTasks/|apps/server/src/ws/|apps/server/src/ws\.ts$|apps/server/src/server\.ts$|apps/server/src/http\.ts$|apps/server/src/rpc/|apps/server/src/mcp/|apps/server/src/bin\.ts$|apps/server/src/serverSettings\.ts$|apps/web/src/components/settings/|apps/web/src/components/google/|apps/web/src/components/studio/AssistantServices\.tsx$|apps/web/src/routes/settings|packages/contracts/|packages/shared/|package\.json$|pnpm-lock\.yaml$|$wf$)")"
           out slack "$(any "^(scripts/studio-slack/|scripts/studio-chaos/lib/|apps/server/src/integrations/|apps/server/src/mcp/|apps/server/src/personalData/|apps/server/src/auth/|apps/server/src/orchestration-v2/CardAnswer|apps/server/src/ws/|apps/server/src/ws\.ts$|apps/server/src/server\.ts$|apps/server/src/http\.ts$|apps/server/src/rpc/|apps/server/src/bin\.ts$|apps/server/src/serverSettings\.ts$|apps/web/src/components/settings/|apps/web/src/components/chat/ComposerPendingUserInputPanel\.tsx$|apps/web/src/routes/settings|packages/contracts/|packages/shared/|packages/client-runtime/|package\.json$|pnpm-lock\.yaml$|$wf$)")"
-          out fleet "$(any "^(scripts/studio-fleet/|apps/server/src/persistence/Migrations/|apps/server/src/project/|apps/server/src/serviceUpdate/|packages/contracts/src/settings\.ts$|apps/server/src/serverSettings\.ts$|packages/shared/src/serverSettings\.ts$|$wf$)")"
+          out fleet "$(any "^(scripts/studio-fleet/|native/resource-monitor/|apps/server/src/persistence/Migrations/|apps/server/src/project/|apps/server/src/serviceUpdate/|packages/contracts/src/settings\.ts$|apps/server/src/serverSettings\.ts$|packages/shared/src/serverSettings\.ts$|$wf$)")"
           out native "$(any "^(patches/|pnpm-workspace\.yaml$|pnpm-lock\.yaml$|apps/mobile/scripts/|$wf$)")"
           out deps "$(any '^pnpm-lock\.yaml$')"
           out workflows "$(any '^\.github/')"
-          out release "$(any "^(scripts/release/|scripts/install\.sh$|scripts/studio-fleet/make_(update_plan|helpers)\.py$|scripts/studio-projects/mac-(signature|upgrade-grant)(\.test)?\.mjs$|\.github/workflows/release-macos\.yml$|$wf$)")"
+          out release "$(any_gate "^(scripts/release/|scripts/install\.sh$|scripts/studio-fleet/make_(update_plan|helpers)\.py$|scripts/studio-projects/mac-(signature|upgrade-grant)(\.test)?\.mjs$|\.github/workflows/release-macos\.yml$|$wf$)")"
+
+      # The same rule release_plan.py applies: {} or exactly "from" (a 1.x.y version) and
+      # "board_sha" (40 lowercase hex). A failure here fails this job, so PR Gate fails.
+      - name: Check the minor request
+        if: steps.paths.outputs.release_request == 'true'
+        run: |
+          # Read from the commit, not the working tree, so a file the sparse checkout did not
+          # write is an error and never a skipped check. Only a deletion has nothing to check.
+          entry=$(git ls-tree HEAD -- scripts/release/minor-request.json)
+          if [ -z "$entry" ]; then
+            echo "scripts/release/minor-request.json was deleted: every code gate runs"
+            exit 0
+          fi
+          case "$entry" in
+            '100644 blob '*) ;;
+            *) echo "scripts/release/minor-request.json must be a regular file, got: $entry" >&2; exit 1 ;;
+          esac
+          git show HEAD:scripts/release/minor-request.json > "$RUNNER_TEMP/minor-request.json"
+          python3 -I - "$RUNNER_TEMP/minor-request.json" <<'PY'
+          import json, re, sys
+          path = "scripts/release/minor-request.json"
+          request = json.load(open(sys.argv[1], encoding="utf-8"))
+          version = re.compile(r"^1\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$")
+          ok = request == {} or (
+              isinstance(request, dict) and set(request) == {"from", "board_sha"}
+              and isinstance(request["from"], str) and version.fullmatch(request["from"])
+              and isinstance(request["board_sha"], str)
+              and re.fullmatch("[0-9a-f]{40}", request["board_sha"]))
+          if not ok:
+              sys.exit(f"{path}: want {{}} or {{\"from\": \"1.x.y\", \"board_sha\": \"<40 hex>\"}}, got {request!r}")
+          print(f"{path}: valid ({'empty' if request == {} else request['from']})")
+          PY
 
   attribution:
     name: No assistant attribution
@@ -211,12 +266,18 @@ jobs:
             fi
           fi
 
+  # pr-gate.sh's stage 1 as 3 fixed groups (--group), so a rerun repeats one group. Each group's
+  # coverage guard checks the full job list, and PR Gate checks the 3 lists add up to it.
   gate:
-    name: PR Gate (packages)
+    name: PR Gate (packages ${{ matrix.group }}/3)
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [1, 2, 3]
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -230,6 +291,11 @@ jobs:
 
       - name: Fetch main
         run: git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
+
+      - name: Runner size
+        run: |
+          echo "cpus $(nproc)"
+          free -h
 
       # ACP process-tree tests compile a pthread fixture with `cc`; the desktop
       # tests build the browser secret helper against libsecret.
@@ -254,8 +320,10 @@ jobs:
 
       # Full lint is not part of the gate, so the test-signal rules (docs/internals/testing.md)
       # run here on their own: changed test files on a pull request, every test file when the
-      # rules, their baseline or the lint config changed, or on a manual run.
+      # rules, their baseline or the lint config changed, or on a manual run. Group 1 runs it
+      # (and the first-run fixtures) once for the whole gate.
       - name: Test-signal lint
+        if: matrix.group == 1
         env:
           EVENT_NAME: ${{ github.event_name }}
         run: |
@@ -267,25 +335,21 @@ jobs:
             printf '%s\n' "$changed" | xargs -r node oxlint-plugin-studio/test-signal-baseline.mjs --check
           fi
 
-      - name: Cache Electron runtime
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/electron
-          key: electron-${{ runner.os }}-${{ hashFiles('apps/desktop/package.json') }}
-
       - name: Ensure Electron runtime is installed
         run: vp run --filter @specweave-studio/desktop ensure:electron
 
       - name: Cache Playwright Chromium headless shell
-        if: needs.changes.outputs.first_run == 'true'
+        if: needs.changes.outputs.first_run == 'true' && matrix.group == 1
         id: pw_cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ~/.cache/ms-playwright
-          key: playwright-chromium-shell-${{ runner.os }}-${{ hashFiles('apps/server/package.json') }}
+          path: |
+            ~/.cache/ms-playwright
+            ~/AppData/Local/ms-playwright
+          key: playwright-chromium-shell-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('apps/server/package.json') }}
 
       - name: Install Playwright Chromium headless shell
-        if: needs.changes.outputs.first_run == 'true'
+        if: needs.changes.outputs.first_run == 'true' && matrix.group == 1
         env:
           PW_CACHE_HIT: ${{ steps.pw_cache.outputs.cache-hit }}
         run: |
@@ -300,7 +364,7 @@ jobs:
       # Access step's own fixture. They catch step-contract and layout breaks; server and
       # desktop bridge breaks are the installed-app walk's (desktop-windows-linux.yml).
       - name: First-run fixtures
-        if: needs.changes.outputs.first_run == 'true'
+        if: needs.changes.outputs.first_run == 'true' && matrix.group == 1
         run: |
           node apps/web/tests/first-run-walk/verify.mjs "$RUNNER_TEMP/first-run-walk"
           node node_modules/vite-plus/bin/vp build --config apps/web/tests/access-recommendation/vite.config.ts
@@ -316,16 +380,30 @@ jobs:
           # apps/web alone took about 20 minutes at two workers (1184 s on #434) and now runs in
           # PR Gate (web); the 1800 s stage limit stays for a busy runner.
           PR_GATE_TIMEOUT: "1800"
+          GROUP: ${{ matrix.group }}
         # The server suite ran here after stage 1, 1924 s of this job's 2565 s on #1015; it now
         # runs beside it in PR Gate (server).
-        run: bash scripts/studio-verify/pr-gate.sh --base origin/main --out "$RUNNER_TEMP/pr-gate" --jobs 2 --no-server --skip typecheck --skip apps/web
+        run: bash scripts/studio-verify/pr-gate.sh --base origin/main --out "$RUNNER_TEMP/pr-gate" --jobs 2 --no-server --skip typecheck --skip apps/web --group "$GROUP/3"
 
       - name: Upload gate logs
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: pr-gate-logs
+          name: pr-gate-logs-${{ matrix.group }}
           path: ${{ runner.temp }}/pr-gate
+          if-no-files-found: ignore
+          retention-days: 7
+
+      # The group's job list and the full list it was cut from, for PR Gate's check that the
+      # 3 groups ran every job exactly once.
+      - name: Upload group job list
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pr-gate-packages-${{ matrix.group }}
+          path: |
+            ${{ runner.temp }}/pr-gate/jobs.txt
+            ${{ runner.temp }}/pr-gate/jobs-all.txt
           if-no-files-found: ignore
           retention-days: 7
 
@@ -378,8 +456,10 @@ jobs:
         id: pw_cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ~/.cache/ms-playwright
-          key: playwright-chromium-shell-${{ runner.os }}-${{ hashFiles('apps/server/package.json') }}
+          path: |
+            ~/.cache/ms-playwright
+            ~/AppData/Local/ms-playwright
+          key: playwright-chromium-shell-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('apps/server/package.json') }}
 
       - name: Install Playwright Chromium headless shell
         env:
@@ -505,6 +585,35 @@ jobs:
           process.exitCode = failed ? 1 : 0;
           NODE
 
+      - name: Download package group job lists
+        if: needs.changes.outputs.code == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: pr-gate-packages-*
+          path: ${{ runner.temp }}/packages
+
+      # gate's result only says no group failed; this proves all 3 groups ran, from the same
+      # full list, and between them ran every job exactly once.
+      - name: Check the package groups add up
+        if: needs.changes.outputs.code == 'true'
+        run: |
+          dir="$RUNNER_TEMP/packages"
+          for g in 1 2 3; do
+            for f in jobs.txt jobs-all.txt; do
+              [ -f "$dir/pr-gate-packages-$g/$f" ] || { echo "PR Gate (packages $g/3) left no $f"; exit 1; }
+            done
+            cmp -s "$dir/pr-gate-packages-1/jobs-all.txt" "$dir/pr-gate-packages-$g/jobs-all.txt" ||
+              { echo "PR Gate (packages $g/3) split a different full list than group 1"; exit 1; }
+          done
+          sort "$dir/pr-gate-packages-1/jobs-all.txt" > "$RUNNER_TEMP/all.txt"
+          cat "$dir"/pr-gate-packages-[123]/jobs.txt | sort > "$RUNNER_TEMP/ran.txt"
+          if ! [ -s "$RUNNER_TEMP/all.txt" ] || ! cmp -s "$RUNNER_TEMP/all.txt" "$RUNNER_TEMP/ran.txt"; then
+            echo "The package groups did not run every job exactly once:"
+            diff "$RUNNER_TEMP/all.txt" "$RUNNER_TEMP/ran.txt" || true
+            exit 1
+          fi
+          echo "PR Gate (packages 1/3 to 3/3): $(wc -l < "$RUNNER_TEMP/ran.txt") jobs, each once"
+
       - name: Checkout
         if: needs.changes.outputs.server == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -524,7 +633,7 @@ jobs:
           PACKAGES: ${{ needs.gate.result }}
           SERVER: ${{ needs.server.result }}
         run: |
-          echo "PR Gate (packages): $PACKAGES; PR Gate (server): $SERVER"
+          echo "PR Gate (packages 1/3 to 3/3): $PACKAGES; PR Gate (server): $SERVER"
           status=0
           mapfile -t shard_dirs < <(
             find "$RUNNER_TEMP/server" -type f -name shards.json -printf '%h\n' | sort -u
@@ -628,12 +737,22 @@ jobs:
           sparse-checkout-cone-mode: false
 
       # The runner was shut down mid-check and later ran out of disk during setup
-      # (2026-10-28): drop preinstalled SDKs this job never uses before installing.
+      # (2026-10-28): drop preinstalled SDKs this job never uses before installing, but only
+      # when / is short. The rm took 176 s with 85G free (December 17, 2026).
       - name: Free disk space
         run: |
+          echo "cpus $(nproc)"; free -h
           df -h / /mnt || true
-          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
-          df -h /
+          avail=$(df --output=avail -BG / | tail -n 1 | tr -dc 0-9)
+          # An unreadable figure counts as short, so the cleanup still runs.
+          case "$avail" in ''|*[!0-9]*) avail=0 ;; esac
+          if [ "$avail" -lt 40 ]; then
+            echo "${avail}G free on /, under 40G: removing unused SDKs"
+            sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+            df -h /
+          else
+            echo "${avail}G free on /: nothing removed"
+          fi
 
       - name: Setup Vite+
         env:
@@ -644,8 +763,9 @@ jobs:
           cache: true
           run-install: true
 
-      # apps/server's tsc with two checkers peaks near 9 GB, and this runner has
-      # under 8 GB of memory. Swap absorbs the peak.
+      # apps/server's tsc with two checkers peaks near 9 GB, and this runner has 15Gi of
+      # memory and 3Gi of swap of its own (December 17, 2026). The extra swap absorbs the
+      # peak beside everything else on the runner.
       # Keep two checkers: diagnostics depend on how files split between checkers, and
       # one checker reports TS2589 in ws.ts that the baseline (two checkers) does not.
       - name: Add swap for tsc
@@ -663,6 +783,11 @@ jobs:
           CI: "1"
           TYPECHECK_TSC_ARGS: --checkers 2
         run: bash scripts/studio-verify/typecheck-gate.sh --jobs 1 --out "$RUNNER_TEMP/typecheck"
+
+      # The disk left after the gate, so the 40G threshold above rests on a measured peak.
+      - name: Disk after the gate
+        if: always()
+        run: df -h /
 
       - name: Upload typecheck logs
         if: failure()
@@ -934,8 +1059,10 @@ jobs:
         id: pw_cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ~/.cache/ms-playwright
-          key: playwright-chromium-shell-${{ runner.os }}-${{ hashFiles('apps/server/package.json') }}
+          path: |
+            ~/.cache/ms-playwright
+            ~/AppData/Local/ms-playwright
+          key: playwright-chromium-shell-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('apps/server/package.json') }}
 
       - name: Install Playwright Chromium headless shell
         env:
@@ -997,8 +1124,10 @@ jobs:
         id: pw_cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ~/.cache/ms-playwright
-          key: playwright-chromium-shell-${{ runner.os }}-${{ hashFiles('apps/server/package.json') }}
+          path: |
+            ~/.cache/ms-playwright
+            ~/AppData/Local/ms-playwright
+          key: playwright-chromium-shell-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('apps/server/package.json') }}
 
       - name: Install Playwright Chromium headless shell
         env:
@@ -1048,6 +1177,10 @@ jobs:
         with:
           node-version: 22.20.0
 
+      - name: Runner size
+        run: |
+          echo "cpus $(sysctl -n hw.ncpu), memory bytes $(sysctl -n hw.memsize)"
+
       - name: Run the release self-test
         env:
           GIT_CONFIG_NOSYSTEM: "1"
@@ -1080,11 +1213,23 @@ jobs:
           # two servers from apps/server/src/bin.ts.
           pnpm install --frozen-lockfile --filter @specweave-studio/scripts --filter "specweave-studio..."
 
+      # The static Linux helpers, linked from macOS as the release Mac does for its Linux service
+      # archives, and a native one for the fleet tests to take a reading from.
+      - name: Build the resource monitor helpers
+        run: |
+          node scripts/studio-fleet/resource-monitor-helper.mjs build --platform darwin --arch arm64 \
+            --out "$RUNNER_TEMP/resource-monitor/darwin-arm64/studio-resource-monitor"
+          node scripts/studio-fleet/resource-monitor-helper.mjs build --platform linux --arch x64 \
+            --out "$RUNNER_TEMP/resource-monitor/linux-x64/studio-resource-monitor"
+          node scripts/studio-fleet/resource-monitor-helper.mjs build --platform linux --arch arm64 \
+            --out "$RUNNER_TEMP/resource-monitor/linux-arm64/studio-resource-monitor"
+
       - name: Run the fleet tests
         env:
           GIT_CONFIG_NOSYSTEM: "1"
           PWDEBUG: "0"
           PLAYWRIGHT_HTML_OPEN: never
+          STUDIO_RESOURCE_MONITOR_HELPER: ${{ runner.temp }}/resource-monitor/darwin-arm64/studio-resource-monitor
         run: bash scripts/studio-fleet/run-tests.sh --out "$RUNNER_TEMP/fleet" --jobs 3
 
       - name: Upload fleet logs
@@ -1103,15 +1248,33 @@ jobs:
     needs: changes
     if: needs.changes.outputs.fleet == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          sparse-checkout: scripts/studio-fleet
+          sparse-checkout: |
+            scripts/studio-fleet
+            scripts/release
+            native/resource-monitor
+            apps/server/src/resourceTelemetry
 
       - name: Run the Linux rollout tests
         run: python3 -B scripts/studio-fleet/test-linux-rollout.py
+
+      - name: Setup Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22.20.0
+
+      # The Linux service archives carry this static build. The release Mac can only check its
+      # file format, so the reading is taken here, on Linux.
+      - name: Build and probe the static resource monitor
+        run: |
+          node scripts/studio-fleet/resource-monitor-helper.mjs build --platform linux --arch x64 \
+            --out "$RUNNER_TEMP/resource-monitor/linux-x64/studio-resource-monitor"
+          STUDIO_RESOURCE_MONITOR_HELPER="$RUNNER_TEMP/resource-monitor/linux-x64/studio-resource-monitor" \
+            node --test scripts/studio-fleet/test-resource-monitor-helper.mjs
 
   native:
     name: PR Gate (mobile native)

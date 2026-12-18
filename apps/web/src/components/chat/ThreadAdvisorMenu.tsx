@@ -384,6 +384,11 @@ export function ThreadAdvisorMenu(props: {
                 sourceOrder: projectSettings.defaultModelProviders,
                 excludedModels: projectSettings.providerLimitExcludedModels,
                 thread: shell.modelSelection,
+                origin: {
+                  title: shell.title,
+                  routing: projection?.projection.thread.routing ?? shell.source.routing,
+                },
+                longWaitFallback: projectSettings.advisor.longWaitFallback,
                 claudeBuiltIn: projectSettings.advisor.claudeBuiltIn,
                 nowMs: Date.now(),
               })

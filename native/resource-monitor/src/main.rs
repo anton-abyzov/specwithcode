@@ -1,3 +1,5 @@
+mod machine;
+
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::io::{self, BufRead, BufWriter, Write};
@@ -8,7 +10,7 @@ use sysinfo::{
     MINIMUM_CPU_UPDATE_INTERVAL, Pid, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind,
 };
 
-const PROTOCOL_VERSION: u32 = 3;
+const PROTOCOL_VERSION: u32 = 4;
 const MIN_SAMPLE_INTERVAL_MS: u64 = 250;
 const MAX_SAMPLE_INTERVAL_MS: u64 = 60_000;
 const PROCESS_START_TIME_PRECISION_MS: u64 = 1_000;
@@ -75,6 +77,10 @@ enum Command {
         request_id: String,
         window_ms: u64,
     },
+    MachineSample {
+        version: u32,
+        request_id: String,
+    },
     Shutdown {
         version: u32,
     },
@@ -90,6 +96,7 @@ impl Command {
             | Self::SampleNow { version, .. }
             | Self::ProcessTable { version, .. }
             | Self::ReadHistory { version, .. }
+            | Self::MachineSample { version, .. }
             | Self::Shutdown { version } => *version,
         }
     }
@@ -814,6 +821,8 @@ fn main() -> io::Result<()> {
     let mut config: Option<CollectorConfig> = None;
     let mut next_sample_at: Option<Instant> = None;
     let mut streaming_enabled = false;
+    // Created on the first machineSample, so nothing runs until a client asks.
+    let mut machine_sampler: Option<machine::MachineSampler> = None;
 
     loop {
         if next_sample_at.is_some_and(|deadline| deadline <= Instant::now()) {
@@ -955,6 +964,12 @@ fn main() -> io::Result<()> {
                             )?;
                         }
                     }
+                    Command::MachineSample { request_id, .. } => {
+                        let event = machine_sampler
+                            .get_or_insert_with(machine::MachineSampler::new)
+                            .sample(&request_id);
+                        write_event(&mut writer, &event)?;
+                    }
                     Command::Shutdown { .. } => return Ok(()),
                 }
             }
@@ -1048,7 +1063,7 @@ mod tests {
     #[test]
     fn decodes_protocol_commands() {
         let configure = serde_json::from_str::<Command>(
-            r#"{"version":3,"type":"configure","rootPid":42,"sampleIntervalMs":1000,"externalProcesses":[{"pid":7}]}"#,
+            r#"{"version":4,"type":"configure","rootPid":42,"sampleIntervalMs":1000,"externalProcesses":[{"pid":7}]}"#,
         )
         .expect("configure command");
 
@@ -1068,7 +1083,7 @@ mod tests {
         }
 
         let read_history = serde_json::from_str::<Command>(
-            r#"{"version":3,"type":"readHistory","requestId":"history-1","windowMs":60000}"#,
+            r#"{"version":4,"type":"readHistory","requestId":"history-1","windowMs":60000}"#,
         )
         .expect("read history command");
         assert!(matches!(
@@ -1081,12 +1096,21 @@ mod tests {
         ));
 
         let process_table = serde_json::from_str::<Command>(
-            r#"{"version":3,"type":"processTable","requestId":"processes-1"}"#,
+            r#"{"version":4,"type":"processTable","requestId":"processes-1"}"#,
         )
         .expect("process table command");
         assert!(matches!(
             process_table,
             Command::ProcessTable { request_id, .. } if request_id == "processes-1"
+        ));
+
+        let machine_sample = serde_json::from_str::<Command>(
+            r#"{"version":4,"type":"machineSample","requestId":"machine-1"}"#,
+        )
+        .expect("machine sample command");
+        assert!(matches!(
+            machine_sample,
+            Command::MachineSample { version: PROTOCOL_VERSION, request_id } if request_id == "machine-1"
         ));
     }
 

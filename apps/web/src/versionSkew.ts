@@ -76,13 +76,17 @@ export function resolveVersionMismatch(
   serverVersion: string | null | undefined,
   serverSourceCommit?: string | null,
   newestRelease?: string | null,
+  offer?: ReleaseOfferRule,
 ): VersionMismatch | null {
   const normalizedClientVersion = normalizeVersion(APP_VERSION);
   const normalizedServerVersion = normalizeVersion(serverVersion);
   if (!normalizedClientVersion || !normalizedServerVersion) {
     return null;
   }
-  const newer = newerRelease(normalizedClientVersion, newestRelease);
+  const newer = newerRelease(
+    normalizedClientVersion,
+    offer ? offerableRelease(newestRelease, offer) : newestRelease,
+  );
   if (newer !== null) {
     // A machine behind the newest release is offered that release, not this
     // app's older one (an M4 on 1.0.279 offered the M5 1.0.279 while 1.0.284 was out).
@@ -92,6 +96,33 @@ export function resolveVersionMismatch(
       clientVersion: normalizedClientVersion,
       serverVersion: normalizedServerVersion,
       targetVersion: newer,
+      hint: "Version mismatch. Try syncing the client and server to the same Persi version.",
+    };
+  }
+  // This app runs a pre-release the target has not opted into: being below it
+  // is not being behind, and Update there must not install it. The target is
+  // still behind a promoted release the caller knows of, even one below this app:
+  // the newest one passed in, or the newest the feed lists as promoted.
+  if (offer && offerableRelease(normalizedClientVersion, offer) === null) {
+    const promoted = newestPlainRelease([
+      offerableRelease(newestRelease, offer),
+      offer.latestPromotedVersion,
+    ]);
+    const parsedPromoted = promoted ? parseSemver(promoted) : null;
+    const serverCore = versionCore(normalizedServerVersion);
+    if (
+      !promoted ||
+      !parsedPromoted ||
+      parsedPromoted.prerelease.length > 0 ||
+      !parseSemver(serverCore) ||
+      compareSemverVersions(serverCore, promoted) >= 0
+    ) {
+      return null;
+    }
+    return {
+      clientVersion: normalizedClientVersion,
+      serverVersion: normalizedServerVersion,
+      targetVersion: promoted,
       hint: "Version mismatch. Try syncing the client and server to the same Persi version.",
     };
   }
@@ -125,15 +156,83 @@ export function resolveVersionMismatch(
   };
 }
 
+/**
+ * Resolves the mismatch for a machine from its config. With
+ * `prereleaseVersions` (this app's update state), a version GitHub lists as a
+ * pre-release counts only for a machine whose "Include pre-releases" is on.
+ * `latestPromotedVersion` (also from the update state) is what such a machine
+ * is offered while this app runs a pre-release.
+ */
 export function resolveServerConfigVersionMismatch(
-  serverConfig: Pick<ServerConfig, "environment"> | null | undefined,
+  serverConfig:
+    | (Pick<ServerConfig, "environment"> & {
+        readonly settings?: { readonly includePrereleases?: boolean };
+      })
+    | null
+    | undefined,
   newestRelease?: string | null,
+  prereleaseVersions?: ReadonlyArray<string> | null,
+  latestPromotedVersion?: string | null,
 ): VersionMismatch | null {
   return resolveVersionMismatch(
     serverConfig?.environment.serverVersion,
     serverConfig?.environment.serverSourceCommit,
     newestRelease,
+    prereleaseVersions
+      ? {
+          prereleaseVersions,
+          targetIncludesPrereleases: serverConfig?.settings?.includePrereleases === true,
+          latestPromotedVersion: latestPromotedVersion ?? null,
+        }
+      : undefined,
   );
+}
+
+export interface ReleaseOfferRule {
+  /** Versions this app's release feed lists as published but not promoted to Latest. */
+  readonly prereleaseVersions: ReadonlyArray<string>;
+  /** The target machine's own "Include pre-releases" setting. */
+  readonly targetIncludesPrereleases: boolean;
+  /**
+   * The newest release the feed lists as promoted (DesktopUpdateState). While
+   * this app runs a pre-release, a target that has not opted in is offered it.
+   */
+  readonly latestPromotedVersion?: string | null | undefined;
+}
+
+/**
+ * `version` when it may be offered to the target machine, else null. A plain
+ * `1.2.6` looks released by its string alone; only the feed knows it is still a
+ * pre-release, and a machine that has not opted in is never handed one.
+ */
+export function offerableRelease(
+  version: string | null | undefined,
+  rule: ReleaseOfferRule,
+): string | null {
+  const release = normalizeVersion(version);
+  if (!release) return null;
+  if (rule.targetIncludesPrereleases) return release;
+  return rule.prereleaseVersions.includes(release) ? null : release;
+}
+
+/**
+ * The release a machine too old to connect is asked to install: this app's own
+ * version, unless the feed lists it as a pre-release the target has not opted
+ * into. Then the newest promoted release, when one is known and above the
+ * target's version; else null, and no version is offered.
+ */
+export function outdatedServerTargetVersion(
+  appVersion: string,
+  targetVersion: string | null | undefined,
+  rule: ReleaseOfferRule,
+): string | null {
+  const own = offerableRelease(appVersion, rule);
+  if (own !== null) return own;
+  const promoted = normalizeVersion(rule.latestPromotedVersion);
+  const target = normalizeVersion(targetVersion);
+  if (promoted === null || target === null) return null;
+  if (!parseSemver(promoted) || !parseSemver(target)) return null;
+  return compareSemverVersions(promoted, target) > 0 ? promoted : null;
 }
 
 /**

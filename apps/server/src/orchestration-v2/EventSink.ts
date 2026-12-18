@@ -303,6 +303,9 @@ const layerBase: Layer.Layer<
             Effect.tap(transaction, (written) => Effect.andThen(takeLane, lastCheck(written))),
           )
           .pipe(
+            // After the commit: a shell sweep read that started before it is
+            // no longer taken for the current database.
+            Effect.ensuring(projectionStore.shellWritesCommitted ?? Effect.void),
             Effect.tap(publish),
             Effect.ensuring(
               Effect.suspend(() => (holdsLane ? publishLane.release(1) : Effect.void)),

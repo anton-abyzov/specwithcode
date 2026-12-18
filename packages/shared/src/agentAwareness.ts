@@ -1,4 +1,5 @@
 import {
+  isPersonOnlyPendingUserInput,
   isProviderNativeSubagentThread,
   type EnvironmentId,
   type OrchestrationV2ThreadShell,
@@ -38,9 +39,17 @@ function buildAgentAwarenessDeepLink(input: {
   return `/threads/${encodeURIComponent(input.environmentId)}/${encodeURIComponent(input.threadId)}`;
 }
 
+const COORDINATOR_THREAD_PREFIX = "project-coordinator:";
+
 export interface ProjectThreadAwarenessV2Input {
   readonly environmentId: EnvironmentId;
-  readonly project: Pick<Project, "title">;
+  readonly project: Pick<Project, "title"> & {
+    readonly workspaceSettings?:
+      | { readonly coordinatorThreadId?: string | null | undefined }
+      | null
+      | undefined;
+  };
+  readonly coordinatorThreadId?: string | null | undefined;
   readonly thread: Pick<
     OrchestrationV2ThreadShell,
     | "activityRunStatus"
@@ -53,7 +62,8 @@ export interface ProjectThreadAwarenessV2Input {
     | "status"
     | "title"
     | "updatedAt"
-  >;
+  > &
+    Partial<Pick<OrchestrationV2ThreadShell, "purpose">>;
 }
 
 /**
@@ -70,17 +80,30 @@ const PERSON_ANSWERED_REQUEST_KINDS: ReadonlySet<
  * approval, a question, a secret or an access card. Only the person can
  * answer those, so the worker's own row reaches the owner like a top-level
  * thread's. A provider's own subagents ask through their parent thread.
+ * An advisor thread suppresses ordinary questions and run lifecycle noise,
+ * while genuine person-only approvals still reach the owner.
  */
 export function delegatedThreadAwaitsPerson(
-  thread: Pick<OrchestrationV2ThreadShell, "creationSource" | "lineage" | "pendingRuntimeRequest">,
+  thread: Pick<OrchestrationV2ThreadShell, "creationSource" | "lineage" | "pendingRuntimeRequest"> &
+    Partial<Pick<OrchestrationV2ThreadShell, "purpose">>,
+  coordinatorThreadId: string | null = null,
 ): boolean {
-  const kind = thread.pendingRuntimeRequest?.kind;
-  return (
-    thread.lineage.relationshipToParent === "subagent" &&
-    !isProviderNativeSubagentThread(thread) &&
-    kind !== undefined &&
-    PERSON_ANSWERED_REQUEST_KINDS.has(kind)
-  );
+  const isAdvisor = thread.purpose === "advisor";
+  if (!isAdvisor && thread.lineage.relationshipToParent !== "subagent") return false;
+  if (isProviderNativeSubagentThread(thread)) return false;
+  const pending = thread.pendingRuntimeRequest;
+  if (!pending || !PERSON_ANSWERED_REQUEST_KINDS.has(pending.kind)) return false;
+  if (pending.kind === "user_input") {
+    if (pending.unreadablePage === true) return false;
+    if (isAdvisor) return isPersonOnlyPendingUserInput(pending);
+    const parent = thread.lineage.parentThreadId;
+    const isDirectCoordinatorWorker =
+      typeof parent === "string" &&
+      (parent.startsWith(COORDINATOR_THREAD_PREFIX) ||
+        (coordinatorThreadId !== null && parent === coordinatorThreadId));
+    return isDirectCoordinatorWorker || isPersonOnlyPendingUserInput(pending);
+  }
+  return true;
 }
 
 /** Build relay activity directly from the V2 shell projection. */
@@ -88,8 +111,14 @@ export function projectThreadAwarenessV2(
   input: ProjectThreadAwarenessV2Input,
 ): AgentAwarenessState | null {
   const { environmentId, project, thread } = input;
-  // A delegated worker that is merely working or done stays off the phone.
-  if (thread.lineage.relationshipToParent === "subagent" && !delegatedThreadAwaitsPerson(thread))
+  const coordinatorThreadId =
+    input.coordinatorThreadId ?? project.workspaceSettings?.coordinatorThreadId ?? null;
+  // A delegated worker or advisor that is merely working, asking an ordinary
+  // question, or done stays off the phone; genuine person-only approvals still reach it.
+  if (
+    (thread.lineage.relationshipToParent === "subagent" || thread.purpose === "advisor") &&
+    !delegatedThreadAwaitsPerson(thread, coordinatorThreadId)
+  )
     return null;
   const phase = resolveThreadAwarenessPhaseV2(thread);
   if (phase === null) {

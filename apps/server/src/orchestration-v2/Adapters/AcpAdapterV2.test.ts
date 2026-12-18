@@ -36,6 +36,10 @@ import type * as Duration from "effect/Duration";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
+import {
+  ProviderProcessSupervisor,
+  type SuperviseProviderProcess,
+} from "../../process/ProviderProcessSupervisor.ts";
 import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import * as Fiber from "effect/Fiber";
@@ -911,12 +915,26 @@ describe("AcpAdapterV2", () => {
         cwd: process.cwd(),
       });
       const modelSelection = { instanceId, model: "default" } as const;
-      yield* adapter.openSession({
-        threadId,
-        providerSessionId: ProviderSessionId.make("provider-session-acp-self-contained-mcp-bridge"),
-        modelSelection,
-        runtimePolicy,
-      });
+      const roots: Array<string | undefined> = [];
+      yield* adapter
+        .openSession({
+          threadId,
+          providerSessionId: ProviderSessionId.make(
+            "provider-session-acp-self-contained-mcp-bridge",
+          ),
+          modelSelection,
+          runtimePolicy,
+        })
+        .pipe(
+          Effect.provideService(ProviderProcessSupervisor, {
+            reserve: Effect.succeed<SuperviseProviderProcess>((_pid, owner) =>
+              Effect.sync(() => {
+                roots.push(owner?.threadId);
+              }),
+            ),
+          }),
+        );
+      assert.deepEqual(roots, [threadId]);
 
       const mcpServer = runtimeInput?.mcpServers[0];
       if (mcpServer === undefined || !("command" in mcpServer)) {

@@ -14,6 +14,7 @@ import {
   relaunchIntoReplacedInstall,
 } from "../updates/replacedInstall.ts";
 import { startUpdateRelaunchGuard } from "../updates/macUpdateRelaunchGuard.ts";
+import { downloadVersion } from "../updates/pendingAppUpdate.ts";
 import {
   type DebUpdaterInstall,
   isDebInstall,
@@ -82,6 +83,25 @@ export class ElectronUpdater extends Context.Service<
     readonly setAllowDowngrade: (value: boolean) => Effect.Effect<void>;
     readonly setFullChangelog: (value: boolean) => Effect.Effect<void>;
     readonly setDisableDifferentialDownload: (value: boolean) => Effect.Effect<void>;
+    /**
+     * This machine's "Include pre-releases" setting. The unsigned-Mac swap updater picks releases
+     * itself and needs it; electron-updater is pointed at a pre-release through its feed
+     * (platformFeed.ts) and ignores it.
+     */
+    readonly setIncludePrereleases: (value: boolean) => Effect.Effect<void>;
+    /**
+     * Forgets a download of `version` that has not started installing, so neither a quit nor a
+     * restart installs it: a pre-release dropped after "Include pre-releases" was turned off.
+     * Anything else downloaded stays.
+     */
+    readonly discardDownload: (version: string) => Effect.Effect<void>;
+    /**
+     * True on a signed Mac when `version` went to Squirrel.Mac with install-on-quit set: Squirrel
+     * staged it, or is staging it, and installs it on any quit. Turning install-on-quit off and
+     * discardDownload do not undo that, so such a download cannot be dropped. Always false
+     * elsewhere, where the install reads the download and the flag at quit.
+     */
+    readonly installsOnAnyQuit: (version: string) => Effect.Effect<boolean>;
     readonly checkForUpdates: Effect.Effect<void, ElectronUpdaterCheckForUpdatesError>;
     readonly downloadUpdate: Effect.Effect<void, ElectronUpdaterDownloadUpdateError>;
     /**
@@ -131,6 +151,29 @@ export function forgetDownloadRecord(updater: unknown): void {
   }
 }
 
+/**
+ * Clears electron-updater's record of its download when that download is `version`, which also
+ * empties its pending/ folder: its install (on quit or quitAndInstall) then finds no file. True
+ * when it cleared one.
+ */
+export async function discardDownloadedFile(updater: unknown, version: string): Promise<boolean> {
+  const helper = (updater as { downloadedUpdateHelper?: unknown }).downloadedUpdateHelper;
+  if (typeof helper !== "object" || helper === null) return false;
+  const { downloadedFileInfo, file, clear } = helper as {
+    readonly downloadedFileInfo?: { readonly fileName?: unknown } | null;
+    readonly file?: unknown;
+    readonly clear?: unknown;
+  };
+  const names = [downloadedFileInfo?.fileName, typeof file === "string" ? file : undefined];
+  const downloaded = names.some(
+    (name) =>
+      typeof name === "string" && downloadVersion(name.split(/[\\/]/).at(-1) ?? "") === version,
+  );
+  if (!downloaded || typeof clear !== "function") return false;
+  await (clear as () => Promise<void>).call(helper);
+  return true;
+}
+
 /** @public Service construction is part of the canonical Effect module API. */
 export const make = Effect.gen(function* () {
   const platform = yield* HostProcessPlatform;
@@ -143,12 +186,17 @@ export const make = Effect.gen(function* () {
   // staged what it was handed. Other platforms install from the download.
   let downloadedVersion: string | null = null;
   let stagedVersion: string | null = null;
+  // The version MacUpdater hands Squirrel: it does so right after this event, in the same tick,
+  // when install-on-quit is set (MacUpdater.updateDownloaded), so the flag read here is the one
+  // it acts on.
+  let handedVersion: string | null = null;
   let tracking = false;
   const trackStaging = () => {
     if (tracking || platform !== "darwin") return;
     tracking = true;
     autoUpdater.on("update-downloaded", (info: DownloadedUpdateInfo) => {
       downloadedVersion = typeof info?.version === "string" ? info.version : null;
+      if (autoUpdater.autoInstallOnAppQuit) handedVersion = downloadedVersion;
     });
     nativeUpdater.on("update-downloaded", () => {
       stagedVersion = downloadedVersion;
@@ -159,6 +207,7 @@ export const make = Effect.gen(function* () {
     () =>
       platform !== "darwin" || (downloadedVersion !== null && stagedVersion === downloadedVersion),
     () => debInstall && silentDebInstallReady(autoUpdater),
+    (version) => platform === "darwin" && (stagedVersion === version || handedVersion === version),
   );
 });
 
@@ -193,6 +242,7 @@ const makeService = (
   trackStaging: () => void,
   installReady: () => boolean,
   silentInstallReady: () => boolean,
+  installsOnAnyQuit: (version: string) => boolean,
 ) =>
   ElectronUpdater.of({
     setFeedURL: (options) =>
@@ -236,6 +286,14 @@ const makeService = (
         autoUpdater.disableDifferentialDownload = value;
         return Effect.void;
       }),
+    // Selection lives in platformFeed.ts, which pins the feed to a pre-release; with a fixed
+    // `latest` channel electron-updater's own allowPrerelease would find no release at all.
+    setIncludePrereleases: () => Effect.void,
+    discardDownload: (version) =>
+      Effect.promise(() => discardDownloadedFile(autoUpdater, version).catch(() => false)).pipe(
+        Effect.asVoid,
+      ),
+    installsOnAnyQuit: (version) => Effect.sync(() => installsOnAnyQuit(version)),
     checkForUpdates: Effect.suspend(() => {
       const channel = autoUpdater.channel;
       return Effect.tryPromise({

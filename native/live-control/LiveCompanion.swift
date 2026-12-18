@@ -322,6 +322,7 @@ struct CompanionLine: Equatable {
     var notice: String?
     var override: String?
     var voiceNotice: String?
+    var mic: MicStatus?
     /// Fix 11: no microphone buffer for 2 s while listening.
     var micSilent = false
     var muted = false
@@ -336,11 +337,77 @@ struct CompanionLine: Equatable {
 
   static let micSilent = "The microphone stopped sending sound."
 
+  /// What may end a mic notice before its few seconds are up.
+  enum NoticeChange: Equatable {
+    /// The desktop set the state and its label. A state it re-sends is not news.
+    case state(CompanionState, label: String?, was: CompanionState, wasLabel: String?)
+    /// The person's dictated words arrived.
+    case words
+    /// The mic was asked to listen.
+    case micOn
+    /// The typed words in the bar were cleared or sent.
+    case draftGone
+    /// A mic warning arrived: no audio, or a mic that could not start.
+    case warning
+  }
+
+  /// A mic notice gives way to anything newer the line must show: words, a new reply or
+  /// question, a click Persi needs, an error, a mic warning, or the mic it asked for. Other flashes
+  /// keep their time.
+  static func ends(_ notice: String, on change: NoticeChange) -> Bool {
+    guard notice == ListenTurn.keepOnNotice || notice == ListenTurn.draftNotice else { return false }
+    switch change {
+    case let .state(state, label, was, wasLabel):
+      return (label != nil && label != wasLabel) || (state != was && (state == .waiting || state == .error))
+    case .words, .micOn, .warning: return true
+    case .draftGone: return notice == ListenTurn.draftNotice
+    }
+  }
+
+  /// The mic control's short name, also its menu item, and its longer help.
+  static func micControl(practicing: Bool, on: Bool, retry: Bool) -> (label: String, help: String) {
+    if practicing { return on ? ("Turn microphone off", "Turn microphone off") : ("Start microphone", "Start microphone") }
+    if on { return ("Turn microphone off", "Turn the microphone off. Persi Jarvis stays open and you can type.") }
+    if retry { return ("Try listening again", "Try listening again or type your request.") }
+    return ("Keep microphone on", "Keep the microphone on between requests, until you turn it off or the session ends.")
+  }
+
   static func make(_ input: Inputs) -> CompanionLine {
+    var line = content(input)
+    guard let mic = input.mic, !input.stopped, !input.practicing else { return line }
+    // Keep questions, approvals and the first Esc hint readable alongside the real input state.
+    if input.escapeHint || input.paused || input.notice != nil || input.override != nil ||
+        [.thinking, .working, .waiting, .paused].contains(input.state) ||
+        ([.done, .error].contains(input.state) && mic == .off) {
+      line.title += " · " + mic.title
+      if mic == .off && input.override == nil && input.notice == nil && !input.escapeHint && !input.paused
+          && [.done, .error].contains(input.state) {
+        // After a request the mic is off: say how to speak again, never "Talk".
+        line.detail = mic.detail
+      }
+      if mic.warning && !input.escapeHint && input.notice == nil && input.state != .waiting {
+        // Keep a question or action label above recovery instructions, even while paused.
+        line.detail = input.override.map { $0 + "\n" + mic.detail } ?? mic.detail
+        line.tone = .warn
+      }
+      return line
+    }
+    if input.micSilent && mic.live { return CompanionLine(title: "No audio", detail: micSilent, tone: .warn) }
+    if let notice = input.voiceNotice, [.listening, .continuous, .paused].contains(mic) {
+      return CompanionLine(title: mic.title, detail: notice)
+    }
+    return CompanionLine(title: mic.title, detail: mic == .words && !input.transcript.isEmpty
+      ? input.transcript : mic.detail, tone: mic.warning ? .warn : .calm)
+  }
+
+  private static func content(_ input: Inputs) -> CompanionLine {
     if input.stopped { return CompanionLine(title: "Stopped", detail: "Nothing else will happen", tone: .stopped, keys: 0) }
     if input.escapeHint { return CompanionLine(title: "Press Esc again to stop", detail: "once more", tone: .calm, keys: 2) }
     if input.paused { return CompanionLine(title: "Paused", detail: "Paused while you work") }
     if let notice = input.notice { return CompanionLine(title: input.state.title, detail: notice) }
+    if let notice = input.voiceNotice, input.state == .idle || input.state == .listening || input.state == .done {
+      return CompanionLine(title: "Ready", detail: notice)
+    }
     let heard = input.transcript.isEmpty ? nil : "\u{201c}" + input.transcript + "\u{201d}"
     switch input.state {
     case .idle, .listening:
@@ -351,10 +418,9 @@ struct CompanionLine: Equatable {
       if input.state == .listening || (input.listening && heard != nil) {
         return CompanionLine(title: "Listening", detail: heard ?? "Go ahead")
       }
-      let detail = input.voiceNotice
-        ?? (input.muted ? "Mic muted. Type a request"
+      let detail = input.muted ? "Mic muted. Type a request"
           : input.listening ? (input.practicing ? "Say \u{201c}Can you hear me?\u{201d}" : "Talk or type a request")
-          : "Mic off. Type a request")
+          : "Mic off. Type a request"
       return CompanionLine(title: "Ready", detail: detail)
     case .thinking:
       return CompanionLine(title: "Thinking", detail: input.override ?? heard ?? "Looking at your screen")
@@ -1134,7 +1200,7 @@ private final class CompanionSurface: NSPanel {
     isOpaque = false
     backgroundColor = .clear
     hasShadow = !clickThrough
-    sharingType = .none
+    OverlaySharing.register(self)
     animationBehavior = .none
     collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle, .transient]
     title = AgentNames.name
@@ -1251,9 +1317,24 @@ private final class CompanionKeys: NSView {
 /// The round or capsule backing of a pill control, with the microphone's level bar.
 private final class CompanionDisc: NSView {
   var fill = NSColor.clear { didSet { needsDisplay = true } }
-  var bar = NSColor.clear
-  /// 0 hides the bar; otherwise its share of the width.
-  var level: CGFloat = 0 { didSet { if abs(level - oldValue) > 0.01 { needsDisplay = true } } }
+  var microphone = false
+  var live = false
+  var hearing = false
+  var pinned = false
+  /// The mic is off after a turn or a warning: the control that speaks again stands out.
+  var inviting = false { didSet { if inviting != oldValue { needsDisplay = true } } }
+  var reduced = false
+  var level: CGFloat = 0
+  private var energy: CGFloat = 0
+  private var elapsed = 0.0
+
+  func advance(_ dt: Double) {
+    guard live && !reduced else { return }
+    elapsed += dt
+    energy += (level - energy) * CGFloat(1 - exp(-dt / (level > energy ? 0.055 : 0.11)))
+    needsDisplay = true
+  }
+
   override var isFlipped: Bool { true }
   override func hitTest(_ point: NSPoint) -> NSView? { nil }
   override func viewDidChangeEffectiveAppearance() {
@@ -1263,13 +1344,54 @@ private final class CompanionDisc: NSView {
 
   override func draw(_ dirtyRect: NSRect) {
     effectiveAppearance.performAsCurrentDrawingAppearance {
+      guard microphone else {
+        fill.setFill()
+        NSBezierPath(roundedRect: bounds, xRadius: bounds.height / 2, yRadius: bounds.height / 2).fill()
+        return
+      }
+      let disc = bounds.insetBy(dx: 5, dy: 5)
+      guard live else {
+        if inviting {
+          // A still ring, so Reduce Motion sees the same: a tint and a full iris edge.
+          fill.withAlphaComponent(0.14).setFill()
+          NSBezierPath(ovalIn: disc).fill()
+          let ring = NSBezierPath(ovalIn: disc.insetBy(dx: -2, dy: -2))
+          ring.lineWidth = 2
+          fill.withAlphaComponent(0.9).setStroke()
+          ring.stroke()
+          return
+        }
+        let outline = NSBezierPath(ovalIn: disc.insetBy(dx: 0.75, dy: 0.75))
+        outline.lineWidth = 1.5
+        fill.withAlphaComponent(0.48).setStroke()
+        outline.stroke()
+        return
+      }
+      let breath = CGFloat((1 - cos(elapsed * .pi * 2 / 1.6)) / 2)
+      let amount = reduced ? 0.75 : hearing ? energy : breath
+      let radius = 1 + (hearing ? 3 : 2.5) * amount
+      let ring = NSBezierPath(ovalIn: disc.insetBy(dx: -radius, dy: -radius))
+      ring.lineWidth = hearing ? 2 : 1.5
+      fill.withAlphaComponent(reduced ? 0.75 : hearing ? 0.4 + 0.4 * amount : 0.6 - 0.35 * amount).setStroke()
+      ring.stroke()
       fill.setFill()
-      NSBezierPath(roundedRect: bounds, xRadius: bounds.height / 2, yRadius: bounds.height / 2).fill()
-      guard level > 0 else { return }
-      bar.setFill()
-      let width = max(2, min(1, level) * bounds.width * 0.62)
-      NSBezierPath(roundedRect: CGRect(x: (bounds.width - width) / 2, y: bounds.height * 0.86, width: width, height: 2),
-                   xRadius: 1, yRadius: 1).fill()
+      NSBezierPath(ovalIn: disc).fill()
+      let scale = disc.width / 34
+      PersiPalette.onIris.setFill()
+      for index in -1...1 {
+        let center = index == 0
+        let height = (hearing ? (center ? 10 + 10 * amount : 7 + 8 * amount)
+                              : (center ? 9 + 2 * amount : 6 + 1.5 * amount)) * scale
+        let bar = CGRect(x: bounds.midX + CGFloat(index) * 6 * scale - 1.5 * scale,
+                         y: bounds.midY - height / 2, width: 3 * scale, height: height)
+        NSBezierPath(roundedRect: bar, xRadius: bar.width / 2, yRadius: bar.width / 2).fill()
+      }
+      if pinned {
+        let dot = CGRect(x: disc.maxX - 9, y: disc.minY + 1, width: 6, height: 6)
+        NSBezierPath(ovalIn: dot.insetBy(dx: -1.5, dy: -1.5)).fill()
+        fill.setFill()
+        NSBezierPath(ovalIn: dot).fill()
+      }
     }
   }
 }
@@ -1394,8 +1516,12 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
   var onFinishDictation: ((Int) -> Void)?
   var onEnableVoice: (() -> Void)?
   var onTyped: ((String, Bool) -> Void)?
+  var onTyping: (() -> Void)?
   var onMode: ((AgentMode) -> Void)?
   var onSpeaking: ((Bool) -> Void)?
+  /// The separate text window, owned by the agent controller: its state and its menu toggle.
+  var textWindowShown: (() -> Bool)?
+  var onTextWindow: ((Bool) -> Void)?
 
   private static let width: CGFloat = 532
   private static let height: CGFloat = 64
@@ -1437,7 +1563,7 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
   private let field = NSTextField()
   private let recipient = NSTextField(labelWithString: "")
   private var actions: [AgentClosure] = []
-  private var line = CompanionLine(title: "Ready", detail: "")
+  private(set) var line = CompanionLine(title: "Ready", detail: "")
 
   // The pointer: the chevron out of the mark. Click-through, never captured.
   private let character = CharacterView(frame: CGRect(x: 0, y: 0, width: 160, height: 140))
@@ -1493,6 +1619,8 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
   private var handoffDone: ((String, String) -> Void)?
 
   private var state = CompanionState.idle
+  private var micStatus = MicStatus.off
+  private var continuous = false
   private var listening = false
   private var muted = false
   private var paused = false
@@ -1557,8 +1685,9 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     glass.addSubview(finish)
     stop.isBordered = false
     stop.title = ""
-    stop.toolTip = AgentNames.stop + " (Esc twice)"
+    stop.toolTip = "Stop Persi Jarvis. End the current action and session, or press Esc twice."
     stop.setAccessibilityLabel(AgentNames.stop)
+    stop.setAccessibilityHelp(stop.toolTip)
     stop.stop = { [weak self] in self?.onStop?() }
     place(stop, in: glass, Self.width - 48, 14, 80, 34)
     field.setAccessibilityLabel("Ask \(AgentNames.name)")
@@ -1730,6 +1859,31 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     DispatchQueue.main.asyncAfter(deadline: .now() + 1.6, execute: leave)
   }
 
+  /// A first keystroke can reach the panel before the desktop's queued listen request.
+  var hasDraft: Bool { !field.stringValue.isEmpty }
+
+  /// Expose typing without making the panel key or stealing focus from the current app.
+  func openInput() {
+    guard !practicing, !confirming, !handingOff else { return }
+    expanded = true
+    render()
+  }
+
+  func showMic(_ turn: ListenTurn) {
+    let changed = micStatus != turn.status
+    micStatus = turn.status
+    continuous = turn.mode == .continuous
+    if micStatus.warning && !confirming && !handingOff { expanded = true }
+    if micStatus.warning { endNotice(on: .warning) }
+    render()
+    if changed && panel.isVisible && (micStatus.warning || [.listening, .continuous, .off].contains(micStatus)) {
+      NSAccessibility.post(element: panel, notification: .announcementRequested, userInfo: [
+        .announcement: micStatus.title + ". " + micStatus.detail,
+        .priority: NSAccessibilityPriorityLevel.medium.rawValue,
+      ])
+    }
+  }
+
   private func toggleInput() {
     guard !practicing, !confirming, !handingOff else { return }
     expanded.toggle()
@@ -1759,7 +1913,10 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
       return submenu
     }
     _ = add(menu, expanded ? "Hide input" : "Type a request", "input")
-    _ = add(menu, mute.toolTip ?? "Microphone", "microphone")
+    _ = add(menu, mute.accessibilityLabel() ?? "Microphone", "microphone")
+    if let textWindowShown {
+      _ = add(menu, "Show text window", "textWindow", checked: textWindowShown())
+    }
     // No mode choice: Persi always acts, and a request to show or point at something points.
     menu.addItem(.separator())
     let position = group("Position")
@@ -1793,6 +1950,7 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     switch pick {
     case "input": toggleInput(); return
     case "microphone": toggleMicrophone(); return
+    case "textWindow": onTextWindow?(!(textWindowShown?() ?? false)); return
     case "follow": placement.followPointer.toggle()
     case "reset": placement = CompanionPlacement()
     case "left", "right", "top", "bottom":
@@ -1902,6 +2060,8 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
   }
 
   func controlTextDidChange(_ notification: Notification) {
+    if !field.stringValue.isEmpty { onTyping?() }
+    if field.stringValue.isEmpty && endNotice(on: .draftGone) { render() }
     replyContext.edit(empty: field.stringValue.isEmpty, visible: bubble.isVisible)
     if dictation != nil { layoutStatus() }
   }
@@ -1915,9 +2075,13 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     let text = field.stringValue
     let hasReply = replyContext.submit(visible: bubble.isVisible)
     field.stringValue = ""
-    guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+    let ended = endNotice(on: .draftGone)
+    guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+      if ended { render() }
+      return
+    }
     if dictation == nil { transcript = "" }
-    if voiceNotice == "Try again or type" { voiceNotice = nil }
+    voiceNotice = nil
     expanded = false
     releaseInput()
     render()
@@ -1940,6 +2104,7 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     input.escapeHint = hinting != nil
     input.stopped = stopped
     input.practicing = practicing
+    input.mic = practicing ? nil : micStatus
     line = CompanionLine.make(input)
     status.stringValue = line.title
     detail.stringValue = line.detail
@@ -1982,7 +2147,14 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     let second = Self.lineHeight(subFont)
     // A little air between the title and the line under it, so neither reads as one block.
     let lead = expanded ? 0 : round(2 * ui * max(1, type * 0.85))
-    let h = ceil(max((expanded ? 56 : 48) * ui, first + lead + second + 12 * ui))
+    let guidance = expanded && !stopped && (line.keys > 0 || line.tone == .warn || override != nil || micSilent || flash != nil
+      || (voiceNotice != nil && (practicing || micStatus.live || micStatus == .paused))
+      || (!practicing && (micStatus.warning || state == .error)))
+    let twoLines = guidance && line.detail.contains("\n")
+    detail.maximumNumberOfLines = twoLines ? 2 : 1
+    let detailHeight = twoLines ? 2 * second + 2 : second
+    let extra = guidance ? detailHeight + 2 : 0
+    let h = ceil(max((expanded ? 56 : 48) * ui, first + lead + second + extra + 12 * ui))
     let markSide = ceil(min(h - 10 * ui, 30 * ui * max(1, type * 0.85)))
     let controlHeight = ceil(min(h - 14 * ui, max(34 * ui, text * 2.3)))
     let showControls = !stopped
@@ -1995,9 +2167,10 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     // Labels need a few points beyond their text so they never truncate at their natural width.
     let recipientWidth = ceil(recipient.intrinsicContentSize.width) + 4
     let lineWidth = line.keys > 0 ? CompanionKeys.width(text, trailing: line.detail) : ceil(detail.intrinsicContentSize.width) + 4
-    let titleWidth = ceil(status.intrinsicContentSize.width) + 4 + (expanded ? 0 : gap * 2 + recipientWidth)
-    let textNeed = expanded ? 0 : max(titleWidth, lineWidth) + 4
-    let controls = showControls ? mic + gap + stopWidth : 0
+    let titleWidth = ceil(status.intrinsicContentSize.width) + 4 + gap * 2 + recipientWidth
+    let textNeed = max(titleWidth, expanded && !guidance ? 0 : lineWidth) + 4
+    let separation = 14 * ui
+    let controls = showControls ? mic + separation + stopWidth : 0
     let natural = pad + markSide + inner + textNeed + inner + controls + right
     let widest = min(area.width - 2 * m, ceil(640 * ui * max(1, type * 0.8)))
     let least = expanded ? ceil(470 * ui * max(1, type * 0.8)) : ceil(260 * ui)
@@ -2030,12 +2203,12 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     // The glass is flipped: y runs down from the top of the window.
     stop.frame = CGRect(x: m + capsule - right - stopWidth, y: m + (h - controlHeight) / 2,
                         width: stopWidth, height: controlHeight)
-    mute.frame = CGRect(x: stop.frame.minX - gap - mic, y: m + (h - mic) / 2, width: mic, height: mic)
-    micDisc.frame = mute.frame
+    mute.frame = CGRect(x: stop.frame.minX - separation - mic, y: m + (h - mic) / 2, width: mic, height: mic)
+    micDisc.frame = mute.frame.insetBy(dx: -5, dy: -5)
     micDisc.isHidden = mute.isHidden
     let x0 = m + pad + markSide + inner
     let available = max(0, (showControls ? mute.frame.minX : m + capsule - right) - inner - x0)
-    let top = m + floor((h - first - lead - second) / 2)
+    let top = m + floor((h - first - lead - second - extra) / 2)
     finish.isHidden = !expanded || dictation == nil || finishing == dictation || !listening || muted || !field.stringValue.isEmpty
       || confirming || handingOff || available < 160 * ui || stopped
     finish.font = .systemFont(ofSize: text, weight: .medium)
@@ -2048,13 +2221,15 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     field.isHidden = !expanded || stopped
     if expanded {
       field.frame = CGRect(x: x0, y: top, width: max(0, inputWidth), height: first)
-      let statusWidth = min(available * 0.5, ceil(status.intrinsicContentSize.width) + 4)
+      let statusWidth = min(available * 0.75, ceil(status.intrinsicContentSize.width) + 4)
       status.frame = CGRect(x: x0, y: top + first, width: statusWidth, height: second)
       recipient.alignment = .left
       recipient.frame = CGRect(x: status.frame.maxX + gap, y: top + first,
                                width: max(0, x0 + available - status.frame.maxX - gap), height: second)
-      detail.isHidden = true
-      keys.isHidden = true
+      detail.frame = CGRect(x: x0, y: top + first + second + 2, width: available, height: detailHeight)
+      keys.frame = detail.frame
+      detail.isHidden = !guidance || line.keys > 0
+      keys.isHidden = !guidance || line.keys == 0
     } else {
       let recipientSlot = min(recipientWidth, max(0, available - ceil(status.intrinsicContentSize.width) - 4 - gap))
       recipient.alignment = .right
@@ -2074,20 +2249,37 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
 
   private func updateInput() {
     let live = speechAvailable && listening && !muted
-    let symbol = live ? "waveform" : (muted ? "mic.slash.fill" : "mic.fill")
+    let symbol: String
+    switch micStatus {
+    case .starting: symbol = "ellipsis.circle"
+    case .paused: symbol = "pause.circle"
+    case .timeout: symbol = "arrow.clockwise"
+    default: symbol = micStatus.warning ? "exclamationmark.circle" : "mic.slash.fill"
+    }
     let size = max(15, mute.frame.height * 0.44)
-    mute.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
+    mute.image = live ? nil : NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
       .withSymbolConfiguration(.init(pointSize: size, weight: .medium))
-    micDisc.fill = live ? PersiPalette.iris : PersiPalette.iris.withAlphaComponent(0.13)
-    micDisc.bar = PersiPalette.onIris
+    micDisc.microphone = true
+    micDisc.live = live
+    micDisc.hearing = micStatus == .hearing || micStatus == .words
+    micDisc.pinned = continuous
+    let shown: CompanionState = confirming ? .waiting : (paused ? .paused : state)
+    micDisc.inviting = !live && !stopped && !practicing && micStatus.invites(shown)
+    micDisc.reduced = reduceMotion
+    micDisc.fill = PersiPalette.iris
     finishDisc.fill = PersiPalette.iris.withAlphaComponent(0.14)
     mute.contentTintColor = live ? PersiPalette.onIris : PersiPalette.iris
     finish.contentTintColor = PersiPalette.iris
-    mute.toolTip = !speechAvailable ? "Start microphone" : (muted ? "Listen again" : "Mute the microphone")
-    mute.setAccessibilityLabel(mute.toolTip)
+    let off = speechAvailable && !muted
+    let retry = micStatus.warning
+    let control = CompanionLine.micControl(practicing: practicing, on: off, retry: retry)
+    mute.toolTip = control.help
+    mute.setAccessibilityLabel(control.label)
+    mute.setAccessibilityHelp(mute.toolTip)
     if !live { micDisc.level = 0 }
     let prompt = practicing ? (live ? "Say “Can you hear me?”" : "Click the mic to try your voice")
-                            : (live ? "Speak or type a request" : "Type or click the mic to speak")
+                            : (micStatus.warning ? "Type a request" : micStatus == .off ? MicStatus.offPrompt
+                               : micStatus == .continuous ? "Talk or type a request" : micStatus.detail)
     field.placeholderAttributedString = NSAttributedString(
       string: transcript.isEmpty ? prompt : transcript,
       attributes: [.font: field.font ?? NSFont.systemFont(ofSize: 17),
@@ -2095,9 +2287,12 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
   }
 
   func setState(_ raw: String, label: String?, transcript text: String?, recipient name: String?) {
+    let was = (state, override)
     state = CompanionState(rawValue: raw) ?? .idle
     if text != nil && state == .thinking { target = nil }
     override = label
+    endNotice(on: .state(state, label: label, was: was.0, wasLabel: was.1))
+    if state == .thinking || label != nil { voiceNotice = nil }
     if dictation == nil {
       if let text { transcript = text }
       else if state == .idle || state == .listening { transcript = "" }
@@ -2110,29 +2305,32 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
 
   func setPartial(_ text: String, utterance: Int? = nil) {
     if let current = dictation, let utterance, utterance < current { return }
+    if state == .idle || state == .listening { override = nil }
     dictation = text.isEmpty ? nil : utterance
     if dictation != finishing { finishing = nil }
     voiceNotice = nil
     transcript = text
+    if !text.isEmpty { endNotice(on: .words) }
     render()
   }
 
   func endDictation(_ number: Int, empty: Bool) {
-    guard dictation == number else { return }
+    guard dictation == number || (dictation == nil && empty && listening && !muted) else { return }
     dictation = nil
     finishing = nil
     if !empty && field.stringValue.isEmpty && panel.isKeyWindow { releaseInput() }
     transcript = ""
-    if empty && listening && !muted { voiceNotice = "Try again or type" }
+    if empty && listening && !muted { voiceNotice = "I didn’t catch that. Try again or type." }
     render()
   }
 
   /// A short, local meter. No sample or level is stored or sent to the desktop.
   func setInputLevel(_ db: Float) {
     guard listening, !muted else { return }
-    micDisc.level = max(0.01, min(1, CGFloat((db + 65) / 45)))
-    // The mark answers from the first syllable, before recognition sends any words.
-    motion.hear(voiceGate.level(db))
+    let level = voiceGate.level(db)
+    guard !reduceMotion else { return }
+    micDisc.level = CGFloat(level)
+    motion.hear(level)
     animateMark()
   }
 
@@ -2144,6 +2342,7 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
 
   func setListening(_ on: Bool) {
     listening = on
+    if on { voiceNotice = nil }
     if !on { motion.hear(0) }
     if !on { replyContext.cancelSpeech() }
     if !on { dictation = nil; finishing = nil; transcript = ""; voiceNotice = nil }
@@ -2153,7 +2352,7 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
   func voiceEnabled() {
     speechAvailable = true
     muted = false
-    voiceNotice = nil
+    voiceNotice = "Starting microphone…"
     render()
   }
 
@@ -2161,21 +2360,31 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     replyContext.cancelSpeech()
     speechAvailable = false
     listening = false
+    micSilent = false
     dictation = nil
     finishing = nil
     muted = false
     transcript = ""
-    voiceNotice = "Voice off"
+    voiceNotice = practicing ? "Voice off" : nil
     render()
   }
 
   func voiceUnavailable(_ reason: String = "Speech unavailable") {
     voiceNotice = reason
     render()
+    if panel.isVisible { showReply(reason) }
+  }
+
+  func noSpeechYet() {
+    guard listening, !muted, dictation == nil, field.stringValue.isEmpty,
+          override == nil, state == .listening || state == .idle else { return }
+    voiceNotice = "I haven’t heard anything. Try speaking or type."
+    render()
   }
 
   func setMuted(_ on: Bool) {
     muted = on
+    voiceNotice = on ? nil : "Starting microphone…"
     if on { motion.hear(0) }
     render()
   }
@@ -2184,6 +2393,8 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
   func setMicSilent(_ on: Bool) {
     guard micSilent != on else { return }
     micSilent = on
+    if on && !listening { voiceNotice = "Reconnecting microphone…" }
+    if on { endNotice(on: .warning) }
     render()
   }
 
@@ -2381,11 +2592,11 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
   private func updatePulse(_ shown: CompanionState) {
     let phase: MarkMotion.Phase = stopped ? .rest : {
       switch shown {
-      case .listening: return .listening
+      case .listening: return listening ? .listening : .rest
       case .thinking: return .thinking
       case .working: return .acting
       case .done: return .done
-      default: return dictation != nil ? .listening : .rest
+      default: return listening ? .listening : .rest
       }
     }()
     motion.set(phase, reduceMotion: reduceMotion)
@@ -2394,7 +2605,7 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
 
   private func animateMark() {
     badge.look = motion.look
-    guard motion.moving, panel.isVisible else { stopTicker(); return }
+    guard motion.moving || (listening && !reduceMotion), panel.isVisible else { stopTicker(); return }
     guard ticker == nil else { return }
     lastTick = nil
     if #available(macOS 14, *) {
@@ -2417,13 +2628,14 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     let dt = lastTick.map { now - $0 } ?? 1.0 / 60
     lastTick = now
     motion.step(dt)
+    micDisc.advance(dt)
     badge.look = motion.look
     // The light on the pointer's voice ring runs round while Persi works out what to do.
     if state.busy && !reduceMotion && mark.isVisible && flight == nil && homing == nil {
       pose.planetAngle += CGFloat(dt) * 1.8
       character.pose = pose
     }
-    if !motion.moving || !panel.isVisible { stopTicker() }
+    if (!motion.moving && !(listening && !reduceMotion)) || !panel.isVisible { stopTicker() }
   }
 
   private func stopTicker() {
@@ -2525,6 +2737,39 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     if turns.current != nil { voice.stop() }
   }
 
+  /// A spoken line is current: listening waits for it and its quiet tail.
+  var speakingLine: Bool { turns.current != nil }
+
+  /// The person asked to speak: Persi's line ends now. It is answered at once, so a line whose
+  /// end is never reported cannot hold the microphone off; its late callback changes nothing.
+  func yieldVoice() {
+    guard let current = turns.current else { return }
+    voice.stop()
+    voiceFinished(current, false)
+  }
+
+  /// A short line in the pill that a change to the mic or a refused press owes the person.
+  func notice(_ text: String) {
+    showFlash(text, seconds: 5)
+  }
+
+  /// Ends a mic notice early when something newer needs the line. The caller renders.
+  @discardableResult
+  func endNotice(on change: CompanionLine.NoticeChange) -> Bool {
+    guard let current = flash, CompanionLine.ends(current.text, on: change) else { return false }
+    current.work.cancel()
+    flash = nil
+    return true
+  }
+
+  /// The mic changed again: a line about its earlier state must not stay up.
+  func clearNotice() {
+    guard let current = flash else { return }
+    current.work.cancel()
+    flash = nil
+    render()
+  }
+
   // MARK: Confirmation
 
   private func position(_ surface: NSPanel, near point: CGPoint?, around box: CGRect? = nil) {
@@ -2595,6 +2840,8 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     approve.rejected = { hint.stringValue = "Click Approve directly on this Mac." }
     confirmSurface = surface
     confirmDone = completion
+    // "Needs your click" and its warning are newer than a mic notice.
+    endNotice(on: .state(.waiting, label: text, was: state, wasLabel: override))
     position(surface, near: near, around: around)
     render()
     surface.orderFrontRegardless()
@@ -2725,8 +2972,10 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
 /// image over a plain stand-in desktop. Never orders a window, speaks, listens or posts input.
 extension LiveCompanion {
   enum Look: String, CaseIterable {
+    case startMic, firstTurn, reduced, hearing, words, persistent, timeout, denied, speechDenied, noMic, micFailed, recognitionFailed
+    case pausedMic, timeoutWithQuestion, nextTurnReply, keepOn, nextTurnTyping, keepOnTyping, draftNotice
     case ready, listeningQuiet, listening, listeningLoud, thinking, acting, done, pointing, pointingRight, needsClick,
-         escape, stopped, typing, answerTopLeft, answerTopRight, answerBottomLeft, answerBottomRight, calloutCorner
+         escape, stopped, typing, choosing, micError, answerTopLeft, answerTopRight, answerBottomLeft, answerBottomRight, calloutCorner
 
     var answer: (x: Double, y: Double)? {
       switch self {
@@ -2775,16 +3024,26 @@ extension LiveCompanion {
     return rep
   }
 
-  func renderLook(_ look: Look, dark: Bool, font: CGFloat) -> NSBitmapImageRep {
+  func renderLook(_ look: Look, dark: Bool, font: CGFloat, time: Double = 0) -> NSBitmapImageRep {
     let appearance = NSAppearance(named: dark ? .darkAqua : .aqua)!
     panel.appearance = appearance
     mark.appearance = appearance
     placement = CompanionPlacement(["font": Double(font), "scale": 1, "x": 0.5, "y": 1])
     practicing = false
-    expanded = look == .typing
+    flash = nil
+    expanded = [.typing, .choosing, .micError, .nextTurnTyping, .keepOnTyping, .draftNotice].contains(look)
     stopped = look == .stopped
-    speechAvailable = true
-    listening = true
+    let inputs: [Look: MicStatus] = [
+      .startMic: .starting, .firstTurn: .listening, .reduced: .listening, .hearing: .hearing,
+      .words: .words, .persistent: .continuous, .timeout: .timeout, .denied: .microphone,
+      .pausedMic: .paused, .timeoutWithQuestion: .timeout,
+      .speechDenied: .speech, .noMic: .noInput, .micFailed: .failed, .recognitionFailed: .recognition,
+    ]
+    if inputs[look] != nil { expanded = true }
+    micStatus = inputs[look] ?? ([.listeningQuiet, .listening, .listeningLoud].contains(look) ? .words : .off)
+    continuous = look == .persistent
+    speechAvailable = micStatus.live || micStatus == .starting || micStatus == .paused
+    listening = micStatus.live
     muted = false
     voiceNotice = nil
     override = nil
@@ -2793,7 +3052,24 @@ extension LiveCompanion {
     pointing = nil
     updateRecipient([])
     switch look {
-    case .ready, .typing, .stopped: state = .idle
+    case .ready, .typing, .stopped, .startMic, .firstTurn, .reduced, .hearing, .persistent,
+         .timeout, .denied, .speechDenied, .noMic, .micFailed, .recognitionFailed: state = .idle
+    case .pausedMic: state = .idle
+    case .timeoutWithQuestion:
+      state = .idle
+      override = "I found two apps called Reader. Which one?"
+    case .words:
+      state = .listening
+      transcript = time > 0 && time < 2.9 ? "Open" : "Open Calendar"
+      dictation = 1
+    case .choosing:
+      state = .idle
+      override = "I found two apps called Reader. Say first or second."
+    case .micError:
+      state = .idle
+      speechAvailable = false
+      listening = false
+      micStatus = .diagnostic(MicRoute.bluetooth.failure)
     case .listeningQuiet, .listening, .listeningLoud:
       state = .listening
       transcript = look == .listeningLoud ? "Open Chrome and find the latest release notes for the Search button on the guides page"
@@ -2802,11 +3078,28 @@ extension LiveCompanion {
       state = .working
     case .done:
       state = .done
+    case .nextTurnReply:
+      state = .done
+      override = "Calendar is open."
+    case .keepOn, .keepOnTyping:
+      state = .done
+      micStatus = .continuous
+      continuous = true
+      speechAvailable = true
+      listening = true
+      flash = (ListenTurn.keepOnNotice, DispatchWorkItem {})
+    case .nextTurnTyping:
+      state = .done
+    case .draftNotice:
+      state = .idle
+      field.stringValue = "open the cal"
+      flash = (ListenTurn.draftNotice, DispatchWorkItem {})
     case .answerTopLeft, .answerTopRight, .answerBottomLeft, .answerBottomRight, .calloutCorner:
       state = .done
     case .thinking:
       state = .thinking
-      transcript = "Find the Search button"
+      transcript = "Open Calendar"
+      expanded = true
     case .pointing, .pointingRight:
       state = .working
       pointing = "Search is here"
@@ -2823,8 +3116,11 @@ extension LiveCompanion {
     if flying { pointing = "Search is here" }
     var input = CompanionLine.Inputs()
     input.state = state
+    input.notice = flash?.text
     input.override = override
-    input.listening = true
+    input.voiceNotice = voiceNotice
+    input.listening = listening
+    input.mic = micStatus
     input.transcript = transcript
     input.pointing = flying ? pointing : nil
     input.escapeHint = hinting != nil
@@ -2838,6 +3134,16 @@ extension LiveCompanion {
     layoutStatus()
     updateInput()
     badge.look = Self.renderMotion(look)
+    if inputs[look] != nil {
+      micDisc.reduced = look == .reduced
+      micDisc.level = 0.62 + 0.36 * sin(time * 18)
+      micDisc.advance(time > 0 ? time : 0.7)
+      var pulse = MarkMotion(reduceMotion: look == .reduced)
+      pulse.set(listening ? .listening : .rest, reduceMotion: look == .reduced)
+      pulse.hear(micDisc.hearing ? Double(micDisc.level) : 0)
+      for _ in 0..<30 { pulse.step(1.0 / 60) }
+      badge.look = pulse.look
+    }
     if [.listeningQuiet, .listening, .listeningLoud].contains(look) {
       micDisc.level = look == .listeningQuiet ? 0.2 : look == .listening ? 0.6 : 1
     }

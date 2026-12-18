@@ -42,12 +42,25 @@ export function isHeapUnderPressure(
 
 /** Length and two independent 32-bit hashes: equal fingerprints mean equal text for a cache. */
 export function fingerprintText(value: string): string {
+  const chunks = fingerprintChunks(value);
+  let result = chunks.next();
+  while (!result.done) result = chunks.next();
+  return result.value;
+}
+
+/** Carry both hashes across slices, including a split UTF-16 surrogate pair. */
+export function* fingerprintChunks(value: string): Generator<void, string> {
   let a = 0x811c9dc5;
   let b = 0x01000193;
-  for (let index = 0; index < value.length; index += 1) {
-    const code = value.charCodeAt(index);
-    a = Math.imul(a ^ code, 0x01000193);
-    b = (Math.imul(b, 31) + code) | 0;
+  const size = 262_144;
+  for (let start = 0; start < value.length; start += size) {
+    if (start > 0) yield;
+    const end = Math.min(start + size, value.length);
+    for (let index = start; index < end; index += 1) {
+      const code = value.charCodeAt(index);
+      a = Math.imul(a ^ code, 0x01000193);
+      b = (Math.imul(b, 31) + code) | 0;
+    }
   }
   return `${value.length}:${(a >>> 0).toString(36)}:${(b >>> 0).toString(36)}`;
 }

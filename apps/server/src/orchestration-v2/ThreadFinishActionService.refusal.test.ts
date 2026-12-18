@@ -6,7 +6,11 @@ import { GitHubCliCommandError, GitHubCliRateLimitError } from "../sourceControl
 import {
   explainPullRequestOpenFailure,
   failureNotice,
+  RESOLVED_NOTICE_PREFIX,
+  resolvedNoticeMessage,
+  withBranchLine,
   worktreeSetFailureNotice,
+  worktreeSetOpenedSummary,
 } from "./ThreadFinishActionService.ts";
 
 const WORKTREE = "/Users/me/.specwithcode/worktrees/specweave-umb/server-access-hardening";
@@ -147,11 +151,102 @@ describe("pull request refusal notices", () => {
       },
     );
     const message = worktreeSetFailureNotice([umbrella, app]);
-    expect(message.split("\n")[0]).toBe(
+    const [first, ...blocks] = message.split("\n\n");
+    const lines = first!.split("\n");
+    expect(lines[0]).toBe(
       "Could not open every pull request: specweave-umb: GitHub login abycrash cannot write to anton-abyzov/specweave-umb; repositories/anton-abyzov/specwithcode: GitHub login abycrash cannot write to anton-abyzov/specwithcode",
     );
-    // The second block starts on its own line, never after the first block's `Command:`.
-    expect(message).toContain("\n\nrepositories/anton-abyzov/specwithcode: GitHub login");
+    // Each repository's fix is in the row, named.
+    expect(lines[1]).toMatch(/^Fix for specweave-umb: Pick a GitHub account/);
+    expect(lines[2]).toMatch(
+      /^Fix for repositories\/anton-abyzov\/specwithcode: Pick a GitHub account/,
+    );
+    // Each block names its repository on its own line and does not repeat the cause line.
+    expect(message).toContain("\n\nRepository: repositories/anton-abyzov/specwithcode\nBranch:");
+    expect(
+      message.match(/GitHub login abycrash cannot write to anton-abyzov\/specwithcode/g),
+    ).toHaveLength(1);
+    expect(blocks.join("\n\n")).not.toContain("Fix:");
     expect(message).not.toMatch(/Command: gh; /);
+  });
+
+  it("names the pull requests a set opened or found next to the one it could not open (1926)", () => {
+    const app = failureNotice(
+      "repositories/anton-abyzov/specwithcode",
+      {
+        message:
+          "Text generation failed in generatePrContent: This native subscription profile has no remaining permitted usage under its current usage limit.",
+        operation: "generatePrContent",
+      },
+      { branch: "feat/jarvis", worktree: `${WORKTREE}/repositories/anton-abyzov/specwithcode` },
+    );
+    const message = worktreeSetFailureNotice(
+      [app],
+      [{ label: "specweave-umb", number: 523, created: false }],
+      ["specweave-umb: not allowed"],
+    );
+    const [first, ...rest] = message.split("\n\n");
+    expect(first).toBe(
+      [
+        "Could not open every pull request: repositories/anton-abyzov/specwithcode: Text generation failed in generatePrContent: This native subscription profile has no remaining permitted usage under its current usage limit.",
+        "Found specweave-umb #523 already open.",
+        "Could not link them to each other: specweave-umb: not allowed",
+      ].join("\n"),
+    );
+    // The cause appears once: the row, and no repeat in the block.
+    expect(message.match(/Text generation failed/g)).toHaveLength(1);
+    expect(rest[0]).toBe(
+      `Repository: repositories/anton-abyzov/specwithcode\nBranch: feat/jarvis\nWorktree: ${WORKTREE}/repositories/anton-abyzov/specwithcode\nOperation: generatePrContent`,
+    );
+  });
+
+  it("reports links it could not add when every pull request was already open (1926)", () => {
+    const message = worktreeSetFailureNotice(
+      [],
+      [
+        { label: "app", number: 1, created: false },
+        { label: "umbrella", number: 2, created: false },
+      ],
+      ["app: not allowed"],
+    );
+    expect(message).toBe(
+      "Found app #1, umbrella #2 already open.\nCould not link them to each other: app: not allowed",
+    );
+    // With the branch, a later clean pass can find it and mark it resolved.
+    expect(
+      worktreeSetFailureNotice(
+        [],
+        [{ label: "app", number: 1, created: false }],
+        ["app: not allowed"],
+        "feat/jarvis",
+      ),
+    ).toBe(
+      "Found app #1 already open.\nCould not link them to each other: app: not allowed\n\nBranch: feat/jarvis",
+    );
+  });
+
+  it("names the branch once on every blocked notice about opening (1926)", () => {
+    expect(withBranchLine("Did not open a pull request: fenced", "feat/x")).toBe(
+      "Did not open a pull request: fenced\n\nBranch: feat/x",
+    );
+    const named =
+      "Could not open every pull request: a: x\n\nRepository: a\nBranch: feat/x\nWorktree: /w";
+    expect(withBranchLine(named, "feat/x")).toBe(named);
+    expect(withBranchLine("x", undefined)).toBe("x");
+  });
+
+  it("summarizes opened and found pull requests and rewrites a resolved notice (1926)", () => {
+    expect(
+      worktreeSetOpenedSummary([
+        { label: "repositories/anton-abyzov/specwithcode", number: 1782, created: true },
+        { label: "specweave-umb", number: 523, created: false },
+      ]),
+    ).toBe(
+      "Opened repositories/anton-abyzov/specwithcode #1782; found specweave-umb #523 already open",
+    );
+    expect(worktreeSetOpenedSummary([])).toBeNull();
+    const resolved = resolvedNoticeMessage("#1782 is open.", "Could not open a pull request: x");
+    expect(resolved.startsWith(RESOLVED_NOTICE_PREFIX)).toBe(true);
+    expect(resolved).toBe("Resolved: #1782 is open.\n\nEarlier: Could not open a pull request: x");
   });
 });

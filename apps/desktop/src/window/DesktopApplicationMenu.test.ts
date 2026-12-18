@@ -61,6 +61,7 @@ const layerElectronApp = Layer.succeed(ElectronApp.ElectronApp, {
 } satisfies ElectronApp.ElectronApp["Service"]);
 
 const layerElectronDialog = Layer.succeed(ElectronDialog.ElectronDialog, {
+  pickSaveFile: () => Effect.succeedNone,
   pickFolder: () => Effect.succeedNone,
   pickFiles: () => Effect.succeed([]),
   showMessageBox: () => Effect.succeed({ response: 0, checkboxChecked: false }),
@@ -83,6 +84,7 @@ const layerDesktopUpdates = Layer.succeed(DesktopUpdates.DesktopUpdates, {
   checkIfStale: () => Effect.void,
   applyPreferences: Effect.void,
   registerLocalServiceProbe: () => Effect.void,
+  registerServerSettingsPath: () => Effect.void,
   refreshActivation: Effect.void,
   stageForRun: () => Effect.void,
   appTargetForRun: Effect.succeed(null),
@@ -139,7 +141,10 @@ const configureMenu = (
           Layer.succeed(
             DesktopLiveAgent,
             DesktopLiveAgent.of({
-              open: (setup) => setup?.(),
+              open: async (setup) => {
+                setup?.();
+                return { ok: false as const, error: "disabled" as const };
+              },
               start: async () => ({ ok: false as const, error: "disabled" as const }),
             }),
           ),

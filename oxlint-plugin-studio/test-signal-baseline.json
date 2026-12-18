@@ -9,16 +9,8 @@
   "apps/desktop/src/backend/backendChildPipes.test.ts": {
     "no-real-time-wait-in-tests": 1
   },
-  "apps/desktop/src/cli/commandLineShim.test.ts": {
-    "no-wall-clock-in-tests": 4
-  },
   "apps/desktop/src/ipc/methods/serviceUpdates.test.ts": {
     "no-real-time-wait-in-tests": 1
-  },
-  "apps/desktop/src/screenShare/screenCaptureKeys.logic.test.ts": {
-    "no-real-time-wait-in-tests": 8,
-    "no-wall-clock-in-tests": 12,
-    "no-polling-loop-in-tests": 10
   },
   "apps/desktop/src/screenShare/screenShareSecurity.session.test.ts": {
     "no-real-time-wait-in-tests": 9
@@ -568,7 +560,7 @@
     "no-test-timeout-or-retry": 1
   },
   "apps/server/src/provider/loginWatch.test.ts": {
-    "no-real-time-wait-in-tests": 8
+    "no-real-time-wait-in-tests": 6
   },
   "apps/server/src/provider/makeManagedServerProvider.installProbe.test.ts": {
     "no-real-time-wait-in-tests": 1
@@ -909,9 +901,6 @@
   "apps/web/src/studio/connected.test.ts": {
     "no-real-time-wait-in-tests": 1
   },
-  "packages/client-runtime/src/state/threadSnoozed.test.ts": {
-    "no-wall-clock-in-tests": 3
-  },
   "packages/contracts/src/baseSchemas.test.ts": {
     "no-test-timeout-or-retry": 3
   },
@@ -921,11 +910,7 @@
   "packages/shared/src/crashReport.test.ts": {
     "no-wall-clock-in-tests": 1
   },
-  "packages/shared/src/htmlRender.test.ts": {
-    "no-wall-clock-in-tests": 4
-  },
   "packages/shared/src/shell.test.ts": {
-    "no-wall-clock-in-tests": 1,
     "no-test-timeout-or-retry": 1
   },
   "packages/shared/src/taskRepositories.test.ts": {

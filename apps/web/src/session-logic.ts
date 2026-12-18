@@ -327,6 +327,9 @@ export function hasActionableProposedPlan(plan: LatestProposedPlanState | null):
 const CALM_NOTICE =
   /:signal:(?:finish-(?:opened|merged|auto-merge)|repositories-behind|voice-transcript-[0-9a-f]+)$/;
 
+/** A blocked finish notice the server rewrote once its pull requests opened (1926). */
+const RESOLVED_NOTICE = /^Resolved: /;
+
 /**
  * A system notice's row text: its first paragraph (for a blocked finish notice, the cause and
  * its Fix line). Branch, worktree and the provider's own words follow a blank line and are for
@@ -547,7 +550,9 @@ function projectedWorkEntry(row: OrchestrationV2ProjectedTurnItem): WorkLogEntry
       return {
         ...common,
         label: systemNoticeLabel(item.message),
-        ...(CALM_NOTICE.test(item.id) ? {} : { sourceActivityKind: "runtime.warning" }),
+        ...(CALM_NOTICE.test(item.id) || RESOLVED_NOTICE.test(item.message)
+          ? {}
+          : { sourceActivityKind: "runtime.warning" }),
       };
     case "error": {
       const presentation = providerErrorPresentation(item);

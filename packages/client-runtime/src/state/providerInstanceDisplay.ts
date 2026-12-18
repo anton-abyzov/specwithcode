@@ -172,7 +172,11 @@ export function providerInstanceAccountLabel(entry: {
   readonly instanceId: string;
   readonly driverKind: ProviderDriverKind;
   readonly displayName: string;
+  /** An open model run through Claude Code: named for the vendor, with its harness after. */
+  readonly openModelPreset?: string | undefined;
 }): string {
+  if (entry.openModelPreset)
+    return `${entry.displayName} · via ${providerHarnessName(entry.driverKind)}`;
   const suffix = isDefaultProviderInstance(entry) ? " (default)" : "";
   // A name that already says "account" ("Grok Build (Cursor account)") is not labelled twice.
   const account = /\baccount\b/iu.test(entry.displayName)

@@ -146,7 +146,7 @@
 /* Fixed label and reset columns, so every window of a provider lines up. */
 .sws-hl-window {
   display: grid;
-  grid-template-columns: minmax(0, 7rem) minmax(60px, 1fr) 88px minmax(0, 7.5rem);
+  grid-template-columns: minmax(0, 9.5rem) minmax(60px, 1fr) 88px minmax(0, 7.5rem);
   align-items: center;
   gap: 8px;
 }
@@ -159,6 +159,14 @@
 }
 .sws-hl-window-reset {
   text-align: right;
+}
+/* A long window name ("Claude and GPT models: 5-hour") wraps instead of cutting, so two windows stay distinct. */
+.sws-hl-window-label {
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+  overflow-wrap: break-word;
+  line-height: 1.25;
 }
 .sws-hl-window-value {
   font-variant-numeric: tabular-nums;

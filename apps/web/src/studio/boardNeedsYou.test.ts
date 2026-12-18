@@ -99,6 +99,58 @@ describe("boardThreadWait", () => {
     ).toMatchObject({ reason: "limit", what: "Usage limit reached" });
   });
 
+  it("suppresses nested subagent lead-handled questions, unreadable pages, plans, and advisors while keeping genuine approvals", () => {
+    const parent = shell({
+      id: "worker-parent",
+      runtime: { status: "running" },
+    });
+    const nested = (extra: object) =>
+      shell({
+        id: "nested-sub",
+        lineage: {
+          rootThreadId: "worker-parent",
+          parentThreadId: "worker-parent",
+          relationshipToParent: "subagent",
+        },
+        ...extra,
+      });
+    expect(boardThreadWait(nested(request("user_input")), false, { lead: parent })).toBeNull();
+    expect(
+      boardThreadWait(
+        nested(
+          request("user_input", {
+            id: `payment:v1:${"e".repeat(64)}:1`,
+            unreadablePage: true,
+          }),
+        ),
+        false,
+        { lead: parent },
+      ),
+    ).toBeNull();
+    expect(
+      boardThreadWait(nested({ hasActionableProposedPlan: true }), false, { lead: parent }),
+    ).toBeNull();
+    expect(
+      boardThreadWait(
+        nested({
+          source: {
+            purpose: "advisor",
+            pendingRuntimeRequest: {
+              id: "adv-q",
+              kind: "user_input",
+              createdAt: "2026-12-06T09:30:00.000Z",
+            },
+          },
+        }),
+        false,
+        { lead: parent },
+      ),
+    ).toBeNull();
+    expect(boardThreadWait(nested(request("command")), false, { lead: parent })).toMatchObject({
+      reason: "approval",
+    });
+  });
+
   it("lists a card's waits most pressing first and leaves out threads that wait for nothing", () => {
     const limit = { name: "limit", wait: boardThreadWait(shell({ reportedBlocker: "Pick one?" })) };
     const ask = { name: "ask", wait: boardThreadWait(shell(request("user_input"))) };

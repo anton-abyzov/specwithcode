@@ -268,18 +268,29 @@ describe("idle compaction sweep", () => {
     modelSelection: { instanceId: ProviderInstanceId.make("claudeAgent") },
   };
 
-  /** Runs one sweep whose snapshot holds `snapshotShell`; returns what was sent. */
-  const sweepWithCurrent = (current: object | null) =>
+  /**
+   * Runs `sweeps` sweeps whose snapshot holds `snapshotShell`; returns what was
+   * sent and how many shell snapshots were read.
+   */
+  const sweepWithCurrent = (
+    current: object | null,
+    settings: typeof DEFAULT_SERVER_SETTINGS = IDLE_COMPACTION_ON,
+    sweeps = 1,
+  ) =>
     Effect.gen(function* () {
       yield* TestClock.setTime(minutes(55));
       const sent: Array<string> = [];
+      let snapshotReads = 0;
       const threads = {
         getShellSnapshot: () =>
-          Effect.succeed({
-            schemaVersion: 1,
-            snapshotSequence: 0,
-            threads: [snapshotShell],
-            archivedThreads: [],
+          Effect.sync(() => {
+            snapshotReads += 1;
+            return {
+              schemaVersion: 1,
+              snapshotSequence: 0,
+              threads: [snapshotShell],
+              archivedThreads: [],
+            };
           }),
         getProjectThreadRecords: () =>
           Effect.succeed({
@@ -301,7 +312,8 @@ describe("idle compaction sweep", () => {
           }),
       } as unknown as ThreadManagementService.ThreadManagementServiceShape;
       yield* Effect.gen(function* () {
-        yield* (yield* ClaudeIdleCompactionReactor).sweep;
+        const reactor = yield* ClaudeIdleCompactionReactor;
+        for (let sweep = 0; sweep < sweeps; sweep++) yield* reactor.sweep;
       }).pipe(
         Effect.provide(
           layer.pipe(
@@ -309,32 +321,53 @@ describe("idle compaction sweep", () => {
               Layer.mergeAll(
                 Layer.succeed(ThreadManagementService.ThreadManagementService, threads),
                 Layer.succeed(ServerSettingsModule.ServerSettingsService, {
-                  getSettings: Effect.succeed(IDLE_COMPACTION_ON),
+                  getSettings: Effect.succeed(settings),
                 } as never),
               ),
             ),
           ),
         ),
       );
-      return sent;
+      return Object.assign(sent, { snapshotReads });
     });
+
+  it.effect("reads no shell snapshot while no Claude instance compacts idle threads", () =>
+    Effect.gen(function* () {
+      // An hour of minute sweeps with the setting off, as it is by default.
+      const off = yield* sweepWithCurrent(snapshotShell, DEFAULT_SERVER_SETTINGS, 60);
+      // Before: one read of every active thread per sweep (60).
+      expect(off.snapshotReads).toBe(0);
+      expect([...off]).toEqual([]);
+      expect((yield* sweepWithCurrent(snapshotShell, IDLE_COMPACTION_ON, 60)).snapshotReads).toBe(
+        60,
+      );
+    }),
+  );
 
   it.effect("compacts a thread that is still idle on the same run", () =>
     Effect.gen(function* () {
-      expect(yield* sweepWithCurrent(snapshotShell)).toEqual(["/compact"]);
+      expect([...(yield* sweepWithCurrent(snapshotShell))]).toEqual(["/compact"]);
     }),
   );
 
   it.effect("leaves a thread that moved on after the sweep's snapshot", () =>
     Effect.gen(function* () {
-      expect(yield* sweepWithCurrent({ ...snapshotShell, latestRunId: "run:2" })).toEqual([]);
-      expect(
-        yield* sweepWithCurrent({ ...snapshotShell, settledAt: DateTime.makeUnsafe(minutes(55)) }),
-      ).toEqual([]);
-      expect(
-        yield* sweepWithCurrent({ ...snapshotShell, archivedAt: DateTime.makeUnsafe(minutes(55)) }),
-      ).toEqual([]);
-      expect(yield* sweepWithCurrent(null)).toEqual([]);
+      expect([...(yield* sweepWithCurrent({ ...snapshotShell, latestRunId: "run:2" }))]).toEqual(
+        [],
+      );
+      expect([
+        ...(yield* sweepWithCurrent({
+          ...snapshotShell,
+          settledAt: DateTime.makeUnsafe(minutes(55)),
+        })),
+      ]).toEqual([]);
+      expect([
+        ...(yield* sweepWithCurrent({
+          ...snapshotShell,
+          archivedAt: DateTime.makeUnsafe(minutes(55)),
+        })),
+      ]).toEqual([]);
+      expect([...(yield* sweepWithCurrent(null))]).toEqual([]);
     }),
   );
 });

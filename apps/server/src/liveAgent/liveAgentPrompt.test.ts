@@ -7,7 +7,7 @@ import { parseCommandLine } from "@specweave-studio/shared/liveAgent/commandLine
 import { parseTurnRequest } from "@specweave-studio/shared/liveAgent/protocol";
 import { describe, expect, it } from "vite-plus/test";
 
-import { contextText, gestureFact, systemText } from "./LiveAgentModels.ts";
+import { contextText, gestureFact, systemText, usesPlannerGrid } from "./LiveAgentModels.ts";
 
 const jpeg = btoa(
   String.fromCharCode(0xff, 0xd8, 0xff, 0xc0, 0x00, 0x11, 0x08, 0x03, 0x20, 0x05, 0x00, 0x03),
@@ -132,5 +132,39 @@ describe("the context for gestures", () => {
     expect(parseTurnRequest(turn({ drawingApps: Array(9).fill("Paint") }))).toBeNull();
     expect(parseTurnRequest(turn({ drawingApps: ["x".repeat(81)] }))).toBeNull();
     expect(parseTurnRequest(turn({ gestures: [], drawingApps: [] }))).not.toBeNull();
+  });
+});
+
+it("keeps the prompt, coordinates and parser on one grid only for the measured OpenRouter routes", () => {
+  const target = {
+    provider: "openai-compatible",
+    baseUrl: "https://OpenRouter.ai/api/v1/",
+    model: "qwen/qwen3-vl-8b-instruct",
+  } as const;
+  const grid = usesPlannerGrid(target);
+  expect(grid).toBe(true);
+  expect(usesPlannerGrid({ ...target, model: "qwen/qwen3-vl-235b-a22b-instruct" })).toBe(true);
+  expect(usesPlannerGrid({ ...target, baseUrl: "http://127.0.0.1:11434/v1" })).toBe(false);
+  expect(usesPlannerGrid({ ...target, model: target.model + ":free" })).toBe(false);
+  const input = parseTurnRequest(
+    turn({
+      cursor: { x: 640, y: 160 },
+      elements: [{ n: 1, role: "button", name: "Test", x: 320, y: 400, w: 128, h: 80 }],
+      history: [
+        { line: "click 1200 765", outcome: "ok" },
+        { line: "double 1296 720", outcome: "ok" },
+      ],
+    }),
+  )!;
+  expect(systemText(grid)).toContain("0-1000 grid");
+  expect(contextText(input, grid)).toContain("Pointer: 500 200");
+  expect(contextText(input, grid)).toContain('#1 button "Test" 250 500 100 100');
+  expect(contextText(input, grid)).not.toContain("1200 765");
+  expect(contextText(input, grid)).not.toContain("1296 720");
+  expect(contextText(input)).toContain("double 1296 720");
+  expect(contextText(input)).toContain("click 1200 765");
+  expect(parseCommandLine("click 767 378", { width: 960, height: 560 }, { grid })).toMatchObject({
+    kind: "command",
+    command: { verb: "click", x: 736, y: 211 },
   });
 });

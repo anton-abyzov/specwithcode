@@ -17,6 +17,7 @@ import { SkillDetailMarkdown } from "./SkillDetailMarkdown";
 import { SkillCopyCompare } from "./SkillCopyCompare";
 import { skillBody, skillDescriptionParts } from "./SkillDetail.logic";
 import { SkillAvailability } from "./SkillAvailability";
+import { SkillEvalsPanel } from "./SkillEvalsPanel";
 
 export function SkillDetailPanel({
   row,
@@ -29,7 +30,7 @@ export function SkillDetailPanel({
 }: {
   row: ProjectSkillRow;
   machineLabel: string;
-  initialView?: "overview" | "compare";
+  initialView?: "overview" | "compare" | "evals";
   editError?: string | null;
   onEdit: (copy: ProjectSkillCopy) => void;
   onChanged: () => void;
@@ -37,7 +38,7 @@ export function SkillDetailPanel({
 }) {
   const controls = useSkillControls();
   const command = useAtomCommand(projectWorkspace.skillCopies, { reportFailure: false });
-  const [view, setView] = useState<"overview" | "compare" | "instructions">(initialView);
+  const [view, setView] = useState<"overview" | "compare" | "instructions" | "evals">(initialView);
   const [expanded, setExpanded] = useState(false);
   const [copies, setCopies] = useState<ReadonlyArray<ProjectSkillCopy>>([]);
   const [preview, setPreview] = useState<ProjectSkillCopiesResult | null>(null);
@@ -204,7 +205,7 @@ export function SkillDetailPanel({
         className="mb-5 flex flex-wrap items-center gap-1 border-b pb-2"
         aria-label="Skill detail views"
       >
-        {(["overview", "compare", "instructions"] as const).map((id) => (
+        {(["overview", "compare", "instructions", "evals"] as const).map((id) => (
           <Button
             key={id}
             aria-pressed={view === id}
@@ -212,7 +213,13 @@ export function SkillDetailPanel({
             variant={view === id ? "secondary" : "ghost"}
             onClick={() => setView(id)}
           >
-            {id === "overview" ? "Overview" : id === "compare" ? "Compare" : "Instructions"}
+            {id === "overview"
+              ? "Overview"
+              : id === "compare"
+                ? "Compare"
+                : id === "instructions"
+                  ? "Instructions"
+                  : "Evals"}
           </Button>
         ))}
       </div>
@@ -252,13 +259,14 @@ export function SkillDetailPanel({
         </p>
       ) : null}
       {view === "overview" ? children : null}
-      {view !== "overview" && busy && copies.length === 0 ? (
+      {view === "evals" ? <SkillEvalsPanel row={row} /> : null}
+      {view !== "overview" && view !== "evals" && busy && copies.length === 0 ? (
         <p className="flex gap-2 text-muted-foreground">
           <Spinner className="size-4" />
           Reading copies…
         </p>
       ) : null}
-      {view !== "overview" && !busy && !error && copies.length === 0 ? (
+      {view !== "overview" && view !== "evals" && !busy && !error && copies.length === 0 ? (
         <p className="text-muted-foreground">
           No readable copies are available in this scope. Refresh the skill inventory or check file
           access.

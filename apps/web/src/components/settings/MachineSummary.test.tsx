@@ -45,6 +45,13 @@ vi.mock("../../studio/useRenameMachine", () => ({
 vi.mock("../../teamRules/useTeamRules", () => ({ useTeamRules: vi.fn() }));
 vi.mock("../../teamRules/teamRulesView", () => ({ teamRulesReachLock: vi.fn() }));
 vi.mock("../../versionSkew", () => ({ resolveServerConfigVersionMismatch: vi.fn() }));
+const desktopUpdate = vi.hoisted(() => ({
+  value: null as {
+    prereleaseVersions?: ReadonlyArray<string>;
+    latestPromotedVersion?: string | null;
+  } | null,
+}));
+vi.mock("../../state/desktopUpdate", () => ({ useDesktopUpdateState: () => desktopUpdate.value }));
 vi.mock("./AddDeviceDialog", () => ({
   showMachinesTarget: vi.fn(),
   AddDeviceDialog: (props: { open: boolean; setup?: { step: { kind: string } } }) =>
@@ -99,7 +106,7 @@ interface World {
   phones?: ReadonlyArray<unknown> | null;
   canManage?: boolean;
   lock?: "connect" | "phones" | null;
-  mismatch?: { serverVersion: string; clientVersion: string } | null;
+  mismatch?: { serverVersion: string; clientVersion: string; targetVersion?: string } | null;
 }
 
 function world(input: World = {}) {
@@ -195,6 +202,7 @@ function page(rows: ReadonlyArray<MachineRoleRow> = [thisRow], body?: ReactNode)
 
 beforeEach(() => {
   vi.clearAllMocks();
+  desktopUpdate.value = null;
   settings.value = { machinePhoneStepDismissed: {}, onboardingMachineRole: null };
   reconcileCloudState.mockResolvedValue(true);
 });
@@ -248,6 +256,30 @@ describe("the machine's short name", () => {
     expect(view.buttons()).toEqual(["Add a device or machine", "Rename"]);
     expect(textOf(byAttr(view.root, "data-machine-about")[0]!)).toContain(
       "Computer name Anton M5MAX PROLED",
+    );
+  });
+});
+
+describe("the version label", () => {
+  it("names the promoted release a machine without pre-releases is offered", () => {
+    world({
+      signedIn: true,
+      link: { linked: true, managedTunnelActive: true },
+      phones: [{}],
+      // This app runs the 1.2.6 pre-release; the machine has the setting off.
+      mismatch: { serverVersion: "1.2.4", clientVersion: "1.2.6", targetVersion: "1.2.5" },
+    });
+    desktopUpdate.value = { prereleaseVersions: ["1.2.6"], latestPromotedVersion: "1.2.5" };
+    const view = page();
+    const about = textOf(byAttr(view.root, "data-machine-about")[0]!);
+    expect(about).toContain("1.2.4, update to 1.2.5 available");
+    expect(about).not.toContain("1.2.6");
+    // The machine's config and this app's feed facts both reach the rule.
+    expect(resolveServerConfigVersionMismatch).toHaveBeenCalledWith(
+      expect.objectContaining({ environment: expect.anything() }),
+      null,
+      ["1.2.6"],
+      "1.2.5",
     );
   });
 });

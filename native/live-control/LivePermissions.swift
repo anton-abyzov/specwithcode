@@ -89,12 +89,19 @@ final class LivePermissions {
     return ok
   }
 
+  /// Speech Recognition belongs to Apple's recognizer. With the local speech model chosen it is
+  /// neither reported as missing nor asked for.
+  static var speechNeeded: Bool {
+    if #available(macOS 14, *) { return LiveAgentSpeech.usesApple }
+    return true
+  }
+
   func snapshot() -> AgentPermissionMap {
     let accessibility = AXIsProcessTrusted()
     let screen = CGPreflightScreenCaptureAccess()
     var map: AgentPermissionMap = [
       .microphone: Self.state(av: AVCaptureDevice.authorizationStatus(for: .audio)),
-      .speech: Self.state(speech: SFSpeechRecognizer.authorizationStatus()),
+      .speech: Self.speechNeeded ? Self.state(speech: SFSpeechRecognizer.authorizationStatus()) : .notRequired,
       .screen: Self.trust(granted: screen, requested: requested.contains(.screen), relaunch: screenNeedsRelaunch),
       .accessibility: Self.trust(granted: accessibility, requested: requested.contains(.accessibility)),
       .inputMonitoring: Self.inputMonitoring(accessibility: accessibility, listen: CGPreflightListenEventAccess(),
@@ -118,7 +125,7 @@ final class LivePermissions {
       } else { done() }
     case .speech:
       guard LiveSpeech.hostDeclaresVoice() else { return false }
-      if SFSpeechRecognizer.authorizationStatus() == .notDetermined {
+      if Self.speechNeeded, SFSpeechRecognizer.authorizationStatus() == .notDetermined {
         SFSpeechRecognizer.requestAuthorization { _ in done() }
       } else { done() }
     case .screen:
@@ -208,7 +215,7 @@ private final class ChecklistPanel: NSPanel {
     isOpaque = false
     backgroundColor = .clear
     hasShadow = true
-    sharingType = .none
+    OverlaySharing.register(self)
     animationBehavior = .none
     collectionBehavior = [.fullScreenAuxiliary, .moveToActiveSpace]
     title = AgentNames.name

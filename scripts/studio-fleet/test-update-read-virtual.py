@@ -191,9 +191,10 @@ def rtree_over_a_node_view(state, name, triggers):
     depends on that call: 'undersize RTree blobs' when node 1 is hidden; when it is not,
     'cannot modify ... because it is a view' without INSTEAD OF triggers that let it write to the
     view, and with them it connects (a read of its rows then fails: 'database disk image is
-    malformed'). The view and the node table trade names in the file, which no SQL statement may
-    do. False where SQLite refuses the triggers: Apple's, in defensive mode, loads no trigger on
-    a view with a shadow table's name."""
+    malformed') where a read-only connection honours them (read_only_honours_view_triggers).
+    The view and the node table trade names in the file, which no SQL statement may do. False
+    where SQLite refuses the triggers: Apple's, in defensive mode, loads no trigger on a view
+    with a shadow table's name."""
     node, view, kept = ('%s_%s' % (name, suffix) for suffix in ('node', 'nodx', 'nodf'))
     updater_base.mutate_state(state, 'CREATE VIRTUAL TABLE %s USING rtree(id, x0, x1)' % name,
                               'INSERT INTO %s VALUES (1, 0, 1), (2, -1.5, 2)' % name,
@@ -208,6 +209,31 @@ def rtree_over_a_node_view(state, name, triggers):
         return True
     except sqlite3.DatabaseError as error:
         assert triggers and 'cannot create triggers on shadow tables' in str(error), error
+        return False
+    finally:
+        db.close()
+
+
+def read_only_honours_view_triggers(root):
+    """Whether this SQLite lets a statement on a connection live_database.connect opens write
+    to a view through its INSTEAD OF trigger. Through 3.54 it prepares; from 3.55.0 a connection
+    to a database it opened read-only (mode=ro) answers 'cannot modify ... because it is a view', as if the view had
+    no trigger. An R*Tree prepares such statements on its node table to connect, so over a node
+    view it connects on such a connection only where this is true."""
+    path = root / 'view-trigger-probe.sqlite'
+    db = sqlite3.connect(path)
+    try:
+        db.executescript('CREATE TABLE kept(a); CREATE VIEW seen AS SELECT a FROM kept;'
+                         'CREATE TRIGGER seen_insert INSTEAD OF INSERT ON seen BEGIN SELECT 1; END;')
+    finally:
+        db.close()
+    db = live_database.connect(path)
+    try:
+        db.execute('EXPLAIN INSERT INTO seen VALUES (1)').fetchall()
+        return True
+    except sqlite3.OperationalError as error:
+        if 'cannot modify seen because it is a view' not in str(error):
+            raise
         return False
     finally:
         db.close()
@@ -398,7 +424,10 @@ class VirtualGoldenEquality(unittest.TestCase):
         connected, or failed to, on another call of random() than origin/main's, and the answer
         changed. Guarded and not, with and without the triggers that let it connect, every
         argument combination, random() odd on no call, on each call in turn and on one past the
-        last: every answer, a refusal or not, is origin/main's after as many calls."""
+        last: every answer, a refusal or not, is origin/main's after as many calls. Whether the
+        triggers let it connect on a read-only connection depends on the SQLite
+        (read_only_honours_view_triggers); the answers are checked for the one that runs."""
+        honoured = read_only_honours_view_triggers(self.root)
         built = 0
         for name, triggers in itertools.product(('project_tree', 'zzz_tree'), (False, True)):
             state = self.root / ('rtree-%s-%s' % (name, 'triggers' if triggers else 'plain'))
@@ -420,15 +449,17 @@ class VirtualGoldenEquality(unittest.TestCase):
                     with self.subTest(label=label):
                         old = self.assert_in_order(args, label, odd_on_call(call))
                         answers.add('ok' if old[0] == 'ok' else old[1])
-            # It failed to connect over a hidden node 1, and found it: then, without the triggers,
-            # it failed on the view, and with them it connected.
+            # It failed to connect over a hidden node 1, and found it: then, without triggers that
+            # this connection honours, it failed on the view and gave no other answer, and with
+            # them it connected and never failed on the view.
             undersize = ('DatabaseError', 'undersize RTree blobs in "%s_node"' % name)
             on_the_view = ('OperationalError', 'cannot modify %s_node because it is a view' % name)
             self.assertIn(undersize, answers, (name, triggers))
-            if triggers:
+            if triggers and honoured:
                 self.assertTrue(answers - {undersize, on_the_view}, (name, triggers))
+                self.assertNotIn(on_the_view, answers, (name, triggers))
             else:
-                self.assertIn(on_the_view, answers, (name, triggers))
+                self.assertEqual(answers, {undersize, on_the_view}, (name, triggers, honoured))
         self.assertIn(built, (2, 4))
 
     def test_a_virtual_table_whose_schema_row_was_rewritten_is_still_read_in_origin_mains_order(self):

@@ -15,6 +15,7 @@ import { HANDOFF_MODE_RPC_METHODS, handoffModeRpcs } from "./handoffModeRpc.ts";
 import { AWAY_RPC_METHODS, awayRpcs } from "./awayRpc.ts";
 import { HANDOFF_BATCH_RPC_METHODS, handoffBatchRpcs } from "./handoffBatchRpc.ts";
 import { ARTIFACT_SNAPSHOTS_RPC_METHODS, artifactSnapshotsRpcs } from "./artifactSnapshotsRpc.ts";
+import { SHARE_BUNDLES_RPC_METHODS, shareBundlesRpcs } from "./shareBundlesRpc.ts";
 import { projectSyncRpcs } from "./projectSync.ts";
 import { documentSessionRpcs } from "./documentSession.ts";
 import { PROJECT_PLAN_LINK_RPC_METHODS, projectPlanLinkRpcs } from "./projectPlanLinkRpc.ts";
@@ -22,6 +23,8 @@ import { LIMIT_HANDOFF_RPC_METHODS, limitHandoffRpcs } from "./limitHandoff.ts";
 import { USAGE_LIMIT_HISTORY_RPC_METHODS, usageLimitHistoryRpcs } from "./usageLimitHistory.ts";
 import { TEAM_USAGE_RPC_METHODS, teamUsageRpcs } from "./teamUsage.ts";
 import { SLACK_RPC_METHODS, slackRpcs } from "./slack.ts";
+import { WRITING_STYLE_RPC_METHODS, writingStyleRpcs } from "./writingStyle.ts";
+import { SPEECH_MODEL_RPC_METHODS, speechModelRpcs } from "./speechModel.ts";
 import { USAGE_MACHINE_REPORT_RPC_METHODS, usageMachineReportRpcs } from "./usageMachineReport.ts";
 import { USAGE_DELIVERED_RPC_METHODS, usageDeliveredRpcs } from "./usageDelivered.ts";
 import { USAGE_RESET_LEDGER_RPC_METHODS, usageResetLedgerRpcs } from "./usageResetLedger.ts";
@@ -54,6 +57,7 @@ import {
   projectPlanningRpcs,
   projectKnowledgeRpcs,
   projectSkillsActionRpcs,
+  skillEvalsRpcs,
   ProjectAssistantReachProposeRpc,
   ProjectCoordinatorMessagesRpc,
   projectWorkspaceRpcs,
@@ -427,6 +431,12 @@ import {
   ResourceTelemetrySnapshot,
 } from "./resourceTelemetry.ts";
 import {
+  MachineResourceActionInput,
+  MachineResourceActionResult,
+  MachineResourcesFrame,
+  MachineResourcesSubscribeInput,
+} from "./machineResources.ts";
+import {
   LocalUsageHubAdoptInput,
   LocalUsageHubsResult,
   UsageLimitSourceError,
@@ -502,12 +512,15 @@ export const WS_METHODS = {
   ...AWAY_RPC_METHODS,
   ...HANDOFF_BATCH_RPC_METHODS,
   ...ARTIFACT_SNAPSHOTS_RPC_METHODS,
+  ...SHARE_BUNDLES_RPC_METHODS,
   ...PROJECT_PLAN_LINK_RPC_METHODS,
   ...LIMIT_HANDOFF_RPC_METHODS,
   ...USAGE_LIMIT_HISTORY_RPC_METHODS,
   ...MOD_SUMMARY_RPC_METHODS,
   ...TEAM_USAGE_RPC_METHODS,
   ...SLACK_RPC_METHODS,
+  ...WRITING_STYLE_RPC_METHODS,
+  ...SPEECH_MODEL_RPC_METHODS,
   ...USAGE_MACHINE_REPORT_RPC_METHODS,
   ...USAGE_DELIVERED_RPC_METHODS,
   ...USAGE_RESET_LEDGER_RPC_METHODS,
@@ -657,6 +670,8 @@ export const WS_METHODS = {
   serverGetResourceTelemetryHistory: "server.getResourceTelemetryHistory",
   serverRetryResourceTelemetry: "server.retryResourceTelemetry",
   serverSignalProcess: "server.signalProcess",
+  serverSubscribeMachineResources: "server.subscribeMachineResources",
+  serverRunMachineResourceAction: "server.runMachineResourceAction",
   serverReportClientActivity: "server.reportClientActivity",
   serverReportHostPowerState: "server.reportHostPowerState",
   serverGetBackgroundPolicy: "server.getBackgroundPolicy",
@@ -1258,6 +1273,21 @@ const WsServerRefreshUsageRatesRpc = Rpc.make(WS_METHODS.serverRefreshUsageRates
 const WsServerSignalProcessRpc = Rpc.make(WS_METHODS.serverSignalProcess, {
   payload: ServerSignalProcessInput,
   success: ServerSignalProcessResult,
+  error: EnvironmentAuthorizationError,
+});
+
+/** Whole-machine CPU and memory by owner; "summary" stays cheap, "full" only while a leaderboard is open. */
+const WsServerSubscribeMachineResourcesRpc = Rpc.make(WS_METHODS.serverSubscribeMachineResources, {
+  payload: MachineResourcesSubscribeInput,
+  success: MachineResourcesFrame,
+  error: EnvironmentAuthorizationError,
+  stream: true,
+});
+
+/** Owner-level actions on work Persi started (close or pause a preview, stop a thread, close a terminal). */
+const WsServerRunMachineResourceActionRpc = Rpc.make(WS_METHODS.serverRunMachineResourceAction, {
+  payload: MachineResourceActionInput,
+  success: MachineResourceActionResult,
   error: EnvironmentAuthorizationError,
 });
 
@@ -2358,6 +2388,8 @@ export const WsCoreRpcGroup = RpcGroup.make(
   WsServerGetUsageSummaryRpc,
   WsServerRefreshUsageRatesRpc,
   WsServerSignalProcessRpc,
+  WsServerSubscribeMachineResourcesRpc,
+  WsServerRunMachineResourceActionRpc,
   WsScheduledTasksListRpc,
   WsScheduledTasksSubscribeRpc,
   WsScheduledTasksUpsertRpc,
@@ -2678,6 +2710,11 @@ export const WsArtifactSnapshotsRpcGroup = RpcGroup.make(...artifactSnapshotsRpc
   RpcScopeAuthorization,
 );
 
+/** Share bundles (1930); its own group for the same depth reason. */
+export const WsShareBundlesRpcGroup = RpcGroup.make(...shareBundlesRpcs).middleware(
+  RpcScopeAuthorization,
+);
+
 /** Project sync between machines (`projectSync.ts`); its own group for the same depth reason. */
 export const WsProjectSyncRpcGroup = RpcGroup.make(...projectSyncRpcs).middleware(
   RpcScopeAuthorization,
@@ -2726,6 +2763,16 @@ export const WsPersonalDataRpcGroup = RpcGroup.make(
   WsPersonalDataSetAccessRpc,
 ).middleware(RpcScopeAuthorization);
 
+/** Reference my writing style (1903), owner-only; its own group for the same depth reason. */
+export const WsWritingStyleRpcGroup = RpcGroup.make(...writingStyleRpcs).middleware(
+  RpcScopeAuthorization,
+);
+
+/** Persi Jarvis's local speech model download (1923); its own group for the same depth reason. */
+export const WsSpeechModelRpcGroup = RpcGroup.make(...speechModelRpcs).middleware(
+  RpcScopeAuthorization,
+);
+
 /** Old app versions in `runtime/versions`; its own group for the same depth reason. */
 export const WsAppVersionsRpcGroup = RpcGroup.make(WsServerCleanOldAppVersionsRpc).middleware(
   RpcScopeAuthorization,
@@ -2743,6 +2790,11 @@ export const WsStorageCleanupRpcGroup = RpcGroup.make(
 export const WsCoordinatorMessagesRpcGroup = RpcGroup.make(
   ProjectCoordinatorMessagesRpc,
 ).middleware(RpcScopeAuthorization);
+
+/** Skill evals (1928); its own group for the same depth reason. */
+export const WsSkillEvalsRpcGroup = RpcGroup.make(...skillEvalsRpcs).middleware(
+  RpcScopeAuthorization,
+);
 
 /** The assistant's "Use all my projects" card (1687); its own group for the same depth reason. */
 export const WsAssistantReachRpcGroup = RpcGroup.make(ProjectAssistantReachProposeRpc).middleware(
@@ -2777,6 +2829,7 @@ export const WsRpcGroup = WsCoreRpcGroup.merge(WsComposerDraftsRpcGroup)
   .merge(WsHandoffModeRpcGroup)
   .merge(WsAwayRpcGroup)
   .merge(WsArtifactSnapshotsRpcGroup)
+  .merge(WsShareBundlesRpcGroup)
   .merge(WsProjectSyncRpcGroup)
   .merge(WsCloneDestinationRpcGroup)
   .merge(WsOpenModelsRpcGroup)
@@ -2790,8 +2843,11 @@ export const WsRpcGroup = WsCoreRpcGroup.merge(WsComposerDraftsRpcGroup)
   .merge(WsDesignRpcGroup)
   .merge(WsDesignSystemImportRpcGroup)
   .merge(WsPersonalDataRpcGroup)
+  .merge(WsWritingStyleRpcGroup)
+  .merge(WsSpeechModelRpcGroup)
   .merge(WsAppVersionsRpcGroup)
   .merge(WsStorageCleanupRpcGroup)
   .merge(WsCoordinatorMessagesRpcGroup)
   .merge(WsAssistantReachRpcGroup)
+  .merge(WsSkillEvalsRpcGroup)
   .merge(WsDocumentSessionRpcGroup);

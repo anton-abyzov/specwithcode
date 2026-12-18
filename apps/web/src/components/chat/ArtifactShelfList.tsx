@@ -53,6 +53,10 @@ export function ArtifactShelfList(props: {
   readonly now?: number | undefined;
   /** Said above the sections, such as the machine being offline. */
   readonly notice?: string | null | undefined;
+  /** Names the list's scope above everything else, such as "Artifacts in this thread". */
+  readonly heading?: ReactNode;
+  /** Stays below the scrolling sections, such as a way to a wider list. */
+  readonly footer?: ReactNode;
 }) {
   const tx = useTx();
   const [query, setQuery] = useState("");
@@ -82,6 +86,14 @@ export function ArtifactShelfList(props: {
   const searchable = shelf.totalCount > SHELF_SEARCH_THRESHOLD;
   return (
     <div className="flex max-h-[min(32rem,70vh)] flex-col" data-artifact-shelf="true">
+      {props.heading ? (
+        <h2
+          className="px-2 pt-1 pb-1.5 font-medium text-muted-foreground text-xs"
+          data-artifact-shelf-heading="true"
+        >
+          {props.heading}
+        </h2>
+      ) : null}
       {searchable ? (
         <div className="px-1 pb-1">
           <Input
@@ -177,6 +189,11 @@ export function ArtifactShelfList(props: {
           );
         })}
       </div>
+      {props.footer ? (
+        <div className="mt-1 border-t pt-1" data-artifact-shelf-footer="true">
+          {props.footer}
+        </div>
+      ) : null}
     </div>
   );
 }

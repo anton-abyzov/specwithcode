@@ -101,8 +101,9 @@ export function blockedPreviewQuestion(action: string) {
 }
 
 // Old unanswered requests survive upgrades. Only group the two known forms of
-// a blocked Preview read, never an actual checkout or another tool's question.
-export function readBlockedPreviewQuestion(
+// a blocked Preview or Chrome read, never an actual checkout or another tool's
+// question. An unreadable page shows no checkout, so it never says "payment".
+export function readBlockedPageQuestion(
   requestId: string,
   questions: readonly OrchestrationV2UserInputQuestion[],
 ) {
@@ -121,7 +122,7 @@ export function readBlockedPreviewQuestion(
     (q.options[1]?.value ?? q.options[1]?.label) !== "I'll take over"
   )
     return null;
-  const action = /Requested action: (preview_(?:click|type|press|evaluate))\./.exec(
+  const action = /Requested action: ((?:preview|chrome)_(?:click|type|press|evaluate))\./.exec(
     q.question,
   )?.[1];
   if (!action) return null;
@@ -133,6 +134,36 @@ export function readBlockedPreviewQuestion(
     "The agent will not perform this step. Continue on the page yourself or stop here.",
   ].join("\n\n");
   return q.question === current.question || q.question === legacy ? current : null;
+}
+
+/** Only blocked Preview reads, the ones the composer groups and dismisses together. */
+export function readBlockedPreviewQuestion(
+  requestId: string,
+  questions: readonly OrchestrationV2UserInputQuestion[],
+) {
+  const blocked = readBlockedPageQuestion(requestId, questions);
+  return blocked?.question.includes("Requested action: preview_") ? blocked : null;
+}
+
+/**
+ * Whether a payment-probe card only reports an unreadable page (`Page unavailable`,
+ * with no `Allow once` approval option — e.g. blocked preview or unreadable Chrome
+ * evaluate). Real `Payment review` checkout cards always return false.
+ */
+export function isUnreadablePagePaymentCard(
+  requestId: string,
+  questions: readonly Pick<
+    OrchestrationV2UserInputQuestion,
+    "id" | "header" | "question" | "options" | "multiSelect" | "allowCustomAnswer"
+  >[],
+): boolean {
+  if (!isPaymentCard(requestId) || questions.length !== 1) return false;
+  const [q] = questions;
+  if (!q || q.id !== "allow" || q.header !== "Page unavailable") return false;
+  if (q.options.length === 0) return false;
+  return !q.options.some(
+    (option) => option.label === "Allow once" || option.value === "Allow once",
+  );
 }
 
 /** Route confirm card ids (`project/routeApproval.ts` in the server, 1687). */
@@ -189,6 +220,25 @@ export const isPersonOnlyQuestionCard = (requestId: string): boolean =>
   isPaymentCard(requestId) ||
   isCloudDeleteCard(requestId) ||
   isProjectRouteCard(requestId);
+
+/** Secret-request cards stand in as `user_input` pending requests on thread shells. */
+export const isSecretRequestCard = (requestId: string): boolean =>
+  baseCardRequestId(requestId).startsWith("turn-item:secret-request:");
+
+/**
+ * Whether a pending `user_input` request is strictly person-only (never delegated
+ * to a parent agent on a nested subagent): secret requests and real person-only
+ * confirmation cards, excluding `Page unavailable` unreadable-page cards.
+ */
+export const isPersonOnlyPendingUserInput = (pending: {
+  readonly id: string;
+  readonly unreadablePage?: boolean | undefined;
+  readonly secretRequest?: boolean | undefined;
+}): boolean =>
+  pending.unreadablePage !== true &&
+  (pending.secretRequest === true ||
+    isSecretRequestCard(pending.id) ||
+    isPersonOnlyQuestionCard(pending.id));
 
 /** Whether one answer value is a person-only question card's decline. */
 export const isPersonOnlyQuestionDecline = (requestId: string, value: unknown): boolean =>

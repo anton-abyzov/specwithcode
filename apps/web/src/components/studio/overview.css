@@ -45,6 +45,11 @@
   letter-spacing: 0.01em;
 }
 .studio-scroll {
+  /* Positioned, so visually hidden labels (position: absolute) inside stay inside. Without it
+     they hang off the clipped shell around the page, give it thousands of pixels of hidden
+     scroll height, and the next jump or focus slides the whole page up where no wheel can
+     bring it back (1922). */
+  position: relative;
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;

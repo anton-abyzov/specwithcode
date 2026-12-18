@@ -110,6 +110,21 @@ describe("runtime diagnostics in the v2 work log", () => {
     expect(entry.sourceActivityKind).toBe("runtime.warning");
   });
 
+  it("shows a blocked notice the server resolved as a calm row with its outcome", () => {
+    const entry = workEntry({
+      ...baseItem,
+      id: TurnItemId.make("turn-item:run:run-1:signal:finish-blocked"),
+      type: "system_notice",
+      title: "Pull request open",
+      message:
+        "Resolved: Found repositories/anton-abyzov/specwithcode #1782 already open.\n\nEarlier: Could not open every pull request: repositories/anton-abyzov/specwithcode: Text generation failed",
+    });
+    expect(entry.label).toBe(
+      "Resolved: Found repositories/anton-abyzov/specwithcode #1782 already open.",
+    );
+    expect(entry.sourceActivityKind).toBeUndefined();
+  });
+
   it("does not flag a pull request the finish action opened or merged as a warning", () => {
     for (const kind of ["opened", "merged", "auto-merge"]) {
       const entry = workEntry({

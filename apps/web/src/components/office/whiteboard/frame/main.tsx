@@ -5,6 +5,7 @@
  */
 import "./assetPath";
 
+import { Component, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 
 import {
@@ -23,6 +24,19 @@ function hostOf(): WhiteboardFrameHost | null {
   }
 }
 
+class FrameBoundary extends Component<{ host: WhiteboardFrameHost; children: ReactNode }> {
+  override state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  override componentDidCatch(error: Error) {
+    this.props.host.onError(error.message);
+  }
+  override render() {
+    return this.state.failed ? null : this.props.children;
+  }
+}
+
 function mount(attempt = 0): void {
   const host = hostOf();
   if (host === null) {
@@ -35,7 +49,11 @@ function mount(attempt = 0): void {
   // once the asset path is set; a static import could be evaluated first.
   void Promise.all([import("./WhiteboardCanvas"), import("@excalidraw/excalidraw/index.css")]).then(
     ([{ WhiteboardCanvas }]) => {
-      createRoot(document.getElementById("whiteboard")!).render(<WhiteboardCanvas host={host} />);
+      createRoot(document.getElementById("whiteboard")!).render(
+        <FrameBoundary host={host}>
+          <WhiteboardCanvas host={host} />
+        </FrameBoundary>,
+      );
     },
     (error: unknown) => host.onError(error instanceof Error ? error.message : String(error)),
   );

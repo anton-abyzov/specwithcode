@@ -378,6 +378,27 @@ describe("nested subagents fold into the thread a pane shows them in", () => {
     expect(nextNeedsYouKey(hostAsks, "host-a:worker")).toBe("host-a:other");
   });
 
+  it("suppresses proposed plans on nested subagents while keeping plans on direct custom-coordinator workers", () => {
+    const customWorker = shell("custom-worker", {
+      hasActionableProposedPlan: true,
+      ...subagentOf("custom-coord"),
+    });
+    expect(needsYouWaitingSince(customWorker, { coordinatorThreadId: "custom-coord" })).toEqual({
+      waiting: true,
+      since: null,
+    });
+    const nestedPlan = shell("nested-plan", {
+      hasActionableProposedPlan: true,
+      ...subagentOf("custom-worker"),
+    });
+    expect(
+      needsYouWaitingSince(nestedPlan, {
+        lead: customWorker,
+        coordinatorThreadId: "custom-coord",
+      }),
+    ).toEqual({ waiting: false, since: null });
+  });
+
   it("opens the host when the host asks too, waiting since the oldest ask", () => {
     const askingWorker = asking("worker", "09:30:00", subagentOf("project-coordinator:p"));
     const waiting = build([coordinator, askingWorker, nested]);

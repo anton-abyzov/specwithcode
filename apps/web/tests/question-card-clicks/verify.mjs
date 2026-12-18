@@ -56,8 +56,8 @@ const context = await browser.newContext({
   colorScheme: "dark",
 });
 const page = await context.newPage();
-const open = async (scene) => {
-  await page.goto(`${origin}/?theme=dark&scene=${scene}`);
+const open = async (scene, theme = "dark") => {
+  await page.goto(`${origin}/?theme=${theme}&scene=${scene}`);
   await page.waitForSelector("[data-question-option]");
   // The card picks its layout once it has measured itself.
   await page.waitForFunction(
@@ -199,6 +199,65 @@ expectEqual("two: the right card kept its own picks", (await ticked("right")).to
   "B",
 ]);
 await shot("05-two-cards-keys-go-to-the-card-in-use");
+
+// Keep the desktop viewport for the split test. Only the coordinator narrows.
+for (const [name, width, pane, theme] of [
+  ["desktop", 1280, 1280, "light"],
+  ["split", 1180, 360, "dark"],
+  ["phone", 390, 390, "light"],
+  ["small-phone", 320, 320, "dark"],
+]) {
+  await page.setViewportSize({ width, height: 800 });
+  await open("waiting", theme);
+  const coordinator = page.locator(".sws-coordinator");
+  await coordinator.evaluate((el, size) => {
+    el.style.width = size + "px";
+  }, pane);
+  const note = page.locator("[data-thread-blocker]");
+  const copy = note.locator("[data-thread-blocker-text]");
+  const checkColumn = async (state) => {
+    const failures = await coordinator.evaluate((root) => {
+      const rect = root.querySelector(".sws-composer-card").getBoundingClientRect();
+      const aligned = root.querySelectorAll(
+        ".project-conversation p, [data-thread-blocker], [data-coordinator-question]",
+      );
+      const outside = [...aligned].filter((el) => {
+        const box = el.getBoundingClientRect();
+        return Math.abs(box.left - rect.left) > 1 || Math.abs(box.right - rect.right) > 1;
+      });
+      const overflow = [
+        ...root.querySelectorAll(
+          "[data-coordinator-question], [data-thread-blocker], [data-thread-blocker-text], [data-question-card-root], [data-question-option], [data-slot=scroll-area-viewport]",
+        ),
+      ].filter((el) => el.scrollWidth > el.clientWidth + 1);
+      return [...outside, ...overflow].map((el) => el.outerHTML.slice(0, 100));
+    });
+    expectEqual(`${name} ${state} stays within the composer edges`, failures, []);
+    await coordinator.screenshot({ path: NodePath.join(output, `${name}-${state}.png`) });
+  };
+  await checkColumn("folded");
+  const label = page.locator("[data-question-option] .font-semibold").first();
+  expectEqual(
+    `${name} shows the complete label`,
+    await label.evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+    true,
+  );
+  const folded = (await copy.boundingBox()).height;
+  await note.getByRole("button", { name: "Show more" }).click();
+  expectEqual(`${name} expands`, (await copy.boundingBox()).height > folded, true);
+  await checkColumn("expanded");
+  await note.getByRole("button", { name: "Show less" }).click();
+  expectEqual(`${name} refolds`, (await copy.boundingBox()).height, folded);
+  await note.getByRole("button", { name: "Dismiss" }).click();
+  expectEqual(`${name} dismisses`, await note.count(), 0);
+  await open("waiting&compact", theme);
+  await coordinator.evaluate((el, size) => {
+    el.style.width = size + "px";
+  }, pane);
+  await page.locator('[data-question-options="compact"]').waitFor();
+  await page.locator("[data-question-option]").first().scrollIntoViewIfNeeded();
+  await checkColumn("compact");
+}
 
 await browser.close();
 server.close();

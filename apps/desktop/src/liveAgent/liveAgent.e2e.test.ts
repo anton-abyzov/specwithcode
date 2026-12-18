@@ -260,13 +260,15 @@ function fakeHelper(socket: NodeNet.Socket) {
           id,
           op: "hello",
           version: LIVE_AGENT_PROTOCOL_VERSION,
-          capabilities: ["capture", "elements", "ink", "input", "companion"],
+          capabilities: ["capture", "elements", "ink", "input", "companion", "listen"],
           permissions: granted,
         };
       case "permissions":
         return { id, op: "permissions", permissions: granted };
       case "start":
         return { id, op: "start", started: true };
+      case "listen":
+        return { id, op: "listen", listening: request.on };
       case "observe":
         return {
           id,
@@ -311,6 +313,9 @@ function fakeHelper(socket: NodeNet.Socket) {
       case "folders":
       case "facts":
       case "hitTest":
+      case "recordable":
+      case "textWindow":
+      case "speechKey":
         return { id, op: request.op, error: "unsupported" };
     }
   };
@@ -545,15 +550,33 @@ describe("Ask Persi end to end on this Mac", () => {
     expect(await sessions.start()).toEqual({ ok: true, value: { state: "started" } });
     expect((await started) as unknown).toMatchObject({ mode: "act" });
 
+    const listening = helper.next("listen");
+    await sessions.listen();
+    expect(await listening).toMatchObject({ on: true });
     const turn = provider.nextTurn();
-    helper.emit({ event: "typed", text: "show me where search is" });
+    helper.emit({ event: "mute", on: false });
+    helper.emit({
+      event: "final",
+      utterance: 1,
+      revision: 1,
+      text: "show me where search is",
+      turnStartMsAgo: 2030,
+      firstSoundMsAgo: 1700,
+      audioEndMsAgo: 510,
+    });
+    helper.emit({ event: "mute", on: true });
     const stream = await turn;
     const drawn = helper.next("ink");
     stream.push('point #2 "Search"\nsay "Search is here."\ndone\n');
     stream.finish();
     expect(await drawn).toMatchObject({ shape: "point", geometry: { x: 460, y: 115 } });
     await until(() => rows.length === 1);
-    expect(rows[0]).toMatchObject({ kind: "act", outcome: "done" });
+    expect(rows[0]).toMatchObject({
+      kind: "act",
+      outcome: "done",
+      voiceMs: { start: 0, firstSound: 330, lastSound: 1520, final: 2030 },
+    });
+    expect(rows[0]?.voiceMs?.request).toBeGreaterThanOrEqual(2030);
     expect(helper.ops().filter((op) => op === "act" || op === "confirm")).toEqual([]);
     await stop();
   }

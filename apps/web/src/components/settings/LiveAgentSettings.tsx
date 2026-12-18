@@ -6,12 +6,16 @@ import {
   FASTEST_VISION_MODEL,
   LIVE_AGENT_VISION_MODELS as VISION_MODELS,
   LIVE_AGENT_CAP_USD,
+  LIVE_AGENT_CLOUD_SPEECH,
   LIVE_AGENT_CONSENT_VERSION,
   LIVE_AGENT_PERMISSION_NAMES,
   LIVE_AGENT_REVEAL_PERMISSIONS,
   consentCovers,
   isAllowedBaseUrl,
   parseConfigPatch,
+  showsInRecordings,
+  speechAudioRecipients,
+  speechBackendOf,
   STEP_TIME_PHRASE,
   stepSeconds,
   type LiveAgentConfig,
@@ -22,6 +26,7 @@ import {
   type LiveAgentPermissionReport,
   type LiveAgentPermissionState,
   type LiveAgentProvider,
+  type LiveAgentSpeechBackend,
   type LiveAgentStatus,
   type LiveAgentStatusReason,
 } from "@specweave-studio/shared/liveAgent/protocol";
@@ -40,6 +45,7 @@ import {
   PlanChoicePanel,
   PlanStatusPanel,
   planChoosable,
+  planSummary,
   savePlanChoice,
   usePlanStatus,
 } from "./AskPersiPlan";
@@ -55,7 +61,25 @@ import {
 } from "./liveAgentBridge";
 import { InfoTip } from "./AskPersiInfoTip";
 import { usePrimarySettings } from "../../hooks/useSettings";
-import { DECIDER_MEASURED, JEV_SUGGESTED, suggestsJev } from "./liveAgentDeciderText";
+import {
+  DECIDER_MEASURED,
+  JEV_SUGGESTED,
+  MISSING_DECISIONS_KEY,
+  MODEL_ROLE_SHORT,
+  SAFETY_CHECK_ROLE,
+  SAFETY_CHECK_ROLE_SHORT,
+  deciderNote,
+  deciderOrder,
+  deciderSends,
+  deciderTitle,
+  decisionsNeedsOwnKey,
+  friendlyModel,
+  suggestsJev,
+} from "./liveAgentDeciderText";
+import { LiveAgentTextWindowRows } from "./LiveAgentTextWindowRows";
+import { SpeechBackendChoice } from "./SpeechBackendChoice";
+import { localSpeechOption, WithLocalSpeech } from "./LocalSpeechModel";
+import { voiceGrantMet } from "./speechAccess";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
 
 type Tx = ReturnType<typeof useTx>;
@@ -79,7 +103,7 @@ const PROVIDERS: ReadonlyArray<{
   {
     value: "codex-plan",
     label: "Your ChatGPT plan (signed-in Codex app)",
-    hint: "No API key. Uses your ChatGPT plan’s Codex limits. OpenAI’s terms and your plan’s data settings apply.",
+    hint: "No API key. Uses your ChatGPT plan allowance, shared by ChatGPT and Codex. OpenAI’s terms and your plan’s data settings apply.",
   },
 ];
 
@@ -94,33 +118,6 @@ function providerOptions(saved: LiveAgentProvider, planChecked: boolean) {
     option.value === "codex-plan" && !planChecked ? { ...option, disabled: true } : option,
   );
 }
-
-const DECIDERS: ReadonlyArray<{
-  readonly value: LiveAgentDecider;
-  readonly label: string;
-  readonly hint: string;
-}> = [
-  {
-    value: "openai-decisions",
-    label: "OpenAI Decisions",
-    hint: "GPT-6 Luna takes a quick second look. OpenAI gets the step, its target and your request.",
-  },
-  {
-    value: "jev",
-    label: "Jev",
-    hint: "A very fast, low-cost check. OpenRouter or TypeSafe, as set for Jev, gets the step, its target and your request.",
-  },
-  {
-    value: "planner",
-    label: "Same model",
-    hint: "The model checks its own steps. Nothing extra is sent.",
-  },
-  {
-    value: "off",
-    label: "Built-in rules only",
-    hint: "No second look. It still asks before it sends, pays, deletes, types a password or submits a sign-in.",
-  },
-];
 
 const PERMISSION_LABELS: Readonly<Record<LiveAgentPermissionName, string>> = {
   microphone: "Microphone",
@@ -158,6 +155,8 @@ export function statusReasonText(
       return tx(
         "Enter both prices for this model. A paid server without prices is refused. Enter 0 and 0 only for a free server on this Mac.",
       );
+    case "vision_failed":
+      return tx("This model failed the picture check. Check again or choose another model.");
     case "no_decision_price":
       return tx(
         "OpenAI Decisions has no reviewed price yet, so it is refused. Pick another safety check.",
@@ -187,7 +186,11 @@ const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" 
  * talks to the owner-proved route; the generic settings patch never carries these values. The key
  * is write-only: the bridge only says whether one is saved.
  */
-export function LiveAgentSettings(props: { readonly onThisMac: boolean }) {
+export function LiveAgentSettings(props: {
+  readonly onThisMac: boolean;
+  /** Whether this build offers OpenAI speech; tests set it so they do not depend on the build. */
+  readonly cloud?: boolean;
+}) {
   const tx = useTx();
   const bridge = props.onThisMac ? readLiveAgentBridge() : null;
   return (
@@ -207,13 +210,19 @@ export function LiveAgentSettings(props: { readonly onThisMac: boolean }) {
           })}
         />
       ) : (
-        <LiveAgentControls bridge={bridge} />
+        <LiveAgentControls bridge={bridge} cloud={props.cloud ?? LIVE_AGENT_CLOUD_SPEECH} />
       )}
     </SettingsSection>
   );
 }
 
-function LiveAgentControls({ bridge }: { readonly bridge: HandsBridge }) {
+function LiveAgentControls({
+  bridge,
+  cloud,
+}: {
+  readonly bridge: HandsBridge;
+  readonly cloud: boolean;
+}) {
   const tx = useTx();
   // Callbacks read the translator through a ref, so a language change never reloads the bridge.
   const txRef = useRef(tx);
@@ -221,11 +230,12 @@ function LiveAgentControls({ bridge }: { readonly bridge: HandsBridge }) {
     txRef.current = tx;
   }, [tx]);
   const errorText = useCallback((error: string) => liveAgentErrorText(error, txRef.current), []);
-  const [config, setConfig] = useState<LiveAgentConfig | null>(null);
+  const [config, setConfig] = useState<(LiveAgentConfig & { shortcutTaken?: true }) | null>(null);
   const [status, setStatus] = useState<LiveAgentStatus | null>(null);
   const [permissions, setPermissions] = useState<LiveAgentPermissionReport | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
+  const shortcutField = useRef<HTMLInputElement>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [practice, setPractice] = useState<"idle" | "access" | "opened">("idle");
@@ -251,6 +261,8 @@ function LiveAgentControls({ bridge }: { readonly bridge: HandsBridge }) {
   const jevSeen = useRef(jevKey);
   // Set after the plan's model changed here: the consent row says why it asks again.
   const [modelChanged, setModelChanged] = useState(false);
+  // Set after the speech choice changed here and cleared an earlier agreement.
+  const [speechChanged, setSpeechChanged] = useState(false);
   const practiceOpen = useRef(false);
   const refreshAfterPractice = useRef(false);
   const checkingVoice = practice === "opened";
@@ -307,7 +319,7 @@ function LiveAgentControls({ bridge }: { readonly bridge: HandsBridge }) {
     void load();
   }, [jevKey, load]);
   // The launcher's tooltip names the shortcut this page last read.
-  const shortcutEnabled = config?.enabled;
+  const shortcutEnabled = config?.shortcutTaken ? false : config?.enabled;
   const shortcutKeys = config?.shortcut;
   useEffect(() => {
     if (shortcutEnabled === undefined || shortcutKeys === undefined) return;
@@ -345,6 +357,7 @@ function LiveAgentControls({ bridge }: { readonly bridge: HandsBridge }) {
       plan.accept(result.value);
       if (choice.model !== undefined) {
         setModelChanged(true);
+        setSpeechChanged(false);
         // Start and Agree stay off until the page shows what the new model needs.
         await load();
       }
@@ -525,6 +538,8 @@ function LiveAgentControls({ bridge }: { readonly bridge: HandsBridge }) {
         )
       : undefined;
   const manual = config.provider !== "openai" || customModel || (!preset && config.model !== "");
+  // The planner's name, for the Same model check: it rates the steps it picks.
+  const plannerName = config.model ? friendlyModel(config.model) : tx("Your model");
   const checkModels = async () => {
     if (!bridge.visionModels || !config.hasKey || busy) return;
     setBusy(true);
@@ -589,15 +604,27 @@ function LiveAgentControls({ bridge }: { readonly bridge: HandsBridge }) {
   }
 
   const recipients = status?.recipients ?? [];
-  const consented = recipients.length > 0 && consentCovers(config, recipients);
+  const speech = speechBackendOf(config, cloud);
+  // OpenAI speech also needs consent that named it for the microphone audio.
+  const consented =
+    recipients.length > 0 &&
+    consentCovers(config, recipients, speechAudioRecipients(config, cloud));
   const blockingReason =
     status !== null && !status.ready && status.reason !== "consent_required"
       ? status.reason
       : undefined;
 
+  const modelStep =
+    config.provider === "codex-plan"
+      ? plan.supported
+        ? "plan"
+        : "provider"
+      : manual
+        ? "custom-model"
+        : "model";
   const setupStep =
     blockingReason === "no_model"
-      ? ([manual ? "custom-model" : "model", tx("Choose a model")] as const)
+      ? ([modelStep, tx("Choose a model")] as const)
       : blockingReason === "no_key"
         ? (["key", tx("Add an API key")] as const)
         : blockingReason === "no_base_url"
@@ -609,13 +636,33 @@ function LiveAgentControls({ bridge }: { readonly bridge: HandsBridge }) {
               : blockingReason === "codex_unavailable"
                 ? // The setup window walks through each way to connect a model.
                   (["setup", tx("Connect a model")] as const)
-                : blockingReason
-                  ? null
-                  : !consented
-                    ? (["consent", tx("Review screen sharing")] as const)
-                    : !permissions?.ready
-                      ? (["permissions", tx("Review Mac permissions")] as const)
-                      : (["start", tx("Go to Start")] as const);
+                : blockingReason === "vision_failed"
+                  ? (["setup", tx("Check pictures again")] as const)
+                  : blockingReason
+                    ? null
+                    : !consented
+                      ? (["consent", tx("Review screen sharing")] as const)
+                      : !permissions?.ready
+                        ? (["permissions", tx("Review Mac permissions")] as const)
+                        : (["start", tx("Go to Start")] as const);
+  // The model now, as the run will use it: a plan speed the model lacks says what runs instead.
+  const planRead = plan.check.kind === "read" ? plan.check.status : null;
+  const modelNow =
+    config.provider === "codex-plan"
+      ? tx("{model} on your ChatGPT plan", {
+          model:
+            planRead && planRead.model === config.model
+              ? planSummary(
+                  planRead.models.find((entry) => entry.id === planRead.model),
+                  plannerName,
+                  planRead.tier,
+                  tx,
+                )
+              : plannerName,
+        })
+      : config.provider === "openai"
+        ? tx("{model} with your OpenAI key", { model: plannerName })
+        : tx("{model} on your own server", { model: plannerName });
   function goToStep(id: string) {
     if (id === "setup") return showHandsWelcome();
     const row = document.getElementById("live-agent-" + id);
@@ -687,6 +734,30 @@ function LiveAgentControls({ bridge }: { readonly bridge: HandsBridge }) {
           </Button>
         </div>
       ) : null}
+      {config.enabled ? (
+        <AtAGlance
+          busy={busy}
+          rows={[
+            {
+              id: "model",
+              label: tx("Model"),
+              role: tx(MODEL_ROLE_SHORT),
+              value: modelNow,
+              onChange: () => goToStep(modelStep),
+            },
+            {
+              id: "check",
+              label: tx("Safety check"),
+              role: tx(SAFETY_CHECK_ROLE_SHORT),
+              value: deciderTitle(config.decider, tx),
+              ...(blockingReason === "no_decision_key"
+                ? { alert: statusReasonText(blockingReason, config.decider, tx) }
+                : {}),
+              onChange: () => goToStep("decider"),
+            },
+          ]}
+        />
+      ) : null}
       <details open={config.enabled || undefined}>
         <summary className="cursor-pointer px-4 py-3 text-sm font-medium">
           {tx("Model and spending")}
@@ -694,9 +765,13 @@ function LiveAgentControls({ bridge }: { readonly bridge: HandsBridge }) {
         <ChoiceRow
           id="live-agent-provider"
           title={tx("Where the model runs")}
-          description={tx("The model sees your screen and decides each step.")}
+          description={tx("The model sees your screen and picks each step.")}
           value={config.provider}
-          options={providerOptions(config.provider, plan.supported)}
+          options={providerOptions(config.provider, plan.supported).map((option) => ({
+            ...option,
+            label: tx(option.label),
+            hint: tx(option.hint),
+          }))}
           disabled={busy}
           onChange={(provider) => {
             setCustomModel(false);
@@ -832,7 +907,8 @@ function LiveAgentControls({ bridge }: { readonly bridge: HandsBridge }) {
             </div>
           </SettingsRow>
         ) : null}
-        {manual ? (
+        {/* The plan's own model list above is how a plan model is chosen. */}
+        {manual && !(config.provider === "codex-plan" && plan.supported) ? (
           <TextRow
             id="live-agent-custom-model"
             title={tx("Custom model")}
@@ -891,16 +967,29 @@ function LiveAgentControls({ bridge }: { readonly bridge: HandsBridge }) {
           title={tx("Safety check")}
           titleInfo={
             <InfoTip label={tx("About {topic}", { topic: tx("Safety check") })}>
-              {tx(
-                "Before each click, typing or key press, a second look checks that the step matches what you asked. A risky step always asks you first.",
-              )}
+              {tx(SAFETY_CHECK_ROLE)}
             </InfoTip>
           }
-          description={`${tx(
-            "A quick second look before each click, typing or key press. A risky step asks you first.",
-          )} ${tx(DECIDER_MEASURED)}`}
+          description={`${tx(SAFETY_CHECK_ROLE)} ${tx(DECIDER_MEASURED)}`}
           value={config.decider}
-          options={DECIDERS}
+          options={deciderOrder(config).map((value) => ({
+            value,
+            label: deciderTitle(value, tx),
+            hint: [
+              deciderNote(
+                value,
+                {
+                  provider: config.provider,
+                  model: plannerName,
+                  needsOwnKey: decisionsNeedsOwnKey(config),
+                },
+                tx,
+              ),
+              deciderSends(value, tx),
+            ]
+              .filter(Boolean)
+              .join(" "),
+          }))}
           disabled={busy}
           onChange={(decider) => void save({ decider })}
         />
@@ -930,7 +1019,11 @@ function LiveAgentControls({ bridge }: { readonly bridge: HandsBridge }) {
           <KeyRow
             id="live-agent-decisions-key"
             title={tx("OpenAI key for checks")}
-            description={`${tx(
+            description={`${
+              blockingReason === "no_decision_key" && config.decider === "openai-decisions"
+                ? `${tx(MISSING_DECISIONS_KEY)} `
+                : ""
+            }${tx(
               "OpenAI Decisions needs an OpenAI API key. Kept in this Mac's secret store and sent only to OpenAI for checks. It is never shown again.",
             )} ${decisionsKeySource(config, tx)}`}
             hasKey={config.hasDecisionsKey === true}
@@ -965,10 +1058,19 @@ function LiveAgentControls({ bridge }: { readonly bridge: HandsBridge }) {
         <summary className="cursor-pointer px-4 py-3 text-sm font-medium">{tx("Shortcut")}</summary>
         <TextRow
           id="live-agent-shortcut"
+          fieldRef={shortcutField}
           title={tx("Shortcut")}
-          description={tx("Starts {name} from any app. The default is Control+Option+H.", {
-            name: LIVE_AGENT_NAME,
-          })}
+          description={
+            config.shortcutTaken ? (
+              <span role="alert" className="text-error-foreground">
+                {errorText("shortcut_taken")}
+              </span>
+            ) : (
+              tx("Starts {name} from any app. The default is Control+Option+H.", {
+                name: LIVE_AGENT_NAME,
+              })
+            )
+          }
           key={config.shortcut}
           saved={config.shortcut}
           mono
@@ -976,11 +1078,43 @@ function LiveAgentControls({ bridge }: { readonly bridge: HandsBridge }) {
           valid={(value) => parseConfigPatch({ shortcut: value }) !== null}
           onSave={(shortcut) => save({ shortcut })}
         />
+        <Button
+          variant="link"
+          size="sm"
+          className="mx-4 mb-2"
+          disabled={busy}
+          onClick={() => {
+            shortcutField.current?.focus();
+            shortcutField.current?.select();
+          }}
+        >
+          {tx("Change")}
+        </Button>
       </details>
       <details>
         <summary className="cursor-pointer px-4 py-3 text-sm font-medium">
           {tx("More options")}
         </summary>
+        <WithLocalSpeech>
+          {(local) => (
+            <SpeechBackendChoice
+              config={config}
+              busy={busy}
+              cloud={cloud}
+              save={async (patch) => {
+                const agreed = config.consent !== null;
+                const saved = await save(patch);
+                // The server clears consent when speech moves: the consent row says why it asks again.
+                if (saved && agreed && patch.speechBackend !== undefined) {
+                  setSpeechChanged(true);
+                  setModelChanged(false);
+                }
+                return saved;
+              }}
+              extra={local ? [localSpeechOption(local, config, tx)] : []}
+            />
+          )}
+        </WithLocalSpeech>
         <SettingsRow
           id="live-agent-speak"
           title={tx("Speak replies")}
@@ -996,6 +1130,22 @@ function LiveAgentControls({ bridge }: { readonly bridge: HandsBridge }) {
             />
           }
         />
+        <SettingsRow
+          id="live-agent-recordings"
+          title={tx("Show {name} in screen recordings", { name: LIVE_AGENT_NAME })}
+          description={tx(
+            "Off by default. When on, the pill, labels and your request text are visible to screen recordings and screen sharing.",
+          )}
+          control={
+            <Switch
+              checked={showsInRecordings(config)}
+              disabled={busy}
+              aria-label={tx("Show {name} in screen recordings", { name: LIVE_AGENT_NAME })}
+              onCheckedChange={(showInRecordings) => void save({ showInRecordings })}
+            />
+          }
+        />
+        <LiveAgentTextWindowRows config={config} busy={busy} save={save} />
       </details>
       {config.enabled ? (
         <>
@@ -1011,15 +1161,33 @@ function LiveAgentControls({ bridge }: { readonly bridge: HandsBridge }) {
             recipients={recipients}
             consented={consented}
             changed={config.consent !== null && !consented}
+            outdated={
+              config.consent !== null &&
+              config.consent.version !== LIVE_AGENT_CONSENT_VERSION &&
+              recipients.length > 0 &&
+              consentCovers(
+                { ...config, consent: { ...config.consent, version: LIVE_AGENT_CONSENT_VERSION } },
+                recipients,
+                speechAudioRecipients(config, cloud),
+              )
+            }
+            checks={config.decider !== "off"}
             modelChanged={modelChanged && !consented}
+            speechChanged={speechChanged && !consented}
+            speech={speech}
             statusRead={status !== null}
             disabled={busy}
             onRetry={() => void refreshStatus()}
-            onAgree={() =>
+            onAgree={(audio) => {
+              setSpeechChanged(false);
               void save({
-                consent: { recipients: [...recipients], version: LIVE_AGENT_CONSENT_VERSION },
-              })
-            }
+                consent: {
+                  recipients: [...recipients],
+                  version: LIVE_AGENT_CONSENT_VERSION,
+                  ...(audio.length > 0 ? { audio: [...audio] } : {}),
+                },
+              });
+            }}
           />
 
           <SettingsRow
@@ -1131,7 +1299,7 @@ function VoiceIllustration() {
 const VOICE_ACCESS = ["microphone", "speech"] as const;
 
 function hasVoiceAccess(report: LiveAgentPermissionReport): boolean {
-  return VOICE_ACCESS.every((name) => report.permissions[name] === "granted");
+  return VOICE_ACCESS.every((name) => voiceGrantMet(report.permissions[name]));
 }
 
 function VoiceIntroduction(props: {
@@ -1158,7 +1326,7 @@ function VoiceIntroduction(props: {
   const opened = props.practice === "opened";
   const missing =
     props.practice === "access" && props.report
-      ? VOICE_ACCESS.filter((name) => props.report?.permissions[name] !== "granted")
+      ? VOICE_ACCESS.filter((name) => !voiceGrantMet(props.report?.permissions[name]))
       : [];
   const sample = tx("Open a new tab in Safari.");
   return (
@@ -1245,7 +1413,7 @@ function VoiceIntroduction(props: {
       </p>
       {props.enabled ? (
         <p className="mt-4 border-t border-border/50 pt-3 text-sm">
-          {tx("After setup, press {shortcut} and click the mic.", {
+          {tx("After setup, press {shortcut} to type or, with voice access, say one request.", {
             shortcut: props.shortcut.replace("Alt", "Option"),
           })}{" "}
           <span className="font-medium">{tx("Try “{sample}”", { sample })}</span>
@@ -1255,7 +1423,59 @@ function VoiceIntroduction(props: {
   );
 }
 
-function ChoiceRow<Value extends string>(props: {
+/**
+ * The model and the safety check side by side at the top of Persi Jarvis settings: what each one
+ * does, what is chosen now, and a Change that goes to its row. Quick to reach from the sidebar.
+ */
+function AtAGlance(props: {
+  readonly busy: boolean;
+  readonly rows: ReadonlyArray<{
+    readonly id: string;
+    readonly label: string;
+    readonly role: string;
+    readonly value: string;
+    readonly alert?: string;
+    readonly onChange: () => void;
+  }>;
+}) {
+  const tx = useTx();
+  return (
+    <dl
+      id="live-agent-glance"
+      data-live-agent-glance
+      className="grid gap-3 border-b border-border/60 px-4 py-3"
+    >
+      {props.rows.map((row) => (
+        <div
+          key={row.id}
+          data-glance={row.id}
+          className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1"
+        >
+          <div className="grid min-w-0 flex-1 gap-0.5">
+            <dt className="text-xs text-muted-foreground">{`${row.label} · ${row.role}`}</dt>
+            <dd className="text-sm font-medium">{row.value}</dd>
+            {row.alert ? (
+              <dd role="alert" className="text-xs text-warning-foreground">
+                {row.alert}
+              </dd>
+            ) : null}
+          </div>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={props.busy}
+            aria-label={tx("Change {topic}", { topic: row.label })}
+            onClick={row.onChange}
+          >
+            {tx("Change")}
+          </Button>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+export function ChoiceRow<Value extends string>(props: {
   readonly id: string;
   readonly title: string;
   readonly titleInfo?: ReactNode;
@@ -1270,7 +1490,6 @@ function ChoiceRow<Value extends string>(props: {
   readonly disabled: boolean;
   readonly onChange: (value: Value) => void;
 }) {
-  const tx = useTx();
   const blocked = new Set(props.options.filter((o) => o.disabled === true).map((o) => o.value));
   return (
     <SettingsRow
@@ -1306,8 +1525,8 @@ function ChoiceRow<Value extends string>(props: {
                 className="mt-0.5"
               />
               <span className="grid gap-0.5">
-                <span className="text-sm font-medium">{tx(option.label)}</span>
-                <span className="text-xs text-muted-foreground">{tx(option.hint)}</span>
+                <span className="text-sm font-medium">{option.label}</span>
+                <span className="text-xs text-muted-foreground">{option.hint}</span>
               </span>
             </label>
           ))}
@@ -1318,6 +1537,7 @@ function ChoiceRow<Value extends string>(props: {
 }
 
 function TextRow(props: {
+  readonly fieldRef?: React.RefObject<HTMLInputElement | null>;
   readonly id: string;
   readonly title: string;
   readonly description: ReactNode;
@@ -1358,6 +1578,7 @@ function TextRow(props: {
       control={
         <Input
           aria-label={props.title}
+          {...(props.fieldRef ? { ref: props.fieldRef } : {})}
           aria-invalid={invalid || undefined}
           aria-describedby={invalid ? errorId : undefined}
           size="sm"
@@ -1401,7 +1622,7 @@ export function decisionsKeySource(
     : tx("No key for checks yet.");
 }
 
-function KeyRow(props: {
+export function KeyRow(props: {
   readonly id: string;
   readonly title: string;
   readonly description: string;
@@ -1591,9 +1812,15 @@ function PermissionsRow(props: {
       id="live-agent-permissions"
       title={tx("Permissions")}
       literal
-      description={tx(
-        "Allow control and screen recording so Persi can see and act. On older Macs, control is called Accessibility. Microphone and Speech Recognition are only needed for voice.",
-      )}
+      description={
+        report?.permissions.speech === "notRequired"
+          ? tx(
+              "Allow control and screen recording so Persi can see and act. On older Macs, control is called Accessibility. Microphone is only needed for voice.",
+            )
+          : tx(
+              "Allow control and screen recording so Persi can see and act. On older Macs, control is called Accessibility. Microphone and Speech Recognition are only needed for voice.",
+            )
+      }
       control={
         <Button size="sm" variant="outline" disabled={props.busy} onClick={props.onCheck}>
           {tx("Check again")}
@@ -1669,6 +1896,8 @@ function PermissionsRow(props: {
             const state = report.permissions[name];
             const voice = name === "microphone" || name === "speech";
             const needed = !voice && report.required.includes(name);
+            // The local speech model needs no Speech Recognition grant: no row asks for it.
+            if (name === "speech" && state === "notRequired") return null;
             if (
               name === "inputMonitoring" &&
               (state === "notRequired" ||
@@ -1734,16 +1963,25 @@ function PermissionsRow(props: {
   );
 }
 
-function ConsentRow(props: {
+export function ConsentRow(props: {
   readonly recipients: readonly string[];
   readonly consented: boolean;
   readonly changed: boolean;
+  /** Only the consent wording changed since the person agreed: the recipients are the same. */
+  readonly outdated?: boolean;
+  /** A safety check runs, and gets a short text of each action. */
+  readonly checks?: boolean;
   /** The plan's model changed here, which cleared consent. */
   readonly modelChanged?: boolean;
+  /** The speech choice changed here, which cleared consent. */
+  readonly speechChanged?: boolean;
+  /** Where speech becomes text: OpenAI speech adds microphone audio to what is sent. */
+  readonly speech: LiveAgentSpeechBackend;
   readonly statusRead: boolean;
   readonly disabled: boolean;
   readonly onRetry: () => void;
-  readonly onAgree: () => void;
+  /** `audio`: who receives microphone audio, as the text shown here named them. */
+  readonly onAgree: (audio: readonly string[]) => void;
 }) {
   const tx = useTx();
   return (
@@ -1751,9 +1989,21 @@ function ConsentRow(props: {
       id="live-agent-consent"
       title={tx("Who receives your screen")}
       literal
-      description={tx(
-        "While a session runs, each request sends a picture of the screen, the words of your request and the names of controls on screen. Audio, Persi's own windows and password fields are never sent.",
-      )}
+      description={
+        // The same list the setup summary shows (`HandsWelcome.tsx`): consent covers all of it.
+        tx(
+          "The model gets a screen picture, the front app, control names and positions, your request, the pointer, earlier steps and your last few requests in this session.",
+        ) +
+        (props.checks
+          ? " " + tx("Checks get the request, action, target and app as text only.")
+          : "") +
+        " " +
+        (props.speech === "openai-realtime"
+          ? tx(
+              "The microphone audio of each spoken request goes to OpenAI for speech to text. Persi's own windows and password fields are never sent.",
+            )
+          : tx("Audio, Persi's own windows and password fields are never sent."))
+      }
     >
       <div className="grid gap-2 pb-2">
         {!props.statusRead ? (
@@ -1777,16 +2027,26 @@ function ConsentRow(props: {
             ) : (
               <div className="flex flex-wrap items-center gap-2">
                 <p className="text-xs text-warning-foreground">
-                  {props.modelChanged
-                    ? tx("You chose another model. Agree again before the next start.")
-                    : props.changed
-                      ? tx("Who receives your screen changed. Agree again before the next start.")
-                      : tx("Agree before the first start.")}
+                  {props.speechChanged
+                    ? tx("You changed where speech becomes text. Agree again.")
+                    : props.modelChanged
+                      ? tx("You chose another model. Agree again before the next start.")
+                      : props.outdated
+                        ? tx(
+                            "The text about what is sent was updated. Agree again before the next start.",
+                          )
+                        : props.changed
+                          ? tx(
+                              "Who receives your screen changed. Agree again before the next start.",
+                            )
+                          : tx("Agree before the first start.")}
                 </p>
                 <Button
                   size="xs"
                   disabled={props.disabled || props.recipients.length === 0}
-                  onClick={props.onAgree}
+                  onClick={() =>
+                    props.onAgree(props.speech === "openai-realtime" ? ["OpenAI"] : [])
+                  }
                 >
                   {tx("Agree and allow")}
                 </Button>

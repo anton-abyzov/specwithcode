@@ -63,6 +63,7 @@ import { appAtomRegistry } from "../rpc/atomRegistry";
 import { environmentThreadShells, environmentThreadDetails } from "../state/threads";
 import { waitForAtomValue } from "../state/waitForAtomValue";
 import { filterTerminalContextsWithText, type TerminalContextDraft } from "../lib/terminalContext";
+import { evictWhileHidden } from "../lib/hiddenEviction";
 import { stripInlineContextReferences } from "~/lib/composerContextReferences";
 import type { DraftThreadEnvMode } from "../composerDraftStore";
 import { collapseExpandedComposerCursor, type ComposerSubmissionIntent } from "../composer-logic";
@@ -323,6 +324,27 @@ export function resolveDraftHeroState(input: {
   );
 }
 
+export type LimitNextTurn = {
+  readonly from: { readonly instanceId: string; readonly model: string };
+  readonly label: string;
+};
+const internedLimitNextTurns = new Map<string, LimitNextTurn>();
+
+/**
+ * The same object for the same "next on <model>" value, so a value worked out
+ * again on every render (it reads the clock) keeps the memoized composer from
+ * rendering again.
+ */
+export function internLimitNextTurn(value: LimitNextTurn | null): LimitNextTurn | null {
+  if (value === null) return null;
+  const key = JSON.stringify([value.from.instanceId, value.from.model, value.label]);
+  const interned = internedLimitNextTurns.get(key);
+  if (interned !== undefined) return interned;
+  if (internedLimitNextTurns.size >= 32) internedLimitNextTurns.clear();
+  internedLimitNextTurns.set(key, value);
+  return value;
+}
+
 /**
  * Restore only the destination thread's cached timeline while it loads.
  * The environment-scoped thread key is the isolation boundary: a shared host
@@ -340,49 +362,62 @@ export type HeldThreadTimeline<T extends readonly unknown[]> = {
   workspaceRoot?: string | null;
 };
 
-const MAX_REMEMBERED_THREAD_TIMELINES = 2;
+// Up to this many threads paint at once on return, while their entries fit
+// the budget below. Entries reference the thread's detail objects; a timeline
+// comes from a server window of at most 500 items and 1 MiB encoded, so a full
+// budget pins at most a few windows' worth of detail the retention cache
+// already let go (about 3 MiB of heap each).
+const MAX_REMEMBERED_THREAD_TIMELINES = 8;
+const REMEMBERED_TIMELINE_ENTRY_BUDGET = 2_000;
+/** What a window hidden for long keeps: the last two threads, as before. */
+const REMEMBERED_TIMELINES_KEPT_WHILE_HIDDEN = 2;
 
 let rememberedThreadTimelines = new Map<string, HeldThreadTimeline<readonly unknown[]>>();
 let rememberedThreadTimelineOrder: string[] = [];
+let rememberedEntryCount = 0;
 let lastReadyThreadKey: string | null = null;
 
-const REMEMBERED_TIMELINE_HIDDEN_EVICT_MS = 2 * 60_000;
-let rememberedTimelineEvictTimer: ReturnType<typeof setTimeout> | undefined;
-
-if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
-  document.addEventListener("visibilitychange", () => {
-    if (rememberedTimelineEvictTimer !== undefined) {
-      clearTimeout(rememberedTimelineEvictTimer);
-      rememberedTimelineEvictTimer = undefined;
-    }
-    if (document.visibilityState === "hidden") {
-      rememberedTimelineEvictTimer = setTimeout(() => {
-        rememberedTimelineEvictTimer = undefined;
-        if (document.visibilityState !== "hidden") return;
-        rememberedThreadTimelines.clear();
-        rememberedThreadTimelineOrder = [];
-        lastReadyThreadKey = null;
-      }, REMEMBERED_TIMELINE_HIDDEN_EVICT_MS);
-    }
-  });
+function forgetRememberedTimeline(threadKey: string): void {
+  const held = rememberedThreadTimelines.get(threadKey);
+  if (held === undefined) return;
+  rememberedEntryCount -= held.entries.length;
+  rememberedThreadTimelines.delete(threadKey);
 }
+
+function trimRememberedTimelines(maxThreads: number): void {
+  while (
+    rememberedThreadTimelineOrder.length > maxThreads ||
+    (rememberedThreadTimelineOrder.length > 1 &&
+      rememberedEntryCount > REMEMBERED_TIMELINE_ENTRY_BUDGET)
+  ) {
+    const evicted = rememberedThreadTimelineOrder.shift();
+    if (evicted === undefined) break;
+    forgetRememberedTimeline(evicted);
+    if (evicted === lastReadyThreadKey) lastReadyThreadKey = null;
+  }
+}
+
+// A covered window counts as hidden on macOS, so a covered window keeps its
+// timelines unless memory is tight or it stays hidden for half an hour.
+evictWhileHidden({
+  evict: () => trimRememberedTimelines(REMEMBERED_TIMELINES_KEPT_WHILE_HIDDEN),
+});
 
 function rememberThreadTimelineEntries(held: HeldThreadTimeline<readonly unknown[]>): void {
   if (held.threadKey === null) {
     return;
   }
+  forgetRememberedTimeline(held.threadKey);
   rememberedThreadTimelines.set(held.threadKey, held);
-  rememberedThreadTimelineOrder = [
-    ...rememberedThreadTimelineOrder.filter((key) => key !== held.threadKey),
-    held.threadKey,
-  ];
-  while (rememberedThreadTimelineOrder.length > MAX_REMEMBERED_THREAD_TIMELINES) {
-    const evicted = rememberedThreadTimelineOrder.shift();
-    if (evicted !== undefined) {
-      rememberedThreadTimelines.delete(evicted);
-    }
+  rememberedEntryCount += held.entries.length;
+  if (rememberedThreadTimelineOrder.at(-1) !== held.threadKey) {
+    rememberedThreadTimelineOrder = [
+      ...rememberedThreadTimelineOrder.filter((key) => key !== held.threadKey),
+      held.threadKey,
+    ];
   }
   lastReadyThreadKey = held.threadKey;
+  trimRememberedTimelines(MAX_REMEMBERED_THREAD_TIMELINES);
 }
 
 export function rememberReadyThreadTimeline<T extends readonly unknown[]>(
@@ -419,6 +454,7 @@ export function peekHeldThreadTimeline<
 export function resetHeldThreadTimeline(): void {
   rememberedThreadTimelines = new Map();
   rememberedThreadTimelineOrder = [];
+  rememberedEntryCount = 0;
   lastReadyThreadKey = null;
 }
 

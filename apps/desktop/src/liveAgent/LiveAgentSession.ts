@@ -26,26 +26,37 @@ import {
   LIVE_AGENT_SETTINGS_LABEL,
 } from "@specweave-studio/shared/liveAgent/names";
 import {
+  LIVE_AGENT_CLOUD_SPEECH,
+  LIVE_AGENT_LOCAL_SPEECH,
   LIVE_AGENT_PERMISSION_NAMES,
   LIVE_AGENT_PROTOCOL_VERSION,
   LIVE_AGENT_REVEAL_PERMISSIONS,
   consentCovers,
   isCompatibleHello,
   narrowerMode,
+  onlyDisplayChanged,
   permissionsReady,
   possibleModes,
   requiredPermissions,
+  showsInRecordings,
+  speechAudioRecipients,
+  speechBackendOf,
+  textWindowOf,
   type HelperEvent,
   type PracticeSignal,
   type LiveAgentBridgeError,
   type LiveAgentBridgeResult,
   type LiveAgentCapability,
+  type LiveAgentConfigPatch,
   type LiveAgentConfig,
   type LiveAgentGrant,
   type LiveAgentMode,
   type LiveAgentPermissionName,
   type LiveAgentPermissionReport,
   type LiveAgentPermissions,
+  type LiveAgentSpeechBackend,
+  type LiveAgentSpeechFallbackReason,
+  type LiveAgentSpeechKeyLostReason,
   type LiveAgentStartRefusal,
   type LiveAgentStartResult,
   type LiveAgentState,
@@ -59,9 +70,12 @@ import {
   openAgentOverlay,
   type AgentOverlay,
 } from "../window/LiveControl.ts";
+import { nodeFileReader } from "./liveAgentFiles.ts";
 import { LiveAgentLoop, type LoopServer, type TimingRow } from "./liveAgentLoop.ts";
+import { RecentTargets } from "./liveAgentFollowUp.ts";
 import { heldButtonsText } from "./liveAgentGestures.ts";
 import { LiveAgentPipe } from "./LiveAgentPipe.ts";
+import { markLocalSpeechLoadFailed } from "./localSpeechModel.ts";
 import { GrantKeeper, type LiveAgentServer } from "./LiveAgentServer.ts";
 
 // Only disambiguates "switch to". LiveInput still checks the actual app's
@@ -113,7 +127,7 @@ export type SessionServer = Pick<
   "getConfig" | "status" | "startSession" | "endSession"
 > &
   LoopServer &
-  Partial<Pick<LiveAgentServer, "voiceSample">>;
+  Partial<Pick<LiveAgentServer, "voiceSample" | "speechSecret">>;
 
 export interface LiveAgentSessionDeps {
   readonly hostGranted?: (name: "accessibility" | "screen") => boolean;
@@ -125,8 +139,23 @@ export interface LiveAgentSessionDeps {
   /** Where each finished request's numbers go. */
   readonly record: (row: TimingRow) => void;
   readonly open?: (host: Host, agent: AgentOverlay) => Promise<void>;
+  /**
+   * Saves a display-only change the person made on the helper (the text window's close button or
+   * the pill's menu). A display-only save keeps the session and its grant.
+   */
+  readonly saveDisplay?: (patch: LiveAgentConfigPatch) => Promise<unknown>;
   readonly now?: () => number;
+  /** Wall time, for a speech secret's expiry; `Date.now` when left out. */
+  readonly wallNow?: () => number;
   readonly after?: (ms: number, run: () => void) => () => void;
+  /** Whether this build offers OpenAI speech; `LIVE_AGENT_CLOUD_SPEECH` when left out. */
+  readonly cloudSpeech?: boolean;
+  /** Whether the local model may run here; `LIVE_AGENT_LOCAL_SPEECH` on Apple silicon when left out. */
+  readonly localSpeech?: boolean;
+  /** The follow-up record; a session makes its own, and a test may hand one in to read it. */
+  readonly followUp?: RecentTargets;
+  /** The local model's absolute folder (`localSpeechModel.ts`), resolved in main for the server's home. */
+  readonly speechModelFolder?: () => string | null | Promise<string | null>;
 }
 
 /** Shown when the helper refuses start although the permission checklist looked complete. */
@@ -137,6 +166,30 @@ export const RELEASE_FAILED = `${LIVE_AGENT_NAME} stopped, but a key or mouse bu
 
 /** Shown when a settings save ended the running session's grant. */
 export const SETTINGS_CHANGED = `Settings changed, so ${LIVE_AGENT_NAME} stopped. Start it again to use the new settings.`;
+
+/** A speech secret lasts two hours; a running session asks for a new one well before. */
+export const SPEECH_KEY_REFRESH_MS = 45 * 60_000;
+
+/** How long a start waits for the first speech secret before the helper starts without it. */
+export const SPEECH_KEY_WAIT_MS = 2_000;
+
+/** After a failed speech secret: the next tries, then the usual refresh. */
+export const SPEECH_KEY_RETRY_MS = [15_000, 60_000, 5 * 60_000] as const;
+
+/** A helper whose secret expired or is missing asks for a new one at most this often. */
+export const SPEECH_KEY_FORCED_EVERY_MS = 60_000;
+
+const ON_THIS_MAC = "Using speech recognition on this Mac.";
+
+/** The one note a session shows when OpenAI speech was chosen but cannot run. */
+export function speechUnavailableText(error: LiveAgentBridgeError | "helper"): string {
+  if (error === "helper") return `OpenAI speech needs a newer Persi on this Mac. ${ON_THIS_MAC}`;
+  if (error === "no_speech_key" || error === "not_configured")
+    return `OpenAI speech is not available: add an OpenAI API key in Settings. ${ON_THIS_MAC}`;
+  if (error === "key_rejected")
+    return `OpenAI speech is not available: OpenAI did not accept the API key. ${ON_THIS_MAC}`;
+  return `OpenAI speech is not available right now. ${ON_THIS_MAC}`;
+}
 
 /** Speech or typing the helper sends in the moment between its start reply and the loop. */
 const MAX_EARLY_EVENTS = 32;
@@ -182,6 +235,8 @@ interface PermissionAction {
 interface Live {
   readonly controller: AbortController;
   readonly grants: GrantKeeper;
+  /** The renderer may show its first-turn coach only for a running companion. */
+  readonly running: PromiseWithResolvers<boolean>;
   readonly probe: false | "permissions" | "voiceCheck";
   practice?: PracticeOwner;
   /** Concurrent readers share only a passive checklist probe, never a permission action. */
@@ -198,6 +253,28 @@ interface Live {
   permissions: LiveAgentPermissions | null;
   /** What the helper said it offers in `hello`; capability-gated requests need it. */
   capabilities: readonly LiveAgentCapability[];
+  /** Where speech becomes text, decided once at hello; a probe is never `openai-realtime`. */
+  speech: LiveAgentSpeechBackend;
+  /** The local model folder sent in hello, where a model that failed to load is marked. */
+  speechModel: string | null;
+  /** Ends the start's short wait for the first speech secret. */
+  speechWait: (() => void) | null;
+  /** Cancels the next speech secret refresh. */
+  speechRefresh: (() => void) | null;
+  /** A speech secret is being asked for or sent; a second ask waits for the next turn. */
+  speechMinting: boolean;
+  /** Failed speech secrets in a row, for the retry pace. */
+  speechFailures: number;
+  /** When the helper's last expired or missing secret asked for a new one. */
+  speechForcedAt: number | null;
+  /** Whether the overlays should show in screen recordings, from the latest saved settings. */
+  recordable: boolean;
+  /** What the helper was last asked to use; it starts hidden. */
+  shared: boolean;
+  /** The text window settings from the latest saved config. */
+  text: ReturnType<typeof textWindowOf>;
+  /** What the helper last applied or reported, as JSON; null before the first. */
+  textSent: string | null;
   /** Wakes the checklist wait on every permissions or mode event. */
   changed: (() => void) | null;
   state: LiveAgentState;
@@ -207,6 +284,8 @@ interface Live {
    * shows its panel just before it answers, so a request can arrive in the same read as the reply.
    */
   early: HelperEvent[] | null;
+  /** Scoped to this helper. A refused grant or Stop discards the requested input mode. */
+  pendingInput?: boolean;
   /** Settles once the helper exited and the gate is free again, or it never started. */
   readonly exited: PromiseWithResolvers<void>;
   /**
@@ -214,20 +293,37 @@ interface Live {
    * process after the helper is gone. Non-null keeps control blocked once the gate is back (H3).
    */
   mayBeHeld: string[] | null;
+  /** The helper stopped after its idle limit: the follow-up record outlives this session. */
+  keepFollowUp?: boolean;
 }
 
 export class LiveAgentSessions {
   readonly #deps: LiveAgentSessionDeps;
   readonly #now: () => number;
+  readonly #wallNow: () => number;
   readonly #after: (ms: number, run: () => void) => () => void;
+  readonly #cloudSpeech: boolean;
+  readonly #localSpeech: boolean;
   #live: Live | null = null;
+  /**
+   * What recent Persi Jarvis requests opened, for follow-ups. Memory only. It outlives a helper
+   * that stopped when idle, so a pause keeps it; every other end of a session clears it.
+   */
+  readonly #followUp: RecentTargets;
+  /** The settings version the follow-ups were kept under over an idle stop; null when none. */
+  #followUpVersion: number | null = null;
   // An explicit Stop also withdraws starts waiting for another helper to exit.
   #stops = 0;
 
   constructor(deps: LiveAgentSessionDeps) {
     this.#deps = deps;
     this.#now = deps.now ?? (() => performance.now());
+    // @effect-diagnostics-next-line globalDate:off -- Compared only with a speech secret's expiry.
+    this.#wallNow = deps.wallNow ?? (() => Date.now());
     this.#after = deps.after ?? timer;
+    this.#cloudSpeech = deps.cloudSpeech ?? LIVE_AGENT_CLOUD_SPEECH;
+    this.#localSpeech = deps.localSpeech ?? (LIVE_AGENT_LOCAL_SPEECH && process.arch === "arm64");
+    this.#followUp = deps.followUp ?? new RecentTargets(this.#now);
   }
 
   get running(): boolean {
@@ -242,9 +338,24 @@ export class LiveAgentSessions {
    */
   configSaved(config: LiveAgentConfig | null = null): void {
     const live = this.#live;
+    // A save between sessions (a consent withdrawn after an idle stop) forgets the follow-ups, and
+    // so does one while a settings probe holds the helper. One saved elsewhere changes the
+    // version the next start checks.
+    if (!live || live.probe) this.#followUp.clear();
     if (!live) return;
     live.grants.recheckSoon();
-    if (config === null || live.probe) return;
+    if (config === null) return;
+    // Open overlays follow the recordings setting at once, in a session or a probe.
+    live.recordable = showsInRecordings(config);
+    void this.#share(live);
+    live.text = textWindowOf(config);
+    void this.#text(live);
+    if (live.probe) return;
+    // A display-only save keeps the version, and with it the grant: the session goes on.
+    if (live.config !== null && onlyDisplayChanged(live.config, config)) {
+      live.config = config;
+      return;
+    }
     this.#deps.notify(SETTINGS_CHANGED);
     this.stop();
   }
@@ -257,7 +368,58 @@ export class LiveAgentSessions {
     return true;
   }
 
-  async start(): Promise<StartResult> {
+  /** Only the final setup action and the talk shortcut request a turn. The initial
+   * start resolves after hello, before the grant and native panel are ready. */
+  async listen(on = true): Promise<boolean> {
+    const live = this.#live;
+    if (!live || live.probe || live.halted || !live.pipe) return false;
+    if (!live.loop) {
+      live.pendingInput = on;
+      return true;
+    }
+    if (!live.capabilities.includes("listen")) return false;
+    const reply = await live.pipe.request({ op: "listen", on }).catch(() => null);
+    return !!reply && !("error" in reply) && reply.listening;
+  }
+
+  // The pipe cannot focus until attach. Join the real result, including any refusal,
+  // while config, the helper or its hello is outstanding.
+  #starting: Promise<StartResult> | null = null;
+
+  start(): Promise<StartResult> {
+    if (this.#starting) return this.#starting;
+    const starting = this.#start().finally(() => {
+      if (this.#starting === starting) this.#starting = null;
+    });
+    this.#starting = starting;
+    return starting;
+  }
+
+  /** Shortcuts may queue a turn after hello. Setup must also wait for the grant and native panel. */
+  async startForPanel(listen?: boolean): Promise<StartResult> {
+    const stops = this.#stops;
+    const result = await this.start();
+    if (!result.ok) return result;
+    const live = this.#live;
+    if (!live || live.probe || live.halted || this.#stops !== stops)
+      return { ok: false, error: "unavailable" };
+    if (listen !== undefined) void this.listen(listen);
+    return (await live.running.promise) && this.#live === live && !live.halted
+      ? result
+      : { ok: false, error: "unavailable" };
+  }
+
+  /**
+   * After a start or a focus: whether the session's native panel is up. False once it stopped,
+   * or when it never came up (the person was told why).
+   */
+  async panelUp(): Promise<boolean> {
+    const live = this.#live;
+    if (!live || live.probe || live.halted) return false;
+    return (await live.running.promise) && this.#live === live && !live.halted;
+  }
+
+  async #start(): Promise<StartResult> {
     // The person can keep the voice check open for up to 55 s. Only wait for short probes
     // or a helper that is already shutting down, a stopped session's too (M-06): a start in
     // its teardown waits for the gate instead of being told something else holds it.
@@ -278,16 +440,27 @@ export class LiveAgentSessions {
     // Taken before the first await, so two starts never both reach the helper.
     const live = this.#newLive(false);
     const refuse = (error: LiveAgentStartRefusal | LiveAgentBridgeError): StartResult => {
-      if (this.#live === live && live.pipe === null) this.#live = null;
+      if (this.#live === live && live.pipe === null) {
+        this.#live = null;
+        live.exited.resolve();
+      }
       return { ok: false, error };
     };
     const config = await this.#deps.server.getConfig(live.controller.signal);
+    if (live.halted) return refuse("unavailable");
     if (!config.ok) return refuse(config.error);
+    // Follow-ups kept over an idle stop hold only under the settings and consent they were kept
+    // under: a change saved anywhere else since (another window, another device) forgets them.
+    if (this.#followUpVersion !== config.value.version || !config.value.enabled)
+      this.#followUp.clear();
     if (!config.value.enabled) return refuse("disabled");
     const status = await this.#deps.server.status(live.controller.signal);
+    if (live.halted) return refuse("unavailable");
     if (!status.ok) return refuse(status.error);
     if (!status.value.ready) return refuse(refusalFor(status.value.reason));
     live.config = config.value;
+    live.recordable = showsInRecordings(config.value);
+    live.text = textWindowOf(config.value);
     // The product always acts; a request to show or point makes the planner point instead.
     live.mode = "act";
     const opened = await this.#open(live);
@@ -297,7 +470,9 @@ export class LiveAgentSessions {
       this.#stop(live);
       return { ok: false, error: "unavailable" };
     }
-    void this.#continue(live);
+    void this.#continue(live).catch(() => {
+      if (!live.halted) this.#startupFailed(live, "Jarvis couldn't start on this Mac. Try again.");
+    });
     return { ok: true, value: { state: "started" } };
   }
 
@@ -399,24 +574,29 @@ export class LiveAgentSessions {
     live: Live,
     ask: PermissionAction | null,
   ): Promise<LiveAgentBridgeResult<LiveAgentPermissionReport>> {
-    // Practice has no screen recipient, planner, grant, or desktop session.
-    if (ask?.action !== "voiceCheck") {
-      const config = await this.#deps.server.getConfig(live.controller.signal);
-      live.mode = config.ok ? config.value.mode : "guide";
-    }
+    // Practice has no screen recipient, planner, grant, or desktop session: it reads only whether
+    // its overlays show in screen recordings.
+    const config = await this.#deps.server.getConfig(live.controller.signal);
+    if (ask?.action !== "voiceCheck") live.mode = config.ok ? config.value.mode : "guide";
+    live.recordable = config.ok && showsInRecordings(config.value);
     const opened = await this.#open(live);
     if (opened !== null) {
       if (this.#live === live) this.#live = null;
-      return { ok: false, error: "busy" };
+      return { ok: false, error: opened };
     }
-    let hello = await this.#hello(live);
+    let hello = await this.#hello(live, config.ok ? config.value : null);
     let refused = false;
     let sample = ask?.rehearsal;
     if (hello && ask?.elevenLabs && !live.halted) {
       let failure: LiveAgentBridgeError = "unavailable";
       // Hold the practice gate before spending. A denied mic or a stopped check
       // must never submit a request or silently switch to the Mac voice.
-      if (live.permissions?.microphone === "granted" && live.permissions.speech === "granted") {
+      // Speech is `notRequired` when the local model, not Apple's recognizer, is in use.
+      const speech = live.permissions?.speech;
+      if (
+        live.permissions?.microphone === "granted" &&
+        (speech === "granted" || speech === "notRequired")
+      ) {
         const clip = await this.#deps.server
           .voiceSample?.(live.controller.signal)
           .catch(() => null);
@@ -470,6 +650,9 @@ export class LiveAgentSessions {
 
   stop(): void {
     this.#stops++;
+    // Stop in Persi forgets the follow-ups, also when the helper already stopped for being idle.
+    this.#followUp.clear();
+    this.#starting = null;
     if (this.#live) this.#stop(this.#live);
   }
 
@@ -484,6 +667,7 @@ export class LiveAgentSessions {
     const live: Live = {
       controller: new AbortController(),
       grants: new GrantKeeper(this.#deps.server, this.#now),
+      running: Promise.withResolvers<boolean>(),
       probe,
       config: null,
       pipe: null,
@@ -493,6 +677,17 @@ export class LiveAgentSessions {
       reconciling: false,
       permissions: null,
       capabilities: [],
+      speech: "apple",
+      speechModel: null,
+      speechWait: null,
+      speechRefresh: null,
+      speechMinting: false,
+      speechFailures: 0,
+      speechForcedAt: null,
+      recordable: false,
+      shared: false,
+      text: textWindowOf(null),
+      textSent: null,
       changed: null,
       state: "idle",
       halted: false,
@@ -529,7 +724,16 @@ export class LiveAgentSessions {
   #halt(live: Live): void {
     if (live.halted) return;
     live.halted = true;
+    live.running.resolve(false);
+    delete live.pendingInput;
+    if (!live.probe && this.#live === live) this.#starting = null;
     live.loop?.close();
+    // Stop, Esc twice, a lost grant, a settings or consent change, lock, sleep and quit forget.
+    if (!live.probe && !live.keepFollowUp) this.#followUp.clear();
+    else if (!live.probe) this.#followUpVersion = live.config?.version ?? null;
+    live.speechRefresh?.();
+    live.speechRefresh = null;
+    live.speechWait?.();
     const grant = live.grants.grant;
     live.grants.revoke();
     live.changed?.();
@@ -563,6 +767,10 @@ export class LiveAgentSessions {
               if (actOpen && reason !== "closed" && !live.probe) {
                 this.#mayBeHeld(live, []);
                 this.#warnRelease(live, buttons);
+              } else if (!live.probe && !live.halted && reason === "timeout") {
+                this.#deps.notify(
+                  "Jarvis stopped because the Mac helper didn't respond. Start it again.",
+                );
               }
               this.#stop(live);
             },
@@ -619,16 +827,150 @@ export class LiveAgentSessions {
     live.mayBeHeld = [...new Set([...(live.mayBeHeld ?? []), ...held])];
   }
 
-  async #hello(live: Live): Promise<boolean> {
+  /** `saved` is the config a settings probe read; a session uses its own. */
+  async #hello(live: Live, saved: LiveAgentConfig | null = null): Promise<boolean> {
     const pipe = live.pipe;
     if (!pipe) return false;
+    // Setup and its voice check stay on this Mac, so no audio leaves it: they hear through the
+    // local model when it is chosen (and Speech Recognition is then not needed), never OpenAI.
+    live.speech = live.probe
+      ? speechBackendOf(saved, false, this.#localSpeech)
+      : live.config === null
+        ? "apple"
+        : speechBackendOf(live.config, this.#cloudSpeech, this.#localSpeech);
+    // Sent even when the folder is missing: the helper then answers `model_missing`.
+    live.speechModel =
+      live.speech === "parakeet-v3"
+        ? ((await Promise.resolve()
+            .then(() => this.#deps.speechModelFolder?.())
+            .catch(() => null)) ?? null)
+        : null;
     const reply = await pipe
-      .request({ op: "hello", version: LIVE_AGENT_PROTOCOL_VERSION, mode: live.mode })
+      .request({
+        op: "hello",
+        version: LIVE_AGENT_PROTOCOL_VERSION,
+        mode: live.mode,
+        ...(live.speech === "apple" ? {} : { speechBackend: live.speech }),
+        ...(live.speechModel === null ? {} : { speechModel: live.speechModel }),
+      })
       .catch(() => null);
     if (!reply || "error" in reply || !isCompatibleHello(reply) || live.halted) return false;
     live.permissions = reply.permissions;
     live.capabilities = reply.capabilities;
-    return true;
+    // Before anything shows: the helper's overlays start hidden from recordings.
+    await this.#share(live);
+    await this.#text(live);
+    return !live.halted;
+  }
+
+  /**
+   * OpenAI speech was chosen: the helper gets a secret now and a new one every 45 minutes until
+   * the session ends. Nothing here can fail or hold up the start: without the capability or a
+   * secret the helper uses this Mac's recognizer, and the person reads one note why.
+   */
+  #speechKeys(live: Live): Promise<void> {
+    if (live.capabilities.includes("cloudSpeech")) return this.#speechKey(live, true);
+    this.#deps.notify(speechUnavailableText("helper"));
+    return Promise.resolve();
+  }
+
+  async #speechKey(live: Live, first: boolean): Promise<void> {
+    if (live.speechMinting) return;
+    live.speechMinting = true;
+    live.speechRefresh?.();
+    live.speechRefresh = null;
+    let sent: LiveAgentBridgeError | number | "over";
+    try {
+      sent = await this.#sendSpeechKey(live);
+    } finally {
+      live.speechMinting = false;
+    }
+    if (sent === "over") return;
+    const error = typeof sent === "number" ? null : sent;
+    // A failed secret tries again soon, then at the usual pace. A secret in use is renewed at 45
+    // minutes, or sooner when it ends sooner, but never within a minute.
+    const wait =
+      typeof sent === "number"
+        ? Math.min(
+            SPEECH_KEY_REFRESH_MS,
+            Math.max(60_000, Math.floor((sent - this.#wallNow()) * 0.75)),
+          )
+        : (SPEECH_KEY_RETRY_MS[live.speechFailures] ?? SPEECH_KEY_REFRESH_MS);
+    live.speechFailures = error === null ? 0 : live.speechFailures + 1;
+    live.speechRefresh = this.#after(wait, () => {
+      live.speechRefresh = null;
+      if (!live.halted && this.#live === live) void this.#speechKey(live, false);
+    });
+    if (first && error !== null) this.#deps.notify(speechUnavailableText(error));
+  }
+
+  /** When the helper took a new secret, its expiry; "over" when the session ended meanwhile. */
+  async #sendSpeechKey(live: Live): Promise<LiveAgentBridgeError | number | "over"> {
+    const server = this.#deps.server;
+    const answer = server.speechSecret
+      ? await server.speechSecret(live.controller.signal).catch(() => null)
+      : null;
+    // A secret asked for by an ended session is dropped, never handed to a later helper.
+    if (live.halted || this.#live !== live) return "over";
+    if (!answer?.ok) return answer?.error ?? "unavailable";
+    if (!live.pipe) return "unavailable";
+    const { secret, model, expiresAtMs } = answer.value;
+    const reply = await live.pipe.request({ op: "speechKey", secret, model }).catch(() => null);
+    if (live.halted || this.#live !== live) return "over";
+    return !reply || "error" in reply ? "unavailable" : expiresAtMs;
+  }
+
+  /** The helper's secret expired or never came: ask for a new one now, at most once a minute. */
+  #speechKeyLost(
+    live: Live,
+    reason: LiveAgentSpeechFallbackReason | LiveAgentSpeechKeyLostReason,
+  ): void {
+    if (reason !== "expired" && reason !== "no_key") return;
+    if (
+      live.probe ||
+      live.speech !== "openai-realtime" ||
+      !live.capabilities.includes("cloudSpeech")
+    )
+      return;
+    if (live.speechMinting) return;
+    const now = this.#now();
+    if (live.speechForcedAt !== null && now - live.speechForcedAt < SPEECH_KEY_FORCED_EVERY_MS)
+      return;
+    live.speechForcedAt = now;
+    void this.#speechKey(live, false);
+  }
+
+  /**
+   * Asks the helper to show or hide its overlay windows in screen recordings and sharing, when the
+   * latest setting differs from what it uses. Never touches what the helper captures.
+   */
+  async #share(live: Live): Promise<void> {
+    const pipe = live.pipe;
+    if (!pipe || live.halted || !live.capabilities.includes("recordable")) return;
+    const on = live.recordable;
+    if (live.shared === on) return;
+    live.shared = on;
+    const reply = await pipe.request({ op: "recordable", on }).catch(() => null);
+    // Not applied: the next change or start asks again.
+    if ((!reply || "error" in reply || reply.on !== on) && live.shared === on) live.shared = !on;
+  }
+
+  /**
+   * Gives the helper the text window settings when they differ from what it last applied or
+   * reported. Display only: the frame stays on the Mac, and the session goes on.
+   */
+  async #text(live: Live): Promise<void> {
+    const pipe = live.pipe;
+    // Only a session shows the window: a settings probe or voice check never resets its frame.
+    if (!pipe || live.halted || live.probe || !live.capabilities.includes("textWindow")) return;
+    const wanted = live.text;
+    const sent = JSON.stringify(wanted);
+    if (live.textSent === sent) return;
+    live.textSent = sent;
+    const reply = await pipe.request({ op: "textWindow", ...wanted }).catch(() => null);
+    // Not applied: the next change or start asks again.
+    if ((!reply || "error" in reply || reply.visible !== wanted.visible) && live.textSent === sent)
+      live.textSent = null;
   }
 
   #event(live: Live, event: HelperEvent): void {
@@ -639,7 +981,16 @@ export class LiveAgentSessions {
       this.#warnRelease(live, live.pipe?.heldButtons);
     }
     if (live.halted) return;
+    // The loop shows the note; Settings learns from the marker that the model itself failed.
+    if (event.event === "speechFallback" && event.reason === "model_failed" && live.speechModel)
+      void markLocalSpeechLoadFailed(live.speechModel);
+    // The loop still shows its note; the session only renews the secret.
+    if (event.event === "speechFallback") this.#speechKeyLost(live, event.reason);
     switch (event.event) {
+      case "speechKeyLost":
+        // Only the session acts on it: the words of the turn, if any, come with their own events.
+        this.#speechKeyLost(live, event.reason);
+        return;
       case "practice":
         if (
           this.#live === live &&
@@ -650,6 +1001,8 @@ export class LiveAgentSessions {
           live.practice.onSignal?.(event.signal);
         return;
       case "stop":
+        // Only the idle limit is a pause: the person may speak again within the record's time.
+        if (event.reason === "idle_timeout") live.keepFollowUp = true;
         this.#stop(live);
         return;
       case "permissions":
@@ -663,6 +1016,12 @@ export class LiveAgentSessions {
         return;
       case "mode":
         // The product always acts: an older panel's mode choice changes nothing.
+        return;
+      case "textWindow":
+        // The helper already shows what the person chose, so the save that follows sends nothing.
+        live.text = { ...live.text, visible: event.visible };
+        live.textSent = JSON.stringify(live.text);
+        void this.#deps.saveDisplay?.({ textWindow: event.visible })?.catch(() => undefined);
         return;
       default:
         if (live.loop) live.loop.handle(event);
@@ -726,17 +1085,43 @@ export class LiveAgentSessions {
     }
     let config = live.config;
     if (config === null || grant.value.configVersion !== config.version) {
-      const fresh = await this.#deps.server.getConfig(live.controller.signal);
-      if (live.halted || !fresh.ok) return drop();
+      const fresh = await this.#deps.server.getConfig(live.controller.signal).catch(() => null);
+      if (live.halted) return drop();
+      if (!fresh?.ok || fresh.value.version !== grant.value.configVersion) {
+        this.#deps.notify(
+          "Jarvis couldn't verify the current settings. Check Settings and try again.",
+        );
+        return drop();
+      }
       config = fresh.value;
       live.config = config;
+      // Where speech becomes text was fixed at hello: a grant for another choice is not this one.
+      if (
+        !live.probe &&
+        speechBackendOf(config, this.#cloudSpeech, this.#localSpeech) !== live.speech
+      ) {
+        this.#deps.notify(SETTINGS_CHANGED);
+        return drop();
+      }
     }
     if (!consentCovers(config, grant.value.recipients)) {
       this.#deps.notify("Confirm who receives the screen in Settings first.");
       return drop();
     }
+    // OpenAI speech sends the microphone too: the consent on file must name OpenAI for audio.
+    const audio = live.probe ? [] : speechAudioRecipients(config, this.#cloudSpeech);
+    if (!consentCovers(config, grant.value.recipients, audio)) {
+      this.#deps.notify("Confirm in Settings that OpenAI receives your voice first.");
+      return drop();
+    }
     live.grants.set(grant.value);
     return grant.value;
+  }
+
+  #startupFailed(live: Live, message: string): void {
+    if (live.halted || live.probe || this.#live !== live) return;
+    this.#stop(live);
+    this.#deps.notify(message);
   }
 
   async #continue(live: Live): Promise<void> {
@@ -746,17 +1131,45 @@ export class LiveAgentSessions {
       // The helper shows its first-run checklist only when asked; a settings probe never asks.
       const checked = await pipe.request({ op: "permissions", action: "check" }).catch(() => null);
       if (live.halted) return;
-      if (!checked || "error" in checked) return this.#stop(live);
+      if (!checked || "error" in checked) {
+        if (checked?.error === "stopped" || checked?.error === "cancelled") return this.#stop(live);
+        return this.#startupFailed(
+          live,
+          "Jarvis couldn't check this Mac's permissions. Check Settings and try again.",
+        );
+      }
       live.permissions = checked.permissions;
     }
     for (;;) {
       const ready = await this.#ready(live, live.mode);
-      if (ready === "over") return this.#stop(live);
+      if (ready === "over")
+        return this.#startupFailed(
+          live,
+          "Permission setup timed out. Finish setup in Settings and start Jarvis again.",
+        );
       if (ready === "ready") break;
     }
     const grant = await this.#grant(live, live.mode);
     if (!grant) return this.#stop(live);
     const config = live.config!;
+    // The server gives a speech secret only for a session it granted. The start waits a moment
+    // for it, never longer: the helper uses this Mac's recognizer until one comes.
+    if (live.speech === "openai-realtime") {
+      const ready = this.#speechKeys(live);
+      await new Promise<void>((resolve) => {
+        let cancel = () => {};
+        const done = () => {
+          if (live.speechWait !== done) return;
+          live.speechWait = null;
+          cancel();
+          resolve();
+        };
+        live.speechWait = done;
+        cancel = this.#after(SPEECH_KEY_WAIT_MS, done);
+        void ready.then(done);
+      });
+      if (live.halted) return;
+    }
     live.early = [];
     const started = await this.#startHelper(live, pipe, grant);
     if (live.halted) return;
@@ -785,6 +1198,7 @@ export class LiveAgentSessions {
         now: this.#now,
         after: this.#after,
         record: this.#deps.record,
+        followUp: this.#followUp,
         lost: () => {
           if (this.#live === live) {
             this.#deps.notify("The session ended because its permission from Persi ended.");
@@ -793,6 +1207,13 @@ export class LiveAgentSessions {
         },
         modeChanged: (mode) => this.#modeChanged(live, mode),
         requestId: () => `req-${NodeCrypto.randomBytes(16).toString("hex")}`,
+        // "Open main.py": fixed paths inside the project of the editor in front, never more.
+        files: { reader: nodeFileReader(NodeFSP), home: NodeOS.homedir() },
+        // After a local model falls back, the helper reports Speech Recognition as it really is.
+        appleSpeech: () => {
+          const speech = live.permissions?.speech;
+          return speech === undefined || speech === "granted" || speech === "notRequired";
+        },
       },
       narrowerMode(grant.mode, live.mode),
       undefined,
@@ -801,6 +1222,16 @@ export class LiveAgentSessions {
     const early = live.early;
     live.early = null;
     for (const event of early) live.loop.handle(event);
+    live.running.resolve(true);
+    // Never rearm behind someone who already submitted a request or touched the mic.
+    if (
+      this.#live === live &&
+      live.pendingInput !== undefined &&
+      !early.some(({ event }) => event === "typed" || event === "mute" || event === "final")
+    ) {
+      void this.listen(live.pendingInput);
+    }
+    delete live.pendingInput;
     if (live.mode !== live.applied) void this.#reconcile(live);
   }
 
@@ -815,12 +1246,15 @@ export class LiveAgentSessions {
       })
       .catch(() => null);
     if (live.halted) return false;
-    if (started && "error" in started && started.error === "no_permission" && !live.probe) {
-      // The checklist looked complete, so the helper is missing its global key watch or the
-      // screen (finding 32): without the watch double Esc cannot stop it from another app.
-      this.#deps.notify(START_NO_PERMISSION);
-    }
-    return !!started && !("error" in started) && started.started;
+    if (started && !("error" in started) && started.started) return true;
+    const error = started && "error" in started ? started.error : null;
+    if (!live.probe && error !== "stopped" && error !== "cancelled")
+      this.#deps.notify(
+        error === "no_permission"
+          ? START_NO_PERMISSION
+          : "Jarvis couldn't start the Mac helper. Try again.",
+      );
+    return false;
   }
 
   /** The person picked a mode in the panel: acting less applies at once, more needs a grant. */
@@ -857,7 +1291,6 @@ export class LiveAgentSessions {
         if (!grant) return this.#stop(live);
         if (!(await this.#startHelper(live, live.pipe, grant))) {
           if (live.halted) return;
-          this.#deps.notify("This mode needs permissions the session does not have. Start again.");
           return this.#stop(live);
         }
         live.applied = grant.mode;
@@ -873,7 +1306,10 @@ export class LiveAgentSessions {
 export function timingLog(file: string): (row: TimingRow) => void {
   let queue: Promise<void> = Promise.resolve();
   return (row) => {
-    const line = `${JSON.stringify({ v: 1, ...row })}\n`;
+    // Wall time locates a row beside OS diagnostics. Durations use only the monotonic clock.
+    // @effect-diagnostics-next-line globalDate:off -- Private, local receipt timestamp.
+    const finishedAtMs = Date.now();
+    const line = `${JSON.stringify({ v: 1, finishedAtMs, ...row })}\n`;
     queue = queue
       .then(async () => {
         await NodeFSP.mkdir(NodePath.dirname(file), { recursive: true, mode: 0o700 });

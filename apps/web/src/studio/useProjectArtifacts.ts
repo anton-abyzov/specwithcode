@@ -23,6 +23,7 @@ import { useLocalStorage } from "../hooks/useLocalStorage";
 import { useEnvironmentQuery } from "../state/query";
 import {
   collectProjectArtifacts,
+  splitProjectArtifacts,
   type ProjectArtifact,
   type ProjectArtifactThread,
   type ProjectThreadArtifacts,
@@ -109,7 +110,13 @@ function toProjectArtifactThread(thread: EnvironmentThreadShell): ProjectArtifac
 }
 
 export interface ProjectArtifacts {
+  /** This project's: what every count, the shelf and the tab list by default. */
   readonly artifacts: ReadonlyArray<ProjectArtifact>;
+  /**
+   * Files in the project's folder that only other projects' threads worked on.
+   * Pinning one moves it to `artifacts`.
+   */
+  readonly others: ReadonlyArray<ProjectArtifact>;
   readonly library: ProjectLibrarySnapshot | null;
   readonly loaded: boolean;
   /** Why the project's files could not be read, when they could not. */
@@ -210,27 +217,29 @@ export function useProjectArtifacts(input: {
 
   const apps = useProjectArtifactApps(threads, { environmentId, projectId });
   const artifactRoot = library?.workspaceRoot ?? workspaceRoot;
-  const artifacts = useMemo(
+  const { artifacts, others } = useMemo(
     () =>
       // A project with no folder, and no library folder from its machine, lists nothing yet.
       artifactRoot === null
-        ? []
-        : collectProjectArtifacts({
-            workspaceRoot: artifactRoot,
-            library,
-            designs,
-            threadArtifacts,
-            threadOf: (threadId) => {
-              const thread = rawThreadsById.get(threadId);
-              return thread ? toProjectArtifactThread(thread) : null;
-            },
-            reportThreadOf: (threadId) => {
-              const thread = rawReportThreadsById.get(threadId);
-              return thread ? toProjectArtifactThread(thread) : null;
-            },
-            pinned,
-            apps,
-          }),
+        ? { artifacts: [], others: [] }
+        : splitProjectArtifacts(
+            collectProjectArtifacts({
+              workspaceRoot: artifactRoot,
+              library,
+              designs,
+              threadArtifacts,
+              threadOf: (threadId) => {
+                const thread = rawThreadsById.get(threadId);
+                return thread ? toProjectArtifactThread(thread) : null;
+              },
+              reportThreadOf: (threadId) => {
+                const thread = rawReportThreadsById.get(threadId);
+                return thread ? toProjectArtifactThread(thread) : null;
+              },
+              pinned,
+              apps,
+            }),
+          ),
     [
       library,
       artifactRoot,
@@ -245,6 +254,7 @@ export function useProjectArtifacts(input: {
 
   return {
     artifacts,
+    others,
     library,
     // Disconnected, there is nothing to wait for: show what this device has.
     loaded: !input.enabled || library !== null || query.error !== null || !query.isPending,

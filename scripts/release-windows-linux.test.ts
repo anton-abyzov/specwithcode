@@ -1014,11 +1014,11 @@ describe("install.ps1", () => {
     expect(script).toContain('$arch = "x64"');
   });
 
-  it("names the release asset it is published as, not a placeholder host", () => {
+  it("names the address it is served from, not a placeholder host", () => {
     expect(script).not.toContain("studio.invalid");
-    expect(script).toContain(
-      "irm https://github.com/anton-abyzov/persi/releases/latest/download/install.ps1 | iex",
-    );
+    // persi.dev/download/install.ps1 serves the newest release that has it, so it works while
+    // Windows is still pending on a build that is Latest (docs/studio/release-train.md).
+    expect(script).toContain("irm https://persi.dev/download/install.ps1 | iex");
   });
 
   it("prints one prefilled issue link on failure and sends nothing", () => {

@@ -99,7 +99,7 @@ const sel = (instanceId: string, model: string, options?: ReadonlyArray<object>)
 });
 const ultracode = { id: "ultracode", value: true };
 
-export const settings = {
+const baseSettings = {
   ...DEFAULT_SERVER_SETTINGS,
   modelLanes: {
     routine: [
@@ -129,5 +129,20 @@ export const settings = {
       ]),
       sel("claudeAgent", "claude-opus-5-5", [{ id: "effort", value: "medium" }, ultracode]),
     ],
+  },
+} as unknown as ServerSettings;
+
+// `?complex=empty` shows Complex emptied by choice (1934); `&fallback=off` turns off
+// "Use Daily when Complex has no model".
+const search = new URLSearchParams(globalThis.location?.search ?? "");
+const emptyComplex = search.get("complex") === "empty";
+const fallbackOff = search.get("fallback") === "off";
+
+export const settings = {
+  ...baseSettings,
+  modelLanes: {
+    ...baseSettings.modelLanes,
+    ...(emptyComplex ? { complex: [], complexEmpty: true } : {}),
+    ...(fallbackOff ? { complexFallsBackToDaily: false } : {}),
   },
 } as unknown as ServerSettings;

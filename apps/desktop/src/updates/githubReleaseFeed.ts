@@ -1,3 +1,8 @@
+import {
+  isPrereleaseBuild,
+  mayTakeRelease,
+  type PromotionSubject,
+} from "@specweave-studio/shared/releasePromotion";
 import { compareSemverVersions, parseSemver } from "@specweave-studio/shared/semver";
 
 /**
@@ -26,6 +31,11 @@ export interface GitHubReleaseAsset {
   readonly id: number;
   readonly name: string;
   readonly size: number;
+  /**
+   * GitHub's upload state: "uploaded" once the file is complete, "open" while
+   * it is still being written. Absent when GitHub sent none (older fixtures).
+   */
+  readonly state?: string;
 }
 
 export interface GitHubRelease {
@@ -90,6 +100,7 @@ export function parseGitHubReleases(json: unknown): ReadonlyArray<GitHubRelease>
           id: asset.id,
           name: asset.name,
           size: typeof asset.size === "number" ? asset.size : 0,
+          ...(typeof asset.state === "string" ? { state: asset.state } : {}),
         });
       }
     }
@@ -112,46 +123,98 @@ export function versionFromTag(tagName: string): string | null {
   return parseSemver(candidate) === null ? null : candidate;
 }
 
-/**
- * True for a build that is not out yet: from 1.1.0 on, a plain version GitHub
- * flags as a prerelease. Every 1.1+ build is published that way and promoted
- * to Latest once the Windows and Linux files are attached
- * (docs/studio/release-train.md), so until then it is incomplete and nobody
- * takes it. Before 1.1.0 the version alone decides: the 0.2.x alpha releases
- * were published as prereleases, yet a plain `0.2.1` is a stable release, and
- * 1.0.x plain versions were all published as Latest.
- */
-export function isUnpromotedRelease(release: GitHubRelease, version: string): boolean {
-  if (version.includes("-")) return false;
-  return release.prerelease && compareSemverVersions(version, "1.1.0") >= 0;
+/** The release as the shared promotion rule reads it (releasePromotion.ts). */
+export function promotionSubject(release: GitHubRelease, version: string): PromotionSubject {
+  return {
+    version,
+    draft: release.draft,
+    prerelease: release.prerelease,
+    body: release.body,
+  };
 }
 
 /**
- * The newest release above `currentVersion` that carries `manifestName`.
- * Drafts and unpromoted builds (isUnpromotedRelease) never count. Suffixed
- * versions (`-nightly` developer builds) need `allowPrerelease`.
+ * True for a build that is not out for everyone yet (isPrereleaseBuild): from
+ * 1.1.0 on a plain version GitHub flags as a prerelease, or an `-rc`/`-beta`
+ * version. Before 1.1.0 the version alone decides: the 0.2.x alphas were
+ * published as prereleases, yet a plain `0.2.1` is a stable release.
  */
+export function isUnpromotedRelease(release: GitHubRelease, version: string): boolean {
+  return isPrereleaseBuild(promotionSubject(release, version));
+}
+
+/**
+ * Whether a pre-release carries `name` as a complete file. Its files are attached
+ * one platform at a time, so a manifest still uploading (state "open") or empty
+ * counts as absent. A promoted release is complete by the time it is promoted.
+ */
+function hasManifest(
+  release: GitHubRelease,
+  version: string,
+  name: string,
+): GitHubReleaseAsset | undefined {
+  const asset = release.assets.find((candidate) => candidate.name === name);
+  if (asset === undefined || !isUnpromotedRelease(release, version)) return asset;
+  return (asset.state ?? "uploaded") === "uploaded" && asset.size > 0 ? asset : undefined;
+}
+
+/**
+ * Every release above `currentVersion` that carries `manifestName` and that this
+ * updater may take, newest first. A promoted release always counts; a
+ * pre-release only with `includePrereleases` (this machine's "Include
+ * pre-releases"), never while the release train holds it. Suffixed developer
+ * versions (`-nightly`) need `allowPrerelease`, the nightly channel.
+ */
+export function selectReleaseCandidates(input: {
+  readonly releases: ReadonlyArray<GitHubRelease>;
+  readonly currentVersion: string;
+  readonly allowPrerelease: boolean;
+  readonly includePrereleases?: boolean;
+  readonly manifestName: string;
+}): ReadonlyArray<SelectedRelease> {
+  const candidates: SelectedRelease[] = [];
+  for (const release of input.releases) {
+    const version = versionFromTag(release.tagName);
+    if (version === null) continue;
+    const policy = {
+      includePrereleases: input.includePrereleases === true,
+      developerBuilds: input.allowPrerelease,
+    };
+    if (!mayTakeRelease(promotionSubject(release, version), policy)) continue;
+    // Never the running version or an older one: nothing downgrades.
+    if (compareSemverVersions(version, input.currentVersion) <= 0) continue;
+    const manifestAsset = hasManifest(release, version, input.manifestName);
+    if (manifestAsset === undefined) continue;
+    candidates.push({ release, version, manifestAsset });
+  }
+  return candidates.sort((a, b) => compareSemverVersions(b.version, a.version));
+}
+
+/**
+ * True once the release list reaches `currentVersion` or an older build.
+ * GitHub lists releases newest first and the updater never downgrades, so
+ * nothing on later pages can beat `currentVersion`.
+ */
+export function hasReleaseAtOrBelow(
+  releases: ReadonlyArray<GitHubRelease>,
+  currentVersion: string,
+): boolean {
+  return releases.some((release) => {
+    if (release.draft) return false;
+    const version = versionFromTag(release.tagName);
+    return version !== null && compareSemverVersions(version, currentVersion) <= 0;
+  });
+}
+
+/** The newest of selectReleaseCandidates, or null. */
 export function selectNewestRelease(input: {
   readonly releases: ReadonlyArray<GitHubRelease>;
   readonly currentVersion: string;
   readonly allowPrerelease: boolean;
+  readonly includePrereleases?: boolean;
   readonly manifestName: string;
 }): SelectedRelease | null {
-  let best: SelectedRelease | null = null;
-  for (const release of input.releases) {
-    if (release.draft) continue;
-    const version = versionFromTag(release.tagName);
-    if (version === null) continue;
-    if (isUnpromotedRelease(release, version)) continue;
-    if (!input.allowPrerelease && version.includes("-")) continue;
-    if (compareSemverVersions(version, input.currentVersion) <= 0) continue;
-    const manifestAsset = release.assets.find((asset) => asset.name === input.manifestName);
-    if (manifestAsset === undefined) continue;
-    if (best === null || compareSemverVersions(version, best.version) > 0) {
-      best = { release, version, manifestAsset };
-    }
-  }
-  return best;
+  return selectReleaseCandidates(input)[0] ?? null;
 }
 
 function unquote(value: string): string {
@@ -267,7 +330,11 @@ function apiHeaders(feed: GitHubFeed, accept: string): Record<string, string> {
 export interface ReleaseFeedCache {
   readonly answers: Map<
     string,
-    { readonly etag: string; readonly releases: ReadonlyArray<GitHubRelease> }
+    {
+      readonly etag: string;
+      readonly releases: ReadonlyArray<GitHubRelease>;
+      readonly nextUrl?: string | null;
+    }
   >;
   readonly blockedUntil: Map<string, number>;
   readonly consecutiveLimits: Map<string, number>;
@@ -281,6 +348,7 @@ const defaultReleaseFeedCache = createReleaseFeedCache();
 
 const MIN_RATE_LIMIT_BACKOFF_MS = 60_000;
 const MAX_RATE_LIMIT_BACKOFF_MS = 60 * 60_000;
+const DEFAULT_MAX_RELEASE_PAGES = 5;
 
 /** A 429, or a 403 GitHub marks as a rate limit (no requests left, or Retry-After). */
 export function isRateLimitResponse(status: number, headers: Headers): boolean {
@@ -350,10 +418,36 @@ function recordRateLimit(
   );
 }
 
+function nextReleasesPageUrl(linkHeader: string | null, base: string): string | null {
+  if (!linkHeader) return null;
+  let expectedOrigin: string;
+  try {
+    expectedOrigin = new URL(base).origin;
+  } catch {
+    return null;
+  }
+  for (const part of linkHeader.split(",")) {
+    const match = /<([^>]+)>\s*;\s*rel="next"/i.exec(part);
+    if (!match?.[1]) continue;
+    try {
+      const parsed = new URL(match[1]);
+      if (parsed.origin === expectedOrigin) return parsed.toString();
+    } catch {
+      continue;
+    }
+  }
+  return null;
+}
+
 export async function fetchReleases(
   feed: GitHubFeed,
   fetchImpl: FetchLike = fetch,
-  options: { readonly cache?: ReleaseFeedCache; readonly now?: () => number } = {},
+  options: {
+    readonly cache?: ReleaseFeedCache;
+    readonly now?: () => number;
+    readonly stopWhen?: (releases: ReadonlyArray<GitHubRelease>) => boolean;
+    readonly maxPages?: number;
+  } = {},
 ): Promise<ReadonlyArray<GitHubRelease>> {
   const cache = options.cache ?? defaultReleaseFeedCache;
   const now = options.now ?? Date.now;
@@ -368,27 +462,90 @@ export async function fetchReleases(
       ...(cached ? { "If-None-Match": cached.etag } : {}),
     },
   });
+  let pageOne: ReadonlyArray<GitHubRelease>;
+  let nextUrl: string | null;
   if (response.status === 304 && cached) {
     cache.blockedUntil.delete(key);
     cache.consecutiveLimits.delete(key);
-    return cached.releases;
+    pageOne = cached.releases;
+    nextUrl = cached.nextUrl ?? null;
+  } else {
+    if (isRateLimitResponse(response.status, response.headers)) {
+      throw recordRateLimit(feed, cache, key, now, response);
+    }
+    if (!response.ok) {
+      throw new GitHubFeedError(
+        describeFeedError(response.status, feed.token !== null),
+        response.status,
+      );
+    }
+    cache.blockedUntil.delete(key);
+    cache.consecutiveLimits.delete(key);
+    pageOne = parseGitHubReleases(await response.json());
+    const etag = response.headers.get("etag");
+    nextUrl = nextReleasesPageUrl(response.headers.get("link"), base);
+    // Store only page one under `key` so a page-one 304 still revalidates subsequent pages.
+    if (etag) cache.answers.set(key, { etag, releases: pageOne, nextUrl });
+    else cache.answers.delete(key);
   }
-  if (isRateLimitResponse(response.status, response.headers)) {
-    throw recordRateLimit(feed, cache, key, now, response);
+  const maxPages = Math.max(1, options.maxPages ?? DEFAULT_MAX_RELEASE_PAGES);
+  if (
+    !options.stopWhen ||
+    options.stopWhen(pageOne) ||
+    nextUrl === null ||
+    maxPages <= 1 ||
+    pageOne.length === 0
+  ) {
+    return pageOne;
   }
-  if (!response.ok) {
-    throw new GitHubFeedError(
-      describeFeedError(response.status, feed.token !== null),
-      response.status,
-    );
+  const visited = new Set<string>([url]);
+  const collected = [...pageOne];
+  for (let page = 1; page < maxPages && nextUrl !== null && !visited.has(nextUrl); page += 1) {
+    const pageUrl = nextUrl;
+    visited.add(pageUrl);
+    const pageKey = `${key}@${pageUrl}`;
+    const cachedPage = cache.answers.get(pageKey);
+    const nextResponse = await fetchImpl(pageUrl, {
+      headers: {
+        ...apiHeaders(feed, "application/vnd.github+json"),
+        ...(cachedPage ? { "If-None-Match": cachedPage.etag } : {}),
+      },
+    }).catch(() => null);
+    if (nextResponse === null) break;
+    let pageReleases: ReadonlyArray<GitHubRelease>;
+    if (nextResponse.status === 304 && cachedPage) {
+      pageReleases = cachedPage.releases;
+      nextUrl = cachedPage.nextUrl ?? null;
+    } else {
+      if (isRateLimitResponse(nextResponse.status, nextResponse.headers)) {
+        recordRateLimit(feed, cache, key, now, nextResponse);
+        break;
+      }
+      if (!nextResponse.ok) break;
+      let rawPage: unknown;
+      try {
+        rawPage = await nextResponse.json();
+      } catch {
+        break;
+      }
+      pageReleases = parseGitHubReleases(rawPage);
+      const pageEtag = nextResponse.headers.get("etag");
+      const pageNextUrl = nextReleasesPageUrl(nextResponse.headers.get("link"), base);
+      if (pageEtag) {
+        cache.answers.set(pageKey, {
+          etag: pageEtag,
+          releases: pageReleases,
+          nextUrl: pageNextUrl,
+        });
+      } else {
+        cache.answers.delete(pageKey);
+      }
+      nextUrl = pageNextUrl;
+    }
+    collected.push(...pageReleases);
+    if (options.stopWhen(collected) || pageReleases.length === 0) break;
   }
-  cache.blockedUntil.delete(key);
-  cache.consecutiveLimits.delete(key);
-  const releases = parseGitHubReleases(await response.json());
-  const etag = response.headers.get("etag");
-  if (etag) cache.answers.set(key, { etag, releases });
-  else cache.answers.delete(key);
-  return releases;
+  return collected;
 }
 
 /**

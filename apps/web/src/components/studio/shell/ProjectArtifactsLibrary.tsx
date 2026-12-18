@@ -4,7 +4,12 @@
  * then newest. A search box, a Recent toggle and one chip per type with its
  * count narrow it; the list's headers sort it, or a grid shows the cards.
  */
-import type { EnvironmentId, ThreadId } from "@specweave-studio/contracts";
+import { Menu, MenuTrigger, MenuPopup } from "../../ui/menu";
+import { useTx } from "../../../i18n";
+import { FolderIcon } from "lucide-react";
+import { useShareSelection } from "../../shareBundles/ShareDialog";
+import { pathRow, type PickRow } from "../../shareBundles/selectionModel";
+import { type EnvironmentId, ThreadId, type ProjectId } from "@specweave-studio/contracts";
 import {
   ArrowDownIcon,
   ArrowUpIcon,
@@ -580,6 +585,8 @@ function ArtifactTableHead(props: {
 }
 
 export function ProjectArtifactsLibrary(props: {
+  readonly folders?: readonly { path: string; label: string }[] | undefined;
+  readonly projectId?: ProjectId | undefined;
   readonly environmentId: EnvironmentId;
   readonly workspaceRoot: string;
   readonly artifacts: ReadonlyArray<ProjectArtifact>;
@@ -591,6 +598,14 @@ export function ProjectArtifactsLibrary(props: {
   readonly onTypeChange: (type: ArtifactTypeFilter) => void;
   readonly recent: boolean;
   readonly onRecentChange: (recent: boolean) => void;
+  /** Files only other projects' threads worked on; on, they replace this project's list. */
+  readonly otherProjects?:
+    | {
+        readonly count: number;
+        readonly on: boolean;
+        readonly onChange: (on: boolean) => void;
+      }
+    | undefined;
   readonly view: "list" | "grid";
   readonly onViewChange: (view: "list" | "grid") => void;
   readonly onPin: (id: string, on: boolean) => void;
@@ -601,7 +616,8 @@ export function ProjectArtifactsLibrary(props: {
   /** Menu items only some artifacts have, such as a design's Copy to Playground. */
   readonly extraItems?: ((artifact: ProjectArtifact) => ReactNode) | undefined;
 }) {
-  const { open } = props;
+  const tx = useTx();
+  const { open, otherProjects } = props;
   const [sort, setSort] = useState(DEFAULT_ARTIFACT_SORT);
   const columns = useArtifactColumnWidths();
   const tableRef = useRef<HTMLDivElement>(null);
@@ -616,6 +632,51 @@ export function ProjectArtifactsLibrary(props: {
     now,
   });
   const visible = sortArtifacts(filtered, sort);
+  const rows = visible.flatMap((a): PickRow[] => {
+    if (a.missing || a.otherProject || (a.root && a.root !== props.workspaceRoot)) return [];
+    if (a.report && a.report.environmentId === props.environmentId)
+      return [
+        {
+          id: a.id,
+          name: a.title,
+          item: {
+            kind: "html-render",
+            threadId: a.report.threadId,
+            attachmentId: a.report.attachmentId,
+          },
+        },
+      ];
+    if (a.app && !a.app.source && a.app.environmentId === props.environmentId) {
+      return [
+        {
+          id: a.id,
+          name: a.title,
+          item: {
+            kind: "html-render",
+            threadId: ThreadId.make(a.app.threadId),
+            attachmentId: a.app.attachmentId,
+          },
+        },
+      ];
+    }
+    return pathRow(a.id, a.title, a.path ?? a.design?.ref.path ?? null);
+  });
+  const folders =
+    props.type === "all" && !props.recent
+      ? (props.folders ?? [])
+          .filter((f) =>
+            (f.label + " " + f.path).toLowerCase().includes(props.query.trim().toLowerCase()),
+          )
+          .flatMap((f) => pathRow("folder:" + f.path, f.label, f.path))
+      : [];
+  const share = useShareSelection(
+    {
+      environmentId: props.environmentId,
+      projectId: props.projectId,
+      workspaceRoot: props.workspaceRoot,
+    },
+    [...folders, ...rows],
+  );
   const recentCount = props.artifacts.filter((artifact) => isRecentArtifact(artifact, now)).length;
 
   return (
@@ -627,7 +688,7 @@ export function ProjectArtifactsLibrary(props: {
             ref={props.findRef}
             type="search"
             aria-label="Search artifacts"
-            placeholder="Search by name, folder or thread"
+            placeholder="Search by name, folder, thread or project"
             value={props.query}
             onChange={(event) => props.onQueryChange(event.target.value)}
             onKeyDown={(event) => {
@@ -637,6 +698,7 @@ export function ProjectArtifactsLibrary(props: {
             }}
           />
         </label>
+        {share.header}
         {props.newMenu}
         <div className="sws-library-views" role="group" aria-label="View">
           <Tip label="List">
@@ -689,12 +751,41 @@ export function ProjectArtifactsLibrary(props: {
             <span className="sws-artifacts-chip-count">{count}</span>
           </button>
         ))}
+        {otherProjects && otherProjects.count > 0 ? (
+          <>
+            <span className="sws-artifacts-chips-rule" aria-hidden />
+            <Tip label="Files in this folder that only other projects' threads worked on">
+              <button
+                type="button"
+                className="sws-artifacts-chip"
+                aria-pressed={otherProjects.on}
+                data-artifacts-others
+                onClick={() => otherProjects.onChange(!otherProjects.on)}
+              >
+                Other projects
+                <span className="sws-artifacts-chip-count">{otherProjects.count}</span>
+              </button>
+            </Tip>
+          </>
+        ) : null}
       </div>
-      {visible.length === 0 ? (
+      {share.enabled &&
+        folders.map((folder) => (
+          <div key={folder.id} className="flex items-center gap-2 border-b px-2 py-2 text-sm">
+            {share.checkbox(folder.id)}
+            <FolderIcon aria-hidden className="size-4" />
+            <span className="flex-1 truncate">{folder.name}</span>
+            <Menu>
+              <MenuTrigger aria-label={tx("Share…") + " " + folder.name}>⋯</MenuTrigger>
+              <MenuPopup>{share.menu(folder.id)}</MenuPopup>
+            </Menu>
+          </div>
+        ))}
+      {visible.length === 0 && share.enabled && folders.length > 0 ? null : visible.length === 0 ? (
         <p className="sws-empty" role="status">
           {!props.loaded
             ? "Loading artifacts…"
-            : props.query.trim() !== "" || props.type !== "all" || props.recent
+            : props.query.trim() !== "" || props.type !== "all" || props.recent || otherProjects?.on
               ? "Nothing matches. Clear the search or pick All."
               : "No artifacts yet. Reports, screenshots, pages and designs the threads produce show here."}
         </p>
@@ -703,6 +794,9 @@ export function ProjectArtifactsLibrary(props: {
           {visible.map((artifact) => (
             <ArtifactCard
               key={artifact.id}
+              selection={
+                <span className="absolute top-2 left-2 z-10">{share.checkbox(artifact.id)}</span>
+              }
               artifact={artifact}
               environmentId={props.environmentId}
               workspaceRoot={props.workspaceRoot}
@@ -710,7 +804,12 @@ export function ProjectArtifactsLibrary(props: {
               onOpen={() => open(artifact, visible)}
               onPin={(on) => props.onPin(artifact.id, on)}
               onOpenThread={props.onOpenThread}
-              extraItems={props.extraItems?.(artifact)}
+              extraItems={
+                <>
+                  {share.menu(artifact.id)}
+                  {props.extraItems?.(artifact)}
+                </>
+              }
               windowed
             />
           ))}
@@ -739,7 +838,8 @@ export function ProjectArtifactsLibrary(props: {
               data-missing={artifact.missing || undefined}
               style={{ "--sws-row-index": Math.min(index, 14) } as CSSProperties}
             >
-              <span role="gridcell" className="sws-library-name">
+              <span role="gridcell" className="sws-library-name flex items-center gap-2">
+                {share.checkbox(artifact.id)}
                 <button
                   type="button"
                   disabled={!canOpenArtifact(artifact)}
@@ -766,6 +866,10 @@ export function ProjectArtifactsLibrary(props: {
                       ) : null}
                       {artifact.thread ? (
                         <span className="sws-artifact-row-thread">{artifact.thread.title}</span>
+                      ) : artifact.otherProject ? (
+                        <span className="sws-artifact-row-thread">
+                          {artifact.otherProject.title}
+                        </span>
                       ) : null}
                     </span>
                   </span>
@@ -788,6 +892,11 @@ export function ProjectArtifactsLibrary(props: {
                   ) : (
                     artifact.thread.title
                   )
+                ) : artifact.otherProject ? (
+                  // Another project's file: its project, not a thread to open from here.
+                  <span className="sws-artifact-project" data-artifact-project>
+                    {artifact.otherProject.title}
+                  </span>
                 ) : artifact.increment ? (
                   artifact.increment
                 ) : (
@@ -815,7 +924,12 @@ export function ProjectArtifactsLibrary(props: {
                   onOpen={() => open(artifact, visible)}
                   onPin={(on) => props.onPin(artifact.id, on)}
                   onOpenThread={props.onOpenThread}
-                  extraItems={props.extraItems?.(artifact)}
+                  extraItems={
+                    <>
+                      {share.menu(artifact.id)}
+                      {props.extraItems?.(artifact)}
+                    </>
+                  }
                 />
               </span>
             </div>

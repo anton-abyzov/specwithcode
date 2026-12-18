@@ -30,6 +30,18 @@ struct CompanionRender {
         }
       }
     }
+    // Optional recording frames from the actual bar, with a scripted clock and input.
+    if arguments.contains("--frames") {
+      for i in 0..<96 {
+        let t = Double(i) / 24
+        let look: LiveCompanion.Look = t < 1.6 ? .firstTurn : t < 2.4 ? .hearing : t < 3.5 ? .words : .thinking
+        try autoreleasepool {
+          let image = LiveCompanion().renderLook(look, dark: true, font: 1, time: t)
+          let path = directory.appendingPathComponent(String(format: "frame-%03d.png", i))
+          try image.representation(using: .png, properties: [:])!.write(to: path)
+        }
+      }
+    }
     // One contact sheet: a row per state; light 100%, light 175%, dark 100%, dark 175%.
     let cell = CGSize(width: 520, height: 266), label: CGFloat = 22
     let sheet = NSImage(size: CGSize(width: cell.width * 4 + 50, height: (cell.height + label) * CGFloat(looks.count) + 40))

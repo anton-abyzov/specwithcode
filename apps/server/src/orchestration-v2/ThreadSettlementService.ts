@@ -73,29 +73,16 @@ function latestMillis(values: ReadonlyArray<number | null>): number | null {
   return latest;
 }
 
-function canonicalRepositoryKey(key: string): string {
-  return key
-    .replace(
-      /^(?:ssh\.dev\.azure\.com|vs-ssh\.visualstudio\.com)\/v3\/([^/]+)\/([^/]+)\/([^/]+)$/u,
-      "dev.azure.com/$1/$2/_git/$3",
-    )
-    .replace(
-      /^([^.]+)\.visualstudio\.com\/(?:defaultcollection\/)?([^/]+)\/_git\/([^/]+)$/u,
-      "dev.azure.com/$1/$2/_git/$3",
-    );
-}
-
 function pullRequestMatchesProject(
   pullRequest: GitManager.GitBranchPullRequest,
   project: {
     readonly repositoryIdentity?: { readonly canonicalKey: string } | null | undefined;
   },
 ): boolean {
+  // A renamed repository's pull request URL names the new repository; the remote may not.
   return (
-    pullRequest.repositoryKey !== null &&
     project.repositoryIdentity != null &&
-    canonicalRepositoryKey(pullRequest.repositoryKey) ===
-      canonicalRepositoryKey(project.repositoryIdentity.canonicalKey)
+    GitManager.branchPullRequestInRepository(pullRequest, project.repositoryIdentity.canonicalKey)
   );
 }
 
@@ -448,8 +435,11 @@ export const make = Effect.gen(function* () {
             !links.some(
               (link) =>
                 link.number === current.number &&
-                canonicalRepositoryKey(`${link.host}/${link.repository}`) ===
-                  canonicalRepositoryKey(current.repositoryKey ?? ""),
+                // A link recorded under a renamed repository's old name is the same pull request.
+                GitManager.branchPullRequestInRepository(
+                  current,
+                  `${link.host}/${link.repository}`,
+                ),
             )
           ) {
             // A newer merged PR without a verified link still has unknown readiness.

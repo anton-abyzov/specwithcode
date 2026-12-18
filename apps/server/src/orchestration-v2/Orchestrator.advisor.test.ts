@@ -178,7 +178,7 @@ const fallbackLayer = (first = grokSelection, available = true, middle: (typeof 
     Layer.provide(
       Layer.mock(ProviderRegistry)({
         getProviders: Effect.succeed(
-          [first, ...middle, nextSelection].map(({ instanceId, model }) => ({
+          [first, ...middle, nextSelection, modelSelection].map(({ instanceId, model }) => ({
             instanceId,
             driver: ProviderDriverKind.make(instanceId),
             enabled: available || instanceId === first.instanceId,
@@ -933,4 +933,31 @@ it.effect("skips a pending subscription after a gateway failure in the same cons
     ),
     Effect.provideService(AdvisorLimits, new Map()),
   ),
+);
+
+it.effect("a long quota wait can reuse the working model once in the same advisor child", () =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const parent = yield* threadWithRun("long-wait");
+    yield* delegate(parent, "long-wait", "advisor", grokSelection);
+    const task = (yield* orchestrator.getThreadProjection(parent.threadId)).subagents[0]!;
+    const child = task.childThreadId!;
+    const now = yield* DateTime.now;
+    yield* failAttempt(child, task.id, "long", {
+      class: "usage_limit",
+      message: "Quota exhausted",
+      code: null,
+      retryable: null,
+      resetAt: DateTime.formatIso(DateTime.add(now, { hours: 2 })),
+    });
+    const runs = (yield* orchestrator.getThreadProjection(child)).runs;
+    assert.equal(runs.length, 2);
+    assert.equal(runs[1]!.modelSelection.model, modelSelection.model);
+    yield* failAttempt(child, task.id, "working-spent");
+    const resumed = (yield* orchestrator.getThreadProjection(child)).runs;
+    assert.equal(resumed.length, 3);
+    assert.equal(resumed[2]!.providerInstanceId, nextSelection.instanceId);
+    yield* failAttempt(child, task.id, "order-spent");
+    assert.equal((yield* orchestrator.getThreadProjection(child)).runs.length, 3);
+  }).pipe(Effect.provide(withFallback), Effect.provideService(AdvisorLimits, new Map())),
 );

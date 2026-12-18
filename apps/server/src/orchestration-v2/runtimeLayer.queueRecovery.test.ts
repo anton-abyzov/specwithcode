@@ -200,25 +200,33 @@ it.layer(layerTest)("queue and continuation recovery", (it) => {
       const startedRunIds = yield* Queue.unbounded<RunId>();
       // Run updates in commit order; the run-update listener handles them in this order too.
       const runUpdates: Array<OrchestrationV2Run> = [];
+      const runUpdated = yield* Queue.unbounded<void>();
       yield* eventSink
         .stream({ threadId, afterSequence: yield* orchestrator.getThreadEventSequence(threadId) })
         .pipe(
           Stream.runForEach((stored) => {
             if (stored.event.type !== "run.updated") return Effect.void;
             runUpdates.push(stored.event.payload);
-            return stored.event.payload.status === "starting"
-              ? Queue.offer(startedRunIds, stored.event.payload.id)
-              : Effect.void;
+            return Queue.offer(runUpdated, undefined).pipe(
+              Effect.andThen(
+                stored.event.payload.status === "starting"
+                  ? Queue.offer(startedRunIds, stored.event.payload.id)
+                  : Effect.void,
+              ),
+            );
           }),
           Effect.forkScoped,
         );
       yield* Effect.yieldNow;
+      // The run-update listener releases holds after the completion commits, so
+      // wait for the release, then check it came after the completion.
       const releasedAfter = (key: string, completedKey: string) =>
         Effect.gen(function* () {
           const [run, completed] = [yield* runFor(key), yield* runFor(completedKey)];
-          const released = runUpdates.findIndex(
-            (update) => update.id === run.id && update.queueHeld === false,
-          );
+          const releaseIndex = () =>
+            runUpdates.findIndex((update) => update.id === run.id && update.queueHeld === false);
+          while (releaseIndex() === -1) yield* Queue.take(runUpdated);
+          const released = releaseIndex();
           const completion = runUpdates.findIndex(
             (update) => update.id === completed.id && update.status === "completed",
           );
@@ -374,6 +382,45 @@ it.layer(layerTest)("queue and continuation recovery", (it) => {
       assert.isTrue((yield* runFor("after-stop")).queueHeld);
       yield* end("probe", "completed");
       yield* releasedAfter("after-stop", "probe");
+    }),
+  );
+
+  it.effect("a completed /compact cannot release a resolved guard after Reopen", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const threadId = ThreadId.make("held-resolve-compact");
+      const parked = yield* queueTestThread(threadId);
+      const witness = yield* queueTestThread(ThreadId.make("held-resolve-witness"));
+      yield* parked.send("active", "agent", true);
+      yield* parked.send("guard", "scheduled", false);
+      yield* parked.end("active", "failed");
+      yield* parked.awaitHeld("guard");
+      yield* orchestrator.dispatch({
+        type: "thread.settle",
+        threadId,
+        directResolve: true,
+        commandId: CommandId.make("resolve:compact"),
+      });
+      const saved = yield* parked.runFor("guard");
+      assert.isTrue(saved.queueHeldForResolution);
+      yield* orchestrator.dispatch({
+        type: "thread.unsettle",
+        threadId,
+        reason: "user",
+        commandId: CommandId.make("reopen:compact"),
+      });
+      yield* parked.send("/compact", "user", true);
+      assert.deepEqual(yield* parked.runFor("guard"), saved);
+      yield* witness.send("first", "agent", true);
+      yield* witness.send("next", "agent", false);
+      yield* parked.end("/compact", "completed");
+      // A later completion on the same event stream proves the first was processed.
+      yield* witness.end("first", "completed");
+      const nextId = (yield* witness.runFor("next")).id;
+      while ((yield* Queue.take(witness.startedRunIds)) !== nextId) {
+        // Skip the start of the witness's first run.
+      }
+      assert.deepEqual(yield* parked.runFor("guard"), saved);
     }),
   );
 

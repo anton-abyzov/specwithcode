@@ -13,10 +13,12 @@
  * @module limitHandoffTrack
  */
 import {
+  complexFallsBackToDaily,
   type EnvironmentId,
   HANDOFF_TRACK_START_CAPABILITY,
   type HandoffPreflightFailure,
   hasHandoffTrackStart,
+  isComplexTrackEmpty,
   type LimitHandoffTrackDecision,
   type LimitHandoffTrackMachine,
   MODEL_TRACK_LABELS,
@@ -26,6 +28,7 @@ import {
   type ServerSettings,
   type ThreadId,
 } from "@specweave-studio/contracts";
+import { trackEntriesHere } from "@specweave-studio/shared/dailyContinuation";
 import type { MachineView } from "@specweave-studio/shared/machineFallback";
 import {
   effectiveModelLanes,
@@ -70,6 +73,11 @@ export type ThreadTrackState =
       readonly fingerprints: ReadonlyArray<string>;
       /** When the first of them has room again; null when none names a reset. */
       readonly earliestResetMs: number | null;
+      /**
+       * A Complex thread judged on Daily here: Complex is empty by choice and
+       * the switch is on. Only then may another machine answer with its Daily (1934).
+       */
+      readonly allowDailyFallback?: boolean | undefined;
     };
 
 type TrackThread = Pick<OrchestrationV2ThreadShell, "providerInstanceId" | "modelSelection"> &
@@ -135,11 +143,26 @@ export function limitHandoffTrackState(input: {
     track = daily ? "daily" : "complex";
   }
 
-  const entries = launchTrackLanes(rule.modelLanes, providers, rule.defaultModelProviders, nowMs)[
-    TRACK_LANES[track]
-  ];
+  const allowDailyFallback =
+    track === "complex" &&
+    isComplexTrackEmpty(rule.modelLanes) &&
+    complexFallsBackToDaily(rule.modelLanes);
+  // A Complex track with no models here runs on Daily when the switch is on:
+  // it is out here only when those Daily entries are out too (1934 AC-06).
+  const entries = trackEntriesHere(
+    TRACK_LANES[track],
+    launchTrackLanes(rule.modelLanes, providers, rule.defaultModelProviders, nowMs),
+    providers,
+  );
   if (entries.length === 0)
-    return { kind: "track", track, outHere: true, fingerprints: [], earliestResetMs: null };
+    return {
+      kind: "track",
+      track,
+      outHere: true,
+      fingerprints: [],
+      earliestResetMs: null,
+      allowDailyFallback,
+    };
   const threshold = rule.providerLimitSwitchAtPercent ?? 100;
   // The track's own entries and nothing else: no project default, no other track, no guess.
   const described = describeFallbackOrder({
@@ -196,6 +219,7 @@ export function limitHandoffTrackState(input: {
     outHere: described.every((entry) => entry.unavailable !== null || held(entry)),
     fingerprints: [...fingerprints],
     earliestResetMs,
+    allowDailyFallback,
   };
 }
 
@@ -208,7 +232,7 @@ type AdmittedTrigger = {
 /**
  * Does the trigger a move was decided on still hold, read afresh at the send?
  * It must be the same stop (or idle window), on the same track, and that track
- * must be out here as it was: a move is for all three.
+ * must be out here as it was, with the Daily fallback as it was: a move is for all of them.
  */
 export function limitHandoffStillAdmitted(
   admitted: AdmittedTrigger | null,
@@ -219,7 +243,9 @@ export function limitHandoffStillAdmitted(
     fresh !== null &&
     fresh.key === admitted.key &&
     fresh.track?.track === admitted.track?.track &&
-    fresh.track?.outHere === admitted.track?.outHere
+    fresh.track?.outHere === admitted.track?.outHere &&
+    // A move onto another machine's Daily needs the switch as it was (1934).
+    (fresh.track?.allowDailyFallback ?? false) === (admitted.track?.allowDailyFallback ?? false)
   );
 }
 

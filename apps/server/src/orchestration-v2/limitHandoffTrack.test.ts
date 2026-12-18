@@ -46,6 +46,7 @@ import { provider } from "../studio/fixtures.ts";
 import { accountFingerprint, accountPoolKey } from "../usage/providerUsageSummary.ts";
 import {
   judgeTrackMachine,
+  limitHandoffStillAdmitted,
   limitHandoffTrackState,
   TRACK_RECHECK_UNKNOWN_MS,
   TRACK_RECHECK_UNREACHED_MS,
@@ -692,6 +693,22 @@ describe(`the automatic track start with a machine on ${PREVIOUS_RELEASE}, and w
     expect(Option.isSome(Schema.decodeUnknownOption(PeerCheckRequest)(overTheWire(check)))).toBe(
       true,
     );
+    // The Daily fallback allowance (1934) is optional: a check without it, as an
+    // older source sends, decodes, and a machine before it ignores the key.
+    const withAllowance = Schema.encodeSync(PeerCheckRequest)({
+      ...check,
+      threads: check.threads.map((entry) => ({ ...entry, allowDailyFallback: true })),
+    } as never);
+    const decoded = Schema.decodeUnknownOption(PeerCheckRequest)(overTheWire(withAllowance));
+    expect(Option.getOrNull(decoded)?.threads[0]?.allowDailyFallback).toBe(true);
+    const { allowDailyFallback: _allow, ...older } = PeerCheckRequest.fields.threads.value.fields;
+    const OlderCheck = Schema.Struct({
+      ...PeerCheckRequest.fields,
+      threads: Schema.Array(Schema.Struct(older)),
+    });
+    expect(Option.isSome(Schema.decodeUnknownOption(OlderCheck)(overTheWire(withAllowance)))).toBe(
+      true,
+    );
   });
 });
 
@@ -722,5 +739,92 @@ describe("a track whose room here is only sources a limit stop holds (1460)", ()
       kind: "track",
       outHere: true,
     });
+  });
+});
+
+describe("a Complex thread on a machine whose Complex track has no models (1934 AC-06)", () => {
+  const emptied = (complexFallsBackToDaily?: boolean) => ({
+    ...tracks,
+    modelLanes: {
+      ...tracks.modelLanes,
+      complex: [],
+      complexEmpty: true,
+      ...(complexFallsBackToDaily === undefined ? {} : { complexFallsBackToDaily }),
+    },
+  });
+  // It started on Opus from Daily: its routing lane stays Complex.
+  const onDaily = routed("complex");
+
+  it("is not out here while a Daily model may take it, with the switch on", () => {
+    const room = source(claude, "claudeAgent", "a@example.test", [OPUS, SONNET], 20);
+    expect(state([room], onDaily, emptied())).toMatchObject({
+      kind: "track",
+      track: "complex",
+      outHere: false,
+    });
+  });
+
+  it("is out here once those Daily models are out too", () => {
+    const spent = source(claude, "claudeAgent", "a@example.test", [OPUS, SONNET], 100);
+    expect(state([spent], onDaily, emptied())).toMatchObject({
+      kind: "track",
+      track: "complex",
+      outHere: true,
+    });
+  });
+
+  it("is out here with the switch off: Daily is not its track", () => {
+    const room = source(claude, "claudeAgent", "a@example.test", [OPUS, SONNET], 20);
+    expect(state([room], onDaily, emptied(false))).toMatchObject({
+      kind: "track",
+      track: "complex",
+      outHere: true,
+    });
+  });
+
+  it("still counts a Complex track with models as its own: Daily room does not keep it here (1579)", () => {
+    const fableSpent = source(claude, "claudeAgent", "a@example.test", [FABLE], 100);
+    const dailyRoom = source(claudeTwo, "claudeAgent", "b@example.test", [OPUS, SONNET], 10);
+    expect(
+      state([fableSpent, dailyRoom], routed("complex"), {
+        ...tracks,
+        modelLanes: { ...tracks.modelLanes, routine: [{ instanceId: claudeTwo, model: OPUS }] },
+      }),
+    ).toMatchObject({ kind: "track", track: "complex", outHere: true });
+  });
+
+  it("leaves a Daily thread's track as it was", () => {
+    const spent = source(claude, "claudeAgent", "a@example.test", [OPUS, SONNET], 100);
+    expect(state([spent], routed("routine"), emptied())).toMatchObject({
+      kind: "track",
+      track: "daily",
+      outHere: true,
+    });
+  });
+
+  it("lets another machine use its Daily only with the switch on and Complex emptied by choice", () => {
+    const spent = source(claude, "claudeAgent", "a@example.test", [OPUS, SONNET, FABLE], 100);
+    const allows = (rule: Record<string, unknown>, patch = onDaily) => {
+      const read = state([spent], patch, rule);
+      return read.kind === "track" ? read.allowDailyFallback : null;
+    };
+    expect(allows(emptied())).toBe(true);
+    expect(allows(emptied(true))).toBe(true);
+    // The source's switch off never asks a machine for Daily.
+    expect(allows(emptied(false))).toBe(false);
+    // A Complex list of its own is judged as Complex, not Daily.
+    expect(allows(tracks)).toBe(false);
+    // A Daily thread asks for Daily as its own track, not as a fallback.
+    expect(allows(emptied(), routed("routine"))).toBe(false);
+  });
+
+  it("stops a hand off onto another machine's Daily when the switch turns off before the send", () => {
+    const spent = source(claude, "claudeAgent", "a@example.test", [OPUS, SONNET, FABLE], 100);
+    const read = (rule: Record<string, unknown>) => {
+      const track = state([spent], onDaily, rule);
+      return { key: "stop-1", track: track.kind === "track" ? track : undefined };
+    };
+    expect(limitHandoffStillAdmitted(read(emptied()), read(emptied()))).toBe(true);
+    expect(limitHandoffStillAdmitted(read(emptied()), read(emptied(false)))).toBe(false);
   });
 });

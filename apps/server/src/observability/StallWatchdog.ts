@@ -9,7 +9,9 @@
  *
  * - Stalled for {@link STALL_RECORD_MS}: one `stall` line in the lifecycle
  *   record while the stall is still happening, and on macOS a process sample
- *   under `<logsDir>/stalls/` (the newest {@link KEEP_SAMPLES} are kept).
+ *   under `<logsDir>/stalls/` (the newest {@link KEEP_SAMPLES} are kept). The
+ *   line names the SQLite statement in flight (`sql`), or else the last one
+ *   that ended (`lastSql`), from the shared statement trace.
  * - The loop comes back: a `stall-recovered` line with the duration.
  * - Only when `STUDIO_STALL_EXIT_MS` is set: stalled for that long, a
  *   `stall-exit` line, then the process ends itself with SIGKILL so its
@@ -37,6 +39,7 @@
 import * as NodeWorkerThreads from "node:worker_threads";
 
 import { HostProcessPlatform } from "@specweave-studio/shared/hostProcess";
+import { installSqlStatementTrace } from "@specweave-studio/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
@@ -52,6 +55,8 @@ import {
   STALL_MODE_ARMED,
   STALL_MODE_OFF,
   STALL_MODE_PAUSED,
+  readTracedSql,
+  type StallSqlTrace,
   stallWatchdogStep,
   stallWatchdogThreadSource,
   type StallWatchdogThreadData,
@@ -120,6 +125,8 @@ export interface StartStallWatchdogInput {
   readonly thresholds: StallThresholds;
   readonly pid?: number;
   readonly tickMs?: number;
+  /** The SQLite statement trace of the watched thread, when it has one. */
+  readonly sqlTrace?: StallSqlTrace | null;
 }
 
 /** Starts the beat and the thread. Throws when the worker cannot be created. */
@@ -137,9 +144,10 @@ export function startStallWatchdog(input: StartStallWatchdogInput): StallWatchdo
     exitMs: input.thresholds.exitMs ?? Number.POSITIVE_INFINITY,
     keepSamples: KEEP_SAMPLES,
     maxBytes: SERVER_LIFECYCLE_TRIM_BYTES,
+    sqlTrace: input.sqlTrace ?? null,
   };
   const worker = new NodeWorkerThreads.Worker(
-    stallWatchdogThreadSource(stallWatchdogStep.toString()),
+    stallWatchdogThreadSource(stallWatchdogStep.toString(), readTracedSql.toString()),
     { eval: true, workerData },
   );
   // A watchdog that dies must never take the server with it, and never holds up its exit.
@@ -217,7 +225,12 @@ export const layer = Layer.effectDiscard(
     const { logsDir } = yield* ServerConfig.ServerConfig;
     const handle = yield* Effect.acquireRelease(
       Effect.try(() => {
-        const started = startStallWatchdog({ logsDir, platform, thresholds });
+        const started = startStallWatchdog({
+          logsDir,
+          platform,
+          thresholds,
+          sqlTrace: installSqlStatementTrace(),
+        });
         current = started;
         return started;
       }).pipe(

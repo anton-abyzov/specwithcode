@@ -97,6 +97,26 @@ describe("searchSettings", () => {
     }
   });
 
+  it("finds the pre-release switch by its words in the desktop app", async () => {
+    const ids = (found: ReadonlyArray<SettingsSearchItem>) => found.map((item) => item.id);
+    vi.resetModules();
+    vi.doMock("~/env", () => ({ isElectron: true }));
+    try {
+      const desktop = await import("./settingsSearch");
+      for (const query of ["pre-release", "prerelease", "beta", "release candidate", "rc"]) {
+        expect(ids(desktop.searchSettings(query)), query).toContain("include-prereleases");
+      }
+      expect(ids(desktop.searchSettings("Include pre-releases"))[0]).toBe("include-prereleases");
+      // The anchor sits on this machine's card, under Settings > Machines > Updates.
+      expect(SETTINGS_SEARCH_ITEMS.find((item) => item.id === "include-prereleases")?.to).toBe(
+        "/settings/updates",
+      );
+    } finally {
+      vi.doUnmock("~/env");
+      vi.resetModules();
+    }
+  });
+
   it("hides macOS-only settings on other platforms", () => {
     vi.stubGlobal("navigator", { platform: "Win32" });
     try {
@@ -244,6 +264,11 @@ describe("searchSettings", () => {
       "ask persi",
       "voice screen agent",
       "spend cap",
+      "record",
+      "screen recording",
+      "demo",
+      "text window",
+      "font size",
     ]) {
       expect(
         searchSettings(query, SETTINGS_SEARCH_ITEMS).map((i) => i.id),

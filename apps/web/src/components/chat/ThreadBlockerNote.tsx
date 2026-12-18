@@ -5,13 +5,13 @@ import { useState } from "react";
 import { InlineButton } from "../ui/button";
 
 /**
- * Past about one line the note starts folded to that line, so it never covers the
- * transcript; the reply above usually carries the same words in full.
+ * Long notes start folded to one line, or two when the actions sit below
+ * the text in a narrow pane.
  */
 const CLAMP_AFTER_CHARS = 90;
 
 /**
- * The blocker a Blocked thread waits on, shown above the transcript.
+ * Shown in the thread header or just above the coordinator composer.
  * Lists say Blocked from the same value, so the thread always shows why.
  * The note sits in the banner lane that overlays the timeline, so its
  * background must be opaque: a see-through tint lets scrolled rows show
@@ -41,14 +41,14 @@ export function ThreadBlockerNote({
   const clamped = long && !expanded;
   return (
     <section
-      className="pointer-events-auto flex items-start gap-2 rounded-xl border border-warning/40 lane-surface px-3 py-1.5 text-sm shadow-xs [--lane-tint:color-mix(in_srgb,var(--warning)_8%,transparent)] dark:[--lane-tint:color-mix(in_srgb,var(--warning)_16%,transparent)]"
+      className="@container pointer-events-auto flex items-start gap-2 rounded-xl border border-warning/40 lane-surface px-3 py-1.5 text-sm shadow-xs [--lane-tint:color-mix(in_srgb,var(--warning)_8%,transparent)] dark:[--lane-tint:color-mix(in_srgb,var(--warning)_16%,transparent)]"
       aria-label={decision ? tx("Waiting on you") : tx("Blocked")}
       data-thread-blocker
     >
       <HandIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-warning-foreground" />
-      <div className={`min-w-0 flex-1 ${long ? "flex items-start gap-2" : ""}`}>
+      <div className="flex min-w-0 flex-1 flex-col items-start gap-1 @md:flex-row @md:gap-2">
         <p
-          className={`min-w-0 flex-1 break-words text-foreground/90 ${clamped ? "line-clamp-1" : "max-h-[40vh] overflow-y-auto"}`}
+          className={`w-full min-w-0 wrap-anywhere text-foreground/90 @md:flex-1 ${clamped ? "line-clamp-2 @md:line-clamp-1" : "max-h-[40vh] overflow-y-auto"}`}
           data-thread-blocker-text
         >
           <span className="font-medium text-warning-foreground">
@@ -56,25 +56,25 @@ export function ThreadBlockerNote({
           </span>
           {blocker}
         </p>
-        {long ? (
-          <span className="mt-0.5 shrink-0 text-xs">
-            <InlineButton
-              tone="muted"
-              aria-expanded={expanded}
-              onClick={() => setExpanded((value) => !value)}
-            >
-              {expanded ? tx("Show less") : tx("Show more")}
-            </InlineButton>
+        {long || onDismiss ? (
+          <span className="flex flex-wrap gap-x-3 gap-y-1 text-xs @md:mt-0.5 @md:shrink-0">
+            {long ? (
+              <InlineButton
+                tone="muted"
+                aria-expanded={expanded}
+                onClick={() => setExpanded((value) => !value)}
+              >
+                {expanded ? tx("Show less") : tx("Show more")}
+              </InlineButton>
+            ) : null}
+            {onDismiss ? (
+              <InlineButton tone="muted" onClick={onDismiss} data-thread-blocker-dismiss>
+                {tx("Dismiss")}
+              </InlineButton>
+            ) : null}
           </span>
         ) : null}
       </div>
-      {onDismiss ? (
-        <span className="mt-0.5 shrink-0 text-xs">
-          <InlineButton tone="muted" onClick={onDismiss} data-thread-blocker-dismiss>
-            {tx("Dismiss")}
-          </InlineButton>
-        </span>
-      ) : null}
     </section>
   );
 }

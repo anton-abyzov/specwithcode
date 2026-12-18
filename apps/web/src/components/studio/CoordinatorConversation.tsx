@@ -100,8 +100,10 @@ import { type CoordinatorAttention } from "../../studio/projectCoordinatorThread
 import { ProjectThreadCard, ProjectThreadChip } from "./ProjectThreadCards";
 import { RemoteWorkerCardList } from "./RemoteWorkerCards";
 import { CoordinatorAccessWaiting } from "./CoordinatorAccessWaiting";
-import { accessWaitingThreads } from "../../studio/accessWaiting";
-import { useProjectRemoteWorkers } from "../../studio/fleet";
+import { useAccessWaitingThreads } from "../../studio/accessWaiting";
+import { AuthOrchestrationOperateScope } from "@specweave-studio/contracts";
+import { useEnvironmentScope } from "../../state/session";
+import { dismissStudioRemoteWorker, useProjectRemoteWorkers } from "../../studio/fleet";
 import { placeRemoteWorkers } from "../../studio/remoteWorkerCards";
 import { CoordinatorMessageCard, CoordinatorOutgoingMessages } from "./CoordinatorMessageCard";
 import {
@@ -363,15 +365,11 @@ export function CoordinatorConversation({
   const machineNames = useMachineNicknames();
   const tx = useTx();
   // Threads waiting on an access card, said once at the end of the conversation.
-  const accessWaiting = useMemo(
-    () =>
-      accessWaitingThreads([...workers, ...remoteWorkerThreads], (worker) =>
-        machineNames(
-          worker.executionMachineId ?? worker.environmentId,
-          worker.executionMachineLabel,
-        ),
-      ),
-    [workers, remoteWorkerThreads, machineNames],
+  const accessWaiting = useAccessWaitingThreads(
+    workers,
+    remoteWorkerThreads,
+    coordinatorId,
+    machineNames,
   );
   const hasRoutineRuns = messages.some((message) => message.scheduledTaskId !== undefined);
   const routines = useKnownRoutines(project.environmentId, hasRoutineRuns);
@@ -574,6 +572,20 @@ export function CoordinatorConversation({
   // Each worker started on another machine sits under the reply of the turn that
   // started it, so later messages follow it rather than stacking under it.
   const remote = useProjectRemoteWorkers(project.environmentId, project.id);
+  const canDismissRemoteWorkers = useEnvironmentScope(
+    project.environmentId,
+    AuthOrchestrationOperateScope,
+  );
+  const handleDismissRemoteWorker = useMemo(
+    () =>
+      canDismissRemoteWorkers
+        ? (workerId: string) =>
+            dismissStudioRemoteWorker(project.environmentId, project.id, workerId).then(
+              () => undefined,
+            )
+        : undefined,
+    [canDismissRemoteWorkers, project.environmentId, project.id],
+  );
   const peer = useConversationCoordinatorMessages(project, onOpenThread, timestampFormat, [
     ...workers,
     ...remoteWorkerThreads,
@@ -971,6 +983,7 @@ export function CoordinatorConversation({
             <RemoteWorkerCardList
               workers={remotePlacement.byMessage.get(row.message.id) ?? []}
               onOpenThread={onOpenThread}
+              onDismiss={handleDismissRemoteWorker}
             />
             <CoordinatorOutgoingMessages
               {...peerCard}
@@ -980,7 +993,11 @@ export function CoordinatorConversation({
         ))}
         {peerOnly ? null : <CoordinatorOutgoingMessages {...peerCard} messages={outgoing.rest} />}
         {peerOnly ? null : <CoordinatorMessageCard {...peerCard} messages={incomingRest} />}
-        <RemoteWorkerCardList workers={remotePlacement.live} onOpenThread={onOpenThread} />
+        <RemoteWorkerCardList
+          workers={remotePlacement.live}
+          onOpenThread={onOpenThread}
+          onDismiss={handleDismissRemoteWorker}
+        />
         <CoordinatorAccessWaiting
           entries={accessWaiting}
           onOpenThread={(waiting) => onOpenThread(waiting.id, waiting.environmentId)}

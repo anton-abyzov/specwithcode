@@ -1,0 +1,134 @@
+import { expect, it } from "vite-plus/test";
+import {
+  LIVE_AGENT_DEFAULT_CONFIG,
+  type LiveAgentConfig,
+} from "@specweave-studio/shared/liveAgent/protocol";
+import { setupSummary } from "./askPersiSummary";
+
+const tx = (phrase: string, values?: Record<string, string>) =>
+  phrase.replace(/\{(\w+)\}/g, (_, key) => values?.[key] ?? "");
+const summary = (patch: Partial<LiveAgentConfig>, jev: string | null = null, hearAllowed = true) =>
+  setupSummary(
+    {
+      config: { ...LIVE_AGENT_DEFAULT_CONFIG, ...patch },
+      model: "Vision",
+      cap: "$8",
+      jev,
+      hearAllowed,
+    },
+    tx,
+  );
+const ollama = {
+  provider: "openai-compatible",
+  baseUrl: "http://127.0.0.1:11434/v1",
+  prices: { inputPerM: 0, outputPerM: 0 },
+} as const;
+
+it("follows model changes without stale recipients, plan claims or billing", () => {
+  for (const [provider, baseUrl, recipient, model] of [
+    ["openai", "", "OpenAI", "API key"],
+    ["codex-plan", "", "OpenAI", "Codex"],
+    ["openai-compatible", "https://openrouter.ai/api/v1", "OpenRouter", "OpenRouter"],
+    ["openai-compatible", "https://other.example/v1", "other.example", "other.example"],
+    ["openai-compatible", "http://[::1]:11434/v1", null, "Ollama"],
+    ["openai-compatible", "http://localhost:8080/v1", null, "this Mac"],
+  ] as const) {
+    const row = summary({ ...ollama, provider, baseUrl, decider: "planner" });
+    expect(row.model).toContain(model);
+    expect(row.destinations).toEqual(recipient ? [recipient] : []);
+    expect(row.leaves).toContain(recipient ?? "nothing");
+    expect(row.cost.includes("$8")).toBe(!!recipient && provider !== "codex-plan");
+    expect(row.cost.includes("ChatGPT")).toBe(provider === "codex-plan");
+    if (recipient !== "OpenAI") expect(JSON.stringify(row)).not.toContain("OpenAI");
+  }
+});
+
+it("names only the external text check on a local route and preserves its budget", () => {
+  for (const [decider, jev, company] of [
+    ["jev", "TypeSafe", "TypeSafe"],
+    ["jev", "OpenRouter", "OpenRouter"],
+    ["openai-decisions", null, "OpenAI"],
+  ] as const) {
+    const row = summary({ ...ollama, decider, speak: true, hasDecisionsKey: true }, jev);
+    expect(row.destinations).toEqual([company]);
+    expect(row.leaves).toContain(company);
+    expect(row.leaves).toContain("as text");
+    expect(row.cost).toContain(company);
+    expect(row.cost).toContain("$8");
+    expect(row.safety).toContain(jev ?? "OpenAI");
+    expect(row.voice).toContain("Mac voice");
+    if (jev) expect(JSON.stringify(row)).not.toContain("OpenAI");
+  }
+  const local = summary({ ...ollama, decider: "off", speak: false });
+  expect(local.voice).toContain("Text replies");
+  expect(local.cost).not.toContain("$8");
+  expect(local.leaves).toContain("nothing");
+});
+
+it("combines shared destinations but separates a paid check from the plan", () => {
+  const shared = summary(
+    { ...ollama, baseUrl: "https://openrouter.ai/api/v1", decider: "jev" },
+    "OpenRouter",
+  );
+  expect(shared.leaves.match(/OpenRouter/g)).toHaveLength(1);
+  expect(shared.destinations).toEqual(["OpenRouter"]);
+  const plan = summary({
+    provider: "codex-plan",
+    decider: "openai-decisions",
+    hasDecisionsKey: true,
+  });
+  expect(plan.cost).toContain("ChatGPT");
+  expect(plan.cost).toContain("OpenAI");
+  expect(plan.cost).toContain("$8");
+  const split = summary({ provider: "openai", decider: "jev" }, "TypeSafe");
+  expect(split.destinations).toEqual(["OpenAI", "TypeSafe"]);
+  expect(split.leaves).toContain("as text");
+  expect(split.leaves.length).toBeLessThan(200);
+  for (const route of [ollama, { provider: "codex-plan" }] as const) {
+    const pending = summary({ ...route, decider: "jev" });
+    expect(pending.leaves).toContain("until setup is finished");
+    expect(pending.cost).toContain("Jev");
+    expect(pending.cost).toContain("$8");
+  }
+  const incomplete = summary({ ...ollama, baseUrl: "", decider: "planner" });
+  expect(incomplete.model).toContain("Choose a server");
+  expect(incomplete.cost).not.toContain("Billed by");
+});
+
+it("keeps the data disclosure short for each route, safety check and reply mode", () => {
+  for (const route of [
+    { provider: "openai" },
+    { provider: "codex-plan" },
+    ollama,
+    { ...ollama, baseUrl: "http://localhost:1234/v1" },
+    { ...ollama, baseUrl: "https://openrouter.ai/api/v1" },
+    { ...ollama, baseUrl: "https://llm.example.com/v1" },
+    { ...ollama, baseUrl: "https://" + "a".repeat(52) + "." + "b".repeat(44) + ".example.com/v1" },
+  ] as const) {
+    for (const decider of ["planner", "off", "openai-decisions", "jev"] as const) {
+      for (const speak of [true, false]) {
+        const row = summary({ ...route, decider, speak }, "OpenRouter");
+        expect(row.leaves.length).toBeLessThan(200);
+        expect(row.leaves.split(/\.\s+/).length).toBeLessThanOrEqual(2);
+        expect(row.voice.includes("Mac voice")).toBe(speak);
+        expect(row.voice).toContain("Speech to text on this Mac.");
+        const typed = summary({ ...route, decider, speak }, "OpenRouter", false);
+        expect(typed.voice).toBe(
+          row.voice.replace("Speech to text on this Mac.", "Type your request."),
+        );
+      }
+    }
+  }
+});
+
+it("names the plan and the OpenAI Decisions bill apart, and says the check needs its own key", () => {
+  const plan = { provider: "codex-plan", prices: null, hasKey: false } as const;
+  const row = summary({ ...plan, decider: "openai-decisions" });
+  expect(row.cost).toContain("Model: shared ChatGPT plan allowance");
+  expect(row.cost).toContain("Safety check: billed to your OpenAI API account.");
+  expect(row.safety).toBe("Needs an API key, not your plan.");
+  // Same model on the plan: one bill, no key.
+  const same = summary({ ...plan, decider: "planner" });
+  expect(same.cost).not.toContain("API account");
+  expect(same.cost).not.toContain("Model:");
+});

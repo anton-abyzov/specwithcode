@@ -1,5 +1,8 @@
 import { withReadSnapshot } from "@specweave-studio/shared/nodeSqliteClient";
-import { answeredRuntimeRequestCopy } from "@specweave-studio/shared/projectAttention";
+import {
+  answeredRuntimeRequestCopy,
+  supersededMessageUserInputRequest,
+} from "@specweave-studio/shared/projectAttention";
 import {
   limitFallbackPairing,
   threadModelIdentity,
@@ -60,6 +63,7 @@ import {
   OrchestrationV2RuntimeRequestJson as OrchestrationV2RuntimeRequestJsonSchema,
   OrchestrationV2SubagentJson as OrchestrationV2SubagentJsonSchema,
   OrchestrationV2TurnItemJson as OrchestrationV2TurnItemJsonSchema,
+  OrchestrationV2ThreadShell as OrchestrationV2ThreadShellSchema,
   isProviderNativeSubagentThread,
   orchestrationV2RunWorkStartedAt,
   RunId,
@@ -79,6 +83,7 @@ import {
   deriveActiveRunWork,
   derivePendingBackgroundWork,
 } from "@specweave-studio/shared/orchestrationV2PendingBackgroundWork";
+import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -95,7 +100,11 @@ import { selectArchivedThreads } from "./ShellCompaction.ts";
 import { lostBackgroundWorkField, lostBackgroundWorkLabels } from "./ShellLostBackgroundWork.ts";
 import { cancelledForUpdate } from "./RestartQueueHold.ts";
 import { isDismissedAtTurnEnd, isDismissedTurnEndCard } from "./ClaudeFormResponses.ts";
-import { parsePendingQuestionSource, pendingRequestPrompt } from "./pendingQuestionPrompt.ts";
+import {
+  parsePendingQuestionSource,
+  pendingRequestPrompt,
+  pendingRequestUnreadablePage,
+} from "./pendingQuestionPrompt.ts";
 import { reportGoesToParentAgent } from "./openDecisionNote.ts";
 import {
   REPORT_BLOCKER_CARRY_SINCE,
@@ -485,6 +494,31 @@ export interface ProjectionStoreV2Shape {
    * Test doubles may leave it out: every sweep then reads.
    */
   readonly writeCount?: Effect.Effect<number>;
+  /**
+   * Counts a projection write made without `apply` and without an event (a
+   * retention purge), once it has committed: the next sweep reads every
+   * thread instead of reusing or refreshing its snapshot. Test doubles may
+   * leave it out.
+   */
+  readonly invalidateShellSnapshots?: Effect.Effect<void>;
+  /**
+   * Call after every write transaction that may have applied events ends
+   * (committed or not). `apply` counts its write before the commit, so a
+   * sweep read on another connection in between sees the database without
+   * it; this marks such a read as older than the database. Test doubles may
+   * leave it out.
+   */
+  readonly shellWritesCommitted?: Effect.Effect<void>;
+  /**
+   * How the sweep snapshots of this process were read: in full, or brought
+   * up to date from the previous one. Test doubles may leave it out.
+   */
+  readonly shellSnapshotReadCounts?: Effect.Effect<
+    ShellSnapshotCache.ShellSnapshotReadCounts & {
+      /** Reused shells the refresh check found out of date (and replaced). */
+      readonly drifted: number;
+    }
+  >;
   readonly getThreadShell: (
     threadId: ThreadId,
   ) => Effect.Effect<OrchestrationV2ThreadShell | null, ProjectionStoreV2Error>;
@@ -1204,6 +1238,23 @@ type PayloadRow = {
 
 /** Threads read by one shell list statement; see `selectShellThreadRowPages`. */
 const SHELL_THREAD_ROWS_PAGE_SIZE = 50;
+/**
+ * A sweep snapshot whose event tail is longer than this is read in full
+ * rather than refreshed (see `refreshShellSnapshot`).
+ */
+const SHELL_REFRESH_MAX_TAIL_EVENTS = 20_000;
+/** Reused shells a refresh reads again to check them, at most once per interval. */
+const SHELL_REFRESH_VERIFY_SLICE = 64;
+const SHELL_REFRESH_VERIFY_INTERVAL_MS = 30_000;
+/**
+ * How long a thread that lost a provider thread or subagent row to another
+ * thread is rebuilt by every refresh. Its event names only the new owner, so
+ * the tail cannot show it. Twice the full read ceiling: every snapshot read
+ * before the move has been replaced by a full read by then.
+ */
+const SHELL_MOVED_ROW_OWNER_MS = 2 * ShellSnapshotCache.REFRESH_BASE_MAX_AGE_MS;
+
+const sameThreadShell = Schema.toEquivalence(OrchestrationV2ThreadShellSchema);
 // Cold archived histories are expensive even after selection. Keep the
 // event loop available for input while the compact snapshot is assembled.
 const COMPACT_ARCHIVE_PAGE_SIZE = 6;
@@ -1297,6 +1348,11 @@ const decodeLostBackgroundWork = Schema.decodeUnknownEffect(
 
 const encodeThreadPayload = Schema.encodeEffect(
   Schema.fromJsonString(OrchestrationV2AppThreadJsonSchema),
+);
+// The codec of the thread payload's `updatedAt`, so a touch writes the very
+// string a full payload encode would.
+const encodeThreadUpdatedAt = Schema.encodeSync(
+  OrchestrationV2AppThreadJsonSchema.fields.updatedAt,
 );
 const encodeRunPayload = Schema.encodeEffect(Schema.fromJsonString(OrchestrationV2RunJsonSchema));
 const encodeRestartCancelledBackgroundWork = Schema.encodeEffect(
@@ -1670,15 +1726,32 @@ function buildVisibleTurnItems(input: {
   ]);
 }
 
+/** A secret or access card still waiting on the person, in a run that has not ended. */
+const isPendingPersonCard = (item: OrchestrationV2TurnItem, liveRunIds: ReadonlySet<RunId>) =>
+  (item.type === "secret_request" || item.type === "access_request") &&
+  item.status === "waiting" &&
+  item.runId !== null &&
+  liveRunIds.has(item.runId);
+
+/** The cards above in a thread, which the shell stands in as its pending request. */
+export const pendingPersonCardCount = (
+  projection: Pick<OrchestrationV2ThreadProjection, "runs" | "turnItems">,
+): number => {
+  const liveRunIds = new Set(projection.runs.filter(isActivityRunForShell).map((run) => run.id));
+  return projection.turnItems.filter((item) => isPendingPersonCard(item, liveRunIds)).length;
+};
+
 /**
  * An agent waiting on a secret or on access is waiting on the user just like
  * a question, so the shell reports it as a pending request. Secret requests have no
  * runtime request of their own; this stands one in for the shell summary
  * only, keyed by the card's turn item.
  */
-function secretRequestAsPendingInput(
-  item: OrchestrationV2TurnItem | null,
-): OrchestrationV2ThreadProjection["runtimeRequests"][number] | null {
+function secretRequestAsPendingInput(item: OrchestrationV2TurnItem | null):
+  | (OrchestrationV2ThreadProjection["runtimeRequests"][number] & {
+      readonly secretRequest?: true;
+    })
+  | null {
   if (
     (item?.type !== "secret_request" && item?.type !== "access_request") ||
     item.nodeId === null
@@ -1696,6 +1769,7 @@ function secretRequestAsPendingInput(
     responseCapability: { type: "message" },
     createdAt: item.startedAt ?? item.updatedAt,
     resolvedAt: null,
+    ...(item.type === "secret_request" ? { secretRequest: true as const } : {}),
     ...(item.type === "access_request"
       ? {
           access: {
@@ -1774,7 +1848,12 @@ export function threadShellFromProjection(
       .filter(
         (request) =>
           request.status === "pending" &&
-          !answeredRuntimeRequestCopy(request, projection.runtimeRequests),
+          !answeredRuntimeRequestCopy(request, projection.runtimeRequests) &&
+          !supersededMessageUserInputRequest(request, {
+            runs: projection.runs,
+            nodes: projection.nodes,
+            runtimeRequests: projection.runtimeRequests,
+          }),
       )
       .toSorted(
         (left, right) =>
@@ -1782,13 +1861,7 @@ export function threadShellFromProjection(
       )[0] ??
     secretRequestAsPendingInput(
       projection.turnItems
-        .filter(
-          (item) =>
-            (item.type === "secret_request" || item.type === "access_request") &&
-            item.status === "waiting" &&
-            item.runId !== null &&
-            liveRunIds.has(item.runId),
-        )
+        .filter((item) => isPendingPersonCard(item, liveRunIds))
         .toSorted(
           (left, right) =>
             DateTime.toEpochMillis(right.updatedAt) - DateTime.toEpochMillis(left.updatedAt),
@@ -1930,13 +2003,20 @@ export function threadShellFromProjection(
             ...(pendingRuntimeRequest.access === undefined
               ? {}
               : { access: pendingRuntimeRequest.access }),
-            ...pendingRequestPrompt(
-              pendingRuntimeRequest,
-              projection.turnItems.find(
+            ...("secretRequest" in pendingRuntimeRequest &&
+            pendingRuntimeRequest.secretRequest === true
+              ? { secretRequest: true }
+              : {}),
+            ...(() => {
+              const source = projection.turnItems.find(
                 (item) =>
                   item.type === "user_input_request" && item.requestId === pendingRuntimeRequest.id,
-              ),
-            ),
+              );
+              return {
+                ...pendingRequestPrompt(pendingRuntimeRequest, source),
+                ...pendingRequestUnreadablePage(pendingRuntimeRequest, source),
+              };
+            })(),
           },
     // Thread detail owns message bodies. Keeping them out of shell rows makes
     // initial hydration and streaming updates independent of transcript size.
@@ -2100,9 +2180,15 @@ type ShellThreadState = {
   readonly lastError: string | null;
   readonly lastErrorClass: OrchestrationV2ThreadShell["lastErrorClass"];
   readonly usageLimitResetAt: OrchestrationV2ThreadShell["usageLimitResetAt"];
-  readonly pendingRuntimeRequest: OrchestrationV2ThreadProjection["runtimeRequests"][number] | null;
+  readonly pendingRuntimeRequest:
+    | (OrchestrationV2ThreadProjection["runtimeRequests"][number] & {
+        readonly secretRequest?: true;
+      })
+    | null;
   /** The open question card in a row's words; see pendingRequestPrompt. */
   readonly pendingQuestionPrompt?: string | undefined;
+  /** True when a payment probe only reports an unreadable page; see pendingRequestUnreadablePage. */
+  readonly pendingUnreadablePage?: true | undefined;
   readonly latestUserMessageAt: DateTime.Utc | null;
   readonly latestUserAuthoredMessageAt: DateTime.Utc | null;
   readonly hasActionableProposedPlan: boolean;
@@ -2289,6 +2375,28 @@ function shellForkSourceIds(
   ];
 }
 
+/**
+ * The threads `visibleItemCountForShell` looks up for `threadId`: its run-fork
+ * source, that source's source, and so on, including a source it found
+ * missing. A shell outside this chain cannot change the count.
+ */
+function shellForkChain(
+  threadId: ThreadId,
+  statesByThreadId: ReadonlyMap<ThreadId, ShellThreadState>,
+): ReadonlyArray<ThreadId> {
+  const chain: Array<ThreadId> = [];
+  const seen = new Set<ThreadId>([threadId]);
+  let state = statesByThreadId.get(threadId);
+  while (state !== undefined && state.thread.forkedFrom?.type === "run") {
+    const sourceId = state.thread.forkedFrom.threadId;
+    chain.push(sourceId);
+    if (seen.has(sourceId)) break;
+    seen.add(sourceId);
+    state = statesByThreadId.get(sourceId);
+  }
+  return chain;
+}
+
 function visibleItemCountForShell(input: {
   readonly threadId: ThreadId;
   readonly statesByThreadId: ReadonlyMap<ThreadId, ShellThreadState>;
@@ -2401,6 +2509,10 @@ function shellFromState(input: {
             ...(input.state.pendingQuestionPrompt === undefined
               ? {}
               : { prompt: input.state.pendingQuestionPrompt }),
+            ...(input.state.pendingUnreadablePage === true ? { unreadablePage: true } : {}),
+            ...(input.state.pendingRuntimeRequest.secretRequest === true
+              ? { secretRequest: true }
+              : {}),
           },
     latestVisibleMessage: null,
     latestUserMessageAt: input.state.latestUserMessageAt,
@@ -2463,7 +2575,10 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
   ProjectionStoreV2,
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
-    const shellSnapshots = yield* ShellSnapshotCache.make((options) => readShellSnapshot(options));
+    const shellSnapshots = yield* ShellSnapshotCache.make(
+      (options) => readSweepShellSnapshot(options),
+      (input) => refreshShellSnapshot(input),
+    );
 
     // For run upserts: a snapshot without `path` keeps the value another event recorded there.
     const keepRecordedRunField = (payload: Statement.Fragment, path: string) => sql`
@@ -2478,6 +2593,18 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
         ELSE ${payload}
       END
     `;
+
+    /**
+     * Threads that lost a provider thread or subagent row to another thread,
+     * with when; `refreshShellSnapshot` rebuilds them (SHELL_MOVED_ROW_OWNER_MS).
+     */
+    const movedRowOwners = new Map<ThreadId, number>();
+    const recordMovedRowOwner = (rows: ReadonlyArray<{ readonly owner: string | null }>) =>
+      Effect.gen(function* () {
+        const owner = rows[0]?.owner;
+        if (owner === undefined || owner === null) return;
+        movedRowOwners.set(ThreadId.make(owner), yield* Clock.currentTimeMillis);
+      });
 
     const apply: ProjectionStoreV2Shape["apply"] = (event) =>
       Effect.gen(function* () {
@@ -2730,6 +2857,15 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
           case "subagent.updated": {
             const payloadJson = yield* encodeSubagentPayload(event.payload);
             const payload = parseEncodedPayload(payloadJson);
+            // The child's shell reads this row (native subagent status).
+            yield* recordMovedRowOwner(
+              yield* sql<{ readonly owner: string | null }>`
+                SELECT child_thread_id AS owner
+                FROM orchestration_v2_projection_subagents
+                WHERE subagent_id = ${event.payload.id}
+                  AND child_thread_id IS NOT ${event.payload.childThreadId}
+              `,
+            );
             yield* sql`
               INSERT INTO orchestration_v2_projection_subagents (
                 subagent_id,
@@ -2856,6 +2992,15 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
           case "provider-thread.updated": {
             const payloadJson = yield* encodeProviderThreadPayload(event.payload);
             const payload = parseEncodedPayload(payloadJson);
+            // A thread's shell reads the provider threads set on it.
+            yield* recordMovedRowOwner(
+              yield* sql<{ readonly owner: string | null }>`
+                SELECT thread_id AS owner
+                FROM orchestration_v2_projection_provider_threads
+                WHERE provider_thread_id = ${event.payload.id}
+                  AND thread_id IS NOT ${event.payload.appThreadId}
+              `,
+            );
             yield* sql`
               INSERT INTO orchestration_v2_projection_provider_threads (
                 provider_thread_id,
@@ -3031,7 +3176,26 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
           case "message.updated": {
             const payloadJson = yield* encodeMessagePayload(event.payload);
             const payload = parseEncodedPayload(payloadJson);
-            yield* sql`
+            // A streamed delta repeats every key column. Rewrite only the body
+            // and time then, so the indexes on those columns are not rewritten;
+            // a new row or a changed key column takes the full upsert below,
+            // which leaves the same row either way.
+            const touchedMessage = yield* sql<{ readonly hit: number }>`
+              UPDATE orchestration_v2_projection_messages
+              SET
+                updated_at = ${stringField(payload, "updatedAt")},
+                payload_json = ${payloadJson}
+              WHERE message_id = ${event.payload.id}
+                AND thread_id IS ${event.payload.threadId}
+                AND run_id IS ${event.payload.runId}
+                AND node_id IS ${event.payload.nodeId}
+                AND role IS ${event.payload.role}
+                AND streaming IS ${booleanInt(event.payload.streaming)}
+                AND created_at IS ${stringField(payload, "createdAt")}
+              RETURNING 1 AS hit
+            `;
+            if (touchedMessage.length === 0)
+              yield* sql`
               INSERT INTO orchestration_v2_projection_messages (
                 message_id,
                 thread_id,
@@ -3131,7 +3295,27 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
           case "turn-item.updated": {
             const payloadJson = yield* encodeTurnItemPayload(event.payload);
             const payload = parseEncodedPayload(payloadJson);
-            yield* sql`
+            // As for messages: a streamed delta rewrites only the body and time,
+            // and leaves the ten indexes on the key columns alone.
+            const touchedItem = yield* sql<{ readonly hit: number }>`
+              UPDATE orchestration_v2_projection_turn_items
+              SET
+                updated_at = ${stringField(payload, "updatedAt")},
+                payload_json = ${payloadJson}
+              WHERE turn_item_id = ${event.payload.id}
+                AND thread_id IS ${event.payload.threadId}
+                AND run_id IS ${event.payload.runId}
+                AND node_id IS ${event.payload.nodeId}
+                AND provider_thread_id IS ${event.payload.providerThreadId}
+                AND provider_turn_id IS ${event.payload.providerTurnId}
+                AND parent_item_id IS ${event.payload.parentItemId}
+                AND ordinal IS ${event.payload.ordinal}
+                AND type IS ${event.payload.type}
+                AND status IS ${event.payload.status}
+              RETURNING 1 AS hit
+            `;
+            if (touchedItem.length === 0)
+              yield* sql`
               INSERT INTO orchestration_v2_projection_turn_items (
                 turn_item_id,
                 thread_id,
@@ -3376,25 +3560,21 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
           event.type !== "thread.model-selection-updated" &&
           event.type !== "thread.provider-switched"
         ) {
-          const rows = yield* sql<PayloadRow>`
-            SELECT payload_json
-            FROM orchestration_v2_projection_threads
+          // Every streamed delta lands here. Set the one field in SQL instead of
+          // a read, a payload decode and a re-encode per event, and skip the
+          // write when the thread already carries this time.
+          const updatedAt = encodeThreadUpdatedAt(event.occurredAt);
+          yield* sql`
+            UPDATE orchestration_v2_projection_threads
+            SET
+              updated_at = ${updatedAt},
+              payload_json = json_set(payload_json, '$.updatedAt', ${updatedAt})
             WHERE thread_id = ${event.threadId}
-            LIMIT 1
+              AND (
+                updated_at IS NOT ${updatedAt}
+                OR json_extract(payload_json, '$.updatedAt') IS NOT ${updatedAt}
+              )
           `;
-          const row = rows[0];
-          if (row !== undefined) {
-            const thread = yield* decodeThreadPayload(row.payload_json);
-            const updatedThread = { ...thread, updatedAt: event.occurredAt };
-            const payloadJson = yield* encodeThreadPayload(updatedThread);
-            yield* sql`
-              UPDATE orchestration_v2_projection_threads
-              SET
-                updated_at = ${stringField(parseEncodedPayload(payloadJson), "updatedAt")},
-                payload_json = ${payloadJson}
-              WHERE thread_id = ${event.threadId}
-            `;
-          }
         }
       }).pipe(
         Effect.mapError(
@@ -3478,7 +3658,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
               : yield* sql<WindowPayloadRow>`
                 WITH eligible AS NOT MATERIALIZED (
                   SELECT item.payload_json, item.ordinal, item.turn_item_id,
-                    item.run_id, item.node_id, item.type
+                    item.run_id, item.node_id, item.type, item.rowid AS row_id
                   FROM orchestration_v2_projection_turn_items AS item
                   LEFT JOIN orchestration_v2_projection_runs AS run
                     ON run.run_id = item.run_id
@@ -3544,9 +3724,17 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
                       )
                     )
                 ), turn_anchors AS (
+                  -- The walk goes newest first over (thread_id, ordinal) until
+                  -- it finds enough anchors, which is often the whole thread.
+                  -- The rowid list lets it skip every other item on the index
+                  -- entry alone instead of reading that item's table row.
                   SELECT ordinal, payload_json
                   FROM eligible
-                  WHERE type = 'user_message'
+                  WHERE row_id IN (
+                    SELECT rowid FROM orchestration_v2_projection_turn_items INDEXED BY project_context_compaction_lookup
+                    WHERE thread_id = ${threadId} AND type = 'user_message'
+                  )
+                    AND type = 'user_message'
                     AND json_extract(payload_json, '$.inputIntent') IN ('turn_start', 'queued_turn')
                     AND ${window.userTurnLimit ?? null} IS NOT NULL
                   ORDER BY ordinal DESC
@@ -4306,6 +4494,115 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
               SELECT request.payload_json
               FROM orchestration_v2_projection_runtime_requests request
               WHERE request.thread_id = t.thread_id AND request.status = 'pending'
+                  AND NOT (
+                    request.kind = 'user_input'
+                    AND json_extract(request.payload_json, '$.responseCapability.type') IS 'message'
+                    AND EXISTS (
+                      SELECT 1
+                      FROM orchestration_v2_projection_runtime_requests origin
+                      LEFT JOIN orchestration_v2_projection_nodes origin_node
+                        ON origin_node.node_id = origin.node_id
+                      LEFT JOIN orchestration_v2_projection_runs asking_run
+                        ON asking_run.thread_id = request.thread_id
+                        AND (
+                          asking_run.run_id = origin_node.run_id
+                          OR json_extract(asking_run.payload_json, '$.rootNodeId') = origin.node_id
+                        )
+                      WHERE origin.thread_id = request.thread_id
+                        AND (
+                          origin.runtime_request_id = request.runtime_request_id
+                          OR (
+                            request.runtime_request_id LIKE 'update-reopen%'
+                            AND origin.runtime_request_id = REPLACE(REPLACE(request.runtime_request_id, 'update-reopen:', ''), 'update-reopen-approval:', '')
+                          )
+                        )
+                        AND (
+                          (
+                            asking_run.run_id IS NOT NULL
+                            AND asking_run.status IN ('completed', 'failed', 'cancelled', 'interrupted', 'rolled_back')
+                            AND EXISTS (
+                              SELECT 1
+                              FROM orchestration_v2_projection_runs later
+                              WHERE later.thread_id = request.thread_id
+                                AND later.status = 'completed'
+                                AND later.ordinal > asking_run.ordinal
+                                AND json_extract(later.payload_json, '$.restartContinuationOfRunId') IS NULL
+                                AND json_extract(later.payload_json, '$.usageLimitContinuationOfRunId') IS NULL
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-resume:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-fallback:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-reset:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-credits:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-billing:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-api:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-return:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-resume:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-fallback:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-reset:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-credits:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-billing:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-api:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-return:%'
+                                AND json_extract(later.payload_json, '$.delegatedCompletion') IS NULL
+                                AND NOT EXISTS (
+                                  SELECT 1
+                                  FROM orchestration_v2_projection_runtime_requests reasked
+                                  LEFT JOIN orchestration_v2_projection_nodes reasked_node
+                                    ON reasked_node.node_id = reasked.node_id
+                                  WHERE reasked.thread_id = request.thread_id
+                                    AND reasked.runtime_request_id <> request.runtime_request_id
+                                    AND reasked.runtime_request_id NOT LIKE 'update-reopen%'
+                                    AND REPLACE(REPLACE(reasked.runtime_request_id, 'update-reopen:', ''), 'update-reopen-approval:', '') = REPLACE(REPLACE(request.runtime_request_id, 'update-reopen:', ''), 'update-reopen-approval:', '')
+                                    AND (
+                                      reasked_node.run_id = later.run_id
+                                      OR json_extract(later.payload_json, '$.rootNodeId') = reasked.node_id
+                                    )
+                                )
+                            )
+                          )
+                          OR (
+                            asking_run.run_id IS NULL
+                            AND EXISTS (
+                              SELECT 1
+                              FROM orchestration_v2_projection_runs later
+                              WHERE later.thread_id = request.thread_id
+                                AND later.status = 'completed'
+                                AND julianday(COALESCE(json_extract(later.payload_json, '$.startedAt'), later.completed_at)) > julianday(origin.created_at)
+                                AND json_extract(later.payload_json, '$.restartContinuationOfRunId') IS NULL
+                                AND json_extract(later.payload_json, '$.usageLimitContinuationOfRunId') IS NULL
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-resume:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-fallback:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-reset:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-credits:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-billing:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-api:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-return:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-resume:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-fallback:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-reset:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-credits:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-billing:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-api:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-return:%'
+                                AND json_extract(later.payload_json, '$.delegatedCompletion') IS NULL
+                                AND NOT EXISTS (
+                                  SELECT 1
+                                  FROM orchestration_v2_projection_runtime_requests reasked
+                                  LEFT JOIN orchestration_v2_projection_nodes reasked_node
+                                    ON reasked_node.node_id = reasked.node_id
+                                  WHERE reasked.thread_id = request.thread_id
+                                    AND reasked.runtime_request_id <> request.runtime_request_id
+                                    AND reasked.runtime_request_id NOT LIKE 'update-reopen%'
+                                    AND REPLACE(REPLACE(reasked.runtime_request_id, 'update-reopen:', ''), 'update-reopen-approval:', '') = REPLACE(REPLACE(request.runtime_request_id, 'update-reopen:', ''), 'update-reopen-approval:', '')
+                                    AND (
+                                      reasked_node.run_id = later.run_id
+                                      OR json_extract(later.payload_json, '$.rootNodeId') = reasked.node_id
+                                    )
+                                )
+                            )
+                          )
+                        )
+                    )
+                  )
               ORDER BY request.created_at DESC, request.runtime_request_id DESC
               LIMIT 1
             ) AS pending_request_payload_json,
@@ -4317,6 +4614,115 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
                 ON owner.thread_id = t.thread_id
                 AND json_extract(owner.payload_json, '$.rootNodeId') = request.node_id
               WHERE request.thread_id = t.thread_id AND request.status = 'pending'
+                  AND NOT (
+                    request.kind = 'user_input'
+                    AND json_extract(request.payload_json, '$.responseCapability.type') IS 'message'
+                    AND EXISTS (
+                      SELECT 1
+                      FROM orchestration_v2_projection_runtime_requests origin
+                      LEFT JOIN orchestration_v2_projection_nodes origin_node
+                        ON origin_node.node_id = origin.node_id
+                      LEFT JOIN orchestration_v2_projection_runs asking_run
+                        ON asking_run.thread_id = request.thread_id
+                        AND (
+                          asking_run.run_id = origin_node.run_id
+                          OR json_extract(asking_run.payload_json, '$.rootNodeId') = origin.node_id
+                        )
+                      WHERE origin.thread_id = request.thread_id
+                        AND (
+                          origin.runtime_request_id = request.runtime_request_id
+                          OR (
+                            request.runtime_request_id LIKE 'update-reopen%'
+                            AND origin.runtime_request_id = REPLACE(REPLACE(request.runtime_request_id, 'update-reopen:', ''), 'update-reopen-approval:', '')
+                          )
+                        )
+                        AND (
+                          (
+                            asking_run.run_id IS NOT NULL
+                            AND asking_run.status IN ('completed', 'failed', 'cancelled', 'interrupted', 'rolled_back')
+                            AND EXISTS (
+                              SELECT 1
+                              FROM orchestration_v2_projection_runs later
+                              WHERE later.thread_id = request.thread_id
+                                AND later.status = 'completed'
+                                AND later.ordinal > asking_run.ordinal
+                                AND json_extract(later.payload_json, '$.restartContinuationOfRunId') IS NULL
+                                AND json_extract(later.payload_json, '$.usageLimitContinuationOfRunId') IS NULL
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-resume:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-fallback:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-reset:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-credits:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-billing:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-api:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-return:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-resume:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-fallback:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-reset:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-credits:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-billing:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-api:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-return:%'
+                                AND json_extract(later.payload_json, '$.delegatedCompletion') IS NULL
+                                AND NOT EXISTS (
+                                  SELECT 1
+                                  FROM orchestration_v2_projection_runtime_requests reasked
+                                  LEFT JOIN orchestration_v2_projection_nodes reasked_node
+                                    ON reasked_node.node_id = reasked.node_id
+                                  WHERE reasked.thread_id = request.thread_id
+                                    AND reasked.runtime_request_id <> request.runtime_request_id
+                                    AND reasked.runtime_request_id NOT LIKE 'update-reopen%'
+                                    AND REPLACE(REPLACE(reasked.runtime_request_id, 'update-reopen:', ''), 'update-reopen-approval:', '') = REPLACE(REPLACE(request.runtime_request_id, 'update-reopen:', ''), 'update-reopen-approval:', '')
+                                    AND (
+                                      reasked_node.run_id = later.run_id
+                                      OR json_extract(later.payload_json, '$.rootNodeId') = reasked.node_id
+                                    )
+                                )
+                            )
+                          )
+                          OR (
+                            asking_run.run_id IS NULL
+                            AND EXISTS (
+                              SELECT 1
+                              FROM orchestration_v2_projection_runs later
+                              WHERE later.thread_id = request.thread_id
+                                AND later.status = 'completed'
+                                AND julianday(COALESCE(json_extract(later.payload_json, '$.startedAt'), later.completed_at)) > julianday(origin.created_at)
+                                AND json_extract(later.payload_json, '$.restartContinuationOfRunId') IS NULL
+                                AND json_extract(later.payload_json, '$.usageLimitContinuationOfRunId') IS NULL
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-resume:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-fallback:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-reset:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-credits:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-billing:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-api:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-return:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-resume:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-fallback:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-reset:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-credits:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-billing:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-api:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-return:%'
+                                AND json_extract(later.payload_json, '$.delegatedCompletion') IS NULL
+                                AND NOT EXISTS (
+                                  SELECT 1
+                                  FROM orchestration_v2_projection_runtime_requests reasked
+                                  LEFT JOIN orchestration_v2_projection_nodes reasked_node
+                                    ON reasked_node.node_id = reasked.node_id
+                                  WHERE reasked.thread_id = request.thread_id
+                                    AND reasked.runtime_request_id <> request.runtime_request_id
+                                    AND reasked.runtime_request_id NOT LIKE 'update-reopen%'
+                                    AND REPLACE(REPLACE(reasked.runtime_request_id, 'update-reopen:', ''), 'update-reopen-approval:', '') = REPLACE(REPLACE(request.runtime_request_id, 'update-reopen:', ''), 'update-reopen-approval:', '')
+                                    AND (
+                                      reasked_node.run_id = later.run_id
+                                      OR json_extract(later.payload_json, '$.rootNodeId') = reasked.node_id
+                                    )
+                                )
+                            )
+                          )
+                        )
+                    )
+                  )
               ORDER BY request.created_at DESC, request.runtime_request_id DESC
               LIMIT 1
             ) AS pending_request_run_id,
@@ -6478,6 +6884,115 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
                       AND (json_extract(answered.payload_json, '$.decision') IS NOT NULL AND json_extract(answered.payload_json, '$.decision') <> 'cancel'
                         OR json_extract(answered.payload_json, '$.answers') NOT IN ('{}', 'null') AND json_extract(answered.payload_json, '$.answers') IS NOT NULL)
                   ))
+                  AND NOT (
+                    request.kind = 'user_input'
+                    AND json_extract(request.payload_json, '$.responseCapability.type') IS 'message'
+                    AND EXISTS (
+                      SELECT 1
+                      FROM orchestration_v2_projection_runtime_requests origin
+                      LEFT JOIN orchestration_v2_projection_nodes origin_node
+                        ON origin_node.node_id = origin.node_id
+                      LEFT JOIN orchestration_v2_projection_runs asking_run
+                        ON asking_run.thread_id = request.thread_id
+                        AND (
+                          asking_run.run_id = origin_node.run_id
+                          OR json_extract(asking_run.payload_json, '$.rootNodeId') = origin.node_id
+                        )
+                      WHERE origin.thread_id = request.thread_id
+                        AND (
+                          origin.runtime_request_id = request.runtime_request_id
+                          OR (
+                            request.runtime_request_id LIKE 'update-reopen%'
+                            AND origin.runtime_request_id = REPLACE(REPLACE(request.runtime_request_id, 'update-reopen:', ''), 'update-reopen-approval:', '')
+                          )
+                        )
+                        AND (
+                          (
+                            asking_run.run_id IS NOT NULL
+                            AND asking_run.status IN ('completed', 'failed', 'cancelled', 'interrupted', 'rolled_back')
+                            AND EXISTS (
+                              SELECT 1
+                              FROM orchestration_v2_projection_runs later
+                              WHERE later.thread_id = request.thread_id
+                                AND later.status = 'completed'
+                                AND later.ordinal > asking_run.ordinal
+                                AND json_extract(later.payload_json, '$.restartContinuationOfRunId') IS NULL
+                                AND json_extract(later.payload_json, '$.usageLimitContinuationOfRunId') IS NULL
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-resume:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-fallback:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-reset:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-credits:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-billing:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-api:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-return:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-resume:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-fallback:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-reset:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-credits:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-billing:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-api:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-return:%'
+                                AND json_extract(later.payload_json, '$.delegatedCompletion') IS NULL
+                                AND NOT EXISTS (
+                                  SELECT 1
+                                  FROM orchestration_v2_projection_runtime_requests reasked
+                                  LEFT JOIN orchestration_v2_projection_nodes reasked_node
+                                    ON reasked_node.node_id = reasked.node_id
+                                  WHERE reasked.thread_id = request.thread_id
+                                    AND reasked.runtime_request_id <> request.runtime_request_id
+                                    AND reasked.runtime_request_id NOT LIKE 'update-reopen%'
+                                    AND REPLACE(REPLACE(reasked.runtime_request_id, 'update-reopen:', ''), 'update-reopen-approval:', '') = REPLACE(REPLACE(request.runtime_request_id, 'update-reopen:', ''), 'update-reopen-approval:', '')
+                                    AND (
+                                      reasked_node.run_id = later.run_id
+                                      OR json_extract(later.payload_json, '$.rootNodeId') = reasked.node_id
+                                    )
+                                )
+                            )
+                          )
+                          OR (
+                            asking_run.run_id IS NULL
+                            AND EXISTS (
+                              SELECT 1
+                              FROM orchestration_v2_projection_runs later
+                              WHERE later.thread_id = request.thread_id
+                                AND later.status = 'completed'
+                                AND julianday(COALESCE(json_extract(later.payload_json, '$.startedAt'), later.completed_at)) > julianday(origin.created_at)
+                                AND json_extract(later.payload_json, '$.restartContinuationOfRunId') IS NULL
+                                AND json_extract(later.payload_json, '$.usageLimitContinuationOfRunId') IS NULL
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-resume:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-fallback:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-reset:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-credits:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-billing:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-api:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-return:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-resume:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-fallback:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-reset:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-credits:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-billing:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-api:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-return:%'
+                                AND json_extract(later.payload_json, '$.delegatedCompletion') IS NULL
+                                AND NOT EXISTS (
+                                  SELECT 1
+                                  FROM orchestration_v2_projection_runtime_requests reasked
+                                  LEFT JOIN orchestration_v2_projection_nodes reasked_node
+                                    ON reasked_node.node_id = reasked.node_id
+                                  WHERE reasked.thread_id = request.thread_id
+                                    AND reasked.runtime_request_id <> request.runtime_request_id
+                                    AND reasked.runtime_request_id NOT LIKE 'update-reopen%'
+                                    AND REPLACE(REPLACE(reasked.runtime_request_id, 'update-reopen:', ''), 'update-reopen-approval:', '') = REPLACE(REPLACE(request.runtime_request_id, 'update-reopen:', ''), 'update-reopen-approval:', '')
+                                    AND (
+                                      reasked_node.run_id = later.run_id
+                                      OR json_extract(later.payload_json, '$.rootNodeId') = reasked.node_id
+                                    )
+                                )
+                            )
+                          )
+                        )
+                    )
+                  )
                 ORDER BY request.created_at DESC, request.runtime_request_id DESC
                 LIMIT 1
               ) AS pending_request_payload_json,
@@ -6498,7 +7013,124 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
                   AND request.status = 'pending'
                   AND request.kind = 'user_input'
                   AND (request.runtime_request_id LIKE 'ask-user:%'
-                    OR request.runtime_request_id LIKE 'update-reopen%')
+                    OR request.runtime_request_id LIKE 'update-reopen%'
+                    OR request.runtime_request_id LIKE 'payment:%')
+                  AND (request.runtime_request_id NOT LIKE 'update-reopen%' OR NOT EXISTS (
+                    SELECT 1 FROM orchestration_v2_projection_runtime_requests answered
+                    WHERE answered.thread_id = request.thread_id AND answered.status = 'resolved'
+                      AND REPLACE(REPLACE(answered.runtime_request_id, 'update-reopen:', ''), 'update-reopen-approval:', '') = REPLACE(REPLACE(request.runtime_request_id, 'update-reopen:', ''), 'update-reopen-approval:', '')
+                      AND (json_extract(answered.payload_json, '$.decision') IS NOT NULL AND json_extract(answered.payload_json, '$.decision') <> 'cancel'
+                        OR json_extract(answered.payload_json, '$.answers') NOT IN ('{}', 'null') AND json_extract(answered.payload_json, '$.answers') IS NOT NULL)
+                  ))
+                  AND NOT (
+                    request.kind = 'user_input'
+                    AND json_extract(request.payload_json, '$.responseCapability.type') IS 'message'
+                    AND EXISTS (
+                      SELECT 1
+                      FROM orchestration_v2_projection_runtime_requests origin
+                      LEFT JOIN orchestration_v2_projection_nodes origin_node
+                        ON origin_node.node_id = origin.node_id
+                      LEFT JOIN orchestration_v2_projection_runs asking_run
+                        ON asking_run.thread_id = request.thread_id
+                        AND (
+                          asking_run.run_id = origin_node.run_id
+                          OR json_extract(asking_run.payload_json, '$.rootNodeId') = origin.node_id
+                        )
+                      WHERE origin.thread_id = request.thread_id
+                        AND (
+                          origin.runtime_request_id = request.runtime_request_id
+                          OR (
+                            request.runtime_request_id LIKE 'update-reopen%'
+                            AND origin.runtime_request_id = REPLACE(REPLACE(request.runtime_request_id, 'update-reopen:', ''), 'update-reopen-approval:', '')
+                          )
+                        )
+                        AND (
+                          (
+                            asking_run.run_id IS NOT NULL
+                            AND asking_run.status IN ('completed', 'failed', 'cancelled', 'interrupted', 'rolled_back')
+                            AND EXISTS (
+                              SELECT 1
+                              FROM orchestration_v2_projection_runs later
+                              WHERE later.thread_id = request.thread_id
+                                AND later.status = 'completed'
+                                AND later.ordinal > asking_run.ordinal
+                                AND json_extract(later.payload_json, '$.restartContinuationOfRunId') IS NULL
+                                AND json_extract(later.payload_json, '$.usageLimitContinuationOfRunId') IS NULL
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-resume:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-fallback:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-reset:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-credits:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-billing:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-api:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-return:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-resume:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-fallback:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-reset:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-credits:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-billing:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-api:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-return:%'
+                                AND json_extract(later.payload_json, '$.delegatedCompletion') IS NULL
+                                AND NOT EXISTS (
+                                  SELECT 1
+                                  FROM orchestration_v2_projection_runtime_requests reasked
+                                  LEFT JOIN orchestration_v2_projection_nodes reasked_node
+                                    ON reasked_node.node_id = reasked.node_id
+                                  WHERE reasked.thread_id = request.thread_id
+                                    AND reasked.runtime_request_id <> request.runtime_request_id
+                                    AND reasked.runtime_request_id NOT LIKE 'update-reopen%'
+                                    AND REPLACE(REPLACE(reasked.runtime_request_id, 'update-reopen:', ''), 'update-reopen-approval:', '') = REPLACE(REPLACE(request.runtime_request_id, 'update-reopen:', ''), 'update-reopen-approval:', '')
+                                    AND (
+                                      reasked_node.run_id = later.run_id
+                                      OR json_extract(later.payload_json, '$.rootNodeId') = reasked.node_id
+                                    )
+                                )
+                            )
+                          )
+                          OR (
+                            asking_run.run_id IS NULL
+                            AND EXISTS (
+                              SELECT 1
+                              FROM orchestration_v2_projection_runs later
+                              WHERE later.thread_id = request.thread_id
+                                AND later.status = 'completed'
+                                AND julianday(COALESCE(json_extract(later.payload_json, '$.startedAt'), later.completed_at)) > julianday(origin.created_at)
+                                AND json_extract(later.payload_json, '$.restartContinuationOfRunId') IS NULL
+                                AND json_extract(later.payload_json, '$.usageLimitContinuationOfRunId') IS NULL
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-resume:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-fallback:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-reset:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-credits:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-billing:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-api:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-return:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-resume:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-fallback:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-reset:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-credits:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-billing:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-api:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-return:%'
+                                AND json_extract(later.payload_json, '$.delegatedCompletion') IS NULL
+                                AND NOT EXISTS (
+                                  SELECT 1
+                                  FROM orchestration_v2_projection_runtime_requests reasked
+                                  LEFT JOIN orchestration_v2_projection_nodes reasked_node
+                                    ON reasked_node.node_id = reasked.node_id
+                                  WHERE reasked.thread_id = request.thread_id
+                                    AND reasked.runtime_request_id <> request.runtime_request_id
+                                    AND reasked.runtime_request_id NOT LIKE 'update-reopen%'
+                                    AND REPLACE(REPLACE(reasked.runtime_request_id, 'update-reopen:', ''), 'update-reopen-approval:', '') = REPLACE(REPLACE(request.runtime_request_id, 'update-reopen:', ''), 'update-reopen-approval:', '')
+                                    AND (
+                                      reasked_node.run_id = later.run_id
+                                      OR json_extract(later.payload_json, '$.rootNodeId') = reasked.node_id
+                                    )
+                                )
+                            )
+                          )
+                        )
+                    )
+                  )
                   AND question.thread_id = t.thread_id
                   AND question.type = 'user_input_request'
                   AND json_extract(question.payload_json, '$.requestId') = request.runtime_request_id
@@ -6710,6 +7342,18 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
     // SQLite runs synchronously. Even 200 rows can tie up the event loop
     // for nearly a second on a cold start. Yield between smaller pages from
     // the same transaction, in the same order as a single statement.
+    /** The ids a shell list holds, in its order. */
+    const selectShellThreadIdsInOrder = (
+      location: "active" | "archive" | undefined,
+      unsettledOnly: boolean,
+    ) =>
+      sql<{ readonly thread_id: string }>`
+            SELECT t.thread_id
+            FROM orchestration_v2_projection_threads t
+            WHERE t.deleted_at IS NULL${shellThreadLocationFilter(location, unsettledOnly)}
+            ORDER BY t.updated_at ASC, t.thread_id ASC
+          `.pipe(Effect.map((rows) => rows.map((row) => row.thread_id)));
+
     const selectShellThreadRowPages = (
       location?: "active" | "archive",
       unsettledOnly = false,
@@ -6719,12 +7363,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
         const ordered =
           compactProjects !== undefined
             ? yield* compactArchiveIds(compactProjects)
-            : (yield* sql<{ readonly thread_id: string }>`
-            SELECT t.thread_id
-            FROM orchestration_v2_projection_threads t
-            WHERE t.deleted_at IS NULL${shellThreadLocationFilter(location, unsettledOnly)}
-            ORDER BY t.updated_at ASC, t.thread_id ASC
-          `).map((row) => row.thread_id);
+            : yield* selectShellThreadIdsInOrder(location, unsettledOnly);
         const pageSize =
           compactProjects === undefined ? SHELL_THREAD_ROWS_PAGE_SIZE : COMPACT_ARCHIVE_PAGE_SIZE;
         const rows: Array<ShellThreadRow> = [];
@@ -6949,6 +7588,115 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
               AND NOT EXISTS (
                 SELECT 1 FROM orchestration_v2_projection_runtime_requests request
                 WHERE request.thread_id = t.thread_id AND request.status = 'pending'
+                  AND NOT (
+                    request.kind = 'user_input'
+                    AND json_extract(request.payload_json, '$.responseCapability.type') IS 'message'
+                    AND EXISTS (
+                      SELECT 1
+                      FROM orchestration_v2_projection_runtime_requests origin
+                      LEFT JOIN orchestration_v2_projection_nodes origin_node
+                        ON origin_node.node_id = origin.node_id
+                      LEFT JOIN orchestration_v2_projection_runs asking_run
+                        ON asking_run.thread_id = request.thread_id
+                        AND (
+                          asking_run.run_id = origin_node.run_id
+                          OR json_extract(asking_run.payload_json, '$.rootNodeId') = origin.node_id
+                        )
+                      WHERE origin.thread_id = request.thread_id
+                        AND (
+                          origin.runtime_request_id = request.runtime_request_id
+                          OR (
+                            request.runtime_request_id LIKE 'update-reopen%'
+                            AND origin.runtime_request_id = REPLACE(REPLACE(request.runtime_request_id, 'update-reopen:', ''), 'update-reopen-approval:', '')
+                          )
+                        )
+                        AND (
+                          (
+                            asking_run.run_id IS NOT NULL
+                            AND asking_run.status IN ('completed', 'failed', 'cancelled', 'interrupted', 'rolled_back')
+                            AND EXISTS (
+                              SELECT 1
+                              FROM orchestration_v2_projection_runs later
+                              WHERE later.thread_id = request.thread_id
+                                AND later.status = 'completed'
+                                AND later.ordinal > asking_run.ordinal
+                                AND json_extract(later.payload_json, '$.restartContinuationOfRunId') IS NULL
+                                AND json_extract(later.payload_json, '$.usageLimitContinuationOfRunId') IS NULL
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-resume:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-fallback:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-reset:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-credits:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-billing:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-api:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-return:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-resume:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-fallback:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-reset:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-credits:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-billing:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-api:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-return:%'
+                                AND json_extract(later.payload_json, '$.delegatedCompletion') IS NULL
+                                AND NOT EXISTS (
+                                  SELECT 1
+                                  FROM orchestration_v2_projection_runtime_requests reasked
+                                  LEFT JOIN orchestration_v2_projection_nodes reasked_node
+                                    ON reasked_node.node_id = reasked.node_id
+                                  WHERE reasked.thread_id = request.thread_id
+                                    AND reasked.runtime_request_id <> request.runtime_request_id
+                                    AND reasked.runtime_request_id NOT LIKE 'update-reopen%'
+                                    AND REPLACE(REPLACE(reasked.runtime_request_id, 'update-reopen:', ''), 'update-reopen-approval:', '') = REPLACE(REPLACE(request.runtime_request_id, 'update-reopen:', ''), 'update-reopen-approval:', '')
+                                    AND (
+                                      reasked_node.run_id = later.run_id
+                                      OR json_extract(later.payload_json, '$.rootNodeId') = reasked.node_id
+                                    )
+                                )
+                            )
+                          )
+                          OR (
+                            asking_run.run_id IS NULL
+                            AND EXISTS (
+                              SELECT 1
+                              FROM orchestration_v2_projection_runs later
+                              WHERE later.thread_id = request.thread_id
+                                AND later.status = 'completed'
+                                AND julianday(COALESCE(json_extract(later.payload_json, '$.startedAt'), later.completed_at)) > julianday(origin.created_at)
+                                AND json_extract(later.payload_json, '$.restartContinuationOfRunId') IS NULL
+                                AND json_extract(later.payload_json, '$.usageLimitContinuationOfRunId') IS NULL
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-resume:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-fallback:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-reset:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-credits:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-billing:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-api:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-return:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-resume:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-fallback:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-reset:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-credits:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-billing:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-api:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-return:%'
+                                AND json_extract(later.payload_json, '$.delegatedCompletion') IS NULL
+                                AND NOT EXISTS (
+                                  SELECT 1
+                                  FROM orchestration_v2_projection_runtime_requests reasked
+                                  LEFT JOIN orchestration_v2_projection_nodes reasked_node
+                                    ON reasked_node.node_id = reasked.node_id
+                                  WHERE reasked.thread_id = request.thread_id
+                                    AND reasked.runtime_request_id <> request.runtime_request_id
+                                    AND reasked.runtime_request_id NOT LIKE 'update-reopen%'
+                                    AND REPLACE(REPLACE(reasked.runtime_request_id, 'update-reopen:', ''), 'update-reopen-approval:', '') = REPLACE(REPLACE(request.runtime_request_id, 'update-reopen:', ''), 'update-reopen-approval:', '')
+                                    AND (
+                                      reasked_node.run_id = later.run_id
+                                      OR json_extract(later.payload_json, '$.rootNodeId') = reasked.node_id
+                                    )
+                                )
+                            )
+                          )
+                        )
+                    )
+                  )
               )
               -- A provider-native subagent working without a run is busy too.
               AND NOT (
@@ -7190,10 +7938,14 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
             latestRunStatus,
           ),
           pendingRuntimeRequest,
-          pendingQuestionPrompt: pendingRequestPrompt(
-            pendingRuntimeRequest,
-            parsePendingQuestionSource(row.pending_question_json),
-          ).prompt,
+          ...(() => {
+            const source = parsePendingQuestionSource(row.pending_question_json);
+            return {
+              pendingQuestionPrompt: pendingRequestPrompt(pendingRuntimeRequest, source).prompt,
+              pendingUnreadablePage: pendingRequestUnreadablePage(pendingRuntimeRequest, source)
+                .unreadablePage,
+            };
+          })(),
           latestUserMessageAt:
             row.latest_user_message_at === null
               ? null
@@ -7266,7 +8018,118 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
         } satisfies ShellThreadState;
       });
 
-    const readShellSnapshot = (
+    /**
+     * Reads, inside the caller's read transaction, what the shells of
+     * `targetThreadRows` need: the rows of their run-fork source chains (a
+     * fork counts its source's history up to the run) and the run, item,
+     * provider-thread and pending-item rows the shells are built from.
+     */
+    const readShellBundle = (targetThreadRows: ReadonlyArray<ShellThreadRow>) =>
+      Effect.gen(function* () {
+        const targetThreadIds = new Set(
+          targetThreadRows.map((row) => ThreadId.make(row.thread_id)),
+        );
+        const rowsByThreadId = new Map(
+          targetThreadRows.map((row) => [ThreadId.make(row.thread_id), row] as const),
+        );
+        const pendingSourceIds = targetThreadRows.flatMap((row) =>
+          row.forked_from_run_source_thread_id === null
+            ? []
+            : [ThreadId.make(row.forked_from_run_source_thread_id)],
+        );
+        while (pendingSourceIds.length > 0) {
+          const sourceId = pendingSourceIds.pop();
+          if (sourceId === undefined || rowsByThreadId.has(sourceId)) continue;
+          const source = (yield* selectShellThreadRows(sourceId))[0];
+          if (source === undefined) continue;
+          rowsByThreadId.set(sourceId, source);
+          if (source.forked_from_run_source_thread_id !== null) {
+            pendingSourceIds.push(ThreadId.make(source.forked_from_run_source_thread_id));
+          }
+        }
+        const threadRows = [...rowsByThreadId.values()];
+        const threadIds = [...rowsByThreadId.keys()];
+        const forkSourceIds = shellForkSourceIds(threadRows);
+        const readForThreadIds = <A>(
+          read: (ids: ReadonlyArray<ThreadId>) => Effect.Effect<ReadonlyArray<A>, unknown>,
+          ids: ReadonlyArray<ThreadId> = threadIds,
+        ) => (ids.length === 0 ? Effect.succeed([] as ReadonlyArray<A>) : read(ids));
+        const [runRows, itemCountRows, sequenceRows, providerThreadRows, pendingTurnItemRows] =
+          yield* Effect.all([
+            readForThreadIds(selectShellRunRows, forkSourceIds),
+            readForThreadIds(selectShellRunItemCounts, forkSourceIds),
+            sql<{ readonly snapshot_sequence: number | null }>`
+            SELECT MAX(sequence) AS snapshot_sequence
+            FROM orchestration_events
+            WHERE application_event_version = 2
+              AND aggregate_kind = 'thread'
+          `,
+            readForThreadIds(selectShellProviderThreadRows),
+            readForThreadIds(selectShellPendingTurnItemRows),
+          ]);
+        return {
+          targetThreadIds,
+          threadRows,
+          runRows,
+          itemCountRows,
+          sequenceRows,
+          providerThreadRows,
+          pendingTurnItemRows,
+        };
+      });
+
+    /**
+     * Builds the shells of a bundle's target threads, in row order, after the
+     * transaction: the JSON and schema work for every thread no longer holds
+     * the reader permit (or pins the WAL) while it runs. Also returns, for
+     * each target whose item count reads another thread, the threads it read.
+     */
+    const decodeShellBundle = ({
+      targetThreadIds,
+      threadRows,
+      runRows,
+      itemCountRows,
+      providerThreadRows,
+      pendingTurnItemRows,
+    }: Effect.Success<ReturnType<typeof readShellBundle>>) =>
+      Effect.gen(function* () {
+        const { runOrdinalsByThreadId, itemCountsByThreadId } = runMapsByThreadId({
+          runRows,
+          itemCountRows,
+        });
+        const { providerThreadsByThreadId, pendingTurnItemsByThreadId } =
+          yield* pendingBackgroundDataByThreadId({ providerThreadRows, pendingTurnItemRows });
+        const states = yield* Effect.forEach(threadRows, (row) =>
+          shellThreadStateFromRow({
+            row,
+            runOrdinalsByThreadId,
+            itemCountsByThreadId,
+            providerThreadsByThreadId,
+            pendingTurnItemsByThreadId,
+          }),
+        );
+        const statesByThreadId = new Map(states.map((state) => [state.thread.id, state]));
+
+        const shells = states
+          .filter((state) => targetThreadIds.has(state.thread.id))
+          .map((state) =>
+            shellFromState({
+              state,
+              visibleItemCount: visibleItemCountForShell({
+                threadId: state.thread.id,
+                statesByThreadId,
+              }),
+            }),
+          );
+        const forkChains = new Map<ThreadId, ReadonlyArray<ThreadId>>();
+        for (const threadId of targetThreadIds) {
+          const chain = shellForkChain(threadId, statesByThreadId);
+          if (chain.length > 0) forkChains.set(threadId, chain);
+        }
+        return { shells, forkChains };
+      });
+
+    const readShellSnapshotWithBasis = (
       options: ShellSnapshotCache.ShellSnapshotReadOptions,
       compactProjects?: ReadonlyArray<OrchestrationProjectShell>,
     ) =>
@@ -7278,85 +8141,20 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
             options?.unsettledOnly ?? false,
             compactProjects,
           );
-          const targetThreadIds = new Set(
-            targetThreadRows.map((row) => ThreadId.make(row.thread_id)),
-          );
-          const rowsByThreadId = new Map(
-            targetThreadRows.map((row) => [ThreadId.make(row.thread_id), row] as const),
-          );
-          const pendingSourceIds = targetThreadRows.flatMap((row) =>
-            row.forked_from_run_source_thread_id === null
-              ? []
-              : [ThreadId.make(row.forked_from_run_source_thread_id)],
-          );
-          while (pendingSourceIds.length > 0) {
-            const sourceId = pendingSourceIds.pop();
-            if (sourceId === undefined || rowsByThreadId.has(sourceId)) continue;
-            const source = (yield* selectShellThreadRows(sourceId))[0];
-            if (source === undefined) continue;
-            rowsByThreadId.set(sourceId, source);
-            if (source.forked_from_run_source_thread_id !== null) {
-              pendingSourceIds.push(ThreadId.make(source.forked_from_run_source_thread_id));
-            }
-          }
-          const threadRows = [...rowsByThreadId.values()];
-          const threadIds = [...rowsByThreadId.keys()];
-          const forkSourceIds = shellForkSourceIds(threadRows);
-          const readForThreadIds = <A>(
-            read: (ids: ReadonlyArray<ThreadId>) => Effect.Effect<ReadonlyArray<A>, unknown>,
-            ids: ReadonlyArray<ThreadId> = threadIds,
-          ) => (ids.length === 0 ? Effect.succeed([] as ReadonlyArray<A>) : read(ids));
-          const [runRows, itemCountRows, sequenceRows, providerThreadRows, pendingTurnItemRows] =
-            yield* Effect.all([
-              readForThreadIds(selectShellRunRows, forkSourceIds),
-              readForThreadIds(selectShellRunItemCounts, forkSourceIds),
-              sql<{ readonly snapshot_sequence: number | null }>`
-            SELECT MAX(sequence) AS snapshot_sequence
-            FROM orchestration_events
-            WHERE application_event_version = 2
-              AND aggregate_kind = 'thread'
-          `,
-              readForThreadIds(selectShellProviderThreadRows),
-              readForThreadIds(selectShellPendingTurnItemRows),
-            ]);
-
-          const { runOrdinalsByThreadId, itemCountsByThreadId } = runMapsByThreadId({
-            runRows,
-            itemCountRows,
-          });
-          const { providerThreadsByThreadId, pendingTurnItemsByThreadId } =
-            yield* pendingBackgroundDataByThreadId({ providerThreadRows, pendingTurnItemRows });
-          const states = yield* Effect.forEach(threadRows, (row) =>
-            shellThreadStateFromRow({
-              row,
-              runOrdinalsByThreadId,
-              itemCountsByThreadId,
-              providerThreadsByThreadId,
-              pendingTurnItemsByThreadId,
-            }),
-          );
-          const statesByThreadId = new Map(states.map((state) => [state.thread.id, state]));
-
-          const shells = states
-            .filter((state) => targetThreadIds.has(state.thread.id))
-            .map((state) =>
-              shellFromState({
-                state,
-                visibleItemCount: visibleItemCountForShell({
-                  threadId: state.thread.id,
-                  statesByThreadId,
-                }),
-              }),
-            );
-
-          return {
-            schemaVersion: ORCHESTRATION_V2_PROJECTION_SCHEMA_VERSION,
-            snapshotSequence: sequenceRows[0]?.snapshot_sequence ?? 0,
-            threads: shells.filter((thread) => thread.archivedAt === null),
-            archivedThreads: shells.filter((thread) => thread.archivedAt !== null),
-          };
+          return yield* readShellBundle(targetThreadRows);
         }),
       ).pipe(
+        Effect.flatMap((bundle) =>
+          Effect.map(decodeShellBundle(bundle), ({ shells, forkChains }) => ({
+            snapshot: {
+              schemaVersion: ORCHESTRATION_V2_PROJECTION_SCHEMA_VERSION,
+              snapshotSequence: bundle.sequenceRows[0]?.snapshot_sequence ?? 0,
+              threads: shells.filter((thread) => thread.archivedAt === null),
+              archivedThreads: shells.filter((thread) => thread.archivedAt !== null),
+            } satisfies OrchestrationV2ThreadShellSnapshot,
+            forkChains,
+          })),
+        ),
         Effect.mapError(
           (cause) =>
             new ProjectionStoreReadError({
@@ -7365,6 +8163,257 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
             }),
         ),
       );
+
+    const readShellSnapshot = (
+      options: ShellSnapshotCache.ShellSnapshotReadOptions,
+      compactProjects?: ReadonlyArray<OrchestrationProjectShell>,
+    ) =>
+      readShellSnapshotWithBasis(options, compactProjects).pipe(
+        Effect.map(({ snapshot }) => snapshot),
+      );
+
+    /**
+     * What a sweep snapshot was built from, so the next sweep can bring it up
+     * to date instead of reading every thread again (`refreshShellSnapshot`).
+     * Keyed by the snapshot object: a snapshot nobody holds takes its basis
+     * with it.
+     */
+    let shellRefreshDrifted = 0;
+    const shellSnapshotBases = new WeakMap<
+      OrchestrationV2ThreadShellSnapshot,
+      {
+        readonly forkChains: ReadonlyMap<ThreadId, ReadonlyArray<ThreadId>>;
+        readonly verifyCursor: number;
+        readonly verifiedAtMs: number;
+      }
+    >();
+
+    const readSweepShellSnapshot = (options: ShellSnapshotCache.ShellSnapshotReadOptions) =>
+      Effect.gen(function* () {
+        const readAtMs = yield* Clock.currentTimeMillis;
+        const { snapshot, forkChains } = yield* readShellSnapshotWithBasis(options);
+        if (options.unsettledOnly !== true) {
+          shellSnapshotBases.set(snapshot, { forkChains, verifyCursor: 0, verifiedAtMs: readAtMs });
+        }
+        return snapshot;
+      });
+
+    /**
+     * The threads whose shells the thread events after `afterSequence` may
+     * have changed, read in the caller's transaction. A projection write
+     * comes from applying a stored event in the transaction that stores it
+     * (EventSink), and these are the threads `apply` writes rows of for it:
+     * the event's stream (`event.threadId`), the thread a row names in its
+     * payload (`threadId`; the thread itself, `id`, for thread events; the
+     * app thread a provider thread is set on), the child whose shell reads a
+     * subagent row, and every thread bound to a provider session that
+     * changed (a shell reads its last error through the binding).
+     */
+    const selectShellTouchedThreadIds = (afterSequence: number) =>
+      Effect.gen(function* () {
+        // One pass over the tail; a payload is parsed only for the types that
+        // name a thread or session in it.
+        const rows = yield* sql<{
+          readonly stream_id: string;
+          readonly named: string | null;
+          readonly child: string | null;
+          readonly session: string | null;
+        }>`
+          SELECT
+            stream_id,
+            CASE
+              WHEN event_type LIKE 'thread.%' THEN json_extract(payload_json, '$.id')
+              WHEN event_type = 'provider-thread.updated'
+                THEN json_extract(payload_json, '$.appThreadId')
+              WHEN event_type IN (
+                'run.created', 'run.updated', 'node.updated', 'subagent.updated',
+                'message.updated', 'plan.updated', 'turn-item.updated',
+                'checkpoint-scope.created', 'checkpoint.captured', 'context-handoff.updated'
+              ) THEN json_extract(payload_json, '$.threadId')
+            END AS named,
+            CASE
+              WHEN event_type = 'subagent.updated' THEN json_extract(payload_json, '$.childThreadId')
+            END AS child,
+            CASE
+              WHEN event_type IN ('provider-session.attached', 'provider-session.updated')
+                THEN json_extract(payload_json, '$.id')
+            END AS session
+          FROM orchestration_events
+          WHERE sequence > ${afterSequence}
+            AND application_event_version = 2
+            AND aggregate_kind = 'thread'
+        `;
+        const touched = new Set<ThreadId>();
+        const sessions = new Set<string>();
+        for (const row of rows) {
+          touched.add(ThreadId.make(row.stream_id));
+          if (row.named !== null) touched.add(ThreadId.make(row.named));
+          if (row.child !== null) touched.add(ThreadId.make(row.child));
+          if (row.session !== null) sessions.add(row.session);
+        }
+        if (sessions.size > 0) {
+          const bound = yield* sql<{ readonly thread_id: string }>`
+            SELECT thread_id
+            FROM orchestration_v2_projection_provider_session_bindings
+            WHERE provider_session_id IN (SELECT value FROM json_each(${encodeIdList([...sessions])}))
+          `;
+          for (const row of bound) touched.add(ThreadId.make(row.thread_id));
+        }
+        return touched;
+      });
+
+    /**
+     * Brings a sweep snapshot up to date in one read transaction: the thread
+     * list (membership and order) is read again, and only the shells of
+     * threads that are new to it or that a thread event since the snapshot
+     * may have changed (see `selectShellTouchedThreadIds`, plus forks whose
+     * source chain holds such a thread) are built again. Every other shell
+     * is reused as it was: nothing it is built from was written since.
+     *
+     * Gives up (null, so the caller reads in full) when this process applied
+     * more projection writes since the snapshot than the event log holds
+     * after it, which a projection write without a stored event (a rebuild,
+     * a test that applies events directly) causes; when the tail is long;
+     * or when most threads changed anyway.
+     *
+     * A rolling slice of the reused shells is read again each half minute and
+     * compared, as a check of the rule above; a difference is logged and the
+     * sweep reads every thread instead.
+     */
+    const refreshShellSnapshot: ShellSnapshotCache.ShellSnapshotRefresh<ProjectionStoreV2Error> = ({
+      options,
+      previous,
+      writesSince,
+    }) =>
+      Effect.gen(function* () {
+        const basis = shellSnapshotBases.get(previous);
+        if (basis === undefined || options.unsettledOnly === true) return null;
+        const nowMs = yield* Clock.currentTimeMillis;
+        const previousById = new Map<ThreadId, OrchestrationV2ThreadShell>();
+        for (const shell of previous.threads) previousById.set(shell.id, shell);
+        for (const shell of previous.archivedThreads) previousById.set(shell.id, shell);
+        const verifyDue = nowMs - basis.verifiedAtMs >= SHELL_REFRESH_VERIFY_INTERVAL_MS;
+
+        const read = yield* withReadSnapshot(
+          sql,
+          Effect.gen(function* () {
+            const tail = yield* sql<{ readonly count: number }>`
+              SELECT COUNT(*) AS count
+              FROM orchestration_events
+              WHERE sequence > ${previous.snapshotSequence}
+                AND application_event_version = 2
+                AND aggregate_kind = 'thread'
+            `;
+            const tailCount = Number(tail[0]?.count ?? 0);
+            if (tailCount < writesSince || tailCount > SHELL_REFRESH_MAX_TAIL_EVENTS) return null;
+            const touched =
+              tailCount === 0
+                ? new Set<ThreadId>()
+                : yield* selectShellTouchedThreadIds(previous.snapshotSequence);
+            for (const [owner, movedAtMs] of movedRowOwners) {
+              if (nowMs - movedAtMs >= SHELL_MOVED_ROW_OWNER_MS) movedRowOwners.delete(owner);
+              else touched.add(owner);
+            }
+            const ordered = (yield* selectShellThreadIdsInOrder(options.location, false)).map(
+              (id) => ThreadId.make(id),
+            );
+            const verified = new Set<ThreadId>();
+            if (verifyDue && ordered.length > 0) {
+              const start = basis.verifyCursor % ordered.length;
+              for (let offset = 0; offset < SHELL_REFRESH_VERIFY_SLICE; offset += 1) {
+                if (offset >= ordered.length) break;
+                verified.add(ordered[(start + offset) % ordered.length]!);
+              }
+            }
+            const changed = ordered.filter(
+              (id) =>
+                !previousById.has(id) ||
+                touched.has(id) ||
+                (basis.forkChains.get(id)?.some((source) => touched.has(source)) ?? false),
+            );
+            if (changed.length > Math.max(SHELL_THREAD_ROWS_PAGE_SIZE, ordered.length / 2)) {
+              return null;
+            }
+            const changedIds = new Set(changed);
+            const targets = ordered.filter((id) => changedIds.has(id) || verified.has(id));
+            const targetRows: Array<ShellThreadRow> = [];
+            for (let start = 0; start < targets.length; start += SHELL_THREAD_ROWS_PAGE_SIZE) {
+              if (start > 0) yield* Effect.yieldNow;
+              const page = yield* selectShellThreadRows(
+                undefined,
+                undefined,
+                false,
+                targets.slice(start, start + SHELL_THREAD_ROWS_PAGE_SIZE),
+              );
+              for (const row of page) targetRows.push(row);
+            }
+            return {
+              ordered,
+              verified,
+              changedIds,
+              bundle: yield* readShellBundle(targetRows),
+            };
+          }),
+        ).pipe(
+          Effect.mapError(
+            (cause) =>
+              new ProjectionStoreReadError({ threadId: ThreadId.make("thread:shell"), cause }),
+          ),
+        );
+        if (read === null) return null;
+
+        const { shells, forkChains: freshChains } = yield* decodeShellBundle(read.bundle).pipe(
+          Effect.mapError(
+            (cause) =>
+              new ProjectionStoreReadError({ threadId: ThreadId.make("thread:shell"), cause }),
+          ),
+        );
+        const fresh = new Map(shells.map((shell) => [shell.id, shell] as const));
+        const drifted: Array<ThreadId> = [];
+        for (const id of read.verified) {
+          const before = previousById.get(id);
+          const after = fresh.get(id);
+          // Only reused shells check the rule; a changed one was due anyway.
+          if (before === undefined || after === undefined || read.changedIds.has(id)) continue;
+          if (!sameThreadShell(before, after)) drifted.push(id);
+        }
+        if (drifted.length > 0) {
+          // A write this refresh cannot see reached the tables: trust none
+          // of the reused shells, and read every thread again.
+          shellRefreshDrifted += drifted.length;
+          yield* Effect.logWarning("orchestration-v2.shell-snapshot.refresh-drift", {
+            threadIds: drifted.slice(0, 10),
+            count: drifted.length,
+          });
+          return null;
+        }
+
+        const all: Array<OrchestrationV2ThreadShell> = [];
+        const forkChains = new Map<ThreadId, ReadonlyArray<ThreadId>>();
+        for (const id of read.ordered) {
+          const shell = fresh.get(id) ?? previousById.get(id);
+          // The id list and the rows come from one transaction: a target is
+          // always read, and every other id was in the previous snapshot.
+          if (shell === undefined) return null;
+          all.push(shell);
+          const chain = fresh.has(id) ? freshChains.get(id) : basis.forkChains.get(id);
+          if (chain !== undefined) forkChains.set(id, chain);
+        }
+        const snapshot: OrchestrationV2ThreadShellSnapshot = {
+          schemaVersion: ORCHESTRATION_V2_PROJECTION_SCHEMA_VERSION,
+          snapshotSequence: read.bundle.sequenceRows[0]?.snapshot_sequence ?? 0,
+          threads: all.filter((thread) => thread.archivedAt === null),
+          archivedThreads: all.filter((thread) => thread.archivedAt !== null),
+        };
+        shellSnapshotBases.set(snapshot, {
+          forkChains,
+          verifyCursor: verifyDue
+            ? basis.verifyCursor + SHELL_REFRESH_VERIFY_SLICE
+            : basis.verifyCursor,
+          verifiedAtMs: verifyDue ? nowMs : basis.verifiedAtMs,
+        });
+        return snapshot;
+      });
 
     // One statement outside a transaction: the plan cards poll this for up to
     // 100 threads, and a shell transaction per thread held the connection.
@@ -7449,36 +8498,64 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
               selectShellProviderThreadRows(threadIds),
               selectShellPendingTurnItemRows(threadIds),
             ]);
-          const { runOrdinalsByThreadId, itemCountsByThreadId } = runMapsByThreadId({
+          return {
+            rowsByThreadId,
             runRows,
             itemCountRows,
-          });
-          const { providerThreadsByThreadId, pendingTurnItemsByThreadId } =
-            yield* pendingBackgroundDataByThreadId({ providerThreadRows, pendingTurnItemRows });
-
-          const states = yield* Effect.forEach([...rowsByThreadId.values()], (row) =>
-            shellThreadStateFromRow({
-              row,
-              runOrdinalsByThreadId,
-              itemCountsByThreadId,
-              providerThreadsByThreadId,
-              pendingTurnItemsByThreadId,
-            }),
-          );
-          const statesByThreadId = new Map(states.map((state) => [state.thread.id, state]));
-          const state = statesByThreadId.get(threadId);
-          if (state === undefined) {
-            return null;
-          }
-          return shellFromState({
-            state,
-            visibleItemCount: visibleItemCountForShell({ threadId, statesByThreadId }),
-          });
+            providerThreadRows,
+            pendingTurnItemRows,
+          };
         }),
-      ).pipe(Effect.mapError((cause) => new ProjectionStoreReadError({ threadId, cause })));
+      ).pipe(
+        // Decode after the transaction, as readShellSnapshot does.
+        Effect.flatMap((read) =>
+          read === null
+            ? Effect.succeed(null)
+            : Effect.gen(function* () {
+                const {
+                  rowsByThreadId,
+                  runRows,
+                  itemCountRows,
+                  providerThreadRows,
+                  pendingTurnItemRows,
+                } = read;
+                const { runOrdinalsByThreadId, itemCountsByThreadId } = runMapsByThreadId({
+                  runRows,
+                  itemCountRows,
+                });
+                const { providerThreadsByThreadId, pendingTurnItemsByThreadId } =
+                  yield* pendingBackgroundDataByThreadId({
+                    providerThreadRows,
+                    pendingTurnItemRows,
+                  });
+
+                const states = yield* Effect.forEach([...rowsByThreadId.values()], (row) =>
+                  shellThreadStateFromRow({
+                    row,
+                    runOrdinalsByThreadId,
+                    itemCountsByThreadId,
+                    providerThreadsByThreadId,
+                    pendingTurnItemsByThreadId,
+                  }),
+                );
+                const statesByThreadId = new Map(states.map((state) => [state.thread.id, state]));
+                const state = statesByThreadId.get(threadId);
+                if (state === undefined) {
+                  return null;
+                }
+                return shellFromState({
+                  state,
+                  visibleItemCount: visibleItemCountForShell({ threadId, statesByThreadId }),
+                });
+              }),
+        ),
+        Effect.mapError((cause) => new ProjectionStoreReadError({ threadId, cause })),
+      );
 
     return {
-      // Counted after the write, so a snapshot read during it is not trusted as current.
+      // Counted after the write, so a snapshot read during it is not trusted as
+      // current; the writer's `shellWritesCommitted` covers a read that starts
+      // between this and the commit.
       apply: (event) => apply(event).pipe(Effect.ensuring(shellSnapshots.invalidate)),
       // Exact full reads also seed the sweep cache. Never publish a partial
       // inventory there, even if a sweep follows immediately.
@@ -7489,6 +8566,12 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
           : readShellSnapshot({ location: "archive" }, projects);
       },
       writeCount: shellSnapshots.writeCount,
+      invalidateShellSnapshots: shellSnapshots.reset,
+      shellWritesCommitted: shellSnapshots.committed,
+      shellSnapshotReadCounts: Effect.map(shellSnapshots.readCounts, (counts) => ({
+        ...counts,
+        drifted: shellRefreshDrifted,
+      })),
       getThreadShell,
       getThreadSummaries,
       getThread,

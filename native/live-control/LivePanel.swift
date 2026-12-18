@@ -106,7 +106,7 @@ final class LivePanel: NSPanel {
     level = .floating
     isOpaque = false
     backgroundColor = .clear
-    sharingType = .none
+    OverlaySharing.register(self)
     animationBehavior = .none
     collectionBehavior = [.fullScreenAuxiliary, .transient, .moveToActiveSpace]
     title = "Persi Live Control"
@@ -202,7 +202,7 @@ final class LiveControls: NSView {
     caption.font = .systemFont(ofSize: 16, weight: .semibold)
     caption.toolTip = "Persi  ·  File › Live Control…  ⌃⌘L"
     place(caption, 49, 13, 104, 23)
-    button(askProject, "Ask Persi", "waveform", "Close Live Control and ask Persi in the current project")
+    button(askProject, "Ask Persi", "bubble.left", "Close Live Control and ask Persi in the current project")
     askProject.bezelStyle = .rounded
     place(askProject, 151, 8, 103, 32)
     button(compact, "Compact", "menubar.arrow.up.rectangle", "Return to the floating voice control")

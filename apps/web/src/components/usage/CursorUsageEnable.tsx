@@ -195,6 +195,7 @@ export function CursorEnableLimits({
     <section className="flex flex-col gap-3">
       <h2 className="flex items-center gap-2 text-sm font-medium text-foreground">
         <ProviderInstanceIcon
+          openModelPreset={null}
           driverKind={ProviderDriverKind.make("cursor")}
           displayName={GROK_BUILD_CURSOR_ACCOUNT_NAME}
           indicatorBackground="var(--background)"
@@ -233,6 +234,7 @@ export function ProviderMark({
   const presentation = PROVIDER_PRESENTATION[provider];
   return (
     <ProviderInstanceIcon
+      openModelPreset={null}
       driverKind={presentation.driverKind}
       displayName={presentation.label}
       iconClassName={className}

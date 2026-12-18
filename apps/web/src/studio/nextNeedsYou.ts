@@ -66,8 +66,9 @@ export function needsYouWaitingSince(
 ): { readonly waiting: boolean; readonly since: number | null } {
   if (thread.archivedAt != null || thread.deletedAt != null) return NOT_WAITING;
   if (context.hostOffline || context.orphaned) return NOT_WAITING;
-  const question = subagentQuestionWait(thread, context.lead, context.coordinatorThreadId ?? null);
-  const own = observeProjectThread(thread, "live", question !== null);
+  const coordinatorThreadId = context.coordinatorThreadId ?? null;
+  const question = subagentQuestionWait(thread, context.lead, coordinatorThreadId);
+  const own = observeProjectThread(thread, "live", question !== null, coordinatorThreadId);
   const observation = context.root ? inheritRootSettlement(own, context.root) : own;
   const actions = classifyProjectActions(observation);
   if (actions.length === 0) return NOT_WAITING;

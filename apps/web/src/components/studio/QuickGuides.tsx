@@ -11,6 +11,7 @@ import {
   MonitorUpIcon,
   RefreshCwIcon,
   SendIcon,
+  ShapesIcon,
 } from "lucide-react";
 import { useState } from "react";
 
@@ -45,17 +46,17 @@ const guides = [
   {
     id: "artifacts",
     title: "Artifacts",
-    icon: FilesIcon,
+    icon: ShapesIcon,
     steps: [
       {
         icon: FilesIcon,
         title: "Create an artifact",
-        body: "Artifacts are project outputs such as reports, spreadsheets, documents, and whiteboards. Ask an agent to make one, or use New on the Artifacts shelf.",
+        body: "Artifacts are project outputs such as reports, spreadsheets, documents, and whiteboards. Ask an agent to make one, or use New in the project's Artifacts tab.",
       },
       {
         icon: FolderOpenIcon,
         title: "Open it from Artifacts",
-        body: "Open the project's Artifacts shelf and select the file. You can also open an artifact from the card an agent shares in a thread.",
+        body: "Open the project's Artifacts tab and select the file. You can also open an artifact from the card an agent shares in a thread.",
       },
       {
         icon: FilePenLineIcon,

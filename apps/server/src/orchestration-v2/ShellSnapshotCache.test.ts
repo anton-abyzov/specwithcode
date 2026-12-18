@@ -150,6 +150,37 @@ it.effect("always reads for a caller that names no age, and shares what it read"
   }),
 );
 
+it.effect("a purge retires cached and in-flight reads even at the same clock time", () =>
+  Effect.gen(function* () {
+    const started = yield* Deferred.make<void>();
+    const release = yield* Deferred.make<void>();
+    let reads = 0;
+    const cache = yield* ShellSnapshotCache.make(
+      () =>
+        Effect.gen(function* () {
+          const sequence = ++reads;
+          if (sequence === 2) {
+            yield* Deferred.succeed(started, undefined);
+            yield* Deferred.await(release);
+          }
+          return snapshotOf(sequence);
+        }),
+      ({ previous }) => Effect.succeed(previous),
+    );
+    const active = { location: "active", maxAgeMs } as const;
+    yield* cache.get({ maxAgeMs });
+    const pending = yield* Effect.forkChild(cache.get(active));
+    yield* Deferred.await(started);
+    yield* cache.reset;
+    const fresh = yield* cache.get(active);
+    yield* Deferred.succeed(release, undefined);
+    assert.equal((yield* Fiber.join(pending)).snapshotSequence, 2);
+    assert.equal(fresh.snapshotSequence, 3);
+    assert.strictEqual(yield* cache.get(active), fresh);
+    assert.equal((yield* cache.get({ maxAgeMs })).snapshotSequence, 4);
+  }),
+);
+
 it.effect("lets concurrent sweeps wait on the read already running", () =>
   Effect.gen(function* () {
     const started = yield* Deferred.make<void>();
@@ -202,5 +233,28 @@ it.effect("a waiting sweep reads for itself when the running read is interrupted
     const snapshot = yield* Fiber.join(follower);
     assert.equal(snapshot.snapshotSequence, 2);
     assert.equal(reads, 2);
+  }),
+);
+
+it.effect("reads in full at least once per base age while refreshes keep succeeding", () =>
+  Effect.gen(function* () {
+    const { calls, read } = countingRead();
+    let refreshes = 0;
+    const cache = yield* ShellSnapshotCache.make(read, ({ previous }) =>
+      Effect.sync(() => {
+        refreshes += 1;
+        return snapshotOf(previous.snapshotSequence);
+      }),
+    );
+    yield* cache.get({ maxAgeMs });
+    // A write and a sweep every 31 seconds: a busy server, refreshed each time.
+    const sweeps = Math.ceil(ShellSnapshotCache.REFRESH_BASE_MAX_AGE_MS / 31_000) + 1;
+    for (let sweep = 0; sweep < sweeps; sweep += 1) {
+      yield* cache.invalidate;
+      yield* TestClock.adjust("31 seconds");
+      yield* cache.get({ maxAgeMs });
+    }
+    assert.isAbove(refreshes, 0);
+    assert.equal(calls.length, 2);
   }),
 );

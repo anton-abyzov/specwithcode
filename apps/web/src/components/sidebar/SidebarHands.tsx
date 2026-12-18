@@ -1,4 +1,5 @@
 import { LIVE_AGENT_NAME } from "@specweave-studio/shared/liveAgent/names";
+import { LIVE_AGENT_SETUP_REFUSALS } from "@specweave-studio/shared/liveAgent/protocol";
 import { useEffect, useId, useRef, useState, type PointerEvent } from "react";
 
 import { isThisMachineTarget } from "../../connection/desktopLocal";
@@ -23,6 +24,7 @@ import { SidebarMenuItem, useSidebar } from "../ui/sidebar";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { FirstCallCoach, FirstCallHint } from "./SidebarHandsGuide";
+import { SidebarHandsMenu } from "./SidebarHandsMenu";
 
 /** Only the Mac app showing its own machine can start a session. */
 export function useHandsOnThisMac(): boolean {
@@ -113,6 +115,15 @@ export function SidebarHands() {
   const [coaching, setCoaching] = useState(false);
   const [shortcut, setShortcut] = useState(knownLiveAgentShortcut);
   const shortcutAsked = useRef(false);
+  // The button's own menu: the model and the safety check, each with a way to change it. Drawn
+  // only once asked for, so the sidebar never reads settings just to show the button.
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [menuAsked, setMenuAsked] = useState(false);
+  function openMenu() {
+    if (opening) return;
+    setMenuAsked(true);
+    setMenuOpen(true);
+  }
   function moveGuide(stage: "hinted" | "done") {
     writeGuideStage(stage);
     setGuide(readGuideStage());
@@ -204,29 +215,31 @@ export function SidebarHands() {
     );
   }
 
-  // The Mac bridge owns setup checks, consent and focusing an existing session.
-  // Never probe the helper or read the user's settings just to render the sidebar.
+  // The Mac bridge owns setup checks, consent and focusing an existing session: this button
+  // goes through the same activation as the File menu and the talk shortcut. Never probe the
+  // helper or read the user's settings just to render the sidebar.
   const open = async () => {
     if (starting.current) return;
     starting.current = true;
     setOpening(true);
     if (guide === "new" || hint) dismissHint();
     try {
-      const result = await bridge.start();
+      const result = bridge.activate ? await bridge.activate() : await bridge.start();
       if (result.ok) return started();
       // Each of these has its next step in the setup window: a model, consent or macOS access.
-      if (
-        ["disabled", "not_configured", "consent_required", "permissions"].includes(result.error)
-      ) {
+      if (LIVE_AGENT_SETUP_REFUSALS.includes(result.error)) {
         if (isMobile) setOpenMobile(false);
-        // The chevron flies from here into the window, unless the sidebar is closing on a phone.
-        // The light and the dark mark each have one; only the one on screen has a size.
+        lean.rest();
+        // Once set up, the window opens on the step still needed, never on Welcome again, and
+        // the chevron stays home: only Welcome's picture receives it.
+        if (result.error !== "disabled") return showHandsWelcome(undefined, { resume: true });
+        // The first run: the chevron flies from here into Welcome, unless the sidebar is closing
+        // on a phone. The light and the dark mark each have one; only the one on screen has a size.
         const box = isMobile
           ? undefined
           : [...(mark.current?.querySelectorAll("[data-chevron]") ?? [])]
               .map((chevron) => chevron.getBoundingClientRect())
               .find((rect) => rect.width > 0);
-        lean.rest();
         if (box && box.width > 0 && !reducedMotion()) {
           setAway(true);
           showHandsWelcome(box);
@@ -247,6 +260,7 @@ export function SidebarHands() {
   const what = tx("Talk to your Mac and it acts on the screen.");
   const keys = shortcut ? tx("Shortcut: {keys}", { keys: macShortcut(shortcut) }) : null;
   const stop = tx("To stop, press Esc twice.");
+  const more = tx("Right-click to change the model or the safety check.");
   return (
     <SidebarMenuItem className="ml-auto shrink-0">
       <Tooltip onOpenChange={tooltipOpened}>
@@ -261,6 +275,17 @@ export function SidebarHands() {
               aria-disabled={opening}
               aria-busy={opening}
               onClick={() => void open()}
+              onContextMenu={(event) => {
+                event.preventDefault();
+                openMenu();
+              }}
+              onKeyDown={(event) => {
+                // The context-menu key, or Shift+F10, opens the same menu from the keyboard.
+                if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
+                  event.preventDefault();
+                  openMenu();
+                }
+              }}
               onPointerMove={lean.toward}
               onPointerLeave={lean.rest}
             >
@@ -293,13 +318,22 @@ export function SidebarHands() {
               <span>{what}</span>
               {keys && <span className="text-muted-foreground">{keys}</span>}
               <span className="text-muted-foreground">{stop}</span>
+              <span className="text-muted-foreground">{more}</span>
             </span>
           )}
         </TooltipPopup>
       </Tooltip>
       <span id={describedBy} hidden>
-        {[what, keys, stop].filter(Boolean).join(" ")}
+        {[what, keys, stop, more].filter(Boolean).join(" ")}
       </span>
+      {menuAsked && (
+        <SidebarHandsMenu
+          bridge={bridge}
+          anchor={button}
+          open={menuOpen}
+          onOpenChange={setMenuOpen}
+        />
+      )}
       {!isMobile && (
         <FirstCallHint
           anchor={button}

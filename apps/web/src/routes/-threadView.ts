@@ -8,6 +8,18 @@ export const ThreadRouteView = lazyRouteComponent(
   "ThreadRouteView",
 );
 
-export function loadThreadView() {
-  return ThreadRouteView.preload?.();
+let threadViewSettled = false;
+
+/**
+ * Route loader for both thread routes. Only the first navigation waits for the
+ * view. `preload()` starts a new import every call, and a promise from a loader
+ * makes the router mark the match as fetching and await it, so every later
+ * switch (a thread visited before reloads in the background) paid extra router
+ * updates and a task. Once the view settled, the loader returns nothing.
+ */
+export function loadThreadView(): Promise<void> | undefined {
+  if (threadViewSettled) return undefined;
+  return ThreadRouteView.preload?.().then(() => {
+    threadViewSettled = true;
+  });
 }

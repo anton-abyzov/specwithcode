@@ -43,15 +43,24 @@ class Decide(unittest.TestCase):
         releases = [release('1.1.2', 0.5), stable('1.1.1', 2, promoted=1)]
         self.assertEqual(release_train.decide(releases)['version'], '1.1.2')
 
-    def test_a_build_without_every_manifest_waits(self):
+    def test_a_mac_only_build_is_promoted_with_windows_and_linux_pending(self):
         releases = [release('1.1.3', 0.2, assets=['latest-mac.yml']), stable('1.1.2', 3, 2)]
         result = release_train.decide(releases)
+        self.assertEqual((result['action'], result['version']), ('promote', '1.1.3'))
+        self.assertEqual(release_train.pending_platforms(releases[0], release_train.ATTACH_PENDING),
+                         ['Windows', 'Linux'])
+        self.assertEqual(release_train.pending_platforms(releases[0], None), ['Windows', 'Linux'])
+        self.assertEqual(release_train.pending_platforms(release('1.1.3', 0.2), None), [])
+
+    def test_a_build_without_the_mac_manifest_waits(self):
+        releases = [release('1.1.3', 0.2, assets=['latest.yml', 'latest-linux.yml', 'latest-linux-arm64.yml']), stable('1.1.2', 3, 2)]
+        result = release_train.decide(releases)
         self.assertEqual(result['action'], 'noop')
-        self.assertIn('missing latest.yml', result['reason'])
+        self.assertIn('missing latest-mac.yml', result['reason'])
 
     def test_held_and_incomplete_builds_are_skipped(self):
         held = '<!-- release-train: hold: breaks login -->\n**Held:** breaks login\n'
-        releases = [release('1.1.3', 30, body=held), release('1.1.2', 30, assets=['latest-mac.yml']),
+        releases = [release('1.1.3', 30, body=held), release('1.1.2', 30, assets=['latest.yml', 'latest-linux.yml', 'latest-linux-arm64.yml']),
                     release('1.1.1', 40), stable('1.1.0', 80, 60)]
         result = release_train.decide(releases)
         self.assertEqual(result['version'], '1.1.1')
@@ -80,7 +89,7 @@ class Decide(unittest.TestCase):
         self.assertNotIn('Insiders', notes)
 
     def test_a_named_version_must_be_complete_and_unheld(self):
-        releases = [release('1.1.3', 2, assets=['latest-mac.yml']), release('1.1.2', 1), stable('1.1.0', 80, 60)]
+        releases = [release('1.1.3', 2, assets=['latest.yml', 'latest-linux.yml', 'latest-linux-arm64.yml']), release('1.1.2', 1), stable('1.1.0', 80, 60)]
         self.assertEqual(release_train.decide(releases, requested='1.1.3')['action'], 'refuse')
         self.assertEqual(release_train.decide(releases, requested='1.1.2')['version'], '1.1.2')
         self.assertEqual(release_train.decide(releases, requested='1.1.0')['action'], 'refuse')
@@ -121,7 +130,7 @@ class Commands(unittest.TestCase):
     def test_dry_run_and_noop_edit_nothing(self):
         run, calls = self.fake([release('1.1.2', 30), stable('1.1.0', 80, 60)])
         self.assertEqual(release_train.main(['promote', '--repo', 'o/r', '--dry-run'], run=run, now=NOW, verify_attach=OK), 0)
-        run2, calls2 = self.fake([release('1.1.2', 3, assets=['latest-mac.yml']), stable('1.1.0', 80, 60)])
+        run2, calls2 = self.fake([release('1.1.2', 3, assets=['latest.yml', 'latest-linux.yml', 'latest-linux-arm64.yml']), stable('1.1.0', 80, 60)])
         self.assertEqual(release_train.main(['promote', '--repo', 'o/r'], run=run2, now=NOW, verify_attach=OK), 0)
         self.assertFalse([call for call in calls + calls2 if call[:2] == ('release', 'edit')])
 
@@ -147,11 +156,11 @@ class Commands(unittest.TestCase):
     def edits(self, calls):
         return [call for call in calls if call[:2] == ('release', 'edit')]
 
-    def test_a_partly_uploaded_or_empty_manifest_waits(self):
+    def test_a_partly_uploaded_or_empty_mac_manifest_waits(self):
         starter = release('1.1.2', 1)
-        starter['assets'][1] = {'name': 'latest.yml', 'state': 'starter', 'size': 0}
+        starter['assets'][0] = {'name': 'latest-mac.yml', 'state': 'starter', 'size': 0}
         empty = release('1.1.2', 1)
-        empty['assets'][2] = {'name': 'latest-linux.yml', 'state': 'uploaded', 'size': 0}
+        empty['assets'][0] = {'name': 'latest-mac.yml', 'state': 'uploaded', 'size': 0}
         for broken in (starter, empty):
             run, calls = self.fake([broken, stable('1.1.0', 80, 60)])
             self.assertEqual(release_train.main(['promote', '--repo', 'o/r'], run=run, now=NOW, verify_attach=OK), 0)
@@ -280,6 +289,118 @@ class Commands(unittest.TestCase):
         self.assertEqual(release_train.main(['hold', '--repo', 'o/r', '--version', '1.1.2', '--reason', 'x'],
                                             run=run, now=NOW, verify_attach=OK), 1)
         self.assertFalse(self.edits(calls))
+
+    def capture_bodies(self):
+        bodies = []
+        real = release_train.edit_body
+        release_train.edit_body = lambda repo, version, body, *flags, run=None: bodies.append((version, body, flags))
+        self.addCleanup(setattr, release_train, 'edit_body', real)
+        return bodies
+
+    def test_promotes_a_mac_build_with_windows_and_linux_pending(self):
+        bodies = self.capture_bodies()
+        mac_only = release('1.1.2', 1, assets=['latest-mac.yml'], body='notes')
+        run, calls = self.fake([mac_only, stable('1.1.0', 80, 60)])
+        self.assertEqual(release_train.main(['promote', '--repo', 'o/r'], run=run, now=NOW,
+                                            verify_attach=lambda repo, version: release_train.ATTACH_PENDING), 0)
+        self.assertEqual(len(bodies), 1)
+        version, body, flags = bodies[0]
+        self.assertEqual(version, '1.1.2')
+        self.assertIn('--latest', flags)
+        self.assertIn('<!-- release-train: pending: Windows, Linux -->', body)
+        self.assertIn('Available on macOS; Windows and Linux are pending. Made the Latest release on November 20, 2026.', body)
+        self.assertTrue(body.rstrip().endswith('notes'))
+
+    def test_a_complete_build_says_every_platform(self):
+        bodies = self.capture_bodies()
+        run, calls = self.fake([release('1.1.2', 1, body='notes'), stable('1.1.0', 80, 60)])
+        self.assertEqual(release_train.main(['promote', '--repo', 'o/r'], run=run, now=NOW, verify_attach=OK), 0)
+        self.assertIn('Available on macOS, Windows and Linux; made the Latest release on November 20, 2026.', bodies[0][1])
+        self.assertNotIn('pending', bodies[0][1])
+
+    def test_a_half_attach_still_waits(self):
+        bodies = self.capture_bodies()
+        run, calls = self.fake([release('1.1.2', 1, assets=['latest-mac.yml', 'latest.yml']), stable('1.1.0', 80, 60)])
+        self.assertEqual(release_train.main(['promote', '--repo', 'o/r'], run=run, now=NOW,
+                                            verify_attach=lambda repo, version: 'latest-linux.yml is missing'), 0)
+        self.assertFalse(bodies)
+
+    def promoted_pending(self, assets=ALL):
+        body = ('<!-- release-train: promoted 2026-11-20T14:00:00Z -->\n'
+                + release_train.availability(['Windows', 'Linux'], NOW) + '\n\nnotes')
+        return release('1.1.2', 2, prerelease=False, assets=assets, body=body)
+
+    def test_pending_platforms_are_marked_available_once_they_check_out(self):
+        bodies = self.capture_bodies()
+        later = NOW + datetime.timedelta(hours=1)
+        run, calls = self.fake([self.promoted_pending()])
+        self.assertEqual(release_train.main(['promote', '--repo', 'o/r'], run=run, now=later, verify_attach=OK), 0)
+        self.assertEqual(len(bodies), 1)
+        version, body, flags = bodies[0]
+        self.assertEqual((version, flags), ('1.1.2', ()))
+        self.assertNotIn('pending', body)
+        self.assertIn('Available on macOS, Windows and Linux (Windows and Linux since November 20, 2026). '
+                      'Made the Latest release on November 20, 2026.', body)
+        self.assertTrue(body.startswith('<!-- release-train: promoted '))
+        self.assertTrue(body.rstrip().endswith('notes'))
+
+    def test_pending_stays_while_files_are_missing_broken_or_dry_run(self):
+        bodies = self.capture_bodies()
+        for answer, assets, argv in (
+                (release_train.ATTACH_PENDING, ['latest-mac.yml'], []),
+                ('latest.yml digest differs', ALL, []),
+                (None, ['latest-mac.yml', 'latest.yml'], []),
+                (None, ALL, ['--dry-run'])):
+            run, calls = self.fake([self.promoted_pending(assets)])
+            self.assertEqual(release_train.main(['promote', '--repo', 'o/r', *argv], run=run, now=NOW,
+                                                verify_attach=lambda repo, version, a=answer: a), 0)
+        self.assertFalse(bodies)
+
+    def test_notes_saved_with_crlf_line_ends_are_still_refreshed(self):
+        bodies = self.capture_bodies()
+        crlf = self.promoted_pending()
+        crlf['body'] = crlf['body'].replace('\n', '\r\n')
+        run, calls = self.fake([crlf])
+        self.assertEqual(release_train.main(['promote', '--repo', 'o/r'], run=run, now=NOW, verify_attach=OK), 0)
+        self.assertEqual(len(bodies), 1)
+        self.assertNotIn('pending', bodies[0][1])
+        held = {'body': '<!-- release-train: hold: breaks login -->\r\n**Held:** breaks login\r\nnotes'}
+        self.assertEqual(release_train.held(held), 'breaks login')
+
+    def test_a_file_replaced_while_the_refresh_checks_keeps_it_pending(self):
+        bodies = self.capture_bodies()
+        first = self.promoted_pending()
+        replaced = self.promoted_pending()
+        replaced['assets'][1] = dict(replaced['assets'][1], id=99)
+        run, calls = self.fake([first], fresh={'1.1.2': [first, replaced]})
+        self.assertEqual(release_train.main(['promote', '--repo', 'o/r'], run=run, now=NOW, verify_attach=OK), 0)
+        self.assertFalse(bodies)
+
+    def test_pending_latest_is_still_refreshed_behind_ten_newer_prereleases(self):
+        bodies = self.capture_bodies()
+        latest = self.promoted_pending()
+        newer_prereleases = [
+            release(
+                f'1.1.{i}',
+                hours_ago=20 - i,
+                prerelease=True,
+                assets=[] if i > 3 else ['latest-mac.yml'],
+                body='<!-- release-train: hold: blocked -->\n**Held:** blocked\nnotes' if i == 3 else 'notes',
+            )
+            for i in range(3, 14)
+        ]
+        run, _ = self.fake([*newer_prereleases, latest])
+        self.assertEqual(release_train.main(['promote', '--repo', 'o/r'], run=run, now=NOW, verify_attach=OK), 0)
+        self.assertEqual([v for v, _, _ in bodies], ['1.1.2'])
+        self.assertNotIn('pending', bodies[0][1])
+
+    def test_release_state_exit_3_means_pending(self):
+        real = release_train.subprocess.run
+        release_train.subprocess.run = lambda *a, **k: type('Done', (), {'returncode': 3, 'stdout': 'no files', 'stderr': ''})()
+        try:
+            self.assertEqual(release_train.attach_problems('o/r', '1.1.2'), release_train.ATTACH_PENDING)
+        finally:
+            release_train.subprocess.run = real
 
     def test_bad_versions_are_refused(self):
         run, _ = self.fake([])

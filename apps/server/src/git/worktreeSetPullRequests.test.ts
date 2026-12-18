@@ -99,9 +99,10 @@ describe("worktree set pull requests", () => {
         edit: () => Effect.fail("not allowed"),
       });
       expect(result.opened).toHaveLength(2);
-      expect(result.problems).toEqual([
-        "project links: not allowed",
-        "repositories/acme/api links: not allowed",
+      expect(result.problems).toEqual([]);
+      expect(result.linkProblems).toEqual([
+        "project: not allowed",
+        "repositories/acme/api: not allowed",
       ]);
     }),
   );

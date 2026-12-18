@@ -1,3 +1,4 @@
+import { routineTrackTitle } from "./RoutineTrackPicker";
 import { renderRich } from "../../i18n/rich";
 /** One routine in Settings > Projects > Routines: state, when it runs next, where it lands, its actions. */
 import { useTx } from "../../i18n";
@@ -169,7 +170,9 @@ export function ScheduledTaskRow({
     task.lastRunAt && !next ? `Last ran ${routineRunTimeLabel(task.lastRunAt)}` : null,
     projectLabel,
     machineLabel,
-    providerLabel ? (task.modelPinned ? `Pinned to ${providerLabel}` : providerLabel) : null,
+    task.modelPinned
+      ? `Pinned to ${providerLabel ?? task.modelSelection.model}`
+      : tx(routineTrackTitle(task.modelTrack)),
     task.threadId ? (
       <Link
         key="thread"

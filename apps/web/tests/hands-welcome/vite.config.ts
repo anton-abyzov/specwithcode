@@ -19,14 +19,21 @@ const stubs = new Set(
     "components/settings/settingsLayout",
     "teamRules/useTeamRules",
     "teamRules/teamRulesView",
+    // The local speech model's host reads; the fixture hands the window a stand-in model.
+    "state/entities",
+    "state/query",
+    "state/server",
+    "state/session",
+    "state/use-atom-command",
   ].map((path) => NodePath.resolve(appSource, path)),
 );
 // Only the window's own files read the stand-ins; anything else they pull in stays real.
 const containers = new Set([
-  ...["HandsWelcome.tsx", "DecisionModelSettings.tsx"].map((file) =>
+  ...["HandsWelcome.tsx", "DecisionModelSettings.tsx", "LocalSpeechModel.tsx"].map((file) =>
     NodePath.resolve(settings, file),
   ),
   NodePath.resolve(appSource, "components/sidebar/SidebarHands.tsx"),
+  NodePath.resolve(appSource, "components/sidebar/SidebarHandsMenu.tsx"),
 ]);
 export default defineConfig({
   root: fixture,
@@ -36,6 +43,8 @@ export default defineConfig({
       enforce: "pre",
       resolveId(source, importer) {
         if (!importer || !containers.has(importer.split("?")[0]!)) return;
+        // The sidebar menu's way into Settings: the fixture has no router, so it records the move.
+        if (source === "@tanstack/react-router") return mocks;
         const target = source.startsWith("~/")
           ? NodePath.resolve(appSource, source.slice(2))
           : source.startsWith(".")

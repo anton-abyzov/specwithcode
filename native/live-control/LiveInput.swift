@@ -959,7 +959,7 @@ final class LiveInput {
   let queue = DispatchQueue(label: "persi.agent.input", qos: .userInteractive)
   var acknowledged: () -> UInt32 = { 0 }
   /// Keyboard events the takeover tap received so far. A tap that never hears a key cannot hear
-  /// double Esc either, so an unacknowledged key is never confirmed by its effect then.
+  /// double Esc either. Block further keys and gestures until it hears a key again.
   var keyEvents: () -> AgentTapKeys = { AgentTapKeys() }
   /// The person's input count from the takeover tap (`TakeoverMachine.inputs`).
   var ownerInputs: () -> UInt64 = { 0 }
@@ -976,7 +976,7 @@ final class LiveInput {
   private var touched = false
   /// Round 2, C4: set after an act whose effect is uncertain; nothing posts until a new request.
   private var latched = false
-  /// The tap's keyboard count when a key it never heard was found (`MissedKey.tapBlind`).
+  /// The tap keyboard count when it failed to hear a posted key.
   private var keyTapBlindAt: UInt64?
   private var running = 0
   private var times = AgentInputTimes()
@@ -1234,7 +1234,7 @@ final class LiveInput {
     if let holder = hold.holder, SecureInputHold.holderOwns(point, holder: holder) {
       return ("refused", AgentRules.heldInput)
     }
-    guard let hit = LiveElements.hit(at: point, ax), let pid = AgentAX.pid(hit) else { return ("stale_target", nil) }
+    guard let hit = LiveElements.hit(at: point, ax), let pid = AgentAX.pid(hit) else { return ("stale_target", "no_hit") }
     if host(pid) { return ("refused", "persi_target") }
     if hold.holder != nil && hold.blocks(pid) { return ("refused", AgentRules.heldInput) }
     var isClick = false
@@ -1261,13 +1261,13 @@ final class LiveInput {
     if let under {
       guard LiveElements.covers(hit, target: under.element, ax), let reading = LiveElements.read(under.element, ax),
             LiveElements.matches(reading, role: under.role, name: under.name, frame: under.frame, pid: under.pid)
-      else { return ("stale_target", nil) }
+      else { return ("stale_target", "element_changed") }
     } else {
       // No listed element: bound to the observed window.
       let sameWindow = observation.window.map { LiveElements.windowID(of: hit, ax) == $0 } ?? false
       if let refusal = AgentRules.unlistedHit(samePid: pid == observation.pid, sameWindow: sameWindow,
                                               insideControl: false, click: isClick) {
-        return (refusal, nil)
+        return (refusal, refusal == "stale_target" ? "outside_window" : nil)
       }
     }
     // The whole path to the window: the control that handles the click, and no secure field.
@@ -1277,7 +1277,11 @@ final class LiveInput {
       if reason == "secure_field" {
         fputs("pointer secure_field causes=\(LiveElements.secureCauses(hit, AgentAX(budget: 0.3)))\n", stderr)
       }
-      return Self.refusal(reason)
+      // Which of the rule's stale cases fired, for the timing log only; the rule is unchanged.
+      guard reason == "stale_target" else { return Self.refusal(reason) }
+      let which = under == nil ? "unlisted_control"
+        : (chain ?? []).contains(where: \.isTarget) ? "target_renamed" : "target_not_hit"
+      return ("stale_target", which)
     }
     if isClick, let reason = pasteRefusal(names: (chain ?? []).map(\.name) + [under?.name ?? ""]) {
       return ("refused", reason)
@@ -1410,7 +1414,8 @@ final class LiveInput {
         // Only an editable field gets here: the click focuses it, then the text goes only if it did.
         let clicked = click(centre, .left, 1, token) { clickCheck() == nil }
         guard clicked == .ok else { return outcome(clicked, token, changed: "target_changed") }
-        guard confirmed().0 == "done" else { return ("unknown_effect", nil) }
+        let ack = confirmed()
+        guard ack.0 == "done" else { return ack }
         let after = AgentAX(budget: 0.3)
         let expected = AgentExpectedFocus(element: element.element, role: reading.role, name: element.name,
                                           window: observation.window)
@@ -1487,10 +1492,9 @@ final class LiveInput {
       let pid = observation.pid
       let still = { [self] in stillFocused(element, pid: pid, role: current.role, name: current.name) }
       let baseline = keyBaseline(token)
-      let before = keyEffect(expect: pid)
       let pressed = press(stroke, token, before: still)
       guard pressed == .ok else { return outcome(pressed, token, changed: "focus_changed") }
-      return confirmed(key: baseline, effect: { self.keyChange(since: before) })
+      return confirmed(key: baseline)
     case .arrange(let layout, let names):
       return arrange(layout, names, observation, token, simulate)
     case .window(let action):
@@ -1504,6 +1508,10 @@ final class LiveInput {
       if AgentExclusions.isProtected(bundle: bundle, url: url) || AgentPolicy.isTerminal(bundle)
         || AgentExclusions.isHostApp(bundle: bundle, url: url) {
         return ("refused", "denied_app")
+      }
+      if let requested = observation.openBundle {
+        guard bundle == requested else { return ("refused", "app_not_found") }
+        guard SecureInputHold.now() == .off else { return ("refused", "secure_input") }
       }
       if simulate { return ("done", "would_open_app") }
       guard claim(token) else { return stopped(token) }
@@ -1557,6 +1565,8 @@ final class LiveInput {
       return ("done", nil)
     case .openFolder(let path, let app):
       return openFolder(path, app: app, token: token, simulate: simulate)
+    case .openFile(let path, let app):
+      return openFile(path, app: app, token: token, simulate: simulate)
     case .wait:
       return ("done", nil)
     case .drag(let drag):
@@ -1879,6 +1889,69 @@ final class LiveInput {
     return ("done", nil)
   }
 
+  /// One source file in a code editor, never in a terminal, a launcher or a script runner. The
+  /// file is handed to the editor with `NSWorkspace.open(_:withApplicationAt:)` and never run.
+  private func openFile(_ path: String, app: String?, token: Int, simulate: Bool) -> (String, String?) {
+    guard AgentFilePath.allowed(path) else { return ("refused", "not_file") }
+    let resolved = URL(fileURLWithPath: path).resolvingSymlinksInPath()
+    guard let attributes = try? FileManager.default.attributesOfItem(atPath: resolved.path),
+          let type = attributes[.type] as? FileAttributeType else { return ("refused", "file_not_found") }
+    if let reason = Self.fileTarget(resolved.path, isRegular: type == .typeRegular,
+                                    isPackage: NSWorkspace.shared.isFilePackage(atPath: resolved.path)) {
+      return ("refused", reason)
+    }
+    let file = URL(fileURLWithPath: resolved.path, isDirectory: false)
+    // With no editor named, the file's own default app opens it only when that app is an editor.
+    let bundle = app ?? NSWorkspace.shared.urlForApplication(toOpen: file).flatMap { Bundle(url: $0)?.bundleIdentifier }
+    guard let bundle else { return ("refused", "no_editor") }
+    if let reason = Self.fileAppRefusal(bundle) { return ("refused", reason) }
+    guard let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundle),
+          Bundle(url: appURL)?.bundleIdentifier?.lowercased() == bundle.lowercased() else {
+      return ("refused", "app_not_found")
+    }
+    if AgentExclusions.isProtected(bundle: bundle, url: appURL) || AgentExclusions.isHostApp(bundle: bundle, url: appURL) {
+      return ("refused", "denied_app")
+    }
+    if simulate { return ("done", "would_open_file") }
+    guard claim(token) else { return stopped(token) }
+    let done = DispatchSemaphore(value: 0)
+    var opened: pid_t?
+    let configuration = NSWorkspace.OpenConfiguration()
+    configuration.activates = true
+    NSWorkspace.shared.open([file], withApplicationAt: appURL, configuration: configuration) { running, error in
+      if error == nil, let running, !running.isTerminated,
+         running.bundleIdentifier?.lowercased() == bundle.lowercased() { opened = running.processIdentifier }
+      done.signal()
+    }
+    guard done.wait(timeout: .now() + 3) == .success, let pid = opened, pid > 0,
+          let id = NSRunningApplication(processIdentifier: pid)?.bundleIdentifier,
+          AgentJSON.label(id, 255) != nil else { return ("unknown_effect", nil) }
+    // Done only once that editor is in front: the next look then sees the file.
+    let until = Date().addingTimeInterval(1.5)
+    while NSWorkspace.shared.frontmostApplication?.processIdentifier != pid {
+      guard Date() < until, live(token) else { return ("unknown_effect", "not_front") }
+      usleep(50_000)
+    }
+    locked { times.opened = (id, pid) }
+    return ("done", nil)
+  }
+
+  /// Why a resolved path is not a file to open, or nil. Pure.
+  static func fileTarget(_ resolved: String, isRegular: Bool, isPackage: Bool) -> String? {
+    // A link may point anywhere: the place it leads to is checked like the path itself.
+    guard AgentFilePath.allowed(resolved) else { return "not_file" }
+    guard isRegular, !isPackage else { return "not_file" }
+    return nil
+  }
+
+  /// Why this app may not open a file, or nil: only a code editor (`AgentFiles.isEditor`) may. Pure.
+  static func fileAppRefusal(_ bundle: String) -> String? {
+    if AgentPolicy.isDenied(bundle) { return "denied_app" }
+    if AgentPolicy.isTerminal(bundle) { return "terminal" }
+    if !AgentFiles.isEditor(bundle) { return "no_editor" }
+    return nil
+  }
+
   /// Why a resolved path is not a folder to open, or nil. Pure.
   static func folderTarget(_ resolved: String, isDirectory: Bool, isPackage: Bool) -> String? {
     // A link may point anywhere: the place it leads to is checked like the path itself.
@@ -1916,8 +1989,16 @@ final class LiveInput {
   /// An app by exact name first, then by the name a person says, from the app index. Only one
   /// clear winner opens; a tie answers `app_ambiguous`, nothing found `app_not_found`.
   static func resolveSpoken(_ raw: String) -> (url: URL?, reason: String?) {
-    if let url = resolveApp(raw) { return (url, nil) }
     let index = AgentAppIndex.shared.snapshot()
+    // A spoken name uses the same exact-name tie rules as the desktop.
+    if index.built && !raw.contains("/") && !raw.contains(".") {
+      switch AgentAppNames.match(raw, index.entries) {
+      case .one(let entry, .exact): return AgentAppIndex.resolve(raw, in: [entry])
+      case .choose(_, .exact): return (nil, "app_ambiguous")
+      default: break
+      }
+    }
+    if let url = resolveApp(raw) { return (url, nil) }
     guard index.built else { return (nil, "app_not_found") }
     return AgentAppIndex.resolve(raw, in: index.entries)
   }
@@ -2386,123 +2467,30 @@ final class LiveInput {
     KeyBaseline(token: token, inputs: ownerInputs(), keys: keyEvents().helper)
   }
 
-  /// How a key or typed text the tap did not acknowledge in time ends.
-  enum MissedKey: Equatable {
-    /// Stopped, cancelled or taken over during the wait.
-    case stopped
-    /// The person's input arrived since the first event: what changed may be theirs.
-    case ownerInput
-    /// The tap heard no keyboard event since the first event: it may be deaf to keys, and then
-    /// double Esc and a keyboard takeover cannot reach it (t95 run 2).
-    case tapBlind
-    case effect(String)
-    case unconfirmed
-  }
-
-  /// Whether the tap is still deaf to keys: it missed one at `since` and has heard none since.
+  /// A tap that missed a whole run cannot be trusted to hear double Escape until it hears a key.
   static func keyTapDeaf(since: UInt64?, keysNow: UInt64) -> Bool { since.map { keysNow == $0 } ?? false }
 
-  /// `effect` runs only for a live act, with no input from the person, on a tap that heard keys.
-  static func missedKey(live: Bool, ownerInput: Bool, tapHeardKeys: Bool, effect: () -> String?) -> MissedKey {
-    guard live else { return .stopped }
-    guard !ownerInput else { return .ownerInput }
-    guard tapHeardKeys else { return .tapBlind }
-    return effect().map { .effect($0) } ?? .unconfirmed
-  }
-
-  /// The takeover tap saw the last tagged event pass, so the system delivered the sequence.
-  /// A key or typed text also counts as delivered when the tap missed it but `effect` names what
-  /// the front app now shows of it, and only while the act is live, the person made no input and
-  /// the tap heard one of this helper's keyboard events since `key` was taken; then no `ackT` is set.
-  private func confirmed(key: KeyBaseline? = nil, effect: (() -> String?)? = nil) -> (String, String?) {
-    let deadline = ProcessInfo.processInfo.systemUptime + 0.4
-    while ProcessInfo.processInfo.systemUptime < deadline {
+  /// Only the tap's acknowledgement of the last stamped event proves delivery. An unrelated
+  /// update to a window, focus or text field must never let an unacknowledged sequence continue.
+  private func confirmed(key: KeyBaseline? = nil) -> (String, String?) {
+    let deadline = now + 0.4
+    while now < deadline {
+      if let key {
+        guard live(key.token) else { return stopped(key.token) }
+        guard ownerInputs() == key.inputs else { return ("unknown_effect", "user_input") }
+      }
       if acknowledged() >= last {
         locked { times.acked = now }
         return ("done", nil)
       }
       usleep(4000)
     }
-    guard let key, let effect else { return ("unknown_effect", nil) }
-    let heard = keyEvents()
-    let missed = Self.missedKey(live: live(key.token), ownerInput: ownerInputs() != key.inputs,
-                                tapHeardKeys: heard.helper != key.keys, effect: effect)
-    // t95 run 2: no posted key reached the listen tap. Codes and counters only, never text.
-    let code: String
-    switch missed {
-    case .stopped: code = "stopped"
-    case .ownerInput: code = "owner_input"
-    case .tapBlind: code = "key_tap_blind"
-    case .effect(let change): code = change
-    case .unconfirmed: code = "none"
+    if let key {
+      let heard = keyEvents()
+      if heard.helper == key.keys { locked { keyTapBlindAt = heard.all } }
+      fputs("key_ack tap=missed seen=\(acknowledged()) last=\(last) \(heard.log) since=\(heard.helper &- key.keys)\n", stderr)
     }
-    fputs("key_ack tap=missed seen=\(acknowledged()) last=\(last) \(heard.log) since=\(heard.helper &- key.keys) "
-      + "effect=\(code)\n", stderr)
-    switch missed {
-    case .stopped: return stopped(key.token)
-    case .ownerInput: return ("unknown_effect", "user_input")
-    case .tapBlind:
-      locked { keyTapBlindAt = heard.all }
-      return ("unknown_effect", "key_tap_blind")
-    case .effect: return ("done", nil)
-    case .unconfirmed: return ("unknown_effect", nil)
-    }
-  }
-
-  /// What changed in the front app since `before` (read just before the key's first event).
-  private func keyChange(since before: (effect: AgentKeyEffect, focus: AXUIElement?)) -> String? {
-    guard let pid = before.effect.pid else { return nil }
-    let after = keyEffect(expect: pid)
-    let sameFocus = before.focus.flatMap { was in after.focus.map { CFEqual(was, $0) } }
-    return AgentKeyEffect.change(before.effect, after.effect, sameFocus: sameFocus)
-  }
-
-  /// Whether the front app's window and focus may be read for a key's effect: never under secure
-  /// input or for its holder, never for this helper's host or a protected or denied app, and never
-  /// for another app than `expected` (an app that came forward proves nothing about the key).
-  static func keyEffectReadable(pid: pid_t, expected: pid_t?, secureInput: Bool, holdBlocks: Bool, host: Bool,
-                                protected: Bool) -> Bool {
-    !secureInput && !holdBlocks && !host && !protected && (expected == nil || expected == pid)
-  }
-
-  /// `keyEffectReadable` for the front app now; nil when it may not be read.
-  private func readableFront(expect: pid_t?) -> pid_t? {
-    guard let front = NSWorkspace.shared.frontmostApplication else { return nil }
-    let pid = front.processIdentifier
-    let secure = IsSecureEventInputEnabled()
-    let ok = Self.keyEffectReadable(
-      pid: pid, expected: expect, secureInput: secure, holdBlocks: !secure && SecureInputHold.now().blocks(pid),
-      host: host(pid), protected: AgentExclusions.isProtected(front) || AgentPolicy.isDenied(front.bundleIdentifier ?? ""))
-    return ok ? pid : nil
-  }
-
-  /// The front app's window, focus and focused field, as `AgentKeyEffect` compares them. A read
-  /// that ran out of time, or that `readableFront` refuses before or after it, keeps nothing, so
-  /// it proves nothing.
-  private func keyEffect(expect: pid_t? = nil) -> (effect: AgentKeyEffect, focus: AXUIElement?) {
-    guard let pid = readableFront(expect: expect) else { return (AgentKeyEffect(), nil) }
-    let ax = AgentAX(budget: 0.2)
-    var effect = AgentKeyEffect(pid: pid)
-    let app = AXUIElementCreateApplication(pid)
-    if let window = ax.element(app, kAXFocusedWindowAttribute) { effect.windowTitle = ax.string(window, kAXTitleAttribute) }
-    effect.windows = (ax.value(app, kAXWindowsAttribute) as? [AXUIElement])?.count
-    // The app may have changed between the check and the read: the focus read is system-wide.
-    guard readableFront(expect: pid) == pid else { return (AgentKeyEffect(), nil) }
-    let focus = LiveElements.systemFocus(ax).flatMap { $0.facts.pid == pid ? $0 : nil }
-    if let focus {
-      effect.focusRole = focus.facts.role
-      effect.focusName = focus.facts.nameKnown ? focus.facts.name : nil
-      // A secure field's length or caret is never read.
-      if !focus.facts.secure, !IsSecureEventInputEnabled() {
-        effect.length = (ax.value(focus.element, kAXNumberOfCharactersAttribute) as? NSNumber)?.intValue
-        if let raw = ax.value(focus.element, kAXSelectedTextRangeAttribute), CFGetTypeID(raw) == AXValueGetTypeID() {
-          var range = CFRange()
-          if AXValueGetValue(raw as! AXValue, .cfRange, &range) { effect.selection = [range.location, range.length] }
-        }
-      }
-    }
-    if ax.expired || readableFront(expect: pid) != pid { return (AgentKeyEffect(), nil) }
-    return (effect, focus?.element)
+    return ("unknown_effect", "ack_timeout")
   }
 
   /// How long the app gets to handle one run of typed text before focus and the field are read.
@@ -2616,27 +2604,18 @@ final class LiveInput {
     var sent = false
     var typedUnits = 0
     let baseline = fieldLength(focused)
-    let key = keyBaseline(token)
-    // A run or Return the tap missed counts only once the same field shows every unit typed so
-    // far, measured from `baseline`. A window, focus or caret change, or growth an earlier run
-    // made, never confirms a later run. `confirmed` runs this only for a live act with no input
-    // from the person, on a tap that heard keys; the field is read only while it still has focus
-    // in the same readable app.
-    let shown = { [self] () -> String? in
-      guard live(token), readableFront(expect: pid) == pid,
-            stillFocused(focused, pid: pid, role: role, name: name) else { return nil }
-      let heard = keyEvents().helper != key.keys
-      return AgentRules.mayContinueTyping(acked: heard, sameFocus: true, before: baseline, now: fieldLength(focused),
-                                          typed: typedUnits) ? "length" : nil
-    }
+    // Count each run separately. Seeing an earlier key does not prove a later run reached the tap.
+    var key = keyBaseline(token)
     let overdue = { AgentTyping.overdue(elapsed: ProcessInfo.processInfo.systemUptime - began, plan: plan) }
     // A control key can submit a form. Require proof that the preceding text landed.
     let plainText = !text.contains("\n") && !text.contains("\r") && !text.contains("\t")
+    // Why the last `ready` said no: the tap never saw the text already sent, or focus moved.
+    var ackMissed = false
     let ready = { [self] () -> Bool in
       guard live(token) else { return false }
       if !sent { return stillFocused(focused, pid: pid, role: role, name: name) }
-      let acked = confirmed(key: key, effect: shown).0 == "done"
-      guard acked else { return false }
+      let acked = confirmed(key: key).0 == "done"
+      guard acked else { ackMissed = true; return false }
       usleep(Self.typingSettleMicros)
       guard live(token), stillFocused(focused, pid: pid, role: role, name: name) else { return false }
       return AgentRules.mayContinueTyping(acked: acked, sameFocus: true, before: baseline, now: fieldLength(focused),
@@ -2650,6 +2629,7 @@ final class LiveInput {
       let (down, up) = pair
       // The deadline is read last, right before the run posts: past it, nothing more is typed.
       if overdue() { return .late }
+      key = keyBaseline(token)
       guard send(down, token, down: .key(0), releasing: up) else { return .stopped }
       usleep(3000)
       guard send(up, token, up: .key(0)) else { return .stopped }
@@ -2664,23 +2644,28 @@ final class LiveInput {
       case .run(let piece):
         let flushed = flush(piece)
         if flushed == .late { return late() }
-        guard flushed == .ok else { return outcome(flushed, token, changed: "focus_changed") }
+        guard flushed == .ok else {
+          return outcome(flushed, token, changed: AgentRules.typingStop(ackMissed: ackMissed))
+        }
       case .returnKey:
-        guard ready() else { return (sent ? "unknown_effect" : "stale_target", "focus_changed") }
+        guard ready() else {
+          return (sent ? "unknown_effect" : "stale_target", AgentRules.typingStop(ackMissed: ackMissed))
+        }
         if overdue() { return late() }
+        key = keyBaseline(token)
         let pressed = press(AgentKeys.Stroke(code: 36, flags: [], modifiers: []), token)
         guard pressed == .ok else { return outcome(pressed, token, changed: "focus_changed") }
         sent = true
         typedUnits += 1
-        guard confirmed(key: key, effect: shown).0 == "done", stillFocused(focused, pid: pid, role: role, name: name) else {
-          return ("unknown_effect", "focus_changed")
-        }
+        let ack = confirmed(key: key)
+        guard ack.0 == "done" else { return ack }
+        guard stillFocused(focused, pid: pid, role: role, name: name) else { return ("unknown_effect", "focus_changed") }
       case .tabKey:
         // A Tab moves focus to a field nobody judged; `typedText` refuses it before this loop.
         return sent ? ("unknown_effect", "focus_key_in_text") : ("refused", "focus_key_in_text")
       }
     }
-    return confirmed(key: key, effect: shown)
+    return confirmed(key: key)
   }
 
   /// An app by bundle id, name, `.app` name or path. Only installed or running apps resolve.
@@ -2695,11 +2680,14 @@ final class LiveInput {
     if base.lowercased().hasSuffix(".app") { base = String(base.dropLast(4)) }
     let wanted = base.lowercased()
     if wanted == "finder" { return installedBundle(base, folders: []) }
-    if let running = workspace.runningApplications.first(where: { $0.localizedName?.lowercased() == wanted }),
-       let url = running.bundleURL { return url }
-    let folders = ["/Applications", "/Applications/Utilities", "/System/Applications", "/System/Applications/Utilities",
-                   NSHomeDirectory() + "/Applications"]
-    return installedBundle(base, folders: folders)
+    // Before the index is ready, a running Windows launcher is a last resort.
+    let running = workspace.runningApplications.filter { $0.localizedName?.lowercased() == wanted }
+    for app in running {
+      if let url = app.bundleURL, AgentAppEntry.place(path: url.path, bundleId: app.bundleIdentifier ?? "") != .proxy {
+        return url
+      }
+    }
+    return installedBundle(base, folders: AgentAppIndex.folders) ?? running.compactMap(\.bundleURL).first
   }
 
   static func installedBundle(_ base: String, folders: [String],
@@ -2716,14 +2704,24 @@ final class LiveInput {
     let wanted = base.lowercased() + ".app"
     // Finder is the only exception. Don't scan the other CoreServices agents.
     if wanted == "finder.app" { return bundle(coreServices, "Finder.app") }
+    var proxy: URL?
     for folder in folders {
-      if let exact = bundle(folder, base + ".app") { return exact }
-      guard let items = try? fm.contentsOfDirectory(atPath: folder),
-            let match = items.first(where: { $0.lowercased() == wanted }),
-            let url = bundle(folder, match) else { continue }
-      return url
+      let candidate: URL
+      if let direct = bundle(folder, base + ".app") {
+        candidate = direct
+      } else {
+        guard let items = try? fm.contentsOfDirectory(atPath: folder),
+              let match = items.first(where: { $0.lowercased() == wanted }),
+              let url = bundle(folder, match) else { continue }
+        candidate = url
+      }
+      let id = Bundle(url: candidate)?.bundleIdentifier ?? ""
+      if AgentAppEntry.place(path: candidate.resolvingSymlinksInPath().path, bundleId: id) != .proxy {
+        return candidate
+      }
+      if proxy == nil { proxy = candidate }
     }
-    return nil
+    return proxy
   }
 }
 
@@ -2740,8 +2738,45 @@ struct AgentAppEntry: Equatable {
   var names: [String]
   var running: Bool
   var url: URL?
+  /// Where the bundle lives, as a class; the path never crosses the pipe. Mirror of `AppPlace`.
+  var place: Place = .other
 
-  var json: AgentJSONObject { ["bundleId": bundleId, "names": names, "running": running] }
+  enum Place: String, CaseIterable {
+    case system, applications, home, other, proxy
+  }
+
+  var json: AgentJSONObject {
+    ["bundleId": bundleId, "names": names, "running": running, "place": place.rawValue]
+  }
+
+  /// Lower case bundle id prefixes of virtual-machine and Windows-layer shims. Mirror of appNames.ts.
+  static let proxyPrefixes = ["com.parallels.winapp.", "com.parallels.vm.", "com.vmware.proxyapp.",
+                              "com.codeweavers.crossoverhelper."]
+
+  /// The class of an app at `path`. A shim opens an app inside a virtual machine or a Windows
+  /// layer: Parallels and VMware put them in a folder named like "Applications (Parallels)", and
+  /// each tool gives them its own bundle id prefix. Pure.
+  static func place(path: String?, bundleId: String, home: String = NSHomeDirectory()) -> Place {
+    let id = bundleId.lowercased()
+    if proxyPrefixes.contains(where: { id.hasPrefix($0) }) { return .proxy }
+    guard let path else { return .other }
+    let parts = path.split(separator: "/").map(String.init)
+    let proxyFolder = parts.dropLast().contains { part in
+      let lower = part.lowercased()
+      return ["applications (parallels)", "applications (vmware fusion)", "applications (crossover)"].contains(lower)
+    }
+    if proxyFolder { return .proxy }
+    let folder = (path as NSString).deletingLastPathComponent
+    if folder == "/System/Applications" || folder == "/System/Applications/Utilities"
+      || folder.hasPrefix("/System/Applications/") { return .system }
+    if folder == "/Applications" || folder.hasPrefix("/Applications/") {
+      return .applications
+    }
+    if folder.hasPrefix("/System/Library/CoreServices") { return .system }
+    let homeApps = (home as NSString).appendingPathComponent("Applications")
+    if folder == homeApps || folder.hasPrefix(homeApps + "/") { return .home }
+    return .other
+  }
 }
 
 /// Mirror of `appNames.ts`: tiers exact, alias, initials, all words, spelling. Pure.
@@ -2792,6 +2827,7 @@ enum AgentAppNames {
     "appstore": ["com.apple.AppStore"],
     "ical": ["com.apple.iCal"],
     "calendar": ["com.apple.iCal"],
+    "applecalendar": ["com.apple.iCal"],
     "addressbook": ["com.apple.AddressBook"],
     "contacts": ["com.apple.AddressBook"],
     "mail": ["com.apple.mail"],
@@ -2829,6 +2865,15 @@ enum AgentAppNames {
     "vs": ["com.microsoft.VSCode", "com.microsoft.VSCodeInsiders", "com.vscodium"],
     "maps": ["com.apple.Maps"],
     "applemaps": ["com.apple.Maps"],
+    "applepages": ["com.apple.iWork.Pages"],
+    "photoboost": ["com.apple.PhotoBooth"],
+    "photoboot": ["com.apple.PhotoBooth"],
+    "applephotobooth": ["com.apple.PhotoBooth"],
+    "applechess": ["com.apple.Chess"],
+    "chessgame": ["com.apple.Chess"],
+    "applenotes": ["com.apple.Notes"],
+    "applekeynote": ["com.apple.iWork.Keynote"],
+    "microsoftpowerpoint": ["com.microsoft.Powerpoint"],
     "textmessages": ["com.apple.MobileSMS"],
     "findmy": ["com.apple.findmy"],
     "photoshop": ["com.adobe.Photoshop"],
@@ -2976,6 +3021,35 @@ enum AgentAppNames {
     let names: [String]
     let bundleId: String?
     let order: Int
+    /// `rank(of:)`; nil for folders.
+    var rank: Int? = nil
+  }
+
+  static let proxyRank = 5
+
+  /// Mirror of `appRank` in appNames.ts: a running Mac app, an Apple system app, /Applications,
+  /// ~/Applications, anywhere else, and a virtual-machine shim last, running or not.
+  static func rank(of entry: AgentAppEntry) -> Int {
+    if entry.place == .proxy || AgentAppEntry.place(path: nil, bundleId: entry.bundleId) == .proxy { return proxyRank }
+    if entry.running { return 0 }
+    switch entry.place {
+    case .system: return 1
+    case .applications: return 2
+    case .home: return 3
+    case .other: return entry.url == nil && entry.bundleId.lowercased().hasPrefix("com.apple.") ? 1 : 4
+    case .proxy: return proxyRank
+    }
+  }
+
+  /// Mirror of `byRank`: an exact name or an alias keeps only the best rank; every tier drops a
+  /// shim while a real Mac app is left.
+  static func byRank<T>(_ tier: Tier, _ distinct: [Candidate<T>]) -> [Candidate<T>] {
+    guard distinct.count > 1, distinct.contains(where: { $0.rank != nil }) else { return distinct }
+    let real = distinct.filter { $0.rank != proxyRank }
+    let pool = real.isEmpty ? distinct : real
+    guard tier == .exact || tier == .alias else { return pool }
+    let best = pool.map { $0.rank ?? proxyRank }.min() ?? proxyRank
+    return pool.filter { ($0.rank ?? proxyRank) == best }
   }
 
   static func allWords(_ query: [String], _ name: [String]) -> Bool {
@@ -3003,7 +3077,7 @@ enum AgentAppNames {
       var seen = Set<String>()
       let all = hits.sorted { $0.order < $1.order }.filter { seen.insert($0.key).inserted }
       let plain = all.filter { !installerWords.contains(words($0.names.first ?? "").first ?? "") }
-      let distinct = plain.isEmpty ? all : plain
+      let distinct = byRank(tier, plain.isEmpty ? all : plain)
       guard let first = distinct.first else { return nil }
       if distinct.count == 1 { return .one(first.entry, tier) }
       return .choose(distinct.prefix(maxChoices).map(\.entry), tier)
@@ -3089,11 +3163,12 @@ enum AgentAppNames {
     return .none(Array(nearest))
   }
 
-  /// `matchApp`: running apps first among equals, then index order.
+  /// `matchApp`: the best rank among equals (a shim never ties with a Mac app), then index order.
   static func match(_ raw: String, _ index: [AgentAppEntry], strict: Bool = false) -> Match<AgentAppEntry> {
     let candidates = index.enumerated().compactMap { i, entry -> Candidate<AgentAppEntry>? in
-      entry.names.isEmpty ? nil : Candidate(entry: entry, key: entry.bundleId.lowercased(), names: entry.names,
-                                            bundleId: entry.bundleId, order: (entry.running ? 0 : 1) * 1_000_000 + i)
+      let rank = Self.rank(of: entry)
+      return entry.names.isEmpty ? nil : Candidate(entry: entry, key: entry.bundleId.lowercased(), names: entry.names,
+                                                   bundleId: entry.bundleId, order: rank * 1_000_000 + i, rank: rank)
     }
     return rank(raw, candidates, folder: false, aliases: aliases, strict: strict)
   }
@@ -3115,8 +3190,10 @@ enum AgentFolderPath {
   static let maxPath = 1024
   static let packages = ["app", "bundle", "framework", "plugin", "kext", "appex", "xpc", "pkg", "mpkg",
                          "photoslibrary", "musiclibrary", "xcarchive", "lproj"]
-  static let skipped: Set<String> = ["node_modules", "Library", "Caches", "DerivedData", "Pods", ".Trash"]
-  static let roots = ["System", "private", "dev", "bin", "sbin", "usr", "etc", "var", "tmp", "cores", "opt", "Library"]
+  /// Lower case, compared without regard to case: macOS folders are case-insensitive, so `library`
+  /// is `Library`. Mirror of `FOLDER_SKIPPED` and `FOLDER_ROOTS` in protocol.ts.
+  static let skipped: Set<String> = ["node_modules", "library", "caches", "deriveddata", "pods", ".trash"]
+  static let roots = ["system", "private", "dev", "bin", "sbin", "usr", "etc", "var", "tmp", "cores", "opt", "library"]
 
   static func isPackage(_ part: String) -> Bool {
     guard let dot = part.lastIndex(of: "."), dot != part.startIndex else { return false }
@@ -3129,11 +3206,66 @@ enum AgentFolderPath {
     guard units >= 2, units <= maxPath, path.hasPrefix("/"), !path.hasSuffix("/"),
           !AgentJSON.controlled(path, allowBreaks: false) else { return false }
     let parts = path.dropFirst().split(separator: "/", omittingEmptySubsequences: false).map(String.init)
-    if let first = parts.first, roots.contains(first) { return false }
+    if let first = parts.first, roots.contains(first.lowercased()) { return false }
     return parts.allSatisfy { part in
       !part.isEmpty && part != "." && part != ".." && !part.hasPrefix(".") && !isPackage(part)
-        && !skipped.contains(part)
+        && !skipped.contains(part.lowercased())
     }
+  }
+}
+
+// MARK: - Files
+
+/// Mirror of `isFilePath` in protocol.ts: the folder rules for every part, and a last part whose
+/// extension is on `LIVE_AGENT_FILE_EXTENSIONS`. Pure.
+enum AgentFilePath {
+  static let extensions = ["py", "ts", "tsx", "js", "jsx", "mjs", "cjs", "go", "rs", "cs", "java", "kt", "swift",
+                           "rb", "php", "c", "cpp", "h", "json", "toml", "md", "yaml", "yml",
+                           "html", "htm", "css", "scss", "vue", "svelte"]
+
+  static func allowed(_ path: String) -> Bool {
+    guard AgentFolderPath.allowed(path) else { return false }
+    let name = (path as NSString).lastPathComponent
+    guard let dot = name.lastIndex(of: "."), dot != name.startIndex else { return false }
+    let ext = name[name.index(after: dot)...].lowercased()
+    return !ext.isEmpty && extensions.contains(ext)
+  }
+}
+
+/// Code editors: the only apps a file opens in, and the only apps whose window's document is read.
+enum AgentFiles {
+  /// Mirror of `FOLDER_EDITOR_BUNDLE_IDS` in appNames.ts, lower case; JetBrains IDEs by prefix.
+  static let editors: Set<String> = [
+    "com.microsoft.vscode", "com.microsoft.vscodeinsiders", "com.vscodium", "com.todesktop.230313mzl4w4u92",
+    "com.exafunction.windsurf", "dev.zed.zed", "dev.zed.zed-preview", "com.sublimetext.4", "com.sublimetext.3",
+    "com.apple.dt.xcode", "com.panic.nova", "com.barebones.bbedit", "com.macromates.textmate",
+    "com.google.android.studio",
+  ]
+
+  static func isEditor(_ bundle: String) -> Bool {
+    let id = bundle.lowercased()
+    return editors.contains(id) || id.hasPrefix("com.jetbrains.")
+  }
+
+  /// Whether a look reads the front window's document: only when the desktop asked for it
+  /// (`observe.document`) and only for a code editor. A desktop that never asks never gets one.
+  static func readsDocument(asked: Bool, bundle: String) -> Bool {
+    asked && isEditor(bundle)
+  }
+
+  /// The path an editor window's `AXDocument` names (a file URL, or a path), when it passes
+  /// `AgentFolderPath`; nil for anything else. Pure.
+  static func documentPath(_ raw: String?) -> String? {
+    guard let raw, !raw.isEmpty, raw.utf16.count <= 4096 else { return nil }
+    let path: String
+    if raw.hasPrefix("/") {
+      path = raw
+    } else if let url = URL(string: raw), url.isFileURL {
+      path = url.standardizedFileURL.path
+    } else {
+      return nil
+    }
+    return AgentFolderPath.allowed(path) ? path : nil
   }
 }
 
@@ -3237,7 +3369,7 @@ final class AgentAppIndex {
   static let shared = AgentAppIndex()
 
   static var folders: [String] {
-    ["/Applications", "/Applications/Utilities", "/System/Applications", "/System/Applications/Utilities",
+    ["/System/Applications", "/System/Applications/Utilities", "/Applications", "/Applications/Utilities",
      NSHomeDirectory() + "/Applications"]
   }
 
@@ -3308,8 +3440,9 @@ final class AgentAppIndex {
       if first { DispatchQueue.main.async(execute: done) }
     }
     waiters.append(once)
+    let needsBuild = !building
     lock.unlock()
-    if !building { rebuild() }
+    if needsBuild { rebuild() }
     DispatchQueue.main.asyncAfter(deadline: .now() + timeout) { once() }
   }
 
@@ -3408,7 +3541,8 @@ final class AgentAppIndex {
     let list = names([file, localized["CFBundleDisplayName"] as? String, info["CFBundleDisplayName"] as? String,
                       localized["CFBundleName"] as? String, info["CFBundleName"] as? String,
                       FileManager.default.displayName(atPath: url.path)])
-    return list.isEmpty ? nil : AgentAppEntry(bundleId: id, names: list, running: false, url: url)
+    return list.isEmpty ? nil : AgentAppEntry(bundleId: id, names: list, running: false, url: url,
+                                              place: AgentAppEntry.place(path: url.path, bundleId: id))
   }
 
   /// App bundles directly in `folder` and one level below in plain folders (a suite folder).
@@ -3487,7 +3621,8 @@ final class AgentAppIndex {
         let named = names([app.url?.deletingPathExtension().lastPathComponent, app.name])
         guard !named.isEmpty else { continue }
         position[key] = list.count
-        list.append(AgentAppEntry(bundleId: app.bundleId, names: named, running: true, url: app.url))
+        list.append(AgentAppEntry(bundleId: app.bundleId, names: named, running: true, url: app.url,
+                                  place: AgentAppEntry.place(path: app.url?.path, bundleId: app.bundleId)))
       }
     }
     return list
@@ -3537,37 +3672,5 @@ enum AgentElementValue {
     hasher.combine(value)
     hasher.combine(title)
     return hasher.finalize()
-  }
-}
-
-/// What a key or typed text can visibly change in the front app: its window, its focus and the
-/// focused field's length and caret. Read before the first event posts and again when the tap
-/// never acknowledged the events (t95 run 2: no posted key reached it, though the tab, the find
-/// bar and the caret all changed). Counts and identity only, never the text itself.
-struct AgentKeyEffect: Equatable {
-  var pid: pid_t?
-  var windowTitle: String?
-  var windows: Int?
-  var focusRole: String?
-  var focusName: String?
-  var length: Int?
-  var selection: [Int]?
-
-  /// Which reading changed, or nil when none did. A reading taken on one side only proves
-  /// nothing, so an unreadable app or field never counts as an effect.
-  static func change(_ before: AgentKeyEffect, _ after: AgentKeyEffect, sameFocus: Bool?) -> String? {
-    // Another app in front proves nothing about the key: a prompt, a password dialog or the
-    // person's click may have brought it, and its tree is not read for this.
-    guard let was = before.pid, let now = after.pid, was == now else { return nil }
-    if let a = before.windowTitle, let b = after.windowTitle, a != b { return "title" }
-    if let a = before.windows, let b = after.windows, a != b { return "windows" }
-    if sameFocus == false { return "focus" }
-    if let a = before.focusRole, let b = after.focusRole, a != b { return "focus" }
-    // A name is compared only when both sides read it and the focus is not known to be the same
-    // element: an unreadable name on one side is a failed read, not a change.
-    if sameFocus != true, let a = before.focusName, let b = after.focusName, a != b { return "focus" }
-    if let a = before.length, let b = after.length, a != b { return "length" }
-    if let a = before.selection, let b = after.selection, a != b { return "selection" }
-    return nil
   }
 }

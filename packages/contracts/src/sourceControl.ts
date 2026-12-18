@@ -38,6 +38,8 @@ export const ChangeRequest = Schema.Struct({
   isCrossRepository: Schema.optional(Schema.Boolean),
   headRepositoryNameWithOwner: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
   headRepositoryOwnerLogin: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
+  /** The name the checkout's remote still uses for a renamed head repository. */
+  headRepositoryPreviousNameWithOwner: Schema.optional(TrimmedNonEmptyString),
 });
 export type ChangeRequest = typeof ChangeRequest.Type;
 

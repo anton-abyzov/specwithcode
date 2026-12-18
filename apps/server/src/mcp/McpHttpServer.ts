@@ -6,10 +6,12 @@ import * as NodeHttp from "node:http";
 import * as NodeStream from "@effect/platform-node/NodeStream";
 import { ProjectConnectionsToolkit } from "./toolkits/projectConnections/tools.ts";
 import { GoogleToolkit } from "./toolkits/google/tools.ts";
-import { TEAM_RULES_REFUSED_HEADER } from "@specweave-studio/contracts";
+import { DpopFailureReason, TEAM_RULES_REFUSED_HEADER } from "@specweave-studio/contracts";
 import * as GoogleHandlers from "./toolkits/google/handlers.ts";
 import { SlackToolkit } from "./toolkits/slack/tools.ts";
 import * as SlackHandlers from "./toolkits/slack/handlers.ts";
+import { WritingStyleToolkit } from "./toolkits/writingStyle/tools.ts";
+import * as WritingStyleHandlers from "./toolkits/writingStyle/handlers.ts";
 import * as ProjectConnectionsHandlers from "./toolkits/projectConnections/handlers.ts";
 import { ProjectPlanToolkit } from "./toolkits/projectPlan/tools.ts";
 import * as ProjectPlanHandlers from "./toolkits/projectPlan/handlers.ts";
@@ -166,7 +168,7 @@ const unauthorized = (input: {
       message: input.reapprovalRequired
         ? "Approve this device again in Persi. Create a new pairing code on the receiving machine and sign in again."
         : !input.presentedToken || input.offerOAuth
-          ? "A valid Persi MCP credential is required."
+          ? "A valid Persi MCP credential is required. For built-in tools, send a new message in the Persi thread to reconnect. Check existing workers before delegating again. Provider sign-in does not issue this credential."
           : "This Persi MCP credential is no longer valid (its thread was archived, deleted or idle too long). Send another message in the thread to reconnect.",
     },
     {
@@ -178,6 +180,38 @@ const unauthorized = (input: {
     },
   );
 };
+
+const UNCOUNTED_DPOP_FAILURE_REASONS = new Set<DpopFailureReason>(["time_window", "replay"]);
+
+/** Proof-bound grant verified, but its DPoP proof failed verification (RFC 9449). */
+const invalidDpopProof = (reason: DpopFailureReason) =>
+  HttpServerResponse.jsonUnsafe(
+    {
+      error: "invalid_dpop_proof",
+      dpopFailureReason: reason,
+      message: "The request's DPoP proof could not be verified.",
+    },
+    {
+      status: 401,
+      headers: {
+        "cache-control": "no-store",
+        "www-authenticate": 'DPoP error="invalid_dpop_proof"',
+      },
+    },
+  );
+
+/** Transient server-side error while verifying credentials; never a rejected grant. */
+const authUnavailable = () =>
+  HttpServerResponse.jsonUnsafe(
+    {
+      error: "auth_unavailable",
+      message: "Authentication is temporarily unavailable. Try again shortly.",
+    },
+    {
+      status: 503,
+      headers: { "cache-control": "no-store" },
+    },
+  );
 
 /** Too many failed credentials from this client: refused before any lookup. */
 const tooManyRequests = (retryAfterSeconds: number) =>
@@ -315,6 +349,18 @@ export class McpTeamRulesRefused extends Schema.TaggedError<McpTeamRulesRefused>
   { refusal: Schema.String },
 ) {}
 
+/** The presented proof-bound token verified, but the DPoP proof failed. */
+export class McpDpopProofFailed extends Schema.TaggedError<McpDpopProofFailed>()(
+  "McpDpopProofFailed",
+  { reason: DpopFailureReason },
+) {}
+
+/** Transient internal error during credential verification (never invalidates a grant). */
+export class McpAuthUnavailable extends Schema.TaggedError<McpAuthUnavailable>()(
+  "McpAuthUnavailable",
+  {},
+) {}
+
 export class McpClientAuthenticator extends Context.Service<
   McpClientAuthenticator,
   {
@@ -322,7 +368,11 @@ export class McpClientAuthenticator extends Context.Service<
       request: HttpServerRequest.HttpServerRequest,
     ) => Effect.Effect<
       McpInvocationContext.McpInvocationScope | undefined,
-      McpDeviceReapprovalRequired | McpCredentialStale | McpTeamRulesRefused
+      | McpDeviceReapprovalRequired
+      | McpCredentialStale
+      | McpTeamRulesRefused
+      | McpDpopProofFailed
+      | McpAuthUnavailable
     >;
   }
 >()("specweave-studio/mcp/McpHttpServer/McpClientAuthenticator") {}
@@ -378,18 +428,37 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
       (dpopToken.length === 0 ? yield* registry.resolve(token) : undefined) ??
       (Option.isSome(clients) && presented
         ? yield* clients.value.authenticate(request).pipe(
-            Effect.catchTag("McpDeviceReapprovalRequired", () =>
-              Effect.succeed("reapproval" as const),
-            ),
-            Effect.catchTag("McpCredentialStale", () => Effect.succeed("stale" as const)),
-            Effect.catchTag("McpTeamRulesRefused", (error) => Effect.succeed(error)),
+            Effect.catchTags({
+              McpDeviceReapprovalRequired: () => Effect.succeed("reapproval" as const),
+              McpCredentialStale: () => Effect.succeed("stale" as const),
+              McpTeamRulesRefused: (error) => Effect.succeed(error),
+              McpDpopProofFailed: (error) => Effect.succeed(error),
+              McpAuthUnavailable: (error) => Effect.succeed(error),
+            }),
           )
         : undefined);
     if (typeof resolved === "object" && "_tag" in resolved) {
-      return HttpServerResponse.jsonUnsafe(
-        { error: "team_rules", message: resolved.refusal },
-        { status: 403, headers: { [TEAM_RULES_REFUSED_HEADER]: "1" } },
-      );
+      if (resolved._tag === "McpTeamRulesRefused") {
+        return HttpServerResponse.jsonUnsafe(
+          { error: "team_rules", message: resolved.refusal },
+          { status: 403, headers: { [TEAM_RULES_REFUSED_HEADER]: "1" } },
+        );
+      }
+      if (resolved._tag === "McpAuthUnavailable") {
+        return authUnavailable();
+      }
+      if (!UNCOUNTED_DPOP_FAILURE_REASONS.has(resolved.reason)) {
+        const blocked = yield* gateRequest(request).pipe(
+          Effect.as(undefined),
+          Effect.catch((error) => Effect.succeed(error)),
+        );
+        if (blocked !== undefined) return tooManyRequests(blocked.retryAfterSeconds);
+        yield* recordRequestFailure(request);
+      }
+      yield* Effect.logWarning("rejected MCP request with invalid DPoP proof", {
+        reason: resolved.reason,
+      });
+      return invalidDpopProof(resolved.reason);
     }
     const invocation = resolved === "stale" ? undefined : resolved;
     if (invocation === "reapproval")
@@ -1386,6 +1455,7 @@ export const layer = Layer.mergeAll(
   toolkitRegistration(ProjectConnectionsToolkit, ProjectConnectionsHandlers.layer),
   toolkitRegistration(GoogleToolkit, GoogleHandlers.layer),
   toolkitRegistration(SlackToolkit, SlackHandlers.layer),
+  toolkitRegistration(WritingStyleToolkit, WritingStyleHandlers.layer),
   // The runner is not a server-wide service, and registerToolkit's type does not ask for it.
   toolkitRegistration(SpecweaveToolkit, SpecweaveHandlers.layer).pipe(
     Layer.provide(ProcessRunner.layer),

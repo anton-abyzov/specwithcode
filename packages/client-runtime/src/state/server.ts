@@ -51,6 +51,8 @@ import { createModsEnvironmentAtoms } from "./mods.ts";
 import { createOpenModelEnvironmentAtoms } from "./openModels.ts";
 import { createStorageCleanupCommands } from "./storageCleanup.ts";
 import { createSlackEnvironmentAtoms } from "./slack.ts";
+import { createWritingStyleEnvironmentAtoms } from "./writingStyle.ts";
+import { createSpeechModelEnvironmentAtoms } from "./speechModel.ts";
 import { followStreamInEnvironment } from "./runtime.ts";
 import {
   applyServerConfigProjection,
@@ -1115,6 +1117,13 @@ export function createServerEnvironmentAtoms<R, E>(
       tag: WS_METHODS.subscribeResourceTelemetry,
       idleTtlMs: 0,
     }),
+    // One stream per machine and detail, shared by every view that shows it; dropped as soon
+    // as the last view unmounts, so the server stops sampling for it (1904 AC-08).
+    machineResources: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:server:machine-resources",
+      tag: WS_METHODS.serverSubscribeMachineResources,
+      idleTtlMs: 0,
+    }),
     resourceTelemetryHistory: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:server:resource-telemetry-history",
       tag: WS_METHODS.serverGetResourceTelemetryHistory,
@@ -1213,6 +1222,8 @@ export function createServerEnvironmentAtoms<R, E>(
     ...createModsEnvironmentAtoms(runtime),
     ...createOpenModelEnvironmentAtoms(runtime),
     ...createSlackEnvironmentAtoms(runtime),
+    ...createWritingStyleEnvironmentAtoms(runtime),
+    ...createSpeechModelEnvironmentAtoms(runtime),
     /** The Telegram channel on this host; the bot token never comes back. */
     telegramChannelStatus: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:telegram-channel:status",
@@ -1382,6 +1393,10 @@ export function createServerEnvironmentAtoms<R, E>(
     signalProcess: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:signal-process",
       tag: WS_METHODS.serverSignalProcess,
+    }),
+    runMachineResourceAction: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:machine-resource-action",
+      tag: WS_METHODS.serverRunMachineResourceAction,
     }),
     upsertScheduledTask: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:scheduled-task:upsert",

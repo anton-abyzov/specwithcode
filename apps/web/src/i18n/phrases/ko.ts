@@ -1,3 +1,4 @@
+import { shareBundlesKo } from "./shareBundles/ko";
 import type { PhraseCatalog } from "../phrases";
 import { sharedModelSetupKo } from "./sharedModelSetup/ko";
 import { projectModelsKo } from "./projectModels/ko";
@@ -18,6 +19,7 @@ import { skillInstallScopeKo } from "./skillInstallScope/ko";
 import { accountConnectorsKo } from "./accountConnectors/ko";
 import { mcpSignInKo } from "./mcpSignIn/ko";
 import { slackKo } from "./slack/ko";
+import { writingStyleKo } from "./writingStyle/ko";
 import { deviceStepsKo } from "./deviceSteps/ko";
 import { previewUnreachableKo } from "./previewUnreachable/ko";
 import { guidedAddKo } from "./guidedAdd/ko";
@@ -31,6 +33,7 @@ import { storageReclaimKo } from "./storageReclaim/ko";
 
 /** Korean Settings titles and labels. "스레드" for thread, as in the message catalog. */
 export const ko: PhraseCatalog = {
+  ...shareBundlesKo,
   ...sharedModelSetupKo,
   ...projectModelsKo,
   ...settingsAreasKo,
@@ -39,6 +42,7 @@ export const ko: PhraseCatalog = {
   ...accountConnectorsKo,
   ...mcpSignInKo,
   ...slackKo,
+  ...writingStyleKo,
   ...deviceStepsKo,
   ...previewUnreachableKo,
   ...guidedAddKo,
@@ -2484,9 +2488,27 @@ export const ko: PhraseCatalog = {
   Prompt: "프롬프트",
   "What should the agent do each time this runs?": "실행할 때마다 에이전트가 무엇을 해야 하나요?",
   "Use a specific model": "특정 모델 사용",
-  "Every run uses this model.": "모든 실행에서 이 모델을 사용합니다.",
-  "The routine's thread starts on this model, then each run uses what its next turn would, switching to a provider with room when one runs out.":
-    "루틴의 스레드는 이 모델로 시작하고, 이후 각 실행은 다음 턴이 사용할 모델을 사용하며, 한도가 소진되면 여유가 있는 제공업체로 전환합니다.",
+  "Runs wait if this model is already at its limit.":
+    "이 모델이 이미 한도에 도달했으면 루틴이 대기합니다.",
+  "Persi checks availability before each run, including in an existing thread.":
+    "Persi는 기존 스레드에서도 실행할 때마다 모델을 사용할 수 있는지 확인합니다.",
+  "Routine track": "루틴 트랙",
+  "Project default": "프로젝트 기본값",
+  Lightweight: "경량",
+  "This reminder follows the conversation’s next model.":
+    "이 알림은 대화의 다음 턴에 사용할 모델을 따릅니다.",
+  "This project uses One model. Choose a track to override it for this routine.":
+    "이 프로젝트는 단일 모델을 사용합니다. 이 루틴에만 다른 설정을 적용하려면 트랙을 선택하세요.",
+  "This project uses Daily. The routine follows changes to the project default.":
+    "이 프로젝트는 일상 트랙을 사용합니다. 프로젝트 기본값이 바뀌면 루틴에도 반영됩니다.",
+  "Projects on Tracks use Daily. Projects on One model keep their selection.":
+    "트랙을 사용하는 프로젝트는 일상 트랙을 사용합니다. 단일 모델 프로젝트는 선택한 모델을 유지합니다.",
+  "Checks the Daily track for an available model on every run.":
+    "실행할 때마다 일상 트랙에서 사용 가능한 모델을 찾습니다.",
+  "Tries Haiku, then Sonnet on a subscription. If switching is allowed, Daily is next.":
+    "구독으로 Haiku를 먼저 시도한 후 Sonnet을 시도합니다. 전환이 허용되면 다음으로 일상 트랙을 시도합니다.",
+  "Checks the Complex track for an available model on every run.":
+    "실행할 때마다 복잡 트랙에서 사용 가능한 모델을 찾습니다.",
   "This routine uses a legacy interval below one minute. Saving updates it to at least one minute.":
     "이 루틴은 1분 미만의 이전 방식 간격을 사용합니다. 저장하면 최소 1분으로 업데이트됩니다.",
   Schedule: "일정",
@@ -4101,6 +4123,12 @@ export const ko: PhraseCatalog = {
     "{machine}에서 변경을 확인하지 못했습니다. 스위치는 {machine}이 보고하는 상태를 보여 줍니다.",
   "{machine} runs a Persi version without this setting. Update {machine} first.":
     "{machine}의 Persi 버전에는 이 설정이 없습니다. 먼저 {machine}을(를) 업데이트하세요.",
+  "Include pre-releases": "사전 릴리스 포함",
+  "Install new Persi builds as soon as they are published, before they become the Latest release. Pre-releases arrive earlier and may be unstable or incomplete on some platforms. Turning this off never installs an older build.":
+    "새 Persi 빌드가 Latest 릴리스가 되기 전, 게시되는 즉시 설치합니다. 사전 릴리스는 더 일찍 도착하지만 일부 플랫폼에서는 불안정하거나 불완전할 수 있습니다. 이 설정을 꺼도 이전 빌드는 설치되지 않습니다.",
+  "This machine runs {version}, a pre-release. It stays on it until a newer release is out.":
+    "이 컴퓨터는 사전 릴리스인 {version}을(를) 실행 중입니다. 더 새로운 릴리스가 나올 때까지 이 버전을 유지합니다.",
+  "Update {version} is a pre-release.": "업데이트 {version}은(는) 사전 릴리스입니다.",
   "{name} can only run a project it has a copy of. Open a project on this machine first, then add it to {name} here.":
     "{name}은(는) 사본이 있는 프로젝트만 실행할 수 있습니다. 먼저 이 컴퓨터에서 프로젝트를 연 다음 여기에서 {name}에 추가하세요.",
   "{name} can only run a project it has a copy of. Add one, then choose {name} under Run on in a chat, or list it under Machines for workers in the project's settings.":
@@ -5080,8 +5108,11 @@ export const ko: PhraseCatalog = {
     "스레드는 더 강한 모델에 접근 방식을 검토해 달라고 요청한 뒤 계속 작업할 수 있습니다. 상담할 때마다 어드바이저 모델의 사용량이 소모됩니다.",
   advisor: "어드바이저",
   "Advisor model": "어드바이저 모델",
-  "Claude's own advisor can be the thread's own model. A brief always goes to another model, the next one in the order.":
-    "Claude 자체 어드바이저는 스레드와 같은 모델일 수 있습니다. 요약은 항상 다른 모델, 즉 순서상 다음 모델로 보내집니다.",
+  "Briefs normally go to a different model. Claude’s built-in advisor can use the thread’s model.":
+    "요약은 일반적으로 다른 모델에 전송됩니다. Claude 내장 어드바이저는 스레드와 같은 모델을 사용할 수 있습니다.",
+  "Fallback for long quota waits": "사용량 한도 초기화까지 오래 걸릴 때 모델 전환",
+  "If the advisor’s quota resets in more than 30 minutes, send the brief to another model family on this thread’s track. If none is available, try the thread’s model.":
+    "어드바이저의 사용량 한도가 초기화되기까지 30분 넘게 남았다면 이 스레드와 같은 트랙에서 다른 계열의 모델로 요약을 보냅니다. 사용할 수 있는 모델이 없으면 스레드의 모델로 시도합니다.",
   "advisor model": "어드바이저 모델",
   "Use the default advisor order": "기본 어드바이저 순서 사용",
   "The Complex track": "Complex 트랙",
@@ -6016,10 +6047,10 @@ export const ko: PhraseCatalog = {
     "출시 전에 완료된 카드를 열어 테스트 결과와 리뷰에서 나온 지적 사항을 읽으세요.",
   Artifacts: "아티팩트",
   "Create an artifact": "아티팩트 만들기",
-  "Artifacts are project outputs such as reports, spreadsheets, documents, and whiteboards. Ask an agent to make one, or use New on the Artifacts shelf.":
+  "Artifacts are project outputs such as reports, spreadsheets, documents, and whiteboards. Ask an agent to make one, or use New in the project's Artifacts tab.":
     "아티팩트는 보고서, 스프레드시트, 문서, 화이트보드 같은 프로젝트 결과물입니다. 에이전트에게 요청하거나 아티팩트에서 새로 만들기를 선택하세요.",
   "Open it from Artifacts": "아티팩트에서 열기",
-  "Open the project's Artifacts shelf and select the file. You can also open an artifact from the card an agent shares in a thread.":
+  "Open the project's Artifacts tab and select the file. You can also open an artifact from the card an agent shares in a thread.":
     "프로젝트 아티팩트에서 파일을 선택하거나 에이전트가 스레드에 공유한 카드에서 여세요.",
   "Edit where supported": "지원하는 편집기에서 수정하기",
   "Edit sheets, documents, and whiteboards in their own editors. Use Save when the editor shows it. For a preview-only file, edit the source or ask the agent to revise it.":

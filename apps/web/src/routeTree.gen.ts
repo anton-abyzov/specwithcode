@@ -15,12 +15,14 @@ import { Route as StatusRouteImport } from './routes/status'
 import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as ReleasesRouteImport } from './routes/releases'
 import { Route as QuickRouteImport } from './routes/quick'
+import { Route as ProcessesRouteImport } from './routes/processes'
 import { Route as PairRouteImport } from './routes/pair'
 import { Route as DesignRouteImport } from './routes/design'
 import { Route as ConnectAgentRouteImport } from './routes/connect-agent'
 import { Route as ConnectRouteImport } from './routes/connect'
 import { Route as ChatRouteImport } from './routes/_chat'
 import { Route as ChatIndexRouteImport } from './routes/_chat.index'
+import { Route as SettingsWritingStyleRouteImport } from './routes/settings.writing-style'
 import { Route as SettingsUpdatesRouteImport } from './routes/settings.updates'
 import { Route as SettingsThreadsRouteImport } from './routes/settings.threads'
 import { Route as SettingsStorageRouteImport } from './routes/settings.storage'
@@ -98,6 +100,11 @@ const QuickRoute = QuickRouteImport.update({
   path: '/quick',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ProcessesRoute = ProcessesRouteImport.update({
+  id: '/processes',
+  path: '/processes',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const PairRoute = PairRouteImport.update({
   id: '/pair',
   path: '/pair',
@@ -126,6 +133,11 @@ const ChatIndexRoute = ChatIndexRouteImport.update({
   id: '/',
   path: '/',
   getParentRoute: () => ChatRoute,
+} as any)
+const SettingsWritingStyleRoute = SettingsWritingStyleRouteImport.update({
+  id: '/writing-style',
+  path: '/writing-style',
+  getParentRoute: () => SettingsRoute,
 } as any)
 const SettingsUpdatesRoute = SettingsUpdatesRouteImport.update({
   id: '/updates',
@@ -371,6 +383,7 @@ export interface FileRoutesByFullPath {
   '/connect-agent': typeof ConnectAgentRoute
   '/design': typeof DesignRouteWithChildren
   '/pair': typeof PairRoute
+  '/processes': typeof ProcessesRoute
   '/quick': typeof QuickRoute
   '/releases': typeof ReleasesRoute
   '/settings': typeof SettingsRouteWithChildren
@@ -414,6 +427,7 @@ export interface FileRoutesByFullPath {
   '/settings/storage': typeof SettingsStorageRoute
   '/settings/threads': typeof SettingsThreadsRoute
   '/settings/updates': typeof SettingsUpdatesRoute
+  '/settings/writing-style': typeof SettingsWritingStyleRoute
   '/$environmentId/$threadId': typeof ChatEnvironmentIdThreadIdRoute
   '/draft/$draftId': typeof ChatDraftDraftIdRoute
   '/design/systems/$systemKey': typeof DesignSystemsSystemKeyRoute
@@ -429,6 +443,7 @@ export interface FileRoutesByTo {
   '/connect-agent': typeof ConnectAgentRoute
   '/design': typeof DesignRouteWithChildren
   '/pair': typeof PairRoute
+  '/processes': typeof ProcessesRoute
   '/quick': typeof QuickRoute
   '/releases': typeof ReleasesRoute
   '/settings': typeof SettingsRouteWithChildren
@@ -471,6 +486,7 @@ export interface FileRoutesByTo {
   '/settings/storage': typeof SettingsStorageRoute
   '/settings/threads': typeof SettingsThreadsRoute
   '/settings/updates': typeof SettingsUpdatesRoute
+  '/settings/writing-style': typeof SettingsWritingStyleRoute
   '/': typeof ChatIndexRoute
   '/$environmentId/$threadId': typeof ChatEnvironmentIdThreadIdRoute
   '/draft/$draftId': typeof ChatDraftDraftIdRoute
@@ -489,6 +505,7 @@ export interface FileRoutesById {
   '/connect-agent': typeof ConnectAgentRoute
   '/design': typeof DesignRouteWithChildren
   '/pair': typeof PairRoute
+  '/processes': typeof ProcessesRoute
   '/quick': typeof QuickRoute
   '/releases': typeof ReleasesRoute
   '/settings': typeof SettingsRouteWithChildren
@@ -532,6 +549,7 @@ export interface FileRoutesById {
   '/settings/storage': typeof SettingsStorageRoute
   '/settings/threads': typeof SettingsThreadsRoute
   '/settings/updates': typeof SettingsUpdatesRoute
+  '/settings/writing-style': typeof SettingsWritingStyleRoute
   '/_chat/': typeof ChatIndexRoute
   '/_chat/$environmentId/$threadId': typeof ChatEnvironmentIdThreadIdRoute
   '/_chat/draft/$draftId': typeof ChatDraftDraftIdRoute
@@ -551,6 +569,7 @@ export interface FileRouteTypes {
     | '/connect-agent'
     | '/design'
     | '/pair'
+    | '/processes'
     | '/quick'
     | '/releases'
     | '/settings'
@@ -594,6 +613,7 @@ export interface FileRouteTypes {
     | '/settings/storage'
     | '/settings/threads'
     | '/settings/updates'
+    | '/settings/writing-style'
     | '/$environmentId/$threadId'
     | '/draft/$draftId'
     | '/design/systems/$systemKey'
@@ -609,6 +629,7 @@ export interface FileRouteTypes {
     | '/connect-agent'
     | '/design'
     | '/pair'
+    | '/processes'
     | '/quick'
     | '/releases'
     | '/settings'
@@ -651,6 +672,7 @@ export interface FileRouteTypes {
     | '/settings/storage'
     | '/settings/threads'
     | '/settings/updates'
+    | '/settings/writing-style'
     | '/'
     | '/$environmentId/$threadId'
     | '/draft/$draftId'
@@ -668,6 +690,7 @@ export interface FileRouteTypes {
     | '/connect-agent'
     | '/design'
     | '/pair'
+    | '/processes'
     | '/quick'
     | '/releases'
     | '/settings'
@@ -711,6 +734,7 @@ export interface FileRouteTypes {
     | '/settings/storage'
     | '/settings/threads'
     | '/settings/updates'
+    | '/settings/writing-style'
     | '/_chat/'
     | '/_chat/$environmentId/$threadId'
     | '/_chat/draft/$draftId'
@@ -729,6 +753,7 @@ export interface RootRouteChildren {
   ConnectAgentRoute: typeof ConnectAgentRoute
   DesignRoute: typeof DesignRouteWithChildren
   PairRoute: typeof PairRoute
+  ProcessesRoute: typeof ProcessesRoute
   QuickRoute: typeof QuickRoute
   ReleasesRoute: typeof ReleasesRoute
   SettingsRoute: typeof SettingsRouteWithChildren
@@ -784,6 +809,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof QuickRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/processes': {
+      id: '/processes'
+      path: '/processes'
+      fullPath: '/processes'
+      preLoaderRoute: typeof ProcessesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/pair': {
       id: '/pair'
       path: '/pair'
@@ -825,6 +857,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/'
       preLoaderRoute: typeof ChatIndexRouteImport
       parentRoute: typeof ChatRoute
+    }
+    '/settings/writing-style': {
+      id: '/settings/writing-style'
+      path: '/writing-style'
+      fullPath: '/settings/writing-style'
+      preLoaderRoute: typeof SettingsWritingStyleRouteImport
+      parentRoute: typeof SettingsRoute
     }
     '/settings/updates': {
       id: '/settings/updates'
@@ -1234,6 +1273,7 @@ interface SettingsRouteChildren {
   SettingsStorageRoute: typeof SettingsStorageRoute
   SettingsThreadsRoute: typeof SettingsThreadsRoute
   SettingsUpdatesRoute: typeof SettingsUpdatesRoute
+  SettingsWritingStyleRoute: typeof SettingsWritingStyleRoute
 }
 
 const SettingsRouteChildren: SettingsRouteChildren = {
@@ -1269,6 +1309,7 @@ const SettingsRouteChildren: SettingsRouteChildren = {
   SettingsStorageRoute: SettingsStorageRoute,
   SettingsThreadsRoute: SettingsThreadsRoute,
   SettingsUpdatesRoute: SettingsUpdatesRoute,
+  SettingsWritingStyleRoute: SettingsWritingStyleRoute,
 }
 
 const SettingsRouteWithChildren = SettingsRoute._addFileChildren(
@@ -1281,6 +1322,7 @@ const rootRouteChildren: RootRouteChildren = {
   ConnectAgentRoute: ConnectAgentRoute,
   DesignRoute: DesignRouteWithChildren,
   PairRoute: PairRoute,
+  ProcessesRoute: ProcessesRoute,
   QuickRoute: QuickRoute,
   ReleasesRoute: ReleasesRoute,
   SettingsRoute: SettingsRouteWithChildren,

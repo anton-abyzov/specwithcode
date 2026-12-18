@@ -114,7 +114,6 @@ import {
   type OrchestratorMcpThreadWaitInput,
   type OrchestratorMcpThreadWaitResult,
   type ProviderInteractionMode,
-  type ProviderOptionDescriptor,
   type ProviderOptionSelection,
   type RuntimeMode,
   type ScheduledTask,
@@ -165,7 +164,10 @@ import {
 } from "../orchestration-v2/DispatchModeLimit.ts";
 import * as ServerConfig from "../config.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
-import type { ProjectionRecordField } from "../orchestration-v2/ProjectionStore.ts";
+import {
+  pendingPersonCardCount,
+  type ProjectionRecordField,
+} from "../orchestration-v2/ProjectionStore.ts";
 import { answeredCardByPerson } from "../orchestration-v2/messageSenderNote.ts";
 import {
   assistantMayReach,
@@ -191,11 +193,7 @@ import {
   resolveProjectSettings,
   type ResolvedProjectSettings,
 } from "@specweave-studio/shared/projectSettings";
-import {
-  holdsSeparateClones,
-  launchWorkspaceDefault,
-  projectUsesWorktrees,
-} from "./toolkits/project/launchWorkspace.ts";
+import { routineDefinitionAllowed } from "../scheduledTasks/ScheduledTaskGrantGate.ts";
 import { checkAllowedFor, isModelPinned } from "../scheduledTasks/ScheduledTaskCheck.ts";
 import { providerUsageSummary } from "../usage/providerUsageSummary.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
@@ -493,24 +491,15 @@ function callerIsCoordinator(
 }
 
 /**
- * Workspace strategy for a scheduled task created/updated over MCP: bound runs
- * post into the existing thread (the strategy is unused, keep root); unbound
- * runs follow the project's "Use worktrees" switch, as a launch naming no
- * workspace does: the project folder unless it is on, then a fresh worktree
- * per run. A routine runs later, so it starts from `main` rather than
- * whichever branch is checked out when it is made. `resolved` is null when the
- * server settings cannot be read, which keeps the project folder.
+ * Workspace strategy for a scheduled task created/updated over MCP: always the
+ * project folder. A bound routine posts into its thread, so the strategy is
+ * unused there. An unbound one is recurring upkeep (checks, reports, posts),
+ * not building work, so it gets no worktree per run even with Use worktrees on
+ * (Anton, December 17, 2026; increment 1731). A routine saved earlier keeps
+ * the strategy it was saved with.
  */
-export function scheduledTaskWorkspaceStrategy(input: {
-  readonly boundToThread: boolean;
-  readonly resolved: Pick<ResolvedProjectSettings, "settings" | "sources"> | null;
-  /** The project folder holds separate clones a worktree of it would leave out. */
-  readonly separateClones: boolean;
-}): ScheduledTask["workspaceStrategy"] {
-  if (input.boundToThread || input.resolved === null || input.separateClones) {
-    return { type: "root" };
-  }
-  return launchWorkspaceDefault({ resolved: input.resolved, currentBranch: "main" });
+export function scheduledTaskWorkspaceStrategy(): ScheduledTask["workspaceStrategy"] {
+  return { type: "root" };
 }
 
 /**
@@ -537,6 +526,7 @@ function scheduledTaskSummary(task: ScheduledTask, mayRun: boolean): Orchestrato
     ...(task.check ? { check: task.check } : {}),
     ...(task.brief ? { brief: task.brief } : {}),
     ...(task.ownThread ? { ownThread: true } : {}),
+    ...(task.modelTrack === undefined ? {} : { modelTrack: task.modelTrack }),
     ...(isModelPinned(task) ? { pinnedModel: task.modelSelection } : {}),
     ...(task.definitionHash === undefined ? {} : { definitionHash: task.definitionHash }),
   };
@@ -563,48 +553,6 @@ function providerConstraints(
     constraints.push("Provider is not authenticated.");
   }
   return constraints;
-}
-
-/**
- * Checks requested option selections for duplicates and, when the model
- * advertises option descriptors, against those descriptors. Models without
- * descriptors skip the descriptor checks (mirroring how model slugs are only
- * validated when the provider advertises models), but duplicate ids always
- * fail: downstream consumers disagree on whether the first or last value of
- * a duplicated id wins.
- */
-function invalidOptionSelections(
-  selections: ReadonlyArray<ProviderOptionSelection>,
-  descriptors: ReadonlyArray<ProviderOptionDescriptor> | undefined,
-): ReadonlyArray<string> {
-  const problems: Array<string> = [];
-  const seen = new Set<string>();
-  for (const selection of selections) {
-    if (seen.has(selection.id)) {
-      problems.push(`Option ${selection.id} was specified more than once.`);
-      continue;
-    }
-    seen.add(selection.id);
-    if (descriptors === undefined) continue;
-    const descriptor = descriptors.find((candidate) => candidate.id === selection.id);
-    if (descriptor === undefined) {
-      const known = descriptors.map((candidate) => candidate.id).join(", ");
-      problems.push(`Unknown option ${selection.id}; supported options: ${known || "none"}.`);
-      continue;
-    }
-    if (descriptor.type === "boolean" && typeof selection.value !== "boolean") {
-      problems.push(`Option ${selection.id} expects a boolean value.`);
-      continue;
-    }
-    if (
-      descriptor.type === "select" &&
-      !descriptor.options.some((choice) => choice.id === selection.value)
-    ) {
-      const choices = descriptor.options.map((choice) => choice.id).join(", ");
-      problems.push(`Option ${selection.id} must be one of: ${choices}.`);
-    }
-  }
-  return problems;
 }
 
 function taskStatusForRun(
@@ -1099,7 +1047,10 @@ export function threadSendHeldQueueReport(input: {
 }
 
 function threadDetail(
-  projection: Pick<OrchestrationV2ThreadProjection, "thread" | "runs" | "runtimeRequests">,
+  projection: Pick<
+    OrchestrationV2ThreadProjection,
+    "thread" | "runs" | "runtimeRequests" | "turnItems"
+  >,
   itemCount: number,
   servingEnvironmentId: EnvironmentId | null,
 ): OrchestratorMcpThreadDetail {
@@ -1137,9 +1088,9 @@ function threadDetail(
     relationshipToParent: projection.thread.lineage.relationshipToParent,
     runCount: projection.runs.length,
     itemCount,
-    pendingRequestCount: projection.runtimeRequests.filter(
-      (request) => request.status === "pending",
-    ).length,
+    pendingRequestCount:
+      projection.runtimeRequests.filter((request) => request.status === "pending").length +
+      pendingPersonCardCount(projection),
     ...heldQueuedMessagesField(projection.runs),
     archived: projection.thread.archivedAt !== null,
     ...threadSettlement(projection.thread),
@@ -1309,10 +1260,10 @@ import { upgradeLegacyUltracodeEffort } from "@specweave-studio/shared/model";
 import {
   fitCodexSpeed,
   requestedCodexSpeed,
-  requestedCodexSpeedUnavailable,
   withoutUnlistedCodexStandard,
   withTrackEntryCodexSpeed,
 } from "@specweave-studio/shared/codexSpeed";
+import { requestedOptionsRefusal } from "./requestedOptions.ts";
 import { trackLaunchBaseline, withTrackEntryUltracode } from "@specweave-studio/shared/modelTracks";
 import { workerFollowUpText } from "../project/workerFollowUp.ts";
 import {
@@ -1483,25 +1434,7 @@ const make = Effect.gen(function* () {
     );
 
   /** Where an MCP-made routine's runs start; see scheduledTaskWorkspaceStrategy. */
-  const routineWorkspaceStrategy = (
-    boundToThread: boolean,
-    project: Effect.Success<ReturnType<typeof requireProject>>,
-  ) =>
-    Effect.gen(function* () {
-      if (boundToThread || Option.isNone(serverSettings)) return { type: "root" as const };
-      const settings = yield* serverSettings.value.getSettings.pipe(
-        Effect.orElseSucceed(() => null),
-      );
-      const resolved =
-        settings === null ? null : resolveProjectSettings(settings, project.id, project);
-      const separateClones =
-        resolved !== null && projectUsesWorktrees(resolved)
-          ? project.workspaceRoot === null
-            ? false
-            : yield* Effect.promise(() => holdsSeparateClones(project.workspaceRoot!))
-          : false;
-      return scheduledTaskWorkspaceStrategy({ boundToThread, resolved, separateClones });
-    });
+  const routineWorkspaceStrategy = () => Effect.succeed(scheduledTaskWorkspaceStrategy());
 
   /** The project's tier models, for a worker whose caller names a provider but no model. */
   const projectLaunchOptions = (
@@ -1888,11 +1821,14 @@ const make = Effect.gen(function* () {
   const routineGrantOf = (
     work: WorkGrantContext | undefined,
     limits: { readonly runtimeMode: RuntimeMode },
-    modelSelection: ModelSelection,
+    task: ScheduledTaskUpsertInput,
   ) =>
     work === undefined
       ? Effect.succeed(undefined)
-      : assertAccountInGrant(work, modelSelection.instanceId).pipe(
+      : routineDefinitionAllowed(work.grant.accounts, task.projectId, task, serverSettings).pipe(
+          Effect.flatMap((allowed) =>
+            allowed ? Effect.void : assertAccountInGrant(work, task.modelSelection.instanceId),
+          ),
           Effect.as({
             grantedBy: {
               coordinatorEnvironmentId: work.grant.coordinatorEnvironmentId,
@@ -2063,11 +1999,12 @@ const make = Effect.gen(function* () {
         }
       }
       const target = yield* threadManagement
-        .getProjectThreadRecords({ projectId: shell.projectId, threadId }, [
-          "runs",
-          "runtimeRequests",
-          "contextTransfers",
-        ])
+        .getProjectThreadRecords(
+          { projectId: shell.projectId, threadId },
+          ["runs", "runtimeRequests", "contextTransfers", "turnItems"],
+          // Only the waiting person cards studio_thread_read counts as pending.
+          { turnItemTypes: ["secret_request", "access_request"], turnItemStatuses: ["waiting"] },
+        )
         .pipe(Effect.mapError(threadManagementFailure));
       return { parent, target } as const;
     });
@@ -2276,24 +2213,14 @@ const make = Effect.gen(function* () {
           ? undefined
           : speedOptions?.filter((item) => item.id !== "ultracode")
         : speedOptions;
-      const unsupportedSpeed =
-        provider.driver === "codex"
-          ? requestedCodexSpeedUnavailable(requestedOptions, descriptors)
-          : undefined;
-      if (unsupportedSpeed !== undefined)
-        return yield* failure(
-          "invalid_request",
-          `Codex speed "${unsupportedSpeed}" is unavailable for ${model} on ${instanceId}.`,
-        );
-      if (requestedOptions !== undefined) {
-        const invalid = invalidOptionSelections(requestedOptions, descriptors);
-        if (invalid.length > 0) {
-          return yield* failure(
-            "invalid_request",
-            `Model ${model} on provider ${instanceId} rejected options: ${invalid.join(" ")}`,
-          );
-        }
-      }
+      const refusal = requestedOptionsRefusal({
+        driver: provider.driver,
+        instanceId,
+        model,
+        options: requestedOptions,
+        descriptors,
+      });
+      if (refusal !== undefined) return yield* failure("invalid_request", refusal);
       const sameModelAsParent =
         instanceId === inheritedSelection.instanceId && model === inheritedSelection.model;
       let options = requestedOptions;
@@ -3055,7 +2982,11 @@ const make = Effect.gen(function* () {
       Effect.gen(function* () {
         const { scope, parent, project, providers } = input.context;
         const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
-        const { heldSelections, limitedInstanceIds: limited } = yield* advisorHolds(nowMs);
+        const {
+          heldSelections,
+          confirmedResets,
+          limitedInstanceIds: limited,
+        } = yield* advisorHolds(nowMs);
         const work = yield* workGrantOf({ scope, caller: parent.thread });
         if (work) {
           yield* refuseRevoked(work);
@@ -3077,6 +3008,9 @@ const make = Effect.gen(function* () {
           const resolution = resolveAdvisor({
             providers: runnable,
             model: effective.advisor.model,
+            origin: parent.thread,
+            longWaitFallback: effective.advisor.longWaitFallback,
+            confirmedResets,
             heldSelections,
             lanes: effective.modelLanes,
             sourceOrder: effective.defaultModelProviders,
@@ -3103,11 +3037,13 @@ const make = Effect.gen(function* () {
             rejected ??= target.message;
             continue;
           }
-          // resolveAdvisor already skips the thread's model; resolving the
-          // target can still land on it (an alias), and a model never advises itself.
+          // Only an explicitly selected working account can take a quota brief.
+          // A different target resolving back to it via an alias still fails closed.
           const providerOf = (instanceId: string) =>
             providers.find((provider) => provider.instanceId === instanceId);
           if (
+            fallbackSelectionKey(found.value) !==
+              fallbackSelectionKey(parent.thread.modelSelection) &&
             isSameModel(
               describeModel(
                 providerOf(parent.thread.modelSelection.instanceId),
@@ -3439,12 +3375,13 @@ const make = Effect.gen(function* () {
           schedule: input.schedule,
           projectId,
           threadId: bindToCurrentThread && parent !== undefined ? parent.thread.id : null,
-          workspaceStrategy: yield* routineWorkspaceStrategy(bindToCurrentThread, project),
+          workspaceStrategy: yield* routineWorkspaceStrategy(),
           modelSelection,
           runtimeMode: limits.runtimeMode,
           interactionMode: limits.interactionMode,
           createdBy: "agent",
           creationSource: "mcp",
+          ...(input.modelTrack === undefined ? {} : { modelTrack: input.modelTrack }),
           modelPinned: input.modelSelection !== undefined,
           ...(input.check === undefined ? {} : { check: input.check }),
           ...(input.brief === undefined ? {} : { brief: input.brief }),
@@ -3463,7 +3400,7 @@ const make = Effect.gen(function* () {
         };
         const { task } = yield* scheduledTasks
           .upsert(upsertInput, {
-            ...(yield* routineGrantOf(work, limits, modelSelection)),
+            ...(yield* routineGrantOf(work, limits, upsertInput)),
             // An agent's or outside client's save is code (1550 AC-10).
             savedBy: mcpCallerProvenance(parent?.thread.id, scope.client),
           })
@@ -3573,14 +3510,11 @@ const make = Effect.gen(function* () {
           }
         }
         // Rebinding changes where runs execute, so the workspace strategy must
-        // follow: an unbound routine takes the project's "Use worktrees" choice.
+        // follow: a rebound routine starts in the project folder.
         const workspaceStrategy =
           bindToCurrentThread === undefined
             ? existing.workspaceStrategy
-            : yield* routineWorkspaceStrategy(
-                bindToCurrentThread,
-                yield* requireProject(existing.projectId),
-              );
+            : yield* routineWorkspaceStrategy();
         const upsertInput: ScheduledTaskUpsertInput = {
           id: existing.id,
           title: input.title ?? existing.title,
@@ -3595,6 +3529,7 @@ const make = Effect.gen(function* () {
           interactionMode: existing.interactionMode,
           createdBy: existing.createdBy,
           creationSource: existing.creationSource,
+          ...(input.modelTrack === undefined ? {} : { modelTrack: input.modelTrack }),
           ...(input.modelSelection === undefined
             ? {}
             : { modelPinned: input.modelSelection !== null }),
@@ -3613,7 +3548,7 @@ const make = Effect.gen(function* () {
             ? {}
             : { expectedDefinition: input.definitionHash }),
         };
-        const grant = yield* routineGrantOf(work, limits, upsertInput.modelSelection);
+        const grant = yield* routineGrantOf(work, limits, { ...existing, ...upsertInput });
         // Own-machine work edits the owner's routine as the owner: it keeps whose it is.
         const { task } = yield* scheduledTasks
           .upsert(upsertInput, {

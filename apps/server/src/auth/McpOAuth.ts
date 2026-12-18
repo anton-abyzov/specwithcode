@@ -743,16 +743,23 @@ export const layerMcpClientAuthenticator = Layer.effect(
               | McpHttpServer.McpDeviceReapprovalRequired
               | McpHttpServer.McpCredentialStale
               | McpHttpServer.McpTeamRulesRefused
+              | McpHttpServer.McpDpopProofFailed
+              | McpHttpServer.McpAuthUnavailable
             > => {
               if (error._tag === "McpTeamRulesRefused") return Effect.fail(error);
               if (!EnvironmentAuth.isServerAuthCredentialError(error))
                 return Effect.logWarning("MCP client authentication failed.", {
                   cause: error,
-                }).pipe(Effect.as(undefined));
+                }).pipe(Effect.andThen(Effect.fail(new McpHttpServer.McpAuthUnavailable({}))));
               if (
                 EnvironmentAuth.serverAuthCredentialReason(error) === "device_reapproval_required"
               )
                 return Effect.fail(new McpHttpServer.McpDeviceReapprovalRequired({}));
+              const dpopFailureReason = EnvironmentAuth.serverAuthDpopFailureReason(error);
+              if (dpopFailureReason !== undefined)
+                return Effect.fail(
+                  new McpHttpServer.McpDpopProofFailed({ reason: dpopFailureReason }),
+                );
               // Expired or revoked, but genuine: not a guess at a credential.
               if (!countsAsCredentialGuess(error))
                 return Effect.fail(new McpHttpServer.McpCredentialStale({}));

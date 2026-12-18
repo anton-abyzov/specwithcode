@@ -427,7 +427,15 @@ it.effect("service reads scoped persisted rows and cached rates without native h
   }).pipe(
     Effect.provide(
       Layer.mergeAll(
-        Sqlite.layerMemory,
+        // A file database, so the read snapshot runs on a query_only WAL reader.
+        Layer.unwrap(
+          Effect.gen(function* () {
+            const fs = yield* FileSystem.FileSystem;
+            const path = yield* Path.Path;
+            const directory = yield* fs.makeTempDirectoryScoped({ prefix: "project-usage-db-" });
+            return Sqlite.layerFromPath(path.join(directory, "state.sqlite"));
+          }),
+        ),
         ServerConfig.layerTest(process.cwd(), { prefix: "project-usage-" }),
         ServerSettings.layerTest(),
       ).pipe(Layer.provideMerge(NodeServices.layer)),

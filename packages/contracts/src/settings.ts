@@ -68,6 +68,7 @@ import {
   ProviderModelTiers,
 } from "./adversarialReview.ts";
 import { AdvisorSettings, AdvisorSettingsPatch } from "./advisor.ts";
+import { WritingStyleSettings, WritingStyleSettingsPatch } from "./writingStyle.ts";
 import {
   DEFAULT_SHARED_MODEL_SETUP,
   MachineSetupSnapshot,
@@ -1915,6 +1916,8 @@ export const ProjectSettingsOverrides = Schema.Struct({
   providerLimitTargetOrder: Schema.optionalKey(ProviderLimitTargetOrder),
   providerLimitUnknownUsageEligible: Schema.optionalKey(Schema.Boolean),
   taskRouting: Schema.optionalKey(TaskRoutingSettings),
+  // Field by field: `complexEmpty` goes with the project's own `complex`;
+  // `complexFallsBackToDaily` overrides the machine's switch when set.
   modelLanes: Schema.optionalKey(ModelLanesOverride),
   modelTiers: Schema.optionalKey(ProviderModelTiers),
   // Only the fields the project changed: the rest follow the machine. An
@@ -2063,6 +2066,15 @@ export const ServerSettings = Schema.Struct({
    * Update now is never gated. Per machine, never copied to another.
    */
   pauseWorkForUpdates: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  /**
+   * "Include pre-releases": this machine's app and service also take a build
+   * that is published but not promoted to Latest yet, once the files for this
+   * machine are attached (docs/studio/release-train.md). Off by default, so a
+   * machine stays on promoted releases. Turning it off never installs an older
+   * build. Per machine, never copied to another. The desktop app and the
+   * service agent read this key from the settings file themselves.
+   */
+  includePrereleases: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   /**
    * "Use these commands in Terminal": keep claude, codex, specweave and the tools the app
    * installs on a new Terminal's PATH through one marked block in the login shell's startup
@@ -2317,7 +2329,10 @@ export const ServerSettings = Schema.Struct({
   /**
    * Ordered models for complex/creative work and for routine work. A worker
    * whose model nobody named starts on the first entry of its lane that can
-   * run now (see `@specweave-studio/shared/modelLanes`). Empty lists change nothing.
+   * run now (see `@specweave-studio/shared/modelLanes`). An empty list is the
+   * built-in order, unless `complexEmpty` marks Complex as empty by choice.
+   * `complexFallsBackToDaily: false` keeps complex work off Daily models. Only
+   * those two non-default flags are stored.
    */
   modelLanes: ModelLanes.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
   /**
@@ -2403,6 +2418,8 @@ export const ServerSettings = Schema.Struct({
   quotaAlertDismissals: QuotaAlertDismissals.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
   /** Read the public feed of reset announcements; off stops every request to it. */
   resetAnnouncementsEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  /** Whole-machine CPU and memory by owner (top-bar meter and Overview leaderboard); off stops the machine sampling. */
+  machineResourcesEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   /** Running "use it until it resets" overrides; see `QuotaBoost`. */
   quotaBoosts: QuotaBoosts.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
   /**
@@ -2516,6 +2533,8 @@ export const ServerSettings = Schema.Struct({
   observability: ObservabilitySettings.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
   bitbucket: BitbucketSettings.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
   voice: VoiceSettings.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
+  /** Reference my writing style (1903): per machine, never shared or project-scoped. */
+  writingStyle: WritingStyleSettings.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
   decisionModel: DecisionModelSettings.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
   github: GitHubSettings.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
   // Keyed by a user-chosen id so a source keeps its rows across edits. Entries
@@ -2741,6 +2760,7 @@ export const ServerSettingsPatch = Schema.Struct({
   enableProviderUpdateChecks: Schema.optionalKey(Schema.Boolean),
   continueThreadsAfterServerUpdate: Schema.optionalKey(Schema.Boolean),
   pauseWorkForUpdates: Schema.optionalKey(Schema.Boolean),
+  includePrereleases: Schema.optionalKey(Schema.Boolean),
   terminalCommands: Schema.optionalKey(Schema.Boolean),
   enableAgentBrowserAccess: Schema.optionalKey(Schema.Boolean),
   agentBrowserProfileId: Schema.optionalKey(Schema.NullOr(BrowserProfileId)),
@@ -2810,7 +2830,11 @@ export const ServerSettingsPatch = Schema.Struct({
   providerLimitUnknownUsageEligible: Schema.optionalKey(Schema.Boolean),
   /** Replaces the whole policy; the panel always sends every field. */
   taskRouting: Schema.optionalKey(TaskRoutingSettings),
-  /** Replaces both lists. */
+  /**
+   * Replaces both lists. A flag the patch leaves out (`complexEmpty`,
+   * `complexFallsBackToDaily`) keeps its saved value, so an older client's
+   * write does not clear it; adding a Complex model clears `complexEmpty`.
+   */
   modelLanes: Schema.optionalKey(ModelLanes),
   /** Replaces every provider's tier models. */
   modelTiers: Schema.optionalKey(ProviderModelTiers),
@@ -2845,6 +2869,7 @@ export const ServerSettingsPatch = Schema.Struct({
   /** Merged by alert key. */
   quotaAlertDismissals: Schema.optionalKey(QuotaAlertDismissals),
   resetAnnouncementsEnabled: Schema.optionalKey(Schema.Boolean),
+  machineResourcesEnabled: Schema.optionalKey(Schema.Boolean),
   /** Merged by account key; null ends one. */
   quotaBoosts: Schema.optionalKey(QuotaBoosts),
   defaultThreadEnvMode: Schema.optionalKey(Schema.NullOr(ThreadEnvMode)),
@@ -2876,6 +2901,7 @@ export const ServerSettingsPatch = Schema.Struct({
       otlpLogsUrl: Schema.optionalKey(TrimmedString),
     }),
   ),
+  writingStyle: Schema.optionalKey(WritingStyleSettingsPatch),
   /** An empty key clears it; an omitted one or the redaction marker keeps what the server has. */
   voice: Schema.optionalKey(
     Schema.Struct({

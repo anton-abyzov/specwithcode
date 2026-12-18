@@ -8,11 +8,17 @@ import {
   ProjectId,
   ProviderInstanceId,
   ThreadId,
+  type OrchestrationV2ThreadShell,
   type OrchestrationV2ShellSnapshot,
   type OrchestrationV2ThreadDetailSnapshot,
   type ServerConfig,
 } from "@specweave-studio/contracts";
-import { ConnectionCatalogDocument, Persistence } from "@specweave-studio/client-runtime/platform";
+import {
+  ConnectionCatalogDocument,
+  Persistence,
+  ORCHESTRATION_CACHE_SCHEMA_VERSION,
+  StoredOrchestrationShellSnapshot,
+} from "@specweave-studio/client-runtime/platform";
 import { describe, expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -23,6 +29,47 @@ import * as Stream from "effect/Stream";
 import { afterEach, vi } from "vite-plus/test";
 
 import * as ConnectionStorage from "./storage";
+
+const now = DateTime.makeUnsafe("2026-06-20T00:00:00.000Z");
+const providerInstanceId = ProviderInstanceId.make("codex");
+const plainEncode = Schema.encodeSync(Schema.fromJsonString(StoredOrchestrationShellSnapshot));
+
+function shell(id: string, title = `Thread ${id}`): OrchestrationV2ThreadShell {
+  const threadId = ThreadId.make(id);
+  return {
+    id: threadId,
+    projectId: ProjectId.make("project-1"),
+    title,
+    providerInstanceId,
+    modelSelection: { instanceId: providerInstanceId, model: "gpt-5.4" },
+    runtimeMode: "full-access",
+    interactionMode: "default",
+    branch: null,
+    worktreePath: null,
+    activeProviderThreadId: null,
+    lineage: { rootThreadId: threadId, parentThreadId: null, relationshipToParent: null },
+    forkedFrom: null,
+    createdBy: "user",
+    creationSource: "web",
+    latestRunId: null,
+    latestRunStartedAt: now,
+    activeRunId: null,
+    status: "idle",
+    pendingRuntimeRequest: null,
+    latestVisibleMessage: null,
+    latestUserMessageAt: null,
+    hasActionableProposedPlan: false,
+    itemCount: 0,
+    visibleItemCount: 0,
+    createdAt: now,
+    updatedAt: now,
+    archivedAt: null,
+    settledOverride: null,
+    settledAt: null,
+    lastVisitedAt: null,
+    deletedAt: null,
+  };
+}
 
 const emptyCatalog = {
   schemaVersion: 1,
@@ -790,6 +837,40 @@ describe("ConnectionStorage environment cache optimizations", () => {
     });
     return { stores, putCounts, getCounts, getStoreMap };
   }
+
+  it.effect(
+    "saves large mixed shells byte for byte and orders a concurrent clear after the save",
+    () =>
+      Effect.gen(function* () {
+        const { getStoreMap, putCounts } = installInMemoryIndexedDb();
+        const snapshot = {
+          ...makeShellSnapshot(11),
+          threads: Array.from({ length: 257 }, (_, i) => shell(String(i), "世界 " + i)),
+          archivedThreads: Array.from({ length: 129 }, (_, i) => ({
+            ...shell("archive-" + i),
+            archivedAt: now,
+          })),
+        };
+        const expected = plainEncode({
+          schemaVersion: ORCHESTRATION_CACHE_SCHEMA_VERSION,
+          environmentId: envId,
+          snapshot,
+        });
+        yield* Effect.gen(function* () {
+          const cache = yield* Persistence.EnvironmentCacheStore;
+          yield* cache.saveShell(envId, snapshot);
+          expect(getStoreMap("shell").get(envId)).toBe(expected);
+          yield* cache.saveShell(envId, snapshot);
+          expect(putCounts.get("shell")).toBe(1);
+          yield* Effect.all(
+            [cache.saveShell(envId, { ...snapshot, snapshotSequence: 12 }), cache.clear(envId)],
+            { concurrency: "unbounded" },
+          );
+          expect(getStoreMap("shell").has(envId)).toBe(false);
+          expect(getStoreMap("catalog").has(`cache-fingerprint:shell:${envId}`)).toBe(false);
+        }).pipe(Effect.provide(ConnectionStorage.layer));
+      }),
+  );
 
   it.effect("skips redundant IndexedDB writes when saveShell receives an unchanged snapshot", () =>
     Effect.gen(function* () {

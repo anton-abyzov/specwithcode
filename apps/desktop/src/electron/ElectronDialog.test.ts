@@ -1,3 +1,4 @@
+import * as FileSystem from "effect/FileSystem";
 import { assert, describe, it } from "@effect/vitest";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
@@ -15,12 +16,82 @@ const { showMessageBoxMock, showOpenDialogMock, showErrorBoxMock } = vi.hoisted(
 vi.mock("electron", () => ({
   dialog: {
     showMessageBox: showMessageBoxMock,
+    showSaveDialog: showOpenDialogMock,
     showOpenDialog: showOpenDialogMock,
     showErrorBox: showErrorBoxMock,
   },
 }));
 
+const pickZip = (
+  input: Parameters<typeof ElectronDialog.make.pickSaveFile>[0],
+  existing?: string,
+) =>
+  ElectronDialog.make
+    .pickSaveFile(input)
+    .pipe(
+      Effect.provideService(
+        FileSystem.FileSystem,
+        FileSystem.makeNoop({ exists: (path) => Effect.succeed(path === existing) }),
+      ),
+    );
 describe("ElectronDialog", () => {
+  it.effect.each(["notes", "notes.ZIP"])(
+    "asks again before replacing the normalized path for %s",
+    (filePath) =>
+      Effect.gen(function* () {
+        showOpenDialogMock
+          .mockResolvedValueOnce({ canceled: false, filePath })
+          .mockResolvedValueOnce({ canceled: true, filePath: "" });
+        assert.deepStrictEqual(
+          yield* pickZip({ owner: Option.none(), defaultPath: "example.zip" }, "notes.zip"),
+          Option.none(),
+        );
+        assert.strictEqual(showOpenDialogMock.mock.calls[1]![0].defaultPath, "notes.zip");
+      }),
+  );
+
+  it.effect("treats an empty path as cancellation", () =>
+    Effect.gen(function* () {
+      showOpenDialogMock.mockResolvedValueOnce({ canceled: false, filePath: "" });
+      assert.deepStrictEqual(
+        yield* pickZip({ owner: Option.none(), defaultPath: "notes.zip" }),
+        Option.none(),
+      );
+    }),
+  );
+  it.effect("offers a zip destination and respects cancellation", () =>
+    Effect.gen(function* () {
+      const input = { owner: Option.none(), defaultPath: "notes.zip" };
+      showOpenDialogMock
+        .mockResolvedValueOnce({ canceled: true, filePath: "ignored.zip" })
+        .mockResolvedValueOnce({ canceled: false, filePath: "/tmp/notes.zip" });
+      assert.deepStrictEqual(yield* pickZip(input), Option.none());
+      assert.deepStrictEqual(yield* pickZip(input), Option.some("/tmp/notes.zip"));
+      assert.deepStrictEqual(showOpenDialogMock.mock.calls[0], [
+        {
+          defaultPath: "notes.zip",
+          properties: ["showOverwriteConfirmation", "createDirectory"],
+          filters: [{ name: "ZIP", extensions: ["zip"] }],
+        },
+      ]);
+    }),
+  );
+  it.effect.each([
+    ["notes", "notes.zip"],
+    ["notes.ZIP", "notes.zip"],
+    ["notes.zip", "notes.zip"],
+  ])("handles the suffix on %s", ([filePath, expected]) =>
+    Effect.gen(function* () {
+      showOpenDialogMock.mockResolvedValueOnce({ canceled: false, filePath });
+      assert.deepStrictEqual(
+        yield* pickZip({
+          owner: Option.none(),
+          defaultPath: "example.zip",
+        }),
+        Option.some(expected),
+      );
+    }),
+  );
   beforeEach(() => {
     showMessageBoxMock.mockReset();
     showOpenDialogMock.mockReset();

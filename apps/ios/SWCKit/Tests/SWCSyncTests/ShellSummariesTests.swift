@@ -86,6 +86,57 @@ import SWCWire
     #expect(!row("here").waitsOnUser)
   }
 
+  @Test func soleNoBlockerStatementNeverTriggersNeedsYouOrHidesBackgroundWait() throws {
+    var thread = try TestData.thread()
+    thread.status = .completed
+    thread.reportedBlocker = "none requiring Anton’s action."
+    thread.pendingBackgroundTasks = [
+      PendingBackgroundTask(taskId: "bg:review", kind: .subagent)
+    ]
+    let row = ShellSummaries.threadSummary(
+      thread, environmentId: "env", projectTitle: nil, machineLabel: "M5", machineOnline: true
+    )
+    #expect(!row.needsAttention)
+    #expect(!row.waitsOnUser)
+    #expect(row.activity == .idle)
+    #expect(row.waitReason == "Waiting for subagents")
+    #expect(row.preview == "Waiting for subagents")
+
+    // Increment 1925 PR #1782 multi-sentence no-user-action report keeps background CI wait.
+    thread.reportedBlocker = "No user action needed. Merge and live verification remain pending. Continuous camera streaming and independent foreground control remain unsupported."
+    thread.pendingBackgroundTasks = [
+      PendingBackgroundTask(taskId: "pull-request-watch:github.com/anton-abyzov/persi#1782", kind: .monitor)
+    ]
+    let prRow = ShellSummaries.threadSummary(
+      thread, environmentId: "env", projectTitle: nil, machineLabel: "M5", machineOnline: true
+    )
+    #expect(!prRow.needsAttention)
+    #expect(!prRow.waitsOnUser)
+    #expect(prRow.activity == .idle)
+    #expect(prRow.waitReason == "Waiting for background work")
+    #expect(prRow.preview == "Waiting for background work")
+
+    // Genuine blockers (including take-backs and flattened multi-item asks) still require attention.
+    for blocker in [
+      "none requiring Anton’s action, except the signing key.",
+      "None for now. On M5: approve the redirect URI.",
+      "None for now. On M5, reconnect the Work drive for Unreal Engine testing.",
+      "None for now. Apple notarization key expired.",
+      "none for now; Apple notarization key expired",
+      "No user action needed; Apple notarization key expired",
+      "No user action needed. On M5, reconnect the Work drive.",
+      "No user action needed, except approving the Stripe live key.",
+      "no action needed from CI. Anton needs to sign in on M5.",
+    ] {
+      thread.reportedBlocker = blocker
+      let realRow = ShellSummaries.threadSummary(
+        thread, environmentId: "env", projectTitle: nil, machineLabel: "M5", machineOnline: true
+      )
+      #expect(realRow.needsAttention)
+      #expect(realRow.preview == "Reply needed")
+    }
+  }
+
   @Test func failedStatus() throws {
     var thread = try TestData.thread()
     thread.status = .failed

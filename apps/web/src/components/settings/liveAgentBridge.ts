@@ -18,6 +18,7 @@ import { randomUUID } from "../../lib/utils";
  * desktop preload also offers this, each row gets Allow, Open System Settings and Show in Finder.
  */
 type PermissionActions = {
+  readonly testShortcut?: (listener: (shortcut: string, taken: boolean) => void) => () => void;
   readonly permissionAction?: (
     name: LiveAgentPermissionName,
     action: Exclude<LiveAgentPermissionAction, "check"> | "elevenLabsCheck" | "rehearsalCheck",
@@ -36,6 +37,11 @@ type PermissionActions = {
   readonly planStatus?: (recheck: boolean) => Promise<LiveAgentBridgeResult<unknown>>;
   /** Saves the plan's speed tier or model; answers the plan status, read with `parsePlanStatus`. */
   readonly planChoose?: (choice: LiveAgentPlanChoice) => Promise<LiveAgentBridgeResult<unknown>>;
+  /**
+   * The sidebar button's start: the same activation as the File menu and the talk shortcut, in
+   * the desktop's main process. Absent on desktop builds before it, which use `start`.
+   */
+  readonly activate?: () => Promise<LiveAgentBridgeResult<unknown>>;
 };
 
 export type HandsBridge = LiveAgentBridge & PermissionActions;
@@ -91,16 +97,28 @@ export const HANDS_WELCOME = "persi-hands-welcome";
 export const HANDS_WELCOME_CLOSED = "persi-hands-welcome-closed";
 type Origin = { x: number; y: number; width: number; height: number };
 let flight: { origin: Origin; at: number } | null = null;
+let resume = false;
 const clock = () => (typeof performance === "undefined" ? Date.now() : performance.now());
-/** Opens the first-run window. `origin` is where the chevron leaves from, on screen. */
-export function showHandsWelcome(origin?: Origin) {
+/**
+ * Opens the first-run window. `origin` is where the chevron leaves from, on screen. `resume`:
+ * the sidebar button, the talk shortcut or the File menu was refused for something setup fixes,
+ * so the window opens on the step still needed, not on Welcome. Settings opens it from the start.
+ */
+export function showHandsWelcome(origin?: Origin, options?: { readonly resume?: boolean }) {
   flight = origin
     ? {
         origin: { x: origin.x, y: origin.y, width: origin.width, height: origin.height },
         at: clock(),
       }
     : null;
+  resume = options?.resume === true;
   window.dispatchEvent(new Event(HANDS_WELCOME));
+}
+/** Whether the window that opens now resumes an activation, once. */
+export function takeHandsResume(): boolean {
+  const taken = resume;
+  resume = false;
+  return taken;
 }
 /** The chevron's starting point, once, if the window opened from it in the last few seconds. */
 export function takeHandsFlight(): Origin | null {
@@ -119,8 +137,12 @@ export function handsFlightPending(): boolean {
  * while the feature is off, when the shortcut does nothing.
  */
 let knownShortcut: string | null | undefined;
-export function rememberLiveAgentShortcut(config: { enabled: boolean; shortcut: string }) {
-  knownShortcut = config.enabled ? config.shortcut : null;
+export function rememberLiveAgentShortcut(config: {
+  enabled: boolean;
+  shortcut: string;
+  shortcutTaken?: true;
+}) {
+  knownShortcut = config.enabled && !config.shortcutTaken ? config.shortcut : null;
 }
 export function knownLiveAgentShortcut(): string | null | undefined {
   return knownShortcut;
@@ -178,7 +200,7 @@ export function liveAgentErrorText(error: string, tx: ReturnType<typeof useTx>):
     case "budget":
       return tx("The spend cap is used up.");
     case "busy":
-      return tx("{name} is busy. Try again in a moment.", { name });
+      return tx("Wait for the current {name} check or request to finish.", { name });
     case "permissions":
       return tx("Allow the permissions listed here, then start again.");
     case "locked":
@@ -191,10 +213,14 @@ export function liveAgentErrorText(error: string, tx: ReturnType<typeof useTx>):
       return tx("Close the window that shows another machine's screen first.");
     case "voice_check_open":
       return tx("Click the square to finish the voice check, then start {name}.", { name });
+    case "live_control_on":
+      return tx("Live Control is open. Wait for it to close, then try again.");
+    case "project_call_on":
+      return tx("A project call is in progress. Wait for the call to end, then try again.");
+    case "computer_action_on":
+      return tx("A computer action is running. Wait for it to finish, then try again.");
     case "gate_busy":
-      return tx(
-        "Live Control, a project call or an agent's computer action is running. Wait for it to end.",
-      );
+      return tx("Wait for the current {name} check or session to finish.", { name });
     case "codex_unavailable":
       return tx(
         "Your ChatGPT plan needs the Codex app on this Mac. Install it in Settings > Providers > Codex, or choose an OpenAI key or a compatible server.",
@@ -203,7 +229,7 @@ export function liveAgentErrorText(error: string, tx: ReturnType<typeof useTx>):
       return tx("OpenAI did not accept this API key. Paste another key to continue.");
     case "shortcut_taken":
       return tx(
-        "That shortcut is already used by another feature or app. Choose another; the old one still works.",
+        "That shortcut is already used by another feature or app. Choose Change to pick another.",
       );
     default:
       return tx("Something went wrong in {name}. Try again.", { name });

@@ -670,8 +670,9 @@ export function ProjectArtifactShelf(props: {
   // Only logs or data: the shelf stays, with View all, so they are one click away.
   const scroll = (direction: 1 | -1) =>
     rowRef.current?.scrollBy({ left: direction * 360, behavior: "smooth" });
+  // A preview of the Artifacts tab, so no count of its own: View all and the tab carry it.
   return (
-    <section className="sws-artifact-shelf" aria-label="Artifacts">
+    <section className="sws-artifact-shelf" aria-label="Latest artifacts">
       <header className="sws-artifact-shelf-head">
         <h3>
           <button
@@ -681,8 +682,7 @@ export function ProjectArtifactShelf(props: {
             aria-controls="sws-artifact-row"
             onClick={() => setOpen(!open)}
           >
-            Artifacts
-            <span className="sws-artifact-shelf-count">{artifacts.length}</span>
+            Latest
             <ChevronDownIcon aria-hidden className="sws-artifact-shelf-chevron" />
           </button>
         </h3>
@@ -768,13 +768,17 @@ export function ArtifactCard(props: {
   readonly onShowInLibrary?: (() => void) | undefined;
   /** Menu items only some artifacts have, such as a design's Copy to Playground. */
   readonly extraItems?: ReactNode;
+  readonly selection?: ReactNode;
   /** Hundreds of cards: one far from the view keeps its size and name, and nothing else. */
   readonly windowed?: boolean | undefined;
 }) {
   const { artifact, windowed = false } = props;
   const openable = canOpenArtifact(artifact);
   const title = useArtifactCardTitle(artifact, props.environmentId, props.workspaceRoot);
-  const description = [artifact.path ?? artifact.url, artifact.thread?.title]
+  const description = [
+    artifact.path ?? artifact.url,
+    artifact.thread?.title ?? artifact.otherProject?.title,
+  ]
     .filter(Boolean)
     .join(" · ");
   const ref = useRef<HTMLLIElement>(null);
@@ -798,6 +802,7 @@ export function ArtifactCard(props: {
         if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false);
       }}
     >
+      {props.selection}
       <button
         type="button"
         className="sws-artifact-open"
@@ -826,6 +831,16 @@ export function ArtifactCard(props: {
             <span className="sws-artifact-title" title={title}>
               {title}
             </span>
+            {artifact.otherProject ? (
+              // Another project's file, as the List view names it.
+              <span
+                className="sws-artifact-age sws-artifact-project"
+                data-artifact-project
+                title={artifact.otherProject.title}
+              >
+                {artifact.otherProject.title}
+              </span>
+            ) : null}
             <span className="sws-artifact-age">
               {artifact.missing ? "Missing" : artifactAge(artifact.updatedAt, props.now)}
             </span>

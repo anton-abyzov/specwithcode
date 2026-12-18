@@ -22,6 +22,7 @@ import { machineActivity, overviewMachineState } from "../../studio/overviewMach
 import { hostReachOr, useHostDownNotes, useHostReachStates } from "../../studio/unreachableHosts";
 import { machineVersionState } from "../settings/machineNextStep.logic";
 import { newestPlainRelease, resolveServerConfigVersionMismatch } from "../../versionSkew";
+import { useDesktopUpdateState } from "../../state/desktopUpdate";
 import {
   archivedMemberKeys,
   automatedMemberKeys,
@@ -103,6 +104,9 @@ import {
   CopyReviewRow,
 } from "./OverviewRows";
 import { useProviderEntriesByEnvironment } from "./shell/ModelBadge";
+import { MachineResourcePill } from "../machineResources/MachineResourcePill";
+import { prefersReducedMotion, scrollPageTo, undoClippedScroll } from "../../lib/scrollWithinPage";
+import { MachineResourceLeaderboard } from "../machineResources/MachineResourceLeaderboard";
 import "./overview.css";
 import {
   copyActivityText,
@@ -479,6 +483,7 @@ export function StudioOverview() {
       reports.get(environment.environmentId)?.refreshing !== true,
   );
   const registry = useContext(RegistryContext);
+  const desktopUpdate = useDesktopUpdateState();
   const reachStates = useHostReachStates();
   const hostNotes = useHostDownNotes();
   const retryEnvironment = useAtomCommand(environmentCatalog.retryNow, {
@@ -494,13 +499,24 @@ export function StudioOverview() {
     }
   };
   // A machine is behind when another one, or this app, already runs something newer.
-  const newestRelease = newestPlainRelease(
-    environments.map((environment) => environment.serverConfig?.environment.serverVersion),
+  const runningVersions = environments.map(
+    (environment) => environment.serverConfig?.environment.serverVersion,
+  );
+  // A machine that has not opted into pre-releases is not behind one another
+  // machine runs (only those this app's feed lists are known).
+  const prereleaseVersions = desktopUpdate?.prereleaseVersions ?? [];
+  const newestRelease = newestPlainRelease(runningVersions);
+  const newestPromotedRelease = newestPlainRelease(
+    runningVersions.filter((version) => !version || !prereleaseVersions.includes(version)),
   );
   const machines: MachineRowView[] = environments.map((environment) => {
     const environmentId = environment.environmentId;
     const config = environment.serverConfig ?? null;
-    const mismatch = resolveServerConfigVersionMismatch(config, newestRelease);
+    const mismatch = resolveServerConfigVersionMismatch(
+      config,
+      config?.settings?.includePrereleases === true ? newestRelease : newestPromotedRelease,
+      prereleaseVersions,
+    );
     const report = reports.get(environmentId);
     const stale = staleMachines.includes(environment);
     const reach = overviewMachineState({
@@ -572,8 +588,24 @@ export function StudioOverview() {
     // The chip leaves with the filter; focus goes to the list it was narrowing.
     document.getElementById("studio-attention-title")?.focus();
   };
-  const jump = (id: string) =>
-    document.getElementById(id)?.scrollIntoView?.({ block: "start", behavior: "smooth" });
+  const jump = (id: string) => {
+    const target = document.getElementById(id);
+    if (target !== null) scrollPageTo(target, { smooth: !prefersReducedMotion(), margin: 12 });
+  };
+  // Focus and jumps elsewhere can still scroll the clipped shell around this page, which no
+  // wheel can undo. Scroll events do not bubble, so listen while they are captured.
+  useEffect(() => {
+    const page = pageRef.current;
+    if (page === null) return;
+    undoClippedScroll(page);
+    const onScroll = (event: Event) => {
+      if (event.target !== page && event.target instanceof Node && event.target.contains(page)) {
+        undoClippedScroll(page);
+      }
+    };
+    document.addEventListener("scroll", onScroll, true);
+    return () => document.removeEventListener("scroll", onScroll, true);
+  }, []);
   const focusFilter = useCallback(() => {
     filterRef.current?.focus();
     filterRef.current?.scrollIntoView?.({ block: "nearest" });
@@ -717,9 +749,10 @@ export function StudioOverview() {
   };
 
   return (
-    <SidebarInset className="studio-desk h-dvh min-h-0 overflow-hidden overscroll-y-none">
+    <SidebarInset className="studio-desk h-dvh min-h-0 overflow-clip overscroll-y-none">
       <WorkspacePageHeader electron={isElectron} className="studio-topbar">
         <span className="studio-topbar-title">{tx("Overview")}</span>
+        <MachineResourcePill placement="overview" />
         <Link to="/settings/connections" className="studio-text-link studio-topbar-link no-drag">
           {tx("Connections")} <ArrowRightIcon aria-hidden="true" />
         </Link>
@@ -1301,6 +1334,7 @@ export function StudioOverview() {
             </aside>
           </div>
 
+          <MachineResourceLeaderboard />
           <CapacityFleet
             environments={namedEnvironments}
             fullNames={new Map(environments.map((e) => [e.environmentId, e.label]))}

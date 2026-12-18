@@ -46,6 +46,7 @@ import * as Cause from "effect/Cause";
 import * as Deferred from "effect/Deferred";
 import * as Exit from "effect/Exit";
 import * as DateTime from "effect/DateTime";
+import * as Clock from "effect/Clock";
 import * as Duration from "effect/Duration";
 import * as Base64 from "effect/encoding/Base64";
 import * as Effect from "effect/Effect";
@@ -167,6 +168,7 @@ import * as ModGitSummary from "./mods/ModGitSummary.ts";
 import { readSharedSpecweaveProgress } from "./mods/SpecweaveProgress.ts";
 import * as TelegramChannel from "./channels/TelegramChannel.ts";
 import * as GoogleAccountService from "./integrations/google/GoogleAccountService.ts";
+import * as WritingStyleService from "./writingStyle/WritingStyleService.ts";
 import * as Keybindings from "./keybindings.ts";
 import * as ExternalLauncher from "./process/externalLauncher.ts";
 import * as ThreadManagementService from "./orchestration-v2/ThreadManagementService.ts";
@@ -183,6 +185,11 @@ import * as IdAllocator from "./orchestration-v2/IdAllocator.ts";
 import * as ScheduledTaskRpc from "./scheduledTasks/ScheduledTaskRpc.ts";
 import * as SnapshotService from "./artifactSnapshots/SnapshotService.ts";
 import * as SnapshotRpc from "./artifactSnapshots/SnapshotRpc.ts";
+import * as BundleService from "./shareBundles/BundleService.ts";
+import * as BundleRpc from "./shareBundles/BundleRpc.ts";
+import * as MachineResourceActions from "./resourceTelemetry/MachineResourceActions.ts";
+import * as MachineResources from "./resourceTelemetry/MachineResources.ts";
+import * as MachineResourcesRpc from "./resourceTelemetry/MachineResourcesRpc.ts";
 import * as SecretRequests from "./secrets/SecretRequests.ts";
 import * as AccessRequests from "./access/AccessRequests.ts";
 import {
@@ -197,9 +204,13 @@ import {
   shellStreamItemsFromInitialSnapshot,
   shellStreamItemsFromResumeSnapshot,
   skipUnchangedThreadShells,
-  toShellApplicationEvent,
   type ShellApplicationEvent,
 } from "./orchestration-v2/ShellStream.ts";
+import {
+  makeShellProjectionGate,
+  toGatedShellApplicationEvent,
+  type GatedShellApplicationEvent,
+} from "./ws.shellProjectionGate.ts";
 import {
   compactActiveThreadShellsWithAncestors,
   compactArchivedThreadShellsWithAncestors,
@@ -780,6 +791,8 @@ const ServerWsCoreRpcGroup = WsCoreRpcGroup.middleware(RpcInstrumentation).omit(
   WS_METHODS.scheduledTasksRotateWebhookToken,
   WS_METHODS.scheduledTasksListWebhookDeliveries,
   WS_METHODS.scheduledTasksGetWebhookDelivery,
+  WS_METHODS.serverSubscribeMachineResources,
+  WS_METHODS.serverRunMachineResourceAction,
 );
 // When a resuming client's cursor is more than this many events behind the
 // current head, skip the per-event catch-up replay and send a fresh shell
@@ -1390,10 +1403,31 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
     // for that thread in the current window; reading only the affected
     // threads keeps the cost of a busy stream independent of how many
     // threads exist overall.
+    // Skips the shell read of a thread whose events in this window change
+    // nothing the shell shows but its activity times (ws.shellProjectionGate.ts).
+    const shellGate = makeShellProjectionGate();
     const projectShellItems = Effect.fn("ws.orchestrationV2.projectShellItems")(function* (
-      events: ReadonlyArray<ShellApplicationEvent>,
+      events: ReadonlyArray<GatedShellApplicationEvent>,
     ) {
-      const coalesced = coalesceShellApplicationEvents(events);
+      const nowMs = yield* Clock.currentTimeMillis;
+      const eventsByThread = new Map<ThreadId, Array<GatedShellApplicationEvent>>();
+      for (const stored of events) {
+        if ("aggregateKind" in stored) continue;
+        const threadEvents = eventsByThread.get(stored.event.threadId);
+        if (threadEvents === undefined) eventsByThread.set(stored.event.threadId, [stored]);
+        else threadEvents.push(stored);
+      }
+      const unreadThreadIds = new Set<ThreadId>();
+      for (const [threadId, threadEvents] of eventsByThread) {
+        if (shellGate.shouldProject(threadId, threadEvents, nowMs)) {
+          shellGate.recordProjected(threadId, nowMs);
+        } else {
+          unreadThreadIds.add(threadId);
+        }
+      }
+      const coalesced = coalesceShellApplicationEvents(events).filter(
+        (stored) => "aggregateKind" in stored || !unreadThreadIds.has(stored.event.threadId),
+      );
       // Read affected shells/projects concurrently without mutating stream state.
       const loaded = yield* Effect.forEach(
         coalesced,
@@ -1473,7 +1507,7 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
       });
     });
 
-    const toShellStream = <E, R>(stream: Stream.Stream<ShellApplicationEvent, E, R>) =>
+    const toShellStream = <E, R>(stream: Stream.Stream<GatedShellApplicationEvent, E, R>) =>
       stream.pipe(
         Stream.groupedWithin(512, Duration.millis(50)),
         Stream.mapEffect((events) => projectShellItems(Array.from(events))),
@@ -1486,7 +1520,7 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
         toShellStream(
           applicationEvents.streamProjectedApplicationEvents({
             afterSequence,
-            project: toShellApplicationEvent,
+            project: toGatedShellApplicationEvent,
           }),
         ),
       );
@@ -1601,10 +1635,12 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
 
       const loaded = yield* loadProjectMetadataSnapshot(highWater);
       const replay = toShellStream(
-        applicationEvents.readApplicationEvents({
-          afterSequence: resumeAfter,
-          throughSequence: highWater,
-        }),
+        applicationEvents
+          .readApplicationEvents({
+            afterSequence: resumeAfter,
+            throughSequence: highWater,
+          })
+          .pipe(Stream.map(toGatedShellApplicationEvent)),
       );
       return composeShellStreamWithEnrichment({
         initial: initialEnrichmentItems(loaded),
@@ -1723,6 +1759,7 @@ const layerWsRpc = (
       const studioMods = yield* StudioMods.StudioMods;
       const telegramChannel = yield* TelegramChannel.TelegramChannel;
       const googleAccount = yield* GoogleAccountService.GoogleAccountService;
+      const writingStyle = yield* WritingStyleService.WritingStyleService;
       const externalLauncher = yield* ExternalLauncher.ExternalLauncher;
       const remoteOpenTargets = yield* RemoteOpenTargets.RemoteOpenTargets;
       const directEndpoints = yield* DirectEndpoints.DirectEndpoints;
@@ -3155,8 +3192,15 @@ const layerWsRpc = (
         [WS_METHODS.googleAccountCompleteSignIn]: (input) => googleAccount.completeSignIn(input),
         [WS_METHODS.googleAccountSetProjectAccess]: (input) =>
           googleAccount.setProjectAccess(input),
-        [WS_METHODS.googleAccountDisconnect]: (input) => googleAccount.disconnect(input),
-        [WS_METHODS.googleAccountRemove]: (_input) => googleAccount.remove,
+        // Removing an account deletes the writing style learned from it (1903).
+        [WS_METHODS.googleAccountDisconnect]: (input) =>
+          WritingStyleService.purgingGmailAfter(
+            writingStyle,
+            input.forget === true ? input : null,
+            googleAccount.disconnect(input),
+          ),
+        [WS_METHODS.googleAccountRemove]: (_input) =>
+          WritingStyleService.purgingGmailAfter(writingStyle, {}, googleAccount.remove),
         [WS_METHODS.googleAccountSetLabel]: (input) => googleAccount.setLabel(input),
         [WS_METHODS.googleAccountDrivePicker]: (input) => googleAccount.drivePicker(input),
         [WS_METHODS.serverGetTraceDiagnostics]: (_input) =>
@@ -3951,6 +3995,9 @@ const layerWsRpc = (
   ).pipe(
     Layer.merge(ScheduledTaskRpc.layerRpcHandlers(currentSession.scopes, answeredBy)),
     Layer.merge(SnapshotRpc.layerRpcHandlers(answeredBy)),
+    Layer.merge(BundleRpc.layerRpcHandlers(answeredBy)),
+    // Machine resource leaderboard (1904): the stream and the owner actions.
+    Layer.merge(MachineResourcesRpc.layerRpcHandlers),
     Layer.merge(
       ServerWsRpcGroup.toLayerHandler(
         WS_METHODS.pullRequestsCheckFailureLog,
@@ -4132,6 +4179,11 @@ const inferredWebSocketLayer = Layer.unwrap(
     const serverBrowser = yield* ServerBrowser.ServerBrowser;
     const serverSelfUpdate = yield* ServerSelfUpdate.ServerSelfUpdate;
     const snapshots = yield* SnapshotService.SnapshotService;
+    const shareBundles = yield* BundleService.BundleService;
+    // One sampler and one action runner for every connection (1904): the per-connection
+    // handler layer is built per socket, so it only sees what is passed in here.
+    const machineResources = yield* MachineResources.MachineResources;
+    const machineResourceActions = yield* MachineResourceActions.MachineResourceActions;
     const pullRequests = yield* PullRequestService.PullRequestService;
     const sql = yield* SqlClient.SqlClient;
     const browserExtension = yield* BrowserExtension.BrowserExtension;
@@ -4243,9 +4295,15 @@ const inferredWebSocketLayer = Layer.unwrap(
               Layer.provide(Layer.succeed(ServerSelfUpdate.ServerSelfUpdate, serverSelfUpdate)),
               // Share server-lifetime services across connections in one of pipe's 20 steps.
               Layer.provide(
-                Layer.merge(
+                Layer.mergeAll(
                   Layer.succeed(PullRequestService.PullRequestService, pullRequests),
                   Layer.succeed(SnapshotService.SnapshotService, snapshots),
+                  Layer.succeed(BundleService.BundleService, shareBundles),
+                  Layer.succeed(MachineResources.MachineResources, machineResources),
+                  Layer.succeed(
+                    MachineResourceActions.MachineResourceActions,
+                    machineResourceActions,
+                  ),
                 ),
               ),
               Layer.provide(

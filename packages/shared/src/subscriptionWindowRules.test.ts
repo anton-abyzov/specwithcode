@@ -51,6 +51,12 @@ describe("subscriptionWindowNote", () => {
       note({ ...pro, windows: [weekly, { kind: "other", durationMs: 60 * 60_000 }] }),
     ).toBeNull();
     expect(note({ ...pro, windows: [monthly] })).toBeNull();
+    // Pro 500, and its earlier label from a machine not yet updated.
+    for (const plan of ["ChatGPT Pro 500 Subscription", "ChatGPT Pro Max Subscription"]) {
+      expect(note({ provider: "codex", plans: [plan], windows: [weekly] })).toBe(
+        "No 5-hour window reported for this plan.",
+      );
+    }
     expect(
       note({ provider: "codex", plans: ["ChatGPT Plus Subscription"], windows: [weekly] }),
     ).toBeNull();

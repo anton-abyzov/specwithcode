@@ -37,6 +37,8 @@ import {
   inkToWire,
   isAllowedBaseUrl,
   isCompatibleHello,
+  isDisplayOnlyPatch,
+  onlyDisplayChanged,
   isVisitUrl,
   narrowerMode,
   parseConfig,
@@ -49,6 +51,8 @@ import {
   parseHandoffStatus,
   parseHelperMessage,
   parseHelperRequest,
+  PRACTICE_SAID_MAX,
+  practiceSaid,
   parseRouteError,
   parseSessionRequest,
   parseStatusResponse,
@@ -58,6 +62,10 @@ import {
   permissionsReady,
   requiredPermissions,
   riskConfirmFor,
+  showsInRecordings,
+  speechAudioRecipients,
+  speechBackendOf,
+  textWindowOf,
   toSayText,
   type AgentCommand,
   type HelperReply,
@@ -401,6 +409,21 @@ describe("safety rules", () => {
   const assess = (c: AgentCommand, over: Partial<SafetyContext> = {}): Assessment =>
     assessCommand(c, { ...base, ...over });
   const verdict = (c: AgentCommand, over: Partial<SafetyContext> = {}) => assess(c, over).verdict;
+  it("opens a file only in a code editor, never in a terminal or a launcher", () => {
+    const file = (app: string | null): AgentCommand => ({
+      verb: "openFile",
+      path: "/Users/someone/work/billing/main.py",
+      app,
+    });
+    for (const app of ["com.apple.Terminal", "com.googlecode.iterm2", "org.python.PythonLauncher"])
+      expect(assess(file(app)), app).toMatchObject({
+        verdict: "deny",
+        reason: "opens files only in a code editor",
+      });
+    expect(verdict(file("com.microsoft.VSCode"))).toBe("allow");
+    expect(verdict(file("com.jetbrains.pycharm"))).toBe("allow");
+  });
+
   it("checks both apps before arranging a pair", () => {
     for (const apps of [
       ["Safari", "Terminal"],
@@ -937,6 +960,11 @@ describe("voice intent", () => {
     expect(voice.onFinal(2, 2, "opening safari now", 1300), "own voice").toEqual([]);
     expect(voice.onFinal(3, 1, "echo", 1700), "within the tail").toEqual([]);
     expect(voice.onFinal(4, 1, "open mail", 1900)).toMatchObject([{ type: "run", utterance: 4 }]);
+    // The next reply and its tail pass the same way, and the request after them still runs.
+    voice.onSpeaking(true, 2000);
+    voice.onSpeaking(false, 2400);
+    expect(voice.onFinal(5, 1, "mail is open", 2900), "own voice again").toEqual([]);
+    expect(voice.onFinal(6, 1, "open calendar", 3100)).toMatchObject([{ type: "run", utterance: 6 }]);
   });
 });
 
@@ -952,10 +980,40 @@ describe("helper wire", () => {
     expect(parseHelperRequest(JSON.stringify(mic))).not.toBeNull();
     expect(parseHelperRequest(JSON.stringify({ ...mic, sample: "SUQz" }))).toBeNull();
     expect(parseHelperRequest(JSON.stringify({ ...mic, action: "openPane" }))).toBeNull();
-    for (const signal of [0, 100, "recognizing", "night", "heard"])
+    for (const signal of [
+      0,
+      100,
+      "recognizing",
+      "night",
+      "heard",
+      "silence",
+      "noPermission",
+      "noRecognizer",
+      "noMicrophone",
+      "said:open Safari",
+      "said:",
+    ])
       expect(parseHelperMessage(JSON.stringify({ event: "practice", signal }))).not.toBeNull();
-    for (const signal of [101, -1, 2.7, "private transcript", null, true])
+    // Words cross only as a bounded, one-line `said:` signal; anything else is refused.
+    for (const signal of [
+      101,
+      -1,
+      2.7,
+      "private transcript",
+      "Said:open Safari",
+      "said:two\nlines",
+      "said:a\u0085b",
+      "said:a\u2028b",
+      "said:a\u202eb",
+      "said:a\u2029b",
+      `said:${"a".repeat(PRACTICE_SAID_MAX + 1)}`,
+      null,
+      true,
+    ])
       expect(parseHelperMessage(JSON.stringify({ event: "practice", signal }))).toBeNull();
+    expect(practiceSaid("said:open Safari")).toBe("open Safari");
+    expect(practiceSaid("heard")).toBeNull();
+    expect(practiceSaid(7)).toBeNull();
     expect(
       parseHelperMessage(JSON.stringify({ event: "practice", signal: "heard", text: "private" })),
     ).toBeNull();
@@ -1055,6 +1113,119 @@ describe("helper wire", () => {
       expect(possibleModes(row.permissions as LiveAgentPermissions), row.name).toEqual(row.modes);
     }
   });
+
+  it("reads the cloud speech wire strictly: hello backend, speechKey, speechFallback, final keys", () => {
+    const request = (value: unknown) => parseHelperRequest(JSON.stringify(value));
+    const message = (value: unknown) => parseHelperMessage(JSON.stringify(value));
+    const hello = { id: 1, op: "hello", version: LIVE_AGENT_PROTOCOL_VERSION, mode: "act" };
+    expect(request(hello)).not.toBeNull();
+    expect(request({ ...hello, speechBackend: "openai-realtime" })).not.toBeNull();
+    // Any short id parses; the helper decides what it runs.
+    expect(request({ ...hello, speechBackend: "apple" })).not.toBeNull();
+    for (const speechBackend of ["", "OpenAI", "-x", "a b", "a".repeat(41), 1, null, true])
+      expect(request({ ...hello, speechBackend }), String(speechBackend)).toBeNull();
+
+    const key = {
+      id: 2,
+      op: "speechKey",
+      secret: "ek_test_SYNTHETIC",
+      model: "gpt-live-transcribe",
+    };
+    expect(request(key)).not.toBeNull();
+    expect(encodeRequest(key as never)).not.toBeNull();
+    expect(request({ ...key, secret: "x".repeat(512) })).not.toBeNull();
+    for (const secret of ["", "ek test", "ek\ttest", "ek\u00e9", "x".repeat(513), 7, null])
+      expect(request({ ...key, secret }), JSON.stringify(secret)).toBeNull();
+    for (const model of ["", "GPT", ".gpt", "gpt live", "g".repeat(65), 1])
+      expect(request({ ...key, model }), String(model)).toBeNull();
+    expect(request({ id: 2, op: "speechKey", secret: "ek_test_SYNTHETIC" })).toBeNull();
+    expect(request({ ...key, expiresAtMs: 1 })).toBeNull();
+
+    // The reply only says it was taken; it never echoes the secret.
+    expect(message({ id: 2, op: "speechKey", ok: true })?.type).toBe("reply");
+    expect(message({ id: 2, op: "speechKey", error: "unsupported" })?.type).toBe("reply");
+    for (const bad of [
+      { id: 2, op: "speechKey", ok: false },
+      { id: 2, op: "speechKey" },
+      { id: 2, op: "speechKey", ok: true, secret: "ek_test_SYNTHETIC" },
+    ])
+      expect(message(bad), JSON.stringify(bad)).toBeNull();
+
+    for (const reason of ["no_key", "connect_failed", "timeout", "provider_error", "expired"])
+      expect(message({ event: "speechFallback", from: "openai-realtime", reason })?.type).toBe(
+        "event",
+      );
+    for (const bad of [
+      { event: "speechFallback", from: "openai-realtime", reason: "slow" },
+      { event: "speechFallback", from: "OpenAI", reason: "timeout" },
+      { event: "speechFallback", reason: "timeout" },
+      { event: "speechFallback", from: "openai-realtime" },
+      { event: "speechFallback", from: "openai-realtime", reason: "timeout", text: "words" },
+      { event: "speechFallback", from: "openai-realtime", reason: "timeout", utterance: 1 },
+    ])
+      expect(message(bad), JSON.stringify(bad)).toBeNull();
+
+    for (const reason of ["expired", "no_key"])
+      expect(message({ event: "speechKeyLost", reason })).toEqual({
+        type: "event",
+        event: { event: "speechKeyLost", reason },
+      });
+    for (const bad of [
+      { event: "speechKeyLost" },
+      { event: "speechKeyLost", reason: "timeout" },
+      { event: "speechKeyLost", reason: "EXPIRED" },
+      { event: "speechKeyLost", reason: 1 },
+      { event: "speechKeyLost", reason: "expired", from: "openai-realtime" },
+      { event: "speechKeyLost", reason: "expired", secret: "ek_test_SYNTHETIC" },
+    ])
+      expect(message(bad), JSON.stringify(bad)).toBeNull();
+
+    const final = { event: "final", utterance: 3, revision: 2, text: "open notes" };
+    const timed = { ...final, firstSentMsAgo: 900, firstPartialMsAgo: 700, speech: "apple" };
+    expect(message(timed)?.type).toBe("event");
+    expect(message({ ...final, speech: "openai-realtime", turnStartMsAgo: 2_000 })?.type).toBe(
+      "event",
+    );
+    expect(message({ ...final, firstSentMsAgo: 0, firstPartialMsAgo: 120_000 })?.type).toBe(
+      "event",
+    );
+    for (const bad of [
+      { ...final, firstSentMsAgo: 120_001 },
+      { ...final, firstSentMsAgo: -1 },
+      { ...final, firstPartialMsAgo: 1.5 },
+      { ...final, firstPartialMsAgo: "7" },
+      { ...final, speech: "Apple" },
+      { ...final, speech: "" },
+      // Partials carry none of the final's timing or backend keys.
+      { ...final, event: "partial", firstPartialMsAgo: 10 },
+      { ...final, event: "partial", speech: "apple" },
+      { ...final, event: "partial", firstSentMsAgo: 10 },
+    ])
+      expect(message(bad), JSON.stringify(bad)).toBeNull();
+
+    const helloReply = message({
+      id: 1,
+      op: "hello",
+      version: LIVE_AGENT_PROTOCOL_VERSION,
+      capabilities: ["capture", "cloudSpeech"],
+      permissions: fixtures.modeReadiness.rows[0]!.permissions,
+    });
+    expect(helloReply?.type === "reply" && helloReply.reply).toMatchObject({
+      capabilities: ["capture", "cloudSpeech"],
+    });
+  });
+});
+
+describe("speech backend choice", () => {
+  it("runs the local model only when this build and the helper can, and never a cloud one for it", () => {
+    const local = { speechBackend: "parakeet-v3" };
+    expect(speechBackendOf(local)).toBe("apple");
+    expect(speechBackendOf(local, true, false)).toBe("apple");
+    expect(speechBackendOf(local, false, true)).toBe("parakeet-v3");
+    expect(speechBackendOf({ speechBackend: "openai-realtime" }, false, true)).toBe("apple");
+    expect(speechBackendOf({ speechBackend: "local-model-2" }, true, true)).toBe("apple");
+    expect(speechBackendOf(null, true, true)).toBe("apple");
+  });
 });
 
 describe("server routes", () => {
@@ -1082,6 +1253,45 @@ describe("server routes", () => {
     expect(parseConfig(LIVE_AGENT_DEFAULT_CONFIG)).not.toBeNull();
   });
 
+  it("reads the recordings setting as optional and off, and only it alone as display-only", () => {
+    const { showInRecordings: _absent, ...older } = LIVE_AGENT_DEFAULT_CONFIG;
+    expect(showsInRecordings(parseConfig(older))).toBe(false);
+    expect(parseConfig({ ...older, showInRecordings: "true" })).toBeNull();
+    expect(showsInRecordings(parseConfig({ ...older, showInRecordings: true }))).toBe(true);
+    expect(isDisplayOnlyPatch({ showInRecordings: true })).toBe(true);
+    expect(isDisplayOnlyPatch({ showInRecordings: true, speak: false })).toBe(false);
+    expect(isDisplayOnlyPatch({ consent: null })).toBe(false);
+  });
+
+  it("reads the text window settings as optional, display-only and defaulted", () => {
+    const {
+      textWindow: _w,
+      textFont: _f,
+      textSize: _s,
+      textReset: _r,
+      ...older
+    } = LIVE_AGENT_DEFAULT_CONFIG;
+    // A file saved before the window existed still reads, with the window off.
+    expect(textWindowOf(parseConfig(older))).toEqual({
+      visible: false,
+      font: "system",
+      size: 22,
+      reset: 0,
+    });
+    expect(textWindowOf(null).visible).toBe(false);
+    const big = parseConfig({ ...older, textWindow: true, textFont: "Georgia", textSize: 160 });
+    expect(textWindowOf(big)).toEqual({ visible: true, font: "Georgia", size: 160, reset: 0 });
+    expect(parseConfig({ ...older, textSize: 161 })).toBeNull();
+    expect(parseConfig({ ...older, textFont: "" })).toBeNull();
+    expect(
+      isDisplayOnlyPatch({ textWindow: true, textFont: "serif", textSize: 40, textReset: 2 }),
+    ).toBe(true);
+    expect(isDisplayOnlyPatch({ textSize: 40, model: "x" })).toBe(false);
+    const before = { ...LIVE_AGENT_DEFAULT_CONFIG, version: 4 };
+    expect(onlyDisplayChanged(before, { ...before, textSize: 96, textReset: 1 })).toBe(true);
+    expect(onlyDisplayChanged(before, { ...before, textSize: 96, speak: true })).toBe(false);
+  });
+
   it("asks for consent again when a recipient is new or the text changed", () => {
     const config = {
       ...LIVE_AGENT_DEFAULT_CONFIG,
@@ -1092,6 +1302,30 @@ describe("server routes", () => {
     expect(
       consentCovers({ ...config, consent: { recipients: ["OpenAI"], version: 1 } }, ["OpenAI"]),
     ).toBe(false);
+  });
+
+  it("names who receives microphone audio in consent, and an older consent still reads", () => {
+    const older = { recipients: ["OpenAI"], version: LIVE_AGENT_CONSENT_VERSION };
+    const named = { ...older, audio: ["OpenAI"] };
+    // A consent saved before the audio list parses and covers the recognizer on this Mac.
+    const saved = parseConfig({ ...LIVE_AGENT_DEFAULT_CONFIG, consent: older })!;
+    expect(saved.consent).toEqual(older);
+    expect(consentCovers(saved, ["OpenAI"], speechAudioRecipients(saved, true))).toBe(true);
+    // With OpenAI speech it does not: the audio was never named.
+    const cloud = { ...saved, speechBackend: "openai-realtime" };
+    expect(speechAudioRecipients(cloud, true)).toEqual(["OpenAI"]);
+    expect(speechAudioRecipients(cloud, false)).toEqual([]);
+    expect(consentCovers(cloud, ["OpenAI"], ["OpenAI"])).toBe(false);
+    expect(consentCovers({ ...cloud, consent: named }, ["OpenAI"], ["OpenAI"])).toBe(true);
+    expect(consentCovers({ ...cloud, consent: named }, ["OpenAI"], ["OpenAI", "Other"])).toBe(
+      false,
+    );
+    expect(parseConfig({ ...LIVE_AGENT_DEFAULT_CONFIG, consent: named })?.consent).toEqual(named);
+    expect(parseConfigPatch({ consent: named })).toEqual({ consent: named });
+    expect(parseConfigPatch({ consent: { ...older, audio: [] } })).not.toBeNull();
+    for (const audio of ["OpenAI", [1], ["OpenAI", "OpenAI"], ["line\nbreak"], null])
+      expect(parseConfigPatch({ consent: { ...older, audio } }), JSON.stringify(audio)).toBeNull();
+    expect(parseConfigPatch({ consent: { ...named, microphone: true } })).toBeNull();
   });
 
   it("reads the hand-off status query strictly", () => {
@@ -1412,6 +1646,42 @@ describe("review round 1 fixes in the shared rules", () => {
     const asked = new VoiceIntent();
     asked.onPartial(1, 1, "Can you fire up Cursor for me", 0);
     expect(asked.onTick(5_000)).toEqual([]);
+  });
+
+  it("never plans a file request of the project in front on partial speech", () => {
+    for (const text of [
+      "open the entry file of this project",
+      "open the main file in Cursor",
+      "show me main.py",
+      "show me the main file",
+      "jump to main.py",
+      "open the main file",
+      "open main.py in Cursor",
+    ]) {
+      const voice = new VoiceIntent();
+      // Growing words, a pause on each, then the final: no plan on any of them.
+      const words = text.split(" ");
+      for (let n = 3; n <= words.length; n++) {
+        voice.onPartial(1, n, words.slice(0, n).join(" "), n * 1_000);
+        expect(voice.onTick(n * 1_000 + 400), words.slice(0, n).join(" ")).toEqual([]);
+      }
+      expect(
+        voice.onFinal(1, 99, `${text}.`, 20_000).map((a) => a.type),
+        text,
+      ).toEqual(["run"]);
+    }
+    // Words that are no file request still plan on a pause.
+    for (const text of [
+      "open the main menu and click Settings",
+      "go to amazon.com and search for shoes",
+    ]) {
+      const voice = new VoiceIntent();
+      voice.onPartial(1, 1, text, 0);
+      expect(
+        voice.onTick(400).map((a) => a.type),
+        text,
+      ).toEqual(["plan"]);
+    }
   });
 
   it("promotes a plan only when the final has the same sign and punctuation (finding 17)", () => {
@@ -1812,6 +2082,10 @@ describe("the owner's first real test", () => {
       "open LinkedIn in Safari": `${linkedin} "Safari"`,
       "go to x.com": 'visit "https://x.com/"',
       "open a new tab with YouTube": 'visit "https://www.youtube.com/"',
+      // A page of a site is the site, however the page is worded.
+      "open LinkedIn page": linkedin,
+      "open LinkedIn web page": linkedin,
+      "open LinkedIn pages": linkedin,
     };
     for (const [text, line] of Object.entries(cases)) {
       expect(matchInstant(text, ctx)?.lines, text).toEqual([line]);
@@ -2250,6 +2524,29 @@ describe("pauses, memory and wasted plans", () => {
       "open the mail",
     ])
       expect(parseTurnRequest({ ...turn, recent })).toBeNull();
+  });
+
+  it("accepts a follow-up fact of one short app line and nothing more", () => {
+    const turn = (fixtures.routes.turn[0]!.body ?? {}) as Record<string, unknown>;
+    const fact = {
+      app: "Visual Studio Code",
+      workspace: "Python Test",
+      source: "recent",
+      agoS: 42,
+    };
+    expect(parseTurnRequest({ ...turn, followUp: fact })).not.toBeNull();
+    expect(
+      parseTurnRequest({ ...turn, followUp: { app: "Code", source: "focus" } }),
+    ).not.toBeNull();
+    for (const followUp of [
+      { ...fact, path: "/Users/someone/code" },
+      { ...fact, source: "guess" },
+      { ...fact, agoS: 601 },
+      { ...fact, workspace: "a\nb" },
+      { ...fact, app: "x".repeat(121) },
+      "Visual Studio Code",
+    ])
+      expect(parseTurnRequest({ ...turn, followUp })).toBeNull();
   });
 });
 

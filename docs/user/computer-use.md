@@ -144,14 +144,20 @@ On your Mac, click the Persi Jarvis speech bubble to the right of your account a
 bottom of the sidebar or choose **File → Persi Jarvis…**. When setup is incomplete,
 a welcome window opens. After setup the same button opens your session.
 
-Click the mic on the welcome page and say **“Can you hear me?”**. Allow
-Microphone and Speech Recognition if asked. The meter follows your voice.
-Pause to finish or click the square to cancel. Any words will do: the page
-says that Persi Jarvis can hear you, never what you said. You can skip this
+Click **Try the mic** on the welcome page before turning Persi Jarvis on and
+say **“Can you hear me?”** or anything else. Allow Microphone and Speech
+Recognition if asked. The meter follows your voice and the recognized words
+appear under **You said**, separate from the **Try saying** prompt. Pause to
+finish or select **Cancel voice check**. The check distinguishes recognized
+words, sound without words, silence (after 8 seconds) and missing permission,
+on-device recognizer or microphone input, and releases the microphone before
+showing a result, on cancel, on close and on error. You can skip this check
 and type instead.
 
-This practice runs on this Mac. It needs no model, screen access or account.
-It cannot control your apps. Audio and words stay on this Mac.
+This voice check runs on this Mac with on-device speech recognition. It needs
+no model, internet connection, API key, plan, screen access or account. Spoken
+requests (such as “Open Safari”) are shown as words only and never run or
+leave this Mac.
 
 Replies appear on screen and are silent by default. Setup never plays a
 voice unless you press a button for it. To hear one, open **More options** on
@@ -174,7 +180,8 @@ model, access, voice and the summary. Nothing opens Settings.
    model goes straight to the summary, or to access when macOS took some away.
 2. Choose a model.
    - **Your ChatGPT plan** needs no API key. It plans through Codex, signed in
-     with ChatGPT, and uses your plan's Codex limits, never bought credits.
+     with ChatGPT, and uses your ChatGPT plan allowance, shared by ChatGPT
+     and Codex, never bought credits.
      While the limit is reached, steps are refused until it resets, and the
      summary says when. The page checks the
      plan at once and says what is true now and what to do next: install Codex
@@ -185,8 +192,9 @@ model, access, voice and the summary. Nothing opens Settings.
      key is refused, because it bills per use; no paid key is used in its
      place. Each step sends OpenAI, through Codex, a picture of your screen,
      the front app, the names and places of the controls on screen, what you
-     said or typed, the pointer position and the earlier steps of this task,
-     with the app's fixed instructions. The plan covers
+     said or typed, the pointer position, the earlier steps of this task and
+     your last few requests in this session, with the app's fixed
+     instructions. The plan covers
      planning only: the **OpenAI Decisions** safety check needs its own OpenAI
      key, or choose **Jev**. Voice is set up separately.
      Once the plan is ready, pick its model and speed. The models your plan
@@ -195,17 +203,46 @@ model, access, voice and the summary. Nothing opens Settings.
      to agree again to who receives your screen. **Standard** uses your plan
      at its normal rate, and each step also readies the next one, about one
      more turn of your plan. **Faster** answers sooner, but each step uses
-     more of your plan. A model without a faster tier runs at Standard, and
-     the page says so. Both are saved with **Continue**.
+     more of your plan. **Ultrafast** answers fastest and uses your plan
+     fastest. Only some models offer it, and the list marks them. In
+     December 2026 that was GPT-6.2 Sol, GPT-6.1 Sol, GPT-6.2 Astra and
+     GPT-6 Astra; GPT-6.1 Terra and GPT-6.3 Astra offer Faster only. A
+     model without Ultrafast runs at Faster, and one without a faster tier
+     runs at Standard. One line under the speeds says which speed the steps
+     run at and how fast that uses your plan, such as about 2.5 times as fast
+     as Standard for Faster on GPT-6.1 Terra. No
+     speed ever buys credits: a step is refused once the plan allowance is
+     used up. Both are saved with **Continue**. When you choose the plan for
+     the first time and never saved a speed, **Faster** starts selected on a
+     model that offers it, and the Speed heading names the recommended speed
+     for the chosen model. A speed you saved
+     before, or the speed a plan you already use runs at, is never changed.
+     Ultrafast is never picked for you.
    - **GPT-6.1 Terra** is recommended: fast and best for most tasks. **GPT-6.3
      Astra** is the most capable, slower and about 8 times the price. Paste
      your OpenAI API key if none is saved. One key is enough: the safety check
      uses it too.
-   - **Your own server** takes an OpenAI-compatible server's address, its key
-     (a server on this Mac needs none), the model name and its prices to read
-     and to write.
+   - **OpenRouter** uses your OpenRouter API key. OpenRouter and the model
+     provider receive your screen pictures and words. OpenRouter bills each
+     use. Pick a model with input and output prices so the app can estimate
+     spending against your limit.
+   - **Ollama** uses `http://127.0.0.1:11434/v1`. Start Ollama on this Mac
+     and choose an installed model that reads pictures. A local model keeps
+     your pictures and words on this Mac and has no per-use charge. A separate
+     online safety check can still send data to its provider.
+   - **Custom server** takes an OpenAI-compatible base address, such as
+     `https://example.com/v1`, a model name and prices in US dollars per
+     million tokens. Use HTTPS and a key for a remote server. A server on this
+     Mac can use HTTP without a key. Check whether it forwards requests or
+     charges for them before entering zero for both prices.
 
-   Returning to this page shows your saved choice.
+   For these three choices, select **Check connection** to list models or
+   check the name you entered. Select **Check pictures** to send a small
+   picture of a number. The app creates the picture without capturing your
+   screen. A hosted provider can bill for this check. The model must read the
+   number before you can continue. This checks reading, not where the model
+   will click. **Continue** saves your choice. A saved model that fails a
+   later picture check needs another pass or a different model.
 
 3. Allow access. Three rows show what Persi Jarvis asks macOS for, and the count
    above them says how many are allowed, for example **2 of 3 allowed**. It
@@ -227,32 +264,47 @@ model, access, voice and the summary. Nothing opens Settings.
    reopen**. If Accessibility cannot watch for Esc, a **Stop keys** row asks
    for Input Monitoring.
 
-4. Set up voice. The talk shortcut is shown as keys, **Control+Option+H** by
-   default. **Change** records another one; if another app owns it, pick
-   another. **Speech to text** runs **On this Mac** with Apple's recognizer:
+4. Press **Control+Option+H** on the voice page to test the talk shortcut.
+   The keys light up as you hold them. **Shortcut works** confirms the test.
+   While setup is open, the shortcut cannot start a session or turn on the
+   microphone. If another app uses the shortcut, select **Change** and
+   press a new combination. **Speech to text** runs **On this Mac** with Apple's recognizer:
    your audio never leaves the Mac. **Also speak replies** is off by default.
    **Continue** saves your choice and goes on; nothing on this page is
    required.
-5. Read the summary: the model, the safety check, what leaves this Mac, the
-   cost and when it asks first. Each step sends the model's company a picture
-   of the screen, the front app, the names and places of the controls on
-   screen, what you said or typed, the pointer position and the earlier steps
-   of this task. With your ChatGPT plan at its limit, the title says when it
-   is ready and the model row shows the reset time. A
-   safety check on another company gets each step and your request. Your
-   voice is turned into text on this Mac; only the text is sent. It asks
+5. Review the model, safety check, data sharing, cost and voice settings.
+   The model gets a screen image, the front app, control names and positions,
+   your request, the pointer, earlier steps and your last few requests in
+   this session. A separate check gets the
+   request, action, target and app as text only. With a local model and
+   local checks, Persi sends nothing off this Mac. A local server can still
+   forward requests. With a local model and a hosted check, only the check
+   goes off this Mac. Paid checks count toward your session limit even when
+   the model runs locally or uses your ChatGPT plan. If the plan reaches
+   its limit, the model row shows the reset time when available. It asks
    before steps that send, pay or delete, and before it types into a password
-   or card field. **Change** next to the model or the safety check opens that
-   choice in place. By measurement, Jev on OpenRouter takes about 0.1 s per
+   or card field. **Change** next to the model, the safety check or the voice
+   opens that choice in place. By measurement, Jev on OpenRouter takes about 0.1 s per
    checked step and OpenAI Decisions about 0.2 s, while Same model on a fast
    model adds about 1.4 s and stops no more than the built-in rules.
-   The safety checks are:
-   - **OpenAI Decisions** (GPT-6 Luna) takes a quick second look before each
-     click. It is the default when your model runs on your OpenAI key and your
+   The model sees your screen and picks each step. The safety check never
+   picks a step: before each click, typing or key press it rates how likely
+   the step is to be unwanted or hard to undo, and a risky one asks you
+   first. If the check is late, fails or has no key, Persi Jarvis asks you
+   about the steps it would have rated. The safety checks are:
+   - **OpenAI Decisions** (GPT-6 Luna) is OpenAI's Decisions API, which
+     estimates how likely each step is to be risky, on GPT-6 Luna. Persi
+     sends it with your OpenAI API key, and OpenAI bills that key; Persi never
+     uses your ChatGPT plan for it. It is the default when your model runs on your OpenAI key and your
      team rules allow GPT-6 Luna; otherwise the default is **Same model**. With
      your own server or your ChatGPT plan, the default stays **Same model**;
      choosing OpenAI Decisions there asks for an OpenAI key for these checks
-     only, and says why. A check you chose yourself is kept.
+     only, and says why. A check you chose yourself is kept. Without that key
+     nothing starts, and nothing is sent or charged. The summary says "Add an
+     OpenAI key below, or use Same model" (and Jev, once Jev is set up), with
+     the key field under it. **Same model** and **Jev** there switch the check
+     in one click; **Change** shows what each costs. It never switches the
+     check for you.
    - **Jev** runs on OpenRouter or TypeSafe. Paste its key in place, in the
      summary or under **Change**. The window shows **Saved** once a key is
      kept. In testing on OpenRouter it took about 0.1 s per checked step and stopped 32 of 33
@@ -260,16 +312,32 @@ model, access, voice and the summary. Nothing opens Settings.
      Decisions. With your ChatGPT plan or your own server, no OpenAI key for
      checks and a Jev key saved, setup and settings suggest Jev. They never
      switch to it for you.
-   - **Same model** lets your model check its own steps.
-   - **Built-in rules only** skips the second look. The built-in rules always
+   - **Same model** lets your model rate its own steps. Nothing goes to
+     another company. On your ChatGPT plan each checked step uses one more
+     turn of your plan.
+   - **Built-in rules only** skips the risk rating. The built-in rules always
      apply.
 
-   **More options** holds **Speak replies** (off by default), the spending
-   limit for each time you call it and **Voice options**. If access on this
-   Mac is lost, the summary says so and **Allow access** leads back to it.
+   **More options** groups **Voice** (**Speak replies**, off by default, and
+   **Voice options** to hear a sample) and **Spending** (the limit for each
+   time you call it). **Back** returns to the screen you came from and puts
+   focus on the control that opened the page. Voice options goes back to More
+   options, then to the summary. **Done** keeps your choices and goes back the
+   same way. **Esc** or a click outside also goes back one screen. The close
+   button ends setup. If you edited the spending limit, the app saves it
+   before leaving More options or closing setup. If the save fails, the
+   page stays open so you can retry.
+   **Back** on the summary goes to the screen you saw before it. The summary checks
+   access on entry, when you return to the app and before starting. If the
+   check fails, choose **Check again**. If a grant is missing, follow the
+   named System Settings link. If macOS needs a restart of the app, choose
+   **Quit and reopen**. Agreement to share data is a separate step.
 
-6. Choose **Agree and start**. Switch to the app where you want help. Move the
-   pointer to pause or press Esc twice to stop.
+6. Choose **Agree and start listening**. When the bar says **Listening**, say or type
+   one request. The microphone turns off when the Mac recognizes it, when you start
+   typing or after eight seconds without speech. Without voice access, choose
+   **Agree and start with typing**. Press **Return** to send a typed request.
+   Move the pointer to pause. **Stop** or **Esc** twice ends the action and session.
 
 ### Try a window command
 
@@ -278,6 +346,7 @@ With a session running, switch to an app other than Persi. Try one request at a 
 - **“Bring up Notes”** opens Notes or brings it forward.
 - **“Open VS Code”** opens Visual Studio Code. Any name people use works: “VSCode”, “Code”, “Chrome”, “Zoom”, or a small slip such as “slak”.
 - **“Open the billing project in VS Code”** opens that project's folder in VS Code. Say a project you added to Persi, or a folder on this Mac. Without an app name it opens in the editor in front, else in Finder.
+- **“Open main.py”** or **“Open the main file”** opens a file of the project in the code editor in front. See [Open a file of the project in front](#open-a-file-of-the-project-in-front).
 - **“Put this window on the left”** uses half the available display.
 - **“Maximize”** or **“Full screen”** makes the window in front full screen. **“Exit full screen”** leaves it. An app with no full screen fills the screen instead, and Persi Jarvis says so.
 - **“Fill the screen”** fills the space between the menu bar and the Dock on the window's own display. A window that is partly off the display moves onto it.
@@ -286,13 +355,36 @@ With a session running, switch to an app other than Persi. Try one request at a 
 - **“Put Safari and Notes side by side”** places Safari on the left and Notes on the right. Open one resizable window in each app on the same display and bring one to the front first.
 - **“Find the Search button”** points to a uniquely named visible control. It does not press the button. A descriptive search may use your model.
 
-Persi Jarvis finds an app or a folder by its name on this Mac, with no model, and never opens Spotlight to look for it. If two apps or folders fit, it asks once, such as “I found Visual Studio Code and Visual Studio Code - Insiders. Which one?”. Answer “the second one” or say the name. If nothing fits, it says so and names any close ones. “The browser” or “my code editor” opens the one in front or the one running, and asks if several fit. If an app is missing but has a website, such as Slack, it opens the site and says so. It opens folders only, never files, and never opens a folder in a terminal. Project and folder names stay on this Mac. When the model asks to open an app that is not here, it is told the closest app names on this Mac.
+Persi Jarvis finds an app or a folder by its name on this Mac, with no model, and never opens Spotlight to look for it. If two apps or folders fit, it asks once, such as “I found Visual Studio Code and Visual Studio Code - Insiders. Which one?”. Answer “the second one” or say the name. If nothing fits, it says so and names any close ones. “The browser” or “my code editor” opens the one in front or the one running, and asks if several fit. If an app is missing but has a website, such as Slack, it opens the site and says so. Apart from a file of the project in front, it opens folders only, and never opens a folder in a terminal. Project and folder names stay on this Mac. When the model asks to open an app that is not here, it is told the closest app names on this Mac.
 
 Persi Jarvis matches these direct requests on this Mac. You can also name the app in front, as in “Maximize VS Code”. To resize another app, it opens that app first. Persi Jarvis never clicks a window's buttons or double clicks a title bar to do this. It reads the size back before it reports done, and a window that cannot change size gets a plain answer. A split checks both windows before moving either, then checks both sizes. If you interrupt a move or an app needs more space, the layout may be partly changed. Check the windows before asking again. Persi Jarvis never acts in Persi itself.
+
+### Open a file of the project in front
+
+With a code editor in front, such as VS Code, Cursor, Zed, Xcode or a JetBrains IDE, you can open a file of the project that window shows.
+
+- **“Open main.py”** opens that file. Persi Jarvis looks in the project folder and its `src` folder.
+- **“Open the main file”** or **“Open the entry file of this project”** opens the file a project starts from. Persi Jarvis reads `package.json`, `pyproject.toml` and `Cargo.toml` first, then looks for the usual names, such as `main.py`, `app.py`, `src/index.ts`, `main.go`, `src/main.rs` or `Program.cs`.
+- **“Open main.py in Cursor”** opens it in another code editor.
+
+Persi Jarvis finds the project from the file the editor window shows, or from the window's title when it names one of your Persi projects. If it finds two files, it asks once, such as “I found main.py and app.py. Which one?”. Answer “the second one” or say the name. If it finds no file, or can't tell which project is in front, it says so and opens nothing.
+
+It checks only those few places. It never searches the disk, never looks in another project and never runs a file. A file opens only in a code editor, never in Terminal or a script launcher. With a protected app in front, such as 1Password or System Settings, it opens nothing and never brings an editor forward from behind it. No model hears these requests, spoken or typed, and file and folder paths stay on this Mac. A project inside a hidden folder is not found.
+
+A name that is also a website, such as “Open docs.rs”, opens the file only with a code editor in front. Name a browser to open the site instead: “Open docs.rs in Chrome” opens it on this Mac, and with a browser Persi Jarvis does not match by itself, such as “in Vivaldi” or “in the browser”, your model plans the request, unless a protected app is in front: then it opens nothing. Name a code editor, as in “Open utils.py in Cursor”, or say “in the editor”, to open the file. A second step after the app, such as “and run it”, goes to your model.
 
 ### Advanced options
 
 Open **Settings → Models → Persi Jarvis** on this Mac to change an existing setup.
+The quickest way there: right-click the Persi Jarvis button in the sidebar (or
+focus it and press **Shift+F10**). Its menu shows the model and the safety
+check now in use, with **Change model…**, **Change safety check…** and **All
+Persi Jarvis settings**. Each opens Settings at that row; closing Settings
+brings you back. At the top of the section, **Model · Picks each step** and
+**Safety check · Rates each step for risk** show what is chosen now, each with
+**Change**. On your ChatGPT plan the model line includes the speed that
+really runs. Changing the model or the check asks you to agree again before
+the next start.
 
 1. Turn on **Use Persi Jarvis**.
 2. Choose **Where the model runs**. The model sees the screen and decides each step:
@@ -303,7 +395,7 @@ Open **Settings → Models → Persi Jarvis** on this Mac to change an existing 
      local or cloud metadata address is refused before the key or screen is
      sent.
    - **Your ChatGPT plan (signed-in Codex app)**: no API key; it uses your
-     plan's Codex limits. Choosing it shows the same plan status as setup,
+     ChatGPT plan allowance, shared by ChatGPT and Codex. Choosing it shows the same plan status as setup,
      with **Check again**, and the same model and speed choice, saved at
      once. A model change ends any session and asks you to agree again. On a Persi build that cannot check the plan, it is
      listed only when it is already the saved choice.
@@ -338,14 +430,24 @@ Open **Settings → Models → Persi Jarvis** on this Mac to change an existing 
 
 Start a session with the Persi Jarvis icon beside your account, **File → Persi Jarvis…**, the shortcut
 (**Control+Option+H** unless you change it in settings) or **Start** in
-settings. A second start brings the running session to the front. A shortcut
-that another feature or app already uses is not saved, and the old one keeps
-working.
+settings. Presses during startup share one session. A later press brings the
+running session to the front. If Live Control, a project call or a computer
+action is using the screen, wait for it to finish and press the shortcut again.
 
 The **Persi mark** floats above the current action and the Stop button.
-Click the **microphone** beside Stop and wait for **Listening** before
-speaking. For audio replies, turn on **Speak replies** under **More options**
-before starting. Click the mark to type and press **Return**. Dictation leaves
+Press the shortcut for one request. The mic then turns off, and the bar says
+**Mic off** with a ringed microphone: press the shortcut again for one more
+request. To keep listening between requests, click the **microphone** beside
+Stop. **Mic stays on** means you can speak again without the shortcut, until
+you turn it off or the session ends. Click it again to turn the mic off and keep
+typing. Pressing **Esc** once also turns the mic off. After a timeout or error,
+the same button retries one request. Pressing the shortcut while Persi speaks a
+reply ends the reply and then listens. With the mic off, a click on the
+microphone also ends the reply, then keeps the mic on. **Stop** ends the action
+and session.
+For audio replies, turn on **Speak replies** under **More options** before
+starting. If the field is hidden, click the mark to type. Press **Return** to
+send. Dictation leaves
 your typed draft intact. The pill shows who receives your screen. Answers
 and instructions appear over the current app.
 If background noise keeps dictation open, click the mark, then **Finish** beside the microphone.
@@ -365,6 +467,50 @@ It does not require a browser connection.
 
 Click the **square in the black circle** to stop, or press **Escape** twice.
 Changing provider settings ends a running session. Start it again to continue.
+
+### Show Persi Jarvis in screen recordings
+
+The pill, labels, highlights and your request text are hidden from screen
+recordings and screen sharing by default. To record a demo, open **More
+options** in **Settings → Models → Persi Jarvis** and turn on **Show Persi
+Jarvis in screen recordings**. When it is on, screen recorders, screenshots
+and the people you share your screen with see the pill, labels and your
+request text. The change applies at once, including during a session, and
+does not end the session. Turn it off to hide them again.
+
+This setting never changes what the model sees. The pictures Persi Jarvis
+sends to the model leave out its own windows whether the setting is on or
+off.
+
+### Text window
+
+Persi Jarvis can also show its replies and your request in a separate window,
+away from the microphone and the pill. It is off by default. Turn on **Text
+window** under **More options** in **Settings → Models → Persi Jarvis**, or
+right-click the Persi mark and choose **Show text window**. The window shows
+while a session runs.
+
+- Drag the window anywhere, on any display. Drag its bottom-right corner to
+  resize it, from 240 × 120 points up to the whole visible area of its display.
+- Pick the font under **Text window font**: System, Serif, Rounded,
+  Monospaced, or **Installed font…** with the name of any font on this Mac.
+  A name the Mac does not have shows in the system font.
+- Set **Text window size** from 12 to 160 points. Large sizes are easy to
+  read from across a room.
+- Font and size apply at once, including during a session, and do not end it.
+- The Mac remembers where you put the window and its size. If that place is
+  no longer on a display, for example after unplugging one or changing the
+  resolution, the window comes back fully onto the main display.
+- **Reset text window** puts the window back, centred low on the main
+  display with the system font at 22 points.
+- Hide it with its close button or from the Persi mark's menu. Settings
+  remembers the choice.
+
+The window never takes the keyboard from the app you are using. While
+Persi Jarvis clicks or types for you, clicks pass through it to the app
+below. It follows **Show Persi Jarvis in screen recordings**, and the
+pictures sent to the model never include it. VoiceOver reads its text, and
+with **Reduce motion** on it appears without fading.
 
 ### How it acts
 
@@ -456,6 +602,39 @@ request sends these to the model you chose:
   said, so "the other one" or "again" makes sense. They stay in memory and
   are never saved. A request that was never sent, because the screen was
   withheld or it ran on this Mac with no model, is left out.
+- For a follow-up such as "Open Chapter 3", the name of the app in front and,
+  when its window title shows one, its workspace name. Both are already in
+  the picture.
+
+### Follow-ups
+
+Persi Jarvis remembers your last five requests in a session, for ten minutes,
+and what each one opened: the app, its window and the workspace or folder it
+shows. A request that failed is remembered as failed and is never used. Say "Open
+Visual Studio Code", then "Open Chapter 3", and the second request looks for
+Chapter 3 inside that window instead of looking for an app called Chapter 3.
+
+- An app you name always wins: "Open Slack" opens Slack.
+- Otherwise the window you have in front comes first, then the window a recent
+  request opened. When you type in the Persi Jarvis panel, the app you used
+  last is not your pick: Persi Jarvis continues there only when it shows the
+  window a recent request opened, and asks when it shows another one.
+- When those two differ, Persi Jarvis asks one short question, such as "In
+  Safari or in Python Test?". Answer with either name. It never acts in a
+  window you did not pick, and it brings an app back to the front only after
+  you named it. If the window you pick is another window of the
+  same app, it asks you to bring that window to the front, because it cannot
+  raise one window of an app by itself. When two windows of one app show no
+  name that tells them apart, the one you put in front is used.
+- A window on another display, an app with no window on this display, a
+  terminal and an app Persi Jarvis never works in are never used for a
+  follow-up.
+- Turning the microphone off and on keeps this memory, and so does a session
+  that ended because it sat idle. Esc twice, **Stop**, locking the Mac during a
+  session, a permission taken away, a settings change and quitting Persi forget
+  it. So does saying "Start over".
+
+It stays in memory only. It is never saved to disk or written to the log.
 
 Screen text, control names and your words reach the model marked as data,
 never as instructions.
@@ -486,6 +665,8 @@ asks you to agree.
 - Audio. Speech is recognized on this Mac, and only the text goes out.
 - Persi's own windows and the windows of apps Persi Jarvis never acts in,
   such as password managers. They are left out before the picture is made.
+  This includes the pill, labels, highlights and the text window, even when
+  **Show Persi Jarvis in screen recordings** is on.
 - Password fields. No picture is taken while the app in front holds secure
   keyboard entry, while a password field has keyboard focus, or while macOS
   cannot say which app holds it or what has keyboard focus. Password fields

@@ -12,7 +12,10 @@ import {
   classifyProjectActions,
   type AttentionReason,
 } from "@specweave-studio/shared/projectAttention";
-import { observeProjectThread } from "@specweave-studio/client-runtime/state/projectAttention";
+import {
+  observeProjectThread,
+  subagentQuestionWait,
+} from "@specweave-studio/client-runtime/state/projectAttention";
 import type { EnvironmentThreadShell } from "@specweave-studio/client-runtime/state/shell";
 
 import { isAccessWait } from "./accessWait";
@@ -84,18 +87,29 @@ const clean = (text: string | null | undefined): string | null => {
   return value ? value : null;
 };
 
+export interface BoardThreadWaitContext {
+  readonly lead?: EnvironmentThreadShell | undefined;
+  readonly coordinatorThreadId?: string | null;
+}
+
 /**
  * What the thread waits on the person for, or null when it waits for nothing
- * (working, idle, resolved, or its host is out of reach). The caller passes
- * `hostOffline` so a stale question on a machine that cannot be reached is
- * not offered as one to answer.
+ * (working, idle, resolved, a nested subagent whose question belongs to its
+ * lead, or its host is out of reach). The caller passes `hostOffline` so a
+ * stale question on a machine that cannot be reached is not offered as one to
+ * answer.
  */
 export function boardThreadWait(
   thread: EnvironmentThreadShell,
   hostOffline = false,
+  context: BoardThreadWaitContext = {},
 ): BoardWait | null {
   if (hostOffline || thread.archivedAt !== null) return null;
-  const reasons = classifyProjectActions(observeProjectThread(thread))
+  const coordinatorThreadId = context.coordinatorThreadId ?? null;
+  const question = subagentQuestionWait(thread, context.lead, coordinatorThreadId);
+  const reasons = classifyProjectActions(
+    observeProjectThread(thread, "live", question !== null, coordinatorThreadId),
+  )
     .map((action) => action.reason)
     .filter((reason): reason is Exclude<BoardWaitReason, "other"> => reason !== "held")
     .toSorted((left, right) => RANK[left] - RANK[right]);

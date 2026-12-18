@@ -9,6 +9,7 @@ import * as Effect from "effect/Effect";
 import * as Predicate from "effect/Predicate";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import * as SqlClient from "effect/sql/SqlClient";
+import { withReadSnapshot } from "@specweave-studio/shared/nodeSqliteClient";
 
 import {
   annotateEnvironmentRequest,
@@ -108,7 +109,10 @@ export const layer = HttpApiBuilder.group(
     const loadShellSnapshot = Effect.fn("http.orchestration.loadShellSnapshot")(function* (
       compact = false,
     ) {
-      const base = yield* sql.withTransaction(
+      // One read snapshot on a WAL reader, as the WebSocket twin reads it: a
+      // shell load never takes the write lock or queues behind writers.
+      const base = yield* withReadSnapshot(
+        sql,
         Effect.gen(function* () {
           const threads = yield* threadManagement.getShellSnapshot({ location: "active" });
           const projects = yield* projectStore.listShells();

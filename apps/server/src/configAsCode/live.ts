@@ -147,11 +147,16 @@ export const tracksPatch = (
   }
   const reviewers = operation.set.review?.map(selectionOfRow);
   if (project === null) {
-    // The app replaces `modelLanes` whole and reads a lane left out as empty, so the
-    // lane this operation does not set is sent back as it is.
+    // The app replaces both lists and reads a lane left out as empty, so the
+    // lane this operation does not set is sent back as it is, with the Complex
+    // flags. A config `complex` list, `[]` included, is never empty by choice:
+    // `[]` stays the built-in order.
     const kept = isRecord(machine) && isRecord(machine.modelLanes) ? machine.modelLanes : {};
+    const complexSet = lanes.complex === undefined ? {} : { complexEmpty: false };
     return {
-      ...(Object.keys(lanes).length === 0 ? {} : { modelLanes: { ...kept, ...lanes } }),
+      ...(Object.keys(lanes).length === 0
+        ? {}
+        : { modelLanes: { ...kept, ...lanes, ...complexSet } }),
       ...(reviewers === undefined ? {} : { adversarialReview: { reviewers } }),
     };
   }
@@ -171,6 +176,9 @@ export const tracksPatch = (
     for (const name of operation.clear) {
       if (name !== "review") delete next[LANE_OF[name]];
     }
+    // The empty-by-choice mark goes with the project's own Complex list, which
+    // this operation set or dropped; the Daily fallback switch is kept.
+    if (laneNames.includes("complex")) delete next.complexEmpty;
     if (Object.keys(next).length === 0) clear.push("modelLanes");
     else set.modelLanes = next;
   }

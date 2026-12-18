@@ -25,7 +25,14 @@ import {
   type NameTier,
 } from "@specweave-studio/shared/liveAgent/appNames";
 import { quoteText, type PlaceAsk } from "@specweave-studio/shared/liveAgent/commandLines";
-import { matchSite, withoutFillers } from "@specweave-studio/shared/liveAgent/instantCommands";
+import {
+  matchSite,
+  namesSitePlace,
+  namesWebPage,
+  speedInstruction,
+  withoutFillers,
+} from "@specweave-studio/shared/liveAgent/instantCommands";
+import { answerFile } from "@specweave-studio/shared/liveAgent/openFiles";
 import {
   parseOpenRequest,
   type OpenRequest,
@@ -48,7 +55,7 @@ export const FOLDER_LOOKUP_LIMIT = 20;
 
 /** How a lookup came out, for the log: codes only, never a name. */
 export interface OpenResolved {
-  readonly kind: "app" | "folder" | "choose" | "none";
+  readonly kind: "app" | "folder" | "file" | "choose" | "none";
   readonly tier?: NameTier;
 }
 
@@ -111,8 +118,26 @@ export interface PlaceChoice {
   readonly at: number;
 }
 
+/**
+ * The question asked when more than one file of the project in front fits a file request: the
+ * project, the editor and the files by their path inside the project. The answer is checked on
+ * the disk again, in the project then in front, before it opens.
+ */
+export interface FileChoice {
+  readonly file: {
+    readonly root: string;
+    readonly project: string;
+    readonly app: AppEntry;
+  };
+  readonly step: 0;
+  readonly slot: "file";
+  /** `id` is the path inside the project; `name` is what the person heard. */
+  readonly entries: readonly FolderEntry[];
+  readonly at: number;
+}
+
 /** The last question about a tie of names; only the next request may answer it. */
-export type PendingChoice = OpenChoice | PlaceChoice;
+export type PendingChoice = OpenChoice | PlaceChoice | FileChoice;
 
 export type OpenPlan =
   | {
@@ -234,6 +259,30 @@ function missing(
 }
 
 /**
+ * Whether a one-step open names a page on the web that is no known site: "the Lincoln page",
+ * "LinkedIn profile", and "linked in profile" as speech splits it. The planner finds such a page:
+ * it is never an app this Mac lacks, nor a folder "linked" opened in an app.
+ */
+export function namesPageOnly(request: OpenRequest, text: string): boolean {
+  if (request.steps.length !== 1 || matchSite(text) !== null) return false;
+  const step = request.steps[0]!;
+  if (step.kind === "app")
+    return namesWebPage(step.name) && APP_ALIASES[compactName(step.name)] === undefined;
+  // "Open billing in Pages" stays a folder opened in an app: only a place at a site counts here.
+  return !step.noun && step.app !== null && namesSitePlace(`${step.name} in ${step.app}`);
+}
+
+/**
+ * "Open Facebook Pages" with Facebook Pages Manager installed: every spoken word, the web word
+ * too, leads the app's name, so the app is meant and not the site.
+ */
+function leadsAppName(name: string, match: NameMatch<AppEntry>): boolean {
+  if (match.kind !== "one" || !namesWebPage(name)) return false;
+  const said = `${nameWords(name).join(" ")} `;
+  return match.entry.names.some((full) => `${nameWords(full).join(" ")} `.startsWith(said));
+}
+
+/**
  * The plan for a plain open request. `choices` holds the answers to earlier questions about this
  * same request. The best tier any step resolved at is reported.
  */
@@ -243,7 +292,16 @@ export async function resolveOpen(
   lookup: OpenLookup,
   choices: Choices = {},
 ): Promise<OpenPlan> {
-  const apps = await lookup.apps();
+  // Only overlap independent reads for an explicit project/folder. Keep disk search lazy
+  // and never race two foreground launches or skip the choice and denial checks below.
+  const parallel =
+    lookup.folderOpen &&
+    speedInstruction(text) !== null &&
+    request.steps.some((step, i) => step.kind === "folder" && step.noun && !choices[i]?.folder);
+  const [apps, prefetched] = await Promise.all([
+    lookup.apps(),
+    parallel ? lookup.projects() : null,
+  ]);
   if (apps === null) return { kind: "pass" };
   const steps: OpenStepPlan[] = [];
   let kind: OpenResolved["kind"] = "app";
@@ -273,7 +331,13 @@ export async function resolveOpen(
           (match.kind === "one" || match.kind === "choose") &&
           match.tier !== "exact" &&
           match.tier !== "alias";
-        if (loose && index === 0 && request.steps.length === 1 && matchSite(text) !== null)
+        if (
+          loose &&
+          index === 0 &&
+          request.steps.length === 1 &&
+          matchSite(text) !== null &&
+          !leadsAppName(step.name, match)
+        )
           return { kind: "pass", resolved: { kind: "none" } };
         if (match.kind === "choose")
           return tie("app", step.name, match, request, text, index, "app", choices);
@@ -294,6 +358,9 @@ export async function resolveOpen(
             };
           }
           if (!request.strict || index > 0) return { kind: "pass", resolved: { kind: "none" } };
+          // "Open the Lincoln page", "open LinkedIn profile": a page on the web is not an app
+          // this Mac lacks. The planner, which can see the screen, finds it.
+          if (namesPageOnly(request, text)) return { kind: "pass", resolved: { kind: "none" } };
           return missing("app", step.name, match);
         }
         entry = match.entry;
@@ -303,6 +370,15 @@ export async function resolveOpen(
       continue;
     }
     if (!lookup.folderOpen) return { kind: "pass" };
+    // Speech writes "LinkedIn" as "linked in": the site the whole request names, or a place at it
+    // ("linked in profile"), beats a folder "linked" opened in an app that resembles the rest.
+    if (
+      !step.noun &&
+      !chosen.folder &&
+      request.steps.length === 1 &&
+      (matchSite(text) !== null || namesPageOnly(request, text))
+    )
+      return { kind: "pass", resolved: { kind: "none" } };
     // A folder step. Without a noun the name may be an app the person wants opened in another
     // way ("open Zoom in Chrome"): that is the planner's.
     if (!step.noun && !chosen.folder) {
@@ -312,7 +388,7 @@ export async function resolveOpen(
     }
     let folder = chosen.folder;
     if (!folder) {
-      projects ??= projectEntries(await lookup.projects());
+      projects ??= projectEntries(prefetched ?? (await lookup.projects()));
       let match = matchFolder(step.name, projects);
       if (match.kind === "none") {
         const query = folderQuery(step.name);
@@ -401,6 +477,15 @@ export function answerChoice(
   if (ordinal) {
     const at = ordinal[1] === "last" ? choice.entries.length - 1 : ORDINAL[ordinal[1]!]!;
     return choice.entries[at] ?? null;
+  }
+  if (choice.slot === "file") {
+    // "app.py", "app dot py", "the app one"
+    const entries = choice.entries as readonly FolderEntry[];
+    const path = answerFile(
+      text,
+      entries.map((entry) => entry.id),
+    );
+    return entries.find((entry) => entry.id === path) ?? null;
   }
   // "VS Code", "open the insiders one", "the billing one"
   const plain = parseOpenRequest(text);

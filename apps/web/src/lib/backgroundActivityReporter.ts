@@ -27,7 +27,7 @@ const CLIENT_ID_STORAGE_KEY = "specweave-studio.backgroundActivity.clientId";
 const WINDOW_ID_STORAGE_KEY = "specweave-studio.backgroundActivity.windowId";
 // The server rejects a longer client id.
 const CLIENT_ID_MAX_LENGTH = 128;
-const REPORT_INTERVAL_MS = 25_000;
+export const REPORT_INTERVAL_MS = 25_000;
 const LEASE_TTL_MS = 45_000;
 const RECENT_INTERACTION_WINDOW_MS = LEASE_TTL_MS;
 const BASELINE_SCOPES: ReadonlyArray<BackgroundScope> = [{ type: "provider-status" }];
@@ -191,6 +191,152 @@ export function createActivityReport(
   };
 }
 
+/**
+ * How long a report identical to the last one sent to a machine is not sent
+ * again. Well under the 25 s renewal tick, so the tick always renews the
+ * 45 s lease; it only drops repeats from a burst (a window losing and
+ * regaining focus, a scope dropped and taken again) (1902).
+ */
+export const ACTIVITY_REPORT_REPEAT_MS = 10_000;
+/** The longest a report waits for the page to go idle after a focus change. */
+export const ACTIVITY_REPORT_IDLE_TIMEOUT_MS = 1_000;
+
+/**
+ * Everything a report says except when it was made. The last input time moves
+ * on every pointer move and key, so only whether there was any counts: a
+ * newer time goes out with the next report that is sent anyway (1902).
+ */
+export function activityReportFingerprint(report: ClientActivityReportInput): string {
+  const { observedAt: _observedAt, lastInteractionAt, ...said } = report;
+  return JSON.stringify({ ...said, interacted: lastInteractionAt !== undefined });
+}
+
+/**
+ * Remembers what each machine last accepted, so an identical report can wait for the tick.
+ *
+ * Event reports and renewal ticks run on separate fibers, so two sends to one
+ * machine can be in flight together. `begin` numbers each send; only the
+ * latest one started may record its outcome, so a slower older send can never
+ * overwrite what a newer one said (1902).
+ */
+export function createActivityReportDeduper(repeatMs: number = ACTIVITY_REPORT_REPEAT_MS) {
+  const accepted = new Map<
+    EnvironmentId,
+    { readonly fingerprint: string; readonly atMs: number }
+  >();
+  const latestSend = new Map<EnvironmentId, number>();
+  let sends = 0;
+  return {
+    shouldSend(
+      environmentId: EnvironmentId,
+      report: ClientActivityReportInput,
+      nowMs: number,
+    ): boolean {
+      const last = accepted.get(environmentId);
+      return (
+        last === undefined ||
+        nowMs - last.atMs >= repeatMs ||
+        nowMs < last.atMs ||
+        last.fingerprint !== activityReportFingerprint(report)
+      );
+    },
+    /** Starts a send; pass the returned number to `accepted` or `forget`. */
+    begin(environmentId: EnvironmentId): number {
+      sends += 1;
+      // A blur may still be in flight when focus returns. The previously
+      // accepted focus no longer tells us what the server will see.
+      accepted.delete(environmentId);
+      latestSend.set(environmentId, sends);
+      return sends;
+    },
+    accepted(
+      environmentId: EnvironmentId,
+      report: ClientActivityReportInput,
+      nowMs: number,
+      send: number,
+    ): void {
+      if (latestSend.get(environmentId) !== send) return;
+      accepted.set(environmentId, {
+        fingerprint: activityReportFingerprint(report),
+        atMs: nowMs,
+      });
+    },
+    forget(environmentId: EnvironmentId, send: number): void {
+      if (latestSend.get(environmentId) !== send) return;
+      accepted.delete(environmentId);
+    },
+  };
+}
+
+/**
+ * The longest one machine's report may take. A machine whose connection
+ * stalls must not hold the others' renewals past their 45 s lease (1902).
+ */
+export const ACTIVITY_REPORT_SEND_TIMEOUT_MS = 10_000;
+
+/**
+ * Sends the activity reports. `renewal` is the lease tick: it always sends,
+ * so a skipped repeat can never stretch the gap between accepted reports past
+ * the tick. Each machine's send is bounded on its own, and `renewals` ticks
+ * every 25 s whatever the sends are doing.
+ */
+export function makeActivityReports<E>(options: {
+  /** The reports to send now, one per machine. */
+  readonly reports: (
+    observedAtMs: number,
+  ) => Effect.Effect<ReadonlyArray<readonly [EnvironmentId, ClientActivityReportInput]>>;
+  readonly send: (
+    environmentId: EnvironmentId,
+    report: ClientActivityReportInput,
+  ) => Effect.Effect<unknown, E>;
+  /** Waits before a report reads the page state. */
+  readonly beforeReport?: Effect.Effect<void>;
+}) {
+  const deduper = createActivityReportDeduper();
+  const report = (renewal: boolean) =>
+    Effect.gen(function* () {
+      if (options.beforeReport !== undefined) yield* options.beforeReport;
+      const observedAtMs = yield* Clock.currentTimeMillis;
+      const inputs = yield* options.reports(observedAtMs);
+      yield* Effect.forEach(
+        inputs,
+        ([environmentId, input]) => {
+          if (!renewal && !deduper.shouldSend(environmentId, input, observedAtMs))
+            return Effect.void;
+          const send = deduper.begin(environmentId);
+          return options.send(environmentId, input).pipe(
+            Effect.timeout(ACTIVITY_REPORT_SEND_TIMEOUT_MS),
+            // Only a report the machine took counts; a failed one goes again next time.
+            Effect.tap(() =>
+              Effect.sync(() => deduper.accepted(environmentId, input, observedAtMs, send)),
+            ),
+            Effect.tapError(() => Effect.sync(() => deduper.forget(environmentId, send))),
+            Effect.ignore,
+          );
+        },
+        { concurrency: "unbounded", discard: true },
+      );
+    }).pipe(Effect.withSpan("web.backgroundActivity.report"));
+  // Each tick starts its report and moves on: no send, however slow, pushes
+  // the next tick back, and the timeout keeps ticks from piling up.
+  const renewals = Effect.forkChild(report(true)).pipe(
+    Effect.repeat(Schedule.spaced(`${REPORT_INTERVAL_MS} millis`)),
+  );
+  return { report, renewals };
+}
+
+/**
+ * Resumes once the page has a free moment, or after `timeoutMs`, so a report
+ * does not take the main thread in the frames a window comes back.
+ */
+function untilIdle(timeoutMs: number): Effect.Effect<void> {
+  if (typeof requestIdleCallback !== "function") return Effect.yieldNow;
+  return Effect.callback<void>((resume) => {
+    const handle = requestIdleCallback(() => resume(Effect.void), { timeout: timeoutMs });
+    return Effect.sync(() => cancelIdleCallback(handle));
+  });
+}
+
 function scopeForSubscription(
   observation: EnvironmentRpcSubscriptionObservation,
 ): BackgroundScope | null {
@@ -291,28 +437,33 @@ export const layer = Layer.effectDiscard(
     };
     const passiveListenerOptions = { passive: true } as const;
 
-    const report = Effect.gen(function* () {
-      const observedAtMs = yield* Clock.currentTimeMillis;
-      const entries = yield* SubscriptionRef.get(registry.entries);
-      const hostEnvironmentId = hostEnvironmentIdOf(entries);
-      yield* Effect.forEach(
-        entries.keys(),
-        (environmentId) =>
-          registry
-            .run(
-              environmentId,
-              request(
-                WS_METHODS.serverReportClientActivity,
-                createActivityReport(environmentId, lastInteractionAtMs, observedAtMs, {
-                  lastUserInteractionAtMs,
-                  hostEnvironmentId,
-                }),
-              ),
-            )
-            .pipe(Effect.ignore),
-        { concurrency: "unbounded", discard: true },
-      );
-    }).pipe(Effect.withSpan("web.backgroundActivity.report"));
+    const { report, renewals } = makeActivityReports({
+      // A hidden window has no frames to protect, and its idle callbacks may be throttled.
+      beforeReport: Effect.suspend(() =>
+        document.visibilityState === "visible"
+          ? untilIdle(ACTIVITY_REPORT_IDLE_TIMEOUT_MS)
+          : Effect.void,
+      ),
+      reports: (observedAtMs) =>
+        SubscriptionRef.get(registry.entries).pipe(
+          Effect.map((entries) => {
+            const hostEnvironmentId = hostEnvironmentIdOf(entries);
+            return Array.from(
+              entries.keys(),
+              (environmentId) =>
+                [
+                  environmentId,
+                  createActivityReport(environmentId, lastInteractionAtMs, observedAtMs, {
+                    lastUserInteractionAtMs,
+                    hostEnvironmentId,
+                  }),
+                ] as const,
+            );
+          }),
+        ),
+      send: (environmentId, input) =>
+        registry.run(environmentId, request(WS_METHODS.serverReportClientActivity, input)),
+    });
 
     yield* Effect.acquireRelease(
       Effect.sync(() => {
@@ -346,12 +497,9 @@ export const layer = Layer.effectDiscard(
     );
     yield* Stream.fromQueue(reportRequests).pipe(
       Stream.debounce("250 millis"),
-      Stream.runForEach(() => report),
+      Stream.runForEach(() => report(false)),
       Effect.forkScoped,
     );
-    yield* Effect.sync(requestReport).pipe(
-      Effect.repeat(Schedule.spaced(`${REPORT_INTERVAL_MS} millis`)),
-      Effect.forkScoped,
-    );
+    yield* Effect.forkScoped(renewals);
   }),
 );

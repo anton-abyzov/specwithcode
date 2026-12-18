@@ -1,6 +1,6 @@
 {
   "$comment": "Protocol fixtures shared by packages/shared/src/liveAgent/liveAgent.test.ts and the Swift helper tests. Each helper line is exactly what crosses fd 3, without its newline. The Next lists hold additions behind new hello capabilities (contract t80); the helper lane moves them into the main lists when the Swift wire reads them. The Gestures lists hold the t83 drag, draw, ink text and path, place and hitTest shapes; the helper lane moves them into the main lists when the Swift wire reads them, and gesturePlans holds the event plans both sides must agree on.",
-  "protocolVersion": 5,
+  "protocolVersion": 6,
   "credentialLabels": {
     "confirm": [
       "One‑time code",
@@ -235,7 +235,7 @@
     },
     {
       "name": "hello",
-      "line": "{\"id\":1,\"op\":\"hello\",\"version\":5,\"mode\":\"guide\"}",
+      "line": "{\"id\":1,\"op\":\"hello\",\"version\":6,\"mode\":\"guide\"}",
       "valid": true
     },
     {
@@ -262,6 +262,16 @@
       "name": "observe",
       "line": "{\"id\":4,\"op\":\"observe\",\"elements\":true}",
       "valid": true
+    },
+    {
+      "name": "observe asks for the editor's document",
+      "line": "{\"id\":4,\"op\":\"observe\",\"elements\":false,\"yield\":\"persi\",\"document\":true}",
+      "valid": true
+    },
+    {
+      "name": "observe document is only ever true",
+      "line": "{\"id\":4,\"op\":\"observe\",\"elements\":false,\"document\":false}",
+      "valid": false
     },
     {
       "name": "act",
@@ -529,6 +539,11 @@
       "valid": true
     },
     {
+      "name": "framed focus observation",
+      "line": "{\"id\":4,\"op\":\"observe\",\"elements\":\"focus\",\"yield\":\"persi\"}",
+      "valid": true
+    },
+    {
       "name": "observe yield any",
       "line": "{\"id\":4,\"op\":\"observe\",\"elements\":false,\"yield\":\"any\"}",
       "valid": true
@@ -602,12 +617,197 @@
       "name": "visit upper-case address",
       "line": "{\"id\":70,\"op\":\"act\",\"obs\":\"a\",\"command\":{\"verb\":\"visit\",\"url\":\"HTTPS://Example.com/Path\",\"app\":null},\"dryRun\":false}",
       "valid": true
+    },
+    {
+      "name": "one listening turn",
+      "line": "{\"id\":125,\"op\":\"listen\",\"on\":true}",
+      "valid": true
+    },
+    {
+      "name": "typed input only",
+      "line": "{\"id\":126,\"op\":\"listen\",\"on\":false}",
+      "valid": true
+    },
+    {
+      "name": "no implicit microphone",
+      "line": "{\"id\":127,\"op\":\"listen\"}",
+      "valid": false
+    },
+    {
+      "name": "recordable on",
+      "line": "{\"id\":120,\"op\":\"recordable\",\"on\":true}",
+      "valid": true
+    },
+    {
+      "name": "recordable off",
+      "line": "{\"id\":121,\"op\":\"recordable\",\"on\":false}",
+      "valid": true
+    },
+    {
+      "name": "recordable as text",
+      "line": "{\"id\":122,\"op\":\"recordable\",\"on\":\"true\"}",
+      "valid": false
+    },
+    {
+      "name": "recordable without on",
+      "line": "{\"id\":123,\"op\":\"recordable\"}",
+      "valid": false
+    },
+    {
+      "name": "recordable extra key",
+      "line": "{\"id\":124,\"op\":\"recordable\",\"on\":true,\"windows\":[1]}",
+      "valid": false
+    },
+    {
+      "name": "text window shown",
+      "line": "{\"id\":130,\"op\":\"textWindow\",\"visible\":true,\"font\":\"serif\",\"size\":48,\"reset\":0}",
+      "valid": true
+    },
+    {
+      "name": "text window installed family",
+      "line": "{\"id\":131,\"op\":\"textWindow\",\"visible\":false,\"font\":\"Helvetica Neue\",\"size\":160,\"reset\":2}",
+      "valid": true
+    },
+    {
+      "name": "text window size too small",
+      "line": "{\"id\":132,\"op\":\"textWindow\",\"visible\":true,\"font\":\"system\",\"size\":11,\"reset\":0}",
+      "valid": false
+    },
+    {
+      "name": "text window size too large",
+      "line": "{\"id\":133,\"op\":\"textWindow\",\"visible\":true,\"font\":\"system\",\"size\":161,\"reset\":0}",
+      "valid": false
+    },
+    {
+      "name": "text window fractional size",
+      "line": "{\"id\":134,\"op\":\"textWindow\",\"visible\":true,\"font\":\"system\",\"size\":22.5,\"reset\":0}",
+      "valid": false
+    },
+    {
+      "name": "text window font with a line break",
+      "line": "{\"id\":135,\"op\":\"textWindow\",\"visible\":true,\"font\":\"Serif\\nBold\",\"size\":22,\"reset\":0}",
+      "valid": false
+    },
+    {
+      "name": "text window font with spaces around",
+      "line": "{\"id\":136,\"op\":\"textWindow\",\"visible\":true,\"font\":\" Georgia\",\"size\":22,\"reset\":0}",
+      "valid": false
+    },
+    {
+      "name": "text window empty font",
+      "line": "{\"id\":137,\"op\":\"textWindow\",\"visible\":true,\"font\":\"\",\"size\":22,\"reset\":0}",
+      "valid": false
+    },
+    {
+      "name": "text window long font",
+      "line": "{\"id\":138,\"op\":\"textWindow\",\"visible\":true,\"font\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"size\":22,\"reset\":0}",
+      "valid": false
+    },
+    {
+      "name": "text window negative reset",
+      "line": "{\"id\":139,\"op\":\"textWindow\",\"visible\":true,\"font\":\"system\",\"size\":22,\"reset\":-1}",
+      "valid": false
+    },
+    {
+      "name": "text window without reset",
+      "line": "{\"id\":140,\"op\":\"textWindow\",\"visible\":true,\"font\":\"system\",\"size\":22}",
+      "valid": false
+    },
+    {
+      "name": "text window frame from the desktop",
+      "line": "{\"id\":141,\"op\":\"textWindow\",\"visible\":true,\"font\":\"system\",\"size\":22,\"reset\":0,\"frame\":[0,0,10,10]}",
+      "valid": false
+    },
+    {
+      "name": "hello with a speech backend",
+      "line": "{\"id\":1,\"op\":\"hello\",\"version\":6,\"mode\":\"act\",\"speechBackend\":\"openai-realtime\"}",
+      "valid": true
+    },
+    {
+      "name": "hello with an unknown speech backend id",
+      "line": "{\"id\":1,\"op\":\"hello\",\"version\":6,\"mode\":\"act\",\"speechBackend\":\"local-model-2\"}",
+      "valid": true
+    },
+    {
+      "name": "hello with an uppercase speech backend",
+      "line": "{\"id\":1,\"op\":\"hello\",\"version\":6,\"mode\":\"act\",\"speechBackend\":\"OpenAI\"}",
+      "valid": false
+    },
+    {
+      "name": "hello with an empty speech backend",
+      "line": "{\"id\":1,\"op\":\"hello\",\"version\":6,\"mode\":\"act\",\"speechBackend\":\"\"}",
+      "valid": false
+    },
+    {
+      "name": "hello with a speech backend that is not a string",
+      "line": "{\"id\":1,\"op\":\"hello\",\"version\":6,\"mode\":\"act\",\"speechBackend\":true}",
+      "valid": false
+    },
+    {
+      "name": "hello with the local speech model",
+      "line": "{\"id\":1,\"op\":\"hello\",\"version\":6,\"mode\":\"act\",\"speechBackend\":\"parakeet-v3\",\"speechModel\":\"/Users/example/Library/Application Support/Persi/voice/parakeet-tdt-0.6b-v3-int8\"}",
+      "valid": true
+    },
+    {
+      "name": "hello with a relative speech model folder",
+      "line": "{\"id\":1,\"op\":\"hello\",\"version\":6,\"mode\":\"act\",\"speechBackend\":\"parakeet-v3\",\"speechModel\":\"voice/parakeet\"}",
+      "valid": false
+    },
+    {
+      "name": "hello with a speech model folder that is not a string",
+      "line": "{\"id\":1,\"op\":\"hello\",\"version\":6,\"mode\":\"act\",\"speechBackend\":\"parakeet-v3\",\"speechModel\":7}",
+      "valid": false
+    },
+    {
+      "name": "speech key",
+      "line": "{\"id\":150,\"op\":\"speechKey\",\"secret\":\"ek_test_SYNTHETIC\",\"model\":\"gpt-live-transcribe\"}",
+      "valid": true
+    },
+    {
+      "name": "speech key with a space",
+      "line": "{\"id\":151,\"op\":\"speechKey\",\"secret\":\"ek test\",\"model\":\"gpt-live-transcribe\"}",
+      "valid": false
+    },
+    {
+      "name": "speech key with a line break",
+      "line": "{\"id\":152,\"op\":\"speechKey\",\"secret\":\"ek_test_SYNTHETIC\\n\",\"model\":\"gpt-live-transcribe\"}",
+      "valid": false
+    },
+    {
+      "name": "speech key empty",
+      "line": "{\"id\":153,\"op\":\"speechKey\",\"secret\":\"\",\"model\":\"gpt-live-transcribe\"}",
+      "valid": false
+    },
+    {
+      "name": "speech key too long",
+      "line": "{\"id\":154,\"op\":\"speechKey\",\"secret\":\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk\",\"model\":\"gpt-live-transcribe\"}",
+      "valid": false
+    },
+    {
+      "name": "speech key at its longest",
+      "line": "{\"id\":155,\"op\":\"speechKey\",\"secret\":\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk\",\"model\":\"gpt-live-transcribe\"}",
+      "valid": true
+    },
+    {
+      "name": "speech key with an uppercase model",
+      "line": "{\"id\":156,\"op\":\"speechKey\",\"secret\":\"ek_test_SYNTHETIC\",\"model\":\"GPT\"}",
+      "valid": false
+    },
+    {
+      "name": "speech key without a model",
+      "line": "{\"id\":157,\"op\":\"speechKey\",\"secret\":\"ek_test_SYNTHETIC\"}",
+      "valid": false
+    },
+    {
+      "name": "speech key with an extra key",
+      "line": "{\"id\":158,\"op\":\"speechKey\",\"secret\":\"ek_test_SYNTHETIC\",\"model\":\"gpt-live-transcribe\",\"expiresAt\":1}",
+      "valid": false
     }
   ],
   "helperMessages": [
     {
       "name": "hello reply",
-      "line": "{\"id\":1,\"op\":\"hello\",\"version\":5,\"capabilities\":[\"capture\",\"ink\",\"speech\"],\"permissions\":{\"microphone\":\"granted\",\"speech\":\"granted\",\"screen\":\"relaunch\",\"accessibility\":\"missing\",\"inputMonitoring\":\"notRequired\"}}",
+      "line": "{\"id\":1,\"op\":\"hello\",\"version\":6,\"capabilities\":[\"capture\",\"ink\",\"speech\"],\"permissions\":{\"microphone\":\"granted\",\"speech\":\"granted\",\"screen\":\"relaunch\",\"accessibility\":\"missing\",\"inputMonitoring\":\"notRequired\"}}",
       "type": "reply"
     },
     {
@@ -977,7 +1177,7 @@
     },
     {
       "name": "unknown capability",
-      "line": "{\"id\":1,\"op\":\"hello\",\"version\":5,\"capabilities\":[\"drive\"],\"permissions\":{\"microphone\":\"granted\",\"speech\":\"granted\",\"screen\":\"relaunch\",\"accessibility\":\"missing\",\"inputMonitoring\":\"notRequired\"}}",
+      "line": "{\"id\":1,\"op\":\"hello\",\"version\":6,\"capabilities\":[\"drive\"],\"permissions\":{\"microphone\":\"granted\",\"speech\":\"granted\",\"screen\":\"relaunch\",\"accessibility\":\"missing\",\"inputMonitoring\":\"notRequired\"}}",
       "type": null
     },
     {
@@ -1013,6 +1213,201 @@
     {
       "name": "observe with a non-text yieldedFrom",
       "line": "{\"id\":4,\"op\":\"observe\",\"obs\":\"o1\",\"frame\":{\"jpeg\":\"AAAA\",\"width\":1280,\"height\":800},\"t\":12.5,\"cursor\":null,\"app\":{\"name\":\"Safari\",\"bundleId\":\"com.apple.Safari\",\"pid\":42},\"window\":null,\"focused\":null,\"elements\":[],\"yieldedFrom\":7}",
+      "type": null
+    },
+    {
+      "name": "listening reply",
+      "line": "{\"id\":125,\"op\":\"listen\",\"listening\":true}",
+      "type": "reply"
+    },
+    {
+      "name": "timed final",
+      "line": "{\"event\":\"final\",\"utterance\":1,\"revision\":2,\"text\":\"open Calendar\",\"turnStartMsAgo\":1750,\"firstSoundMsAgo\":1300,\"audioEndMsAgo\":525}",
+      "type": "event"
+    },
+    {
+      "name": "recordable reply",
+      "line": "{\"id\":120,\"op\":\"recordable\",\"on\":true}",
+      "type": "reply"
+    },
+    {
+      "name": "recordable reply as number",
+      "line": "{\"id\":120,\"op\":\"recordable\",\"on\":1}",
+      "type": null
+    },
+    {
+      "name": "recordable refused",
+      "line": "{\"id\":120,\"op\":\"recordable\",\"error\":\"bad_request\"}",
+      "type": "reply"
+    },
+    {
+      "name": "hello with recordable",
+      "line": "{\"id\":1,\"op\":\"hello\",\"version\":6,\"capabilities\":[\"capture\",\"recordable\"],\"permissions\":{\"microphone\":\"granted\",\"speech\":\"granted\",\"screen\":\"granted\",\"accessibility\":\"granted\",\"inputMonitoring\":\"notRequired\"}}",
+      "type": "reply"
+    },
+    {
+      "name": "text window reply",
+      "line": "{\"id\":130,\"op\":\"textWindow\",\"visible\":true}",
+      "type": "reply"
+    },
+    {
+      "name": "text window reply as text",
+      "line": "{\"id\":130,\"op\":\"textWindow\",\"visible\":\"true\"}",
+      "type": null
+    },
+    {
+      "name": "text window refused",
+      "line": "{\"id\":130,\"op\":\"textWindow\",\"error\":\"bad_request\"}",
+      "type": "reply"
+    },
+    {
+      "name": "text window hidden by the person",
+      "line": "{\"event\":\"textWindow\",\"visible\":false}",
+      "type": "event"
+    },
+    {
+      "name": "text window event with a frame",
+      "line": "{\"event\":\"textWindow\",\"visible\":true,\"frame\":[0,0,1,1]}",
+      "type": null
+    },
+    {
+      "name": "hello with text window",
+      "line": "{\"id\":1,\"op\":\"hello\",\"version\":5,\"capabilities\":[\"capture\",\"recordable\",\"textWindow\"],\"permissions\":{\"microphone\":\"granted\",\"speech\":\"granted\",\"screen\":\"granted\",\"accessibility\":\"granted\",\"inputMonitoring\":\"notRequired\"}}",
+      "type": "reply"
+    },
+    {
+      "name": "hello with cloud speech",
+      "line": "{\"id\":1,\"op\":\"hello\",\"version\":6,\"capabilities\":[\"capture\",\"speech\",\"textWindow\",\"cloudSpeech\"],\"permissions\":{\"microphone\":\"granted\",\"speech\":\"granted\",\"screen\":\"granted\",\"accessibility\":\"granted\",\"inputMonitoring\":\"notRequired\"}}",
+      "type": "reply"
+    },
+    {
+      "name": "hello with the local speech model built in",
+      "line": "{\"id\":1,\"op\":\"hello\",\"version\":6,\"capabilities\":[\"capture\",\"speech\",\"textWindow\",\"localSpeech\"],\"permissions\":{\"microphone\":\"granted\",\"speech\":\"notRequired\",\"screen\":\"granted\",\"accessibility\":\"granted\",\"inputMonitoring\":\"notRequired\"}}",
+      "type": "reply"
+    },
+    {
+      "name": "speech key reply",
+      "line": "{\"id\":150,\"op\":\"speechKey\",\"ok\":true}",
+      "type": "reply"
+    },
+    {
+      "name": "speech key reply not ok",
+      "line": "{\"id\":150,\"op\":\"speechKey\",\"ok\":false}",
+      "type": null
+    },
+    {
+      "name": "speech key reply with a number for ok",
+      "line": "{\"id\":150,\"op\":\"speechKey\",\"ok\":1}",
+      "type": null
+    },
+    {
+      "name": "speech key reply echoing the secret",
+      "line": "{\"id\":150,\"op\":\"speechKey\",\"ok\":true,\"secret\":\"ek_test_SYNTHETIC\"}",
+      "type": null
+    },
+    {
+      "name": "speech key refused",
+      "line": "{\"id\":150,\"op\":\"speechKey\",\"error\":\"bad_request\"}",
+      "type": "reply"
+    },
+    {
+      "name": "speech fallback",
+      "line": "{\"event\":\"speechFallback\",\"from\":\"openai-realtime\",\"reason\":\"timeout\"}",
+      "type": "event"
+    },
+    {
+      "name": "speech fallback without a key",
+      "line": "{\"event\":\"speechFallback\",\"from\":\"openai-realtime\",\"reason\":\"no_key\"}",
+      "type": "event"
+    },
+    {
+      "name": "speech fallback with the words lost",
+      "line": "{\"event\":\"speechFallback\",\"from\":\"openai-realtime\",\"reason\":\"lost\"}",
+      "type": "event"
+    },
+    {
+      "name": "speech fallback from a local model that is missing",
+      "line": "{\"event\":\"speechFallback\",\"from\":\"parakeet-v3\",\"reason\":\"model_missing\"}",
+      "type": "event"
+    },
+    {
+      "name": "speech fallback from a local model that failed",
+      "line": "{\"event\":\"speechFallback\",\"from\":\"parakeet-v3\",\"reason\":\"model_failed\"}",
+      "type": "event"
+    },
+    {
+      "name": "speech fallback from a backend this helper lacks",
+      "line": "{\"event\":\"speechFallback\",\"from\":\"openai-realtime\",\"reason\":\"not_built\"}",
+      "type": "event"
+    },
+    {
+      "name": "speech fallback with an unknown reason",
+      "line": "{\"event\":\"speechFallback\",\"from\":\"openai-realtime\",\"reason\":\"offline\"}",
+      "type": null
+    },
+    {
+      "name": "speech fallback with words",
+      "line": "{\"event\":\"speechFallback\",\"from\":\"openai-realtime\",\"reason\":\"timeout\",\"text\":\"open zoom\"}",
+      "type": null
+    },
+    {
+      "name": "speech fallback from a bad id",
+      "line": "{\"event\":\"speechFallback\",\"from\":\"Open AI\",\"reason\":\"timeout\"}",
+      "type": null
+    },
+    {
+      "name": "speech key expired",
+      "line": "{\"event\":\"speechKeyLost\",\"reason\":\"expired\"}",
+      "type": "event"
+    },
+    {
+      "name": "speech key missing",
+      "line": "{\"event\":\"speechKeyLost\",\"reason\":\"no_key\"}",
+      "type": "event"
+    },
+    {
+      "name": "speech key lost with a fallback reason",
+      "line": "{\"event\":\"speechKeyLost\",\"reason\":\"timeout\"}",
+      "type": null
+    },
+    {
+      "name": "speech key lost with no reason",
+      "line": "{\"event\":\"speechKeyLost\"}",
+      "type": null
+    },
+    {
+      "name": "speech key lost carrying the secret",
+      "line": "{\"event\":\"speechKeyLost\",\"reason\":\"expired\",\"secret\":\"ek_test_SYNTHETIC\"}",
+      "type": null
+    },
+    {
+      "name": "final with its speech trace",
+      "line": "{\"event\":\"final\",\"utterance\":3,\"revision\":4,\"text\":\"open the settings\",\"firstSentMsAgo\":1400,\"firstPartialMsAgo\":1100,\"speech\":\"openai-realtime\"}",
+      "type": "event"
+    },
+    {
+      "name": "final from the recognizer on this Mac",
+      "line": "{\"event\":\"final\",\"utterance\":3,\"revision\":4,\"text\":\"open the settings\",\"firstPartialMsAgo\":900,\"speech\":\"apple\"}",
+      "type": "event"
+    },
+    {
+      "name": "final with a first send over two minutes ago",
+      "line": "{\"event\":\"final\",\"utterance\":3,\"revision\":4,\"text\":\"open the settings\",\"firstSentMsAgo\":120001}",
+      "type": null
+    },
+    {
+      "name": "final with a negative first partial",
+      "line": "{\"event\":\"final\",\"utterance\":3,\"revision\":4,\"text\":\"open the settings\",\"firstPartialMsAgo\":-1}",
+      "type": null
+    },
+    {
+      "name": "final with a bad speech id",
+      "line": "{\"event\":\"final\",\"utterance\":3,\"revision\":4,\"text\":\"open the settings\",\"speech\":\"Apple\"}",
+      "type": null
+    },
+    {
+      "name": "partial with a speech trace",
+      "line": "{\"event\":\"partial\",\"utterance\":3,\"revision\":4,\"text\":\"open the\",\"speech\":\"apple\"}",
       "type": null
     }
   ],
@@ -1346,6 +1741,65 @@
             "recipients": [],
             "version": 1
           }
+        },
+        "valid": false
+      },
+      {
+        "name": "show in recordings",
+        "body": {
+          "showInRecordings": true
+        },
+        "valid": true
+      },
+      {
+        "name": "show in recordings as text",
+        "body": {
+          "showInRecordings": "yes"
+        },
+        "valid": false
+      },
+      {
+        "name": "text window settings",
+        "body": {
+          "textWindow": true,
+          "textFont": "rounded",
+          "textSize": 96,
+          "textReset": 3
+        },
+        "valid": true
+      },
+      {
+        "name": "text window installed family",
+        "body": {
+          "textFont": "Georgia"
+        },
+        "valid": true
+      },
+      {
+        "name": "text window size too large",
+        "body": {
+          "textSize": 500
+        },
+        "valid": false
+      },
+      {
+        "name": "text window font with a tab",
+        "body": {
+          "textFont": "Geor\tgia"
+        },
+        "valid": false
+      },
+      {
+        "name": "text window negative reset",
+        "body": {
+          "textReset": -1
+        },
+        "valid": false
+      },
+      {
+        "name": "text window as text",
+        "body": {
+          "textWindow": "on"
         },
         "valid": false
       }
@@ -2222,6 +2676,81 @@
       "valid": false
     },
     {
+      "name": "open file in editor",
+      "line": "{\"id\":159,\"op\":\"act\",\"obs\":\"a\",\"command\":{\"verb\":\"openFile\",\"path\":\"/Users/someone/work/billing/main.py\",\"app\":\"com.microsoft.VSCode\"},\"dryRun\":false}",
+      "valid": true
+    },
+    {
+      "name": "open file in its default editor",
+      "line": "{\"id\":160,\"op\":\"act\",\"obs\":\"a\",\"command\":{\"verb\":\"openFile\",\"path\":\"/Users/someone/work/billing/src/index.ts\",\"app\":null},\"dryRun\":false}",
+      "valid": true
+    },
+    {
+      "name": "open file hidden",
+      "line": "{\"id\":161,\"op\":\"act\",\"obs\":\"a\",\"command\":{\"verb\":\"openFile\",\"path\":\"/Users/someone/.config/tool/main.py\",\"app\":\"com.microsoft.VSCode\"},\"dryRun\":false}",
+      "valid": false
+    },
+    {
+      "name": "open file script",
+      "line": "{\"id\":162,\"op\":\"act\",\"obs\":\"a\",\"command\":{\"verb\":\"openFile\",\"path\":\"/Users/someone/work/billing/run.sh\",\"app\":\"com.microsoft.VSCode\"},\"dryRun\":false}",
+      "valid": false
+    },
+    {
+      "name": "open file that is a folder",
+      "line": "{\"id\":163,\"op\":\"act\",\"obs\":\"a\",\"command\":{\"verb\":\"openFile\",\"path\":\"/Users/someone/work/billing\",\"app\":\"com.microsoft.VSCode\"},\"dryRun\":false}",
+      "valid": false
+    },
+    {
+      "name": "open file parent step",
+      "line": "{\"id\":164,\"op\":\"act\",\"obs\":\"a\",\"command\":{\"verb\":\"openFile\",\"path\":\"/Users/someone/work/../main.py\",\"app\":\"com.microsoft.VSCode\"},\"dryRun\":false}",
+      "valid": false
+    },
+    {
+      "name": "open file under node_modules in another case",
+      "line": "{\"id\":166,\"op\":\"act\",\"obs\":\"a\",\"command\":{\"verb\":\"openFile\",\"path\":\"/Users/someone/work/billing/NODE_MODULES/pkg/index.js\",\"app\":\"com.microsoft.VSCode\"},\"dryRun\":false}",
+      "valid": false
+    },
+    {
+      "name": "open file under library in lower case",
+      "line": "{\"id\":167,\"op\":\"act\",\"obs\":\"a\",\"command\":{\"verb\":\"openFile\",\"path\":\"/Users/someone/library/main.py\",\"app\":\"com.microsoft.VSCode\"},\"dryRun\":false}",
+      "valid": false
+    },
+    {
+      "name": "open file under a system root in another case",
+      "line": "{\"id\":168,\"op\":\"act\",\"obs\":\"a\",\"command\":{\"verb\":\"openFile\",\"path\":\"/TMP/main.py\",\"app\":\"com.microsoft.VSCode\"},\"dryRun\":false}",
+      "valid": false
+    },
+    {
+      "name": "open folder under library in upper case",
+      "line": "{\"id\":169,\"op\":\"act\",\"obs\":\"a\",\"command\":{\"verb\":\"openFolder\",\"path\":\"/Users/someone/LIBRARY/Mail\",\"app\":null},\"dryRun\":false}",
+      "valid": false
+    },
+    {
+      "name": "open file app by name",
+      "line": "{\"id\":165,\"op\":\"act\",\"obs\":\"a\",\"command\":{\"verb\":\"openFile\",\"path\":\"/Users/someone/work/billing/main.py\",\"app\":\"Visual Studio Code\"},\"dryRun\":false}",
+      "valid": false
+    },
+    {
+      "name": "one bundle can be opened without a screenshot",
+      "line": "{\"id\":103,\"op\":\"facts\",\"openBundle\":\"com.apple.iCal\"}",
+      "valid": true
+    },
+    {
+      "name": "foreground identity only",
+      "line": "{\"id\":103,\"op\":\"facts\",\"frontOnly\":true}",
+      "valid": true
+    },
+    {
+      "name": "a launch context never takes a path",
+      "line": "{\"id\":103,\"op\":\"facts\",\"openBundle\":\"/Applications/Test.app\"}",
+      "valid": false
+    },
+    {
+      "name": "a proof cannot also prepare a launch",
+      "line": "{\"id\":103,\"op\":\"facts\",\"frontOnly\":true,\"openBundle\":\"com.apple.iCal\"}",
+      "valid": false
+    },
+    {
       "name": "observe facts",
       "line": "{\"id\":103,\"op\":\"facts\"}",
       "valid": true
@@ -2337,6 +2866,16 @@
       "name": "facts withheld",
       "line": "{\"id\":5,\"op\":\"facts\",\"withheld\":\"secure_input\"}",
       "type": "reply"
+    },
+    {
+      "name": "observe frame with the editor's document",
+      "line": "{\"id\":170,\"op\":\"observe\",\"obs\":\"o1\",\"frame\":{\"jpeg\":\"AAAA\",\"width\":1280,\"height\":800},\"t\":12.5,\"cursor\":{\"x\":1,\"y\":2},\"app\":{\"name\":\"Code\",\"bundleId\":\"com.microsoft.VSCode\",\"pid\":42},\"window\":{\"id\":7,\"title\":\"main.py — billing\",\"document\":\"/Users/someone/work/billing/main.py\"},\"focused\":{\"role\":\"AXTextArea\",\"name\":\"Note\",\"isTextField\":true,\"isSecure\":false},\"elements\":[{\"n\":1,\"role\":\"AXButton\",\"name\":\"New\",\"x\":0,\"y\":0,\"w\":10,\"h\":10}]}",
+      "type": "reply"
+    },
+    {
+      "name": "observe frame with a hidden document",
+      "line": "{\"id\":171,\"op\":\"observe\",\"obs\":\"o1\",\"frame\":{\"jpeg\":\"AAAA\",\"width\":1280,\"height\":800},\"t\":12.5,\"cursor\":{\"x\":1,\"y\":2},\"app\":{\"name\":\"Code\",\"bundleId\":\"com.microsoft.VSCode\",\"pid\":42},\"window\":{\"id\":7,\"title\":\"main.py — billing\",\"document\":\"/Users/someone/.config/main.py\"},\"focused\":{\"role\":\"AXTextArea\",\"name\":\"Note\",\"isTextField\":true,\"isSecure\":false},\"elements\":[{\"n\":1,\"role\":\"AXButton\",\"name\":\"New\",\"x\":0,\"y\":0,\"w\":10,\"h\":10}]}",
+      "type": null
     }
   ],
   "helperRequestsGestures": [
@@ -2549,7 +3088,7 @@
   "helperMessagesGestures": [
     {
       "name": "hello with gesture capabilities",
-      "line": "{\"id\":1,\"op\":\"hello\",\"version\":5,\"capabilities\":[\"capture\",\"ink\",\"input\",\"drag\",\"draw\",\"inkText\",\"inkPath\",\"inkStay\",\"place\",\"hitTest\",\"windowFrame\"],\"permissions\":{\"microphone\":\"granted\",\"speech\":\"granted\",\"screen\":\"granted\",\"accessibility\":\"granted\",\"inputMonitoring\":\"granted\"}}",
+      "line": "{\"id\":1,\"op\":\"hello\",\"version\":6,\"capabilities\":[\"capture\",\"ink\",\"input\",\"drag\",\"draw\",\"inkText\",\"inkPath\",\"inkStay\",\"place\",\"hitTest\",\"windowFrame\"],\"permissions\":{\"microphone\":\"granted\",\"speech\":\"granted\",\"screen\":\"granted\",\"accessibility\":\"granted\",\"inputMonitoring\":\"granted\"}}",
       "type": "reply"
     },
     {

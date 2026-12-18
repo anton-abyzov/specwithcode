@@ -329,6 +329,7 @@ describe("AdvisorSettings", () => {
     for (const [title, field] of [
       ["Let threads ask a stronger model", "enabled"],
       ["Advisor model", "model"],
+      ["Fallback for long quota waits", "longWaitFallback"],
       ["Claude's own advisor", "claudeBuiltIn"],
       ["Context limit for Claude's advisor", "builtInContextLimit"],
       ["Consults per run", "maxConsultsPerRun"],

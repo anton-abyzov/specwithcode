@@ -18,6 +18,7 @@ import type * as NodeStream from "node:stream";
 import { browserLastError } from "../preview/PreviewBrowserHost.ts";
 import { publicProxy } from "./publicProxy.ts";
 import { windowsSystem32Path } from "../process/windowsSystemTools.ts";
+import * as ProcessOwners from "../resourceTelemetry/ProcessOwners.ts";
 
 export class HtmlRenderBrowserError extends Schema.TaggedError<HtmlRenderBrowserError>()(
   "HtmlRenderBrowserError",
@@ -310,6 +311,19 @@ const spawnBrowser = Effect.fnUntraced(function* (executable: string, args: Read
         yield* awaitBrowserExit(child).pipe(Effect.timeout("1 second"), Effect.ignore);
       }),
   );
+  if (child.pid !== undefined) {
+    // Machine resource leaderboard: the thread that asked for the render when the caller
+    // provides it, otherwise Persi.
+    yield* ProcessOwners.registerRootScoped({
+      key: `html-render:${child.pid}`,
+      pid: child.pid,
+      owner: (yield* ProcessOwners.CurrentProcessOwner) ?? {
+        kind: "persi",
+        role: "helper",
+        detail: "HTML render",
+      },
+    });
+  }
   const [, , stderr, commands, replies] = child.stdio as [
     null,
     null,

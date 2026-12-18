@@ -850,6 +850,8 @@ export const layer = HttpApiBuilder.group(
                 pairingCode: payload.pairingCode,
               })
               .pipe(Effect.mapError(grantFailure));
+            const remote = yield* RemoteWorkers.RemoteWorkers;
+            if (remote.recheckAuth) yield* remote.recheckAuth.pipe(Effect.ignore);
             return { id: payload.id, workers };
           }),
         )
@@ -880,6 +882,8 @@ export const layer = HttpApiBuilder.group(
               payload.invitation,
               payload.access,
             );
+            const remote = yield* RemoteWorkers.RemoteWorkers;
+            if (remote.recheckAuth) yield* remote.recheckAuth.pipe(Effect.ignore);
             yield* Effect.logInfo("A main machine added itself and allowed its workers here.", {
               coordinatorEnvironmentId: principal.environmentId,
               machine: added.id,
@@ -922,6 +926,8 @@ export const layer = HttpApiBuilder.group(
               payload.access,
               true,
             );
+            const remote = yield* RemoteWorkers.RemoteWorkers;
+            if (remote.recheckAuth) yield* remote.recheckAuth.pipe(Effect.ignore);
             yield* Effect.logInfo("A machine of this Connect account joined and was allowed.", {
               machine: added.id,
               environmentId: added.environmentId,
@@ -1081,8 +1087,13 @@ export const layer = HttpApiBuilder.group(
               catch: joinFailure,
             });
             const remote = yield* Effect.serviceOption(RemoteWorkers.RemoteWorkers);
-            if (Option.isSome(remote) && remote.value.forgetMachineProfile) {
-              yield* remote.value.forgetMachineProfile(removed.environmentId).pipe(Effect.ignore);
+            if (Option.isSome(remote)) {
+              if (remote.value.forgetMachineProfile) {
+                yield* remote.value.forgetMachineProfile(removed.environmentId).pipe(Effect.ignore);
+              }
+              if (remote.value.recheckAuth) {
+                yield* remote.value.recheckAuth.pipe(Effect.ignore);
+              }
             }
             return removed;
           }),
@@ -1133,6 +1144,27 @@ export const layer = HttpApiBuilder.group(
               return { workers: projects[0]?.workers ?? [], projects };
             }
             return { workers: yield* remote.workersForProject(query.projectId) };
+          }),
+        )
+        .handle("dismissRemoteWorker", ({ payload }) =>
+          Effect.gen(function* () {
+            yield* noStore;
+            yield* requireTrustedRequest(
+              AuthOrchestrationOperateScope,
+              "Stopping a remote worker requires an authorized same-origin request.",
+            );
+            const remote = yield* RemoteWorkers.RemoteWorkers;
+            const dismissed = remote.dismissWorker
+              ? yield* remote.dismissWorker(payload.id).pipe(
+                  Effect.mapError(
+                    () =>
+                      new EnvironmentHttpInternalServerError({
+                        message: "Could not stop following that remote worker.",
+                      }),
+                  ),
+                )
+              : false;
+            return { id: payload.id, dismissed };
           }),
         )
         .handle("connectFleet", ({ payload }) =>

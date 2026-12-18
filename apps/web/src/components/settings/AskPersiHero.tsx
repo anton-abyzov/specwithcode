@@ -1,13 +1,13 @@
-import type { PracticeSignal } from "@specweave-studio/shared/liveAgent/protocol";
 import { CheckIcon, LoaderCircleIcon, MicIcon, SquareIcon } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useRef, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { useTx } from "../../i18n";
 import { cn } from "../../lib/utils";
+import { hearingOutcome, type HearingPhase } from "./AskPersiHearingCheck";
 import { Chevron, MARK_TONES } from "./AskPersiMark";
 import { Spring, clamp01, easeOut, reducedMotion, smoothstep, springIn } from "./askPersiMotion";
 
-export type Listening = Exclude<PracticeSignal, number> | "preparing" | null;
+export type Listening = HearingPhase;
 type Point = { x: number; y: number; a?: number };
 export type FlightOrigin = { x: number; y: number; width: number; height: number };
 
@@ -136,7 +136,7 @@ export function AskPersiHero({
   busy?: boolean;
   playing?: boolean;
   onMic?: () => void;
-  /** What to say, shown under the character. Without it the hero has no microphone. */
+  /** A phrase to try, shown under the character as a suggestion. Without it the hero has no microphone. */
   phrase?: string;
   /** A shorter hero for the access page. */
   compact?: boolean;
@@ -510,20 +510,22 @@ export function AskPersiHero({
   }, [compact]);
 
   const label =
-    phase === "preparing"
-      ? tx("Getting ready…")
-      : listening
-        ? tx("Listening…")
-        : playing
-          ? tx("Playing reply")
-          : heard
+    phase === "stopping"
+      ? tx("Cancelling…")
+      : playing
+        ? tx("End playback")
+        : active
+          ? tx("Cancel voice check")
+          : hearingOutcome(phase)
             ? tx("Try again")
             : tx("Try the mic");
   const ink = "var(--ask-ink)";
   return (
     <div
       ref={root}
-      data-moment={heard ? "heard" : listening ? "listening" : active ? "busy" : "rest"}
+      data-moment={
+        heard ? "heard" : listening ? "listening" : active || phase === "stopping" ? "busy" : "rest"
+      }
       className={cn(
         "relative isolate w-full shrink-0 overflow-hidden",
         "[--ask-ink:#2C1170] [--ask-echo:#6D4FB5] [--ask-orbit:#6D4FB5] dark:[--ask-ink:#F4F0FF] dark:[--ask-echo:#A88CF6] dark:[--ask-orbit:#A88CF6]",
@@ -625,11 +627,13 @@ export function AskPersiHero({
         <p
           className={cn(
             "absolute inset-x-0 top-32 z-10 text-center text-base leading-6 motion-safe:transition-colors",
-            listening || heard
-              ? "font-semibold text-foreground"
-              : "font-medium text-muted-foreground",
+            listening ? "font-semibold text-foreground" : "font-medium text-muted-foreground",
           )}
         >
+          {/* A suggestion, labelled as one: what the person said is shown under "You said". */}
+          <span className="me-1.5 text-compact font-normal text-muted-foreground">
+            {tx("Try saying")}
+          </span>
           <span ref={words}>“{phrase}”</span>
         </p>
       )}
@@ -637,12 +641,12 @@ export function AskPersiHero({
         <div className="absolute inset-x-0 bottom-5 z-10 flex justify-center">
           <button
             type="button"
-            aria-label={active ? tx("Cancel") : tx("Try the mic")}
+            aria-label={label}
             onClick={onMic}
             disabled={busy && !active}
             className="relative flex h-10 min-w-40 items-center justify-center gap-2.5 rounded-full bg-primary px-4 text-sm font-medium text-primary-foreground shadow-md outline-offset-4 hover:bg-primary/90 disabled:opacity-60 motion-safe:transition-[transform,background-color] motion-safe:active:scale-95"
           >
-            {phase === "preparing" ? (
+            {phase === "preparing" || phase === "stopping" ? (
               <LoaderCircleIcon className="size-4.5 motion-safe:animate-spin" />
             ) : active ? (
               <SquareIcon className="size-3.5 fill-current" />

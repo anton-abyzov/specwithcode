@@ -9,8 +9,17 @@ import * as Electron from "electron";
 import {
   MAC_LIVE_CONTROL_NAME,
   MAC_LIVE_CONTROL_SOURCES,
+  MAC_LOCAL_SPEECH_CPU,
+  MAC_LOCAL_SPEECH_STAGE_DIRECTORY,
+  MAC_LOCAL_SPEECH_STAMP_NAME,
+  macLocalSpeechBuildEnabled,
+  macLocalSpeechFlags,
 } from "../../../../scripts/lib/mac-live-control.ts";
-import type { LiveAgentStartRefusal } from "@specweave-studio/shared/liveAgent/protocol";
+import { readStagedMacLocalSpeech } from "../../../../scripts/lib/mac-local-speech.ts";
+import {
+  LIVE_AGENT_LOCAL_SPEECH,
+  type LiveAgentStartRefusal,
+} from "@specweave-studio/shared/liveAgent/protocol";
 import { LIVE_AGENT_NAME } from "@specweave-studio/shared/liveAgent/names";
 
 import type { DesktopEnvironment } from "../app/DesktopEnvironment.ts";
@@ -27,12 +36,39 @@ type Host = Pick<
 >;
 
 // Only an unpackaged checkout needs a compiler. Never fall back to checkout code in a release.
-async function developmentHelper(root: string, signal: AbortSignal): Promise<string> {
-  const directory = NodePath.join(root, "apps/desktop/build/native");
+// On Apple silicon, while the feature is on or PERSI_LOCAL_SPEECH_BUILD=1, a library staged by
+// `node scripts/stage-mac-local-speech.ts` adds the local speech engine. That build has its
+// own folder, so staging or removing the library rebuilds. Otherwise the staged library is
+// never read and the helper builds as without it.
+async function developmentHelper(
+  root: string,
+  signal: AbortSignal,
+  arch: string = process.arch,
+): Promise<string> {
+  const enabled = macLocalSpeechBuildEnabled(LIVE_AGENT_LOCAL_SPEECH);
+  const staged =
+    enabled && arch === MAC_LOCAL_SPEECH_CPU
+      ? await readStagedMacLocalSpeech(NodePath.join(root, MAC_LOCAL_SPEECH_STAGE_DIRECTORY))
+      : null;
+  const native = NodePath.join(root, "apps/desktop/build/native");
+  const directory = staged ? NodePath.join(native, "local-speech") : native;
   const executable = NodePath.join(directory, MAC_LIVE_CONTROL_NAME);
   const sources = MAC_LIVE_CONTROL_SOURCES.map((file) => NodePath.join(root, file));
+  const extra = staged
+    ? macLocalSpeechFlags({
+        enabled,
+        target: `${MAC_LOCAL_SPEECH_CPU}-apple-macos`,
+        header: staged.header,
+        libraries: staged.libraries,
+      })
+    : [];
   const built = await NodeFSP.stat(executable).catch(() => null);
-  const inputs = await Promise.all(sources.map((source) => NodeFSP.stat(source)));
+  const inputs = await Promise.all(
+    [
+      ...sources,
+      ...(staged ? [NodePath.join(staged.directory, MAC_LOCAL_SPEECH_STAMP_NAME)] : []),
+    ].map((source) => NodeFSP.stat(source)),
+  );
   if (built && inputs.every((source) => source.mtimeMs <= built.mtimeMs)) return executable;
   await NodeFSP.mkdir(directory, { recursive: true });
   // An aborted compile must never become the cached executable.
@@ -43,7 +79,7 @@ async function developmentHelper(root: string, signal: AbortSignal): Promise<str
     await new Promise<void>((resolve, reject) => {
       NodeChildProcess.execFile(
         "/usr/bin/xcrun",
-        ["--sdk", "macosx", "swiftc", "-swift-version", "5", "-o", output, ...sources],
+        ["--sdk", "macosx", "swiftc", "-swift-version", "5", ...extra, "-o", output, ...sources],
         { timeout: 180_000, signal },
         (error) => (error ? reject(error) : resolve()),
       );
@@ -175,7 +211,7 @@ async function openOverlay(
       return agent.refused("gate_busy");
     }
     // Synchronous with the checks above: no viewer or controller can slip in between.
-    if (!liveControlGate.begin("agent")) return agent.refused("gate_busy");
+    if (!liveControlGate.begin("agent")) return agent.refused(liveControlGate.agentBlocker);
   } else {
     if (host.platform !== "darwin" || isDesktopOffscreenTest() || display?.signal.aborted) {
       display?.closed();

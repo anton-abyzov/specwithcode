@@ -13,6 +13,11 @@ export type ChatViewProps =
       reviewOnly?: boolean;
       /** A subagent's peek: its conversation, read-only, with no composer or parent divider. */
       transcriptOnly?: boolean;
+      /**
+       * When paired with `transcriptOnly`, keeps person-only pending approvals and
+       * access/confirmation cards interactive without exposing the free-form composer.
+       */
+      allowPendingRequestActions?: boolean;
       /** Keep a background worker mounted without handling shortcuts behind an overlay. */
       suspendShortcuts?: boolean;
       /** Embedded only: the host's header slot for the terminal and details toggles. */
@@ -29,6 +34,7 @@ export type ChatViewProps =
       layoutMode?: ChatLayoutMode;
       reviewOnly?: boolean;
       transcriptOnly?: boolean;
+      allowPendingRequestActions?: boolean;
       /** Keep a background worker mounted without handling shortcuts behind an overlay. */
       suspendShortcuts?: boolean;
       embeddedHeaderToolsTarget?: HTMLElement | null;

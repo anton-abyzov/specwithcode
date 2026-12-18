@@ -114,6 +114,7 @@ export const harness = (
       hungSends: 0,
       /** How a command routine's check exits. */
       checkExit: 0,
+      checks: 0,
     };
     const threadRow = (threadId: string, instanceId: string) =>
       sql`INSERT OR IGNORE INTO orchestration_v2_projection_threads ${sql.insert({
@@ -183,16 +184,19 @@ export const harness = (
       Layer.mock(SecretRequests.SecretRequests)({}),
       Layer.mock(ProcessRunner.ProcessRunner)({
         run: () =>
-          Effect.sync(() => ({
-            stdout: "synthetic check",
-            stderr: "",
-            code: state.checkExit as never,
-            timedOut: false,
-            stdoutTruncated: false,
-            stderrTruncated: false,
-            stdoutInvalidUtf8: false,
-            stderrInvalidUtf8: false,
-          })),
+          Effect.sync(() => {
+            state.checks++;
+            return {
+              stdout: "synthetic check",
+              stderr: "",
+              code: state.checkExit as never,
+              timedOut: false,
+              stdoutTruncated: false,
+              stderrTruncated: false,
+              stdoutInvalidUtf8: false,
+              stderrInvalidUtf8: false,
+            };
+          }),
       }),
       Layer.mock(ProjectCoordinator.ProjectCoordinatorService)({
         start: () =>
@@ -300,6 +304,7 @@ export const insertRun = (input: {
   readonly ordinal: number;
   readonly instanceId: string;
   readonly model?: string;
+  readonly options?: ReadonlyArray<{ readonly id: string; readonly value: string | boolean }>;
   readonly status: string;
   readonly completedAt: string | null;
   readonly userMessageId: string;
@@ -313,7 +318,11 @@ export const insertRun = (input: {
     const payload = stringifyJson({
       userMessageId: input.userMessageId,
       ...(input.startMessageId === undefined ? {} : { startMessageId: input.startMessageId }),
-      modelSelection: { instanceId: input.instanceId, model: input.model ?? "claude-opus-5.5" },
+      modelSelection: {
+        instanceId: input.instanceId,
+        model: input.model ?? "claude-opus-5.5",
+        ...(input.options === undefined ? {} : { options: input.options }),
+      },
       startedAt: input.startedAt ?? null,
     });
     yield* sql`INSERT INTO orchestration_v2_projection_runs ${sql.insert({

@@ -31,7 +31,10 @@ import { resolveSpawnCommand } from "@specweave-studio/shared/shell";
 import { HostProcessEnvironment, HostProcessPlatform } from "@specweave-studio/shared/hostProcess";
 
 import { signalProcessGroup } from "../../process/processGroup.ts";
-import { ProviderProcessSupervisor } from "../../process/ProviderProcessSupervisor.ts";
+import {
+  CurrentProviderProcessOwner,
+  ProviderProcessSupervisor,
+} from "../../process/ProviderProcessSupervisor.ts";
 import { agentWorkCgroup } from "../../resourceTelemetry/agentWorkCgroup.ts";
 import { appendAcpStderrTail, sanitizeAcpStderrExcerpt } from "./AcpStderr.ts";
 import { normalizeAcpTerminalAuthMethod } from "./AcpTerminalAuthentication.ts";
@@ -1695,7 +1698,7 @@ export const make = (
         ),
       );
 
-    yield* superviseProviderProcess(Number(child.pid));
+    yield* superviseProviderProcess(Number(child.pid), yield* CurrentProviderProcessOwner);
 
     const posixOwnershipLedger = new Map<string, AcpOwnedPosixProcess>();
     const posixOwnershipFrontier = new Map<number, AcpOwnedPosixProcess>();

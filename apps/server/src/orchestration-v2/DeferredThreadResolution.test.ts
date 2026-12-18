@@ -5,12 +5,18 @@ import type {
   OrchestrationV2DomainEvent,
   OrchestrationV2ThreadProjection,
 } from "@specweave-studio/contracts";
-import { OrchestrationV2Command, RunId } from "@specweave-studio/contracts";
+import {
+  OrchestrationV2Command,
+  OrchestrationV2RunStatus,
+  RunId,
+} from "@specweave-studio/contracts";
 import {
   DeferredResolutionActivation,
   deferredResolutionBlocked,
   invalidatesDeferredResolution,
+  requestCardRunEnded,
 } from "./DeferredThreadResolution.ts";
+import { isTerminalRunStatus } from "./ThreadManagementService.ts";
 
 const runId = RunId.make("run:closing");
 const base = () =>
@@ -107,6 +113,57 @@ describe("deferred resolution guards", () => {
         runId,
       ),
     ).toBe(true);
+  });
+  it("does not wait on a secret or access card whose run has ended", () => {
+    const earlier = RunId.make("run:earlier");
+    const projection = {
+      ...base(),
+      runs: [{ id: earlier, ordinal: 0, status: "interrupted" }, ...base().runs],
+      turnItems: [
+        { type: "access_request", accessStatus: "pending", runId },
+        { type: "secret_request", secretStatus: "pending", runId: earlier },
+      ],
+    } as unknown as OrchestrationV2ThreadProjection;
+    expect(deferredResolutionBlocked(projection, runId)).toBe(false);
+  });
+  it("still waits on a card whose run is live or unknown", () => {
+    const live = {
+      ...base(),
+      runs: [{ id: runId, ordinal: 1, status: "waiting" }],
+    } as unknown as OrchestrationV2ThreadProjection;
+    expect(deferredResolutionBlocked(live, runId)).toBe(false);
+    for (const card of [
+      { type: "access_request", accessStatus: "pending", runId },
+      { type: "secret_request", secretStatus: "pending", runId: RunId.make("run:unknown") },
+      { type: "access_request", accessStatus: "pending", runId: null },
+    ]) {
+      const candidate = {
+        ...live,
+        turnItems: [card],
+      } as unknown as OrchestrationV2ThreadProjection;
+      expect(deferredResolutionBlocked(candidate, runId), JSON.stringify(card)).toBe(true);
+    }
+  });
+  it("names a request card on an ended run, so archive does not wait on it", () => {
+    const runs = [
+      { id: runId, status: "completed" },
+      { id: RunId.make("run:live"), status: "running" },
+    ] as unknown as OrchestrationV2ThreadProjection["runs"];
+    const card = (type: string, run: string | null) =>
+      ({ type, runId: run }) as unknown as OrchestrationV2ThreadProjection["turnItems"][number];
+    expect(requestCardRunEnded(card("access_request", runId), runs)).toBe(true);
+    expect(requestCardRunEnded(card("secret_request", runId), runs)).toBe(true);
+    expect(requestCardRunEnded(card("access_request", "run:live"), runs)).toBe(false);
+    expect(requestCardRunEnded(card("access_request", "run:gone"), runs)).toBe(false);
+    expect(requestCardRunEnded(card("access_request", null), runs)).toBe(false);
+    expect(requestCardRunEnded(card("user_input_request", runId), runs)).toBe(false);
+    // The local set is kept, not imported, to avoid a cycle; it must match.
+    for (const status of OrchestrationV2RunStatus.literals) {
+      const run = [{ id: runId, status }] as unknown as OrchestrationV2ThreadProjection["runs"];
+      expect(requestCardRunEnded(card("access_request", runId), run), status).toBe(
+        isTerminalRunStatus(status),
+      );
+    }
   });
   it("refuses undelivered child results and provider background work", () => {
     expect(

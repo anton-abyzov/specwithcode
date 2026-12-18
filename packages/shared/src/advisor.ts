@@ -12,6 +12,7 @@
  */
 import type {
   AdvisorSettings,
+  ModelLane,
   ModelLanes,
   ModelSelection,
   ProviderInstanceId,
@@ -22,15 +23,18 @@ import type {
 import { isAdversarialReviewThreadTitle, usageNeverRead } from "./adversarialReview.ts";
 import { describeModel, isSameModel, sameModelOn } from "./modelIdentity.ts";
 import { fallbackSelectionKey } from "./modelTiers.ts";
+import { modelFamily } from "./modelVendor.ts";
 import { launchTrackLanes } from "./modelTracks.ts";
 import {
   describeFallbackOrder,
   type ExcludedFallbackModel,
   type FallbackOrderUnavailable,
+  isExcludedFallbackModel,
   isGeminiSpendProvider,
   isPaidModelOn,
   isPerTokenProvider,
   isUnknownBillingAgent,
+  usageResetAt,
 } from "./providerFallback.ts";
 
 // ── Is the advisor on for this thread ────────────────────────────────
@@ -56,7 +60,16 @@ export function threadAdvisorState(
 /** What marks a thread as review work: its routing or its review title. */
 export interface AdvisorThreadKind {
   readonly title?: string | undefined;
-  readonly routing?: { readonly taskClass?: string | undefined } | null | undefined;
+  readonly routing?:
+    | {
+        readonly taskClass?: string | undefined;
+        readonly lane?: ModelLane | undefined;
+        readonly reviewFamily?: string | undefined;
+        readonly reviewAuthorFamily?: string | undefined;
+        readonly reviewModel?: string | undefined;
+      }
+    | null
+    | undefined;
 }
 
 /**
@@ -87,6 +100,10 @@ export function effectiveThreadAdvisorMode(
 // ── The advisor order ────────────────────────────────────────────────
 
 export interface AdvisorOrderInput {
+  /** Only brief callers with a known thread can opt into the quota exception. */
+  readonly origin?: AdvisorThreadKind;
+  readonly longWaitFallback?: boolean | undefined;
+  readonly confirmedResets?: ReadonlyMap<string, number> | undefined;
   readonly providers: ReadonlyArray<ServerProvider>;
   /** The saved advisor model, tried first; null starts with the Complex track. */
   readonly model: ModelSelection | null;
@@ -139,8 +156,7 @@ export interface AdvisorResolution {
 
 /**
  * The first entry of the advisor order that can run now and is not the
- * thread's own model, on any source: on the studio-code brief a model does not
- * advise itself. Only the saved advisor model and a saved Complex track count
+ * thread's own model, except during a confirmed long quota wait. Only the saved advisor model and a saved Complex track count
  * as consent to Gemini spend or unknown billing; the built-in order never
  * picks either. As for reviewers, an entry whose usage was never read keeps
  * its place, and a stale reading yields to an entry with known room.
@@ -170,34 +186,127 @@ export function resolveAdvisor(
       providerLimitExcludedModels: input.excludedModels ?? [],
     },
     nowMs: input.nowMs,
-    limitedInstanceIds: input.limitedInstanceIds,
   });
   const named = chosenAdvisorEntries(input);
+  const longWait = (reset: number | null | undefined) =>
+    reset != null && Number.isFinite(reset) && reset - input.nowMs > 30 * 60_000;
   const skipped: AdvisorSkip[] = [];
-  let unverified: ModelSelection | null = null;
-  for (const entry of entries) {
-    const provider = providerOf(entry.selection);
-    const key = fallbackSelectionKey(entry.selection);
-    const sameModel =
-      entry.unavailable === "current" ||
-      isSameModel(threadNames, describeModel(provider, entry.selection.model));
-    const unnamedSpend =
-      (!named.has(key) && isGeminiSpendProvider(provider)) ||
-      (input.automaticRetry && isPaidModelOn(provider, entry.selection.model));
-    const unconsented = !named.has(key) && isUnknownBillingAgent(provider, entry.selection.model);
-    const reason: AdvisorSkipReason | null = input.heldSelections?.has(key)
-      ? "limited"
-      : sameModel
-        ? "same-model"
-        : unnamedSpend
-          ? "per-token"
-          : unconsented && (entry.unavailable === null || entry.unavailable === "unverified")
+  const quotaRoute = (prior: readonly AdvisorSkip[]): AdvisorResolution | null => {
+    const skipped = [...prior];
+    const origin = input.origin;
+    if (
+      !origin ||
+      input.longWaitFallback === false ||
+      isReviewThreadForAdvisor(origin) ||
+      origin.routing?.reviewFamily !== undefined ||
+      origin.routing?.reviewAuthorFamily !== undefined ||
+      origin.routing?.reviewModel !== undefined
+    )
+      return null;
+    const lanes = launchTrackLanes(input.lanes, input.providers, input.sourceOrder, input.nowMs);
+    const names = (s: ModelSelection) => describeModel(providerOf(s), s.model);
+    const matches = (s: ModelSelection) => isSameModel(names(s), threadNames);
+    const daily = lanes.routine.some(matches);
+    const complex = lanes.complex.some(matches);
+    const lane = origin.routing?.lane ?? (daily === complex ? null : daily ? "routine" : "complex");
+    const family = modelFamily(threadNames);
+    const alternatives =
+      lane === null
+        ? []
+        : lanes[lane].filter((s) => {
+            const other = modelFamily(names(s));
+            return family !== "other" && other !== "other" && other !== family && !matches(s);
+          });
+    // Re-evaluate even the working account. "current" would otherwise hide
+    // exclusions, billing, a full window or a missing grant.
+    const candidates = describeFallbackOrder({
+      providers: input.providers,
+      currentInstanceId: input.thread.instanceId,
+      currentModel: input.thread.model,
+      includeCurrent: true,
+      rule: {
+        providerLimitFallbackModels: [...alternatives, input.thread],
+        providerLimitFallbackModelSelection: null,
+        providerLimitExcludedModels: input.excludedModels ?? [],
+      },
+      nowMs: input.nowMs,
+      limitedInstanceIds: input.limitedInstanceIds,
+    });
+    let stale: AdvisorResolution | null = null;
+    for (const { selection, provider, unavailable } of candidates) {
+      const key = fallbackSelectionKey(selection);
+      const reason =
+        input.heldSelections?.has(key) || longWait(input.confirmedResets?.get(key))
+          ? "limited"
+          : isPaidModelOn(provider, selection.model)
+            ? "per-token"
+            : isUnknownBillingAgent(provider, selection.model)
+              ? "unknown-billing"
+              : unavailable;
+      if (reason === null || (reason === "unverified" && usageNeverRead(provider)))
+        return { advisor: selection, skipped };
+      if (reason === "unverified") stale ??= { advisor: selection, skipped: [...skipped] };
+      skipped.push({ selection, reason });
+    }
+    return stale;
+  };
+  const assessed = entries.map((entry) => {
+    const { selection, provider, unavailable } = entry;
+    const key = fallbackSelectionKey(selection);
+    const names = describeModel(provider, selection.model);
+    const sameModel = unavailable === "current" || isSameModel(threadNames, names);
+    const paid = isPaidModelOn(provider, selection.model);
+    const unknown = isUnknownBillingAgent(provider, selection.model);
+    // Apply transient holds only after checking the source is still eligible.
+    const held =
+      input.heldSelections?.has(key) || input.limitedInstanceIds?.has(selection.instanceId);
+    const reason: AdvisorSkipReason | null = sameModel
+      ? "same-model"
+      : (!named.has(key) && isGeminiSpendProvider(provider)) || (input.automaticRetry && paid)
+        ? "per-token"
+        : unavailable !== null && unavailable !== "unverified"
+          ? unavailable
+          : !named.has(key) && unknown
             ? "unknown-billing"
-            : entry.unavailable;
-    if (reason === null || (reason === "unverified" && usageNeverRead(provider)))
-      return { advisor: entry.selection, skipped };
-    if (reason === "unverified" && unverified === null) unverified = entry.selection;
-    skipped.push({ selection: entry.selection, reason });
+            : held
+              ? "limited"
+              : unavailable;
+    const usableReason = reason === "unverified" && usageNeverRead(provider) ? null : reason;
+    const waiting =
+      (reason === "limited" || reason === "full") &&
+      !paid &&
+      !unknown &&
+      provider?.enabled &&
+      provider.installed &&
+      provider.status === "ready" &&
+      !isExcludedFallbackModel(input.excludedModels, selection.instanceId, selection.model) &&
+      (longWait(input.confirmedResets?.get(key)) ||
+        (reason === "full" &&
+          longWait(entry.resetAt ?? usageResetAt(provider, 100, input.nowMs, selection.model))));
+    return { selection, names, reason: usableReason, waiting, paid, unknown };
+  });
+  let unverified: ModelSelection | null = null;
+  let triedQuota = false;
+  for (const { selection, names, reason, waiting } of assessed) {
+    if (reason === null) return { advisor: selection, skipped };
+    if (reason === "unverified") unverified ??= selection;
+    skipped.push({ selection, reason });
+    if (!waiting || triedQuota || !input.origin || input.longWaitFallback === false) continue;
+    // A quota on one account need not displace the chosen advisor model.
+    if (
+      assessed.some(
+        (candidate) =>
+          candidate.reason === null &&
+          !candidate.paid &&
+          !candidate.unknown &&
+          isSameModel(names, candidate.names),
+      )
+    )
+      continue;
+    triedQuota = true;
+    const result = quotaRoute(skipped);
+    if (result) return result;
+    // An exhausted track must not erase the rest of the normal advisor order.
   }
   if (unverified !== null) {
     const target = fallbackSelectionKey(unverified);
@@ -323,7 +432,7 @@ export function claudeBuiltInAdvisorModel(input: {
 export interface ThreadAdvisorPreview {
   /** The model the next consult goes to, or null when no model can advise now. */
   readonly advisor: ModelSelection | null;
-  /** The advisor is the model the thread runs on, through Claude's own advisor. */
+  /** The advisor runs the same model as the thread. */
   readonly sameModel: boolean;
   /**
    * For a thread on Claude's own advisor: the model a consult goes to once the
@@ -356,7 +465,12 @@ export function threadAdvisorPreview(
     advisor: preferred,
   });
   if (preferred === null || builtIn === null) {
-    return { advisor: brief, sameModel: false, pastLimit: null };
+    return {
+      advisor: brief,
+      sameModel:
+        brief !== null && fallbackSelectionKey(brief) === fallbackSelectionKey(input.thread),
+      pastLimit: null,
+    };
   }
   const names = (selection: ModelSelection) =>
     describeModel(

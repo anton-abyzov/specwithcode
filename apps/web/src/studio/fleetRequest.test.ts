@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it } from "@effect/vitest";
 import {
   BearerConnectionTarget,
   RelayConnectionTarget,
@@ -10,7 +10,12 @@ import { ManagedRelay } from "@specweave-studio/client-runtime/relay";
 import { RemoteEnvironmentAuthorization } from "@specweave-studio/client-runtime/studio";
 import { normalizeDpopHtu } from "@specweave-studio/shared/dpopCommon";
 import * as Effect from "effect/Effect";
-import { requestFleet, requestFleetPairing, requestRemoteWorkers } from "./fleetRequest";
+import {
+  requestDismissRemoteWorker,
+  requestFleet,
+  requestFleetPairing,
+  requestRemoteWorkers,
+} from "./fleetRequest";
 const environmentId = EnvironmentId.make("env-m4");
 const prepared: PreparedConnection = {
   environmentId,
@@ -83,6 +88,73 @@ describe("browser fleet requests", () => {
     expect(requests).toHaveLength(1);
     expect(proofs).toHaveLength(1);
   });
+
+  it.effect("signs POST /api/studio/fleet/remote-workers/dismiss with DPoP over relay", () =>
+    Effect.gen(function* () {
+      const proofs: Array<{ method: string; url: string }> = [];
+      let seen: { url: string; method?: string; body?: string } | undefined;
+      const relayPrepared: PreparedConnection = {
+        ...prepared,
+        httpBaseUrl: "https://m4.example.test",
+        target: new RelayConnectionTarget({ environmentId, label: "M4" }),
+        httpAuthorization: {
+          _tag: "Dpop",
+          accessToken: "fixture",
+          expiresAtEpochMs: 9999999999999,
+        },
+      };
+      const layer = layerRemoteHttpClient(async (url, init) => {
+        const rawBody =
+          typeof init?.body === "string"
+            ? init.body
+            : init?.body instanceof Uint8Array
+              ? new TextDecoder().decode(init.body)
+              : undefined;
+        seen = {
+          url: String(url),
+          ...(init?.method ? { method: init.method } : {}),
+          ...(rawBody !== undefined ? { body: rawBody } : {}),
+        };
+        expect(normalizeDpopHtu(proofs.at(-1)!.url)).toBe(normalizeDpopHtu(String(url)));
+        return Response.json({ id: "rwt:paused-1", dismissed: true });
+      });
+      const result = yield* requestDismissRemoteWorker(relayPrepared, "rwt:paused-1").pipe(
+        Effect.provide(layer),
+        Effect.provideService(ManagedRelay.ManagedRelayDpopSigner, {
+          thumbprint: Effect.succeed("fixture"),
+          createProof: ({ method, url }) =>
+            Effect.sync(() => {
+              proofs.push({ method, url });
+              return "proof";
+            }),
+        }),
+        Effect.provideService(RemoteEnvironmentAuthorization, {
+          authorizeBearer: () => Effect.die("Unexpected bearer"),
+          authorizeDpop: () => Effect.die("Unexpected socket"),
+          authorizeDpopHttp: () =>
+            Effect.succeed({
+              environmentId,
+              label: "M4",
+              httpBaseUrl: relayPrepared.httpBaseUrl,
+              httpAuthorization: {
+                _tag: "Dpop",
+                accessToken: "fixture",
+                expiresAtEpochMs: 9999999999999,
+              },
+            }),
+        }),
+      );
+      expect(result).toEqual({ id: "rwt:paused-1", dismissed: true });
+      expect(seen).toEqual({
+        url: "https://m4.example.test/api/studio/fleet/remote-workers/dismiss",
+        method: "POST",
+        body: JSON.stringify({ id: "rwt:paused-1" }),
+      });
+      expect(proofs).toEqual([
+        { method: "POST", url: "https://m4.example.test/api/studio/fleet/remote-workers/dismiss" },
+      ]);
+    }),
+  );
 
   it("posts only an allowlisted machine ID and preserves the pinned destination for ordinary onboarding", async () => {
     let seen: RequestInit | undefined;

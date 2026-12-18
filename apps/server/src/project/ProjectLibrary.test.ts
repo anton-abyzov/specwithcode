@@ -4,6 +4,8 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
+import type { ProjectId } from "@specweave-studio/contracts";
+
 import {
   addProjectLibraryArtifact,
   readProjectLibrary,
@@ -534,5 +536,137 @@ describe("office files anywhere in the project (1728)", () => {
     expect((await readProjectLibrary(root)).outputs).toHaveLength(1);
     forgetOfficeScans();
     expect((await readProjectLibrary(root)).outputs).toHaveLength(2);
+  });
+});
+
+describe("output files of other projects in this folder (1905)", () => {
+  const nested = { projectId: "nested" as ProjectId, title: "Nested" };
+  const files = async (root: string, folder: string, count: number, at = 1_800_000_000) => {
+    const dir = NodePath.join(root, folder);
+    await NodeFSP.mkdir(dir, { recursive: true });
+    await Promise.all(
+      Array.from({ length: count }, async (_, index) => {
+        const file = NodePath.join(dir, `file-${index}.md`);
+        await NodeFSP.writeFile(file, "x");
+        await NodeFSP.utimes(file, at + index, at + index);
+      }),
+    );
+  };
+
+  it("lists an increment only another project worked on apart, each side capped", async () => {
+    const root = await project();
+    await files(root, ".specweave/reports", 2);
+    await files(root, ".specweave/increments/0001-own/reports", 130);
+    await files(root, ".specweave/increments/0002-theirs/reports", 130, 1_900_000_000);
+    await NodeFSP.mkdir(NodePath.join(root, ".specweave/increments/0003-no-reports"));
+    const asked: Array<{ ids: string[]; realRoot: string }> = [];
+    const library = await readProjectLibrary(root, {
+      foreignIncrements: async (ids, realRoot) => {
+        asked.push({ ids: [...ids].toSorted(), realRoot });
+        return new Map([["0002-theirs", nested]]);
+      },
+    });
+    expect(asked).toEqual([
+      { ids: ["0001-own", "0002-theirs"], realRoot: await NodeFSP.realpath(root) },
+    ]);
+    const outputs = library.outputs ?? [];
+    expect(outputs).toHaveLength(120);
+    expect(outputs.every((file) => file.increment !== "0002-theirs")).toBe(true);
+    const others = library.otherOutputs ?? [];
+    expect(others).toHaveLength(120);
+    expect(others[0]).toMatchObject({
+      path: ".specweave/increments/0002-theirs/reports/file-129.md",
+      increment: "0002-theirs",
+      project: nested,
+    });
+  });
+
+  it("answers an added artifact with the same split the Library reads", async () => {
+    const root = await project();
+    await files(root, ".specweave/increments/0001-own/reports", 1);
+    await files(root, ".specweave/increments/0002-theirs/reports", 1);
+    const library = await addProjectLibraryArtifact(
+      root,
+      { title: "Site", location: "https://spec-weave.com", expectedRevision: 0 },
+      { foreignIncrements: async () => new Map([["0002-theirs", nested]]) },
+    );
+    expect(library.outputs?.map((file) => file.increment)).toEqual(["0001-own"]);
+    expect(library.otherOutputs?.map((file) => file.increment)).toEqual(["0002-theirs"]);
+  });
+
+  it("omits other projects' files when there are none, and reads as before without options", async () => {
+    const root = await project();
+    await files(root, ".specweave/reports", 3);
+    await files(root, ".specweave/increments/0001-own/reports", 3);
+    const before = await readProjectLibrary(root);
+    expect(before.outputs).toHaveLength(6);
+    expect("otherOutputs" in before).toBe(false);
+    expect(await readProjectLibrary(root, { foreignIncrements: async () => new Map() })).toEqual(
+      before,
+    );
+  });
+
+  it("walks increments newest first, so the folder budget never drops the latest", async () => {
+    const root = await project();
+    const increments = NodePath.join(root, ".specweave/increments");
+    for (let start = 1; start <= 3001; start += 500) {
+      await Promise.all(
+        Array.from({ length: Math.min(500, 3002 - start) }, (_, offset) =>
+          NodeFSP.mkdir(
+            NodePath.join(increments, `${String(start + offset).padStart(4, "0")}-x/reports`),
+            { recursive: true },
+          ),
+        ),
+      );
+    }
+    await NodeFSP.writeFile(NodePath.join(increments, "3001-x/reports/latest.md"), "x");
+    const paths = (await readProjectLibrary(root)).outputs?.map((file) => file.path);
+    expect(paths).toEqual([".specweave/increments/3001-x/reports/latest.md"]);
+  });
+
+  it("reads at most a few hundred files of one increment, leaving the budget to the rest", async () => {
+    const root = await project();
+    await files(root, ".specweave/increments/0002-frames/reports", 4100, 1_700_000_000);
+    const old = NodePath.join(root, ".specweave/increments/0001-x/reports");
+    await NodeFSP.mkdir(old, { recursive: true });
+    await NodeFSP.writeFile(NodePath.join(old, "new.png"), "png");
+    await NodeFSP.utimes(old, 1_600_000_000, 1_600_000_000);
+    const outputs = (await readProjectLibrary(root)).outputs ?? [];
+    expect(outputs[0]?.path).toBe(".specweave/increments/0001-x/reports/new.png");
+  });
+
+  it("skips another project's folder nested in this one, but never this folder itself", async () => {
+    const root = await project({ specweave: false });
+    const write = async (relative: string) => {
+      await NodeFSP.mkdir(NodePath.dirname(NodePath.join(root, relative)), { recursive: true });
+      await NodeFSP.writeFile(NodePath.join(root, relative), "{}");
+    };
+    await write("kept/a.excalidraw");
+    // A project root with no `.git`, so only the skip list keeps it out.
+    await write("apps/nested/board.excalidraw");
+    const outside = await project({ specweave: false });
+    const skipRoots = [
+      NodePath.join(root, "apps/nested"),
+      root,
+      outside,
+      NodePath.join(root, "gone"),
+    ];
+    const paths = (await readProjectLibrary(root, { skipRoots })).outputs?.map((file) => file.path);
+    expect(paths).toEqual(["kept/a.excalidraw"]);
+    forgetOfficeScans();
+    const onlyRoot = await readProjectLibrary(root, { skipRoots: [root] });
+    expect(onlyRoot.outputs?.map((file) => file.path).toSorted()).toEqual([
+      "apps/nested/board.excalidraw",
+      "kept/a.excalidraw",
+    ]);
+    const anyCase = await scanOfficeFiles(await NodeFSP.realpath(root), undefined, ["apps/nested"]);
+    await write("Apps2/Nested/b.excalidraw");
+    const mixed = await scanOfficeFiles(await NodeFSP.realpath(root), undefined, ["apps2/nested"]);
+    expect(anyCase.files.map((file) => file.path)).toEqual(["kept/a.excalidraw"]);
+    // Folders compare in lower case: `Apps2/Nested` is the skipped `apps2/nested`.
+    expect(mixed.files.map((file) => file.path).toSorted()).toEqual([
+      "apps/nested/board.excalidraw",
+      "kept/a.excalidraw",
+    ]);
   });
 });

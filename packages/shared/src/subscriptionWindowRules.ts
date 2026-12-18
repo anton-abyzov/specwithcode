@@ -27,10 +27,14 @@ export interface SubscriptionWindowRule {
 export const SUBSCRIPTION_WINDOW_RULES: readonly SubscriptionWindowRule[] =
   data.rules as readonly SubscriptionWindowRule[];
 
-/** The three Pro labels the app gives a ChatGPT plan (`codexPlanLabel`). */
+/**
+ * The Pro labels the app gives a ChatGPT plan (`codexPlanLabel`). "Pro Max" is
+ * what earlier versions called Pro 500; a machine not yet updated still reports it.
+ */
 const CODEX_PRO_PLANS: ReadonlySet<string> = new Set([
   "ChatGPT Pro 20x Subscription",
   "ChatGPT Pro 5x Subscription",
+  "ChatGPT Pro 500 Subscription",
   "ChatGPT Pro Max Subscription",
 ]);
 

@@ -25,7 +25,7 @@ import { useSidebarPendingFileDropStore } from "../sidebarPendingFileDropStore";
 import {
   useThreadRefs,
   useThreadShell,
-  useThreadShells,
+  useThreadLineageShells,
   useServerConfigs,
 } from "../state/entities";
 import { useEnvironmentQuery } from "../state/query";
@@ -65,7 +65,7 @@ export function ThreadRouteView({ target }: { target: ThreadRouteTarget }) {
   );
   const serverConfigs = useServerConfigs();
   const threadRefs = useThreadRefs();
-  const lineageShells = useThreadShells();
+  const lineageShells = useThreadLineageShells();
   // The server thread this view is about: the route's own ref, or the draft's
   // reserved ref once the server knows it.
   const inferredThreadRef = draftSession

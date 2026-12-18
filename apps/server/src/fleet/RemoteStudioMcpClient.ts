@@ -158,6 +158,8 @@ interface Session {
   readonly origin: string;
   identityCheckedAt: number;
   rejected: boolean;
+  /** Transient DPoP proof mismatch (clock skew, replay, or route change): drop session without revoking grant. */
+  dpopRetryable: boolean;
   /** That machine's Team rules refused this one, in its words. */
   teamRulesRefused: string | undefined;
   /**
@@ -189,6 +191,33 @@ export class RemoteStudioMcpClient extends Context.Service<
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
+
+const TRANSIENT_DPOP_FAILURE_REASONS = new Set(["time_window", "replay", "request_mismatch"]);
+
+/**
+ * RFC 9449 invalid_dpop_proof challenges with a transient reason (clock skew,
+ * replay window, or route/URL mismatch) mean the session token itself passed
+ * verification and only the proof failed. Retrying on a fresh session must not
+ * permanently mark the local worker grant revoked.
+ */
+const isTransientDpopProofChallenge = async (response: Response): Promise<boolean> => {
+  const challenge = response.headers.get("www-authenticate");
+  if (
+    !challenge ||
+    !/\bDPoP\b/iu.test(challenge) ||
+    !/\berror\s*=\s*"invalid_dpop_proof"/iu.test(challenge)
+  ) {
+    return false;
+  }
+  const body = (await response
+    .clone()
+    .json()
+    .catch(() => null)) as { readonly dpopFailureReason?: unknown } | null;
+  if (typeof body?.dpopFailureReason === "string") {
+    return TRANSIENT_DPOP_FAILURE_REASONS.has(body.dpopFailureReason);
+  }
+  return true;
+};
 
 /** An `OrchestratorMcpFailure` as Effect's MCP server encodes a declared failure. */
 const parseFailure = (text: string | undefined) => {
@@ -300,7 +329,14 @@ const make = Effect.gen(function* () {
           MCP_CLIENT_MAX_RESPONSE_BYTES,
           init,
         );
-        if (response.status === 401 && holder.session) holder.session.rejected = true;
+        if (response.status === 401 && holder.session) {
+          if (await isTransientDpopProofChallenge(response)) {
+            holder.session.dpopRetryable = true;
+            link.book.forget(fleetMachineKey(credential.target), origin);
+          } else {
+            holder.session.rejected = true;
+          }
+        }
         // The other machine's rules refuse this one: nothing is wrong with the grant.
         if (
           response.status === 403 &&
@@ -334,6 +370,7 @@ const make = Effect.gen(function* () {
         origin,
         identityCheckedAt: now,
         rejected: false,
+        dpopRetryable: false,
         teamRulesRefused: undefined,
         coordinatorEpochs: undefined,
       };
@@ -375,6 +412,7 @@ const make = Effect.gen(function* () {
         existing &&
         existing.accessToken === credential.accessToken &&
         !existing.rejected &&
+        !existing.dpopRetryable &&
         fleetAddresses(credential.target).some((address) => address.origin === existing.origin)
       ) {
         if (
@@ -436,6 +474,7 @@ const make = Effect.gen(function* () {
             const tooLarge = isMcpAnswerTooLarge(cause);
             const sessionStillGood =
               !session.rejected &&
+              !session.dpopRetryable &&
               !tooLarge &&
               cause instanceof McpError &&
               cause.code !== ErrorCode.ConnectionClosed;
