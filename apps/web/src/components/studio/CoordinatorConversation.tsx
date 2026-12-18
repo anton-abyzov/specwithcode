@@ -41,6 +41,7 @@ import { CoordinatorRunActivity } from "./CoordinatorRunActivity";
 import { CheckedWakeLine } from "./CheckedWakeLine";
 import {
   checkedWakeReplies,
+  conciseActivityGroups,
   coordinatorConversationView,
   groupCheckedWakes,
   type CheckedWorker,
@@ -102,7 +103,6 @@ import {
   MessageThreadLink,
 } from "./CoordinatorThreadLinks";
 import { CoordinatorActivityGroup } from "./CoordinatorActivityGroup";
-import { conciseActivityGroups } from "../../studio/coordinatorActivity";
 import { RemoteWorkerCardList } from "./RemoteWorkerCards";
 import { CoordinatorAccessWaiting } from "./CoordinatorAccessWaiting";
 import { useAccessWaitingThreads } from "../../studio/accessWaiting";
@@ -700,6 +700,7 @@ export function CoordinatorConversation({
       rows.slice(firstShown).map((row) => ({
         id: row.message.id,
         runId: row.message.runId,
+        answered: row.message.role === "assistant" && Boolean(row.message.text.trim()),
         boundaryAfter:
           remotePlacement.byMessage.has(row.message.id) || outgoing.byRow.has(row.message.id),
         empty:

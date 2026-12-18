@@ -155,8 +155,8 @@ public enum TranscriptFolding {
     for (index, row) in segment.enumerated() {
       if concise {
         if row.isReasoning { continue }
-        if case let .assistant(text, _) = row.kind, text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { continue }
-        if case .tool(_, _, "pencil", _) = row.kind {
+        if case let .assistant(text, false) = row.kind, text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { continue }
+        if row.isConciseBoundary {
           flush(trailing: false)
           result.append(row)
           continue
@@ -204,6 +204,16 @@ public enum TranscriptFolding {
 extension TranscriptRow {
   var isUser: Bool { if case .user = kind { true } else { false } }
   var isAssistant: Bool { if case .assistant = kind { true } else { false } }
+  var isConciseBoundary: Bool {
+    switch kind {
+    case .subagent, .tool(_, _, "pencil", _): return true
+    case let .tool(_, detail?, "wrench.and.screwdriver", _):
+      guard detail.hasPrefix(ToolPresentation.toolLinePrefix) else { return false }
+      let name = String(detail.dropFirst(ToolPresentation.toolLinePrefix.count))
+      return ["studio_thread_send", "studio_thread_launch", "studio_thread_create", "delegate_task", "request_user_input", "apply_patch"].contains(name)
+    default: return false
+    }
+  }
   var isReasoning: Bool { if case .reasoning = kind { true } else { false } }
   /// Thinking, a tool call, a command or a finished agent that did not fail.
   /// An agent still at work stays visible: its row links to the worker.

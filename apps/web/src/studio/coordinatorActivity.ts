@@ -67,6 +67,8 @@ const ACTIVE_RUN = new Set(["queued", "preparing", "starting", "running", "waiti
 const DETAIL_LIMIT = 200;
 
 type Category =
+  | "approval"
+  | "question"
   | "worker"
   | "message"
   | "threads"
@@ -79,6 +81,8 @@ type Category =
   | "other";
 
 const CATEGORY_ORDER: ReadonlyArray<Category> = [
+  "approval",
+  "question",
   "worker",
   "threads",
   "message",
@@ -97,6 +101,10 @@ function bareToolName(name: string): string {
 
 function categorize(item: ActivityItem): Category | null {
   switch (item.type) {
+    case "approval_request":
+      return "approval";
+    case "user_input_request":
+      return "question";
     case "subagent":
       return "worker";
     case "command_execution":
@@ -143,6 +151,10 @@ function repeated(count: number, phrase: string): string {
 // Countable work names its count, as the thread view's summaries do.
 function categoryPhrase(category: Category, count: number): string {
   switch (category) {
+    case "approval":
+      return plural(count, "requested approval", "requested # approvals");
+    case "question":
+      return plural(count, "asked a question", "asked # questions");
     case "worker":
       return plural(count, "started 1 worker", "started # workers");
     case "command":
@@ -478,12 +490,6 @@ const SUMMARY_LINK = /\[([^\]]+)\]\(studio:\/\/thread\/([^)\s]+)\)/;
 
 const plainText = (text: string) => text.replace(MARKDOWN_LINK, "$1").trim();
 
-/** A reply with nothing the reader needs: no news, question or failure. */
-function hasSubstance(text: string): boolean {
-  const plain = plainText(text);
-  return plain.length > STATUS_ONLY_LIMIT || SUBSTANCE.test(plain);
-}
-
 /** A short reply that only says the worker is still going, with no news or question. */
 export function isStatusOnlyReply(text: string): boolean {
   const plain = plainText(text);
@@ -528,13 +534,12 @@ export function checkedWakeReplies(
   const checked = new Map<string, CheckedWorker>();
   for (const [runId, worker] of wakeByRun) {
     if (personRuns.has(runId)) continue;
-    // Results only folds a run's earlier replies into its last one, so all of them count.
     const replies = repliesByRun.get(runId) ?? [];
-    const reply = replies.at(-1);
-    if (reply === undefined || !isStatusOnlyReply(reply.text)) continue;
-    if (replies.some((each) => hasSubstance(each.text) || (each.attachmentCount ?? 0) > 0))
-      continue;
-    checked.set(reply.id, worker);
+    if (replies.some((reply) => (reply.attachmentCount ?? 0) > 0)) continue;
+    const readable = replies.filter((reply) => reply.text.trim());
+    if (readable.every((reply) => isStatusOnlyReply(reply.text))) {
+      for (const reply of readable) checked.set(reply.id, worker);
+    }
   }
   return checked;
 }
@@ -582,7 +587,13 @@ export function groupCheckedWakes(
 
 /** Missing key means render the original row. Null consumes a duplicate or empty row. */
 export function conciseActivityGroups(
-  rows: readonly { id: string; runId: string | null; empty: boolean; boundaryAfter?: boolean }[],
+  rows: readonly {
+    id: string;
+    runId: string | null;
+    empty: boolean;
+    answered?: boolean;
+    boundaryAfter?: boolean;
+  }[],
   items: readonly ActivityItem[],
   failed: ReadonlySet<string>,
 ) {
@@ -601,6 +612,7 @@ export function conciseActivityGroups(
     if (reset) current = undefined;
     reset = !!row.boundaryAfter;
     if (!row.empty) {
+      if (row.answered && row.runId && !failed.has(row.runId)) seen.add(row.runId);
       current = undefined;
       continue;
     }
@@ -610,7 +622,7 @@ export function conciseActivityGroups(
       continue;
     }
     seen.add(id);
-    const steps = byRun.get(id) ?? [];
+    const steps = ownItems(byRun.get(id) ?? []);
     const activity = activityOf(id, steps);
     if (failed.has(id) || activity?.steps.some((step) => step.failed)) {
       current = undefined;
@@ -626,7 +638,13 @@ export function conciseActivityGroups(
     if (!activity || activity.summary === "Thought") continue;
     const significant = steps.some((item) => {
       const category = categorize(item);
-      return category === "edit" || category === "worker" || category === "message";
+      return (
+        category === "approval" ||
+        category === "question" ||
+        category === "edit" ||
+        category === "worker" ||
+        category === "message"
+      );
     });
     if (significant) {
       groups.set(row.id, { activities: [activity], items: steps });

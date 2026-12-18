@@ -24,6 +24,7 @@ export function CoordinatorActivityGroup({
         <CoordinatorRunActivity
           key={activity.runId}
           activity={activity}
+          inline={activities.length === 1}
           onOpenCoordinatorPage={onOpen}
         />
       ))}

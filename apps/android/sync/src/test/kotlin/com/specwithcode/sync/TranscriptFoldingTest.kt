@@ -83,6 +83,15 @@ class TranscriptFoldingTest {
         assertEquals(listOf("u1", "fold:u1", "final"), settledRows.map { it.id })
     }
 
+    @Test fun conciseKeepsWorkerOutcomesAndStreamingBoundaries() {
+        val rows = listOf(
+            agent("done", running = false),
+            TranscriptRow("send", Kind.Tool("Send", "Tool: studio_thread_send", "wrench.and.screwdriver", ToolStatus.Completed)),
+            TranscriptRow("stream", Kind.Assistant("", streaming = true)),
+        )
+        assertEquals(rows, TranscriptFolding.rows(rows, TimelineDetail.Concise, isRunning = true))
+    }
+
     @Test fun aSubagentAtWorkIsNeverHiddenInAFold() {
         val running = listOf(user("u1"), command("c1"), agent("a1", running = true), command("c2"), command("c3", ToolStatus.Running))
         assertEquals(listOf("u1", "c1", "a1", "live:c2"), TranscriptFolding.rows(running, TimelineDetail.Normal, isRunning = true).map { it.id })

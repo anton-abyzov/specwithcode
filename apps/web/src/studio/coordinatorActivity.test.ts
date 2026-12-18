@@ -342,7 +342,17 @@ describe("checkedWakeReplies", () => {
     expect(files.size).toBe(0);
   });
 
-  it("only looks at the run's last reply", () => {
+  it("checks every status reply and ignores an empty tail", () => {
+    const checked = checkedWakeReplies([
+      wake("w", "r"),
+      reply("a", "r", statusOnly[0]!),
+      reply("b", "r", statusOnly[1]!),
+      reply("c", "r", " "),
+    ]);
+    expect([...checked.keys()]).toEqual(["a", "b"]);
+  });
+
+  it("keeps the run open when the last reply reports failure", () => {
     const checked = checkedWakeReplies([
       wake("wake", "run-1"),
       reply("first", "run-1", statusOnly[2]!),
@@ -381,4 +391,26 @@ describe("groupCheckedWakes", () => {
     );
     expect(groups.get("r2")).toEqual({ leaderId: "r2", worker: unknown, count: 1 });
   });
+});
+
+it("never replays answered work and keeps requests out of routine groups", () => {
+  const ids = ["answered", "first", "next", "approval", "question", "last"];
+  const rows = ids.map((id) => ({ id, runId: id, empty: true }));
+  const groups = conciseActivityGroups(
+    [{ id: "result", runId: "answered", empty: false, answered: true }, ...rows],
+    [
+      ...ids
+        .filter((id) => id !== "approval")
+        .map((runId) => item({ runId, type: "command_execution" })),
+      item({ type: "file_change", parentItemId: "child", runId: "first" }),
+      item({ type: "approval_request", runId: "approval" }),
+      item({ type: "user_input_request", runId: "question" }),
+    ],
+    new Set(),
+  );
+  expect(groups.get("answered")).toBeNull();
+  expect(groups.get("first")?.activities.map((x) => x.runId)).toEqual(["first", "next"]);
+  expect(groups.get("approval")?.activities[0]?.summary).toBe("Requested approval");
+  expect(groups.get("question")?.activities[0]?.summary).toContain("Asked a question");
+  expect(groups.get("last")?.activities).toHaveLength(1);
 });

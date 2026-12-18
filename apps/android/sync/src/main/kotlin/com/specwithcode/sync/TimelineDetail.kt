@@ -145,8 +145,9 @@ object TranscriptFolding {
         }
         for ((index, row) in segment.withIndex()) {
             if (concise) {
-                if (row.isReasoning || (row.kind as? Kind.Assistant)?.markdown?.isBlank() == true) continue
-                if ((row.kind as? Kind.Tool)?.symbol == "pencil") {
+                val reply = row.kind as? Kind.Assistant
+                if (row.isReasoning || (reply != null && !reply.streaming && reply.markdown.isBlank())) continue
+                if (row.isConciseBoundary) {
                     flush(trailing = false)
                     result += row
                     continue
@@ -195,7 +196,15 @@ object TranscriptFolding {
     }
 
     private val TranscriptRow.isUser: Boolean get() = kind is Kind.User
-    private val TranscriptRow.isAssistant: Boolean get() = kind is Kind.Assistant
+    private val visibleTools = setOf("studio_thread_send", "studio_thread_launch", "studio_thread_create", "delegate_task", "request_user_input", "apply_patch")
+
+    private val TranscriptRow.isConciseBoundary: Boolean
+        get() = when (val step = kind) {
+            is Kind.Subagent -> true
+            is Kind.Tool -> step.symbol == "pencil" ||
+                (step.symbol == "wrench.and.screwdriver" && step.detail?.removePrefix(ToolPresentation.TOOL_LINE_PREFIX) in visibleTools)
+            else -> false
+        }
     private val TranscriptRow.isReasoning: Boolean get() = kind is Kind.Reasoning
 
     /** Thinking, a tool call, a command or a finished agent that did not fail. */

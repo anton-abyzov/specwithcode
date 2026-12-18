@@ -142,11 +142,14 @@ import Testing
     let agent = TranscriptRow(id: "a1", kind: .subagent(title: "Reviewer", child: nil, isRunning: true))
     let finished = TranscriptRow(id: "a0", kind: .subagent(title: "Explorer", child: nil, isRunning: false))
     let settledRows = [user("u1"), command("c1"), finished, agent, reply("final")]
-    for detail in [TimelineDetail.concise, .normal] {
-      let rows = TranscriptFolding.rows(settledRows, detail: detail, isRunning: false)
-      #expect(rows.map(\.id) == ["u1", "fold:u1", "a1", "final"], "\(detail)")
-      #expect(rows[1].kind == .fold(label: "Worked", summary: "Ran 1 command · 1 agent", failures: 0, expanded: false, running: false), "\(detail)")
-    }
+    let folded = TranscriptFolding.rows(settledRows, detail: .normal, isRunning: false)
+    #expect(folded.map(\.id) == ["u1", "fold:u1", "a1", "final"])
+    #expect(folded[1].kind == .fold(label: "Worked", summary: "Ran 1 command · 1 agent", failures: 0, expanded: false, running: false))
+    let visible = TranscriptFolding.rows(settledRows, detail: .concise, isRunning: false)
+    #expect(visible.map(\.id) == ["u1", "fold:u1", "a0", "a1", "final"])
+    let stream = TranscriptRow(id: "stream", kind: .assistant(markdown: "", streaming: true))
+    let send = TranscriptRow(id: "send", kind: .tool(title: "Send", detail: "Tool: studio_thread_send", symbol: "wrench.and.screwdriver", status: .completed))
+    #expect(TranscriptFolding.rows([send, stream], detail: .concise, isRunning: true) == [send, stream])
     let running = [user("u1"), command("c1"), agent, command("c2", status: .running)]
     let concise = TranscriptFolding.rows(running, detail: .concise, isRunning: true)
     #expect(concise.map(\.id) == ["u1", "fold-live:u1", "a1", "fold-live:c2"])
