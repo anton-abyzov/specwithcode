@@ -161,7 +161,10 @@ export const makeEnvironmentRuntime = Effect.gen(function* () {
         }
         return true;
       });
-    const start = (input: ProviderAdapterV2TurnInput, compact = false, prepare = false) =>
+    type Binding = Parameters<
+      NonNullable<ProviderAdapterV2SessionRuntime["bindProjectFolders"]>
+    >[0];
+    const resolveFolders = (input: Binding) =>
       Effect.gen(function* () {
         const found = yield* read(input.appThread.projectId);
         if (Option.isNone(found))
@@ -192,12 +195,7 @@ export const makeEnvironmentRuntime = Effect.gen(function* () {
           // Only where the provider can take a folder; otherwise the turn runs as it did.
           providerCanUseProjectFolders(session.driver, input.runtimePolicy);
         // Empty legacy environments retain existing provider behavior and need no filesystem probe.
-        if (emptyEnvironment && !ownFolder)
-          return yield* prepare
-            ? session.prepareTurn!(input)
-            : compact && session.compactThread
-              ? session.compactThread(input)
-              : session.startTurn(input);
+        if (emptyEnvironment && !ownFolder) return undefined;
         // One unusable entry never fails the turn: it is skipped and named, and a moved
         // folder is never followed to where it now leads. Only an execution folder that
         // is gone or now leads elsewhere fails.
@@ -269,38 +267,61 @@ export const makeEnvironmentRuntime = Effect.gen(function* () {
               runtimePolicy: input.runtimePolicy,
             }),
           });
-        if (resolved.problems.length > 0 && !prepare) yield* skipped(input, resolved.problems);
-        const next = {
-          ...input,
-          projectAdditionalDirectories: directories,
-          message:
-            providerSupportsFullAccessProjectFolders(session.driver) && directories.length > 0
-              ? {
-                  ...input.message,
-                  text: `Approved project folders (paths only; existing permissions apply): ${stringifyJson(directories)}\n\n${input.message.text}`,
-                }
-              : input.message,
-        };
+        return { directories, problems: resolved.problems };
+      });
+
+    const startError = (input: Binding) => (cause: unknown) =>
+      Schema.is(ProviderAdapterTurnStartError)(cause)
+        ? cause
+        : new ProviderAdapterTurnStartError({
+            driver: session.driver,
+            threadId: input.threadId,
+            providerThreadId: input.providerThread.id,
+            runId: input.runId,
+            cause,
+          });
+
+    const start = (input: ProviderAdapterV2TurnInput, compact = false, prepare = false) =>
+      Effect.gen(function* () {
+        // Revalidate at dispatch even if we just bound a fresh session.
+        const resolved = yield* resolveFolders(input);
+        if (resolved && resolved.problems.length > 0 && !prepare)
+          yield* skipped(input, resolved.problems);
+        const directories = resolved?.directories ?? [];
+        const next =
+          resolved === undefined
+            ? input
+            : {
+                ...input,
+                projectAdditionalDirectories: directories,
+                message:
+                  providerSupportsFullAccessProjectFolders(session.driver) && directories.length > 0
+                    ? {
+                        ...input.message,
+                        text: `Approved project folders (paths only; existing permissions apply): ${stringifyJson(directories)}\n\n${input.message.text}`,
+                      }
+                    : input.message,
+              };
         return yield* prepare
           ? session.prepareTurn!(next)
           : compact && session.compactThread
             ? session.compactThread(next)
             : session.startTurn(next);
-      }).pipe(
-        Effect.mapError((cause) =>
-          Schema.is(ProviderAdapterTurnStartError)(cause)
-            ? cause
-            : new ProviderAdapterTurnStartError({
-                driver: session.driver,
-                threadId: input.threadId,
-                providerThreadId: input.providerThread.id,
-                runId: input.runId,
-                cause,
-              }),
-        ),
-      );
+      }).pipe(Effect.mapError(startError(input)));
+    const bind = session.bindProjectFolders;
     return {
       ...session,
+      ...(bind === undefined
+        ? {}
+        : {
+            bindProjectFolders: (input: Binding) =>
+              resolveFolders(input).pipe(
+                Effect.mapError(startError(input)),
+                Effect.flatMap((resolved) =>
+                  bind({ ...input, projectAdditionalDirectories: resolved?.directories ?? [] }),
+                ),
+              ),
+          }),
       startTurn: (input) => start(input).pipe(Effect.asVoid),
       ...(session.prepareTurn === undefined
         ? {}

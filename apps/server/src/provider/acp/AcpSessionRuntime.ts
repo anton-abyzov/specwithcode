@@ -2323,7 +2323,9 @@ export const make = (
     });
 
     const sessionFolders = (activation?: AcpSessionActivationOptions) => {
-      const dirs = activation?.additionalDirectories ?? options.additionalDirectories;
+      if (activation?.additionalDirectories !== undefined)
+        return { additionalDirectories: activation.additionalDirectories };
+      const dirs = options.additionalDirectories;
       return dirs?.length ? { additionalDirectories: dirs } : {};
     };
 

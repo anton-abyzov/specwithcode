@@ -21,6 +21,7 @@ import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as Stream from "effect/Stream";
 import { ChildProcessSpawner } from "effect/process";
+import * as EffectAcpErrors from "@specweave-studio/effect-acp/errors";
 import type * as EffectAcpSchema from "@specweave-studio/effect-acp/compat";
 
 import * as ServerConfig from "../../config.ts";
@@ -467,6 +468,10 @@ describe("AntigravityAdapterV2 workspace changes", () => {
           prefix: "studio-ag-rpc-log-",
         });
         const requestLogPath = path.join(logDir, "requests.jsonl");
+        let denyActivation = false;
+        let seenDuringActivation = false;
+        const secondFile = path.join(approvedExtra2, "second.md");
+        yield* fileSystem.writeFileString(secondFile, "second");
         const extraFile = path.join(approvedExtra, "notes.md");
         const outsideFile = path.join(outside, "secret.txt");
         yield* fileSystem.writeFileString(extraFile, "from extra");
@@ -510,12 +515,32 @@ describe("AntigravityAdapterV2 workspace changes", () => {
                 env: {
                   STUDIO_ACP_ANTIGRAVITY: "1",
                   STUDIO_ACP_REQUEST_LOG_PATH: requestLogPath,
+                  STUDIO_ACP_SESSION_LIFECYCLE: "1",
+                  STUDIO_ACP_AUTH_METHOD_ID: "oauth-personal",
+                  // Only the unused first process needs a different native ID.
+                  STUDIO_ACP_ACTIVITY_SCENARIO: input.additionalDirectories?.includes(approvedExtra)
+                    ? "0"
+                    : "1",
                 },
               },
             }).pipe(
               Effect.provideService(Crypto.Crypto, crypto),
               Effect.map((runtime): RuntimeService => ({
                 ...runtime,
+                resumeSession: (id, options) =>
+                  Effect.gen(function* () {
+                    if (denyActivation && readTextFile) {
+                      const lateRequest = yield* readTextFile(
+                        { sessionId: "mock-session-1", path: secondFile },
+                        { requestId: "during", method: "fs/read_text_file" },
+                      ).pipe(Effect.exit);
+                      seenDuringActivation = Exit.isSuccess(lateRequest);
+                      return yield* Effect.fail(
+                        EffectAcpErrors.AcpRequestError.internalError("Rejected folder change"),
+                      );
+                    }
+                    return yield* runtime.resumeSession(id, options);
+                  }),
                 handleReadTextFile: (handler) =>
                   Effect.sync(() => {
                     readTextFile = handler;
@@ -602,15 +627,28 @@ describe("AntigravityAdapterV2 workspace changes", () => {
           projectAdditionalDirectories: folders,
         });
 
-        // Turn 1 on a fresh 0-turn session (e.g. Codex -> Antigravity switch):
-        // the adapter replaces the unused open-time session so session/new carries approvedExtra.
-        yield* session.startTurn(makeTurnInput(1, [approvedExtra]));
+        // A fresh unprompted session can also be a rollback or a fallback with a
+        // high turn ordinal. Bind its final identity before recording the handoff.
+        const pending = { ...makeTurnInput(7, [approvedExtra]), nativeThreadHasTurns: false };
+        const bound = yield* session.bindProjectFolders!(pending);
+        assert.notEqual(providerThread.nativeThreadRef?.nativeId, "mock-session-1");
+        assert.equal(bound.nativeThreadRef?.nativeId, "mock-session-1");
+        yield* session.startTurn({ ...pending, providerThread: bound });
         yield* session.events.pipe(
           Stream.filter((event) => event.type === "turn.terminal"),
           Stream.runHead,
         );
 
+        const snapshot = yield* session.readThreadSnapshot({ providerThread: bound });
+        assert.equal(
+          snapshot.providerThread.nativeThreadRef?.nativeId,
+          bound.nativeThreadRef?.nativeId,
+        );
         const afterTurn1 = yield* readRpcRequests(requestLogPath);
+        assert.equal(
+          afterTurn1.findLast((req) => req.method === "session/prompt")?.params?.sessionId,
+          bound.nativeThreadRef?.nativeId,
+        );
         const sessionNewCalls1 = afterTurn1.filter((req) => req.method === "session/new");
         assert.isAtLeast(sessionNewCalls1.length, 2);
         assert.deepEqual(sessionNewCalls1.at(-1)?.params?.additionalDirectories, [
@@ -645,7 +683,32 @@ describe("AntigravityAdapterV2 workspace changes", () => {
 
         // Turn 2 adds a second project folder mid-session: re-activates via session/resume
         // (preserving history, no extra session/new) with both folders.
-        yield* session.startTurn(makeTurnInput(2, [approvedExtra, approvedExtra2]));
+        denyActivation = true;
+        for (const id of ["other-session", "mock-session-1"]) {
+          const rejected = yield* session
+            .startTurn(
+              makeTurnInput(8, [approvedExtra2], {
+                ...bound,
+                nativeThreadRef: { ...bound.nativeThreadRef!, nativeId: id },
+              }),
+            )
+            .pipe(Effect.exit);
+          assert.isTrue(Exit.isFailure(rejected));
+          assert.isFalse(
+            seenDuringActivation,
+            "a pending grant must not be visible to the old session",
+          );
+          const afterFailure = yield* readTextFile(
+            { sessionId: "mock-session-1", path: secondFile },
+            { requestId: "after", method: "fs/read_text_file" },
+          ).pipe(Effect.exit);
+          assert.isTrue(
+            Exit.isFailure(afterFailure),
+            "a rejected activation cannot publish a grant",
+          );
+        }
+        denyActivation = false;
+        yield* session.startTurn(makeTurnInput(9, [approvedExtra, approvedExtra2], bound));
         yield* session.events.pipe(
           Stream.filter((event) => event.type === "turn.terminal"),
           Stream.runHead,
@@ -666,9 +729,37 @@ describe("AntigravityAdapterV2 workspace changes", () => {
           approvedExtra2,
         ]);
 
-        // Removing all project folders must also remove access from the running
-        // client and the next native prompt without losing the conversation.
-        yield* session.startTurn(makeTurnInput(3, []));
+        const approved = yield* readTextFile(
+          { sessionId: "mock-session-1", path: secondFile },
+          { requestId: "approved", method: "fs/read_text_file" },
+        );
+        assert.equal(approved.content, "second");
+        // A downgrade on the same session drops the roots without waiting for a prompt.
+        yield* session.resumeThread({
+          providerThread: bound,
+          modelSelection,
+          runtimePolicy: ProviderAdapterV2RuntimePolicy.make({
+            ...runtimePolicy,
+            runtimeMode: "approval-required",
+          }),
+        });
+        const narrowed = (yield* readRpcRequests(requestLogPath)).findLast(
+          (req) => req.method === "session/resume" || req.method === "session/load",
+        );
+        assert.deepEqual(narrowed?.params?.additionalDirectories, [serverConfig.attachmentsDir]);
+        const afterDowngrade = yield* readTextFile(
+          { sessionId: "mock-session-1", path: secondFile },
+          { requestId: "downgrade", method: "fs/read_text_file" },
+        ).pipe(Effect.exit);
+        assert.isTrue(Exit.isFailure(afterDowngrade));
+
+        // Restore one grant, then remove it on a normal full-access turn.
+        yield* session.startTurn(makeTurnInput(10, [approvedExtra], bound));
+        yield* session.events.pipe(
+          Stream.filter((event) => event.type === "turn.terminal"),
+          Stream.runHead,
+        );
+        yield* session.startTurn(makeTurnInput(11, [], bound));
         yield* session.events.pipe(
           Stream.filter((event) => event.type === "turn.terminal"),
           Stream.runHead,
@@ -685,6 +776,16 @@ describe("AntigravityAdapterV2 workspace changes", () => {
         ).pipe(Effect.exit);
         assert.isTrue(Exit.isFailure(revoked));
         assert.equal(yield* fileSystem.readFileString(writtenExtra), "updated");
+
+        yield* session.forkThread({
+          sourceProviderThread: bound,
+          targetThreadId: ThreadId.make("fork-target"),
+        });
+        const fork = (yield* readRpcRequests(requestLogPath)).findLast(
+          (req) => req.method === "session/fork",
+        );
+        assert.equal(fork?.params?.sessionId, bound.nativeThreadRef?.nativeId);
+        assert.deepEqual(fork?.params?.additionalDirectories, [serverConfig.attachmentsDir]);
 
         // Resumed session after server restart (openSession with initialNativeThreadId):
         // first turn passes approvedExtra on session/resume even though openSession started without it.

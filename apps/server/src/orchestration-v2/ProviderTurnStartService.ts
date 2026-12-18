@@ -1105,7 +1105,7 @@ export const layer: Layer.Layer<
           return undefined;
         });
       let effectiveHandoffs = handoffs;
-      const loadedProviderThread = yield* Effect.gen(function* () {
+      const openedProviderThread = yield* Effect.gen(function* () {
         if (nativeForkTransfer !== undefined) {
           const sourceProjection = yield* projectionStore.getThreadRecords(
             nativeForkTransfer.sourceThreadId,
@@ -1354,6 +1354,31 @@ export const layer: Layer.Layer<
         return replacement;
       });
       // The last attempt already failed the run.
+      if (openedProviderThread === undefined) return;
+      // Inside the environment runtime: a fenced project or a moved folder is refused before
+      // anything here touches a repository.
+      const environmentSession = environmentRuntime(
+        repositorySyncRuntime(session, projects.getById, run.providerInstanceId),
+        projects.getById,
+        environmentSkipNotice(run.providerInstanceId),
+      );
+      // A handoff and its attempt must name the same native session as the prompt.
+      const loadedProviderThread =
+        environmentSession.bindProjectFolders === undefined
+          ? openedProviderThread
+          : yield* loadFromProvider(
+              environmentSession.bindProjectFolders({
+                threadId: projection.thread.id,
+                appThread: projection.thread,
+                runId,
+                providerThread: openedProviderThread,
+                runtimePolicy: resolvedRuntimePolicy,
+                nativeThreadHasTurns: nativeSessionHasAcceptedTurn(
+                  projection,
+                  openedProviderThread,
+                ),
+              }),
+            );
       if (loadedProviderThread === undefined) return;
       if (!(yield* isCurrentAttemptInStatus("starting"))) {
         return;
@@ -1622,13 +1647,6 @@ export const layer: Layer.Layer<
         sentByPerson: typedByPerson,
         settledTopics,
       });
-      // Inside the environment runtime: a fenced project or a moved folder is refused before
-      // anything here touches a repository.
-      const environmentSession = environmentRuntime(
-        repositorySyncRuntime(session, projects.getById, run.providerInstanceId),
-        projects.getById,
-        environmentSkipNotice(run.providerInstanceId),
-      );
       const contextSession = Option.isSome(projectContextService)
         ? withProjectContext(environmentSession, projectContextService.value)
         : environmentSession;

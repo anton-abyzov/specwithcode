@@ -362,10 +362,16 @@ it.layer(NodeServices.layer)("project folder runtime boundary", (it) => {
           },
         } as unknown as Project;
         const received: ProviderAdapterV2TurnInput[] = [];
+        const bound: (readonly string[])[] = [];
         const wrap = yield* makeEnvironmentRuntime;
         const runtime = wrap(
           {
             driver: ProviderDriverKind.make("antigravity"),
+            bindProjectFolders: (value: ProviderAdapterV2TurnInput) =>
+              Effect.sync(() => {
+                bound.push(value.projectAdditionalDirectories ?? []);
+                return value.providerThread;
+              }),
             startTurn: (value: ProviderAdapterV2TurnInput) =>
               Effect.sync(() => {
                 received.push(value);
@@ -382,6 +388,13 @@ it.layer(NodeServices.layer)("project folder runtime boundary", (it) => {
             interactionMode: "default" as const,
           },
         };
+        yield* runtime.bindProjectFolders!({ ...input, projectAdditionalDirectories: [root] });
+        const refused = yield* runtime.bindProjectFolders!({
+          ...input,
+          runtimePolicy: { ...input.runtimePolicy, runtimeMode: "approval-required" },
+        }).pipe(Effect.exit);
+        assert.isTrue(Exit.isFailure(refused));
+        assert.deepEqual(bound, [[extra]]);
         yield* runtime.startTurn(input);
         yield* runtime.startTurn({
           ...input,

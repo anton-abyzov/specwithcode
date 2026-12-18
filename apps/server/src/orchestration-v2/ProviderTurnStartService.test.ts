@@ -514,6 +514,7 @@ function makeLocalCommandHarness(input: {
   readonly failReadsAfterRunning?: boolean;
   /** Starts the root run without failing later state reads. */
   readonly startsRootRun?: boolean;
+  readonly bindFolders?: boolean;
   readonly realCreditExecution?: boolean;
   readonly projectContext?: ProjectContextDelivery.ProjectContextDelivery["Service"];
   /** What the run's provider instance lists as slash commands. */
@@ -827,6 +828,19 @@ function makeLocalCommandHarness(input: {
                     lastError: null,
                   },
                   ensureThread: () => Effect.succeed(providerThread),
+                  ...(input.bindFolders
+                    ? {
+                        bindProjectFolders: () =>
+                          Effect.succeed({
+                            ...providerThread,
+                            nativeThreadRef: {
+                              driver: providerThread.driver,
+                              nativeId: "bound-session",
+                              strength: "strong",
+                            },
+                          }),
+                      }
+                    : {}),
                   startTurn: nativeStarts,
                   subscribeEvents: Effect.succeed({ events: Stream.never, close: Effect.void }),
                 } as never)
@@ -1062,6 +1076,21 @@ function makeLocalCommandHarness(input: {
     }).pipe(Effect.provide(layer)),
   };
 }
+
+effectIt.effect("records the folder-bound native identity before the attempt and handoff run", () =>
+  Effect.gen(function* () {
+    const harness = makeLocalCommandHarness({
+      text: "Continue",
+      startsRootRun: true,
+      bindFolders: true,
+    });
+    yield* harness.start;
+    const execution = harness.startRootRun.mock.calls[0]?.[0];
+    expect(execution?.attempt.nativeThreadId).toBe("bound-session");
+    expect(execution?.providerThread.nativeThreadRef?.nativeId).toBe("bound-session");
+    expect(harness.projection().attempts.at(-1)?.nativeThreadId).toBe("bound-session");
+  }),
+);
 
 effectIt.effect("fails a start that hung opening as an open failure, never as an interrupt", () =>
   Effect.gen(function* () {
