@@ -2173,6 +2173,15 @@ struct AgentTests {
       _ = fasterFan.feed(level, at: at + Double(i) * 0.02) { [level, level] }
     }
     expect(!fasterFan.speaking, "a sudden rise above the fan margin without a syllable stays quiet")
+    var clicks = fan
+    for i in 0..<10 {
+      let event = clicks.feed(-28, at: at + Double(i) * 0.02) { [-25.2, -38] }
+      expect(event == nil, "clicks that fall back to the fan cannot start a request")
+    }
+    var held = fan
+    for i in 0..<4 { _ = held.feed(-28, at: at + Double(i) * 0.1) { [-28, -28] } }
+    for i in 4..<7 { _ = held.feed(-21, at: at + Double(i) * 0.1) }
+    expect(held.speaking, "a held flat sound learns the room gradually before a normal voice")
     for i in 0..<15 {
       if let event = fan.feed(-28, at: at + Double(i) * 0.02, slices: { [-25.6, -33.6] }) {
         fanEvents.append(event)

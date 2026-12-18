@@ -75,6 +75,21 @@ struct SpeechEndpoint {
     startupFall = max(startupFall, startupPeak - db)
   }
 
+  /// A click over a fan can raise an entire buffer's average. Require sound throughout
+  /// the buffer (at least twice the fan's power), and a dip within the first one.
+  private func softSpeech(_ levels: [Float]) -> Bool {
+    guard levels.count >= 2, levels.allSatisfy({ $0.isFinite && $0 > steadyHigh + 3 }) else {
+      return false
+    }
+    if softOnset && above != nil { return true }
+    var peak = -Float.infinity
+    for level in levels {
+      peak = max(peak, level)
+      if peak - level > Self.steadySpread { return true }
+    }
+    return false
+  }
+
   mutating func feed(_ raw: Float, at t: Double, slices: () -> [Float] = { [] }) -> Event? {
     let level = raw.isFinite ? max(raw, -100) : -100
     let start = startedAt ?? t
@@ -92,7 +107,7 @@ struct SpeechEndpoint {
       // Once the floor catches up with a fan, a softer voice may clear its measured peak
       // by 8 dB but miss the usual 12 dB margin. Require a syllable, never just a louder fan.
       let soft = lastEnd == "noise" && floor <= steadyHigh && level <= threshold
-        && level > max(steadyHigh + Self.overNoise, -52)
+        && level > max(steadyHigh + Self.overNoise, -52) && softSpeech(slices())
       guard level > threshold || soft else {
         if level > -90 { floor += (level - floor) * 0.1 }
         above = nil
@@ -101,7 +116,7 @@ struct SpeechEndpoint {
       // A weak rise cannot count toward the sustained attack of a louder sound.
       if soft != softOnset { above = nil; softOnset = soft }
       let first = above ?? t
-      if first - start < Self.calibration || soft {
+      if first - start < Self.calibration {
         // A mic warming up can rise from silence to room noise. Wait for
         // a dip after a peak, not just a rise. Preroll keeps the first word.
         if above == nil { startupPeak = -100; startupFall = 0 }
