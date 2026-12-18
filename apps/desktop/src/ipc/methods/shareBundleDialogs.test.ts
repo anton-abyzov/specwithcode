@@ -1,3 +1,6 @@
+import * as Path from "effect/Path";
+import { vi } from "vite-plus/test";
+vi.mock("electron", () => ({ app: { getPath: (key: string) => "/" + key } }));
 import { expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import { ElectronWindow } from "../../electron/ElectronWindow.ts";
@@ -27,6 +30,7 @@ it.effect.each([false, true])(
     Effect.gen(function* () {
       let checked = false;
       const result = yield* pickSaveFile.handler("Example", { sender: { id: 42 } }).pipe(
+        Effect.provide(Path.layer),
         Effect.provideService(DesktopAppSettings, {
           get: Effect.succeed({ localEnvironmentEnabled }),
         } as DesktopAppSettings["Service"]),
@@ -49,6 +53,7 @@ it.effect("refuses a registered page window even when the general lookup finds i
   Effect.gen(function* () {
     const page = { webContents: { id: 42 } };
     const result = yield* pickSaveFile.handler("Example", { sender: { id: 42 } }).pipe(
+      Effect.provide(Path.layer),
       Effect.provideService(DesktopAppSettings, {
         get: Effect.succeed({ localEnvironmentEnabled: true }),
       } as DesktopAppSettings["Service"]),
@@ -61,5 +66,26 @@ it.effect("refuses a registered page window even when the general lookup finds i
       } as unknown as ElectronDialog["Service"]),
     );
     expect(result).toBeNull();
+  }),
+);
+
+it.effect("opens the picker in Downloads for an app window", () =>
+  Effect.gen(function* () {
+    const owner = { webContents: { id: 42 } };
+    const pick = vi.fn(() => Effect.succeedSome("/downloads/Example.zip"));
+    const result = yield* pickSaveFile.handler("Example", { sender: { id: 42 } }).pipe(
+      Effect.provide(Path.layer),
+      Effect.provideService(DesktopAppSettings, {
+        get: Effect.succeed({ localEnvironmentEnabled: true }),
+      } as DesktopAppSettings["Service"]),
+      Effect.provideService(ElectronWindow, {
+        appWindows: Effect.succeed([owner]),
+      } as unknown as ElectronWindow["Service"]),
+      Effect.provideService(ElectronDialog, {
+        pickSaveFile: pick,
+      } as unknown as ElectronDialog["Service"]),
+    );
+    expect(result).toBe("/downloads/Example.zip");
+    expect(pick).toHaveBeenCalledWith(expect.objectContaining({ defaultPath: result }));
   }),
 );

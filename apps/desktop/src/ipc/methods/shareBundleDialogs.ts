@@ -1,3 +1,5 @@
+import * as Path from "effect/Path";
+import * as Electron from "electron";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -32,9 +34,9 @@ export const pickSaveFile = makeIpcMethod({
       (yield* windows.appWindows).find((window) => window.webContents.id === event.sender.id),
     );
     if (Option.isNone(owner)) return null;
+    const path = yield* Path.Path;
+    const defaultPath = path.join(Electron.app.getPath("downloads"), zipSuggestion(title));
     const dialog = yield* ElectronDialog;
-    return Option.getOrNull(
-      yield* dialog.pickSaveFile({ owner, defaultPath: zipSuggestion(title) }),
-    );
+    return Option.getOrNull(yield* dialog.pickSaveFile({ owner, defaultPath }));
   }),
 });

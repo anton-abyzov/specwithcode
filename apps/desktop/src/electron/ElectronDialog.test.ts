@@ -1,4 +1,3 @@
-import * as NodePath from "node:path";
 import { assert, describe, it } from "@effect/vitest";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
@@ -14,7 +13,6 @@ const { showMessageBoxMock, showOpenDialogMock, showErrorBoxMock } = vi.hoisted(
 }));
 
 vi.mock("electron", () => ({
-  app: { getPath: (key: string) => key },
   dialog: {
     showMessageBox: showMessageBoxMock,
     showSaveDialog: showOpenDialogMock,
@@ -46,7 +44,7 @@ describe("ElectronDialog", () => {
       );
       assert.deepStrictEqual(showOpenDialogMock.mock.calls[0], [
         {
-          defaultPath: NodePath.join("downloads", "notes.zip"),
+          defaultPath: "notes.zip",
           filters: [{ name: "ZIP", extensions: ["zip"] }],
         },
       ]);

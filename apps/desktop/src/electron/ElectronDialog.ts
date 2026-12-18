@@ -1,4 +1,3 @@
-import * as NodePath from "node:path";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -118,7 +117,7 @@ export const make = ElectronDialog.of({
     defaultPath,
   }) {
     const options: Electron.SaveDialogOptions = {
-      defaultPath: NodePath.join(Electron.app.getPath("downloads"), defaultPath),
+      defaultPath,
       filters: [{ name: "ZIP", extensions: ["zip"] }],
     };
     const result = yield* Effect.tryPromise({
