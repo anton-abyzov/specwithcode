@@ -73,9 +73,10 @@ const server = await createServer({
           return recoverySettings;
         if (
           process.env.PROJECT_USAGE_DIALOG === "1" &&
-          ((importer.endsWith("/ProjectUsage.tsx") && resolved.endsWith("/state/query")) ||
+          ((importer.endsWith("/ProjectUsage.tsx") &&
+            resolved === NodePath.join(app, "src/state/query")) ||
             (/\/(HostLimits|ProjectUsageIndicator)\.tsx$/.test(importer) &&
-              resolved.endsWith("/state/presentation")))
+              resolved === NodePath.join(app, "src/state/presentation")))
         )
           return NodePath.join(fixture, "usage-dialog-fixture.tsx");
         if (files.has(resolved)) return mocks;
