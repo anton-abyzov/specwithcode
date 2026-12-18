@@ -19,6 +19,7 @@ import {
   LIVE_AGENT_MAX_FRAME_EDGE,
 } from "@specweave-studio/shared/liveAgent/limits";
 import {
+  anthropicPrices,
   compatibleRouteId,
   isLocalBaseUrl,
   isOllamaCloudModel,
@@ -117,6 +118,7 @@ import {
   type Resolve,
 } from "./adapters/endpointAddress.ts";
 import { keptAliveFetch } from "./adapters/keepAlive.ts";
+import { anthropicMessages, checkAnthropic } from "./adapters/anthropic.ts";
 import { openaiCompatible } from "./adapters/openaiCompatible.ts";
 import { openaiModelIds, openaiResponses } from "./adapters/openaiResponses.ts";
 import { PLANNER_DEADLINE_MS, type PlannerAdapter, type PlannerEvent } from "./adapters/stream.ts";
@@ -205,6 +207,7 @@ export function isLocal(config: Pick<LiveAgentConfig, "provider" | "baseUrl">): 
 }
 
 function plannerRecipient(config: LiveAgentConfig): string {
+  if (config.provider === "anthropic") return "Anthropic";
   if (config.provider !== "openai-compatible") return "OpenAI";
   if (isLocal(config)) return "Local server";
   try {
@@ -239,6 +242,15 @@ export function configReason(
   if (config.model === "") return "no_model";
   if (config.provider === "codex-plan")
     return codexAvailable ? decisionPriceReason(config) : "codex_unavailable";
+  if (config.provider === "anthropic") {
+    const rates = anthropicPrices(config.model);
+    if (config.baseUrl || !rates) return "no_model";
+    if (
+      config.prices?.inputPerM !== rates.inputPerM ||
+      config.prices.outputPerM !== rates.outputPerM
+    )
+      return "no_price";
+  }
   if (config.provider === "openai-compatible" && config.baseUrl === "") return "no_base_url";
   if (visionCheckFor(config)?.ok === false) return "vision_failed";
   // The local Ollama choice cannot give consent to a cloud model via the same loopback API.
@@ -790,7 +802,15 @@ const make = Effect.gen(function* () {
         recipients.length !== grant.recipients.length ||
         recipients.some((name) => !grant.recipients.includes(name)) ||
         !covers(config, recipients);
-      if (config.version !== grant.configVersion || !config.enabled || moved)
+      if (
+        config.version !== grant.configVersion ||
+        !config.enabled ||
+        moved ||
+        config.provider !== grant.provider ||
+        config.model !== grant.model ||
+        config.decider !== grant.decider ||
+        (config.provider === "anthropic" && configReason(config, true) !== null)
+      )
         return "grant_revoked" as const;
       // The key, model or rules of the chosen check changed in the generic settings.
       if ((yield* jevReason(grant)) !== null) return "grant_revoked" as const;
@@ -854,27 +874,38 @@ const make = Effect.gen(function* () {
   const routeCheck = (request: LiveAgentRouteCheckRequest) =>
     Effect.gen(function* (): Effect.fn.Return<LiveAgentRouteCheckResult | LiveAgentRouteError> {
       const { model, baseUrl, apiKey } = request;
+      const provider = request.provider ?? "openai-compatible";
+      if (provider === "anthropic" && (baseUrl !== "" || request.check !== "connection"))
+        return "bad_request";
+      if (apiKey && !LiveAgentConfigLayer.acceptsPlannerKey(provider, apiKey))
+        return request.check === "connection"
+          ? { check: "connection", code: "key_rejected", models: [] }
+          : { check: "vision", code: "key_rejected", ms: 0 };
       const refused = (rules: TeamRulesState) =>
         teamRulesHoldRefusal(rules) !== null ||
         teamRulesToolRefusal(rules, "computerUse") !== null ||
-        !teamRulesProviderAllowed(rules, "openai-compatible") ||
+        !teamRulesProviderAllowed(rules, provider) ||
         (model !== "" && !teamRulesModelAllowed(rules, model));
       const initialRules = yield* teamRules.current;
       if (refused(initialRules)) return "rules_hold";
       if (yield* updateHold.isHeld) return "busy";
       const config = yield* store.read;
+      if (request.expectedVersion !== undefined && config.version !== request.expectedVersion)
+        return "busy";
       const key =
         apiKey !== undefined
           ? Redacted.make(apiKey)
-          : config.provider === "openai-compatible" && config.baseUrl === baseUrl
+          : config.provider === provider && config.baseUrl === baseUrl
             ? yield* store.apiKey(config)
             : null;
-      const reach = checkedFetch(isLocalBaseUrl(baseUrl), resolve, connect);
+      const reach =
+        provider === "anthropic" ? send : checkedFetch(isLocalBaseUrl(baseUrl), resolve, connect);
       if (request.check === "connection") {
+        const allowed = (id: string) => teamRulesModelAllowed(initialRules, id);
         const result = yield* Effect.tryPromise((signal) =>
-          checkConnection(request, key, reach, signal, (id) =>
-            teamRulesModelAllowed(initialRules, id),
-          ),
+          provider === "anthropic"
+            ? checkAnthropic(model, key, send, signal, allowed)
+            : checkConnection(request, key, reach, signal, allowed),
         ).pipe(
           Effect.timeout("10 seconds"),
           Effect.orElseSucceed(
@@ -935,6 +966,45 @@ const make = Effect.gen(function* () {
       const jev = config.decider === "jev" ? yield* jevProvider : null;
       const recipients = recipientsOf(config, labelOf(jev), cloudSpeech);
       if (!covers(config, recipients)) return { ok: false, error: "consent_required" } as const;
+      // Recheck the saved key, version, allowed model and image capability at each start.
+      // No screenshot can be submitted with a stale or invented discovery result.
+      if (config.provider === "anthropic") {
+        const access = yield* routeCheck({
+          provider: "anthropic",
+          check: "connection",
+          baseUrl: "",
+          model: config.model,
+          expectedVersion: config.version,
+        });
+        if (typeof access === "string") return { ok: false, error: access } as const;
+        if (
+          access.check !== "connection" ||
+          access.code !== "ok" ||
+          !access.models.some((item) => item.id === config.model)
+        ) {
+          switch (access.code) {
+            case "key_missing":
+            case "key_rejected":
+              return { ok: false, error: "provider_auth" } as const;
+            case "ok":
+            case "model_missing":
+              return { ok: false, error: "provider_model" } as const;
+            case "rate_limited":
+              return { ok: false, error: "provider_rate_limited" } as const;
+            case "billing":
+              return { ok: false, error: "provider_billing" } as const;
+            case "overloaded":
+              return { ok: false, error: "provider_overloaded" } as const;
+            case "timeout":
+              return { ok: false, error: "provider_timeout" } as const;
+            default:
+              return { ok: false, error: "provider_unavailable" } as const;
+          }
+        }
+        const again = yield* policy(config);
+        if (again || (yield* store.read).version !== config.version)
+          return { ok: false, error: again ?? "grant_revoked" } as const;
+      }
       // A mode change in the same panel keeps its spend: the cap is per panel session. A named
       // predecessor that is gone, revoked or idle past its expiry has lost its meter, so it is
       // refused rather than replaced by a full new allowance: the panel ends and starts again.
@@ -1280,6 +1350,11 @@ const make = Effect.gen(function* () {
       }
       const key = yield* store.apiKey(config);
       const prices = meterPrices(config);
+      if (config.provider === "anthropic") {
+        if (key === null) return { ok: false, code: "no_key" };
+        if (prices === null) return { ok: false, code: "no_price" };
+        return { ok: true, adapter: anthropicMessages(key, send), prices };
+      }
       if (config.provider === "openai") {
         if (key === null) return { ok: false, code: "no_key" };
         if (prices === null) return { ok: false, code: "no_price" };
@@ -1363,20 +1438,23 @@ const make = Effect.gen(function* () {
       // 1280x800 Terra turn. The text stays one token per byte and the output its whole cap.
       const width = Math.max(billed.width, request.frame.width);
       const height = Math.max(billed.height, request.frame.height);
-      const image =
-        reviewedVisionPreset(checked.config) === null
+      // Anthropic documents one token per 28x28 patch. Round both dimensions up and
+      // reserve additional image overhead. Unknown JPEG sizes already use the maximum.
+      const direct = checked.config.provider === "anthropic";
+      const image = direct
+        ? Math.ceil(width / 28) * Math.ceil(height / 28) + 128
+        : reviewedVisionPreset(checked.config) === null
           ? LiveAgentSpend.imageTokens(width, height)
           : LiveAgentSpend.patchImageTokens(width, height);
+      const upperInput = image + LiveAgentSpend.textTokens(system, context);
+      const reservePrices = direct ? anthropicPrices(checked.grant.model, upperInput) : prices;
+      if (direct && !reservePrices) return { ok: false, error: "not_configured" };
       const worst =
-        prices === null
+        reservePrices === null
           ? 0
-          : LiveAgentSpend.costOf(
-              prices,
-              image + LiveAgentSpend.textTokens(system, context),
-              LIVE_AGENT_TURN_OUTPUT_TOKENS,
-            );
+          : LiveAgentSpend.costOf(reservePrices, upperInput, LIVE_AGENT_TURN_OUTPUT_TOKENS);
       const controller = new AbortController();
-      let usage: { inputTokens: number; outputTokens: number } | null = null;
+      let usage: { inputTokens: number; outputTokens: number; costUsd?: number } | null = null;
       /** The provider ended the call itself (not an error, not our abort). */
       let finished = false;
       let settled = false;
@@ -1394,7 +1472,8 @@ const make = Effect.gen(function* () {
           const actual: LiveAgentSpend.SpendOutcome = !subscribed
             ? 0
             : usage !== null && prices !== null
-              ? LiveAgentSpend.costOf(prices, usage.inputTokens, usage.outputTokens)
+              ? (usage.costUsd ??
+                LiveAgentSpend.costOf(prices, usage.inputTokens, usage.outputTokens))
               : finished
                 ? "unreported"
                 : null;
@@ -1433,6 +1512,16 @@ const make = Effect.gen(function* () {
         system,
         context,
         jpeg: request.frame.jpeg,
+        ...(direct
+          ? {
+              frame: {
+                width: request.frame.width,
+                height: request.frame.height,
+                elements: request.elements.map((e) => e.n),
+                grid: checked.grant.grid,
+              },
+            }
+          : {}),
         maxOutputTokens: LIVE_AGENT_TURN_OUTPUT_TOKENS,
         // The lowest effort the preset accepts: a screen step needs a quick answer. The priority
         // tier is not asked for: it bills twice the price the person agreed to.
@@ -1506,7 +1595,7 @@ export async function* turnChunks(
   events: AsyncIterable<PlannerEvent>,
   controller: AbortController,
   prices: LiveAgentPrices | null,
-  onUsage: (usage: { inputTokens: number; outputTokens: number }) => void,
+  onUsage: (usage: { inputTokens: number; outputTokens: number; costUsd?: number }) => void,
   /** The provider ended the call itself with an answer (any end but an error). */
   onFinish: () => void = () => undefined,
 ): AsyncGenerator<LiveAgentStreamChunk> {
@@ -1514,7 +1603,7 @@ export async function* turnChunks(
   let headersMs: number | null = null;
   let timed = false;
   let total = 0;
-  let usage: { inputTokens: number; outputTokens: number } | null = null;
+  let usage: { inputTokens: number; outputTokens: number; costUsd?: number } | null = null;
   const timing = (firstTokenMs: number | null): LiveAgentStreamChunk => {
     timed = true;
     return {
@@ -1532,7 +1621,8 @@ export async function* turnChunks(
         costUsd:
           prices === null
             ? 0
-            : LiveAgentSpend.costOf(prices, usage.inputTokens, usage.outputTokens),
+            : (usage.costUsd ??
+              LiveAgentSpend.costOf(prices, usage.inputTokens, usage.outputTokens)),
       };
     yield end;
   };
@@ -1561,7 +1651,11 @@ export async function* turnChunks(
           yield { t: "text", v: event.text };
           break;
         case "usage":
-          usage = { inputTokens: event.inputTokens, outputTokens: event.outputTokens };
+          usage = {
+            inputTokens: event.inputTokens,
+            outputTokens: event.outputTokens,
+            ...(event.costUsd === undefined ? {} : { costUsd: event.costUsd }),
+          };
           onUsage(usage);
           break;
         case "end":

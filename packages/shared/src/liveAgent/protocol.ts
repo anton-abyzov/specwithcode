@@ -118,7 +118,12 @@ export const LIVE_AGENT_DECIDE_TIMEOUT_MS = 2500;
 // ---------------------------------------------------------------------------------------------
 // Settings vocabulary (Ask Persi settings are not part of generic server settings)
 
-export const LIVE_AGENT_PROVIDERS = ["openai", "openai-compatible", "codex-plan"] as const;
+export const LIVE_AGENT_PROVIDERS = [
+  "openai",
+  "openai-compatible",
+  "codex-plan",
+  "anthropic",
+] as const;
 export type LiveAgentProvider = (typeof LIVE_AGENT_PROVIDERS)[number];
 /** Alias kept for readers built against the first draft. */
 export const LIVE_AGENT_PROVIDER_IDS = LIVE_AGENT_PROVIDERS;
@@ -2501,6 +2506,14 @@ export const LIVE_AGENT_ROUTE_ERRORS = [
   "codex_unavailable",
   /** OpenAI refused the saved key (401 or 403) when listing models or minting a speech secret. */
   "key_rejected",
+  /** The direct planner could not confirm access before the first frame. */
+  "provider_auth",
+  "provider_model",
+  "provider_rate_limited",
+  "provider_billing",
+  "provider_overloaded",
+  "provider_timeout",
+  "provider_unavailable",
   /** OpenAI speech is chosen, but neither a speech key nor an OpenAI planner key is saved. */
   "no_speech_key",
   /** OpenAI could not mint a speech secret now: no answer in time, or an unexpected one. */
@@ -2778,6 +2791,8 @@ export interface LiveAgentVisionCheck {
 
 /** What PUT takes. `apiKey` is write-only: a string sets it, an empty string clears it. */
 export type LiveAgentConfigPatch = {
+  /** Reject a stale draft before staging any key or replacing the user's model. */
+  readonly expectedVersion?: number;
   /** Setup requires a matching server-side vision pass before any settings or key are written. */
   readonly requireVision?: true;
   readonly enabled?: boolean;
@@ -3080,6 +3095,7 @@ export function parseConfig(value: unknown): LiveAgentConfig | null {
     )
   )
     return null;
+  if (value.provider === "anthropic" && value.baseUrl !== "") return null;
   if (value.hasSpeechKey !== undefined && !bool(value.hasSpeechKey)) return null;
   if (!optional(value.speechBackend, speechBackend)) return null;
   if (value.visionCheck !== undefined && !isVisionCheck(value.visionCheck)) return null;
@@ -3107,12 +3123,17 @@ export function parseConfigPatch(value: unknown): LiveAgentConfigPatch | null {
         "speechApiKey",
         "speechBackend",
         "requireVision",
+        "expectedVersion",
       ],
     )
   )
     return null;
+  if (value.provider === "anthropic" && value.baseUrl !== undefined && value.baseUrl !== "")
+    return null;
   for (const [field, item] of Object.entries(value)) {
-    if (field === "requireVision") {
+    if (field === "expectedVersion") {
+      if (!int(item, 0, MAX_T) || Object.keys(value).length === 1) return null;
+    } else if (field === "requireVision") {
       if (item !== true || value.provider !== "openai-compatible" || !value.baseUrl || !value.model)
         return null;
     } else if (field === "apiKey" || field === "decisionsApiKey" || field === "speechApiKey") {
@@ -3565,6 +3586,9 @@ export const LIVE_AGENT_TURN_ERRORS = [
   "model_not_allowed",
   "computer_use_refused",
   "provider_auth",
+  "provider_billing",
+  "provider_overloaded",
+  "provider_model",
   "provider_rate_limited",
   "provider_unavailable",
   "provider_timeout",
