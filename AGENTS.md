@@ -44,6 +44,7 @@ WebSocket request -> command -> pure orchestrator -> events -> atomic sink (even
 | Persi Jarvis talk shortcut  | `node node_modules/vite-plus/bin/vp test run apps/desktop/src/liveAgent/liveAgent.test.ts`                               |
 | Personal chat boundary      | `node node_modules/vite-plus/bin/vp test run apps/server/src/mcp/personalChatBoundary.test.ts`                           |
 | One test file               | `node node_modules/vite-plus/bin/vp test run <file>`                                                                     |
+| Skill evals                 | `node node_modules/vite-plus/bin/vp test run apps/server/src/skillEvals apps/web/src/components/skills/SkillEval`        |
 | Project conversation        | `node node_modules/vite-plus/bin/vp test run apps/web/src/components/studio/ProjectAgent.test.tsx`                       |
 | Project call on macOS       | `node node_modules/vite-plus/bin/vp test run apps/desktop/src/window/ProjectCall.test.ts`                                |
 | Persi Jarvis model checks   | `node node_modules/vite-plus/bin/vp test run apps/server/src/liveAgent/LiveAgentRouteCheck.test.ts`                      |

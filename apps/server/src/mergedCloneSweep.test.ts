@@ -815,7 +815,8 @@ describe("merged clone sweep", () => {
         lock(repo);
         install(repo);
         git(repo, "add", "-f", "node_modules/left-pad/index.js");
-        git(repo, "commit", "--quiet", "-m", "vendored");
+        // ageTree walks .git next. Detached maintenance can remove its lock mid-walk.
+        git(repo, "-c", "maintenance.auto=false", "commit", "--quiet", "-m", "vendored");
       });
       ageTree(NodePath.dirname(vendored));
       assert.isNull(await decideDependencyPrune(await decide(vendored, byMtime), context(byMtime)));

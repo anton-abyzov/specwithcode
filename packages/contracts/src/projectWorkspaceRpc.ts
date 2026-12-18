@@ -24,6 +24,21 @@ import {
   ProjectCoordinatorMessagesSnapshot,
 } from "./coordinatorMessage.ts";
 import {
+  SkillEvalRunEvent,
+  SkillEvalsCancelInput,
+  SkillEvalsCancelResult,
+  SkillEvalsDraftCasesInput,
+  SkillEvalsDraftCasesResult,
+  SkillEvalsError,
+  SkillEvalsReadInput,
+  SkillEvalsReadResult,
+  SkillEvalsSaveCasesInput,
+  SkillEvalsSaveCasesResult,
+  SkillEvalsStartInput,
+  SkillEvalsStartResult,
+  SkillEvalsSubscribeInput,
+} from "./skillEvals.ts";
+import {
   ThreadSkillUsesError,
   ThreadSkillUsesInput,
   ThreadSkillUsesSnapshot,
@@ -180,6 +195,13 @@ export const PROJECT_WORKSPACE_RPC_METHODS = {
   projectsSkillCopies: "projects.skillCopies",
   projectsSkillsFleetPush: "projects.skillsFleetPush",
   projectsSkillAuthoring: "projects.skillAuthoring",
+  // Skill evals (1928): cases, drafting, runs and their progress stream.
+  projectsSkillEvalsRead: "projects.skillEvalsRead",
+  projectsSkillEvalsSaveCases: "projects.skillEvalsSaveCases",
+  projectsSkillEvalsDraftCases: "projects.skillEvalsDraftCases",
+  projectsSkillEvalsStart: "projects.skillEvalsStart",
+  projectsSkillEvalsCancel: "projects.skillEvalsCancel",
+  subscribeSkillEvalRuns: "subscribeSkillEvalRuns",
   projectsSkillsStudioLink: "projects.skillsStudioLink",
   projectsSkillRepos: "projects.skillRepos",
   projectsSkillsSearch: "projects.skillsSearch",
@@ -573,5 +595,45 @@ export const projectSkillsActionRpcs = [
     payload: ProjectSkillsAdoptInput,
     success: ProjectSkillsAdoptResult,
     error: skillsActionError,
+  }),
+] as const;
+
+/**
+ * Skill evals (1928): read and save cases, draft cases with a model, start
+ * and cancel a run, and stream run snapshots. Its own group for the same
+ * depth reason (see `WsSkillEvalsRpcGroup`).
+ */
+const skillEvalsError = Schema.Union([SkillEvalsError, EnvironmentAuthorizationError]);
+export const skillEvalsRpcs = [
+  Rpc.make(PROJECT_WORKSPACE_RPC_METHODS.projectsSkillEvalsRead, {
+    payload: SkillEvalsReadInput,
+    success: SkillEvalsReadResult,
+    error: skillEvalsError,
+  }),
+  Rpc.make(PROJECT_WORKSPACE_RPC_METHODS.projectsSkillEvalsSaveCases, {
+    payload: SkillEvalsSaveCasesInput,
+    success: SkillEvalsSaveCasesResult,
+    error: skillEvalsError,
+  }),
+  Rpc.make(PROJECT_WORKSPACE_RPC_METHODS.projectsSkillEvalsDraftCases, {
+    payload: SkillEvalsDraftCasesInput,
+    success: SkillEvalsDraftCasesResult,
+    error: skillEvalsError,
+  }),
+  Rpc.make(PROJECT_WORKSPACE_RPC_METHODS.projectsSkillEvalsStart, {
+    payload: SkillEvalsStartInput,
+    success: SkillEvalsStartResult,
+    error: skillEvalsError,
+  }),
+  Rpc.make(PROJECT_WORKSPACE_RPC_METHODS.projectsSkillEvalsCancel, {
+    payload: SkillEvalsCancelInput,
+    success: SkillEvalsCancelResult,
+    error: skillEvalsError,
+  }),
+  Rpc.make(PROJECT_WORKSPACE_RPC_METHODS.subscribeSkillEvalRuns, {
+    payload: SkillEvalsSubscribeInput,
+    success: SkillEvalRunEvent,
+    error: EnvironmentAuthorizationError,
+    stream: true,
   }),
 ] as const;
