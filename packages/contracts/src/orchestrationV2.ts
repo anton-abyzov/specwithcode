@@ -2426,6 +2426,11 @@ export const OrchestrationV2PendingRuntimeRequestSummary = Schema.Struct({
    * older servers, whose rows then say only "Answer needed".
    */
   prompt: Schema.optional(Schema.String),
+  /**
+   * True when a payment probe only reports an unreadable page (`Page unavailable`,
+   * with no `Allow once` option). Real `Payment review` checkout cards never set this.
+   */
+  unreadablePage: Schema.optional(Schema.Boolean),
 });
 export type OrchestrationV2PendingRuntimeRequestSummary =
   typeof OrchestrationV2PendingRuntimeRequestSummary.Type;

@@ -135,6 +135,27 @@ export function readBlockedPreviewQuestion(
   return q.question === current.question || q.question === legacy ? current : null;
 }
 
+/**
+ * Whether a payment-probe card only reports an unreadable page (`Page unavailable`,
+ * with no `Allow once` approval option — e.g. blocked preview or unreadable Chrome
+ * evaluate). Real `Payment review` checkout cards always return false.
+ */
+export function isUnreadablePagePaymentCard(
+  requestId: string,
+  questions: readonly Pick<
+    OrchestrationV2UserInputQuestion,
+    "id" | "header" | "question" | "options" | "multiSelect" | "allowCustomAnswer"
+  >[],
+): boolean {
+  if (!isPaymentCard(requestId) || questions.length !== 1) return false;
+  const [q] = questions;
+  if (!q || q.id !== "allow" || q.header !== "Page unavailable") return false;
+  if (q.options.length === 0) return false;
+  return !q.options.some(
+    (option) => option.label === "Allow once" || option.value === "Allow once",
+  );
+}
+
 /** Route confirm card ids (`project/routeApproval.ts` in the server, 1687). */
 const PROJECT_ROUTE_PREFIX = "project-route:";
 /** The route confirm card's decline (`DECLINE_LABEL` in `project/routeApproval.ts`). */

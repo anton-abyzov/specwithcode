@@ -1,4 +1,7 @@
-import { answeredRuntimeRequestCopy } from "@specweave-studio/shared/projectAttention";
+import {
+  answeredRuntimeRequestCopy,
+  supersededMessageUserInputRequest,
+} from "@specweave-studio/shared/projectAttention";
 import type {
   OrchestrationV2McpElicitation,
   OrchestrationV2ThreadProjection,
@@ -12,6 +15,8 @@ import * as DateTime from "effect/DateTime";
 
 type RequestProjection = Pick<OrchestrationV2ThreadProjection, "runtimeRequests" | "turnItems"> & {
   readonly thread: Pick<OrchestrationV2ThreadProjection["thread"], "id">;
+  readonly runs?: OrchestrationV2ThreadProjection["runs"] | undefined;
+  readonly nodes?: OrchestrationV2ThreadProjection["nodes"] | undefined;
 };
 type TurnItem = OrchestrationV2ThreadProjection["turnItems"][number];
 type ApprovalItem = Extract<TurnItem, { type: "approval_request" }>;
@@ -129,6 +134,11 @@ export function pendingQuestionsNeedHydration(projection: RequestProjection): bo
       request.kind === "user_input" &&
       request.status === "pending" &&
       !answeredRuntimeRequestCopy(request, projection.runtimeRequests) &&
+      !supersededMessageUserInputRequest(request, {
+        runs: projection.runs ?? [],
+        nodes: projection.nodes ?? [],
+        runtimeRequests: projection.runtimeRequests,
+      }) &&
       !projection.turnItems.some(
         (item) =>
           item.type === "user_input_request" &&
@@ -146,7 +156,12 @@ export function derivePendingThreadRequests(projection: RequestProjection): Pend
   for (const request of projection.runtimeRequests) {
     if (
       request.status !== "pending" ||
-      answeredRuntimeRequestCopy(request, projection.runtimeRequests)
+      answeredRuntimeRequestCopy(request, projection.runtimeRequests) ||
+      supersededMessageUserInputRequest(request, {
+        runs: projection.runs ?? [],
+        nodes: projection.nodes ?? [],
+        runtimeRequests: projection.runtimeRequests,
+      })
     )
       continue;
     const responseCapability = request.responseCapability.type;

@@ -1,6 +1,7 @@
 import {
   answeredRuntimeRequestCopy,
   runtimeRequestFamilyId,
+  supersededMessageUserInputRequest,
 } from "@specweave-studio/shared/projectAttention";
 /**
  * Records what a forced "Update now" is about to close, and asks it again once
@@ -188,9 +189,13 @@ export const captureOpenRequests = (input: {
     }> = [];
     for (const [threadId, threadRows] of byThread) {
       const records = yield* input.threads
-        .getThreadRecords(ThreadId.make(threadId), ["runtimeRequests", "nodes", "turnItems"], {
-          turnItemTypes: ["user_input_request", "approval_request"],
-        })
+        .getThreadRecords(
+          ThreadId.make(threadId),
+          ["runs", "runtimeRequests", "nodes", "turnItems"],
+          {
+            turnItemTypes: ["user_input_request", "approval_request"],
+          },
+        )
         .pipe(
           Effect.asSome,
           Effect.catchCause((cause) =>
@@ -205,6 +210,18 @@ export const captureOpenRequests = (input: {
         const request = found?.runtimeRequests.find(
           (candidate) => candidate.id === row.runtime_request_id,
         );
+        if (
+          request !== undefined &&
+          found !== undefined &&
+          (answeredRuntimeRequestCopy(request, found.runtimeRequests) ||
+            supersededMessageUserInputRequest(request, {
+              runs: found.runs ?? [],
+              nodes: found.nodes ?? [],
+              runtimeRequests: found.runtimeRequests,
+            }))
+        ) {
+          continue;
+        }
         const item = found?.turnItems.find(
           (candidate) =>
             (candidate.type === "user_input_request" || candidate.type === "approval_request") &&
@@ -499,14 +516,14 @@ export const makeReopener = Effect.gen(function* () {
       if (entry.reopenAfterRestart === true && (yield* automaticInstallUnderway))
         return { type: "waiting", reason: "install-pending" } as const;
       const records = yield* threads
-        .getThreadRecords(ThreadId.make(entry.threadId), ["runs", "runtimeRequests"])
+        .getThreadRecords(ThreadId.make(entry.threadId), ["runs", "nodes", "runtimeRequests"])
         .pipe(
           Effect.asSome,
           // Only a thread that is not there is gone; any other failure is tried again.
           Effect.catchIf(isThreadNotFound, () => Effect.succeedNone),
         );
       if (Option.isNone(records)) return { type: "skipped", reason: "thread-gone" } as const;
-      const { thread, runs, runtimeRequests } = records.value;
+      const { thread, runs, nodes, runtimeRequests } = records.value;
       if (thread.archivedAt !== null || thread.deletedAt !== null)
         return { type: "skipped", reason: "thread-closed" } as const;
       const asked = {
@@ -524,6 +541,15 @@ export const makeReopener = Effect.gen(function* () {
         return { type: "skipped", reason: `request-${request.status}` } as const;
       if (answeredRuntimeRequestCopy({ id: entry.requestId }, runtimeRequests))
         return { type: "skipped", reason: "request-family-answered" } as const;
+      if (
+        request !== undefined &&
+        supersededMessageUserInputRequest(request, {
+          runs: runs ?? [],
+          nodes: nodes ?? [],
+          runtimeRequests,
+        })
+      )
+        return { type: "skipped", reason: "request-superseded" } as const;
 
       // A turn not known when it was recorded (its thread could not be read):
       // the thread's latest turn asks again.

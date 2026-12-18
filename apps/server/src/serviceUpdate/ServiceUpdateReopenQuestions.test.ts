@@ -1164,3 +1164,69 @@ it("dates a mixed-prefix approval card by its family's original request", () => 
     ),
   ).toBe("2026-10-29T06:00:00Z");
 });
+
+it.effect(
+  "does not capture or reopen a Run 1 message-capable user_input superseded by later completed runs (Character pipeline M5 replay)",
+  () =>
+    withRecord((recordPath) =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`CREATE TABLE orchestration_v2_projection_runtime_requests (runtime_request_id TEXT, thread_id TEXT, status TEXT, kind TEXT, created_at TEXT)`;
+        yield* sql`INSERT INTO orchestration_v2_projection_runtime_requests VALUES
+          ('codex-q1', 't-char', 'pending', 'user_input', '2026-12-16T20:16:14.000Z')`;
+        const charRecords = {
+          thread: { title: "Character pipeline and Humanoid demo" },
+          runs: [
+            run("r1", 1, "completed"),
+            run("r2", 2, "completed"),
+            run("r9", 9, "completed", { restartContinuationOfRunId: "r8" }),
+          ],
+          nodes: [{ id: "node-q1", runId: "r1" }],
+          runtimeRequests: [
+            {
+              id: "codex-q1",
+              nodeId: "node-q1",
+              kind: "user_input",
+              status: "pending",
+              responseCapability: { type: "message" },
+            },
+          ],
+          turnItems: [
+            {
+              type: "user_input_request",
+              requestId: "codex-q1",
+              runId: "r1",
+              questions: [{ id: "q", header: "Choice", question: "Pick one?", options: [] }],
+            },
+          ],
+        };
+        const captured = yield* Reopen.captureOpenRequests({
+          sql,
+          threads: { getThreadRecords: () => Effect.succeed(charRecords as never) },
+        });
+        expect(captured).toHaveLength(0);
+
+        // Even if already captured before this fix, reopenOne skips it as superseded.
+        const world = newWorld();
+        world.projection = {
+          ...world.projection,
+          runs: [run("r1", 1, "completed"), run("r2", 2, "completed")] as never,
+          nodes: [{ id: NodeId.make("node-q1"), runId: RunId.make("r1") }] as never,
+          runtimeRequests: [
+            {
+              id: RuntimeRequestId.make("codex-q1"),
+              kind: "user_input",
+              status: "cancelled",
+              nodeId: NodeId.make("node-q1"),
+              responseCapability: { type: "message" },
+            } as never,
+          ],
+        };
+        const { store, reopener } = yield* reopenerFor(world, recordPath);
+        yield* store.record([closed("codex-q1", { runId: "r1" })]);
+        const outcomes = yield* reopener.reopenPending;
+        expect(outcomes[0]?.outcome).toEqual({ type: "skipped", reason: "request-superseded" });
+        expect(world.cards).toHaveLength(0);
+      }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+    ),
+);

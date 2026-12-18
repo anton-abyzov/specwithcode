@@ -2,6 +2,7 @@ import { assert, it, vi } from "@effect/vitest";
 import {
   EnvironmentId,
   EventId,
+  blockedPreviewQuestion,
   CommandId,
   CheckpointId,
   CheckpointRef,
@@ -5369,5 +5370,323 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         [runId, newerRunId],
       );
     }),
+  );
+
+  it.effect(
+    "clears superseded message-capable user_input requests in both SQL and in-memory shells (Jarvis M5 replay)",
+    () =>
+      Effect.gen(function* () {
+        const store = yield* ProjectionStore.ProjectionStoreV2;
+        const threadId = yield* addRolledBackRecoveryCandidate("jarvis-supersede");
+        const run1 = RunId.make("run:jarvis-supersede:1");
+        const run1Root = NodeId.make("node:jarvis-supersede:root:1");
+        const paymentId = RuntimeRequestId.make("payment:v1:" + "a".repeat(64) + ":1");
+        const paymentNodeId = NodeId.make("node:" + paymentId);
+        const t1 = DateTime.makeUnsafe("2026-12-18T00:29:44.000Z");
+        const t1End = DateTime.makeUnsafe("2026-12-18T00:32:50.000Z");
+        const t2 = DateTime.makeUnsafe("2026-12-18T00:33:10.000Z");
+        const t3 = DateTime.makeUnsafe("2026-12-18T00:34:00.000Z");
+        const baseProjection = yield* store.getThreadProjection(threadId);
+        const baseRun = baseProjection.runs[0]!;
+
+        yield* store.apply({
+          id: EventId.make("event:jarvis:run1"),
+          type: "run.created",
+          threadId,
+          runId: run1,
+          occurredAt: t1,
+          payload: {
+            ...baseRun,
+            id: run1,
+            ordinal: 2,
+            status: "completed",
+            rootNodeId: run1Root,
+            requestedAt: t1,
+            startedAt: t1,
+            completedAt: t1End,
+          },
+        });
+        yield* store.apply({
+          id: EventId.make("event:jarvis:node"),
+          type: "node.updated",
+          threadId,
+          runId: run1,
+          nodeId: paymentNodeId,
+          occurredAt: t1,
+          payload: {
+            id: paymentNodeId,
+            threadId,
+            runId: run1,
+            rootNodeId: run1Root,
+            parentNodeId: run1Root,
+            kind: "user_input_request",
+            status: "waiting",
+            countsForRun: false,
+            providerThreadId: null,
+            providerTurnId: null,
+            nativeItemRef: null,
+            runtimeRequestId: paymentId,
+            checkpointScopeId: null,
+            startedAt: t1,
+            completedAt: null,
+            updatedAt: t1,
+          },
+        });
+        yield* store.apply({
+          id: EventId.make("event:jarvis:req"),
+          type: "runtime-request.updated",
+          threadId,
+          runId: run1,
+          nodeId: paymentNodeId,
+          occurredAt: t1,
+          payload: {
+            id: paymentId,
+            nodeId: paymentNodeId,
+            providerTurnId: null,
+            nativeRequestRef: null,
+            kind: "user_input",
+            status: "pending",
+            responseCapability: { type: "message" },
+            createdAt: t1,
+            resolvedAt: null,
+          },
+        });
+        yield* store.apply({
+          id: EventId.make("event:jarvis:item"),
+          type: "turn-item.updated",
+          threadId,
+          runId: run1,
+          nodeId: paymentNodeId,
+          occurredAt: t1,
+          payload: {
+            id: TurnItemId.make("turn-item:" + paymentId),
+            threadId,
+            runId: run1,
+            nodeId: paymentNodeId,
+            providerThreadId: null,
+            providerTurnId: null,
+            nativeItemRef: null,
+            parentItemId: null,
+            ordinal: 201,
+            status: "waiting",
+            title: "Page unavailable",
+            startedAt: t1,
+            completedAt: null,
+            updatedAt: t1,
+            type: "user_input_request",
+            requestId: paymentId,
+            questions: [blockedPreviewQuestion("preview_evaluate")],
+          },
+        });
+
+        // Fresh Run 1 card is still pending and flagged unreadablePage in both SQL and in-memory shells.
+        const freshSql = yield* store.getThreadShell(threadId);
+        const freshMem = ProjectionStore.threadShellFromProjection(
+          yield* store.getThreadProjection(threadId),
+        );
+        assert.equal(freshSql?.pendingRuntimeRequest?.id, paymentId);
+        assert.equal(freshSql?.pendingRuntimeRequest?.unreadablePage, true);
+        assert.equal(freshMem.pendingRuntimeRequest?.id, paymentId);
+        assert.equal(freshMem.pendingRuntimeRequest?.unreadablePage, true);
+
+        // A restart continuation completing does NOT supersede the card.
+        const run2 = RunId.make("run:jarvis-supersede:2");
+        yield* store.apply({
+          id: EventId.make("event:jarvis:run2"),
+          type: "run.created",
+          threadId,
+          runId: run2,
+          occurredAt: t2,
+          payload: {
+            ...baseRun,
+            id: run2,
+            ordinal: 3,
+            status: "completed",
+            rootNodeId: NodeId.make("node:jarvis-supersede:root:2"),
+            restartContinuationOfRunId: run1,
+            requestedAt: t2,
+            startedAt: t2,
+            completedAt: t2,
+          },
+        });
+        assert.equal((yield* store.getThreadShell(threadId))?.pendingRuntimeRequest?.id, paymentId);
+        assert.equal(
+          ProjectionStore.threadShellFromProjection(yield* store.getThreadProjection(threadId))
+            .pendingRuntimeRequest?.id,
+          paymentId,
+        );
+
+        // A later normal completed run without re-asking supersedes the Run 1 card in both SQL and memory.
+        const run3 = RunId.make("run:jarvis-supersede:3");
+        yield* store.apply({
+          id: EventId.make("event:jarvis:run3"),
+          type: "run.created",
+          threadId,
+          runId: run3,
+          occurredAt: t3,
+          payload: {
+            ...baseRun,
+            id: run3,
+            ordinal: 4,
+            status: "completed",
+            rootNodeId: NodeId.make("node:jarvis-supersede:root:3"),
+            requestedAt: t3,
+            startedAt: t3,
+            completedAt: t3,
+          },
+        });
+        assert.equal((yield* store.getThreadShell(threadId))?.pendingRuntimeRequest, null);
+        assert.equal(
+          ProjectionStore.threadShellFromProjection(yield* store.getThreadProjection(threadId))
+            .pendingRuntimeRequest,
+          null,
+        );
+      }),
+  );
+
+  it.effect(
+    "keeps a real Payment review checkout card pending with unreadablePage unset while Run 2 is active",
+    () =>
+      Effect.gen(function* () {
+        const store = yield* ProjectionStore.ProjectionStoreV2;
+        const threadId = yield* addRolledBackRecoveryCandidate("real-checkout");
+        const run1 = RunId.make("run:real-checkout:1");
+        const run1Root = NodeId.make("node:real-checkout:root:1");
+        const paymentId = RuntimeRequestId.make("payment:v1:" + "b".repeat(64) + ":1");
+        const paymentNodeId = NodeId.make("node:" + paymentId);
+        const t1 = DateTime.makeUnsafe("2026-12-18T00:29:44.000Z");
+        const t2 = DateTime.makeUnsafe("2026-12-18T00:31:00.000Z");
+        const baseProjection = yield* store.getThreadProjection(threadId);
+        const baseRun = baseProjection.runs[0]!;
+
+        yield* store.apply({
+          id: EventId.make("event:checkout:run1"),
+          type: "run.created",
+          threadId,
+          runId: run1,
+          occurredAt: t1,
+          payload: {
+            ...baseRun,
+            id: run1,
+            ordinal: 2,
+            status: "completed",
+            rootNodeId: run1Root,
+            requestedAt: t1,
+            startedAt: t1,
+            completedAt: t1,
+          },
+        });
+        yield* store.apply({
+          id: EventId.make("event:checkout:node"),
+          type: "node.updated",
+          threadId,
+          runId: run1,
+          nodeId: paymentNodeId,
+          occurredAt: t1,
+          payload: {
+            id: paymentNodeId,
+            threadId,
+            runId: run1,
+            rootNodeId: run1Root,
+            parentNodeId: run1Root,
+            kind: "user_input_request",
+            status: "waiting",
+            countsForRun: false,
+            providerThreadId: null,
+            providerTurnId: null,
+            nativeItemRef: null,
+            runtimeRequestId: paymentId,
+            checkpointScopeId: null,
+            startedAt: t1,
+            completedAt: null,
+            updatedAt: t1,
+          },
+        });
+        yield* store.apply({
+          id: EventId.make("event:checkout:req"),
+          type: "runtime-request.updated",
+          threadId,
+          runId: run1,
+          nodeId: paymentNodeId,
+          occurredAt: t1,
+          payload: {
+            id: paymentId,
+            nodeId: paymentNodeId,
+            providerTurnId: null,
+            nativeRequestRef: null,
+            kind: "user_input",
+            status: "pending",
+            responseCapability: { type: "message" },
+            createdAt: t1,
+            resolvedAt: null,
+          },
+        });
+        yield* store.apply({
+          id: EventId.make("event:checkout:item"),
+          type: "turn-item.updated",
+          threadId,
+          runId: run1,
+          nodeId: paymentNodeId,
+          occurredAt: t1,
+          payload: {
+            id: TurnItemId.make("turn-item:" + paymentId),
+            threadId,
+            runId: run1,
+            nodeId: paymentNodeId,
+            providerThreadId: null,
+            providerTurnId: null,
+            nativeItemRef: null,
+            parentItemId: null,
+            ordinal: 201,
+            status: "waiting",
+            title: "Payment review",
+            startedAt: t1,
+            completedAt: null,
+            updatedAt: t1,
+            type: "user_input_request",
+            requestId: paymentId,
+            questions: [
+              {
+                id: "allow",
+                header: "Payment review",
+                question: "Allow one retry within two minutes?",
+                options: [
+                  { label: "Stop payment", description: "Stop this action." },
+                  { label: "Allow once", description: "Allow this action once." },
+                ],
+                multiSelect: false,
+                allowCustomAnswer: false,
+              },
+            ],
+          },
+        });
+        // Run 2 is still running: must NOT supersede the real checkout card.
+        yield* store.apply({
+          id: EventId.make("event:checkout:run2"),
+          type: "run.created",
+          threadId,
+          runId: RunId.make("run:real-checkout:2"),
+          occurredAt: t2,
+          payload: {
+            ...baseRun,
+            id: RunId.make("run:real-checkout:2"),
+            ordinal: 3,
+            status: "running",
+            rootNodeId: NodeId.make("node:real-checkout:root:2"),
+            requestedAt: t2,
+            startedAt: t2,
+            completedAt: null,
+          },
+        });
+
+        const sqlShell = yield* store.getThreadShell(threadId);
+        const memShell = ProjectionStore.threadShellFromProjection(
+          yield* store.getThreadProjection(threadId),
+        );
+        assert.equal(sqlShell?.pendingRuntimeRequest?.id, paymentId);
+        assert.equal(sqlShell?.pendingRuntimeRequest?.unreadablePage, undefined);
+        assert.equal(memShell.pendingRuntimeRequest?.id, paymentId);
+        assert.equal(memShell.pendingRuntimeRequest?.unreadablePage, undefined);
+      }),
   );
 });
