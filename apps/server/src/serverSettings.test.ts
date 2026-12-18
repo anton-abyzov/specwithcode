@@ -212,6 +212,27 @@ const recordProviderUsage = (provider: string, instanceId: string | null = provi
   });
 
 it.layer(NodeServices.layer)("server settings", (it) => {
+  it.effect("persists Web links off by default and records only transitions", () =>
+    Effect.gen(function* () {
+      const settings = yield* ServerSettingsModule.ServerSettingsService;
+      const sql = yield* SqlClient.SqlClient;
+      assert.isFalse((yield* settings.getSettings).shareWebLinks);
+      for (const shareWebLinks of [true, true, false]) {
+        yield* settings.updateSettings({ shareWebLinks });
+        const fs = yield* FileSystem.FileSystem;
+        const config = yield* ServerConfig.ServerConfig;
+        assert.equal(
+          (yield* decodeServerSettingsJson(yield* fs.readFileString(config.settingsPath)))
+            .shareWebLinks,
+          shareWebLinks,
+        );
+      }
+      assert.deepEqual(
+        yield* sql`SELECT outcome,grant_id,bundle_id FROM share_events WHERE kind='web_links_toggled' ORDER BY id`,
+        ["on", "off"].map((outcome) => ({ outcome, grant_id: null, bundle_id: null })),
+      );
+    }).pipe(Effect.provide(layerServerSettings())),
+  );
   it.effect("migrates saved token delivery to paragraph buffering without resetting settings", () =>
     Effect.gen(function* () {
       const config = yield* ServerConfig.ServerConfig;

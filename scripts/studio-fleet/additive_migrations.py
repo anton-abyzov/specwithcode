@@ -185,6 +185,41 @@ DECLARED = {
          "CREATE INDEX orchestration_v2_projection_threads_archived_updated_idx ON "
          "orchestration_v2_projection_threads(updated_at ASC, thread_id ASC) WHERE deleted_at IS NULL AND archived_at IS NOT NULL"),
     )),
+    82: ('ShareGrantsAndEvents', (
+        ('table', 'share_grants', 'share_grants',
+         "CREATE TABLE share_grants ( grant_id TEXT PRIMARY KEY NOT NULL, bundle_id TEXT NOT NULL, root_hash "
+         "TEXT NOT NULL, channel TEXT NOT NULL, permission TEXT NOT NULL, principal_ref TEXT, created_at "
+         "INTEGER NOT NULL, expires_at INTEGER NOT NULL, revoked_at INTEGER, expired_at INTEGER, "
+         "passcode_hash TEXT )"),
+        ('index', 'sqlite_autoindex_share_grants_1', 'share_grants', None),
+        ('index', 'share_grants_bundle', 'share_grants',
+         "CREATE INDEX share_grants_bundle ON share_grants(bundle_id)"),
+        ('table', 'share_events', 'share_events',
+         "CREATE TABLE share_events ( id INTEGER PRIMARY KEY, bundle_id TEXT, grant_id TEXT, kind TEXT NOT "
+         "NULL, at INTEGER NOT NULL, client_key TEXT, outcome TEXT )"),
+        ('index', 'share_events_bundle', 'share_events',
+         "CREATE INDEX share_events_bundle ON share_events(bundle_id, id)"),
+        ('index', 'share_events_grant', 'share_events',
+         "CREATE INDEX share_events_grant ON share_events(grant_id, id)"),
+        ('index', 'share_events_deleted', 'share_events',
+         "CREATE INDEX share_events_deleted ON share_events(at) WHERE kind = 'deleted'"),
+        ('index', 'share_events_eviction', 'share_events',
+         "CREATE INDEX share_events_eviction ON share_events( (kind NOT IN "
+         "('first_opened','refused','passcode_failed','passcode_locked')), at, id )"),
+        ('table', 'share_access_rollup', 'share_access_rollup',
+         "CREATE TABLE share_access_rollup ( grant_id TEXT NOT NULL, client_key TEXT NOT NULL, hour INTEGER "
+         "NOT NULL, bundle_id TEXT NOT NULL, opens INTEGER NOT NULL, files INTEGER NOT NULL, zip_starts "
+         "INTEGER NOT NULL, bytes_sent INTEGER NOT NULL, last_opened_at INTEGER, PRIMARY KEY (grant_id, "
+         "client_key, hour, bundle_id) )"),
+        ('index', 'sqlite_autoindex_share_access_rollup_1', 'share_access_rollup', None),
+        ('index', 'share_rollup_bundle', 'share_access_rollup',
+         "CREATE INDEX share_rollup_bundle ON share_access_rollup(bundle_id, hour)"),
+        ('table', 'share_link_misses', 'share_link_misses',
+         "CREATE TABLE share_link_misses ( grant_id TEXT NOT NULL, client_key TEXT NOT NULL, window_start "
+         "INTEGER NOT NULL, failures INTEGER NOT NULL, blocked_until INTEGER NOT NULL, PRIMARY KEY "
+         "(grant_id, client_key) )"),
+        ('index', 'sqlite_autoindex_share_link_misses_1', 'share_link_misses', None),
+    )),
 }
 
 # Server migrations the page proof refuses (a rebuild, alter, drop or rename): an update that runs

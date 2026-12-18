@@ -33,6 +33,7 @@ import Migration0077 from "./Migrations/077_ScheduledTaskCopyDefinitions.ts";
 import Migration0078 from "./Migrations/078_ProjectWorkspaceRootOptional.ts";
 import Migration0079 from "./Migrations/079_ProjectMemoryStats.ts";
 import Migration0080 from "./Migrations/080_ReportBlockerVerdict.ts";
+import Migration0082 from "./Migrations/082_ShareGrantsAndEvents.ts";
 import Migration0081 from "./Migrations/081_ShellThreadArchiveIndexes.ts";
 
 // Import all migrations statically
@@ -192,6 +193,7 @@ export const migrationEntries = [
   [79, "ProjectMemoryStats", Migration0079],
   [80, "ReportBlockerVerdict", Migration0080],
   [81, "ShellThreadArchiveIndexes", Migration0081],
+  [82, "ShareGrantsAndEvents", Migration0082],
 ] as const;
 
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);

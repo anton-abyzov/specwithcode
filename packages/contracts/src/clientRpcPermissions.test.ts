@@ -229,6 +229,11 @@ describe("share bundle scopes (1930 AC-18)", () => {
   const expected = {
     [SHARE_BUNDLES_RPC_METHODS.shareBundlesPreview]: AuthFilesystemReadScope,
     [SHARE_BUNDLES_RPC_METHODS.shareBundlesList]: AuthFilesystemReadScope,
+    [SHARE_BUNDLES_RPC_METHODS.shareBundlesGrant]: AuthSettingsWriteScope,
+    [SHARE_BUNDLES_RPC_METHODS.shareBundlesRevoke]: AuthSettingsWriteScope,
+    [SHARE_BUNDLES_RPC_METHODS.shareBundlesMoveGrant]: AuthSettingsWriteScope,
+    [SHARE_BUNDLES_RPC_METHODS.shareBundlesGrants]: AuthFilesystemReadScope,
+    [SHARE_BUNDLES_RPC_METHODS.shareBundlesEvents]: AuthFilesystemReadScope,
     [SHARE_BUNDLES_RPC_METHODS.shareBundlesGet]: AuthFilesystemReadScope,
     [SHARE_BUNDLES_RPC_METHODS.shareBundlesOpen]: AuthFilesystemReadScope,
     [SHARE_BUNDLES_RPC_METHODS.shareBundlesFreeze]: AuthFilesystemWriteScope,

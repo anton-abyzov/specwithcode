@@ -71,6 +71,7 @@ import * as SchemaTransformation from "effect/SchemaTransformation";
 import * as Semaphore from "effect/Semaphore";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
+import { shareEvents } from "./shareBundles/ShareEvents.ts";
 import * as SqlClient from "effect/sql/SqlClient";
 import { writeFileStringAtomically } from "./atomicWrite.ts";
 import { makePendingProjectOverrides } from "./serverSettingsPendingOverrides.ts";
@@ -2583,6 +2584,20 @@ const make = Effect.gen(function* () {
         patch,
         mutation,
       );
+      if (written && written.before.shareWebLinks !== saved.shareWebLinks) {
+        yield* shareEvents(sql)
+          .append({ kind: "web_links_toggled", outcome: saved.shareWebLinks ? "on" : "off" })
+          .pipe(
+            Effect.mapError(
+              (cause) =>
+                new ServerSettingsError({
+                  settingsPath: "Web links saved, but the history could not be written",
+                  operation: "write-file",
+                  cause,
+                }),
+            ),
+          );
+      }
       if (written !== undefined && (yield* currentTeamRules).status !== "none") {
         yield* recordTeamRulesSettingsChange(
           changedSettingPaths(written.before, written.after),

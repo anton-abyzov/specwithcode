@@ -4,13 +4,18 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeZlib from "node:zlib";
-import { expect, it, vi } from "@effect/vitest";
+import { expect, it } from "@effect/vitest";
+import { vi } from "vitest";
 import { ShareBundleId, type ShareBundleManifest } from "@specweave-studio/contracts";
 import * as Effect from "effect/Effect";
 import { openZipArchive } from "../zipArchive.ts";
 import { zipLayout } from "./zipLayout.ts";
 import { canonicalBlobStore, readBlobs, writeZip, zipRange, type BlobReader } from "./ZipWriter.ts";
 
+vi.mock(import("node:fs/promises"), async (original) => {
+  const fs = await original();
+  return { ...fs, lstat: vi.fn(fs.lstat) };
+});
 const files = [Buffer.from("hello"), Buffer.alloc(127, 42)];
 const manifest: ShareBundleManifest = {
   version: 1,
@@ -287,20 +292,32 @@ it("re-roots linked store lookups and refuses paths outside the store", async ()
   });
 });
 
-it("reads a regular blob when its volume reports inode zero", async () => {
-  await fixture(async (file) => {
-    await NodeFSP.writeFile(file, files[0]!);
-    const handle = await NodeFSP.open(file, "r");
-    const prototype: NodeFSP.FileHandle = Object.getPrototypeOf(handle);
-    const info = await handle.stat({ bigint: true }).finally(() => handle.close());
-    info.ino = 0n;
-    const stat = vi.spyOn(prototype, "stat").mockResolvedValueOnce(info);
-    try {
-      const chunks = await Array.fromAsync(readBlobs(() => file)("blob", 0, 5, 5));
-      expect(Buffer.concat(chunks)).toEqual(files[0]);
-      expect(stat).toHaveBeenCalledWith({ bigint: true });
-    } finally {
-      stat.mockRestore();
-    }
-  });
-});
+it.each([true, false])(
+  "accepts a zero handle inode only when the path agrees (%s)",
+  async (same) => {
+    await fixture(async (file) => {
+      await NodeFSP.writeFile(file, files[0]!);
+      const handle = await NodeFSP.open(file, "r");
+      const prototype: NodeFSP.FileHandle = Object.getPrototypeOf(handle);
+      const info = await handle.stat({ bigint: true }).finally(() => handle.close());
+      const pathInfo = await NodeFSP.lstat(file, { bigint: true });
+      pathInfo.ino = same ? 0n : 1n;
+      const lstat = vi.mocked(NodeFSP.lstat).mockResolvedValueOnce(pathInfo);
+      info.ino = 0n;
+      const stat = vi.spyOn(prototype, "stat").mockResolvedValueOnce(info);
+      try {
+        const read = Array.fromAsync(readBlobs(() => file)("blob", 0, 5, 5));
+        if (!same) {
+          await expect(read).rejects.toThrow("Bundle file changed.");
+          return;
+        }
+        const chunks = await read;
+        expect(Buffer.concat(chunks)).toEqual(files[0]);
+        expect(stat).toHaveBeenCalledWith({ bigint: true });
+      } finally {
+        lstat.mockReset();
+        stat.mockRestore();
+      }
+    });
+  },
+);

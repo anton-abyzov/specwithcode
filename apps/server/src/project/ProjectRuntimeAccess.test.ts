@@ -209,3 +209,30 @@ it.effect(
       }),
     ),
 );
+
+it.effect("only a person can write Web links in either direction", () =>
+  scenario((service) =>
+    Effect.gen(function* () {
+      for (const shareWebLinks of [true, false]) {
+        for (const route of [
+          "local-cli",
+          "mcp-client",
+          "management-key",
+          "fleet-window",
+          "server",
+        ] as const) {
+          const by = Effect.succeed<CardAnswerProvenance>({
+            presence: route === "server" ? "system" : "code",
+            route,
+          });
+          const error = yield* service.updateSettings({ shareWebLinks }, by).pipe(Effect.flip);
+          assert.equal(error.settingsPath, "shareWebLinks");
+        }
+        assert.equal(
+          (yield* service.updateSettings({ shareWebLinks }, byYou)).shareWebLinks,
+          shareWebLinks,
+        );
+      }
+    }),
+  ),
+);
