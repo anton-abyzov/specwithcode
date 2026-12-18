@@ -1497,6 +1497,24 @@ describe("the turn loop", () => {
     });
     expect(turns?.[1]).toMatchObject({ look: 40, end: "stop" });
     expect(turns?.[1]).not.toHaveProperty("model");
+
+    // A step that ends the request while the stream still runs leaves no plan time, never a 0.
+    const cut = loopRig("act", {
+      answers: { act: () => ({ outcome: "stopped", t: 20 }) },
+      turns: [
+        async (onChunk, signal) => {
+          onChunk({ t: "text", v: "click 10 20\n" });
+          await new Promise((resolve) => signal.addEventListener("abort", resolve));
+          return { ok: false, error: "aborted" };
+        },
+      ],
+    });
+    cut.typed("show me the first result");
+    await vi.waitFor(() => expect(cut.rows).toHaveLength(1));
+    expect(cut.rows[0]?.outcome).toBe("stopped");
+    expect(cut.rows[0]?.turnsMs).toHaveLength(1);
+    expect(cut.rows[0]?.turnsMs?.[0]).not.toHaveProperty("plan");
+    expect(cut.rows[0]?.turnsMs?.[0]).not.toHaveProperty("end");
   });
 
   it("stops before the next effect when the grant is gone", async () => {
@@ -4941,15 +4959,15 @@ describe("t106: stale steps, unanswered pills and unknown effects", () => {
   });
 
   it("ends the t95 named-tab request without claiming nothing changed after an unknown key", async () => {
-    // t95 go_to_named_tab: stale, then a key whose effect is unknown, then a step that may not
-    // run, and the request stops as stalled. The stale press is read again and tried once more.
+    // t95 go_to_named_tab: stale, then a key whose effect is unknown, and the request ends there
+    // unverified. The stale press is read again and tried once more.
     const r = loopRig("act", {
       answers: {
         observe: () => frameBody({ elements: [tab] }),
         act: (body) =>
           body.op === "act" && body.command.verb === "press"
             ? { outcome: "unknown_effect", t: 30 }
-            : { outcome: "stale_target", t: 15 },
+            : { outcome: "stale_target", reason: "element_changed", t: 15 },
       },
       turns: [
         stream("press #3\n"),
@@ -4962,7 +4980,13 @@ describe("t106: stale steps, unanswered pills and unknown effects", () => {
     await vi.waitFor(() => expect(r.rows).toHaveLength(1));
     expect(pressed(r)).toEqual([3, 3]);
     expect(says(r)).toEqual([UNSURE_TEXT]);
-    expect(r.rows[0]).toMatchObject({ ended: "unverified", turns: 2 });
+    expect(r.rows[0]).toMatchObject({
+      ended: "unverified",
+      turns: 2,
+      // The helper's stale rule is logged beside its code; no reason at all is `none`.
+      refusals: ["stale_target", "stale_target", "unknown_effect"],
+      refusalDetails: ["element_changed", "element_changed", "none"],
+    });
   });
 
   const canvas = { id: 9, title: "Canvas", frame: { x: 0, y: 0, w: 1280, h: 800 } };

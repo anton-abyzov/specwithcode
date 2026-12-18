@@ -435,8 +435,11 @@ export interface TurnTiming {
   grant?: number;
   /** That look itself: the capture and the element table. */
   look?: number;
-  /** From asking this Mac's service for the turn to the end of its stream. */
-  plan: number;
+  /**
+   * From asking this Mac's service for the turn to the end of its stream. Absent, like `end`,
+   * when a step ended the request while the stream still ran: never logged as 0.
+   */
+  plan?: number;
   /** From asking for the turn to its first text. */
   firstText?: number;
   /** The service's own timing record: until the provider started answering, and its first token. */
@@ -3229,7 +3232,7 @@ export class LiveAgentLoop {
     const askedAt = this.#deps.now();
     this.#stamp(task, "modelStart", askedAt);
     // At most one entry per turn, and the hard turn limit bounds the turns.
-    const timing: TurnTiming = { plan: 0, ...(task.lookMs ?? {}) };
+    const timing: TurnTiming = { ...(task.lookMs ?? {}) };
     task.lookMs = null;
     if (task.turnsMs.length < LIVE_AGENT_HARD_TURNS) task.turnsMs.push(timing);
     const result = await this.#deps.server.turn(request, reading.signal, (chunk) => {
