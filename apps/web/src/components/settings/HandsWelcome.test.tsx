@@ -1819,6 +1819,28 @@ it("starts a first plan setup on the recommended Faster speed and saves it on Co
   expect(planChoose).toHaveBeenCalledExactlyOnceWith({ tier: "faster" });
 });
 
+it("saves Standard chosen on purpose in a first plan setup, so Faster is never suggested over it", async () => {
+  const planStatus = vi.fn(async (_recheck: boolean) => ok(planAnswer("standard", false)));
+  const planChoose = vi.fn<NonNullable<HandsBridge["planChoose"]>>(async (choice) =>
+    ok({ ...planAnswer(choice.tier ?? "standard", true) }),
+  );
+  const { click, pick } = await mount({ enabled: true }, true, {}, { planStatus, planChoose });
+  await click("Continue");
+  await pick("Your ChatGPT plan");
+  await act(async () =>
+    tree.root.findAll((el) => el.props["data-plan-choice-open"] === true)[0]!.props.onClick(),
+  );
+  const standard = tree.root
+    .findAll((el) => el.props["data-plan-choice"] === true)[0]!
+    .findAll((el) => el.type === "button" && el.props.role === "radio")
+    .find((el) => textOf(el).startsWith("Standard"))!;
+  await act(async () => standard.props.onClick());
+  await click("Done");
+  expect(planLine()).toBe("Model and speed: Terra, Standard");
+  await click("Continue");
+  expect(planChoose).toHaveBeenCalledExactlyOnceWith({ tier: "standard" });
+});
+
 it("never changes a saved speed or a plan already in use when the setup opens", async () => {
   // A speed saved before (Standard on purpose): shown as saved, nothing is sent on Continue.
   const saved = vi.fn(async (_recheck: boolean) => ok(planAnswer("standard", true)));
