@@ -9,6 +9,8 @@ import {
   type ShareMoveGrantInput,
   type ShareEventsInput,
 } from "@specweave-studio/contracts";
+import * as Cause from "effect/Cause";
+import * as Option from "effect/Option";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Semaphore from "effect/Semaphore";
@@ -43,8 +45,8 @@ export function makeGrants(
   bundleFolders?: Effect.Effect<ReadonlySet<string>, ShareBundleError>,
 ) {
   const events = shareEvents(sql);
-  // Lock order: import/reconcile, grant changes, then the store writer. Imports
-  // never acquire the grant permit, and revocation only needs the grant permit.
+  // Import/reconcile is outermost. Deletion never holds the grant permit
+  // and the store writer together. Revocation needs only the grant permit.
   const withImportPermit = Semaphore.makeUnsafe(1).withPermits(1);
   const exclusive = Semaphore.makeUnsafe(1).withPermits(1);
   const withBothPermits = <A, E, R>(work: Effect.Effect<A, E, R>) =>
@@ -315,11 +317,12 @@ export function makeGrants(
               ),
             ),
           );
-          const result = yield* Effect.result(remove(id));
+          const result = yield* Effect.exit(Effect.suspend(() => remove(id)));
           yield* exclusive(
             Effect.gen(function* () {
               if (result._tag === "Success") return yield* audit("deleted", id);
-              if (result.failure.code !== "not_found" && stamped) {
+              const error = Option.getOrUndefined(Cause.findErrorOption(result.cause));
+              if (error?.code !== "not_found" && stamped) {
                 const rollups = [
                   ...stamped.rollups.map((row) => row.key),
                   ...(deleting.get(id)?.late ?? []),
@@ -335,7 +338,7 @@ export function makeGrants(
                   )
                   .pipe(Effect.mapError(failure));
               }
-              return yield* Effect.fail(result.failure);
+              return yield* Effect.failCause(result.cause);
             }).pipe(
               Effect.ensuring(
                 Effect.sync(() => {

@@ -125,6 +125,10 @@ export const makeRoutes = (compare?: Parameters<typeof makeLinkLimits>[1]) =>
           const resolved = yield* sharing.resolveLink(id);
           if (!resolved || resolved.origin !== origin || ticket.stopped) return unavailable();
           const { grant, bundle } = resolved;
+          const validator = request.headers["if-range"];
+          const stale =
+            possibleResume && validator !== undefined && validator !== '"' + grant.rootHash + '"';
+          if (stale && !limits.requests(id, now)) return unavailable(429);
           const target = { grantId: id, bundleId: grant.bundleId };
           const refused = (status = 403) =>
             events
@@ -211,7 +215,7 @@ export const makeRoutes = (compare?: Parameters<typeof makeLinkLimits>[1]) =>
               runScripts: true,
             },
             resource,
-            possibleResume ? (resume) => resume || limits.requests(id, now) : undefined,
+            possibleResume && !stale ? (resume) => resume || limits.requests(id, now) : undefined,
           );
           if (!(yield* live) || ticket.stopped || (yield* Clock.currentTimeMillis) >= deadline)
             return unavailable();

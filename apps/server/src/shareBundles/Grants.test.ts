@@ -607,3 +607,13 @@ it.effect("keeps a moved grant's late bytes live after the source was re-importe
     ]);
   }),
 );
+it.effect("restores stamps and releases the bundle fence on a removal defect", () =>
+  Effect.gen(function* () {
+    const { sharing, sql } = yield* fixture;
+    yield* sharing.grant(input);
+    const result = yield* Effect.exit(sharing.remove(id, () => Effect.die("filesystem failure")));
+    expect(result._tag).toBe("Failure");
+    expect(yield* sql`SELECT deleted_at FROM share_grants`).toEqual([{ deleted_at: null }]);
+    expect((yield* sharing.grant(input)).grant.bundleId).toBe(id);
+  }),
+);

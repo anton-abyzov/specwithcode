@@ -573,13 +573,13 @@ it.effect("isolates wrapper and ZIP starts per grant from per-client entries and
     try {
       for (const range of ["bytes=0-", "x", "bytes=0-3"])
         expect((yield* request(url + "zip", { range })).status).toBe(429);
+      expect((yield* request(url + "zip", { range: "bytes=1-", "if-range": "stale" })).status).toBe(
+        429,
+      );
       expect(serve).not.toHaveBeenCalled();
     } finally {
       serve.mockRestore();
     }
-    expect((yield* request(url + "zip", { range: "bytes=1-", "if-range": "stale" })).status).toBe(
-      429,
-    );
     expect((yield* request(url + "zip", { range: "bytes=1-" }, "HEAD")).status).toBe(429);
     expect((yield* request(url + "zip", { range: "bytes=1-3" })).status).toBe(206);
     const file = url + "f/index.html";
