@@ -205,16 +205,14 @@ export function ThreadModelModeSetting({
                             </span>
                           ) : null}
                           {detail ? (
-                            <span className="block text-[11px] text-muted-foreground">
-                              {detail}
-                            </span>
+                            <span className="block text-2xs text-muted-foreground">{detail}</span>
                           ) : null}
                         </span>
                       </li>
                     );
                   })}
                 </ul>
-                <p className="border-t border-border/50 pt-1.5 text-[11px] leading-normal text-muted-foreground">
+                <p className="border-t border-border/50 pt-1.5 text-2xs leading-normal text-muted-foreground">
                   {breakdown.skipped.length > 0
                     ? tx(
                         "Unavailable machines keep their current setting until reconnected or updated.",
