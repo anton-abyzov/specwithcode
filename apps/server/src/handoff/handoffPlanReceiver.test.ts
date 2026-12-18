@@ -1,7 +1,8 @@
 /**
  * What a receiving machine answers for a thread on a track (1934): a Complex
- * thread is confirmed only on this machine's real Complex entries, never on
- * its Daily ones, whatever its own Daily fallback switch says.
+ * thread is confirmed on this machine's real Complex entries. Its Daily
+ * entries that may take complex work count only when the source allows a
+ * Daily fallback, this machine's own switch is on and it has no Complex entry.
  */
 import { describe, expect, it } from "@effect/vitest";
 import {
@@ -51,7 +52,20 @@ const plan: ServerProvider = {
   skills: [],
 };
 
-const peerCheck = (modelLanes: ServerSettings["modelLanes"]) =>
+const codex = ProviderInstanceId.make("codex");
+const luna: ModelSelection = { instanceId: codex, model: "gpt-6-luna" };
+const freeOnly: ServerProvider = {
+  ...plan,
+  instanceId: codex,
+  driver: ProviderDriverKind.make("codex"),
+  auth: { status: "authenticated", type: "chatgpt" },
+  models: [{ slug: "gpt-6-luna", name: "GPT-6 Luna", isCustom: false, capabilities: null }],
+};
+
+const peerCheck = (
+  modelLanes: ServerSettings["modelLanes"],
+  providers: ReadonlyArray<ServerProvider> = [plan],
+) =>
   makePeerCheck({
     label: "Mini",
     at: (message) => `Mini: ${message}`,
@@ -61,7 +75,7 @@ const peerCheck = (modelLanes: ServerSettings["modelLanes"]) =>
     localProject: () => Effect.succeed(projectFixture(projectId)),
     inGrant: () => true,
     accountRefusal: makeAccountRefusal((message) => `Mini: ${message}`),
-    getProviders: Effect.succeed([plan]),
+    getProviders: Effect.succeed(providers),
     getSettings: Effect.succeed({
       ...DEFAULT_SERVER_SETTINGS,
       modelLanes,
@@ -72,7 +86,10 @@ const peerCheck = (modelLanes: ServerSettings["modelLanes"]) =>
 
 const caller: ReceiverCaller = { sourceEnvironmentId: SOURCE, grant: null };
 
-const complexThread = (modelSelection: ModelSelection): PeerCheckRequest => ({
+const complexThread = (
+  modelSelection: ModelSelection,
+  allowDailyFallback?: boolean,
+): PeerCheckRequest => ({
   sourceEnvironmentId: SOURCE,
   sourceLabel: "M4",
   protocolVersion: HANDOFF_PROTOCOL_VERSION,
@@ -88,9 +105,12 @@ const complexThread = (modelSelection: ModelSelection): PeerCheckRequest => ({
       track: "complex",
       driverKind: "claudeAgent",
       accountFingerprints: [],
+      ...(allowDailyFallback === undefined ? {} : { allowDailyFallback }),
     },
   ],
 });
+
+const noComplex = { check: "model", message: "Mini: nothing on the Complex track is set up here" };
 
 describe("makePeerCheck on a Complex thread (1934)", () => {
   it.effect("never answers with its Daily entries when its Complex was emptied", () =>
@@ -104,10 +124,57 @@ describe("makePeerCheck on a Complex thread (1934)", () => {
         const answer = yield* peerCheck(modelLanes)(caller, complexThread(fable));
         const [result] = answer.results;
         expect(result?.evidence).toBeNull();
-        expect(result?.failures).toEqual([
-          { check: "model", message: "Mini: nothing on the Complex track is set up here" },
-        ]);
+        expect(result?.failures).toEqual([noComplex]);
       }
+    }),
+  );
+
+  it.effect(
+    "answers with its Daily entries when the source allows it and its own switch is on",
+    () =>
+      Effect.gen(function* () {
+        const emptied = { complex: [], routine: [opus], complexEmpty: true };
+        const answer = yield* peerCheck(emptied)(caller, complexThread(fable, true));
+        expect(answer.results[0]?.failures).toEqual([]);
+        expect(answer.results[0]?.evidence?.modelSelection).toEqual(opus);
+        // An explicit false from the source is the same as no flag.
+        const refused = yield* peerCheck(emptied)(caller, complexThread(fable, false));
+        expect(refused.results[0]?.evidence).toBeNull();
+        expect(refused.results[0]?.failures).toEqual([noComplex]);
+      }),
+  );
+
+  it.effect("keeps to Complex when its own switch is off, whatever the source allows", () =>
+    Effect.gen(function* () {
+      const answer = yield* peerCheck({
+        complex: [],
+        routine: [opus],
+        complexEmpty: true,
+        complexFallsBackToDaily: false,
+      })(caller, complexThread(fable, true));
+      expect(answer.results[0]?.evidence).toBeNull();
+      expect(answer.results[0]?.failures).toEqual([noComplex]);
+    }),
+  );
+
+  it.effect("answers with a real Complex entry before any Daily one, even when allowed", () =>
+    Effect.gen(function* () {
+      const answer = yield* peerCheck({ complex: [fable], routine: [opus] })(
+        caller,
+        complexThread(opus, true),
+      );
+      expect(answer.results[0]?.failures).toEqual([]);
+      expect(answer.results[0]?.evidence?.modelSelection).toEqual(fable);
+    }),
+  );
+
+  it.effect("never answers with a free Daily model, even when allowed", () =>
+    Effect.gen(function* () {
+      const answer = yield* peerCheck({ complex: [], routine: [luna], complexEmpty: true }, [
+        freeOnly,
+      ])(caller, complexThread(fable, true));
+      expect(answer.results[0]?.evidence).toBeNull();
+      expect(answer.results[0]?.failures).toEqual([noComplex]);
     }),
   );
 

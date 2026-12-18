@@ -13,10 +13,12 @@
  * @module limitHandoffTrack
  */
 import {
+  complexFallsBackToDaily,
   type EnvironmentId,
   HANDOFF_TRACK_START_CAPABILITY,
   type HandoffPreflightFailure,
   hasHandoffTrackStart,
+  isComplexTrackEmpty,
   type LimitHandoffTrackDecision,
   type LimitHandoffTrackMachine,
   MODEL_TRACK_LABELS,
@@ -71,6 +73,11 @@ export type ThreadTrackState =
       readonly fingerprints: ReadonlyArray<string>;
       /** When the first of them has room again; null when none names a reset. */
       readonly earliestResetMs: number | null;
+      /**
+       * A Complex thread judged on Daily here: Complex is empty by choice and
+       * the switch is on. Only then may another machine answer with its Daily (1934).
+       */
+      readonly allowDailyFallback?: boolean | undefined;
     };
 
 type TrackThread = Pick<OrchestrationV2ThreadShell, "providerInstanceId" | "modelSelection"> &
@@ -136,6 +143,10 @@ export function limitHandoffTrackState(input: {
     track = daily ? "daily" : "complex";
   }
 
+  const allowDailyFallback =
+    track === "complex" &&
+    isComplexTrackEmpty(rule.modelLanes) &&
+    complexFallsBackToDaily(rule.modelLanes);
   // A Complex track with no models here runs on Daily when the switch is on:
   // it is out here only when those Daily entries are out too (1934 AC-06).
   const entries = trackEntriesHere(
@@ -144,7 +155,14 @@ export function limitHandoffTrackState(input: {
     providers,
   );
   if (entries.length === 0)
-    return { kind: "track", track, outHere: true, fingerprints: [], earliestResetMs: null };
+    return {
+      kind: "track",
+      track,
+      outHere: true,
+      fingerprints: [],
+      earliestResetMs: null,
+      allowDailyFallback,
+    };
   const threshold = rule.providerLimitSwitchAtPercent ?? 100;
   // The track's own entries and nothing else: no project default, no other track, no guess.
   const described = describeFallbackOrder({
@@ -201,6 +219,7 @@ export function limitHandoffTrackState(input: {
     outHere: described.every((entry) => entry.unavailable !== null || held(entry)),
     fingerprints: [...fingerprints],
     earliestResetMs,
+    allowDailyFallback,
   };
 }
 

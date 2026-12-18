@@ -423,11 +423,13 @@ export function planScopedSettingsPatch(
                         changedFields(value, base),
                       );
                   if (own !== undefined || Object.keys(changed).length > 0)
-                    set[key] = { ...own, ...changed };
+                    set[key] = withoutStrayComplexEmpty(key, { ...own, ...changed });
                   continue;
                 }
                 set[key] =
-                  isPlainObject(value) && isPlainObject(base) ? { ...base, ...value } : value;
+                  isPlainObject(value) && isPlainObject(base)
+                    ? withoutStrayComplexEmpty(key, { ...base, ...value })
+                    : value;
               }
               return {
                 ...(Object.keys(set).length > 0 ? { set: set as ProjectSettingsOverrides } : {}),
@@ -538,6 +540,21 @@ const FIELD_COMPANIONS: Partial<
 > = {
   modelLanes: { complex: ["complexEmpty"] },
 };
+
+/**
+ * A project's tracks without `complexEmpty: true` beside a Complex list: a save
+ * that a server without `emptyComplexTrack` gets carries no flag of its own,
+ * and the kept flag would make a later reset to `[]` empty by choice again.
+ */
+function withoutStrayComplexEmpty(
+  key: string,
+  value: Record<string, unknown>,
+): Record<string, unknown> {
+  if (key !== "modelLanes" || value.complexEmpty !== true) return value;
+  if (!Array.isArray(value.complex) || value.complex.length === 0) return value;
+  const { complexEmpty: _stray, ...rest } = value;
+  return rest;
+}
 
 /** `field` and the fields that go with it. */
 function withCompanionFields(key: ProjectFieldSettingKey, field: string): readonly string[] {

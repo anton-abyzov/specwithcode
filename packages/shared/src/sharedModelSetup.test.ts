@@ -863,11 +863,16 @@ describe("sharedModelSetup with an empty Complex track", () => {
       routine: [],
       complexFallsBackToDaily: false,
     });
-    // m4 publishes its switch once. The older peer drops the flag it cannot
-    // read, has nothing to change or publish, and m4 then has nothing to send.
-    const m4Again = published(next, M4, T4);
-    expect(m4Again).not.toBe(next);
-    expect(publishLocalEdits(m4Again, M4, T4)).toBeNull();
+    // The copy m4 stores records the switch it kept, so a section without the
+    // flags never makes m4 publish. The older peer then has nothing to take.
+    expect(next.sharedModelSetup.sections.tracks?.values.modelLanes).toEqual({
+      complex: [astra],
+      routine: [],
+      complexEmpty: false,
+      complexFallsBackToDaily: false,
+    });
+    expect(publishLocalEdits(next, M4, T4)).toBeNull();
+    const m4Again = next;
     const olderMerge = mergeSharedModelSetup(
       older,
       asOlderPeer(exchangeOf(m4Again.sharedModelSetup)),
@@ -880,5 +885,132 @@ describe("sharedModelSetup with an empty Complex track", () => {
     expect(
       mergeSharedModelSetup(m4Again, asOlderPeer(exchangeOf(olderAfter.sharedModelSetup)), M4, T4),
     ).toBeNull();
+  });
+});
+
+describe("sharedModelSetup with an older peer relaying the Complex flags", () => {
+  const M6 = { environmentId: "env-m6", label: "m6" };
+  const T5 = at("2026-12-08T15:05:00.000Z");
+  const base = enableSharing(machineSetupValues(settings([fable])), M5, T0);
+  const start = () => apply(settings([]), base);
+  const lanes = (complexEmpty: boolean, fallsBack = true) =>
+    ({
+      modelLanes: { complex: [], routine: [], complexEmpty, complexFallsBackToDaily: fallsBack },
+    }) as const;
+  const merged = (
+    current: ServerSettings,
+    exchange: ReturnType<typeof exchangeOf>,
+    machine: typeof M5,
+    now: typeof T0,
+  ) => {
+    const patch = mergeSharedModelSetup(current, exchange, machine, now);
+    return patch === null ? current : apply(current, patch);
+  };
+  const sent = (from: ServerSettings) => exchangeOf(from.sharedModelSetup);
+  /** What an older machine stores and sends on: the section without the flags. */
+  const relayed = (from: ServerSettings) => asOlderPeer(sent(from));
+
+  it("never republishes a stale flag after an older peer relays a newer reset", () => {
+    // Everyone has M5's empty Complex.
+    let m5 = published(apply(start(), lanes(true)), M5, T1);
+    let m6 = merged(start(), sent(m5), M6, T1);
+    expect(m6.modelLanes.complexEmpty).toBe(true);
+    // M5 resets to the built-in order; older m4 is the only one m6 hears.
+    m5 = published(apply(m5, lanes(false)), M5, T2);
+    m6 = merged(m6, relayed(m5), M6, T3);
+    // m6 keeps its flag (AC-02) and records it, so nothing differs to publish.
+    expect(m6.modelLanes).toEqual({ complex: [], routine: [], complexEmpty: true });
+    expect(m6.sharedModelSetup.sections.tracks?.stamp.environmentId).toBe(M5.environmentId);
+    expect(publishLocalEdits(m6, M6, T4)).toBeNull();
+    // What m6 relays is what it received: never its own flag under M5's stamp.
+    expect(sent(m6).sections.tracks?.values.modelLanes).toEqual({ complex: [], routine: [] });
+    expect(mergeSharedModelSetup(m5, sent(m6), M5, T4)).toBeNull();
+    // M5's own copy of the same edit names the flags and replaces the guess.
+    m6 = merged(m6, sent(m5), M6, T5);
+    expect(m6.modelLanes).toEqual({ complex: [], routine: [] });
+    expect(publishLocalEdits(m6, M6, T5)).toBeNull();
+    expect(mergeSharedModelSetup(m6, sent(m5), M6, T5)).toBeNull();
+    expect(mergeSharedModelSetup(m6, relayed(m5), M6, T5)).toBeNull();
+  });
+
+  it("never spreads a guessed flag with a later edit of the lists", () => {
+    let m5 = published(apply(start(), lanes(true)), M5, T1);
+    let m6 = merged(start(), sent(m5), M6, T1);
+    m5 = published(apply(m5, lanes(false)), M5, T2);
+    m6 = merged(m6, relayed(m5), M6, T3);
+    expect(m6.modelLanes.complexEmpty).toBe(true);
+    // m6 edits its Daily list before it hears M5 itself: the edit spreads, its guess does not.
+    m6 = published(
+      apply(m6, { modelLanes: { complex: [], routine: [neon], complexEmpty: true } }),
+      M6,
+      T4,
+    );
+    expect(sent(m6).sections.tracks?.values.modelLanes).toEqual({ complex: [], routine: [neon] });
+    expect(publishLocalEdits(m6, M6, T4)).toBeNull();
+    m5 = merged(m5, sent(m6), M5, T5);
+    expect(m5.modelLanes).toEqual({ complex: [], routine: [neon] });
+    expect(publishLocalEdits(m5, M5, T5)).toBeNull();
+    expect(mergeSharedModelSetup(m6, sent(m5), M6, T5)).toBeNull();
+    // Residual: m6 keeps its stale flag until a machine edits that flag again.
+    expect(m6.modelLanes.complexEmpty).toBe(true);
+    // A flag it then changes itself is its own choice again, and spreads.
+    m6 = published(apply(m6, lanes(false, false)), M6, T5);
+    expect(sent(m6).sections.tracks?.values.modelLanes).toEqual({
+      complex: [],
+      routine: [],
+      complexEmpty: false,
+      complexFallsBackToDaily: false,
+    });
+  });
+
+  it("takes a relayed edit's flags once the machine that made it is heard (two new machines)", () => {
+    const m5 = published(apply(start(), lanes(true, false)), M5, T1);
+    const m4 = merged(start(), relayed(m5), M4, T2);
+    // m6 hears the older m4 first, then M5, then m4 again.
+    let m6 = merged(start(), sent(m4), M6, T2);
+    expect(m6.modelLanes).toEqual({ complex: [], routine: [] });
+    expect(publishLocalEdits(m6, M6, T2)).toBeNull();
+    m6 = merged(m6, sent(m5), M6, T3);
+    expect(m6.modelLanes).toEqual({
+      complex: [],
+      routine: [],
+      complexEmpty: true,
+      complexFallsBackToDaily: false,
+    });
+    expect(publishLocalEdits(m6, M6, T3)).toBeNull();
+    expect(mergeSharedModelSetup(m6, sent(m4), M6, T4)).toBeNull();
+    // Both new machines hold the same copy and stay quiet.
+    expect(mergeSharedModelSetup(m5, sent(m6), M5, T4)).toBeNull();
+    expect(mergeSharedModelSetup(m6, sent(m5), M6, T4)).toBeNull();
+    expect(inSyncWith(m5.sharedModelSetup, m6.sharedModelSetup)).toBe(true);
+  });
+
+  it("still publishes a flag a new machine edits beside an older peer, and converges", () => {
+    const m5 = published(apply(start(), lanes(true)), M5, T1);
+    let m6 = merged(start(), sent(m5), M6, T2);
+    expect(publishLocalEdits(m6, M6, T2)).toBeNull();
+    // m6 turns the switch off and puts Complex back: a real edit, published with both flags.
+    m6 = published(apply(m6, lanes(false, false)), M6, T3);
+    expect(m6.sharedModelSetup.sections.tracks?.stamp.environmentId).toBe(M6.environmentId);
+    expect(sent(m6).sections.tracks?.values.modelLanes).toEqual({
+      complex: [],
+      routine: [],
+      complexEmpty: false,
+      complexFallsBackToDaily: false,
+    });
+    // The older m4 relays it without flags; M5 hears m4 first, then m6.
+    const m4 = merged(start(), relayed(m6), M4, T3);
+    let m5After = merged(m5, sent(m4), M5, T4);
+    expect(m5After.modelLanes).toEqual({ complex: [], routine: [], complexEmpty: true });
+    expect(publishLocalEdits(m5After, M5, T4)).toBeNull();
+    m5After = merged(m5After, sent(m6), M5, T4);
+    expect(m5After.modelLanes).toEqual({
+      complex: [],
+      routine: [],
+      complexFallsBackToDaily: false,
+    });
+    expect(publishLocalEdits(m5After, M5, T5)).toBeNull();
+    expect(mergeSharedModelSetup(m6, sent(m5After), M6, T5)).toBeNull();
+    expect(mergeSharedModelSetup(m5After, sent(m6), M5, T5)).toBeNull();
   });
 });

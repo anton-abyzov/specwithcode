@@ -692,6 +692,22 @@ describe(`the automatic track start with a machine on ${PREVIOUS_RELEASE}, and w
     expect(Option.isSome(Schema.decodeUnknownOption(PeerCheckRequest)(overTheWire(check)))).toBe(
       true,
     );
+    // The Daily fallback allowance (1934) is optional: a check without it, as an
+    // older source sends, decodes, and a machine before it ignores the key.
+    const withAllowance = Schema.encodeSync(PeerCheckRequest)({
+      ...check,
+      threads: check.threads.map((entry) => ({ ...entry, allowDailyFallback: true })),
+    } as never);
+    const decoded = Schema.decodeUnknownOption(PeerCheckRequest)(overTheWire(withAllowance));
+    expect(Option.getOrNull(decoded)?.threads[0]?.allowDailyFallback).toBe(true);
+    const { allowDailyFallback: _allow, ...older } = PeerCheckRequest.fields.threads.value.fields;
+    const OlderCheck = Schema.Struct({
+      ...PeerCheckRequest.fields,
+      threads: Schema.Array(Schema.Struct(older)),
+    });
+    expect(Option.isSome(Schema.decodeUnknownOption(OlderCheck)(overTheWire(withAllowance)))).toBe(
+      true,
+    );
   });
 });
 
@@ -783,5 +799,21 @@ describe("a Complex thread on a machine whose Complex track has no models (1934 
       track: "daily",
       outHere: true,
     });
+  });
+
+  it("lets another machine use its Daily only with the switch on and Complex emptied by choice", () => {
+    const spent = source(claude, "claudeAgent", "a@example.test", [OPUS, SONNET, FABLE], 100);
+    const allows = (rule: Record<string, unknown>, patch = onDaily) => {
+      const read = state([spent], patch, rule);
+      return read.kind === "track" ? read.allowDailyFallback : null;
+    };
+    expect(allows(emptied())).toBe(true);
+    expect(allows(emptied(true))).toBe(true);
+    // The source's switch off never asks a machine for Daily.
+    expect(allows(emptied(false))).toBe(false);
+    // A Complex list of its own is judged as Complex, not Daily.
+    expect(allows(tracks)).toBe(false);
+    // A Daily thread asks for Daily as its own track, not as a fallback.
+    expect(allows(emptied(), routed("routine"))).toBe(false);
   });
 });
