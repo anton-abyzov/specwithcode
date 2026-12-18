@@ -161,7 +161,10 @@ export const make = (options: BundleServiceOptions) =>
           ).pipe(
             Effect.flatMap((html) => freezePage(html, options.identity.homeDirs)),
             Effect.mapError((error) =>
-              refuse(error.code === "too_large" ? "too_large" : "not_found", error.message),
+              refuse(
+                error.code === "too_large" || error.code === "failed" ? error.code : "not_found",
+                error.message,
+              ),
             ),
           );
           yield* Effect.tryPromise({
@@ -185,8 +188,13 @@ export const make = (options: BundleServiceOptions) =>
       const root = yield* projectRoot(input.projectId);
       return yield* store.put((writer) =>
         Effect.gen(function* () {
-          const { preview: seen, entries, startPage } = yield* collect(input, root, writer);
-          if (seen.digest !== input.digest)
+          const {
+            preview: seen,
+            entries,
+            startPage,
+            matches,
+          } = yield* collect(input, root, writer);
+          if (!matches(input.digest))
             return yield* refuse(
               "preview_mismatch",
               "The files changed after the preview. Preview again and confirm the new list.",

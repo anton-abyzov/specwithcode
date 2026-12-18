@@ -8,6 +8,7 @@ export type Sink = (chunk: Uint8Array) => Promise<void>;
 
 export const readBlobs = (blobPath: (hash: string) => string | null): BlobReader =>
   async function* (hash, start, end) {
+    if (end <= start) return;
     const path = blobPath(hash);
     if (!path) throw new Error("Invalid blob name.");
     const file = await NodeFSP.open(

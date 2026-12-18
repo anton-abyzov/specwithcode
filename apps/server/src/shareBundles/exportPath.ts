@@ -39,14 +39,17 @@ export async function exportPath(raw: string, { stateDir, home, guard }: Policy)
   if (!NodePath.isAbsolute(raw) || !raw.endsWith(".zip") || raw.includes("\0")) throw refused();
   const target = NodePath.join(await realpathNative(NodePath.dirname(raw)), NodePath.basename(raw));
   const state = await realpathNative(stateDir);
+  const homes = new Set([home, await realpathNative(home)]);
   for (const file of [NodePath.resolve(raw), target]) {
     if (inside(stateDir, file) || inside(state, file) || guard.isDenied(file, "write"))
       throw refused();
-    if (
-      inside(home, file) &&
-      isHomeSecretPathRefused(NodePath.relative(home, file).split(NodePath.sep).join("/"))
-    )
-      throw refused();
+    for (const folder of homes) {
+      if (
+        inside(folder, file) &&
+        isHomeSecretPathRefused(NodePath.relative(folder, file).split(NodePath.sep).join("/"))
+      )
+        throw refused();
+    }
   }
   const stat = await NodeFSP.lstat(target).catch((e: NodeJS.ErrnoException) => {
     if (e.code === "ENOENT") return null;
@@ -66,6 +69,8 @@ export async function exportPath(raw: string, { stateDir, home, guard }: Policy)
 
 export const readBack = (file: string, layout: ZipLayout, manifest: ShareBundleManifest) =>
   Effect.gen(function* () {
+    const stat = yield* Effect.tryPromise({ try: () => NodeFSP.lstat(file), catch: damaged });
+    if (!stat.isFile() || stat.size !== layout.length) return yield* damaged();
     const archive = yield* openZipArchive(file, damaged);
     if (archive.entryCount !== layout.members.length) return yield* damaged();
     for (const member of layout.members) {
@@ -74,6 +79,10 @@ export const readBack = (file: string, layout: ZipLayout, manifest: ShareBundleM
         !entry ||
         entry.fileName !== member.name ||
         entry.uncompressedSize !== member.size ||
+        entry.compressedSize !== member.size ||
+        entry.relativeOffsetOfLocalHeader !== member.offset ||
+        entry.crc32 !== member.local.readUInt32LE(14) ||
+        entry.generalPurposeBitFlag !== 1 << 11 ||
         entry.compressionMethod !== 0
       )
         return yield* damaged();

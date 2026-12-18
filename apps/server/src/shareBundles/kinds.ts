@@ -24,6 +24,7 @@ import { replaceHomePaths } from "../artifactSnapshots/SnapshotService.ts";
 import { formView } from "./formView.ts";
 import { indexPage, startPage } from "./indexPage.ts";
 import { svgStrip } from "./svgStrip.ts";
+import { DEFAULT_SCAN_LIMITS } from "./contentScan.ts";
 import type { BundleWriter, StoredBlob } from "./BundleStore.ts";
 import {
   assemblePreview,
@@ -33,6 +34,7 @@ import {
   readSelection,
   SelectionRefusal,
   type SelectionOptions,
+  type PlannedFile,
 } from "./Selection.ts";
 
 const invalid = (path: string) =>
@@ -51,7 +53,11 @@ const registry = {
     view: (text: string, path: string) => {
       const sheet = parseSheetDocument(text);
       if (!sheet.ok) throw invalid(path);
-      return { html: exportSheetToStandaloneHtml(sheet.document), responses: null };
+      try {
+        return { html: exportSheetToStandaloneHtml(sheet.document), responses: null };
+      } catch {
+        throw invalid(path);
+      }
     },
   },
 };
@@ -150,65 +156,95 @@ export function generator(
         ...choices,
         addBack: choices.addBack.filter((p) => !p.toLowerCase().endsWith("-responses.sheet.json")),
       },
-      options,
-    );
-    // Resolve explicit responses names before any sheets, including sheets sorted ahead of their forms.
-    const files = plan.files.toSorted(
-      (a, b) =>
-        Number(shareEntryTypeOf(b.path) === "form") - Number(shareEntryTypeOf(a.path) === "form"),
+      // A custom responses sheet may be larger than the entire bundle.
+      // Enforce the byte limit after resolving form links, before reading the remaining files.
+      {
+        ...options,
+        limits: {
+          maxEntries: options.limits?.maxEntries ?? limits.maxEntries,
+          maxBytes: Number.MAX_SAFE_INTEGER,
+        },
+      },
     );
     const excluded = new Map(plan.excluded);
-    const readings = await readSelection<StoredBlob>(
-      { ...plan, files },
-      choices,
-      options,
-      async (file) => {
-        const path = file.path;
-        const omit = responses.has(shareBundlePathKey(path));
-        if (omit) excluded.set(file.sourcePath, "form-responses");
-        const sink = omit ? undefined : await writer?.openBlob();
-        const hash = sink ? null : NodeCrypto.createHash("sha256");
-        const view = omit ? undefined : viewOf(path);
-        const chunks: Buffer[] = [];
-        return {
-          write: async (chunk) => {
-            hash?.update(chunk);
-            if (view && file.identity.size <= view.limit) chunks.push(Buffer.from(chunk));
-            await sink?.write(chunk);
-          },
-          discard: async () => {
-            await sink?.discard();
-          },
-          commit: async () => {
-            const blob = sink
-              ? await sink.commit()
-              : { sha256: hash!.digest("hex"), crc32: "", size: file.identity.size };
-            if (omit) return blob;
-            account(blob.size);
-            metadata(path, "original", blob);
-            if (view) {
-              if (file.identity.size > view.limit) throw invalid(path);
-              const result = view.view(
-                Buffer.concat(chunks)
-                  .toString("utf8")
-                  .replace(/^\uFEFF/, ""),
-                path,
-              );
-              if (result.responses) responses.add(shareBundlePathKey(result.responses));
-              await generate(path + ".html", "view", result.html);
-            }
-            if (shareEntryTypeOf(path) === "whiteboard") {
-              const board = boards.get(path);
-              if (board) {
-                boards.delete(path);
-                await generate(path + ".png", "export", board.png);
-                await generate(path + ".svg", "export", board.svg);
-              } else noImage.push(path);
-            }
-            return blob;
-          },
-        };
-      },
+    const openSink = async (file: PlannedFile) => {
+      const path = file.path;
+      const sink = await writer?.openBlob();
+      const hash = sink ? null : NodeCrypto.createHash("sha256");
+      const view = viewOf(path);
+      const chunks: Buffer[] = [];
+      return {
+        write: async (chunk) => {
+          hash?.update(chunk);
+          if (view && file.identity.size <= view.limit) chunks.push(Buffer.from(chunk));
+          await sink?.write(chunk);
+        },
+        discard: async () => {
+          await sink?.discard();
+        },
+        commit: async () => {
+          const blob = sink
+            ? await sink.commit()
+            : { sha256: hash!.digest("hex"), crc32: "", size: file.identity.size };
+          account(blob.size);
+          metadata(path, "original", blob);
+          if (view) {
+            if (file.identity.size > view.limit) throw invalid(path);
+            const result = view.view(
+              Buffer.concat(chunks)
+                .toString("utf8")
+                .replace(/^\uFEFF/, ""),
+              path,
+            );
+            if (result.responses) responses.add(shareBundlePathKey(result.responses));
+            await generate(path + ".html", "view", result.html);
+          }
+          if (shareEntryTypeOf(path) === "whiteboard") {
+            const board = boards.get(path);
+            if (board) {
+              boards.delete(path);
+              await generate(path + ".png", "export", board.png);
+              await generate(path + ".svg", "export", board.svg);
+            } else noImage.push(path);
+          }
+          return blob;
+        },
+      };
+    };
+    const forms: PlannedFile[] = [];
+    const others: PlannedFile[] = [];
+    for (const file of plan.files)
+      (shareEntryTypeOf(file.path) === "form" ? forms : others).push(file);
+    const readGroup = (files: PlannedFile[], settings: SelectionOptions) => {
+      const over = limitRefusal(
+        {
+          entries: entries.length + files.length,
+          bytes: files.reduce((sum, file) => sum + file.identity.size, totalBytes),
+        },
+        options.limits,
+      );
+      if (over) throw over;
+      return readSelection<StoredBlob>({ ...plan, files }, choices, settings, openSink);
+    };
+    // Resolve links before opening any sheet. Carry the same scan budget into the second group.
+    const formReadings = forms.length ? await readGroup(forms, options) : [];
+    const scanLimits = options.scanLimits ?? DEFAULT_SCAN_LIMITS;
+    let remaining = scanLimits.maxTotalBytes;
+    for (const { scan, file } of formReadings) {
+      if (scan?.state === "checked" || scan?.state === "partly-checked")
+        remaining -= Math.min(file.identity.size, scanLimits.maxFileBytes);
+    }
+    const files = others.filter((file) => {
+      if (!responses.has(shareBundlePathKey(file.path))) return true;
+      excluded.set(file.sourcePath, "form-responses");
+      return false;
+    });
+    const rest = await readGroup(files, {
+      ...options,
+      scanLimits: { ...scanLimits, maxTotalBytes: remaining },
+    });
+    const readings = [...formReadings, ...rest].sort((a, b) =>
+      a.file.path < b.file.path ? -1 : a.file.path > b.file.path ? 1 : 0,
     );
     if (boards.size)
       throw new SelectionRefusal("invalid", "An image does not match a selected whiteboard.");
@@ -217,19 +253,34 @@ export function generator(
       items: input.items,
       choices,
       plan: { ...plan, excluded },
-      readings: readings.filter((r) => !excluded.has(r.file.sourcePath)),
+      readings,
       pages,
     });
     const digest = NodeCrypto.createHash("sha256").update(base.digest);
     for (const entry of entries)
       if (entry.role === "view") digest.update(JSON.stringify([entry.path, entry.sha256]));
+    // The index is a deterministic function of these source hashes, the title and exports.
+    // A preview may omit either input until the save dialog has produced it. A supplied
+    // value (including an explicit empty drawing list) must match at freeze.
+    const sourceDigest = digest.digest("hex");
+    const exports = entries.filter((e) => e.role === "export").map((e) => [e.path, e.sha256]);
+    const confirm = (title: string | undefined, withDrawings: boolean) =>
+      NodeCrypto.createHash("sha256")
+        .update(JSON.stringify([sourceDigest, title?.trim(), withDrawings ? exports : null]))
+        .digest("hex");
+    const confirmed = confirm(input.title, input.whiteboards !== undefined);
+    const matches = (expected: string) =>
+      expected === confirmed ||
+      expected === confirm(undefined, input.whiteboards !== undefined) ||
+      expected === confirm(input.title, false) ||
+      expected === confirm(undefined, false);
     if (entries.length) {
       const html = indexPage(input.title?.trim() || "Persi", entries);
       if (html !== null) await generate("index.html", "index", html);
     }
     const preview: SharePreview = {
       ...base,
-      digest: digest.digest("hex"),
+      digest: confirmed,
       count: entries.length,
       totalBytes,
       noImage,
@@ -241,7 +292,7 @@ export function generator(
       ),
       conflict: shareBundlePathConflict(entries.map((e) => e.path)),
     };
-    return { preview, entries, startPage: startPage(entries) };
+    return { preview, entries, startPage: startPage(entries), matches };
   };
   return { page, finish };
 }

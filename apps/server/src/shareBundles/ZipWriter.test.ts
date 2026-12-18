@@ -9,7 +9,7 @@ import { ShareBundleId, type ShareBundleManifest } from "@specweave-studio/contr
 import * as Effect from "effect/Effect";
 import { openZipArchive } from "../zipArchive.ts";
 import { zipLayout } from "./zipLayout.ts";
-import { writeZip, zipRange, type BlobReader } from "./ZipWriter.ts";
+import { readBlobs, writeZip, zipRange, type BlobReader } from "./ZipWriter.ts";
 
 const files = [Buffer.from("hello"), Buffer.alloc(127, 42)];
 const manifest: ShareBundleManifest = {
@@ -144,3 +144,45 @@ it("keeps peak resident growth under 64 MiB over 300 MiB with backpressure", asy
   expect(bytes).toBe(layout.length);
   expect(peak - baseline).toBeLessThan(64 * 1024 ** 2);
 });
+it("does not open a blob for an empty range", async () => {
+  const source = readBlobs(() => {
+    throw new Error("Unexpected read.");
+  });
+  expect(await Array.fromAsync(source("empty", 0, 0))).toEqual([]);
+});
+it.effect("opens a ZIP64 directory with 65,537 members using the existing archive reader", () =>
+  Effect.gen(function* () {
+    const layout = zipLayout(
+      {
+        ...manifest,
+        entries: Array.from({ length: 65536 }, (_, i) => ({
+          ...manifest.entries[0]!,
+          path: String(i),
+          size: 0,
+          crc32: "00000000",
+        })),
+      },
+      Buffer.from("{}"),
+    );
+    const dir = yield* Effect.acquireRelease(
+      Effect.promise(() => NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "zip64-"))),
+      (dir) => Effect.promise(() => NodeFSP.rm(dir, { recursive: true, force: true })),
+    );
+    const path = NodePath.join(dir, "count.zip");
+    const chunks: Uint8Array[] = [];
+    yield* Effect.promise(() =>
+      writeZip(layout, read, async (bytes) => {
+        chunks.push(bytes);
+      }),
+    );
+    yield* Effect.promise(() => NodeFSP.writeFile(path, Buffer.concat(chunks)));
+    const archive = yield* openZipArchive(path, (message) => ({
+      _tag: "ZipReadError" as const,
+      message,
+    }));
+    expect(archive.entryCount).toBe(65537);
+    expect((yield* archive.next)?.fileName).toBe("Bundle/0");
+    const result = NodeChildProcess.spawnSync("unzip", ["-tqq", path]);
+    if (!result.error) expect(result.status, result.stdout.toString()).toBe(0);
+  }).pipe(Effect.scoped),
+);

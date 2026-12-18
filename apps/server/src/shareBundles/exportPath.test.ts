@@ -47,6 +47,13 @@ it("rejects a dangling destination link and a parent resolving to state", async 
       code: "invalid",
     });
 });
+it("checks a home folder reached by its real path", async () => {
+  const home = NodePath.join(root, "home-alias");
+  await NodeFSP.symlink(root, home, "dir");
+  await expect(
+    exportPath(NodePath.join(root, ".ssh", "test.zip"), { ...policy(), home }),
+  ).rejects.toMatchObject({ code: "invalid" });
+});
 const manifest: ShareBundleManifest = {
   version: 1,
   id: ShareBundleId.make("a".repeat(32)),
@@ -89,6 +96,10 @@ it.effect(
       expect(archive.length).toBe(zip.length);
       const check = readBack(file, zip, manifest);
       for (const index of [
+        zip.directoryOffset + 9,
+        zip.directoryOffset + 16,
+        zip.directoryOffset + 20,
+        zip.directoryOffset + 42,
         zip.directoryOffset + 46,
         zip.directoryOffset + 24,
         zip.members[1]!.dataOffset + 8,
@@ -99,6 +110,10 @@ it.effect(
         yield* Effect.promise(() => NodeFSP.writeFile(file, bad));
         expect((yield* Effect.flip(check)).code).toBe("integrity");
       }
+      yield* Effect.promise(() =>
+        NodeFSP.writeFile(file, Buffer.concat([archive, Buffer.alloc(1)])),
+      );
+      expect((yield* Effect.flip(check)).code).toBe("integrity");
       archive[zip.members[0]!.dataOffset] = 0;
       yield* Effect.promise(() => NodeFSP.writeFile(file, archive));
       yield* check;

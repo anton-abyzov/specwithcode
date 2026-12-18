@@ -54,7 +54,7 @@ it("counts all views, omits linked and default responses even with add-back, and
       responses: { sheet: "a.sheet.json" },
     }),
   );
-  await NodeFSP.writeFile(NodePath.join(root, "a.sheet.json"), "private");
+  await NodeFSP.writeFile(NodePath.join(root, "a.sheet.json"), "private".repeat(10000));
   await NodeFSP.writeFile(NodePath.join(root, "z-responses.sheet.json"), "private");
   await NodeFSP.writeFile(
     NodePath.join(root, "b.sheet.json"),
@@ -63,7 +63,15 @@ it("counts all views, omits linked and default responses even with add-back, and
   const changes = {
     choices: { addBack: ["z-responses.sheet.json"], remove: [], includeFlagged: [] },
   };
-  const result = await preview(changes);
+  const opened: string[] = [];
+  const result = await preview(changes, {
+    limits: { maxEntries: 5, maxBytes: 65000 },
+    onOpened: async (path) => {
+      opened.push(path);
+    },
+  });
+  expect(opened).toEqual(["z.form.json", "b.sheet.json"]);
+  expect(result.preview.files.map((file) => file.path)).toEqual(["b.sheet.json", "z.form.json"]);
   expect(result.preview.excluded.map((e) => [e.path, e.override])).toEqual([
     ["a.sheet.json", "never"],
     ["z-responses.sheet.json", "never"],
@@ -111,4 +119,22 @@ it("bounds payloads and requires a matching board and PNG signature", async () =
     "20.excalidraw",
     "a.excalidraw",
   ]);
+});
+it("rechecks late drawings against caps and folded names after an image-free preview", async () => {
+  await NodeFSP.writeFile(NodePath.join(root, board.path), "{}");
+  const initial = await preview();
+  const late = { ...input, digest: initial.preview.digest, whiteboards: [board] };
+  const freeze = (maxEntries: number, maxBytes: number) =>
+    generator(late, { ...options, limits: { maxEntries, maxBytes } }).finish(root);
+  await expect(freeze(3, 10000)).rejects.toMatchObject({ code: "too_many_entries" });
+  await expect(freeze(4, initial.preview.totalBytes)).rejects.toMatchObject({ code: "too_large" });
+  for (const suffix of ["PNG", "SVG"]) {
+    const file = NodePath.join(root, board.path + "." + suffix);
+    await NodeFSP.writeFile(file, "original");
+    const before = await preview();
+    const after = await generator({ ...late, digest: before.preview.digest }, options).finish(root);
+    expect(after.matches(before.preview.digest)).toBe(true);
+    expect(after.preview.conflict?.kind).toBe("same-name");
+    await NodeFSP.unlink(file);
+  }
 });

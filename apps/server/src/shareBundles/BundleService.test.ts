@@ -106,6 +106,23 @@ describe("BundleService", () => {
         ],
       };
       const seen = yield* service.preview(request);
+      for (const change of [
+        { title: "Changed" },
+        { whiteboards: [] },
+        {
+          whiteboards: [
+            { ...request.whiteboards[0]!, svgBase64: Buffer.from("<svg/>").toString("base64") },
+          ],
+        },
+      ]) {
+        expect(
+          (yield* service.freeze({ ...request, ...change, digest: seen.digest }).pipe(Effect.flip))
+            .code,
+        ).toBe("preview_mismatch");
+      }
+      const initial = yield* service.preview(input);
+      const late = yield* service.freeze({ ...request, digest: initial.digest });
+      expect(late.manifest.entries.filter((entry) => entry.role === "export")).toHaveLength(2);
       const { manifest } = yield* service.freeze({ ...request, digest: seen.digest });
       expect(manifest.startPage).toBe("index.html");
       expect(manifest.entries).toHaveLength(6);

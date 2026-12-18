@@ -20,7 +20,9 @@ export const startPage = (entries: readonly Listed[]) =>
 export function indexPage(title: string, entries: readonly Listed[]) {
   if (startPage(entries)) return null;
   const folders = new Map<string, string[]>();
-  for (const { path, size } of entries) {
+  for (const { path, size } of entries.toSorted((a, b) =>
+    a.path < b.path ? -1 : a.path > b.path ? 1 : 0,
+  )) {
     const slash = path.lastIndexOf("/");
     const folder = path.slice(0, slash + 1);
     const href = path.split("/").map(encodeURIComponent).join("/");

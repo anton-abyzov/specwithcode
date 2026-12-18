@@ -39,3 +39,21 @@ it("preserves shapes, text, local references and embedded images", () => {
   ])
     expect(output).toContain(kept);
 });
+it.each([
+  "<svg/></drawing>garbage<drawing>",
+  "<svg/></persiSvgContainer><script>x</script><persiSvgContainer>",
+])("refuses an early container close %s", (source) => expect(() => svgStrip(source)).toThrow());
+it("preserves interleaved words and safe drawing attributes", () => {
+  const svg =
+    svgStrip(`<svg><text font-family="&quot;Virgil&quot;, sans-serif">A <tspan>B</tspan> C</text><path id="a:b" fill="url('#a:b')" stroke="hsl(20, 50%, 30%)"/><image href="data:image/png;base64,YQ
+=="/></svg>`);
+  for (const part of [
+    "A <tspan>B</tspan> C",
+    "&quot;Virgil&quot;",
+    'id="a:b"',
+    "url(&#39;#a:b&#39;)",
+    "hsl(20, 50%, 30%)",
+    "data:image/png;base64,YQ==",
+  ])
+    expect(svg).toContain(part);
+});
