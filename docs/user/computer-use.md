@@ -387,8 +387,9 @@ request. To keep listening between requests, click the **microphone** beside
 Stop. **Mic stays on** means you can speak again without the shortcut, until
 you turn it off or the session ends. Click it again, or press **Esc** once, to
 turn the mic off and keep typing. After a timeout or error, the same button
-retries one request. Pressing the shortcut or the mic while Persi speaks a
-reply ends the reply and then listens. **Stop** ends the action and session.
+retries one request. Pressing the shortcut while Persi speaks a reply ends the
+reply and then listens. With the mic off, a click on the microphone does the
+same. **Stop** ends the action and session.
 For audio replies, turn on **Speak replies** under **More options** before
 starting. If the field is hidden, click the mark to type. Press **Return** to
 send. Dictation leaves
