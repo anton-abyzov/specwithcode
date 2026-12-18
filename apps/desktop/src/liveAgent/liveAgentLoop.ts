@@ -575,6 +575,11 @@ interface Task {
    * person took over or went back to Persi: their choice of window stands from then on.
    */
   yieldSpent: boolean;
+  /**
+   * The app a look brought forward from behind Persi, as the helper named it (untrusted). The
+   * person never chose its window, so steps name it and "this window" never resizes it.
+   */
+  yieldedTo?: string;
   /** Turns of this request that drew in an app; the planner checks the drawing once (t83). */
   drawTurns: number;
   /** Drawing apps on this Mac for a drawing request, read once; undefined until then. */
@@ -671,7 +676,7 @@ export const WITHHELD_TEXT: Readonly<Record<WithheldReason, string>> = {
   secure_input: "A password field is active, so I can't look. Click elsewhere and ask again.",
   locked: "This Mac is locked. Unlock it and ask again.",
   persi_front:
-    "Persi is in front, and I couldn't bring the app behind it forward. Click the app you mean, then ask again.",
+    "Persi Jarvis doesn't act in Persi itself, and no other app could come forward. Click the window you want to change, then ask again.",
   denied_app:
     "That app is protected, so I don't look at it or act in it. Ask me about another app.",
   no_permission: "Persi isn't allowed to record the screen yet.",
@@ -1002,28 +1007,36 @@ const FINAL_REFUSALS: ReadonlySet<string> = new Set([
   "event_failed",
 ]);
 
-/** What the person hears when the helper's refusal ends the request. */
-function finalRefusalText(reason: string): string {
+/**
+ * What the person hears when the helper's refusal ends the request. `app` is the front app of the
+ * look the step was bound to: a window line names it, so "this window" is never a guess.
+ */
+export function finalRefusalText(reason: string, app?: string): string {
+  const name = app === undefined ? "" : spokenName(app);
+  const window = name ? `the ${name} window` : "this window";
+  const Window = name ? `The ${name} window` : "This window";
   switch (reason) {
     case "layout_windows":
       return "Keep one resizable window per app fully on this display. Bring one of them to the front and try again.";
     case "layout_not_running":
       return "One of those apps is not running any more, so I moved nothing.";
     case "no_window":
-      return "I couldn't find a window in front to resize. Click it and ask again.";
+      return name
+        ? `I couldn't find a ${name} window in front to resize. Click it and ask again.`
+        : "I couldn't find a window in front to resize. Click it and ask again.";
     case "not_resizable":
-      return "This window cannot change size.";
+      return `${Window} cannot change size.`;
     case "in_full_screen":
-      return "It is in full screen. Say exit full screen first.";
+      return `${Window} is in full screen. Say exit full screen first.`;
     case "at_largest":
       // The one question for a request that is truly unclear; nothing changed.
       return "Full screen, or fill the screen and keep the menu bar?";
     case "at_smallest":
-      return "It is as small as I can make it.";
+      return `${Window} is as small as I can make it.`;
     case "nothing_to_restore":
-      return "I haven't resized this window, so there is nothing to put back.";
+      return `I haven't resized ${window}, so there is nothing to put back.`;
     case "restore_changed":
-      return "The window changed since I resized it, so I left it as it is.";
+      return `${Window} changed since I resized it, so I left it as it is.`;
     case "credential_field":
     case "credential_paste":
       return "That is a password or card field, so I stopped. Type it yourself.";
@@ -1070,6 +1083,32 @@ function windowDoneText(reason: string, action: WindowAction): string | null {
     default:
       return null;
   }
+}
+
+/**
+ * A window step ("make this window bigger") on an app a look brought forward from behind Persi.
+ * The person said "this window" while looking at Persi, so the window is not one they chose.
+ * "refuse" stops before any input and names the app, which is now in front; "act" resizes it
+ * and names it after. The owner decides; flip this one line. Close, quit, keys and named
+ * controls are not window steps and still act past Persi (owner's decision of December 16).
+ */
+export const YIELDED_WINDOW_STEP: "refuse" | "act" = "refuse";
+
+const WINDOW_DONE_IN: Readonly<Record<WindowAction, string>> = {
+  full: "put the {app} window in full screen",
+  fill: "made the {app} window fill the screen",
+  bigger: "made the {app} window bigger",
+  smaller: "made the {app} window smaller",
+  restore: "put the {app} window back",
+  exit: "took the {app} window out of full screen",
+};
+
+/** What the person hears for a window step on the app brought forward from behind Persi. */
+export function yieldedWindowText(app: string, action: WindowAction, rule = YIELDED_WINDOW_STEP) {
+  const name = spokenName(app) || "Another app";
+  return rule === "refuse"
+    ? `Persi Jarvis doesn't change Persi's own window. ${name} is in front now. Ask again to change its window.`
+    : `Persi was in front, so I ${WINDOW_DONE_IN[action].replace("{app}", name)}.`;
 }
 
 const WINDOW_PREVIEW: Readonly<Record<WindowAction, string>> = {
@@ -2635,6 +2674,7 @@ export class LiveAgentLoop {
       this.#finish(task, reply.withheld === "stopped" ? "stopped" : "refused");
       return null;
     }
+    if (reply.yieldedFrom !== undefined) task.yieldedTo ??= reply.app.name;
     return reply;
   }
 
@@ -4652,6 +4692,18 @@ export class LiveAgentLoop {
         this.#mode !== "act")
     )
       return this.#finish(task, "refused");
+    if (
+      command.verb === "window" &&
+      task.yieldedTo !== undefined &&
+      YIELDED_WINDOW_STEP === "refuse"
+    ) {
+      // "This window" was Persi's: nothing is resized in a window the person never chose.
+      this.#history(task, line, "refused", "persi_front");
+      task.steps.push("refused");
+      await this.#say(yieldedWindowText(task.yieldedTo, command.action), gen).catch(() => null);
+      if (!this.#stale(gen) && !task.finished) this.#finish(task, "refused");
+      return;
+    }
     const target = targetOf(command, obs);
     const keyed = command.verb === "type" || command.verb === "press";
     const real = !simulated;
@@ -4938,7 +4990,22 @@ export class LiveAgentLoop {
       command.verb === "type" || command.verb === "typeElement"
         ? "Enter text"
         : describeAction(command, context);
-    this.#state("working", undefined, simulated ? "Preview step" : activity);
+    // A step in the app brought forward from behind Persi names that app before it runs: the
+    // person was looking at Persi and never chose that window.
+    const yielded =
+      task.yieldedTo !== undefined &&
+      command.verb !== "open" &&
+      command.verb !== "visit" &&
+      command.verb !== "openFolder" &&
+      command.verb !== "arrange" &&
+      command.verb !== "place"
+        ? spokenName(task.yieldedTo)
+        : "";
+    this.#state(
+      "working",
+      undefined,
+      simulated ? "Preview step" : yielded ? `${activity} in ${yielded}` : activity,
+    );
     // After a pill the app and window are always read again (H-13), however fast the approval
     // came: a dialog or another window may now be where the step would land (round 5 L-02).
     // Opening an app, a folder or a page puts nothing into the front window: after an earlier
@@ -5246,7 +5313,7 @@ export class LiveAgentLoop {
         }
         if (reply.reason !== undefined && FINAL_REFUSALS.has(reply.reason)) {
           task.steps.push("refused");
-          await this.#say(finalRefusalText(reply.reason), gen).catch(() => null);
+          await this.#say(finalRefusalText(reply.reason, obs.app.name), gen).catch(() => null);
           if (!this.#stale(gen)) this.#finish(task, "refused");
           return;
         }

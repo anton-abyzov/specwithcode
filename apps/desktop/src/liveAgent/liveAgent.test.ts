@@ -69,7 +69,10 @@ const {
   CAPPED_TEXT,
   PERSI_CHOSEN_TEXT,
   WITHHELD_TEXT,
+  YIELDED_WINDOW_STEP,
+  finalRefusalText,
   heldInputText,
+  yieldedWindowText,
   SPEECH_NOTE_MS,
   speechFallbackText,
 } = await import("./liveAgentLoop.ts");
@@ -978,7 +981,7 @@ describe("the turn loop", () => {
         "Full screen, or fill the screen and keep the menu bar?",
         "refused",
       ],
-      ["fill the screen", "not_resizable", "This window cannot change size.", "refused"],
+      ["fill the screen", "not_resizable", "The Code window cannot change size.", "refused"],
     ] as const) {
       const r = loopRig("act", {
         answers: {
@@ -1057,7 +1060,7 @@ describe("the turn loop", () => {
     expect(later.server.turn).not.toHaveBeenCalled();
     expect(
       later.sent.filter((m) => m.op === "say").map((m) => (m as { text: string }).text),
-    ).toEqual(["I haven't resized this window, so there is nothing to put back."]);
+    ).toEqual(["I haven't resized the Safari window, so there is nothing to put back."]);
   });
   it("never repeats an unverified partial split", async () => {
     const r = loopRig("act", {
@@ -4157,6 +4160,112 @@ describe("the owner's first real test, replayed offline", () => {
     await vi.waitFor(() => expect(r.rows).toHaveLength(1));
     expect(said(r)).toEqual([WITHHELD_TEXT.persi_front]);
     expect(r.count("act")).toBe(0);
+  });
+
+  /**
+   * 1884 (input visibility): the tutorial card sits in Persi, so "Make this window bigger." arrives
+   * with Persi in front. The look brings Calendar forward; "this window" was Persi's, so nothing
+   * is resized and the reply names Calendar, which is now in front. A second ask resizes it.
+   */
+  const calendarBehindPersi = () => {
+    let front: "persi" | "calendar" = "persi";
+    return (body: Parameters<Answer>[0]) => {
+      const asked = body.op === "observe" ? body.yield : undefined;
+      if (front === "persi" && asked === undefined) return { withheld: "persi_front" as const };
+      const yielded = front === "persi";
+      front = "calendar";
+      return frameBody({
+        app: { name: "Calendar", bundleId: "com.apple.iCal", pid: 31 },
+        ...(yielded ? { yieldedFrom: "Persi" } : {}),
+      });
+    };
+  };
+
+  it("never resizes the window behind Persi for “this window”, and names the app now in front", async () => {
+    expect(YIELDED_WINDOW_STEP).toBe("refuse");
+    for (const text of ["Make this window bigger.", "make it smaller", "maximize"]) {
+      const r = loopRig("act", { answers: { observe: calendarBehindPersi() } });
+      r.typed(text);
+      await vi.waitFor(() => expect(r.rows, text).toHaveLength(1));
+      expect(r.count("act"), text).toBe(0);
+      expect(r.rows[0]?.outcome, text).toBe("refused");
+      expect(r.rows[0]?.refusals, text).toEqual(["persi_front"]);
+      expect(said(r), text).toHaveLength(1);
+      expect(said(r)[0], text).toContain("Calendar is in front now");
+      expect(said(r)[0], text).toMatch(/Persi's own window/);
+      expect(said(r)[0], text).not.toMatch(/switch|go to (?:the|your) app/i);
+      expect(r.server.turn, text).not.toHaveBeenCalled();
+    }
+  });
+
+  it("resizes Calendar on the follow-up, once Calendar is the window in front, and puts it back", async () => {
+    const r = loopRig("act", { answers: { observe: calendarBehindPersi() } });
+    r.typed("Make this window bigger.");
+    await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+    // The follow-up: Calendar is now in front, so no yield and no refusal.
+    r.typed("Make this window bigger.");
+    await vi.waitFor(() => expect(r.rows).toHaveLength(2));
+    r.typed("put it back");
+    await vi.waitFor(() => expect(r.rows).toHaveLength(3));
+    expect(r.rows.map((row) => row.outcome)).toEqual(["refused", "done", "done"]);
+    expect(r.sent.filter((s) => s.op === "act").map((s) => s.op === "act" && s.command)).toEqual([
+      { verb: "window", action: "bigger" },
+      { verb: "window", action: "restore" },
+    ]);
+  });
+
+  it("names the window's app when a resize is refused, past Persi or not", async () => {
+    expect(finalRefusalText("not_resizable", "Calendar")).toBe(
+      "The Calendar window cannot change size.",
+    );
+    expect(finalRefusalText("at_smallest", "Calendar")).toBe(
+      "The Calendar window is as small as I can make it.",
+    );
+    expect(finalRefusalText("no_window", "Calendar")).toBe(
+      "I couldn't find a Calendar window in front to resize. Click it and ask again.",
+    );
+    expect(finalRefusalText("not_resizable")).toBe("This window cannot change size.");
+    // An app name is untrusted: quotes and line breaks never reach the spoken line.
+    expect(finalRefusalText("not_resizable", 'Cal"en\ndar')).not.toMatch(/["\n]/);
+    const r = loopRig("act", {
+      answers: {
+        observe: () =>
+          frameBody({ app: { name: "Calendar", bundleId: "com.apple.iCal", pid: 31 } }),
+        act: () => ({ outcome: "refused", t: 30, reason: "at_smallest" }),
+      },
+    });
+    r.typed("make it smaller");
+    await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+    expect(said(r)).toEqual(["The Calendar window is as small as I can make it."]);
+  });
+
+  it("names the app brought forward from behind Persi before a step runs there", async () => {
+    const helper = persiInFront();
+    // What the pill said when the act went out.
+    let shownAtAct: string[] | null = null;
+    const r: ReturnType<typeof loopRig> = loopRig("act", {
+      answers: {
+        observe: helper.observe,
+        act: () => {
+          shownAtAct ??= [...r.labels];
+          return { outcome: "done", t: 30 };
+        },
+      },
+      turns: [stream("press cmd+w\n"), stream("done\n")],
+    });
+    r.typed("close this tab");
+    await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+    expect(r.count("act")).toBe(1);
+    expect(shownAtAct!.at(-1)).toMatch(/ in Google Chrome$/);
+  });
+
+  it("the other rule, if the owner flips it, resizes and names the app after", () => {
+    expect(yieldedWindowText("Calendar", "bigger", "act")).toBe(
+      "Persi was in front, so I made the Calendar window bigger.",
+    );
+    expect(yieldedWindowText("", "bigger")).toMatch(
+      /^Persi Jarvis doesn't change Persi's own window\. Another app/,
+    );
   });
 
   it("only the first look yields: Persi chosen mid-request stops it and is never pulled back", async () => {
