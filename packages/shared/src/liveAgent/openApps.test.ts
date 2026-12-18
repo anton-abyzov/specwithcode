@@ -1,3 +1,4 @@
+import { speedInstruction } from "./instantCommands.ts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -745,5 +746,48 @@ describe("spoken requests end to end: words to the app that opens", () => {
     const step = request!.steps[0]!;
     expect(step.kind).toBe("app");
     expect(opened(step.name)).toBe(bundleId);
+  });
+});
+
+describe("spoken launch vocabulary", () => {
+  const booth = { bundleId: "com.apple.PhotoBooth", names: ["Photo Booth"], running: false };
+  it("uses the local dictionary after exact names and keeps ties unresolved", () => {
+    const exact = { ...booth, bundleId: "example.boost", names: ["Photo Boost"] };
+    expect(matchApp("Photo Boost", [booth])).toMatchObject({
+      kind: "one",
+      tier: "alias",
+      entry: booth,
+    });
+    expect(matchApp("Photo Boost", [booth, exact])).toMatchObject({
+      kind: "one",
+      tier: "exact",
+      entry: exact,
+    });
+    expect(
+      matchApp("Photo Boost", [booth, exact, { ...exact, bundleId: "example.two" }]).kind,
+    ).toBe("choose");
+    expect(matchApp("Photo Boost", []).kind).toBe("none");
+  });
+  it.each([
+    "Jarvis, quickly open Photo Boost",
+    "open Photo Boost quickly!",
+    "swarm it, open Photo Boost",
+    "speed it up and open Photo Boost",
+    "ultra fast open Photo Boost",
+  ])("keeps %s on the local path", (text) => {
+    expect(parseOpenRequest(text)?.steps).toEqual([{ kind: "app", name: "Photo Boost" }]);
+  });
+  it.each([
+    "speed it up",
+    "swarm it",
+    "type do it faster",
+    "find the phrase speed it up",
+    "do not open Notes quickly",
+    "open Notes but not faster",
+    "write a story about going faster",
+    'open "Notes quickly"',
+    "show me how to do it faster",
+  ])("leaves literal or indirect requests alone: %s", (text) => {
+    expect(speedInstruction(text)).toBeNull();
   });
 });

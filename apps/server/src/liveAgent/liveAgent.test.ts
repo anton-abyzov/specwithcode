@@ -3678,3 +3678,34 @@ it.effect("meters an OpenAI Decisions check at the tokens it reports, else the w
     );
   }).pipe(Effect.provide(h.socket));
 });
+
+it.effect("a speed cue uses the fastest plan tier for just that task", () => {
+  const stub = planStub({
+    "model/list": {
+      data: PLAN_MODELS.data.map((model) => ({ ...model, serviceTiers: [{ id: "ultrafast" }] })),
+    },
+  });
+  const h = harness({ codex: stub.open });
+  return Effect.gen(function* () {
+    const { call, json, main } = yield* h.client;
+    yield* json("PUT", LIVE_AGENT_ROUTES.config, READY);
+    yield* json("PUT", LIVE_AGENT_ROUTES.config, {
+      provider: "codex-plan",
+      consent: { recipients: ["OpenAI"], version: LIVE_AGENT_CONSENT_VERSION },
+    });
+    const session = yield* startGrant(json, "guide");
+    for (const [task, tier] of [
+      ["quickly show the next move", "ultrafast"],
+      ["show the next move", "standard"],
+    ] as const) {
+      const response = yield* Effect.promise(() =>
+        call("POST", LIVE_AGENT_ROUTES.turn, turnBody(session, task), main),
+      );
+      expect(parsePlanTurnHeader(response.headers.get(LIVE_AGENT_PLAN_TURN_HEADER))?.tier).toBe(
+        tier,
+      );
+      expect(yield* Effect.promise(() => response.text())).toContain('"reason":"stop"');
+    }
+    expect((yield* json("GET", LIVE_AGENT_PLAN_ROUTE)).body.tier).toBe("standard");
+  }).pipe(Effect.provide(h.socket));
+});

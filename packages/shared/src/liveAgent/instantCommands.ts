@@ -304,8 +304,36 @@ export function withoutFillers(text: string): { readonly text: string; readonly 
   return { text: s, asked };
 }
 
+// A speed cue belongs to the current instruction. Never scan history, screen text or a
+// dictated payload for a command. A bare cue must not turn into a replay of the last action.
+const SPEED_PREFIX =
+  /^(?:quickly|faster|ultra[ -]?fast|as fast as possible|at (?:full|top|maximum) speed|(?:speed (?:it|this) up|swarm (?:it|this)|do (?:it|this) faster)(?: and)?)\s*[:,]?\s+(.+)$/i;
+const SPEED_SUFFIX =
+  /(?:,\s*|\s+)(?:quickly|faster|ultra[ -]?fast|as fast as possible|at (?:full|top|maximum) speed|speed it up|swarm it)(?: please)?[.!?]*$/i;
+const SPEED_ACTION =
+  /^(?:open|launch|start|bring up|switch to|pull up|scroll|zoom|move|resize|click|press|select|show|find|play|create|make|draw|build|prepare|review|analyze|write|do|run|check|arrange|go to)\s+/i;
+
+/** Return the instruction for local matching, or null when no explicit boost was requested. */
+export function speedInstruction(text: string): string | null {
+  if (/[\r\n]/.test(text)) return null;
+  const words = withoutFillers(text).text;
+  const prefix = SPEED_PREFIX.exec(words);
+  if (prefix && SPEED_ACTION.test(prefix[1]!)) return prefix[1]!;
+  if (
+    !SPEED_ACTION.test(words) ||
+    /\b(?:how|phrase|words?|meaning|not|never|no|don['’]t|type|say|called|named|search|for|write)\b|["“”]/i.test(
+      words,
+    )
+  )
+    return null;
+  const rest = words.replace(SPEED_SUFFIX, "").trimEnd();
+  return rest !== words && SPEED_ACTION.test(rest) && !/\b(?:and|or|but|then)$/i.test(rest)
+    ? rest
+    : null;
+}
+
 function withoutCourtesy(text: string): string {
-  let s = withoutFillers(text).text;
+  let s = speedInstruction(text) ?? withoutFillers(text).text;
   for (;;) {
     // Only a bare "please" is dropped: "please, scroll down" keeps its comma, and a comma sends
     // the phrase to the planner.

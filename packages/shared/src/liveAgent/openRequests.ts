@@ -9,7 +9,7 @@
  * ("open Zoom and call Anna") is not a plain open and goes to the planner.
  */
 import { APP_ALIASES, compactName } from "./appNames.ts";
-import { withoutFillers } from "./instantCommands.ts";
+import { speedInstruction, withoutFillers } from "./instantCommands.ts";
 
 export type OpenStep =
   | { readonly kind: "app"; readonly name: string }
@@ -116,7 +116,7 @@ function plain(text: string): string | null {
     .replace(/^[\s,]+/, "")
     .replace(/^(?:(?:ok|okay|so|alright|all right|right|well|hey)[,]?\s+)+(?=\S)/i, "");
   const opened = withoutFillers(spoken);
-  let s = opened.text
+  let s = (speedInstruction(spoken) ?? opened.text)
     .replace(/\s+/g, " ")
     .trim()
     .replace(new RegExp(`^(${VERB}),\\s*`, "i"), "$1 ");
