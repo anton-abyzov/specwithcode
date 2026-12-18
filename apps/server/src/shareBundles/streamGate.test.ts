@@ -541,9 +541,14 @@ it.effect("completed and active small responses cannot extend a large wait", () 
     expect(yield* Fiber.join(waiting)).toBeNull();
   }),
 );
-it.effect.each([false, true])(
-  "serves idle visitors before FIFO peers, preferring a second grant when present (%s)",
-  (secondGrant) =>
+it.effect.each([
+  { otherSlots: null, winner: "B" },
+  { otherSlots: 0, winner: "E" },
+  { otherSlots: 3, winner: "E" },
+  { otherSlots: 4, winner: "B" },
+])(
+  "gives $winner the next large slot with $otherSlots slots on the other grant",
+  ({ otherSlots, winner }) =>
     Effect.gen(function* () {
       const { start, gate } = yield* poolFixture;
       const order: string[] = [];
@@ -571,24 +576,28 @@ it.effect.each([false, true])(
       const second = yield* hold("a");
       yield* start("a");
       const extra = yield* hold("c");
-      for (const client of ["c", "c", "d", "d"]) yield* start(client);
+      const other = otherSlots === null ? grant.grantId : "b".repeat(32);
+      for (const [i, client] of ["c", "c", "d", "d"].entries())
+        yield* start(client, 3145728, i < (otherSlots ?? 0) ? other : grant.grantId);
       expect(gate.occupied).toBe(8);
 
       const a = yield* hold("a", "A1"),
         b = yield* hold("b", "B"),
         last = yield* hold("a", "A2");
-      const idle = yield* hold("e", "E", secondGrant ? "b".repeat(32) : grant.grantId);
+      // B and E are both idle. B arrived first. Releasing C leaves the
+      // other grant at exactly its original count, including the 3/4 boundary.
+      const idle = yield* hold("e", "E", other);
       expect(gate.waiting).toBe(4);
       yield* extra.end;
       yield* TestClock.adjust(1);
-      expect(order).toEqual([secondGrant ? "E" : "B"]);
-      yield* (secondGrant ? idle : b).end;
-      yield* (secondGrant ? b : idle).ready;
+      expect(order).toEqual([winner]);
+      yield* (winner === "E" ? idle : b).end;
+      yield* (winner === "E" ? b : idle).ready;
       yield* first.end;
       yield* a.ready;
       yield* second.end;
       yield* last.ready;
-      expect(order).toEqual(secondGrant ? ["E", "B", "A1", "A2"] : ["B", "E", "A1", "A2"]);
+      expect(order).toEqual(winner === "E" ? ["E", "B", "A1", "A2"] : ["B", "E", "A1", "A2"]);
     }),
 );
 
@@ -645,6 +654,26 @@ it.effect("admits a different visitor before a 65th small response and hands off
     expect(yield* Fiber.join(waiting)).not.toBeNull();
     expect(gate.waiting).toBe(0);
   }),
+);
+it.effect(
+  "serves the wrapper without queuing or taking a slot when all eight large slots are held",
+  () =>
+    Effect.gen(function* () {
+      const { gate, start, events } = yield* poolFixture;
+      for (const key of "aaabbbcc") expect(yield* start(key)).not.toBeNull();
+      expect(gate.occupied).toBe(8);
+      const ticket = yield* gate.register(grant.grantId);
+      const open = yield* Effect.forkChild(
+        gate.transfer(ticket, grant, events, () => "d".repeat(16), "open", 3, Effect.succeed(true)),
+        { startImmediately: true },
+      );
+      expect(gate.waiting).toBe(0);
+      const tx = yield* Fiber.join(open);
+      expect(tx).not.toBeNull();
+      expect(gate.occupied).toBe(8);
+      expect(gate.smallOccupied).toBe(0);
+      yield* tx!.wrap(Stream.succeed(chunk)).pipe(Stream.runDrain);
+    }),
 );
 it.effect("caps small slots per grant but allows one grant to fill the waiting queue", () =>
   Effect.gen(function* () {

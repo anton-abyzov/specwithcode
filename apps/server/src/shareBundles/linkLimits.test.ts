@@ -211,6 +211,26 @@ it.effect("retires overflow after one window even while its visitor is pinned", 
     expect(shared(61000)).toBe("");
   }),
 );
+it.effect(
+  "keeps an empty grant through the sweep until a full window after the last overflow arrival",
+  () =>
+    Effect.gen(function* () {
+      const limits = makeLinkLimits(yield* fixture);
+      for (let i = 0; i < 256; i++) limits.requests("link", 0, String(i));
+      const visit = (at: number, key: string) =>
+        Effect.scoped(
+          limits.visitor("link", at, () => key).pipe(Effect.map((identity) => identity(at))),
+        );
+      expect(yield* visit(1000, "first")).toBe("");
+      expect(yield* visit(30000, "last")).toBe("");
+      // Neither overflow visitor remains pinned. Sweeping at 60 seconds
+      // removes all 256 original counters and the empty overflow bucket.
+      limits.requests("another", 60000, "trigger");
+      expect(yield* visit(61000, "after-first-window")).toBe("");
+      expect(yield* visit(89999, "before-end")).toBe("");
+      expect(yield* visit(90000, "new")).toBe("new");
+    }),
+);
 it.effect("reserves the last success while a comparison is pending", () =>
   Effect.gen(function* () {
     const pause = Promise.withResolvers<boolean>(),
