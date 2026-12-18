@@ -1785,6 +1785,40 @@ it("opens on the model page when the model is what is missing", async () => {
   expect(bridge.saveConfig).not.toHaveBeenCalled();
 });
 
+it("keeps the saved OpenAI model selected when only its key is missing", async () => {
+  // As after removing the OpenAI key in Settings. The plan is on offer, but the person chose OpenAI.
+  const planStatus = vi.fn(async () =>
+    ok({
+      state: "signed_out" as const,
+      sentence: "",
+      next: "",
+      action: "sign_in" as const,
+      model: "gpt-6.1-terra",
+      effort: null,
+      version: "0.177.3",
+      resetsAtMs: null,
+      checkedAtMs: 1,
+      tier: "standard" as const,
+      models: [],
+    }),
+  );
+  const { bridge } = await mount(
+    { ...chosen, hasKey: false },
+    true,
+    { ready: false, reason: "no_key" },
+    { planStatus },
+    true,
+  );
+  expect(text()).toContain("Choose a model");
+  expect(tree.root.findAllByProps({ "data-resume-reason": "no_key" })).toHaveLength(1);
+  const checked = tree.root
+    .findAllByProps({ role: "radio" })
+    .filter((el) => el.props["aria-checked"] === true);
+  expect(checked.map(textOf).join("")).toContain(first.label);
+  expect(text()).toContain("Paste your OpenAI API key");
+  expect(bridge.saveConfig).not.toHaveBeenCalled();
+});
+
 it("opens on the safety check on the last page when its key is missing", async () => {
   // As after switching the check to OpenAI Decisions on the ChatGPT plan in Settings.
   const { bridge } = await resumeAt({ ...chosen, provider: "codex-plan", hasKey: false }, true, {

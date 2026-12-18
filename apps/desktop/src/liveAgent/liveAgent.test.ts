@@ -4625,6 +4625,27 @@ describe("the Ask Persi shortcut (finding 33)", () => {
     expect(await clicked).toEqual({ ok: true, value: { state: "started" } });
     expect(start).toHaveBeenCalledTimes(calls + 1);
     expect(opened).toHaveBeenCalledTimes(2);
+
+    // A shortcut or menu press that joins a sidebar start keeps its own setup and notice.
+    for (const route of [key, menu]) {
+      const setup = route === key ? keySetup : menuSetup;
+      const shown = setup.mock.calls.length;
+      clicked = icon();
+      void route();
+      await settle({ ok: false, error: "consent_required" });
+      expect(await clicked).toEqual({ ok: false, error: "consent_required" });
+      expect(setup).toHaveBeenCalledTimes(shown + 1);
+      expect(iconSetup).toHaveBeenCalledTimes(1);
+      refused.mockClear();
+      clicked = icon();
+      void route();
+      await settle({ ok: false, error: "rules_hold" });
+      expect(await clicked).toEqual({ ok: false, error: "rules_hold" });
+      expect(refused.mock.calls).toEqual([["rules_hold"]]);
+    }
+    expect(start).toHaveBeenCalledTimes(calls + 5);
+    // A refusal never listens.
+    expect(opened).toHaveBeenCalledTimes(2);
   });
 
   it("reports the lost saved spelling inline in setup and only notifies outside", () => {

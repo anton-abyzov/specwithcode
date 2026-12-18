@@ -687,13 +687,16 @@ export function HandsSteps({
     routes.reset();
     if (next === "model") setListed(null);
     if (next === "model" && config) {
-      // A saved choice comes back selected. Never pick a metered model for someone.
+      // A saved choice comes back selected, even when only its key is missing. Never pick a
+      // metered model for someone.
+      const preset = savedPreset(config);
       setChoice(
         config.provider === "openai-compatible"
           ? compatibleRouteId(config.baseUrl)
-          : (config.provider === "codex-plan" || nothingConnected(config, false)) && planOffered
+          : (config.provider === "codex-plan" || (!preset && nothingConnected(config, false))) &&
+              planOffered
             ? PLAN
-            : (savedPreset(config)?.value ?? ""),
+            : (preset?.value ?? ""),
       );
     }
     if (next === "review" && config) setCap(String(config.capUsd));

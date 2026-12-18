@@ -183,7 +183,12 @@ export function makeLiveAgentActivation(options: {
   refused: (reason: LiveAgentBridgeError) => void;
 }) {
   const setup = new ShortcutSuppression(() => undefined);
-  let opening: { talk: boolean; done: Promise<StartResult> } | null = null;
+  let opening: {
+    talk: boolean;
+    quiet: boolean;
+    showSetup: (() => void) | undefined;
+    done: Promise<StartResult>;
+  } | null = null;
   /**
    * Starts or brings forward a session. A refusal with its next step in setup calls `showSetup`;
    * any other is told as a notice, unless `quiet`: the sidebar button tells its own. Answers the
@@ -196,13 +201,18 @@ export function makeLiveAgentActivation(options: {
       return Promise.resolve({ ok: false, error: "not_configured" });
     }
     if (opening) {
-      // A shortcut may join a pending menu launch. The menu and the sidebar never listen. The
-      // first caller decides whether main tells a refusal; a sidebar click that joins a shortcut
-      // start may tell it again, which is rare and harmless.
+      // A shortcut may join a pending menu launch. The menu and the sidebar never listen. A menu
+      // or shortcut press that joins a sidebar start takes over its refusal: main reveals setup or
+      // tells the notice, once. A sidebar click that joins a shortcut start may tell it again,
+      // which is rare and harmless.
       opening.talk ||= talk;
+      if (opening.quiet && !quiet) {
+        opening.quiet = false;
+        opening.showSetup = showSetup ?? opening.showSetup;
+      }
       return opening.done;
     }
-    const request = { talk, quiet };
+    const request = { talk, quiet, showSetup };
     const done = options.start().then(
       (result) => {
         opening = null;
@@ -210,7 +220,8 @@ export function makeLiveAgentActivation(options: {
           if (request.talk && !setup.suppressed) options.opened();
           return result;
         }
-        if (showSetup && LIVE_AGENT_SETUP_REFUSALS.includes(result.error)) showSetup();
+        if (request.showSetup && LIVE_AGENT_SETUP_REFUSALS.includes(result.error))
+          request.showSetup();
         else if (!request.quiet) options.refused(result.error);
         return result;
       },
