@@ -32,7 +32,7 @@ function rates(model: string, tx: ReturnType<typeof useTx>) {
   });
   return long && (long.inputPerM !== base.inputPerM || long.outputPerM !== base.outputPerM)
     ? rate +
-        " " +
+        ". " +
         tx("Above 100,000 input tokens, {input} input · {output} output.", {
           input: usd.format(long.inputPerM),
           output: usd.format(long.outputPerM),
