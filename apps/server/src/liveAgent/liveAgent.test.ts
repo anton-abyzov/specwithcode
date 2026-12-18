@@ -814,6 +814,43 @@ it.effect(
   },
 );
 
+it.effect("gives a Claude planner only the masked picture of the one shared app", () => {
+  const h = harness();
+  return Effect.gen(function* () {
+    const { json, call, main } = yield* h.client;
+    h.provider.onCall((req) => {
+      req.push(
+        req.url.includes("/models?") ? JSON.stringify(claudeModels) : claudeStream("done\n"),
+      );
+      req.close();
+    });
+    const share = {
+      kind: "app",
+      bundleId: "org.example.Inkwell",
+      name: "Inkwell",
+      path: "/Apps/private/Inkwell.app",
+    };
+    yield* json("PUT", LIVE_AGENT_ROUTES.config, { ...CLAUDE, share });
+    const session = yield* startGrant(json);
+    const request = {
+      ...turnBody(session),
+      app: { name: "Notes" },
+      drawingApps: ["Sketchbook"],
+    };
+    yield* Effect.promise(async () =>
+      (await call("POST", LIVE_AGENT_ROUTES.turn, request, main)).text(),
+    );
+    const turns = h.provider.calls.filter((c) => c.url.endsWith("/v1/messages"));
+    expect(turns).toHaveLength(1);
+    const prompt = turns[0]!.body;
+    expect(prompt).toContain('Only \\"Inkwell\\" is shared.');
+    expect(prompt).toContain("Everything else in the picture is black");
+    expect(prompt).not.toContain("Notes");
+    expect(prompt).not.toContain("Sketchbook");
+    expect(prompt).not.toContain(share.path);
+  }).pipe(Effect.provide(h.socket));
+});
+
 // Routes ------------------------------------------------------------------------------------
 
 it.effect(

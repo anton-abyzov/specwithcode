@@ -10674,6 +10674,47 @@ describe("running tests in VS Code (1939)", () => {
     r.loop.close();
   });
 
+  it("runs tests with one app shared only when that app is VS Code", async () => {
+    const vscodeShare = {
+      kind: "app",
+      name: "Visual Studio Code",
+      path: "/Applications/Visual Studio Code.app",
+      bundleId: "com.microsoft.VSCode",
+    } as const;
+    const pinned = (share: LiveAgentShare, observe: Answer) => {
+      const queue = [IDLE, IDLE, RUNNING, PASS];
+      return loopRig("act", {
+        grants: () => ({ grant: { ...grant, share }, check: async () => true }),
+        capabilities: ["labels", "chords", "focusFrame"],
+        wallClock: (now) => now,
+        answers: {
+          observe,
+          labels: (body) =>
+            body.op === "labels" && "end" in body
+              ? { ended: true }
+              : queue.length > 1
+                ? queue.shift()!
+                : queue[0]!,
+        },
+      });
+    };
+    const shared = pinned(vscodeShare, () => vscodeFrame());
+    shared.typed("run the test");
+    await wait(shared, 1_600);
+    expect(acts(shared)).toHaveLength(1);
+    expect(said(shared)).toEqual(["test_adds_two_numbers passed."]);
+    shared.loop.close();
+    // Safari is the one shared app and VS Code is in front: no read, no keys, no planner.
+    const other = pinned(safariShare, () => vscodeFrame());
+    other.typed("run the test");
+    await vi.waitFor(() => expect(other.rows).toHaveLength(1));
+    expect(said(other)).toContain("I'm only using Safari.");
+    expect(acts(other)).toEqual([]);
+    expect(other.sent.filter((body) => body.op === "labels")).toEqual([]);
+    expect(other.server.turn).not.toHaveBeenCalled();
+    other.loop.close();
+  });
+
   it("never reports a run that was on screen before the keys", async () => {
     // The old passing run stays: nothing new ever shows, and the screen never changes.
     const r = testsRig([PASS]);
