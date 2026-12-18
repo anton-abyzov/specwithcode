@@ -526,6 +526,9 @@ const make = Effect.gen(function* () {
       if (Result.isFailure(connected))
         return yield* fail(s, portFallback(connected.failure.reason));
       s.connection = connected.success;
+      // Finalizers run last-added first: this one sends `session.close` before the port's own
+      // release drops the socket, so a reader that goes away still closes the session cleanly.
+      yield* Effect.addFinalizer(() => finish(s, { end: "closed" }));
       // The settings or the grant may have changed while OpenAI answered.
       const after = yield* store.read;
       if (after.version !== config.version || !(yield* models.check(grant)).ok)
