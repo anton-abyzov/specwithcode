@@ -347,6 +347,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.shareBundlesPreview]: AuthFilesystemReadScope,
   [WS_METHODS.shareBundlesList]: AuthFilesystemReadScope,
   [WS_METHODS.shareBundlesGet]: AuthFilesystemReadScope,
+  [WS_METHODS.shareBundlesOpen]: AuthFilesystemReadScope,
   [WS_METHODS.shareBundlesFreeze]: AuthFilesystemWriteScope,
   [WS_METHODS.shareBundlesExportZip]: AuthFilesystemWriteScope,
   [WS_METHODS.shareBundlesImportZip]: AuthFilesystemWriteScope,

@@ -230,6 +230,7 @@ describe("share bundle scopes (1930 AC-18)", () => {
     [SHARE_BUNDLES_RPC_METHODS.shareBundlesPreview]: AuthFilesystemReadScope,
     [SHARE_BUNDLES_RPC_METHODS.shareBundlesList]: AuthFilesystemReadScope,
     [SHARE_BUNDLES_RPC_METHODS.shareBundlesGet]: AuthFilesystemReadScope,
+    [SHARE_BUNDLES_RPC_METHODS.shareBundlesOpen]: AuthFilesystemReadScope,
     [SHARE_BUNDLES_RPC_METHODS.shareBundlesFreeze]: AuthFilesystemWriteScope,
     [SHARE_BUNDLES_RPC_METHODS.shareBundlesExportZip]: AuthFilesystemWriteScope,
     [SHARE_BUNDLES_RPC_METHODS.shareBundlesImportZip]: AuthFilesystemWriteScope,
