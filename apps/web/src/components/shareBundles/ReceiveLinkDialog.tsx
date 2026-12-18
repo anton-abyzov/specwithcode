@@ -1,6 +1,7 @@
 import { RegistryContext } from "@effect/atom-react";
 import {
   runAtomCommand,
+  isAtomCommandInterrupted,
   createEnvironmentRpcCommand,
 } from "@specweave-studio/client-runtime/state/runtime";
 import {
@@ -35,13 +36,13 @@ export function ReceiveLinkDialog({
   environmentId,
   initialLink,
   onClose,
-  onImported,
+  refreshList,
   onView,
 }: {
   environmentId: EnvironmentId;
   initialLink?: string;
   onClose: () => void;
-  onImported: () => void;
+  refreshList: () => void;
   onView: (id: ShareBundleId) => void;
 }) {
   const tx = useTx();
@@ -56,10 +57,15 @@ export function ReceiveLinkDialog({
     [],
   );
   function close() {
-    pendingCall.current?.abort();
+    if (pendingCall.current) {
+      pendingCall.current.abort();
+      setCancelling(true);
+      return;
+    }
     link.current = "";
     onClose();
   }
+  const [cancelling, setCancelling] = useState(false);
   const [host, setHost] = useState("");
   const [detail, setDetail] = useState<ShareBundleDetail | null>(null);
   const [error, setError] = useState("");
@@ -81,37 +87,42 @@ export function ReceiveLinkDialog({
     setPending(true);
     setError("");
     try {
-      const result = unwrap(
-        await runAtomCommand(
-          registry,
-          receive,
-          {
-            environmentId,
-            input:
-              step === "look"
-                ? { step, link: link.current }
-                : {
-                    step,
-                    link: link.current,
-                    confirmedHost: host,
-                    ...(passcode ? { passcode } : {}),
-                  },
-          },
-          { signal: controller.signal, reportFailure: false, reportDefect: false },
-        ),
+      const response = await runAtomCommand(
+        registry,
+        receive,
+        {
+          environmentId,
+          input:
+            step === "look"
+              ? { step, link: link.current }
+              : {
+                  step,
+                  link: link.current,
+                  confirmedHost: host,
+                  ...(passcode ? { passcode } : {}),
+                },
+        },
+        { signal: controller.signal, reportFailure: false, reportDefect: false },
       );
-      if (controller.signal.aborted) return;
+      if (controller.signal.aborted && isAtomCommandInterrupted(response)) {
+        setError(tx("Download cancelled."));
+        return;
+      }
+      const result = unwrap(response);
       if (step === "look" && "host" in result) setHost(result.host);
       else if (step === "fetch" && "manifest" in result) {
         link.current = "";
         setDetail(result);
-        onImported();
+        if (!controller.signal.aborted) refreshList();
       } else throw new Error();
     } catch (e) {
-      if (!controller.signal.aborted) setError(receiveFailure(e, tx));
+      setError(receiveFailure(e, tx));
     } finally {
+      // A cancelled request may have committed before the interrupt arrived.
+      if (step === "fetch" && controller.signal.aborted) refreshList();
       pendingCall.current = null;
       busy.current = false;
+      setCancelling(false);
       setPending(false);
     }
   }
@@ -167,7 +178,7 @@ export function ReceiveLinkDialog({
               <>
                 <p>{tx("Check the host before downloading anything.")}</p>
                 <label className="block font-medium">
-                  {tx("Paste a copy link")}
+                  {tx("Paste a link that allows copies")}
                   <input
                     ref={field}
                     type="password"
@@ -186,7 +197,7 @@ export function ReceiveLinkDialog({
           </div>
         </DialogPanel>
         <DialogFooter>
-          <Button variant="outline" onClick={close}>
+          <Button variant="outline" disabled={cancelling} onClick={close}>
             {detail ? tx("Close") : tx("Cancel")}
           </Button>
           {detail ? (

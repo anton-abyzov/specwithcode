@@ -1,4 +1,22 @@
 export const shareBundlesZh = {
+  Link: "链接",
+  Passcode: "口令",
+  "This bundle no longer exists.": "此文件包已不存在。",
+  "Connection lost. Check Sharing before trying again. The link may already exist.":
+    "连接已断开。重试前请检查共享列表，链接可能已经创建。",
+  "Download cancelled.": "下载已取消。",
+  "Not enough space on this machine to receive this bundle.": "此设备空间不足，无法接收该文件包。",
+  "Paste a link that allows copies": "粘贴允许复制的链接",
+  "Check the link and passcode. The sender must allow copies.":
+    "请检查允许复制的链接和口令。发送者必须允许复制。",
+  "Paused. Web links are off.": "已暂停。网页链接已关闭。",
+  "Show past links": "显示历史链接",
+  "Hide past links": "隐藏历史链接",
+  "Could not load this list.": "无法加载此列表。",
+  "Deleted bundle": "已删除的文件包",
+  "Revoked {date}": "已于 {date} 撤销",
+  "Expired {date}": "已于 {date} 到期",
+  "All active links to this bundle will stop working.": "此文件包的所有有效链接都将失效。",
   "Turn on Web links and connect this machine to Connect.":
     "请开启网页链接并将此设备连接到 Connect。",
   "Could not copy. Try again.": "复制失败，请重试。",
@@ -23,7 +41,6 @@ export const shareBundlesZh = {
   "Only continue if you trust this host.": "仅在信任此主机时继续。",
   "Passcode for private links": "私密链接口令",
   "Check the host before downloading anything.": "下载前请核对主机。",
-  "Paste a copy link": "粘贴允许复制的链接",
   "Download bundle": "下载文件包",
   "Check host": "核对主机",
   "Zip file": "ZIP 文件",
@@ -43,7 +60,6 @@ export const shareBundlesZh = {
   "Open this link in the Persi desktop app.": "请在 Persi 桌面应用中打开此链接。",
   "Check the passcode.": "请检查口令。",
   "This share is busy or locked. Try again later.": "分享资源繁忙或已锁定，请稍后重试。",
-  "Check the copy link and passcode.": "请检查复制链接和口令。",
   "Could not receive this bundle.": "无法接收此文件包。",
   "Bundle created": "文件包已创建",
   "Access granted": "已授予访问权限",

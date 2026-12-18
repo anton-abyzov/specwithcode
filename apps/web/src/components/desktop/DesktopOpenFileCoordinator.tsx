@@ -1,3 +1,5 @@
+import { RegistryContext } from "@effect/atom-react";
+import { shareBundles } from "../../studio/shareBundles";
 /**
  * Opens what the operating system handed to the desktop app (1728): a board
  * double-clicked in Finder, or a `studio://app/artifact` link.
@@ -19,7 +21,7 @@ import { NEW_FILE_REVISION } from "@specweave-studio/shared/officeSheet";
 import { WHITEBOARD_LIMITS, parseWhiteboard } from "@specweave-studio/shared/officeWhiteboard";
 import { useNavigate } from "@tanstack/react-router";
 import * as Cause from "effect/Cause";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useContext, useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { useClientSettings } from "../../hooks/useSettings";
 import {
@@ -64,6 +66,7 @@ const refused = (title: string, description: string) =>
   toastManager.add({ type: "error", title, description });
 
 export function DesktopOpenFileCoordinator() {
+  const registry = useContext(RegistryContext);
   const primaryEnvironment = usePrimaryEnvironment();
   const navigate = useNavigate();
   const grouping = useClientSettings(selectProjectGroupingSettings);
@@ -203,42 +206,46 @@ export function DesktopOpenFileCoordinator() {
   }, [environmentId, subscribe, take]);
 
   const next = incoming.find((item) => item.machine === primaryEnvironment?.environmentId);
-  if (next)
-    return (
-      <FeatureSlot
-        feature={ReceiveLinkDialog}
-        placement="overlay"
-        onDismiss={() => setIncoming((queue) => queue.filter((item) => item.id !== next.id))}
-      >
-        <ReceiveLinkDialog
-          key={next.id}
-          environmentId={next.machine}
-          initialLink={next.link}
-          onClose={() => setIncoming((queue) => queue.filter((item) => item.id !== next.id))}
-          onImported={() => {}}
-          onView={(bundle) =>
-            void navigate({ to: "/shared", search: { machine: next.machine, bundle } })
-          }
-        />
-      </FeatureSlot>
-    );
-  if (loose === null) return null;
   return (
-    <LooseFile
-      key={loose.path}
-      environmentId={loose.environmentId}
-      path={loose.path}
-      grantId={loose.grantId}
-      onClose={() => setLoose(null)}
-      onAdded={(projectId, relativePath) => {
-        setLoose(null);
-        openInProject({ environmentId: loose.environmentId, projectId }, relativePath, {
-          root: null,
-          // The copy is a project file now, wherever its original came from.
-          origin: "Artifacts",
-        });
-      }}
-    />
+    <>
+      {loose && (
+        <LooseFile
+          key={loose.path}
+          environmentId={loose.environmentId}
+          path={loose.path}
+          grantId={loose.grantId}
+          onClose={() => setLoose(null)}
+          onAdded={(projectId, relativePath) => {
+            setLoose(null);
+            openInProject({ environmentId: loose.environmentId, projectId }, relativePath, {
+              root: null,
+              // The copy is a project file now, wherever its original came from.
+              origin: "Artifacts",
+            });
+          }}
+        />
+      )}
+      {next && (
+        <FeatureSlot
+          feature={ReceiveLinkDialog}
+          placement="overlay"
+          onDismiss={() => setIncoming((queue) => queue.filter((item) => item.id !== next.id))}
+        >
+          <ReceiveLinkDialog
+            key={next.id}
+            environmentId={next.machine}
+            initialLink={next.link}
+            onClose={() => setIncoming((queue) => queue.filter((item) => item.id !== next.id))}
+            refreshList={() =>
+              registry.refresh(shareBundles.list({ environmentId: next.machine, input: {} }))
+            }
+            onView={(bundle) =>
+              void navigate({ to: "/shared", search: { machine: next.machine, bundle } })
+            }
+          />
+        </FeatureSlot>
+      )}
+    </>
   );
 }
 

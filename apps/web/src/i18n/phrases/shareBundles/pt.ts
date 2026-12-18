@@ -1,4 +1,24 @@
 export const shareBundlesPt = {
+  Link: "Link",
+  Passcode: "Código de acesso",
+  "This bundle no longer exists.": "Este pacote não existe mais.",
+  "Connection lost. Check Sharing before trying again. The link may already exist.":
+    "Conexão perdida. Confira a seção Compartilhamento antes de tentar novamente. O link pode já existir.",
+  "Download cancelled.": "Download cancelado.",
+  "Not enough space on this machine to receive this bundle.":
+    "Não há espaço suficiente nesta máquina para receber este pacote.",
+  "Paste a link that allows copies": "Cole um link que permita cópias",
+  "Check the link and passcode. The sender must allow copies.":
+    "Verifique o link e o código. O remetente precisa permitir cópias.",
+  "Paused. Web links are off.": "Em pausa. Os links da web estão desativados.",
+  "Show past links": "Mostrar links anteriores",
+  "Hide past links": "Ocultar links anteriores",
+  "Could not load this list.": "Não foi possível carregar esta lista.",
+  "Deleted bundle": "Pacote excluído",
+  "Revoked {date}": "Revogado em {date}",
+  "Expired {date}": "Expirou em {date}",
+  "All active links to this bundle will stop working.":
+    "Todos os links ativos deste pacote deixarão de funcionar.",
   "Turn on Web links and connect this machine to Connect.":
     "Ative os links da web e conecte esta máquina ao Connect.",
   "Could not copy. Try again.": "Não foi possível copiar. Tente novamente.",
@@ -25,7 +45,6 @@ export const shareBundlesPt = {
   "Only continue if you trust this host.": "Continue apenas se confiar neste servidor.",
   "Passcode for private links": "Código para links privados",
   "Check the host before downloading anything.": "Confira o servidor antes de baixar.",
-  "Paste a copy link": "Cole um link de cópia",
   "Download bundle": "Baixar pacote",
   "Check host": "Verificar servidor",
   "Zip file": "Arquivo ZIP",
@@ -46,7 +65,6 @@ export const shareBundlesPt = {
   "Check the passcode.": "Confira o código.",
   "This share is busy or locked. Try again later.":
     "Este compartilhamento está ocupado ou bloqueado. Tente mais tarde.",
-  "Check the copy link and passcode.": "Confira o link de cópia e o código.",
   "Could not receive this bundle.": "Não foi possível receber este pacote.",
   "Bundle created": "Pacote criado",
   "Access granted": "Acesso concedido",

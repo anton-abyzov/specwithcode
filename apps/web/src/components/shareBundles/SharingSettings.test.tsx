@@ -47,6 +47,9 @@ const calls = vi.hoisted(() => ({
   delete: vi.fn(),
   refresh: vi.fn(),
   navigate: vi.fn(),
+  enabled: true,
+  access: "granted",
+  failure: false,
   write: true,
 }));
 vi.mock("@tanstack/react-router", () => ({ useNavigate: () => calls.navigate }));
@@ -58,18 +61,22 @@ vi.mock("../../state/entities", () => ({
 }));
 vi.mock("../../state/environments", () => ({
   usePrimaryEnvironmentId: () => environmentId,
-  useEnvironment: () => ({ connection: { phase: "connected" } }),
+  useEnvironment: () => ({
+    serverConfig: { settings: { shareWebLinks: calls.enabled } },
+    connection: { phase: "connected" },
+  }),
 }));
 vi.mock("../../state/session", () => ({
-  useEnvironmentScopeAccess: () => "granted",
+  useEnvironmentScopeAccess: () => calls.access,
   useEnvironmentScope: (_: unknown, s: string) => !s.includes("write") || calls.write,
 }));
 vi.mock("../../state/query", () => ({
   useEnvironmentQuery: (atom: unknown) => ({
+    isFailure: calls.failure,
     refresh: atom === "list" ? calls.refresh : calls.grantsRefresh,
     data: {
       grants: calls.grants,
-      events: [{ id: 1, kind: "revoked", at: 1 }],
+      events: [{ id: 1, bundleId: "one", grantId: "g", kind: "revoked", at: 1 }],
       bundles: [
         {
           id: "one",
@@ -194,4 +201,82 @@ it("shows activity and access, cancels or confirms revocation of the selected gr
   expect(calls.revoke.mock.calls).toEqual([[{ environmentId, input: { grantId: "g" } }]]);
   expect(calls.grantsRefresh).toHaveBeenCalledOnce();
   calls.grants = [];
+});
+
+vi.mock("../../cloud/primaryCloudLinkState", () => ({
+  usePrimaryCloudLinkState: () => ({ target: { environmentId }, data: { linked: true } }),
+}));
+it("shows link actions on own bundles only when Web links and Connect are on", async () => {
+  await render(<BundleList environmentId={environmentId} />);
+  const rows = host.querySelectorAll("li");
+  for (const title of ["Private link", "Public link"]) {
+    expect(rows[0]?.textContent).toContain(title);
+    expect(rows[1]?.textContent).not.toContain(title);
+  }
+  calls.enabled = false;
+  await render(<BundleList environmentId={environmentId} />);
+  expect(host.textContent).not.toContain("Private link");
+  calls.enabled = true;
+});
+it("supports turning off links without file access and identifies the description", async () => {
+  calls.access = "denied";
+  await render(<BundleList environmentId={environmentId} />);
+  const toggle = host.querySelector<HTMLButtonElement>('[role="switch"]')!;
+  expect(
+    host.querySelector('[id="' + toggle.getAttribute("aria-describedby") + '"]')?.textContent,
+  ).toContain("Turning this off");
+  calls.update.mockResolvedValueOnce({ _tag: "Success", value: { shareWebLinks: false } });
+  await act(async () => toggle.click());
+  expect(calls.update).toHaveBeenCalledWith({
+    environmentId,
+    input: { patch: { shareWebLinks: false } },
+  });
+  expect(host.textContent).toContain("File access is required.");
+  calls.access = "granted";
+});
+it("folds past links, dates each state and refreshes after a failed revoke", async () => {
+  const grant = {
+    grantId: "g",
+    bundleId: "one",
+    channel: "private-link",
+    permission: "view",
+    expiresAt: Date.now() + 100000,
+    expiredAt: null,
+    revokedAt: null,
+    opens: 0,
+    bytesSent: 0,
+    lastOpenedAt: null,
+  };
+  calls.enabled = false;
+  calls.grants = [
+    grant,
+    { ...grant, grantId: "b", revokedAt: 86400000 },
+    { ...grant, grantId: "c", expiresAt: 86400000, expiredAt: 86400001 },
+  ];
+  await render(<BundleList environmentId={environmentId} />);
+  expect(host.textContent).toContain("Paused. Web links are off.");
+  expect(host.textContent).not.toMatch(/Revoked|Expired/);
+  await click("Show past links");
+  expect(host.textContent).toMatch(/Revoked .*1970/);
+  expect(host.textContent).toMatch(/Expired .*1970/);
+  expect(host.querySelector('[aria-label^="Revoke · Notes · Private link"]')).toBeTruthy();
+  await click("Activity");
+  expect(host.querySelector("ol")?.textContent).toContain("Notes · Private link");
+  await click("Close");
+  await click("Delete");
+  expect(host.textContent).toContain("active links");
+  await click("Cancel");
+  calls.revoke.mockRejectedValueOnce(new Error());
+  await click("Revoke");
+  await act(async () => Array.from(host.querySelectorAll("button")).at(-1)!.click());
+  expect(calls.grantsRefresh).toHaveBeenCalledOnce();
+  expect(host.textContent).toContain("Could not revoke");
+  calls.grants = [];
+  calls.enabled = true;
+});
+it("explains a failed list read before retry", async () => {
+  calls.failure = true;
+  await render(<BundleList environmentId={environmentId} />);
+  expect(host.textContent).toContain("Could not load this list.");
+  calls.failure = false;
 });

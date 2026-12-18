@@ -1,4 +1,24 @@
 export const shareBundlesRu = {
+  Link: "Ссылка",
+  Passcode: "Код доступа",
+  "This bundle no longer exists.": "Этого архива больше нет.",
+  "Connection lost. Check Sharing before trying again. The link may already exist.":
+    "Соединение потеряно. Перед повторной попыткой проверьте раздел «Общий доступ». Возможно, ссылка уже создана.",
+  "Download cancelled.": "Загрузка отменена.",
+  "Not enough space on this machine to receive this bundle.":
+    "На этом компьютере недостаточно места для получения архива.",
+  "Paste a link that allows copies": "Вставьте ссылку, разрешающую копирование",
+  "Check the link and passcode. The sender must allow copies.":
+    "Проверьте ссылку и код доступа. Отправитель должен разрешить копирование.",
+  "Paused. Web links are off.": "Приостановлена. Веб-ссылки отключены.",
+  "Show past links": "Показать прежние ссылки",
+  "Hide past links": "Скрыть прежние ссылки",
+  "Could not load this list.": "Не удалось загрузить список.",
+  "Deleted bundle": "Удалённый архив",
+  "Revoked {date}": "Отозвана {date}",
+  "Expired {date}": "Истекла {date}",
+  "All active links to this bundle will stop working.":
+    "Все действующие ссылки на этот архив перестанут работать.",
   "Turn on Web links and connect this machine to Connect.":
     "Включите веб-ссылки и подключите этот компьютер к Connect.",
   "Could not copy. Try again.": "Не удалось скопировать. Повторите попытку.",
@@ -24,11 +44,10 @@ export const shareBundlesRu = {
   "Only continue if you trust this host.": "Продолжайте, только если доверяете этому серверу.",
   "Passcode for private links": "Код для закрытых ссылок",
   "Check the host before downloading anything.": "Проверьте сервер перед загрузкой.",
-  "Paste a copy link": "Вставьте ссылку для копирования",
   "Download bundle": "Скачать пакет",
   "Check host": "Проверить сервер",
   "Zip file": "ZIP-архив",
-  "Expires {date}": "До {date}",
+  "Expires {date}": "Действует до {date}",
   "Opens: {count}": "Открытий: {count}",
   "Last opened {date}": "Последнее открытие {date}",
   "Revoke access?": "Отозвать доступ?",
@@ -45,7 +64,6 @@ export const shareBundlesRu = {
   "Check the passcode.": "Проверьте код.",
   "This share is busy or locked. Try again later.":
     "Ресурс занят или заблокирован. Повторите попытку позже.",
-  "Check the copy link and passcode.": "Проверьте ссылку для копирования и код.",
   "Could not receive this bundle.": "Не удалось получить пакет.",
   "Bundle created": "Пакет создан",
   "Access granted": "Доступ предоставлен",

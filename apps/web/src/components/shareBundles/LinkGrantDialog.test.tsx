@@ -24,7 +24,18 @@ afterEach(() => {
 vi.mock("../ui/dialog", () => {
   const part = ({ children }: { children: ReactNode }) => <div>{children}</div>;
   return {
-    Dialog: part,
+    Dialog: ({
+      children,
+      onOpenChange,
+    }: {
+      children: ReactNode;
+      onOpenChange?: (v: boolean, details: { cancel: () => void }) => void;
+    }) => (
+      <div>
+        <button onClick={() => onOpenChange?.(false, { cancel: () => {} })}>Dismiss</button>
+        {children}
+      </div>
+    ),
     DialogHeader: part,
     DialogPanel: part,
     DialogTitle: part,
@@ -36,10 +47,10 @@ const run = vi.hoisted(() => vi.fn());
 vi.mock("../../state/use-atom-command", () => ({ useAtomCommand: () => run }));
 vi.mock("../../state/session", () => ({ useEnvironmentScope: () => true }));
 import { LinkReceipts, LinkActions } from "./LinkGrantDialog";
-const state = vi.hoisted(() => ({ enabled: true, linked: true }));
+const state = vi.hoisted(() => ({ phase: "connected", enabled: true, linked: true }));
 vi.mock("../../state/environments", () => ({
   useEnvironment: () => ({
-    connection: { phase: "connected" },
+    connection: { phase: state.phase },
     serverConfig: { settings: { shareWebLinks: state.enabled } },
   }),
 }));
@@ -66,7 +77,7 @@ it("blocks both channels when off or disconnected", async () => {
     await click("Public link");
     expect(host.textContent).not.toContain("Create link");
   }
-  Object.assign(state, { enabled: true, linked: true });
+  Object.assign(state, { phase: "connected", enabled: true, linked: true });
 });
 it("requires the exact public title and sends the reviewed hash, access and lifetime", async () => {
   await render(<LinkActions {...props} />);
@@ -100,7 +111,7 @@ it("requires the exact public title and sends the reviewed hash, access and life
       confirmedTitle: "Workshop",
     },
   });
-  expect(host.textContent).not.toContain("hidden-token");
+  expect(host.querySelector("textarea")?.value).toBe("hidden-token");
 });
 it("defaults to view and keeps private copy actions through a disconnect and retries", async () => {
   const copy = vi.fn().mockRejectedValueOnce(new Error("hidden-token"));
@@ -119,5 +130,86 @@ it("defaults to view and keeps private copy actions through a disconnect and ret
   await click("Copy link");
   await click("Copy passcode");
   expect(copy.mock.calls).toEqual([["hidden-token"], ["hidden-token"], ["hidden-words"]]);
+  const fields = Array.from(host.querySelectorAll("textarea"));
+  expect(fields.map((f) => [f.readOnly, f.value])).toEqual([
+    [true, "hidden-token"],
+    [true, "hidden-words"],
+  ]);
+  await click("Close");
+  expect(host.querySelector("textarea")).toBeNull();
+  expect(host.textContent).not.toMatch(/Link created|Copy link|Copy passcode/);
   expect(host.innerHTML).not.toContain("hidden-");
+});
+
+it("sends one hour when selected and only explicit Close discards the receipt", async () => {
+  await render(<LinkActions {...props} />);
+  await click("Private link");
+  const select = host.querySelectorAll("select")[1]!;
+  expect(Array.from(select.options, (o) => Number(o.value))).toEqual([
+    3600, 86400, 604800, 2592000, 7776000,
+  ]);
+  expect(select.value).toBe("604800");
+  await act(async () => {
+    select.value = "3600";
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  run.mockResolvedValueOnce({ _tag: "Success", value: { url: "link", passcode: "words" } });
+  await click("Create link");
+  expect(run.mock.calls[0]?.[0].input.expiresInSeconds).toBe(3600);
+  await click("Dismiss");
+  expect(host.textContent).toContain("Copy passcode");
+});
+it.each(["off", "offline"])(
+  "blocks submission and a late prepared bundle when %s",
+  async (mode) => {
+    const pending = Promise.withResolvers<Awaited<ReturnType<typeof prepare>>>();
+    prepare.mockReturnValueOnce(pending.promise);
+    const view = () => render(<LinkActions {...props} />);
+    await view();
+    await click("Private link");
+    await click("Create link");
+    expect(prepare).toHaveBeenCalledOnce();
+    if (mode === "off") state.enabled = false;
+    else state.phase = "disconnected";
+    await view();
+    await act(async () =>
+      pending.resolve({ bundleId: ShareBundleId.make("a".repeat(32)), rootHash: "hash" }),
+    );
+    await click("Create link");
+    expect(prepare).toHaveBeenCalledOnce();
+    expect(run).not.toHaveBeenCalled();
+    Object.assign(state, { enabled: true, phase: "connected" });
+  },
+);
+it.each([
+  [{ code: "not_found" }, "no longer exists"],
+  [new Error("Socket is not connected"), "Check Sharing before trying again"],
+])("explains grant failure %s", async (error, text) => {
+  run.mockRejectedValueOnce(error);
+  await render(<LinkActions {...props} />);
+  await click("Private link");
+  await click("Create link");
+  expect(host.textContent).toContain(text);
+});
+
+import { ReceiveLinkDialog } from "./ReceiveLinkDialog";
+it("keeps the receipt beneath a dismissed incoming link", async () => {
+  run.mockResolvedValueOnce({ _tag: "Success", value: { url: "one", passcode: "two" } });
+  await render(<LinkActions {...props} />);
+  await click("Private link");
+  await click("Create link");
+  const closed = vi.fn();
+  await render(
+    <ReceiveLinkDialog
+      environmentId={environmentId}
+      onClose={closed}
+      refreshList={vi.fn()}
+      onView={vi.fn()}
+    />,
+  );
+  await click("Cancel");
+  expect(closed).toHaveBeenCalledOnce();
+  await render(null);
+  await click("Dismiss");
+  expect(host.querySelectorAll("textarea")[1]?.value).toBe("two");
 });

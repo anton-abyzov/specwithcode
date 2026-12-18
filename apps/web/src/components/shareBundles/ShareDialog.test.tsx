@@ -22,6 +22,8 @@ import { whiteboardExports } from "./whiteboardExports";
 import { PreviewDetails, ShareDialog, SharePageButton } from "./ShareDialog";
 
 const calls = vi.hoisted(() => ({
+  links: false,
+  grant: vi.fn(),
   preview: vi.fn(),
   freeze: vi.fn(),
   exportZip: vi.fn(),
@@ -34,7 +36,10 @@ const calls = vi.hoisted(() => ({
   personal: false,
 }));
 vi.mock("../../studio/shareBundles", () => ({ shareBundles: calls }));
-vi.mock("../../state/use-atom-command", () => ({ useAtomCommand: (command: unknown) => command }));
+vi.mock("../../state/use-atom-command", () => ({
+  useAtomCommand: (command: { label?: string }) =>
+    command.label === "share:grant" ? calls.grant : command,
+}));
 vi.mock("../../state/entities", () => ({
   useThreadShell: () => ({ projectId: "project" }),
   useProject: () => ({ workspaceSettings: { kind: calls.personal ? "personal" : "code" } }),
@@ -42,11 +47,20 @@ vi.mock("../../state/entities", () => ({
 vi.mock("../../state/session", () => ({
   useEnvironmentScope: (_: unknown, scope: string) =>
     scope !== AuthFilesystemWriteScope || calls.write,
-  usePreparedConnection: () => ({ _tag: calls.connected ? "Some" : "None" }),
+  usePreparedConnection: () => ({
+    _tag: calls.connected ? "Some" : "None",
+    value: calls.connected ? {} : undefined,
+  }),
   readPreparedConnection: () =>
     calls.connected ? { httpBaseUrl: "https://files.example.test/base" } : null,
 }));
-vi.mock("../../state/environments", () => ({ usePrimaryEnvironmentId: () => "primary" }));
+vi.mock("../../state/environments", () => ({
+  usePrimaryEnvironmentId: () => "primary",
+  useEnvironment: () => ({
+    connection: { phase: "connected" },
+    serverConfig: { settings: { shareWebLinks: calls.links } },
+  }),
+}));
 vi.mock("../../localApi", () => ({
   ensureLocalApi: () => ({
     dialogs: { pickSaveFile: calls.pick, downloadShareZip: calls.download },
@@ -122,6 +136,7 @@ beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal("desktopBridge", { pickSaveFile: calls.pick });
   vi.clearAllMocks();
+  calls.links = false;
   calls.write = true;
   calls.connected = true;
   calls.personal = false;
@@ -748,4 +763,37 @@ it("removes the frame immediately if the ready callback cannot load the scene", 
   expect(load).toHaveBeenCalledOnce();
   expect(frame.isConnected).toBe(false);
   expect(vi.getTimerCount()).toBe(0);
+});
+
+vi.mock("../../cloud/primaryCloudLinkState", () => ({
+  usePrimaryCloudLinkState: () => ({
+    target: { environmentId: "primary" },
+    data: { linked: true },
+  }),
+}));
+it("freezes one reviewed bundle and grants its exact root hash", async () => {
+  calls.links = true;
+  calls.freeze.mockResolvedValueOnce(success({ manifest: { id: "frozen", rootHash: "reviewed" } }));
+  calls.grant.mockResolvedValueOnce(success({ url: "example", passcode: "words" }));
+  await render();
+  await click("Private link");
+  await click("Create link");
+  expect(calls.freeze).toHaveBeenCalledOnce();
+  expect(calls.grant).toHaveBeenCalledOnce();
+  expect(calls.grant.mock.calls[0]![0].input).toMatchObject({
+    bundleId: "frozen",
+    rootHash: "reviewed",
+  });
+});
+it("blocks link creation on a preview conflict", async () => {
+  calls.links = true;
+  calls.preview.mockResolvedValue(
+    success({ ...data, conflict: { kind: "same-name", first: "x", second: "X" } }),
+  );
+  await render();
+  expect(button("Private link").disabled).toBe(true);
+  await click("Private link");
+  expect(button("Create link")).toBeUndefined();
+  expect(calls.freeze).not.toHaveBeenCalled();
+  expect(calls.grant).not.toHaveBeenCalled();
 });

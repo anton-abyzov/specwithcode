@@ -1,4 +1,24 @@
 export const shareBundlesKo = {
+  Link: "링크",
+  Passcode: "암호",
+  "This bundle no longer exists.": "이 번들은 더 이상 존재하지 않습니다.",
+  "Connection lost. Check Sharing before trying again. The link may already exist.":
+    "연결이 끊겼습니다. 링크가 이미 생성되었을 수 있으니 다시 시도하기 전에 공유 목록을 확인하세요.",
+  "Download cancelled.": "다운로드가 취소되었습니다.",
+  "Not enough space on this machine to receive this bundle.":
+    "이 번들을 받기에 이 컴퓨터의 여유 공간이 부족합니다.",
+  "Paste a link that allows copies": "복사를 허용하는 링크를 붙여넣으세요",
+  "Check the link and passcode. The sender must allow copies.":
+    "링크와 암호를 확인하세요. 보낸 사람이 복사를 허용해야 합니다.",
+  "Paused. Web links are off.": "일시 중지되었습니다. 웹 링크가 꺼져 있습니다.",
+  "Show past links": "이전 링크 표시",
+  "Hide past links": "이전 링크 숨기기",
+  "Could not load this list.": "목록을 불러올 수 없습니다.",
+  "Deleted bundle": "삭제된 번들",
+  "Revoked {date}": "{date}에 취소됨",
+  "Expired {date}": "{date}에 만료됨",
+  "All active links to this bundle will stop working.":
+    "이 번들의 활성 링크가 모두 작동을 멈춥니다.",
   "Turn on Web links and connect this machine to Connect.":
     "웹 링크를 켜고 이 컴퓨터를 Connect에 연결하세요.",
   "Could not copy. Try again.": "복사하지 못했습니다. 다시 시도하세요.",
@@ -25,7 +45,6 @@ export const shareBundlesKo = {
   "Only continue if you trust this host.": "신뢰하는 호스트일 때만 계속하세요.",
   "Passcode for private links": "비공개 링크 암호",
   "Check the host before downloading anything.": "다운로드 전에 호스트를 확인하세요.",
-  "Paste a copy link": "복사용 링크 붙여넣기",
   "Download bundle": "번들 다운로드",
   "Check host": "호스트 확인",
   "Zip file": "ZIP 파일",
@@ -46,7 +65,6 @@ export const shareBundlesKo = {
   "Check the passcode.": "암호를 확인하세요.",
   "This share is busy or locked. Try again later.":
     "공유가 사용 중이거나 잠겨 있습니다. 나중에 다시 시도하세요.",
-  "Check the copy link and passcode.": "복사용 링크와 암호를 확인하세요.",
   "Could not receive this bundle.": "번들을 받지 못했습니다.",
   "Bundle created": "번들 생성됨",
   "Access granted": "접근 허용됨",

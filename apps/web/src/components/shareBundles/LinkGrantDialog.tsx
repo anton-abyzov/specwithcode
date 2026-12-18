@@ -1,3 +1,7 @@
+import {
+  isTransportConnectionErrorMessage,
+  isRpcTransportError,
+} from "@specweave-studio/client-runtime/errors";
 import { AuthSettingsWriteScope } from "@specweave-studio/contracts";
 import { useEnvironment } from "../../state/environments";
 import { useEnvironmentScope } from "../../state/session";
@@ -47,16 +51,40 @@ type Props = {
   onCreated: () => void;
 };
 type Receipt = { title: string; url: string; passcode?: string };
-const ReceiptContext = createContext<((receipt: Receipt) => void) | null>(null);
+type GrantNotice = Receipt | { warning: string };
+const ReceiptContext = createContext<((receipt: GrantNotice) => void) | null>(null);
 
 // The one-time result must survive the machine panel or preview unmounting
 // during reconnect. Keep it in memory only until the owner closes it.
 export function LinkReceipts({ children }: { children: ReactNode }) {
-  const [result, setResult] = useState<Receipt | null>(null);
+  const tx = useTx();
+  const [result, setResult] = useState<GrantNotice | null>(null);
   return (
     <ReceiptContext.Provider value={setResult}>
       {children}
-      {result && <CopyReceipt result={result} onClose={() => setResult(null)} />}
+      {result &&
+        ("warning" in result ? (
+          <Dialog
+            open
+            onOpenChange={(v) => {
+              if (!v) setResult(null);
+            }}
+          >
+            <DialogPopup showCloseButton={false}>
+              <DialogHeader>
+                <DialogTitle>{tx("Sharing")}</DialogTitle>
+              </DialogHeader>
+              <DialogPanel>
+                <p role="alert">{result.warning}</p>
+              </DialogPanel>
+              <DialogFooter>
+                <Button onClick={() => setResult(null)}>{tx("Close")}</Button>
+              </DialogFooter>
+            </DialogPopup>
+          </Dialog>
+        ) : (
+          <CopyReceipt result={result} onClose={() => setResult(null)} />
+        ))}
     </ReceiptContext.Provider>
   );
 }
@@ -76,13 +104,8 @@ function CopyReceipt({ result, onClose }: { result: Receipt; onClose: () => void
   }
 
   return (
-    <Dialog
-      open
-      onOpenChange={(open) => {
-        if (!open) onClose();
-      }}
-    >
-      <DialogPopup>
+    <Dialog open onOpenChange={(_, details) => details.cancel()}>
+      <DialogPopup showCloseButton={false}>
         <DialogHeader>
           <DialogTitle>{tx("Link created")}</DialogTitle>
         </DialogHeader>
@@ -94,19 +117,32 @@ function CopyReceipt({ result, onClose }: { result: Receipt; onClose: () => void
                 ? tx("Copy the passcode before closing. Send it separately from the link.")
                 : tx("Anyone with the link can open it without a passcode.")}
             </p>
-            <div className="flex flex-wrap gap-2">
-              <Button onClick={() => void copy(result.url, tx("Link copied"))}>
-                {tx("Copy link")}
-              </Button>
-              {result.passcode && (
-                <Button
-                  variant="outline"
-                  onClick={() => void copy(result.passcode!, tx("Passcode copied"))}
-                >
-                  {tx("Copy passcode")}
-                </Button>
-              )}
-            </div>
+            {[result.url, result.passcode].map(
+              (value, index) =>
+                value && (
+                  <div className="flex flex-wrap items-center gap-2" key={index}>
+                    <textarea
+                      readOnly
+                      dir="ltr"
+                      spellCheck={false}
+                      autoComplete="off"
+                      rows={index ? 2 : 4}
+                      aria-label={index ? tx("Passcode") : tx("Link")}
+                      value={value}
+                      onFocus={(e) => e.currentTarget.select()}
+                      className="min-w-48 flex-1 resize-none rounded-md border bg-background p-2 font-mono text-xs break-all"
+                    />
+                    <Button
+                      variant={index ? "outline" : "default"}
+                      onClick={() =>
+                        void copy(value, index ? tx("Passcode copied") : tx("Link copied"))
+                      }
+                    >
+                      {index ? tx("Copy passcode") : tx("Copy link")}
+                    </Button>
+                  </div>
+                ),
+            )}
             <p role="status">{copied}</p>
 
             {error && <p role="alert">{error}</p>}
@@ -178,12 +214,26 @@ export function LinkGrantDialog({
       onCreated();
     } catch (e) {
       const code = e && typeof e === "object" && "code" in e ? e.code : null;
+      if (
+        isRpcTransportError(e) ||
+        isTransportConnectionErrorMessage(e instanceof Error ? e.message : null)
+      ) {
+        showReceipt({
+          warning: tx(
+            "Connection lost. Check Sharing before trying again. The link may already exist.",
+          ),
+        });
+        onClose();
+        return;
+      }
       setError(
-        code === "not-available"
-          ? tx("Turn on Web links and connect this machine to Connect.")
-          : code === "preview_mismatch"
-            ? tx(errors.preview_mismatch)
-            : tx(errors.failed),
+        code === "not_found"
+          ? tx("This bundle no longer exists.")
+          : code === "not-available"
+            ? tx("Turn on Web links and connect this machine to Connect.")
+            : code === "preview_mismatch"
+              ? tx(errors.preview_mismatch)
+              : tx(errors.failed),
       );
     } finally {
       busy.current = false;

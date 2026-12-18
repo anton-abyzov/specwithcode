@@ -22,7 +22,7 @@ import {
   projectDisplayTitle,
 } from "@specweave-studio/contracts";
 import { useNavigate } from "@tanstack/react-router";
-import { useEffect, useRef, useState } from "react";
+import { useId, useEffect, useRef, useState } from "react";
 import { useLocale, useTx } from "../../i18n";
 import { useProjects } from "../../state/entities";
 import { useEnvironmentQuery } from "../../state/query";
@@ -112,6 +112,7 @@ export function BundleList({ environmentId }: { environmentId: EnvironmentId }) 
       grants.refresh();
     } catch {
       setRevokeFailed(true);
+      grants.refresh();
     } finally {
       revoking.current = false;
       setPending(false);
@@ -176,7 +177,25 @@ export function BundleList({ environmentId }: { environmentId: EnvironmentId }) 
           ? tx("Zip file")
           : tx("Share with a person");
   const canReceive = write && canImport(environmentId, primary, isLocalEnvironmentDisabled());
-  if (problem) return <p>{problem}</p>;
+  const [expanded, setExpanded] = useState<ShareBundleId | null>(null);
+  const enabled = environment?.serverConfig?.settings.shareWebLinks === true;
+  const setting = (
+    <WebLinksSetting
+      environmentId={environmentId}
+      enabled={environment?.serverConfig?.settings.shareWebLinks === true}
+      disabled={!canManage || !environment?.serverConfig}
+    />
+  );
+  if (problem)
+    return (
+      <section id="sharing" className="space-y-6">
+        {setting}
+        <p>{problem}</p>
+      </section>
+    );
+  const titles = new Map(rows.map((row) => [row.id, label(row)]));
+  const channels = new Map(grants.data?.grants.map((g) => [g.grantId, channel(g)]));
+
   return (
     <section id="sharing" className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -202,28 +221,30 @@ export function BundleList({ environmentId }: { environmentId: EnvironmentId }) 
           )}
         </div>
       </div>
-      <WebLinksSetting
-        environmentId={environmentId}
-        enabled={environment?.serverConfig?.settings.shareWebLinks === true}
-        disabled={!canManage || !environment?.serverConfig}
-      />
+      {setting}
       {canReceive && receive && (
         <ReceiveLinkDialog
           environmentId={environmentId}
-          onImported={query.refresh}
+          refreshList={query.refresh}
           onClose={() => setReceive(false)}
           onView={view}
         />
       )}
       {grants.isFailure && (
-        <Button variant="outline" onClick={grants.refresh}>
-          {tx("Retry")}
-        </Button>
+        <div role="alert">
+          {tx("Could not load this list.")}{" "}
+          <Button variant="outline" onClick={grants.refresh}>
+            {tx("Retry")}
+          </Button>
+        </div>
       )}
       {query.isFailure ? (
-        <Button variant="outline" onClick={query.refresh}>
-          {tx("Retry")}
-        </Button>
+        <div role="alert">
+          {tx("Could not load this list.")}{" "}
+          <Button variant="outline" onClick={query.refresh}>
+            {tx("Retry")}
+          </Button>
+        </div>
       ) : !query.data ? (
         <p>{tx("Loading…")}</p>
       ) : (
@@ -244,6 +265,9 @@ export function BundleList({ environmentId }: { environmentId: EnvironmentId }) 
               )}
               <ul className="divide-y">
                 {items.map((row) => {
+                  const links = byBundle.get(row.id) ?? [];
+                  const past = links.filter((g) => grantState(g, now) !== "active");
+                  const showPast = expanded === row.id;
                   const project =
                     "projectId" in row && row.projectId
                       ? projects.find(
@@ -285,6 +309,7 @@ export function BundleList({ environmentId }: { environmentId: EnvironmentId }) 
                       <Button
                         variant="outline"
                         size="sm"
+                        aria-label={tx("Activity") + " · " + label(row)}
                         onClick={() =>
                           setHistory({ label: label(row), filter: { bundleId: row.id } })
                         }
@@ -295,6 +320,7 @@ export function BundleList({ environmentId }: { environmentId: EnvironmentId }) 
                         <Button
                           size="sm"
                           variant="destructive-outline"
+                          aria-label={tx("Delete") + " · " + label(row)}
                           onClick={() => {
                             setFailed(false);
                             setTarget(row);
@@ -316,65 +342,92 @@ export function BundleList({ environmentId }: { environmentId: EnvironmentId }) 
                             />
                           </div>
                         )}
-                      {byBundle.get(row.id)?.map((grant) => {
-                        const state = grantState(grant, now);
-                        const name = channel(grant);
-                        return (
-                          <div
-                            className="flex w-full flex-wrap items-center gap-2 rounded-lg border bg-muted/30 p-3 text-sm"
-                            key={grant.grantId}
-                          >
-                            <div className="min-w-40 flex-1 space-y-1">
-                              <p className="font-medium">
-                                {name} ·{" "}
-                                {grant.permission === "copy" ? tx("Allow copies") : tx("View only")}{" "}
-                                ·{" "}
-                                {state === "active"
-                                  ? tx("Active")
-                                  : state === "expired"
-                                    ? tx("Expired")
-                                    : tx("Revoked")}
-                              </p>
-                              <p className="text-xs text-muted-foreground">
-                                {tx("Expires {date}", { date: stamp.format(grant.expiresAt) })} ·{" "}
-                                {tx("Opens: {count}", { count: String(grant.opens) })} ·{" "}
-                                {size(grant.bytesSent)}
-                              </p>
-                              {grant.lastOpenedAt !== null && (
-                                <p className="text-xs text-muted-foreground">
-                                  {tx("Last opened {date}", {
-                                    date: stamp.format(grant.lastOpenedAt),
-                                  })}
-                                </p>
-                              )}
-                            </div>
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              onClick={() =>
-                                setHistory({
-                                  label: label(row) + " · " + name,
-                                  filter: { grantId: grant.grantId },
-                                })
-                              }
+                      {links
+                        .filter((g) => grantState(g, now) === "active" || showPast)
+                        .map((grant, index) => {
+                          const state = grantState(grant, now, enabled);
+                          const name = channel(grant);
+                          const context = label(row) + " · " + name + " · " + (index + 1);
+                          return (
+                            <div
+                              className="flex w-full flex-wrap items-center gap-2 rounded-lg border bg-muted/30 p-3 text-sm"
+                              key={grant.grantId}
                             >
-                              {tx("Activity")}
-                            </Button>
-                            {canManage && state === "active" && (
+                              <div className="min-w-40 flex-1 space-y-1">
+                                <p className="font-medium">
+                                  {name} ·{" "}
+                                  {grant.permission === "copy"
+                                    ? tx("Allow copies")
+                                    : tx("View only")}{" "}
+                                  ·{" "}
+                                  {state === "active"
+                                    ? tx("Active")
+                                    : state === "paused"
+                                      ? tx("Paused. Web links are off.")
+                                      : state === "expired"
+                                        ? tx("Expired")
+                                        : tx("Revoked")}
+                                </p>
+                                <p className="text-xs text-muted-foreground">
+                                  {grant.revokedAt !== null
+                                    ? tx("Revoked {date}", { date: stamp.format(grant.revokedAt) })
+                                    : state === "expired"
+                                      ? tx("Expired {date}", {
+                                          date: stamp.format(grant.expiresAt),
+                                        })
+                                      : tx("Expires {date}", {
+                                          date: stamp.format(grant.expiresAt),
+                                        })}{" "}
+                                  · {tx("Opens: {count}", { count: String(grant.opens) })} ·{" "}
+                                  {size(grant.bytesSent)}
+                                </p>
+                                {grant.lastOpenedAt !== null && (
+                                  <p className="text-xs text-muted-foreground">
+                                    {tx("Last opened {date}", {
+                                      date: stamp.format(grant.lastOpenedAt),
+                                    })}
+                                  </p>
+                                )}
+                              </div>
                               <Button
                                 size="sm"
-                                variant="destructive-outline"
-                                onClick={() => {
-                                  setRevokeFailed(false);
-                                  setRevoke({ title: label(row), grant });
-                                }}
+                                variant="outline"
+                                aria-label={tx("Activity") + " · " + context}
+                                onClick={() =>
+                                  setHistory({
+                                    label: label(row) + " · " + name,
+                                    filter: { grantId: grant.grantId },
+                                  })
+                                }
                               >
-                                {tx("Revoke")}
+                                {tx("Activity")}
                               </Button>
-                            )}
-                          </div>
-                        );
-                      })}
+                              {canManage && (state === "active" || state === "paused") && (
+                                <Button
+                                  size="sm"
+                                  variant="destructive-outline"
+                                  aria-label={tx("Revoke") + " · " + context}
+                                  onClick={() => {
+                                    setRevokeFailed(false);
+                                    setRevoke({ title: label(row), grant });
+                                  }}
+                                >
+                                  {tx("Revoke")}
+                                </Button>
+                              )}
+                            </div>
+                          );
+                        })}
+                      {past.length > 0 && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          aria-expanded={showPast}
+                          onClick={() => setExpanded(showPast ? null : row.id)}
+                        >
+                          {showPast ? tx("Hide past links") : tx("Show past links")}
+                        </Button>
+                      )}
                     </li>
                   );
                 })}
@@ -384,7 +437,13 @@ export function BundleList({ environmentId }: { environmentId: EnvironmentId }) 
         })
       )}
       {history && (
-        <Activity environmentId={environmentId} {...history} onClose={() => setHistory(null)} />
+        <Activity
+          titles={titles}
+          channels={channels}
+          environmentId={environmentId}
+          {...history}
+          onClose={() => setHistory(null)}
+        />
       )}
       {revoke && canManage && (
         <Dialog
@@ -435,6 +494,11 @@ export function BundleList({ environmentId }: { environmentId: EnvironmentId }) 
                 <bdi>{label(target)}</bdi>
               </p>
               <p>{tx("This removes the stored bundle. Project files stay in place.")}</p>
+              {byBundle
+                .get(target.id)
+                ?.some((g) => g.channel.endsWith("-link") && grantState(g, now) === "active") && (
+                <p>{tx("All active links to this bundle will stop working.")}</p>
+              )}
               {failed && <p role="alert">{tx("Could not delete the bundle.")}</p>}
             </DialogPanel>
             <DialogFooter>
@@ -475,6 +539,7 @@ export function WebLinksSetting({
   disabled: boolean;
 }) {
   const tx = useTx();
+  const description = useId();
   const update = useAtomCommand(serverEnvironment.updateSettings, { reportFailure: false });
   const [saving, setSaving] = useState(false),
     [failed, setFailed] = useState(false);
@@ -500,7 +565,7 @@ export function WebLinksSetting({
     <div className="flex items-center justify-between gap-6 rounded-xl border bg-card p-4 text-sm">
       <div className="space-y-1">
         <h3 className="font-medium">{tx("Web links")}</h3>
-        <p className="text-muted-foreground">
+        <p id={description} className="text-muted-foreground">
           {tx("Share bundles through Connect. Turning this off stops all links on this machine.")}
         </p>
         {failed && (
@@ -511,6 +576,7 @@ export function WebLinksSetting({
       </div>
       <Switch
         aria-label={tx("Web links")}
+        aria-describedby={description}
         checked={enabled}
         disabled={disabled || saving}
         onCheckedChange={(v) => void toggle(v)}
@@ -520,6 +586,8 @@ export function WebLinksSetting({
 }
 
 function Activity({
+  titles,
+  channels,
   environmentId,
   label,
   filter,
@@ -527,6 +595,8 @@ function Activity({
 }: {
   environmentId: EnvironmentId;
   label: string;
+  titles: ReadonlyMap<ShareBundleId, string>;
+  channels: ReadonlyMap<string, string>;
   filter: ShareEventsInput;
   onClose: () => void;
 }) {
@@ -558,9 +628,12 @@ function Activity({
         </DialogHeader>
         <DialogPanel>
           {events.isFailure ? (
-            <Button variant="outline" onClick={events.refresh}>
-              {tx("Retry")}
-            </Button>
+            <div role="alert">
+              {tx("Could not load this list.")}{" "}
+              <Button variant="outline" onClick={events.refresh}>
+                {tx("Retry")}
+              </Button>
+            </div>
           ) : !rows ? (
             <p>{tx("Loading…")}</p>
           ) : !rows.length ? (
@@ -569,7 +642,18 @@ function Activity({
             <ol className="divide-y">
               {rows.map((event) => (
                 <li className="flex flex-wrap justify-between gap-2 py-2 text-sm" key={event.id}>
-                  {eventText(event, tx)}
+                  <span>
+                    {eventText(event, tx)}
+                    {!filter.bundleId && !filter.grantId && event.bundleId && (
+                      <>
+                        {" "}
+                        · <bdi>{titles.get(event.bundleId) ?? tx("Deleted bundle")}</bdi>
+                        {event.grantId &&
+                          channels.has(event.grantId) &&
+                          " · " + channels.get(event.grantId)}
+                      </>
+                    )}
+                  </span>
                   <span className="text-muted-foreground">{stamp.format(event.at)}</span>
                 </li>
               ))}

@@ -147,6 +147,15 @@ it("queues only a plain share wrapper for this build and rejects extra credentia
   const link = "https://sender.example.test/s/" + "a".repeat(32) + "." + "b".repeat(64) + "/";
   const wrap = (value: string) => "studio://app/share?link=" + encodeURIComponent(value);
   const request = wrap(link);
+  const long = link.replace("sender", "a".repeat(513 - link.length + 6));
+  expect(long).toHaveLength(513);
+  expect(artifactLinkInValue(wrap(long), "studio")).toBeNull();
+  expect(
+    artifactLinkInValue(
+      request.replace("studio://app", "STUDIO://APP").replace("%3A", "%3a"),
+      "studio",
+    ),
+  ).toBe(request);
   expect(artifactLinkInValue(request, "studio")).toBe(request);
   expect(artifactLinkInValue(request, "studio-dev")).toBeNull();
   for (const bad of [

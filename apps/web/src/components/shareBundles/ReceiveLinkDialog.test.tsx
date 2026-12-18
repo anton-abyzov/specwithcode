@@ -1,3 +1,4 @@
+import * as Cause from "effect/Cause";
 // @vitest-environment jsdom
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
@@ -49,7 +50,7 @@ vi.mock("@specweave-studio/client-runtime/state/runtime", async (original) => ({
 vi.mock("../../state/session", () => ({ useEnvironmentScope: () => true }));
 import { ReceiveLinkDialog } from "./ReceiveLinkDialog";
 vi.mock("./ImportBundleDialog", () => ({ SenderNotice: () => null }));
-const props = { environmentId, onClose: vi.fn(), onView: vi.fn(), onImported: vi.fn() };
+const props = { environmentId, onClose: vi.fn(), onView: vi.fn(), refreshList: vi.fn() };
 const link = "hidden-token";
 it.each([true, false])("waits for exact host confirmation, desktop launch %s", async (launch) => {
   run.mockResolvedValueOnce({ _tag: "Success", value: { host: "sender.example.test" } });
@@ -73,7 +74,7 @@ it.each([true, false])("waits for exact host confirmation, desktop launch %s", a
     environmentId,
     input: { step: "fetch", link, confirmedHost: "sender.example.test", passcode: "hidden-words" },
   });
-  expect(props.onImported).toHaveBeenCalledOnce();
+  expect(props.refreshList).toHaveBeenCalledOnce();
   expect(host.innerHTML).not.toContain("hidden-");
 });
 it.each([
@@ -81,36 +82,135 @@ it.each([
   ["invalid", "This share is busy or locked. Try again later.", "busy or locked"],
   ["changed", link, "share changed"],
   ["too_large", link, "too large"],
-  ["quota", link, "storage is full"],
+  ["quota", link, "Not enough space"],
+  ["integrity", link, "could not be verified"],
+  ["person_only", link, "desktop app"],
+  ["too_many_entries", link, "too large"],
+  ["invalid", link, "must allow copies"],
+  ["invalid", "This share is busy. Try again later.", "busy or locked"],
   ["failed", link, "Could not receive"],
 ])("renders only safe feedback for %s", async (code, message, text) => {
   run
     .mockResolvedValueOnce({ _tag: "Success", value: { host: "sender.example.test" } })
     .mockRejectedValueOnce({ code, message });
   await render(<ReceiveLinkDialog {...props} initialLink={link} />);
+  const codeField = host.querySelector("input")!;
+  codeField.value = "secret";
   await click("Download bundle");
+  expect(codeField.value).toBe("");
   expect(host.textContent).toContain(text);
   expect(host.innerHTML).not.toContain(link);
 });
 
-it("cancels an ongoing download without importing a late result", async () => {
-  let finish!: (result: unknown) => void;
-  run
-    .mockResolvedValueOnce({ _tag: "Success", value: { host: "sender.example.test" } })
-    .mockImplementationOnce(
-      () =>
-        new Promise((resolve) => {
-          finish = resolve;
-        }),
+it.each([true, false])(
+  "waits for cancellation and honours a committed import %s",
+  async (committed) => {
+    let finish!: (result: unknown) => void;
+    run
+      .mockResolvedValueOnce({ _tag: "Success", value: { host: "sender.example.test" } })
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finish = resolve;
+          }),
+      );
+    await render(<ReceiveLinkDialog {...props} initialLink={link} />);
+    await click("Download bundle");
+    const request = signal.mock.lastCall![0] as AbortSignal;
+    expect(request.aborted).toBe(false);
+    await click("Cancel");
+    expect(request.aborted).toBe(true);
+    expect(props.onClose).not.toHaveBeenCalled();
+    expect(host.textContent).toContain("Loading");
+    await act(async () =>
+      finish(
+        !committed
+          ? { _tag: "Failure", cause: Cause.interrupt() }
+          : { _tag: "Success", value: { manifest: { id: "one", title: "Workshop" } } },
+      ),
     );
+    expect(props.refreshList).toHaveBeenCalledOnce();
+    expect(host.textContent).toContain(committed ? "Bundle imported" : "Download cancelled.");
+  },
+);
+it("does not offer download after a failed look", async () => {
+  run.mockRejectedValueOnce({ code: "invalid" });
   await render(<ReceiveLinkDialog {...props} initialLink={link} />);
-  await click("Download bundle");
-  const request = signal.mock.lastCall![0] as AbortSignal;
-  expect(request.aborted).toBe(false);
-  await click("Cancel");
-  expect(request.aborted).toBe(true);
-  await act(async () =>
-    finish({ _tag: "Success", value: { manifest: { id: "one", title: "Workshop" } } }),
-  );
-  expect(props.onImported).not.toHaveBeenCalled();
+  expect(host.textContent).toContain("must allow copies");
+  expect(host.textContent).not.toContain("Download bundle");
+  expect(run).toHaveBeenCalledOnce();
 });
+import { DesktopOpenFileCoordinator } from "../desktop/DesktopOpenFileCoordinator";
+vi.mock("../../hooks/useSettings", () => ({ useClientSettings: () => ({}) }));
+vi.mock("../../state/environments", () => ({
+  usePrimaryEnvironment: () => ({
+    environmentId,
+    connection: { phase: "connected" },
+    serverConfig: {},
+  }),
+}));
+vi.mock("../../state/shell", () => ({ environmentShell: { stateAtom: () => null } }));
+vi.mock("../../state/query", () => ({
+  useEnvironmentQuery: () => ({ data: { snapshot: { _tag: "Some" } } }),
+}));
+vi.mock("../../state/use-atom-command", () => ({
+  useAtomCommand: () => async () => ({ _tag: "Success", value: { matches: [] } }),
+}));
+vi.mock("../../state/projects", () => ({ projectEnvironment: {} }));
+vi.mock("../../state/entities", () => ({ useProjects: () => [] }));
+vi.mock("@tanstack/react-router", () => ({ useNavigate: () => vi.fn() }));
+vi.mock("../LazyFeature", () => ({
+  FeatureSlot: ({ children }: { children: ReactNode }) => children,
+  lazyFeature: (load: () => unknown) =>
+    String(load).includes("ReceiveLinkDialog") ? ReceiveProxy : Board,
+}));
+function ReceiveProxy(props: React.ComponentProps<typeof ReceiveLinkDialog>) {
+  return <ReceiveLinkDialog {...props} />;
+}
+function Board() {
+  return <textarea aria-label="board" />;
+}
+it("retains the open board and queues the first 32 desktop links in order", async () => {
+  const make = (i: number) => ({
+    kind: "link",
+    url:
+      "studio://app/share?link=" +
+      encodeURIComponent(
+        "https://s" + i + ".example.test/s/" + "a".repeat(32) + "." + "b".repeat(64) + "/",
+      ),
+  });
+  const take = vi
+    .fn()
+    .mockResolvedValueOnce([{ kind: "file", path: "/fixture/plan.excalidraw" }])
+    .mockResolvedValueOnce(Array.from({ length: 33 }, (_, i) => make(i)));
+  let drain!: () => void;
+  vi.stubGlobal("desktopBridge", {
+    takeOpenRequests: take,
+    onOpenRequest: (f: () => void) => {
+      drain = f;
+    },
+  });
+  run.mockImplementation(({ input }) => ({
+    _tag: "Success",
+    value: { host: new URL(input.link).hostname },
+  }));
+  await render(<DesktopOpenFileCoordinator />);
+  const board = host.querySelector("textarea")!;
+  board.value = "unsaved";
+  await act(async () => drain());
+  for (let i = 0; i < 32; i++) {
+    expect(host.textContent).toContain("s" + i + ".example.test");
+    expect(run).toHaveBeenCalledTimes(i + 1);
+    expect(host.querySelector("textarea")).toBe(board);
+    await click("Cancel");
+  }
+  expect(run).toHaveBeenCalledTimes(32);
+  expect(host.querySelector("textarea")?.value).toBe("unsaved");
+});
+vi.mock("../../logicalProject", () => ({ selectProjectGroupingSettings: () => ({}) }));
+vi.mock("../../studio/projectCoordinatorMachine", () => ({}));
+vi.mock("../../studio/projectWorkspace", () => ({}));
+vi.mock("../../studio/projectPaneThreads", () => ({}));
+vi.mock("../files/filePreviewMode", () => ({}));
+vi.mock("../files/projectFilesQueryState", () => ({}));
+vi.mock("../ui/toast", () => ({ toastManager: { add: vi.fn() } }));

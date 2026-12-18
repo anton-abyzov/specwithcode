@@ -1,4 +1,24 @@
 export const shareBundlesJa = {
+  Link: "リンク",
+  Passcode: "パスコード",
+  "This bundle no longer exists.": "このバンドルはもうありません。",
+  "Connection lost. Check Sharing before trying again. The link may already exist.":
+    "接続が切れました。リンクがすでに作成されている可能性があるため、再試行する前に「共有」を確認してください。",
+  "Download cancelled.": "ダウンロードをキャンセルしました。",
+  "Not enough space on this machine to receive this bundle.":
+    "このバンドルを受け取るには、この端末の空き容量が足りません。",
+  "Paste a link that allows copies": "コピーが許可されたリンクを貼り付けてください",
+  "Check the link and passcode. The sender must allow copies.":
+    "リンクとパスコードを確認してください。送信者がコピーを許可する必要があります。",
+  "Paused. Web links are off.": "一時停止中です。ウェブリンクはオフです。",
+  "Show past links": "過去のリンクを表示",
+  "Hide past links": "過去のリンクを非表示",
+  "Could not load this list.": "リストを読み込めませんでした。",
+  "Deleted bundle": "削除済みのバンドル",
+  "Revoked {date}": "{date} に取り消し済み",
+  "Expired {date}": "{date} に期限切れ",
+  "All active links to this bundle will stop working.":
+    "このバンドルへの有効なリンクはすべて使えなくなります。",
   "Turn on Web links and connect this machine to Connect.":
     "ウェブリンクを有効にし、このマシンを Connect に接続してください。",
   "Could not copy. Try again.": "コピーできませんでした。もう一度お試しください。",
@@ -25,7 +45,6 @@ export const shareBundlesJa = {
   "Only continue if you trust this host.": "信頼できるホストの場合のみ続けてください。",
   "Passcode for private links": "非公開リンク用パスコード",
   "Check the host before downloading anything.": "ダウンロードする前にホストを確認してください。",
-  "Paste a copy link": "コピー用リンクを貼り付け",
   "Download bundle": "バンドルをダウンロード",
   "Check host": "ホストを確認",
   "Zip file": "ZIP ファイル",
@@ -47,7 +66,6 @@ export const shareBundlesJa = {
   "Check the passcode.": "パスコードを確認してください。",
   "This share is busy or locked. Try again later.":
     "共有先が混雑しているかロックされています。後でもう一度お試しください。",
-  "Check the copy link and passcode.": "コピー用リンクとパスコードを確認してください。",
   "Could not receive this bundle.": "バンドルを受け取れませんでした。",
   "Bundle created": "バンドルを作成",
   "Access granted": "アクセスを許可",

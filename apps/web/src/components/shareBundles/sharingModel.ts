@@ -101,7 +101,7 @@ export function receiveFailure(error: unknown, tx: TranslatePhrase) {
     message?: string;
   };
   if (code === "changed") return tx("The share changed. Start again.");
-  if (code === "quota") return tx("Bundle storage is full.");
+  if (code === "quota") return tx("Not enough space on this machine to receive this bundle.");
   if (code === "too_large" || code === "too_many_entries")
     return tx("This bundle is too large to receive.");
   if (code === "integrity") return tx("The zip could not be verified.");
@@ -112,16 +112,18 @@ export function receiveFailure(error: unknown, tx: TranslatePhrase) {
     message === "This share is busy. Try again later."
   )
     return tx("This share is busy or locked. Try again later.");
-  if (code === "invalid") return tx("Check the copy link and passcode.");
+  if (code === "invalid") return tx("Check the link and passcode. The sender must allow copies.");
   return tx("Could not receive this bundle.");
 }
 
-export function grantState(grant: ShareGrant, now: number) {
+export function grantState(grant: ShareGrant, now: number, enabled = true) {
   return grant.revokedAt !== null
     ? "revoked"
     : grant.expiredAt !== null || grant.expiresAt <= now
       ? "expired"
-      : "active";
+      : !enabled && (grant.channel === "public-link" || grant.channel === "private-link")
+        ? "paused"
+        : "active";
 }
 
 export function eventText(event: ShareEvent, tx: TranslatePhrase) {
