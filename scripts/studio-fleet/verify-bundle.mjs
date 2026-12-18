@@ -150,9 +150,10 @@ const help = execFileSync(process.execPath, [join(root, "bin.mjs"), "--help"], {
 });
 assert.ok(help.includes("specweave-studio") && help.includes("start"));
 // The helper as it sits in the extracted tree: tar must have kept its place and its mode. A
-// bundle built for a platform always has one (see bundle.mjs).
+// bundle always has one (see bundle.mjs): every archive, and every directory whose manifest names
+// a platform.
 assert.ok(
-  manifest.platform === undefined || manifest.resourceMonitor,
+  (!archive && manifest.platform === undefined) || manifest.resourceMonitor,
   "The bundle names no resource monitor",
 );
 let resourceMonitor = { bundled: false };
