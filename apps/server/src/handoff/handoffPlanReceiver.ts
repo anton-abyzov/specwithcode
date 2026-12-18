@@ -9,6 +9,7 @@ import type {
   ProjectId,
   ServerProvider,
 } from "@specweave-studio/contracts";
+import { trackEntriesHere } from "@specweave-studio/shared/dailyContinuation";
 import { launchTrackLanes, TRACK_LANES } from "@specweave-studio/shared/modelTracks";
 import { resolveProjectSettings } from "@specweave-studio/shared/projectSettings";
 import * as DateTime from "effect/DateTime";
@@ -174,12 +175,17 @@ export const makePeerCheck =
               ? null
               : thread.track === "review"
                 ? [thread.modelSelection]
-                : launchTrackLanes(
-                    resolved.modelLanes,
+                : // This machine's own switch: an empty Complex here runs on Daily when it is on.
+                  trackEntriesHere(
+                    TRACK_LANES[thread.track],
+                    launchTrackLanes(
+                      resolved.modelLanes,
+                      list,
+                      resolved.defaultModelProviders,
+                      nowMs,
+                    ),
                     list,
-                    resolved.defaultModelProviders,
-                    nowMs,
-                  )[TRACK_LANES[thread.track]];
+                  );
           const confirmed = confirmTarget({
             machineLabel: label,
             sourceLabel: request.sourceLabel,

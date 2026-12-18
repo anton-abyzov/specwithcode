@@ -15,7 +15,7 @@ import * as Option from "effect/Option";
 
 import * as ServerSettings from "../serverSettings.ts";
 import { projectKeepsConversationsNarrow } from "./assistantNarrowMode.ts";
-import { routedSelection, routeWorkerTask } from "./TaskRouting.ts";
+import { COMPLEX_UNAVAILABLE_PREFIX, routedSelection, routeWorkerTask } from "./TaskRouting.ts";
 
 /** The part of a launch request the tracks read. */
 export type UnnamedLaunchInput = Pick<
@@ -29,7 +29,9 @@ export interface UnnamedLaunchModel {
   readonly routing: TaskRoutingDecision | null;
   /**
    * Why the thread must not start: nothing on the tracks can run and the model
-   * it would keep is billed per use, which nobody chose for it. Null otherwise.
+   * it would keep is billed per use, which nobody chose for it; or complex
+   * work has no Complex model, the Daily fallback switch is off and nobody
+   * picked the draft's model. Null otherwise.
    */
   readonly refused: string | null;
 }
@@ -114,6 +116,15 @@ export const routeUnnamedLaunch = Effect.fn("project.routeUnnamedLaunch")(functi
       ),
     ),
   );
+  // Complex work with no Complex model and the Daily fallback switch off: a
+  // draft seeded from the track carries a Daily model nobody chose, so the
+  // launch stops with the reason. A model the person picked is kept (1934 D-05).
+  if (
+    decision.failure !== null &&
+    input.seededFromTrack === true &&
+    decision.failure.startsWith(COMPLEX_UNAVAILABLE_PREFIX)
+  )
+    return { ...kept, refused: decision.failure };
   // Routing refused and the model the launch would keep is billed per use:
   // starting on it would be a spend nobody chose.
   const shown = input.providers.find(

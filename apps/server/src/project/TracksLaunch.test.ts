@@ -265,3 +265,45 @@ it.effect("keeps a routine's own thread off the row's Ultracode", () =>
     assert.deepEqual((yield* ultracodeLaunch(opus, { rowUltracode: false })).modelSelection, opus);
   }),
 );
+
+// 1934: complex work with no Complex model and the Daily fallback switch off.
+const fableless = Option.some({
+  getSettings: Effect.succeed({
+    ...DEFAULT_SERVER_SETTINGS,
+    modelLanes: { complex: [], routine: [], complexEmpty: true, complexFallsBackToDaily: false },
+    projectSettingsOverrides: { [projectId]: { threadModelMode: "tracks" } },
+  }),
+} as unknown as ServerSettings.ServerSettingsService["Service"]);
+const launchHard = (seededFromTrack: boolean | undefined) =>
+  routeUnnamedLaunch({
+    project: { projectId },
+    providers,
+    modelSelection: shown,
+    title: "New thread",
+    text: "Design the sync protocol",
+    laneHint: "complex",
+    settings: fableless,
+    ...(seededFromTrack === undefined ? {} : { seededFromTrack }),
+  });
+
+it.effect(
+  "refuses a draft seeded from the track when Complex has no model and the switch is off",
+  () =>
+    Effect.gen(function* () {
+      const result = yield* launchHard(true);
+      assert.deepEqual(result.modelSelection, shown);
+      assert.isNull(result.routing);
+      assert.isTrue(result.refused?.startsWith("Complex work has no model that can run here"));
+      assert.include(result.refused, "Use Daily when Complex has no model");
+    }),
+);
+
+it.effect("keeps a model the person picked, though the switch is off (D-05)", () =>
+  Effect.gen(function* () {
+    assert.deepEqual(yield* launchHard(undefined), {
+      modelSelection: shown,
+      routing: null,
+      refused: null,
+    });
+  }),
+);

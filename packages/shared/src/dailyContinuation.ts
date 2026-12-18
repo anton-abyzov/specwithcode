@@ -14,17 +14,23 @@
  * The thread's track state is untouched, so a machine that still has the
  * Complex track takes the thread first when the project hands off on limits.
  *
+ * The "Use Daily when Complex has no model" switch (1934, on unless set to
+ * false) gates the crossing. It also lets a launch of complex work start on
+ * the Daily entries that may take it when no Complex entry can run. With
+ * the switch off, complex work never moves to Daily by itself.
+ *
  * @module dailyContinuation
  */
-import type {
-  ModelLane,
-  ModelLanes,
-  ModelSelection,
-  ServerProvider,
+import {
+  complexFallsBackToDaily,
+  type ModelLane,
+  type ModelLanes,
+  type ModelSelection,
+  type ServerProvider,
 } from "@specweave-studio/contracts";
 import { ADVERSARIAL_REVIEW_TITLE_PREFIX } from "./adversarialReview.ts";
 import { tierOfModel } from "./modelTiers.ts";
-import { isFreeTrackModel } from "./modelTracks.ts";
+import { isFreeTrackModel, isHeldSource } from "./modelTracks.ts";
 import { isOpenModelRoute } from "./openModelPresets.ts";
 
 /**
@@ -40,7 +46,10 @@ export function ownTrackLane(input: {
   return input.lane ?? tierOfModel(input.modelLanes, input.currentModel) ?? "routine";
 }
 
-/** Whether a stopped Tracks thread may continue on the Daily track once its own is out. */
+/**
+ * Whether a stopped Tracks thread may continue on the Daily track once its own
+ * is out: Complex work, not a review, with the Daily fallback switch on.
+ */
 export function crossesToDaily(input: {
   readonly threadModelMode?: "tracks" | "model" | undefined;
   readonly review?: boolean | undefined;
@@ -49,7 +58,10 @@ export function crossesToDaily(input: {
   readonly currentModel?: string | undefined;
 }): boolean {
   return (
-    input.threadModelMode === "tracks" && input.review !== true && ownTrackLane(input) === "complex"
+    input.threadModelMode === "tracks" &&
+    input.review !== true &&
+    ownTrackLane(input) === "complex" &&
+    complexFallsBackToDaily(input.modelLanes)
   );
 }
 
@@ -60,6 +72,61 @@ export function dailyEntryTakesComplexWork(
 ): boolean {
   if (isFreeTrackModel({ slug: selection.model })) return false;
   return !isOpenModelRoute(providers.find((entry) => entry.instanceId === selection.instanceId));
+}
+
+const entryKey = (selection: Pick<ModelSelection, "instanceId" | "model">) =>
+  `${selection.instanceId}\u0000${selection.model}`;
+
+/**
+ * The Daily entries, in Daily's order, that a launch may start complex work on
+ * when no Complex entry can run (1934 D-01): never a free model, an open-model
+ * route or a held source (billed per use, unknown billing, Gemini spend), even
+ * one the person saved on Daily. An entry Complex already lists is left out:
+ * it was tried there. An entry on a source this machine does not list stays,
+ * so routing can say why it cannot run.
+ */
+export function dailyForComplexWork(
+  lanes: Pick<ModelLanes, "complex" | "routine">,
+  providers: ReadonlyArray<ServerProvider>,
+): ReadonlyArray<ModelSelection> {
+  const complex = new Set(lanes.complex.map(entryKey));
+  return lanes.routine.filter((selection) => {
+    if (complex.has(entryKey(selection))) return false;
+    if (!dailyEntryTakesComplexWork(selection, providers)) return false;
+    const provider = providers.find((entry) => entry.instanceId === selection.instanceId);
+    return provider === undefined || !isHeldSource(provider, selection.model);
+  });
+}
+
+/**
+ * Every entry complex work may run on, in order: the Complex entries, then,
+ * with the Daily fallback switch on, the Daily entries that may take complex
+ * work (`dailyForComplexWork`). With the switch off, the Complex entries only.
+ */
+export function complexWorkEntries(
+  lanes: ModelLanes,
+  providers: ReadonlyArray<ServerProvider>,
+): ReadonlyArray<ModelSelection> {
+  if (!complexFallsBackToDaily(lanes)) return lanes.complex;
+  return [...lanes.complex, ...dailyForComplexWork(lanes, providers)];
+}
+
+/**
+ * The entries a thread on `lane` can run on here, judged for a limit hand off:
+ * the track's own. A Complex track with no entries here (emptied by choice,
+ * or no Complex model installed) adds the Daily entries that may take complex
+ * work when the switch is on (`complexWorkEntries`), so a Complex thread
+ * running on Daily is not "out here" while Daily has room (1934 AC-06). A
+ * Complex track with entries stays its own: when those are spent, a machine
+ * that still has Complex takes the thread first (1579).
+ */
+export function trackEntriesHere(
+  lane: ModelLane,
+  lanes: ModelLanes,
+  providers: ReadonlyArray<ServerProvider>,
+): ReadonlyArray<ModelSelection> {
+  if (lane === "routine" || lanes.complex.length > 0) return lanes[lane];
+  return complexWorkEntries(lanes, providers);
 }
 
 /**

@@ -724,3 +724,64 @@ describe("a track whose room here is only sources a limit stop holds (1460)", ()
     });
   });
 });
+
+describe("a Complex thread on a machine whose Complex track has no models (1934 AC-06)", () => {
+  const emptied = (complexFallsBackToDaily?: boolean) => ({
+    ...tracks,
+    modelLanes: {
+      ...tracks.modelLanes,
+      complex: [],
+      complexEmpty: true,
+      ...(complexFallsBackToDaily === undefined ? {} : { complexFallsBackToDaily }),
+    },
+  });
+  // It started on Opus from Daily: its routing lane stays Complex.
+  const onDaily = routed("complex");
+
+  it("is not out here while a Daily model may take it, with the switch on", () => {
+    const room = source(claude, "claudeAgent", "a@example.test", [OPUS, SONNET], 20);
+    expect(state([room], onDaily, emptied())).toMatchObject({
+      kind: "track",
+      track: "complex",
+      outHere: false,
+    });
+  });
+
+  it("is out here once those Daily models are out too", () => {
+    const spent = source(claude, "claudeAgent", "a@example.test", [OPUS, SONNET], 100);
+    expect(state([spent], onDaily, emptied())).toMatchObject({
+      kind: "track",
+      track: "complex",
+      outHere: true,
+    });
+  });
+
+  it("is out here with the switch off: Daily is not its track", () => {
+    const room = source(claude, "claudeAgent", "a@example.test", [OPUS, SONNET], 20);
+    expect(state([room], onDaily, emptied(false))).toMatchObject({
+      kind: "track",
+      track: "complex",
+      outHere: true,
+    });
+  });
+
+  it("still counts a Complex track with models as its own: Daily room does not keep it here (1579)", () => {
+    const fableSpent = source(claude, "claudeAgent", "a@example.test", [FABLE], 100);
+    const dailyRoom = source(claudeTwo, "claudeAgent", "b@example.test", [OPUS, SONNET], 10);
+    expect(
+      state([fableSpent, dailyRoom], routed("complex"), {
+        ...tracks,
+        modelLanes: { ...tracks.modelLanes, routine: [{ instanceId: claudeTwo, model: OPUS }] },
+      }),
+    ).toMatchObject({ kind: "track", track: "complex", outHere: true });
+  });
+
+  it("leaves a Daily thread's track as it was", () => {
+    const spent = source(claude, "claudeAgent", "a@example.test", [OPUS, SONNET], 100);
+    expect(state([spent], routed("routine"), emptied())).toMatchObject({
+      kind: "track",
+      track: "daily",
+      outHere: true,
+    });
+  });
+});

@@ -1,5 +1,7 @@
 import {
+  complexFallsBackToDaily,
   DEFAULT_SERVER_SETTINGS,
+  isComplexTrackEmpty,
   OrchestratorMcpFailure,
   type ModelLane,
   type ModelSelection,
@@ -17,7 +19,13 @@ import {
   routingDecisionRequest,
   type RoutingDecision,
 } from "@specweave-studio/shared/decisionModel";
-import { classifyLane, resolveLaneRouting } from "@specweave-studio/shared/modelLanes";
+import { dailyForComplexWork } from "@specweave-studio/shared/dailyContinuation";
+import {
+  classifyLane,
+  laneEntryLabel,
+  type LaneRoutingResult,
+  resolveLaneRouting,
+} from "@specweave-studio/shared/modelLanes";
 import {
   isHeldSource,
   launchTrackLanes,
@@ -45,6 +53,17 @@ import { simulatedUsageLimitInstances } from "../orchestration-v2/ProviderFailur
 import { heldInstances, heldLimitSources } from "../orchestration-v2/UnopenableHolds.ts";
 import { ProviderFallbackEnv } from "../orchestration-v2/ProviderFallbackWorker.ts";
 import * as ServerSettings from "../serverSettings.ts";
+
+/** How a refused launch of complex work starts when the Daily fallback switch is off. */
+export const COMPLEX_UNAVAILABLE_PREFIX = "Complex work has no model that can run here";
+
+/** The Daily fallback switch as Settings > Models > Tracks names it. */
+export const COMPLEX_DAILY_SWITCH_LABEL = "Use Daily when Complex has no model";
+
+/** Why complex work on Tracks does not start: no Complex model, and the switch is off. */
+export function complexUnavailableMessage(why: string): string {
+  return `${COMPLEX_UNAVAILABLE_PREFIX}: ${why}. "${COMPLEX_DAILY_SWITCH_LABEL}" is off, so it does not start on a Daily model. Add a model to the Complex track, turn on "${COMPLEX_DAILY_SWITCH_LABEL}" in Settings > Models > Tracks, or name a model.`;
+}
 
 /** A caller named the model or provider: a pin, which Auto never touches. */
 export function targetPinsModel(target: OrchestratorMcpTarget | undefined): boolean {
@@ -137,10 +156,13 @@ export const routeWorkerTask = Effect.fn("project.routeWorkerTask")(function* (i
       code: "model_unavailable",
       message: `No model on this project's tracks can run now, and ${input.baseline.model} here is ${baselineProvider !== undefined && isOpenModelRoute(baselineProvider) ? "an open-model route" : "billed per use"}, so it is never started automatically. Name a model, or sign in to a plan in Settings > Models.`,
     });
+  // A Complex track emptied by choice is a setting too: complex work then
+  // starts on Daily or is refused, never left to the caller's model unasked.
   const lanesSet =
     rule.modelLanes.complex.length > 0 ||
     rule.modelLanes.routine.length > 0 ||
-    rule.learnedModelPreferences.length > 0;
+    rule.learnedModelPreferences.length > 0 ||
+    (tracks && isComplexTrackEmpty(rule.modelLanes));
   if (rule.taskRouting.mode !== "auto" && !lanesSet) {
     if (heldBaseline) return yield* refuseHeldBaseline();
     return null;
@@ -198,26 +220,50 @@ export const routeWorkerTask = Effect.fn("project.routeWorkerTask")(function* (i
     needsLane && decided?.lane != null
       ? { lane: decided.lane.value, probability: decided.lane.probability }
       : null;
-  const lane = lanesSet
+  const routingInput = {
+    preferences: rule.learnedModelPreferences,
+    task: input.task,
+    classification,
+    baseline: input.baseline,
+    providers: input.providers,
+    nowMs,
+    policy: rule.taskRouting,
+    switchAtPercent: rule.providerLimitSwitchAtPercent,
+    limitedInstanceIds: limited,
+    heldSelections,
+    ...(input.runnableInstanceIds === undefined
+      ? {}
+      : { runnableInstanceIds: input.runnableInstanceIds }),
+  };
+  const first = lanesSet
     ? resolveLaneRouting({
+        ...routingInput,
         lanes: rule.modelLanes,
-        preferences: rule.learnedModelPreferences,
-        task: input.task,
-        classification,
         laneHint: input.laneHint,
         laneDecision,
-        baseline: input.baseline,
-        providers: input.providers,
-        nowMs,
-        policy: rule.taskRouting,
-        switchAtPercent: rule.providerLimitSwitchAtPercent,
-        limitedInstanceIds: limited,
-        heldSelections,
-        ...(input.runnableInstanceIds === undefined
-          ? {}
-          : { runnableInstanceIds: input.runnableInstanceIds }),
+        // On Tracks an empty Complex is a miss the Daily pass below can answer.
+        emptyComplexDecides: tracks,
       })
     : null;
+  // Complex work on Tracks with no Complex entry that can run: one pass over
+  // Daily when the switch is on, else a refusal that says why (1934). Two
+  // straight calls of the resolver, never a loop.
+  const complexMiss = tracks && first !== null && !first.found && first.decision.lane === "complex";
+  if (complexMiss && !complexFallsBackToDaily(rule.modelLanes))
+    return yield* new OrchestratorMcpFailure({
+      code: "model_unavailable",
+      message: complexUnavailableMessage(first.missReason ?? "no Complex model can run now"),
+    });
+  const onDaily = complexMiss
+    ? dailyPassForComplexWork(first, rule.modelLanes, routingInput)
+    : null;
+  if (onDaily !== null) {
+    yield* logDecision(input.project, onDaily);
+    return onDaily;
+  }
+  // A Complex track with no entry at all is what the lanes had nothing to say
+  // about before: Auto, or the caller's model, decides as it did then.
+  const lane = first?.emptyLane === true ? null : first;
   if (lane !== null) {
     if (!lane.found && lane.baselineUnavailable !== null)
       return yield* new OrchestratorMcpFailure({
@@ -251,6 +297,52 @@ export const routeWorkerTask = Effect.fn("project.routeWorkerTask")(function* (i
   yield* logDecision(input.project, tiered);
   return tiered;
 });
+
+/**
+ * Complex work started on the Daily track after a Complex miss, or null when
+ * no Daily entry that may take complex work can run either. The Daily entries
+ * are `dailyForComplexWork`'s, in Daily's order, under the same limits,
+ * holds and avoid rules; a learned prefer rule already had its turn. The
+ * decision keeps the Complex lane, so a later limit never drops the work to a
+ * free model, and its reason says it started on Daily.
+ */
+function dailyPassForComplexWork(
+  first: LaneRoutingResult,
+  lanes: {
+    readonly complex: ReadonlyArray<ModelSelection>;
+    readonly routine: ReadonlyArray<ModelSelection>;
+  },
+  routingInput: Omit<
+    Parameters<typeof resolveLaneRouting>[0],
+    "lanes" | "laneHint" | "laneDecision" | "emptyComplexDecides"
+  >,
+): TaskRoutingDecision | null {
+  const daily = dailyForComplexWork(lanes, routingInput.providers);
+  if (daily.length === 0) return null;
+  // Read as Complex work over the Daily entries: avoid rules for complex work count.
+  const second = resolveLaneRouting({
+    ...routingInput,
+    preferences: routingInput.preferences.filter((rule) => rule.action.kind === "avoid"),
+    lanes: { complex: daily, routine: [] },
+    laneHint: "complex",
+    laneDecision: null,
+  });
+  if (second === null || !second.found) return null;
+  const skipped = [...(first.decision.skipped ?? []), ...(second.decision.skipped ?? [])];
+  const why = first.missReason ?? "no Complex model can run now";
+  // Only avoid rules went in, so the Daily pick carries no preference of its own.
+  return {
+    ...second.decision,
+    lane: "complex",
+    confidence: first.decision.confidence,
+    signals: first.decision.signals,
+    ...(first.decision.preferenceId === undefined
+      ? {}
+      : { preferenceId: first.decision.preferenceId }),
+    ...(skipped.length === 0 ? {} : { skipped: skipped.slice(0, 8) }),
+    reason: `Complex had no model that can run (${why}), so it started on the Daily track: ${laneEntryLabel(routingInput.providers, second.decision.selection)}.`,
+  };
+}
 
 const logDecision = (project: Project, decision: TaskRoutingDecision) =>
   Effect.logInfo("project.task-routing.decided", {

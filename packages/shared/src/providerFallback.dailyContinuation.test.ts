@@ -265,3 +265,84 @@ describe("a Fable limit on the Complex track (1579)", () => {
     expect(isReviewWork({ title: "Redesign the GitHub README" })).toBe(false);
   });
 });
+
+describe('the "Use Daily when Complex has no model" switch gates the crossing (1934)', () => {
+  const withSwitch = (on: boolean | undefined, complex: ReadonlyArray<ModelSelection> = []) =>
+    ({
+      ...rule(),
+      modelLanes: {
+        routine: [opus, sol, sonnet, luna],
+        complex: [...complex],
+        ...(on === undefined ? {} : { complexFallsBackToDaily: on }),
+      },
+    }) as ProviderFallbackRule;
+
+  it("crosses as before with the switch on or never set", () => {
+    expect(pick(resolve({ providers: [claude, codexStale], rule: withSwitch(undefined) }))).toEqual(
+      opus,
+    );
+    expect(pick(resolve({ providers: [claude, codexStale], rule: withSwitch(true) }))).toEqual(
+      opus,
+    );
+  });
+
+  it("waits for the reset with the switch off, though Daily has room", () => {
+    expect(resolve({ providers: [claude, codexStale], rule: withSwitch(false) })).toBeNull();
+    expect(
+      resolve({ providers: [claude, codexStale], rule: withSwitch(false), lane: "complex" }),
+    ).toBeNull();
+    expect(
+      crossesToDaily({
+        threadModelMode: "tracks",
+        currentModel: FABLE,
+        modelLanes: { complex: [], routine: [], complexFallsBackToDaily: false },
+      }),
+    ).toBe(false);
+  });
+
+  it("keeps the next Complex model with the switch off: only the crossing is gated", () => {
+    expect(pick(resolve({ providers: [claude, codexRoom], rule: withSwitch(false) }))).toEqual({
+      instanceId: id("codex"),
+      model: "gpt-6.2-astra",
+    });
+  });
+
+  it("crosses for an emptied Complex track with the switch on, from the routed lane", () => {
+    const emptied = {
+      ...rule(),
+      modelLanes: { routine: [opus, sol], complex: [], complexEmpty: true },
+    } as ProviderFallbackRule;
+    expect(
+      pick(
+        resolve({
+          providers: [claudeSpent, codexRoom],
+          rule: emptied,
+          current: opus,
+          lane: "complex",
+        }),
+      ),
+    ).toEqual(sol);
+  });
+
+  it("never lets review or Daily work cross, whatever the switch says", () => {
+    for (const on of [true, false]) {
+      const modelLanes = { complex: [], routine: [], complexFallsBackToDaily: on };
+      expect(
+        crossesToDaily({
+          threadModelMode: "tracks",
+          currentModel: FABLE,
+          review: true,
+          modelLanes,
+        }),
+      ).toBe(false);
+      expect(
+        crossesToDaily({
+          threadModelMode: "tracks",
+          currentModel: OPUS,
+          lane: "routine",
+          modelLanes,
+        }),
+      ).toBe(false);
+    }
+  });
+});

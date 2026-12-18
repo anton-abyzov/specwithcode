@@ -26,6 +26,7 @@ import {
   type ServerSettings,
   type ThreadId,
 } from "@specweave-studio/contracts";
+import { trackEntriesHere } from "@specweave-studio/shared/dailyContinuation";
 import type { MachineView } from "@specweave-studio/shared/machineFallback";
 import {
   effectiveModelLanes,
@@ -135,9 +136,13 @@ export function limitHandoffTrackState(input: {
     track = daily ? "daily" : "complex";
   }
 
-  const entries = launchTrackLanes(rule.modelLanes, providers, rule.defaultModelProviders, nowMs)[
-    TRACK_LANES[track]
-  ];
+  // A Complex track with no models here runs on Daily when the switch is on:
+  // it is out here only when those Daily entries are out too (1934 AC-06).
+  const entries = trackEntriesHere(
+    TRACK_LANES[track],
+    launchTrackLanes(rule.modelLanes, providers, rule.defaultModelProviders, nowMs),
+    providers,
+  );
   if (entries.length === 0)
     return { kind: "track", track, outHere: true, fingerprints: [], earliestResetMs: null };
   const threshold = rule.providerLimitSwitchAtPercent ?? 100;

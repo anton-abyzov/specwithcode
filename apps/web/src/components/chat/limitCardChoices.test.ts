@@ -245,3 +245,30 @@ describe("same-account choices need a verified one-model limit (1664 review)", (
     expect(models).toEqual([SONNET]);
   });
 });
+
+describe('the usage-limit card with "Use Daily when Complex has no model" off (1934)', () => {
+  const offRule = { ...rule, modelLanes: { ...rule.modelLanes, complexFallsBackToDaily: false } };
+  const card = (modelLanes: typeof offRule.modelLanes) =>
+    limitCardOrder({
+      providers: [claudeSpent, codex(10, now - 60 * 60_000)],
+      currentInstanceId: id("claudeAgent"),
+      currentModel: FABLE,
+      rule: { ...rule, modelLanes },
+      nowMs: now,
+      belowPercent: 100,
+    });
+
+  it("offers no Daily entry to a Complex thread", () => {
+    const models = card(offRule.modelLanes).map((entry) => entry.selection.model);
+    expect(models).toContain("gpt-6.2-astra");
+    expect(models).not.toContain(OPUS);
+    expect(models).not.toContain("gpt-6-luna");
+  });
+
+  it("offers Daily again with the switch on", () => {
+    const models = card({ ...rule.modelLanes, complexFallsBackToDaily: true }).map(
+      (entry) => entry.selection.model,
+    );
+    expect(models).toContain(OPUS);
+  });
+});
