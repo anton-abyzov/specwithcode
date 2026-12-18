@@ -34,6 +34,9 @@ struct ListenTurn {
   /// Playback holds the engine off. It belongs to Persi's voice, not to a turn: ending or
   /// beginning a turn leaves it as it is.
   private(set) var held = false
+  /// The engine of this turn has run once. A kept-on mic owes its consent line at that moment,
+  /// however many failed starts or route changes it took to get there.
+  private var ranOnce = false
   var clickMode: Mode { status.warning ? .once : .continuous }
 
   /// What a `listen` request from the desktop does. Typed words in the bar win over a shortcut
@@ -52,6 +55,14 @@ struct ListenTurn {
   /// Said once, as a mic kept on starts listening: what was just turned on, and until when.
   static let keepOnNotice = "The mic stays on between requests until the session ends."
 
+  /// What one Esc does to the mic: a mic that listens turns off, and a click still waiting on a
+  /// permission grant is cancelled, so the grant never turns the mic on after Esc.
+  enum Escape: Equatable { case end, cancel, none }
+
+  static func escape(listening: Bool, requested: Bool) -> Escape {
+    listening ? .end : requested ? .cancel : .none
+  }
+
   @discardableResult
   mutating func begin(_ requested: Mode, at now: Double, access: AgentPermissionMap) -> Bool {
     guard mode == nil else { return false }
@@ -60,6 +71,7 @@ struct ListenTurn {
     started = now
     status = .starting
     deadline = now + (held ? Self.heldLimit : Self.startLimit)
+    ranOnce = false
     quiet()
     return true
   }
@@ -72,17 +84,23 @@ struct ListenTurn {
     deadline = now + (on ? Self.heldLimit : Self.startLimit)
   }
 
-  mutating func engine(_ running: Bool, at now: Double) {
-    guard let mode else { return }
+  /// Returns true only the first time a kept-on turn's engine runs: the moment to say it stays on.
+  @discardableResult
+  mutating func engine(_ running: Bool, at now: Double) -> Bool {
+    guard let mode else { return false }
     rest()
     if running {
       status = mode == .once ? .listening : .continuous
       deadline = mode == .once ? now + Self.startLimit : nil
+      let first = !ranOnce
+      ranOnce = true
+      return first && mode == .continuous
     } else {
       // The engine also stops during a spoken reply or an input device change.
       status = .paused
       firstSound = nil
       deadline = mode == .once ? now + (held ? Self.heldLimit : Self.startLimit) : nil
+      return false
     }
   }
 
@@ -217,6 +235,9 @@ enum MicStatus: Equatable {
   }
 
   var live: Bool { self == .listening || self == .continuous || self == .hearing || self == .words }
+
+  /// The open bar's prompt with the mic off. A click there keeps the mic on, so it says so first.
+  static let offPrompt = "Type, or keep the mic on"
 
   /// The mic control asks for the next turn: the mic is off, or failed, while nothing runs.
   func invites(_ state: CompanionState) -> Bool {

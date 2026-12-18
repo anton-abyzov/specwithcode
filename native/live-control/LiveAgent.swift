@@ -3065,10 +3065,9 @@ final class AgentController {
     }
     speech.onListening = { [weak self] listening in
       guard let self else { return }
-      let starting = self.turn.status == .starting
-      self.turn.engine(listening, at: self.now)
-      // Said once, when a mic kept on first listens: never for a mic that failed to start.
-      if listening && starting && self.turn.status == .continuous { self.companion.notice(ListenTurn.keepOnNotice) }
+      // Said once, when a mic kept on first listens, a retried start included; never for a mic
+      // that never started.
+      if self.turn.engine(listening, at: self.now) { self.companion.notice(ListenTurn.keepOnNotice) }
       self.companion.showMic(self.turn)
       self.companion.setListening(listening)
       if !listening { self.micSilent(false) }
@@ -4746,8 +4745,15 @@ final class AgentController {
   }
 
   private func escapeOnce() {
-    // Esc ends listening at once, a mic kept on included. A second Esc still stops the session.
-    if phase == .running, practice == nil, listeningEnabled { endVoice() }
+    // Esc ends listening at once, a mic kept on included, and cancels a click still waiting on a
+    // permission grant. A second Esc still stops the session.
+    if phase == .running, practice == nil {
+      switch ListenTurn.escape(listening: listeningEnabled, requested: voiceRequested) {
+      case .end: endVoice()
+      case .cancel: voiceRequested = false
+      case .none: break
+      }
+    }
     ink.clearAll()
     companion.escape()
     companion.showEscapeHint()

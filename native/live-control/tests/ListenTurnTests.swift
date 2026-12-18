@@ -276,6 +276,29 @@ extension AgentTests {
     }
     expect(ListenTurn.draftNotice.contains("Send or clear"), "a refused press says what to do")
 
+    // The keep-on line is owed once per kept-on turn, at its first running engine, even when the
+    // first start failed or the route changed before it ran. A once-turn never gets it.
+    var keptOn = ListenTurn()
+    keptOn.begin(.continuous, at: 500, access: access)
+    expect(!keptOn.engine(false, at: 500.1), "a failed start owes no line")
+    expect(keptOn.status == .paused, "the retry starts from a paused mic")
+    expect(keptOn.engine(true, at: 501), "the retried start says the mic stays on")
+    expect(!keptOn.engine(false, at: 510) && !keptOn.engine(true, at: 511), "a reply's pause does not say it again")
+    keptOn.end()
+    keptOn.begin(.continuous, at: 520, access: access)
+    expect(keptOn.engine(true, at: 520.3), "a new kept-on turn says it again")
+    keptOn.end()
+    keptOn.begin(.once, at: 530, access: access)
+    expect(!keptOn.engine(true, at: 530.3), "a once-turn never says the mic stays on")
+    keptOn.end()
+
+    // Esc: a listening mic turns off, and a click waiting on a grant is cancelled, so the grant
+    // cannot turn the mic on afterwards.
+    expect(ListenTurn.escape(listening: true, requested: true) == .end, "Esc ends listening")
+    expect(ListenTurn.escape(listening: false, requested: true) == .cancel, "Esc cancels a mic waiting on a grant")
+    expect(ListenTurn.escape(listening: false, requested: false) == .none, "Esc leaves an off mic alone")
+    expect(MicStatus.offPrompt.contains("keep the mic on"), "the open bar says a mic click keeps it on")
+
     // The bar after a request: the mic is off, and it says how to speak again.
     for state in [CompanionState.done, .error, .idle] {
       let line = CompanionLine.make(.init(state: state, mic: .off))
