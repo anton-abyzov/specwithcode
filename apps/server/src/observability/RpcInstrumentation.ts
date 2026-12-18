@@ -309,6 +309,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.shareBundlesOpen]: "shareBundles",
   [WS_METHODS.shareBundlesExportZip]: "shareBundles",
   [WS_METHODS.shareBundlesImportZip]: "shareBundles",
+  [WS_METHODS.shareBundlesReceiveLink]: "shareBundles",
   [WS_METHODS.shareBundlesAddToProject]: "shareBundles",
   [WS_METHODS.shareBundlesDelete]: "shareBundles",
   [WS_METHODS.composerDraftsGet]: "composerDrafts",
@@ -575,6 +576,7 @@ const DEFAULT_RPC_SPAN_ATTRIBUTES = {
   "rpc.system": "effect-rpc",
 } as const;
 const RPC_METHODS_WITH_TRACING_DISABLED: ReadonlySet<string> = new Set([
+  WS_METHODS.shareBundlesReceiveLink,
   WS_METHODS.serverGetTraceDiagnostics,
   WS_METHODS.serverGetProcessDiagnostics,
   WS_METHODS.serverGetProcessResourceHistory,

@@ -5,6 +5,7 @@ import {
   WsShareBundlesRpcGroup,
 } from "@specweave-studio/contracts";
 import * as Clock from "effect/Clock";
+import { receiveLink } from "./ReceiveLink.ts";
 import { mintView } from "./BundleViewHttp.ts";
 import * as Effect from "effect/Effect";
 
@@ -33,7 +34,7 @@ export const layerRpcHandlers = (session: Effect.Effect<CardAnswerProvenance | u
         method === WS_METHODS.shareBundlesImportZip || method === WS_METHODS.shareBundlesExportZip;
       const personOnly = (method: string) =>
         requirePerson(
-          hostPath(method)
+          hostPath(method) || method === WS_METHODS.shareBundlesReceiveLink
             ? session.pipe(Effect.map((by) => (by?.route === "own-app" ? by : undefined)))
             : session,
           {
@@ -88,6 +89,11 @@ export const layerRpcHandlers = (session: Effect.Effect<CardAnswerProvenance | u
         [WS_METHODS.shareBundlesGet]: (input) => bundles.get(input),
         [WS_METHODS.shareBundlesExportZip]: (input) =>
           bundles.exportZip(input).pipe(personOnly(WS_METHODS.shareBundlesExportZip)),
+        [WS_METHODS.shareBundlesReceiveLink]: (input) =>
+          receiveLink(input, bundles.importZip).pipe(
+            personOnly(WS_METHODS.shareBundlesReceiveLink),
+            Effect.withTracerEnabled(false),
+          ),
         [WS_METHODS.shareBundlesImportZip]: (input) =>
           bundles.importZip(input).pipe(personOnly(WS_METHODS.shareBundlesImportZip)),
         [WS_METHODS.shareBundlesAddToProject]: (input) =>

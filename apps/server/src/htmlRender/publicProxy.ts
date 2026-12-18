@@ -68,6 +68,10 @@ const embeddedIPv4 = (address: string) => {
   return [high >> 8, high & 0xff, low >> 8, low & 0xff].join(".");
 };
 
+/** Only the well-known NAT64 prefix, never 6to4 or local-use translation. */
+export const nat64Target = (address: string) =>
+  NAT64.check(address, "ipv6") ? embeddedIPv4(address) : undefined;
+
 /** The addresses this machine's interfaces hold right now. */
 const ownAddresses = () => {
   const own = new NodeNet.BlockList();
@@ -82,7 +86,7 @@ const ownAddresses = () => {
  * including a public address one of its interfaces holds. Both lists match
  * IPv4-mapped IPv6 against their IPv4 entries.
  */
-const isLocal = (address: string, family: number): boolean => {
+export const isLocal = (address: string, family: number): boolean => {
   const type = family === 6 ? "ipv6" : "ipv4";
   if (LOCAL_ADDRESSES.check(address, type) || ownAddresses().check(address, type)) return true;
   const embedded = family === 6 ? embeddedIPv4(address) : undefined;
