@@ -1455,7 +1455,74 @@ struct AgentTests {
     }
   }
 
+  /// A process with the right id at a different path, a stale filter and the wrong display
+  /// would each disclose another app. Exercise the production predicates and the bitmap itself.
+  @available(macOS 14, *)
+  static func singleApp() {
+    let path = "/Applications/Notes.app", id = "com.example.notes"
+    let request = AgentShareRequest.app(bundleId: id, name: "Notes", path: path)
+    guard let share = AgentShare(request, host: nil, bundleID: { _ in id }) else {
+      expect(false, "selected app validates")
+      return
+    }
+    expect(AgentShare(request, host: nil, bundleID: { _ in "com.example.different" }) == nil,
+           "selected path changed owner")
+    expect(AgentShare(request, host: URL(fileURLWithPath: path), bundleID: { _ in id }) == nil,
+           "cannot share the host")
+    expect(AgentShare(request, host: nil, bundleID: { _ in nil }) == nil, "missing app cannot widen to screen")
+    let apps: [(pid: pid_t, bundle: String, path: String?)] = [
+      (10, id.uppercased(), path), (11, id, path), (12, id, "/tmp/Notes.app"), (13, id + ".helper", path)
+    ]
+    let scoped = AgentExclusions.make(apps: apps, own: [1, 2], root: nil, share: share)
+    let away = AgentExclusions.make(apps: [], own: [], root: nil, share: share)
+    expect(scoped.shared == [10, 11] && away.shared == [], "application identity includes its bundle path")
+    expect(LiveCapture.stillValid(included: [10], under: scoped)
+           && !LiveCapture.stillValid(included: [10, 12], under: scoped)
+           && !LiveCapture.stillValid(included: [10], under: away)
+           && !LiveCapture.stillValid(included: [10], under: scoped.adding(10)), "no reuse after exclusion")
+    let c = AgentYieldRules.Candidate(bundle: id, host: false, regular: true)
+    expect(AgentYieldRules.target(recent: [12, 10], windowOrder: [12, 10], candidates: [12: c, 10: c],
+                                   finder: 99, shared: scoped.shared) == 10, "yield only to the chosen app")
+    expect(AgentYieldRules.target(recent: [], windowOrder: [12], candidates: [12: c],
+                                   finder: 99, shared: away.shared) == nil, "no Finder fallback")
+    let map = AgentDisplayMap(displayID: 2, origin: CGPoint(x: -48, y: 12),
+                              size: CGSize(width: 48, height: 24), frameWidth: 24, frameHeight: 12)
+    let box = CGRect(x: -43, y: 14, width: 15, height: 8)
+    let context = CGContext(data: nil, width: 24, height: 12, bitsPerComponent: 8, bytesPerRow: 96,
+                            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+    context.setFillColor(CGColor(gray: 1, alpha: 1))
+    context.fill(CGRect(x: 0, y: 0, width: 24, height: 12))
+    let source = context.makeImage()!
+    expect(AgentShare.masked(source, map: map, bounds: []) == nil, "no visible region means no image")
+    guard let masked = AgentShare.masked(source, map: map, bounds: [box]),
+          let bytes = masked.dataProvider?.data, let pixels = CFDataGetBytePtr(bytes) else {
+      expect(false, "read masked pixels")
+      return
+    }
+    var correct = true
+    for y in 0..<12 {
+      for x in 0..<24 {
+        let offset = masked.bytesPerRow * y + 4 * x
+        let expected: UInt8 = (3..<10).contains(x) && (1..<5).contains(y) ? 255 : 0
+        if !(0..<3).allSatisfy({ pixels[offset + $0] == expected }) { correct = false }
+      }
+    }
+    expect(correct, "black outside the shared window, including its fractional edge and the other display")
+    expect(!AgentShare.permits(.open("Finder")) && !AgentShare.permits(.arrange(.pair, ["Notes", "Mail"]))
+           && !AgentShare.permits(.visit(url: "https://example.com", app: nil))
+           && !AgentShare.permits(.openFile(path: "/tmp/notes", app: nil))
+           && AgentShare.permits(.arrange(.left, [])), "no cross-app launch or window manipulation")
+    for chord in ["cmd v", "fn a", "cmd space", "space ctrl", "cmd alt space", "tab cmd shift", "ctrl up",
+                  "ctrl right", "cmd alt escape", "cmd shift 4", "ctrl cmd q", "cmd alt d", "cmd h", "cmd q"] {
+      expect(!AgentShare.permits(.press(chord.components(separatedBy: " "))), "system or paste shortcut " + chord)
+    }
+    for chord in ["cmd f", "cmd c", "cmd left", "return", "escape", "tab", "alt left"] {
+      expect(AgentShare.permits(.press(chord.components(separatedBy: " "))), "in-app shortcut " + chord)
+    }
+  }
+
   static func capture() {
+    if #available(macOS 14, *) { singleApp() }
     if #available(macOS 14, *) { captureReentry() }
     // Finding 9: Stop between window listing and its callback starts nothing.
     var gate = CaptureGate()
@@ -4075,7 +4142,7 @@ enum LiveDriver {
     let check = send(["op": "permissions", "action": "check"])
     step("permissions", started: t, ["reply": check ?? NSNull()])
     t = clock.systemUptime
-    let start = send(["op": "start", "mode": mode, "speak": false, "recipients": ["Local check"]])
+    let start = send(["op": "start", "mode": mode, "speak": false, "recipients": ["Local check"], "share": ["kind":"screen"]])
     step("start", started: t, ["reply": start ?? NSNull()])
     guard start?["started"] as? Bool == true else {
       fail("start refused: \(start?["error"] ?? "no reply")")

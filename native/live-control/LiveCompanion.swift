@@ -1795,10 +1795,17 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     render()
   }
 
+  var sharedAppName: String?
+
   private func updateRecipient(_ recipients: [String]) {
     let names = recipients.joined(separator: ", ")
     recipient.stringValue = names.isEmpty ? (practicing ? "Voice check" : "Local only") : "Screen → \(names)"
     recipient.toolTip = names.isEmpty ? "Nothing leaves this Mac" : "Sharing the screen and your request with \(names)"
+    if let app = sharedAppName {
+      recipient.stringValue = names.isEmpty ? "\(app) only" : "\(app) → \(names)"
+      recipient.toolTip = names.isEmpty ? "Only \(app) is visible to Jarvis on this Mac"
+        : "Sharing only \(app) and your request with \(names)"
+    }
     recipient.setAccessibilityLabel(recipient.toolTip)
   }
 

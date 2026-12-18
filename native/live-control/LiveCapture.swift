@@ -79,6 +79,125 @@ enum AgentPolicy {
   }
 }
 
+/// This value comes from a grant. It never falls back to a wider share on a parse or lookup error.
+enum AgentShareRequest: Equatable {
+  case screen
+  case app(bundleId: String, name: String, path: String)
+
+  static func read(_ value: Any?) -> Self? {
+    guard let row = value as? AgentJSONObject, let kind = row["kind"] as? String else { return nil }
+    if kind == "screen" { return AgentJSON.keys(row, ["kind"]) ? .screen : nil }
+    guard kind == "app", AgentJSON.keys(row, ["kind", "bundleId", "name", "path"]),
+          let id = AgentJSON.label(row["bundleId"], 255),
+          id.range(of: #"^[A-Za-z0-9][A-Za-z0-9-]*(\.[A-Za-z0-9][A-Za-z0-9-]*)+$"#, options: .regularExpression) != nil,
+          !AgentPolicy.isDenied(id),
+          let name = AgentJSON.label(row["name"], 200),
+          let path = AgentJSON.label(row["path"], 1024), path.utf8.count <= 1024,
+          path.hasPrefix("/"), path.hasSuffix(".app"),
+          !["//", "/./", "/../", "/AppTranslocation/"].contains(where: path.contains) else { return nil }
+    return .app(bundleId: id, name: name, path: path)
+  }
+
+  var json: AgentJSONObject {
+    switch self {
+    case .screen: return ["kind": "screen"]
+    case .app(let id, let name, let path): return ["kind": "app", "bundleId": id, "name": name, "path": path]
+    }
+  }
+}
+
+/// The bundle name is display text, never proof of identity. Pin both the on-disk bundle and id.
+struct AgentShare: Equatable {
+  let bundleID: String
+  let url: URL
+  let name: String
+
+  init?(_ request: AgentShareRequest, host: URL? = AgentExclusions.host,
+        bundleID read: (URL) -> String? = AgentExclusions.defaultBundleID) {
+    guard case .app(let id, let name, let path) = request, AgentShareRequest.read(request.json) != nil else { return nil }
+    let url = URL(fileURLWithPath: path, isDirectory: true).resolvingSymlinksInPath()
+    guard url.path.hasSuffix(".app"), !url.path.contains("/AppTranslocation/"),
+          read(url)?.lowercased() == id.lowercased(),
+          !AgentExclusions.isHostApp(bundle: id, url: url, host: host?.resolvingSymlinksInPath()),
+          !AgentExclusions.isProtected(bundle: id, url: url, bundleID: read) else { return nil }
+    self.bundleID = id.lowercased()
+    self.name = name
+    self.url = url
+  }
+
+  func matches(id: String?, url: URL?) -> Bool {
+    id?.lowercased() == bundleID && url?.resolvingSymlinksInPath().path == self.url.path
+  }
+
+  func admits(_ app: NSRunningApplication?) -> Bool {
+    guard let app, !app.isTerminated, app.activationPolicy == .regular,
+          matches(id: app.bundleIdentifier, url: app.bundleURL) else { return false }
+    return !AgentExclusions.isProtected(app)
+  }
+
+  func admits(pid: pid_t) -> Bool { admits(NSRunningApplication(processIdentifier: pid)) }
+
+  func visibleOwner() -> pid_t? { AgentYieldRules.windowOrder().first(where: admits(pid:)) }
+
+  /// Local picker only. This invocation never creates a stream, walks Accessibility or returns window titles.
+  static func shareableApps() -> [AgentJSONObject] {
+    var result = [AgentJSONObject]()
+    var seen = Set<String>()
+    let exclusions = AgentExclusions.current()
+    for pid in AgentYieldRules.windowOrder() {
+      guard let app = NSRunningApplication(processIdentifier: pid), !exclusions.pids.contains(pid),
+            let id = app.bundleIdentifier, let path = app.bundleURL?.path, let name = app.localizedName,
+            let share = AgentShare(.app(bundleId: id, name: name, path: path)), share.admits(app),
+            seen.insert(share.url.path).inserted else { continue }
+      result.append(["bundleId": id, "name": name, "path": path])
+      if result.count == 30 { break }
+    }
+    return result
+  }
+
+  static func leavesApp(_ keys: [String]) -> Bool {
+    let set = Set(keys)
+    if set.contains("fn") { return true }
+    if set.contains("ctrl") && !set.isDisjoint(with: ["left", "right", "up", "down", "space"]) { return true }
+    guard set.contains("cmd") else { return false }
+    if !set.isDisjoint(with: ["v", "tab", "space", "q", "h"]) { return true }
+    if set.contains("alt") && !set.isDisjoint(with: ["escape", "d"]) { return true }
+    return set.contains("shift") && !set.isDisjoint(with: ["3", "4", "5", "6"])
+  }
+
+  /// No Launch Services, cross-app placement, paste or system switching in a restricted session.
+  static func permits(_ command: AgentCommand) -> Bool {
+    switch command {
+    case .open, .visit, .openFile, .openFolder, .place: return false
+    case .arrange(let layout, let names): return layout != .pair && names.isEmpty
+    case .press(let keys): return !leavesApp(keys)
+    case .click, .move, .type, .scroll, .wait, .draw, .drag, .window, .pressElement, .typeElement, .focusElement:
+      return true
+    }
+  }
+
+  /// Quartz points are top-left relative. Clip in whole pixels *inside* the window, also on Retina.
+  static func masked(_ image: CGImage, map: AgentDisplayMap, bounds: [CGRect]) -> CGImage? {
+    let width = image.width, height = image.height
+    let area = CGRect(x: 0, y: 0, width: width, height: height)
+    let clips = bounds.compactMap { box -> CGRect? in
+      let r = map.frame(fromQuartz: box).intersection(area)
+      guard !r.isEmpty, floor(r.maxX) > ceil(r.minX), floor(r.maxY) > ceil(r.minY) else { return nil }
+      return CGRect(x: ceil(r.minX), y: CGFloat(height) - floor(r.maxY),
+                    width: floor(r.maxX) - ceil(r.minX), height: floor(r.maxY) - ceil(r.minY))
+    }
+    guard !clips.isEmpty, let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
+      bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
+    else { return nil }
+    context.setFillColor(CGColor(gray: 0, alpha: 1))
+    context.fill(area)
+    context.setShouldAntialias(false)
+    context.clip(to: clips)
+    context.draw(image, in: area)
+    return context.makeImage()
+  }
+}
+
 /// The host app family (this helper, its parent and every process inside the parent's app
 /// bundle) and every running protected app. The capture filter opts in only processes that were
 /// none of these when it was built, so a process that starts later is absent from every picture.
@@ -94,6 +213,8 @@ struct AgentExclusions: Equatable {
   var heldPids: Set<pid_t> = []
   /// The holder's outermost app bundle: a process of it that starts later is excluded too.
   var heldRoots: Set<String> = []
+  var share: AgentShare?
+  var shared: Set<pid_t>?
 
   static let host: URL? = hostAppURL(executable: executablePath(getppid()))
 
@@ -111,12 +232,12 @@ struct AgentExclusions: Equatable {
     return URL(fileURLWithPath: NSString.path(withComponents: Array(parts[...index])), isDirectory: true)
   }
 
-  static func current() -> AgentExclusions {
+  static func current(share: AgentShare? = nil) -> AgentExclusions {
     let apps = NSWorkspace.shared.runningApplications.map { app in
       (pid: app.processIdentifier, bundle: app.bundleIdentifier ?? "",
        path: app.bundleURL?.standardizedFileURL.path ?? app.executableURL?.standardizedFileURL.path)
     }
-    var exclusions = make(apps: apps, own: [getpid(), getppid()], root: host?.standardizedFileURL.path)
+    var exclusions = make(apps: apps, own: [getpid(), getppid()], root: host?.standardizedFileURL.path, share: share)
     // An app in the background holding secure input is excluded like a protected app while it
     // holds it. The front app holding it withholds every frame instead.
     if let holder = SecureInputHold.holderNow(),
@@ -153,14 +274,14 @@ struct AgentExclusions: Equatable {
 
   /// The permanent exclusions only: what stays excluded after a holder lets go.
   var withoutHeld: AgentExclusions {
-    AgentExclusions(pids: pids.subtracting(heldPids), hostRoot: hostRoot, deniedRoots: deniedRoots)
+    AgentExclusions(pids: pids.subtracting(heldPids), hostRoot: hostRoot, deniedRoots: deniedRoots, share: share, shared: shared)
   }
 
   static func insideAnyCase(_ path: String?, _ root: String?) -> Bool {
     inside(path?.lowercased(), root?.lowercased())
   }
 
-  static func make(apps: [(pid: pid_t, bundle: String, path: String?)], own: Set<pid_t>, root: String?,
+  static func make(apps: [(pid: pid_t, bundle: String, path: String?)], own: Set<pid_t>, root: String?, share: AgentShare? = nil,
                    bundleID: (URL) -> String? = defaultBundleID) -> AgentExclusions {
     // A helper inside a protected bundle (a login item with its own id) is protected even while
     // the main app is not running; its outer bundle is a denied root too.
@@ -174,7 +295,14 @@ struct AgentExclusions: Equatable {
       || denied.contains(where: { inside(app.path, $0) }) {
       pids.insert(app.pid)
     }
-    return AgentExclusions(pids: pids, hostRoot: root, deniedRoots: denied)
+    let shared = share.map { selected in
+      Set(apps.compactMap { app -> pid_t? in
+        guard !pids.contains(app.pid), app.bundle.lowercased() == selected.bundleID, let path = app.path,
+              selected.matches(id: app.bundle, url: URL(fileURLWithPath: path)) else { return nil }
+        return app.pid
+      })
+    }
+    return AgentExclusions(pids: pids, hostRoot: root, deniedRoots: denied, share: share, shared: shared)
   }
 
   static let defaultBundleID: (URL) -> String? = { Bundle(url: $0)?.bundleIdentifier }
@@ -487,6 +615,8 @@ struct CaptureView: Equatable {
   /// Front to back on the display being sampled. Keeping the order means
   /// swapping two documents invalidates the image even with the same PID.
   let windows: [UInt32]
+  // Compared across the sample and again after encoding, only for a restricted share.
+  var regions: [CGRect] = []
 
   init(pid: pid_t, windows: [UInt32]) {
     self.pid = pid
@@ -721,12 +851,32 @@ enum CaptureOwners {
     return CaptureView(pid: pid, windows: windows)
   }
 
-  static func read(_ map: AgentDisplayMap) -> CaptureView? {
+  static func regions(pid: pid_t, rows: [[String: Any]], display: CGRect) -> [CGRect] {
+    rows.compactMap { row in
+      guard row[kCGWindowOwnerPID as String] as? pid_t == pid,
+            (row[kCGWindowAlpha as String] as? Double ?? 1) > 0,
+            let box = row[kCGWindowBounds as String] as? NSDictionary,
+            let rect = CGRect(dictionaryRepresentation: box), !rect.isEmpty,
+            !rect.isInfinite, rect.intersects(display) else { return nil }
+      return rect
+    }
+  }
+
+  static func read(_ map: AgentDisplayMap) -> CaptureView? { read(map, share: nil) }
+
+  static func read(_ map: AgentDisplayMap, share: AgentShare?) -> CaptureView? {
     dispatchPrecondition(condition: .onQueue(.main))
     guard let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier,
           let rows = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]],
           NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else { return nil }
-    return view(pid: pid, rows: rows, display: CGRect(origin: map.origin, size: map.size))
+    let display = CGRect(origin: map.origin, size: map.size)
+    var result = view(pid: pid, rows: rows, display: display)
+    if let share {
+      guard share.admits(pid: pid), !result.windows.isEmpty else { return nil }
+      result.regions = regions(pid: pid, rows: rows, display: display)
+      guard !result.regions.isEmpty else { return nil }
+    }
+    return result
   }
 }
 
@@ -874,14 +1024,14 @@ enum AgentYieldRules {
 
   /// The most recently used ordinary app with a window on screen: not Persi, not protected and a
   /// regular app. Then the on-screen window order, front to back. Else Finder.
-  static func target(recent: [pid_t], windowOrder: [pid_t], candidates: [pid_t: Candidate], finder: pid_t?)
+  static func target(recent: [pid_t], windowOrder: [pid_t], candidates: [pid_t: Candidate], finder: pid_t?, shared: Set<pid_t>? = nil)
     -> pid_t? {
     let onScreen = Set(windowOrder)
     let eligible = { (pid: pid_t) -> Bool in
-      guard let c = candidates[pid], onScreen.contains(pid) else { return false }
+      guard shared?.contains(pid) != false, let c = candidates[pid], onScreen.contains(pid) else { return false }
       return !c.host && c.regular && !c.protected && !AgentPolicy.isDenied(c.bundle)
     }
-    return recent.first(where: eligible) ?? windowOrder.first(where: eligible) ?? finder
+    return recent.first(where: eligible) ?? windowOrder.first(where: eligible) ?? (shared == nil ? finder : nil)
   }
 
   /// Owners of normal on-screen windows, front to back, each once.
@@ -941,6 +1091,8 @@ struct CaptureGate {
 ///   `endGeneration` is the only place that does it.
 @available(macOS 14, *)
 final class LiveCapture: NSObject, SCStreamOutput, SCStreamDelegate {
+  // SCStreamConfiguration's background color is unretained.
+  private static let black = CGColor(gray: 0, alpha: 1)
   var exclusions = AgentExclusions(pids: [], hostRoot: nil)
   var onFailure: ((Bool) -> Void)?
   /// Whether a frame arriving now may be kept; false while capture is withheld.
@@ -971,7 +1123,7 @@ final class LiveCapture: NSObject, SCStreamOutput, SCStreamDelegate {
   /// then. Otherwise a static screen that skipped its one complete sample never gives a frame.
   private var skipped: (stream: ObjectIdentifier, displayed: UInt64, pixels: CVPixelBuffer)?
   /// The front view on screen now; a test replaces it.
-  var windowStateNow = CaptureOwners.read
+  var windowStateNow: (AgentDisplayMap) -> CaptureView? = CaptureOwners.read
   private var frameWaiters: [(display: UInt32, deadline: TimeInterval, done: (AgentFrame?) -> Void)] = []
   private var changeWaiters: [(after: Double, epoch: Int, deadline: TimeInterval,
                                actionTime: (() -> Double?)?, region: (rect: CGRect, width: Int, height: Int)?,
@@ -1059,7 +1211,15 @@ final class LiveCapture: NSObject, SCStreamOutput, SCStreamDelegate {
   }
 
   /// The running exclusions now; a test replaces it.
-  var exclusionsNow: () -> AgentExclusions = AgentExclusions.current
+  var exclusionsNow: () -> AgentExclusions = { AgentExclusions.current() }
+
+  /// Pin every refresh, background sample and cache validation to the same session scope.
+  func pin(_ share: AgentShare?) {
+    if exclusions.share != share { invalidate() }
+    exclusionsNow = { AgentExclusions.current(share: share) }
+    windowStateNow = { CaptureOwners.read($0, share: share) }
+    exclusions = exclusionsNow()
+  }
 
   /// Whether secure input withholds samples of a filter that opted in `included`: always when it
   /// blocks looking, and while a background holder's windows could be in the image.
@@ -1137,13 +1297,16 @@ final class LiveCapture: NSObject, SCStreamOutput, SCStreamDelegate {
 
   /// Whether the running filter is still safe under `exclusions`: none of the processes it opted
   /// in is excluded now.
-  func filterStillValid(_ exclusions: AgentExclusions = AgentExclusions.current()) -> Bool {
-    guard let streaming else { return false }
+  func filterStillValid(_ current: AgentExclusions? = nil) -> Bool {
+    let exclusions = current ?? exclusionsNow()
+    guard let streaming, streaming.exclusions.share == exclusions.share,
+          streaming.exclusions.shared == exclusions.shared else { return false }
     return Self.stillValid(included: streaming.included, under: exclusions)
   }
 
   static func stillValid(included: Set<pid_t>, under exclusions: AgentExclusions) -> Bool {
     included.isDisjoint(with: exclusions.pids)
+      && (exclusions.shared.map { included.isSubset(of: $0) } ?? (exclusions.share == nil))
   }
 
   /// Whether the running filter opted `pid` in. An app that started after the filter was built
@@ -1171,6 +1334,21 @@ final class LiveCapture: NSObject, SCStreamOutput, SCStreamDelegate {
       frame.epoch == epoch && (previous.map { frame.t > $0 } ?? true)
         && LiveCapture.reusable(frame, nowMs: nowMs, current: current)
     }
+  }
+
+  func prepareStart(share: AgentShare?, completion: @escaping (Bool) -> Void) {
+    guard let share else { return prepare(display: AgentDisplays.underPointer(), completion: completion) }
+    guard let pid = share.visibleOwner(), let window = AgentDisplays.frontWindow(pid: pid) else {
+      // Verify permission without creating a stream of a different app while the chosen one is away.
+      SCShareableContent.getExcludingDesktopWindows(true, onScreenWindowsOnly: true) { content, error in
+        let ok = content != nil && error == nil
+        DispatchQueue.main.async { completion(ok) }
+      }
+      return
+    }
+    let map = AgentDisplays.choose(pointer: AgentDisplays.underPointer(),
+      displays: NSScreen.screens.compactMap(AgentDisplays.map(screen:)), window: window)
+    prepare(display: map, completion: completion)
   }
 
   func prepare(display: AgentDisplayMap?, within: TimeInterval = LiveCapture.prepareDeadline,
@@ -1265,6 +1443,9 @@ final class LiveCapture: NSObject, SCStreamOutput, SCStreamDelegate {
     let running = NSRunningApplication(processIdentifier: pid)
     guard let url = AgentExclusions.location(bundle: running?.bundleURL,
                                              executable: AgentExclusions.executablePath(pid)) else { return false }
+    if let share = wanted.share {
+      guard wanted.shared?.contains(pid) == true, share.admits(running) else { return false }
+    }
     return !wanted.excludes(pid: pid, bundle: running?.bundleIdentifier, url: url)
   }
 
@@ -1300,6 +1481,7 @@ final class LiveCapture: NSObject, SCStreamOutput, SCStreamDelegate {
     configuration.minimumFrameInterval = CMTime(value: 1, timescale: 8)
     configuration.pixelFormat = kCVPixelFormatType_32BGRA
     configuration.showsCursor = false
+    if wanted.share != nil { configuration.backgroundColor = Self.black }
     configuration.queueDepth = 4
     let stream = SCStream(filter: filter, configuration: configuration, delegate: self)
     do {
@@ -1455,19 +1637,28 @@ final class LiveCapture: NSObject, SCStreamOutput, SCStreamDelegate {
       guard let self, let streaming = self.streaming, self.stream === stream else { return }
       // A process the filter opted in is excluded now (a reused pid): it may be in this sample.
       // Nothing from this stream is used again.
-      if !Self.stillValid(included: streaming.included, under: self.exclusionsNow()) {
+      if !self.filterStillValid() {
         self.invalidate()
         return
       }
       let base = streaming.display
       let map = AgentDisplayMap(displayID: base.displayID, origin: base.origin, size: base.size,
                                 frameWidth: width, frameHeight: height)
+      let visible: CGImage
+      if streaming.exclusions.share != nil {
+        guard let view = after.view, streaming.included.contains(view.pid),
+              let masked = AgentShare.masked(image, map: map, bounds: view.regions) else {
+          self.flush()
+          return
+        }
+        visible = masked
+      } else { visible = image }
       let admitted = self.admits() && width <= AgentWire.maxFrameEdge && height <= AgentWire.maxFrameEdge
       self.lock.lock()
       // A conversion may finish after a drop and a new admission. An older
       // callback must neither repopulate nor empty the replacement cache.
       guard self.store.epoch == after.epoch else { self.lock.unlock(); return }
-      let frame = AgentFrame(image: image, t: t, map: map, view: after.view, epoch: after.epoch, displayed: displayed)
+      let frame = AgentFrame(image: visible, t: t, map: map, view: after.view, epoch: after.epoch, displayed: displayed)
       self.store.add(frame, grid: grid, admitted: admitted, epoch: after.epoch, fine: detail)
       self.lock.unlock()
       self.deliver()

@@ -995,7 +995,16 @@ final class LiveInput {
   /// `focus` is what keys and text must still go to, or nil when an earlier step may have moved
   /// focus somewhere this helper cannot name. `approved` is true for the one step a physical
   /// Approve allowed.
-  func perform(_ command: AgentCommand, observation: AgentObservation, simulate: Bool, focus: AgentExpectedFocus?,
+  // The serial input queue holds the binding for the whole operation, including rechecks.
+  private var restriction: (share: AgentShare, pid: pid_t, app: NSRunningApplication?)?
+
+  private func permitsHit(_ pid: pid_t?) -> Bool {
+    guard let restriction else { return true }
+    return pid == restriction.pid && restriction.share.admits(pid: restriction.pid)
+  }
+
+  func perform(_ command: AgentCommand, observation: AgentObservation, simulate: Bool, share: AgentShare? = nil,
+               focus: AgentExpectedFocus?,
                pinned: AgentExpectedFocus?, terminalHost: Bool, approved: Bool,
                completion: @escaping (String, String?, AgentInputTimes) -> Void) {
     let token = self.token
@@ -1005,6 +1014,8 @@ final class LiveInput {
       touched = false
     }
     queue.async { [self] in
+      restriction = share.map { ($0, observation.pid, NSRunningApplication(processIdentifier: observation.pid)) }
+      defer { restriction = nil }
       let blocked = locked { () -> Bool in
         touched = false
         times = AgentInputTimes()
@@ -1046,7 +1057,14 @@ final class LiveInput {
     }
   }
 
-  private func live(_ token: Int) -> Bool { self.token == token && !paused() && !AgentStopLatch.shared.tripped }
+  private func live(_ token: Int) -> Bool {
+    guard self.token == token, !paused(), !AgentStopLatch.shared.tripped else { return false }
+    guard let restriction else { return true }
+    // No file resolution or AX calls under the input ledger lock. The running application
+    // object pins this process instance, including across PID reuse.
+    return restriction.app?.isTerminated == false
+      && NSWorkspace.shared.frontmostApplication?.processIdentifier == restriction.pid
+  }
 
   /// Steps that each block on another app, with `live` checked before every one (it reads the
   /// stop latch, takeover and secure input again). After the first step was dispatched any error
@@ -1147,6 +1165,7 @@ final class LiveInput {
       return ("refused", AgentRules.heldInput)
     }
     guard let hit = LiveElements.hit(at: point, ax), let pid = AgentAX.pid(hit) else { return ("stale_target", "no_hit") }
+    if !permitsHit(pid) { return ("refused", "other_app") }
     if host(pid) { return ("refused", "persi_target") }
     if hold.holder != nil && hold.blocks(pid) { return ("refused", AgentRules.heldInput) }
     var isClick = false
@@ -1201,6 +1220,7 @@ final class LiveInput {
   /// Round 3, C5: never a click on a Paste control while a credential or secure field has focus.
   private func pasteRefusal(names: [String]) -> String? {
     guard AgentRules.isPasteControl(names) else { return nil }
+    if restriction != nil { return "other_app" }
     if IsSecureEventInputEnabled() { return "credential_paste" }
     let focus = LiveElements.systemFocus(AgentAX(budget: 0.3))?.facts
     return AgentRules.pasteClickRefusal(focusName: focus.flatMap { $0.unknownSingleLine ? nil : $0.name },
@@ -1212,6 +1232,9 @@ final class LiveInput {
                    token: Int, focus: AgentExpectedFocus?, pinned: AgentExpectedFocus?, terminalHost: Bool,
                    approved: Bool) -> (String, String?) {
     guard !AgentStopLatch.shared.tripped, live(token) else { return stopped(token) }
+    if let restriction, !restriction.share.admits(restriction.app) || !AgentShare.permits(command) {
+      return ("refused", "other_app")
+    }
     let ax = AgentAX(budget: 0.6)
     switch command {
     case .pressElement(let n), .focusElement(let n), .typeElement(let n, _):
@@ -1221,6 +1244,7 @@ final class LiveInput {
       if let reason = AgentRules.elementHoldRefusal(SecureInputHold.now(), pid: element.pid) {
         return ("refused", reason)
       }
+      guard permitsHit(AgentAX.pid(element.element)) else { return ("refused", "other_app") }
       guard let reading = LiveElements.read(element.element, ax) else { return ("stale_target", nil) }
       if let reason = AgentRules.elementHoldRefusal(SecureInputHold.now(), pid: reading.pid) {
         return ("refused", reason)
@@ -1277,6 +1301,7 @@ final class LiveInput {
         if let reason = pointHold() { return ("refused", reason) }
         let check = AgentAX(budget: 0.4)
         guard let now = LiveElements.hit(at: centre, check) else { return ("stale_target", nil) }
+        guard self.permitsHit(AgentAX.pid(now)) else { return ("refused", "other_app") }
         let chain = LiveElements.hitChain(now, target: element.element, check)
         if let reason = AgentRules.elementClickPath(chain, targetName: element.name, directPress: delivery == .axPress) {
           return Self.refusal(reason)
@@ -1504,9 +1529,10 @@ final class LiveInput {
     return found
   }
 
-  static func hitReading(at point: CGPoint, _ ax: AgentAX) -> HitReading? {
+  static func hitReading(at point: CGPoint, _ ax: AgentAX, share: AgentShare? = nil) -> HitReading? {
     guard let hit = hit(at: point, ax), let pid = AgentAX.pid(hit),
-          let reading = LiveElements.read(hit, ax) else { return nil }
+          share?.admits(pid: pid) != false,
+          let reading = LiveElements.read(hit, ax, restrictedTo: share == nil ? nil : pid) else { return nil }
     let bundle = NSRunningApplication(processIdentifier: pid)?.bundleIdentifier ?? ""
     return HitReading(element: hit, pid: pid, bundleId: AgentText.line(bundle, max: 255), role: reading.role,
                       name: reading.secure ? "" : AgentText.line(reading.name, max: AgentWire.maxElementName),
@@ -1520,6 +1546,7 @@ final class LiveInput {
     -> (refusal: String?, control: AXUIElement?) {
     let ax = AgentAX(budget: 0.35)
     guard let hit = Self.hit(at: point, ax), let pid = AgentAX.pid(hit) else { return ("stale_target", nil) }
+    if !permitsHit(pid) { return ("other_app", nil) }
     if host(pid) { return ("persi_target", nil) }
     let elsewhere = draw ? "draw_off_window" : "stale_target"
     guard pid == observation.pid else { return (elsewhere, nil) }
@@ -1545,7 +1572,8 @@ final class LiveInput {
   /// inside the window (human check, signature, secure field, integrated terminal).
   private func dropRefusal(_ point: CGPoint, expect: AgentDropExpect?, _ observation: AgentObservation) -> String? {
     let ax = AgentAX(budget: 0.35)
-    guard let hit = Self.hitReading(at: point, ax) else { return "drop_target_changed" }
+    guard let hit = Self.hitReading(at: point, ax, share: restriction?.share) else { return "drop_target_changed" }
+    guard permitsHit(hit.pid) else { return "other_app" }
     if host(hit.pid) { return "persi_target" }
     if AgentPolicy.isDenied(hit.bundleId) || AgentPolicy.isTerminal(hit.bundleId) {
       return AgentPolicy.isTerminal(hit.bundleId) ? "terminal" : "denied_app"
@@ -2270,6 +2298,12 @@ final class LiveInput {
       // are read again (no window list, no Accessibility): if either changed, nothing posts.
       var holding: SecureInputHold.Holding?
       if pointer {
+        if let restriction {
+          let ax = AgentAX(budget: 0.2)
+          guard let hit = Self.hit(at: event.location, ax), AgentAX.pid(hit) == restriction.pid, !ax.expired else {
+            return false
+          }
+        }
         let check = SecureInputHold.pointerCheck(at: event.location)
         if check.blocked { return false }
         holding = check.holding

@@ -244,6 +244,7 @@ enum LiveElements {
   /// Read only from an open element. Never promote a fallback label over
   /// a primary label we could not read.
   static func name(_ ax: AgentAX, _ open: AgentOpenElement, unreadable: () -> Void = {},
+                   admit: (AXUIElement) -> Bool = { _ in true },
                    components: ([String]) -> Void = { _ in }) -> String {
     let element = open.element
     let role = open.role
@@ -256,7 +257,7 @@ enum LiveElements {
     if known && raw.isEmpty { raw = text(kAXDescriptionAttribute) }
     if known && raw.isEmpty && textRoles.contains(role) { raw = text(kAXPlaceholderValueAttribute) }
     if known && raw.isEmpty && role == "AXStaticText" { raw = text(kAXValueAttribute) }
-    if known && raw.isEmpty && namedByChildren(role: role) { raw = childLabel(ax, element, unreadable: failed, components: components) }
+    if known && raw.isEmpty && namedByChildren(role: role) { raw = childLabel(ax, element, unreadable: failed, admit: admit, components: components) }
     guard known else { unreadable(); return "" }
     return AgentText.line(raw, max: AgentWire.maxElementName)
   }
@@ -269,9 +270,13 @@ enum LiveElements {
   /// The labels a few levels below a control, in scan order: static text by its value, an image
   /// by its description. Bounded so a large container never stalls a read.
   static func childLabel(_ ax: AgentAX, _ element: AXUIElement, unreadable: () -> Void,
+                         admit: (AXUIElement) -> Bool,
                          components: ([String]) -> Void) -> String {
     labelWalk(element, children: { ax.childrenIfKnown($0, limit: 25) },
-              open: { open(ax, $0, unreadable: unreadable)?.role }, text: { item, role in
+              open: { item in
+                guard admit(item) else { unreadable(); return nil }
+                return open(ax, item, unreadable: unreadable)?.role
+              }, text: { item, role in
       let key = role == "AXStaticText" ? kAXValueAttribute : kAXDescriptionAttribute
       return labelText(ax.read(item, key), unreadable: unreadable)
         ?? labelText(ax.read(item, kAXTitleAttribute), unreadable: unreadable)
@@ -327,8 +332,9 @@ enum LiveElements {
 
   /// The focus as one AX object: the element and the facts read from that same element, so a
   /// second read can never describe one control while binding another (round 2, C2).
-  static func focused(_ ax: AgentAX, _ application: AXUIElement) -> (report: AgentFocused, element: AXUIElement)? {
-    guard let element = ax.element(application, kAXFocusedUIElementAttribute),
+  static func focused(_ ax: AgentAX, _ application: AXUIElement,
+                      admit: (AXUIElement) -> Bool = { _ in true }) -> (report: AgentFocused, element: AXUIElement)? {
+    guard let element = ax.element(application, kAXFocusedUIElementAttribute), admit(element),
           let role = ax.string(element, kAXRoleAttribute) else { return nil }
     let readable = open(ax, element)
     // A focus nested inside a secure field is secure too, as `systemFocus` reads it; a focus
@@ -336,7 +342,7 @@ enum LiveElements {
     var known = true
     var report = focusReport(role: role, subrole: readable?.subrole ?? ax.string(element, kAXSubroleAttribute),
                              nestedSecure: readable == nil || insideSecure(element, ax)) {
-      readable.map { name(ax, $0, unreadable: { known = false }) } ?? ""
+      readable.map { name(ax, $0, unreadable: { known = false }, admit: admit) } ?? ""
     }
     guard !ax.expired, known || readable.map({ toleratesUnknownName(role: $0.role, subrole: $0.subrole) }) == true
     else { return nil }
@@ -403,16 +409,25 @@ enum LiveElements {
   /// The front app's focused window and up to 150 elements on the observed display. Secure fields
   /// and everything inside them are skipped. Bounded by `budget` seconds of AX traffic.
   static func snapshot(pid: pid_t, map: AgentDisplayMap, elements wanted: Bool, budget: TimeInterval,
-                       keepWindowFrame: Bool = false, document wantsDocument: Bool = false) -> AgentSnapshot {
+                       keepWindowFrame: Bool = false, document wantsDocument: Bool = false,
+                       regions: [CGRect]? = nil) -> AgentSnapshot {
     let ax = AgentAX(budget: budget)
     let application = AXUIElementCreateApplication(pid)
     let window = ax.element(application, kAXFocusedWindowAttribute) ?? ax.element(application, kAXMainWindowAttribute)
+    func admitted(_ item: AXUIElement) -> Bool {
+      guard let regions else { return true }
+      guard AgentAX.pid(item) == pid, let rect = ax.frame(item), !rect.isEmpty else { return false }
+      return regions.contains { $0.contains(rect) }
+    }
+    if regions != nil, window.map(admitted) != true {
+      return AgentSnapshot(window: nil, focused: nil, elements: [], controlsComplete: false)
+    }
     let windowFrame = window.flatMap { ax.frame($0) }
     let display = CGRect(origin: map.origin, size: map.size)
     if let windowFrame, !windowFrame.isEmpty, windowFrame.intersection(display).isEmpty {
       return AgentSnapshot(window: nil, focused: nil, elements: [], focusOnOtherDisplay: true)
     }
-    let read = focused(ax, application)
+    let read = focused(ax, application, admit: admitted)
     let focus = read?.report
     let focusElement = read?.element
     guard let window else { return AgentSnapshot(window: nil, focused: focus, elements: [], focusElement: focusElement) }
@@ -433,6 +448,8 @@ enum LiveElements {
     while index < queue.count, index < 2500, controls.count <= AgentWire.maxElements, !ax.expired {
       let (element, inControl) = queue[index]
       index += 1
+      // No descent through a foreign subtree, even if embedded in the front window.
+      guard regions == nil || AgentAX.pid(element) == pid else { complete = false; continue }
       // Keep traversing after filling the label budget. A row can contain a button.
       guard let readable = open(ax, element, unreadable: { complete = false }) else { continue }
       let role = readable.role
@@ -444,8 +461,9 @@ enum LiveElements {
       let bounds = wanted && listsElement(role: role, insideControl: inControl) ? ax.frame(element) : nil
       if act && bounds == nil { complete = false }
       if let frame = bounds, frame.width >= 1,
-         frame.height >= 1, frame.intersects(display) {
-        let label = name(ax, readable, unreadable: { if act { complete = false } })
+         frame.height >= 1, frame.intersects(display),
+         regions?.contains(where: { $0.contains(frame) }) != false {
+        let label = name(ax, readable, unreadable: { if act { complete = false } }, admit: admitted)
         if act || !label.isEmpty {
           let item: Found = (AgentText.line(role, max: AgentWire.maxRole), label, frame, element)
           listed = act
@@ -483,12 +501,13 @@ enum LiveElements {
 
   /// The target read again. Secure when it, its subrole or any ancestor is secure or unreadable;
   /// a secure reading carries no name.
-  static func read(_ element: AXUIElement, _ ax: AgentAX) -> Reading? {
+  static func read(_ element: AXUIElement, _ ax: AgentAX, restrictedTo pidLimit: pid_t? = nil) -> Reading? {
     guard let role = ax.string(element, kAXRoleAttribute), let frame = ax.frame(element),
           let pid = AgentAX.pid(element) else { return nil }
     let readable = insideSecure(element, ax) ? nil : open(ax, element)
     var known = true
-    let label = readable.map { name(ax, $0, unreadable: { known = false }) } ?? ""
+    let label = readable.map { name(ax, $0, unreadable: { known = false },
+                                    admit: { pidLimit == nil || AgentAX.pid($0) == pidLimit }) } ?? ""
     guard !ax.expired, known || readable.map({ toleratesUnknownName(role: $0.role, subrole: $0.subrole) }) == true
     else { return nil }
     return Reading(role: AgentText.line(role, max: AgentWire.maxRole), name: known ? label : "",
