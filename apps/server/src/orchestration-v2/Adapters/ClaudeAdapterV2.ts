@@ -894,7 +894,7 @@ export const layerQueryRunner: Layer.Layer<
             query({
               prompt,
               options: {
-                ...input.options,
+                ...claudeMcpDeliveryOptions(input.options),
                 spawnClaudeCodeProcess: (spawnOptions) => {
                   owned = spawnOwnedProcess(spawnOptions);
                   return owned.child;
@@ -1485,6 +1485,46 @@ const STUDIO_MCP_SERVER_NAME = "studio-code";
  * environment, which only the same user can read.
  */
 export const CLAUDE_STUDIO_MCP_AUTHORIZATION_ENV = "SPECWITHCODE_STUDIO_MCP_AUTHORIZATION";
+
+// Open-model routes scrub subprocess variables. Claude Code also drops
+// environment-backed HTTP headers in that mode. Resolve only our header at
+// the SDK boundary, after policy hashing and outside the protocol logger.
+export function claudeMcpDeliveryOptions(
+  options: ClaudeAgentSdkQueryOptions,
+): ClaudeAgentSdkQueryOptions {
+  const server = options.mcpServers?.[STUDIO_MCP_SERVER_NAME];
+  const env = options.env;
+  if (server?.type !== "http" || env?.CLAUDE_CODE_SUBPROCESS_ENV_SCRUB !== "1") return options;
+  const authorization = env[CLAUDE_STUDIO_MCP_AUTHORIZATION_ENV];
+  if (
+    !authorization ||
+    server.headers?.Authorization !== `\${${CLAUDE_STUDIO_MCP_AUTHORIZATION_ENV}}`
+  )
+    return options;
+  // The SDK falls back to argv for --sdk-url even with initialize selected.
+  if (
+    Object.hasOwn(options.extraArgs ?? {}, "sdk-url") ||
+    options.executableArgs?.some((arg) => arg === "--sdk-url" || arg.startsWith("--sdk-url="))
+  ) {
+    throw new Error(
+      "Remove --sdk-url from the provider launch arguments to connect Persi tools privately.",
+    );
+  }
+  const childEnv = { ...env };
+  delete childEnv[CLAUDE_STUDIO_MCP_AUTHORIZATION_ENV];
+  return {
+    ...options,
+    env: childEnv,
+    mcpServersDelivery: "initialize",
+    mcpServers: {
+      ...options.mcpServers,
+      [STUDIO_MCP_SERVER_NAME]: {
+        ...server,
+        headers: { ...server.headers, Authorization: authorization },
+      },
+    },
+  };
+}
 
 export const CLAUDE_STUDIO_MCP_TOOL_WILDCARD = "mcp__studio-code__*";
 
@@ -6458,7 +6498,11 @@ export function makeClaudeAdapterV2(
               : {
                   failure: makeProviderFailure({
                     cause: cause === undefined ? undefined : Cause.squash(cause),
-                    message: CLAUDE_PROCESS_ENDED_MESSAGE,
+                    message:
+                      cause !== undefined &&
+                      Cause.pretty(cause).includes("too old to read MCP servers")
+                        ? "Update Claude Code to connect Persi tools, then send another message in this thread."
+                        : CLAUDE_PROCESS_ENDED_MESSAGE,
                     class: "transport_error",
                   }),
                 }),

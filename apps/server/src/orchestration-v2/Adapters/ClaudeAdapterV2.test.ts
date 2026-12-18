@@ -1301,6 +1301,31 @@ describe("ClaudeAdapterV2 native protocol logging", () => {
         options.env?.SPECWITHCODE_STUDIO_MCP_AUTHORIZATION,
         "Bearer secret-claude-token",
       );
+      assert.strictEqual(ClaudeAdapterV2.claudeMcpDeliveryOptions(options), options);
+      const scrubbed = {
+        ...options,
+        env: { ...options.env, CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1" },
+      };
+      const launch = ClaudeAdapterV2.claudeMcpDeliveryOptions(scrubbed);
+      assert.equal(launch.mcpServersDelivery, "initialize");
+      assert.deepInclude(launch.mcpServers?.["studio-code"], {
+        headers: { Authorization: "Bearer secret-claude-token" },
+      });
+      assert.equal(launch.env?.CLAUDE_CODE_SUBPROCESS_ENV_SCRUB, "1");
+      assert.isUndefined(launch.env?.SPECWITHCODE_STUDIO_MCP_AUTHORIZATION);
+      assert.notInclude(
+        JSON.stringify(ClaudeAdapterV2.loggedClaudeQueryOptions(launch)),
+        "secret-claude-token",
+      );
+      assert.notInclude(JSON.stringify(scrubbed.mcpServers), "secret-claude-token");
+      assert.throws(
+        () =>
+          ClaudeAdapterV2.claudeMcpDeliveryOptions({
+            ...scrubbed,
+            extraArgs: { "sdk-url": "ws://localhost" },
+          }),
+        /Remove --sdk-url/,
+      );
     } finally {
       McpProviderSession.clearMcpProviderSession(threadId);
     }

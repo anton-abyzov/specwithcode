@@ -168,7 +168,7 @@ const unauthorized = (input: {
       message: input.reapprovalRequired
         ? "Approve this device again in Persi. Create a new pairing code on the receiving machine and sign in again."
         : !input.presentedToken || input.offerOAuth
-          ? "A valid Persi MCP credential is required."
+          ? "A valid Persi MCP credential is required. For built-in tools, send a new message in the Persi thread to reconnect. Check existing workers before delegating again. Provider sign-in does not issue this credential."
           : "This Persi MCP credential is no longer valid (its thread was archived, deleted or idle too long). Send another message in the thread to reconnect.",
     },
     {
