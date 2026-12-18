@@ -24,6 +24,8 @@ import {
   POPOVER_CLOSED,
   popoverHeader,
   shouldSubscribeMachineResources,
+  type ThreadPlace,
+  workGroups,
 } from "./machineResources.logic";
 
 describe("pill state (AC-09)", () => {
@@ -242,5 +244,89 @@ describe("a thread whose only preview tab runs in a shared browser", () => {
 
   it("gives the shared browser no buttons", () => {
     expect(ownerActionItems(sharedBrowser, [], true)).toEqual([]);
+  });
+});
+
+describe("by work (1920)", () => {
+  const owner = (
+    id: string,
+    kind: MachineResourceOwner["kind"],
+    cpuCores: number,
+    memoryBytes: number,
+    extra: Partial<MachineResourceOwner> = {},
+  ): MachineResourceOwner => ({
+    id,
+    kind,
+    label: id,
+    cpuCores,
+    memoryBytes,
+    processCount: 2,
+    flags: [],
+    actions: [],
+    ...extra,
+  });
+  const thread = (id: string, projectId: string, cpu: number, memory: number) =>
+    owner(`thread:${id}`, "thread", cpu, memory, {
+      threadId: id as ThreadId,
+      projectId: projectId as MachineResourceOwner["projectId"] & string,
+    });
+  const owners = [
+    thread("a1", "app-repo", 1, 100),
+    thread("a2", "app-repo", 3, 300),
+    thread("s1", "site-repo", 0.5, 50),
+    thread("c1", "scratch", 2, 200),
+    thread("p1", "personal", 0.25, 25),
+    thread("x1", "gone", 0.1, 10),
+    owner("preview-shared:9", "thread", 4, 400, { shared: true, sharedThreadIds: [] }),
+    owner("persi", "persi", 0.2, 20),
+    owner("app:Chrome", "app", 5, 500),
+    owner("system", "system", 1, 100),
+  ];
+  const places: Record<string, ThreadPlace> = {
+    "app-repo": { kind: "project", key: "app", label: "persi" },
+    "site-repo": { kind: "project", key: "site", label: "persi-site" },
+    scratch: { kind: "chats" },
+    personal: { kind: "assistant" },
+  };
+  const groups = workGroups(owners, (projectId) => places[projectId]);
+
+  it.each([
+    ["project:app", "persi", 4, 400, ["thread:a2", "thread:a1"]],
+    ["project:site", "persi-site", 0.5, 50, ["thread:s1"]],
+    ["chats", "Chats", 2, 200, ["thread:c1"]],
+    ["assistant", "Personal assistant", 0.25, 25, ["thread:p1"]],
+    ["other-threads", "Other threads", 0.1, 10, ["thread:x1"]],
+    ["shared", "Shared by several threads", 4, 400, ["preview-shared:9"]],
+    ["persi", "Persi app", 0.2, 20, ["persi"]],
+    ["apps", "Other apps", 5, 500, ["app:Chrome"]],
+    ["system", "macOS and other users", 1, 100, ["system"]],
+  ] as const)("%s: %s", (key, label, cpu, memory, ids) => {
+    const group = groups.find((candidate) => candidate.key === key);
+    expect(group?.label).toBe(label);
+    expect(group?.cpuCores).toBeCloseTo(cpu);
+    expect(group?.memoryBytes).toBe(memory);
+    expect(group?.owners.map((entry) => entry.id)).toEqual(ids);
+  });
+
+  it("puts every owner in one group, busiest project first, so totals add up to the machine", () => {
+    expect(groups.map((group) => group.key)).toEqual([
+      "project:app",
+      "project:site",
+      "chats",
+      "assistant",
+      "other-threads",
+      "shared",
+      "persi",
+      "apps",
+      "system",
+    ]);
+    expect(groups.flatMap((group) => group.owners)).toHaveLength(owners.length);
+    const sum = (list: ReadonlyArray<{ cpuCores: number }>) =>
+      list.reduce((total, entry) => total + entry.cpuCores, 0);
+    const threadGroups = groups.filter((group) =>
+      ["project", "chats", "assistant", "other-threads", "shared"].includes(group.kind),
+    );
+    expect(sum(threadGroups)).toBeCloseTo(sum(owners.filter((entry) => entry.kind === "thread")));
+    expect(sum(groups)).toBeCloseTo(sum(owners));
   });
 });

@@ -159,6 +159,51 @@ try {
       await page.close();
     }
   }
+  // Live Processes "By work" (1920): projects, chats, the assistant and a shared browser, a
+  // thread opened to its processes.
+  const BY_WORK_TEXT = [
+    "By work",
+    "my-app",
+    "docs-site",
+    "Chats",
+    "Personal assistant",
+    "Shared by several threads",
+    "Persi app",
+    "Other apps",
+    "Each process is counted once",
+  ];
+  for (const theme of ["light", "dark"]) {
+    for (const width of [1280, 390]) {
+      const page = await browser.newPage({
+        viewport: { width, height: 1400 },
+        deviceScaleFactor: 2,
+      });
+      page.on("pageerror", (error) => failures.push(`work-${theme}-${width}: ${error.message}`));
+      await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
+      await page.goto(`${origin}/?view=by-work&theme=${theme}`);
+      const section = page.locator('section[aria-labelledby="lp-by-work-title"]');
+      await section.waitFor();
+      const closed = await section.locator(".mr-lb-child").count();
+      if (closed !== 0)
+        failures.push(`work-${theme}-${width}: ${closed} process rows before opening`);
+      await section.getByRole("button", { name: /Character demo with WebGL/ }).click();
+      const opened = await section.locator(".mr-lb-child").count();
+      if (opened === 0) failures.push(`work-${theme}-${width}: thread did not open`);
+      const text = await section.innerText();
+      for (const expected of BY_WORK_TEXT) {
+        if (!text.includes(expected))
+          failures.push(`work-${theme}-${width}: missing "${expected}"`);
+      }
+      if (/spec\s*with\s*code/i.test(text))
+        failures.push(`work-${theme}-${width}: old product name`);
+      const overflow = await page.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      );
+      if (overflow > 0) failures.push(`work-${theme}-${width}: ${overflow}px horizontal overflow`);
+      await section.screenshot({ path: NodePath.join(output, `by-work-${theme}-${width}.png`) });
+      await page.close();
+    }
+  }
 } finally {
   await browser.close();
   server.close();

@@ -608,3 +608,110 @@ export function ownerActionItems(
   }
   return items;
 }
+
+// ---------------------------------------------------------------------------
+// Live Processes "By work" (1920): owners grouped the way the sidebar lists work
+
+/** Where a thread's project sits in the sidebar. */
+export type ThreadPlace =
+  | { readonly kind: "project"; readonly key: string; readonly label: string }
+  | { readonly kind: "chats" }
+  | { readonly kind: "assistant" };
+
+export type WorkGroupKind =
+  | "project"
+  | "chats"
+  | "assistant"
+  | "other-threads"
+  | "shared"
+  | "persi"
+  | "apps"
+  | "system";
+
+export interface WorkGroup {
+  readonly key: string;
+  readonly kind: WorkGroupKind;
+  readonly label: string;
+  readonly cpuCores: number;
+  readonly memoryBytes: number;
+  readonly processCount: number;
+  /** Sorted by CPU, then memory. */
+  readonly owners: ReadonlyArray<MachineResourceOwner>;
+}
+
+const FIXED_GROUP_LABEL: Record<Exclude<WorkGroupKind, "project">, string> = {
+  chats: "Chats",
+  assistant: "Personal assistant",
+  "other-threads": "Other threads",
+  shared: "Shared by several threads",
+  persi: "Persi app",
+  apps: "Other apps",
+  system: "macOS and other users",
+};
+
+const FIXED_GROUP_ORDER: ReadonlyArray<Exclude<WorkGroupKind, "project">> = [
+  "chats",
+  "assistant",
+  "other-threads",
+  "shared",
+  "persi",
+  "apps",
+  "system",
+];
+
+function byUsage(
+  left: Pick<MachineResourceOwner, "cpuCores" | "memoryBytes">,
+  right: Pick<MachineResourceOwner, "cpuCores" | "memoryBytes">,
+): number {
+  return right.cpuCores - left.cpuCores || right.memoryBytes - left.memoryBytes;
+}
+
+/**
+ * Every owner in exactly one group: projects (busiest first), then chats, the personal
+ * assistant, threads this window cannot place, browsers several threads share, the Persi
+ * app, other apps and the system. A group's figures are the sum of its owners, which the
+ * server already counts once each, never of processes (the process list is capped) and
+ * never of shared owners split across threads. Empty groups are left out.
+ */
+export function workGroups(
+  owners: ReadonlyArray<MachineResourceOwner>,
+  placeOf: (projectId: string) => ThreadPlace | undefined,
+): ReadonlyArray<WorkGroup> {
+  const buckets = new Map<
+    string,
+    { kind: WorkGroupKind; label: string; owners: MachineResourceOwner[] }
+  >();
+  const add = (key: string, kind: WorkGroupKind, label: string, owner: MachineResourceOwner) => {
+    const bucket = buckets.get(key);
+    if (bucket) bucket.owners.push(owner);
+    else buckets.set(key, { kind, label, owners: [owner] });
+  };
+  for (const owner of owners) {
+    if (owner.kind === "persi") add("persi", "persi", FIXED_GROUP_LABEL.persi, owner);
+    else if (owner.kind === "app") add("apps", "apps", FIXED_GROUP_LABEL.apps, owner);
+    else if (owner.kind === "system") add("system", "system", FIXED_GROUP_LABEL.system, owner);
+    else if (owner.shared === true || owner.sharedThreadIds !== undefined)
+      add("shared", "shared", FIXED_GROUP_LABEL.shared, owner);
+    else {
+      const place = owner.projectId === undefined ? undefined : placeOf(owner.projectId);
+      if (place?.kind === "project") add(`project:${place.key}`, "project", place.label, owner);
+      else if (place !== undefined)
+        add(place.kind, place.kind, FIXED_GROUP_LABEL[place.kind], owner);
+      else add("other-threads", "other-threads", FIXED_GROUP_LABEL["other-threads"], owner);
+    }
+  }
+  const groups = [...buckets.entries()].map(([key, bucket]) => ({
+    key,
+    kind: bucket.kind,
+    label: bucket.label,
+    cpuCores: bucket.owners.reduce((sum, owner) => sum + owner.cpuCores, 0),
+    memoryBytes: bucket.owners.reduce((sum, owner) => sum + owner.memoryBytes, 0),
+    processCount: bucket.owners.reduce((sum, owner) => sum + owner.processCount, 0),
+    owners: bucket.owners.toSorted(byUsage),
+  }));
+  const projects = groups
+    .filter((group) => group.kind === "project")
+    .toSorted((left, right) => byUsage(left, right) || left.label.localeCompare(right.label));
+  const fixed = FIXED_GROUP_ORDER.flatMap((kind) => groups.filter((group) => group.kind === kind));
+  return [...projects, ...fixed];
+}

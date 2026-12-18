@@ -15,6 +15,14 @@ import {
   quietSummary,
 } from "../../src/components/machineResources/machineResources.fixtures";
 import { OwnerActionsView } from "../../src/components/machineResources/OwnerActions";
+import { LiveProcessesByWorkView } from "../../src/components/processes/LiveProcessesByWork";
+import type {
+  MachineResourceOwner,
+  MachineResourceSnapshot,
+  ProjectId,
+  ThreadId,
+} from "@specweave-studio/contracts";
+import type { ThreadPlace } from "../../src/components/machineResources/machineResources.logic";
 import { pillState } from "../../src/components/machineResources/machineResources.logic";
 import "./fixture.css";
 
@@ -35,7 +43,91 @@ const machines = [
 ];
 
 const root = createRoot(document.getElementById("root")!);
-if (params.get("view") === "leaderboard") {
+const GB = 1024 ** 3;
+const extraThread = (
+  id: string,
+  label: string,
+  projectId: string,
+  cpuCores: number,
+  memoryGb: number,
+  extra: Partial<MachineResourceOwner> = {},
+): MachineResourceOwner => ({
+  id: `thread:${id}`,
+  kind: "thread",
+  label,
+  threadId: id as ThreadId,
+  projectId: projectId as ProjectId,
+  cpuCores,
+  memoryBytes: Math.round(memoryGb * GB),
+  processCount: 3,
+  flags: [],
+  actions: ["open-thread"],
+  ...extra,
+});
+// The 8:47 AM snapshot plus a chat, the personal assistant and a browser two threads share.
+const byWorkOwners: ReadonlyArray<MachineResourceOwner> = [
+  ...leaderboardSnapshot.owners,
+  extraThread("chat-1", "Compare two pricing pages", "project-scratch", 0.42, 0.9),
+  extraThread("aide-1", "Morning briefing", "project-personal", 0.08, 0.35),
+  {
+    id: "preview-shared:4410",
+    kind: "thread",
+    label: "Preview browser",
+    shared: true,
+    sharedThreadIds: [],
+    cpuCores: 0.6,
+    memoryBytes: Math.round(1.1 * GB),
+    processCount: 4,
+    flags: [],
+    actions: [],
+  },
+];
+const threadTotal = byWorkOwners
+  .filter((owner) => owner.kind === "thread")
+  .reduce(
+    (sum, owner) => ({
+      cpuCores: sum.cpuCores + owner.cpuCores,
+      memoryBytes: sum.memoryBytes + owner.memoryBytes,
+    }),
+    { cpuCores: 0, memoryBytes: 0 },
+  );
+const byWorkSnapshot: MachineResourceSnapshot = {
+  ...leaderboardSnapshot,
+  owners: byWorkOwners,
+  totals: {
+    ...leaderboardSnapshot.totals,
+    byKind: { ...leaderboardSnapshot.totals.byKind, thread: threadTotal },
+  },
+};
+const byWorkPlaces: Record<string, ThreadPlace> = {
+  "project-app": { kind: "project", key: "app", label: "my-app" },
+  "project-docs": { kind: "project", key: "docs", label: "docs-site" },
+  "project-light": { kind: "project", key: "app", label: "my-app" },
+  "project-scratch": { kind: "chats" },
+  "project-personal": { kind: "assistant" },
+};
+if (params.get("view") === "by-work") {
+  root.render(
+    <main className="fixture-page">
+      <LiveProcessesByWorkView
+        snapshot={byWorkSnapshot}
+        notice={null}
+        placeOf={(projectId) => byWorkPlaces[projectId]}
+        canAct
+        renderActions={(owner, processes) => (
+          <OwnerActionsView
+            owner={owner}
+            processes={processes}
+            canAct
+            onOpenThread={() => {}}
+            confirm={async () => false}
+            run={async () => ({ ok: false, message: "Fixture" })}
+          />
+        )}
+      />
+    </main>,
+  );
+} else if (params.get("view") === "leaderboard") {
   root.render(
     <main className="fixture-page">
       <section id="machine-resources" className="mr-lb" aria-labelledby="mr-lb-title">

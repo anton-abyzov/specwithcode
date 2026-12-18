@@ -1,4 +1,5 @@
 import { useNavigate, useSearch } from "@tanstack/react-router";
+import { Fragment } from "react";
 
 import { isElectron } from "../../env";
 import { useEscapeToGoBack } from "../../hooks/useNavigateBack";
@@ -6,6 +7,7 @@ import { useTx } from "../../i18n";
 import { usePrimaryEnvironmentId } from "../../state/environments";
 import { LiveProcessesPanel } from "../settings/DiagnosticsSettings";
 import { useNamedEnvironments } from "../settings/useNamedEnvironments";
+import { LiveProcessesByWork } from "./LiveProcessesByWork";
 import { resolveLiveProcessesMachine } from "./liveProcessesMachine";
 import { ScrollArea } from "../ui/scroll-area";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
@@ -79,11 +81,18 @@ export function LiveProcessesPage() {
               </p>
             ) : (
               // Keyed so a machine switch starts clean: no stale rows or signal in flight.
-              <LiveProcessesPanel
-                key={environment?.environmentId ?? "none"}
-                environmentId={environment?.environmentId ?? null}
-                connectionPhase={environment?.connection.phase ?? null}
-              />
+              <Fragment key={environment?.environmentId ?? "none"}>
+                <LiveProcessesByWork environmentId={environment?.environmentId ?? null} />
+                <p className="text-sm text-muted-foreground">
+                  {tx(
+                    "Below: Persi's own server and the processes it started, as its resource monitor sees them.",
+                  )}
+                </p>
+                <LiveProcessesPanel
+                  environmentId={environment?.environmentId ?? null}
+                  connectionPhase={environment?.connection.phase ?? null}
+                />
+              </Fragment>
             )}
           </WorkspacePageContainer>
         </ScrollArea>
