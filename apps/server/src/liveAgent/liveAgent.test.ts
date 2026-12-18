@@ -640,6 +640,28 @@ it("maps Claude service failures without exposing provider details or trying ano
   expect(await collect(billing(claudeCall()))).toEqual([
     { type: "end", reason: "error", code: "provider_billing" },
   ]);
+  // The documented error type decides over the status alone, on 400 and 429 alike.
+  for (const [status, type, error, code] of [
+    [400, "billing_error", "provider_billing", "billing"],
+    [429, "billing_error", "provider_billing", "billing"],
+    [400, "authentication_error", "provider_model", "unreachable"],
+    [403, "permission_error", "provider_auth", "key_rejected"],
+    [400, undefined, "provider_model", "unreachable"],
+  ] as const) {
+    const send = async () =>
+      Response.json({ type: "error", error: { type, message: CANARY } }, { status });
+    const discovery = await checkAnthropic(
+      "",
+      Redacted.make(CLAUDE.apiKey),
+      send,
+      new AbortController().signal,
+      () => true,
+    );
+    expect(discovery).toEqual({ check: "connection", code, models: [] });
+    const events = await collect(withClaude(send)(claudeCall()));
+    expect(events).toEqual([{ type: "end", reason: "error", code: error }]);
+    expect(JSON.stringify(events)).not.toContain(CANARY);
+  }
 });
 
 it.effect(

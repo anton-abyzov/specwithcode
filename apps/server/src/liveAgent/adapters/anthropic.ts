@@ -67,15 +67,17 @@ function failure(status: number, type?: unknown, details?: unknown): LiveAgentTu
   return statusCode(status);
 }
 
-/** Only read bounded 429 data to distinguish the documented spend-limit codes. No upstream
+/** Read bounded error data only for its documented `type` and spend-limit code. No upstream
  * message, key, organization detail or request identifier ever reaches the caller. */
 async function httpFailure(response: Response): Promise<LiveAgentTurnError> {
-  if (response.status === 429) {
-    const data = await readBoundedJson(response, 16_384).catch(() => null);
-    if (record(data) && record(data.error))
-      return failure(response.status, undefined, data.error.details);
+  const data = await readBoundedJson(response, 16_384).catch(async () => {
+    await discard(response);
+    return null;
+  });
+  if (record(data) && record(data.error)) {
+    const type = typeof data.error.type === "string" ? data.error.type : undefined;
+    return failure(response.status, type, data.error.details);
   }
-  await discard(response);
   return failure(response.status);
 }
 
