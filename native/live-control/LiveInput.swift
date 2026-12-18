@@ -426,7 +426,7 @@ struct AgentGestureRun {
       CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: point, mouseButton: button)
     }
     /// Tags an event for the takeover tap; called before it posts.
-    var tag: (CGEvent) -> Void = { _ in }
+    var tag: (CGEvent) -> Bool = { _ in true }
     /// After each posted event.
     var posted: (CGEvent, AgentGesture.Kind) -> Void = { _, _ in }
     var now: () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
@@ -519,10 +519,8 @@ struct AgentGestureRun {
 
   private mutating func send(_ event: CGEvent, _ kind: AgentGesture.Kind, down: AgentInputLedger.Entry? = nil,
                              ups: [CGEvent]? = nil, up: AgentInputLedger.Entry? = nil,
-                             follow: AgentInputLedger.Entry? = nil, ifHeld: Bool = false) -> Bool {
-    hooks.tag(event)
-    let live = hooks.live
-    guard ledger.post(event, down: down, ups: ups, up: up, follow: follow, ifHeld: ifHeld, allowed: live) else {
+                             follow: AgentInputLedger.Entry? = nil) -> Bool {
+    guard ledger.post(event, down: down, ups: ups, up: up, follow: follow, stamp: hooks.tag, allowed: hooks.live) else {
       return false
     }
     hooks.posted(event, kind)
@@ -570,8 +568,7 @@ struct AgentGestureRun {
               let ups = stopUps(event.x, event.y) else { return ("refused", "event_failed") }
         if !anyDown {
           for item in modifiers {
-            hooks.tag(item.down)
-            guard ledger.post(item.down, down: .key(item.code), ups: [item.up], allowed: hooks.live) else {
+            guard ledger.post(item.down, down: .key(item.code), ups: [item.up], stamp: hooks.tag, allowed: hooks.live) else {
               return ledger.holding.isEmpty ? ("stopped", nil) : abort()
             }
           }
@@ -596,22 +593,21 @@ struct AgentGestureRun {
              send(back, .drag, follow: drag ? nil : entry) {
             hooks.sleep(Double(AgentWire.dragEndMs) / 1000)
             if let up = mouse(LiveInput.upType(button), first.x, first.y) {
-              _ = send(up, .up, up: entry, ifHeld: true)
+              _ = send(up, .up, up: entry)
             }
           }
           _ = ledger.releaseAll(tries: 3, pause: 0.02)
           return ("unknown_effect", reason)
         }
         guard let release = mouse(LiveInput.upType(button), event.x, event.y),
-              send(release, .up, up: entry, ifHeld: true) else { return abort() }
+              send(release, .up, up: entry) else { return abort() }
         down = false
         stroke += 1
       }
       count = index + 1
     }
     for item in modifiers.reversed() {
-      hooks.tag(item.up)
-      _ = ledger.post(item.up, up: .key(item.code), ifHeld: true)
+      guard send(item.up, .up, up: .key(item.code)) else { return abort() }
     }
     return ("done", nil)
   }
@@ -656,14 +652,15 @@ final class AgentInputLedger {
   /// Posts one event while the stop latch is clear and `allowed` holds; records a down with its
   /// prebuilt ups, clears an up. `follow`: a drawn stroke's dragged event moves the stored up of
   /// that entry to its own point, under the same lock, so a stop ends the stroke where it was
-  /// (t83, 5.1). `ifHeld`: a gesture's final up posts only while its down is still recorded, so
-  /// an up never lands at the target after a stop already let go elsewhere.
+  /// (t83, 5.1). A stored up is shared with the takeover thread. Only its winning release can
+  /// stamp or post it, under this lock. A failed stamp leaves the fallback release in the ledger.
   func post(_ event: CGEvent, down: Entry? = nil, releasing upEvent: CGEvent? = nil, ups: [CGEvent]? = nil,
-            up: Entry? = nil, follow: Entry? = nil, ifHeld: Bool = false, allowed: () -> Bool = { true }) -> Bool {
+            up: Entry? = nil, follow: Entry? = nil, stamp: (CGEvent) -> Bool = { _ in true },
+            allowed: () -> Bool = { true }) -> Bool {
     lock.lock()
     defer { lock.unlock() }
-    if ifHeld, let up, !held.contains(where: { $0.entry == up }) { return false }
-    guard !latch.tripped, allowed() else { return false }
+    if let up, !held.contains(where: { $0.entry == up }) { return false }
+    guard !latch.tripped, allowed(), stamp(event) else { return false }
     if let down { held.append((down, ups ?? upEvent.map { [$0] } ?? [])) }
     poster(event)
     if let follow, let index = held.lastIndex(where: { $0.entry == follow }) {
@@ -959,7 +956,7 @@ final class LiveInput {
   let queue = DispatchQueue(label: "persi.agent.input", qos: .userInteractive)
   var acknowledged: () -> UInt32 = { 0 }
   /// Keyboard events the takeover tap received so far. A tap that never hears a key cannot hear
-  /// double Esc either. Block further keys and gestures until it hears a key again.
+  /// double Esc either. Block all real actions until it hears a key again.
   var keyEvents: () -> AgentTapKeys = { AgentTapKeys() }
   /// The person's input count from the takeover tap (`TakeoverMachine.inputs`).
   var ownerInputs: () -> UInt64 = { 0 }
@@ -1213,10 +1210,10 @@ final class LiveInput {
     reason == "stale_target" ? ("stale_target", nil) : ("refused", reason)
   }
 
-  private func outcome(_ posted: Posted, _ token: Int, changed: String) -> (String, String?) {
+  private func outcome(_ posted: Posted, _ baseline: InputBaseline, changed: String) -> (String, String?) {
     switch posted {
-    case .ok: return confirmed()
-    case .stopped: return stopped(token)
+    case .ok: return confirmed(baseline)
+    case .stopped: return stopped(baseline.token)
     case .changed: return ("unknown_effect", changed)
     case .late: return attempted ? ("unknown_effect", AgentTyping.deadlineReason) : ("refused", AgentTyping.deadlineReason)
     case .failed: return attempted ? ("unknown_effect", "event_failed") : ("refused", "event_failed")
@@ -1303,12 +1300,12 @@ final class LiveInput {
                    token: Int, focus: AgentExpectedFocus?, pinned: AgentExpectedFocus?, terminalHost: Bool,
                    approved: Bool) -> (String, String?) {
     guard !AgentStopLatch.shared.tripped, live(token) else { return stopped(token) }
-    // A tap that missed this helper's keys and heard none since cannot hear double Esc: keys,
-    // text and gestures wait until it hears one, as under secure input (review neon-45, C1).
-    if !simulate, AgentRules.refusedUnderHeldInput(command),
-       Self.keyTapDeaf(since: locked({ keyTapBlindAt }), keysNow: keyEvents().all) {
+    // Until the tap hears another key it cannot be trusted to hear double Escape, even
+    // during pointer or window actions. A fresh request alone must not reopen input.
+    if !simulate, Self.keyTapDeaf(since: locked({ keyTapBlindAt }), keysNow: keyEvents().all) {
       return ("refused", "key_tap_blind")
     }
+    let pointer = inputBaseline(token, keyboard: false)
     let ax = AgentAX(budget: 0.6)
     switch command {
     case .pressElement(let n), .focusElement(let n), .typeElement(let n, _):
@@ -1413,8 +1410,7 @@ final class LiveInput {
       case (.typeElement(_, let text), _):
         // Only an editable field gets here: the click focuses it, then the text goes only if it did.
         let clicked = click(centre, .left, 1, token) { clickCheck() == nil }
-        guard clicked == .ok else { return outcome(clicked, token, changed: "target_changed") }
-        let ack = confirmed()
+        let ack = outcome(clicked, pointer, changed: "target_changed")
         guard ack.0 == "done" else { return ack }
         let after = AgentAX(budget: 0.3)
         let expected = AgentExpectedFocus(element: element.element, role: reading.role, name: element.name,
@@ -1430,7 +1426,7 @@ final class LiveInput {
         locked { times.effect = nil }
         return type(text, token, focused: now.element, pid: reading.pid, role: now.facts.role, name: now.facts.name)
       default:
-        return outcome(click(centre, .left, 1, token) { clickCheck() == nil }, token, changed: "target_changed")
+        return outcome(click(centre, .left, 1, token) { clickCheck() == nil }, pointer, changed: "target_changed")
       }
     case .click(let x, let y, _, _), .move(let x, let y), .scroll(let x, let y, _, _):
       let point = observation.map.quartz(CGPoint(x: CGFloat(x) + 0.5, y: CGFloat(y) + 0.5))
@@ -1441,8 +1437,8 @@ final class LiveInput {
       let recheck = { [self] in pointerRefusal(command, point: point, x: x, y: y, observation, AgentAX(budget: 0.6)) == nil }
       switch command {
       case .click(_, _, let button, let count):
-        return outcome(click(point, button, count, token, recheck: recheck), token, changed: "target_changed")
-      case .move: return move(point, token) ? confirmed() : stopped(token)
+        return outcome(click(point, button, count, token, recheck: recheck), pointer, changed: "target_changed")
+      case .move: return move(point, token) ? confirmed(pointer) : stopped(token)
       case .scroll(_, _, let dx, let dy):
         // Steps after the first read the app and window under the pointer again, not the element:
         // scrolling moves content under it by design.
@@ -1460,7 +1456,7 @@ final class LiveInput {
                                               observedPid: observation.pid, observedWindow: observation.window,
                                               secure: SecureInputHold.now().blocksLook)
         }
-        return outcome(scroll(point, dx, dy, token, step: step), token, changed: "target_changed")
+        return outcome(scroll(point, dx, dy, token, step: step), pointer, changed: "target_changed")
       default: return ("refused", "bad_request")
       }
     case .type(let text):
@@ -1491,10 +1487,8 @@ final class LiveInput {
       guard let element = gate.element, let current = gate.facts else { return ("stale_target", nil) }
       let pid = observation.pid
       let still = { [self] in stillFocused(element, pid: pid, role: current.role, name: current.name) }
-      let baseline = keyBaseline(token)
-      let pressed = press(stroke, token, before: still)
-      guard pressed == .ok else { return outcome(pressed, token, changed: "focus_changed") }
-      return confirmed(key: baseline)
+      let baseline = inputBaseline(token, keyboard: true)
+      return outcome(press(stroke, token, before: still), baseline, changed: "focus_changed")
     case .arrange(let layout, let names):
       return arrange(layout, names, observation, token, simulate)
     case .window(let action):
@@ -1817,7 +1811,7 @@ final class LiveInput {
         return sequence
       }
       meant = stamp
-      Self.stamp(event, stamp)
+      return Self.stamp(event, stamp)
     }
     hooks.posted = { [self] _, kind in
       let stamp = meant
@@ -1832,13 +1826,14 @@ final class LiveInput {
     defer { gestureOpen(false) }
     var run = AgentGestureRun(drag: drag != nil, plan: plan, button: button, mods: mods,
                               ledger: AgentInputLedger.shared, hooks: hooks)
+    let baseline = inputBaseline(token, keyboard: !mods.isEmpty)
     let result = run.run()
     if result.0 == "unknown_effect" {
       fputs("gesture \(result.1 ?? "unknown") posted=\(run.count)/\(plan.events.count) why=\(why)\n", stderr)
     }
     if result.0 == "stopped" { return stopped(token) }
     guard result.0 == "done" else { return result }
-    return confirmed()
+    return confirmed(baseline)
   }
 
   /// A plain folder in an app that opens folders, or in Finder. Never a file, a package, a hidden
@@ -2412,10 +2407,15 @@ final class LiveInput {
     if down != nil && upEvent == nil { return false }
     sequence &+= 1
     let stamp = sequence
-    // An event that cannot carry its stamp would never be acknowledged: new input does not post.
-    // An up that lets go of what this act pressed still goes, and `last` keeps the stamp it should
-    // have carried, so the act is never confirmed by the tap.
-    if !Self.stamp(event, stamp) && up == nil { return false }
+    // An up is already in the ledger. Do not even read its fields outside the lock:
+    // the takeover thread may be tagging and posting it right now.
+    if let up {
+      guard AgentInputLedger.shared.post(event, up: up, stamp: { Self.stamp($0, stamp) },
+                                         allowed: { live(token) }) else { return false }
+      last = stamp
+      return true
+    }
+    guard Self.stamp(event, stamp) else { return false }
     // Keys under any secure input. A button down or a wheel step once the holder is unknown or in
     // front, or owns the window at the pointer: read at the moment of posting, so a password
     // prompt or holder window that came forward after the last check gets nothing.
@@ -2423,48 +2423,41 @@ final class LiveInput {
     let pointer = event.type == .scrollWheel || event.type == .leftMouseDown || event.type == .rightMouseDown
       || event.type == .otherMouseDown
     touch()
-    let posted: Bool
-    if up != nil {
-      posted = AgentInputLedger.shared.post(event, up: up)
-    } else {
-      // The window list is read before the ledger's lock, which the takeover tap takes on Esc or
-      // a takeover, so a stop never waits for it. Under the lock only the holder and the front app
-      // are read again (no window list, no Accessibility): if either changed, nothing posts.
-      var holding: SecureInputHold.Holding?
-      if pointer {
-        let check = SecureInputHold.pointerCheck(at: event.location)
-        if check.blocked { return false }
-        holding = check.holding
-      }
-      // Secure input can switch on between two keys; nothing more is typed once it does.
-      posted = AgentInputLedger.shared.post(event, down: down, releasing: upEvent) {
-        guard live(token), !(keyboard && IsSecureEventInputEnabled()),
-              !(pointer && !(holding.map { SecureInputHold.pointerCheckStands(before: $0, now: .now()) } ?? false))
-        else { return false }
-        locked {
-          let time = now
-          if times.posted == nil { times.posted = time }
-          if times.effect == nil && Self.beginsEffect(event.type, positioning: positioning) { times.effect = time }
-        }
-        return true
-      }
+    // The window list is read before the ledger's lock, which the takeover tap takes on Esc or
+    // a takeover, so a stop never waits for it. Under the lock only the holder and the front app
+    // are read again (no window list, no Accessibility): if either changed, nothing posts.
+    var holding: SecureInputHold.Holding?
+    if pointer {
+      let check = SecureInputHold.pointerCheck(at: event.location)
+      if check.blocked { return false }
+      holding = check.holding
     }
+    // Secure input can switch on between two keys; nothing more is typed once it does.
+    let posted = AgentInputLedger.shared.post(event, down: down, releasing: upEvent, allowed: {
+      guard live(token), !(keyboard && IsSecureEventInputEnabled()),
+            !(pointer && !(holding.map { SecureInputHold.pointerCheckStands(before: $0, now: .now()) } ?? false))
+      else { return false }
+      locked {
+        let time = now
+        if times.posted == nil { times.posted = time }
+        if times.effect == nil && Self.beginsEffect(event.type, positioning: positioning) { times.effect = time }
+      }
+      return true
+    })
     if posted { last = stamp }
     return posted
   }
 
-  /// What a key or typed-text act is measured against: its token, and the takeover tap's person
-  /// input count and count of this helper's own keyboard events before its first event posts. A
-  /// person's key is counted as a key before it is counted as input, so it never stands in for
-  /// one of this helper's keys.
-  struct KeyBaseline {
+  /// Every posted sequence must finish in the same request without physical takeover.
+  /// For a sequence that includes keys, also track the tap's own keyboard acknowledgements.
+  private struct InputBaseline {
     let token: Int
     let inputs: UInt64
-    let keys: UInt64
+    let keys: UInt64?
   }
 
-  private func keyBaseline(_ token: Int) -> KeyBaseline {
-    KeyBaseline(token: token, inputs: ownerInputs(), keys: keyEvents().helper)
+  private func inputBaseline(_ token: Int, keyboard: Bool) -> InputBaseline {
+    InputBaseline(token: token, inputs: ownerInputs(), keys: keyboard ? keyEvents().helper : nil)
   }
 
   /// A tap that missed a whole run cannot be trusted to hear double Escape until it hears a key.
@@ -2472,23 +2465,22 @@ final class LiveInput {
 
   /// Only the tap's acknowledgement of the last stamped event proves delivery. An unrelated
   /// update to a window, focus or text field must never let an unacknowledged sequence continue.
-  private func confirmed(key: KeyBaseline? = nil) -> (String, String?) {
+  private func confirmed(_ baseline: InputBaseline) -> (String, String?) {
     let deadline = now + 0.4
     while now < deadline {
-      if let key {
-        guard live(key.token) else { return stopped(key.token) }
-        guard ownerInputs() == key.inputs else { return ("unknown_effect", "user_input") }
-      }
-      if acknowledged() >= last {
+      let seen = acknowledged()
+      guard live(baseline.token) else { return stopped(baseline.token) }
+      guard ownerInputs() == baseline.inputs else { return ("unknown_effect", "user_input") }
+      if seen >= last {
         locked { times.acked = now }
         return ("done", nil)
       }
       usleep(4000)
     }
-    if let key {
+    if let keys = baseline.keys {
       let heard = keyEvents()
-      if heard.helper == key.keys { locked { keyTapBlindAt = heard.all } }
-      fputs("key_ack tap=missed seen=\(acknowledged()) last=\(last) \(heard.log) since=\(heard.helper &- key.keys)\n", stderr)
+      if heard.helper == keys { locked { keyTapBlindAt = heard.all } }
+      fputs("key_ack tap=missed seen=\(acknowledged()) last=\(last) \(heard.log) since=\(heard.helper &- keys)\n", stderr)
     }
     return ("unknown_effect", "ack_timeout")
   }
@@ -2605,20 +2597,24 @@ final class LiveInput {
     var typedUnits = 0
     let baseline = fieldLength(focused)
     // Count each run separately. Seeing an earlier key does not prove a later run reached the tap.
-    var key = keyBaseline(token)
+    var key = inputBaseline(token, keyboard: true)
     let overdue = { AgentTyping.overdue(elapsed: ProcessInfo.processInfo.systemUptime - began, plan: plan) }
     // A control key can submit a form. Require proof that the preceding text landed.
     let plainText = !text.contains("\n") && !text.contains("\r") && !text.contains("\t")
     // Why the last `ready` said no: the tap never saw the text already sent, or focus moved.
     var ackMissed = false
+    var interrupted: (String, String?)?
     let ready = { [self] () -> Bool in
       guard live(token) else { return false }
       if !sent { return stillFocused(focused, pid: pid, role: role, name: name) }
-      let acked = confirmed(key: key).0 == "done"
-      guard acked else { ackMissed = true; return false }
+      let ack = confirmed(key)
+      guard ack.0 == "done" else {
+        if ack.1 == "ack_timeout" { ackMissed = true } else { interrupted = ack }
+        return false
+      }
       usleep(Self.typingSettleMicros)
       guard live(token), stillFocused(focused, pid: pid, role: role, name: name) else { return false }
-      return AgentRules.mayContinueTyping(acked: acked, sameFocus: true, before: baseline, now: fieldLength(focused),
+      return AgentRules.mayContinueTyping(acked: true, sameFocus: true, before: baseline, now: fieldLength(focused),
                                           typed: typedUnits, plain: plainText)
     }
     let flush = { [self] (piece: String) -> Posted in
@@ -2629,7 +2625,7 @@ final class LiveInput {
       let (down, up) = pair
       // The deadline is read last, right before the run posts: past it, nothing more is typed.
       if overdue() { return .late }
-      key = keyBaseline(token)
+      key = inputBaseline(token, keyboard: true)
       guard send(down, token, down: .key(0), releasing: up) else { return .stopped }
       usleep(3000)
       guard send(up, token, up: .key(0)) else { return .stopped }
@@ -2645,19 +2641,19 @@ final class LiveInput {
         let flushed = flush(piece)
         if flushed == .late { return late() }
         guard flushed == .ok else {
-          return outcome(flushed, token, changed: AgentRules.typingStop(ackMissed: ackMissed))
+          return interrupted ?? outcome(flushed, key, changed: AgentRules.typingStop(ackMissed: ackMissed))
         }
       case .returnKey:
         guard ready() else {
-          return (sent ? "unknown_effect" : "stale_target", AgentRules.typingStop(ackMissed: ackMissed))
+          return interrupted ?? (sent ? "unknown_effect" : "stale_target", AgentRules.typingStop(ackMissed: ackMissed))
         }
         if overdue() { return late() }
-        key = keyBaseline(token)
+        key = inputBaseline(token, keyboard: true)
         let pressed = press(AgentKeys.Stroke(code: 36, flags: [], modifiers: []), token)
-        guard pressed == .ok else { return outcome(pressed, token, changed: "focus_changed") }
+        guard pressed == .ok else { return outcome(pressed, key, changed: "focus_changed") }
         sent = true
         typedUnits += 1
-        let ack = confirmed(key: key)
+        let ack = confirmed(key)
         guard ack.0 == "done" else { return ack }
         guard stillFocused(focused, pid: pid, role: role, name: name) else { return ("unknown_effect", "focus_changed") }
       case .tabKey:
@@ -2665,7 +2661,7 @@ final class LiveInput {
         return sent ? ("unknown_effect", "focus_key_in_text") : ("refused", "focus_key_in_text")
       }
     }
-    return confirmed(key: key)
+    return confirmed(key)
   }
 
   /// An app by bundle id, name, `.app` name or path. Only installed or running apps resolve.
@@ -3644,15 +3640,43 @@ final class AgentAppIndex {
 /// Fix 1: what the acted element shows, as an in-memory hash of its value and title. Never read
 /// from a secure field, never stored as text and never sent.
 enum AgentElementValue {
-  static func read(_ element: AXUIElement, budget: TimeInterval = 0.05) -> Int? {
+  final class Baseline: Sendable {
+    let obs: String
+    let n: Int
+    let value: Int
+    let valueOnly: Bool
+
+    init(obs: String, n: Int, value: Int, valueOnly: Bool) {
+      self.obs = obs
+      self.n = n
+      self.value = value
+      self.valueOnly = valueOnly
+    }
+
+    func reply(obs: String, n: Int, value: Int?, t: Double) -> AgentJSONObject? {
+      guard self.obs == obs, self.n == n, let value, self.value != value else { return nil }
+      return ["changed": true, "t": t, "by": "element", "atTarget": true]
+    }
+  }
+
+  static func read(_ element: AXUIElement, valueOnly: Bool, budget: TimeInterval = 0.05) -> Int? {
     let ax = AgentAX(budget: budget)
     guard let role = ax.string(element, kAXRoleAttribute) else { return nil }
     let subrole = ax.string(element, kAXSubroleAttribute)
     if secure(role: role, subrole: subrole) { return nil }
     let value = ax.value(element, kAXValueAttribute)
-    let title = ax.string(element, kAXTitleAttribute)
+    let title = valueOnly ? nil : ax.string(element, kAXTitleAttribute)
     guard !ax.expired else { return nil }
-    return fingerprint(role: role, value: value.map(describe), title: title)
+    return evidence(role: role, value: value.map(describe), title: title, valueOnly: valueOnly)
+  }
+
+  static func evidence(role: String, value: String?, title: String?, valueOnly: Bool) -> Int? {
+    // Losing access to a value, or just changing a title, cannot prove a text insertion.
+    if valueOnly {
+      guard let value, value.hasPrefix("s:") || value.hasPrefix("n:") else { return nil }
+      return value.hashValue
+    }
+    return fingerprint(role: role, value: value, title: title)
   }
 
   static func secure(role: String, subrole: String?) -> Bool {

@@ -1560,6 +1560,13 @@ final class LiveCapture: NSObject, SCStreamOutput, SCStreamDelegate {
     lock.unlock()
   }
 
+  /// An AX change and the frame waiter need the same surviving comparison frame.
+  func canCompare(_ wait: (after: Double, epoch: Int)) -> Bool {
+    lock.lock()
+    defer { lock.unlock() }
+    return store.epoch == wait.epoch && store.recent.contains { $0.t <= wait.after }
+  }
+
   func latest(for display: UInt32, wait: TimeInterval, completion: @escaping (AgentFrame?) -> Void) {
     frameWaiters.append((display, now + wait, completion))
     deliver()
@@ -1567,9 +1574,9 @@ final class LiveCapture: NSObject, SCStreamOutput, SCStreamDelegate {
 
   /// `.changed` with the change time, `.lost` when the frames it compares with were dropped (an
   /// invalidation, a withheld moment), or `.pending` when the timeout passed with no change.
-  func waitChange(after: Double, timeout: TimeInterval, actionTime: (() -> Double?)? = nil,
+  @discardableResult func waitChange(after: Double, timeout: TimeInterval, actionTime: (() -> Double?)? = nil,
                   region: (rect: CGRect, width: Int, height: Int)? = nil,
-                  completion: @escaping (FrameStore.Change, Double) -> Void) {
+                  completion: @escaping (FrameStore.Change, Double) -> Void) -> (after: Double, epoch: Int) {
     lock.lock()
     let epoch = store.epoch
     lock.unlock()
@@ -1578,6 +1585,7 @@ final class LiveCapture: NSObject, SCStreamOutput, SCStreamDelegate {
     leaseUntil = max(leaseUntil, now + timeout + 0.25)
     changeWaiters.append((after, epoch, now + timeout, actionTime, region, completion))
     deliver()
+    return (after, epoch)
   }
 
   private func stopStream() {

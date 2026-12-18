@@ -3557,6 +3557,32 @@ describe("code review 2 fixes in the turn loop", () => {
     expect(r.labels).toEqual(["Press “Search”", "Enter text"]);
   });
 
+  it.each([
+    ["bound", { changed: true, by: "element", atTarget: true, t: 30 }],
+    ["unbound", { changed: true, by: "element", t: 30 }],
+    ["lost", { changed: false, lost: true, t: 30 }],
+  ] as const)("requires a bound comparison for an element write (%s)", async (kind, reply) => {
+    const r = loopRig("act", {
+      capabilities: ["waitTarget"],
+      answers: {
+        observe: () =>
+          frameBody({
+            focused: textFocus("Name"),
+            elements: [{ n: 2, name: "Name", role: "AXTextField", x: 60, y: 30, w: 180, h: 30 }],
+          }),
+        waitChange: () => reply,
+      },
+      turns: [stream('type #2 "apples"\ndone\n')],
+    });
+    r.typed("fill the name field");
+    await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+    expect(r.sent.find((body) => body.op === "waitChange")).toMatchObject({
+      obs: "obs-1",
+      element: 2,
+    });
+    expect(r.rows[0]?.outcome).toBe(kind === "bound" ? "done" : "unverified");
+  });
+
   it("reads focus again before typing into an element after a click cleared it", async () => {
     const code = { name: "Code", bundleId: "com.microsoft.VSCode", pid: 9 };
     const r = loopRig("act", {
@@ -4145,6 +4171,22 @@ describe("pauses, memory and plans that do nothing", () => {
     pointed.typed("where is the search box?");
     await vi.waitFor(() => expect(pointed.rows).toHaveLength(1));
     expect(pointed.rows[0]).toMatchObject({ noAction: "pointed" });
+  });
+
+  it("ends a pointer request on a blind keyboard tap without asking the planner to retry", async () => {
+    const r = loopRig("act", {
+      answers: { act: () => ({ outcome: "refused", reason: "key_tap_blind", t: 20 }) },
+      turns: [stream("click 10 20\nclick 30 40\n"), stream("click 10 20\ndone\n")],
+    });
+    r.typed("show me the first result");
+    await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+    expect(r.count("act")).toBe(1);
+    expect(r.rows[0]).toMatchObject({
+      outcome: "refused",
+      turns: 1,
+      refusals: ["key_tap_blind"],
+      refusalDetails: ["key_tap_blind"],
+    });
   });
 
   it("names the background app that holds the keyboard and ends the request when typing is refused", async () => {

@@ -89,14 +89,30 @@ extension AgentTests {
     let drag = run(true, plan, ledger, mods: ["shift"], configure: { hooks in
       hooks.tag = { event in
         next += 1
-        LiveInput.stamp(event, next)
+        return LiveInput.stamp(event, next)
       }
       hooks.posted = { event, _ in recorded.append(UInt32(truncatingIfNeeded: event.getIntegerValueField(.eventSourceUserData))) }
     })
     let stamps = tags.map { UInt32(truncatingIfNeeded: $0) }
     expect(drag.result.0 == "done" && tags.count == plan.events.count + 2 && tags.allSatisfy(LiveInput.isTagged)
-      && stamps == Array(1...UInt32(tags.count)) && recorded.last == UInt32(plan.events.count + 1),
-           "every gesture event carries its own stamp, its up last before the modifier's")
+      && stamps == Array(1...UInt32(tags.count)) && recorded.last == UInt32(tags.count),
+           "a drag waits for the final modifier release stamp, beyond the mouse up")
+
+    tags = []
+    let failed = run(true, plan, ledger, mods: ["shift"], configure: { hooks in
+      hooks.tag = { _ in false }
+    })
+    expect(failed.result.0 != "done" && tags.isEmpty && ledger.holding.isEmpty,
+           "a failed stamp cannot post new input")
+    let missed = run(true, plan, ledger, mods: ["shift"], configure: { hooks in
+      hooks.tag = { event in
+        next += 1
+        // Shift can be a flagsChanged event. Fail the last stamp, after the mouse up.
+        return tags.count < plan.events.count + 1 && LiveInput.stamp(event, next)
+      }
+    })
+    expect(missed.result.0 == "unknown_effect" && tags.last == LiveInput.tag(0) && ledger.holding.isEmpty,
+           "a failed modifier release stamp forces a fallback release and stays uncertain")
 
     // A stop lets go through the stored ups, built untagged so each can take its stamp: the ledger
     // tags each with the bare tag, so the tap never takes the release for the person's input.
@@ -112,7 +128,7 @@ extension AgentTests {
     }, configure: { hooks in
       hooks.tag = { event in
         next += 1
-        LiveInput.stamp(event, next)
+        return LiveInput.stamp(event, next)
       }
     })
     let tap = LiveTakeover()
@@ -642,8 +658,9 @@ extension AgentTests {
     let late = CGEvent(mouseEventSource: nil, mouseType: .leftMouseUp, mouseCursorPosition: target, mouseButton: .left)!
     expect(guardLedger.post(down, down: .button(.left), ups: [up]), "a gesture down is recorded")
     _ = guardLedger.releaseAll()
-    expect(!guardLedger.post(late, up: .button(.left), ifHeld: true) && guarded.ups == [start],
-           "an up at the target after a release is never posted")
+    var stamped = false
+    expect(!guardLedger.post(late, up: .button(.left), stamp: { _ in stamped = true; return true })
+      && !stamped && guarded.ups == [start], "an up after takeover is neither stamped nor reposted")
   }
 
   // MARK: Takeover

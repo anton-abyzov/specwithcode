@@ -662,6 +662,21 @@ struct AgentTests {
       reply["op"] = "waitChange"
       expect(AgentWire.encode(reply) != nil, "a targeted change reply passes the reader")
     }
+    let bound = AgentElementValue.Baseline(obs: "o9", n: 2, value: 17, valueOnly: true)
+    var changed = bound.reply(obs: "o9", n: 2, value: 18, t: 30) ?? [:]
+    changed["id"] = 3
+    changed["op"] = "waitChange"
+    expect(AgentWire.encode(changed) != nil && changed["by"] as? String == "element"
+      && changed["atTarget"] as? Bool == true, "the bound AX change proves the target on the wire")
+    expect(bound.reply(obs: "o8", n: 2, value: 18, t: 30) == nil
+      && bound.reply(obs: "o9", n: 1, value: 18, t: 30) == nil
+      && bound.reply(obs: "o9", n: 2, value: 17, t: 30) == nil
+      && bound.reply(obs: "o9", n: 2, value: nil, t: 30) == nil,
+           "a different look, another element, or no verified change gives no target proof")
+    let typed = AgentElementValue.evidence(role: "AXTextField", value: "s:text", title: "A", valueOnly: true)
+    expect(typed != nil && typed == AgentElementValue.evidence(role: "AXTextField", value: "s:text", title: "B", valueOnly: true)
+      && AgentElementValue.evidence(role: "AXTextField", value: nil, title: "B", valueOnly: true) == nil,
+           "a title change or an unreadable value cannot prove typing")
     expect(AgentElementValue.secure(role: "AXSecureTextField", subrole: nil)
       && AgentElementValue.secure(role: "AXTextField", subrole: "AXSecureTextField")
       && !AgentElementValue.secure(role: "AXCheckBox", subrole: nil), "a secure field is never read")
