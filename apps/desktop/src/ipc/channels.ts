@@ -229,3 +229,4 @@ export const LIVE_AGENT_PERMISSION_ACTION_CHANNEL = "desktop:live-agent-permissi
 export const LIVE_AGENT_SHORTCUT_TEST_CHANNEL = "desktop:live-agent-shortcut-test";
 export const LIVE_AGENT_NOTICE_CHANNEL = "desktop:live-agent-notice";
 export const LIVE_AGENT_START_CHANNEL = "desktop:live-agent-start";
+export const LIVE_AGENT_ACTIVATE_CHANNEL = "desktop:live-agent-activate";

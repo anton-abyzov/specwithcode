@@ -282,7 +282,7 @@ export const make = Effect.gen(function* () {
                       {
                         label: LIVE_AGENT_MENU_LABEL,
                         click: () =>
-                          liveAgent.open(() => {
+                          void liveAgent.open(() => {
                             runMenuEffect(
                               "open-live-agent-settings",
                               dispatchMenuAction("open-live-agent-settings"),

@@ -392,6 +392,16 @@ export class LiveAgentSessions {
       : { ok: false, error: "unavailable" };
   }
 
+  /**
+   * After a start or a focus: whether the session's native panel is up. False once it stopped,
+   * or when it never came up (the person was told why).
+   */
+  async panelUp(): Promise<boolean> {
+    const live = this.#live;
+    if (!live || live.probe || live.halted) return false;
+    return (await live.running.promise) && this.#live === live && !live.halted;
+  }
+
   async #start(): Promise<StartResult> {
     // The person can keep the voice check open for up to 55 s. Only wait for short probes
     // or a helper that is already shutting down, a stopped session's too (M-06): a start in

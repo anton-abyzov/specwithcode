@@ -3898,6 +3898,17 @@ export const LIVE_AGENT_START_REFUSALS = [
 ] as const;
 export type LiveAgentStartRefusal = (typeof LIVE_AGENT_START_REFUSALS)[number];
 
+/**
+ * The refusals whose next step is in the setup window. The sidebar button, the talk shortcut and
+ * the File menu all route these to setup; every other refusal is told as a notice.
+ */
+export const LIVE_AGENT_SETUP_REFUSALS: readonly string[] = [
+  "disabled",
+  "not_configured",
+  "consent_required",
+  "permissions",
+] satisfies readonly LiveAgentStartRefusal[];
+
 export type LiveAgentBridgeResult<T, E extends string = LiveAgentBridgeError> =
   | { readonly ok: true; readonly value: T }
   | { readonly ok: false; readonly error: E };
