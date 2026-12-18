@@ -190,7 +190,7 @@ describe("MachineResourceLeaderboardView (AC-10)", () => {
       "Build and test the desktop app",
       "Persi app",
     ]);
-    await act(() => button(root, "Memory").props.onClick());
+    await act(() => button(root, "RAM").props.onClick());
     expect(ownerLabels(root).slice(0, 3)).toEqual([
       "Google Chrome",
       "System and other users",
@@ -262,7 +262,7 @@ describe("MachineResourceLeaderboardView (AC-10)", () => {
   it("names the memory metric of the frame", async () => {
     const root = await renderView({ ...leaderboardSnapshot, memoryMetric: "private" });
     const footnote = root.find((node) => node.props.className === "mr-lb-foot mr-muted");
-    expect(textOf(footnote)).toContain("Memory is private bytes.");
+    expect(textOf(footnote)).toContain("RAM is private bytes.");
   });
 });
 

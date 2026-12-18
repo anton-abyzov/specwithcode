@@ -2,6 +2,11 @@ import type { MachineResourceOwner, MachineResourceProcess } from "@specweave-st
 import type { ReactNode } from "react";
 
 import { formatCoreValue, formatGigabyteValue, processDetail } from "./machineResources.logic";
+import {
+  FINISHED_PROCESSES_DETAIL,
+  FINISHED_PROCESSES_NAME,
+  finishedCores,
+} from "./machineResources.work";
 
 /**
  * An owner's processes as rows under its leaderboard row (1904 AC-10), sorted
@@ -35,6 +40,9 @@ export function OwnerProcessTree(props: {
   };
   for (const process of processes) visit(process);
   const unlisted = Math.max(0, owner.processCount - processes.length);
+  // CPU of children that started and finished inside the sample: no live row can show it, so
+  // without this line a busy thread's rows would not add up to its total (1922).
+  const finished = finishedCores(owner);
   return (
     <>
       {ordered.map(({ process, depth }) => (
@@ -55,6 +63,19 @@ export function OwnerProcessTree(props: {
           <td className="mr-lb-r mr-num">{formatGigabyteValue(process.memoryBytes)}</td>
         </tr>
       ))}
+      {finished === null ? null : (
+        <tr className="mr-lb-child" data-finished="">
+          <td>
+            <div>
+              <span className="mr-lb-proc-name">{FINISHED_PROCESSES_NAME}</span>
+              <span className="mr-lb-proc-detail">{FINISHED_PROCESSES_DETAIL}</span>
+            </div>
+          </td>
+          <td className="mr-lb-r mr-lb-procs" />
+          <td className="mr-lb-r mr-num">{formatCoreValue(finished)}</td>
+          <td className="mr-lb-r mr-num mr-muted">–</td>
+        </tr>
+      )}
       {unlisted > 0 ? (
         <tr className="mr-lb-child">
           <td colSpan={4} className="mr-muted">

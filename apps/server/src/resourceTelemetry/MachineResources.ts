@@ -10,7 +10,10 @@
  * This service is the only caller of `machineSample`: the sidecar's host utilisation covers
  * the time since its previous machine sample, so a second caller would skew both.
  */
+import * as NodeOS from "node:os";
+
 import {
+  type MachineResourceDisk,
   type MachineResourcesFrame,
   type MachineResourceSnapshot,
   type MachineResourcesSubscribeInput,
@@ -31,9 +34,11 @@ import * as Stream from "effect/Stream";
 
 import type { PreviewRoot } from "../preview/PreviewProcessOwners.ts";
 import * as PreviewProcessOwners from "../preview/PreviewProcessOwners.ts";
+import * as ServerConfig from "../config.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as DesktopTelemetryReceiver from "./DesktopTelemetryReceiver.ts";
+import { readDiskSpace } from "./DiskSpace.ts";
 import {
   advanceMachineResources,
   emptyMachineResourcesState,
@@ -57,6 +62,9 @@ const MACHINE_RESOURCES_CONSTRAINED_INTERVAL_MS = 15_000;
 const MACHINE_RESOURCES_PRIME_DELAY_MS = 1_000;
 /** `ps` names other users' processes at most this often, and only while a leaderboard is open. */
 const MACHINE_RESOURCES_PS_INTERVAL_MS = 10_000;
+const MACHINE_RESOURCES_DISK_INTERVAL_MS = 30_000;
+/** A stalled network volume must not hold up CPU and memory. */
+const DISK_READ_TIMEOUT = Duration.seconds(2);
 /** A `ps` reading older than this is no longer attached. */
 const PS_READING_MAX_AGE_MS = 30_000;
 const PS_TIMEOUT = Duration.seconds(5);
@@ -161,6 +169,11 @@ export const make = Effect.gen(function* () {
   const platform = yield* HostProcessPlatform;
   const pins = yield* PersiProcessPins;
   const serviceScope = yield* Effect.scope;
+  // The disk that holds Persi's data and worktrees; the home folder when no data folder is set.
+  const diskPath = Option.match(yield* Effect.serviceOption(ServerConfig.ServerConfig), {
+    onNone: () => NodeOS.homedir(),
+    onSome: (config) => config.stateDir,
+  });
 
   const readings = yield* PubSub.sliding<MachineResourcesReading>(4);
   const leaseLock = yield* Semaphore.make(1);
@@ -178,6 +191,37 @@ export const make = Effect.gen(function* () {
     { atMs: 0, rows: new Map() };
   let psStartedAtMs = Number.NEGATIVE_INFINITY;
   let psRunning = false;
+  let diskReading: { readonly atMs: number; readonly disk: MachineResourceDisk | undefined } = {
+    atMs: Number.NEGATIVE_INFINITY,
+    disk: undefined,
+  };
+
+  /**
+   * The last capacity reading. A new one is taken in the background every 30 s (free space
+   * moves slowly next to CPU), so a slow volume never delays a CPU and memory sample.
+   */
+  let diskRunning = false;
+  const diskSpace = Effect.gen(function* () {
+    const nowMs = yield* Clock.currentTimeMillis;
+    if (!diskRunning && nowMs - diskReading.atMs >= MACHINE_RESOURCES_DISK_INTERVAL_MS) {
+      diskRunning = true;
+      diskReading = { ...diskReading, atMs: nowMs };
+      // The next reading waits for this call itself to settle, not for the timeout: a stalled
+      // volume then holds one worker thread, never one more every 30 s.
+      yield* Effect.promise(() =>
+        readDiskSpace(diskPath).finally(() => {
+          diskRunning = false;
+        }),
+      ).pipe(
+        Effect.timeoutOption(DISK_READ_TIMEOUT),
+        Effect.map((disk) => {
+          diskReading = { atMs: nowMs, disk: Option.getOrUndefined(disk) };
+        }),
+        Effect.forkIn(serviceScope),
+      );
+    }
+    return diskReading.disk;
+  });
 
   const constrained = desktop.latest.pipe(
     Effect.map(
@@ -320,6 +364,7 @@ export const make = Effect.gen(function* () {
       pins.electronMainPid ??
       Option.getOrUndefined(Option.map(yield* desktop.latest, (snapshot) => snapshot.electronPid));
     const namedSystem = yield* namedSystemProcesses;
+    const disk = yield* diskSpace;
 
     const next = advanceMachineResources(
       accounting,
@@ -336,6 +381,7 @@ export const make = Effect.gen(function* () {
         platform,
         intervalMs: yield* intervalMs,
         ...(namedSystem === undefined ? {} : { namedSystem }),
+        ...(disk === undefined ? {} : { disk }),
       },
       rowsByPid,
     );

@@ -152,7 +152,8 @@ export function meterFromTotals(
     resource === "cpu"
       ? formatCoresOf(used, totals.cpuCount)
       : `${formatGigabytes(used).replace(" GB", "")} of ${formatMemoryTotal(capacity)}`;
-  const title = resource === "cpu" ? "CPU" : "Memory";
+  // "System RAM", never "memory" alone: the disk row sits right below it (1922).
+  const title = resource === "cpu" ? "CPU" : "System RAM";
   const metric = resource === "memory" ? `, ${memoryMetricLabel(summary.memoryMetric)}` : "";
   return {
     resource,
@@ -267,8 +268,8 @@ export function pillState(summary: MachineResourceSummary | null): PillState | n
   if (hotOwner === null) {
     return {
       tone: "quiet",
-      text: `${cpu.percent}% CPU · ${memory.percent}% memory`,
-      ariaLabel: `Machine resources: ${cpu.caption} busy, ${memory.caption} memory in use (${metric})`,
+      text: `${cpu.percent}% CPU · ${memory.percent}% RAM`,
+      ariaLabel: `Machine resources: ${cpu.caption} busy, ${memory.caption} system RAM in use (${metric})`,
       hotOwner: null,
       cpu,
       memory,
@@ -291,7 +292,7 @@ export function popoverHeader(
   machineName: string,
   totals: Pick<MachineResourceSummary["totals"], "cpuCount" | "memoryTotalBytes">,
 ): string {
-  return `${machineName} · ${totals.cpuCount} cores · ${formatMemoryTotal(totals.memoryTotalBytes)}`;
+  return `${machineName} · ${totals.cpuCount} cores · ${formatMemoryTotal(totals.memoryTotalBytes)} RAM`;
 }
 
 export function updatesEvery(intervalMs: number): string {
@@ -444,7 +445,7 @@ export function leaderboardFootnote(
   summary: Pick<MachineResourceSummary, "memoryMetric" | "totals">,
 ): string {
   const count = summary.totals.cpuCount;
-  return `CPU is in cores: 1.0 means one core fully busy, of this machine's ${count}. Memory is ${MEMORY_FOOTNOTE[summary.memoryMetric]}.`;
+  return `CPU is in cores: 1.0 means one core fully busy, of this machine's ${count}. RAM is ${MEMORY_FOOTNOTE[summary.memoryMetric]}.`;
 }
 
 /** "agent session · PID 14938". */
@@ -635,6 +636,8 @@ export interface WorkGroup {
   readonly cpuCores: number;
   readonly memoryBytes: number;
   readonly processCount: number;
+  /** Threads in the group with a turn running now. */
+  readonly workingCount: number;
   /** Sorted by CPU, then memory. */
   readonly owners: ReadonlyArray<MachineResourceOwner>;
 }
@@ -709,6 +712,7 @@ export function workGroups(
     cpuCores: bucket.owners.reduce((sum, owner) => sum + owner.cpuCores, 0),
     memoryBytes: bucket.owners.reduce((sum, owner) => sum + owner.memoryBytes, 0),
     processCount: bucket.owners.reduce((sum, owner) => sum + owner.processCount, 0),
+    workingCount: bucket.owners.filter((owner) => owner.threadWorking === true).length,
     owners: bucket.owners.toSorted(byUsage),
   }));
   const projects = groups

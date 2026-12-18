@@ -23,7 +23,8 @@ import {
   popoverHeader,
   updatesEvery,
 } from "./machineResources.logic";
-import { MiniMeter, ResourceLegend, ResourceMeter } from "./ResourceMeter";
+import { diskState, persiOverhead, projectRows } from "./machineResources.work";
+import { DiskMeter, MiniMeter, ResourceLegend, ResourceMeter } from "./ResourceMeter";
 
 /**
  * The top bar's machine pill (1904 AC-09): how busy the window's own machine is,
@@ -135,7 +136,14 @@ export function MachineResourcePopoverBody(props: {
   readonly onOpenLeaderboard: () => void;
 }): ReactNode {
   const { state, summary } = props;
-  const owners = summary.topOwners.slice(0, 5);
+  const disk = diskState(summary.totals);
+  const projects = projectRows(summary);
+  // With the project rollup above, three owners keep the popover on a small screen; the hot
+  // owner always stays.
+  const limit = projects.length > 0 ? 3 : 5;
+  const owners = summary.topOwners.filter(
+    (owner, index) => index < limit || owner.id === summary.hotOwnerId,
+  );
   return (
     <div className="mr-popover">
       <header className="mr-popover-head">
@@ -143,7 +151,38 @@ export function MachineResourcePopoverBody(props: {
       </header>
       <ResourceMeter meter={state.cpu} />
       <ResourceMeter meter={state.memory} />
+      {disk === null ? null : <DiskMeter disk={disk} />}
       <ResourceLegend />
+      <p className="mr-muted mr-overhead">{persiOverhead(summary.totals)}</p>
+      {projects.length === 0 ? null : (
+        <section aria-labelledby="mr-popover-projects">
+          <h3 id="mr-popover-projects" className="mr-section-title">
+            By project
+          </h3>
+          <ul className="mr-owners" aria-label="Busiest projects on this machine">
+            {projects.map((project) => (
+              <li key={project.key} className="mr-owner" data-kind="project">
+                <span className="mr-owner-name">
+                  <span
+                    className="mr-status"
+                    data-working={project.working ? "" : undefined}
+                    aria-hidden
+                  />
+                  <span className="mr-owner-label">{project.label}</span>
+                </span>
+                <span className="mr-num">{project.cpu}</span>
+                <span className="mr-num">{project.memory}</span>
+                <span className="mr-owner-sub">
+                  <span>{project.detail}</span>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {projects.length === 0 || owners.length === 0 ? null : (
+        <h3 className="mr-section-title">Top users</h3>
+      )}
       {owners.length === 0 ? (
         <p className="mr-muted mr-empty">Nothing stands out on this machine.</p>
       ) : (

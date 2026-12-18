@@ -31,7 +31,8 @@ import {
 } from "./machineResources.logic";
 import { OwnerActions, useCanActOnMachine } from "./OwnerActions";
 import { OwnerProcessTree } from "./OwnerProcessTree";
-import { ResourceLegend, ResourceMeter } from "./ResourceMeter";
+import { diskState } from "./machineResources.work";
+import { DiskMeter, ResourceLegend, ResourceMeter } from "./ResourceMeter";
 
 const EMPTY_PROCESSES: ReadonlyArray<MachineResourceProcess> = [];
 
@@ -113,7 +114,7 @@ export function MachineResourceLeaderboardView(props: MachineResourceLeaderboard
               aria-pressed={sort === "memory"}
               onClick={() => setSort("memory")}
             >
-              Memory
+              RAM
             </button>
           </div>
         ) : null}
@@ -127,6 +128,7 @@ export function MachineResourceLeaderboardView(props: MachineResourceLeaderboard
           <div className="mr-lb-meters">
             <ResourceMeter meter={meterFromTotals(snapshot, "cpu")} />
             <ResourceMeter meter={meterFromTotals(snapshot, "memory")} />
+            <LeaderboardDisk totals={snapshot.totals} />
           </div>
           <ResourceLegend />
           <MinutePeaks snapshot={snapshot} sort={sort} />
@@ -154,7 +156,7 @@ export function MachineResourceLeaderboardView(props: MachineResourceLeaderboard
                   CPU, cores
                 </th>
                 <th scope="col" className="mr-lb-r">
-                  Memory, GB
+                  RAM, GB
                 </th>
               </tr>
             </thead>
@@ -289,7 +291,7 @@ function MinutePeaks({
   if (!history || !latest || history.length < 2) return null;
   const capacity = sort === "cpu" ? snapshot.totals.cpuCount : snapshot.totals.memoryTotalBytes;
   if (!capacity) return null;
-  const metric = sort === "cpu" ? "CPU" : "Memory";
+  const metric = sort === "cpu" ? "CPU" : "RAM";
   const format = (n: number) =>
     sort === "cpu" ? formatCoreValue(n) + " cores" : formatGigabyteValue(n) + " GB";
   return (
@@ -430,4 +432,9 @@ export function MachineResourceLeaderboard(): ReactNode {
       />
     </section>
   );
+}
+
+function LeaderboardDisk(props: { readonly totals: MachineResourceSnapshot["totals"] }): ReactNode {
+  const disk = diskState(props.totals);
+  return disk === null ? null : <DiskMeter disk={disk} />;
 }

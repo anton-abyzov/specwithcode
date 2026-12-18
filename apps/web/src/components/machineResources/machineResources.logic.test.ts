@@ -32,7 +32,7 @@ describe("pill state (AC-09)", () => {
   it("is quiet without a hot owner: CPU and memory in percent, cores in the accessible name", () => {
     const state = pillState(quietSummary)!;
     expect(state.tone).toBe("quiet");
-    expect(state.text).toBe("8% CPU · 31% memory");
+    expect(state.text).toBe("8% CPU · 31% RAM");
     expect(state.ariaLabel).toContain("1.4 of 18 cores");
     expect(state.ariaLabel).toContain("physical footprint");
   });

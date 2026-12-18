@@ -47,6 +47,7 @@ const buildThreadOwner = owner({
   projectTitle: "my-app",
   threadWorking: true,
   cpuCores: 3.46,
+  finishedCpuCores: 0.72,
   memoryBytes: gb(2.43),
   processCount: 14,
   actions: ["open-thread"],
@@ -80,7 +81,7 @@ const windowServerOwner = owner({
 });
 
 function summary(
-  fields: Pick<MachineResourceSummary, "totals" | "topOwners"> &
+  fields: Pick<MachineResourceSummary, "totals" | "topOwners" | "topProjects"> &
     Partial<Pick<MachineResourceSummary, "hotOwnerId" | "status">>,
 ): MachineResourceSummary {
   return {
@@ -101,6 +102,7 @@ export const hotThreadSummary = summary({
     cpuCoresBusy: 16.48,
     memoryTotalBytes: gb(128),
     memoryUsedBytes: gb(29.83),
+    disk: { totalBytes: gb(1858), availableBytes: gb(372.6) },
     byKind: {
       thread: usage(15.97, 7.68),
       persi: usage(0.2, 3.97),
@@ -109,8 +111,34 @@ export const hotThreadSummary = summary({
     },
   },
   topOwners: [previewThreadOwner, buildThreadOwner, persiOwner, windowServerOwner],
+  topProjects: [
+    {
+      projectId: "project-light" as ProjectId,
+      title: "Lighthouse Run",
+      threadCount: 1,
+      workingCount: 0,
+      cpuCores: 12.42,
+      memoryBytes: gb(2.17),
+      processCount: 11,
+    },
+    {
+      projectId: "project-app" as ProjectId,
+      title: "my-app",
+      threadCount: 3,
+      workingCount: 2,
+      cpuCores: 3.55,
+      memoryBytes: gb(5.51),
+      processCount: 31,
+    },
+  ],
   hotOwnerId: previewThreadOwner.id,
 });
+
+/** The same machine with 8 GB left on its disk. */
+export const lowDiskSummary: MachineResourceSummary = {
+  ...hotThreadSummary,
+  totals: { ...hotThreadSummary.totals, disk: { totalBytes: gb(1858), availableBytes: gb(8.2) } },
+};
 
 /** December 3: Google Chrome takes 6 cores; Persi is not the cause. */
 export const hotAppSummary = summary({
@@ -301,14 +329,14 @@ const leaderboardProcesses: ReadonlyArray<MachineResourceProcess> = [
   }),
   proc(P, 15419, "node server.mjs", "other", 0, 0.13, { detail: "dev server on port 4798" }),
   proc(P, 14938, "codex app-server", "agent", 0, 0.89, { detail: "agent session" }),
-  proc(B, 22605, "vp build", "other", 1.54, 1.54, { detail: "node, vite-plus" }),
+  proc(B, 22605, "node", "other", 1.54, 1.54, { detail: "runs vp" }),
   proc(B, 23171, "swift-frontend", "other", 1, 0.26, { detail: "native/live-control" }),
   proc(B, 23174, "swift-frontend", "other", 0.92, 0.26, { detail: "native/live-control" }),
   proc(B, 21002, "zsh", "terminal", 0, 0.01, { detail: "terminal", terminalId: "term-1" }),
   proc(B, 17490, "claude", "agent", 0, 0.37, { detail: "agent session" }),
-  proc("persi", 7509, "Server", "server", 0.08, 1.54),
-  proc("persi", 8449, "Window", "window", 0.04, 1.79, { detail: "renderer" }),
-  proc("persi", 7476, "GPU helper", "helper", 0.07, 0.13),
+  proc("persi", 7509, "Persi", "server", 0.08, 1.54, { detail: "Persi server" }),
+  proc("persi", 8449, "Persi Helper (Renderer)", "helper", 0.04, 1.79, { detail: "Window" }),
+  proc("persi", 7476, "Persi Helper (GPU)", "helper", 0.07, 0.13, { detail: "Graphics" }),
 ];
 
 /** 8:47 AM on an 18-core, 128 GB machine, as the leaderboard receives it. */

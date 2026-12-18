@@ -36,12 +36,17 @@ const browser = await chromium.launch({
 });
 
 const POPOVER_TEXT = [
-  "Work Mac · 18 cores · 128 GB",
+  "Work Mac · 18 cores · 128 GB RAM",
+  "System RAM 29.8 of 128 GB",
   "16.5 of 18 cores",
   "physical footprint",
   "Hidden preview tab still drawing",
   "Open thread",
   "Open leaderboard",
+  "Disk space 373 GB free of 1.81 TB",
+  "By project",
+  "3 threads · 2 working · 31 processes",
+  "Persi itself: 0.20 cores · 4.0 GB RAM",
 ];
 const failures = [];
 try {
@@ -70,6 +75,10 @@ try {
         if (!text.includes(expected)) failures.push(`${theme}-${width}: missing "${expected}"`);
       }
       if (/spec\s*with\s*code/i.test(text)) failures.push(`${theme}-${width}: old product name`);
+      // The text check cannot see clipping: the footer link must sit inside the window.
+      const link = await popup.getByRole("button", { name: "Open leaderboard" }).boundingBox();
+      if (!link || link.y + link.height > 620 || link.x + link.width > width)
+        failures.push(`${theme}-${width}: "Open leaderboard" is outside the window`);
       await page.screenshot({ path: NodePath.join(output, `pill-${theme}-${width}.png`) });
       await page.close();
     }
@@ -100,6 +109,25 @@ try {
     await popup.waitFor({ state: "visible" });
     await page.mouse.move(5, 600);
     await popup.waitFor({ state: "hidden" });
+    await page.close();
+  }
+  // Low disk space: said in words in the popover, in both modes.
+  for (const theme of ["light", "dark"]) {
+    const page = await browser.newPage({
+      viewport: { width: 1280, height: 700 },
+      deviceScaleFactor: 2,
+    });
+    await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
+    await page.goto(`${origin}/?state=lowdisk&theme=${theme}`);
+    await page.locator("button.mr-pill").click();
+    const popup = page.locator('[data-slot="popover-popup"]');
+    await popup.waitFor();
+    await page.waitForTimeout(400);
+    const text = await popup.innerText();
+    for (const expected of ["8.2 GB free of 1.81 TB", "Almost full"]) {
+      if (!text.includes(expected)) failures.push(`lowdisk-${theme}: missing "${expected}"`);
+    }
+    await page.screenshot({ path: NodePath.join(output, `pill-lowdisk-${theme}-1280.png`) });
     await page.close();
   }
   // The other two pill states, closed, for comparison.
@@ -173,6 +201,12 @@ try {
     "Compare two pricing pages",
     "Morning briefing",
     "Each process is counted once",
+    "Using the most CPU right now",
+    "Short-lived processes",
+    "runs vp",
+    "373 GB free of 1.81 TB",
+    "Persi itself:",
+    "working",
   ];
   for (const theme of ["light", "dark"]) {
     for (const width of [1280, 390]) {
