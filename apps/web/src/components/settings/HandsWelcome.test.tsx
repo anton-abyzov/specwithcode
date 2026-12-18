@@ -1381,10 +1381,16 @@ it("blocks OpenAI Decisions without a key, never switches the check by itself an
   await click("Use Same model");
   expect(bridge.saveConfig).toHaveBeenCalledExactlyOnceWith({ decider: "planner" });
   expect(bridge.start).not.toHaveBeenCalled();
+  // The summary then says what the new check costs, and nothing else goes to OpenAI.
+  expect(text()).toContain(
+    "Rates its own steps for risk. Each checked step uses one more turn of your plan.",
+  );
+  expect(tree.root.findAll((el) => el.props["data-missing-check-key"] === true)).toEqual([]);
+  expect(text()).not.toContain("OpenAI bills the check separately");
 });
 
 it("offers Jev for a missing key only once Jev has a provider and key", async () => {
-  const { buttons, click } = await mount(
+  const { bridge, click } = await mount(
     { ...chosen, provider: "codex-plan", model: "gpt-6.1-terra", hasKey: false, prices: null },
     true,
     { ready: false, reason: "no_decision_key", recipients: ["OpenAI"] },
@@ -1392,6 +1398,12 @@ it("offers Jev for a missing key only once Jev has a provider and key", async ()
   await click("Continue");
   expect(useCheck("Use Jev")).toHaveLength(0);
   expect(useCheck("Use Same model")).toHaveLength(1);
+  // Agreeing still starts nothing while the key is missing, and says why.
+  const agree = tree.root
+    .findAllByType("button")
+    .find((el) => textOf(el).startsWith("Agree and start"))!;
+  await act(async () => agree.props.onClick());
+  expect(bridge.start).not.toHaveBeenCalled();
 });
 
 it("offers an explicit restart instead of asking for an applied grant again", async () => {
