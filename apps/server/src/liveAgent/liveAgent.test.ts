@@ -3810,7 +3810,7 @@ it.effect(
 );
 
 it.effect("saves the speech choice, and loads a file written before it existed as before", () => {
-  const h = harness();
+  const h = harness({ cloudSpeech: true });
   return Effect.gen(function* () {
     const { json } = yield* h.client;
     const ready = yield* json("PUT", LIVE_AGENT_ROUTES.config, READY);
@@ -3880,7 +3880,11 @@ const SPEECH_READY = {
   prices: { inputPerM: 1, outputPerM: 1 },
   decider: "planner",
   speechBackend: "openai-realtime",
-  consent: { recipients: ["router.example", "OpenAI"], version: LIVE_AGENT_CONSENT_VERSION },
+  consent: {
+    recipients: ["router.example", "OpenAI"],
+    version: LIVE_AGENT_CONSENT_VERSION,
+    audio: ["OpenAI"],
+  },
 } as const;
 
 /** POST the speech secret route with no body, as the desktop does. */
@@ -3979,13 +3983,148 @@ it.effect(
   },
 );
 
+/**
+ * A settings file that already names OpenAI speech, written before the server first reads it: a
+ * local planner, so no key is needed, and the given consent.
+ */
+const openAISpeechOnDisk = (consent: unknown) =>
+  Effect.gen(function* () {
+    const file = yield* settingsFile;
+    const { hasKey: _k, hasDecisionsKey: _d, ...base } = LIVE_AGENT_DEFAULT_CONFIG;
+    yield* file.write(
+      JSON.stringify({
+        ...base,
+        version: 1,
+        enabled: true,
+        provider: "openai-compatible",
+        baseUrl: "http://localhost:11434/v1",
+        model: "vision-test",
+        prices: { inputPerM: 0, outputPerM: 0 },
+        decider: "planner",
+        speechBackend: "openai-realtime",
+        consent,
+        keyRefs: {},
+      }),
+    );
+  });
+
+const ON_DISK_CONSENT = {
+  recipients: ["Local server", "OpenAI"],
+  version: LIVE_AGENT_CONSENT_VERSION,
+} as const;
+
 it.effect("mints no speech secret while OpenAI speech is switched off", () => {
   const h = harness({ cloudSpeech: false });
   return Effect.gen(function* () {
+    yield* openAISpeechOnDisk({ ...ON_DISK_CONSENT, audio: ["OpenAI"] });
     const { call, json, main } = yield* h.client;
-    yield* json("PUT", LIVE_AGENT_ROUTES.config, { ...SPEECH_READY, speechApiKey: SPEECH_KEY });
+    expect((yield* json("GET", LIVE_AGENT_ROUTES.config)).body.speechBackend).toBe(
+      "openai-realtime",
+    );
     expect((yield* mintRequest(call, main)).text).toBe('{"error":"not_configured"}');
     expect(h.provider.calls).toHaveLength(0);
+  }).pipe(Effect.provide(h.socket));
+});
+
+it.effect("saves only a speech choice this build offers", () => {
+  const off = harness({ cloudSpeech: false });
+  const on = harness({ cloudSpeech: true });
+  return Effect.gen(function* () {
+    const { json } = yield* off.client;
+    yield* json("PUT", LIVE_AGENT_ROUTES.config, READY);
+    const before = (yield* json("GET", LIVE_AGENT_ROUTES.config)).body;
+    // With OpenAI speech off, a consent given under "Audio is never sent" cannot pick it.
+    for (const speechBackend of ["openai-realtime", "whisper-next"])
+      expect(
+        yield* json("PUT", LIVE_AGENT_ROUTES.config, { speechBackend, consent: READY.consent }),
+        speechBackend,
+      ).toEqual({ status: 400, body: { error: "bad_request" } });
+    expect((yield* json("GET", LIVE_AGENT_ROUTES.config)).body).toEqual(before);
+    expect((yield* json("PUT", LIVE_AGENT_ROUTES.config, { speechBackend: "apple" })).status).toBe(
+      200,
+    );
+  }).pipe(
+    Effect.provide(off.socket),
+    Effect.andThen(
+      Effect.gen(function* () {
+        const { json } = yield* on.client;
+        expect(
+          yield* json("PUT", LIVE_AGENT_ROUTES.config, { speechBackend: "whisper-next" }),
+        ).toEqual({ status: 400, body: { error: "bad_request" } });
+        expect(
+          (yield* json("PUT", LIVE_AGENT_ROUTES.config, { speechBackend: "openai-realtime" }))
+            .status,
+        ).toBe(200);
+      }).pipe(Effect.provide(on.socket)),
+    ),
+  );
+});
+
+it.effect(
+  "a consent that named no audio covers the recognizer on this Mac, never OpenAI speech",
+  () => {
+    const h = harness({ cloudSpeech: true });
+    return Effect.gen(function* () {
+      // Saved with OpenAI speech while it was switched off, read now that it is on.
+      yield* openAISpeechOnDisk(ON_DISK_CONSENT);
+      const { call, json, main } = yield* h.client;
+      expect((yield* json("GET", LIVE_AGENT_ROUTES.config)).body).toMatchObject({
+        speechBackend: "openai-realtime",
+        consent: ON_DISK_CONSENT,
+      });
+      expect((yield* json("GET", LIVE_AGENT_ROUTES.status)).body).toMatchObject({
+        ready: false,
+        reason: "consent_required",
+      });
+      expect(yield* startSession(json)).toBe("consent_required");
+      expect((yield* mintRequest(call, main)).text).toBe('{"error":"consent_required"}');
+      expect(h.provider.calls).toHaveLength(0);
+
+      // The same consent covers the recognizer on this Mac.
+      yield* json("PUT", LIVE_AGENT_ROUTES.config, {
+        speechBackend: "apple",
+        consent: ON_DISK_CONSENT,
+      });
+      expect((yield* json("GET", LIVE_AGENT_ROUTES.status)).body).toMatchObject({ ready: true });
+
+      // Agreeing where the audio sentence was shown names OpenAI for the audio: now it mints.
+      const named = { ...ON_DISK_CONSENT, audio: ["OpenAI"] };
+      yield* json("PUT", LIVE_AGENT_ROUTES.config, {
+        speechBackend: "openai-realtime",
+        speechApiKey: SPEECH_KEY,
+        consent: named,
+      });
+      expect((yield* json("GET", LIVE_AGENT_ROUTES.config)).body.consent).toEqual(named);
+      expect((yield* json("GET", LIVE_AGENT_ROUTES.status)).body).toMatchObject({ ready: true });
+      h.provider.onCall((upstream) => {
+        upstream.push(
+          JSON.stringify({ value: SPEECH_SECRET, expires_at: 1_900_000_000, session: {} }),
+        );
+        upstream.close();
+      });
+      expect((yield* mintRequest(call, main)).status).toBe(200);
+      expect(h.provider.calls).toHaveLength(1);
+    }).pipe(Effect.provide(h.socket));
+  },
+);
+
+it.effect("returns no speech secret when the rules changed while OpenAI answered", () => {
+  const h = harness({ cloudSpeech: true });
+  return Effect.gen(function* () {
+    const { call, json, main } = yield* h.client;
+    yield* json("PUT", LIVE_AGENT_ROUTES.config, { ...SPEECH_READY, speechApiKey: SPEECH_KEY });
+    h.provider.onCall((upstream) => {
+      // A team rules hold arrives while the secret is being minted.
+      h.rules.state = { status: "hold", issues: ["broken"] } as unknown as TeamRulesState;
+      upstream.push(
+        JSON.stringify({ value: SPEECH_SECRET, expires_at: 1_900_000_000, session: {} }),
+      );
+      upstream.close();
+    });
+    const minted = yield* mintRequest(call, main);
+    expect(h.provider.calls).toHaveLength(1);
+    expect(minted.text).toBe('{"error":"rules_hold"}');
+    expect(minted.text).not.toContain(SPEECH_SECRET);
   }).pipe(Effect.provide(h.socket));
 });
 
@@ -4015,6 +4154,11 @@ it.effect("OpenAI speech needs consent that names OpenAI, also for another plann
     });
     expect(yield* startSession(json)).toBe("consent_required");
     expect((yield* mintRequest(call, main)).text).toBe('{"error":"consent_required"}');
+    // Every recipient, but no consent step that named OpenAI for the microphone audio.
+    const { audio: _audio, ...noAudio } = SPEECH_READY.consent;
+    yield* json("PUT", LIVE_AGENT_ROUTES.config, { consent: noAudio });
+    expect(yield* startSession(json)).toBe("consent_required");
+    expect((yield* mintRequest(call, main)).text).toBe('{"error":"consent_required"}');
     expect(h.provider.calls).toHaveLength(0);
 
     yield* json("PUT", LIVE_AGENT_ROUTES.config, { consent: SPEECH_READY.consent });
@@ -4037,6 +4181,7 @@ it.effect("the team rules stop OpenAI speech like any other model", () => {
       ...READY,
       speechBackend: "openai-realtime",
       speechApiKey: SPEECH_KEY,
+      consent: { ...READY.consent, audio: ["OpenAI"] },
     });
     const session = yield* startGrant(json);
     // Rules that allow the planner but not the transcription model end the session.
@@ -4061,7 +4206,7 @@ it.effect("the team rules stop OpenAI speech like any other model", () => {
     expect((yield* json("GET", LIVE_AGENT_ROUTES.status)).body).toMatchObject({ ready: true });
     yield* json("PUT", LIVE_AGENT_ROUTES.config, {
       speechBackend: "openai-realtime",
-      consent: READY.consent,
+      consent: { ...READY.consent, audio: ["OpenAI"] },
     });
     h.rules.state = {
       ...plannerOnly,

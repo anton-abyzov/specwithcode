@@ -63,6 +63,7 @@ import {
   requiredPermissions,
   riskConfirmFor,
   showsInRecordings,
+  speechAudioRecipients,
   textWindowOf,
   toSayText,
   type AgentCommand,
@@ -1143,6 +1144,21 @@ describe("helper wire", () => {
     ])
       expect(message(bad), JSON.stringify(bad)).toBeNull();
 
+    for (const reason of ["expired", "no_key"])
+      expect(message({ event: "speechKeyLost", reason })).toEqual({
+        type: "event",
+        event: { event: "speechKeyLost", reason },
+      });
+    for (const bad of [
+      { event: "speechKeyLost" },
+      { event: "speechKeyLost", reason: "timeout" },
+      { event: "speechKeyLost", reason: "EXPIRED" },
+      { event: "speechKeyLost", reason: 1 },
+      { event: "speechKeyLost", reason: "expired", from: "openai-realtime" },
+      { event: "speechKeyLost", reason: "expired", secret: "ek_test_SYNTHETIC" },
+    ])
+      expect(message(bad), JSON.stringify(bad)).toBeNull();
+
     const final = { event: "final", utterance: 3, revision: 2, text: "open notes" };
     const timed = { ...final, firstSentMsAgo: 900, firstPartialMsAgo: 700, speech: "apple" };
     expect(message(timed)?.type).toBe("event");
@@ -1253,6 +1269,30 @@ describe("server routes", () => {
     expect(
       consentCovers({ ...config, consent: { recipients: ["OpenAI"], version: 1 } }, ["OpenAI"]),
     ).toBe(false);
+  });
+
+  it("names who receives microphone audio in consent, and an older consent still reads", () => {
+    const older = { recipients: ["OpenAI"], version: LIVE_AGENT_CONSENT_VERSION };
+    const named = { ...older, audio: ["OpenAI"] };
+    // A consent saved before the audio list parses and covers the recognizer on this Mac.
+    const saved = parseConfig({ ...LIVE_AGENT_DEFAULT_CONFIG, consent: older })!;
+    expect(saved.consent).toEqual(older);
+    expect(consentCovers(saved, ["OpenAI"], speechAudioRecipients(saved, true))).toBe(true);
+    // With OpenAI speech it does not: the audio was never named.
+    const cloud = { ...saved, speechBackend: "openai-realtime" };
+    expect(speechAudioRecipients(cloud, true)).toEqual(["OpenAI"]);
+    expect(speechAudioRecipients(cloud, false)).toEqual([]);
+    expect(consentCovers(cloud, ["OpenAI"], ["OpenAI"])).toBe(false);
+    expect(consentCovers({ ...cloud, consent: named }, ["OpenAI"], ["OpenAI"])).toBe(true);
+    expect(consentCovers({ ...cloud, consent: named }, ["OpenAI"], ["OpenAI", "Other"])).toBe(
+      false,
+    );
+    expect(parseConfig({ ...LIVE_AGENT_DEFAULT_CONFIG, consent: named })?.consent).toEqual(named);
+    expect(parseConfigPatch({ consent: named })).toEqual({ consent: named });
+    expect(parseConfigPatch({ consent: { ...older, audio: [] } })).not.toBeNull();
+    for (const audio of ["OpenAI", [1], ["OpenAI", "OpenAI"], ["line\nbreak"], null])
+      expect(parseConfigPatch({ consent: { ...older, audio } }), JSON.stringify(audio)).toBeNull();
+    expect(parseConfigPatch({ consent: { ...named, microphone: true } })).toBeNull();
   });
 
   it("reads the hand-off status query strictly", () => {

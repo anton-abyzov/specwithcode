@@ -1158,6 +1158,11 @@ export type HelperEvent =
       readonly reason: LiveAgentSpeechFallbackReason;
     }
   /**
+   * Capability `cloudSpeech`: the OpenAI speech secret expired or was rejected, or a turn started
+   * with none. Sent once per key state, whatever became of the utterance; the desktop renews it.
+   */
+  | { readonly event: "speechKeyLost"; readonly reason: LiveAgentSpeechKeyLostReason }
+  /**
    * Capability `quiet` (fix 4): the first quiet after speech in this utterance, at `revision`.
    * The desktop may start a speculative turn; nothing runs before the final.
    */
@@ -1197,6 +1202,8 @@ export const LIVE_AGENT_SPEECH_FALLBACK_REASONS = [
   "lost",
 ] as const;
 export type LiveAgentSpeechFallbackReason = (typeof LIVE_AGENT_SPEECH_FALLBACK_REASONS)[number];
+export const LIVE_AGENT_SPEECH_KEY_LOST_REASONS = ["expired", "no_key"] as const;
+export type LiveAgentSpeechKeyLostReason = (typeof LIVE_AGENT_SPEECH_KEY_LOST_REASONS)[number];
 
 export type HelperMessage =
   | { readonly type: "reply"; readonly reply: HelperReply }
@@ -2235,6 +2242,8 @@ function readEvent(v: Rec): HelperEvent | null {
           speechBackend(v.from) &&
           oneOf(LIVE_AGENT_SPEECH_FALLBACK_REASONS, v.reason)
         );
+      case "speechKeyLost":
+        return keys(v, ["event", "reason"]) && oneOf(LIVE_AGENT_SPEECH_KEY_LOST_REASONS, v.reason);
       case "mic":
         return keys(v, ["event", "state"]) && oneOf(["silent", "flowing"] as const, v.state);
       case "typed":
@@ -2577,6 +2586,11 @@ export interface LiveAgentConsent {
   readonly recipients: readonly string[];
   /** `LIVE_AGENT_CONSENT_VERSION` of the text the person agreed to. */
   readonly version: number;
+  /**
+   * Companies that receive microphone audio, as the consent step named them. Only a consent step
+   * that showed the audio sentence sends it; absent covers speech on this Mac only.
+   */
+  readonly audio?: readonly string[];
 }
 
 /** What GET answers. The key itself never leaves the server; `hasKey` says whether one is set. */
@@ -2870,10 +2884,11 @@ const prices = (value: unknown): value is LiveAgentPrices | null =>
 const consent = (value: unknown): value is LiveAgentConsent | null =>
   value === null ||
   (isRecord(value) &&
-    keys(value, ["recipients", "version"]) &&
+    keys(value, ["recipients", "version"], ["audio"]) &&
     recipientList(value.recipients) &&
     (value.recipients as unknown[]).length > 0 &&
-    int(value.version, 1, MAX_ID));
+    int(value.version, 1, MAX_ID) &&
+    optional(value.audio, recipientList));
 
 export const isVisionCheck = (value: unknown): value is LiveAgentVisionCheck =>
   isRecord(value) &&
@@ -3064,15 +3079,31 @@ export function textWindowOf(config: LiveAgentConfig | null): {
   };
 }
 
-/** The consent on file names every current recipient and is for the current text. */
-export function consentCovers(config: LiveAgentConfig, recipients: readonly string[]): boolean {
+/**
+ * The consent on file names every current recipient, every company in `audio` that receives
+ * microphone audio, and is for the current text.
+ */
+export function consentCovers(
+  config: LiveAgentConfig,
+  recipients: readonly string[],
+  audio: readonly string[] = [],
+): boolean {
   const given = config.consent;
   return (
     given !== null &&
     given.version === LIVE_AGENT_CONSENT_VERSION &&
     recipients.length > 0 &&
-    recipients.every((name) => given.recipients.includes(name))
+    recipients.every((name) => given.recipients.includes(name)) &&
+    audio.every((name) => (given.audio ?? []).includes(name))
   );
+}
+
+/** Who receives microphone audio for this config: OpenAI with OpenAI speech, else nobody. */
+export function speechAudioRecipients(
+  config: Pick<LiveAgentConfig, "speechBackend"> | null,
+  cloud: boolean = LIVE_AGENT_CLOUD_SPEECH,
+): readonly string[] {
+  return speechBackendOf(config, cloud) === "openai-realtime" ? ["OpenAI"] : [];
 }
 
 // Session ------------------------------------------------------------------------------------

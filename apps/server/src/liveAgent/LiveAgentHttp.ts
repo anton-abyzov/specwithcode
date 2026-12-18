@@ -312,6 +312,14 @@ export const routeLayer = HttpRouter.use((router) =>
           // frames off disk (H-02): it cannot be chosen, not only refused at start.
           if (patch.provider === "codex-plan" && !(yield* models.codexAvailable))
             return refuse("codex_unavailable");
+          // Only a speech choice this build offers can be saved: OpenAI speech needs the cloud
+          // route on, so no consent given while it is off covers a choice that only works later.
+          if (
+            patch.speechBackend !== undefined &&
+            patch.speechBackend !== "apple" &&
+            !(cloudSpeech && patch.speechBackend === "openai-realtime")
+          )
+            return refuse("bad_request");
           // A check nobody picked follows the planner: OpenAI Decisions where the rules allow it.
           const decisionsAllowed = yield* models.decisionsAllowed;
           const saved = yield* store.save(patch, { decisionsAllowed }).pipe(Effect.result);
@@ -347,7 +355,11 @@ export const routeLayer = HttpRouter.use((router) =>
           const minted = yield* mintSpeechSecret(key, send);
           if (typeof minted === "string") return refuse(minted);
           // The settings changed while OpenAI answered: the secret was asked for the old ones.
-          if ((yield* store.read).version !== current.version) return refuse("busy");
+          const after = yield* store.read;
+          if (after.version !== current.version) return refuse("busy");
+          // The rules or an update hold may have turned on meanwhile.
+          const refusedAfter = yield* models.speechRefusal(after);
+          if (refusedAfter !== null) return refuse(refusedAfter);
           return json(minted);
         }),
       ),

@@ -110,6 +110,8 @@ enum AgentWire {
   static let utteranceEnds = ["silence", "noise", "cap", "finish"]
   /// Why one utterance used the recognizer on this Mac in place of the chosen backend.
   static let speechFallbackReasons = ["no_key", "connect_failed", "timeout", "provider_error", "expired", "lost"]
+  /// Why the OpenAI speech secret needs renewing.
+  static let speechKeyLostReasons = ["expired", "no_key"]
 
   /// A speech backend id, as protocol.ts `SPEECH_BACKEND` reads it.
   static func speechBackend(_ value: Any?) -> String? {
@@ -1596,6 +1598,8 @@ enum AgentMessages {
     case "speechFallback":
       return J.keys(v, ["event", "from", "reason"]) && AgentWire.speechBackend(v["from"]) != nil
         && J.oneOf(AgentWire.speechFallbackReasons, v["reason"]) != nil
+    case "speechKeyLost":
+      return J.keys(v, ["event", "reason"]) && J.oneOf(AgentWire.speechKeyLostReasons, v["reason"]) != nil
     case "quiet":
       return J.keys(v, ["event", "utterance", "revision"]) && J.int(v["utterance"], 1, AgentWire.maxID) != nil
         && J.int(v["revision"], 1, AgentWire.maxID) != nil
@@ -3710,6 +3714,10 @@ final class AgentController {
     // Before anything listens. Any other id keeps the recognizer here, as without the key.
     if speechBackend == OpenAISpeechBackend.id {
       let backend = OpenAISpeechBackend(apple: speech.apple, link: makeSpeechLink(speech.queue))
+      // Whatever became of the utterance: the desktop renews the secret.
+      backend.link.onKeyLost = { [weak self] reason in
+        DispatchQueue.main.async { self?.emit(["event": "speechKeyLost", "reason": reason]) }
+      }
       cloudSpeech = backend
       speech.backend = backend
     }

@@ -65,14 +65,24 @@ struct CloudSpeechTests {
     var results: [(text: String, final: Bool)] = []
     var failures: [Bool] = []
     var finalAt: Double?
+    /// Set once the segment exists: noted at its final or failure, as LiveAgentSpeech does.
+    weak var segment: SpeechSegment?
+    var trace = SpeechTrace()
     var events: SpeechSegmentEvents {
       SpeechSegmentEvents(
         result: { [self] text, isFinal in
           results.append((text, isFinal))
-          if isFinal { finalAt = OpenAISpeechLink.now }
+          if isFinal {
+            finalAt = OpenAISpeechLink.now
+            noteSegment()
+          }
         },
-        failed: { [self] unavailable in failures.append(unavailable) })
+        failed: { [self] unavailable in
+          failures.append(unavailable)
+          noteSegment()
+        })
     }
+    func noteSegment() { if let traced = segment as? SpeechSegmentTrace { trace.note(traced) } }
     var partials: [String] { results.filter { !$0.final }.map(\.text) }
     var final: String? { results.first(where: \.final)?.text }
   }
@@ -171,17 +181,24 @@ struct CloudSpeechTests {
     let backend: OpenAISpeechBackend
     var fallbacks: [String] = []
     var traces: [String] = []
+    var keyLost: [String] = []
 
-    init(url: URL, rule: CloudTurn.FinalRule = .completed, key: Bool = true) {
+    /// The shipped backend: the completed transcript is the final.
+    init(url: URL, key: Bool = true) {
       link = OpenAISpeechLink(queue: queue, url: url)
-      backend = OpenAISpeechBackend(apple: apple, link: link, rule: rule)
+      backend = OpenAISpeechBackend(apple: apple, link: link)
       backend.onFallback = { [weak self] reason in self?.fallbacks.append(reason) }
       link.onTrace = { [weak self] line in self?.traces.append(line) }
+      link.onKeyLost = { [weak self] reason in self?.keyLost.append(reason) }
       if key { link.setKey(secret: CloudSpeechTests.secret, model: "gpt-live-transcribe") }
     }
 
     func segment(_ recorder: Recorder, preroll: [AVAudioPCMBuffer] = []) -> SpeechSegment? {
-      queue.sync { backend.segment(on: queue, preroll: preroll, events: recorder.events) }
+      queue.sync {
+        let segment = backend.segment(on: queue, preroll: preroll, events: recorder.events)
+        recorder.segment = segment
+        return segment
+      }
     }
 
     func sync<T>(_ body: () -> T) -> T { queue.sync(execute: body) }
@@ -241,7 +258,7 @@ struct CloudSpeechTests {
   // MARK: Pure rule
 
   static func cloudTurn() {
-    var turn = CloudTurn(rule: .completed)
+    var turn = CloudTurn()
     expect(turn.wake == nil, "nothing owed before the end")
     expect(turn.delta("Type", at: 1) == .partial("Type"), "a delta is a partial")
     expect(turn.delta(" hello", at: 1.1) == .partial("Type hello"), "deltas add up")
@@ -251,46 +268,32 @@ struct CloudSpeechTests {
     expect(turn.completed("Type hello.", at: 2.5) == .final("Type hello."), "completed is the final")
     expect(turn.completed("again", at: 2.6) == nil && turn.failed("provider_error") == nil, "one answer only")
 
-    var late = CloudTurn(rule: .completed)
+    var late = CloudTurn()
     _ = late.endAudio(at: 5)
     expect(late.tick(at: 6.1) == nil, "not before the deadline")
     expect(late.tick(at: 6.2) == .fallback("timeout"), "the deadline is a timeout")
 
-    var settled = CloudTurn(rule: .settled(quiet: 0.12))
-    _ = settled.delta("Open notes", at: 1)
-    expect(settled.endAudio(at: 1.05) == nil, "a delta 50 ms ago is not settled yet")
-    expect(abs((settled.wake ?? 0) - 1.12) < 0.000_1, "it wakes when the quiet is over")
-    expect(settled.tick(at: 1.12) == .final("Open notes"), "settled at the quiet")
-    expect(settled.completed("Open notes.", at: 1.5) == nil, "a later completed is ignored")
+    // Deltas quiet long before the end are still not the final: the last words may be missing.
+    var cut = CloudTurn()
+    expect(cut.delta("Delete that file", at: 1) == .partial("Delete that file"), "the deltas show")
+    expect(cut.endAudio(at: 3) == nil && cut.wake == 3 + CloudTurn.deadline, "no final at the end of audio")
+    expect(cut.tick(at: 3.5) == nil, "no final from quiet deltas")
+    expect(cut.completed("Delete that file in the downloads.", at: 3.6) == .final("Delete that file in the downloads."),
+           "the completed transcript is the final, whole")
+    var cutTimeout = CloudTurn()
+    _ = cutTimeout.delta("Delete that file", at: 1)
+    _ = cutTimeout.endAudio(at: 3)
+    expect(cutTimeout.tick(at: 4.2) == .fallback("timeout"), "with no completed, the deadline falls back")
+    expect(cutTimeout.completed("Delete that file.", at: 4.3) == nil, "a completed after the deadline is ignored")
 
-    var quiet = CloudTurn(rule: .settled(quiet: 0.12))
-    _ = quiet.delta("Hi", at: 1)
-    expect(quiet.endAudio(at: 2) == .final("Hi"), "already quiet at the end: final at once")
-
-    var none = CloudTurn(rule: .settled(quiet: 0.12))
-    expect(none.endAudio(at: 1) == nil && none.wake == 1 + CloudTurn.deadline, "settled with no delta waits")
-    expect(none.completed("", at: 1.5) == .final(""), "an empty completed is no speech")
-
-    // Deltas that only start after the end may still be partial: wait for completed.
-    var lateDelta = CloudTurn(rule: .settled(quiet: 0.12))
+    var lateDelta = CloudTurn()
     expect(lateDelta.endAudio(at: 1) == nil, "no delta at the end")
     expect(lateDelta.delta("Open", at: 1.1) == .partial("Open"), "a late delta still shows")
-    expect(lateDelta.tick(at: 1.5) == nil && lateDelta.wake == 1 + CloudTurn.deadline, "a late delta never settles")
-    expect(lateDelta.completed("Open notes.", at: 1.6) == .final("Open notes."), "completed is the final")
-    var lateTimeout = CloudTurn(rule: .settled(quiet: 0.12))
-    _ = lateTimeout.endAudio(at: 1)
-    _ = lateTimeout.delta("Open", at: 1.1)
-    expect(lateTimeout.tick(at: 2.2) == .fallback("timeout"), "or the deadline is a timeout")
+    expect(lateDelta.completed("", at: 1.5) == .final(""), "an empty completed is no speech")
 
     var failed = CloudTurn()
     expect(failed.failed("provider_error") == .fallback("provider_error"), "a failure falls back")
-    expect(CloudTurn.finalRule == .settled(quiet: 0.12) && CloudTurn.deadline == 1.2, "shipped rule and deadline")
-    var shipped = CloudTurn()
-    _ = shipped.delta("Open notes", at: 1)
-    expect(shipped.endAudio(at: 1.2) == .final("Open notes"), "shipped: the settled delta text is the final")
-    var shippedNone = CloudTurn()
-    expect(shippedNone.endAudio(at: 1) == nil && shippedNone.completed("Hi.", at: 1.3) == .final("Hi."),
-           "shipped: with no delta at the end, completed is the final")
+    expect(CloudTurn.deadline == 1.2, "shipped deadline")
   }
 
   // MARK: Link and backend
@@ -407,34 +410,55 @@ struct CloudSpeechTests {
     server.stop()
   }
 
-  static func settledRule() {
+  /// Deltas stop long before the end of audio, more audio follows: nothing is final until the
+  /// completed transcript, and without one the deadline falls back.
+  static func completedOnly() {
     let server = MockServer()
+    var completes = true
     server.onMessage = { server, connection, message in
       switch message["type"] as? String {
       case "input_audio_buffer.append" where server.messages.count == 3:
-        server.send(connection, ["type": "conversation.item.input_audio_transcription.delta", "item_id": "i1", "delta": "Open notes"])
+        server.send(connection, ["type": "conversation.item.input_audio_transcription.delta", "item_id": "i1", "delta": "Delete that file"])
       case "input_audio_buffer.commit":
         server.send(connection, ["type": "input_audio_buffer.committed", "item_id": "i1"])
+        guard completes else { return }
         server.queue.asyncAfter(deadline: .now() + 0.5) {
           server.send(connection, ["type": "conversation.item.input_audio_transcription.completed", "item_id": "i1",
-                                   "transcript": "Open notes."])
+                                   "transcript": "Delete that file in the downloads."])
         }
       default: break
       }
     }
-    let rig = Rig(url: server.url, rule: .settled(quiet: 0.12))
+    let rig = Rig(url: server.url)
     let recorder = Recorder()
     guard let segment = rig.segment(recorder) else { return expect(false, "segment") }
+    rig.sync { for buffer in tone(rate: 24_000, seconds: 0.2) { segment.append(buffer) } }
+    until("delta") { rig.sync { recorder.partials } == ["Delete that file"] }
+    settle(0.3)
     rig.sync { for buffer in tone(rate: 24_000, seconds: 0.3) { segment.append(buffer) } }
-    until("delta") { rig.sync { recorder.partials } == ["Open notes"] }
     let end = OpenAISpeechLink.now
     rig.sync { segment.endAudio() }
+    settle(0.3)
+    expect(rig.sync { recorder.final } == nil, "no final from the deltas at the end of audio")
     until("final") { rig.sync { recorder.final } != nil }
     let at = rig.sync { recorder.finalAt } ?? 0
-    expect(rig.sync { recorder.final } == "Open notes", "the delta text is the final")
-    expect(at - end < 0.2, "settled without waiting for completed: \(Int((at - end) * 1000)) ms")
-    settle(0.7)
-    expect(rig.sync { recorder.results.count } == 2, "the later completed is ignored")
+    expect(rig.sync { recorder.final } == "Delete that file in the downloads.", "the completed transcript is the final")
+    expect(at - end >= 0.45, "the final waited for completed: \(Int((at - end) * 1000)) ms")
+    expect(rig.sync { rig.fallbacks }.isEmpty, "no fallback")
+
+    // No completed: the deadline falls back, and the recognizer here answers.
+    completes = false
+    let silent = Recorder()
+    guard let two = rig.segment(silent) else { return expect(false, "segment") }
+    rig.sync { for buffer in tone(rate: 24_000, seconds: 0.2) { two.append(buffer) } }
+    let end2 = OpenAISpeechLink.now
+    rig.sync { two.endAudio() }
+    rig.sync { rig.apple.made[1].events.result("Delete that file in the downloads", true) }
+    until("timeout", 3) { rig.sync { silent.final } != nil }
+    let at2 = rig.sync { silent.finalAt } ?? 0
+    expect(rig.sync { rig.fallbacks } == ["timeout"] && at2 - end2 >= CloudTurn.deadline - 0.05,
+           "timeout at the deadline: \(Int((at2 - end2) * 1000)) ms")
+    expect(rig.sync { silent.final } == "Delete that file in the downloads", "the recognizer here answers")
     rig.link.close()
     server.stop()
   }
@@ -538,6 +562,141 @@ struct CloudSpeechTests {
     expect(rig.sync { both.results }.isEmpty, "no text when neither answers")
   }
 
+  /// A server that fails every commit with an error that names no turn, after a delta when `heard`.
+  static func failingServer(heard: Bool = false) -> MockServer {
+    let server = MockServer()
+    var sentDelta = false
+    server.onMessage = { server, connection, message in
+      switch message["type"] as? String {
+      case "input_audio_buffer.append" where heard && !sentDelta:
+        sentDelta = true
+        server.send(connection, ["type": "conversation.item.input_audio_transcription.delta", "item_id": "i1", "delta": "Delete that"])
+      case "input_audio_buffer.commit":
+        server.send(connection, ["type": "error", "error": ["code": "server_error"]])
+      default: break
+      }
+    }
+    return server
+  }
+
+  /// When OpenAI fails and nothing here can deliver the words heard, the note says they were lost,
+  /// passed through the step the controller's speechEvent emits.
+  @MainActor static func lostWords() {
+    let cloud = OpenAISpeechBackend.id
+    let now = OpenAISpeechLink.now
+    let empty: AgentJSONObject = ["event": "final", "utterance": 7, "revision": 1, "text": ""]
+    func lines(_ trace: SpeechTrace) -> [AgentJSONObject] {
+      AgentRules.speechFinal(empty, words: "", clean: "", trace: trace, cloud: cloud, now: now)
+    }
+    func noted(_ out: [AgentJSONObject], _ reason: String?) -> Bool {
+      guard let reason else { return out.count == 1 && out[0]["event"] as? String == "final" }
+      return out.count == 2 && out[0]["event"] as? String == "speechFallback" && out[0]["reason"] as? String == reason
+        && out[1]["text"] as? String == "" && out.allSatisfy { AgentMessages.event($0) }
+    }
+
+    // Both fail after the recognizer here heard words.
+    let server = failingServer()
+    let rig = Rig(url: server.url)
+    let both = Recorder()
+    guard let one = rig.segment(both) else { return expect(false, "segment") }
+    rig.sync { for buffer in tone(rate: 48_000, seconds: 0.2) { one.append(buffer) } }
+    rig.sync { rig.apple.made[0].events.result("delete that", false) }
+    rig.sync { one.endAudio() }
+    until("provider error") { rig.sync { rig.fallbacks } == ["provider_error"] }
+    rig.sync { rig.apple.made[0].events.failed(false) }
+    until("double failure") { rig.sync { both.failures } == [false] }
+    expect(noted(lines(rig.sync { both.trace }), "lost"), "double failure after words: lost, \(lines(rig.sync { both.trace }))")
+
+    // A healthy recognizer here heard nothing: no note.
+    let quiet = Recorder()
+    guard let two = rig.segment(quiet) else { return expect(false, "segment") }
+    rig.sync { for buffer in tone(rate: 48_000, seconds: 0.2) { two.append(buffer) }; two.endAudio() }
+    until("second error") { rig.sync { rig.fallbacks }.count == 2 }
+    rig.sync { rig.apple.made[1].events.result("", true) }
+    until("empty final") { rig.sync { quiet.final } == "" }
+    expect(rig.sync { quiet.trace.fallback } == "provider_error", "the reason stands")
+    expect(noted(lines(rig.sync { quiet.trace }), nil), "nothing heard: no note")
+
+    // Nothing heard by either, and the endpoint cancels the segment: no note.
+    let cut = Recorder()
+    guard let three = rig.segment(cut) else { return expect(false, "segment") }
+    rig.sync { for buffer in tone(rate: 48_000, seconds: 0.2) { three.append(buffer) }; three.endAudio() }
+    until("third error") { rig.sync { rig.fallbacks }.count == 3 }
+    rig.sync { cut.noteSegment(); three.cancel() }
+    expect(noted(lines(rig.sync { cut.trace }), nil) && rig.sync { cut.trace.fallback } == "provider_error",
+           "cancelled with nothing heard: no note")
+
+    // The recognizer here reports no speech for a noise burst: no note either.
+    let noise = Recorder()
+    guard let four = rig.segment(noise) else { return expect(false, "segment") }
+    rig.sync { for buffer in tone(rate: 48_000, seconds: 0.2) { four.append(buffer) }; four.endAudio() }
+    until("fourth error") { rig.sync { rig.fallbacks }.count == 4 }
+    rig.sync { rig.apple.made[3].events.failed(false) }
+    until("no speech") { rig.sync { noise.failures } == [false] }
+    expect(noted(lines(rig.sync { noise.trace }), nil), "no speech and nothing heard: no note, \(lines(rig.sync { noise.trace }))")
+    rig.link.close()
+    server.stop()
+
+    // OpenAI heard words before it failed; the recognizer here heard none of them.
+    let deaf = failingServer(heard: true)
+    let rig1 = Rig(url: deaf.url)
+    let missed = Recorder()
+    guard let heard = rig1.segment(missed) else { return expect(false, "segment") }
+    rig1.sync { for buffer in tone(rate: 48_000, seconds: 0.2) { heard.append(buffer) } }
+    until("delta") { rig1.sync { missed.partials } == ["Delete that"] }
+    rig1.sync { heard.endAudio() }
+    until("error after words") { rig1.sync { rig1.fallbacks } == ["provider_error"] }
+    rig1.sync { rig1.apple.made[0].events.result("", true) }
+    until("empty final after words") { rig1.sync { missed.final } == "" }
+    expect(noted(lines(rig1.sync { missed.trace }), "lost"), "OpenAI's words with no final: lost")
+    rig1.link.close()
+    deaf.stop()
+
+    // No recognizer here, and OpenAI fails: whatever was said is lost.
+    let alone = failingServer()
+    let rig2 = Rig(url: alone.url)
+    rig2.apple.available = false
+    let nobody = Recorder()
+    guard let four = rig2.segment(nobody) else { return expect(false, "an OpenAI turn starts without the recognizer here") }
+    rig2.sync { for buffer in tone(rate: 48_000, seconds: 0.2) { four.append(buffer) }; four.endAudio() }
+    until("no recognizer failure") { rig2.sync { nobody.failures } == [true] }
+    expect(noted(lines(rig2.sync { nobody.trace }), "lost"), "no recognizer here: lost")
+    rig2.link.close()
+    alone.stop()
+
+    // The secret expired, the recognizer here had words but no final by the endpoint: lost, and
+    // the key is reported once, whatever became of the utterance.
+    let refused = MockServer(raw401: true)
+    let rig3 = Rig(url: refused.url)
+    let expiring = Recorder()
+    guard let five = rig3.segment(expiring) else { return expect(false, "segment") }
+    rig3.sync { rig3.apple.made[0].events.result("open my notes", false) }
+    until("401") { rig3.sync { rig3.fallbacks } == ["expired"] }
+    rig3.sync { five.endAudio() }
+    // LiveAgentSpeech notes a segment before it cancels it at the endpoint.
+    rig3.sync { expiring.noteSegment(); five.cancel() }
+    expect(noted(lines(rig3.sync { expiring.trace }), "lost"), "expired with words lost: lost")
+    expect(rig3.sync { rig3.keyLost } == ["expired"], "speechKeyLost expired: \(rig3.sync { rig3.keyLost })")
+    let event: AgentJSONObject = ["event": "speechKeyLost", "reason": "expired"]
+    expect(AgentMessages.event(event), "a valid speechKeyLost event")
+    _ = rig3.segment(Recorder())
+    expect(rig3.sync { rig3.keyLost } == ["expired"], "once per key")
+    rig3.link.setKey(secret: "ek_test_SYNTHETIC_2", model: "gpt-live-transcribe")
+    _ = rig3.segment(Recorder())
+    until("a new key can expire again") { rig3.sync { rig3.keyLost } == ["expired", "expired"] }
+    refused.stop()
+
+    // No key: reported when a turn starts, once.
+    let unused = MockServer()
+    let rig4 = Rig(url: unused.url, key: false)
+    _ = rig4.segment(Recorder())
+    _ = rig4.segment(Recorder())
+    expect(rig4.sync { rig4.keyLost } == ["no_key"], "speechKeyLost no_key once")
+    expect(!AgentMessages.event(["event": "speechKeyLost", "reason": "timeout"])
+      && !AgentMessages.event(["event": "speechKeyLost", "reason": "expired", "from": cloud]), "exact keys and reasons")
+    unused.stop()
+  }
+
   /// The recognizer here ends early, the person keeps talking, then OpenAI gives up: its text
   /// misses the rest, so the segment fails instead of reporting a cut-short final.
   static func staleApple() {
@@ -589,6 +748,7 @@ struct CloudSpeechTests {
     guard let one = rig.segment(a) else { return expect(false, "segment") }
     rig.sync { for buffer in tone(rate: 48_000, seconds: 0.2) { one.append(buffer) }; one.endAudio() }
     until("refused") { rig.sync { rig.fallbacks } == ["provider_error"] }
+    until("the refused audio is cleared") { server.types().contains("input_audio_buffer.clear") }
     rig.sync { one.cancel() }
     guard let two = rig.segment(b) else { return expect(false, "segment") }
     rig.sync { for buffer in tone(rate: 48_000, seconds: 0.2) { two.append(buffer) }; two.endAudio() }
@@ -598,6 +758,99 @@ struct CloudSpeechTests {
     until("third final") { rig.sync { c.final } != nil }
     expect(rig.sync { b.final } == "Two." && rig.sync { c.final } == "Three.", "each turn gets its own transcript")
     expect(rig.sync { rig.fallbacks } == ["provider_error"], "only the refused turn falls back")
+    rig.link.close()
+    server.stop()
+  }
+
+  /// The refusal arrives while the next turn is already appending: the clear takes that turn's
+  /// audio too, so it falls back instead of carrying the refused turn's audio.
+  static func refusedCommitDuringNext() {
+    let server = MockServer()
+    var refused: Any?
+    var commits = 0
+    server.onMessage = { server, connection, message in
+      switch message["type"] as? String {
+      case "input_audio_buffer.commit":
+        commits += 1
+        if commits == 1 { refused = message["event_id"]; return }
+        server.send(connection, ["type": "input_audio_buffer.committed", "item_id": "i\(commits)"])
+        server.send(connection, ["type": "conversation.item.input_audio_transcription.completed",
+                                 "item_id": "i\(commits)", "transcript": "Three."])
+      case "input_audio_buffer.append":
+        guard let cause = refused else { return }
+        refused = nil
+        server.send(connection, ["type": "error", "event_id": "event_server_1",
+                                 "error": ["type": "invalid_request_error", "code": "invalid_value",
+                                           "message": "refused", "event_id": cause]])
+      default: break
+      }
+    }
+    let rig = Rig(url: server.url)
+    let a = Recorder(), b = Recorder(), c = Recorder()
+    guard let one = rig.segment(a) else { return expect(false, "segment") }
+    rig.sync { for buffer in tone(rate: 48_000, seconds: 0.2) { one.append(buffer) }; one.endAudio() }
+    guard let two = rig.segment(b) else { return expect(false, "segment") }
+    rig.sync { for buffer in tone(rate: 48_000, seconds: 0.3) { two.append(buffer) } }
+    until("both fall back") { rig.sync { rig.fallbacks } == ["provider_error", "provider_error"] }
+    until("the buffer is cleared") { server.types().contains("input_audio_buffer.clear") }
+    rig.sync { two.endAudio(); one.cancel(); two.cancel() }
+    expect(commits == 1, "the cleared turn commits nothing")
+    guard let three = rig.segment(c) else { return expect(false, "segment") }
+    rig.sync { for buffer in tone(rate: 48_000, seconds: 0.2) { three.append(buffer) }; three.endAudio() }
+    until("third final") { rig.sync { c.final } != nil }
+    expect(rig.sync { c.final } == "Three.", "the next turn gets its own transcript")
+    rig.link.close()
+    server.stop()
+  }
+
+  /// An error that names no turn after turn 1's commit. Turn 1's events may still come late, or
+  /// never: either way turn 2 gets its own words and never turn 1's.
+  static func unattributedError(late: Bool) {
+    let name = late ? "late turn 1 events" : "no turn 1 events"
+    let server = MockServer()
+    var first: NWConnection?
+    var commits = 0
+    var appends = 0
+    server.onMessage = { server, connection, message in
+      switch message["type"] as? String {
+      case "input_audio_buffer.append" where commits == 1:
+        appends += 1
+        guard late, appends == 1, let first else { return }
+        server.send(first, ["type": "input_audio_buffer.committed", "item_id": "i1"])
+        server.send(first, ["type": "conversation.item.input_audio_transcription.delta", "item_id": "i1", "delta": "Delete that file"])
+        server.send(first, ["type": "conversation.item.input_audio_transcription.completed", "item_id": "i1",
+                            "transcript": "Delete that file."])
+      case "input_audio_buffer.commit":
+        commits += 1
+        if commits == 1 {
+          first = connection
+          server.send(connection, ["type": "error", "error": ["code": "server_error", "message": "try again"]])
+          return
+        }
+        server.send(connection, ["type": "input_audio_buffer.committed", "item_id": "i2"])
+        server.send(connection, ["type": "conversation.item.input_audio_transcription.delta", "item_id": "i2", "delta": "Open notes"])
+        server.send(connection, ["type": "conversation.item.input_audio_transcription.completed", "item_id": "i2",
+                                 "transcript": "Open notes."])
+      default: break
+      }
+    }
+    let rig = Rig(url: server.url)
+    let a = Recorder(), b = Recorder()
+    guard let one = rig.segment(a) else { return expect(false, "segment") }
+    rig.sync { for buffer in tone(rate: 48_000, seconds: 0.2) { one.append(buffer) }; one.endAudio() }
+    until(name + ": error") { rig.sync { rig.fallbacks } == ["provider_error"] }
+    rig.sync { one.cancel() }
+    guard let two = rig.segment(b) else { return expect(false, "segment") }
+    for buffer in tone(rate: 48_000, seconds: 0.3) {
+      rig.sync { two.append(buffer) }
+      settle(0.002)
+    }
+    rig.sync { two.endAudio() }
+    until(name + ": second final", 3) { rig.sync { b.final } != nil }
+    settle(0.2)
+    expect(rig.sync { b.results.map(\.text) } == ["Open notes", "Open notes."], name + ": turn 2's own words: \(rig.sync { b.results })")
+    expect(rig.sync { rig.fallbacks } == ["provider_error"], name + ": turn 2 needs no fallback")
+    expect(server.sync { $0.connections.count } == 2, name + ": the next turn reconnects")
     rig.link.close()
     server.stop()
   }
@@ -770,6 +1023,9 @@ struct CloudSpeechTests {
       expect(AgentMessages.event(["event": "speechFallback", "from": OpenAISpeechBackend.id, "reason": reason]),
              "speechFallback \(reason)")
     }
+    for reason in AgentWire.speechKeyLostReasons {
+      expect(AgentMessages.event(["event": "speechKeyLost", "reason": reason]), "speechKeyLost \(reason)")
+    }
     let stamp = 1_000.0
     let keys = AgentRules.speechTrace(SpeechTrace(firstPartial: stamp - 0.9, firstSent: stamp - 500, speech: "apple",
                                                   fallback: "timeout"), now: stamp)
@@ -890,6 +1146,28 @@ struct CloudSpeechTests {
     expect(server.sync { $0.connections.count } == 1, "no connection after a plain hello")
     plain.peer.readabilityHandler = nil
     server.stop()
+
+    // A refused secret reaches the desktop as speechKeyLost, once per key.
+    let refused = MockServer(raw401: true)
+    let renew = Helper(server: refused)
+    renew.send(#"{"id":1,"op":"hello","version":\#(AgentWire.version),"mode":"guide","speechBackend":"openai-realtime"}"#)
+    renew.send(#"{"id":2,"op":"speechKey","secret":"ek_test_SYNTHETIC","model":"gpt-live-transcribe"}"#)
+    until("key set") { renew.lines().count == 2 }
+    let lost = { renew.lines().filter { $0.contains("\"speechKeyLost\"") } }
+    renew.links.first?.warm()
+    until("speechKeyLost") { lost().count == 1 }
+    let event = (try? JSONSerialization.jsonObject(with: Data(lost()[0].utf8))) as? [String: Any] ?? [:]
+    expect(event.count == 2 && event["reason"] as? String == "expired", "speechKeyLost expired: \(lost()[0])")
+    expect(AgentWire.messageType(lost()[0]) == .event, "a valid event line")
+    renew.links.first?.warm()
+    settle(0.3)
+    expect(lost().count == 1, "not again for the same key")
+    renew.send(#"{"id":3,"op":"speechKey","secret":"ek_test_SYNTHETIC_2","model":"gpt-live-transcribe"}"#)
+    until("a new key is refused too") { lost().count == 2 }
+    expect(!renew.lines().joined().contains("SYNTHETIC"), "the secret is never sent back")
+    renew.links.first?.close()
+    renew.peer.readabilityHandler = nil
+    refused.stop()
   }
 
   @MainActor static func main() {
@@ -899,12 +1177,16 @@ struct CloudSpeechTests {
     handshake()
     framing()
     partialsAndFinal()
-    settledRule()
+    completedOnly()
     outOfOrder()
     fallbacks()
     reconnect()
     staleApple()
+    lostWords()
     refusedCommit()
+    refusedCommitDuringNext()
+    unattributedError(late: true)
+    unattributedError(late: false)
     sessionLimit()
     expired()
     noKey()

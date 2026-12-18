@@ -14,6 +14,7 @@ import {
   isAllowedBaseUrl,
   parseConfigPatch,
   showsInRecordings,
+  speechAudioRecipients,
   speechBackendOf,
   STEP_TIME_PHRASE,
   stepSeconds,
@@ -611,7 +612,11 @@ function LiveAgentControls({
   }
 
   const recipients = status?.recipients ?? [];
-  const consented = recipients.length > 0 && consentCovers(config, recipients);
+  const speech = speechBackendOf(config, cloud);
+  // OpenAI speech also needs consent that named it for the microphone audio.
+  const consented =
+    recipients.length > 0 &&
+    consentCovers(config, recipients, speechAudioRecipients(config, cloud));
   const blockingReason =
     status !== null && !status.ready && status.reason !== "consent_required"
       ? status.reason
@@ -1089,14 +1094,18 @@ function LiveAgentControls({
             changed={config.consent !== null && !consented}
             modelChanged={modelChanged && !consented}
             speechChanged={speechChanged && !consented}
-            speech={speechBackendOf(config, cloud)}
+            speech={speech}
             statusRead={status !== null}
             disabled={busy}
             onRetry={() => void refreshStatus()}
-            onAgree={() => {
+            onAgree={(audio) => {
               setSpeechChanged(false);
               void save({
-                consent: { recipients: [...recipients], version: LIVE_AGENT_CONSENT_VERSION },
+                consent: {
+                  recipients: [...recipients],
+                  version: LIVE_AGENT_CONSENT_VERSION,
+                  ...(audio.length > 0 ? { audio: [...audio] } : {}),
+                },
               });
             }}
           />
@@ -1828,7 +1837,8 @@ export function ConsentRow(props: {
   readonly statusRead: boolean;
   readonly disabled: boolean;
   readonly onRetry: () => void;
-  readonly onAgree: () => void;
+  /** `audio`: who receives microphone audio, as the text shown here named them. */
+  readonly onAgree: (audio: readonly string[]) => void;
 }) {
   const tx = useTx();
   return (
@@ -1879,7 +1889,9 @@ export function ConsentRow(props: {
                 <Button
                   size="xs"
                   disabled={props.disabled || props.recipients.length === 0}
-                  onClick={props.onAgree}
+                  onClick={() =>
+                    props.onAgree(props.speech === "openai-realtime" ? ["OpenAI"] : [])
+                  }
                 >
                   {tx("Agree and allow")}
                 </Button>

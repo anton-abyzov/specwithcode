@@ -5831,7 +5831,11 @@ describe("a session on this Mac", () => {
 
   describe("OpenAI speech at session start", () => {
     const SECRET = "ek_test_SYNTHETIC";
-    const speechConfig: LiveAgentConfig = { ...config, speechBackend: "openai-realtime" };
+    const speechConfig: LiveAgentConfig = {
+      ...config,
+      speechBackend: "openai-realtime",
+      consent: { ...config.consent!, audio: ["OpenAI"] },
+    };
     type Secret =
       | {
           readonly ok: true;
@@ -5844,7 +5848,7 @@ describe("a session on this Mac", () => {
     }));
     const rows: TimingRow[] = [];
     let timers: { ms: number; run: () => void; live: boolean }[] = [];
-    const clock = { now: 0 };
+    const clock = { now: 0, wall: 1_800_000_000_000 };
     const secretOf = (secret: string): Secret => ({
       ok: true,
       value: { secret, expiresAtMs: 1_900_000_000_000, model: "gpt-live-transcribe" },
@@ -5857,6 +5861,8 @@ describe("a session on this Mac", () => {
     };
     const fallbackEvent = (reason: "expired" | "no_key" | "timeout") =>
       encodeHelperMessage({ event: "speechFallback", from: "openai-realtime", reason })!;
+    const keyLostEvent = (reason: "expired" | "no_key") =>
+      encodeHelperMessage({ event: "speechKeyLost", reason })!;
 
     const begin = async (
       cloudSpeech: boolean,
@@ -5882,6 +5888,7 @@ describe("a session on this Mac", () => {
         record: (row) => rows.push(row),
         cloudSpeech,
         now: () => clock.now,
+        wallNow: () => clock.wall,
         after: (ms, run) => {
           const timer = { ms, run, live: true };
           timers.push(timer);
@@ -6130,6 +6137,82 @@ describe("a session on this Mac", () => {
       expect(speechTimers().map((timer) => timer.ms)).toEqual([SPEECH_KEY_REFRESH_MS]);
       sessions.stop();
       expect(speechTimers()).toHaveLength(0);
+      cancel.resolve();
+    });
+
+    it("renews a short-lived secret at three quarters of its life, never within a minute", async () => {
+      const life = (ms: number): Secret => ({
+        ok: true,
+        value: { secret: SECRET, expiresAtMs: clock.wall + ms, model: "gpt-live-transcribe" },
+      });
+      speechSecret
+        .mockResolvedValueOnce(life(20 * 60_000))
+        .mockResolvedValueOnce(life(30_000))
+        .mockResolvedValueOnce(life(-5_000));
+      const sessions = await begin(true, ["cloudSpeech"]);
+      const armed = () => timers.filter((timer) => timer.live).map((timer) => timer.ms);
+      expect(armed()).toEqual([15 * 60_000]);
+      await fire(15 * 60_000);
+      expect(armed()).toEqual([60_000]);
+      await fire(60_000);
+      expect(armed()).toEqual([60_000]);
+      expect(wire.ops().filter((op) => op === "speechKey")).toHaveLength(3);
+      sessions.stop();
+      cancel.resolve();
+    });
+
+    it("asks for a new secret once when the helper says its secret is lost", async () => {
+      const sessions = await begin(true, ["cloudSpeech"]);
+      expect(speechSecret).toHaveBeenCalledTimes(1);
+      const pending = deferredSecret();
+      wire.socket.push(keyLostEvent("expired"));
+      await flush();
+      // More reports while the secret is on its way ask for nothing more.
+      wire.socket.push(keyLostEvent("no_key"));
+      wire.socket.push(fallbackEvent("expired"));
+      await flush();
+      expect(speechSecret).toHaveBeenCalledTimes(2);
+      pending.resolve(secretOf("ek_test_SYNTHETIC_NEW"));
+      await flush();
+      await flush();
+      expect(speechSecret).toHaveBeenCalledTimes(2);
+      expect(wire.received.filter((request) => request.op === "speechKey")).toMatchObject([
+        { secret: SECRET },
+        { secret: "ek_test_SYNTHETIC_NEW" },
+      ]);
+      expect(speechTimers().map((timer) => timer.ms)).toEqual([SPEECH_KEY_REFRESH_MS]);
+      expect(notify).not.toHaveBeenCalled();
+      expect(sessions.running).toBe(true);
+      sessions.stop();
+      cancel.resolve();
+    });
+
+    it("ignores a lost secret when speech runs on this Mac", async () => {
+      const sessions = await begin(false, ["cloudSpeech"]);
+      expect(hello()).not.toHaveProperty("speechBackend");
+      wire.socket.push(keyLostEvent("no_key"));
+      await flush();
+      await flush();
+      expect(speechSecret).not.toHaveBeenCalled();
+      expect(wire.ops()).not.toContain("speechKey");
+      expect(notify).not.toHaveBeenCalled();
+      expect(sessions.running).toBe(true);
+      sessions.stop();
+      cancel.resolve();
+    });
+
+    it("refuses OpenAI speech when the consent on file does not name OpenAI for audio", async () => {
+      const getConfig = vi.fn(async () => ({
+        ok: true as const,
+        value: { ...speechConfig, consent: config.consent },
+      }));
+      const sessions = await begin(true, ["cloudSpeech"], { getConfig });
+      expect(notify.mock.calls).toEqual([
+        ["Confirm in Settings that OpenAI receives your voice first."],
+      ]);
+      expect(speechSecret).not.toHaveBeenCalled();
+      expect(wire.ops()).toEqual(["hello", "cancel"]);
+      sessions.stop();
       cancel.resolve();
     });
 

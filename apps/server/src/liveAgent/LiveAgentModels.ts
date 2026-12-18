@@ -39,6 +39,7 @@ import {
 } from "@specweave-studio/shared/liveAgent/planStatus";
 import {
   consentCovers,
+  speechAudioRecipients,
   encodeStreamChunk,
   OPENAI_DECISIONS_MODEL,
   LIVE_AGENT_CLOUD_SPEECH,
@@ -711,12 +712,16 @@ const make = Effect.gen(function* () {
       return permitted.map((entry) => entry.value).filter((id) => ids.has(id));
     });
 
+  // OpenAI speech also needs consent that named OpenAI for the microphone audio.
+  const covers = (config: LiveAgentConfig, recipients: readonly string[]) =>
+    consentCovers(config, recipients, speechAudioRecipients(config, cloudSpeech));
+
   const speechRefusal = (config: LiveAgentConfig) =>
     Effect.gen(function* () {
       const refused = yield* policy(config);
       if (refused !== null) return refused;
       const jev = config.decider === "jev" ? yield* jevProvider : null;
-      return consentCovers(config, recipientsOf(config, labelOf(jev), cloudSpeech))
+      return covers(config, recipientsOf(config, labelOf(jev), cloudSpeech))
         ? null
         : ("consent_required" as const);
     });
@@ -751,7 +756,7 @@ const make = Effect.gen(function* () {
         jev !== state.jev ||
         recipients.length !== grant.recipients.length ||
         recipients.some((name) => !grant.recipients.includes(name)) ||
-        !consentCovers(config, recipients);
+        !covers(config, recipients);
       if (config.version !== grant.configVersion || !config.enabled || moved)
         return "grant_revoked" as const;
       // The key, model or rules of the chosen check changed in the generic settings.
@@ -776,7 +781,7 @@ const make = Effect.gen(function* () {
     let reason: LiveAgentStatusReason | null = configReason(config, codex);
     if (reason === null) reason = yield* jevReason(config);
     if (reason === null && (yield* policy(config)) !== null) reason = "rules_hold";
-    if (reason === null && !consentCovers(config, recipients)) reason = "consent_required";
+    if (reason === null && !covers(config, recipients)) reason = "consent_required";
     const now = yield* Clock.currentTimeMillis;
     let live = [...grants.values()].find(
       (state) => !state.revoked && now - state.lastUsedMs <= LIVE_AGENT_GRANT_IDLE_MS,
@@ -896,8 +901,7 @@ const make = Effect.gen(function* () {
       if (refused !== null) return { ok: false, error: refused } as const;
       const jev = config.decider === "jev" ? yield* jevProvider : null;
       const recipients = recipientsOf(config, labelOf(jev), cloudSpeech);
-      if (!consentCovers(config, recipients))
-        return { ok: false, error: "consent_required" } as const;
+      if (!covers(config, recipients)) return { ok: false, error: "consent_required" } as const;
       // A mode change in the same panel keeps its spend: the cap is per panel session. A named
       // predecessor that is gone, revoked or idle past its expiry has lost its meter, so it is
       // refused rather than replaced by a full new allowance: the panel ends and starts again.

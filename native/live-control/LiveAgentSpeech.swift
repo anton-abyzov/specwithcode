@@ -514,11 +514,11 @@ struct SpeechTrace: Equatable {
   var fallback: String?
 
   /// A segment of the utterance is done: how it heard joins the trace. The first send and the
-  /// first fallback stand; the last segment names the producer.
+  /// first fallback stand, except that lost words always do; the last segment names the producer.
   mutating func note(_ segment: SpeechSegmentTrace) {
     if firstSent == nil { firstSent = segment.firstSent }
     speech = segment.producer
-    if fallback == nil { fallback = segment.fallback }
+    if let reason = segment.fallback, fallback == nil || reason == "lost" { fallback = reason }
   }
 }
 

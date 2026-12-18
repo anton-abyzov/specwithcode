@@ -8,44 +8,30 @@ import os
 // to disk, and the secret is never logged or reported.
 
 /// When an OpenAI turn has its final text, and when it gives up. Pure; CloudSpeechTests drives it.
+/// Deltas are partials only: the completed transcript is the one final, since delta text at the
+/// end of audio can still miss the last words.
 struct CloudTurn {
-  enum FinalRule: Equatable {
-    /// Wait for the completed transcript.
-    case completed
-    /// At end of audio, the delta text so far once no delta came for `quiet` seconds.
-    case settled(quiet: Double)
-  }
-
   enum Report: Equatable {
     case partial(String)
     case final(String)
     case fallback(String)
   }
 
-  /// Measured on 400 live runs: the settled delta text matched the completed transcript as often
-  /// and came about 0.58 s sooner, level with the recognizer here.
-  static let finalRule = FinalRule.settled(quiet: 0.12)
-  /// The caller cancels an utterance 2 s after its audio ends; give the recognizer here room inside that.
+  /// In 100 live runs the completed transcript came at most 0.74 s after the end of audio (p50
+  /// 0.61 s). The caller cancels an utterance 2 s after its audio ends; this leaves the
+  /// recognizer here room inside that.
   static let deadline = 1.2
 
-  let rule: FinalRule
   let deadline: Double
   private(set) var text = ""
   private(set) var decided = false
-  private var lastDelta: Double?
   private var ended: Double?
-  /// Settling needs a delta before the end: deltas that only start after it may still be partial.
-  private var settles = false
 
-  init(rule: FinalRule = Self.finalRule, deadline: Double = Self.deadline) {
-    self.rule = rule
-    self.deadline = deadline
-  }
+  init(deadline: Double = Self.deadline) { self.deadline = deadline }
 
   mutating func delta(_ piece: String, at t: Double) -> Report? {
     guard !decided, !piece.isEmpty else { return nil }
     text += piece
-    lastDelta = t
     return .partial(text)
   }
 
@@ -65,29 +51,19 @@ struct CloudTurn {
   mutating func endAudio(at t: Double) -> Report? {
     guard ended == nil else { return nil }
     ended = t
-    settles = lastDelta != nil
     return tick(at: t)
   }
 
   mutating func tick(at t: Double) -> Report? {
-    guard !decided, let ended else { return nil }
-    if case .settled(let quiet) = rule, settles, let lastDelta, t >= lastDelta + quiet - 0.000_5 {
-      decided = true
-      return .final(text)
-    }
-    if t >= ended + deadline - 0.000_5 {
-      decided = true
-      return .fallback("timeout")
-    }
-    return nil
+    guard !decided, let ended, t >= ended + deadline - 0.000_5 else { return nil }
+    decided = true
+    return .fallback("timeout")
   }
 
   /// When `tick` can next decide something, nil when nothing is owed.
   var wake: Double? {
     guard !decided, let ended else { return nil }
-    var at = ended + deadline
-    if case .settled(let quiet) = rule, settles, let lastDelta { at = min(at, max(ended, lastDelta + quiet)) }
-    return at
+    return ended + deadline
   }
 }
 
@@ -189,12 +165,16 @@ final class OpenAISpeechLink {
   var onTrace: ((String) -> Void)?
   /// Measurement only (the speech bench): every completed transcript, used or not. Queue; never logged.
   var onTranscript: ((String) -> Void)?
+  /// The secret is expired or rejected (`expired`), or a turn started with none (`no_key`). Once
+  /// per key: not again until `setKey`. Queue.
+  var onKeyLost: ((String) -> Void)?
   /// Audio bytes handed to the socket since this link was made. Queue.
   private(set) var sentBytes = 0
   // Queue.
   private var secret: String?
   private var model = "gpt-live-transcribe"
   private var expired = false
+  private var keyLostSent = false
   private var wanted = false
   private var task: URLSessionWebSocketTask?
   private var connection = 0
@@ -254,6 +234,7 @@ final class OpenAISpeechLink {
       self.secret = secret
       self.model = model
       expired = false
+      keyLostSent = false
       trace("key")
       if first && wanted { _ = connect() }
     }
@@ -283,6 +264,7 @@ final class OpenAISpeechLink {
     prune()
     let turn = Turn(deliver)
     if let reason = connect() {
+      keyLost(reason)
       turn.failure = reason
       turn.finished = true
       return turn
@@ -353,7 +335,7 @@ final class OpenAISpeechLink {
         case .failure:
           let status = (task.response as? HTTPURLResponse)?.statusCode ?? 0
           self.trace("closed status=\(status) code=\(task.closeCode.rawValue)")
-          if status == 401 || status == 403 { self.expired = true }
+          if status == 401 || status == 403 { self.markExpired() }
           self.drop(id, reason: self.expired ? "expired" : "connect_failed")
         case .success(let message):
           switch message {
@@ -404,7 +386,7 @@ final class OpenAISpeechLink {
       // Only the secret itself needs a new one. A session that ran out (60 minutes) is a plain
       // close: the next turn reconnects with the same secret.
       if code.contains("api_key") || code.contains("secret") || code == "unauthorized" {
-        expired = true
+        markExpired()
         drop(connection, reason: "expired")
         return
       }
@@ -413,25 +395,27 @@ final class OpenAISpeechLink {
         return
       }
       // The commit it refused gets no committed event: drop its turn, or it takes the next item.
+      // Its audio may still be in the server's buffer: clear it. A turn already appending loses
+      // its audio with it, so that turn falls back too.
       if let cause = (event["error"] as? [String: Any])?["event_id"] as? String,
          let turn = turns.first(where: { $0.commitEvent == cause }) {
         turns.removeAll { $0 === turn }
+        send(["type": "input_audio_buffer.clear"])
+        if let next = current, next !== turn, !next.finished {
+          current = nil
+          pending.removeAll()
+          turns.removeAll { $0 === next }
+          finish(next)
+          next.deliver(.failed("provider_error"))
+        }
         guard !turn.finished else { return }
         finish(turn)
         turn.deliver(.failed("provider_error"))
         return
       }
-      // The event names no item: every turn still owed an answer uses the recognizer here.
-      for turn in turns where !turn.finished {
-        if turn === current {
-          current = nil
-          pending.removeAll()
-          turn.cleared = true
-          send(["type": "input_audio_buffer.clear"])
-        }
-        finish(turn)
-        turn.deliver(.failed("provider_error"))
-      }
+      // An error that names no turn: which turns it ended is unknown, and one left waiting could
+      // take a later turn's item. Every turn owed an answer falls back and the next reconnects.
+      drop(connection, reason: "provider_error")
     default: break
     }
   }
@@ -477,7 +461,7 @@ final class OpenAISpeechLink {
         // A late failure from a closed socket must not mark a newer secret expired.
         guard self.connection == id, self.task === task else { return }
         let status = (task.response as? HTTPURLResponse)?.statusCode ?? 0
-        if status == 401 || status == 403 { self.expired = true }
+        if status == 401 || status == 403 { self.markExpired() }
         self.drop(id, reason: self.expired ? "expired" : "connect_failed")
       }
     }
@@ -500,6 +484,18 @@ final class OpenAISpeechLink {
     }
   }
 
+  private func markExpired() {
+    expired = true
+    keyLost("expired")
+  }
+
+  private func keyLost(_ reason: String) {
+    guard !keyLostSent else { return }
+    keyLostSent = true
+    trace("key lost reason=\(reason)")
+    onKeyLost?(reason)
+  }
+
   private func trace(_ line: String) {
     Self.log.info("cloud \(line, privacy: .public)")
     onTrace?(line)
@@ -514,14 +510,12 @@ final class OpenAISpeechBackend: SpeechBackend {
   var id: String { Self.id }
   let apple: SpeechBackend
   let link: OpenAISpeechLink
-  let rule: CloudTurn.FinalRule
   /// Speech queue: once per segment that used the recognizer here instead.
   var onFallback: ((String) -> Void)?
 
-  init(apple: SpeechBackend, link: OpenAISpeechLink, rule: CloudTurn.FinalRule = CloudTurn.finalRule) {
+  init(apple: SpeechBackend, link: OpenAISpeechLink) {
     self.apple = apple
     self.link = link
-    self.rule = rule
   }
 
   /// Speech still needs the recognizer here, for every turn OpenAI cannot serve.
@@ -543,7 +537,7 @@ final class OpenAISpeechSegment: SpeechSegment, SpeechSegmentTrace {
   private let started = OpenAISpeechLink.now
   private var apple: SpeechSegment?
   private var turn: OpenAISpeechLink.Turn?
-  private var cloud: CloudTurn
+  private var cloud = CloudTurn()
   private let pcm = SpeechPCM24k()
   private var appleText = ""
   private var appleFinal: String?
@@ -553,13 +547,25 @@ final class OpenAISpeechSegment: SpeechSegment, SpeechSegmentTrace {
   private var done = false
   private var wakeToken = 0
   private var sentLogged = false
-  private(set) var fallback: String?
+  /// Why OpenAI could not answer this segment.
+  private var reason: String?
+  /// The recognizer here gave this segment a final with words.
+  private var delivered = false
+
+  /// The fallback reason, or `lost` when words were heard but none can be delivered: neither
+  /// recognizer answered, or there is none here. Read when the segment ends, so it is current.
+  var fallback: String? {
+    guard let reason else { return nil }
+    if delivered || reason == "lost" { return reason }
+    let heard = !cloud.text.isEmpty || !appleText.isEmpty || !(appleFinal ?? "").isEmpty
+    // A recognizer here that only reported no speech heard nothing: that is not a loss.
+    return heard || apple == nil || appleFailed == true ? "lost" : reason
+  }
 
   init(backend: OpenAISpeechBackend, queue: DispatchQueue, preroll: [AVAudioPCMBuffer], events: SpeechSegmentEvents) {
     self.backend = backend
     self.queue = queue
     self.events = events
-    cloud = CloudTurn(rule: backend.rule)
     apple = backend.apple.segment(on: queue, preroll: preroll, events: SpeechSegmentEvents(
       result: { [weak self] text, isFinal in self?.appleResult(text, isFinal) },
       failed: { [weak self] unavailable in self?.appleFailure(unavailable) }))
@@ -573,21 +579,21 @@ final class OpenAISpeechSegment: SpeechSegment, SpeechSegmentTrace {
   }
 
   /// Something can answer: OpenAI, or the recognizer here.
-  var startable: Bool { apple != nil || fallback == nil }
+  var startable: Bool { apple != nil || reason == nil }
   var firstSent: Double? { turn?.firstSent }
-  var producer: String { fallback == nil ? backend.id : "apple" }
+  var producer: String { reason == nil ? backend.id : "apple" }
 
   func append(_ buffer: AVAudioPCMBuffer) {
     guard !done else { return }
     if appleFinal != nil { appleStale = true }
     apple?.append(buffer)
-    if fallback == nil { send(buffer) }
+    if reason == nil { send(buffer) }
   }
 
   func endAudio() {
     guard !done else { return }
     apple?.endAudio()
-    if fallback == nil, let turn {
+    if reason == nil, let turn {
       backend.link.append(pcm.flush(), to: turn)
       backend.link.commit(turn)
     }
@@ -611,7 +617,7 @@ final class OpenAISpeechSegment: SpeechSegment, SpeechSegmentTrace {
   }
 
   private func cloudEvent(_ event: OpenAISpeechLink.Event) {
-    guard !done, fallback == nil else { return }
+    guard !done, reason == nil else { return }
     let now = OpenAISpeechLink.now
     switch event {
     case .delta(let piece): decide(cloud.delta(piece, at: now))
@@ -641,7 +647,7 @@ final class OpenAISpeechSegment: SpeechSegment, SpeechSegmentTrace {
 
   private func schedule() {
     wakeToken += 1
-    guard !done, fallback == nil, let at = cloud.wake else { return }
+    guard !done, reason == nil, let at = cloud.wake else { return }
     let token = wakeToken
     queue.asyncAfter(deadline: .now() + max(0, at - OpenAISpeechLink.now)) { [weak self] in
       guard let self, self.wakeToken == token, !self.done else { return }
@@ -651,8 +657,8 @@ final class OpenAISpeechSegment: SpeechSegment, SpeechSegmentTrace {
 
   /// OpenAI cannot answer this segment: the recognizer here does, as if it were the only one.
   private func fallBack(_ reason: String) {
-    guard fallback == nil, !done else { return }
-    fallback = reason
+    guard self.reason == nil, !done else { return }
+    self.reason = reason
     wakeToken += 1
     Self.log.notice("fallback reason=\(reason, privacy: .public)")
     if let turn { backend.link.cancel(turn) }
@@ -667,11 +673,12 @@ final class OpenAISpeechSegment: SpeechSegment, SpeechSegmentTrace {
       events.failed(appleFailed)
     } else if appleStale {
       // Never act on a cut-short request: the utterance is a cancel, and the note says so.
-      fallback = "lost"
+      self.reason = "lost"
       done = true
       events.failed(false)
     } else if let appleFinal {
       done = true
+      delivered = !appleFinal.isEmpty
       events.result(appleFinal, true)
     } else if !appleText.isEmpty {
       events.result(appleText, false)
@@ -683,15 +690,18 @@ final class OpenAISpeechSegment: SpeechSegment, SpeechSegmentTrace {
     // While OpenAI answers, the recognizer here is held back: one voice only. An early final
     // from it is kept, not reported, so the utterance does not start another segment.
     if isFinal { appleFinal = text } else { appleText = text }
-    guard fallback != nil else { return }
-    if isFinal { done = true }
+    guard reason != nil else { return }
+    if isFinal {
+      done = true
+      delivered = !text.isEmpty
+    }
     events.result(text, isFinal)
   }
 
   private func appleFailure(_ unavailable: Bool) {
     guard !done else { return }
     appleFailed = unavailable
-    guard fallback != nil else { return }
+    guard reason != nil else { return }
     done = true
     events.failed(unavailable)
   }

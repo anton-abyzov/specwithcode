@@ -281,6 +281,7 @@ struct AgentTests {
       ("LIVE_AGENT_HELPER_ERRORS", AgentWire.helperErrors), ("LIVE_AGENT_STOP_REASONS", AgentWire.stopReasons),
       ("LIVE_AGENT_HELPER_OPS", AgentWire.ops),
       ("LIVE_AGENT_SPEECH_FALLBACK_REASONS", AgentWire.speechFallbackReasons),
+      ("LIVE_AGENT_SPEECH_KEY_LOST_REASONS", AgentWire.speechKeyLostReasons),
     ]
     for (name, mirror) in lists { expect(tsList(protocolText, name) == mirror, "\(name) mirror") }
     expect(AgentMode.allCases.map(\.rawValue) == AgentWire.modes, "mode order")

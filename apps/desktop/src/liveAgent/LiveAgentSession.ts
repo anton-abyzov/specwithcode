@@ -38,6 +38,7 @@ import {
   possibleModes,
   requiredPermissions,
   showsInRecordings,
+  speechAudioRecipients,
   speechBackendOf,
   textWindowOf,
   type HelperEvent,
@@ -54,6 +55,7 @@ import {
   type LiveAgentPermissions,
   type LiveAgentSpeechBackend,
   type LiveAgentSpeechFallbackReason,
+  type LiveAgentSpeechKeyLostReason,
   type LiveAgentStartRefusal,
   type LiveAgentStartResult,
   type LiveAgentState,
@@ -139,6 +141,8 @@ export interface LiveAgentSessionDeps {
    */
   readonly saveDisplay?: (patch: LiveAgentConfigPatch) => Promise<unknown>;
   readonly now?: () => number;
+  /** Wall time, for a speech secret's expiry; `Date.now` when left out. */
+  readonly wallNow?: () => number;
   readonly after?: (ms: number, run: () => void) => () => void;
   /** Whether this build offers OpenAI speech; `LIVE_AGENT_CLOUD_SPEECH` when left out. */
   readonly cloudSpeech?: boolean;
@@ -282,6 +286,7 @@ interface Live {
 export class LiveAgentSessions {
   readonly #deps: LiveAgentSessionDeps;
   readonly #now: () => number;
+  readonly #wallNow: () => number;
   readonly #after: (ms: number, run: () => void) => () => void;
   readonly #cloudSpeech: boolean;
   #live: Live | null = null;
@@ -291,6 +296,8 @@ export class LiveAgentSessions {
   constructor(deps: LiveAgentSessionDeps) {
     this.#deps = deps;
     this.#now = deps.now ?? (() => performance.now());
+    // @effect-diagnostics-next-line globalDate:off -- Compared only with a speech secret's expiry.
+    this.#wallNow = deps.wallNow ?? (() => Date.now());
     this.#after = deps.after ?? timer;
     this.#cloudSpeech = deps.cloudSpeech ?? LIVE_AGENT_CLOUD_SPEECH;
   }
@@ -808,17 +815,22 @@ export class LiveAgentSessions {
     live.speechMinting = true;
     live.speechRefresh?.();
     live.speechRefresh = null;
-    let error: LiveAgentBridgeError | null | "over";
+    let sent: LiveAgentBridgeError | number | "over";
     try {
-      error = await this.#sendSpeechKey(live);
+      sent = await this.#sendSpeechKey(live);
     } finally {
       live.speechMinting = false;
     }
-    if (error === "over") return;
-    // A failed secret tries again soon, then at the usual pace; one in use stays good for two hours.
+    if (sent === "over") return;
+    const error = typeof sent === "number" ? null : sent;
+    // A failed secret tries again soon, then at the usual pace. A secret in use is renewed at 45
+    // minutes, or sooner when it ends sooner, but never within a minute.
     const wait =
-      error === null
-        ? SPEECH_KEY_REFRESH_MS
+      typeof sent === "number"
+        ? Math.min(
+            SPEECH_KEY_REFRESH_MS,
+            Math.max(60_000, Math.floor((sent - this.#wallNow()) * 0.75)),
+          )
         : (SPEECH_KEY_RETRY_MS[live.speechFailures] ?? SPEECH_KEY_REFRESH_MS);
     live.speechFailures = error === null ? 0 : live.speechFailures + 1;
     live.speechRefresh = this.#after(wait, () => {
@@ -828,8 +840,8 @@ export class LiveAgentSessions {
     if (first && error !== null) this.#deps.notify(speechUnavailableText(error));
   }
 
-  /** Null when the helper took a new secret; "over" when the session ended meanwhile. */
-  async #sendSpeechKey(live: Live): Promise<LiveAgentBridgeError | null | "over"> {
+  /** When the helper took a new secret, its expiry; "over" when the session ended meanwhile. */
+  async #sendSpeechKey(live: Live): Promise<LiveAgentBridgeError | number | "over"> {
     const server = this.#deps.server;
     const answer = server.speechSecret
       ? await server.speechSecret(live.controller.signal).catch(() => null)
@@ -838,14 +850,17 @@ export class LiveAgentSessions {
     if (live.halted || this.#live !== live) return "over";
     if (!answer?.ok) return answer?.error ?? "unavailable";
     if (!live.pipe) return "unavailable";
-    const { secret, model } = answer.value;
+    const { secret, model, expiresAtMs } = answer.value;
     const reply = await live.pipe.request({ op: "speechKey", secret, model }).catch(() => null);
     if (live.halted || this.#live !== live) return "over";
-    return !reply || "error" in reply ? "unavailable" : null;
+    return !reply || "error" in reply ? "unavailable" : expiresAtMs;
   }
 
   /** The helper's secret expired or never came: ask for a new one now, at most once a minute. */
-  #speechKeyLost(live: Live, reason: LiveAgentSpeechFallbackReason): void {
+  #speechKeyLost(
+    live: Live,
+    reason: LiveAgentSpeechFallbackReason | LiveAgentSpeechKeyLostReason,
+  ): void {
     if (reason !== "expired" && reason !== "no_key") return;
     if (live.probe || live.speech === "apple" || !live.capabilities.includes("cloudSpeech")) return;
     if (live.speechMinting) return;
@@ -900,6 +915,10 @@ export class LiveAgentSessions {
     // The loop still shows its note; the session only renews the secret.
     if (event.event === "speechFallback") this.#speechKeyLost(live, event.reason);
     switch (event.event) {
+      case "speechKeyLost":
+        // Only the session acts on it: the words of the turn, if any, come with their own events.
+        this.#speechKeyLost(live, event.reason);
+        return;
       case "practice":
         if (
           this.#live === live &&
@@ -1010,6 +1029,12 @@ export class LiveAgentSessions {
     }
     if (!consentCovers(config, grant.value.recipients)) {
       this.#deps.notify("Confirm who receives the screen in Settings first.");
+      return drop();
+    }
+    // OpenAI speech sends the microphone too: the consent on file must name OpenAI for audio.
+    const audio = live.probe ? [] : speechAudioRecipients(config, this.#cloudSpeech);
+    if (!consentCovers(config, grant.value.recipients, audio)) {
+      this.#deps.notify("Confirm in Settings that OpenAI receives your voice first.");
       return drop();
     }
     live.grants.set(grant.value);

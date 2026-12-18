@@ -1311,6 +1311,31 @@
       "type": null
     },
     {
+      "name": "speech key expired",
+      "line": "{\"event\":\"speechKeyLost\",\"reason\":\"expired\"}",
+      "type": "event"
+    },
+    {
+      "name": "speech key missing",
+      "line": "{\"event\":\"speechKeyLost\",\"reason\":\"no_key\"}",
+      "type": "event"
+    },
+    {
+      "name": "speech key lost with a fallback reason",
+      "line": "{\"event\":\"speechKeyLost\",\"reason\":\"timeout\"}",
+      "type": null
+    },
+    {
+      "name": "speech key lost with no reason",
+      "line": "{\"event\":\"speechKeyLost\"}",
+      "type": null
+    },
+    {
+      "name": "speech key lost carrying the secret",
+      "line": "{\"event\":\"speechKeyLost\",\"reason\":\"expired\",\"secret\":\"ek_test_SYNTHETIC\"}",
+      "type": null
+    },
+    {
       "name": "final with its speech trace",
       "line": "{\"event\":\"final\",\"utterance\":3,\"revision\":4,\"text\":\"open the settings\",\"firstSentMsAgo\":1400,\"firstPartialMsAgo\":1100,\"speech\":\"openai-realtime\"}",
       "type": "event"
