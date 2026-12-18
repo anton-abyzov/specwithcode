@@ -33,7 +33,7 @@
  * plainly harmless (`scoreCounts`); it never removes a deny or confirm. A missing score adds one
  * only to a step that could plausibly be of a kept kind (`couldBeKept`).
  */
-import { BROWSER_BUNDLE_IDS } from "./appNames.ts";
+import { BROWSER_BUNDLE_IDS, isFolderEditor } from "./appNames.ts";
 import { MODIFIER_KEYS as MODIFIER_LIST, type LineResult } from "./commandLines.ts";
 import { LIVE_AGENT_RISK_CONFIRM, type AgentCommand, type WindowAction } from "./protocol.ts";
 import { strokesBox } from "./strokes.ts";
@@ -333,6 +333,7 @@ const MUTATING = new Set<AgentCommand["verb"]>([
   "press",
   "open",
   "openFolder",
+  "openFile",
   "visit",
   "arrange",
   "window",
@@ -1409,7 +1410,10 @@ const POINTER_IN_TERMINAL = new Set<AgentCommand["verb"]>([
 export function assessCommand(command: AgentCommand, ctx: SafetyContext): Assessment {
   // Opening an app or a page brings another app forward and puts nothing into this one.
   const launches =
-    command.verb === "open" || command.verb === "visit" || command.verb === "openFolder";
+    command.verb === "open" ||
+    command.verb === "visit" ||
+    command.verb === "openFolder" ||
+    command.verb === "openFile";
   if (command.verb !== "wait" && !launches && isDeniedApp(ctx.app.bundleId))
     return deny("never acts in this app");
   if (
@@ -1464,6 +1468,13 @@ export function assessCommand(command: AgentCommand, ctx: SafetyContext): Assess
     return deny("never opens this app");
   if (command.verb === "visit" && command.app !== null && isDeniedAppName(command.app))
     return deny("never opens this app");
+  // A file opens only in a code editor: a terminal, a launcher or a script runner could run it.
+  if (
+    command.verb === "openFile" &&
+    command.app !== null &&
+    (isDeniedApp(command.app) || isTerminalApp(command.app) || !isFolderEditor(command.app))
+  )
+    return deny("opens files only in a code editor");
   if (isMutating(command) && (secureRole(ctx.target) || (ctx.reachable ?? []).some(secureRole)))
     return deny("never acts on a secure field");
   if (TYPES_OR_PRESSES.has(command.verb)) {
@@ -1598,6 +1609,11 @@ export function describeAction(command: AgentCommand, ctx: SafetyContext): strin
     case "openFolder": {
       const name = command.path.slice(command.path.lastIndexOf("/") + 1);
       return `Open the folder ${quoteName(preview(name, 60))}`;
+    }
+    case "openFile": {
+      // The file's own name only, never the rest of the path.
+      const name = command.path.slice(command.path.lastIndexOf("/") + 1);
+      return `Open the file ${quoteName(preview(name, 60))}`;
     }
     case "visit": {
       const host = new URL(command.url).hostname.replace(/^www\./, "");

@@ -32,6 +32,7 @@ import {
   speedInstruction,
   withoutFillers,
 } from "@specweave-studio/shared/liveAgent/instantCommands";
+import { answerFile } from "@specweave-studio/shared/liveAgent/openFiles";
 import {
   parseOpenRequest,
   type OpenRequest,
@@ -54,7 +55,7 @@ export const FOLDER_LOOKUP_LIMIT = 20;
 
 /** How a lookup came out, for the log: codes only, never a name. */
 export interface OpenResolved {
-  readonly kind: "app" | "folder" | "choose" | "none";
+  readonly kind: "app" | "folder" | "file" | "choose" | "none";
   readonly tier?: NameTier;
 }
 
@@ -117,8 +118,26 @@ export interface PlaceChoice {
   readonly at: number;
 }
 
+/**
+ * The question asked when more than one file of the project in front fits a file request: the
+ * project, the editor and the files by their path inside the project. The answer is checked on
+ * the disk again, in the project then in front, before it opens.
+ */
+export interface FileChoice {
+  readonly file: {
+    readonly root: string;
+    readonly project: string;
+    readonly app: AppEntry;
+  };
+  readonly step: 0;
+  readonly slot: "file";
+  /** `id` is the path inside the project; `name` is what the person heard. */
+  readonly entries: readonly FolderEntry[];
+  readonly at: number;
+}
+
 /** The last question about a tie of names; only the next request may answer it. */
-export type PendingChoice = OpenChoice | PlaceChoice;
+export type PendingChoice = OpenChoice | PlaceChoice | FileChoice;
 
 export type OpenPlan =
   | {
@@ -458,6 +477,15 @@ export function answerChoice(
   if (ordinal) {
     const at = ordinal[1] === "last" ? choice.entries.length - 1 : ORDINAL[ordinal[1]!]!;
     return choice.entries[at] ?? null;
+  }
+  if (choice.slot === "file") {
+    // "app.py", "app dot py", "the app one"
+    const entries = choice.entries as readonly FolderEntry[];
+    const path = answerFile(
+      text,
+      entries.map((entry) => entry.id),
+    );
+    return entries.find((entry) => entry.id === path) ?? null;
   }
   // "VS Code", "open the insiders one", "the billing one"
   const plain = parseOpenRequest(text);

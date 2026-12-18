@@ -70,6 +70,7 @@ import {
   openAgentOverlay,
   type AgentOverlay,
 } from "../window/LiveControl.ts";
+import { nodeFileReader } from "./liveAgentFiles.ts";
 import { LiveAgentLoop, type LoopServer, type TimingRow } from "./liveAgentLoop.ts";
 import { heldButtonsText } from "./liveAgentGestures.ts";
 import { LiveAgentPipe } from "./LiveAgentPipe.ts";
@@ -1167,6 +1168,8 @@ export class LiveAgentSessions {
         },
         modeChanged: (mode) => this.#modeChanged(live, mode),
         requestId: () => `req-${NodeCrypto.randomBytes(16).toString("hex")}`,
+        // "Open main.py": fixed paths inside the project of the editor in front, never more.
+        files: { reader: nodeFileReader(NodeFSP), home: NodeOS.homedir() },
         // After a local model falls back, the helper reports Speech Recognition as it really is.
         appleSpeech: () => {
           const speech = live.permissions?.speech;

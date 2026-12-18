@@ -770,7 +770,7 @@ struct AgentObservation {
     // App launch is independent of keyboard focus. Never route an input
     // event to a window that was absent from this display's image.
     switch command {
-    case .open, .openFolder, .visit, .wait: return true
+    case .open, .openFolder, .openFile, .visit, .wait: return true
     default: return false
     }
   }

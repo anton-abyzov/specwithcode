@@ -409,6 +409,21 @@ describe("safety rules", () => {
   const assess = (c: AgentCommand, over: Partial<SafetyContext> = {}): Assessment =>
     assessCommand(c, { ...base, ...over });
   const verdict = (c: AgentCommand, over: Partial<SafetyContext> = {}) => assess(c, over).verdict;
+  it("opens a file only in a code editor, never in a terminal or a launcher", () => {
+    const file = (app: string | null): AgentCommand => ({
+      verb: "openFile",
+      path: "/Users/someone/work/billing/main.py",
+      app,
+    });
+    for (const app of ["com.apple.Terminal", "com.googlecode.iterm2", "org.python.PythonLauncher"])
+      expect(assess(file(app)), app).toMatchObject({
+        verdict: "deny",
+        reason: "opens files only in a code editor",
+      });
+    expect(verdict(file("com.microsoft.VSCode"))).toBe("allow");
+    expect(verdict(file("com.jetbrains.pycharm"))).toBe("allow");
+  });
+
   it("checks both apps before arranging a pair", () => {
     for (const apps of [
       ["Safari", "Terminal"],
@@ -1631,6 +1646,42 @@ describe("review round 1 fixes in the shared rules", () => {
     const asked = new VoiceIntent();
     asked.onPartial(1, 1, "Can you fire up Cursor for me", 0);
     expect(asked.onTick(5_000)).toEqual([]);
+  });
+
+  it("never plans a file request of the project in front on partial speech", () => {
+    for (const text of [
+      "open the entry file of this project",
+      "open the main file in Cursor",
+      "show me main.py",
+      "show me the main file",
+      "jump to main.py",
+      "open the main file",
+      "open main.py in Cursor",
+    ]) {
+      const voice = new VoiceIntent();
+      // Growing words, a pause on each, then the final: no plan on any of them.
+      const words = text.split(" ");
+      for (let n = 3; n <= words.length; n++) {
+        voice.onPartial(1, n, words.slice(0, n).join(" "), n * 1_000);
+        expect(voice.onTick(n * 1_000 + 400), words.slice(0, n).join(" ")).toEqual([]);
+      }
+      expect(
+        voice.onFinal(1, 99, `${text}.`, 20_000).map((a) => a.type),
+        text,
+      ).toEqual(["run"]);
+    }
+    // Words that are no file request still plan on a pause.
+    for (const text of [
+      "open the main menu and click Settings",
+      "go to amazon.com and search for shoes",
+    ]) {
+      const voice = new VoiceIntent();
+      voice.onPartial(1, 1, text, 0);
+      expect(
+        voice.onTick(400).map((a) => a.type),
+        text,
+      ).toEqual(["plan"]);
+    }
   });
 
   it("promotes a plan only when the final has the same sign and punctuation (finding 17)", () => {
