@@ -70,8 +70,10 @@ export const shareBundlesJa = {
   "Open this link in the Persi desktop app.":
     "Persi デスクトップアプリでこのリンクを開いてください。",
   "Check the passcode.": "パスコードを確認してください。",
-  "This share is busy or locked. Try again later.":
-    "共有先が混雑しているかロックされています。後でもう一度お試しください。",
+  "This share is busy. Try again in a moment.":
+    "現在、この共有は混み合っています。少し待ってからもう一度お試しください。",
+  "Too many attempts. Try again later.":
+    "試行回数が多すぎます。時間をおいてからもう一度お試しください。",
   "Could not receive this bundle.": "バンドルを受け取れませんでした。",
   "Bundle created": "バンドルを作成",
   "Access granted": "アクセスを許可",

@@ -68,8 +68,9 @@ export const shareBundlesRu = {
   "This bundle is too large to receive.": "Пакет слишком большой для получения.",
   "Open this link in the Persi desktop app.": "Откройте ссылку в настольном приложении Persi.",
   "Check the passcode.": "Проверьте код.",
-  "This share is busy or locked. Try again later.":
-    "Ресурс занят или заблокирован. Повторите попытку позже.",
+  "This share is busy. Try again in a moment.":
+    "Сейчас много запросов к этому пакету. Повторите попытку через несколько секунд.",
+  "Too many attempts. Try again later.": "Слишком много попыток. Повторите попытку позже.",
   "Could not receive this bundle.": "Не удалось получить пакет.",
   "Bundle created": "Пакет создан",
   "Access granted": "Доступ предоставлен",

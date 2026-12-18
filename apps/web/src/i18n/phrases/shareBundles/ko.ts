@@ -69,8 +69,9 @@ export const shareBundlesKo = {
   "This bundle is too large to receive.": "번들이 너무 커서 받을 수 없습니다.",
   "Open this link in the Persi desktop app.": "Persi 데스크톱 앱에서 이 링크를 여세요.",
   "Check the passcode.": "암호를 확인하세요.",
-  "This share is busy or locked. Try again later.":
-    "공유가 사용 중이거나 잠겨 있습니다. 나중에 다시 시도하세요.",
+  "This share is busy. Try again in a moment.":
+    "현재 이 공유에 요청이 많습니다. 잠시 후 다시 시도하세요.",
+  "Too many attempts. Try again later.": "시도 횟수가 너무 많습니다. 나중에 다시 시도하세요.",
   "Could not receive this bundle.": "번들을 받지 못했습니다.",
   "Bundle created": "번들 생성됨",
   "Access granted": "접근 허용됨",

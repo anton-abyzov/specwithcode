@@ -70,8 +70,9 @@ export const shareBundlesEs = {
   "Open this link in the Persi desktop app.":
     "Abre este enlace en la aplicación de escritorio de Persi.",
   "Check the passcode.": "Comprueba el código.",
-  "This share is busy or locked. Try again later.":
-    "El recurso está ocupado o bloqueado. Inténtalo más tarde.",
+  "This share is busy. Try again in a moment.":
+    "Este recurso compartido está ocupado. Vuelve a intentarlo en un momento.",
+  "Too many attempts. Try again later.": "Demasiados intentos. Vuelve a intentarlo más tarde.",
   "Could not receive this bundle.": "No se pudo recibir este paquete.",
   "Bundle created": "Paquete creado",
   "Access granted": "Acceso concedido",

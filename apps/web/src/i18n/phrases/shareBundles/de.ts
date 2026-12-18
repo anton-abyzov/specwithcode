@@ -69,8 +69,9 @@ export const shareBundlesDe = {
   "This bundle is too large to receive.": "Dieses Paket ist zu groß zum Empfangen.",
   "Open this link in the Persi desktop app.": "Öffne diesen Link in der Persi-Desktop-App.",
   "Check the passcode.": "Prüfe den Zugangscode.",
-  "This share is busy or locked. Try again later.":
-    "Diese Freigabe ist ausgelastet oder gesperrt. Versuche es später erneut.",
+  "This share is busy. Try again in a moment.":
+    "Diese Freigabe ist ausgelastet. Versuche es gleich noch einmal.",
+  "Too many attempts. Try again later.": "Zu viele Versuche. Versuche es später erneut.",
   "Could not receive this bundle.": "Paket konnte nicht empfangen werden.",
   "Bundle created": "Paket erstellt",
   "Access granted": "Zugriff gewährt",

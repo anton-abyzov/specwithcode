@@ -125,11 +125,10 @@ export function receiveFailure(error: unknown, tx: TranslatePhrase) {
   if (code === "integrity" || code === "path_conflict") return tx("The zip could not be verified.");
   if (code === "person_only") return tx("Open this link in the Persi desktop app.");
   if (message === "Check the passcode.") return tx("Check the passcode.");
-  if (
-    message === "This share is busy or locked. Try again later." ||
-    message === "This share is busy. Try again later."
-  )
-    return tx("This share is busy or locked. Try again later.");
+  if (message === "This share is busy. Try again later.")
+    return tx("This share is busy. Try again in a moment.");
+  if (message === "Too many attempts. Try again later.")
+    return tx("Too many attempts. Try again later.");
   if (code === "invalid") return tx("Check the link and passcode. The sender must allow copies.");
   return tx("Could not receive this bundle.");
 }

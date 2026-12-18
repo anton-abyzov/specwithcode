@@ -79,7 +79,7 @@ it.each([true, false])("waits for exact host confirmation, desktop launch %s", a
 });
 it.each([
   ["invalid", "Check the passcode.", "Check the passcode."],
-  ["invalid", "This share is busy or locked. Try again later.", "busy or locked"],
+  ["failed", "Too many attempts. Try again later.", "Too many attempts. Try again later."],
   ["changed", link, "share changed"],
   ["too_large", link, "too large"],
   ["quota", link, "Not enough space"],
@@ -88,7 +88,7 @@ it.each([
   ["person_only", link, "desktop app"],
   ["too_many_entries", link, "too large"],
   ["invalid", link, "must allow copies"],
-  ["invalid", "This share is busy. Try again later.", "busy or locked"],
+  ["failed", "This share is busy. Try again later.", "This share is busy. Try again in a moment."],
   ["failed", "Socket is not connected", "Connection lost. Check your bundle list"],
   ["failed", link, "Could not receive"],
 ])("renders only safe feedback for %s", async (code, message, text) => {
