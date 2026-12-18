@@ -29,6 +29,7 @@ export const SHARE_BUNDLES_RPC_METHODS = {
   shareBundlesOpen: "shareBundles.open",
   shareBundlesGet: "shareBundles.get",
   shareBundlesExportZip: "shareBundles.exportZip",
+  shareBundlesReceiveLink: "shareBundles.receiveLink",
   shareBundlesImportZip: "shareBundles.importZip",
   shareBundlesAddToProject: "shareBundles.addToProject",
   shareBundlesGrant: "shareBundles.grant",
@@ -53,6 +54,11 @@ export const shareBundlesRpcs = [
   Rpc.make(M.shareBundlesExportZip, {
     payload: ShareExportInput,
     success: ShareBundleIdInput,
+    error,
+  }),
+  Rpc.make(M.shareBundlesReceiveLink, {
+    payload: Share.ShareReceiveLinkInput,
+    success: Share.ShareReceiveLinkResult,
     error,
   }),
   Rpc.make(M.shareBundlesImportZip, {

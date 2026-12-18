@@ -248,6 +248,7 @@ describe("share bundle scopes (1930 AC-18)", () => {
     [SHARE_BUNDLES_RPC_METHODS.shareBundlesFreeze]: AuthFilesystemWriteScope,
     [SHARE_BUNDLES_RPC_METHODS.shareBundlesExportZip]: AuthFilesystemWriteScope,
     [SHARE_BUNDLES_RPC_METHODS.shareBundlesImportZip]: AuthFilesystemWriteScope,
+    [SHARE_BUNDLES_RPC_METHODS.shareBundlesReceiveLink]: AuthFilesystemWriteScope,
     [SHARE_BUNDLES_RPC_METHODS.shareBundlesAddToProject]: AuthFilesystemWriteScope,
     [SHARE_BUNDLES_RPC_METHODS.shareBundlesDelete]: AuthFilesystemWriteScope,
   };

@@ -516,6 +516,23 @@ export const ShareImportResult = Schema.Struct({
 });
 export type ShareImportResult = typeof ShareImportResult.Type;
 
+// Confirm the exact host shown during the offline look step.
+export const ShareReceiveLinkInput = Schema.Union([
+  Schema.Struct({ step: Schema.Literal("look"), link: Schema.String }),
+  Schema.Struct({
+    step: Schema.Literal("fetch"),
+    link: Schema.String,
+    confirmedHost: Schema.String,
+    passcode: Schema.optional(Schema.String),
+  }),
+]);
+export type ShareReceiveLinkInput = typeof ShareReceiveLinkInput.Type;
+export const ShareReceiveLinkResult = Schema.Union([
+  Schema.Struct({ host: Schema.String }),
+  ShareImportResult,
+]);
+export type ShareReceiveLinkResult = typeof ShareReceiveLinkResult.Type;
+
 export const ShareAddToProjectInput = Schema.Struct({
   id: ShareBundleId,
   projectId: ProjectId,
