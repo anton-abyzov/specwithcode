@@ -104,9 +104,10 @@ const VOICE_SAY_START_MS = 8_000;
 /** The reply window closes after this long with no reply audio. */
 const VOICE_SAY_GAP_MS = 1_500;
 /**
- * The reply window's share of model audio for one released line: a fixed margin plus a slow
- * speaking rate (80 ms a character, about 12 characters a second, slower than GPT-Live spoke in
- * the measurement). Past it the model is no longer saying the line, so the rest is dropped.
+ * The reply window's share of model audio for one released line: a fixed margin plus an
+ * estimated slow speaking rate (80 ms a character, about 12 characters a second). The rate was
+ * not measured on GPT-Live: a line full of digits or paths ("main.py") may be read slower and cut
+ * short. Past it the model is no longer saying the line, so the rest is dropped.
  */
 const VOICE_SAY_BASE_MS = 1_000;
 const VOICE_SAY_MS_PER_CHAR = 80;
@@ -229,10 +230,15 @@ export function hearDelta(
 
 /**
  * When the current utterance may settle: `VOICE_SETTLE_MS` after its last words, and not before
- * `VOICE_TAIL_MS` after the person's last voiced frame (`spokeAt`, null before any).
+ * `VOICE_TAIL_MS` after the person's last voiced frame (`spokeAt`, null before any). The hold
+ * never runs past `VOICE_TAIL_MS` after the last words, so steady room noise cannot keep an
+ * utterance from settling.
  */
 export const settleDueAt = (state: HeardState, spokeAt: number | null): number =>
-  Math.max(state.lastAt + VOICE_SETTLE_MS, spokeAt === null ? 0 : spokeAt + VOICE_TAIL_MS);
+  Math.max(
+    state.lastAt + VOICE_SETTLE_MS,
+    spokeAt === null ? 0 : Math.min(spokeAt, state.lastAt) + VOICE_TAIL_MS,
+  );
 
 /** The utterance settled when no new words came for a while: its one final transcript. */
 export function settleHeard(

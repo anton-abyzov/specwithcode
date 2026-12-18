@@ -214,6 +214,13 @@ it("does not settle an utterance until the tail after the person's last voiced f
   });
 });
 
+it("settles in steady room noise once the tail time after the last words passed", () => {
+  const state = hearDelta(initialHeard, "Scroll down", "e1", 0).state;
+  // Voiced frames keep coming after the words: the hold still ends.
+  expect(settleHeard(state, VOICE_TAIL_MS - 1, VOICE_TAIL_MS - 1).chunk).toBeNull();
+  expect(settleHeard(state, VOICE_TAIL_MS, VOICE_TAIL_MS).chunk).toMatchObject({ final: true });
+});
+
 it.effect("opens no socket and falls back with the reason for every refusal before it", () =>
   Effect.gen(function* () {
     const cases: Array<[Partial<World>, LiveAgentVoiceChunk]> = [

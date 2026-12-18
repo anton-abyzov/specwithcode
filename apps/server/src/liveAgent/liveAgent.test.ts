@@ -5605,6 +5605,19 @@ describe("GPT-Live voice from the helper to OpenAI and back (1953)", () => {
           kinds.indexOf("session.input_audio.unmute"),
         );
 
+        // A cough starts a newer utterance: the server answers the turn's next line as not found,
+        // so this Mac speaks it.
+        yield* socket.emit({
+          type: "session.input_transcript.delta",
+          event_id: "in_4",
+          delta: "Hm",
+        });
+        yield* until(
+          () => d.chunks.some((chunk) => chunk.t === "transcript" && chunk.item === 2),
+          "a newer utterance",
+        );
+        expect(yield* Effect.promise(() => d.relay.say("It is open."))).toBe(false);
+
         // Stop: GPT-Live closes, the session is charged, and the stream ends.
         d.relay.close();
         yield* until(() => socket.closed(), "socket closed");
