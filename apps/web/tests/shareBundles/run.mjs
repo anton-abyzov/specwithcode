@@ -165,7 +165,9 @@ async function main(scratch) {
       project = NodePath.join(dir, "source"),
       target = NodePath.join(dir, "recipient");
     for (const path of [project, target]) await NodeFSP.mkdir(path, { recursive: true });
-    const originals = await generate(project, large);
+    const originals = await generate(project, large, (tool, args, options) =>
+      NodeChildProcess.execFileSync(tool, args, { ...options, env: { ...process.env, TZ: "UTC" } }),
+    );
     if (!large)
       NodeAssert.equal(
         (await NodeFSP.readdir(project, { recursive: true, withFileTypes: true })).filter((x) =>
@@ -298,10 +300,10 @@ async function buildUI(scratch) {
  }
  function App(){
  const [id,setId]=useState(null),[receiving,show]=useState(false);
- window.receive=()=>show(true);
+ window.receive=()=>show(true);const [revision,reopen]=useState(0);window.reopen=()=>reopen(v=>v+1);
  return <TooltipProvider><main style={{display:"flex",height:"100vh",flexDirection:"column"}}>
  {receiving&&<Receiver/>}
- {id?<BundleViewer environmentId="local" id={id}/>:<ImportBundleDialog environmentId="local" onImported={()=>{}} onView={setId}/>}
+ {id?<BundleViewer key={revision} environmentId="local" id={id}/>:<ImportBundleDialog environmentId="local" onImported={()=>{}} onView={setId}/>}
  </main></TooltipProvider>
  }
  createRoot(document.querySelector("#root")).render(<App/>);`,
@@ -489,11 +491,20 @@ async function exercise({ recipient, run, zip, title, site, manifest, preview, r
     await shot("pdf");
     await select("map.svg");
     await content.getByText("Static map").waitFor();
+    await page.evaluate(() => window.reopen());
+    await button("Run scripts").waitFor();
+    await select("1.html");
+    await content.getByText("Static quiz").waitFor();
     NodeAssert.deepEqual(
       opens.map((v) => v.scripts),
-      [false, true],
+      [false, true, false],
     );
     const base = origin + opens[0].relativeUrl;
+    for (const file of ["quiz.js", "module.mjs"]) {
+      const denied = await fetch(base + "f/" + file, { headers: { "sec-fetch-dest": "script" } });
+      NodeAssert.equal(denied.status, 403);
+      await denied.body?.cancel();
+    }
     const withheld = preview.excluded.map((e) => e.path);
     if (title === "course-large")
       withheld.push(".git/config", "nested/.GIT/config", "build/output.txt", "outside.txt");
