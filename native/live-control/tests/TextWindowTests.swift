@@ -68,6 +68,22 @@ struct TextWindowTests {
     // A display smaller than the minimum still yields a frame inside it.
     let phone = CGRect(x: 0, y: 0, width: 200, height: 100)
     expect(inside(TextWindowFrame.clamp(CGRect(x: 0, y: 0, width: 300, height: 300), to: phone), phone), "tiny display")
+    // A corner drag past the top or left edge never flips or moves the window.
+    let start = CGRect(x: 200, y: 300, width: 500, height: 200)
+    let flipped = TextWindowFrame.resized(start, to: CGSize(width: -150, height: -150), within: main)
+    expect(flipped.size == TextWindowFrame.minimum && flipped.minX == start.minX && flipped.maxY == start.maxY,
+           "a negative size is the minimum with the top-left held: \(flipped)")
+    let grown = TextWindowFrame.resized(start, to: CGSize(width: 9_000, height: 9_000), within: main)
+    expect(grown.size == main.size && grown.minX == start.minX && grown.maxY == start.maxY, "growth stops at the display")
+    // The default on a very short display keeps its strip on the display.
+    let short = CGRect(x: 0, y: 0, width: 1000, height: 200)
+    let low = TextWindowFrame.standard(in: short)
+    expect(inside(low, short) && TextWindowFrame.reachable(low, visible: [short]), "default fits a short display: \(low)")
+    // A large window dropped onto a smaller display: restored at the display's size, strip on screen.
+    let laptop = CGRect(x: 0, y: 0, width: 1440, height: 850)
+    let dropped = TextWindowFrame.restore(CGRect(x: 0, y: -160, width: 1800, height: 1000), visible: [laptop], main: laptop)
+    expect(dropped.width <= laptop.width && dropped.height <= laptop.height && dropped.maxY <= laptop.maxY
+             && TextWindowFrame.reachable(dropped, visible: [laptop]), "a big drop fits the smaller display: \(dropped)")
     let homed = TextWindowFrame.home(of: there, visible: [main, side])
     expect(homed == side, "home is the display holding the strip")
   }
@@ -137,6 +153,12 @@ struct TextWindowTests {
     expect(window.request == "open mail", "request trimmed; empty keeps it")
     window.setReply(String(repeating: "x", count: 5_000))
     expect(window.reply.count == 2_000, "reply capped")
+    // Clicks on the words reach the card even though the panel never becomes key.
+    let views = NSApplication.shared.windows.filter { $0.title == "\(AgentNames.name) text" }
+      .compactMap(\.contentView).flatMap { card in card.subviews }
+    let scrolls = views.compactMap { $0 as? NSScrollView }
+    expect(!scrolls.isEmpty && scrolls.allSatisfy { $0.acceptsFirstMouse(for: nil) && $0.contentView.acceptsFirstMouse(for: nil) },
+           "the scrolling words accept the first click, so the window drags from them")
     window.stop()
     expect(window.reply.isEmpty && window.request.isEmpty, "stop clears the words")
 

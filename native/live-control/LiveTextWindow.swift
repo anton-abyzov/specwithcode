@@ -19,8 +19,8 @@ enum TextWindowFrame {
   /// Centred, a little below the middle of the visible area, never larger than it.
   static func standard(in visible: CGRect) -> CGRect {
     let size = CGSize(width: min(standardSize.width, visible.width), height: min(standardSize.height, visible.height))
-    return CGRect(x: (visible.midX - size.width / 2).rounded(), y: (visible.minY + visible.height * 0.18).rounded(),
-                  width: size.width, height: size.height)
+    let y = min(visible.maxY - size.height, (visible.minY + visible.height * 0.18).rounded())
+    return CGRect(x: (visible.midX - size.width / 2).rounded(), y: max(visible.minY, y), width: size.width, height: size.height)
   }
 
   /// The size between the minimum and the visible area, keeping the top-left corner where it is.
@@ -29,6 +29,14 @@ enum TextWindowFrame {
     let width = min(largest.width, max(minimum.width, frame.width))
     let height = min(largest.height, max(minimum.height, frame.height))
     return CGRect(x: frame.minX, y: frame.maxY - height, width: width, height: height)
+  }
+
+  /// The frame after a corner drag to `size`: the top-left corner held still, never below the
+  /// minimum (a drag past the top or left edge gives a negative size), never above `visible`.
+  static func resized(_ current: CGRect, to size: CGSize, within visible: CGRect) -> CGRect {
+    let width = size.width.isFinite ? max(minimum.width, size.width) : current.width
+    let height = size.height.isFinite ? max(minimum.height, size.height) : current.height
+    return self.size(CGRect(x: current.minX, y: current.maxY - height, width: width, height: height), within: visible)
   }
 
   /// Fully inside `visible`, sized to fit it.
@@ -303,6 +311,16 @@ private final class TextWindowGrip: NSView {
   }
 }
 
+/// A non-key panel delivers a click only to a view that accepts the first mouse; the clip and
+/// scroll views pass it on to the card, so the window drags from its words too.
+private final class TextWindowClip: NSClipView {
+  override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
+private final class TextWindowScroll: NSScrollView {
+  override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
 /// Clicks on the words fall through to the card, so the window drags from anywhere; the wheel
 /// still scrolls a long reply.
 private final class TextWindowWords: NSTextView {
@@ -330,7 +348,7 @@ final class LiveTextWindow {
   private let title = NSTextField(labelWithString: AgentNames.name)
   private let close = NSButton()
   private let grip = TextWindowGrip()
-  private let scroll = NSScrollView()
+  private let scroll = TextWindowScroll()
   private let words = TextWindowWords()
   private var observer: NSObjectProtocol?
 
@@ -376,6 +394,7 @@ final class LiveTextWindow {
     words.isHorizontallyResizable = false
     words.autoresizingMask = [.width]
     words.setAccessibilityLabel("\(AgentNames.name) reply")
+    scroll.contentView = TextWindowClip()
     scroll.documentView = words
     scroll.drawsBackground = false
     scroll.hasVerticalScroller = true
@@ -528,8 +547,14 @@ final class LiveTextWindow {
   private func move(to origin: CGPoint, finished: Bool) {
     var frame = panel.frame
     frame.origin = origin
-    if finished { frame = TextWindowFrame.restore(frame, visible: visibleAreas, main: pointerArea) }
-    panel.setFrameOrigin(frame.origin)
+    if finished {
+      // A drop may also shrink the window to fit a smaller display: keep that size too.
+      frame = TextWindowFrame.restore(frame, visible: visibleAreas, main: pointerArea)
+      panel.setFrame(frame, display: true)
+      layout()
+    } else {
+      panel.setFrameOrigin(frame.origin)
+    }
     report()
     if finished { remember() }
   }
@@ -537,8 +562,7 @@ final class LiveTextWindow {
   private func resize(to size: CGSize, finished: Bool) {
     let current = panel.frame
     let area = TextWindowFrame.home(of: current, visible: visibleAreas) ?? pointerArea
-    let frame = TextWindowFrame.size(CGRect(x: current.minX, y: current.maxY - size.height, width: size.width, height: size.height),
-                                     within: area)
+    let frame = TextWindowFrame.resized(current, to: size, within: area)
     panel.setFrame(frame, display: true)
     layout()
     report()

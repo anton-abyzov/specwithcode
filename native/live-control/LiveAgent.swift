@@ -3116,7 +3116,6 @@ final class AgentController {
   private func reply(_ id: Int, _ op: String, _ body: AgentJSONObject) {
     guard answered.insert(id).inserted else { return }
     pending[id] = nil
-    if op == "act" { textWindow.setPassThrough(false) }
     var message = body
     message["id"] = id
     message["op"] = op
@@ -4307,7 +4306,7 @@ final class AgentController {
       }
       capture.watchGuide(textArea, localOnly: command.verb == "type" || command.verb == "typeElement")
     }
-    // Posted clicks pass through the text window until this act answers (`reply`).
+    // Posted clicks pass through the text window until the input queue is done with this act.
     textWindow.setPassThrough(true)
     input.perform(command, observation: observation, simulate: admission.simulate, focus: focus,
                   pinned: admission.simulate ? nil : expectedFocus?.focus,
@@ -4316,6 +4315,7 @@ final class AgentController {
       DispatchQueue.main.async {
         guard let self else { return }
         if gestureBox != nil { self.companion.keepClear(nil) }
+        if self.input.inFlight == 0 { self.textWindow.setPassThrough(false) }
         if !admission.simulate {
           self.capture.endInput()
           if outcome == "unknown_effect" || reason == "release_failed" { self.uncertain = true }
@@ -4398,6 +4398,8 @@ final class AgentController {
       let kept = AgentInputLedger.shared.releaseAllReport()
       DispatchQueue.main.async {
         guard let self else { return }
+        // Released and nothing more will post: the text window takes clicks again.
+        if self.input.inFlight == 0 { self.textWindow.setPassThrough(false) }
         // A final or typed request can arrive before the old act finishes.
         // A takeover or cancellation alone cannot clear an uncertain effect.
         if self.phase == .running && AgentRules.canResumeInput(requestEpoch: self.requestEpoch,
@@ -4535,7 +4537,8 @@ final class AgentController {
     // An empty transcript retires any speculation for this utterance without
     // authorizing a new desktop request. Never adjust the UI on a partial.
     let (clean, change) = companion.routeSpeech(words, utterance: utterance, final: kind == "final")
-    textWindow.setRequest(clean.isEmpty ? words : clean)
+    // "Bigger" and the like change the reply's look; they are not a request to show.
+    if !(kind == "final" && change != nil && clean.isEmpty) { textWindow.setRequest(clean.isEmpty ? words : clean) }
     if kind == "partial" { companion.setPartial(words, utterance: utterance) } else {
       companion.endDictation(utterance, empty: words.isEmpty)
       if !words.isEmpty { lastRequest = now }
