@@ -2197,5 +2197,73 @@ describe("Working section beta", () => {
         }),
       ),
     ).toBe("waiting");
+
+    expect(
+      resolveThreadListV2Status(
+        makeThread({
+          id: ThreadId.make("running-peer-wait"),
+          title: "Running studio_thread_wait",
+          activeWork: {
+            kind: "thread",
+            label: "Waiting on worker",
+            startedAt: NOW,
+            waitThreadId: ThreadId.make("worker-1"),
+          } as never,
+          runtime: running,
+        }),
+      ),
+    ).toBe("waiting");
+
+    expect(
+      resolveThreadListV2Status(
+        makeThread({
+          id: ThreadId.make("finished-subagent-stale-wait"),
+          title: "Finished helper",
+          reportedWait: "Waiting on CI",
+          lineage: {
+            rootThreadId: ThreadId.make("parent-1"),
+            parentThreadId: ThreadId.make("parent-1"),
+            relationshipToParent: "subagent",
+          },
+          latestRun: {
+            runId: "r-1" as never,
+            status: "completed",
+            requestedAt: NOW,
+            startedAt: NOW,
+            completedAt: NOW,
+            assistantMessageId: null,
+          },
+        }),
+      ),
+    ).toBe("ready");
+
+    const parent = makeThread({
+      id: ThreadId.make("delegating-parent"),
+      title: "Delegating parent",
+    });
+    const activeWorker = makeThread({
+      id: ThreadId.make("delegated-worker"),
+      title: "Delegated worker",
+      updatedAt: NOW,
+      lineage: {
+        rootThreadId: ThreadId.make("delegating-parent"),
+        parentThreadId: ThreadId.make("delegating-parent"),
+        relationshipToParent: "subagent",
+      },
+      runtime: { ...running, activeRunId: RunId.make("run-delegated") },
+    });
+    const layout = buildThreadListV2Items({
+      threads: [parent, activeWorker],
+      environmentId: null,
+      searchQuery: "",
+      now: NOW,
+    });
+    const parentItem = layout.items.find((item) => item.thread.id === parent.id);
+    expect(parentItem?.hasActiveDelegatedWork).toBe(true);
+    expect(
+      resolveThreadListV2Status(parentItem!.thread, {
+        hasActiveDelegatedWork: parentItem?.hasActiveDelegatedWork,
+      }),
+    ).toBe("waiting");
   });
 });

@@ -1127,7 +1127,8 @@ describe("usage-limit stops", () => {
       executionMachineId: "other-machine" as never,
     });
     expect(waitingCount([handedOff])).toBe(0);
-    expect(threadTone(handedOff)).not.toBe("limited");
+    expect(threadTone(handedOff)).toBe("idle");
+    expect(threadStatusWord(handedOff)).toBe("Usage limit reached");
   });
   it("leave a resolved thread resolved unless the limit stopped it after", () => {
     const resolved = thread({
@@ -1388,5 +1389,28 @@ describe("the Threads header splits working from waiting on threads", () => {
     expect(runFailureReason(oom.runtime?.lastError)).toMatch(/Out of memory/i);
     expect(threadStatusWord(stopped)).toBe("Stopped");
     expect(threadTone(stopped)).toBe("idle");
+  });
+
+  it("keeps Stalled tooltip and spoken label on an Idle thread whose delegated children stalled", () => {
+    const parent = thread({ id: "stalled-parent" });
+    const stalledDelegation = {
+      working: [],
+      stalled: [
+        { threadId: "c1", title: "Audit A" },
+        { threadId: "c2", title: "Audit B" },
+      ],
+      unread: [],
+    };
+    const ownTone = threadTone(parent, false, { delegation: stalledDelegation });
+    expect(ownTone).toBe("failed");
+    const lead = threadRowLead(
+      parent,
+      ownTone,
+      "Idle",
+      new Map([["host-1:stalled-parent", stalledDelegation]]),
+    );
+    expect(lead.tone).toBe("failed");
+    expect(lead.tip).toBe("Stalled: Audit A and Audit B");
+    expect(lead.spoken).toBe("2 threads stalled");
   });
 });

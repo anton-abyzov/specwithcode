@@ -163,6 +163,7 @@ import { useCopyToClipboard } from "../hooks/useCopyToClipboard";
 import { useLocalStorage } from "../hooks/useLocalStorage";
 import { useNowMinute } from "../hooks/useNowMinute";
 import { threadRunHealth } from "@specweave-studio/client-runtime/state/models";
+import { activeDelegatedParentKeys } from "@specweave-studio/client-runtime/state/thread-status-engine";
 import {
   useEnvironmentIdentities,
   useConnectedEnvironmentIds,
@@ -1164,6 +1165,7 @@ const dropVerbBadge: Record<SidebarDropVerb, ReactNode> = {
 
 const SidebarThreadRow = memo(function SidebarThreadRow(props: {
   thread: SidebarThreadSummary;
+  hasActiveDelegatedWork?: boolean;
   variant: "card" | "slim";
   // Settled rows un-settle, snoozed rows wake, and cards settle.
   variantAction: SidebarSweepAction;
@@ -1323,7 +1325,9 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: {
   // Same semantics as the legacy sidebar (never-visited counts as read):
   // switching sidebars must not light up every historical thread as unread.
   const isUnread = hasUnseenCompletion({ ...thread, lastVisitedAt });
-  const status = resolveSidebarThreadStatus(thread);
+  const status = resolveSidebarThreadStatus(thread, {
+    hasActiveDelegatedWork: props.hasActiveDelegatedWork,
+  });
   const nowMinute = useNowMinute();
   // A turn that has gone quiet for longer than its work explains: shown so a
   // stuck thread does not read "Working" for hours.
@@ -2454,6 +2458,7 @@ export default function Sidebar() {
   );
   const projectOrder = useUiStateStore((store) => store.projectOrder);
   const allThreads = useThreadShells();
+  const activeDelegatedParents = useMemo(() => activeDelegatedParentKeys(allThreads), [allThreads]);
   const threads = useMemo(
     () => threadsVisibleWithAide(allThreads, catalogProjects, aideEnabled),
     [allThreads, catalogProjects, aideEnabled],
@@ -5626,6 +5631,7 @@ export default function Sidebar() {
                             // sortable wrapper keeps its identity during a drag.
                             key={`${threadKey}:${rowVariant}`}
                             thread={thread}
+                            hasActiveDelegatedWork={activeDelegatedParents.has(threadKey)}
                             plan={sidebarPlans.get(threadKey) ?? null}
                             variant={rowVariant}
                             // Snoozed rows wake, settled rows un-settle, and cards settle.

@@ -4316,3 +4316,9 @@ button.sws-dep-chip:focus-visible {
   background: transparent;
   border: 1px dashed var(--muted-foreground);
 }
+.sws-gantt-overflow {
+  padding: 8px 12px;
+  font-size: var(--text-xs);
+  color: var(--muted-foreground);
+  border-top: 1px solid var(--border);
+}

@@ -19,6 +19,7 @@ import {
 } from "./models.ts";
 import {
   observeProjectThread,
+  reportsToParentAgent,
   subagentQuestionWait,
   threadBackgroundWait,
   threadDependencyWait,
@@ -39,6 +40,7 @@ export type CanonicalThreadGroup = (typeof CANONICAL_THREAD_GROUPS)[number];
 
 export type IdleReasonKind =
   | "failed"
+  | "limited"
   | "stalled"
   | "held"
   | "stopped"
@@ -127,15 +129,16 @@ export interface CanonicalThreadStatus {
 const MAX_DEPENDENCY_DEPTH = 8;
 
 const EXPLICIT_OOM_PATTERN =
-  /\b(?:ENOMEM|OOM(?:Killed)?|out of memory|exit(?:ed with)? code 137|heap out of memory|allocation failed|memory limit(?: exceeded)?)\b/iu;
-const SIGKILL_ERROR_PATTERN = /\b(?:SIGKILL|killed by signal 9|signal 9)\b/iu;
+  /\b(?:ENOMEM|OOM(?:Killed)?|out of memory|exit(?:ed with)? code 137|heap out of memory|(?:heap|memory|js|v8|wasm)\s+allocation failed|memory limit(?: exceeded)?)\b/iu;
+const SIGKILL_OOM_CONTEXT_PATTERN =
+  /(?:\b(?:oom|memory|ram|heap)\b.*\b(?:SIGKILL|killed by signal 9|signal 9)\b|\b(?:SIGKILL|killed by signal 9|signal 9)\b.*\b(?:oom|memory|ram|heap)\b)/iu;
 const TIMEOUT_ERROR_PATTERN = /\b(?:timeout|timed out|deadline exceeded)\b/iu;
 
 /** True when a provider/runtime error message indicates an out-of-memory / RAM crash. */
 export function detectOomFailure(lastError: string | null | undefined): boolean {
   if (typeof lastError !== "string") return false;
   if (EXPLICIT_OOM_PATTERN.test(lastError)) return true;
-  return SIGKILL_ERROR_PATTERN.test(lastError) && !TIMEOUT_ERROR_PATTERN.test(lastError);
+  return SIGKILL_OOM_CONTEXT_PATTERN.test(lastError) && !TIMEOUT_ERROR_PATTERN.test(lastError);
 }
 
 /**
@@ -208,11 +211,46 @@ export function threadWaitTargetId(thread: {
   return typeof id === "string" && id.trim().length > 0 ? id.trim() : null;
 }
 
+/**
+ * True when an active run is currently blocked inside a peer-thread wait tool
+ * (`studio_thread_wait`). The server leaves `runtime.status === "running"` while
+ * the tool call is open and populates `activeWork.kind === "thread"` and/or
+ * `activeWork.waitThreadId`.
+ */
+export function isThreadWaitingOnPeerTool(thread: {
+  readonly activeWork?: EnvironmentThreadShell["activeWork"] | undefined;
+  readonly source?: EnvironmentThreadShell["source"] | undefined;
+  readonly runtime?: EnvironmentThreadShell["runtime"] | undefined;
+}): boolean {
+  if (!threadRuntimeIsActive(thread.runtime)) return false;
+  const work = thread.activeWork ?? thread.source?.activeWork ?? null;
+  if (work === null) return false;
+  if (work.kind === "thread") return true;
+  return typeof work.waitThreadId === "string" && work.waitThreadId.trim().length > 0;
+}
+
 /** True when a thread's latest report names an external dependency wait (CI, review, merge). */
 export function hasReportedDependencyWait(thread: {
   readonly reportedWait?: EnvironmentThreadShell["reportedWait"] | undefined;
   readonly reportedBlocker?: EnvironmentThreadShell["reportedBlocker"] | undefined;
+  readonly lineage?: EnvironmentThreadShell["lineage"] | undefined;
+  readonly source?: EnvironmentThreadShell["source"] | undefined;
+  readonly runtime?: EnvironmentThreadShell["runtime"] | undefined;
+  readonly latestRun?:
+    | Pick<NonNullable<EnvironmentThreadShell["latestRun"]>, "status">
+    | null
+    | undefined;
+  readonly coordinatorThreadId?: string | null | undefined;
 }): boolean {
+  if (reportsToParentAgent(thread, thread.coordinatorThreadId ?? null)) {
+    return false;
+  }
+  if (
+    thread.lineage?.relationshipToParent === "subagent" &&
+    !threadRuntimeIsActive(thread.runtime)
+  ) {
+    return false;
+  }
   if (
     thread.reportedBlocker &&
     !isNoBlockerText(thread.reportedBlocker) &&
@@ -234,6 +272,13 @@ export function resolveIdleReason(
   delegation?: ThreadDelegationState,
 ): IdleReasonDetail {
   if (thread.runtime?.status === "failed") {
+    if (thread.runtime.lastErrorClass === "usage_limit") {
+      return {
+        kind: "limited",
+        label: "Usage limit reached",
+        detail: formatRunFailureReason(thread.runtime.lastError),
+      };
+    }
     const isOom = detectOomFailure(thread.runtime.lastError);
     return {
       kind: "failed",
@@ -399,7 +444,8 @@ export function classifyCanonicalThreadStatus(
   }
 
   const runtimeStatus = thread.runtime?.status ?? null;
-  const isWaitingStep = runtimeStatus === "waiting";
+  const waitingOnPeerTool = isThreadWaitingOnPeerTool(thread);
+  const isWaitingStep = runtimeStatus === "waiting" || waitingOnPeerTool;
   const isOwnActiveRun = threadRuntimeIsActive(thread.runtime) && !isWaitingStep;
   if (isThreadHeldIdle(thread)) {
     return {
@@ -450,6 +496,9 @@ export function classifyCanonicalThreadStatus(
       depWait ??
       attentionWait ??
       firstPrWatchLabel(prWatches) ??
+      (waitingOnPeerTool
+        ? (thread.activeWork?.label ?? thread.source?.activeWork?.label ?? "Waiting on thread")
+        : null) ??
       "Waiting for background work";
     return {
       group: "Waiting",
@@ -479,16 +528,33 @@ function classifyDependencyShellStatus(
   thread: EnvironmentThreadShell,
   parent: EnvironmentThreadShell | undefined,
   unreachable: ReadonlySet<string> | undefined,
-  nowMs: number,
+  nowMs: number | undefined,
+  coordinatorThreadId: string | null = null,
 ): DependencyNodeStatus {
   if (unreachable?.has(thread.environmentId)) return "unknown";
+  if (thread.archivedAt != null || thread.settledOverride === "settled") return "completed";
   const subStatus = subagentExecutionStatus({ thread, parent, unreachable });
   if (subStatus === "unknown") return "unknown";
-  if (threadAwaitingPerson(thread) !== null) return "needs_you";
-  if (thread.runtime?.status === "failed") return "failed";
+  const questionWait = subagentQuestionWait(thread, parent, coordinatorThreadId);
+  if (threadAwaitingPerson(thread) !== null && questionWait !== "settled") {
+    if (
+      questionWait === "lead" ||
+      (thread.runtime?.status !== "failed" &&
+        !isThreadStopped(thread) &&
+        subStatus !== "failed" &&
+        subStatus !== "cancelled" &&
+        subStatus !== "interrupted")
+    ) {
+      return "needs_you";
+    }
+  }
+  if (thread.runtime?.status === "failed" || subStatus === "failed") return "failed";
   if (threadRuntimeIsActive(thread.runtime) && isOrchestrationV2WorkActive(subStatus)) {
-    if (threadRunHealth(thread, nowMs)?.state === "stalled") return "stalled";
-    return thread.runtime?.status === "waiting" ? "waiting" : "working";
+    if (nowMs !== undefined && threadRunHealth(thread, nowMs)?.state === "stalled")
+      return "stalled";
+    return thread.runtime?.status === "waiting" || isThreadWaitingOnPeerTool(thread)
+      ? "waiting"
+      : "working";
   }
   if (threadLostWork(thread) !== null) return "stalled";
   if (isThreadStopped(thread) || subStatus === "cancelled" || subStatus === "interrupted")
@@ -606,7 +672,11 @@ export function buildThreadDependencyGraph(input: {
           nodes.push({
             key: nodeKey,
             kind: "thread_wait",
-            label: target?.title || "Waiting thread",
+            label:
+              target?.title ||
+              current.activeWork?.label ||
+              current.source?.activeWork?.label ||
+              "another thread",
             status,
             depth,
             environmentId: target?.environmentId ?? current.environmentId,
@@ -637,6 +707,7 @@ export function buildThreadDependencyGraph(input: {
           current,
           input.unreachable,
           input.nowMs,
+          coordinatorIds.has(current.id) ? current.id : null,
         );
         const nodeKey = `subagent:${childKey}`;
         nodes.push({
@@ -879,6 +950,58 @@ function formatDependencySummary(
   return `Waiting on ${activeNodes[0]!.label}`;
 }
 
+/**
+ * Computes the set of parent thread keys (`environmentId:threadId`) that have at
+ * least one active delegated subagent anywhere in their lineage subtree. Shared
+ * by Sidebar and Mobile so parents waiting on running workers read as `waiting`
+ * rather than `ready`.
+ */
+export function activeDelegatedParentKeys(
+  shells: readonly EnvironmentThreadShell[],
+  options: {
+    readonly coordinatorIds?: ReadonlySet<string> | undefined;
+    readonly unreachable?: ReadonlySet<string> | undefined;
+    readonly nowMs?: number | undefined;
+  } = {},
+): ReadonlySet<string> {
+  const coordinatorIds = options.coordinatorIds ?? EMPTY_COORDINATORS;
+  const nowMs = options.nowMs;
+  const byKey = new Map<string, EnvironmentThreadShell>();
+  for (const shell of shells) {
+    if (shell.deletedAt !== null) continue;
+    byKey.set(shellKey(shell.environmentId, shell.id), shell);
+  }
+  const activeParents = new Set<string>();
+  for (const shell of shells) {
+    if (shell.deletedAt !== null || !defaultIsSubagent(shell, coordinatorIds)) continue;
+    const parentId = shell.lineage.parentThreadId;
+    if (!parentId) continue;
+    const parent = byKey.get(shellKey(shell.environmentId, parentId));
+    const status = classifyDependencyShellStatus(
+      shell,
+      parent,
+      options.unreachable,
+      nowMs,
+      coordinatorIds.has(parentId) ? parentId : null,
+    );
+    if (!isDependencyStatusActive(status)) continue;
+    let cursorParentId: string | null = parentId;
+    const visited = new Set<string>([shellKey(shell.environmentId, shell.id)]);
+    let hops = 0;
+    while (cursorParentId && hops < MAX_DEPENDENCY_DEPTH) {
+      const pKey = shellKey(shell.environmentId, cursorParentId);
+      if (visited.has(pKey)) break;
+      visited.add(pKey);
+      activeParents.add(pKey);
+      const ancestor = byKey.get(pKey);
+      if (!ancestor || !defaultIsSubagent(ancestor, coordinatorIds)) break;
+      cursorParentId = ancestor.lineage.parentThreadId ?? null;
+      hops += 1;
+    }
+  }
+  return activeParents;
+}
+
 // ── Optional Dependency Timeline (Gantt) Data Model ──────────────────────────
 
 export interface DependencyTimelineRow {
@@ -912,6 +1035,8 @@ export interface DependencyTimelineTick {
 export interface DependencyTimelineModel {
   readonly minMs: number;
   readonly maxMs: number;
+  readonly totalRoots: number;
+  readonly hiddenRoots: number;
   readonly rows: readonly DependencyTimelineRow[];
   readonly edges: readonly DependencyTimelineEdge[];
   readonly ticks: readonly DependencyTimelineTick[];
@@ -1030,9 +1155,12 @@ export function buildDependencyTimeline(input: {
     })
     .slice(0, maxRoots);
 
+  const totalRoots = input.threads.length;
+  const hiddenRoots = Math.max(0, totalRoots - orderedRoots.length);
   const rows: DependencyTimelineRow[] = [];
   const edges: DependencyTimelineEdge[] = [];
   const rowIdByNodeKey = new Map<string, string>();
+  let liveMinMs = Number.POSITIVE_INFINITY;
   let activeMinMs = Number.POSITIVE_INFINITY;
   let allMinMs = Number.POSITIVE_INFINITY;
   let maxMs = input.nowMs;
@@ -1043,6 +1171,16 @@ export function buildDependencyTimeline(input: {
     const deps = input.dependencies.get(key) ?? EMPTY_DEPENDENCY_SUMMARY;
     const isActive =
       status.group === "Working" || status.group === "Waiting" || status.group === "Needs you";
+    const hasLiveExecution =
+      status.group === "Working" ||
+      status.group === "Needs you" ||
+      deps.activeNodes.some(
+        (node) =>
+          node.kind === "subagent" ||
+          node.kind === "thread_wait" ||
+          node.kind === "workflow" ||
+          node.kind === "background_task",
+      );
     const startMs = parseMs(
       thread.latestRun?.startedAt ?? thread.latestRun?.requestedAt ?? thread.createdAt,
       input.nowMs - 5 * 60_000,
@@ -1054,6 +1192,7 @@ export function buildDependencyTimeline(input: {
 
     if (startMs < allMinMs) allMinMs = startMs;
     if (isActive && startMs < activeMinMs) activeMinMs = startMs;
+    if (hasLiveExecution && startMs < liveMinMs) liveMinMs = startMs;
     if (endMs > maxMs) maxMs = endMs;
 
     const rootRowId = `row:${key}`;
@@ -1088,6 +1227,14 @@ export function buildDependencyTimeline(input: {
 
       if (nodeStartMs < allMinMs) allMinMs = nodeStartMs;
       if (nodeActive && nodeStartMs < activeMinMs) activeMinMs = nodeStartMs;
+      if (
+        nodeActive &&
+        node.kind !== "pr_watch" &&
+        node.kind !== "external_wait" &&
+        nodeStartMs < liveMinMs
+      ) {
+        liveMinMs = nodeStartMs;
+      }
       if (nodeEndMs > maxMs) maxMs = nodeEndMs;
 
       rows.push({
@@ -1122,7 +1269,11 @@ export function buildDependencyTimeline(input: {
     }
   }
 
-  let minMs = Number.isFinite(activeMinMs) ? activeMinMs : allMinMs;
+  let minMs = Number.isFinite(liveMinMs)
+    ? liveMinMs
+    : Number.isFinite(activeMinMs)
+      ? activeMinMs
+      : allMinMs;
   if (!Number.isFinite(minMs) || minMs >= maxMs) {
     minMs = input.nowMs - 30 * 60_000;
     maxMs = input.nowMs;
@@ -1138,5 +1289,5 @@ export function buildDependencyTimeline(input: {
     };
   });
 
-  return { minMs, maxMs, rows, edges, ticks };
+  return { minMs, maxMs, totalRoots, hiddenRoots, rows, edges, ticks };
 }

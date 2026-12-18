@@ -7,6 +7,7 @@ import type { AttentionReason, ProjectAction } from "@specweave-studio/shared/pr
 import type { EnvironmentThreadShell } from "@specweave-studio/client-runtime/state/shell";
 import { attentionActionWord } from "../../../studio/shellModel";
 import { shortAskTitle, WORKER_ASK_LIMIT, type PaneAsks } from "../../../studio/threadsPaneAsks";
+import { Tip } from "./Tip";
 
 /**
  * The pane header's pills for what needs the person (increment 1863): one press opens the
@@ -70,6 +71,8 @@ export function ThreadsPaneAskPills(props: {
   machineOf: (thread: EnvironmentThreadShell) => string | null;
   onOpen: Open;
   onOpenAction: OpenAction;
+  /** Jumps to the Needs you group in the list view (switching out of timeline mode if needed). */
+  onShowMoreNeedsYou?: () => void;
 }) {
   const { say } = props;
   const shown = props.asks.workers.slice(0, WORKER_ASK_LIMIT);
@@ -103,46 +106,46 @@ export function ThreadsPaneAskPills(props: {
         const title = thread.title.trim() || say("Untitled thread");
         const word = attentionActionWord(action.reason);
         return (
-          <button
-            key={root.key}
-            type="button"
-            className="sws-threads-ask"
-            data-worker-ask
-            data-worker-machine={machine ?? undefined}
-            title={title}
-            aria-label={`${title} · ${word}${machine ? ` · ${machine}` : ""}`}
-            onClick={() => openWorkerAsk(root, props.onOpen, props.onOpenAction)}
-          >
-            <span className="sws-dot" data-tone="waiting" aria-hidden />
-            {shortAskTitle(title)} · {word}
-            {machine ? ` · ${machine}` : ""}
-          </button>
+          <Tip key={root.key} label={title}>
+            <button
+              type="button"
+              className="sws-threads-ask"
+              data-worker-ask
+              data-worker-machine={machine ?? undefined}
+              aria-label={`${title} · ${word}${machine ? ` · ${machine}` : ""}`}
+              onClick={() => openWorkerAsk(root, props.onOpen, props.onOpenAction)}
+            >
+              <span className="sws-dot" data-tone="waiting" aria-hidden />
+              {shortAskTitle(title)} · {word}
+              {machine ? ` · ${machine}` : ""}
+            </button>
+          </Tip>
         );
       })}
       {props.asks.remote.map((ask) => {
         const title = ask.title || say("Untitled thread");
         const where = ask.machineLabel ? ` · ${ask.machineLabel}` : "";
         return (
-          <button
-            key={`${ask.environmentId}:${ask.threadId}`}
-            type="button"
-            className="sws-threads-ask"
-            data-remote-ask
-            data-worker-machine={ask.machineLabel ?? undefined}
-            title={title}
-            aria-label={`${title} · Needs you${where}`}
-            onClick={() =>
-              // Not loaded in this pane, so it opens as its own page on its machine.
-              props.onOpenAction(
-                ask.threadId as ThreadId,
-                ask.environmentId as EnvironmentId,
-                "approval",
-              )
-            }
-          >
-            <span className="sws-dot" data-tone="waiting" aria-hidden />
-            {shortAskTitle(title)} · Needs you{where}
-          </button>
+          <Tip key={`${ask.environmentId}:${ask.threadId}`} label={title}>
+            <button
+              type="button"
+              className="sws-threads-ask"
+              data-remote-ask
+              data-worker-machine={ask.machineLabel ?? undefined}
+              aria-label={`${title} · Needs you${where}`}
+              onClick={() =>
+                // Not loaded in this pane, so it opens as its own page on its machine.
+                props.onOpenAction(
+                  ask.threadId as ThreadId,
+                  ask.environmentId as EnvironmentId,
+                  "approval",
+                )
+              }
+            >
+              <span className="sws-dot" data-tone="waiting" aria-hidden />
+              {shortAskTitle(title)} · Needs you{where}
+            </button>
+          </Tip>
         );
       })}
       {more > 0 ? (
@@ -151,10 +154,14 @@ export function ThreadsPaneAskPills(props: {
           className="sws-threads-ask"
           data-worker-ask-more={more}
           aria-label={say(`${more} more threads need you. Show them`)}
-          onClick={() =>
+          onClick={() => {
             // The rows are the full list; the pills only lead to it.
-            document.getElementById("sws-threads-needs-you")?.scrollIntoView({ block: "nearest" })
-          }
+            if (props.onShowMoreNeedsYou) {
+              props.onShowMoreNeedsYou();
+              return;
+            }
+            document.getElementById("sws-threads-needs-you")?.scrollIntoView({ block: "nearest" });
+          }}
         >
           +{more} more
         </button>

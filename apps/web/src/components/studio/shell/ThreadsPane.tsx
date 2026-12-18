@@ -744,8 +744,13 @@ export function ThreadsPane({
     }
   }, [idleTriage, idleTriageAvailability]);
   const jumpToGroup = useCallback(
-    (group: "Working" | "Waiting") => {
-      const elementId = group === "Working" ? "sws-threads-working" : "sws-threads-waiting";
+    (group: "Needs you" | "Working" | "Waiting") => {
+      const elementId =
+        group === "Needs you"
+          ? "sws-threads-needs-you"
+          : group === "Working"
+            ? "sws-threads-working"
+            : "sws-threads-waiting";
       setGroupFolded(group, false);
       if (viewMode !== "list") {
         setViewMode("list");
@@ -758,6 +763,7 @@ export function ThreadsPane({
     },
     [setGroupFolded, setViewMode, viewMode],
   );
+  const jumpToNeedsYou = useCallback(() => jumpToGroup("Needs you"), [jumpToGroup]);
   const timelineThreads = useMemo(
     () => shownGroups.flatMap((entry) => entry.threads),
     [shownGroups],
@@ -1077,6 +1083,7 @@ export function ThreadsPane({
             machineOf={machineNamed}
             onOpen={props.onOpen}
             onOpenAction={props.onOpenAction ?? props.onOpen}
+            onShowMoreNeedsYou={jumpToNeedsYou}
           />
         </header>
         {props.shelf}
@@ -1815,7 +1822,6 @@ export function ThreadsPane({
                                         className="sws-dep-chip"
                                         data-dep-kind={node.kind}
                                         data-dep-status={node.status}
-                                        title={node.detail ?? node.label}
                                         onClick={() =>
                                           props.onOpen(node.threadId!, node.environmentId!)
                                         }
@@ -1832,7 +1838,6 @@ export function ThreadsPane({
                                         className="sws-dep-chip"
                                         data-dep-kind={node.kind}
                                         data-dep-status={node.status}
-                                        title={node.detail ?? node.label}
                                       >
                                         <span
                                           className="sws-dot"
@@ -1849,7 +1854,7 @@ export function ThreadsPane({
                                             →
                                           </span>
                                         ) : null}
-                                        {chip}
+                                        <Tip label={node.detail ?? node.label}>{chip}</Tip>
                                       </span>
                                     );
                                   })}

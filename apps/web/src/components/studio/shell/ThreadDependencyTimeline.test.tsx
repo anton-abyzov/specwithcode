@@ -142,4 +142,27 @@ describe("ThreadDependencyTimeline", () => {
     });
     expect(onOpen).toHaveBeenCalledWith("sub-c", "host");
   });
+
+  it("shows an overflow notice when more than 40 root threads exist", () => {
+    const many = Array.from({ length: 45 }, (_, index) =>
+      makeThread(`root-${index}`, `Thread ${index}`),
+    );
+    const statuses = new Map<string, CanonicalThreadStatus>(
+      many.map((t) => [`host:${t.id}`, classifyCanonicalThreadStatus({ thread: t })]),
+    );
+    act(() => {
+      root.render(
+        <ThreadDependencyTimeline
+          threads={many}
+          statuses={statuses}
+          dependencies={new Map()}
+          nowMs={NOW}
+          onOpen={vi.fn()}
+        />,
+      );
+    });
+    const overflow = container.querySelector("[data-dependency-timeline-overflow]");
+    expect(overflow).not.toBeNull();
+    expect(overflow?.textContent).toContain("Showing 40 of 45 threads");
+  });
 });

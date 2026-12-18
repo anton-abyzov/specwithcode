@@ -4,6 +4,7 @@ import {
   activeWatchedPullRequests,
   hasReportedDependencyWait,
   isThreadStopped,
+  isThreadWaitingOnPeerTool,
 } from "@specweave-studio/client-runtime/state/thread-status-engine";
 import { backgroundWorkHoldsCompletion } from "@specweave-studio/shared/orchestrationV2PendingBackgroundWork";
 import { threadPullRequestSearchTerms } from "@specweave-studio/shared/threadPullRequests";
@@ -1019,14 +1020,19 @@ type SidebarThreadStatusInput = Pick<
   Parameters<typeof threadBackgroundWait>[0] & {
     readonly activeWork?: SidebarThreadSummary["activeWork"] | undefined;
     readonly source?: SidebarThreadSummary["source"] | undefined;
+    readonly lineage?: SidebarThreadSummary["lineage"] | undefined;
     readonly pullRequests?: SidebarThreadSummary["pullRequests"] | undefined;
     readonly archivedAt?: SidebarThreadSummary["archivedAt"] | undefined;
     readonly deletedAt?: SidebarThreadSummary["deletedAt"] | undefined;
     readonly latestRun?: SidebarThreadSummary["latestRun"] | undefined;
     readonly reportedWait?: SidebarThreadSummary["reportedWait"] | undefined;
+    readonly hasActiveDelegatedWork?: boolean | undefined;
   };
 
-function hasSidebarDependencyWait(thread: SidebarThreadStatusInput): boolean {
+function hasSidebarDependencyWait(
+  thread: SidebarThreadStatusInput,
+  options?: { readonly hasActiveDelegatedWork?: boolean | undefined },
+): boolean {
   if (
     thread.archivedAt != null ||
     thread.deletedAt != null ||
@@ -1039,10 +1045,17 @@ function hasSidebarDependencyWait(thread: SidebarThreadStatusInput): boolean {
   if (isThreadStopped({ runtime: thread.runtime, latestRun: thread.latestRun ?? null })) {
     return false;
   }
+  if (options?.hasActiveDelegatedWork === true || thread.hasActiveDelegatedWork === true) {
+    return true;
+  }
   if (
     hasReportedDependencyWait({
       reportedWait: thread.reportedWait,
       reportedBlocker: thread.reportedBlocker,
+      lineage: thread.lineage,
+      source: thread.source,
+      runtime: thread.runtime,
+      latestRun: thread.latestRun ?? null,
     })
   ) {
     return true;
@@ -1072,12 +1085,18 @@ export function resolveThreadAlertStatus(thread: SidebarThreadStatusInput): Side
   });
 }
 
-export function resolveSidebarThreadStatus(thread: SidebarThreadStatusInput): SidebarThreadStatus {
+export function resolveSidebarThreadStatus(
+  thread: SidebarThreadStatusInput,
+  options?: { readonly hasActiveDelegatedWork?: boolean | undefined },
+): SidebarThreadStatus {
   if (thread.hasPendingApprovals) {
     return "approval";
   }
   if (thread.hasPendingUserInput) {
     return "input";
+  }
+  if (isThreadWaitingOnPeerTool(thread)) {
+    return "waiting";
   }
   if (
     thread.runtime !== null &&
@@ -1091,7 +1110,9 @@ export function resolveSidebarThreadStatus(thread: SidebarThreadStatusInput): Si
   if (thread.runtime?.status === "failed") {
     return thread.runtime.lastErrorClass === "usage_limit" ? "limited" : "failed";
   }
-  return threadBackgroundWait(thread) || hasSidebarDependencyWait(thread) ? "waiting" : "ready";
+  return threadBackgroundWait(thread) || hasSidebarDependencyWait(thread, options)
+    ? "waiting"
+    : "ready";
 }
 
 export type SidebarV2TopStatusKind =
