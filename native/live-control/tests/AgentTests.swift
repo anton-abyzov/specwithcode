@@ -2577,6 +2577,16 @@ struct AgentTests {
            && CompanionReply.seconds(characters: 5_000, held: false) == 35, "reading time unchanged")
     expect(CompanionReply.seconds(characters: 10, held: true) == CompanionReply.heldSeconds
            && CompanionReply.heldSeconds >= 60, "a held reply waits for the next request")
+    // A held reply stays readable, but after the usual reading time "make it bigger" is about the
+    // window in front again, never the reply: the refusal past Persi says to ask again.
+    expect(CompanionReply.referable(visible: true, shownAgo: 3, characters: 80), "a fresh reply is “it”")
+    expect(!CompanionReply.referable(visible: true, shownAgo: 30, characters: 80),
+           "a held reply past its reading time is not “it”")
+    expect(!CompanionReply.referable(visible: false, shownAgo: 1, characters: 80), "a hidden reply is not “it”")
+    expect(ReplyAdjustment.parse("make it bigger", hasReply: false) == nil
+           && ReplyAdjustment.parse("Make this window bigger.", hasReply: false) == nil
+           && ReplyAdjustment.parse("Make this window bigger.", hasReply: true) == nil,
+           "the tutorial's window step never resizes the reply")
     // Show the bar never carries a microphone choice and is never a listen.
     if let request = AgentWire.parseRequest(#"{"id":9,"op":"showInput","hold":true}"#),
        case .showInput(let hold) = request.body {

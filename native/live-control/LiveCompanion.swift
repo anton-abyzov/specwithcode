@@ -1038,6 +1038,13 @@ enum CompanionReply {
   static func seconds(characters: Int, held: Bool) -> TimeInterval {
     held ? heldSeconds : min(35, max(6, Double(characters) / 15))
   }
+
+  /// Whether "it" or "this" in the next request may mean the reply ("make it bigger"). Only for
+  /// the usual reading time: a reply held longer stays readable, but a later "make it bigger" is
+  /// about the window in front, as the reply itself may have just said to ask again.
+  static func referable(visible: Bool, shownAgo: TimeInterval, characters: Int) -> Bool {
+    visible && shownAgo >= 0 && shownAgo < seconds(characters: characters, held: false)
+  }
 }
 
 /// Drag the official Persi mark. A click opens the single input, a secondary
@@ -1583,6 +1590,14 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
   private var bubbleHide: DispatchWorkItem?
   /// Set by "Show the bar" for the rest of the session: replies stay until the next request.
   private var holdReplies = false
+  /// When the reply showed, on the uptime clock, and how long it was.
+  private var replyShown: (at: TimeInterval, characters: Int)?
+  private var replyReferable: Bool {
+    guard let shown = replyShown else { return false }
+    return CompanionReply.referable(visible: bubble.isVisible,
+                                    shownAgo: ProcessInfo.processInfo.systemUptime - shown.at,
+                                    characters: shown.characters)
+  }
   /// The gold ring after "Show the bar", so the person sees where to type.
   private var ringing: DispatchWorkItem?
   private var replySide: TextLayout.Side?
@@ -1987,7 +2002,7 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
   }
 
   func routeSpeech(_ words: String, utterance: Int, final: Bool) -> (text: String, change: ReplyAdjustment?) {
-    replyContext.speech(words, number: utterance, visible: bubble.isVisible, final: final)
+    replyContext.speech(words, number: utterance, visible: replyReferable, final: final)
   }
 
   @discardableResult
@@ -2080,7 +2095,7 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
 
   func controlTextDidChange(_ notification: Notification) {
     if !field.stringValue.isEmpty { onTyping?() }
-    replyContext.edit(empty: field.stringValue.isEmpty, visible: bubble.isVisible)
+    replyContext.edit(empty: field.stringValue.isEmpty, visible: replyReferable)
     if dictation != nil { layoutStatus() }
   }
 
@@ -2091,7 +2106,7 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
 
   private func submitTyped() {
     let text = field.stringValue
-    let hasReply = replyContext.submit(visible: bubble.isVisible)
+    let hasReply = replyContext.submit(visible: replyReferable)
     field.stringValue = ""
     guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
     // A held reply belongs to the last request; the next one starts clean.
@@ -2718,6 +2733,7 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     let hide = DispatchWorkItem { [weak self] in self?.bubble.orderOut(nil) }
     bubbleHide = hide
     let readingTime = CompanionReply.seconds(characters: text.count, held: holdReplies)
+    replyShown = (ProcessInfo.processInfo.systemUptime, text.count)
     DispatchQueue.main.asyncAfter(deadline: .now() + readingTime, execute: hide)
   }
 
