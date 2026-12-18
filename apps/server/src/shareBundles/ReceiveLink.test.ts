@@ -1,4 +1,20 @@
 // @effect-diagnostics nodeBuiltinImport:off -- synthetic signed archive and isolated loopback transport.
+import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
+import * as NodeSqliteClient from "@specweave-studio/shared/nodeSqliteClient";
+import * as Context from "effect/Context";
+import * as SqlClient from "effect/sql/SqlClient";
+import { HttpRouter } from "effect/http";
+import { ServerSecretStore } from "../auth/ServerSecretStore.ts";
+import {
+  makeServerSensitivePathGuard,
+  SensitivePathsHomeDirectory,
+} from "../workspace/WorkspaceSensitivePaths.ts";
+import { BundleStore } from "./BundleStore.ts";
+import { makeGrants } from "./Grants.ts";
+import { makeRoutes } from "./ShareLinkHttp.ts";
+import { linkSigner } from "./linkSigning.ts";
+import { makeStreamGate } from "./streamGate.ts";
+import migrate from "../persistence/Migrations/082_ShareGrantsAndEvents.ts";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeHttp from "node:http";
@@ -7,6 +23,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it, vi } from "@effect/vitest";
 import {
   AuthFilesystemWriteScope,
+  ProjectId,
   ShareBundleId,
   type ShareBundleManifest,
   type CardAnswerProvenance,
@@ -76,7 +93,7 @@ async function sample(size: number) {
       }),
     ),
   );
-  return { archive, etag: '"' + manifest.rootHash + '"' };
+  return { archive, manifest, etag: '"' + manifest.rootHash + '"' };
 }
 const fixture = (mode: string) =>
   Effect.gen(function* () {
@@ -109,6 +126,19 @@ const fixture = (mode: string) =>
               requests.push({ method: req.method, url: req.url, headers: req.headers });
               if (mode === "hang") {
                 waiting.resolve();
+                return;
+              }
+              if (mode === "locked" || mode === "alwaysBusy" || mode === "later") {
+                res.writeHead(
+                  429,
+                  mode === "locked" ? {} : { "retry-after": mode === "later" ? "120" : "15" },
+                );
+                res.end();
+                return;
+              }
+              if (mode === "midbody") {
+                res.writeHead(206, { "content-range": "bytes 0-9/10", etag });
+                res.write("a", () => waiting.resolve());
                 return;
               }
               if (mode === "busy" && requests.length === 1) {
@@ -272,14 +302,16 @@ it.effect.each([
     yield* clean;
   }).pipe(Effect.provide(config)),
 );
-it.effect("cancels an unfinished request before cleaning the temporary archive", () =>
-  Effect.gen(function* () {
-    const { fetch, waiting, clean } = yield* fixture("hang");
-    const fiber = yield* Effect.forkChild(fetch());
-    yield* Effect.promise(() => waiting.promise);
-    yield* Fiber.interrupt(fiber);
-    yield* clean;
-  }).pipe(Effect.provide(config)),
+it.effect.each(["hang", "midbody"])(
+  "cancels an unfinished request before cleaning the temporary archive: %s",
+  (mode) =>
+    Effect.gen(function* () {
+      const { fetch, waiting, clean } = yield* fixture(mode);
+      const fiber = yield* Effect.forkChild(fetch());
+      yield* Effect.promise(() => waiting.promise);
+      yield* Fiber.interrupt(fiber);
+      yield* clean;
+    }).pipe(Effect.provide(config)),
 );
 it.effect("allows only a person in the own app with filesystem write access", () =>
   Effect.gen(function* () {
@@ -311,4 +343,128 @@ it.effect("allows only a person in the own app with filesystem write access", ()
       ).toMatchObject({ code: "person_only" });
     }
   }),
+);
+it.effect.each(["locked", "alwaysBusy", "later"])("bounds 429 waits on %s", (mode) =>
+  Effect.gen(function* () {
+    const { requests, fetch, clean, pause } = yield* fixture(mode);
+    const error = yield* fetch(mode === "locked" ? passcode : undefined).pipe(Effect.flip);
+    expect(error.message).toMatch(/Try again later/);
+    expect(requests).toHaveLength(mode === "alwaysBusy" ? 3 : 1);
+    expect(pause).toHaveBeenCalledTimes(mode === "alwaysBusy" ? 2 : 0);
+    yield* clean;
+  }).pipe(Effect.provide(config)),
+);
+
+it.live(
+  "receives two ranges from the private share router through the real temporary path guard",
+  () =>
+    Effect.gen(function* () {
+      const { archive, manifest } = yield* Effect.promise(() => sample(block));
+      const fs = yield* FileSystem.FileSystem;
+      const home = yield* fs.makeTempDirectoryScoped().pipe(Effect.flatMap(fs.realPath));
+      const { stateDir } = yield* ServerConfig.ServerConfig;
+      const guard = yield* makeServerSensitivePathGuard.pipe(
+        Effect.provideService(SensitivePathsHomeDirectory, home),
+      );
+      const policy = { home, stateDir, guard };
+      const received = yield* make({ maxStoreBytes: 3 * block, maxBundles: 10 });
+      const senderConfig = yield* Layer.build(
+        ServerConfig.layerTest(process.cwd(), { prefix: "sender-" }),
+      );
+      const sender = yield* Effect.gen(function* () {
+        const config = yield* ServerConfig.ServerConfig;
+        const store = yield* make({ maxStoreBytes: 3 * block, maxBundles: 10 });
+        const source = home + "/source.zip";
+        yield* fs.writeFile(source, archive);
+        yield* importZip(source, policy, store);
+        // Only the synthetic sender's lookup owns the fixture. Keep both stores separate.
+        const own = {
+          ...store,
+          get: (id: typeof manifest.id) =>
+            store.get(id).pipe(
+              Effect.map((detail) => ({
+                ...detail,
+                local: {
+                  origin: "own" as const,
+                  source: {
+                    projectId: ProjectId.make("example"),
+                    items: [],
+                    choices: { addBack: [], remove: [], includeFlagged: [] },
+                  },
+                  exclusions: {},
+                  findings: {},
+                  scan: {
+                    checked: 0,
+                    partlyChecked: 0,
+                    notCheckedBinary: 0,
+                    notCheckedBudget: 0,
+                  },
+                },
+              })),
+            ),
+        };
+        return { config, own };
+      }).pipe(Effect.provide(senderConfig));
+      const db = yield* Layer.build(NodeSqliteClient.layer({ filename: ":memory:" }));
+      const sql = Context.get(db, SqlClient.SqlClient);
+      yield* migrate.pipe(Effect.provide(db));
+      const sharing = makeGrants(sql, sender.own, {
+        gate: makeStreamGate(),
+        origin: Effect.succeed("https://" + host),
+        signer: Effect.succeed(linkSigner(Buffer.alloc(32, 3))),
+      });
+      const sent = yield* sharing.grant({
+        channel: "private-link",
+        permission: "copy",
+        bundleId: manifest.id,
+        rootHash: manifest.rootHash,
+      });
+      const routes = makeRoutes().pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            Layer.succeed(ServerConfig.ServerConfig, sender.config),
+            Layer.succeed(BundleStore, sender.own),
+            Layer.mock(BundleService)({ sharing }),
+            Layer.succeed(SqlClient.SqlClient, sql),
+            Layer.mock(ServerSecretStore)({
+              getOrCreateRandom: () => Effect.succeed(Buffer.alloc(32, 5)),
+            }),
+          ),
+        ),
+      );
+      const server = NodeHttp.createServer();
+      yield* Layer.build(
+        HttpRouter.serve(routes, { disableListenLog: true, disableLogger: true }).pipe(
+          Layer.provide(NodeHttpServer.layer(() => server, { host: "127.0.0.1", port: 0 })),
+        ),
+      );
+      const address = server.address();
+      if (!address || typeof address === "string") return yield* Effect.die("Missing port");
+      const methods: string[] = [];
+      const client = guardedClient(
+        async () => ["8.8.8.8"],
+        (options, reply) => {
+          methods.push(options.method!);
+          return NodeHttp.request(
+            {
+              ...options,
+              hostname: "127.0.0.1",
+              port: address.port,
+              headers: { ...options.headers, "cf-connecting-ip": "192.0.2.1" },
+            },
+            reply,
+          );
+        },
+      );
+      const result = yield* receiveLink(
+        { ...input, link: sent.url!, passcode: sent.passcode! },
+        ({ path }) => importZip(path, policy, received),
+        { client },
+      );
+      expect(result).toMatchObject({
+        manifest: { rootHash: manifest.rootHash },
+        local: { origin: "received" },
+      });
+      expect(methods).toEqual(["POST", "GET", "GET"]);
+    }).pipe(Effect.provide(config), Effect.scoped),
 );

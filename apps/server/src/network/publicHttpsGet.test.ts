@@ -34,6 +34,10 @@ it("refuses non-public, metadata, mapped and mixed answers before dialing", asyn
     "2001:db8::1",
     "2002:7f00:0001::1",
     "0.0.0.0",
+    "198.18.0.1",
+    "224.0.0.1",
+    "240.0.0.1",
+    "ff02::1",
     "bad",
   ]) {
     expect(publicAddress(address), address).toBe(false);

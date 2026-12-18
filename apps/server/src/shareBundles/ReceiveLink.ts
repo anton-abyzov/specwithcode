@@ -42,7 +42,10 @@ async function retry<T>(
     try {
       return await work(tries);
     } catch (error) {
-      if (tries >= 2) throw error;
+      if (tries >= 2) {
+        if (error instanceof Busy) throw refusal("This share is busy. Try again later.");
+        throw error;
+      }
       if (error instanceof Busy) await pause(error.seconds, signal);
       else if (!range || !(error instanceof TransportFailure)) throw error;
       else await pause(tries + 1, signal);
@@ -78,6 +81,8 @@ async function download(
     await retry(
       () =>
         client(wrapper, { form }, signal, (status, headers) => {
+          if (status === 429 && !headers["retry-after"])
+            throw refusal("Too many attempts. Try again later.");
           statusCheck(status, headers["retry-after"]);
           if (status === 403) throw refusal("Check the passcode.", "invalid");
           const cookies = headers["set-cookie"];
@@ -122,7 +127,10 @@ async function download(
               statusCheck(status, headers["retry-after"]);
               if (status === 403)
                 throw refusal("A copy link and its passcode may be required.", "invalid");
-              if (status === 200 || (status === 206 && etag !== undefined && headers.etag !== etag))
+              if (
+                etag !== undefined &&
+                (status === 200 || (status === 206 && headers.etag !== etag))
+              )
                 throw changed();
               if (status !== 206 || !headers.etag || !/^"[a-f0-9]{64}"$/.test(headers.etag))
                 throw refusal();
