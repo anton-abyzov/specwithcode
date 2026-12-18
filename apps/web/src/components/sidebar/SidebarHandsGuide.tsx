@@ -65,7 +65,7 @@ export function FirstCallHint({
   );
 }
 
-/** Three things to say that work today, and how to stop. Shown once, after the first start. */
+/** A release-page walkthrough and a separate example on an already visible inbox. Shown once, after the first start. */
 export function FirstCallCoach({
   anchor,
   open,
@@ -80,16 +80,20 @@ export function FirstCallCoach({
   const [step, setStep] = useState(0);
   const steps = [
     {
-      heading: tx("Open an app by name"),
-      say: tx("“Open Calendar.”"),
+      heading: tx("Open the release notes"),
+      say: tx("“Open Persi releases on GitHub in a new tab.”"),
     },
     {
-      heading: tx("Change the window in front"),
-      say: tx("“Make this window bigger.”"),
+      heading: tx("Scroll if you need to see the release"),
+      say: tx("“Scroll down.”"),
     },
     {
-      heading: tx("Point something out"),
-      say: tx("“Highlight the search box.”"),
+      heading: tx("Point without clicking"),
+      say: tx("“Point to the latest release.”"),
+    },
+    {
+      heading: tx("In an inbox with the message in view"),
+      say: tx("“Point to Maya’s message about the launch.”"),
     },
   ];
   const current = steps[step]!;

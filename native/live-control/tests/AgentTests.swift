@@ -2729,6 +2729,28 @@ struct AgentTests {
     }
     expect(CompanionFlight.stretch(speed: 1e6) == 0.3 && CompanionFlight.lift(speed: 1e6) == 26,
            "stretch and lift are capped")
+    var recipients = CompanionRecipients(names: ["Local server", "OpenAI", "OpenRouter"])
+    expect(!recipients.label(practicing: false).text.contains("Audio"), "no speech credential, no audio claim")
+    recipients.speechKeyAvailable = true
+    recipients.setPlanner("Planner")
+    let disclosed = recipients.label(practicing: false)
+    expect(disclosed.text == "Screen → Planner · Audio → OpenAI · Approved: OpenRouter",
+           "the bar shows the separate check alongside the screen and audio destinations")
+    expect(disclosed.detail.contains("Planner, OpenAI, OpenRouter"), "changing the screen label preserves safety recipients")
+    expect(recipients.label(practicing: true).text == "Voice check", "practice always stays local")
+    recipients.speechKeyAvailable = false
+    expect(recipients.label(practicing: false).text == "Screen → Planner · Approved: OpenAI, OpenRouter",
+           "a rejected key clears the audio claim without hiding other approved recipients")
+    func wave(_ input: Bool, _ silent: Bool = false, level: CGFloat = 0, reply: Bool = false,
+              stopped: Bool = false, reduced: Bool = false) -> CGFloat? {
+      CompanionSpeech.strength(listening: input, silent: silent, level: level, speaking: reply,
+                               stopped: stopped, reduced: reduced)
+    }
+    expect(wave(false) == nil && wave(true, true) == nil, "idle and missing audio restore the resting bars")
+    expect(wave(true) == 0.5 && wave(true, level: 1) == 1, "listening follows the local input level")
+    expect(wave(false, reply: true) == 1, "spoken reply moves even with the microphone off")
+    expect(wave(true, stopped: true) == nil && wave(true, reply: true, reduced: true) == nil,
+           "stop and reduced motion suppress animation")
     var pill = CompanionLine.Inputs()
     expect(CompanionLine.make(pill).title == "Ready", "Ready")
     pill.state = .listening

@@ -1,5 +1,5 @@
-// Settings > Models > Persi Jarvis > More options: the text window rows (increment 1909) on an
-// in-memory config. Query:
+// Text window rows from Settings > Persi Jarvis > More options (increment 1909).
+// The fixture keeps its settings in memory.
 //   ?scene=default|custom&theme=light|dark
 // verify.mjs asserts the text and screenshots each scene. Saving changes only this page's state.
 import {

@@ -6,7 +6,7 @@ import { validateSettingsScopeSearch, type SettingsScopeSearch } from "./setting
  * from being reapplied when the menu is used outside Settings. */
 export function handsSettingsLocation(primary: string | null) {
   return {
-    to: "/settings/models",
+    to: "/settings/jarvis",
     hash: "live-agent",
     search: { machine: primary ?? undefined, project: undefined, checkout: undefined },
   } as const;

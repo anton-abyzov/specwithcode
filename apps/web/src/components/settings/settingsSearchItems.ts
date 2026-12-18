@@ -855,12 +855,24 @@ export const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "live-agent",
+    desktopOnly: true,
+    macOnly: true,
     title: LIVE_AGENT_SETTINGS_LABEL,
-    to: "/settings/models",
+    to: "/settings/jarvis",
     searchTerms: [
       "voice screen agent talk speak microphone see screen point click type mac global shortcut spend cap openai key compatible server chatgpt plan codex consent recipients jarvis ask persi hands",
       "record screen recording recordings demo video screen sharing share capture show overlay pill labels",
       "text window reply window transcript font family font size large text read from distance captions",
+    ],
+  },
+  {
+    id: "live-agent-speech",
+    desktopOnly: true,
+    macOnly: true,
+    title: "Speech to text",
+    to: "/settings/jarvis",
+    searchTerms: [
+      "transcription gpt-live-transcribe gpt live transcribe openai microphone apple speech recognition on this mac audio",
     ],
   },
   {

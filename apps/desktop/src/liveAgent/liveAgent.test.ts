@@ -6410,6 +6410,12 @@ describe("a session on this Mac", () => {
         expect(notify).toHaveBeenCalledTimes(1);
         expect(notify.mock.calls[0]![0]).toMatch(note);
         expect(sessions.running).toBe(true);
+        if (error !== "speech_unavailable") {
+          expect(speechTimers()).toHaveLength(0);
+          wire.socket.push(fallbackEvent("no_key"));
+          await flush();
+          expect(speechSecret).toHaveBeenCalledTimes(1);
+        }
         sessions.stop();
         cancel.resolve();
       },
@@ -6543,6 +6549,43 @@ describe("a session on this Mac", () => {
       expect(notify).toHaveBeenCalledTimes(1);
       sessions.stop();
       expect(speechTimers()).toHaveLength(0);
+      cancel.resolve();
+    });
+
+    it("explains a refused renewal once without claiming the current key has expired", async () => {
+      const sessions = await begin(true, ["cloudSpeech"]);
+      speechSecret.mockResolvedValueOnce({ ok: false, error: "key_rejected" });
+      await fire(SPEECH_KEY_REFRESH_MS);
+      expect(speechTimers()).toHaveLength(0);
+      expect(notify.mock.calls[0]?.[0]).toMatch(/did not accept the API key.*OpenAI speech access/);
+      expect(notify.mock.calls[0]?.[0]).not.toContain("Using speech recognition on this Mac");
+      clock.now += SPEECH_KEY_FORCED_EVERY_MS;
+      wire.socket.push(keyLostEvent("expired"));
+      await flush();
+      expect(speechSecret).toHaveBeenCalledTimes(2);
+      expect(notify).toHaveBeenCalledTimes(1);
+      sessions.stop();
+      cancel.resolve();
+    });
+
+    it("stops both renewal paths when a retry finds the grant revoked", async () => {
+      speechSecret
+        .mockResolvedValueOnce({ ok: false, error: "timeout" })
+        .mockResolvedValueOnce({ ok: false, error: "grant_revoked" });
+      const sessions = await begin(true, ["cloudSpeech"]);
+      await fire(15_000);
+      expect(speechTimers()).toHaveLength(0);
+      clock.now += SPEECH_KEY_FORCED_EVERY_MS;
+      wire.socket.push(keyLostEvent("expired"));
+      await flush();
+      expect(speechSecret).toHaveBeenCalledTimes(2);
+      expect(wire.ops()).not.toContain("speechKey");
+      expect(notify).toHaveBeenCalledTimes(2);
+      expect(notify.mock.calls[1]?.[0]).toMatch(
+        /Permission for this session ended.*OpenAI speech access/,
+      );
+      expect(notify.mock.calls[1]?.[0]).not.toContain("renew");
+      sessions.stop();
       cancel.resolve();
     });
 
@@ -8994,6 +9037,26 @@ describe("opening by name and the progress rule (t80)", () => {
           expect(r.server.turn, label).not.toHaveBeenCalled();
           expect(r.acts(), label).toEqual([]);
         }
+      }
+    });
+
+    it("opens the named release page without changing the destination of a plain GitHub request", async () => {
+      for (const [text, url] of [
+        [
+          "Open Persi releases on GitHub in a new tab.",
+          "https://github.com/anton-abyzov/persi/releases",
+        ],
+        [
+          "Open github.com/anton-abyzov/persi/releases in a new tab.",
+          "https://github.com/anton-abyzov/persi/releases",
+        ],
+        ["Open github.com in a new tab.", "https://github.com/"],
+      ] as const) {
+        const r = fileRig([]);
+        r.typed(text);
+        await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+        expect(r.acts(), text).toMatchObject([{ verb: "visit", url }]);
+        expect(r.server.turn).not.toHaveBeenCalled();
       }
     });
 
