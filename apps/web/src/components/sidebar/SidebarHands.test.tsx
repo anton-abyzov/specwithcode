@@ -257,6 +257,16 @@ it.each(["consent_required", "not_configured"])(
   },
 );
 
+it("opens the whole welcome for a first run, with no step skipped", async () => {
+  const bridge = await mount(undefined, true);
+  bridge.activate!.mockResolvedValue({ ok: false, error: "disabled" });
+  await click();
+  expect(window.dispatchEvent).toHaveBeenLastCalledWith(
+    expect.objectContaining({ type: "persi-hands-welcome" }),
+  );
+  expect(takeHandsResume()).toBe(false);
+});
+
 it("tells a refusal that setup cannot fix once, from the button", async () => {
   const bridge = await mount(undefined, true);
   bridge.activate!.mockResolvedValue({ ok: false, error: "rules_hold" });

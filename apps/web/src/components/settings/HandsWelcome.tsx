@@ -807,8 +807,6 @@ export function HandsSteps({
       setResuming(false);
       return;
     }
-    // The chevron lands only on Welcome's picture: it goes home now.
-    window.dispatchEvent?.(new Event(HANDS_WELCOME_CLOSED));
     setWhy(reason ?? null);
     void run(async () => {
       if (toModel) go("model");

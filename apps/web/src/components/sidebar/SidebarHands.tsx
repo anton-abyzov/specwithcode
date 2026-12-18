@@ -217,21 +217,23 @@ export function SidebarHands() {
       const result = bridge.activate ? await bridge.activate() : await bridge.start();
       if (result.ok) return started();
       // Each of these has its next step in the setup window: a model, consent or macOS access.
-      // The window opens on that step, never on Welcome again once setup was done.
       if (LIVE_AGENT_SETUP_REFUSALS.includes(result.error)) {
         if (isMobile) setOpenMobile(false);
-        // The chevron flies from here into the window, unless the sidebar is closing on a phone.
-        // The light and the dark mark each have one; only the one on screen has a size.
+        lean.rest();
+        // Once set up, the window opens on the step still needed, never on Welcome again, and
+        // the chevron stays home: only Welcome's picture receives it.
+        if (result.error !== "disabled") return showHandsWelcome(undefined, { resume: true });
+        // The first run: the chevron flies from here into Welcome, unless the sidebar is closing
+        // on a phone. The light and the dark mark each have one; only the one on screen has a size.
         const box = isMobile
           ? undefined
           : [...(mark.current?.querySelectorAll("[data-chevron]") ?? [])]
               .map((chevron) => chevron.getBoundingClientRect())
               .find((rect) => rect.width > 0);
-        lean.rest();
         if (box && box.width > 0 && !reducedMotion()) {
           setAway(true);
-          showHandsWelcome(box, { resume: true });
-        } else showHandsWelcome(undefined, { resume: true });
+          showHandsWelcome(box);
+        } else showHandsWelcome();
         return;
       }
       report(result.error);
