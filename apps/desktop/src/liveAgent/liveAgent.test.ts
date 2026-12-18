@@ -4691,6 +4691,25 @@ describe("the owner's first real test, replayed offline", () => {
       r.loop.close();
     }
   });
+  it("never offers or brings forward another app's window with one app shared", async () => {
+    for (const words of ["Make Calendar bigger", "Make it bigger", "Make this window bigger"]) {
+      const r = loopRig("act", {
+        grants: () => ({ grant: { ...grant, share: safariShare }, check: async () => true }),
+        capabilities: ["focusFrame", "windowTargets", "showInput"],
+        answers: {
+          windowTargets: () => ({ persi: true, reply: false, windows: [notes, calendar] }),
+          selectWindow: () => ({ selected: true }),
+        },
+      });
+      r.typed(words);
+      await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+      expect(r.count("selectWindow"), words).toBe(0);
+      expect(JSON.stringify(r.sent.filter((body) => body.op === "say")), words).not.toMatch(
+        /Notes|Calendar/,
+      );
+      r.loop.close();
+    }
+  });
   it("never makes a sole reply stand in for this window and asks before changing it for an ambiguous request", async () => {
     for (const [words, expected] of [
       ["Make this window bigger", "refused"],

@@ -1075,14 +1075,16 @@ enum AgentYieldRules {
 
   /// Do not offer a second window of the same process. Activating a running app can only
   /// reliably bring its foremost window forward. The question labels this distinction.
+  /// `admits`: with one app shared, only that app's window is ever offered or brought forward.
   static func choices(front: pid_t, persi: Bool, recent: [pid_t], rows: [(pid_t, UInt32)],
                       candidates: [pid_t: Candidate], excluded: Set<pid_t>,
+                      admits: (pid_t) -> Bool = { _ in true },
                       name: (pid_t) -> String?) -> [Window] {
     let grouped = Dictionary(grouping: rows, by: { $0.0 })
     var seen = Set<pid_t>()
     let order = [front] + recent + rows.map { $0.0 }
     let picks = order.compactMap { pid -> Window? in
-      guard seen.insert(pid).inserted, !excluded.contains(pid), let list = grouped[pid],
+      guard seen.insert(pid).inserted, !excluded.contains(pid), admits(pid), let list = grouped[pid],
             let id = list.first?.1, id != 0, let app = candidates[pid], app.regular,
             !app.host, !app.protected, !AgentPolicy.isDenied(app.bundle), !AgentPolicy.isTerminal(app.bundle),
             !app.bundle.isEmpty, app.bundle.utf16.count <= 255, let raw = name(pid) else { return nil }

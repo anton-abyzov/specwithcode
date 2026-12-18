@@ -4524,6 +4524,7 @@ final class AgentController {
     let persi = withheld == "persi_front"
     let choices = AgentYieldRules.choices(front: pid, persi: persi, recent: recentApps.pids, rows: rows,
       candidates: AgentYieldRules.candidates(), excluded: AgentExclusions.current().pids,
+      admits: { [share] in share?.admits(pid: $0) != false },
       name: { NSRunningApplication(processIdentifier: $0)?.localizedName })
     guard takeover.running, AgentPermissionReport.ready(.act, permissions.snapshot()),
           NSWorkspace.shared.frontmostApplication?.processIdentifier == pid, withheldReason() == withheld,
@@ -4593,7 +4594,7 @@ final class AgentController {
     guard let chosen = offer.choices.first(where: { $0.id == target }),
           rows.first(where: { $0.0 == chosen.pid })?.1 == chosen.id,
           let app = NSRunningApplication(processIdentifier: chosen.pid), !app.isTerminated,
-          app.bundleIdentifier == chosen.bundle, app.activationPolicy == .regular,
+          app.bundleIdentifier == chosen.bundle, app.activationPolicy == .regular, share?.admits(app) != false,
           !AgentExclusions.current().pids.contains(chosen.pid), !AgentExclusions.isProtected(app),
           !AgentPolicy.isTerminal(chosen.bundle), !AgentExclusions.isHost(pid: chosen.pid, bundle: chosen.bundle, url: app.bundleURL),
           takeover.running, AgentPermissionReport.ready(.act, permissions.snapshot()), withheldReason() == hold,

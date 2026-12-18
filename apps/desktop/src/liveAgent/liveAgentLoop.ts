@@ -3082,9 +3082,11 @@ export class LiveAgentLoop {
       task.withheld = listed.withheld;
       return this.#windowMessage(task, WITHHELD_TEXT[listed.withheld], gen);
     }
+    // With one app shared, only that app's windows are offered or brought forward.
+    const windows = listed.windows.filter((entry) => this.#inScope(entry.app.bundleId));
     const { options, ask } = proposeWindow(
       request,
-      listed,
+      { ...listed, windows },
       this.#deps.followUp?.latestWindow() ?? null,
     );
     const first = options[0];

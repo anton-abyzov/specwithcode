@@ -1908,6 +1908,10 @@ struct AgentTests {
            "only eligible names are read, most recent first, one front window per process")
     expect(AgentYieldRules.choices(front: 2, persi: false, recent: [4], rows: [(4, 44)], candidates: offers,
             excluded: [], name: { _ in "Notes" }).isEmpty, "no window behind an unavailable front")
+    let pinned = AgentYieldRules.choices(front: 1, persi: true, recent: [3, 5],
+      rows: [(1, 11), (2, 22), (3, 33), (4, 44), (5, 55), (5, 56), (6, 66)], candidates: offers, excluded: [6],
+      admits: { $0 == 4 }, name: { $0 == 4 ? "Notes" : "Calendar" })
+    expect(pinned.map(\.id) == [44], "with one app shared, only its window is offered, never another app's")
     expect(AgentYieldRules.yields(reason: "persi_front", scope: .persi)
       && !AgentYieldRules.yields(reason: "persi_front", scope: nil)
       && !AgentYieldRules.yields(reason: "denied_app", scope: .persi)
