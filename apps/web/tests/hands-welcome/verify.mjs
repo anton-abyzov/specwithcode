@@ -963,11 +963,15 @@ for (const pass of ["light", "dark", "reduced"].filter((p) => !only[0] || only.i
     // Your own server, with OpenAI Decisions: the check needs its own OpenAI key.
     await open("custom");
     await toReview("Review your setup");
-    await shot("21-review-own-server-decisions", [
-      "llm.example.com",
-      "Add an OpenAI key for safety checks",
-      "OpenAI bills the check separately",
-    ]);
+    await shot(
+      "21-review-own-server-decisions",
+      [
+        "llm.example.com",
+        "Add an OpenAI key for safety checks",
+        "OpenAI bills the check separately",
+      ],
+      ["Use Same model"],
+    );
     await dialog.getByLabel("OpenAI API key for safety checks").fill("sk-fixture-not-real");
     await button("Save").click();
     await shot(
@@ -980,6 +984,50 @@ for (const pass of ["light", "dark", "reduced"].filter((p) => !only[0] || only.i
       "Server address",
       "Model saved. No picture check recorded.",
     ]);
+    // The ChatGPT plan with a saved OpenAI Decisions choice and no key: the setup says the check
+    // needs its own key, offers Same model, names the two bills apart and lists the no-key checks
+    // first. The saved choice stays until the person picks another.
+    await open("planDecisions");
+    await toReview("Review your setup");
+    await shot(
+      "21a-review-plan-decisions-no-key",
+      [
+        "OpenAI Decisions (GPT-6 Luna)",
+        "Needs its own OpenAI API key. Use Same model",
+        "Model: shared ChatGPT plan allowance",
+        "Safety check: billed to your OpenAI API account.",
+      ],
+      ["OpenAI bills the check separately"],
+    );
+    await dialog.getByRole("button", { name: "Change" }).nth(1).click();
+    await dialog.getByRole("radiogroup", { name: "Safety check" }).waitFor();
+    const planChecks = await dialog.getByRole("radio").allInnerTexts();
+    if (
+      !planChecks[0]?.startsWith("Same model") ||
+      !planChecks[1]?.startsWith("Built-in rules only") ||
+      !planChecks[3]?.startsWith("OpenAI Decisions")
+    )
+      failures.push(
+        `plan check order ${pass} ${width}: ${planChecks.map((t) => t.split("\n")[0])}`,
+      );
+    if ((await radio("OpenAI Decisions").getAttribute("aria-checked")) !== "true")
+      failures.push(`plan check ${pass} ${width}: the saved OpenAI Decisions choice is not kept`);
+    await shot("21b-plan-check-picker", [
+      "GPT-6.1 Terra checks its own steps on your ChatGPT plan. Nothing extra is sent. No key needed.",
+      "Needs its own OpenAI API key, billed apart from your ChatGPT plan.",
+    ]);
+    await button("Done").click();
+    await button("Use Same model").click();
+    await dialog.getByText("Checks its own steps.").waitFor();
+    await shot("21c-review-plan-same-model", ["Same model"], ["Paste your OpenAI API key"]);
+    // A plan setup where nobody picked a check gets Same model and asks for no key.
+    await open("planFresh");
+    await toReview();
+    await shot(
+      "21d-review-plan-no-check-picked",
+      ["Same model", "Checks its own steps."],
+      ["Paste your OpenAI API key"],
+    );
     await open("local");
     await toReview();
     await shot("24-review-local-server", [
