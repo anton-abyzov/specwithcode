@@ -4280,6 +4280,14 @@ button.sws-dep-chip:focus-visible {
   width: 1px;
   background: color-mix(in srgb, var(--border) 60%, transparent);
 }
+.sws-gantt-connector {
+  position: absolute;
+  top: 50%;
+  height: 0;
+  border-top: 1px dashed var(--border);
+  transform: translateY(-50%);
+  pointer-events: none;
+}
 .sws-gantt-bar {
   position: absolute;
   top: 50%;

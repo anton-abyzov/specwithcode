@@ -79,16 +79,19 @@ describe("ThreadDependencyTimeline", () => {
   it("renders multi-hop thread and workflow dependencies with clickable thread rows", () => {
     const onOpen = vi.fn();
     const rootA = makeThread("root-a", "Release Orchestrator", {
+      createdAt: "2026-12-18T11:30:00Z",
       runtime: { status: "waiting", activeRunId: "r-a" },
       source: { activeWork: { waitThreadId: "worker-b" } },
     });
     const workerB = makeThread("worker-b", "Build Pipeline", {
+      createdAt: "2026-12-18T11:35:00Z",
       runtime: { status: "completed", activeRunId: null },
       pendingBackgroundTasks: [
         { taskId: "wf-1", description: "Deploy workflow", kind: "workflow" },
       ],
     });
     const subC = makeThread("sub-c", "Lint Subagent", {
+      createdAt: "2026-12-18T11:45:00Z",
       lineage: {
         parentThreadId: "worker-b",
         relationshipToParent: "subagent",
@@ -124,6 +127,7 @@ describe("ThreadDependencyTimeline", () => {
 
     const rows = [...container.querySelectorAll("[data-timeline-row]")];
     expect(rows.length).toBeGreaterThanOrEqual(4);
+    expect(container.querySelectorAll(".sws-gantt-connector").length).toBeGreaterThan(0);
     expect(container.textContent).toContain("Release Orchestrator");
     expect(container.textContent).toContain("Build Pipeline");
     expect(container.textContent).toContain("Lint Subagent");

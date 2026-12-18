@@ -326,8 +326,10 @@ describe("threadStatusEngine", () => {
 
   it("detects OOM / RAM failures and preserves expired token formatting", () => {
     expect(detectOomFailure("FATAL ERROR: JavaScript heap out of memory")).toBe(true);
+    expect(detectOomFailure("Container OOMKilled by kernel")).toBe(true);
     expect(detectOomFailure("Process exited with code 137")).toBe(true);
     expect(detectOomFailure("spawn ENOMEM")).toBe(true);
+    expect(detectOomFailure("Command timed out and received SIGKILL")).toBe(false);
     expect(detectOomFailure("Network timeout")).toBe(false);
     expect(formatRunFailureReason("401 Unauthorized: token_expired")).toContain("sign-in expired");
     expect(formatRunFailureReason("killed by signal 9")).toContain("Out of memory");
@@ -421,5 +423,186 @@ describe("threadStatusEngine", () => {
     expect(timeline.edges.some((edge) => edge.kind === "subagent")).toBe(true);
     expect(timeline.ticks).toHaveLength(5);
     expect(timeline.ticks.at(-1)?.label).toBe("Now");
+  });
+
+  it("ignores leftover reportedWait on a completed subagent so it never holds its parent in Waiting", () => {
+    const parent = makeThread({
+      id: "parent-1" as ThreadId,
+      title: "Parent Feature",
+    });
+    const finishedSub = makeThread({
+      id: "sub-finished" as ThreadId,
+      title: "Completed Reviewer",
+      lineage: {
+        rootThreadId: "parent-1" as ThreadId,
+        parentThreadId: "parent-1" as ThreadId,
+        relationshipToParent: "subagent",
+      },
+      latestRun: {
+        runId: "run-sub" as RunId,
+        status: "completed",
+        requestedAt: "2026-12-18T16:10:00.000Z",
+        startedAt: "2026-12-18T16:10:05.000Z",
+        completedAt: "2026-12-18T16:20:00.000Z",
+        assistantMessageId: null,
+      },
+      reportedWait: "Waiting for CI checks",
+    });
+
+    const graph = buildThreadDependencyGraph({
+      roots: [parent],
+      shells: [parent, finishedSub],
+      nowMs: NOW,
+    });
+    const dep = graph.get(`${ENV}:parent-1`)!;
+    expect(dep.activeCount).toBe(0);
+    expect(dep.nodes.find((n) => n.threadId === "sub-finished")?.status).toBe("completed");
+    expect(dep.nodes.some((n) => n.kind === "external_wait")).toBe(false);
+
+    const status = classifyCanonicalThreadStatus({ thread: parent, dependencies: dep });
+    expect(status.group).toBe("Idle");
+  });
+
+  it("keeps held threads in Idle (Queue held) even with background tasks, reportedWait, or watched PRs", () => {
+    const heldWithDeps = makeThread({
+      id: "held-1" as ThreadId,
+      heldQueuedCount: 2,
+      reportedWait: "Waiting for CI",
+      pendingBackgroundTasks: [
+        {
+          taskId: "bg-1",
+          kind: "command",
+          description: "Dev server",
+          status: "running",
+        } as unknown as NonNullable<EnvironmentThreadShell["pendingBackgroundTasks"]>[number],
+      ],
+      pullRequests: [
+        {
+          host: "github.com",
+          repository: "org/repo",
+          number: 99,
+          url: "https://github.com/org/repo/pull/99",
+          source: "agent",
+          linkedAt: "2026-12-18T16:00:00.000Z",
+          snapshot: { state: "open", isDraft: false },
+          stack: null,
+          watch: {
+            startedAt: "2026-12-18T16:00:00.000Z",
+            failedChecks: [],
+            passed: false,
+            conflicting: false,
+          },
+        } as unknown as ThreadPullRequestLink,
+      ],
+    });
+
+    const graph = buildThreadDependencyGraph({
+      roots: [heldWithDeps],
+      shells: [heldWithDeps],
+      nowMs: NOW,
+    });
+    const dep = graph.get(`${ENV}:held-1`)!;
+    expect(dep.activeCount).toBe(0);
+
+    const status = classifyCanonicalThreadStatus({ thread: heldWithDeps, dependencies: dep });
+    expect(status.group).toBe("Idle");
+    expect(status.idleReason?.kind).toBe("held");
+    expect(status.idleReason?.label).toBe("Queue held");
+  });
+
+  it("anchors Dependency Timeline minMs to active chains when 30-day-old Idle threads exist", () => {
+    const active = makeThread({
+      id: "active-now" as ThreadId,
+      title: "Active Now",
+      runtime: {
+        status: "running",
+        activeRunId: "run-now" as RunId,
+        providerInstanceId: "claudeAgent" as ProviderInstanceId,
+        providerName: "Claude",
+        lastError: null,
+        updatedAt: "2026-12-18T16:58:00.000Z",
+      },
+      latestRun: {
+        runId: "run-now" as RunId,
+        status: "running",
+        requestedAt: "2026-12-18T16:40:00.000Z",
+        startedAt: "2026-12-18T16:40:00.000Z",
+        completedAt: null,
+        assistantMessageId: null,
+      },
+    });
+    const oldIdle = makeThread({
+      id: "old-idle" as ThreadId,
+      title: "30-day-old Idle",
+      createdAt: "2026-11-18T12:00:00.000Z",
+      updatedAt: "2026-11-18T13:00:00.000Z",
+      latestRun: {
+        runId: "run-old" as RunId,
+        status: "completed",
+        requestedAt: "2026-11-18T12:00:00.000Z",
+        startedAt: "2026-11-18T12:00:00.000Z",
+        completedAt: "2026-11-18T12:30:00.000Z",
+        assistantMessageId: null,
+      },
+    });
+    const statuses = new Map([
+      [`${ENV}:active-now`, classifyCanonicalThreadStatus({ thread: active })],
+      [`${ENV}:old-idle`, classifyCanonicalThreadStatus({ thread: oldIdle })],
+    ]);
+    const timeline = buildDependencyTimeline({
+      threads: [active, oldIdle],
+      statuses,
+      dependencies: new Map(),
+      nowMs: NOW,
+    });
+    expect(timeline.minMs).toBe(Date.parse("2026-12-18T16:40:00.000Z"));
+    expect(timeline.maxMs).toBe(NOW);
+  });
+
+  it("distinguishes watched PR dependency keys across repositories with the same PR number", () => {
+    const multiRepo = makeThread({
+      id: "multi-pr" as ThreadId,
+      pullRequests: [
+        {
+          host: "github.com",
+          repository: "org/repo-a",
+          number: 42,
+          url: "https://github.com/org/repo-a/pull/42",
+          source: "agent",
+          linkedAt: "2026-12-18T16:00:00.000Z",
+          snapshot: { state: "open", isDraft: false },
+          stack: null,
+          watch: {
+            startedAt: "2026-12-18T16:00:00.000Z",
+            failedChecks: [],
+            passed: false,
+            conflicting: false,
+          },
+        } as unknown as ThreadPullRequestLink,
+        {
+          host: "github.com",
+          repository: "org/repo-b",
+          number: 42,
+          url: "https://github.com/org/repo-b/pull/42",
+          source: "agent",
+          linkedAt: "2026-12-18T16:00:00.000Z",
+          snapshot: { state: "open", isDraft: false },
+          stack: null,
+          watch: {
+            startedAt: "2026-12-18T16:00:00.000Z",
+            failedChecks: [],
+            passed: false,
+            conflicting: false,
+          },
+        } as unknown as ThreadPullRequestLink,
+      ],
+    });
+    const graph = buildThreadDependencyGraph({
+      roots: [multiRepo],
+      shells: [multiRepo],
+      nowMs: NOW,
+    });
+    const keys = graph.get(`${ENV}:multi-pr`)!.nodes.map((n) => n.key);
+    expect(new Set(keys).size).toBe(2);
   });
 });

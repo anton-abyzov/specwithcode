@@ -2184,5 +2184,18 @@ describe("Working section beta", () => {
         }),
       ),
     ).toBe("waiting");
+
+    expect(
+      resolveThreadListV2Status(
+        makeThread({
+          id: ThreadId.make("bg-waiting-turn"),
+          title: "Waiting on background task",
+          runtime: {
+            ...running,
+            status: "waiting",
+          } as never,
+        }),
+      ),
+    ).toBe("waiting");
   });
 });

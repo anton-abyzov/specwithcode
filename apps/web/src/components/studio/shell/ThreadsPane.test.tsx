@@ -837,6 +837,7 @@ describe("a row's own menu and pin", () => {
 
     const depsBar = container.querySelector('[data-thread-deps="root-a"]');
     expect(depsBar).not.toBeNull();
+    expect(depsBar?.getAttribute("role")).toBe("group");
     expect(depsBar?.textContent).toContain("Build Pipeline");
     expect(depsBar?.textContent).toContain("Lint Subagent");
 
@@ -897,5 +898,39 @@ describe("a row's own menu and pin", () => {
 
     expect(container.querySelector("[data-dependency-timeline]")).not.toBeNull();
     expect(container.querySelector('[data-group="Working"]')).toBeNull();
+
+    // Clicking the Working jump button from Timeline switches back to List view.
+    const workingJump = container.querySelector<HTMLButtonElement>('[data-figure="working"]')!;
+    expect(workingJump).not.toBeNull();
+    act(() => workingJump.click());
+    expect(container.querySelector("[data-dependency-timeline]")).toBeNull();
+    expect(container.querySelector('[data-group="Working"]')).not.toBeNull();
+  });
+
+  it("resets idleTriage back to all when the selected triage bucket becomes empty", () => {
+    const merged = {
+      ...thread("merged", "Ship fix"),
+      latestRun: { status: "completed" },
+      pullRequests: [
+        { number: 42, state: "merged", snapshot: { state: "merged", isDraft: false } },
+      ],
+    } as unknown as EnvironmentThreadShell;
+    const quiet = thread("quiet", "Notes");
+
+    render(false, [merged, quiet]);
+    const readyPill = container.querySelector<HTMLButtonElement>(
+      '[data-idle-triage-choice="ready"]',
+    )!;
+    act(() => readyPill.click());
+    expect(container.querySelector('[data-thread-id="quiet"]')).toBeNull();
+
+    // Merged thread leaves Idle -> filter resets to "all"
+    render(false, [quiet]);
+    expect(container.querySelector('[data-thread-id="quiet"]')).not.toBeNull();
+
+    // Another merged thread appears later -> filter must stay "all", not silently re-filter!
+    render(false, [merged, quiet]);
+    expect(container.querySelector('[data-thread-id="merged"]')).not.toBeNull();
+    expect(container.querySelector('[data-thread-id="quiet"]')).not.toBeNull();
   });
 });

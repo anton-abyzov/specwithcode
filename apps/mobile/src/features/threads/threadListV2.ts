@@ -3,7 +3,6 @@ import {
   activeWatchedPullRequests,
   hasReportedDependencyWait,
   isThreadStopped,
-  threadWaitTargetId,
 } from "@specweave-studio/client-runtime/state/thread-status-engine";
 import { threadPullRequestSearchTerms } from "@specweave-studio/shared/threadPullRequests";
 import {
@@ -228,22 +227,11 @@ export function resolveThreadListV2Status(
       }).length > 0);
   if (
     thread.runtime !== null &&
-    ["preparing", "queued", "starting", "running", "waiting"].includes(thread.runtime.status)
+    ["preparing", "queued", "starting", "running"].includes(thread.runtime.status)
   ) {
-    if (
-      thread.runtime.status === "waiting" &&
-      (threadWaitTargetId({
-        runtime: thread.runtime,
-        activeWork: thread.activeWork ?? null,
-        source: thread.source,
-      }) !== null ||
-        hasExternalWait)
-    ) {
-      return "waiting";
-    }
     return "working";
   }
-  if (thread.runtime?.status === "idle") {
+  if (thread.runtime?.status === "waiting" || thread.runtime?.status === "idle") {
     return "waiting";
   }
   if (thread.runtime?.status === "failed") {

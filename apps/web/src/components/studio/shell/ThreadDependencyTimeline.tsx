@@ -62,6 +62,19 @@ export function ThreadDependencyTimeline({
   }
 
   const spanMs = Math.max(1, timeline.maxMs - timeline.minMs);
+  const barGeometryByRowId = new Map<
+    string,
+    { readonly leftPct: number; readonly widthPct: number }
+  >();
+  for (const row of timeline.rows) {
+    const clampedStartMs = Math.max(timeline.minMs, Math.min(timeline.maxMs, row.startMs));
+    const clampedEndMs = Math.max(clampedStartMs, Math.min(timeline.maxMs, row.endMs));
+    const leftPct = Math.max(0, Math.min(97, ((clampedStartMs - timeline.minMs) / spanMs) * 100));
+    const rawWidthPct = ((clampedEndMs - clampedStartMs) / spanMs) * 100;
+    const widthPct = Math.max(3, Math.min(100 - leftPct, rawWidthPct));
+    barGeometryByRowId.set(row.id, { leftPct, widthPct });
+  }
+  const edgeByToRowId = new Map(timeline.edges.map((edge) => [edge.toRowId, edge]));
 
   return (
     <section className="sws-gantt" aria-label={say("Dependency timeline")} data-dependency-timeline>
@@ -103,12 +116,17 @@ export function ThreadDependencyTimeline({
       </div>
       <div className="sws-gantt-rows" role="list">
         {timeline.rows.map((row) => {
-          const leftPct = Math.max(
-            0,
-            Math.min(97, ((row.startMs - timeline.minMs) / spanMs) * 100),
-          );
-          const rawWidthPct = ((row.endMs - row.startMs) / spanMs) * 100;
-          const widthPct = Math.max(3, Math.min(100 - leftPct, rawWidthPct));
+          const geom = barGeometryByRowId.get(row.id) ?? { leftPct: 0, widthPct: 3 };
+          const { leftPct, widthPct } = geom;
+          const incomingEdge = edgeByToRowId.get(row.id);
+          const parentGeom = incomingEdge
+            ? barGeometryByRowId.get(incomingEdge.fromRowId)
+            : undefined;
+          const connectorStartPct = parentGeom ? Math.min(parentGeom.leftPct, leftPct) : null;
+          const connectorWidthPct =
+            parentGeom && connectorStartPct !== null
+              ? Math.max(0, Math.abs(leftPct - parentGeom.leftPct))
+              : 0;
           const clickable = row.threadId !== null && row.environmentId !== null;
           const kindIcon = rowKindIcon(row.kind);
 
@@ -159,6 +177,13 @@ export function ThreadDependencyTimeline({
                     style={{ left: `${tick.percent}%` }}
                   />
                 ))}
+                {connectorStartPct !== null && connectorWidthPct > 0.5 ? (
+                  <span
+                    className="sws-gantt-connector"
+                    data-edge-kind={incomingEdge?.kind}
+                    style={{ left: `${connectorStartPct}%`, width: `${connectorWidthPct}%` }}
+                  />
+                ) : null}
                 <div
                   className="sws-gantt-bar"
                   data-tone={row.tone}

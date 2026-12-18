@@ -7,6 +7,7 @@ import {
   composerHostStatus,
   coordinatorHoldsWhileOut,
   coordinatorSendKnownRefused,
+  PROJECT_THREAD_GROUPS,
   projectAdmissionLoading,
   projectAdmissionReason,
   projectThreadGroup,
@@ -90,6 +91,26 @@ describe("Project thread lifecycle", () => {
         thread({ runtime: { status: "running" } as EnvironmentThreadShell["runtime"] }),
       ),
     ).toBe("Working");
+  });
+  it("exposes all 6 canonical groups and separates Waiting from Working and Idle", () => {
+    expect(PROJECT_THREAD_GROUPS).toEqual([
+      "Needs you",
+      "Working",
+      "Waiting",
+      "Offline",
+      "Idle",
+      "Resolved",
+    ]);
+    expect(
+      projectThreadGroup(
+        thread({ runtime: { status: "waiting" } as EnvironmentThreadShell["runtime"] }),
+      ),
+    ).toBe("Waiting");
+    expect(projectThreadGroup(thread({ reportedWait: "Waiting for CI" }))).toBe("Waiting");
+    expect(projectThreadGroup(thread(), false, { runningSubagents: 2 })).toBe("Waiting");
+    expect(projectThreadGroup(thread({ heldQueuedCount: 2, reportedWait: "Waiting for CI" }))).toBe(
+      "Idle",
+    );
   });
   it("includes archived history but never another project, host, deleted worker or coordinator", () => {
     const rows = projectThreads(

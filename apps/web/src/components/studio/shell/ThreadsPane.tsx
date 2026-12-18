@@ -36,7 +36,15 @@ import {
   WifiOffIcon,
   XIcon,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from "react";
 
 import { useLocalStorage } from "../../../hooks/useLocalStorage";
 import { PULL_REQUEST_STATE_PRESENTATION } from "../../pullRequest/pullRequestIcons";
@@ -705,6 +713,51 @@ export function ThreadsPane({
       }))
     : groups;
   const matches = shownGroups.reduce((sum, group) => sum + group.threads.length, 0);
+  const idleGroupThreads = shownGroups.find((entry) => entry.group === "Idle")?.threads ?? [];
+  const idleTriageAvailability = useMemo(() => {
+    if (idleGroupThreads.length <= 1) return { attention: 0, ready: 0 };
+    let attention = 0;
+    let ready = 0;
+    for (const thread of idleGroupThreads) {
+      const reason = resolveIdleReason(
+        thread,
+        delegation?.get(`${thread.environmentId}:${thread.id}`),
+      );
+      if (
+        reason.kind === "failed" ||
+        reason.kind === "stalled" ||
+        reason.kind === "stopped" ||
+        reason.kind === "held"
+      ) {
+        attention += 1;
+      } else if (reason.kind === "ready_to_resolve") {
+        ready += 1;
+      }
+    }
+    return { attention, ready };
+  }, [idleGroupThreads, delegation]);
+  useEffect(() => {
+    if (idleTriage === "attention" && idleTriageAvailability.attention === 0) {
+      setIdleTriage("all");
+    } else if (idleTriage === "ready" && idleTriageAvailability.ready === 0) {
+      setIdleTriage("all");
+    }
+  }, [idleTriage, idleTriageAvailability]);
+  const jumpToGroup = useCallback(
+    (group: "Working" | "Waiting") => {
+      const elementId = group === "Working" ? "sws-threads-working" : "sws-threads-waiting";
+      setGroupFolded(group, false);
+      if (viewMode !== "list") {
+        setViewMode("list");
+        requestAnimationFrame(() => {
+          document.getElementById(elementId)?.scrollIntoView({ block: "nearest" });
+        });
+        return;
+      }
+      document.getElementById(elementId)?.scrollIntoView({ block: "nearest" });
+    },
+    [setGroupFolded, setViewMode, viewMode],
+  );
   const timelineThreads = useMemo(
     () => shownGroups.flatMap((entry) => entry.threads),
     [shownGroups],
@@ -999,6 +1052,7 @@ export function ThreadsPane({
                 waitingListed={shownGroups.some(
                   (entry) => entry.group === "Waiting" && entry.threads.length > 0,
                 )}
+                onJumpToGroup={jumpToGroup}
                 onOpen={props.onOpen}
                 onOpenAction={props.onOpenAction ?? props.onOpen}
               />
@@ -1744,6 +1798,7 @@ export function ThreadsPane({
                             return (
                               <div
                                 className="sws-thread-deps"
+                                role="group"
                                 data-thread-deps={thread.id}
                                 aria-label={say("Active dependencies")}
                               >

@@ -4,7 +4,6 @@ import {
   activeWatchedPullRequests,
   hasReportedDependencyWait,
   isThreadStopped,
-  threadWaitTargetId,
 } from "@specweave-studio/client-runtime/state/thread-status-engine";
 import { backgroundWorkHoldsCompletion } from "@specweave-studio/shared/orchestrationV2PendingBackgroundWork";
 import { threadPullRequestSearchTerms } from "@specweave-studio/shared/threadPullRequests";
@@ -1082,22 +1081,11 @@ export function resolveSidebarThreadStatus(thread: SidebarThreadStatusInput): Si
   }
   if (
     thread.runtime !== null &&
-    ["preparing", "queued", "starting", "running", "waiting"].includes(thread.runtime.status)
+    ["preparing", "queued", "starting", "running"].includes(thread.runtime.status)
   ) {
-    if (
-      thread.runtime.status === "waiting" &&
-      (threadWaitTargetId({
-        runtime: thread.runtime,
-        activeWork: thread.activeWork ?? null,
-        source: thread.source,
-      }) !== null ||
-        hasSidebarDependencyWait(thread))
-    ) {
-      return "waiting";
-    }
     return "working";
   }
-  if (thread.runtime?.status === "idle") {
+  if (thread.runtime?.status === "waiting" || thread.runtime?.status === "idle") {
     return "waiting";
   }
   if (thread.runtime?.status === "failed") {
@@ -1343,15 +1331,7 @@ export function resolveThreadStatusPill(input: {
     };
   }
 
-  if (
-    thread.runtime?.status === "waiting" &&
-    (threadWaitTargetId({
-      runtime: thread.runtime,
-      activeWork: thread.activeWork ?? null,
-      source: thread.source,
-    }) !== null ||
-      hasSidebarDependencyWait(thread))
-  ) {
+  if (thread.runtime?.status === "waiting") {
     return {
       label: "Waiting",
       colorClass: "text-sidebar-muted-foreground",
@@ -1360,7 +1340,7 @@ export function resolveThreadStatusPill(input: {
     };
   }
 
-  if (thread.runtime?.status === "running" || thread.runtime?.status === "waiting") {
+  if (thread.runtime?.status === "running") {
     return {
       label: "Working",
       colorClass: "text-info-foreground",

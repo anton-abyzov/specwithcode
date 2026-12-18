@@ -126,12 +126,16 @@ export interface CanonicalThreadStatus {
 
 const MAX_DEPENDENCY_DEPTH = 8;
 
-const OOM_ERROR_PATTERN =
-  /\b(?:ENOMEM|OOM|out of memory|SIGKILL|killed by signal 9|signal 9|exit(?:ed with)? code 137|heap out of memory|allocation failed|memory limit(?: exceeded)?)\b/iu;
+const EXPLICIT_OOM_PATTERN =
+  /\b(?:ENOMEM|OOM(?:Killed)?|out of memory|exit(?:ed with)? code 137|heap out of memory|allocation failed|memory limit(?: exceeded)?)\b/iu;
+const SIGKILL_ERROR_PATTERN = /\b(?:SIGKILL|killed by signal 9|signal 9)\b/iu;
+const TIMEOUT_ERROR_PATTERN = /\b(?:timeout|timed out|deadline exceeded)\b/iu;
 
 /** True when a provider/runtime error message indicates an out-of-memory / RAM crash. */
 export function detectOomFailure(lastError: string | null | undefined): boolean {
-  return typeof lastError === "string" && OOM_ERROR_PATTERN.test(lastError);
+  if (typeof lastError !== "string") return false;
+  if (EXPLICIT_OOM_PATTERN.test(lastError)) return true;
+  return SIGKILL_ERROR_PATTERN.test(lastError) && !TIMEOUT_ERROR_PATTERN.test(lastError);
 }
 
 /**
@@ -159,19 +163,32 @@ export function isThreadStopped(
   return status === "cancelled" || status === "interrupted";
 }
 
-/** Active PR watches on an open, non-failed, non-stopped thread. */
+/** True when a thread has a held queue and is not actively running its own turn. */
+function isThreadHeldIdle(
+  thread: Pick<EnvironmentThreadShell, "runtime"> & {
+    readonly heldQueuedCount?: EnvironmentThreadShell["heldQueuedCount"] | undefined;
+  },
+): boolean {
+  if ((thread.heldQueuedCount ?? 0) <= 0) return false;
+  return !(threadRuntimeIsActive(thread.runtime) && thread.runtime?.status !== "waiting");
+}
+
+/** Active PR watches on an open, non-failed, non-stopped, non-held thread. */
 export function activeWatchedPullRequests(
   thread: Pick<
     EnvironmentThreadShell,
     "pullRequests" | "archivedAt" | "deletedAt" | "settledOverride" | "runtime" | "latestRun"
-  >,
+  > & {
+    readonly heldQueuedCount?: EnvironmentThreadShell["heldQueuedCount"] | undefined;
+  },
 ): readonly ThreadPullRequestLink[] {
   if (
     thread.archivedAt != null ||
     thread.deletedAt != null ||
     thread.settledOverride === "settled" ||
     thread.runtime?.status === "failed" ||
-    isThreadStopped(thread)
+    isThreadStopped(thread) ||
+    isThreadHeldIdle(thread)
   )
     return [];
   return (thread.pullRequests ?? []).filter(
@@ -384,6 +401,15 @@ export function classifyCanonicalThreadStatus(
   const runtimeStatus = thread.runtime?.status ?? null;
   const isWaitingStep = runtimeStatus === "waiting";
   const isOwnActiveRun = threadRuntimeIsActive(thread.runtime) && !isWaitingStep;
+  if (isThreadHeldIdle(thread)) {
+    return {
+      group: "Idle",
+      idleReason: resolveIdleReason(thread, delegation),
+      waitLabel: null,
+      ownWorking: false,
+      waitingOnDependencies: false,
+    };
+  }
   const stopped = isThreadStopped(thread);
   const depWait = stopped ? threadBackgroundWait(thread) : threadDependencyWait(thread);
   const prWatches = activeWatchedPullRequests(thread);
@@ -467,7 +493,10 @@ function classifyDependencyShellStatus(
   if (threadLostWork(thread) !== null) return "stalled";
   if (isThreadStopped(thread) || subStatus === "cancelled" || subStatus === "interrupted")
     return "stopped";
-  if (threadDependencyWait(thread) !== null || activeWatchedPullRequests(thread).length > 0)
+  if (
+    !isThreadHeldIdle(thread) &&
+    (threadDependencyWait(thread) !== null || activeWatchedPullRequests(thread).length > 0)
+  )
     return "waiting";
   return "completed";
 }
@@ -632,7 +661,8 @@ export function buildThreadDependencyGraph(input: {
       if (
         current.archivedAt === null &&
         current.settledOverride !== "settled" &&
-        current.runtime?.status !== "failed"
+        current.runtime?.status !== "failed" &&
+        !isThreadHeldIdle(current)
       ) {
         for (const task of current.pendingBackgroundTasks ?? []) {
           if (
@@ -689,7 +719,7 @@ export function buildThreadDependencyGraph(input: {
               ? "Checks passed · watching review"
               : "Watching CI & review";
         nodes.push({
-          key: `pr:${currentKey}:${link.number}`,
+          key: `pr:${currentKey}:${link.host ?? ""}:${link.repository ?? link.url ?? ""}:${link.number}`,
           kind: "pr_watch",
           label: `PR #${link.number}`,
           status: "waiting",
@@ -703,8 +733,23 @@ export function buildThreadDependencyGraph(input: {
         });
       }
 
-      // 5. Explicit reported wait (only when not stopped/failed and no child/task already explains it)
-      if (!isThreadStopped(current) && current.runtime?.status !== "failed") {
+      // 5. Explicit reported wait (only when open, non-held, not stopped/failed/active,
+      // not a terminal subagent, and no child/task already explains it)
+      const isTerminalSubagent =
+        current.lineage?.relationshipToParent === "subagent" &&
+        ["completed", "cancelled", "failed", "interrupted"].includes(
+          subagentExecutionStatus({ thread: current }),
+        );
+      if (
+        current.archivedAt === null &&
+        current.deletedAt === null &&
+        current.settledOverride !== "settled" &&
+        !isThreadStopped(current) &&
+        !isThreadHeldIdle(current) &&
+        current.runtime?.status !== "failed" &&
+        !threadRuntimeIsActive(current.runtime) &&
+        !isTerminalSubagent
+      ) {
         const reported =
           current.reportedWait?.trim() ||
           (current.reportedBlocker && !isNoBlockerText(current.reportedBlocker)
@@ -988,7 +1033,8 @@ export function buildDependencyTimeline(input: {
   const rows: DependencyTimelineRow[] = [];
   const edges: DependencyTimelineEdge[] = [];
   const rowIdByNodeKey = new Map<string, string>();
-  let minMs = Number.POSITIVE_INFINITY;
+  let activeMinMs = Number.POSITIVE_INFINITY;
+  let allMinMs = Number.POSITIVE_INFINITY;
   let maxMs = input.nowMs;
 
   for (const thread of orderedRoots) {
@@ -1006,7 +1052,8 @@ export function buildDependencyTimeline(input: {
       : parseMs(thread.latestRun?.completedAt ?? thread.updatedAt, startMs + 60_000);
     const endMs = Math.max(startMs + 15_000, Math.min(rawEndMs, input.nowMs));
 
-    if (startMs < minMs) minMs = startMs;
+    if (startMs < allMinMs) allMinMs = startMs;
+    if (isActive && startMs < activeMinMs) activeMinMs = startMs;
     if (endMs > maxMs) maxMs = endMs;
 
     const rootRowId = `row:${key}`;
@@ -1039,7 +1086,8 @@ export function buildDependencyTimeline(input: {
         : parseMs(node.completedAt, Math.max(nodeStartMs + 30_000, endMs));
       const nodeEndMs = Math.max(nodeStartMs + 10_000, Math.min(nodeRawEndMs, input.nowMs));
 
-      if (nodeStartMs < minMs) minMs = nodeStartMs;
+      if (nodeStartMs < allMinMs) allMinMs = nodeStartMs;
+      if (nodeActive && nodeStartMs < activeMinMs) activeMinMs = nodeStartMs;
       if (nodeEndMs > maxMs) maxMs = nodeEndMs;
 
       rows.push({
@@ -1074,6 +1122,7 @@ export function buildDependencyTimeline(input: {
     }
   }
 
+  let minMs = Number.isFinite(activeMinMs) ? activeMinMs : allMinMs;
   if (!Number.isFinite(minMs) || minMs >= maxMs) {
     minMs = input.nowMs - 30 * 60_000;
     maxMs = input.nowMs;

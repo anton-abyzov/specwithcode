@@ -1405,6 +1405,22 @@ describe("resolveThreadStatusPill", () => {
     ).toMatchObject({ label: "Waiting", pulse: false });
   });
 
+  it("shows Waiting for any runtime waiting turn, including waiting on a background task", () => {
+    const waitingTurn = {
+      ...baseThread,
+      runtime: {
+        ...baseThread.runtime,
+        status: "waiting",
+        activeRunId: "run-bg" as never,
+      } as never,
+    };
+    expect(resolveSidebarThreadStatus(waitingTurn)).toBe("waiting");
+    expect(resolveThreadStatusPill({ thread: waitingTurn })).toMatchObject({
+      label: "Waiting",
+      pulse: false,
+    });
+  });
+
   it("shows Waiting for an idle thread watching an open pull request", () => {
     expect(
       resolveThreadStatusPill({

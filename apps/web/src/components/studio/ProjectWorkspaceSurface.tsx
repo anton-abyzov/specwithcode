@@ -85,6 +85,7 @@ import {
   PERSONAL_ASSISTANT_DESCRIPTION,
   PERSONAL_ASSISTANT_LABEL,
 } from "@specweave-studio/contracts";
+import { threadRuntimeIsActive } from "@specweave-studio/client-runtime/state/models";
 import type {
   EnvironmentProject,
   EnvironmentThreadShell,
@@ -1102,7 +1103,9 @@ export function ProjectWorkspaceSurface({
     onOpenProjectUsage: () => setTab("usage"),
   });
   const threadOpen = selectedThread !== null;
-  const threadBusy = selectedThread ? threadTone(selectedThread) === "working" : false;
+  const threadBusy = selectedThread
+    ? threadTone(selectedThread) === "working" || threadRuntimeIsActive(selectedThread.runtime)
+    : false;
   const leaveThread = useCallback(() => {
     const id = lastOpened.current;
     setSelected(null);

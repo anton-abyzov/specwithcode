@@ -52,6 +52,8 @@ export function ThreadsPaneSummary(props: {
   workingListed: boolean;
   /** Whether the list below has a Waiting group to show. */
   waitingListed?: boolean | undefined;
+  /** Optional jump handler (used when jumping from Timeline back to List view). */
+  onJumpToGroup?: ((group: "Working" | "Waiting") => void) | undefined;
   onOpen: (id: ThreadId, environmentId?: EnvironmentId) => void;
   onOpenAction: (id: ThreadId, environmentId: EnvironmentId, reason: AttentionReason) => void;
 }) {
@@ -96,9 +98,13 @@ export function ThreadsPaneSummary(props: {
                 type="button"
                 className="sws-threads-figure"
                 data-figure={segment.target}
-                onClick={() =>
-                  document.getElementById(elementId)?.scrollIntoView({ block: "nearest" })
-                }
+                onClick={() => {
+                  if (props.onJumpToGroup) {
+                    props.onJumpToGroup(isWorking ? "Working" : "Waiting");
+                    return;
+                  }
+                  document.getElementById(elementId)?.scrollIntoView({ block: "nearest" });
+                }}
               >
                 {segment.text}
               </button>
