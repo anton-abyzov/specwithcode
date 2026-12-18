@@ -498,6 +498,60 @@ it("shows lost microphone access before consent and lets the person retry once",
   expect(bridge.start).toHaveBeenCalledExactlyOnceWith({ listen: true });
 });
 
+it("names lost voice access on the summary only, and drops it after leaving", async () => {
+  const { bridge, click, dismiss, report, toReview } = await mount(chosen);
+  await toReview();
+  bridge.permissions.mockResolvedValue(
+    ok({ ...report, permissions: { ...report.permissions, microphone: "denied" as const } }),
+  );
+  await click("Agree and listen once");
+  expect(text()).toContain("Microphone access changed");
+  await click("More options");
+  expect(text()).toContain("Spending limit");
+  expect(text()).not.toContain("Microphone access changed");
+  await dismiss();
+  expect(text()).toContain("Ready when you are");
+  expect(text()).not.toContain("Microphone access changed");
+  await click("Agree and start with typing");
+  expect(bridge.start).toHaveBeenCalledExactlyOnceWith({ listen: false });
+});
+
+it("offers the matching System Settings pane for lost voice access and keeps the hold", async () => {
+  const { bridge, click, report, toReview } = await mount(chosen);
+  await toReview();
+  const denied = ok({
+    ...report,
+    permissions: { ...report.permissions, speech: "denied" as const },
+  });
+  bridge.permissions.mockResolvedValue(denied);
+  bridge.permissionAction.mockResolvedValue(denied);
+  await click("Agree and listen once");
+  expect(text()).toContain("Speech Recognition access changed");
+  await click("Open System Settings");
+  expect(bridge.permissionAction).toHaveBeenCalledExactlyOnceWith("speech", "openPane");
+  expect(text()).toContain("Speech Recognition access changed");
+  expect(bridge.start).not.toHaveBeenCalled();
+  bridge.permissions.mockResolvedValue(
+    ok({ ...report, permissions: { ...report.permissions, microphone: "restricted" as const } }),
+  );
+  await click("Agree and start with typing");
+  expect(bridge.start).toHaveBeenCalledExactlyOnceWith({ listen: false });
+});
+
+it("names an administrator block on lost microphone access without a settings button", async () => {
+  const { bridge, click, report, toReview } = await mount(chosen);
+  await toReview();
+  bridge.permissions.mockResolvedValue(
+    ok({ ...report, permissions: { ...report.permissions, microphone: "restricted" as const } }),
+  );
+  await click("Agree and listen once");
+  expect(text()).toContain("administrator restricts it");
+  expect(
+    tree.root.findAllByProps({ role: "alert" }).flatMap((el) => el.findAllByType("button")),
+  ).toHaveLength(0);
+  expect(bridge.start).not.toHaveBeenCalled();
+});
+
 it("counts Speech Recognition as met when the local model needs none, and arms the mic", async () => {
   const { bridge, click, report, toReview } = await mount({ ...chosen, speak: true });
   const local = ok({
@@ -2241,7 +2295,7 @@ it("keeps a screen-only agreement separate from microphone audio even with the s
   expect(text()).not.toContain("Speech to text on this Mac.");
   expect(bridge.saveConfig).not.toHaveBeenCalled();
   expect(bridge.start).not.toHaveBeenCalled();
-  await click("Agree and start listening");
+  await click("Agree and listen once");
   expect(bridge.saveConfig).toHaveBeenCalledExactlyOnceWith({
     consent: { recipients: ["OpenAI"], version: LIVE_AGENT_CONSENT_VERSION, audio: ["OpenAI"] },
   });

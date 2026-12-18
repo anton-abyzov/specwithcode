@@ -557,6 +557,7 @@ export function HandsSteps({
   /** Opens a choice of the last page in its place: More options or the safety check. */
   function openView(next: View, opener: string) {
     if (next === "more") cancelRecheck();
+    setLostVoice(false);
     record({ page: "review", view: next }, opener);
     setView(next);
   }
@@ -655,6 +656,10 @@ export function HandsSteps({
   const readiness = setupReadiness({ report: lastReport, check: accessCheck, status, consent });
   const { access } = readiness;
   const hearAllowed = access.groups.find((g) => g.spec.id === "hear")?.granted ?? false;
+  // Restored voice access ends the hold, so a later loss is named only at the next Agree.
+  useEffect(() => {
+    if (hearAllowed) setLostVoice(false);
+  }, [hearAllowed]);
   const report = access.read ? lastReport : null;
   const missingVoice = (["microphone", "speech"] as const).filter(
     (name) => !voiceGrantMet(report?.permissions[name]),
@@ -675,13 +680,32 @@ export function HandsSteps({
       ? liveAgentErrorText(probe.error, tx)
       : undefined;
   // A queued read may finish on another page. Access and review have their own retry messages.
+  // Voice access lost at Agree belongs to the summary only, with the one action that restores it.
+  const lostVoiceName: "microphone" | "speech" | null =
+    lostVoice && page === "review" && !editing && report && !hearAllowed
+      ? report.permissions.microphone !== "granted"
+        ? "microphone"
+        : "speech"
+      : null;
+  const lostVoiceState = lostVoiceName ? report?.permissions[lostVoiceName] : undefined;
+  const lostVoiceText = !lostVoiceName
+    ? ""
+    : lostVoiceState === "restricted"
+      ? lostVoiceName === "microphone"
+        ? tx(
+            "Microphone access changed. This Mac’s administrator restricts it, so start with typing.",
+          )
+        : tx(
+            "Speech Recognition access changed. This Mac’s administrator restricts it, so start with typing.",
+          )
+      : lostVoiceName === "microphone"
+        ? tx("Microphone access changed. Allow Microphone in System Settings or start with typing.")
+        : tx(
+            "Speech Recognition access changed. Allow it in System Settings or start with typing.",
+          );
   const visibleError =
     error ||
-    (lostVoice && page === "review" && report && !hearAllowed
-      ? report.permissions.microphone !== "granted"
-        ? tx("Microphone access changed. Allow Microphone in System Settings or start with typing.")
-        : tx("Speech Recognition access changed. Allow it in System Settings or start with typing.")
-      : "") ||
+    lostVoiceText ||
     (typeof probe !== "string" &&
     (page === "sample" || page === "voice" || (page === "welcome" && showVoiceAccess))
       ? liveAgentErrorText(probe.error, tx)
@@ -693,10 +717,7 @@ export function HandsSteps({
     if (lock.current || practiceTask.current) return;
     lock.current = true;
     setActivity(kind);
-    if (kind === "working") {
-      setError("");
-      setLostVoice(false);
-    }
+    if (kind === "working") setError("");
     try {
       await task();
     } catch {
@@ -755,6 +776,7 @@ export function HandsSteps({
     setCheckKey("");
     setReplaceKey(false);
     setView("summary");
+    setLostVoice(false);
     setChanging(false);
     setPendingPane(null);
     // A model list belongs to the key it was read with; every visit reads it again.
@@ -1386,6 +1408,7 @@ export function HandsSteps({
     await afterSave(next);
   }
   async function launch() {
+    setLostVoice(false);
     if (!setup || !status || !canStart(readiness)) return;
     // Keep the choice on the button. Losing voice access must not turn an agreement
     // to listen into a typing-only session without telling the person.
@@ -2692,7 +2715,17 @@ export function HandsSteps({
           {visibleError && (
             <p role="alert" className="flex items-start gap-2 text-sm text-error-foreground">
               <AlertCircleIcon aria-hidden className="mt-0.5 size-4 shrink-0" />
-              {visibleError}
+              <span className="flex-1">{visibleError}</span>
+              {!error && lostVoiceName && lostVoiceState !== "restricted" && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={busy}
+                  onClick={() => void run(() => allow(lostVoiceName))}
+                >
+                  {lostVoiceState === "missing" ? tx("Allow") : tx("Open System Settings")}
+                </Button>
+              )}
             </p>
           )}
         </div>
