@@ -99,6 +99,7 @@ import {
   type RefusalCode,
   type RefusalDetail,
 } from "@specweave-studio/shared/liveAgent/progress";
+import type { LiveAgentPlanTier } from "@specweave-studio/shared/liveAgent/planStatus";
 import {
   LIVE_AGENT_MAX_PLACE,
   LIVE_AGENT_MAX_SCROLL_PX,
@@ -417,7 +418,45 @@ export interface TimingRow extends ClockRow {
   readonly resolved?: OpenResolved;
   /** Request row: the microphone stopped sending sound during the request (fix 11). */
   readonly micSilent?: true;
+  /**
+   * Request row: one entry per planner turn of this request, in order (`TurnTiming`). `turns` can
+   * be higher: it also counts the turns a replaced plan on partial speech spent.
+   */
+  readonly turnsMs?: readonly TurnTiming[];
 }
+
+/**
+ * One planner turn of a request, as the timing log keeps it: milliseconds on the desktop clock,
+ * model and tier names, fixed words. Never a screen, words or a target. Stages overlap: a check
+ * starts while the stream still runs, so `plan` can include part of `checks`. Never add them.
+ */
+export interface TurnTiming {
+  /** The grant check before the look this turn planned on, when there was one. */
+  grant?: number;
+  /** That look itself: the capture and the element table. */
+  look?: number;
+  /** From asking this Mac's service for the turn to the end of its stream. */
+  plan: number;
+  /** From asking for the turn to its first text. */
+  firstText?: number;
+  /** The service's own timing record: until the provider started answering, and its first token. */
+  service?: { headers: number; firstToken: number | null };
+  /** Each risk check this turn waited for, in order, at most `LOG_MAX_CHECKS`. */
+  checks?: number[];
+  /**
+   * On the ChatGPT plan: the model and effort, the tier asked for, and the tier it ran at after
+   * any step-down. These name what Persi asked Codex for, not what Codex says it served.
+   */
+  model?: string;
+  effort?: string | null;
+  asked?: LiveAgentPlanTier;
+  tier?: LiveAgentPlanTier;
+  /** How the stream ended: `stop` and the other end reasons, or a fixed failure word. */
+  end?: string;
+}
+
+/** The most risk checks one turn's timing keeps. */
+export const LOG_MAX_CHECKS = 12;
 
 /** The most refusal codes one request row keeps. */
 export const LOG_MAX_REFUSALS = 12;
@@ -521,6 +560,10 @@ interface Task {
   readonly refusals: RefusalCode[];
   /** The detail word of each refusal, at the same index (log only). */
   readonly refusalDetails: RefusalDetail[];
+  /** Each planner turn's timing, in order (log only). */
+  readonly turnsMs: TurnTiming[];
+  /** The last look's grant check and capture, until a turn plans on it (log only). */
+  lookMs: { grant: number; look: number } | null;
   /** Verbs of the steps proven so far, in order, for the spoken ending. */
   readonly proven: AgentCommand["verb"][];
   /**
@@ -2047,6 +2090,8 @@ export class LiveAgentLoop {
       tried: [],
       refusals: [],
       refusalDetails: [],
+      turnsMs: [],
+      lookMs: null,
       proven: [],
       provenKeys: [],
       note: undefined,
@@ -2687,14 +2732,18 @@ export class LiveAgentLoop {
     yieldTo?: LiveAgentObserveYield,
     onRequested?: () => void,
   ) {
+    const grantAt = this.#deps.now();
     if (!(await this.#grantOk(task, gen))) return "lost" as const;
-    this.#stamp(task, "observeStart");
+    const lookAt = this.#deps.now();
+    this.#stamp(task, "observeStart", lookAt);
     const pending = this.#deps.helper
       .request({ op: "observe", elements, ...(yieldTo ? { yield: yieldTo } : {}) })
       .catch(() => null);
     onRequested?.();
     const reply = await pending;
-    this.#stamp(task, "observeReply");
+    const doneAt = this.#deps.now();
+    this.#stamp(task, "observeReply", doneAt);
+    task.lookMs = { grant: Math.round(lookAt - grantAt), look: Math.round(doneAt - lookAt) };
     return this.#stale(gen) ? ("lost" as const) : reply;
   }
 
@@ -2744,6 +2793,14 @@ export class LiveAgentLoop {
       ended: task.ended ?? endReason(outcome, task),
       ...(task.resolved ? { resolved: task.resolved } : {}),
       ...(task.micSilent ? { micSilent: true as const } : {}),
+      ...(task.turnsMs.length > 0
+        ? {
+            turnsMs: task.turnsMs.map((timing) => ({
+              ...timing,
+              ...(timing.checks ? { checks: [...timing.checks] } : {}),
+            })),
+          }
+        : {}),
     });
     this.#rememberRequest(task, outcome, noAction);
     task.acts.forEach((act, index) => {
@@ -3169,8 +3226,20 @@ export class LiveAgentLoop {
         this.#enqueue(task, turn, line, gen);
       }
     };
-    this.#stamp(task, "modelStart");
+    const askedAt = this.#deps.now();
+    this.#stamp(task, "modelStart", askedAt);
+    // At most one entry per turn, and the hard turn limit bounds the turns.
+    const timing: TurnTiming = { plan: 0, ...(task.lookMs ?? {}) };
+    task.lookMs = null;
+    if (task.turnsMs.length < LIVE_AGENT_HARD_TURNS) task.turnsMs.push(timing);
     const result = await this.#deps.server.turn(request, reading.signal, (chunk) => {
+      if (chunk.t === "timing" && timing.service === undefined)
+        timing.service = {
+          headers: Math.round(chunk.headersMs),
+          firstToken: chunk.firstTokenMs === null ? null : Math.round(chunk.firstTokenMs),
+        };
+      if (chunk.t === "text" && chunk.v && timing.firstText === undefined)
+        timing.firstText = Math.round(this.#deps.now() - askedAt);
       if (this.#stale(gen) || turn.halted) return;
       if (chunk.t !== "text") return;
       if (chunk.v) this.#stamp(task, "firstText");
@@ -3180,6 +3249,14 @@ export class LiveAgentLoop {
         turn.abort.abort();
       } else if (parser.stoppedAtReject) reading.abort();
     });
+    timing.plan = Math.round(this.#deps.now() - askedAt);
+    timing.end = result.ok ? result.end.reason : result.error;
+    if (result.ok && result.plan) {
+      timing.model = result.plan.model;
+      timing.effort = result.plan.effort;
+      if (result.plan.asked !== undefined) timing.asked = result.plan.asked;
+      timing.tier = result.plan.tier;
+    }
     // A step that ended the request while the model wrote (a doubt, a refusal) closed the stream
     // too: that is not a lost answer, and the person already heard the one ending.
     if (this.#stale(gen) || task.finished) return "end";
@@ -3750,13 +3827,19 @@ export class LiveAgentLoop {
       task: task.text,
     };
     const signal = turn.abort.signal;
+    // The check belongs to the turn that planned the line, even when it runs after the stream.
+    const timing = task.turnsMs.at(-1);
     const asked = this.#lastDecide
       .catch(() => undefined)
       .then(async () => {
         if (signal.aborted) return null;
-        this.#stamp(task, "riskStart");
+        const startedAt = this.#deps.now();
+        this.#stamp(task, "riskStart", startedAt);
         const answer = await this.#deps.server.decide(request, signal);
-        this.#stamp(task, "riskReply");
+        const answeredAt = this.#deps.now();
+        this.#stamp(task, "riskReply", answeredAt);
+        if (timing && (timing.checks?.length ?? 0) < LOG_MAX_CHECKS)
+          (timing.checks ??= []).push(Math.round(answeredAt - startedAt));
         return decisionScore(request, answer);
       })
       .catch(() => null);

@@ -1290,6 +1290,8 @@ const make = Effect.gen(function* () {
               codex!.prepareModel(checked.grant.model, tier, signal),
             ).pipe(
               Effect.timeout(PLANNER_DEADLINE_MS),
+              // The header also names the tier asked for, so a step-down shows in the timing log.
+              Effect.map((facts) => (facts === null ? null : { ...facts, asked: tier })),
               Effect.orElseSucceed(() => null),
             )
           : null;

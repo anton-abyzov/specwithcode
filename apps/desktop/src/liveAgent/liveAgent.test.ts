@@ -1446,6 +1446,59 @@ describe("the turn loop", () => {
     expect(r.rows[0]?.spans.ack).toBe(20);
   });
 
+  it("writes one timing entry per planner turn: look, plan, check, model and tier (1884)", async () => {
+    const r = loopRig("act", {
+      grants: () => ({ grant: { ...grant, decider: "planner" }, check: async () => true }),
+      server: (base) => ({
+        ...base,
+        decide: async (request: { command: string }) => {
+          r.clock.now += 300;
+          return { command: request.command, score: 0 };
+        },
+      }),
+      answers: {
+        observe: () => {
+          r.clock.now += 40;
+          return frameBody({});
+        },
+      },
+      turns: [
+        async (onChunk) => {
+          r.clock.now += 700;
+          onChunk({ t: "timing", headersMs: 120, firstTokenMs: 650 });
+          onChunk({ t: "text", v: "click 10 20\n" });
+          return {
+            ok: true,
+            end: { reason: "stop" },
+            plan: { model: "gpt-6.1-terra", effort: "low", tier: "faster", asked: "ultrafast" },
+          };
+        },
+        stream('done "Opened it."\n'),
+      ],
+    });
+    r.typed("show me the first result");
+    await vi.waitFor(() => expect(r.rows.length).toBeGreaterThan(0));
+    const turns = r.rows[0]?.turnsMs;
+    expect(turns).toHaveLength(2);
+    // Ultrafast was asked for and Faster ran: the step-down is in the log, stage by stage.
+    expect(turns?.[0]?.plan).toBeGreaterThanOrEqual(700);
+    expect(turns?.[0]).toEqual({
+      grant: 0,
+      look: 40,
+      plan: turns?.[0]?.plan,
+      firstText: 700,
+      service: { headers: 120, firstToken: 650 },
+      checks: [300],
+      model: "gpt-6.1-terra",
+      effort: "low",
+      asked: "ultrafast",
+      tier: "faster",
+      end: "stop",
+    });
+    expect(turns?.[1]).toMatchObject({ look: 40, end: "stop" });
+    expect(turns?.[1]).not.toHaveProperty("model");
+  });
+
   it("stops before the next effect when the grant is gone", async () => {
     const status = vi.fn(async () => ({
       ok: true as const,

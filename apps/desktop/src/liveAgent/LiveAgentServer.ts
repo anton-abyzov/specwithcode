@@ -15,11 +15,14 @@ import {
 import {
   LIVE_AGENT_PLAN_CHOICE_ROUTE,
   LIVE_AGENT_PLAN_ROUTE,
+  LIVE_AGENT_PLAN_TURN_HEADER,
   LIVE_AGENT_PLAN_WARM_ROUTE,
   parsePlanChoice,
   parsePlanStatus,
+  parsePlanTurnHeader,
   parsePlanWarm,
   type LiveAgentPlanStatus,
+  type LiveAgentPlanTurn,
   type LiveAgentPlanWarm,
 } from "@specweave-studio/shared/liveAgent/planStatus";
 import {
@@ -99,7 +102,12 @@ export interface TurnEnd {
 export type TurnFailure = LiveAgentBridgeError | "malformed" | "too_large" | "no_end" | "aborted";
 
 export type TurnResult =
-  | { readonly ok: true; readonly end: TurnEnd }
+  | {
+      readonly ok: true;
+      readonly end: TurnEnd;
+      /** On the ChatGPT plan: the model, effort and tiers the service named for this turn. */
+      readonly plan?: LiveAgentPlanTurn;
+    }
   | { readonly ok: false; readonly error: TurnFailure };
 
 function usable(place: LiveAgentPlace | null, token: string): place is LiveAgentPlace {
@@ -443,6 +451,7 @@ export class LiveAgentServer {
       }
       reader = response.body?.getReader();
       if (!reader) return { ok: false, error: "unavailable" };
+      const plan = parsePlanTurnHeader(response.headers.get(LIVE_AGENT_PLAN_TURN_HEADER));
       const decoder = new TextDecoder("utf-8", { fatal: true });
       let pending = "";
       let bytes = 0;
@@ -494,7 +503,8 @@ export class LiveAgentServer {
         const problem = take(pending);
         if (problem) return { ok: false, error: problem };
       }
-      return seen.end === null ? { ok: false, error: "no_end" } : { ok: true, end: seen.end };
+      if (seen.end === null) return { ok: false, error: "no_end" };
+      return plan === null ? { ok: true, end: seen.end } : { ok: true, end: seen.end, plan };
     } catch {
       return fail(signal.aborted ? "aborted" : limit.signal.aborted ? "timeout" : "unavailable");
     } finally {

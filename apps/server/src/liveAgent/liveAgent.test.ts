@@ -3548,6 +3548,7 @@ it.effect(
         effort: "none",
         // Ultrafast on a model with no faster tier runs, and is named, at Standard.
         tier: "standard",
+        asked: "ultrafast",
       });
       expect(yield* Effect.promise(() => response.text())).toContain('"reason":"stop"');
       // Choosing another listed model saves it, and the session pinned to the old one ends.
