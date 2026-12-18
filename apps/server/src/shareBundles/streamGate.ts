@@ -265,9 +265,9 @@ export function makeStreamGate(budget = 5 * 1024 ** 3) {
         current.used -= pendingChunk;
         account = undefined;
         pendingChunk = sent = 0;
-        const persist = amount
+        const persist: ReturnType<Events["recordAccess"]> = amount
           ? events.recordAccess(target, clientKey, now, "bytes", amount)
-          : Effect.void;
+          : Effect.succeed(undefined);
         return persist.pipe(
           Effect.onExit((exit) =>
             locked(
