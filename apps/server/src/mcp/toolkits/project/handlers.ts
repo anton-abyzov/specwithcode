@@ -314,17 +314,28 @@ function withWorktreeSetBrief(
   return prompt.trim() === "" ? notice : `${prompt}\n\n${notice}`;
 }
 
+/** Run states that hold a checkout: started, starting or waiting to start. */
+const LIVE_RUN_STATUSES: ReadonlySet<OrchestrationV2ThreadShell["status"]> = new Set([
+  "preparing",
+  "queued",
+  "starting",
+  "running",
+  "waiting",
+] as const);
+
 /**
  * Whether a thread of the project other than its coordinator has a run going
  * or queued in the project folder (no worktree of its own) on this machine.
  * The coordinator runs there and only routes work; any other thread there,
- * the caller included, may be editing. A thread run by another machine works
- * in that machine's copy. An unreadable thread list reads as not busy.
+ * the caller included, may be editing. A thread that runs on another machine
+ * works in that machine's copy, and a fenced one has moved away from here.
+ * An unreadable thread list reads as not busy.
  */
 function projectFolderBusy(
   threads: Pick<ThreadManagement.ThreadManagementServiceShape, "listProjectThreads">,
   projectId: ProjectId,
   coordinatorId: string | null | undefined,
+  thisMachine: string,
 ): Effect.Effect<boolean> {
   return threads.listProjectThreads({ projectId, includeSubagents: true }).pipe(
     Effect.map((shells) =>
@@ -334,11 +345,9 @@ function projectFolderBusy(
           shell.worktreePath === null &&
           shell.deletedAt === null &&
           shell.archivedAt === null &&
-          (shell.executionMachineId === undefined ||
-            shell.executionMachineId === shell.ownerMachineId) &&
-          (shell.activeRunId !== null ||
-            ((shell.latestRunId ?? null) !== null &&
-              (shell.latestRunCompletedAt ?? null) === null)),
+          shell.executionState !== "fenced" &&
+          (shell.executionMachineId === undefined || shell.executionMachineId === thisMachine) &&
+          (shell.activeRunId !== null || LIVE_RUN_STATUSES.has(shell.status)),
       ),
     ),
     Effect.orElseSucceed(() => false),
@@ -1259,6 +1268,7 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
                     context.threads,
                     planProject.id,
                     planProject.workspaceSettings?.coordinatorThreadId,
+                    context.scope.environmentId,
                   ),
                 });
         const workspaceStrategy = workspace.strategy;

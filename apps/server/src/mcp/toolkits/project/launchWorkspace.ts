@@ -96,6 +96,8 @@ export interface LaunchPlacement {
  * else. Only structured signals count, never words in the message:
  *
  * - `increment: "new"` is a new feature: worktree.
+ * - A review, research or summary task class only reads: the folder, even
+ *   for a feature increment.
  * - An open or inherited increment goes by its kind: feature or fix gets a
  *   worktree; marketing, social-post, owner-task and release get the folder.
  * - `increment: "none"`, a reading, writing or media task class, or no signal
@@ -116,9 +118,11 @@ export function launchPlacement(input: {
 }): LaunchPlacement {
   const ref = input.incrementRef?.trim();
   if (ref === "new") return { placement: "worktree", reason: "new-increment" };
+  // A reviewer, researcher or summarizer only reads, even for a feature increment.
+  const readOnly = input.taskClass !== undefined && READ_ONLY_TASK_CLASSES.has(input.taskClass);
+  if (readOnly) return { placement: "root", reason: "non-building-task" };
   if (input.incrementKind !== undefined && BUILDING_INCREMENT_KINDS.has(input.incrementKind))
     return { placement: "worktree", reason: "building-increment" };
-  const readOnly = input.taskClass !== undefined && READ_ONLY_TASK_CLASSES.has(input.taskClass);
   if (input.projectFolderBusy && !readOnly)
     return { placement: "worktree", reason: "project-folder-busy" };
   if (input.incrementKind !== undefined)

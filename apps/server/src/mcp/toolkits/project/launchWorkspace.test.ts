@@ -103,6 +103,12 @@ it("keeps worktrees for building work and the project folder for everything else
     [{ incrementRef: " new ", taskClass: "review" }, "worktree", "new-increment"],
     [{ incrementRef: "0007", incrementKind: "feature" }, "worktree", "building-increment"],
     [{ incrementRef: "0007", incrementKind: "fix" }, "worktree", "building-increment"],
+    [
+      { incrementRef: "0007", incrementKind: "feature", taskClass: "review" },
+      "root",
+      "non-building-task",
+    ],
+    [{ incrementKind: "fix", taskClass: "research" }, "root", "non-building-task"],
     [{ incrementKind: "feature" }, "worktree", "building-increment"],
     [{ incrementRef: "0007", incrementKind: "marketing" }, "root", "non-building-increment"],
     [{ incrementRef: "0007", incrementKind: "social-post" }, "root", "non-building-increment"],
@@ -324,6 +330,8 @@ it.effect("a coordinator's launch follows the project's Use worktrees switch", (
     expect(launched.pop()?.workspaceStrategy).toEqual({ type: "root" });
     yield* handle({ ...base, increment: "new", taskClass: "review" });
     expect(launched.pop()?.workspaceStrategy).toMatchObject({ type: "worktree" });
+    yield* handle({ ...base, increment: undefined, taskClass: "research" });
+    expect(launched.pop()?.workspaceStrategy).toEqual({ type: "root" });
     yield* handle({ ...base, taskClass: "animation-final" });
     expect(launched.pop()?.workspaceStrategy).toEqual({ type: "root" });
 
@@ -360,23 +368,31 @@ it.effect("a coordinator's launch follows the project's Use worktrees switch", (
     yield* handle(base);
     expect(launched.pop()?.workspaceStrategy).toEqual({ type: "root" });
     // A queued run that has not started yet holds the folder too.
-    peers = [
-      {
-        ...peers[1]!,
-        latestRunId: "queued-run",
-        latestRunCompletedAt: null,
-      } as unknown as OrchestrationV2ThreadShell,
-    ];
+    peers = [{ ...peers[1]!, status: "queued" } as unknown as OrchestrationV2ThreadShell];
     yield* handle(base);
     expect(launched.pop()?.workspaceStrategy).toMatchObject({ type: "worktree" });
-    // So does a run going on in this project's folder, unless a thread runs on another machine.
+    // A thread handed to this machine holds its folder; one running elsewhere or fenced does not.
+    const running = { ...peers[0]!, activeRunId: "run" } as unknown as OrchestrationV2ThreadShell;
+    peers = [{ ...running, ownerMachineId: "other", executionMachineId: "environment" }] as never;
+    yield* handle(base);
+    expect(launched.pop()?.workspaceStrategy).toMatchObject({ type: "worktree" });
+    peers = [{ ...running, ownerMachineId: "environment", executionMachineId: "other" }] as never;
+    yield* handle(base);
+    expect(launched.pop()?.workspaceStrategy).toEqual({ type: "root" });
     peers = [
       {
-        ...peers[0]!,
-        ownerMachineId: "here",
-        executionMachineId: "elsewhere",
-      } as unknown as OrchestrationV2ThreadShell,
-    ];
+        ...running,
+        ownerMachineId: "other",
+        executionMachineId: "other",
+        executionState: "fenced",
+      },
+    ] as never;
+    yield* handle(base);
+    expect(launched.pop()?.workspaceStrategy).toEqual({ type: "root" });
+    // A finished run holds nothing, whatever its completion time says.
+    peers = [
+      { ...peers[0]!, activeRunId: null, status: "completed", executionState: undefined },
+    ] as never;
     yield* handle(base);
     expect(launched.pop()?.workspaceStrategy).toEqual({ type: "root" });
     peers = [];

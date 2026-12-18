@@ -141,8 +141,8 @@ describe("routines scheduled over MCP", () => {
     expect(saved[0]?.workspaceStrategy).toEqual({ type: "root" });
   });
 
-  it("keep a stored strategy on an update that does not rebind, and follow the switch on unbind", async () => {
-    const { run, saved } = world(withProjectMode(null));
+  it("keep a stored strategy on an update that does not rebind, and start in the folder on unbind", async () => {
+    const { run, saved } = world(withProjectMode("worktree"));
     const id = ScheduledTaskId.make("task-1");
     await run((service) =>
       service.updateScheduledTask(local, { scheduledTaskId: id, prompt: "x" }),

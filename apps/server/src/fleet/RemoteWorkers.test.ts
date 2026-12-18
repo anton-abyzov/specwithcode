@@ -128,6 +128,17 @@ describe("RemoteWorkers", () => {
     }).pipe(Effect.provide(layer));
   });
 
+  it.live("sends the increment and task class so that machine picks the workspace", () => {
+    const { remote, layer } = setup({ studio_thread_launch: () => ({ result: launchAnswer }) });
+    return Effect.gen(function* () {
+      yield* allow();
+      const workers = yield* RemoteWorkers.RemoteWorkers;
+      yield* workers.launch(launchInput({ increment: "none", taskClass: "review" }));
+      const args = remote.toolCalls.find((call) => call.name === "studio_thread_launch")?.args;
+      expect(args).toMatchObject({ increment: "none", taskClass: "review" });
+    }).pipe(Effect.provide(layer));
+  });
+
   it.live(
     "launches canonical workers only into fresh verified admitted bindings, including transferred source projects",
     () => {
