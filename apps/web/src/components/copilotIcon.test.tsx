@@ -33,6 +33,7 @@ describe("Copilot icon", () => {
       renderToStaticMarkup(
         <ProviderInstanceIcon
           driverKind={acpRegistry}
+          openModelPreset={null}
           displayName="GitHub Copilot"
           {...identity}
         />,
@@ -81,6 +82,7 @@ describe("Copilot icon", () => {
         renderToStaticMarkup(
           <ProviderInstanceIcon
             driverKind={entry.driverKind}
+            openModelPreset={null}
             displayName={entry.displayName}
             acpRegistryAgentId={entry.acpRegistryAgentId}
             acpRegistryIconUrl={entry.acpRegistryIconUrl}
@@ -90,4 +92,3 @@ describe("Copilot icon", () => {
     }
   });
 });
-

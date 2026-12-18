@@ -15,6 +15,7 @@ export function NoReadingRow({ row }: { readonly row: Row }) {
       <div className="flex min-w-0 flex-col gap-1">
         <AccountHeader
           driver={row.driver}
+          openModelPreset={row.openModelPreset ?? null}
           label={row.name}
           plan={row.plan}
           email={row.email}

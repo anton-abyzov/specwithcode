@@ -3,7 +3,12 @@ import { type CSSProperties, memo } from "react";
 import { providerInstanceInitials } from "@specweave-studio/client-runtime/state/provider-instance-display";
 
 import { ProviderDriverKind } from "@specweave-studio/contracts";
-import { ProviderLogo, providerBrandFor, providerBrandForName } from "../ProviderLogo";
+import {
+  ProviderLogo,
+  openModelBrandFor,
+  providerBrandFor,
+  providerBrandForName,
+} from "../ProviderLogo";
 
 import { cn } from "~/lib/utils";
 import {
@@ -22,7 +27,12 @@ const PROVIDER_TEXT_COLOR_BY_PROVIDER: Partial<Record<ProviderDriverKind, string
   [ProviderDriverKind.make("antigravity")]: "text-[#5b87bf]",
 };
 
-export function providerTextColorClassName(driverKind: ProviderDriverKind): string | undefined {
+/** A provider's name tint; an open model on Claude Code keeps the plain text colour, never Claude's. */
+export function providerTextColorClassName(
+  driverKind: ProviderDriverKind,
+  openModelPreset?: string | null,
+): string | undefined {
+  if (openModelBrandFor(driverKind, openModelPreset)) return undefined;
   return PROVIDER_TEXT_COLOR_BY_PROVIDER[driverKind];
 }
 
@@ -49,7 +59,7 @@ export const ProviderInstanceIcon = memo(function ProviderInstanceIcon(props: {
    * snapshot's `openModelPreset`, or `openModelPresetOfEnvironment(environment)?.id`.
    * Draws the vendor's mark instead of Claude's.
    */
-  openModelPreset?: string | undefined;
+  openModelPreset: string | null | undefined;
   showBadge?: boolean;
   /**
    * What the badge means, as a native hover title. Only for hosts without a

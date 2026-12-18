@@ -128,6 +128,24 @@ describe("account keys", () => {
     expect(resolve("acpRegistry:instance:gone", "Gemini CLI")).toBe("acpRegistry:gemini");
     expect(resolve("acpRegistry:instance:gone")).toBe("acpRegistry");
   });
+
+  it("never lets an open model claim the Claude account of the home it shares", () => {
+    const resolve = accountProviderKeyResolver([
+      {
+        driver: "claudeAgent" as never,
+        instanceId: "claudeAgent_kimi" as never,
+        openModelPreset: "kimi",
+        auth: { email: "a@b.c" },
+      },
+      {
+        driver: "claudeAgent" as never,
+        instanceId: "claudeAgent" as never,
+        auth: { email: "a@b.c" },
+      },
+    ]);
+    expect(resolve("claudeAgent:a@b.c")).toBe("claudeAgent");
+    expect(resolve("kimi:instance:claudeAgent_kimi")).toBe("kimi");
+  });
 });
 
 describe("Limits entries without a name (1571)", () => {

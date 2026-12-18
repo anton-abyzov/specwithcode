@@ -87,6 +87,13 @@ describe("model and provider names", () => {
     expect(providerShortLabel({ driverKind: "claudeAgent", displayName: "Work" }, "work")).toBe(
       "Claude Code",
     );
+    // An open model run through Claude Code is named for its vendor.
+    expect(
+      providerShortLabel(
+        { driverKind: "claudeAgent", displayName: "My route", openModelPreset: "deepseek" },
+        "claudeAgent_deepseek",
+      ),
+    ).toBe("DeepSeek");
     expect(providerShortLabel({ driverKind: "codex", displayName: "Codex 2" }, "codex2")).toBe(
       "Codex",
     );

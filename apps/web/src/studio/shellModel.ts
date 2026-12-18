@@ -2,6 +2,7 @@ import {
   SUBAGENT_QUESTION_WAIT,
   threadDependencyWait,
 } from "@specweave-studio/client-runtime/state/projectAttention";
+import { openModelPresetById } from "@specweave-studio/shared/openModelPresets";
 import type { ProjectAttention } from "@specweave-studio/client-runtime/state/projectAttention";
 /**
  * View logic for the three-pane shell: the projects and chats sidebar, the
@@ -42,6 +43,8 @@ export type ProviderNameSource = {
   readonly driverKind: string;
   readonly displayName: string;
   readonly acpRegistryAgentId?: string | undefined;
+  /** The open-model preset of a Claude Code instance: the thread is named for the vendor. */
+  readonly openModelPreset?: string | undefined;
   readonly models?: ReadonlyArray<{ readonly slug: string; readonly name?: string | undefined }>;
 };
 
@@ -74,6 +77,10 @@ function providerBrand(entry: ProviderNameSource | null, instanceId: string): st
       );
     // One thread shows one connection, so the "(Cursor account)" qualifier is left to lists.
     if (entry.driverKind === "cursor") return GROK_BUILD_PROVIDER_NAME;
+    // An open model run through Claude Code is the vendor's (DeepSeek), never "Claude Code".
+    const preset =
+      entry.driverKind === "claudeAgent" ? openModelPresetById(entry.openModelPreset) : undefined;
+    if (preset) return preset.label;
     const known = (PROVIDER_DISPLAY_NAMES as Record<string, string | undefined>)[entry.driverKind];
     if (known) return known;
     return brandFromHint(entry.displayName) ?? entry.displayName;

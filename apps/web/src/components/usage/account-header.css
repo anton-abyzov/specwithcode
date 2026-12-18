@@ -102,3 +102,34 @@
   outline-offset: 1px;
   border-radius: 4px;
 }
+
+/* Stacked, for cards: name and marks on top, then the plan, then the address. */
+.sws-account-header[data-layout="stack"] {
+  align-items: flex-start;
+  flex-wrap: wrap;
+  row-gap: 4px;
+}
+.sws-account-header[data-layout="stack"] .sws-account-logo {
+  margin-top: 1px;
+}
+.sws-account-header[data-layout="stack"] .sws-account-main {
+  /* Keeps a readable column; the marks move under it when the card is narrow. */
+  flex: 1 1 9rem;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+}
+.sws-account-header[data-layout="stack"] .sws-account-name,
+.sws-account-header[data-layout="stack"] .sws-account-email,
+.sws-account-header[data-layout="stack"] .sws-account-plan {
+  max-width: 100%;
+  min-width: 0;
+  overflow: visible;
+  white-space: normal;
+  overflow-wrap: break-word;
+}
+.sws-account-header[data-layout="stack"] .sws-account-plan {
+  align-self: flex-start;
+  line-height: 1.35;
+  padding-block: 1px;
+}
