@@ -446,6 +446,9 @@ export function HandsSteps({
   // While a resumed window finds its step, Welcome is not shown, not even for a frame.
   const [resuming, setResuming] = useState(resume);
   const resumed = useRef(false);
+  // A resumed window that skipped Welcome also skips the steps already done: a saved model and
+  // allowed access go on to the last page, not to access and the voice step again.
+  const shortened = useRef(false);
   // Why a resumed window opened, while the setup still says so.
   const [why, setWhy] = useState<LiveAgentStatusReason | null>(null);
   const pageMotion = usePageMotion(page);
@@ -808,6 +811,7 @@ export function HandsSteps({
       return;
     }
     setWhy(reason ?? null);
+    shortened.current = true;
     void run(async () => {
       if (toModel) go("model");
       else await openAccess(true);
@@ -1067,7 +1071,7 @@ export function HandsSteps({
       )
     ) {
       if (changing) return openReview();
-      await openAccess();
+      await openAccess(shortened.current);
     } else if (next.status.reason)
       setError(statusReasonText(next.status.reason, next.config.decider, tx));
   }
@@ -2459,7 +2463,10 @@ export function HandsSteps({
         )}
         {page === "access" &&
           (access.ready ? (
-            <Button disabled={busy} onClick={() => go("voice")}>
+            <Button
+              disabled={busy}
+              onClick={() => (shortened.current ? void run(() => openReview()) : go("voice"))}
+            >
               {access.all ? tx("Continue") : tx("Continue without Hear")}
             </Button>
           ) : (

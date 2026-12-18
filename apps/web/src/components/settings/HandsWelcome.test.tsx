@@ -1747,3 +1747,41 @@ it("falls back to Welcome when the first read fails", async () => {
   expect(text()).toContain("Retry");
   expect(text()).not.toContain("Checking what is still needed");
 });
+
+it("goes from the resumed model page straight to the last page, without access or the voice step", async () => {
+  const { bridge, click, pick, close } = await resumeAt({ enabled: true, hasKey: true });
+  expect(text()).toContain("Choose a model");
+  await pick(first.label);
+  await click("Continue");
+  expect(bridge.saveConfig).toHaveBeenCalledWith({ model: first.value, prices: first.prices });
+  // Access is all allowed, so neither it nor the voice step is shown again.
+  expect(text()).toContain("Ready when you are");
+  expect(text()).not.toContain("All set on this Mac");
+  expect(text()).not.toContain("Talk to Persi Jarvis");
+  expect(bridge.start).not.toHaveBeenCalled();
+  await click("Agree and start listening");
+  expect(bridge.saveConfig).toHaveBeenLastCalledWith({
+    consent: { recipients: ["OpenAI"], version: LIVE_AGENT_CONSENT_VERSION },
+  });
+  expect(bridge.start).toHaveBeenCalledOnce();
+  expect(close).toHaveBeenCalledOnce();
+});
+
+it("goes from resumed access to the last page once allowed, without the voice step", async () => {
+  const { bridge, events, click, report } = await resumeAt(chosen, false);
+  expect(text()).toContain("Allow access on this Mac");
+  bridge.permissions.mockResolvedValue(
+    ok({ ...report, ready: true, permissions: { ...report.permissions, screen: "granted" } }),
+  );
+  await act(async () => {
+    events.dispatchEvent(new Event("focus"));
+  });
+  expect(text()).toContain("All set on this Mac");
+  await click("Continue");
+  expect(text()).toContain("Ready when you are");
+  expect(text()).not.toContain("Talk to Persi Jarvis");
+  expect(tree.root.findAllByProps({ "data-resume-reason": "consent_required" })).toHaveLength(1);
+  // Agreeing stays the person's own click.
+  expect(bridge.saveConfig).not.toHaveBeenCalled();
+  expect(bridge.start).not.toHaveBeenCalled();
+});
