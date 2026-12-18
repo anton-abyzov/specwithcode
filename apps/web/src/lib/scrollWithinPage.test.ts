@@ -80,10 +80,11 @@ function shortPage(sectionAt: number, height: number, smooth = false) {
   const arrive = (top: number) => {
     scroller.scrollTop = Math.max(0, Math.min(top, page.height - 660));
   };
-  const section: Box = {
+  const section: Box & { isConnected: boolean } = {
     overflow: "visible",
     top: 0,
     scrollTop: 0,
+    isConnected: true,
     parentElement: scroller,
     getBoundingClientRect: () => ({ top: 52 + page.sectionAt - scroller.scrollTop }),
   };
@@ -112,7 +113,7 @@ function shortPage(sectionAt: number, height: number, smooth = false) {
     },
   };
   const land = () => landOnPage(section, { smooth, margin: 12 }, overflowOf, host);
-  return { page, scroller, jumps, arrive, calls, land };
+  return { page, scroller, section, jumps, arrive, calls, land };
 }
 
 describe("landing on a page that is still loading", () => {
@@ -201,7 +202,7 @@ describe("landing on a page that is still loading", () => {
     expect(calls.stopped).toBe(2);
   });
 
-  it("gives up after the hold time, and on the next landing", () => {
+  it("gives up after the hold time, on the next landing there, and when told to", () => {
     const first = shortPage(1019, 1351);
     first.land();
     first.calls.timer();
@@ -211,14 +212,49 @@ describe("landing on a page that is still loading", () => {
 
     const second = shortPage(1019, 1351);
     second.land();
-    const third = shortPage(1019, 1351);
-    const release = third.land();
+    second.land();
     expect(second.calls.stopped).toBe(2);
+    const release = second.land();
+    release();
+    expect(second.calls.stopped).toBe(6);
     second.page.height = 23989;
     second.calls.layout();
     expect(second.scroller.scrollTop).toBe(691);
-    release();
-    expect(third.calls.stopped).toBe(2);
+  });
+
+  it("lets go when something else moved the page", () => {
+    const { page, scroller, calls, land } = shortPage(1019, 1351);
+    land();
+    // Not a wheel or a key: a search in the page, say, scrolled it back up.
+    scroller.scrollTop = 120;
+    calls.layout();
+    expect(calls.stopped).toBe(2);
+    page.height = 23989;
+    calls.layout();
+    expect(scroller.scrollTop).toBe(120);
+  });
+
+  it("lets go when the card has left the page, without moving anything", () => {
+    const { page, scroller, section, jumps, calls, land } = shortPage(1019, 1351);
+    land();
+    section.isConnected = false;
+    page.height = 23989;
+    calls.layout();
+    expect(jumps).toHaveLength(1);
+    expect(scroller.scrollTop).toBe(691);
+    expect(calls.stopped).toBe(2);
+  });
+
+  it("is replaced by a plain jump in the same page, and not by one in another", () => {
+    const first = shortPage(1019, 1351);
+    first.land();
+    const other = shortPage(1019, 1351);
+    other.land();
+    expect(first.calls.stopped).toBe(0);
+    scrollPageTo(first.section, { smooth: false, margin: 300 }, overflowOf);
+    expect(first.calls.stopped).toBe(2);
+    expect(other.calls.stopped).toBe(0);
+    other.calls.user();
   });
 
   it("holds nothing where there is no scroller", () => {

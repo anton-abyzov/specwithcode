@@ -52,9 +52,8 @@ import {
 let renderer: ReactTestRenderer | null = null;
 let observed: ((entries: Array<{ isIntersecting: boolean }>) => void) | null = null;
 const scrollIntoView = vi.fn();
-const landOnPage = vi.hoisted(() =>
-  vi.fn((..._args: Array<unknown>) => () => {}),
-);
+const endLanding = vi.hoisted(() => vi.fn());
+const landOnPage = vi.hoisted(() => vi.fn((..._args: Array<unknown>) => endLanding));
 vi.mock("../../lib/scrollWithinPage", () => ({
   landOnPage,
   prefersReducedMotion: () => true,
@@ -93,6 +92,7 @@ beforeEach(() => {
   observed = null;
   scrollIntoView.mockClear();
   landOnPage.mockClear();
+  endLanding.mockClear();
   vi.stubGlobal("IntersectionObserver", FakeIntersectionObserver);
 });
 
@@ -350,5 +350,10 @@ describe("MachineResourceLeaderboard (AC-10, AC-11)", () => {
     expect(landOnPage.mock.calls[0]![1]).toEqual({ smooth: false, margin: 12 });
     // scrollIntoView would also move the clipped shell around the page.
     expect(scrollIntoView).not.toHaveBeenCalled();
+    // Leaving the page ends a landing that is still waiting for rows.
+    expect(endLanding).not.toHaveBeenCalled();
+    act(() => renderer?.unmount());
+    renderer = null;
+    expect(endLanding).toHaveBeenCalledTimes(1);
   });
 });

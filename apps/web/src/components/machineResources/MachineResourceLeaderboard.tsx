@@ -397,6 +397,7 @@ export function MachineResourceLeaderboard(): ReactNode {
   // The pill's "Open leaderboard" link lands here with the hash.
   const hash = useLocation({ select: (location) => location.hash });
   const scrolledFor = useRef<string | null>(null);
+  const endLanding = useRef<() => void>(() => {});
   useEffect(() => {
     if (section === null || hash !== MACHINE_RESOURCES_ANCHOR) {
       if (hash !== MACHINE_RESOURCES_ANCHOR) scrolledFor.current = null;
@@ -406,8 +407,18 @@ export function MachineResourceLeaderboard(): ReactNode {
     scrolledFor.current = hash;
     // Not scrollIntoView: it also scrolls the clipped shell around the page (see the helper).
     // The rows may still be loading: the landing waits for them (see the helper).
-    landOnPage(section, { smooth: !prefersReducedMotion(), margin: 12 });
+    endLanding.current();
+    endLanding.current = landOnPage(section, { smooth: !prefersReducedMotion(), margin: 12 });
   }, [hash, section]);
+  // Leaving the page ends a landing still waiting for rows. Forgetting the hash lets a
+  // remount (React runs effects twice in development) land again.
+  useEffect(
+    () => () => {
+      endLanding.current();
+      scrolledFor.current = null;
+    },
+    [],
+  );
 
   return (
     <section

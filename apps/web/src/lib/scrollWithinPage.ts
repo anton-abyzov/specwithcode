@@ -15,6 +15,8 @@ export interface ScrollBox {
   /** Content and window height; a scroller has both. Used to tell a jump that stopped short. */
   readonly scrollHeight?: number;
   readonly clientHeight?: number;
+  /** False once the element has left the document. */
+  readonly isConnected?: boolean;
   readonly parentElement: ScrollBox | null;
   getBoundingClientRect(): { readonly top: number };
   scrollTo?(options: { top: number; behavior: "auto" | "smooth" }): void;
@@ -24,6 +26,9 @@ export type OverflowOf = (element: ScrollBox) => string;
 
 const computedOverflow: OverflowOf = (element) =>
   typeof getComputedStyle === "function" ? getComputedStyle(element as Element).overflowY : "";
+
+/** The landing each scroller is still holding, if any: how to end it. */
+const landingHolds = new WeakMap<ScrollBox, () => void>();
 
 const scrolls = (overflow: string) => overflow === "auto" || overflow === "scroll";
 
@@ -67,6 +72,8 @@ export function scrollPageTo(
 ): boolean {
   const scroller = pageScroller(element, overflowOf);
   if (scroller === null) return false;
+  // A new jump replaces whatever an earlier landing was still waiting to finish.
+  landingHolds.get(scroller)?.();
   const top = Math.max(
     0,
     scroller.scrollTop +
@@ -139,15 +146,14 @@ export const domLandingHost: LandingHost = {
   },
 };
 
-let releaseLanding: (() => void) | null = null;
-
 /**
  * `scrollPageTo`, then finishes the jump if the page was too short for it. A jump made before
  * the rows arrive stops at the page's end, short of the target; when the page grows, the jump
  * goes on to wherever it can now reach, with the same motion. A jump that reached its target
  * holds nothing. The hold ends when the target is in place, the moment the user scrolls,
- * clicks or types, on the next landing, `LANDING_SETTLE_MS` after the page first grew, or
- * after `LANDING_HOLD_MS`. Returns a function that ends the hold.
+ * clicks or types, when anything else moves the scroller or the target leaves the page, on
+ * the next jump in the same scroller, `LANDING_SETTLE_MS` after the page first grew, or after
+ * `LANDING_HOLD_MS`. Returns a function that ends the hold.
  */
 export function landOnPage(
   element: ScrollBox,
@@ -155,7 +161,6 @@ export function landOnPage(
   overflowOf: OverflowOf = computedOverflow,
   host: LandingHost = domLandingHost,
 ): () => void {
-  releaseLanding?.();
   const scroller = pageScroller(element, overflowOf);
   if (scroller === null) return () => {};
   const margin = options.margin ?? 0;
@@ -165,6 +170,9 @@ export function landOnPage(
   if (!start.short) return () => {};
 
   let aimed = start.reachable;
+  // How far the scroller was from `aimed` when last looked at. A jump only ever closes that
+  // distance, so anything that widens it is someone else's scroll.
+  let away = Math.abs(scroller.scrollTop - aimed);
   let held = true;
   let stopTimer = () => {};
   const stops: Array<() => void> = [];
@@ -173,21 +181,30 @@ export function landOnPage(
     held = false;
     stopTimer();
     for (const stop of stops) stop();
-    if (releaseLanding === release) releaseLanding = null;
+    if (landingHolds.get(scroller) === release) landingHolds.delete(scroller);
   };
   const settle = () => {
     if (!held) return;
+    if (element.isConnected === false || scroller.isConnected === false) {
+      release();
+      return;
+    }
     const now = landing(scroller, element, margin);
     // Nothing new to reach: the jump in flight, or a card that only changed its height.
     if (Math.abs(now.reachable - aimed) <= 1) {
-      if (!now.short) release();
+      const nowAway = Math.abs(scroller.scrollTop - aimed);
+      // Further from the aim than before, with the page unchanged: something else scrolled.
+      if (!now.short || nowAway > away + 1) release();
+      else away = nowAway;
       return;
     }
     aimed = now.reachable;
+    away = Math.abs(scroller.scrollTop - aimed);
     if (typeof scroller.scrollTo === "function") {
       scroller.scrollTo({ top: aimed, behavior: options.smooth ? "smooth" : "auto" });
     } else scroller.scrollTop = aimed;
     undoClippedScroll(scroller, overflowOf);
+    away = Math.abs(scroller.scrollTop - aimed);
     if (!now.short) {
       release();
       return;
@@ -197,9 +214,10 @@ export function landOnPage(
     stopTimer();
     stopTimer = host.after(LANDING_SETTLE_MS, release);
   };
-  stops.push(host.watchLayout(scroller, element, settle), host.watchUser(scroller, release));
+  landingHolds.set(scroller, release);
   stopTimer = host.after(LANDING_HOLD_MS, release);
-  releaseLanding = release;
+  stops.push(host.watchUser(scroller, release));
+  stops.push(host.watchLayout(scroller, element, settle));
   return release;
 }
 
