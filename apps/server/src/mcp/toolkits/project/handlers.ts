@@ -11,6 +11,7 @@ import {
   type ProviderInstanceId,
   type ProviderModelTier,
   type ServerProvider,
+  type TaskClass,
   type ThreadEnvMode,
 } from "@specweave-studio/contracts";
 import { launchTier, launchTierModel } from "../../launchTier.ts";
@@ -35,6 +36,7 @@ import * as Option from "effect/Option";
 import { lastingThreadTitle } from "../../../orchestration-v2/LastingThreadTitle.ts";
 import * as ThreadLaunch from "../../../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadMessageIntake from "../../../orchestration-v2/ThreadMessageIntake.ts";
+import type * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as Claims from "../../../orchestration-v2/AttachmentClaims.ts";
 import * as ProjectActionRequests from "../../../project/ProjectActionRequests.ts";
 import { type ProjectModelRole } from "../../../project/projectModelChange.ts";
@@ -125,7 +127,10 @@ import {
 import { routeReachPropose, routeTargets, routeToProject } from "./route.ts";
 import {
   holdsSeparateClones,
+  launchPlacement,
   launchWorkspaceDefault,
+  readIncrementKind,
+  rootPlacementNotice,
   NO_BRANCH_WORKTREE_NOTICE,
   projectUsesWorktrees,
   EMPTY_THREAD_FOLDER_NOTICE,
@@ -304,6 +309,27 @@ function withWorktreeSetBrief(
 }
 
 /**
+ * Whether another thread of the project has a run going in the project folder
+ * (no worktree of its own). The caller is left out: a coordinator runs there
+ * and only routes work. An unreadable thread list reads as not busy.
+ */
+function projectFolderBusy(
+  threads: Pick<ThreadManagement.ThreadManagementServiceShape, "listProjectThreads">,
+  projectId: ProjectId,
+  callerId: ThreadId | undefined,
+): Effect.Effect<boolean> {
+  return threads.listProjectThreads({ projectId, includeSubagents: true }).pipe(
+    Effect.map((shells) =>
+      shells.some(
+        (shell) =>
+          shell.id !== callerId && shell.worktreePath === null && shell.activeRunId !== null,
+      ),
+    ),
+    Effect.orElseSucceed(() => false),
+  );
+}
+
+/**
  * The workspace a launch naming none starts in; see launchWorkspaceDefault.
  * With Use worktrees on, a launch for an increment that changes repositories
  * other than the project root's own (or several) gets a worktree set: one
@@ -314,7 +340,16 @@ const projectLaunchWorkspace = Effect.fn("mcp.projectLaunchWorkspace")(function*
     readonly id: ProjectId;
     readonly defaultThreadEnvMode?: ThreadEnvMode | null | undefined;
   },
-  increment?: { readonly root: string; readonly incrementId: string } | undefined,
+  increment?:
+    | { readonly root: string; readonly incrementId: string; readonly title?: string | null }
+    | undefined,
+  task: {
+    /** The `increment` the launch passed, as written. */
+    readonly incrementRef: string | undefined;
+    readonly taskClass: TaskClass | undefined;
+    /** Whether another thread of the project runs in the project folder now. */
+    readonly projectFolderBusy: Effect.Effect<boolean>;
+  } = { incrementRef: undefined, taskClass: undefined, projectFolderBusy: Effect.succeed(false) },
 ) {
   const root = { strategy: { type: "root" as const } };
   const settingsService = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
@@ -323,6 +358,19 @@ const projectLaunchWorkspace = Effect.fn("mcp.projectLaunchWorkspace")(function*
   if (settings === null) return root;
   const resolved = resolveProjectSettings(settings, project.id, project);
   if (!projectUsesWorktrees(resolved)) return root;
+  // Worktrees are for building work; everything else starts in the project folder.
+  const incrementKind =
+    increment === undefined ? undefined : yield* Effect.promise(() => readIncrementKind(increment));
+  const placement = launchPlacement({
+    incrementRef: task.incrementRef,
+    incrementKind,
+    taskClass: task.taskClass,
+    projectFolderBusy: yield* task.projectFolderBusy,
+  });
+  if (placement.placement === "root") {
+    const notice = rootPlacementNotice(placement.reason);
+    return notice === undefined ? root : { ...root, notice };
+  }
   const git = yield* GitVcsDriver.GitVcsDriver;
   const readStatus = Effect.suspend(() =>
     git.statusDetailsLocal(project.workspaceRoot, { includeDivergence: false }),
@@ -1188,7 +1236,11 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
             ? { strategy: launchStrategy }
             : planProject === undefined || scratchProjectId !== undefined
               ? { strategy: { type: "root" as const } }
-              : yield* projectLaunchWorkspace(planProject, increment.increment);
+              : yield* projectLaunchWorkspace(planProject, increment.increment, {
+                  incrementRef: input.increment,
+                  taskClass: input.taskClass,
+                  projectFolderBusy: projectFolderBusy(context.threads, planProject.id, caller?.id),
+                });
         const workspaceStrategy = workspace.strategy;
         const result = yield* guardTopicLaunch(
           {

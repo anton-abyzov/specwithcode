@@ -5,6 +5,8 @@ import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 
+import type { TaskClass } from "@specweave-studio/contracts";
+import { boardWorkKind, type BoardWorkKind } from "@specweave-studio/shared/specweaveIncrement";
 import {
   repositoriesNamedInTask,
   taskRepositoryNames,
@@ -47,6 +49,149 @@ export function launchWorkspaceDefault(input: {
     baseRef: input.currentBranch,
     startFromOrigin: input.resolved.settings.newWorktreesStartFromOrigin,
   };
+}
+
+/** Task classes that read, write prose or make media: none of them builds in a repository. */
+const NON_BUILDING_TASK_CLASSES: ReadonlySet<TaskClass> = new Set<TaskClass>([
+  "review",
+  "research",
+  "summary",
+  "translation",
+  "transcript",
+  "animation-draft",
+  "animation-final",
+]);
+
+/** Task classes that only read the checkout, so they never collide with another thread's edits. */
+const READ_ONLY_TASK_CLASSES: ReadonlySet<TaskClass> = new Set<TaskClass>([
+  "review",
+  "research",
+  "summary",
+]);
+
+/** Increment kinds that are building work: they get a worktree. */
+const BUILDING_INCREMENT_KINDS: ReadonlySet<BoardWorkKind> = new Set<BoardWorkKind>([
+  "feature",
+  "fix",
+]);
+
+export type LaunchPlacementReason =
+  | "new-increment"
+  | "building-increment"
+  | "non-building-increment"
+  | "no-increment"
+  | "non-building-task"
+  | "simple-task"
+  | "project-folder-busy";
+
+export interface LaunchPlacement {
+  readonly placement: "root" | "worktree";
+  readonly reason: LaunchPlacementReason;
+}
+
+/**
+ * Where a launch that names no workspace starts when the project's Use
+ * worktrees switch is on (Anton, November 14 and December 17, 2026): a
+ * worktree only for real building work, the project folder for everything
+ * else. Only structured signals count, never words in the message:
+ *
+ * - `increment: "new"` is a new feature: worktree.
+ * - An open or inherited increment goes by its kind: feature or fix gets a
+ *   worktree; marketing, social-post, owner-task and release get the folder.
+ * - `increment: "none"`, a reading, writing or media task class, or no signal
+ *   at all gets the folder.
+ *
+ * A folder pick for a task that may edit files turns into a worktree while
+ * another thread is running in the project folder, so the two never edit one
+ * checkout at once. Read-only task classes share the folder.
+ */
+export function launchPlacement(input: {
+  /** The `increment` the launch passed, as written ("new", "none", a ref, or undefined). */
+  readonly incrementRef: string | undefined;
+  /** The kind of the increment the launch resolved (named or inherited); undefined when none. */
+  readonly incrementKind: BoardWorkKind | undefined;
+  readonly taskClass: TaskClass | undefined;
+  /** Another thread of this project has a run going in the project folder. */
+  readonly projectFolderBusy: boolean;
+}): LaunchPlacement {
+  const ref = input.incrementRef?.trim();
+  if (ref === "new") return { placement: "worktree", reason: "new-increment" };
+  if (input.incrementKind !== undefined && BUILDING_INCREMENT_KINDS.has(input.incrementKind))
+    return { placement: "worktree", reason: "building-increment" };
+  const readOnly = input.taskClass !== undefined && READ_ONLY_TASK_CLASSES.has(input.taskClass);
+  if (input.projectFolderBusy && !readOnly)
+    return { placement: "worktree", reason: "project-folder-busy" };
+  if (input.incrementKind !== undefined)
+    return { placement: "root", reason: "non-building-increment" };
+  if (input.taskClass !== undefined && NON_BUILDING_TASK_CLASSES.has(input.taskClass))
+    return { placement: "root", reason: "non-building-task" };
+  if (ref === "none") return { placement: "root", reason: "simple-task" };
+  return { placement: "root", reason: "no-increment" };
+}
+
+const ROOT_PLACEMENT_WHY: Record<
+  Exclude<LaunchPlacementReason, "new-increment" | "building-increment" | "project-folder-busy">,
+  string
+> = {
+  "non-building-increment":
+    "its increment is not building work (marketing, a social post, an owner task or a release)",
+  "no-increment": "its launch named no increment and no worktree",
+  "non-building-task": "its task class reads, reviews, summarizes, translates or makes media",
+  "simple-task": 'its launch passed increment "none" (a question, a check or a small fix)',
+};
+
+/**
+ * What a thread the selector started in the project folder reads with its
+ * first message: why, and how to move if the work turns out to be building.
+ */
+export function rootPlacementNotice(reason: LaunchPlacementReason): string | undefined {
+  if (
+    reason === "new-increment" ||
+    reason === "building-increment" ||
+    reason === "project-folder-busy"
+  )
+    return undefined;
+  return `Use worktrees is on, but this thread works in the project folder because ${ROOT_PLACEMENT_WHY[reason]}: worktrees are kept for building work. Keep the change small and leave the checkout clean. If it grows into a feature, touches many files or needs a pull request that may sit for a while, move yourself into a worktree with studio_worktree_handoff before editing (in a folder of separate clones, then add the repository you change with studio_worktree_add_repository).`;
+}
+
+/**
+ * The kind of an increment, from its `metadata.json` (`kind`, `category`,
+ * `type`, `tags`) and title, as the Board reads it. An unreadable or missing
+ * file reads as a feature, the kind every increment had before kinds existed.
+ */
+export async function readIncrementKind(increment: {
+  readonly root: string;
+  readonly incrementId: string;
+  readonly title?: string | null | undefined;
+}): Promise<BoardWorkKind> {
+  const file = NodePath.join(
+    increment.root,
+    ".specweave",
+    "increments",
+    increment.incrementId,
+    "metadata.json",
+  );
+  let metadata: Record<string, unknown> = {};
+  try {
+    const parsed: unknown = JSON.parse(await NodeFSP.readFile(file, "utf8"));
+    if (parsed !== null && typeof parsed === "object" && !Array.isArray(parsed))
+      metadata = parsed as Record<string, unknown>;
+  } catch {
+    // Missing or unreadable: the title alone decides.
+  }
+  const text = (key: string) =>
+    typeof metadata[key] === "string" ? (metadata[key] as string) : null;
+  const tags = Array.isArray(metadata.tags)
+    ? metadata.tags.filter((tag): tag is string => typeof tag === "string")
+    : null;
+  return boardWorkKind({
+    kind: text("kind"),
+    category: text("category"),
+    type: text("type"),
+    tags,
+    incrementId: increment.incrementId,
+    title: increment.title ?? text("title"),
+  });
 }
 
 export function projectUsesWorktrees(
