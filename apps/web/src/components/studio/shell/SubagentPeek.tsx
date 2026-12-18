@@ -31,6 +31,7 @@ import {
 } from "../../../studio/threadSubagents";
 import { AgentElapsed } from "../../chat/AgentElapsed";
 import ChatView from "../../ChatView";
+import { isPendingPersonCardOnLiveRun } from "../../ChatView.composerOverlay";
 import { ModelBadge, useProviderEntriesByEnvironment } from "./ModelBadge";
 import { RoutingDecisionChip } from "./RoutingDecisionChip";
 import { SubagentsChip } from "./SubagentsChip";
@@ -74,23 +75,32 @@ export function SubagentPeek(props: {
   const projectId = thread?.projectId ?? projection?.thread.projectId ?? props.projectId;
   const status = entry?.status ?? null;
   const tone = status ? subagentStatusTone(status) : "idle";
+  // The same live-run check as ChatView's card, so the footer never asks for
+  // an answer the card cannot take.
+  const pendingAccessCard = useMemo(
+    () =>
+      (projection?.turnItems ?? []).some(
+        (item) =>
+          item.type === "access_request" &&
+          isPendingPersonCardOnLiveRun(item, projection?.runs ?? []),
+      ),
+    [projection?.turnItems, projection?.runs],
+  );
   const hasActionablePendingRequest = useMemo(() => {
     const pending = thread?.source?.pendingRuntimeRequest ?? null;
+    // A loaded projection's card decides an access or secret ask, by its run.
+    const personCard = pending?.access !== undefined || pending?.secretRequest === true;
     if (
       pending !== null &&
+      !(personCard && projection !== null) &&
       pending.kind !== "dynamic_tool_call" &&
       !isLeadHandledPendingRequest(pending)
     ) {
       return true;
     }
     if (projection === null) return false;
-    if (
-      (projection.turnItems ?? []).some(
-        (item) =>
-          (item.type === "access_request" && item.accessStatus === "pending") ||
-          (item.type === "secret_request" && item.secretStatus === "pending"),
-      )
-    ) {
+    const turnItems = projection.turnItems ?? [];
+    if (turnItems.some((item) => isPendingPersonCardOnLiveRun(item, projection.runs ?? []))) {
       return true;
     }
     const derived = derivePendingThreadRequests(projection);
@@ -151,6 +161,9 @@ export function SubagentPeek(props: {
   }, [onClose]);
 
   if (!environmentId || !threadId) return null;
+  // Without a listed entry, a delegate_task child is known by how it was created.
+  const delegated = entry ? entry.origin === "app_owned" : thread?.source?.creationSource === "mcp";
+  const kind = delegated ? "delegated task" : "subagent";
 
   return (
     <section
@@ -175,7 +188,7 @@ export function SubagentPeek(props: {
           <h3>{title}</h3>
           <span className="sws-subagent-meta">
             <span className="sws-subagent-kind">
-              {entry?.origin === "app_owned" ? "Delegated task" : "Subagent"} of {props.parentTitle}
+              {delegated ? "Delegated task" : "Subagent"} of {props.parentTitle}
             </span>
             {entry && status ? (
               <span className="sws-subagent-status" data-tone={tone}>
@@ -239,9 +252,11 @@ export function SubagentPeek(props: {
       </div>
       {/* Subagents answer to the thread that started them; people talk only to threads. */}
       <footer className="sws-subagent-peek-note" role="note">
-        {hasActionablePendingRequest
-          ? "Approval needed for this subagent. To redirect its work, reply in "
-          : "Read-only. To change this work, reply in "}
+        {pendingAccessCard
+          ? `Answer the access card above. To redirect this ${kind}, reply in `
+          : hasActionablePendingRequest
+            ? `Approval needed for this ${kind}. To redirect its work, reply in `
+            : "Read-only. To change this work, reply in "}
         <button type="button" onClick={onClose}>
           {props.parentTitle}
         </button>
