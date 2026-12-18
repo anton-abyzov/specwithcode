@@ -30,7 +30,11 @@ import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 
-const GPT_LIVE_MODEL = "gpt-live-1.1";
+/**
+ * The model a session runs when its config names none: the one the phone has always run. Persi
+ * Jarvis names its own (`LIVE_AGENT_LIVE_DEFAULT_MODEL`, 1953), so the phone stays on this one.
+ */
+export const GPT_LIVE_DEFAULT_MODEL = "gpt-live-1.1";
 const GPT_LIVE_SAMPLE_RATE = 24_000;
 /** OpenAI accepts at most 128 history messages. */
 const MAX_HISTORY = 128;
@@ -52,6 +56,8 @@ export interface GptLiveSessionConfig {
   readonly history: ReadonlyArray<GptLiveHistoryTurn>;
   /** A built-in voice name (1705); `marin` when absent. */
   readonly voice?: string;
+  /** The GPT-Live model id; `GPT_LIVE_DEFAULT_MODEL` when absent, so the phone is unchanged. */
+  readonly model?: string;
 }
 
 /**
@@ -77,9 +83,15 @@ export interface GptLiveUsage {
   readonly [key: string]: unknown;
 }
 
-/** The only commands the machine sends: microphone audio, a result to say, or the end. */
+/**
+ * The only commands the machine sends: microphone audio, input muted or heard again (half duplex,
+ * 1953; OpenAI answers `session.input_audio.muted` or `unmuted` with this `event_id` as
+ * `client_event_id`), a result to say, or the end.
+ */
 export type GptLiveClientEvent =
   | { readonly type: "session.input_audio.append"; readonly audio: string }
+  | { readonly type: "session.input_audio.mute"; readonly event_id: string }
+  | { readonly type: "session.input_audio.unmute"; readonly event_id: string }
   | {
       readonly type: "session.commentary.append";
       readonly event_id: string;
@@ -127,7 +139,7 @@ export const sessionStartEvent = (session: GptLiveSessionConfig) => ({
   type: "session.start",
   event_id: "start",
   session: {
-    model: GPT_LIVE_MODEL,
+    model: session.model ?? GPT_LIVE_DEFAULT_MODEL,
     instructions: session.instructions,
     audio: {
       format: { type: "audio/pcm", rate: GPT_LIVE_SAMPLE_RATE },
