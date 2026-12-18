@@ -1999,6 +1999,7 @@ const DEFAULT_PERSONAL_ASSISTANT_SHARED: PersonalAssistantShared = {
 };
 
 export const ServerSettings = Schema.Struct({
+  shareWebLinks: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   agentInstructions: AgentInstructions.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_AGENT_INSTRUCTIONS)),
   ),
@@ -2728,6 +2729,7 @@ const OpenCodeSettingsPatch = Schema.Struct({
 });
 
 export const ServerSettingsPatch = Schema.Struct({
+  shareWebLinks: Schema.optionalKey(Schema.Boolean),
   agentInstructions: Schema.optionalKey(AgentInstructions),
   crashReportsEnabled: Schema.optionalKey(Schema.Boolean),
   folderCopyOverLan: Schema.optionalKey(Schema.Boolean),

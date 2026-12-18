@@ -128,6 +128,7 @@ export const shareBundlesJa = {
   "Resolve conflicting file names.": "重複するファイル名を変更してください。",
   "Bundle storage is full.": "共有用の保存領域がいっぱいです。",
   "This item cannot be shared yet.": "この項目はまだ共有できません。",
+  "Sharing is unavailable.": "共有機能を利用できません。",
   "The zip could not be verified.": "ZIP を検証できませんでした。",
   "Open Persi on this computer to save the zip.":
     "ZIP を保存するには、このコンピュータで Persi を開いてください。",

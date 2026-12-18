@@ -170,7 +170,7 @@ export function arrivedOverConnect(request: HttpServerRequest.HttpServerRequest)
 }
 
 /** Groups an IPv6 address by its /64, which one client usually holds whole. */
-function clientAddressKey(ip: string): string {
+export function clientAddressKey(ip: string): string {
   const address = ip.toLowerCase();
   if (!address.includes(":") || address.includes(".")) return address;
   const [head = "", tail] = address.split("::");

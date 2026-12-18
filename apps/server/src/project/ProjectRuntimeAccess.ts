@@ -32,8 +32,7 @@ export class ProjectRuntimeAccess extends Context.Service<
     readonly updateSettings: (
       patch: ServerSettingsPatch,
       /**
-       * Who asked (1550 AC-10), read only when the write would raise a
-       * project's default to Full access: only a person may.
+       * Who asked (1550 AC-10), checked for Web links and Full access.
        */
       raisedBy: Effect.Effect<CardAnswerProvenance>,
       mutation?: Parameters<SettingsService["updateProviderInstance"]>[0],
@@ -60,6 +59,13 @@ export const make = Effect.gen(function* () {
     updateSettings: (patch, raisedBy, mutation) =>
       orchestrator.withProjectPermissionUpdate(
         Effect.gen(function* () {
+          if (Object.hasOwn(patch, "shareWebLinks") && (yield* raisedBy).presence !== "person") {
+            return yield* new ServerSettingsError({
+              settingsPath: "shareWebLinks",
+              operation: "write-file",
+              refusal: "Only a person using Persi can change Web links.",
+            });
+          }
           // Full access accepts waiting approvals as the app, so code may not raise it (1550).
           if (settingsPatchRaisesFullAccess(yield* settings.getSettings, patch)) {
             yield* refuseFullAccessUnlessPerson(
@@ -96,9 +102,13 @@ export const make = Effect.gen(function* () {
               });
             }
           }
-          const saved = yield* mutation === undefined
-            ? settings.updateSettings(patch)
-            : settings.updateProviderInstance(mutation, patch);
+          const save =
+            mutation === undefined
+              ? settings.updateSettings(patch)
+              : settings.updateProviderInstance(mutation, patch);
+          const saved = yield* Object.hasOwn(patch, "shareWebLinks")
+            ? save.pipe(Effect.provideService(ServerSettings.WebLinksPerson, true))
+            : save;
           // A global default remains a default. Only an explicit project save changes existing chats.
           const projects = [
             ...new Set([
