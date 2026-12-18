@@ -2926,6 +2926,8 @@ final class AgentController {
   private let takeover = LiveTakeover()
   private let speech = LiveAgentSpeech()
   private var turn = ListenTurn()
+  /// The mic-silent warning the desktop was last told about.
+  private var micSilentSent = false
   private var voiceRequested = false
   private var listeningEnabled = false
   private let companion = LiveCompanion()
@@ -2961,12 +2963,12 @@ final class AgentController {
       self.turn.engine(listening, at: self.now)
       self.companion.showMic(self.turn)
       self.companion.setListening(listening)
-      if !listening { self.companion.setMicSilent(false) }
+      if !listening { self.micSilent(false) }
     }
     speech.onSpeechStart = { [weak self] in
       guard let self, self.phase == .running, self.listeningEnabled else { return }
       self.lastRequest = self.now
-      self.turn.heard(at: self.lastRequest)
+      if self.turn.heard(at: self.lastRequest) { self.micSilent(false) }
       self.companion.showMic(self.turn)
       self.warmCapture()
     }
@@ -2976,18 +2978,23 @@ final class AgentController {
     }
     speech.onEnd = { [weak self] utterance, reason in self?.utteranceEnds[utterance] = reason }
     speech.onMic = { [weak self] flowing in
-      guard let self, self.phase == .running, self.listeningEnabled else { return }
-      self.companion.setMicSilent(!flowing)
-      self.emit(["event": "mic", "state": flowing ? "flowing" : "silent"])
+      guard let self else { return }
+      // Only a recovery reports a stopped stream: the input that comes back may be another device.
+      if !flowing { self.turn.rerouted() }
+      guard self.phase == .running, self.listeningEnabled else { return }
+      self.micSilent(!flowing)
     }
-    speech.onNoSpeech = { [weak self] in self?.companion.noSpeechYet() }
+    speech.onNoSpeech = { [weak self] in
+      // An input that has sent only zeros is about to be named as silent: do not ask to speak.
+      guard let self, self.turn.deadSince == nil else { return }
+      self.companion.noSpeechYet()
+    }
     speech.onLevel = { [weak self] db in
       guard let self else { return }
       self.companion.setInputLevel(db)
       // An input that goes silent mid-session keeps running: warn, and keep typing open.
       guard let silent = self.turn.level(db, at: self.now), self.phase == .running, self.listeningEnabled else { return }
-      self.companion.setMicSilent(silent)
-      self.emit(["event": "mic", "state": silent ? "silent" : "flowing"])
+      self.micSilent(silent)
     }
     speech.onFailure = { [weak self] reason in
       guard let self, self.phase == .running else { return }
@@ -3690,7 +3697,16 @@ final class AgentController {
       companion.voiceDisabled()
       emit(["event": "mute", "on": true])
     }
+    micSilent(false)
     companion.showMic(turn)
+  }
+
+  /// The pill and the desktop hold one mic-silent warning: set or clear both together.
+  private func micSilent(_ on: Bool) {
+    companion.setMicSilent(on)
+    guard micSilentSent != on else { return }
+    micSilentSent = on
+    emit(["event": "mic", "state": on ? "silent" : "flowing"])
   }
 
   private func typing() {
@@ -4538,7 +4554,7 @@ final class AgentController {
     let stamp = now
     if kind == "partial", !words.isEmpty {
       lastRequest = stamp
-      turn.heard(at: stamp, words: true)
+      if turn.heard(at: stamp, words: true) { micSilent(false) }
       companion.showMic(turn)
     }
     // An empty transcript retires any speculation for this utterance without

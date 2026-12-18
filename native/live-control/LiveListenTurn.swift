@@ -10,6 +10,8 @@ struct ListenTurn {
   private(set) var deadline: Double?
   /// Since when the running engine has sent only digital silence. Nil once it sent real sound.
   private(set) var deadSince: Double?
+  /// The input has sent real sound since the turn began or its route last changed. A spoken
+  /// reply stops and restarts the engine on the same input, so it keeps this.
   private var sounded = false
   /// Since when an input that had sounded has sent only digital silence, and whether that was
   /// reported. It is a warning, never an end: a gated mic is silent like this between sentences.
@@ -21,6 +23,9 @@ struct ListenTurn {
   /// What the level reader gives a buffer it cannot read: not a reading at all.
   static let unreadable: Float = -100
   static let deadAfter = 6.0
+  /// A gated or virtual mic that has sounded sends zeros through every pause, so a pause alone
+  /// never warns. Only silence far longer than a pause between sentences says it stopped.
+  static let stoppedAfter = 30.0
   var clickMode: Mode { status.warning ? .once : .continuous }
 
   @discardableResult
@@ -37,7 +42,7 @@ struct ListenTurn {
 
   mutating func engine(_ running: Bool, at now: Double) {
     guard let mode else { return }
-    quiet()
+    rest()
     if running {
       status = mode == .once ? .listening : .continuous
       deadline = mode == .once ? now + 8 : nil
@@ -49,20 +54,32 @@ struct ListenTurn {
     }
   }
 
-  mutating func heard(at now: Double, words: Bool = false) {
-    guard status.live else { return }
+  /// Speech start and words are sound too: the endpoint reads every buffer, the meter only some.
+  /// Returns true when it cleared a silence warning.
+  @discardableResult
+  mutating func heard(at now: Double, words: Bool = false) -> Bool {
+    guard status.live else { return false }
     if firstSound == nil {
       firstSound = now
       // The endpoint normally settles much sooner. Bound a stuck recognizer too.
       if mode == .once { deadline = now + SpeechEndpoint.cap + 8 }
     }
     status = words ? .words : .hearing
+    sounded = true
+    let warned = wentSilent
+    rest()
+    return warned
+  }
+
+  /// The route changed or the engine is recovering: the next input may be another device.
+  mutating func rerouted() {
+    quiet()
   }
 
   /// A meter reading from the running engine. Only an input that has sent no real sound since
   /// the engine started can be dead: a gated or virtual mic sends zeros between sentences. A
   /// stream with no buffers at all is the recovery's to report.
-  /// Returns true when an input that had sounded has just been silent for `deadAfter`, false
+  /// Returns true when an input that had sounded has just been silent for `stoppedAfter`, false
   /// when its sound came back, and nil when nothing changed.
   @discardableResult
   mutating func level(_ db: Float, at now: Double) -> Bool? {
@@ -81,14 +98,15 @@ struct ListenTurn {
     }
     let since = zeroSince ?? now
     zeroSince = since
-    guard !wentSilent, now - since >= Self.deadAfter else { return nil }
+    guard !wentSilent, now - since >= Self.stoppedAfter else { return nil }
     wentSilent = true
     return true
   }
 
-  /// The input has run and sent nothing but digital silence for `deadAfter`.
+  /// The input has run and sent nothing but digital silence for `deadAfter`. Once anything was
+  /// heard in the turn, the mic is not dead.
   func dead(at now: Double) -> Bool {
-    guard status.live, let deadSince else { return false }
+    guard firstSound == nil, status == .listening || status == .continuous, let deadSince else { return false }
     return now - deadSince >= Self.deadAfter
   }
 
@@ -131,10 +149,15 @@ struct ListenTurn {
     quiet()
   }
 
-  /// The engine starts, stops or ends: what the last one sent is forgotten.
+  /// The turn begins or ends, or the route changes: whether the input ever sounded is forgotten.
   private mutating func quiet() {
-    deadSince = nil
     sounded = false
+    rest()
+  }
+
+  /// The silence counts start again. A pause the engine took is not a silence.
+  private mutating func rest() {
+    deadSince = nil
     zeroSince = nil
     wentSilent = false
   }

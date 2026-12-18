@@ -166,13 +166,13 @@ extension AgentTests {
     turn.engine(true, at: 70)
     turn.level(-65, at: 70.1)
     var changes = [Bool]()
-    for tenth in 2...300 {
+    for tenth in 2...400 {
       if let silent = turn.level(dead, at: 70 + Double(tenth) / 10) { changes.append(silent) }
     }
     expect(!turn.due(at: 600), "zeros after real sound never close the mic")
     // Another device taking the input mid-session looks the same: one warning, cleared by sound.
-    expect(changes == [true] && turn.wentSilent, "six seconds of zeros after sound warns once")
-    expect(turn.level(-65, at: 101) == false && !turn.wentSilent, "sound again clears the warning")
+    expect(changes == [true] && turn.wentSilent, "long zeros after sound warn once")
+    expect(turn.level(-65, at: 111) == false && !turn.wentSilent, "sound again clears the warning")
     turn.end()
     // A spoken reply or route change stops the engine: the count starts again.
     turn.begin(.continuous, at: 80, access: access)
@@ -183,6 +183,89 @@ extension AgentTests {
     turn.engine(true, at: 90)
     turn.level(dead, at: 90.1)
     expect(!turn.due(at: 95) && turn.due(at: 96.1), "the count restarts with the engine")
+    turn.end()
+    heardAfterZeros(dead, access: access)
+    replyPause(dead, access: access)
+    sentencePause(dead, access: access)
+    routeChange(dead, access: access)
+  }
+
+  /// The endpoint and the recognizer read every buffer, the meter one in five: either is sound.
+  @available(macOS 14, *)
+  static func heardAfterZeros(_ dead: Float, access: AgentPermissionMap) {
+    var turn = ListenTurn()
+    turn.begin(.once, at: 100, access: access)
+    turn.engine(true, at: 100)
+    turn.level(dead, at: 100.1)
+    turn.heard(at: 105.95, words: true)
+    expect(!turn.due(at: 106.1), "words after a silent start are not a dead mic")
+    turn.expire(at: 106.1)
+    expect(turn.status == .words && turn.mode == .once, "the utterance keeps going")
+    turn.end()
+    turn.begin(.continuous, at: 110, access: access)
+    turn.engine(true, at: 110)
+    for tenth in 1...30 { turn.level(dead, at: 110 + Double(tenth) / 10) }
+    turn.heard(at: 113)
+    turn.final(empty: false)
+    for tenth in 31...200 { turn.level(dead, at: 110 + Double(tenth) / 10) }
+    expect(!turn.due(at: 130), "a mic that stays on and was heard is not dead")
+    turn.end()
+  }
+
+  /// A spoken reply stops and restarts the engine on the same input: it has still sounded.
+  @available(macOS 14, *)
+  static func replyPause(_ dead: Float, access: AgentPermissionMap) {
+    var turn = ListenTurn()
+    turn.begin(.continuous, at: 0, access: access)
+    turn.engine(true, at: 0)
+    turn.level(-30, at: 0.5)
+    turn.heard(at: 0.5, words: true)
+    turn.final(empty: false)
+    turn.engine(false, at: 2)
+    turn.engine(true, at: 4)
+    for tenth in 41...200 { turn.level(dead, at: Double(tenth) / 10) }
+    expect(!turn.due(at: 20), "a pause after a spoken reply does not close the mic")
+    turn.expire(at: 20)
+    expect(turn.status == .continuous && turn.mode == .continuous, "the mic stays on")
+    turn.end()
+  }
+
+  /// A gated or virtual mic sends zeros through a normal pause between sentences.
+  @available(macOS 14, *)
+  static func sentencePause(_ dead: Float, access: AgentPermissionMap) {
+    var turn = ListenTurn()
+    turn.begin(.continuous, at: 0, access: access)
+    turn.engine(true, at: 0)
+    turn.level(-65, at: 0.5)
+    var changes = [Bool]()
+    for tenth in 6...200 {
+      if let silent = turn.level(dead, at: Double(tenth) / 10) { changes.append(silent) }
+    }
+    expect(changes.isEmpty && !turn.wentSilent, "a pause between sentences is not a stopped mic")
+    expect(!turn.due(at: 20), "and does not close it")
+    turn.end()
+  }
+
+  /// A route change or recovery may bring another device: whether it sounded starts again.
+  @available(macOS 14, *)
+  static func routeChange(_ dead: Float, access: AgentPermissionMap) {
+    var turn = ListenTurn()
+    turn.begin(.continuous, at: 0, access: access)
+    turn.engine(true, at: 0)
+    turn.level(-30, at: 0.5)
+    turn.engine(false, at: 2)
+    turn.rerouted()
+    turn.engine(true, at: 3)
+    for tenth in 31...91 { turn.level(dead, at: Double(tenth) / 10) }
+    expect(turn.due(at: 9.1), "a new route that sends only zeros is dead")
+    turn.expire(at: 9.1)
+    expect(turn.status == .noSound, "and is named")
+    // Words also end a warning the meter raised, so the pill and the desktop clear it.
+    turn.begin(.continuous, at: 20, access: access)
+    turn.engine(true, at: 20)
+    turn.level(-30, at: 20.1)
+    for tenth in 202...505 { turn.level(dead, at: Double(tenth) / 10) }
+    expect(turn.wentSilent && turn.heard(at: 51) && !turn.wentSilent, "words clear the warning")
     turn.end()
   }
 }
