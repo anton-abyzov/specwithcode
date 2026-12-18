@@ -283,7 +283,7 @@ with installation_lock(home, create=True):
                'trustedOrigins': args.trusted_origin, 'service': service,
                'cliWrapper': str(cli) if args.install_cli else None,
                'nativeCredentialStoresCopied': False, 'originalServicesChanged': False,
-               'resourceTelemetry': manifest['resourceTelemetry']}
+               'resourceTelemetry': manifest.get('resourceTelemetry')}
     if owner.policy is not None and args.identity not in {'m4', 'm1', 'm3'}:
         receipt['webSessionPolicy'] = owner.policy
     installation.write_text(json.dumps(receipt, indent=2) + '\n')

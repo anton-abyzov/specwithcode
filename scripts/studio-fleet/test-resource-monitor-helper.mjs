@@ -17,22 +17,25 @@ import {
 const HERE = dirname(fileURLToPath(import.meta.url));
 
 /** A minimal 64-bit ELF header with one program header of the given type. */
-function elf(machine, programHeaderType) {
-  const bytes = Buffer.alloc(64 + 56);
+/** A minimal 64-bit ELF header with the given program header types. */
+function elf(machine, programHeaderTypes, type = 3) {
+  const bytes = Buffer.alloc(64 + 56 * programHeaderTypes.length);
   bytes.writeUInt32BE(0x7f454c46, 0);
   bytes[4] = 2;
   bytes[5] = 1;
+  bytes.writeUInt16LE(type, 16);
   bytes.writeUInt16LE(machine, 18);
   bytes.writeBigUInt64LE(64n, 32);
   bytes.writeUInt16LE(56, 54);
-  bytes.writeUInt16LE(1, 56);
-  bytes.writeUInt32LE(programHeaderType, 64);
+  bytes.writeUInt16LE(programHeaderTypes.length, 56);
+  programHeaderTypes.forEach((value, index) => bytes.writeUInt32LE(value, 64 + 56 * index));
   return bytes;
 }
-function machO(cpu) {
+function machO(cpu, fileType = 2) {
   const bytes = Buffer.alloc(32);
   bytes.writeUInt32LE(0xfeedfacf, 0);
   bytes.writeUInt32LE(cpu, 4);
+  bytes.writeUInt32LE(fileType, 12);
   return bytes;
 }
 
@@ -60,16 +63,24 @@ test("Linux helpers are static musl builds, macOS ones native", () => {
 });
 
 test("a helper for another target or a dynamically linked Linux one is refused", () => {
-  assert.deepEqual(inspectExecutable(elf(0x3e, 1)), {
+  assert.deepEqual(inspectExecutable(elf(0x3e, [1])), {
     platform: "linux",
     arch: "x64",
     dynamicLoader: false,
   });
-  assertHelperFor(elf(0xb7, 1), "linux", "arm64");
+  assertHelperFor(elf(0xb7, [1]), "linux", "arm64");
+  assertHelperFor(elf(0xb7, [1], 2), "linux", "arm64");
   assertHelperFor(machO(0x0100000c), "darwin", "arm64");
-  assert.throws(() => assertHelperFor(elf(0x3e, 1), "linux", "arm64"), /another target/);
+  assert.throws(() => assertHelperFor(elf(0x3e, [1]), "linux", "arm64"), /another target/);
   assert.throws(() => assertHelperFor(machO(0x0100000c), "linux", "arm64"), /another target/);
-  assert.throws(() => assertHelperFor(elf(0x3e, 3), "linux", "x64"), /must be static/);
+  assert.throws(() => assertHelperFor(elf(0x3e, [3, 1]), "linux", "x64"), /must be static/);
+  // An object file, a file with nothing to load, a dylib and a cut-off header are not helpers.
+  assert.throws(() => inspectExecutable(elf(0x3e, [1], 1)), /not an ELF executable/);
+  assert.throws(() => inspectExecutable(elf(0x3e, [])), /no program headers/);
+  assert.throws(() => inspectExecutable(elf(0x3e, [4])), /nothing to load/);
+  assert.throws(() => inspectExecutable(machO(0x0100000c, 6)), /not a Mach-O executable/);
+  assert.throws(() => inspectExecutable(machO(0x0100000c).subarray(0, 8)), /neither/);
+  assert.throws(() => resourceMonitorBundlePath(undefined, undefined), /No resource monitor path/);
   assert.throws(() => inspectExecutable(Buffer.from("#!/bin/sh\necho no\n".padEnd(80))), /neither/);
 });
 
@@ -78,14 +89,30 @@ test("the bundle, its check and the release all carry the helper", () => {
   const verify = readFileSync(join(HERE, "verify-bundle.mjs"), "utf8");
   const release = readFileSync(join(HERE, "../release/release.sh"), "utf8");
   assert.match(bundle, /option\("--resource-monitor"\)/);
+  assert.match(bundle, /A Linux bundle carries its resource monitor/);
   assert.match(bundle, /chmodSync\(join\(output, resourceMonitorPath\), 0o755\)/);
+  // Installers already on machines index this manifest key without a default.
+  assert.match(bundle, /resourceTelemetry: resourceMonitorBytes \? "bundled" : /);
+  assert.match(verify, /A Linux bundle names no resource monitor/);
   assert.match(verify, /Resource monitor missing from the bundle/);
   assert.match(verify, /not executable in the extracted bundle/);
-  const builds = release.match(/resource-monitor-helper\.mjs build/g) ?? [];
-  const bundles = release.match(/node scripts\/studio-fleet\/bundle\.mjs/g) ?? [];
-  const passed = release.match(/--resource-monitor "\$helpers\//g) ?? [];
-  assert.equal(builds.length, 2, "one build for macOS, one per Linux target in the loop");
-  assert.equal(passed.length, bundles.length, "every bundle.mjs call names its helper");
+  const linux = release.slice(
+    release.indexOf("for target in $LINUX_ARCHS; do", release.indexOf("stage_bundle()")),
+  );
+  const loop = linux.slice(0, linux.indexOf("\n  done"));
+  assert.match(
+    loop,
+    /resource-monitor-helper\.mjs build \\\n\s+--platform linux --arch "\$target"/,
+  );
+  assert.match(
+    loop,
+    /--platform linux --arch "\$target" --resource-monitor "\$helpers\/linux-\$target\//,
+  );
+  // The macOS archive says aloud that it has none (bundle.mjs explains why).
+  assert.match(
+    release,
+    /bundle\.mjs --out "\$runtime" --archive "\$archive" \\\n\s+--no-resource-monitor/,
+  );
 });
 
 test(

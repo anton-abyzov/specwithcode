@@ -24,6 +24,10 @@ export const RESOURCE_MONITOR_PROTOCOL = 4;
 
 /** Where the helper sits in a bundle, with forward slashes as in the manifest. */
 export function resourceMonitorBundlePath(platform, arch) {
+  assert.ok(
+    ["darwin", "linux"].includes(platform) && ["arm64", "x64"].includes(arch),
+    `No resource monitor path for ${platform}-${arch}`,
+  );
   return `resource-monitor/${platform}-${arch}/${RESOURCE_MONITOR_NAME}`;
 }
 
@@ -52,20 +56,28 @@ export function inspectExecutable(bytes) {
   if (bytes.length >= 64 && bytes.readUInt32BE(0) === 0x7f454c46) {
     assert.equal(bytes[4], 2, "The helper must be a 64-bit ELF file");
     assert.equal(bytes[5], 1, "The helper must be a little-endian ELF file");
+    // ET_EXEC or ET_DYN (a position-independent executable): never an object file or a core.
+    assert.ok([2, 3].includes(bytes.readUInt16LE(16)), "The helper is not an ELF executable");
     const arch = ELF_MACHINES.get(bytes.readUInt16LE(18));
     assert.ok(arch, "Unknown ELF machine");
     const headers = Number(bytes.readBigUInt64LE(32));
     const entrySize = bytes.readUInt16LE(54);
     const count = bytes.readUInt16LE(56);
+    assert.ok(count > 0 && entrySize >= 56, "The ELF helper has no program headers");
     let dynamicLoader = false;
+    let loadable = false;
     for (let index = 0; index < count; index++) {
       const offset = headers + index * entrySize;
       assert.ok(offset + 4 <= bytes.length, "Truncated ELF program headers");
-      if (bytes.readUInt32LE(offset) === 3) dynamicLoader = true; // PT_INTERP
+      const type = bytes.readUInt32LE(offset);
+      if (type === 3) dynamicLoader = true; // PT_INTERP
+      if (type === 1) loadable = true; // PT_LOAD
     }
+    assert.ok(loadable, "The ELF helper has nothing to load");
     return { platform: "linux", arch, dynamicLoader };
   }
-  if (bytes.length >= 8 && bytes.readUInt32LE(0) === 0xfeedfacf) {
+  if (bytes.length >= 32 && bytes.readUInt32LE(0) === 0xfeedfacf) {
+    assert.equal(bytes.readUInt32LE(12), 2, "The helper is not a Mach-O executable"); // MH_EXECUTE
     const arch = MACH_O_CPUS.get(bytes.readUInt32LE(4));
     assert.ok(arch, "Unknown Mach-O CPU type");
     return { platform: "darwin", arch, dynamicLoader: true };
@@ -116,6 +128,7 @@ export function probeResourceMonitor(file, { timeoutMs = 15_000 } = {}) {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      child.stdin.end(); // The helper leaves when its input closes; the signal covers a stuck one.
       child.kill("SIGKILL");
       if (error) fail(error);
       else done(value);
@@ -213,25 +226,29 @@ export function buildResourceMonitor({ root, platform, arch, out }) {
     // A Rust without rustup (a distribution package) has only the targets it shipped with.
   }
   if (installed && !installed.includes(target)) run("rustup", ["target", "add", target]);
-  if (platform === "linux" && process.platform !== "linux") {
+  if (platform === "linux" && !canRunHelper(platform, arch)) {
     // Rust's own linker links a static musl file from any host; the system linker cannot.
     env[`CARGO_TARGET_${target.toUpperCase().replaceAll("-", "_")}_LINKER`] = "rust-lld";
   }
   const manifest = join(root, "native/resource-monitor/Cargo.toml");
+  // Named here so a CARGO_TARGET_DIR in the caller's environment cannot move the output.
+  const targetDir = join(root, "native/resource-monitor/target");
   run(
     "cargo",
-    ["build", "--locked", "--release", "--manifest-path", manifest, "--target", target],
-    {
-      stdio: ["ignore", "inherit", "inherit"],
-    },
+    [
+      "build",
+      "--locked",
+      "--release",
+      "--manifest-path",
+      manifest,
+      "--target",
+      target,
+      "--target-dir",
+      targetDir,
+    ],
+    { stdio: ["ignore", "inherit", "inherit"] },
   );
-  const built = join(
-    root,
-    "native/resource-monitor/target",
-    target,
-    "release",
-    RESOURCE_MONITOR_NAME,
-  );
+  const built = join(targetDir, target, "release", RESOURCE_MONITOR_NAME);
   assertHelperFor(readFileSync(built), platform, arch);
   mkdirSync(dirname(out), { recursive: true });
   copyFileSync(built, out);
