@@ -42,6 +42,18 @@ export async function liveControlHelperPath(host: Host, signal: AbortSignal): Pr
     : developmentHelper(host.rootDir, signal);
 }
 
+/** The helper's one-line `--agent-apps` listing. No shell, no renderer arguments. */
+export function listAgentApps(helper: string, signal: AbortSignal): Promise<string> {
+  return new Promise((resolve, reject) => {
+    NodeChildProcess.execFile(
+      helper,
+      ["--agent-apps"],
+      { signal, timeout: 3000, maxBuffer: 256 * 1024 },
+      (error, stdout) => (error ? reject(error) : resolve(String(stdout))),
+    );
+  });
+}
+
 // Only an unpackaged checkout needs a compiler. Never fall back to checkout code in a release.
 // On Apple silicon, while the feature is on or PERSI_LOCAL_SPEECH_BUILD=1, a library staged by
 // `node scripts/stage-mac-local-speech.ts` adds the local speech engine. That build has its

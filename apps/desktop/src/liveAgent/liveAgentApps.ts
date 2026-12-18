@@ -1,22 +1,14 @@
-// @effect-diagnostics nodeBuiltinImport:off -- The one-shot native listing has no shell or renderer arguments.
-import * as NodeChildProcess from "node:child_process";
-import * as NodeUtil from "node:util";
 import {
   isLiveAgentShare,
   LIVE_AGENT_SHAREABLE_APPS_MAX,
   type LiveAgentShareableApp,
 } from "@specweave-studio/shared/liveAgent/protocol";
 
-const execute = NodeUtil.promisify(NodeChildProcess.execFile);
-const list = async (helper: string, signal: AbortSignal) =>
-  (await execute(helper, ["--agent-apps"], { signal, timeout: 3000, maxBuffer: 256 * 1024 }))
-    .stdout;
-
 /** Read only the helper's one-line allowlist. No renderer-supplied path reaches the icon reader. */
 export async function shareableApps(
   executable: (signal: AbortSignal) => Promise<string>,
   icon: (path: string) => Promise<string | null>,
-  read = list,
+  read: (helper: string, signal: AbortSignal) => Promise<string>,
 ): Promise<readonly LiveAgentShareableApp[]> {
   try {
     const signal = AbortSignal.timeout(3000);

@@ -1144,9 +1144,13 @@ final class LiveInput {
 
   private func live(_ token: Int) -> Bool {
     guard self.token == token, !paused(), !AgentStopLatch.shared.tripped else { return false }
+    return restrictionHolds()
+  }
+
+  /// True without a one-app share. No file resolution or AX calls: this runs under the input
+  /// ledger lock. The running application object pins this process instance, including across PID reuse.
+  private func restrictionHolds() -> Bool {
     guard let restriction else { return true }
-    // No file resolution or AX calls under the input ledger lock. The running application
-    // object pins this process instance, including across PID reuse.
     return restriction.app?.isTerminated == false
       && NSWorkspace.shared.frontmostApplication?.processIdentifier == restriction.pid
   }
@@ -1797,6 +1801,7 @@ final class LiveInput {
     hooks.live = { [self] in
       if self.token != token { why = "cancelled" } else if paused() { why = "takeover" }
       else if AgentStopLatch.shared.tripped { why = "stop_latch" } else if IsSecureEventInputEnabled() { why = "secure_input" }
+      else if !restrictionHolds() { why = "other_app" }
       else { return true }
       return false
     }

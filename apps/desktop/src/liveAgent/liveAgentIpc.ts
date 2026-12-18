@@ -55,7 +55,7 @@ import {
 import * as DesktopIpc from "../ipc/DesktopIpc.ts";
 import { MacPermissions } from "../permissions/MacPermissions.ts";
 import { appGlobalShortcuts } from "../quickEntry/appGlobalShortcuts.ts";
-import { liveControlHelperPath } from "../window/LiveControl.ts";
+import { listAgentApps, liveControlHelperPath } from "../window/LiveControl.ts";
 import { appFileIcon, snapShotIconDataUrl } from "../snapShot/DesktopSnapShot.ts";
 import { shareableApps } from "./liveAgentApps.ts";
 import { makeLiveAgentSettingsBridge } from "./liveAgentSettingsBridge.ts";
@@ -295,6 +295,7 @@ export const make = Effect.gen(function* () {
       value: await shareableApps(
         (signal) => liveControlHelperPath(environment, signal),
         async (path) => snapShotIconDataUrl(await appFileIcon(path, environment.platform)) ?? null,
+        listAgentApps,
       ),
     }));
     yield* method(LIVE_AGENT_SAVE_CONFIG_CHANNEL, settings.saveConfig);
