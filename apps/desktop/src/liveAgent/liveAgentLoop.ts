@@ -90,12 +90,14 @@ import {
   TurnProgress,
   outcomeKey,
   refusalCode,
+  refusalDetail,
   stopText,
   notDoneText,
   deniedText,
   partialText,
   type EndReason,
   type RefusalCode,
+  type RefusalDetail,
 } from "@specweave-studio/shared/liveAgent/progress";
 import {
   LIVE_AGENT_MAX_PLACE,
@@ -404,6 +406,11 @@ export interface TimingRow extends ClockRow {
   readonly tried?: readonly AgentCommand["verb"][];
   /** Request row: why steps were refused or did not run, as codes, at most 12. */
   readonly refusals?: readonly RefusalCode[];
+  /**
+   * Request row: beside each refusal code, at the same index, which helper path or rule gave it
+   * (`ack_timeout`, `element_changed`), as a fixed word; `none` when the helper gave no reason.
+   */
+  readonly refusalDetails?: readonly RefusalDetail[];
   /** Request row: why the request ended. */
   readonly ended?: EndReason;
   /** Request row: how a name lookup came out, and the tier that decided it. */
@@ -512,6 +519,8 @@ interface Task {
   readonly tried: AgentCommand["verb"][];
   /** Refusal codes, in order (log and the spoken ending). */
   readonly refusals: RefusalCode[];
+  /** The detail word of each refusal, at the same index (log only). */
+  readonly refusalDetails: RefusalDetail[];
   /** Verbs of the steps proven so far, in order, for the spoken ending. */
   readonly proven: AgentCommand["verb"][];
   /**
@@ -2037,6 +2046,7 @@ export class LiveAgentLoop {
       front: "",
       tried: [],
       refusals: [],
+      refusalDetails: [],
       proven: [],
       provenKeys: [],
       note: undefined,
@@ -2730,6 +2740,7 @@ export class LiveAgentLoop {
       ...(task.corrected ? { corrected: true as const } : {}),
       tried: [...task.tried],
       refusals: task.refusals.slice(0, LOG_MAX_REFUSALS),
+      refusalDetails: task.refusalDetails.slice(0, LOG_MAX_REFUSALS),
       ended: task.ended ?? endReason(outcome, task),
       ...(task.resolved ? { resolved: task.resolved } : {}),
       ...(task.micSilent ? { micSilent: true as const } : {}),
@@ -2819,7 +2830,14 @@ export class LiveAgentLoop {
     });
   }
 
-  #history(task: Task, line: LineResult, outcome: HistoryOutcome, reason?: string): void {
+  /** `detail`: the helper's own reason when `reason` is not it, for the log's detail word. */
+  #history(
+    task: Task,
+    line: LineResult,
+    outcome: HistoryOutcome,
+    reason?: string,
+    detail?: string,
+  ): void {
     // A command made from a handwrite or place line is shown as that line, never its strokes.
     const shown = this.#shownAs.get(line as ParsedLine);
     const entry = historyLine(shown?.line ?? line, outcome, reason);
@@ -2839,7 +2857,7 @@ export class LiveAgentLoop {
     const code: RefusalCode =
       outcome === "rejected" ? "rejected_line" : refusalCode(reason ?? outcome);
     task.turnOutcomes.push(outcomeKey(verb, outcome, code));
-    this.#refused(task, code);
+    this.#refused(task, code, refusalDetail(detail ?? reason));
   }
 
   /** A step is proven: its verb for the spoken ending, its opaque key for the progress rule. */
@@ -2853,9 +2871,15 @@ export class LiveAgentLoop {
     );
   }
 
-  #refused(task: Task, code: RefusalCode): void {
-    if (task.refusals.length < LOG_MAX_REFUSALS) task.refusals.push(code);
-    else task.refusals.splice(0, task.refusals.length, ...task.refusals.slice(1), code);
+  #refused(task: Task, code: RefusalCode, detail: RefusalDetail = "none"): void {
+    // The newest 12 are kept, code and detail at the same index.
+    for (const [list, value] of [
+      [task.refusals, code],
+      [task.refusalDetails, detail],
+    ] as const) {
+      (list as string[]).push(value);
+      if (list.length > LOG_MAX_REFUSALS) list.splice(0, list.length - LOG_MAX_REFUSALS);
+    }
   }
 
   #feedback(task: Task, text: string): void {
@@ -5003,7 +5027,7 @@ export class LiveAgentLoop {
       if (this.#stale(gen)) return;
       flewAt = flown.flewAt;
       if (!flown.reply || "error" in flown.reply || !flown.reply.landed) {
-        this.#history(task, line, "stale_target");
+        this.#history(task, line, "stale_target", undefined, "no_flight");
         this.#halt(task, turn, "The pointer could not reach the target. Look again.");
         return;
       }
@@ -5291,7 +5315,7 @@ export class LiveAgentLoop {
         );
         break;
       case "stale_target":
-        this.#history(task, line, "stale_target");
+        this.#history(task, line, "stale_target", undefined, reply.reason);
         // t106: nothing was posted. The same step is tried once more on a new look before the
         // turn ends; every rule and pill runs again for it.
         if (real && (await this.#retryStale(task, turn, line, target?.element ?? null, gen)))

@@ -1381,7 +1381,7 @@ describe("the turn loop", () => {
 
   it("never retries an unknown effect and ends at once with the doubt (H10)", async () => {
     const r = loopRig("act", {
-      answers: { act: () => ({ outcome: "unknown_effect", t: 20 }) },
+      answers: { act: () => ({ outcome: "unknown_effect", reason: "ack_timeout", t: 20 }) },
       turns: [stream("click 10 20\nclick 30 40\n"), stream('say "It opened."\ndone\n')],
     });
     r.typed("show me the first result");
@@ -1392,7 +1392,13 @@ describe("the turn loop", () => {
     expect(r.count("observe")).toBe(2);
     expect(r.server.turn).toHaveBeenCalledTimes(1);
     expect(r.sent.flatMap((body) => (body.op === "say" ? [body.text] : []))).toEqual([UNSURE_TEXT]);
-    expect(r.rows[0]).toMatchObject({ outcome: "unverified", turns: 1 });
+    // The log names the helper path beside the code: the tap never saw the last event.
+    expect(r.rows[0]).toMatchObject({
+      outcome: "unverified",
+      turns: 1,
+      refusals: ["unknown_effect"],
+      refusalDetails: ["ack_timeout"],
+    });
   });
 
   it("ends the request on a helper safety refusal or a cut-short step, with no new plan (seam C1, C4, C5)", async () => {

@@ -17,6 +17,7 @@ import {
   TurnProgress,
   outcomeKey,
   refusalCode,
+  refusalDetail,
   stopText,
   deniedText,
   LIVE_AGENT_HARD_TURNS,
@@ -598,6 +599,12 @@ describe("the step limit is a progress rule", () => {
     expect(refusalCode("never draws in a file manager")).toBe("file_manager");
     expect(refusalCode("never clicks or scrolls in a terminal")).toBe("terminal");
     expect(refusalCode("never right or middle clicks in a terminal host")).toBe("terminal");
+    // The detail beside a code is a fixed word too: a reason with a name in it never passes.
+    expect(refusalDetail("ack_timeout")).toBe("ack_timeout");
+    expect(refusalDetail("element_changed")).toBe("element_changed");
+    expect(refusalDetail("never opens this app")).toBe("other");
+    expect(refusalDetail("vscode")).toBe("other");
+    expect(refusalDetail(undefined)).toBe("none");
   });
 
   it("accepts turn requests up to the hard limit", () => {

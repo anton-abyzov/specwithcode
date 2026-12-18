@@ -4429,7 +4429,7 @@ final class AgentController {
     guard let front = NSWorkspace.shared.frontmostApplication else { return refuse("no_front_app") }
     let bundle = front.bundleIdentifier ?? ""
     if observation.openBundle != nil && (front.processIdentifier != observation.pid || bundle != observation.bundleID) {
-      reply(id, "act", ["outcome": "stale_target", "t": t()])
+      reply(id, "act", ["outcome": "stale_target", "reason": "front_changed", "t": t()])
       return
     }
     if AgentExclusions.isHost(pid: front.processIdentifier, bundle: bundle, url: front.bundleURL) {
@@ -4438,7 +4438,7 @@ final class AgentController {
     } else if AgentExclusions.isProtected(front) { return refuse("denied_app") }
     if let outcome = AgentRules.approvedFront(approved: held != nil, frontPid: front.processIdentifier,
                                               observedPid: observation.pid) {
-      reply(id, "act", ["outcome": outcome, "t": t()])
+      reply(id, "act", ["outcome": outcome, "reason": "front_changed", "t": t()])
       return
     }
     switch command {
@@ -4446,7 +4446,7 @@ final class AgentController {
       // A drop of text into a terminal types it, and a stroke there is a chain of clicks.
       if AgentPolicy.isTerminal(bundle) { return refuse("terminal") }
       if front.processIdentifier != observation.pid {
-        reply(id, "act", ["outcome": "stale_target", "t": t()])
+        reply(id, "act", ["outcome": "stale_target", "reason": "front_changed", "t": t()])
         return
       }
     default: break
@@ -4467,7 +4467,7 @@ final class AgentController {
                                   observed: (pid: observation.pid, created: observation.created), actsPosted: actsPosted,
                                   tracked: expectedFocus?.obs == obs, observedActs: observation.acts) {
     case .refuse:
-      reply(id, "act", ["outcome": "stale_target", "t": t()])
+      reply(id, "act", ["outcome": "stale_target", "reason": "focus_look", "t": t()])
       return
     case .look:
       focus = focusLook.flatMap { AgentExpectedFocus.observed(in: $0) }

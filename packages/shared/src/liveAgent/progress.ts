@@ -89,7 +89,7 @@ const REFUSAL_PATTERNS: ReadonlyArray<readonly [RegExp, RefusalCode]> = [
   [/risk check unavailable/, "risk_unavailable"],
   [/too long|not enough time/, "too_long"],
   [/^stale_target$|^stale_observation$|^unknown_observation$|target changed/, "stale_target"],
-  [/^unknown_effect$|^uncertain_effect$/, "unknown_effect"],
+  [/^unknown_effect$|^uncertain_effect$|^ack_timeout$/, "unknown_effect"],
   [/^draw_moves_files$|in a file manager/, "file_manager"],
 ];
 
@@ -101,6 +101,58 @@ export function refusalCode(reason: string | undefined): RefusalCode {
   return "other";
 }
 
+/**
+ * Which rule or helper path gave a refusal, beside its code, so a timing row can tell an ack that
+ * never came from an earlier uncertain step, or a moved control from a missing flight. Only these
+ * fixed words are kept; any other reason is `other`, and no reason at all is `none`.
+ */
+export const LIVE_AGENT_REFUSAL_DETAILS = [
+  "none",
+  "other",
+  // An effect that may have happened (`unknown_effect`).
+  "ack_timeout",
+  "uncertain_effect",
+  "focus_unverified",
+  "focus_changed",
+  "focus_not_target",
+  "event_failed",
+  "release_failed",
+  "typing_deadline",
+  "cancelled",
+  "user_input",
+  "not_front",
+  "layout_changed",
+  "layout_unverified",
+  "changed_between_steps",
+  "released_mid_drag",
+  "drop_target_changed",
+  "target_changed",
+  // A target that changed before the step (`stale_target`).
+  "no_hit",
+  "element_changed",
+  "unlisted_control",
+  "target_not_hit",
+  "target_renamed",
+  "outside_window",
+  "front_changed",
+  "focus_look",
+  "no_flight",
+  "stale_observation",
+  "unknown_observation",
+  // A step the helper refused.
+  "person_input",
+  "repeat_act",
+  "not_approved",
+] as const;
+export type RefusalDetail = (typeof LIVE_AGENT_REFUSAL_DETAILS)[number];
+
+const DETAILS: ReadonlySet<string> = new Set(LIVE_AGENT_REFUSAL_DETAILS);
+
+/** A helper reason as a fixed detail word; free text is never kept. */
+export function refusalDetail(reason: string | undefined): RefusalDetail {
+  if (reason === undefined) return "none";
+  return DETAILS.has(reason) ? (reason as RefusalDetail) : "other";
+}
 
 /** What one finished turn produced, in codes, counts and opaque keys only. */
 export interface TurnFacts {
