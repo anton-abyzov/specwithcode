@@ -93,7 +93,11 @@ const actions = (): SkillEvalsActions & {
 
 const render = async (
   data: SkillEvalsReadResult,
-  options: { actions?: SkillEvalsActions; live?: ReadonlyMap<string, SkillEvalRun> } = {},
+  options: {
+    actions?: SkillEvalsActions;
+    live?: ReadonlyMap<string, SkillEvalRun>;
+    projectFolder?: string;
+  } = {},
 ) =>
   act(async () =>
     root.render(
@@ -109,6 +113,7 @@ const render = async (
         canOperate
         actions={options.actions ?? actions()}
         onChanged={() => {}}
+        projectFolder={options.projectFolder}
       />,
     ),
   );
@@ -224,7 +229,7 @@ describe("skill evals view", () => {
     expect(host.textContent).toContain("Cases for this skill stay in app data on this machine.");
   });
 
-  it("previews the diff and target path before saving to the skill", async () => {
+  it("previews the diff and the path inside the project before saving to the skill", async () => {
     const fake = actions();
     await render(
       {
@@ -234,16 +239,123 @@ describe("skill evals view", () => {
         }),
         runs: [],
       },
-      { actions: fake },
+      { actions: fake, projectFolder: "/work/project" },
     );
     await click(button("Save cases to skill"));
     expect(fake.save).toHaveBeenCalledWith(expect.anything(), false);
     expect(host.querySelector('[data-testid="eval-save-target"]')?.textContent).toBe(
-      "/work/project/skills/fixture-skill/evals/evals.json",
+      "skills/fixture-skill/evals/evals.json",
     );
+    expect(host.querySelector('[aria-label="Save preview"]')?.textContent).toContain(
+      "In this project: skills/fixture-skill/evals/evals.json",
+    );
+    expect(host.innerHTML).not.toContain("/work/project");
     expect(host.textContent).toContain("+new line");
     await click(button("Confirm and save"));
     expect(fake.save).toHaveBeenLastCalledWith(expect.anything(), true, "digest-a");
+    expect(host.querySelector('[role="status"]')?.textContent).toBe(
+      "Cases saved to skills/fixture-skill/evals/evals.json.",
+    );
+    expect(host.innerHTML).not.toContain("/work/project");
+  });
+
+  it("states the dev run's real call count in the budget line and the second confirmation", async () => {
+    const fake = actions();
+    await render(
+      { caseSet: caseSet(Array.from({ length: 30 }, (_, i) => makeCase(`c${i}`))), runs: [] },
+      { actions: fake },
+    );
+    expect(host.querySelector('[data-testid="eval-budget-line"]')?.textContent).toBe(
+      "162 calls: 18 cases x 3 repeats x 3 arms, on your Claude subscription",
+    );
+    expect(host.querySelector('[data-testid="eval-split-note"]')?.textContent).toBe(
+      "The split is drawn when the run starts. Dev gets 18 of the 30 cases.",
+    );
+    await tick();
+    await click(button("Start"));
+    expect(host.textContent).toContain("This run makes 162 calls on your Claude subscription.");
+    expect(host.textContent).not.toContain("270");
+    await click(button("Start 162 calls"));
+    expect(fake.start).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks to review unsaved drafts and counts only saved cases in the budget", async () => {
+    const fake = actions();
+    fake.draft.mockResolvedValueOnce([
+      makeCase("d1", { verified: false, source: "generated" }),
+      makeCase("d2", { verified: false, source: "generated" }),
+    ]);
+    await render(
+      { caseSet: caseSet(Array.from({ length: 5 }, (_, i) => makeCase(`c${i}`))), runs: [] },
+      { actions: fake },
+    );
+    await click(button("Draft cases with model"));
+    expect(host.querySelector('[aria-label="Review d1"]')).not.toBeNull();
+    expect(blockerText()).toBe("Review the drafted cases, then save.");
+    expect(host.querySelector('[data-testid="eval-budget-line"]')?.textContent).toBe(
+      "45 calls: 5 cases x 3 repeats x 3 arms, on your Claude subscription",
+    );
+  });
+
+  it("gives a drafted case its id as its group and lets a new case take a typed id", async () => {
+    await render({
+      caseSet: caseSet([
+        makeCase("bcl-01"),
+        makeCase("bcl-02"),
+        makeCase("draft-1", { verified: false, source: "generated" }),
+      ]),
+      runs: [],
+    });
+    await click(host.querySelector('[aria-label="Review draft-1"]'));
+    expect(host.querySelector<HTMLInputElement>('form [aria-label="Group"]')?.value).toBe(
+      "draft-1",
+    );
+    expect(host.querySelector('form [aria-label="Id"]')).toBeNull();
+    await click(button("Cancel"));
+    await click(button("Add case"));
+    const idInput = host.querySelector<HTMLInputElement>('form [aria-label="Id"]')!;
+    expect(idInput.placeholder).toBe("bcl-03");
+    const type = (element: HTMLInputElement | HTMLTextAreaElement, value: string) =>
+      act(async () => {
+        const setter = Object.getOwnPropertyDescriptor(
+          Object.getPrototypeOf(element),
+          "value",
+        )!.set!;
+        setter.call(element, value);
+        element.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+    await type(host.querySelector<HTMLTextAreaElement>('form [aria-label="Prompt"]')!, "Hi");
+    await type(
+      host.querySelector<HTMLTextAreaElement>('form [aria-label="Expected answer"]')!,
+      "Hello",
+    );
+    await type(idInput, "bcl-01");
+    await click(host.querySelector('form button[type="submit"]'));
+    expect(host.querySelector('form [role="alert"]')?.textContent).toBe(
+      "Another case already has the id bcl-01.",
+    );
+    await type(idInput, "greeting-1");
+    await click(host.querySelector('form button[type="submit"]'));
+    expect(host.querySelector('[data-testid="eval-case-greeting-1"]')).not.toBeNull();
+    await click(button("Add case"));
+    await type(host.querySelector<HTMLTextAreaElement>('form [aria-label="Prompt"]')!, "Bye");
+    await type(
+      host.querySelector<HTMLTextAreaElement>('form [aria-label="Expected answer"]')!,
+      "Goodbye",
+    );
+    await click(host.querySelector('form button[type="submit"]'));
+    expect(host.querySelector('[data-testid="eval-case-bcl-03"]')).not.toBeNull();
+  });
+
+  it("gives a blocked Start the outline look, and the primary look once it can start", async () => {
+    await render({ caseSet: caseSet([makeCase("a")]), runs: [] });
+    const start = button("Start")!;
+    expect(start.disabled).toBe(true);
+    expect(start.className).not.toContain("bg-primary");
+    expect(start.className).toContain("border-input");
+    await tick();
+    expect(button("Start")!.disabled).toBe(false);
+    expect(button("Start")!.className).toContain("bg-primary");
   });
 
   it("disables holdout until a dev run exists and shows holdout progress as totals only", async () => {
@@ -358,10 +470,47 @@ describe("skill evals view", () => {
       finishedAt: null,
     } as unknown as SkillEvalRun;
     await render({ caseSet: caseSet([makeCase("a")]), runs: [devRun] });
+    expect(host.querySelector('[data-testid="eval-progress-run"]')?.textContent).toMatch(
+      /^Dev run started December 18/,
+    );
     const grid = host.querySelector('[data-testid="eval-progress-grid"]')!;
     expect(grid.querySelector('[aria-label="With skill repeat 1: Pass"]')).not.toBeNull();
     expect(grid.querySelector('[aria-label="Without skill repeat 1: Running"]')).not.toBeNull();
     expect(grid.querySelector('[aria-label="Control repeat 1: Waiting"]')).not.toBeNull();
     expect(blockerText()).toBe("A run of this skill is in progress.");
+  });
+
+  it("shows the progress of the run selected in Results", async () => {
+    const finished = (runId: string, stage: "dev" | "holdout", startedAt: string) =>
+      ({
+        runId,
+        skill: { projectId: "project-a", skill: "fixture-skill" },
+        config: {
+          repeats: 3,
+          minGainPoints: 10,
+          modelSelection: { instanceId: "claudeAgent", model: "fixture-model" },
+          stage,
+          acknowledgedCases: true,
+        },
+        caseSetDigest: "digest-a",
+        status: "completed",
+        refusal: null,
+        budget: { planned: stage === "dev" ? 162 : 72, used: stage === "dev" ? 162 : 72, cap: 0 },
+        cells: [],
+        summary: null,
+        startedAt,
+        finishedAt: startedAt,
+      }) as unknown as SkillEvalRun;
+    const dev = finished("run-dev", "dev", "2026-12-18T08:05:00.000Z");
+    const holdout = finished("run-holdout", "holdout", "2026-12-18T08:17:00.000Z");
+    await render({ caseSet: caseSet([makeCase("a")]), runs: [holdout, dev] });
+    const progress = () => host.querySelector('[data-testid="eval-progress-run"]')?.textContent;
+    expect(progress()).toMatch(/^Holdout run started/);
+    const select = host.querySelector<HTMLSelectElement>('select[aria-label="Run"]')!;
+    await act(async () => {
+      select.value = "run-dev";
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(progress()).toMatch(/^Dev run started/);
   });
 });

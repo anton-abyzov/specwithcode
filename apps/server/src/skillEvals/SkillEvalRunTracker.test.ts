@@ -413,10 +413,11 @@ describe("SkillEvalRunTracker", () => {
       yield* h.save(uniqueCases(30));
       const dev = yield* startRun(h);
       expect(dev.status).toBe("completed");
-      // A dev run of a split suite is always directional and never reads Helps.
+      // A dev run of a split suite is directional and stores no verdict at all.
       expect(dev.summary?.directional).toBe(true);
-      expect(dev.summary?.verdict).toBe("cannot-tell");
-      expect(dev.summary?.reasons).toContain(DEV_REASON);
+      expect(dev.summary?.verdict).toBeNull();
+      expect(dev.summary?.devOfSplit).toBe(true);
+      expect(dev.summary?.reasons).toEqual([DEV_REASON]);
       const holdout = yield* startRun(h, { stage: "holdout" }, dev.caseSetDigest);
       expect(holdout.status).toBe("completed");
       // The 30-case suite has a split: its 12-case holdout is not "below 15 cases".

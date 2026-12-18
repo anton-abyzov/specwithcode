@@ -27,9 +27,11 @@ import {
   progressRows,
   refusalLabel,
   runCallProgress,
+  runStartLabel,
   runStatusLabel,
   runStopLabel,
   SKILL_EVAL_SECOND_CONFIRM_CALLS,
+  splitDrawNote,
   timesLabel,
   type HoldoutGate,
   type SkillEvalBudgetPlan,
@@ -81,7 +83,7 @@ export function SkillEvalRunSection({
   blocker: string | null;
   /** Measured floor of the latest dev run on these cases, in points. */
   latestFloor: number | null;
-  /** A running run, else the newest run. */
+  /** A running run, else the run shown in Results. */
   activeRun: SkillEvalRunRecord | null;
   refusal: SkillEvalRefusal | null;
   starting: boolean;
@@ -110,6 +112,11 @@ export function SkillEvalRunSection({
     setConfirmLarge(false);
     onStart();
   };
+  const splitNote = splitDrawNote(budget);
+  const callsText = `${budget.upperBound ? "up to " : ""}${budget.calls} ${budget.calls === 1 ? "call" : "calls"}`;
+  // The design system fades a disabled control only a little, so a blocked
+  // Start drops its primary fill as well.
+  const startBlocked = blocker !== null || confirmLarge;
 
   return (
     <section className="space-y-3" aria-label="Run">
@@ -216,9 +223,9 @@ export function SkillEvalRunSection({
       <p className="text-sm" data-testid="eval-budget-line">
         {budget.line}
       </p>
-      {budget.upperBound ? (
-        <p className="text-xs text-muted-foreground">
-          The split is drawn when the run starts, so the dev run will use fewer cases.
+      {splitNote ? (
+        <p className="text-xs text-muted-foreground" data-testid="eval-split-note">
+          {splitNote}
         </p>
       ) : null}
       <label className="flex items-start gap-2 text-sm">
@@ -233,12 +240,12 @@ export function SkillEvalRunSection({
       {confirmLarge ? (
         <div role="alert" className="space-y-2 rounded-md border border-warning/40 p-3 text-sm">
           <p>
-            This run makes {budget.calls} calls on your Claude subscription. It may use a large
-            share of your usage limit.
+            This run makes {callsText} on your Claude subscription. It may use a large share of your
+            usage limit.
           </p>
           <div className="flex gap-2">
             <Button size="sm" disabled={starting} onClick={start}>
-              Start {budget.calls} calls
+              Start {callsText}
             </Button>
             <Button size="sm" variant="outline" onClick={() => setConfirmLarge(false)}>
               Go back
@@ -247,7 +254,12 @@ export function SkillEvalRunSection({
         </div>
       ) : null}
       <div className="flex flex-wrap items-center gap-2">
-        <Button size="sm" disabled={blocker !== null || starting || confirmLarge} onClick={start}>
+        <Button
+          size="sm"
+          variant={startBlocked ? "outline" : "default"}
+          disabled={startBlocked || starting}
+          onClick={start}
+        >
           {starting ? <Spinner className="size-3.5" /> : null}
           Start
         </Button>
@@ -285,8 +297,9 @@ function SkillEvalProgress({ run }: { run: SkillEvalRunRecord }) {
         <Badge variant={run.status === "running" ? "info" : "outline"}>
           {runStopLabel(run) ?? runStatusLabel(run.status)}
         </Badge>
-        <span>
-          {holdout ? "Holdout" : "Dev"} · {progress.done} of {progress.total} calls finished
+        <span data-testid="eval-progress-run">
+          {holdout ? "Holdout" : "Dev"} run started {runStartLabel(run.startedAt)} · {progress.done}{" "}
+          of {progress.total} calls finished
           {progress.running > 0 ? ` · ${progress.running} running` : ""}
           {progress.notRun > 0 ? ` · ${progress.notRun} did not run` : ""}
         </span>
@@ -344,7 +357,7 @@ function SkillEvalProgressGrid({ cells }: { cells: ReadonlyArray<SkillEvalCell> 
         <tbody>
           {rows.map((row) => (
             <tr key={row.caseId}>
-              <th className="pe-2 text-start font-mono font-normal text-muted-foreground">
+              <th className="whitespace-nowrap pe-2 text-start font-mono font-normal text-muted-foreground">
                 {row.caseId}
               </th>
               {row.arms.map((entry) => (

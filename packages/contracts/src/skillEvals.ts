@@ -291,17 +291,26 @@ export const SkillEvalRunSummary = Schema.Struct({
   measuredFloor: Schema.NullOr(SkillEvalPoints),
   /** Without against control, in points. */
   controlDelta: Schema.NullOr(SkillEvalPoints),
-  /** Null when the verdict is withheld (for example more than 10% excluded). */
+  /**
+   * Null when the verdict is withheld (for example more than 10% excluded)
+   * and on every dev run of a suite with a split (`devOfSplit`).
+   */
   verdict: Schema.NullOr(SkillEvalVerdict),
+  /**
+   * The bare model passes 95% or more, the Saturated threshold. A plain fact
+   * kept on dev runs, which have no verdict. Absent on runs saved before the
+   * field existed.
+   */
+  bareSaturated: Schema.optional(Schema.Boolean),
   /**
    * True for a suite under 15 cases; with a split, for every dev run and a
    * holdout run under 10 groups; and for a synthetic-only suite.
    */
   directional: Schema.Boolean,
   /**
-   * A dev run of a suite with a split. Its numbers guide edits and show no
-   * final verdict word; the holdout run gives the verdict. Absent on runs
-   * saved before the field existed.
+   * A dev run of a suite with a split. Its numbers guide edits; it has no
+   * verdict and no verdict word in its reasons. The holdout run gives the
+   * verdict. Absent on runs saved before the field existed.
    */
   devOfSplit: Schema.optional(Schema.Boolean),
   /** No hand-written or production-derived case (AC-02). */
@@ -441,6 +450,8 @@ export type SkillEvalsDraftCasesInput = typeof SkillEvalsDraftCasesInput.Type;
 /** Drafted cases come back with source `generated` and verified false; nothing is stored. */
 export const SkillEvalsDraftCasesResult = Schema.Struct({
   cases: Schema.Array(SkillEvalCase),
+  /** Model calls the request made: one per batch of at most 10 cases, plus at most one spare. */
+  modelCalls: Schema.optional(NonNegativeInt),
 });
 export type SkillEvalsDraftCasesResult = typeof SkillEvalsDraftCasesResult.Type;
 

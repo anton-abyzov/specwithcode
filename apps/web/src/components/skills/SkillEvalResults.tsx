@@ -5,8 +5,9 @@ import type {
   SkillEvalVerdict,
 } from "@specweave-studio/contracts";
 import { Badge } from "../ui/badge";
+import { SkillEvalTableScroll } from "./SkillEvalTableScroll";
 import {
-  DEV_RUN_REASON,
+  devResultNotes,
   devResultSentence,
   failColumnLabel,
   FAIL_COLUMNS,
@@ -14,9 +15,11 @@ import {
   formatInterval,
   formatPoints,
   formatRate,
+  intervalMarks,
   intervalPlotGeometry,
   isDevResult,
   runCallProgress,
+  runStartLabel,
   runStatusLabel,
   runStopLabel,
   tallyText,
@@ -32,18 +35,6 @@ const VERDICT_TONE: Record<SkillEvalVerdict | "none", string> = {
   saturated: "border-info/40 bg-info/8 text-info-foreground",
   "cannot-tell": "border-border bg-muted/40 text-foreground",
   none: "border-border bg-muted/40 text-foreground",
-};
-
-const runDate = (iso: string) => {
-  const date = new Date(iso);
-  return Number.isNaN(date.getTime())
-    ? iso
-    : date.toLocaleString(undefined, {
-        month: "long",
-        day: "numeric",
-        hour: "2-digit",
-        minute: "2-digit",
-      });
 };
 
 export function SkillEvalResults({
@@ -69,7 +60,7 @@ export function SkillEvalResults({
           >
             {runs.map((candidate) => (
               <option key={candidate.runId} value={candidate.runId}>
-                {runDate(candidate.startedAt)} ·{" "}
+                {runStartLabel(candidate.startedAt)} ·{" "}
                 {candidate.config.stage === "holdout" ? "Holdout" : "Dev"} ·{" "}
                 {runStopLabel(candidate) ?? runStatusLabel(candidate.status)}
               </option>
@@ -179,10 +170,8 @@ function SkillEvalVerdictBanner({
   devResult: boolean;
   tone: string;
 }) {
-  // The dev line already says to run the holdout; the same reason is not repeated.
-  const reasons = devResult
-    ? summary.reasons.filter((reason) => reason !== DEV_RUN_REASON)
-    : summary.reasons;
+  // The dev line already points to the holdout; no reason repeats it or names a verdict.
+  const reasons = devResult ? devResultNotes(summary) : summary.reasons;
   return (
     <div className={`space-y-1 rounded-md border p-3 ${tone}`} data-testid="eval-verdict">
       <div className="flex flex-wrap items-center gap-2">
@@ -246,9 +235,16 @@ export function SkillEvalIntervalPlot({ summary }: { summary: SkillEvalRunSummar
   const axis = 30;
   const plot = intervalPlotGeometry(summary, width);
   const floor = summary.measuredFloor;
-  const hasInterval = summary.intervalLow !== null && summary.intervalHigh !== null;
+  const marks =
+    summary.intervalLow !== null && summary.intervalHigh !== null
+      ? intervalMarks(plot, summary.intervalLow, summary.intervalHigh)
+      : null;
   return (
     <figure className="space-y-1">
+      <p className="text-xs" data-testid="eval-interval-values">
+        Difference {formatPoints(summary.delta)},{" "}
+        {formatInterval(summary.intervalLow, summary.intervalHigh)}
+      </p>
       <svg
         role="img"
         aria-label={`Difference ${formatPoints(summary.delta)}, ${formatInterval(summary.intervalLow, summary.intervalHigh)}, noise floor ${formatPoints(floor, false)}`}
@@ -283,20 +279,23 @@ export function SkillEvalIntervalPlot({ summary }: { summary: SkillEvalRunSummar
           strokeWidth={1}
           strokeDasharray="2 2"
         />
-        {hasInterval ? (
-          <line
-            data-testid="eval-interval"
-            x1={plot.x(summary.intervalLow as number)}
-            x2={plot.x(summary.intervalHigh as number)}
-            y1={axis}
-            y2={axis}
-            stroke="currentColor"
-            strokeWidth={3}
-            strokeLinecap="round"
-          />
+        {marks ? (
+          <g data-testid="eval-interval" stroke="currentColor" strokeWidth={2}>
+            <line x1={marks.x1} x2={marks.x2} y1={axis} y2={axis} />
+            {/* Whiskers stand taller than the dot, so an interval at the edge stays visible. */}
+            <line x1={marks.x1} x2={marks.x1} y1={axis - 9} y2={axis + 9} />
+            <line x1={marks.x2} x2={marks.x2} y1={axis - 9} y2={axis + 9} />
+          </g>
         ) : null}
         {summary.delta !== null ? (
-          <circle cx={plot.x(summary.delta)} cy={axis} r={4.5} fill="currentColor" />
+          <circle
+            cx={plot.x(summary.delta)}
+            cy={axis}
+            r={3.5}
+            className="fill-background"
+            stroke="currentColor"
+            strokeWidth={2}
+          />
         ) : null}
         <text x={plot.x(plot.min)} y={height - 2} className="fill-muted-foreground text-3xs">
           {Math.round(plot.min)}
@@ -319,7 +318,8 @@ export function SkillEvalIntervalPlot({ summary }: { summary: SkillEvalRunSummar
         </text>
       </svg>
       <figcaption className="text-2xs text-muted-foreground">
-        Difference in points with its 95% interval. The shaded band is the measured noise floor.
+        The dot is the difference in points. The whiskers mark its 95% interval. The shaded band is
+        the measured noise floor.
       </figcaption>
     </figure>
   );
@@ -330,8 +330,8 @@ function SkillEvalCaseTable({ run, summary }: { run: SkillEvalRun; summary: Skil
     return <p className="text-xs text-muted-foreground">No per-case results for this run.</p>;
   const hasControl = summary.cases.some((c) => c.control !== null);
   return (
-    <div className="overflow-x-auto rounded-md border">
-      <table className="w-full min-w-[36rem] text-left text-xs" aria-label="Per-case results">
+    <SkillEvalTableScroll>
+      <table className="w-full text-left text-xs" aria-label="Per-case results">
         <thead className="bg-muted/40 text-muted-foreground">
           <tr>
             <th className="px-2 py-1.5 font-medium">Case</th>
@@ -351,11 +351,13 @@ function SkillEvalCaseTable({ run, summary }: { run: SkillEvalRun; summary: Skil
             const counts = failCounts(run.cells.filter((cell) => cell.caseId === result.caseId));
             return (
               <tr key={result.caseId} className="border-t">
-                <td className="px-2 py-1.5 font-mono">{result.caseId}</td>
-                <td className="px-2 py-1.5">{tallyText(result.with)}</td>
-                <td className="px-2 py-1.5">{tallyText(result.without)}</td>
-                {hasControl ? <td className="px-2 py-1.5">{tallyText(result.control)}</td> : null}
-                <td className="px-2 py-1.5">{formatPoints(result.difference)}</td>
+                <td className="whitespace-nowrap px-2 py-1.5 font-mono">{result.caseId}</td>
+                <td className="whitespace-nowrap px-2 py-1.5">{tallyText(result.with)}</td>
+                <td className="whitespace-nowrap px-2 py-1.5">{tallyText(result.without)}</td>
+                {hasControl ? (
+                  <td className="whitespace-nowrap px-2 py-1.5">{tallyText(result.control)}</td>
+                ) : null}
+                <td className="whitespace-nowrap px-2 py-1.5">{formatPoints(result.difference)}</td>
                 {FAIL_COLUMNS.map((column) => (
                   <td
                     key={column}
@@ -369,7 +371,7 @@ function SkillEvalCaseTable({ run, summary }: { run: SkillEvalRun; summary: Skil
           })}
         </tbody>
       </table>
-    </div>
+    </SkillEvalTableScroll>
   );
 }
 
@@ -378,8 +380,8 @@ export function SkillEvalTradeOffs({ summary }: { summary: SkillEvalRunSummary }
   return (
     <div className="space-y-1">
       <h4 className="text-xs font-medium">Trade-offs</h4>
-      <div className="overflow-x-auto rounded-md border">
-        <table className="w-full min-w-[32rem] text-left text-xs" aria-label="Trade-offs">
+      <SkillEvalTableScroll>
+        <table className="w-full text-left text-xs" aria-label="Trade-offs">
           <thead className="bg-muted/40 text-muted-foreground">
             <tr>
               <th className="px-2 py-1.5 font-medium">Measure</th>
@@ -405,18 +407,18 @@ export function SkillEvalTradeOffs({ summary }: { summary: SkillEvalRunSummary }
                     </Badge>
                   ) : null}
                 </td>
-                <td className="px-2 py-1.5">{row.with}</td>
-                <td className="px-2 py-1.5">{row.without}</td>
-                <td className="px-2 py-1.5">
+                <td className="whitespace-nowrap px-2 py-1.5">{row.with}</td>
+                <td className="whitespace-nowrap px-2 py-1.5">{row.without}</td>
+                <td className="whitespace-nowrap px-2 py-1.5">
                   {row.difference}
                   {row.insideNoise ? <span className="ms-1.5 italic">inside noise</span> : null}
                 </td>
-                <td className="px-2 py-1.5">{row.ratio}</td>
+                <td className="whitespace-nowrap px-2 py-1.5">{row.ratio}</td>
               </tr>
             ))}
           </tbody>
         </table>
-      </div>
+      </SkillEvalTableScroll>
     </div>
   );
 }

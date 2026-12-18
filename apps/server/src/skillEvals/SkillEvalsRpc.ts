@@ -50,6 +50,11 @@ import {
   SkillEvalRunTracker,
 } from "./SkillEvalRunTracker.ts";
 import * as SkillEvalStore from "./SkillEvalStore.ts";
+import {
+  isBareSaturated,
+  SKILL_EVAL_DEV_RUN_REASON,
+  SKILL_EVAL_NOT_FINISHED_PREFIX,
+} from "./skillEvalStats.ts";
 
 const fromReadError = (error: ProjectSkillsReadError) =>
   new SkillEvalsError({ reason: error.reason, cause: error });
@@ -264,10 +269,70 @@ export function redactHoldoutRun(run: SkillEvalRun): SkillEvalRun {
   };
 }
 
+/**
+ * A dev run of a suite with a split as the client sees it: no verdict and no
+ * verdict word. Runs recorded before the server stopped writing one keep
+ * their numbers; the verdict becomes null, the reasons become the dev reason
+ * and any "did not finish" line, and `bareSaturated` is filled from the
+ * without-skill pass rate. Other runs pass through.
+ */
+export function withholdDevVerdict(run: SkillEvalRun): SkillEvalRun {
+  const summary = run.summary;
+  if (run.config.stage !== "dev" || !summary) return run;
+  const devOfSplit = summary.devOfSplit ?? summary.reasons.includes(SKILL_EVAL_DEV_RUN_REASON);
+  if (!devOfSplit) return run;
+  // Records written since the server withholds the dev verdict need nothing.
+  if (summary.verdict === null && summary.bareSaturated !== undefined) return run;
+  return {
+    ...run,
+    summary: {
+      ...summary,
+      verdict: null,
+      devOfSplit: true,
+      bareSaturated: summary.bareSaturated ?? isBareSaturated(summary.passRate.without),
+      reasons: [
+        SKILL_EVAL_DEV_RUN_REASON,
+        ...summary.reasons.filter((reason) => reason.startsWith(SKILL_EVAL_NOT_FINISHED_PREFIX)),
+      ],
+    },
+  };
+}
+
+/** A run as the client sees it, from the read RPC or the stream. */
+export const clientRun = (run: SkillEvalRun): SkillEvalRun =>
+  redactHoldoutRun(withholdDevVerdict(run));
+
 /** Model calls one draft request may make: enough full batches, plus one spare. */
 export function draftBatchLimit(count: number): number {
   return Math.ceil(count / MAX_DRAFT_COUNT) + 1;
 }
+
+/**
+ * Drafts `count` cases in batches of at most `MAX_DRAFT_COUNT`, one model call
+ * per batch. A model may return fewer cases than asked, so the loop stops at
+ * `draftBatchLimit` calls. Returns the cases and the calls made.
+ */
+export const draftInBatches = <E, R>(input: {
+  readonly count: number;
+  readonly draftBatch: (
+    count: number,
+    drafted: ReadonlyArray<SkillEvalCase>,
+  ) => Effect.Effect<ReadonlyArray<SkillEvalCase>, E, R>;
+}) =>
+  Effect.gen(function* () {
+    const drafted: SkillEvalCase[] = [];
+    const maxBatches = draftBatchLimit(input.count);
+    let modelCalls = 0;
+    while (drafted.length < input.count && modelCalls < maxBatches) {
+      modelCalls += 1;
+      const batch = yield* input.draftBatch(
+        Math.min(MAX_DRAFT_COUNT, input.count - drafted.length),
+        drafted,
+      );
+      drafted.push(...batch);
+    }
+    return { cases: drafted, modelCalls };
+  });
 
 const ORPHANED_DETAIL = "The server stopped before this call ran.";
 
@@ -297,7 +362,7 @@ export function mergeRuns(
   return [...byId.values()]
     .sort((a, b) => (a.startedAt < b.startedAt ? 1 : a.startedAt > b.startedAt ? -1 : 0))
     .slice(0, limit)
-    .map(redactHoldoutRun);
+    .map(clientRun);
 }
 
 /** The run tracker with the real arm runner, capacity check and run ids. */
@@ -436,21 +501,18 @@ const layerHandlers = WsSkillEvalsRpcGroup.middleware(RpcInstrumentation).toLaye
         const cwd = yield* fs
           .makeTempDirectoryScoped({ prefix: "persi-skill-eval-draft-" })
           .pipe(Effect.mapError((cause) => new SkillEvalsError({ reason: "unavailable", cause })));
-        const drafted: SkillEvalCase[] = [];
-        // A model may return fewer cases than asked; one spare call per request, then stop.
-        const maxBatches = draftBatchLimit(input.count);
-        for (let batches = 0; drafted.length < input.count && batches < maxBatches; batches += 1) {
-          const batch = yield* draftEvalCases({
-            cwd,
-            skillName: location.skillName,
-            skillMarkdown,
-            existingCases: [...loaded.caseSet.cases, ...drafted],
-            count: Math.min(MAX_DRAFT_COUNT, input.count - drafted.length),
-            modelSelection: input.modelSelection,
-          });
-          drafted.push(...batch);
-        }
-        return { cases: drafted };
+        return yield* draftInBatches({
+          count: input.count,
+          draftBatch: (count, drafted) =>
+            draftEvalCases({
+              cwd,
+              skillName: location.skillName,
+              skillMarkdown,
+              existingCases: [...loaded.caseSet.cases, ...drafted],
+              count,
+              modelSelection: input.modelSelection,
+            }),
+        });
       }).pipe(
         Effect.scoped,
         Effect.provideService(TextGeneration.TextGeneration, generation),
@@ -480,7 +542,7 @@ const layerHandlers = WsSkillEvalsRpcGroup.middleware(RpcInstrumentation).toLaye
     const subscribe = (input: SkillEvalsSubscribeInput) =>
       tracker.stream.pipe(
         Stream.filter((event) => matchesFilter(event.run, input)),
-        Stream.map((event) => ({ ...event, run: redactHoldoutRun(event.run) })),
+        Stream.map((event) => ({ ...event, run: clientRun(event.run) })),
       );
 
     return {

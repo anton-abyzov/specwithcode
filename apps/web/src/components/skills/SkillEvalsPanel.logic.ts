@@ -98,6 +98,38 @@ export function isDevResult(
   return summary.devOfSplit ?? summary.reasons.includes(DEV_RUN_REASON);
 }
 
+const VERDICT_WORDS = /\b(helps|hurts|saturated|cannot tell)\b/i;
+
+/**
+ * Reasons shown under "Dev result". The line above already points to the
+ * holdout, so the dev reason, any reason that names a verdict and any that
+ * asks for a holdout run are left out.
+ */
+export function devResultReasons(reasons: ReadonlyArray<string>): ReadonlyArray<string> {
+  return reasons.filter(
+    (reason) =>
+      reason !== DEV_RUN_REASON && !VERDICT_WORDS.test(reason) && !/holdout/i.test(reason),
+  );
+}
+
+/**
+ * Notes under "Dev result": the reasons left by `devResultReasons`, plus the
+ * saturation fact. A dev run has no verdict, so the server sends that fact
+ * as `bareSaturated` instead of a Saturated verdict.
+ */
+export function devResultNotes(
+  summary: Pick<SkillEvalRunSummary, "reasons" | "bareSaturated" | "passRate">,
+): ReadonlyArray<string> {
+  const notes = devResultReasons(summary.reasons);
+  if (!summary.bareSaturated || notes.some((note) => note.startsWith("The bare model"))) {
+    return notes;
+  }
+  return [
+    ...notes,
+    `The bare model already passes ${formatRate(summary.passRate.without)} of cases.`,
+  ];
+}
+
 /** The plain line under "Dev result": the difference, its interval and what to do next. */
 export function devResultSentence(
   summary: Pick<SkillEvalRunSummary, "delta" | "intervalLow" | "intervalHigh">,
@@ -265,6 +297,14 @@ export function formatRatio(ratio: number | null | undefined): string {
   return `${(Math.round(ratio * 100) / 100).toFixed(2)}x`;
 }
 
+const roundTenth = (value: number) => Math.round(value * 10) / 10;
+
+/** `text` of a magnitude with "+" or "-" from `value`; zero has no sign. */
+const signed = (text: string, value: number) => {
+  const bare = text.replace(/^-/, "");
+  return value > 0 ? `+${bare}` : value < 0 ? `-${bare}` : bare;
+};
+
 export function formatCount(value: number): string {
   return String(Math.round(value));
 }
@@ -290,12 +330,67 @@ export function unverifiedCount(cases: ReadonlyArray<Pick<SkillEvalCase, "verifi
   return cases.filter((c) => !c.verified).length;
 }
 
-/** A free case id such as `case-7`. */
+/**
+ * A free case id. It follows the suite's own pattern when one exists: the
+ * prefix most ids share before a trailing number, with the same zero padding
+ * (`bcl-03` gives `bcl-31`). Otherwise `case-7`.
+ */
 export function nextCaseId(cases: ReadonlyArray<Pick<SkillEvalCase, "id">>): string {
   const taken = new Set(cases.map((c) => c.id));
+  const patterns = new Map<string, { count: number; width: number; max: number }>();
+  for (const c of cases) {
+    const match = /^(.*?)(\d+)$/.exec(c.id);
+    if (!match) continue;
+    const prefix = match[1] ?? "";
+    const digits = match[2] ?? "";
+    const entry = patterns.get(prefix) ?? { count: 0, width: 0, max: 0 };
+    patterns.set(prefix, {
+      count: entry.count + 1,
+      width: Math.max(entry.width, digits.startsWith("0") ? digits.length : 0),
+      max: Math.max(entry.max, Number(digits)),
+    });
+  }
+  let best: [string, { count: number; width: number; max: number }] | undefined;
+  for (const entry of patterns) if (!best || entry[1].count > best[1].count) best = entry;
+  if (best && best[0].length > 0) {
+    const [prefix, { width, max }] = best;
+    let index = max + 1;
+    const make = (n: number) => `${prefix}${String(n).padStart(width, "0")}`;
+    while (taken.has(make(index))) index += 1;
+    return make(index);
+  }
   let index = cases.length + 1;
   while (taken.has(`case-${index}`)) index += 1;
   return `case-${index}`;
+}
+
+/** Same rule as the server's case id: safe as a file name and a JSON key. */
+export const CASE_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
+
+/** Why a typed case id cannot be used, or null. */
+export function caseIdProblem(
+  id: string,
+  cases: ReadonlyArray<Pick<SkillEvalCase, "id">>,
+): string | null {
+  if (!CASE_ID_PATTERN.test(id))
+    return "Use letters, digits, dots, dashes or underscores for the id, starting with a letter or digit.";
+  if (cases.some((c) => c.id === id)) return `Another case already has the id ${id}.`;
+  return null;
+}
+
+/**
+ * The evals file's path inside the project, for display: relative to the
+ * project folder when it is known, else from the `.claude` folder, else from
+ * the skill folder's name. A home path is never shown.
+ */
+export function evalsPathLabel(targetPath: string, projectFolder?: string | undefined): string {
+  const target = targetPath.replace(/\\/g, "/");
+  const folder = projectFolder?.replace(/\\/g, "/").replace(/\/+$/, "");
+  if (folder && target.startsWith(`${folder}/`)) return target.slice(folder.length + 1);
+  const parts = target.split("/").filter((part) => part.length > 0);
+  const claude = parts.lastIndexOf(".claude");
+  if (claude >= 0) return parts.slice(claude).join("/");
+  return parts.slice(Math.max(0, parts.length - 3)).join("/");
 }
 
 function parseScalar(text: string): SkillEvalScalar {
@@ -423,39 +518,92 @@ export function nearDuplicatePairs(
 // ---------------------------------------------------------------------------
 
 export interface SkillEvalBudgetPlan {
+  /** The calls the run makes, or its most when `upperBound`. */
   readonly calls: number;
+  /** The cases the run uses, or its most when `upperBound`. */
   readonly cases: number;
+  /** The fewest cases the run may use; equals `cases` when the count is exact. */
+  readonly minCases: number;
+  /** Every case of the suite, split or not. */
+  readonly totalCases: number;
   readonly arms: 2 | 3;
-  /** True when the split is not drawn yet, so `cases` is the upper bound. */
+  /** True when the split is not drawn yet and the dev run may use fewer cases. */
   readonly upperBound: boolean;
+  /** True when the dev run draws the split as it starts. */
+  readonly drawsSplit: boolean;
   readonly line: string;
 }
 
-/** Cases a stage runs: every case below 15, else the cases on that side of the split. */
+/** Holdout share of groups the server draws (`SKILL_EVAL_HOLDOUT_SHARE`). */
+const HOLDOUT_SHARE = 0.4;
+
+/** The group a case is split with: its group, else its own id (as the server keys it). */
+export function caseGroupKey(evalCase: Pick<SkillEvalCase, "id" | "group">): string {
+  const group = evalCase.group?.trim();
+  return group && group.length > 0 ? group : evalCase.id;
+}
+
+/**
+ * Cases a stage runs: every case below 15, else the cases on that side of the
+ * split. A dev run with any unsided case draws the whole split as it starts:
+ * `round(0.4 x groups)` groups go to holdout, at least one group stays in dev.
+ * When every group has the same size the dev count is exact; otherwise it
+ * lies between the two extremes and `upperBound` is set.
+ */
 export function stageCaseCount(
-  cases: ReadonlyArray<Pick<SkillEvalCase, "split">>,
+  cases: ReadonlyArray<Pick<SkillEvalCase, "id" | "group" | "split">>,
   stage: SkillEvalStage,
-): { readonly count: number; readonly upperBound: boolean } {
+): {
+  readonly count: number;
+  readonly minCount: number;
+  readonly upperBound: boolean;
+  readonly drawsSplit: boolean;
+} {
   if (cases.length < SKILL_EVAL_MIN_CASES_FOR_SPLIT)
-    return { count: cases.length, upperBound: false };
-  const onSide = cases.filter((c) => c.split === stage).length;
+    return { count: cases.length, minCount: cases.length, upperBound: false, drawsSplit: false };
   const unsplit = cases.some((c) => c.split === null);
-  // The server draws the split when a dev run starts; until then all cases are the upper bound.
-  if (unsplit && stage === "dev") return { count: cases.length, upperBound: true };
-  return { count: onSide, upperBound: false };
+  if (!unsplit || stage !== "dev") {
+    const onSide = cases.filter((c) => c.split === stage).length;
+    return { count: onSide, minCount: onSide, upperBound: false, drawsSplit: false };
+  }
+  const sizes = new Map<string, number>();
+  for (const c of cases) sizes.set(caseGroupKey(c), (sizes.get(caseGroupKey(c)) ?? 0) + 1);
+  const ascending = [...sizes.values()].sort((a, b) => a - b);
+  const groups = ascending.length;
+  const target = Math.min(groups - 1, Math.max(1, Math.round(groups * HOLDOUT_SHARE)));
+  const sum = (list: ReadonlyArray<number>) => list.reduce((total, size) => total + size, 0);
+  const most = cases.length - sum(ascending.slice(0, target));
+  const fewest = cases.length - sum(ascending.slice(groups - target));
+  return { count: most, minCount: fewest, upperBound: most !== fewest, drawsSplit: true };
 }
 
 /** "45 calls: 5 cases x 3 repeats x 3 arms, on your Claude subscription" (AC-04). */
 export function budgetPlan(
-  cases: ReadonlyArray<Pick<SkillEvalCase, "split">>,
+  cases: ReadonlyArray<Pick<SkillEvalCase, "id" | "group" | "split">>,
   repeats: SkillEvalRepeats,
   stage: SkillEvalStage,
 ): SkillEvalBudgetPlan {
-  const { count, upperBound } = stageCaseCount(cases, stage);
+  const { count, minCount, upperBound, drawsSplit } = stageCaseCount(cases, stage);
   const calls = skillEvalCallBudget(count, repeats, stage);
   const arms = stage === "dev" ? 3 : 2;
   const line = `${upperBound ? "Up to " : ""}${calls} ${calls === 1 ? "call" : "calls"}: ${count} ${count === 1 ? "case" : "cases"} x ${repeats} repeats x ${arms} arms, on your Claude subscription`;
-  return { calls, cases: count, arms, upperBound, line };
+  return {
+    calls,
+    cases: count,
+    minCases: minCount,
+    totalCases: cases.length,
+    arms,
+    upperBound,
+    drawsSplit,
+    line,
+  };
+}
+
+/** The note under the budget line when the dev run draws the split, else null. */
+export function splitDrawNote(plan: SkillEvalBudgetPlan): string | null {
+  if (!plan.drawsSplit) return null;
+  const range = plan.upperBound ? `${plan.minCases} to ${plan.cases}` : String(plan.cases);
+  return `The split is drawn when the run starts. Dev gets ${range} of the ${plan.totalCases} cases.`;
 }
 
 /**
@@ -529,6 +677,8 @@ export function holdoutGate(
 /** The first reason Start is disabled, or null. */
 export function startBlocker(input: {
   readonly cases: ReadonlyArray<SkillEvalCase>;
+  /** The stored cases, to tell unsaved drafts from saved ones. */
+  readonly saved?: ReadonlyArray<SkillEvalCase>;
   readonly unsaved: boolean;
   readonly acknowledged: boolean;
   readonly canOperate: boolean;
@@ -540,7 +690,13 @@ export function startBlocker(input: {
   if (!input.canOperate) return "You do not have permission to run agents on this machine.";
   if (input.running) return "A run of this skill is in progress.";
   if (input.cases.length === 0) return "Add at least one case.";
-  if (input.unsaved) return "Save the cases first. A run uses the saved cases.";
+  if (input.unsaved) {
+    const saved = new Map((input.saved ?? []).map((c) => [c.id, casesKey([c])]));
+    const unreviewed = input.cases.some((c) => !c.verified && saved.get(c.id) !== casesKey([c]));
+    return unreviewed
+      ? "Review the drafted cases, then save."
+      : "Save the cases first. A run uses the saved cases.";
+  }
   const unverified = unverifiedCount(input.cases);
   if (unverified > 0)
     return `${unverified === 1 ? "1 case is" : `${unverified} cases are`} unverified. Approve or edit each one.`;
@@ -686,25 +842,32 @@ export function tradeOffRows(summary: SkillEvalRunSummary): ReadonlyArray<TradeO
         : "n/a",
     insideNoise: summary.delta !== null && floor !== null && Math.abs(summary.delta) <= floor,
   });
+  // The means are per call (one case, one repeat). Each difference is taken
+  // from the two values as shown, so the row adds up.
   const trade = summary.tradeOffs;
   if (trade) {
+    const tokensWith = Math.round(trade.with.outputTokensPerCase);
+    const tokensWithout = Math.round(trade.without.outputTokensPerCase);
     rows.push({
       key: "tokens",
-      label: "Output tokens per case",
+      label: "Output tokens per call",
       target: false,
-      with: formatCount(trade.with.outputTokensPerCase),
-      without: formatCount(trade.without.outputTokensPerCase),
-      difference: formatCount(trade.with.outputTokensPerCase - trade.without.outputTokensPerCase),
+      with: formatCount(tokensWith),
+      without: formatCount(tokensWithout),
+      difference: signed(formatCount(tokensWith - tokensWithout), tokensWith - tokensWithout),
       ratio: formatRatio(trade.outputTokensRatio),
       insideNoise: false,
     });
+    const secondsWith = roundTenth(trade.with.secondsPerCase);
+    const secondsWithout = roundTenth(trade.without.secondsPerCase);
+    const secondsDiff = roundTenth(secondsWith - secondsWithout);
     rows.push({
       key: "seconds",
-      label: "Seconds per case",
+      label: "Seconds per call",
       target: false,
-      with: formatSeconds(trade.with.secondsPerCase),
-      without: formatSeconds(trade.without.secondsPerCase),
-      difference: formatSeconds(trade.with.secondsPerCase - trade.without.secondsPerCase),
+      with: formatSeconds(secondsWith),
+      without: formatSeconds(secondsWithout),
+      difference: signed(formatSeconds(Math.abs(secondsDiff)), secondsDiff),
       ratio: formatRatio(trade.secondsRatio),
       insideNoise: false,
     });
@@ -745,6 +908,55 @@ export function intervalPlotGeometry(
     x: (points) =>
       padding + ((Math.max(-reach, Math.min(reach, points)) + reach) / (2 * reach)) * span,
   };
+}
+
+/** Narrowest interval the plot draws, in pixels, so a zero-width interval stays visible. */
+export const INTERVAL_MIN_WIDTH = 8;
+
+/**
+ * Where the interval's whiskers go. An interval narrower than `minWidth`
+ * pixels is widened around its middle, kept inside the axis.
+ */
+export function intervalMarks(
+  plot: IntervalPlotGeometry,
+  low: number,
+  high: number,
+  minWidth = INTERVAL_MIN_WIDTH,
+): { readonly x1: number; readonly x2: number } {
+  let x1 = plot.x(Math.min(low, high));
+  let x2 = plot.x(Math.max(low, high));
+  if (x2 - x1 >= minWidth) return { x1, x2 };
+  const start = plot.x(plot.min);
+  const end = plot.x(plot.max);
+  const middle = Math.max(start + minWidth / 2, Math.min(end - minWidth / 2, (x1 + x2) / 2));
+  x1 = middle - minWidth / 2;
+  x2 = middle + minWidth / 2;
+  return { x1, x2 };
+}
+
+/** A run's start as "December 18 at 08:17", in the viewer's time zone. */
+export function runStartLabel(iso: string): string {
+  const date = new Date(iso);
+  return Number.isNaN(date.getTime())
+    ? iso
+    : date.toLocaleString(undefined, {
+        month: "long",
+        day: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+      });
+}
+
+/** Which edges of a scrolled table hide columns, for the edge fades. */
+export function scrollEdges(box: {
+  readonly scrollLeft: number;
+  readonly scrollWidth: number;
+  readonly clientWidth: number;
+}): { readonly start: boolean; readonly end: boolean } {
+  // Right to left layouts report a negative scrollLeft.
+  const offset = Math.abs(box.scrollLeft);
+  const hidden = box.scrollWidth - box.clientWidth;
+  return { start: hidden > 1 && offset > 1, end: hidden > 1 && offset < hidden - 1 };
 }
 
 /** Runs of this skill, newest first, with live snapshots replacing stored ones. */

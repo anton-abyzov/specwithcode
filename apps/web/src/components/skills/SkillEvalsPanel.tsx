@@ -38,6 +38,7 @@ import {
   budgetPlan,
   casesKey,
   evalRunAgents,
+  evalsPathLabel,
   holdoutGate,
   latestDevFloor,
   mergeLiveRuns,
@@ -171,6 +172,7 @@ function ConnectedSkillEvalsPanel({
       canOperate={canOperate}
       actions={actions}
       onChanged={refresh}
+      projectFolder={skillRef.cwd}
     />
   );
 }
@@ -190,6 +192,7 @@ export function SkillEvalsView({
   canOperate,
   actions,
   onChanged,
+  projectFolder,
 }: {
   data: SkillEvalsReadResult | null;
   loading: boolean;
@@ -203,6 +206,8 @@ export function SkillEvalsView({
   canOperate: boolean;
   actions: SkillEvalsActions;
   onChanged: () => void;
+  /** The project folder (or worktree) the skill is read from, to show paths inside it. */
+  projectFolder?: string | undefined;
 }) {
   const [working, setWorking] = useState<ReadonlyArray<SkillEvalCase> | null>(null);
   const [save, setSave] = useState<SkillEvalSaveState>({
@@ -233,16 +238,21 @@ export function SkillEvalsView({
   const cases = working ?? stored;
   const unsaved = working !== null && casesKey(working) !== casesKey(stored);
   const runs = useMemo(() => mergeLiveRuns(data?.runs ?? [], liveRuns), [data?.runs, liveRuns]);
-  const activeRun = runs.find((run) => run.status === "running") ?? runs[0] ?? null;
-  const running = activeRun?.status === "running";
+  const runningRun = runs.find((run) => run.status === "running") ?? null;
+  // Run progress follows the run shown in Results, unless a run is in progress.
+  const shownRun = runs.find((run) => run.runId === selectedRunId) ?? runs[0] ?? null;
+  const activeRun = runningRun ?? shownRun;
+  const running = runningRun !== null;
   const holdout = data
     ? holdoutGate(data.caseSet, runs)
     : { enabled: false, reason: null, looks: 0, earlierLooks: 0 };
   const stage = settings.stage === "holdout" && !holdout.enabled ? "dev" : settings.stage;
-  const budget = budgetPlan(cases, settings.repeats, stage);
+  // A run uses the saved cases only, so unsaved drafts do not count.
+  const budget = budgetPlan(stored, settings.repeats, stage);
   const latestFloor = latestDevFloor(runs, data?.caseSet.digest);
   const blocker = startBlocker({
     cases,
+    saved: stored,
     unsaved,
     acknowledged: settings.acknowledged,
     canOperate,
@@ -330,7 +340,9 @@ export function SkillEvalsView({
       setSave({
         busy: false,
         error: null,
-        notice: result.targetPath ? `Cases saved to ${result.targetPath}.` : "Cases saved.",
+        notice: result.targetPath
+          ? `Cases saved to ${evalsPathLabel(result.targetPath, projectFolder)}.`
+          : "Cases saved.",
         preview: null,
       });
       onChanged();
@@ -395,6 +407,7 @@ export function SkillEvalsView({
         draftBlocker={draftBlocker}
         draftModelLabel={draftModelLabel}
         save={save}
+        projectFolder={projectFolder}
         onChange={edit}
         onDraft={draft}
         onPreviewSave={() => void previewSave()}

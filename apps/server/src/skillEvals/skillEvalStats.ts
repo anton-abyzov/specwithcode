@@ -254,6 +254,20 @@ export interface SkillEvalVerdictResult {
 const pts = (value: number): string => `${round(value, 1)} points`;
 const pct = (value: number): string => `${round(value * 100, 1)}%`;
 
+/** The first reason on every dev run of a suite with a split; such a run has no verdict. */
+export const SKILL_EVAL_DEV_RUN_REASON =
+  "Dev runs guide your edits. Run the holdout for the verdict.";
+
+/** Prefix of the reason for a run that stopped before every call ran. */
+export const SKILL_EVAL_NOT_FINISHED_PREFIX = "Run did not finish:";
+
+const notFinishedReason = (notRun: number, planned: number) =>
+  `${SKILL_EVAL_NOT_FINISHED_PREFIX} ${notRun} of ${planned} calls not made.`;
+
+/** True when the bare model passes 95% or more, the Saturated threshold. */
+export const isBareSaturated = (withoutPassRate: number | null): boolean =>
+  withoutPassRate !== null && withoutPassRate >= SKILL_EVAL_SATURATED_RATE;
+
 /**
  * AC-06, evaluated in the order Hurts, Helps, Saturated, Cannot tell.
  *
@@ -270,6 +284,10 @@ const pct = (value: number): string => `${round(value * 100, 1)}%`;
  *   headroom below the floor.
  * - Directional: a suite under 15 cases; with a split, every dev run and a
  *   holdout run with fewer than 10 groups; or a synthetic-only suite.
+ * - No verdict on a dev run of a suite with a split: its numbers guide edits
+ *   and only the holdout run gives the verdict. Its reasons say so first, then
+ *   only plain facts with no verdict word: an unfinished run and, on dev
+ *   where case ids are shown, the must-pass cases the skill fails.
  *
  * `caseCount` and `syntheticOnly` describe the whole suite, never the stage
  * slice: a 30-case suite has a 12-case holdout, and that is still a split.
@@ -279,15 +297,23 @@ export function decideSkillEvalVerdict(input: SkillEvalVerdictInput): SkillEvalV
   const noSplit = input.caseCount < SKILL_EVAL_MIN_CASES_FOR_SPLIT;
   const holdout = input.stage === "holdout";
   const devOfSplit = !noSplit && !holdout;
+  if (devOfSplit) {
+    reasons.push(SKILL_EVAL_DEV_RUN_REASON);
+    if (input.notRunCells > 0)
+      reasons.push(notFinishedReason(input.notRunCells, input.plannedCells));
+    if (input.vetoRegressions.length > 0) {
+      reasons.push(
+        `The skill fails must-pass cases: ${input.vetoRegressions.slice(0, 5).join(", ")}.`,
+      );
+    }
+    return { verdict: null, directional: true, reasons };
+  }
   const smallHoldout = !noSplit && holdout && input.groups < SKILL_EVAL_MIN_HOLDOUT_GROUPS;
-  const directional = noSplit || devOfSplit || smallHoldout || input.syntheticOnly;
+  const directional = noSplit || smallHoldout || input.syntheticOnly;
   if (noSplit) {
     reasons.push(
       `Only ${input.caseCount} cases. Below ${SKILL_EVAL_MIN_CASES_FOR_SPLIT} there is no holdout, so the verdict is directional.`,
     );
-  }
-  if (devOfSplit) {
-    reasons.push("Dev runs guide your edits. Run the holdout for the verdict.");
   }
   if (smallHoldout) {
     reasons.push(
@@ -298,9 +324,7 @@ export function decideSkillEvalVerdict(input: SkillEvalVerdictInput): SkillEvalV
     reasons.push("Every case was drafted by a model. The verdict is directional.");
   }
   if (input.notRunCells > 0) {
-    reasons.push(
-      `Run did not finish: ${input.notRunCells} of ${input.plannedCells} calls not made.`,
-    );
+    reasons.push(notFinishedReason(input.notRunCells, input.plannedCells));
     return { verdict: null, directional, reasons };
   }
   if (input.excludedRate > SKILL_EVAL_MAX_EXCLUDED_RATE) {
@@ -354,11 +378,9 @@ export function decideSkillEvalVerdict(input: SkillEvalVerdictInput): SkillEvalV
           : `the skill fails must-pass cases: ${input.vetoRegressions.slice(0, 5).join(", ")}`,
       );
     }
-    if (devOfSplit || smallHoldout) {
+    if (smallHoldout) {
       blockers.push(
-        holdout
-          ? `the holdout has ${input.groups} groups, fewer than ${SKILL_EVAL_MIN_HOLDOUT_GROUPS}`
-          : `Helps needs a holdout run with at least ${SKILL_EVAL_MIN_HOLDOUT_GROUPS} groups`,
+        `the holdout has ${input.groups} groups, fewer than ${SKILL_EVAL_MIN_HOLDOUT_GROUPS}`,
       );
     }
     if (blockers.length === 0) {
@@ -371,7 +393,7 @@ export function decideSkillEvalVerdict(input: SkillEvalVerdictInput): SkillEvalV
   }
 
   // Saturated
-  if (input.withoutPassRate !== null && input.withoutPassRate >= SKILL_EVAL_SATURATED_RATE) {
+  if (input.withoutPassRate !== null && isBareSaturated(input.withoutPassRate)) {
     reasons.push(`The bare model already passes ${pct(input.withoutPassRate)} of cases.`);
     return { verdict: "saturated", directional, reasons };
   }
@@ -602,6 +624,7 @@ export function summariseSkillEvalRun(input: SkillEvalStatsInput): SkillEvalRunS
     verdict: verdict.verdict,
     directional: verdict.directional,
     devOfSplit: input.stage === "dev" && input.suite.length >= SKILL_EVAL_MIN_CASES_FOR_SPLIT,
+    bareSaturated: isBareSaturated(passRate.without),
     syntheticOnly,
     reasons: verdict.reasons.map((r) => (r.length <= 300 ? r : `${r.slice(0, 297)}...`)),
     engagedRate,

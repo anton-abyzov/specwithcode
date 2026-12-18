@@ -146,6 +146,31 @@ describe("skill eval results", () => {
     expect(host.querySelector('[data-testid="eval-verdict"] p')?.textContent).toBe("Dev result");
   });
 
+  it("keeps verdict words and holdout requests out of the dev reasons, with or without a verdict", async () => {
+    const reasons = [
+      "Dev runs guide your edits. Run the holdout for the verdict.",
+      "The difference is 98.1 points (95% interval 94.2 to 100, 18 groups), but Helps needs a holdout run with at least 10 groups.",
+    ];
+    for (const verdict of ["cannot-tell", null] as const) {
+      await render([
+        run("dev", {
+          verdict,
+          directional: true,
+          devOfSplit: true,
+          delta: 98.148148,
+          intervalLow: 94.240741,
+          intervalHigh: 100,
+          reasons,
+        }),
+      ]);
+      const banner = host.querySelector('[data-testid="eval-verdict"]')!;
+      expect(banner.querySelector("p")?.textContent).toBe("Dev result");
+      expect(banner.textContent).not.toMatch(/Helps|Cannot tell|Verdict withheld|holdout run/);
+      expect(banner.querySelector('[aria-label="Verdict reasons"]')).toBeNull();
+      expect(banner.textContent).toContain("Run the holdout for the verdict.");
+    }
+  });
+
   it("keeps the verdict word on holdout and on a suite with no split", async () => {
     await render([run("holdout", { verdict: "cannot-tell", devOfSplit: false, cases: [] })]);
     expect(host.querySelector('[data-testid="eval-verdict"] p')?.textContent).toBe("Cannot tell");
@@ -168,6 +193,30 @@ describe("skill eval results", () => {
     expect(host.querySelector('[data-testid="eval-floor-band"]')).not.toBeNull();
   });
 
+  it("draws an interval at the axis edge with visible whiskers and prints its values", async () => {
+    await render([
+      run("holdout", {
+        delta: 100,
+        intervalLow: 100,
+        intervalHigh: 100,
+        measuredFloor: 0,
+        cases: [],
+      }),
+    ]);
+    expect(host.querySelector('[data-testid="eval-interval-values"]')?.textContent).toBe(
+      "Difference +100 points, 95% interval +100 to +100",
+    );
+    const lines = [...host.querySelectorAll('[data-testid="eval-interval"] line')];
+    expect(lines).toHaveLength(3);
+    const [bar] = lines;
+    const width = Number(bar!.getAttribute("x2")) - Number(bar!.getAttribute("x1"));
+    expect(width).toBeGreaterThanOrEqual(8);
+    // Each whisker stands taller than the dot.
+    const whisker = lines[1]!;
+    const tall = Number(whisker.getAttribute("y2")) - Number(whisker.getAttribute("y1"));
+    expect(tall).toBeGreaterThan(2 * Number(host.querySelector("circle")!.getAttribute("r")));
+  });
+
   it("shows k of R per case and arm with separate fail columns on dev", async () => {
     await render([run("dev")]);
     const table = host.querySelector('table[aria-label="Per-case results"]')!;
@@ -176,6 +225,27 @@ describe("skill eval results", () => {
     expect(table.textContent).toContain("1 of 3");
     expect(table.textContent).toContain("Timeout");
     expect(table.textContent).toContain("Excluded");
+    // Case ids and differences never wrap; a narrow sheet scrolls the table instead.
+    const caseCell = [...table.querySelectorAll("td")].find((td) => td.textContent === "case-a")!;
+    expect(caseCell.className).toContain("whitespace-nowrap");
+    const diffCell = [...table.querySelectorAll("td")].find(
+      (td) => td.textContent === "+66.7 points",
+    )!;
+    expect(diffCell.className).toContain("whitespace-nowrap");
+    expect(table.parentElement?.className).toContain("overflow-x-auto");
+  });
+
+  it("labels trade-offs per call and signs their differences", async () => {
+    await render([run("dev")]);
+    const tokens = host.querySelector('[data-testid="eval-tradeoff-tokens"]')!.textContent;
+    expect(tokens).toContain("Output tokens per call");
+    expect(tokens).toContain("+100");
+    expect(host.querySelector('[data-testid="eval-tradeoff-seconds"]')!.textContent).toContain(
+      "Seconds per call",
+    );
+    expect(host.querySelector('table[aria-label="Trade-offs"]')!.textContent).not.toContain(
+      "per case",
+    );
   });
 
   it("shows holdout looks on earlier versions of the cases next to the verdict", async () => {

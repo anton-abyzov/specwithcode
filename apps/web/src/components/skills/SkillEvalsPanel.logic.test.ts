@@ -8,21 +8,30 @@ import type {
 } from "@specweave-studio/contracts";
 import {
   budgetPlan,
+  caseIdProblem,
+  devResultNotes,
+  devResultReasons,
   devResultSentence,
+  evalsPathLabel,
   evalRunAgents,
   formatInterval,
   formatPoints,
   formatRate,
   holdoutGate,
+  intervalMarks,
+  intervalPlotGeometry,
   isDevResult,
   isSyntheticOnly,
   latestDevFloor,
   nearDuplicatePairs,
+  nextCaseId,
   parseFieldChecks,
   runCallProgress,
   runStatusLabel,
   runStopLabel,
   sameSkill,
+  scrollEdges,
+  splitDrawNote,
   startBlocker,
   tradeOffRows,
 } from "./SkillEvalsPanel.logic";
@@ -104,14 +113,43 @@ describe("budget line", () => {
     expect(plan.calls).toBe(80);
     expect(plan.line).toBe("80 calls: 8 cases x 5 repeats x 2 arms, on your Claude subscription");
   });
-  it("gives an upper bound before the split is drawn", () => {
+  it("counts the dev cases the split will leave when every group has one case", () => {
+    // 30 cases in 30 groups: round(0.4 x 30) = 12 go to holdout, as in the real run.
     const plan = budgetPlan(
-      Array.from({ length: 15 }, (_, i) => makeCase(`c${i}`)),
+      Array.from({ length: 30 }, (_, i) => makeCase(`c${i}`)),
       3,
       "dev",
     );
+    expect(plan.upperBound).toBe(false);
+    expect(plan.calls).toBe(162);
+    expect(plan.line).toBe("162 calls: 18 cases x 3 repeats x 3 arms, on your Claude subscription");
+    expect(splitDrawNote(plan)).toBe(
+      "The split is drawn when the run starts. Dev gets 18 of the 30 cases.",
+    );
+  });
+  it("gives an upper bound before the split is drawn when groups differ in size", () => {
+    // 15 cases: one group of 4 and 11 singletons, 12 groups; 5 groups go to holdout.
+    const cases = Array.from({ length: 15 }, (_, i) =>
+      makeCase(`c${i}`, i < 4 ? { group: "seed" } : {}),
+    );
+    const plan = budgetPlan(cases, 3, "dev");
     expect(plan.upperBound).toBe(true);
-    expect(plan.line.startsWith("Up to 135 calls")).toBe(true);
+    expect(plan.cases).toBe(10);
+    expect(plan.minCases).toBe(7);
+    expect(plan.line).toBe(
+      "Up to 90 calls: 10 cases x 3 repeats x 3 arms, on your Claude subscription",
+    );
+    expect(splitDrawNote(plan)).toBe(
+      "The split is drawn when the run starts. Dev gets 7 to 10 of the 15 cases.",
+    );
+  });
+  it("counts the dev side exactly once the split is drawn", () => {
+    const cases = Array.from({ length: 30 }, (_, i) =>
+      makeCase(`c${i}`, { split: i < 18 ? "dev" : "holdout" }),
+    );
+    const plan = budgetPlan(cases, 3, "dev");
+    expect(plan.line).toBe("162 calls: 18 cases x 3 repeats x 3 arms, on your Claude subscription");
+    expect(splitDrawNote(plan)).toBeNull();
   });
 });
 
@@ -139,6 +177,26 @@ describe("start gate", () => {
   });
   it("blocks unsaved cases", () => {
     expect(startBlocker({ ...base, unsaved: true })).toMatch(/Save the cases/);
+  });
+  it("asks to review unsaved drafts before saving them", () => {
+    const drafted = makeCase("d", { verified: false, source: "generated" });
+    expect(
+      startBlocker({
+        ...base,
+        cases: [makeCase("a"), drafted],
+        saved: [makeCase("a")],
+        unsaved: true,
+      }),
+    ).toBe("Review the drafted cases, then save.");
+    // A reviewed draft that is not saved yet only needs the save.
+    expect(
+      startBlocker({
+        ...base,
+        cases: [makeCase("a"), { ...drafted, verified: true }],
+        saved: [makeCase("a")],
+        unsaved: true,
+      }),
+    ).toBe("Save the cases first. A run uses the saved cases.");
   });
 });
 
@@ -359,6 +417,36 @@ describe("dev result", () => {
     ).toBe(true);
     expect(isDevResult(dev, { reasons: ["Only 10 cases."] })).toBe(false);
   });
+  it("leaves verdict words and holdout requests out of the dev reasons", () => {
+    expect(
+      devResultReasons([
+        "Dev runs guide your edits. Run the holdout for the verdict.",
+        "The difference is 98.1 points (95% interval 94.2 to 100, 18 groups), but Helps needs a holdout run with at least 10 groups.",
+      ]),
+    ).toEqual([]);
+    expect(
+      devResultReasons([
+        "Dev runs guide your edits. Run the holdout for the verdict.",
+        "The bare model already passes 100% of cases.",
+      ]),
+    ).toEqual(["The bare model already passes 100% of cases."]);
+  });
+  it("adds the saturation fact to a dev result once", () => {
+    const passRate = { with: 1, without: 1, control: null };
+    const reasons = ["Dev runs guide your edits. Run the holdout for the verdict."];
+    expect(devResultNotes({ reasons, bareSaturated: true, passRate })).toEqual([
+      "The bare model already passes 100% of cases.",
+    ]);
+    expect(devResultNotes({ reasons, bareSaturated: false, passRate })).toEqual([]);
+    expect(devResultNotes({ reasons, passRate })).toEqual([]);
+    expect(
+      devResultNotes({
+        reasons: [...reasons, "The bare model already passes 100% of cases."],
+        bareSaturated: true,
+        passRate,
+      }),
+    ).toEqual(["The bare model already passes 100% of cases."]);
+  });
   it("states the dev difference with its interval and the next step", () => {
     expect(devResultSentence({ delta: 98, intervalLow: 94, intervalHigh: 100 })).toBe(
       "With the skill: +98 points on dev (95% interval +94 to +100). This is a directional result. Run the holdout for the verdict.",
@@ -379,11 +467,104 @@ describe("formatting and trade-offs", () => {
     expect(formatPoints(-1)).toBe("-1 point");
     expect(formatInterval(-3, 8)).toBe("95% interval -3 to +8");
   });
+  it("takes trade-off differences from the shown values, signed, per call", () => {
+    const rows = tradeOffRows(
+      summary({
+        tradeOffs: {
+          with: { outputTokensPerCase: 455.583333, secondsPerCase: 4.215111 },
+          without: { outputTokensPerCase: 653.388889, secondsPerCase: 6.504361 },
+          outputTokensRatio: 0.697262,
+          secondsRatio: 0.648044,
+        },
+      }),
+    );
+    const tokens = rows.find((row) => row.key === "tokens")!;
+    expect(tokens.label).toBe("Output tokens per call");
+    expect([tokens.with, tokens.without, tokens.difference]).toEqual(["456", "653", "-197"]);
+    const seconds = rows.find((row) => row.key === "seconds")!;
+    expect(seconds.label).toBe("Seconds per call");
+    expect([seconds.with, seconds.without, seconds.difference]).toEqual([
+      "4.2 s",
+      "6.5 s",
+      "-2.3 s",
+    ]);
+    const up = tradeOffRows(summary());
+    expect(up.find((row) => row.key === "tokens")?.difference).toBe("+100");
+    expect(up.find((row) => row.key === "seconds")?.difference).toBe("+4 s");
+    expect(rows.some((row) => /per case/.test(row.label))).toBe(false);
+  });
   it("greys the pass-rate difference inside the floor", () => {
     const inside = tradeOffRows(summary({ delta: 4, measuredFloor: 6 }));
     expect(inside.find((row) => row.key === "pass")?.insideNoise).toBe(true);
     const outside = tradeOffRows(summary());
     expect(outside.find((row) => row.key === "pass")?.insideNoise).toBe(false);
     expect(outside.find((row) => row.key === "tokens")?.ratio).toBe("1.50x");
+  });
+});
+
+describe("interval plot", () => {
+  it("keeps an interval at the axis edge or of zero width visible", () => {
+    const plot = intervalPlotGeometry(
+      { delta: 100, intervalLow: 100, intervalHigh: 100, measuredFloor: 0 },
+      360,
+    );
+    const edge = intervalMarks(plot, 100, 100);
+    expect(edge.x2 - edge.x1).toBeCloseTo(8);
+    expect(edge.x2).toBeLessThanOrEqual(plot.x(plot.max));
+    const zero = intervalMarks(plot, 0, 0);
+    expect(zero.x2 - zero.x1).toBeCloseTo(8);
+    expect((zero.x1 + zero.x2) / 2).toBeCloseTo(plot.x(0));
+    const wide = intervalMarks(plot, -50, 50);
+    expect([wide.x1, wide.x2]).toEqual([plot.x(-50), plot.x(50)]);
+  });
+});
+
+describe("case ids and paths", () => {
+  it("follows the suite's id pattern for a new case", () => {
+    expect(nextCaseId([makeCase("bcl-01"), makeCase("bcl-03"), makeCase("bcl-30")])).toBe("bcl-31");
+    expect(nextCaseId([makeCase("iso-7"), makeCase("iso-8"), makeCase("odd")])).toBe("iso-9");
+    expect(nextCaseId([makeCase("a")])).toBe("case-2");
+    expect(nextCaseId([])).toBe("case-1");
+  });
+  it("checks a typed id", () => {
+    expect(caseIdProblem("bcl-31", [makeCase("bcl-30")])).toBeNull();
+    expect(caseIdProblem("bcl-30", [makeCase("bcl-30")])).toBe(
+      "Another case already has the id bcl-30.",
+    );
+    expect(caseIdProblem("has space", [])).toMatch(/letters, digits/);
+  });
+  it("shows the evals file inside the project, never the home path", () => {
+    const target = "/home/someone/demo-project/.claude/skills/iso-date/evals/evals.json";
+    expect(evalsPathLabel(target, "/home/someone/demo-project")).toBe(
+      ".claude/skills/iso-date/evals/evals.json",
+    );
+    expect(evalsPathLabel(target, "/home/someone/demo-project/")).toBe(
+      ".claude/skills/iso-date/evals/evals.json",
+    );
+    expect(evalsPathLabel(target)).toBe(".claude/skills/iso-date/evals/evals.json");
+    expect(evalsPathLabel("C:\\work\\demo\\skills\\iso-date\\evals\\evals.json")).toBe(
+      "iso-date/evals/evals.json",
+    );
+  });
+});
+
+describe("table edge fades", () => {
+  it("fades only the edges that hide columns", () => {
+    expect(scrollEdges({ scrollLeft: 0, scrollWidth: 300, clientWidth: 300 })).toEqual({
+      start: false,
+      end: false,
+    });
+    expect(scrollEdges({ scrollLeft: 0, scrollWidth: 600, clientWidth: 340 })).toEqual({
+      start: false,
+      end: true,
+    });
+    expect(scrollEdges({ scrollLeft: 260, scrollWidth: 600, clientWidth: 340 })).toEqual({
+      start: true,
+      end: false,
+    });
+    expect(scrollEdges({ scrollLeft: -100, scrollWidth: 600, clientWidth: 340 })).toEqual({
+      start: true,
+      end: true,
+    });
   });
 });

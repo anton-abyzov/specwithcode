@@ -229,13 +229,12 @@ describe("decideSkillEvalVerdict", () => {
     ).toBe("cannot-tell");
   });
 
-  it("blocks Helps below the smallest gain, the floor, 80% engagement, 10 holdout groups, on dev and on a veto", () => {
+  it("blocks Helps below the smallest gain, the floor, 80% engagement, 10 holdout groups and on a veto", () => {
     const blocked: Partial<SkillEvalVerdictInput>[] = [
       { minGainPoints: 25 },
       { measuredFloor: 22 },
       { engagedRate: 0.79 },
       { groups: 9 },
-      { stage: "dev" },
       { vetoRegressions: ["c3"] },
       { measuredFloor: null },
     ];
@@ -244,6 +243,36 @@ describe("decideSkillEvalVerdict", () => {
       expect(result.verdict).toBe("cannot-tell");
       expect(result.reasons.length).toBeGreaterThan(0);
     }
+  });
+
+  it("gives a dev run of a split no verdict and one reason with no verdict word", () => {
+    for (const change of [
+      {},
+      { withoutPassRate: 0.96, delta: 2, intervalLow: -3, intervalHigh: 7 },
+      { delta: -20, intervalLow: -32, intervalHigh: -8 },
+      { excludedRate: 0.2 },
+    ]) {
+      const result = decideSkillEvalVerdict({ ...baseVerdict, ...change, stage: "dev" });
+      expect(result.verdict).toBeNull();
+      expect(result.directional).toBe(true);
+      expect(result.reasons).toEqual([
+        "Dev runs guide your edits. Run the holdout for the verdict.",
+      ]);
+    }
+    // Plain facts only: a cut-short run and must-pass cases, which dev may name.
+    const facts = decideSkillEvalVerdict({
+      ...baseVerdict,
+      stage: "dev",
+      notRunCells: 3,
+      plannedCells: 9,
+      vetoRegressions: ["c3"],
+    });
+    expect(facts.reasons).toEqual([
+      "Dev runs guide your edits. Run the holdout for the verdict.",
+      "Run did not finish: 3 of 9 calls not made.",
+      "The skill fails must-pass cases: c3.",
+    ]);
+    expect(facts.reasons.join(" ")).not.toMatch(/helps|hurts|saturated|cannot tell|verdict is/i);
   });
 
   it("Saturated when the bare model passes 95% or more and nothing else applies", () => {
@@ -340,12 +369,14 @@ describe("summariseSkillEvalRun", () => {
     });
     expect(summary.tradeOffs).toMatchObject({ outputTokensRatio: 1, secondsRatio: 1 });
     expect(summary.tradeOffs?.with.secondsPerCase).toBe(2);
-    // Dev of a 20-case suite cannot read Helps: it needs a holdout run.
-    expect(summary.verdict).toBe("cannot-tell");
+    // Dev of a 20-case suite has no verdict: only a holdout run gives one.
+    expect(summary.verdict).toBeNull();
+    expect(summary.devOfSplit).toBe(true);
     expect(summary.directional).toBe(true);
-    expect(summary.reasons).toContain(
+    expect(summary.reasons).toEqual([
       "Dev runs guide your edits. Run the holdout for the verdict.",
-    );
+    ]);
+    expect(summary.bareSaturated).toBe(false);
     expect(summary.notRunCells).toBe(0);
   });
 
@@ -366,6 +397,39 @@ describe("summariseSkillEvalRun", () => {
     expect(summary.passRate.control).toBeNull();
     expect(summary.holdoutLooks).toBe(1);
     expect(summary.verdict).toBe("helps");
+    expect(summary.bareSaturated).toBe(false);
+  });
+
+  it("keeps the saturation fact and the numbers on a dev run with a saturated bare model", () => {
+    const easy = cases.flatMap((c) =>
+      uniformCells(c.id, 3, { with: "pass", without: "pass", control: "pass" }),
+    );
+    const summary = summariseSkillEvalRun({
+      cases,
+      suite: cases,
+      cells: easy,
+      stage: "dev",
+      minGainPoints: 10,
+      holdoutLooks: 0,
+      random: seededRandom(5),
+    });
+    expect(summary.verdict).toBeNull();
+    expect(summary.bareSaturated).toBe(true);
+    expect(summary.delta).toBe(0);
+    expect(summary.measuredFloor).toBe(0);
+    // Under 15 cases there is no split and the verdict word stays.
+    const small = cases.slice(0, 10);
+    const smallSummary = summariseSkillEvalRun({
+      cases: small,
+      suite: small,
+      cells: easy.filter((c) => small.some((s) => s.id === c.caseId)),
+      stage: "dev",
+      minGainPoints: 10,
+      holdoutLooks: 0,
+      random: seededRandom(5),
+    });
+    expect(smallSummary.verdict).toBe("saturated");
+    expect(smallSummary.bareSaturated).toBe(true);
   });
 
   it("withholds the verdict when more than 10% of cells are excluded", () => {
@@ -456,18 +520,18 @@ describe("AC-06: the split and holdout gates read the whole suite", () => {
     readonly [
       size: number,
       stage: "dev" | "holdout",
-      helps: string,
+      helps: string | null,
       directional: boolean,
       reason: string,
     ]
   > = [
     [10, "dev", "helps", true, "Only 10 cases. Below 15 there is no holdout"],
     [10, "holdout", "helps", true, "Only 10 cases. Below 15 there is no holdout"],
-    [20, "dev", "cannot-tell", true, DEV_REASON],
+    [20, "dev", null, true, DEV_REASON],
     [20, "holdout", "cannot-tell", true, "The holdout has 8 groups. Below 10"],
-    [30, "dev", "cannot-tell", true, DEV_REASON],
+    [30, "dev", null, true, DEV_REASON],
     [30, "holdout", "helps", false, ""],
-    [40, "dev", "cannot-tell", true, DEV_REASON],
+    [40, "dev", null, true, DEV_REASON],
     [40, "holdout", "helps", false, ""],
   ];
 
@@ -480,17 +544,17 @@ describe("AC-06: the split and holdout gates read the whole suite", () => {
       const text = summary.reasons.join(" ");
       if (reason) expect(text).toContain(reason);
       else expect(text).not.toContain("directional");
-      if (stage === "dev" && size >= 15) expect(summary.reasons).toContain(DEV_REASON);
+      if (stage === "dev" && size >= 15) expect(summary.reasons).toEqual([DEV_REASON]);
       // Only a dev run of a split suite is a dev result with no verdict word on screen.
       expect(summary.devOfSplit).toBe(stage === "dev" && size >= 15);
     },
   );
 
   it.each(rows)(
-    "suite of %i cases, %s run: a worse skill reads Hurts (a better one: %s), directional %s",
+    "suite of %i cases, %s run: a worse skill reads Hurts unless dev of a split (a better one: %s), directional %s",
     (size, stage, _helps, directional) => {
       const summary = summarise(size, stage, false);
-      expect(summary.verdict).toBe("hurts");
+      expect(summary.verdict).toBe(stage === "dev" && size >= 15 ? null : "hurts");
       expect(summary.directional).toBe(directional);
     },
   );
@@ -573,6 +637,6 @@ describe("unfinished runs and holdout privacy", () => {
     expect(holdout.verdict).toBe("cannot-tell");
     expect(holdout.reasons.join(" ")).not.toContain("secret-holdout-id");
     expect(holdout.reasons.join(" ")).toContain("the skill fails 1 must-pass case");
-    expect(run("dev").reasons.join(" ")).toContain("must-pass cases: secret-holdout-id");
+    expect(run("dev").reasons.join(" ")).toContain("must-pass cases: secret-holdout-id.");
   });
 });

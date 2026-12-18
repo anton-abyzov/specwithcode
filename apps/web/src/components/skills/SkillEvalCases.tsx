@@ -12,7 +12,10 @@ import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Spinner } from "../ui/spinner";
 import { Textarea } from "../ui/textarea";
+import { SkillEvalTableScroll } from "./SkillEvalTableScroll";
 import {
+  caseIdProblem,
+  evalsPathLabel,
   formatFieldChecks,
   isSyntheticOnly,
   nextCaseId,
@@ -39,6 +42,7 @@ export function SkillEvalCases({
   draftBlocker,
   draftModelLabel,
   save,
+  projectFolder,
   onChange,
   onDraft,
   onPreviewSave,
@@ -55,6 +59,8 @@ export function SkillEvalCases({
   draftBlocker: string | null;
   draftModelLabel: string | null;
   save: SkillEvalSaveState;
+  /** The project folder the skill is read from, to show the evals file's path inside it. */
+  projectFolder?: string | undefined;
   onChange: (cases: ReadonlyArray<SkillEvalCase>) => void;
   onDraft: (count: number) => Promise<string | null>;
   onPreviewSave: () => void;
@@ -105,8 +111,8 @@ export function SkillEvalCases({
           No cases yet. Add one by hand or draft some with a model, then review each one.
         </p>
       ) : (
-        <div className="overflow-x-auto rounded-md border">
-          <table className="w-full min-w-[36rem] text-left text-xs" aria-label="Eval cases">
+        <SkillEvalTableScroll>
+          <table className="w-full min-w-[30rem] text-left text-xs" aria-label="Eval cases">
             <thead className="bg-muted/40 text-muted-foreground">
               <tr>
                 <th className="px-2 py-1.5 font-medium">Case</th>
@@ -123,7 +129,9 @@ export function SkillEvalCases({
               {cases.map((c) => (
                 <tr key={c.id} className="border-t align-top" data-testid={`eval-case-${c.id}`}>
                   <td className="max-w-[18rem] px-2 py-1.5">
-                    <p className="font-mono text-2xs text-muted-foreground">{c.id}</p>
+                    <p className="whitespace-nowrap font-mono text-2xs text-muted-foreground">
+                      {c.id}
+                    </p>
                     <p className="line-clamp-2 break-words text-sm">{c.name ?? c.prompt}</p>
                     <p className="text-2xs text-muted-foreground">
                       {c.grader === "exact" ? "Exact" : `Structured, ${c.checks.length} checks`}
@@ -145,7 +153,7 @@ export function SkillEvalCases({
                     ) : null}
                   </td>
                   <td className="px-2 py-1.5">{c.tags[0] ?? ""}</td>
-                  <td className="px-2 py-1.5">{c.group ?? ""}</td>
+                  <td className="whitespace-nowrap px-2 py-1.5 font-mono">{c.group ?? ""}</td>
                   <td className="px-2 py-1.5">
                     <div className="flex flex-wrap items-center justify-end gap-1">
                       {c.verified ? (
@@ -187,13 +195,14 @@ export function SkillEvalCases({
               ))}
             </tbody>
           </table>
-        </div>
+        </SkillEvalTableScroll>
       )}
 
       {editing !== null ? (
         <SkillEvalCaseForm
           key={editing}
           existing={editingCase}
+          cases={cases}
           newId={nextCaseId(cases)}
           onCancel={() => setEditing(null)}
           onSubmit={(next) => {
@@ -246,6 +255,7 @@ export function SkillEvalCases({
       ) : null}
 
       <SkillEvalSaveBar
+        projectFolder={projectFolder}
         caseSet={caseSet}
         unsaved={unsaved}
         canWrite={canWrite}
@@ -260,6 +270,7 @@ export function SkillEvalCases({
 }
 
 function SkillEvalSaveBar({
+  projectFolder,
   caseSet,
   unsaved,
   canWrite,
@@ -269,6 +280,7 @@ function SkillEvalSaveBar({
   onCancel,
   onDiscard,
 }: {
+  projectFolder: string | undefined;
   caseSet: SkillEvalCaseSet;
   unsaved: boolean;
   canWrite: boolean;
@@ -327,14 +339,16 @@ function SkillEvalSaveBar({
       ) : null}
       {preview ? (
         <div className="space-y-2" aria-label="Save preview">
-          <p className="text-sm">
-            {preview.targetPath ? "This writes" : "This updates the cases kept in app data."}
-          </p>
           {preview.targetPath ? (
-            <p className="break-all font-mono text-xs" data-testid="eval-save-target">
-              {preview.targetPath}
+            <p className="text-sm">
+              In this project:{" "}
+              <span className="break-words font-mono text-xs" data-testid="eval-save-target">
+                {evalsPathLabel(preview.targetPath, projectFolder)}
+              </span>
             </p>
-          ) : null}
+          ) : (
+            <p className="text-sm">This updates the cases kept in app data.</p>
+          )}
           {lines.length > 0 ? (
             <pre className="max-h-64 overflow-auto rounded-md bg-muted/40 p-2 font-mono text-2xs">
               {lines.map((line, index) => (
@@ -397,11 +411,13 @@ function diffLines(diff: string) {
 
 function SkillEvalCaseForm({
   existing,
+  cases,
   newId,
   onSubmit,
   onCancel,
 }: {
   existing: SkillEvalCase | undefined;
+  cases: ReadonlyArray<SkillEvalCase>;
   newId: string;
   onSubmit: (next: SkillEvalCase) => void;
   onCancel: () => void;
@@ -411,7 +427,11 @@ function SkillEvalCaseForm({
   const [grader, setGrader] = useState<SkillEvalGrader>(existing?.grader ?? "exact");
   const [checksText, setChecksText] = useState(formatFieldChecks(existing?.checks ?? []));
   const [tag, setTag] = useState(existing?.tags[0] ?? "");
-  const [group, setGroup] = useState(existing?.group ?? "");
+  const [id, setId] = useState("");
+  // A drafted case comes with no group; it starts as its own, named by its id.
+  const [group, setGroup] = useState(
+    existing?.group ?? (existing?.source === "generated" ? existing.id : ""),
+  );
   const [source, setSource] = useState<Exclude<SkillEvalCaseSource, "generated">>(
     existing?.source === "production-derived" ? "production-derived" : "hand-written",
   );
@@ -428,10 +448,15 @@ function SkillEvalCaseForm({
       if ("error" in parsed) return setError(parsed.error);
       checks = parsed.checks;
     }
+    const typedId = id.trim();
+    if (!existing && typedId) {
+      const problem = caseIdProblem(typedId, cases);
+      if (problem) return setError(problem);
+    }
     const trimmedTag = tag.trim().slice(0, 60);
     const trimmedGroup = group.trim().slice(0, 100);
     onSubmit({
-      id: existing?.id ?? newId,
+      id: existing?.id ?? (typedId || newId),
       ...(existing?.name ? { name: existing.name } : {}),
       prompt: prompt.trim(),
       expected: expected.trim(),
@@ -465,6 +490,17 @@ function SkillEvalCaseForm({
           Check the expected answer before you approve it.
         </p>
       ) : null}
+      {existing ? null : (
+        <label className="block space-y-1 text-xs text-muted-foreground">
+          Id (optional)
+          <Input
+            aria-label="Id"
+            value={id}
+            placeholder={newId}
+            onChange={(e) => setId(e.target.value)}
+          />
+        </label>
+      )}
       <label className="block space-y-1 text-xs text-muted-foreground">
         Prompt
         <Textarea

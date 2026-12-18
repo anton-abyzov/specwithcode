@@ -191,6 +191,9 @@ describe("skill eval schemas", () => {
     ok(SkillEvalRunSummary, { ...summary, earlierHoldoutLooks: 3 });
     ok(SkillEvalRunSummary, { ...summary, devOfSplit: true });
     bad(SkillEvalRunSummary, { ...summary, devOfSplit: "yes" });
+    // A dev run of a split has no verdict and keeps the saturation fact; old runs lack it.
+    ok(SkillEvalRunSummary, { ...summary, verdict: null, devOfSplit: true, bareSaturated: true });
+    bad(SkillEvalRunSummary, { ...summary, bareSaturated: "yes" });
     bad(SkillEvalRunSummary, { ...summary, earlierHoldoutLooks: 1.5 });
     bad(SkillEvalRunSummary, { ...summary, notRunCells: -1 });
     ok(SkillEvalRun, { ...run, status: "stopped-budget" });
@@ -234,6 +237,8 @@ describe("skill eval schemas", () => {
     ok(SkillEvalsDraftCasesInput, { ...ref, count: 5, modelSelection });
     bad(SkillEvalsDraftCasesInput, { ...ref, count: 0, modelSelection });
     ok(SkillEvalsDraftCasesResult, { cases: [structuredCase] });
+    ok(SkillEvalsDraftCasesResult, { cases: [structuredCase], modelCalls: 2 });
+    bad(SkillEvalsDraftCasesResult, { cases: [structuredCase], modelCalls: -1 });
     bad(SkillEvalsDraftCasesResult, { cases: [{ id: "x" }] });
     ok(SkillEvalsStartInput, { ...ref, config, caseSetDigest: "sha256-abc" });
     bad(SkillEvalsStartInput, { ...ref, caseSetDigest: "sha256-abc" });

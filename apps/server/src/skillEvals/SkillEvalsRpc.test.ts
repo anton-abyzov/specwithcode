@@ -1,4 +1,6 @@
-import type { ServerProvider, SkillEvalRun } from "@specweave-studio/contracts";
+import type { ServerProvider, SkillEvalCase, SkillEvalRun } from "@specweave-studio/contracts";
+import { it as effectIt } from "@effect/vitest";
+import * as Effect from "effect/Effect";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { ProviderInstance } from "../provider/ProviderDriver.ts";
@@ -6,10 +8,12 @@ import {
   claudeArmProvider,
   DRAFT_PER_TOKEN_DETAIL,
   draftBatchLimit,
+  draftInBatches,
   draftProviderRefusal,
   mergeRuns,
   redactHoldoutRun,
   scrubHoldoutText,
+  withholdDevVerdict,
 } from "./SkillEvalsRpc.ts";
 
 const instance = (overrides: Partial<ProviderInstance> = {}) =>
@@ -131,6 +135,33 @@ describe("draftBatchLimit", () => {
     expect(draftBatchLimit(10)).toBe(2);
     expect(draftBatchLimit(50)).toBe(6);
   });
+
+  effectIt.effect("counts the model calls a draft request made", () =>
+    Effect.gen(function* () {
+      const fake = (perCall: number) => {
+        const asked: number[] = [];
+        const draftBatch = (count: number, drafted: ReadonlyArray<unknown>) =>
+          Effect.sync(() => {
+            asked.push(count);
+            return Array.from(
+              { length: Math.min(count, perCall) },
+              (_, i) => ({ id: `gen-${drafted.length + i}` }) as unknown as SkillEvalCase,
+            );
+          });
+        return { asked, draftBatch };
+      };
+      const full = fake(10);
+      const all = yield* draftInBatches({ count: 25, draftBatch: full.draftBatch });
+      expect(all.cases).toHaveLength(25);
+      expect(all.modelCalls).toBe(3);
+      expect(full.asked).toEqual([10, 10, 5]);
+      // A model that returns too few stops at the limit: 2 full batches plus one spare.
+      const short = fake(3);
+      const few = yield* draftInBatches({ count: 20, draftBatch: short.draftBatch });
+      expect(few.modelCalls).toBe(draftBatchLimit(20));
+      expect(few.cases).toHaveLength(9);
+    }),
+  );
 });
 
 describe("mergeRuns", () => {
@@ -324,5 +355,79 @@ describe("scrubHoldoutText", () => {
     expect(scrubHoldoutText("Case skill timed out.", words)).toBe(
       "A reason that names a holdout case is hidden.",
     );
+  });
+});
+
+describe("withholdDevVerdict", () => {
+  const DEV_REASON = "Dev runs guide your edits. Run the holdout for the verdict.";
+  const stored = (
+    stage: "dev" | "holdout",
+    summary: Partial<NonNullable<SkillEvalRun["summary"]>>,
+  ) =>
+    ({
+      runId: "r1",
+      status: "completed",
+      refusal: null,
+      config: { stage },
+      cells: [],
+      summary: {
+        verdict: "saturated",
+        delta: 3.3,
+        intervalLow: -1.2,
+        intervalHigh: 7.8,
+        measuredFloor: 4,
+        passRate: { with: 1, without: 0.97, control: 0.96 },
+        reasons: [
+          DEV_REASON,
+          "The difference is +3.3 points, but Helps needs a holdout run with at least 10 groups.",
+          "The bare model already passes 97% of cases.",
+        ],
+        cases: [],
+        ...summary,
+      },
+    }) as unknown as SkillEvalRun;
+
+  it("sends no verdict word for a dev run of a split saved before the rule", () => {
+    for (const run of [stored("dev", { devOfSplit: true }), stored("dev", {})]) {
+      const client = withholdDevVerdict(run);
+      expect(client.summary).toMatchObject({
+        verdict: null,
+        devOfSplit: true,
+        bareSaturated: true,
+        reasons: [DEV_REASON],
+        delta: 3.3,
+        intervalLow: -1.2,
+        intervalHigh: 7.8,
+        measuredFloor: 4,
+      });
+      expect(JSON.stringify(client.summary)).not.toMatch(/"saturated"|Helps|cannot-tell/i);
+    }
+  });
+
+  it("keeps the did-not-finish line and passes other runs through", () => {
+    const cut = withholdDevVerdict(
+      stored("dev", {
+        verdict: null,
+        devOfSplit: true,
+        reasons: [DEV_REASON, "Run did not finish: 3 of 9 calls not made."],
+      }),
+    );
+    expect(cut.summary?.reasons).toEqual([
+      DEV_REASON,
+      "Run did not finish: 3 of 9 calls not made.",
+    ]);
+    expect(cut.summary?.bareSaturated).toBe(true);
+    // A suite under 15 cases has no split and keeps its directional verdict word.
+    const small = stored("dev", { devOfSplit: false, reasons: ["Only 10 cases."] });
+    expect(withholdDevVerdict(small)).toBe(small);
+    const holdout = stored("holdout", {});
+    expect(withholdDevVerdict(holdout)).toBe(holdout);
+    const fresh = stored("dev", { verdict: null, devOfSplit: true, bareSaturated: false });
+    expect(withholdDevVerdict(fresh)).toBe(fresh);
+  });
+
+  it("applies to runs listed by the read RPC", () => {
+    const [listed] = mergeRuns([], [{ ...stored("dev", { devOfSplit: true }), startedAt: "x" }]);
+    expect(listed?.summary?.verdict).toBeNull();
   });
 });
