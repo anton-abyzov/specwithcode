@@ -805,6 +805,23 @@ export function threadAttentionWord(
   return `${attentionActionWord(first.reason)} · ${first.title || "subagent"}`;
 }
 
+/**
+ * The subagent a row opens when only subagents put it under Needs you: the
+ * first to ask, so its card is on screen. Null when the thread asks itself.
+ */
+export function threadAttentionOpenTarget(
+  thread: EnvironmentThreadShell,
+  attention?: ProjectAttention,
+): EnvironmentThreadShell["id"] | null {
+  const root = attentionRootOf(attention, thread);
+  if (!root || root.actions.some((action) => action.threadId === thread.id)) return null;
+  const first = root.actions[0];
+  // The pane opens a subagent beside its parent only on the parent's machine.
+  return first && first.environmentId === thread.environmentId
+    ? (first.threadId as EnvironmentThreadShell["id"])
+    : null;
+}
+
 /** Groups a person has dealt with stay folded until they ask for them. */
 export const THREAD_GROUPS_FOLDED_BY_DEFAULT: readonly ProjectThreadGroup[] = ["Resolved"];
 
