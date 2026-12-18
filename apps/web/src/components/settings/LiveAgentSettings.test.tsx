@@ -831,7 +831,7 @@ describe("LiveAgentSettings", () => {
     expect(text()).toContain(
       "OpenAI Decisions needs an OpenAI API key. Nothing is sent or charged until you add one or pick another check.",
     );
-    expect(text()).toContain("Your ChatGPT plan does not cover it.");
+    expect(text()).toContain("Persi does not use your ChatGPT plan for it.");
     expect(text()).toContain("Each checked step uses one more turn of your plan.");
     expect(button("Start").props.disabled).toBe(true);
     expect(bridge.saveConfig).not.toHaveBeenCalled();

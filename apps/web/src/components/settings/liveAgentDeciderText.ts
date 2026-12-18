@@ -62,11 +62,11 @@ export function deciderNote(
     case "openai-decisions":
       return planner.provider === "codex-plan"
         ? tx(
-            "OpenAI’s Decisions API on {model} rates each step risky or safe. It needs an OpenAI API key and bills your OpenAI account. Your ChatGPT plan does not cover it.",
+            "OpenAI’s Decisions API on {model} rates how likely each step is to be risky. Persi sends it with your OpenAI API key, and OpenAI bills that key. Persi does not use your ChatGPT plan for it.",
             { model: DECISIONS_MODEL_LABEL },
           )
         : tx(
-            "OpenAI’s Decisions API on {model} rates each step risky or safe. It needs an OpenAI API key and bills your OpenAI account.",
+            "OpenAI’s Decisions API on {model} rates how likely each step is to be risky. Persi sends it with your OpenAI API key, and OpenAI bills that key.",
             { model: DECISIONS_MODEL_LABEL },
           );
     case "jev":

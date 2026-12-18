@@ -290,9 +290,9 @@ model, access, voice and the summary. Nothing opens Settings.
    first. If the check is late, fails or has no key, Persi Jarvis asks you
    about the steps it would have rated. The safety checks are:
    - **OpenAI Decisions** (GPT-6 Luna) is OpenAI's Decisions API, which
-     answers a fixed choice of risky or safe on GPT-6 Luna. It needs an
-     OpenAI API key and bills your OpenAI account; a ChatGPT plan does not
-     cover it. It is the default when your model runs on your OpenAI key and your
+     estimates how likely each step is to be risky, on GPT-6 Luna. Persi
+     sends it with your OpenAI API key, and OpenAI bills that key; Persi never
+     uses your ChatGPT plan for it. It is the default when your model runs on your OpenAI key and your
      team rules allow GPT-6 Luna; otherwise the default is **Same model**. With
      your own server or your ChatGPT plan, the default stays **Same model**;
      choosing OpenAI Decisions there asks for an OpenAI key for these checks

@@ -921,7 +921,11 @@ for (const pass of ["light", "dark", "reduced"].filter((p) => !only[0] || only.i
     await changeModel();
     await closeInner("Escape on the model page", () => page.keyboard.press("Escape"));
     await dialog.getByRole("button", { name: "Change" }).nth(1).click();
-    await shot("12-safety-check", ["Built-in rules only", "Same model", "GPT-6 Luna rates"]);
+    await shot("12-safety-check", [
+      "Built-in rules only",
+      "Same model",
+      "GPT-6 Luna rates how likely",
+    ]);
     await radio("Jev").click();
     await shot("13-safety-check-jev-no-provider", ["Choose where Jev runs"]);
     await dialog.getByRole("radio", { name: "OpenRouter", exact: true }).click();
