@@ -327,6 +327,11 @@ With a session running, switch to an app other than Persi. Try one request at a 
 Persi Jarvis finds an app or a folder by its name on this Mac, with no model, and never opens Spotlight to look for it. If two apps or folders fit, it asks once, such as “I found Visual Studio Code and Visual Studio Code - Insiders. Which one?”. Answer “the second one” or say the name. If nothing fits, it says so and names any close ones. “The browser” or “my code editor” opens the one in front or the one running, and asks if several fit. If an app is missing but has a website, such as Slack, it opens the site and says so. It opens folders only, never files, and never opens a folder in a terminal. Project and folder names stay on this Mac. When the model asks to open an app that is not here, it is told the closest app names on this Mac.
 
 Persi Jarvis matches these direct requests on this Mac. You can also name the app in front, as in “Maximize VS Code”. To resize another app, it opens that app first. Persi Jarvis never clicks a window's buttons or double clicks a title bar to do this. It reads the size back before it reports done, and a window that cannot change size gets a plain answer. A split checks both windows before moving either, then checks both sizes. If you interrupt a move or an app needs more space, the layout may be partly changed. Check the windows before asking again. Persi Jarvis never acts in Persi itself.
+With Persi in front, a request brings the app you used last forward and works
+there, and the pill names that app before a step runs. “Make this window
+bigger” and the other window requests are the exception: you were looking at
+Persi, so nothing is resized. Persi Jarvis names the app that is now in front,
+and asking again changes its window.
 
 ### Advanced options
 
@@ -386,8 +391,11 @@ beside Stop. **Mic stays on** means you can speak again without the shortcut.
 Click it again to turn the mic off and keep typing. After a timeout or error,
 the same button retries one request. **Stop** ends the action and session.
 For audio replies, turn on **Speak replies** under **More options** before
-starting. If the field is hidden, click the mark to type. Press **Return** to
-send. Dictation leaves
+starting. To type, click the mark or the text field. The field takes the
+keyboard only after that click, so words typed anywhere else go to the app in
+front, Persi included. Press **Return** to send. In the first-call steps,
+**Show the bar** brings the bar to the screen you are on, puts the keyboard in
+it and keeps each reply until your next request. Dictation leaves
 your typed draft intact. The pill shows who receives your screen. Answers
 and instructions appear over the current app.
 If background noise keeps dictation open, click the mark, then **Finish** beside the microphone.
