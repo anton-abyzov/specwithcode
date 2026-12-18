@@ -147,11 +147,13 @@ export const settings = {
   coordinatorModelSelection:
     recovery === "incompatible" || recovery === "full-access"
       ? { instanceId: "github-copilot-cli", model: "claude-opus-5.5" }
-      : recovery
-        ? { instanceId: "codex", model: "gpt-6" }
-        : legacy !== null
-          ? null
-          : { instanceId: "claude", model: "Claude coordinator" },
+      : recovery === "limit" || recovery === "alone"
+        ? { instanceId: "claudeAgent", model: "claude-opus-5-5" }
+        : recovery
+          ? { instanceId: "codex", model: "gpt-6" }
+          : legacy !== null
+            ? null
+            : { instanceId: "claude", model: "Claude coordinator" },
   paused: false,
   archived: false,
   autoResume: true,

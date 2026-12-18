@@ -242,6 +242,7 @@ export function CoordinatorConversation({
   onOpenCoordinatorActivity,
   failure,
   onRetry,
+  onSwitchModel,
   retrying,
   retryDisabled,
   fix,
@@ -272,6 +273,7 @@ export function CoordinatorConversation({
   /** The coordinator's latest run failed; the host keeps that on the run, not as a message. */
   failure: CoordinatorTurnFailure | null;
   onRetry: () => void;
+  onSwitchModel?: (() => void) | undefined;
   retrying: boolean;
   retryDisabled: boolean;
   /** The one-click fix for the coordinator's provider, when it cannot run on its machine. */
@@ -1037,6 +1039,7 @@ export function CoordinatorConversation({
             machineLabel={machineLabel}
             profileLabel={failedRunLabel}
             onRetry={onRetry}
+            onSwitchModel={onSwitchModel}
             retrying={retrying}
             retryDisabled={retryDisabled}
             fix={fix ?? null}

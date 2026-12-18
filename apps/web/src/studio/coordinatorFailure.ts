@@ -106,6 +106,7 @@ export function coordinatorFailureText(input: {
   readonly machineLabel: string | null | undefined;
   /** "Claude Code · Opus 5.5": the profile and model the failed run used. */
   readonly profileLabel: string | null | undefined;
+  readonly canSwitchModel?: boolean;
   readonly nowMs: number;
   readonly dates?: ResetWhenOptions;
 }): CoordinatorFailureText {
@@ -121,7 +122,7 @@ export function coordinatorFailureText(input: {
   const body =
     Number.isFinite(resetMs) && resetMs <= input.nowMs
       ? `${who}${where} hit its usage limit. The limit reset ${formatResetClock(resetMs, input.dates)}, so Retry should work.`
-      : `${who}${where} has no usage left.${resetSentence(resetAt, input.nowMs, input.dates)} Retry checks again, or pick another model.`;
+      : `${who}${where} has no usage left.${resetSentence(resetAt, input.nowMs, input.dates)} ${input.canSwitchModel === false ? "Retry checks again." : "Retry checks again, or pick another model."}`;
   return { body, detail: named === body ? null : named, usageLimit: true };
 }
 

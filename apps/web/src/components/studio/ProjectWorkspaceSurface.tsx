@@ -1048,57 +1048,59 @@ export function ProjectWorkspaceSurface({
     trackSettings?.threadModelMode === "tracks"
       ? firstDailyTrackEntry(trackSettings, hostProviders ?? [])
       : undefined;
-  const { compatibility: modelCompatibility, controls: coordinatorModelControls } =
-    useProjectCoordinatorModelControls({
-      threads: {
-        value: project.defaultModelSelection,
-        inherited: hostSettings
-          ? resolveProjectSettings(hostSettings, project.id, project).settings.defaultModelSelection
-          : null,
-        ...(threadTrack === undefined ? {} : { track: threadTrack }),
-        saving: savingThreadModel,
-        onChange: saveThreadModel,
-      },
-      machines: projectMachines,
-      projectTitle,
-      project,
-      environmentSettings: hostSettings,
-      folderSettings: liveSettings?.environment ?? snapshot?.settings.environment,
-      coordinator,
-      providers: hostProviders,
-      model,
-      // The picker shows what runs now; picking by hand still saves and overrides it.
-      running:
-        coordinatorDisplay.shown &&
-        (!model || !modelSelectionsEqual(coordinatorDisplay.shown, model))
-          ? {
-              value: coordinatorDisplay.shown,
-              // Back after a reset only when a limit is known to keep the pick out.
-              returnsTo: coordinatorFallback?.reason ? coordinatorFallback.saved.provider : null,
-              offPick: coordinatorFallback !== null,
-              reason: coordinatorFallback?.reason ?? null,
-              setup: coordinatorFallback?.setup === true,
-              // The picker header always offers the way back; the composer line only
-              // once the pick has room again.
-              onSwitchBack:
-                coordinatorFallback && canOperate && connected
-                  ? () => void switchCoordinatorBack()
-                  : null,
-              switching: switchingBack,
-            }
-          : null,
-      nextOnLimit: coordinatorNextOnLimit,
-      fallbackOrder: coordinatorFallbackOrder,
-      canOperate,
-      connected,
-      revision,
-      loading: query.isPending && !snapshot,
-      saving: savingModel,
-      retrying: retryingCoordinator,
-      onChange: (selection) => void saveCoordinatorModel(selection),
-      onOpenSettings: () => setTab("general"),
-      onOpenProjectUsage: () => setTab("usage"),
-    });
+  const {
+    compatibility: modelCompatibility,
+    controls,
+    switchModel,
+  } = useProjectCoordinatorModelControls({
+    threads: {
+      value: project.defaultModelSelection,
+      inherited: hostSettings
+        ? resolveProjectSettings(hostSettings, project.id, project).settings.defaultModelSelection
+        : null,
+      ...(threadTrack === undefined ? {} : { track: threadTrack }),
+      saving: savingThreadModel,
+      onChange: saveThreadModel,
+    },
+    machines: projectMachines,
+    projectTitle,
+    project,
+    environmentSettings: hostSettings,
+    folderSettings: liveSettings?.environment ?? snapshot?.settings.environment,
+    coordinator,
+    providers: hostProviders,
+    model,
+    // The picker shows what runs now; picking by hand still saves and overrides it.
+    running:
+      coordinatorDisplay.shown && (!model || !modelSelectionsEqual(coordinatorDisplay.shown, model))
+        ? {
+            value: coordinatorDisplay.shown,
+            // Back after a reset only when a limit is known to keep the pick out.
+            returnsTo: coordinatorFallback?.reason ? coordinatorFallback.saved.provider : null,
+            offPick: coordinatorFallback !== null,
+            reason: coordinatorFallback?.reason ?? null,
+            setup: coordinatorFallback?.setup === true,
+            // The picker header always offers the way back; the composer line only
+            // once the pick has room again.
+            onSwitchBack:
+              coordinatorFallback && canOperate && connected
+                ? () => void switchCoordinatorBack()
+                : null,
+            switching: switchingBack,
+          }
+        : null,
+    nextOnLimit: coordinatorNextOnLimit,
+    fallbackOrder: coordinatorFallbackOrder,
+    canOperate,
+    connected,
+    revision,
+    loading: query.isPending && !snapshot,
+    saving: savingModel,
+    retrying: retryingCoordinator,
+    onChange: (selection) => void saveCoordinatorModel(selection),
+    onOpenSettings: () => setTab("general"),
+    onOpenProjectUsage: () => setTab("usage"),
+  });
   const threadOpen = selectedThread !== null;
   const threadBusy = selectedThread ? threadTone(selectedThread) === "working" : false;
   const leaveThread = useCallback(() => {
@@ -2158,7 +2160,7 @@ export function ProjectWorkspaceSurface({
                   view={coordinatorReviewView}
                   runId={coordinatorReviewView === "activity" ? coordinatorActivityRunId : null}
                   routing={{
-                    coordinatorModelControls,
+                    coordinatorModelControls: controls,
                     saveCoordinatorModel,
                     continueCoordinator: (operation) =>
                       runAfterSave(() => operation(continuationSelection.selection())),
@@ -2231,6 +2233,16 @@ export function ProjectWorkspaceSurface({
                   onOpenCoordinatorActivity={openCoordinatorActivity}
                   failure={coordinatorFailure}
                   onRetry={retryCoordinator}
+                  onSwitchModel={
+                    blocked ||
+                    coordinatorWorking ||
+                    sending ||
+                    preparing ||
+                    savingModel ||
+                    retryingCoordinator
+                      ? undefined
+                      : switchModel
+                  }
                   retrying={retryingCoordinator}
                   fix={providerFix}
                   retryDisabled={
@@ -2589,7 +2601,7 @@ export function ProjectWorkspaceSurface({
                         : null
                     }
                   >
-                    {coordinatorModelControls}
+                    {controls}
                   </CoordinatorComposerControls>
                 }
                 modelFallback={coordinatorFallback !== null}

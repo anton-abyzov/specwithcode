@@ -16,7 +16,7 @@ import {
   type ModelSelection,
   type ProviderInstanceId,
 } from "@specweave-studio/contracts";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { type Ref, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import { useEnvironmentSettings } from "../../../hooks/useSettings";
 import { getCustomModelOptionsByInstance } from "../../../modelSelection";
 import {
@@ -32,6 +32,10 @@ import { useAtomCommand } from "../../../state/use-atom-command";
 import { useMachineNickname } from "../../../studio/machineNickname";
 import { modelLabel } from "../../../studio/shellModel";
 import { Button } from "../../ui/button";
+import {
+  resolveModelPickerSelectedModel,
+  shouldIncludeModelPickerOption,
+} from "../../chat/modelPickerOptions";
 import { fallbackModelState, modelStateText, type ModelState } from "../../chat/ModelStateTag";
 import { ProviderModelPicker } from "../../chat/ProviderModelPicker";
 import { MachineLimitsButton, MachineLimitsPanel } from "./ProjectUsageIndicator";
@@ -108,7 +112,13 @@ function CoordinatorProviderRecovery(props: {
   );
 }
 
+export interface CoordinatorRecoveryPicker {
+  readonly open: () => void;
+}
+
 export function CoordinatorModelPicker(props: {
+  /** The failure card can open the mounted picker only when another row is selectable. */
+  recoveryRef?: Ref<CoordinatorRecoveryPicker | null>;
   environmentId: EnvironmentId;
   value: ModelSelection | null;
   /**
@@ -279,6 +289,44 @@ export function CoordinatorModelPicker(props: {
     if (!running.onSwitchBack) return "Switching back isn't available here";
     return running.switching ? "Switching models…" : null;
   };
+  const [recovering, setRecovering] = useState(false);
+  const shownSlug = shown
+    ? (resolveModelPickerSelectedModel({
+        driverKind: shownEntry?.driverKind,
+        model: shown.model,
+        options: options.get(shown.instanceId) ?? [],
+      })?.slug ?? shown.model)
+    : null;
+  const canSwitch =
+    Boolean(props.recoveryRef) &&
+    !props.disabled &&
+    !props.saving &&
+    (shown !== null || !modelsLoading) &&
+    available.some((entry) =>
+      options.get(entry.instanceId)?.some(
+        (option) =>
+          (entry.instanceId !== shown?.instanceId || option.slug !== shownSlug) &&
+          shouldIncludeModelPickerOption({
+            entry,
+            option,
+            activeInstanceId: shown?.instanceId ?? entry.instanceId,
+            activeModel: shown?.model ?? "",
+          }) &&
+          getModelDisabledReason(entry.instanceId, option.slug) === null,
+      ),
+    );
+  useImperativeHandle(
+    props.recoveryRef,
+    () => (canSwitch ? { open: () => setRecovering(true) } : null),
+    [canSwitch],
+  );
+  useEffect(() => {
+    if (!canSwitch) setRecovering(false);
+  }, [canSwitch]);
+  // A normal chip click still opens the project's Models panel. Recovery goes
+  // directly to the coordinator list, without changing the new-thread model.
+  const recoveryMenu =
+    recovering && canSwitch ? { open: true, openOnAll: true, onOpenChange: setRecovering } : {};
   // Options a model along the way could not run, kept so going back restores them.
   const heldOptions = useRef<HeldProjectModelOptions | null>(null);
   const changeModel = (id: ProviderInstanceId, model: string) => {
@@ -348,6 +396,7 @@ export function CoordinatorModelPicker(props: {
           <ProviderModelPicker
             // The same instance once a model is saved, so focus stays on the trigger.
             key="model"
+            {...recoveryMenu}
             activeInstanceId={first.instanceId}
             model=""
             unset
@@ -430,6 +479,7 @@ export function CoordinatorModelPicker(props: {
       <span className="sws-model-pick" data-saving={props.saving ? "true" : undefined}>
         <ProviderModelPicker
           key="model"
+          {...recoveryMenu}
           activeInstanceId={current.instanceId}
           model={current.model}
           lockedProvider={null}
@@ -451,7 +501,7 @@ export function CoordinatorModelPicker(props: {
           usage={usage}
           title="Coordinator model"
           {...(props.projectTitle ? { titleContext: props.projectTitle } : {})}
-          {...(props.threads
+          {...(props.threads && !recovering
             ? {
                 frontView: {
                   render: ({ openPicker, close }) => (

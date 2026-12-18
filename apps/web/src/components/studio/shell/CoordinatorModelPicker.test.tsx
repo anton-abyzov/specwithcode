@@ -171,6 +171,44 @@ beforeEach(() => {
 describe("CoordinatorModelPicker provider recovery", () => {
   const saved = { instanceId: "codex", model: "gpt-6" } as never;
 
+  it("opens straight to coordinator choices and exposes no switch without an eligible alternative", async () => {
+    const recoveryRef = { current: null as { open: () => void } | null };
+    state.entries = [
+      entry("codex", true),
+      { ...entry("copilot", true), driverKind: "acpRegistry" },
+    ];
+    state.options.set("copilot", [{ slug: "another", name: "Another" }]);
+    const base = { value: saved, recoveryRef, threads: {} as never };
+    await mount(false, {
+      ...base,
+      requiresFolderGrants: true,
+      folderPolicy: { runtimeMode: "approval-required", interactionMode: "default" },
+    });
+    expect(recoveryRef.current).toBeNull();
+    await mount(true, base);
+    expect(recoveryRef.current).toBeNull();
+    await mount(false, { ...base, saving: true });
+    expect(recoveryRef.current).toBeNull();
+    const { onChange } = await mount(false, base);
+    expect(state.pickerProps?.frontView).toBeDefined();
+    expect(recoveryRef.current).not.toBeNull();
+    await act(async () => recoveryRef.current!.open());
+    expect(state.pickerProps?.open).toBe(true);
+    expect(state.pickerProps?.openOnAll).toBe(true);
+    expect(state.pickerProps?.frontView).toBeUndefined();
+    expect(onChange).not.toHaveBeenCalled();
+    await act(async () => (state.pickerProps?.onOpenChange as (next: boolean) => void)(false));
+    expect(state.pickerProps?.frontView).toBeDefined();
+    expect(onChange).not.toHaveBeenCalled();
+    state.options.set("copilot", [{ slug: "another", name: "Another", isUnavailable: true }]);
+    await mount(false, base);
+    expect(recoveryRef.current).toBeNull();
+    state.entries = [entry("codex", true), { ...entry("agent", true), driverKind: "antigravity" }];
+    state.options.set("agent", [{ slug: "antigravity-default", name: "Default" }]);
+    await mount(false, base);
+    expect(recoveryRef.current).toBeNull();
+  });
+
   it("checks only the selected instance on its machine without changing the model or sending", async () => {
     state.entries = [entry("codex", false), entry("claudeAgent", true)];
     const { onChange, onOpenSettings } = await mount(false, {

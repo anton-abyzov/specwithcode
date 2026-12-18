@@ -97,11 +97,55 @@ describe("a coordinator turn that failed", () => {
     const alert = container.querySelector("[data-coordinator-failure]")!;
     const body = alert.querySelector("[data-coordinator-failure-body]")!.textContent!;
     expect(body).toMatch(/^Claude Code · .+ on Test host has no usage left\. It resets \w{3} /);
-    expect(body).toContain("Retry checks again, or pick another model.");
+    expect(body).toContain("Retry checks again.");
+    expect(body).not.toContain("pick another model");
+    expect(alert.querySelector("[data-switch-coordinator-model]")).toBeNull();
     expect(body).not.toContain("2099-11-06T02:00:00.000Z");
     // The host's text appears once, in the details, never next to its own summary.
     expect(alert.textContent!.split("no remaining permitted usage")).toHaveLength(2);
     expect(alert.querySelector("[data-coordinator-failure-detail]")!.textContent).toBe(hostText);
+  });
+
+  it("offers the coordinator picker and keeps an unsent draft separate from one explicit retry", async () => {
+    state.realCoordinatorModelPicker = true;
+    state.coordinatorModel = { instanceId: "codex", model: "first" };
+    state.providers = [
+      {
+        instanceId: "codex",
+        driver: "codex",
+        displayName: "Codex",
+        enabled: true,
+        installed: true,
+        status: "ready",
+        auth: { status: "authenticated" },
+        models: ["first", "second"].map((slug) => ({ slug, name: slug, isCustom: false })),
+      },
+    ];
+    state.messages = [{ ...state.messages[0]!, id: "switch-message", runId: "switch-run" }];
+    state.shells = [
+      shell("coord", {
+        latestRun: { runId: "switch-run", status: "failed" },
+        runtime: { lastError: "Usage limit", lastErrorClass: "usage_limit" },
+      } as unknown as Partial<EnvironmentThreadShell>),
+    ];
+    await render();
+    await prompt("Unsent draft");
+    const card = container.querySelector("[data-coordinator-failure]")!;
+    const change = card.querySelector<HTMLButtonElement>("[data-switch-coordinator-model]");
+    expect(change?.textContent).toContain("Switch model");
+    expect(state.send).not.toHaveBeenCalled();
+    const retry = Array.from(card.querySelectorAll("button")).find(
+      (b) => b.textContent === "Retry last message",
+    )!;
+    await act(async () => {
+      retry.click();
+      retry.click();
+    });
+    expect(state.send).toHaveBeenCalledOnce();
+    expect(state.send.mock.calls[0]![0].input.prompt).toBe("Reply with OK");
+    expect(container.querySelector<HTMLTextAreaElement>("#project-prompt")!.value).toBe(
+      "Unsent draft",
+    );
   });
 
   it("says which model a retry went to once the host picked it", async () => {
