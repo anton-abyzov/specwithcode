@@ -49,7 +49,7 @@ type Props = {
   prepare: () => Promise<{ bundleId: ShareBundleId; rootHash: string }>;
   onClose: () => void;
   onCreated: () => void;
-  onStale?: (code: "not_found" | "preview_mismatch") => void;
+  onStale?: ((code: "not_found" | "preview_mismatch") => void) | undefined;
 };
 type Receipt = { title: string; url: string; passcode?: string };
 type GrantNotice = Receipt | { warning: string };
