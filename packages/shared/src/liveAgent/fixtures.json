@@ -734,6 +734,21 @@
       "valid": false
     },
     {
+      "name": "hello with the local speech model",
+      "line": "{\"id\":1,\"op\":\"hello\",\"version\":6,\"mode\":\"act\",\"speechBackend\":\"parakeet-v3\",\"speechModel\":\"/Users/example/Library/Application Support/Persi/voice/parakeet-tdt-0.6b-v3-int8\"}",
+      "valid": true
+    },
+    {
+      "name": "hello with a relative speech model folder",
+      "line": "{\"id\":1,\"op\":\"hello\",\"version\":6,\"mode\":\"act\",\"speechBackend\":\"parakeet-v3\",\"speechModel\":\"voice/parakeet\"}",
+      "valid": false
+    },
+    {
+      "name": "hello with a speech model folder that is not a string",
+      "line": "{\"id\":1,\"op\":\"hello\",\"version\":6,\"mode\":\"act\",\"speechBackend\":\"parakeet-v3\",\"speechModel\":7}",
+      "valid": false
+    },
+    {
       "name": "speech key",
       "line": "{\"id\":150,\"op\":\"speechKey\",\"secret\":\"ek_test_SYNTHETIC\",\"model\":\"gpt-live-transcribe\"}",
       "valid": true
@@ -1256,6 +1271,11 @@
       "type": "reply"
     },
     {
+      "name": "hello with the local speech model built in",
+      "line": "{\"id\":1,\"op\":\"hello\",\"version\":6,\"capabilities\":[\"capture\",\"speech\",\"textWindow\",\"localSpeech\"],\"permissions\":{\"microphone\":\"granted\",\"speech\":\"notRequired\",\"screen\":\"granted\",\"accessibility\":\"granted\",\"inputMonitoring\":\"notRequired\"}}",
+      "type": "reply"
+    },
+    {
       "name": "speech key reply",
       "line": "{\"id\":150,\"op\":\"speechKey\",\"ok\":true}",
       "type": "reply"
@@ -1293,6 +1313,21 @@
     {
       "name": "speech fallback with the words lost",
       "line": "{\"event\":\"speechFallback\",\"from\":\"openai-realtime\",\"reason\":\"lost\"}",
+      "type": "event"
+    },
+    {
+      "name": "speech fallback from a local model that is missing",
+      "line": "{\"event\":\"speechFallback\",\"from\":\"parakeet-v3\",\"reason\":\"model_missing\"}",
+      "type": "event"
+    },
+    {
+      "name": "speech fallback from a local model that failed",
+      "line": "{\"event\":\"speechFallback\",\"from\":\"parakeet-v3\",\"reason\":\"model_failed\"}",
+      "type": "event"
+    },
+    {
+      "name": "speech fallback from a backend this helper lacks",
+      "line": "{\"event\":\"speechFallback\",\"from\":\"openai-realtime\",\"reason\":\"not_built\"}",
       "type": "event"
     },
     {

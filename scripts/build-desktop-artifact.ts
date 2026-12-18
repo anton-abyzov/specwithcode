@@ -52,7 +52,20 @@ import {
   selectCliRuntimeExternalDependencies,
 } from "./lib/cli-external-packages.ts";
 import { loadRepoEnv } from "./lib/public-config.ts";
-import { MAC_LIVE_CONTROL_NAME, macVoicePrograms } from "./lib/mac-live-control.ts";
+import {
+  MAC_LIVE_CONTROL_NAME,
+  MAC_LOCAL_SPEECH_CPU,
+  MAC_LOCAL_SPEECH_PINS,
+  macLocalSpeechBuildEnabled,
+  macLocalSpeechFlags,
+  macVoicePrograms,
+} from "./lib/mac-live-control.ts";
+import {
+  stageMacLocalSpeech,
+  type MacLocalSpeechRunner,
+  type StagedMacLocalSpeech,
+} from "./lib/mac-local-speech.ts";
+import { LIVE_AGENT_LOCAL_SPEECH } from "@specweave-studio/shared/liveAgent/protocol";
 import {
   MAC_SCREEN_CONTROL_EXTRA_RESOURCES,
   MAC_SCREEN_CONTROL_FILE_EXCLUSIONS,
@@ -292,6 +305,18 @@ export class MacVoiceHelperSdkTooOldError extends Schema.TaggedError<MacVoiceHel
       `${this.minimum} or later. Select Xcode ${this.minimum.split(".")[0]} or later with ` +
       "xcode-select or DEVELOPER_DIR."
     );
+  }
+}
+
+export class MacLocalSpeechStagingError extends Schema.TaggedError<MacLocalSpeechStagingError>()(
+  "MacLocalSpeechStagingError",
+  {
+    version: Schema.String,
+    detail: Schema.String,
+  },
+) {
+  override get message(): string {
+    return `Could not stage sherpa-onnx ${this.version} for Persi Jarvis local speech: ${this.detail}`;
   }
 }
 
@@ -2460,6 +2485,10 @@ export const stageMacVoiceHelper = Effect.fn("stageMacVoiceHelper")(function* (i
   readonly destinationDirectory: string;
   readonly arch: typeof BuildArch.Type;
   readonly verbose: boolean;
+  /** Defaults to macLocalSpeechBuildEnabled(LIVE_AGENT_LOCAL_SPEECH). */
+  readonly localSpeech?: boolean;
+  /** Runs curl and tar for staging; tests replace it. */
+  readonly localSpeechRunner?: MacLocalSpeechRunner;
 }) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -2478,11 +2507,60 @@ export const stageMacVoiceHelper = Effect.fn("stageMacVoiceHelper")(function* (i
       minimum: MAC_VOICE_HELPER_MIN_SDK,
     });
   }
+  const targets = resolveMacVoiceHelperTargets(input.arch);
+  // The local speech engine links into the arm64 slice of persi-live-control only, and
+  // only while the feature is on or PERSI_LOCAL_SPEECH_BUILD=1: otherwise nothing is
+  // downloaded and the helper builds as without it. Its library stays in .build, which is
+  // removed below, and never reaches voice/. A hash mismatch fails the build.
+  const localSpeechEnabled =
+    input.localSpeech ?? macLocalSpeechBuildEnabled(LIVE_AGENT_LOCAL_SPEECH);
+  let localSpeech: StagedMacLocalSpeech | null = null;
+  if (
+    localSpeechEnabled &&
+    targets.some((target) => target.startsWith(`${MAC_LOCAL_SPEECH_CPU}-`))
+  ) {
+    localSpeech = yield* Effect.tryPromise({
+      try: (signal) =>
+        stageMacLocalSpeech({
+          destination: path.join(buildDirectory, "sherpa-onnx"),
+          signal,
+          ...(input.localSpeechRunner ? { run: input.localSpeechRunner } : {}),
+        }),
+      catch: (error) =>
+        new MacLocalSpeechStagingError({
+          version: MAC_LOCAL_SPEECH_PINS.version,
+          detail: error instanceof Error ? error.message : String(error),
+        }),
+    });
+    yield* Effect.log(
+      `[desktop-artifact] Staged sherpa-onnx ${MAC_LOCAL_SPEECH_PINS.version} for the arm64 Persi Jarvis helper.`,
+    );
+  }
   for (const { name, flags, sources } of macVoicePrograms(MAC_VOICE_HELPER_EXECUTABLE_NAME)) {
     const binaries: string[] = [];
-    for (const target of resolveMacVoiceHelperTargets(input.arch)) {
+    for (const target of targets) {
       const output = path.join(buildDirectory, `${name}-${target}`);
-      const args = ["--sdk", "macosx", "swiftc", ...flags, "-O", "-target", target, "-o", output];
+      const extra =
+        name === MAC_LIVE_CONTROL_NAME && localSpeech
+          ? macLocalSpeechFlags({
+              enabled: localSpeechEnabled,
+              target,
+              header: localSpeech.header,
+              libraries: localSpeech.libraries,
+            })
+          : [];
+      const args = [
+        "--sdk",
+        "macosx",
+        "swiftc",
+        ...flags,
+        ...extra,
+        "-O",
+        "-target",
+        target,
+        "-o",
+        output,
+      ];
       yield* runCommand(
         ChildProcess.make("xcrun", [...args, ...sources], { cwd: input.repoRoot }),
         { label: `swiftc ${name} (${target})`, verbose: input.verbose },

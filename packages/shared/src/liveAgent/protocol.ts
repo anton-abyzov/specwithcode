@@ -567,6 +567,13 @@ export const LIVE_AGENT_CAPABILITIES = [
    */
   "cloudSpeech",
   /**
+   * The helper is built with the local speech model engine: with hello `speechBackend:
+   * "parakeet-v3"` and `speechModel` it turns speech into text on this Mac without Apple's
+   * recognizer, and sends `speechFallback` when the model cannot run. Without it the desktop
+   * never offers or sends that choice.
+   */
+  "localSpeech",
+  /**
    * Runs `openFile`: one source file in a code editor, never in a terminal, a launcher or a
    * script runner. Without it the desktop says this Mac can't open files by name yet.
    */
@@ -748,6 +755,11 @@ export type HelperRequest =
          * for `openai-realtime`; any other id, or none, is Apple.
          */
         readonly speechBackend?: string;
+        /**
+         * Capability `localSpeech`, with `speechBackend: "parakeet-v3"`: the absolute folder that
+         * holds the downloaded and verified model. The desktop chooses it; a page never does.
+         */
+        readonly speechModel?: string;
       }
     >
   | Req<
@@ -1219,6 +1231,12 @@ export const LIVE_AGENT_SPEECH_FALLBACK_REASONS = [
   "expired",
   /** OpenAI failed and the recognizer on this Mac had stopped early: nothing ran. */
   "lost",
+  /** `localSpeech`: the model folder is missing or incomplete, so nothing was loaded. */
+  "model_missing",
+  /** `localSpeech`: the model did not load, or stopped answering. Apple's recognizer took over. */
+  "model_failed",
+  /** The helper was built without the engine this backend needs. */
+  "not_built",
 ] as const;
 export type LiveAgentSpeechFallbackReason = (typeof LIVE_AGENT_SPEECH_FALLBACK_REASONS)[number];
 export const LIVE_AGENT_SPEECH_KEY_LOST_REASONS = ["expired", "no_key"] as const;
@@ -1845,10 +1863,11 @@ function readRequest(v: Rec): HelperRequest | null {
     switch (v.op) {
       case "hello":
         return (
-          keys(v, ["id", "op", "version", "mode"], ["speechBackend"]) &&
+          keys(v, ["id", "op", "version", "mode"], ["speechBackend", "speechModel"]) &&
           int(v.version, 1, MAX_ID) &&
           oneOf(LIVE_AGENT_MODES, v.mode) &&
-          optional(v.speechBackend, speechBackend)
+          optional(v.speechBackend, speechBackend) &&
+          optional(v.speechModel, speechModelFolder)
         );
       case "speechKey":
         return (
@@ -3020,6 +3039,9 @@ const DISPLAY_FIELDS = Object.keys(DISPLAY_CHECKS) as (keyof typeof DISPLAY_CHEC
  */
 const SPEECH_BACKEND = /^[a-z0-9][a-z0-9-]{0,39}$/;
 const speechBackend = (v: unknown) => typeof v === "string" && SPEECH_BACKEND.test(v);
+/** An absolute folder on this Mac, with no control characters. */
+const speechModelFolder = (v: unknown) =>
+  typeof v === "string" && v.length <= 1024 && /^\/[^\0-\x1f\x7f]+$/.test(v);
 
 const fieldCheck = (field: string): ((value: unknown) => boolean) | undefined =>
   Object.hasOwn(CONFIG_CHECKS, field)
@@ -3122,7 +3144,17 @@ export function onlyDisplayChanged(before: LiveAgentConfig, after: LiveAgentConf
  */
 export const LIVE_AGENT_CLOUD_SPEECH: boolean = false;
 
-export const LIVE_AGENT_SPEECH_BACKENDS = ["apple", "openai-realtime"] as const;
+/**
+ * The local speech model is offered only while this is true and the helper has `localSpeech`.
+ * It is set from a real download, hash check, load and transcription on a Mac, compared with the
+ * recognizer on this Mac on the same generated speech; when false the choice is not shown and a
+ * saved choice reads as `apple`.
+ */
+export const LIVE_AGENT_LOCAL_SPEECH: boolean = false;
+/** The backend id of the local model, also the model id of the download. */
+export const LIVE_AGENT_LOCAL_SPEECH_BACKEND = "parakeet-v3";
+
+export const LIVE_AGENT_SPEECH_BACKENDS = ["apple", "openai-realtime", "parakeet-v3"] as const;
 export type LiveAgentSpeechBackend = (typeof LIVE_AGENT_SPEECH_BACKENDS)[number];
 
 /** The OpenAI streaming transcription model and its published price per minute of audio sent. */
@@ -3137,8 +3169,12 @@ export const LIVE_AGENT_CLOUD_SPEECH_USD_PER_MINUTE = 0.017;
 export function speechBackendOf(
   config: Pick<LiveAgentConfig, "speechBackend"> | null,
   cloud: boolean = LIVE_AGENT_CLOUD_SPEECH,
+  /** Whether the local model can run here: `LIVE_AGENT_LOCAL_SPEECH` and the helper's `localSpeech`. */
+  local: boolean = false,
 ): LiveAgentSpeechBackend {
-  return cloud && config?.speechBackend === "openai-realtime" ? "openai-realtime" : "apple";
+  if (cloud && config?.speechBackend === "openai-realtime") return "openai-realtime";
+  if (local && config?.speechBackend === LIVE_AGENT_LOCAL_SPEECH_BACKEND) return "parakeet-v3";
+  return "apple";
 }
 
 /** Whether the overlays show in screen recordings and screen sharing; absent means off. */

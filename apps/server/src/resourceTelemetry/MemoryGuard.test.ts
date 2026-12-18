@@ -205,6 +205,7 @@ const TREE = [
   [10, "claude", 1, 2 * GIB_PAGES],
   [11, "tsc", 10, 4 * GIB_PAGES],
   [12, "cloudflared", 1, 100],
+  [14, "studio-resource", 1, 100],
   [99, "chrome", 50, 7 * GIB_PAGES],
 ] as const;
 
@@ -253,6 +254,7 @@ describe("a guard pass", () => {
       assert.equal(adj(root, 11), String(AGENT_WORK_OOM_SCORE_ADJ));
       assert.equal(adj(root, 1), "200", "the service keeps its own");
       assert.equal(adj(root, 12), "200", "the tunnel keeps its own");
+      assert.equal(adj(root, 14), "200", "the resource monitor keeps its own");
       assert.equal(adj(root, 99), "200", "outside the tree");
       assert.deepEqual(sent, []);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),

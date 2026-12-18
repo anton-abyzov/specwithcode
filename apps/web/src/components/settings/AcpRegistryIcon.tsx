@@ -79,6 +79,7 @@ export function AcpRegistryAgentIcon(props: {
 }) {
   // Known vendors get their bundled full-colour mark; the registry CDN glyphs are monochrome.
   const brand = providerBrandFor({
+    openModelPreset: null,
     driverKind: "acpRegistry",
     acpRegistryAgentId: props.agentId,
     acpRegistryIconUrl: props.icon,

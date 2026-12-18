@@ -61,6 +61,12 @@ import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { Capacity } from "../studio/Capacity.ts";
+import {
+  CodexInstallation,
+  codexProbeTimeoutError,
+  type CodexExecutable,
+  type CodexInstallationError,
+} from "../provider/CodexInstallation.ts";
 import { TeamRules } from "../teamRules/TeamRules.ts";
 import {
   ServiceUpdateHold,
@@ -91,6 +97,7 @@ import * as ProjectService from "../project/ProjectService.ts";
 import * as LiveAgentModels from "./LiveAgentModels.ts";
 import { planStatusOf } from "./LiveAgentPlan.ts";
 import * as LiveAgentSpend from "./LiveAgentSpend.ts";
+import { LiveAgentLocalSpeech } from "./LiveAgentLocalSpeech.ts";
 import { LiveAgentCloudSpeech, OPENAI_CLIENT_SECRETS_URL } from "./LiveAgentSpeechSecret.ts";
 
 const secret = "live-agent-route-fixture";
@@ -171,10 +178,25 @@ function harness(
     };
     /** A stub Codex app-server for the plan; without it no Codex CLI is installed. */
     readonly codex?: CodexOpen;
+    /**
+     * An installed Codex instead of `codex`: what `resolve` finds now, Persi's own copy, and the
+     * app-server each chosen binary starts.
+     */
+    readonly installed?: {
+      /**
+       * What `resolve` finds now; null when no Codex is installed any more, `"timed_out"` when
+       * its probe ran out of time.
+       */
+      readonly local: () => CodexExecutable | null | "timed_out";
+      readonly managed: () => CodexExecutable | null;
+      readonly forgetProbes: () => void;
+      readonly spawn: (binary: string) => CodexOpen;
+    };
     /** The plan's capacity gate refuses with this usage limit instead of admitting the step. */
     readonly capacityLimit?: { readonly resetAt?: string };
     /** OpenAI speech switched on; off, as it ships, by default. */
     readonly cloudSpeech?: boolean;
+    readonly localSpeech?: boolean;
   } = {},
 ) {
   const provider = fakeProvider();
@@ -230,6 +252,31 @@ function harness(
     // Consent, rules and grants see the same switch as the speech secret route.
     Layer.provide(Layer.succeed(LiveAgentCloudSpeech, options.cloudSpeech ?? false)),
     Layer.provide(
+      options.installed === undefined
+        ? Layer.empty
+        : Layer.mergeAll(
+            Layer.succeed(CodexInstallation, {
+              resolve: () =>
+                Effect.suspend(
+                  (): Effect.Effect<CodexExecutable, string | CodexInstallationError> => {
+                    const local = options.installed!.local();
+                    if (local === "timed_out") return Effect.fail(codexProbeTimeoutError());
+                    return local === null ? Effect.fail("none") : Effect.succeed(local);
+                  },
+                ),
+              resolveManaged: () =>
+                Effect.suspend(() => {
+                  const managed = options.installed!.managed();
+                  return managed === null ? Effect.fail("none") : Effect.succeed(managed);
+                }),
+              forgetProbes: () => Effect.sync(options.installed!.forgetProbes),
+            } as never),
+            Layer.succeed(LiveAgentModels.LiveAgentCodexSpawn, (binary: string) =>
+              options.installed!.spawn(binary),
+            ),
+          ),
+    ),
+    Layer.provide(
       options.codex === undefined
         ? Layer.empty
         : Layer.mergeAll(
@@ -269,6 +316,7 @@ function harness(
       Layer.mergeAll(
         Layer.succeed(LiveAgentModels.LiveAgentFetch, provider.send),
         Layer.succeed(LiveAgentCloudSpeech, options.cloudSpeech ?? false),
+        Layer.succeed(LiveAgentLocalSpeech, options.localSpeech ?? false),
       ),
     ),
     Layer.provideMerge(services),
@@ -906,6 +954,27 @@ type Rpc = { method?: string; id?: number; params?: Record<string, unknown> };
 const TESTED_USER_AGENT =
   "persi_live_agent/0.177.3 (Mac OS 27.2.1; arm64) unknown (persi_live_agent; 1.0.0)";
 
+/**
+ * What a tested client's `config/read` reports under the plan's arguments: every strict setting,
+ * and every feature the arguments turn off, read back set.
+ */
+const STRICT_CONFIG = {
+  model_provider: "openai",
+  forced_login_method: "chatgpt",
+  web_search: "disabled",
+  project_doc_max_bytes: 0,
+  check_for_update_on_startup: false,
+  analytics: { enabled: false },
+  skills: { include_instructions: false, bundled: { enabled: false } },
+  mcp_servers: {},
+  features: Object.fromEntries(
+    codexArgs().flatMap((arg) => {
+      const key = /^features\.(\w+)=false$/.exec(arg)?.[1];
+      return key === undefined ? [] : [[key, false]];
+    }),
+  ),
+};
+
 function stubAppServer(
   script: (turn: string, thread: string) => readonly unknown[],
   account = "chatgpt",
@@ -913,11 +982,18 @@ function stubAppServer(
 ) {
   const seen: Rpc[] = [];
   let threads = 0;
-  const open: CodexOpen = ({ line }) => {
+  const open: CodexOpen = ({ line, closed }) => {
     const emit = (message: unknown) => line(JSON.stringify(message));
+    let open = true;
     return {
-      close: () => undefined,
+      // Like the real app-server: closing reports the close at once, exactly once.
+      close: () => {
+        if (!open) return;
+        open = false;
+        closed();
+      },
       write: (text) => {
+        if (!open) return;
         const rpc = JSON.parse(text) as Rpc;
         seen.push(rpc);
         if (rpc.id === undefined) return;
@@ -940,7 +1016,7 @@ function stubAppServer(
         }
         const results: Record<string, unknown> = {
           initialize: { userAgent: TESTED_USER_AGENT },
-          "config/read": { config: {} },
+          "config/read": { config: STRICT_CONFIG },
           "account/read": { account: { type: account } },
           "model/list": { data: [{ model: "gpt-plan", inputModalities: ["text", "image"] }] },
           // A plan with room left; an unknown limit refuses every step.
@@ -1109,6 +1185,10 @@ it("starts the plan client with every switch the tested client honours turned of
     "features.in_app_browser=false",
     "features.tool_suggest=false",
     "features.memories=false",
+    // Off-by-default flags a config.toml can turn on: the network proxy and the newer MCP paths.
+    "features.network_proxy=false",
+    "features.codex_apps_mcp_2026_07_28=false",
+    "features.mcp_2026_07_28=false",
     "analytics.enabled=false",
     "check_for_update_on_startup=false",
     "project_doc_max_bytes=0",
@@ -1119,17 +1199,43 @@ it("starts the plan client with every switch the tested client honours turned of
   expect(settings.some((setting) => /=true$/.test(setting))).toBe(false);
 });
 
-it("refuses a plan client whose settings read back with a tool, project docs or skills on", async () => {
+it("refuses a plan client whose settings read back with a tool, project docs or skills on, or leave one out", async () => {
+  const features = (change: Record<string, unknown>) => ({
+    ...STRICT_CONFIG,
+    features: { ...STRICT_CONFIG.features, ...change },
+  });
+  const { memories: _memories, ...withoutMemories } = STRICT_CONFIG.features;
+  const { project_doc_max_bytes: _docs, ...withoutDocs } = STRICT_CONFIG;
+  const { mcp_servers: _servers, ...withoutServers } = STRICT_CONFIG;
+  const { check_for_update_on_startup: _update, ...withoutUpdateCheck } = STRICT_CONFIG;
+  const { model_provider: _provider, ...withoutProvider } = STRICT_CONFIG;
+  const { forced_login_method: _login, ...withoutLogin } = STRICT_CONFIG;
   for (const config of [
-    { features: { view_image: true } },
-    { features: { code_mode_host: true } },
-    { features: { memories: true } },
-    { project_doc_max_bytes: 32768 },
-    { skills: { include_instructions: true } },
-    { skills: { bundled: { enabled: true } } },
-    { analytics: { enabled: true } },
+    features({ view_image: true }),
+    features({ code_mode_host: true }),
+    features({ memories: true }),
+    // Turned on in the person's config.toml for normal Codex use, never for the plan.
+    features({ network_proxy: true }),
+    features({ network_proxy: null }),
+    features({ codex_apps_mcp_2026_07_28: true }),
+    features({ mcp_2026_07_28: true }),
+    { ...STRICT_CONFIG, project_doc_max_bytes: 32768 },
+    { ...STRICT_CONFIG, skills: { include_instructions: true, bundled: { enabled: false } } },
+    { ...STRICT_CONFIG, skills: { include_instructions: false, bundled: { enabled: true } } },
+    { ...STRICT_CONFIG, analytics: { enabled: true } },
+    { ...STRICT_CONFIG, web_search: "live" },
+    // Missing is refused, never taken as off: a client that renames or drops a setting.
+    {},
+    { ...STRICT_CONFIG, features: withoutMemories },
+    withoutDocs,
+    { ...STRICT_CONFIG, skills: { include_instructions: false } },
+    withoutServers,
+    withoutUpdateCheck,
+    withoutProvider,
+    withoutLogin,
   ]) {
-    const stub = stubAppServer(() => [], "chatgpt", { "config/read": { config } });
+    // An answering stub: a client let through ends the step instead of waiting out the test.
+    const stub = stubAppServer(answerScript, "chatgpt", { "config/read": { config } });
     const events = await collect(
       new CodexPlanClient(stub.open, "/Users/example/plan").run(planCall()),
     );
@@ -1157,13 +1263,16 @@ it("plans only on a tested Codex client version, read from the initialize user a
     );
     return { events, started: stub.seen.some((rpc) => rpc.method === "thread/start") };
   };
-  const passed = await runWith({ userAgent: "persi_live_agent/0.177.9 (Linux; x86_64) unknown" });
+  // A release the tool-call and disk checks were rerun on plans.
+  const passed = await runWith({ userAgent: "persi_live_agent/0.179.0 (Linux; x86_64) unknown" });
   expect(passed.events.at(-1)).toEqual({ type: "end", reason: "stop" });
   for (const initialize of [
     {},
     { userAgent: 177 },
-    { userAgent: "persi_live_agent/0.178.0 (Mac OS 27.2.1; arm64)" },
+    { userAgent: "persi_live_agent/0.177.9 (Mac OS 27.2.1; arm64)" },
+    { userAgent: "persi_live_agent/0.180.0 (Mac OS 27.2.1; arm64)" },
     { userAgent: "persi_live_agent/0.176.9 (Mac OS 27.2.1; arm64)" },
+    { userAgent: "persi_live_agent/0.179.0-alpha.1 (Mac OS 27.2.1; arm64)" },
     { userAgent: "persi_live_agent/0.177.3-alpha.1 (Mac OS 27.2.1; arm64)" },
     { userAgent: "persi_live_agent/0.1770.1 (Mac OS 27.2.1; arm64)" },
     { userAgent: "persi_live_agent (0.177.3)" },
@@ -1666,11 +1775,20 @@ function holdingAppServer(hold: "model/list" | "thread/start" | "turn/start") {
   let heldId: number | null = null;
   let arrived!: () => void;
   const reached = new Promise<void>((resolve) => (arrived = resolve));
-  const open: CodexOpen = ({ line }) => {
-    emit = (message) => line(JSON.stringify(message));
+  const open: CodexOpen = ({ line, closed }) => {
+    let open = true;
+    emit = (message) => {
+      if (open) line(JSON.stringify(message));
+    };
     return {
-      close: () => undefined,
+      // Like the real app-server: closing reports the close at once, exactly once.
+      close: () => {
+        if (!open) return;
+        open = false;
+        closed();
+      },
       write: (text) => {
+        if (!open) return;
         const rpc = JSON.parse(text) as Rpc;
         seen.push(rpc);
         if (rpc.id === undefined) return;
@@ -1681,7 +1799,7 @@ function holdingAppServer(hold: "model/list" | "thread/start" | "turn/start") {
         }
         const results: Record<string, unknown> = {
           initialize: { userAgent: TESTED_USER_AGENT },
-          "config/read": { config: {} },
+          "config/read": { config: STRICT_CONFIG },
           "account/read": { account: { type: "chatgpt" } },
           "model/list": { data: [{ model: "gpt-plan", inputModalities: ["text", "image"] }] },
           "thread/start": { model: "gpt-plan", modelProvider: "openai", thread: { id: "th-1" } },
@@ -2990,12 +3108,14 @@ it("checks the plan and reports exactly one state for each outcome", async () =>
     planStub({ "account/read": { account: { type: "amazonBedrock" } } }),
   );
   expect(cloud.checked.state).toBe("api_key");
+  // The stub closes like the real app-server, which clears the process's version before the
+  // check reports: the refused release is still named.
   const newer = await checkPlan(
-    planStub({ initialize: { userAgent: "persi_live_agent/0.178.0 (Mac OS 27.2.1; arm64)" } }),
+    planStub({ initialize: { userAgent: "persi_live_agent/0.180.0 (Mac OS 27.2.1; arm64)" } }),
   );
   expect(newer.checked).toMatchObject({
     state: "untested_version",
-    version: "0.178.0",
+    version: "0.180.0",
     effort: null,
   });
   const missing = await checkPlan(planStub(), "gpt-not-on-plan");
@@ -3007,7 +3127,11 @@ it("checks the plan and reports exactly one state for each outcome", async () =>
   );
   expect(blind.checked.state).toBe("no_model");
   const unsafe = await checkPlan(
-    planStub({ "config/read": { config: { features: { view_image: true } } } }),
+    planStub({
+      "config/read": {
+        config: { ...STRICT_CONFIG, features: { ...STRICT_CONFIG.features, view_image: true } },
+      },
+    }),
   );
   expect(unsafe.checked.state).toBe("check_failed");
   const limited = await checkPlan(
@@ -3187,7 +3311,7 @@ it.effect("the plan status route checks once, rechecks on request and answers on
       version: "0.177.3",
       resetsAtMs: null,
     });
-    // A read reuses the check; Recheck starts Codex again.
+    // A read reuses the check; Check again starts Codex again.
     yield* json("GET", LIVE_AGENT_PLAN_ROUTE);
     expect(stub.seen.filter((rpc) => rpc.method === "initialize")).toHaveLength(1);
     const again = yield* json("POST", LIVE_AGENT_PLAN_ROUTE, JSON.stringify("recheck"));
@@ -3201,6 +3325,148 @@ it.effect("the plan status route checks once, rechecks on request and answers on
     expect(page.status).toBe(403);
     // Nothing the check saw about the account leaves it.
     expect(JSON.stringify(first.body)).not.toContain("@");
+  }).pipe(Effect.provide(h.socket));
+});
+
+it.effect("Check again runs the Codex installed now and names the version it refused", () => {
+  const codexAt = (executablePath: string, version: string, source: "local" | "managed") =>
+    ({ executablePath, source, version, managedVersionDirectory: null }) satisfies CodexExecutable;
+  let local = codexAt("/usr/local/bin/codex", "0.180.0", "local");
+  let managed: CodexExecutable | null = null;
+  /** Every client started, by the binary it runs. */
+  const clients: string[] = [];
+  /** App-server processes not yet closed, and failed probes forgotten. */
+  let running = 0;
+  let forgotten = 0;
+  const versionAt = (binary: string) =>
+    binary === managed?.executablePath ? managed.version : local.version;
+  const h = harness({
+    installed: {
+      local: () => local,
+      managed: () => managed,
+      forgetProbes: () => void (forgotten += 1),
+      spawn: (binary) => {
+        clients.push(binary);
+        // Each process start reads the version at that path now, as a real start would.
+        return (handlers) => {
+          running += 1;
+          return planStub({
+            initialize: {
+              userAgent: `persi_live_agent/${versionAt(binary)} (Mac OS 27.2.1; arm64)`,
+            },
+          }).open({ ...handlers, closed: () => ((running -= 1), handlers.closed()) });
+        };
+      },
+    },
+  });
+  return Effect.gen(function* () {
+    const { json } = yield* h.client;
+    const recheck = () => json("POST", LIVE_AGENT_PLAN_ROUTE, JSON.stringify("recheck"));
+    const first = parsePlanStatus((yield* json("GET", LIVE_AGENT_PLAN_ROUTE)).body);
+    expect(first).toMatchObject({
+      state: "untested_version",
+      version: "0.180.0",
+      action: "update",
+    });
+    expect(clients).toEqual(["/usr/local/bin/codex"]);
+    expect(forgotten).toBe(0);
+    // The refused client is not reused, even with nothing changed, and a failed probe is redone.
+    expect((yield* recheck()).body).toMatchObject({
+      state: "untested_version",
+      version: "0.180.0",
+    });
+    expect(clients).toHaveLength(2);
+    expect(forgotten).toBe(1);
+    // A tested Codex now at the same path: Check again starts it and reports it.
+    local = codexAt("/usr/local/bin/codex", "0.179.0", "local");
+    expect((yield* recheck()).body).toMatchObject({ state: "ready", version: "0.179.0" });
+    expect(clients).toHaveLength(3);
+    // A newer untested one on PATH with Persi's tested copy installed: the plan runs Persi's copy.
+    local = codexAt("/usr/local/bin/codex", "0.180.0", "local");
+    managed = codexAt("/persi/tools/codex/0.177.3/codex", "0.177.3", "managed");
+    expect((yield* recheck()).body).toMatchObject({ state: "ready", version: "0.177.3" });
+    expect(clients.at(-1)).toBe("/persi/tools/codex/0.177.3/codex");
+    // The replaced 0.179.0 process is ended: only Persi's copy runs.
+    expect(running).toBe(1);
+  }).pipe(Effect.provide(h.socket));
+});
+
+it.effect("Check again ends the running Codex when Codex is no longer installed", () => {
+  let local: CodexExecutable | null = {
+    executablePath: "/usr/local/bin/codex",
+    source: "local",
+    version: "0.177.3",
+    managedVersionDirectory: null,
+  };
+  /** App-server processes not yet closed. */
+  let running = 0;
+  const h = harness({
+    installed: {
+      local: () => local,
+      managed: () => null,
+      forgetProbes: () => undefined,
+      spawn: () => (handlers) => {
+        running += 1;
+        return planStub().open({ ...handlers, closed: () => ((running -= 1), handlers.closed()) });
+      },
+    },
+  });
+  return Effect.gen(function* () {
+    const { json } = yield* h.client;
+    expect(parsePlanStatus((yield* json("GET", LIVE_AGENT_PLAN_ROUTE)).body)).toMatchObject({
+      state: "ready",
+      version: "0.177.3",
+    });
+    expect(running).toBe(1);
+    // Codex uninstalled: the warm process goes with it instead of running until Persi exits.
+    local = null;
+    const again = yield* json("POST", LIVE_AGENT_PLAN_ROUTE, JSON.stringify("recheck"));
+    expect(parsePlanStatus(again.body)).toMatchObject({ state: "codex_missing" });
+    expect(running).toBe(0);
+  }).pipe(Effect.provide(h.socket));
+});
+
+it.effect("Check again keeps the running Codex when its probe runs out of time", () => {
+  const found: CodexExecutable = {
+    executablePath: "/usr/local/bin/codex",
+    source: "local",
+    version: "0.177.3",
+    managedVersionDirectory: null,
+  };
+  let local: CodexExecutable | "timed_out" = found;
+  let started = 0;
+  /** App-server processes not yet closed. */
+  let running = 0;
+  const h = harness({
+    installed: {
+      local: () => local,
+      managed: () => null,
+      forgetProbes: () => undefined,
+      spawn: () => (handlers) => {
+        started += 1;
+        running += 1;
+        return planStub().open({ ...handlers, closed: () => ((running -= 1), handlers.closed()) });
+      },
+    },
+  });
+  return Effect.gen(function* () {
+    const { json } = yield* h.client;
+    expect(parsePlanStatus((yield* json("GET", LIVE_AGENT_PLAN_ROUTE)).body)).toMatchObject({
+      state: "ready",
+    });
+    // Codex slow to answer under load: the check could not finish, and Codex is not missing.
+    local = "timed_out";
+    const again = yield* json("POST", LIVE_AGENT_PLAN_ROUTE, JSON.stringify("recheck"));
+    expect(parsePlanStatus(again.body)).toMatchObject({ state: "check_failed" });
+    expect(running).toBe(1);
+    // The next check runs on the same warm process.
+    local = found;
+    expect(parsePlanStatus((yield* json("GET", LIVE_AGENT_PLAN_ROUTE)).body)).toMatchObject({
+      state: "ready",
+      version: "0.177.3",
+    });
+    expect(started).toBe(1);
+    expect(running).toBe(1);
   }).pipe(Effect.provide(h.socket));
 });
 
@@ -3395,6 +3661,7 @@ it.effect(
         effort: "none",
         // Ultrafast on a model with no faster tier runs, and is named, at Standard.
         tier: "standard",
+        asked: "ultrafast",
       });
       expect(yield* Effect.promise(() => response.text())).toContain('"reason":"stop"');
       // Choosing another listed model saves it, and the session pinned to the old one ends.
@@ -4024,6 +4291,23 @@ it.effect("mints no speech secret while OpenAI speech is switched off", () => {
     expect((yield* mintRequest(call, main)).text).toBe('{"error":"not_configured"}');
     expect(h.provider.calls).toHaveLength(0);
   }).pipe(Effect.provide(h.socket));
+});
+
+it.effect("saves the local speech model only while this build offers it", () => {
+  const off = harness({});
+  const on = harness({ localSpeech: true });
+  const put = (h: ReturnType<typeof harness>) =>
+    Effect.gen(function* () {
+      const { json } = yield* h.client;
+      yield* json("PUT", LIVE_AGENT_ROUTES.config, READY);
+      return yield* json("PUT", LIVE_AGENT_ROUTES.config, { speechBackend: "parakeet-v3" });
+    }).pipe(Effect.provide(h.socket));
+  return Effect.gen(function* () {
+    expect(yield* put(off)).toEqual({ status: 400, body: { error: "bad_request" } });
+    const saved = yield* put(on);
+    expect(saved.status).toBe(200);
+    expect(saved.body).toMatchObject({ speechBackend: "parakeet-v3" });
+  });
 });
 
 it.effect("saves only a speech choice this build offers", () => {

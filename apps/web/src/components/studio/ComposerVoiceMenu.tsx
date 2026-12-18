@@ -15,6 +15,7 @@ export function ComposerVoiceMenu({
   callDisabled = disabled,
   shortcut,
   renderConsent = true,
+  say = (text) => text,
 }: {
   dictation: VoiceDictation;
   call?: VoiceCall;
@@ -22,6 +23,8 @@ export function ComposerVoiceMenu({
   callDisabled?: boolean;
   shortcut?: string | null;
   renderConsent?: boolean;
+  /** Rewords for the page, such as `paneWords` on the personal Persi page. */
+  say?: (text: string) => string;
 }) {
   const [settingsOpen, setSettingsOpen] = useState(false);
   if (!dictation.available && !call?.available) return null;
@@ -31,9 +34,9 @@ export function ComposerVoiceMenu({
     : dictation.active
       ? "Voice: dictating"
       : dictation.available && call?.available
-        ? "Voice: dictate or call the coordinator"
+        ? say("Voice: dictate or call the coordinator")
         : call?.available
-          ? "Voice: call the coordinator"
+          ? say("Voice: call the coordinator")
           : `Voice: dictate into the message${shortcut ? ` (${shortcut})` : ""}`;
   return (
     <>
@@ -93,11 +96,11 @@ export function ComposerVoiceMenu({
                 onClick={() => void (call.active ? call.end() : call.start())}
               >
                 <PhoneIcon aria-hidden />
-                {call.active ? "End voice call" : "Call the coordinator"}
+                {call.active ? "End voice call" : say("Call the coordinator")}
               </MenuItem>
               {call.unavailableReason && !call.active ? (
                 <p className="max-w-72 px-2 py-1 text-xs text-muted-foreground">
-                  {call.unavailableReason}
+                  {say(call.unavailableReason)}
                 </p>
               ) : null}
               <MenuItem disabled={call.active} onClick={() => setSettingsOpen(true)}>

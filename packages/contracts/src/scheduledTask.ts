@@ -359,9 +359,20 @@ const ScheduledTaskOwnThread = Schema.Boolean.annotate({
     "Give the routine a thread of its own: the first run starts it, titled after the routine, and later runs continue it. A deleted or archived thread is replaced on the next run.",
 });
 
+export const ScheduledTaskModelTrack = Schema.Literals([
+  "project",
+  "daily",
+  "complex",
+  "lightweight",
+]).annotate({
+  description:
+    "Follow the project or resolve each run on Daily, Complex or Lightweight (subscription Haiku or Sonnet, then Daily when switching is allowed). A specific model takes precedence.",
+});
+export type ScheduledTaskModelTrack = typeof ScheduledTaskModelTrack.Type;
+
 const ScheduledTaskModelPinned = Schema.Boolean.annotate({
   description:
-    "Run every time on modelSelection. Off by default: a run in a bound thread uses the model that thread's next turn would use, and never moves it to another provider.",
+    "Run every time on modelSelection. Off by default. Unpinned recurring routines follow their track on each run.",
 });
 
 /**
@@ -415,6 +426,7 @@ export const ScheduledTask = Schema.Struct({
   runCount: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
   webhook: Schema.optional(ScheduledTaskWebhookEndpoint),
   modelPinned: Schema.optional(ScheduledTaskModelPinned),
+  modelTrack: Schema.optional(ScheduledTaskModelTrack),
   check: Schema.optional(Schema.NullOr(ScheduledTaskCheck)),
   brief: Schema.optional(Schema.NullOr(ScheduledTaskBrief)),
   ownThread: Schema.optional(ScheduledTaskOwnThread),
@@ -462,6 +474,7 @@ export const CoordinatorRoutineCopy = Schema.Struct({
   interactionMode: ProviderInteractionMode,
   createdBy: OrchestrationV2Actor,
   modelPinned: Schema.optional(ScheduledTaskModelPinned),
+  modelTrack: Schema.optional(ScheduledTaskModelTrack),
   check: Schema.optional(Schema.NullOr(ScheduledTaskCheck)),
   brief: Schema.optional(Schema.NullOr(ScheduledTaskBrief)),
   /** Set when the routine was made under another machine's grant; the copy keeps that grant's limits. */
@@ -504,6 +517,7 @@ export const ScheduledTaskUpsertInput = Schema.Struct({
   createdBy: Schema.optional(OrchestrationV2Actor),
   creationSource: Schema.optional(OrchestrationV2CreationSource),
   modelPinned: Schema.optional(ScheduledTaskModelPinned),
+  modelTrack: Schema.optional(ScheduledTaskModelTrack),
   check: Schema.optional(Schema.NullOr(ScheduledTaskCheck)),
   brief: Schema.optional(Schema.NullOr(ScheduledTaskBrief)),
   ownThread: Schema.optional(ScheduledTaskOwnThread),

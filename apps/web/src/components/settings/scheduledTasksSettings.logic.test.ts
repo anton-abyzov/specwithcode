@@ -732,3 +732,13 @@ describe("GitHub PR review template", () => {
     });
   });
 });
+
+it("reopens a pinned routine with the saved track intact and keeps legacy routines inherited", () => {
+  expect(taskToDraft(legacyTask).modelTrack).toBe("project");
+  const draft = taskToDraft({ ...legacyTask, modelPinned: true, modelTrack: "complex" });
+  expect(draft).toMatchObject({
+    modelTrack: "complex",
+    modelPinned: true,
+    baseModelSelection: legacyTask.modelSelection,
+  });
+});

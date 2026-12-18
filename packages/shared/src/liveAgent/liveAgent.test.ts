@@ -64,6 +64,7 @@ import {
   riskConfirmFor,
   showsInRecordings,
   speechAudioRecipients,
+  speechBackendOf,
   textWindowOf,
   toSayText,
   type AgentCommand,
@@ -959,6 +960,11 @@ describe("voice intent", () => {
     expect(voice.onFinal(2, 2, "opening safari now", 1300), "own voice").toEqual([]);
     expect(voice.onFinal(3, 1, "echo", 1700), "within the tail").toEqual([]);
     expect(voice.onFinal(4, 1, "open mail", 1900)).toMatchObject([{ type: "run", utterance: 4 }]);
+    // The next reply and its tail pass the same way, and the request after them still runs.
+    voice.onSpeaking(true, 2000);
+    voice.onSpeaking(false, 2400);
+    expect(voice.onFinal(5, 1, "mail is open", 2900), "own voice again").toEqual([]);
+    expect(voice.onFinal(6, 1, "open calendar", 3100)).toMatchObject([{ type: "run", utterance: 6 }]);
   });
 });
 
@@ -1207,6 +1213,18 @@ describe("helper wire", () => {
     expect(helloReply?.type === "reply" && helloReply.reply).toMatchObject({
       capabilities: ["capture", "cloudSpeech"],
     });
+  });
+});
+
+describe("speech backend choice", () => {
+  it("runs the local model only when this build and the helper can, and never a cloud one for it", () => {
+    const local = { speechBackend: "parakeet-v3" };
+    expect(speechBackendOf(local)).toBe("apple");
+    expect(speechBackendOf(local, true, false)).toBe("apple");
+    expect(speechBackendOf(local, false, true)).toBe("parakeet-v3");
+    expect(speechBackendOf({ speechBackend: "openai-realtime" }, false, true)).toBe("apple");
+    expect(speechBackendOf({ speechBackend: "local-model-2" }, true, true)).toBe("apple");
+    expect(speechBackendOf(null, true, true)).toBe("apple");
   });
 });
 

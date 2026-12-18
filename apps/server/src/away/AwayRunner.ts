@@ -1165,6 +1165,7 @@ export const make = Effect.gen(function* () {
           interactionMode: task.interactionMode,
           createdBy: task.createdBy,
           creationSource: task.creationSource,
+          modelTrack: task.modelTrack,
           modelPinned: task.modelPinned ?? false,
           check: task.check ?? null,
           brief: task.brief ?? null,

@@ -16,7 +16,11 @@ Independent, MIT-licensed workbench for native coding agents. SpecWeave owns por
 - Phone availability, restored native sessions and subscription capacity need real outcome evidence; a fixture does not prove them. Record what is unverified as a proof limit.
 - Releases: `main` is released by itself every 6 hours (05:07, 11:07, 17:07, 23:07 UTC), so do not request one after a merge. Only for an urgent fix: `bash scripts/release/request-release.sh --by "<thread>" --urgent "<reason>"`. Never choose a version or mark a release stable by hand (`docs/studio/release-train.md`).
 
+- Routine routing lives in `apps/server/src/scheduledTasks/ScheduledTaskProviderRoute.ts`. Keep pre-dispatch and automatic continuation billing checks aligned. Test a reused thread, a held queue and a quiet guard with synthetic providers.
+
 ## Architecture
+
+- Keep Resolve deterministic. Only a direct, authorized user action can settle held work. Preserve queued messages across reload, Reopen and scheduled deliveries. Show any refusal in the originating thread.
 
 WebSocket request -> command -> pure orchestrator -> events -> atomic sink (events, projections, receipts, outbox) -> effect worker does I/O and feeds results back as commands.
 
@@ -43,6 +47,7 @@ WebSocket request -> command -> pure orchestrator -> events -> atomic sink (even
 | Project conversation        | `node node_modules/vite-plus/bin/vp test run apps/web/src/components/studio/ProjectAgent.test.tsx`                       |
 | Project call on macOS       | `node node_modules/vite-plus/bin/vp test run apps/desktop/src/window/ProjectCall.test.ts`                                |
 | Persi Jarvis model checks   | `node node_modules/vite-plus/bin/vp test run apps/server/src/liveAgent/LiveAgentRouteCheck.test.ts`                      |
+| Persi Jarvis local speech   | `bash native/live-control/tests/check.sh localspeech`                                                                    |
 | Live Control on macOS       | `bash native/live-control/tests/check.sh all`                                                                            |
 | Machine resources           | `node node_modules/vite-plus/bin/vp test run apps/server/src/resourceTelemetry apps/web/src/components/machineResources` |
 | Live Control stage timings  | `bash native/live-control/tests/check.sh bench`                                                                          |

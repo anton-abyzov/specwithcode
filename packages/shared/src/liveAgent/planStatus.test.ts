@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  describePlanState,
   encodePlanTurnHeader,
   LIVE_AGENT_PLAN_DEFAULT_MODEL,
   LIVE_AGENT_PLAN_DEFAULT_TIER,
@@ -11,6 +12,7 @@ import {
   parsePlanTurnHeader,
   parsePlanWarm,
   parsePlanWarmRequest,
+  planCodexOlderThanTested,
   planFastestModel,
   planModelLeftOut,
   planModelTest,
@@ -104,6 +106,14 @@ describe("plan status contract", () => {
     expect(parsePlanTurnHeader(encodePlanTurnHeader(ultraTurn))).toEqual(ultraTurn);
     expect(parsePlanTurnHeader(null)).toBeNull();
     expect(parsePlanTurnHeader('{"model":"m","effort":null}')).toBeNull();
+    const asked = { ...turn, asked: "ultrafast" } as const;
+    expect(parsePlanTurnHeader(encodePlanTurnHeader(asked))).toEqual(asked);
+    expect(parsePlanTurnHeader(JSON.stringify({ ...turn, asked: "priority" }))).toBeNull();
+    // A key a newer service adds is left out; the known fields still reach the timing log.
+    expect(parsePlanTurnHeader(JSON.stringify({ ...asked, thread: "warm" }))).toEqual(asked);
+    expect(
+      parsePlanTurnHeader(JSON.stringify({ ...turn, tier: undefined, thread: "warm" })),
+    ).toBeNull();
   });
 });
 
@@ -138,5 +148,31 @@ describe("the fastest plan model (t98)", () => {
         ["b", 1720],
       ]),
     ).toBe("a");
+  });
+});
+
+describe("a Codex older than every tested release", () => {
+  it("is a plain release below the oldest tested one, or a pre-release of it", () => {
+    for (const version of ["0.177.2", "0.176.1", "0.99.0", "0.177.3-alpha.1"])
+      expect(planCodexOlderThanTested(version), version).toBe(true);
+    for (const version of ["0.177.3", "0.177.4-alpha.1", "0.178.0", "0.180.0", "1.0.0"])
+      expect(planCodexOlderThanTested(version), version).toBe(false);
+  });
+
+  it("is never a malformed version", () => {
+    for (const version of ["", "0.", "-1", "0.177", "0.176.x", "v0.176.1", "0.176.1 ", "a.b.c"])
+      expect(planCodexOlderThanTested(version), JSON.stringify(version)).toBe(false);
+  });
+
+  it("tells the reader to update Codex only when it is older", () => {
+    expect(describePlanState("untested_version", undefined, "0.176.1").next).toContain(
+      "Update Codex",
+    );
+    expect(describePlanState("untested_version", undefined, "0.180.0").next).not.toContain(
+      "Update Codex",
+    );
+    expect(describePlanState("untested_version", undefined, "0.180.0").next).toContain(
+      "Check again",
+    );
   });
 });

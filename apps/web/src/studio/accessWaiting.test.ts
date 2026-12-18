@@ -12,6 +12,7 @@ import { makeThreadFixture } from "../test-fixtures";
 import {
   accessWaitingMachineLabel,
   accessWaitingThreads,
+  accessWaitingWithSubagents,
   pendingAccessRequest,
   remoteWorkerThreads,
 } from "./accessWaiting";
@@ -126,5 +127,50 @@ describe("threads waiting on an access request", () => {
       "is waiting for you to allow access to MacBook M1, so it can capture a few clean screenshots of the app for the showcase.",
     );
     expect(remoteWorkerThreads(shells, [])).toEqual([]);
+  });
+
+  it("include each worker's nested subagents, named with the worker they belong to", () => {
+    const worker = waiting("worker", { kind: "command", requestId: "approval:worker" });
+    const nested = (id: string, parent: string, options: Parameters<typeof waiting>[1]) =>
+      ({
+        ...waiting(id, options),
+        lineage: {
+          rootThreadId: ThreadId.make("worker"),
+          parentThreadId: ThreadId.make(parent),
+          relationshipToParent: "subagent",
+        },
+      }) as EnvironmentThreadShell;
+    const child = nested("child", "worker", {
+      access,
+      title: "Run tests in the editor",
+      at: "2026-11-04T12:03:00.000Z",
+    });
+    const grandchild = nested("grandchild", "child", {
+      access,
+      title: "Open the simulator",
+      at: "2026-11-04T12:01:00.000Z",
+    });
+    const quiet = nested("quiet", "worker", { kind: "command", requestId: "approval:quiet" });
+    const direct = waiting("direct", { access, title: "Direct worker" });
+    // A worker the coordinator started is a thread of its own, not a subagent.
+    const coordinated = nested("coordinated", "coordinator", { access, title: "Coordinated" });
+    const shells = [worker, child, grandchild, quiet, direct, coordinated];
+    const entries = accessWaitingWithSubagents(
+      [worker, direct],
+      shells,
+      new Set(["coordinator"]),
+      () => "Anton's MacBook M4",
+    );
+    expect(entries.map((entry) => [entry.thread.id, entry.title])).toEqual([
+      ["direct", "Direct worker"],
+      ["grandchild", "Open the simulator (subagent of Thread worker)"],
+      ["child", "Run tests in the editor (subagent of Thread worker)"],
+    ]);
+    // Without nested shells it lists what it did before.
+    expect(
+      accessWaitingWithSubagents([worker, direct], [], new Set(), () => null).map(
+        (entry) => entry.thread.id,
+      ),
+    ).toEqual(["direct"]);
   });
 });

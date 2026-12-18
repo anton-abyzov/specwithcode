@@ -124,6 +124,7 @@ it("readThread prefers activity-run status over a newer cancelled queued run", a
     ],
     visibleTurnItems: [],
     runtimeRequests: [],
+    turnItems: [],
     messages: [],
     contextTransfers: [],
     subagents: [],
@@ -186,6 +187,7 @@ it("taskStatus returns task.providerInstanceId rather than the driver kind", asy
     runs: [makeRun({ id: activeRunId, ordinal: 1, status: "running" })],
     visibleTurnItems: [],
     runtimeRequests: [],
+    turnItems: [],
     messages: [],
     contextTransfers: [],
     subagents: [
@@ -239,6 +241,7 @@ it("taskStatus returns task.providerInstanceId rather than the driver kind", asy
     ],
     visibleTurnItems: [],
     runtimeRequests: [],
+    turnItems: [],
     messages: [],
     contextTransfers: [
       {
@@ -313,6 +316,7 @@ it("readThread and sendToThread reach threads in other projects", async () => {
     },
     visibleTurnItems: [],
     runtimeRequests: [],
+    turnItems: [],
     messages: [],
     contextTransfers: [],
     subagents: [],
@@ -349,6 +353,7 @@ it("readThread and sendToThread reach threads in other projects", async () => {
         },
       ],
       runtimeRequests: [],
+      turnItems: [],
       messages: [],
       contextTransfers: [],
       subagents: [],
@@ -603,6 +608,7 @@ it.each(["worker follow-up", "coordinator answer"] as const)(
       runs: [makeRun({ id: RunId.make("run-parent-live"), ordinal: 1, status: "running" })],
       visibleTurnItems: [],
       runtimeRequests: [],
+      turnItems: [],
       messages: [
         userMessage(
           followUpId,
@@ -750,6 +756,7 @@ it("scheduleTask gives a coordinator's routines their own thread and binds a wor
       runs: [makeRun({ id: RunId.make(`run-${threadId}`), ordinal: 1, status: "running" })],
       visibleTurnItems: [],
       runtimeRequests: [],
+      turnItems: [],
       messages: [],
       contextTransfers: [],
       subagents: [],

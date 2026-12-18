@@ -7,10 +7,12 @@ import {
   LIVE_AGENT_VISION_MODELS,
   OPENAI_DECISIONS_MODEL,
   consentCovers,
+  LIVE_AGENT_CLOUD_SPEECH,
   parseConfigPatch,
   practicePhase,
   practiceSaid,
   STEP_TIME_PHRASE,
+  speechBackendOf,
   stepSeconds,
   type LiveAgentConfig,
   type LiveAgentConfigPatch,
@@ -61,6 +63,17 @@ import {
 } from "./AskPersiPlan";
 import { type LiveAgentPlanTier } from "@specweave-studio/shared/liveAgent/planStatus";
 import { SPEECH_MODELS, MAC_SPEECH_MODEL, SpeechModelList } from "./SpeechModelList";
+import {
+  choosesLocalSpeech,
+  localSpeechListModel,
+  localSpeechMissing,
+  LocalSpeechMissingNote,
+  retryLocalSpeech,
+  useLocalSpeechFlag,
+  WithLocalSpeech,
+  type LocalSpeechModel,
+} from "./LocalSpeechModel";
+import { voiceGrantMet } from "./speechAccess";
 import {
   useEffect,
   useId,
@@ -395,6 +408,7 @@ export function HandsSteps({
 }) {
   const tx = useTx();
   const startHint = useId();
+  const continueHint = useId();
   const [setup, setSetup] = useState<Setup | null>(null);
   const [lastReport, setLastReport] = useState<LiveAgentPermissionReport | null>(null);
   // How the newest read of macOS went. A failed read never turns a held report into "missing".
@@ -514,15 +528,20 @@ export function HandsSteps({
   const planOffersChoice =
     !!bridge.planChoose && !!planShown && planShown.models.length > 0 && planChoosable(plan.check);
   const showPlanOptions = planOptions && page === "model" && choice === PLAN && planOffersChoice;
+  /** The plan is chosen but cannot be saved yet: Continue stays off and says why. */
+  const planBlocked = choice === PLAN && plan.supported && !planChoosable(plan.check);
   const readiness = setupReadiness({ report: lastReport, check: accessCheck, status, consent });
   const { access } = readiness;
   const hearAllowed = access.groups.find((g) => g.spec.id === "hear")?.granted ?? false;
   const report = access.read ? lastReport : null;
   const missingVoice = (["microphone", "speech"] as const).filter(
-    (name) => report?.permissions[name] !== "granted",
+    (name) => !voiceGrantMet(report?.permissions[name]),
   );
+  // With the local speech model, Speech Recognition is not needed and never asked for.
   const voiceRows = (["microphone", "speech"] as const).filter(
-    (name) => asked.includes(name) || missingVoice.includes(name),
+    (name) =>
+      (asked.includes(name) || missingVoice.includes(name)) &&
+      report?.permissions[name] !== "notRequired",
   );
   const ready = !!status && (status.ready || status.reason === "consent_required");
   const canReview =
@@ -876,7 +895,7 @@ export function HandsSteps({
         recordReport(fresh.value);
         if (
           fresh.value.permissions.microphone !== "granted" ||
-          fresh.value.permissions.speech !== "granted"
+          !voiceGrantMet(fresh.value.permissions.speech)
         ) {
           setPhase(null);
           setShowVoiceAccess(true);
@@ -935,7 +954,7 @@ export function HandsSteps({
             recordReport(latest.value);
             if (
               latest.value.permissions.microphone !== "granted" ||
-              latest.value.permissions.speech !== "granted"
+              !voiceGrantMet(latest.value.permissions.speech)
             ) {
               setShowVoiceAccess(true);
               return;
@@ -957,7 +976,7 @@ export function HandsSteps({
       setLastReport((current) => mergeVoiceGrants(current, result.value));
       if (
         result.value.permissions.microphone !== "granted" ||
-        result.value.permissions.speech !== "granted"
+        !voiceGrantMet(result.value.permissions.speech)
       ) {
         setPhase(null);
         setSaid("");
@@ -1136,7 +1155,7 @@ export function HandsSteps({
       listen:
         hearAllowed &&
         fresh.permissions.microphone === "granted" &&
-        fresh.permissions.speech === "granted",
+        voiceGrantMet(fresh.permissions.speech),
     });
     if (!active.current) return;
     if (result.ok) {
@@ -1288,6 +1307,7 @@ export function HandsSteps({
     </Button>
   );
   const voiceReady = !!report && !missingVoice.length;
+  const localSpeechFlag = useLocalSpeechFlag();
   // Any words will do. A plain test phrase, so it never reads as a wake word: only the shortcut
   // starts listening. The words recognized are shown under "You said", apart from this phrase.
   const phrase = tx("Can you hear me?");
@@ -1297,6 +1317,7 @@ export function HandsSteps({
       page: page === "sample" ? "sample" : "welcome",
       playing,
       needsAccess: showVoiceAccess && !voiceReady,
+      localSpeech: localSpeechFlag && choosesLocalSpeech(config ?? null),
       keys: config?.shortcut ? macShortcut(config.shortcut) : "",
       enabled: !!config?.enabled,
       phrase,
@@ -2036,6 +2057,14 @@ export function HandsSteps({
   );
 
   // Voice step -------------------------------------------------------------------------------
+  const appleOnly = (
+    <SpeechModelList
+      label={tx("Speech to text")}
+      models={SPEECH_MODELS}
+      current={MAC_SPEECH_MODEL.id}
+      disabled={busy}
+    />
+  );
   const voicePage = config && (
     <div className="mt-3 grid w-full gap-5 text-left">
       <section aria-labelledby="ask-persi-talk-keys" className="grid gap-2">
@@ -2067,12 +2096,9 @@ export function HandsSteps({
         <h3 id="ask-persi-speech" className="text-sm font-medium">
           {tx("Speech to text")}
         </h3>
-        <SpeechModelList
-          label={tx("Speech to text")}
-          models={SPEECH_MODELS}
-          current={MAC_SPEECH_MODEL.id}
-          disabled={busy}
-        />
+        <WithLocalSpeech environmentId={environmentId}>
+          {(local) => (local ? speechChoice(config, local) : appleOnly)}
+        </WithLocalSpeech>
         {access.read && !hearAllowed && (
           <p role="alert" className="flex flex-wrap items-center gap-x-2 text-sm">
             <span className="text-warning-foreground">
@@ -2106,6 +2132,41 @@ export function HandsSteps({
       </div>
     </div>
   );
+  // Speech to text with the local model offered beside the Mac's own recognizer. Use saves at once,
+  // like the shortcut above; nothing downloads without its own click.
+  function speechChoice(saved: LiveAgentConfig, local: LocalSpeechModel) {
+    const backend = speechBackendOf(saved, LIVE_AGENT_CLOUD_SPEECH, true);
+    const missing = localSpeechMissing(saved, local);
+    const current =
+      backend === "parakeet-v3"
+        ? missing
+          ? MAC_SPEECH_MODEL.id
+          : backend
+        : backend === "apple"
+          ? MAC_SPEECH_MODEL.id
+          : backend;
+    return (
+      <>
+        <SpeechModelList
+          label={tx("Speech to text")}
+          models={[MAC_SPEECH_MODEL, localSpeechListModel(local, tx)]}
+          current={current}
+          disabled={busy || local.pending}
+          onUse={(id) =>
+            void run(() =>
+              read({ speechBackend: id === MAC_SPEECH_MODEL.id ? "apple" : "parakeet-v3" }),
+            )
+          }
+          onDownload={() => retryLocalSpeech(local)}
+          onCancel={() => local.cancel()}
+        />
+        {missing && <LocalSpeechMissingNote />}
+        {local.failure !== null && local.status !== null && (
+          <p className="text-xs text-error-foreground">{local.failure}</p>
+        )}
+      </>
+    );
+  }
   // Leaves the voice step and saves a changed spoken-replies choice.
   async function finishVoice() {
     if (config && speakDraft !== config.speak) {
@@ -2329,13 +2390,21 @@ export function HandsSteps({
                 busy ||
                 !choice ||
                 (!!routes.current && !routes.keep && !routes.patch) ||
-                (choice === PLAN && plan.supported && !planChoosable(plan.check))
+                planBlocked
               }
+              aria-describedby={planBlocked ? continueHint : undefined}
               onClick={() => void run(routes.current ? chooseServer : chooseModel)}
             >
               {tx("Continue")}
             </Button>
           ))}
+        {page === "model" && !showPlanOptions && planBlocked && (
+          <p id={continueHint} className="w-full text-right text-xs text-muted-foreground">
+            {plan.check.kind === "idle" || plan.check.kind === "checking"
+              ? tx("Checking your ChatGPT plan.")
+              : tx("Continue turns on when your ChatGPT plan is ready. Or choose another model.")}
+          </p>
+        )}
         {page === "review" &&
           (editing ? (
             <Button disabled={busy} onClick={back}>

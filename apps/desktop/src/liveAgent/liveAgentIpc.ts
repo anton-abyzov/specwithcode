@@ -18,6 +18,7 @@ import {
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Electron from "electron";
 import { liveControlGate } from "../window/liveControlGate.ts";
@@ -32,6 +33,7 @@ import type {
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import { makeLocalPlace } from "../app/DesktopLooseFileGrant.ts";
 import { DesktopLocalEnvironmentAuth } from "../backend/DesktopLocalEnvironmentAuth.ts";
+import * as DesktopLocalService from "../backend/DesktopLocalService.ts";
 import * as ElectronDialog from "../electron/ElectronDialog.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import {
@@ -54,6 +56,7 @@ import { appGlobalShortcuts } from "../quickEntry/appGlobalShortcuts.ts";
 import { makeLiveAgentSettingsBridge } from "./liveAgentSettingsBridge.ts";
 import { LiveAgentServer } from "./LiveAgentServer.ts";
 import { LiveAgentSessions, timingLog, type StartResult } from "./LiveAgentSession.ts";
+import { localSpeechModelFolder } from "./localSpeechModel.ts";
 import { suppressionOwnerOf } from "../snapShot/shortcutSuppression.ts";
 import {
   LIVE_AGENT_SHORTCUT_OWNER,
@@ -148,6 +151,7 @@ export const make = Effect.gen(function* () {
   const dialog = yield* ElectronDialog.ElectronDialog;
   const place = yield* makeLocalPlace;
   const local = yield* DesktopLocalEnvironmentAuth;
+  const localService = yield* DesktopLocalService.DesktopLocalService;
   const run = Effect.runPromiseWith(yield* Effect.context<never>());
 
   const server = new LiveAgentServer({
@@ -176,6 +180,13 @@ export const make = Effect.gen(function* () {
         ? Electron.systemPreferences.getMediaAccessStatus("screen") === "granted"
         : Electron.systemPreferences.isTrustedAccessibilityClient(false),
     server,
+    // The home of the server this app talks to: an attached service's own, else this app's.
+    speechModelFolder: () =>
+      run(localService.attached).then((attached) =>
+        localSpeechModelFolder(
+          Option.isSome(attached) ? attached.value.baseDir : environment.baseDir,
+        ),
+      ),
     notify,
     // The pill or the text window's close button: saved like a Settings change, display only.
     saveDisplay: (patch) => settings.saveConfig(patch),

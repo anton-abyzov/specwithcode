@@ -233,6 +233,14 @@ const writeNewFile = async (folder: string, slug: string, bytes: Uint8Array): Pr
   throw Object.assign(new Error("Every candidate name is taken."), { code: "EEXIST" });
 };
 
+export const freezePage = (html: string, homeDirs: ReadonlyArray<string>) =>
+  Effect.gen(function* () {
+    const scrubbed = replaceHomePaths(html, homeDirs);
+    const page = new TextEncoder().encode(scrubbed.html);
+    if (page.byteLength > MAX_PAGE_BYTES) return yield* tooLarge();
+    return { page, scrubbed };
+  });
+
 export class SnapshotService extends Context.Service<
   SnapshotService,
   {
@@ -389,9 +397,7 @@ export const make = (options: { readonly homeDirs: ReadonlyArray<string> }) =>
                 source: { projectId: source.projectId, path: read.relativePath },
               })),
             );
-      const scrubbed = replaceHomePaths(frozen.html, options.homeDirs);
-      const page = new TextEncoder().encode(scrubbed.html);
-      if (page.byteLength > MAX_PAGE_BYTES) return yield* tooLarge();
+      const { page, scrubbed } = yield* freezePage(frozen.html, options.homeDirs);
       return yield* store.put(
         {
           kind: frozen.kind,

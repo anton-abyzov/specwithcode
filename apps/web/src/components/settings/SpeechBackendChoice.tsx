@@ -1,4 +1,5 @@
 import { LIVE_AGENT_NAME } from "@specweave-studio/shared/liveAgent/names";
+import type { ReactNode } from "react";
 import {
   LIVE_AGENT_CLOUD_SPEECH,
   LIVE_AGENT_CLOUD_SPEECH_USD_PER_MINUTE,
@@ -66,11 +67,23 @@ export function SpeechBackendChoice(props: {
   readonly busy: boolean;
   readonly save: (patch: LiveAgentConfigPatch) => Promise<boolean>;
   readonly cloud?: boolean;
+  /**
+   * More options after "On this Mac", such as the local model where it can work. Each `below`
+   * shows under the choice, outside the radio labels.
+   */
+  readonly extra?: ReadonlyArray<{
+    readonly value: string;
+    readonly label: string;
+    readonly hint: string;
+    readonly disabled?: boolean;
+    readonly below?: ReactNode;
+  }>;
 }) {
   const tx = useTx();
   const cloud = props.cloud ?? LIVE_AGENT_CLOUD_SPEECH;
+  const extra = props.extra ?? [];
   const title = tx("Speech to text");
-  if (!cloud)
+  if (!cloud && extra.length === 0)
     return (
       <SettingsRow
         id="live-agent-speech"
@@ -80,8 +93,19 @@ export function SpeechBackendChoice(props: {
         control={<span className="text-sm font-medium">{tx(ON_THIS_MAC.label)}</span>}
       />
     );
-  const backend = speechBackendOf(props.config, cloud);
+  const saved: string = speechBackendOf(props.config, cloud, extra.length > 0);
+  // A saved option that cannot run now (the local model is missing) is not what runs: Apple's
+  // recognizer is, and the option's `below` says why.
+  const backend = extra.some((option) => option.value === saved && option.disabled === true)
+    ? "apple"
+    : saved;
   const openai = backend === "openai-realtime";
+  const [apple, ...others] = BACKENDS;
+  const options = [
+    apple!,
+    ...extra.map(({ below: _below, ...option }) => option),
+    ...(cloud ? others : []),
+  ];
   return (
     <>
       <ChoiceRow
@@ -89,12 +113,19 @@ export function SpeechBackendChoice(props: {
         title={title}
         description={tx("How {name} turns what you say into text.", { name: LIVE_AGENT_NAME })}
         value={backend}
-        options={BACKENDS}
+        options={options}
         disabled={props.busy}
         onChange={(speechBackend) => void props.save({ speechBackend })}
       />
+      {extra.map((option) =>
+        option.below ? (
+          <div key={option.value} data-speech-option={option.value} className="px-3 pb-3 sm:px-4">
+            {option.below}
+          </div>
+        ) : null,
+      )}
       {/* A saved key stays visible and removable after switching back to this Mac. */}
-      {openai || props.config.hasSpeechKey === true ? (
+      {cloud && (openai || props.config.hasSpeechKey === true) ? (
         <KeyRow
           id="live-agent-speech-key"
           title={tx("OpenAI API key for speech")}
@@ -125,7 +156,7 @@ export function SpeechBackendChoice(props: {
             )}
           </p>
         </div>
-      ) : props.config.hasSpeechKey === true ? (
+      ) : cloud && props.config.hasSpeechKey === true ? (
         <p className="max-w-xl px-3 pb-3 text-xs leading-normal text-muted-foreground sm:px-4">
           {tx("Not used now: speech runs on this Mac. Remove it if you no longer need it.")}
         </p>

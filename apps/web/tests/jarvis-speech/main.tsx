@@ -1,5 +1,7 @@
 // Speech to text in Settings > Persi Jarvis over an in-memory config. Query:
 //   ?state=<a key of STATES>&theme=light|dark
+//   &localmodel=<a key of LOCAL_MODEL_STATES in ../hands-welcome/localSpeech.tsx>   the local
+//   model offered too, in that state; &localsaved=1 starts with it as the saved choice
 // The real row sits in the Persi Jarvis section's open "More options", beside Speak replies.
 // Saves patch the config in memory the way the server does: a key is only reported as saved.
 import { LIVE_AGENT_SETTINGS_LABEL } from "@specweave-studio/shared/liveAgent/names";
@@ -15,6 +17,9 @@ import { AskPersiMark } from "../../src/components/settings/AskPersiMark";
 import { ConsentRow } from "../../src/components/settings/LiveAgentSettings";
 import { SettingsRow, SettingsSection } from "../../src/components/settings/settingsLayout";
 import { SpeechBackendChoice } from "../../src/components/settings/SpeechBackendChoice";
+import { localSpeechOption, WithLocalSpeech } from "../../src/components/settings/LocalSpeechModel";
+import { useTx } from "../../src/i18n";
+import { LocalSpeechHost } from "../hands-welcome/localSpeech";
 import { Switch } from "../../src/components/ui/switch";
 import "./fixture.css";
 
@@ -42,9 +47,14 @@ const STATES: Record<string, { cloud: boolean; config: LiveAgentConfig; consent?
   "consent-on-this-mac": { cloud: true, config: { ...base, hasKey: true }, consent: true },
   "consent-openai": { cloud: true, config: { ...base, ...openai, hasKey: true }, consent: true },
 };
-const chosen = STATES[params.get("state") ?? "on-this-mac"] ?? STATES["on-this-mac"]!;
+const picked = STATES[params.get("state") ?? "on-this-mac"] ?? STATES["on-this-mac"]!;
+const chosen =
+  params.get("localsaved") === "1"
+    ? { ...picked, config: { ...picked.config, speechBackend: "parakeet-v3" } }
+    : picked;
 
 function Page() {
+  const tx = useTx();
   const [config, setConfig] = useState(chosen.config);
   const save = async (patch: LiveAgentConfigPatch) => {
     const { speechApiKey, apiKey: _apiKey, decisionsApiKey: _decisions, ...rest } = patch;
@@ -65,7 +75,17 @@ function Page() {
       >
         <details open>
           <summary className="cursor-pointer px-4 py-3 text-sm font-medium">More options</summary>
-          <SpeechBackendChoice config={config} busy={false} save={save} cloud={chosen.cloud} />
+          <WithLocalSpeech>
+            {(local) => (
+              <SpeechBackendChoice
+                config={config}
+                busy={false}
+                save={save}
+                cloud={chosen.cloud}
+                extra={local ? [localSpeechOption(local, config, tx)] : []}
+              />
+            )}
+          </WithLocalSpeech>
           {chosen.consent ? (
             <ConsentRow
               recipients={["OpenAI"]}
@@ -97,4 +117,8 @@ function Page() {
   );
 }
 
-createRoot(document.getElementById("root")!).render(<Page />);
+createRoot(document.getElementById("root")!).render(
+  <LocalSpeechHost>
+    <Page />
+  </LocalSpeechHost>,
+);

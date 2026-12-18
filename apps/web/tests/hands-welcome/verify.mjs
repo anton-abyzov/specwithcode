@@ -81,11 +81,18 @@ const PLAN_STATES = {
   codex_missing: ["Codex is not installed", "Settings > Providers > Codex"],
   signed_out: ["Not signed in", "codex login", "Sign in with ChatGPT"],
   api_key: ["Signed in with an API key", "bills per use", "codex login"],
-  untested_version: ["Untested Codex version", "0.177.3 has not been tested"],
+  untested_version: [
+    "Untested Codex version",
+    "Codex 0.180.0 has not been tested with Persi Jarvis",
+    "It was tested with 0.177.3, 0.177.4, 0.178.0 and 0.179.0",
+    "Choose another model, or check again after a Persi update",
+  ],
   no_model: ["Model not offered", "does not offer GPT-6.1 Terra"],
   limit_reached: ["Limit reached", "Steps are refused until it resets at"],
   check_failed: ["Couldn’t check", "Check again"],
 };
+const LOCAL_NOT_PUBLISHED =
+  "This model is no longer published where the app expects it. Update Persi to download it.";
 const START = /^(Continue|(?:Agree and start|Start) (?:listening|with typing))$/;
 const failures = [];
 const notes = [];
@@ -1092,6 +1099,12 @@ for (const pass of ["light", "dark", "reduced"].filter((p) => !only[0] || only.i
       const usable = state === "ready" || state === "limit_reached";
       if (disabled === usable)
         failures.push(`plan ${state} ${pass} ${width}: Continue is ${disabled ? "off" : "on"}`);
+      // A Continue that is off says why, next to it.
+      const why = dialog.getByText("Continue turns on when your ChatGPT plan is ready.", {
+        exact: false,
+      });
+      if (disabled && !(await why.isVisible()))
+        failures.push(`plan ${state} ${pass} ${width}: Continue is off with no reason`);
     }
     // The plan's model and speed: Terra first and recommended, the cost of Faster and Ultrafast
     // said plainly.
@@ -1270,6 +1283,35 @@ for (const pass of ["light", "dark", "reduced"].filter((p) => !only[0] || only.i
         failures.push(`keyboard ${pass} ${width}: ${dropped} Allow presses changed nothing`);
     }
     await shot("44-keyboard-access-ready", ["3 of 3 allowed"]);
+    // The local speech model (1923) in the voice step, in each state it can be in. Without
+    // ?localmodel= the voice step above lists only the Mac's own recognizer.
+    for (const [model, expected, refuse] of [
+      ["absent", ["NVIDIA Parakeet", "671 MB download.", "Download"], ["Try again"]],
+      ["downloading", ["NVIDIA Parakeet", "42%", "Cancel"], ["Try again"]],
+      ["failed", ["NVIDIA Parakeet", LOCAL_NOT_PUBLISHED, "Try again"], [/connection/i]],
+      ["ready", ["NVIDIA Parakeet", "Uses 671 MB.", "Use"], ["Download", "Try again"]],
+    ]) {
+      await open("configured", `&perm=3&localmodel=${model}`);
+      await toReview();
+      await button("Back").click();
+      await dialog.getByText("Talk shortcut").waitFor();
+      const row = dialog.locator('[data-speech-model="parakeet-v3"]');
+      await row.scrollIntoViewIfNeeded();
+      await shot(`60-voice-local-${model}`, expected, ["Cloud", "cloud", "Skip", ...refuse]);
+      if ((await dialog.locator("[data-speech-model]").count()) !== 2)
+        failures.push(`voice local ${model} ${pass} ${width}: not two models listed`);
+      if (
+        model === "failed" &&
+        !(await row.locator(".text-error-foreground", { hasText: LOCAL_NOT_PUBLISHED }).count())
+      )
+        failures.push(`voice local failed ${pass} ${width}: the error is not in the error colour`);
+      if (model === "ready") {
+        // Use saves the choice at once; Continue still saves only what changed on this page.
+        await row.getByRole("button", { name: "Use", exact: true }).click();
+        await row.getByText("In use").waitFor({ timeout: 3_000 });
+        await shot(`60-voice-local-in-use`, ["In use"], ["Download"]);
+      }
+    }
     // The model list the voice step is built for, with every download state.
     await page.goto(`${origin}/?view=speech&theme=${theme}`);
     await page.getByText("Speech to text").first().waitFor();

@@ -1,6 +1,6 @@
 /**
  * The ChatGPT plan check for Ask Persi: one state, one plain sentence and the next action. The
- * server fills it from the installed Codex CLI; the setup page shows it and offers Recheck.
+ * server fills it from the installed Codex CLI; the setup page shows it and offers Check again.
  *
  * The check never reads, copies or logs a credential: it only asks the Codex app-server who is
  * signed in, which models the plan offers and whether a limit is reached. A refused sign-in (an
@@ -167,14 +167,59 @@ export interface LiveAgentPlanTurn {
   readonly effort: string | null;
   /**
    * The tier the turn actually runs on, which can be lower than the chosen one: Ultrafast steps
-   * down to Faster, then Standard, when the model lacks it.
+   * down to Faster, then Standard, when the model lacks it. It names what Persi asked Codex for;
+   * Codex does not say which tier served the turn.
    */
   readonly tier: LiveAgentPlanTier;
+  /** The tier this turn asked for before any step-down: the saved choice, or Ultrafast on request. */
+  readonly asked?: LiveAgentPlanTier;
 }
 
 /** What the warm route answers: `ready` (a warmed thread waits), `warming`, or `off`. */
 export interface LiveAgentPlanWarm {
   readonly warm: "ready" | "warming" | "off";
+}
+
+/**
+ * The Codex CLI releases the plan route was measured on, oldest first: the t63 tool-call and disk
+ * checks, the handshake and a real plan step, each on that exact release. Only these plan. A
+ * release is added only after those checks are rerun on it.
+ */
+export const LIVE_AGENT_PLAN_TESTED_CODEX: readonly string[] = [
+  "0.177.3",
+  "0.177.4",
+  "0.178.0",
+  "0.179.0",
+];
+
+/** Whether a plain Codex release ("0.177.3") is one the plan route was measured on. */
+export function planCodexTested(version: string): boolean {
+  return LIVE_AGENT_PLAN_TESTED_CODEX.includes(version);
+}
+
+/** A Codex release ("0.177.3") with an optional pre-release ("-alpha.1"). */
+const CODEX_RELEASE = /^(\d{1,9})\.(\d{1,9})\.(\d{1,9})(-[0-9A-Za-z.-]+)?$/u;
+
+/**
+ * Whether a Codex release is older than every tested one, so updating Codex is the way out. A
+ * pre-release of the oldest tested release comes before it; a malformed version is never older.
+ */
+export function planCodexOlderThanTested(version: string): boolean {
+  const seen = CODEX_RELEASE.exec(version);
+  const oldest = CODEX_RELEASE.exec(LIVE_AGENT_PLAN_TESTED_CODEX[0]!);
+  if (seen === null || oldest === null) return false;
+  for (let index = 1; index <= 3; index++) {
+    const a = Number(seen[index]);
+    const b = Number(oldest[index]);
+    if (a !== b) return a < b;
+  }
+  return seen[4] !== undefined && oldest[4] === undefined;
+}
+
+/** The tested releases as a phrase: "0.177.3, 0.177.4, 0.178.0 and 0.179.0". */
+export function planCodexTestedPhrase(): string {
+  const all = LIVE_AGENT_PLAN_TESTED_CODEX;
+  return all.length < 2 ? (all[0] ?? "") : `${all.slice(0, -1).join(", ")} and ${all.at(-1)}`;
 }
 
 export const LIVE_AGENT_PLAN_STATES = [
@@ -248,54 +293,64 @@ const TEXT: Record<
   },
   codex_missing: {
     sentence: "The Codex CLI is not installed on this Mac.",
-    next: "Install Codex in Settings > Providers > Codex, then press Recheck.",
+    next: "Install Codex in Settings > Providers > Codex, then press Check again.",
     action: "install",
   },
   signed_out: {
     sentence: "The Codex CLI is not signed in.",
-    next: "Run codex login in Terminal, choose Sign in with ChatGPT, then press Recheck.",
+    next: "Run codex login in Terminal, choose Sign in with ChatGPT, then press Check again.",
     action: "sign_in",
   },
   api_key: {
     sentence: `Codex is signed in with an API key, which bills per use, so ${LIVE_AGENT_NAME} will not use it.`,
-    next: "Run codex login in Terminal, choose Sign in with ChatGPT, then press Recheck.",
+    next: "Run codex login in Terminal, choose Sign in with ChatGPT, then press Check again.",
     action: "sign_in",
   },
   untested_version: {
     sentence: `This Codex CLI version has not been tested with ${LIVE_AGENT_NAME}.`,
-    next: "Update Persi, or install the Codex version it was tested with, then press Recheck.",
+    next: `It was tested with Codex ${planCodexTestedPhrase()}. Choose another model, or press Check again after a Persi update.`,
     action: "update",
   },
   no_model: {
     sentence: "Your ChatGPT plan does not offer the chosen model with picture input.",
-    next: "Choose another model, then press Recheck.",
+    next: "Choose another model, then press Check again.",
     action: "choose_model",
   },
   limit_reached: {
     sentence: "Your ChatGPT plan allowance, shared by ChatGPT and Codex, is reached.",
-    next: "Steps are refused until it resets, so no bought credits are used. Press Recheck then.",
+    next: "Steps are refused until it resets, so no bought credits are used. Press Check again then.",
     action: "wait",
   },
   check_failed: {
     sentence: "Persi could not check your ChatGPT plan.",
-    next: "Check that Codex is turned on in Settings > Providers > Codex, then press Recheck.",
+    next: "Check that Codex is turned on in Settings > Providers > Codex, then press Check again.",
     action: "recheck",
   },
 };
 
 /**
  * The sentence and next action for a state. `resetLabel` is the reset time as the reader's clock
- * shows it; the server, which does not know the reader's time zone, leaves it out.
+ * shows it; the server, which does not know the reader's time zone, leaves it out. `version` is
+ * the Codex release seen, named for an untested one.
  */
 export function describePlanState(
   state: LiveAgentPlanState,
   resetLabel?: string,
+  version?: string | null,
 ): { readonly sentence: string; readonly next: string; readonly action: LiveAgentPlanAction } {
   const text = TEXT[state];
+  if (state === "untested_version" && typeof version === "string" && version !== "")
+    return {
+      ...text,
+      sentence: `Codex ${version} has not been tested with ${LIVE_AGENT_NAME}.`,
+      next: planCodexOlderThanTested(version)
+        ? `It was tested with Codex ${planCodexTestedPhrase()}. Update Codex, or choose another model, then press Check again.`
+        : text.next,
+    };
   if (state === "limit_reached" && resetLabel !== undefined && resetLabel !== "")
     return {
       ...text,
-      next: `Steps are refused until it resets at ${resetLabel}. Press Recheck after that.`,
+      next: `Steps are refused until it resets at ${resetLabel}. Press Check again after that.`,
     };
   return text;
 }
@@ -402,7 +457,10 @@ export function parsePlanWarm(value: unknown): LiveAgentPlanWarm | null {
     : null;
 }
 
-/** The turn header value, or null when it is missing or malformed. */
+/**
+ * The turn header value, or null when it is missing or malformed. Only the known fields are read
+ * and checked; a key a newer service adds is left out, never a reason to drop the whole header.
+ */
 export function parsePlanTurnHeader(header: string | null | undefined): LiveAgentPlanTurn | null {
   if (typeof header !== "string" || header.length > 300) return null;
   let value: unknown;
@@ -412,22 +470,28 @@ export function parsePlanTurnHeader(header: string | null | undefined): LiveAgen
     return null;
   }
   if (!isRecord(value)) return null;
-  const names = Object.keys(value);
+  const tiers = LIVE_AGENT_PLAN_TIERS as readonly unknown[];
   const ok =
-    names.length === 3 &&
     typeof value.model === "string" &&
     ID.test(value.model) &&
     (value.effort === null || (typeof value.effort === "string" && ID.test(value.effort))) &&
-    (LIVE_AGENT_PLAN_TIERS as readonly unknown[]).includes(value.tier);
+    tiers.includes(value.tier) &&
+    (value.asked === undefined || tiers.includes(value.asked));
   return ok
     ? {
         model: value.model as string,
         effort: value.effort as string | null,
         tier: value.tier as LiveAgentPlanTier,
+        ...(value.asked === undefined ? {} : { asked: value.asked as LiveAgentPlanTier }),
       }
     : null;
 }
 
 export function encodePlanTurnHeader(turn: LiveAgentPlanTurn): string {
-  return JSON.stringify({ model: turn.model, effort: turn.effort, tier: turn.tier });
+  return JSON.stringify({
+    model: turn.model,
+    effort: turn.effort,
+    tier: turn.tier,
+    ...(turn.asked === undefined ? {} : { asked: turn.asked }),
+  });
 }

@@ -332,14 +332,33 @@ function waitUntil<E, R>(predicate: () => Effect.Effect<boolean, E, R>): Effect.
   });
 }
 
+const routineProvider: ServerProvider = {
+  instanceId: modelSelection.instanceId,
+  driver: ProviderDriverKind.make("codex"),
+  enabled: true,
+  installed: true,
+  version: null,
+  status: "ready",
+  auth: { status: "authenticated", type: "chatgpt" },
+  checkedAt: project.createdAt,
+  models: [{ slug: modelSelection.model, name: "Codex", isCustom: false, capabilities: null }],
+  slashCommands: [],
+  skills: [],
+};
+
 it.effect.each(
   (["new", "existing"] as const).flatMap((target) =>
-    (["user", "agent"] as const).map((createdBy) => ({ target, createdBy })),
+    (["user", "agent"] as const).flatMap((createdBy) =>
+      [true, false].map((ready) => ({ target, createdBy, ready })),
+    ),
   ),
 )(
-  "attributes $createdBy-configured automations in $target threads without changing their prompt",
-  ({ target, createdBy }) => {
-    const harness = makeHarness();
+  "checks availability and attributes $createdBy-configured automations in $target threads (ready: $ready)",
+  ({ target, createdBy, ready }) => {
+    const harness = makeHarness({
+      providers: ready ? [routineProvider] : [],
+      serverSettings: { threadModelMode: "tracks", modelLanes: { routine: [modelSelection] } },
+    });
     const layerScheduledTasks = ScheduledTasks.layer.pipe(
       Layer.provide(
         Layer.mergeAll(
@@ -376,11 +395,21 @@ it.effect.each(
         creationSource: createdBy === "agent" ? "mcp" : "web",
       });
       const result = yield* tasks.runNow({ id: task.id });
-      assert.equal(result.task.lastRunStatus, "succeeded");
       const projectThreads = yield* threads.listProjectThreads({
         projectId,
         includeSubagents: false,
       });
+      if (!ready) {
+        assert.equal(result.task.lastRunStatus, "failed");
+        assert.include(result.task.lastRunError ?? "", "No eligible daily route");
+        assert.equal(projectThreads.length, existing ? 1 : 0);
+        if (existing) {
+          const projection = yield* threads.getThreadProjection(existing.threadId);
+          assert.isEmpty(projection.messages);
+        }
+        return;
+      }
+      assert.equal(result.task.lastRunStatus, "succeeded", result.task.lastRunError ?? "");
       const thread =
         projectThreads.find((candidate) => candidate.id === existing?.threadId) ??
         projectThreads[0];

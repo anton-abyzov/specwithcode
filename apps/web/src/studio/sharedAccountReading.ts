@@ -63,6 +63,8 @@ export function sharedAccountReading(
   machineName?: (environmentId: EnvironmentId, hostLabel: string) => string,
 ): SharedAccountReading | null {
   if (!provider || provider.auth.status !== "authenticated") return null;
+  // An open model bills its own vendor: it never borrows or lends a subscription reading.
+  if (provider.openModelPreset) return null;
   const key = limitAccountKey(provider.driver, provider.auth.email, provider.usageLimits);
   if (key === null) return null;
   const acp = provider.driver === ACP_REGISTRY;
@@ -80,7 +82,7 @@ export function sharedAccountReading(
       presentation.entry.target.label;
     for (const other of presentation.serverConfig?.providers ?? []) {
       if (environmentId === self.environmentId && other.instanceId === self.instanceId) continue;
-      if (other.driver !== provider.driver) continue;
+      if (other.driver !== provider.driver || other.openModelPreset) continue;
       if (acp && other.iconUrl !== provider.iconUrl) continue;
       if (!other.enabled || !other.installed || !isProviderAvailable(other)) continue;
       if (other.auth.status !== "authenticated") continue;
@@ -131,7 +133,9 @@ export function withSharedReading(
     // A limit that reset since that machine's read says nothing here, and this
     // machine can't read it again: the unknown ring is the honest answer.
     case "stale":
-      return state.resetSinceRead && !state.wasExhausted ? own : { ...state, readOn: shared.readOn };
+      return state.resetSinceRead && !state.wasExhausted
+        ? own
+        : { ...state, readOn: shared.readOn };
     case "room":
     case "exhausted":
     case "denied":

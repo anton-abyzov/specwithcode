@@ -11,6 +11,7 @@ vi.mock("./VoiceSettings", () => ({
     controlledOpen ? <div role="dialog">Voice settings</div> : null,
 }));
 import { ComposerVoiceMenu } from "./ComposerVoiceMenu";
+import { paneWords } from "../../studio/assistantTerms";
 import type { VoiceDictation } from "./VoiceDictation";
 import type { VoiceCall } from "./VoiceCall";
 const roots: ReturnType<typeof createRoot>[] = [];
@@ -22,6 +23,7 @@ async function mount(
   overrides: Partial<VoiceDictation> = {},
   callOverrides: Partial<VoiceCall> = {},
   disabled = false,
+  say: (text: string) => string = (text) => text,
 ) {
   (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
   const dictation = {
@@ -47,7 +49,9 @@ async function mount(
   const root = createRoot(container);
   roots.push(root);
   await act(async () =>
-    root.render(<ComposerVoiceMenu dictation={dictation} call={call} disabled={disabled} />),
+    root.render(
+      <ComposerVoiceMenu dictation={dictation} call={call} disabled={disabled} say={say} />,
+    ),
   );
   expect(container.querySelectorAll("button")).toHaveLength(1);
   // An icon on the composer's line: no words beside it; its name says Voice.
@@ -89,4 +93,9 @@ it("allows ending an active call while blocked", async () => {
   expect(item("Dictate into the message").getAttribute("aria-disabled")).toBe("true");
   await act(async () => item("End voice call").click());
   expect(call.end).toHaveBeenCalledOnce();
+});
+it("names Persi, not the coordinator, on the personal page", async () => {
+  await mount({}, {}, false, paneWords(true));
+  expect(item("Call Persi")).toBeTruthy();
+  expect(document.body.textContent).not.toContain("coordinator");
 });

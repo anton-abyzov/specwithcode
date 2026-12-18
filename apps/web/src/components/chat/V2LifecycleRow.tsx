@@ -738,6 +738,7 @@ function HandoffEndpoint(props: {
                 "truncate font-medium",
                 providerTextColorClassName(
                   entry?.driverKind ?? ProviderDriverKind.make(props.instanceId),
+                  entry?.openModelPreset,
                 ),
               )}
             >

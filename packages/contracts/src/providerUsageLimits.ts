@@ -320,6 +320,8 @@ export const UsageLimitsReport = Schema.Struct({
       email: Schema.optional(TrimmedNonEmptyString),
       sourceLabel: Schema.optional(TrimmedNonEmptyString),
       instanceId: Schema.optional(ProviderInstanceId),
+      /** The open-model preset of a Claude Code instance (`deepseek`), so clients draw its vendor. */
+      openModelPreset: Schema.optional(TrimmedNonEmptyString),
       resetCreditInput: Schema.optional(ProviderConsumeResetCreditInput),
       displayName: Schema.optional(Schema.String),
       accentColor: Schema.optional(Schema.String),

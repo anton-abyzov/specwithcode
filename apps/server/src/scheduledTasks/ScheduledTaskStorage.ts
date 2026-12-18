@@ -3,6 +3,7 @@ import {
   ScheduledTask,
   ScheduledTaskBrief,
   ScheduledTaskCheck,
+  ScheduledTaskModelTrack,
   ScheduledTaskId,
   ScheduledTaskError,
   ScheduledTaskGrantedBy,
@@ -161,6 +162,7 @@ function webhookEndpoint(
 // older hosts ignore keys they do not know.
 const ScheduledTaskRunPolicy = Schema.Struct({
   modelPinned: Schema.optional(Schema.Boolean),
+  modelTrack: Schema.optional(ScheduledTaskModelTrack),
   check: Schema.optional(Schema.NullOr(ScheduledTaskCheck)),
   brief: Schema.optional(Schema.NullOr(ScheduledTaskBrief)),
   ownThread: Schema.optional(Schema.Boolean),
@@ -182,13 +184,14 @@ const ScheduledTaskRunPolicy = Schema.Struct({
   grantedBy: Schema.optional(ScheduledTaskGrantedBy),
 });
 const decodeRunPolicy = Schema.decodeUnknownEffect(Schema.fromJsonString(ScheduledTaskRunPolicy));
-const decodeRunPolicyJson = (json: string | null) =>
+export const decodeRunPolicyJson = (json: string | null) =>
   json === null ? Effect.succeed({} as typeof ScheduledTaskRunPolicy.Type) : decodeRunPolicy(json);
 
 /** The run policy column: null when the task sets none of it. */
 export const encodeRunPolicyJson = (
   task: {
     readonly modelPinned?: boolean | undefined;
+    readonly modelTrack?: ScheduledTaskModelTrack | undefined;
     readonly check?: ScheduledTaskCheck | null | undefined;
     readonly brief?: ScheduledTaskBrief | null | undefined;
     readonly ownThread?: boolean | undefined;
@@ -204,6 +207,7 @@ export const encodeRunPolicyJson = (
   onceGeneration = 0,
 ): string | null =>
   task.modelPinned === undefined &&
+  task.modelTrack === undefined &&
   !task.check &&
   !task.brief &&
   !task.ownThread &&
@@ -212,6 +216,7 @@ export const encodeRunPolicyJson = (
   onceGeneration === 0
     ? null
     : JSON.stringify({
+        ...(task.modelTrack === undefined ? {} : { modelTrack: task.modelTrack }),
         ...(task.modelPinned === undefined ? {} : { modelPinned: task.modelPinned }),
         ...(task.check ? { check: task.check } : {}),
         ...(task.brief ? { brief: task.brief } : {}),
@@ -276,6 +281,7 @@ export const decodeRow = (
       lastRunError: row.last_run_error === null ? null : firstLineOf(row.last_run_error),
       runCount: row.run_count,
       ...(webhook === undefined ? {} : { webhook }),
+      ...(policy.modelTrack === undefined ? {} : { modelTrack: policy.modelTrack }),
       ...(policy.modelPinned === undefined ? {} : { modelPinned: policy.modelPinned }),
       ...(policy.check ? { check: policy.check } : {}),
       ...(policy.brief ? { brief: policy.brief } : {}),

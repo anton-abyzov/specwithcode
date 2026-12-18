@@ -64,7 +64,6 @@ const {
   OPEN_PEEK_MS,
   SCROLL_END_TEXT,
   UNSURE_TEXT,
-  UNSURE_STOP_TEXT,
   CONFIRM_TIMEOUT_TEXT,
   CAPPED_TEXT,
   PERSI_CHOSEN_TEXT,
@@ -74,6 +73,7 @@ const {
   speechFallbackText,
 } = await import("./liveAgentLoop.ts");
 const { makeLiveAgentSettingsBridge } = await import("./liveAgentSettingsBridge.ts");
+const { localSpeechModelFolder } = await import("./localSpeechModel.ts");
 const { makeLiveAgentActivation, makeLiveAgentShortcut, shortcutAfter } =
   await import("./liveAgentShortcut.ts");
 const { makeGlobalShortcutRegistry } = await import("../quickEntry/GlobalShortcutRegistry.ts");
@@ -713,6 +713,24 @@ describe("the turn loop", () => {
       r.loop.close();
     },
   );
+
+  it("keeps the plan header of a turn whose stream fails (1884 review)", async () => {
+    const plan = { model: "gpt-6.1-terra", effort: "low", tier: "faster", asked: "ultrafast" };
+    const server = new LiveAgentServer({
+      place: async () => ({ httpBaseUrl: new URL("http://127.0.0.1:3773"), proof: "test-proof" }),
+      token: async () => "test-token",
+      fetch: async () =>
+        new Response(`${JSON.stringify({ t: "text", v: "click 10 20" })}\n`, {
+          status: 200,
+          headers: {
+            "content-type": "application/x-ndjson",
+            "x-persi-plan-turn": JSON.stringify(plan),
+          },
+        }),
+    });
+    const result = await server.turn({} as never, new AbortController().signal, () => undefined);
+    expect(result).toEqual({ ok: false, error: "no_end", plan });
+  });
 
   it("passes a rejected OpenAI key through as its own word", async () => {
     const answer = (status: number, body: unknown) =>
@@ -1382,20 +1400,45 @@ describe("the turn loop", () => {
     },
   );
 
-  it("never retries an unknown effect and reports it to the next turn", async () => {
+  it("never retries an unknown effect and ends at once with the doubt (H10)", async () => {
     const r = loopRig("act", {
-      answers: { act: () => ({ outcome: "unknown_effect", t: 20 }) },
-      turns: [stream("click 10 20\nclick 30 40\n"), stream("done\n")],
+      answers: { act: () => ({ outcome: "unknown_effect", reason: "ack_timeout", t: 20 }) },
+      turns: [stream("click 10 20\nclick 30 40\n"), stream('say "It opened."\ndone\n')],
     });
     r.typed("show me the first result");
     await vi.waitFor(() => expect(r.rows).toHaveLength(1));
     expect(r.count("act")).toBe(1);
-    // Initial view, anonymous click focus check, then the post-effect look.
-    expect(r.count("observe")).toBe(3);
-    expect(r.turnRequests[1]?.feedback).toContain("not certain");
-    expect(r.turnRequests[1]?.history.at(-1)).toMatchObject({ outcome: "unknown_effect" });
-    expect(r.rows[0]).toMatchObject({ outcome: "unverified" });
+    // Initial view and the anonymous click focus check. Before 1884 a look-only turn followed,
+    // whose words could never be spoken: 2 planner turns and 3 looks for the same ending.
+    expect(r.count("observe")).toBe(2);
+    expect(r.server.turn).toHaveBeenCalledTimes(1);
+    expect(r.sent.flatMap((body) => (body.op === "say" ? [body.text] : []))).toEqual([UNSURE_TEXT]);
+    // The log names the helper path beside the code: the tap never saw the last event.
+    expect(r.rows[0]).toMatchObject({
+      outcome: "unverified",
+      turns: 1,
+      refusals: ["unknown_effect"],
+      refusalDetails: ["ack_timeout"],
+    });
   });
+
+  it.each(["focus_changed", "cancelled", "focus_unverified", "typing_deadline", "target_changed"])(
+    "logs an unknown effect as unknown_effect whatever its helper path (%s)",
+    async (reason) => {
+      const r = loopRig("act", {
+        answers: { act: () => ({ outcome: "unknown_effect", reason, t: 20 }) },
+        turns: [stream("click 10 20\n"), stream("done\n")],
+      });
+      r.typed("show me the first result");
+      await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+      expect(r.count("act")).toBe(1);
+      expect(r.rows[0]).toMatchObject({
+        outcome: "unverified",
+        refusals: ["unknown_effect"],
+        refusalDetails: [reason],
+      });
+    },
+  );
 
   it("ends the request on a helper safety refusal or a cut-short step, with no new plan (seam C1, C4, C5)", async () => {
     for (const reason of ["credential_field", "unjudged_control", "changed_between_steps"]) {
@@ -1440,6 +1483,100 @@ describe("the turn loop", () => {
     r.typed("show me the first result");
     await vi.waitFor(() => expect(r.rows).toHaveLength(1));
     expect(r.rows[0]?.spans.ack).toBe(20);
+  });
+
+  it("writes one timing entry per planner turn: look, plan, check, model and tier (1884)", async () => {
+    const r = loopRig("act", {
+      grants: () => ({ grant: { ...grant, decider: "planner" }, check: async () => true }),
+      server: (base) => ({
+        ...base,
+        decide: async (request: { command: string }) => {
+          r.clock.now += 300;
+          return { command: request.command, score: 0 };
+        },
+      }),
+      answers: {
+        observe: () => {
+          r.clock.now += 40;
+          return frameBody({});
+        },
+      },
+      turns: [
+        async (onChunk) => {
+          r.clock.now += 700;
+          onChunk({ t: "timing", headersMs: 120, firstTokenMs: 650 });
+          onChunk({ t: "text", v: "click 10 20\n" });
+          return {
+            ok: true,
+            end: { reason: "stop" },
+            plan: { model: "gpt-6.1-terra", effort: "low", tier: "faster", asked: "ultrafast" },
+          };
+        },
+        stream('done "Opened it."\n'),
+      ],
+    });
+    r.typed("show me the first result");
+    await vi.waitFor(() => expect(r.rows.length).toBeGreaterThan(0));
+    const turns = r.rows[0]?.turnsMs;
+    expect(turns).toHaveLength(2);
+    // Ultrafast was asked for and Faster ran: the step-down is in the log, stage by stage.
+    expect(turns?.[0]?.plan).toBeGreaterThanOrEqual(700);
+    expect(turns?.[0]).toEqual({
+      grant: 0,
+      look: 40,
+      plan: turns?.[0]?.plan,
+      firstText: 700,
+      service: { headers: 120, firstToken: 650 },
+      checks: [300],
+      model: "gpt-6.1-terra",
+      effort: "low",
+      asked: "ultrafast",
+      tier: "faster",
+      end: "stop",
+    });
+    expect(turns?.[1]).toMatchObject({ look: 40, end: "stop" });
+    expect(turns?.[1]).not.toHaveProperty("model");
+
+    // A step that ends the request while the stream still runs leaves no plan time, never a 0.
+    const cut = loopRig("act", {
+      answers: { act: () => ({ outcome: "stopped", t: 20 }) },
+      turns: [
+        async (onChunk, signal) => {
+          onChunk({ t: "text", v: "click 10 20\n" });
+          await new Promise((resolve) => signal.addEventListener("abort", resolve));
+          return { ok: false, error: "aborted" };
+        },
+      ],
+    });
+    cut.typed("show me the first result");
+    await vi.waitFor(() => expect(cut.rows).toHaveLength(1));
+    expect(cut.rows[0]?.outcome).toBe("stopped");
+    expect(cut.rows[0]?.turnsMs).toHaveLength(1);
+    expect(cut.rows[0]?.turnsMs?.[0]).not.toHaveProperty("plan");
+    expect(cut.rows[0]?.turnsMs?.[0]).not.toHaveProperty("end");
+  });
+
+  it("keeps the model and tier in the timing entry of a turn whose stream failed (1884 review)", async () => {
+    const r = loopRig("act", {
+      turns: [
+        async (onChunk) => {
+          onChunk({ t: "text", v: "click 10 20\n" });
+          return {
+            ok: false,
+            error: "no_end",
+            plan: { model: "gpt-6.1-terra", effort: "low", tier: "faster" },
+          };
+        },
+      ],
+    });
+    r.typed("show me the first result");
+    await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+    expect(r.rows[0]?.turnsMs?.[0]).toMatchObject({
+      model: "gpt-6.1-terra",
+      effort: "low",
+      tier: "faster",
+      end: "no_end",
+    });
   });
 
   it("stops before the next effect when the grant is gone", async () => {
@@ -4884,28 +5021,34 @@ describe("t106: stale steps, unanswered pills and unknown effects", () => {
   });
 
   it("ends the t95 named-tab request without claiming nothing changed after an unknown key", async () => {
-    // t95 go_to_named_tab: stale, stale, then a key whose effect is unknown, and the request
-    // stops as stalled. The first stale press is now read again and tried once more.
+    // t95 go_to_named_tab: stale, then a key whose effect is unknown, and the request ends there
+    // unverified. The stale press is read again and tried once more.
     const r = loopRig("act", {
       answers: {
         observe: () => frameBody({ elements: [tab] }),
         act: (body) =>
           body.op === "act" && body.command.verb === "press"
             ? { outcome: "unknown_effect", t: 30 }
-            : { outcome: "stale_target", t: 15 },
+            : { outcome: "stale_target", reason: "element_changed", t: 15 },
       },
       turns: [
         stream("press #3\n"),
-        stream("press #3\n"),
         stream("press cmd+4\n"),
+        stream("press #3\n"),
         stream("done\n"),
       ],
     });
     r.typed("go to the Expense report tab");
     await vi.waitFor(() => expect(r.rows).toHaveLength(1));
-    expect(pressed(r)).toEqual([3, 3, 3]);
-    expect(says(r)).toEqual([UNSURE_STOP_TEXT]);
-    expect(r.rows[0]).toMatchObject({ ended: "stalled" });
+    expect(pressed(r)).toEqual([3, 3]);
+    expect(says(r)).toEqual([UNSURE_TEXT]);
+    expect(r.rows[0]).toMatchObject({
+      ended: "unverified",
+      turns: 2,
+      // The helper's stale rule is logged beside its code; no reason at all is `none`.
+      refusals: ["stale_target", "stale_target", "unknown_effect"],
+      refusalDetails: ["element_changed", "element_changed", "none"],
+    });
   });
 
   const canvas = { id: 9, title: "Canvas", frame: { x: 0, y: 0, w: 1280, h: 800 } };
@@ -5373,6 +5516,17 @@ describe("a session on this Mac", () => {
     sessions.stop();
     expect(await sessions.listen()).toBe(false);
     expect(wire.ops().filter((op) => op === "listen")).toHaveLength(1);
+  });
+
+  it("asks for a new turn on every press after the mic turned off", async () => {
+    const sessions = await started();
+    // One-shot turns end in the helper with the mic off; each press must re-arm it.
+    for (const press of [1, 2, 3]) {
+      expect(await sessions.listen()).toBe(true);
+      wire.socket.push(encodeHelperMessage({ event: "mute", on: true })!);
+      await flush();
+      expect(wire.received.filter((r) => r.op === "listen" && r.on)).toHaveLength(press);
+    }
   });
 
   const pendingScroll = async () => {
@@ -6294,6 +6448,213 @@ describe("a session on this Mac", () => {
       await flush();
       child.emit("close", 0);
       await reading.catch(() => undefined);
+    });
+  });
+
+  describe("the local speech model at session start", () => {
+    const localConfig: LiveAgentConfig = { ...config, speechBackend: "parakeet-v3" };
+    let home: string;
+    let clock = 0;
+    beforeEach(async () => {
+      home = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "jarvis-local-speech-"));
+    });
+    afterEach(async () => {
+      await NodeFSP.rm(home, { recursive: true, force: true });
+    });
+
+    const begin = async (
+      localSpeech: boolean,
+      afterStart?: HelperEvent,
+      permissions: LiveAgentPermissions = granted,
+    ) => {
+      wire = helperWire(cancel.promise, afterStart, permissions);
+      child.stdio[3] = wire.socket;
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      const sessions = new LiveAgentSessions({
+        host: mac,
+        server: {
+          ...server,
+          getConfig: vi.fn(async () => ({ ok: true, value: localConfig }) as const),
+        } as never,
+        notify,
+        record: () => undefined,
+        localSpeech,
+        speechModelFolder: () => localSpeechModelFolder(home),
+        now: () => clock,
+      });
+      expect(await sessions.start()).toEqual({ ok: true, value: { state: "started" } });
+      await flush();
+      await flush();
+      return sessions;
+    };
+    const hello = () => wire.received.find((request) => request.op === "hello")!;
+
+    it("names the backend and the model folder only while the local model may run", async () => {
+      let sessions = await begin(true);
+      expect(hello()).toMatchObject({
+        speechBackend: "parakeet-v3",
+        speechModel: NodePath.join(home, "voice", "parakeet-tdt-0.6b-v3-int8"),
+      });
+      sessions.stop();
+      cancel.resolve();
+      await flush();
+      child.emit("close", 0);
+      await flush();
+
+      cancel = Promise.withResolvers<void>();
+      sessions = await begin(false);
+      expect(Object.hasOwn(hello(), "speechBackend")).toBe(false);
+      expect(Object.hasOwn(hello(), "speechModel")).toBe(false);
+      sessions.stop();
+      cancel.resolve();
+    });
+
+    it("never asks OpenAI for anything and survives a settings refresh that keeps the local model", async () => {
+      // The real helper always offers cloudSpeech, and OpenAI speech is on in this build.
+      wire = helperWire(
+        cancel.promise,
+        { event: "speechFallback", from: "parakeet-v3", reason: "model_missing" },
+        granted,
+        { capabilities: ["cloudSpeech", "localSpeech"] },
+      );
+      child.stdio[3] = wire.socket;
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      const speechSecret = vi.fn();
+      const getConfig = vi
+        .fn()
+        .mockResolvedValueOnce({ ok: true, value: localConfig })
+        .mockResolvedValue({ ok: true, value: { ...localConfig, version: 2 } });
+      const sessions = new LiveAgentSessions({
+        host: mac,
+        server: {
+          ...server,
+          getConfig,
+          startSession: vi.fn(async () => ({ ok: true, value: { ...grant, configVersion: 2 } })),
+          speechSecret,
+        } as never,
+        notify,
+        record: () => undefined,
+        cloudSpeech: true,
+        localSpeech: true,
+        speechModelFolder: () => localSpeechModelFolder(home),
+        now: () => clock,
+      });
+      expect(await sessions.start()).toEqual({ ok: true, value: { state: "started" } });
+      await flush();
+      await flush();
+      expect(getConfig).toHaveBeenCalledTimes(2);
+      expect(hello()).toMatchObject({ speechBackend: "parakeet-v3" });
+      expect(wire.ops()).toContain("start");
+      expect(wire.ops()).not.toContain("speechKey");
+      expect(speechSecret).not.toHaveBeenCalled();
+      expect(notify).not.toHaveBeenCalled();
+      expect(sessions.running).toBe(true);
+      sessions.stop();
+      cancel.resolve();
+    });
+
+    it("lets setup and its voice check hear through the local model, never OpenAI", async () => {
+      wire = helperWire(cancel.promise, undefined, granted, {
+        capabilities: ["cloudSpeech", "localSpeech"],
+      });
+      child.stdio[3] = wire.socket;
+      const speechSecret = vi.fn();
+      const sessions = new LiveAgentSessions({
+        host: mac,
+        server: {
+          ...server,
+          getConfig: vi.fn(async () => ({ ok: true, value: localConfig }) as const),
+          speechSecret,
+        } as never,
+        notify,
+        record: () => undefined,
+        cloudSpeech: true,
+        localSpeech: true,
+        speechModelFolder: () => localSpeechModelFolder(home),
+      });
+      const reading = sessions.permissions();
+      await flush();
+      expect(hello()).toMatchObject({
+        speechBackend: "parakeet-v3",
+        speechModel: localSpeechModelFolder(home),
+      });
+      expect(wire.ops()).not.toContain("speechKey");
+      expect(speechSecret).not.toHaveBeenCalled();
+      cancel.resolve();
+      await flush();
+      child.emit("close", 0);
+      await reading.catch(() => undefined);
+    });
+
+    it("marks a model that failed to load, says so once, and keeps listening on this Mac", async () => {
+      const folder = localSpeechModelFolder(home);
+      await NodeFSP.mkdir(folder, { recursive: true });
+      const failed = {
+        event: "speechFallback",
+        from: "parakeet-v3",
+        reason: "model_failed",
+      } as const;
+      const sessions = await begin(true, failed);
+      await vi.waitFor(() => NodeFSP.access(NodePath.join(folder, "load-failed")));
+      // A later report of the same failure adds no second note.
+      // The note rides on the next state the pill shows, here an utterance with no words.
+      const silent = (utterance: number) =>
+        wire.socket.push(
+          encodeHelperMessage({
+            event: "final",
+            utterance,
+            revision: 1,
+            text: "",
+            speech: "apple",
+          })!,
+        );
+      silent(1);
+      // Long after the first note left the pill: the local model's note still is not repeated.
+      clock += 30 * SPEECH_NOTE_MS;
+      wire.socket.push(encodeHelperMessage(failed)!);
+      silent(2);
+      await flush();
+      await flush();
+      const labels = wire.received.flatMap((request) =>
+        request.op === "state" && request.label ? [request.label] : [],
+      );
+      expect(labels.filter((label) => label === speechFallbackText("model_failed"))).toHaveLength(
+        1,
+      );
+      expect(speechFallbackText("model_failed")).toMatch(/Using speech recognition on this Mac\.$/);
+      expect(sessions.running).toBe(true);
+      sessions.stop();
+      cancel.resolve();
+    });
+
+    it("asks for Speech Recognition when the recognizer on this Mac may not take over", async () => {
+      const missing = {
+        event: "speechFallback",
+        from: "parakeet-v3",
+        reason: "model_missing",
+      } as const;
+      const sessions = await begin(true, missing, { ...granted, speech: "missing" });
+      wire.socket.push(
+        encodeHelperMessage({
+          event: "final",
+          utterance: 1,
+          revision: 1,
+          text: "",
+          speech: "apple",
+        })!,
+      );
+      await flush();
+      await flush();
+      const labels = wire.received.flatMap((request) =>
+        request.op === "state" && request.label ? [request.label] : [],
+      );
+      expect(labels).toContain(
+        "The local speech model is not downloaded. Allow Speech Recognition or type.",
+      );
+      expect(labels.some((label) => label.includes("Using speech recognition"))).toBe(false);
+      expect(sessions.running).toBe(true);
+      sessions.stop();
+      cancel.resolve();
     });
   });
 
@@ -7515,7 +7876,7 @@ describe("opening by name and the progress rule (t80)", () => {
     expect(history).toContain('open folder \\"website\\"');
   });
 
-  it("stops after two turns that add nothing, says why, and never 'ran out of steps'", async () => {
+  it("stops when a turn meets the same refusal again, says why, and never 'ran out of steps'", async () => {
     const same = () => stream("press cmd+p\n");
     const r = openRig({
       answers: {
@@ -7529,8 +7890,8 @@ describe("opening by name and the progress rule (t80)", () => {
     });
     r.typed("find the settings file in the editor");
     await vi.waitFor(() => expect(r.rows).toHaveLength(1));
-    // The same refusal three times: the first turn is new, the next two add nothing.
-    expect(r.turnRequests).toHaveLength(3);
+    // The same refusal on the second turn ends the request: 2 planner turns, 3 before 1884.
+    expect(r.turnRequests).toHaveLength(2);
     expect(r.acts()).toHaveLength(0);
     const said = r.says().join(" ");
     expect(said).not.toMatch(/ran out of steps/i);
@@ -7539,10 +7900,94 @@ describe("opening by name and the progress rule (t80)", () => {
     expect(r.rows[0]).toMatchObject({
       outcome: "budget",
       ended: "stalled",
-      tried: ["press", "press", "press"],
-      refusals: ["terminal_focus_unknown", "terminal_focus_unknown", "terminal_focus_unknown"],
+      tried: ["press", "press"],
+      refusals: ["terminal_focus_unknown", "terminal_focus_unknown"],
     });
-    expect(r.turnRequests.map((turn) => turn.of)).toEqual([12, 12, 12]);
+    expect(r.turnRequests.map((turn) => turn.of)).toEqual([12, 12]);
+  });
+
+  describe("one repeat stops only the same refusal on the same target (1884 review)", () => {
+    const clickAt = (body: HelperRequestBody) =>
+      body.op === "act" && body.command.verb === "click" ? body.command.x : null;
+
+    it("stops at the second turn when the same click meets the same stale target", async () => {
+      const r = openRig({
+        answers: { act: () => ({ outcome: "stale_target", reason: "unlisted_control", t: 15 }) },
+        turns: Array.from({ length: 12 }, () => stream("click 10 20\n")),
+      });
+      r.typed("click the first result");
+      await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+      expect(r.turnRequests).toHaveLength(2);
+      expect(r.rows[0]).toMatchObject({ ended: "stalled" });
+    });
+
+    it("gives a third turn when the person's input refused both turns", async () => {
+      // Two warm turns can both land inside the helper's 1.5 s quiet window after a pointer move.
+      const r = openRig({
+        answers: { act: () => ({ outcome: "refused", reason: "person_input", t: 15 }) },
+        turns: Array.from({ length: 12 }, () => stream("click 10 20\n")),
+      });
+      r.typed("click the first result");
+      await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+      expect(r.turnRequests.length).toBeGreaterThanOrEqual(3);
+      expect(r.rows[0]?.refusals?.slice(0, 2)).toEqual(["person_input", "person_input"]);
+    });
+
+    it("gives a third turn after a turn that did something new and then met a stale target", async () => {
+      const r = openRig({
+        answers: {
+          act: (body) =>
+            clickAt(body) === null
+              ? { outcome: "done", t: 15 }
+              : { outcome: "stale_target", reason: "element_changed", t: 15 },
+        },
+        turns: [
+          stream("scroll 10 10 0 100\nclick 10 20\n"),
+          ...Array.from({ length: 11 }, () => stream("click 10 20\n")),
+        ],
+      });
+      r.typed("scroll down and click the first result");
+      await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+      expect(r.turnRequests).toHaveLength(3);
+      expect(r.rows[0]).toMatchObject({ ended: "stalled" });
+    });
+
+    it("gives a third turn when each turn's refusal is on another target or another reason", async () => {
+      const stale = openRig({
+        answers: {
+          act: (body) => ({
+            outcome: "stale_target",
+            reason: clickAt(body) === 500 ? "unlisted_control" : "no_hit",
+            t: 15,
+          }),
+        },
+        turns: [
+          stream("click 500 300\n"),
+          stream("click 620 340\n"),
+          ...Array.from({ length: 10 }, () => stream("click 700 380\n")),
+        ],
+      });
+      stale.typed("click the first result");
+      await vi.waitFor(() => expect(stale.rows).toHaveLength(1));
+      expect(stale.turnRequests.length).toBeGreaterThanOrEqual(3);
+
+      // Two helper refusals with no code of their own share the bucket `other`: never one repeat.
+      let n = 0;
+      const other = openRig({
+        answers: {
+          act: () => ({
+            outcome: "refused",
+            reason: ++n === 1 ? "repeat_act" : "paste_control",
+            t: 15,
+          }),
+        },
+        turns: Array.from({ length: 12 }, () => stream("click 10 20\n")),
+      });
+      other.typed("click the first result");
+      await vi.waitFor(() => expect(other.rows).toHaveLength(1));
+      expect(other.turnRequests.length).toBeGreaterThanOrEqual(3);
+      expect(other.rows[0]?.refusals?.slice(0, 2)).toEqual(["other", "other"]);
+    });
   });
 
   it("keeps going while turns make progress, up to the hard limit", async () => {

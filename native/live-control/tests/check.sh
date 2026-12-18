@@ -15,7 +15,7 @@ panel=("${resolver[@]}" "$src/LiveSelection.swift" "$src/LiveHUD.swift" "$src/Li
 agent=("$src/LiveAgent.swift" "$src/LiveCapture.swift" "$src/LiveCaptureStreams.swift" "$src/LiveElements.swift" "$src/LiveInput.swift"
   "$src/LiveWindow.swift"
   "$src/LiveTakeover.swift" "$src/LiveCompanion.swift" "$src/LiveInk.swift" "$src/LivePermissions.swift"
-  "$src/LiveAgentSpeech.swift" "$src/LiveCloudSpeech.swift" "$src/LiveListenTurn.swift" "$src/LiveJarvisMark.swift" "$src/LiveTextWindow.swift")
+  "$src/LiveAgentSpeech.swift" "$src/LiveLocalSpeech.swift" "$src/LiveCloudSpeech.swift" "$src/LiveListenTurn.swift" "$src/LiveJarvisMark.swift" "$src/LiveTextWindow.swift")
 agent_host="$(uname -m)-apple-macos14.0"
 
 # The production binary for this Mac, built and never opened.
@@ -95,6 +95,35 @@ case "${1:-all}" in
     "${compiler[@]}" -target "$agent_host" -D LIVE_SPEECH_FIXTURE -parse-as-library "${panel[@]}" "${agent[@]}" \
       "$src/tests/VoiceCheckAudio.swift" -o "$out"
     "$out" "heard:can you hear me=$clips/words.aiff" "heard:open safari=$clips/open-safari.aiff" "silence=$clips/silence.wav" "${PERSI_VOICECHECK_NOISE:-missed}=$clips/noise.wav"
+    [[ -n ${2:-} ]] || rm -rf "$clips"
+    ;;
+  localspeech)
+    # Opt-in, never part of all: needs the sherpa-onnx library (node scripts/stage-mac-local-speech.ts)
+    # and a downloaded model. Clips go through LiveAgentSpeech and the local model in place of
+    # the microphone tap and Apple's recognizer. Nothing is opened, shown, sent or run.
+    sherpa=${PERSI_SHERPA_DIR:-$root/apps/desktop/build/sherpa-onnx}
+    model=${PERSI_PARAKEET_DIR:?Set PERSI_PARAKEET_DIR to the folder with the downloaded Parakeet v3 model}
+    header="$sherpa/include/sherpa-onnx/c-api/c-api.h"
+    [[ -f $header ]] || { echo "No sherpa-onnx library in $sherpa. Run: node scripts/stage-mac-local-speech.ts" >&2; exit 2; }
+    clips=${2:-$(mktemp -d "${TMPDIR:-/tmp}/persi-localspeech.XXXXXX")}
+    mkdir -p "$clips"
+    say() { /usr/bin/say -v Samantha --file-format=WAVE --data-format="LEI16@$2" -o "$clips/$1.wav" "$3"; }
+    say open-safari-24k 24000 "Open Safari"
+    say open-calendar-48k 48000 "Open Calendar"
+    say scroll-down-16k 16000 "Scroll down"
+    say stop-24k 24000 "Stop"
+    perl -e 'srand(7); for my $c (["silence.wav", 0, 32000, 0], ["noise.wav", 8000, 32000, 16000]) { my ($name, $lead, $noise, $tail) = @$c; my $pcm = (pack("v", 0) x $lead) . join("", map { pack("s<", int(rand(8000)) - 4000) } 1..$noise) . (pack("v", 0) x $tail); $pcm = pack("v", 0) x $noise if $name eq "silence.wav"; open(my $f, ">:raw", "$ARGV[0]/$name") or die $!; print $f "RIFF", pack("V", 36 + length $pcm), "WAVEfmt ", pack("VvvVVvv", 16, 1, 1, 16000, 32000, 2, 16), "data", pack("V", length $pcm), $pcm; close $f }' "$clips"
+    libraries=()
+    for library in "$sherpa"/lib/*.a; do
+      case $library in *portaudio*|*cxx-api*) ;; *) libraries+=(-Xlinker "$library") ;; esac
+    done
+    "${compiler[@]}" -O -target "$agent_host" -D LIVE_SPEECH_FIXTURE -D LIVE_LOCAL_SPEECH -parse-as-library \
+      -import-objc-header "$header" "${libraries[@]}" -lc++ -framework Accelerate \
+      "${panel[@]}" "${agent[@]}" "$src/tests/LocalSpeechAudio.swift" -o "$out"
+    [[ -z ${PERSI_LOCALSPEECH_BIN:-} ]] || cp "$out" "$PERSI_LOCALSPEECH_BIN"
+    "$out" "$model" "${PERSI_LOCALSPEECH_EVENTS:--}" "$clips/open-safari-24k.wav=open safari" \
+      "$clips/open-calendar-48k.wav=open calendar" "$clips/scroll-down-16k.wav=scroll down" \
+      "$clips/stop-24k.wav=stop" "$clips/silence.wav=" "$clips/noise.wav="
     [[ -n ${2:-} ]] || rm -rf "$clips"
     ;;
   bench)
@@ -269,5 +298,5 @@ case "${1:-all}" in
       apps/desktop/src/screenShare/ScreenControlDeps.test.ts \
       apps/desktop/src/ipc/methods/computerUse.test.ts
     ;;
-  *) echo "Usage: $0 access|resolver|panel|selection|hud|speech|render|render-companion <dir>|textwindow [dir]|bench|agent|shipped|cloudspeech|apps <names-file>|streams|capture-soak [looks]|agent-live|all" >&2; exit 2 ;;
+  *) echo "Usage: $0 access|resolver|panel|selection|hud|speech|voicecheck [dir]|localspeech [dir]|render|render-companion <dir>|textwindow [dir]|bench|agent|shipped|cloudspeech|apps <names-file>|streams|capture-soak [looks]|agent-live|all" >&2; exit 2 ;;
 esac

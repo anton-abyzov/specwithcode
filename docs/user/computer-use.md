@@ -394,10 +394,16 @@ running session to the front. If Live Control, a project call or a computer
 action is using the screen, wait for it to finish and press the shortcut again.
 
 The **Persi mark** floats above the current action and the Stop button.
-Press the shortcut for one request. To keep listening, click the **microphone**
-beside Stop. **Mic stays on** means you can speak again without the shortcut.
-Click it again to turn the mic off and keep typing. After a timeout or error,
-the same button retries one request. **Stop** ends the action and session.
+Press the shortcut for one request. The mic then turns off, and the bar says
+**Mic off** with a ringed microphone: press the shortcut again for one more
+request. To keep listening between requests, click the **microphone** beside
+Stop. **Mic stays on** means you can speak again without the shortcut, until
+you turn it off or the session ends. Click it again to turn the mic off and keep
+typing. Pressing **Esc** once also turns the mic off. After a timeout or error,
+the same button retries one request. Pressing the shortcut while Persi speaks a
+reply ends the reply and then listens. With the mic off, a click on the
+microphone also ends the reply, then keeps the mic on. **Stop** ends the action
+and session.
 For audio replies, turn on **Speak replies** under **More options** before
 starting. If the field is hidden, click the mark to type. Press **Return** to
 send. Dictation leaves

@@ -92,13 +92,16 @@ import {
   TurnProgress,
   outcomeKey,
   refusalCode,
+  refusalDetail,
   stopText,
   notDoneText,
   deniedText,
   partialText,
   type EndReason,
   type RefusalCode,
+  type RefusalDetail,
 } from "@specweave-studio/shared/liveAgent/progress";
+import type { LiveAgentPlanTier } from "@specweave-studio/shared/liveAgent/planStatus";
 import {
   LIVE_AGENT_MAX_PLACE,
   LIVE_AGENT_MAX_SCROLL_PX,
@@ -416,13 +419,59 @@ export interface TimingRow extends ClockRow {
   readonly tried?: readonly AgentCommand["verb"][];
   /** Request row: why steps were refused or did not run, as codes, at most 12. */
   readonly refusals?: readonly RefusalCode[];
+  /**
+   * Request row: beside each refusal code, at the same index, which helper path or rule gave it
+   * (`ack_timeout`, `element_changed`), as a fixed word; `none` when the helper gave no reason.
+   */
+  readonly refusalDetails?: readonly RefusalDetail[];
   /** Request row: why the request ended. */
   readonly ended?: EndReason;
   /** Request row: how a name lookup came out, and the tier that decided it. */
   readonly resolved?: OpenResolved;
   /** Request row: the microphone stopped sending sound during the request (fix 11). */
   readonly micSilent?: true;
+  /**
+   * Request row: one entry per planner turn of this request, in order (`TurnTiming`). `turns` can
+   * be higher: it also counts the turns a replaced plan on partial speech spent.
+   */
+  readonly turnsMs?: readonly TurnTiming[];
 }
+
+/**
+ * One planner turn of a request, as the timing log keeps it: milliseconds on the desktop clock,
+ * model and tier names, fixed words. Never a screen, words or a target. Stages overlap: a check
+ * starts while the stream still runs, so `plan` can include part of `checks`. Never add them.
+ */
+export interface TurnTiming {
+  /** The grant check before the look this turn planned on, when there was one. */
+  grant?: number;
+  /** That look itself: the capture and the element table. */
+  look?: number;
+  /**
+   * From asking this Mac's service for the turn to the end of its stream. Absent, like `end`,
+   * when a step ended the request while the stream still ran: never logged as 0.
+   */
+  plan?: number;
+  /** From asking for the turn to its first text. */
+  firstText?: number;
+  /** The service's own timing record: until the provider started answering, and its first token. */
+  service?: { headers: number; firstToken: number | null };
+  /** Each risk check this turn waited for, in order, at most `LOG_MAX_CHECKS`. */
+  checks?: number[];
+  /**
+   * On the ChatGPT plan: the model and effort, the tier asked for, and the tier it ran at after
+   * any step-down. These name what Persi asked Codex for, not what Codex says it served.
+   */
+  model?: string;
+  effort?: string | null;
+  asked?: LiveAgentPlanTier;
+  tier?: LiveAgentPlanTier;
+  /** How the stream ended: `stop` and the other end reasons, or a fixed failure word. */
+  end?: string;
+}
+
+/** The most risk checks one turn's timing keeps. */
+export const LOG_MAX_CHECKS = 12;
 
 /** The most refusal codes one request row keeps. */
 export const LOG_MAX_REFUSALS = 12;
@@ -463,6 +512,8 @@ export interface LoopDeps {
    * editor in front are checked. Without it a file request is answered as unavailable.
    */
   readonly files?: { readonly reader: FileReader; readonly home: string };
+  /** Whether Apple's recognizer may run here, read when a note shows; allowed when left out. */
+  readonly appleSpeech?: () => boolean;
 }
 
 interface DispatchOffsets {
@@ -527,6 +578,12 @@ interface Task {
   readonly tried: AgentCommand["verb"][];
   /** Refusal codes, in order (log and the spoken ending). */
   readonly refusals: RefusalCode[];
+  /** The detail word of each refusal, at the same index (log only). */
+  readonly refusalDetails: RefusalDetail[];
+  /** Each planner turn's timing, in order (log only). */
+  readonly turnsMs: TurnTiming[];
+  /** The last look's grant check and capture, until a turn plans on it (log only). */
+  lookMs: { grant: number; look: number } | null;
   /** Verbs of the steps proven so far, in order, for the spoken ending. */
   readonly proven: AgentCommand["verb"][];
   /**
@@ -1320,8 +1377,30 @@ export const CAPPED_TEXT = "I only caught part of that. Say it again in shorter 
 /** How long a speech fallback note stays on the pill once shown, through the request's states. */
 export const SPEECH_NOTE_MS = 4_000;
 
-/** The pill's note when OpenAI could not serve an utterance. Shown, never spoken. */
-export function speechFallbackText(reason: LiveAgentSpeechFallbackReason): string {
+/** The local model's reasons: the recognizer on this Mac serves the rest of the session. */
+const LOCAL_SPEECH_FALLBACK = new Set<LiveAgentSpeechFallbackReason>([
+  "model_missing",
+  "model_failed",
+  "not_built",
+]);
+
+const LOCAL_SPEECH_WHY: Partial<Record<LiveAgentSpeechFallbackReason, string>> = {
+  model_missing: "The local speech model is not downloaded.",
+  model_failed: "The local speech model could not run.",
+  not_built: "This version of Persi cannot run the local speech model.",
+};
+
+/**
+ * The pill's note when the chosen speech backend could not serve. Shown, never spoken. Without
+ * Speech Recognition the recognizer on this Mac cannot take over, so the note asks for it instead.
+ */
+export function speechFallbackText(
+  reason: LiveAgentSpeechFallbackReason,
+  appleSpeech = true,
+): string {
+  const why = LOCAL_SPEECH_WHY[reason];
+  if (why)
+    return `${why} ${appleSpeech ? "Using speech recognition on this Mac." : "Allow Speech Recognition or type."}`;
   if (reason === "lost") return "OpenAI speech did not answer. Nothing was run. Say it again.";
   return reason === "no_key"
     ? "OpenAI speech has no key. This request used speech recognition on this Mac."
@@ -1366,6 +1445,8 @@ export class LiveAgentLoop {
   #speechNote: string | null = null;
   /** When the note leaves the pill; null until it is first shown. */
   #speechNoteUntil: number | null = null;
+  /** The local model's fallback note was given; it lasts the session, so it is never repeated. */
+  #localSpeechNoted = false;
   /** What an utterance's plans already used, so a revised plan never starts its budget again. */
   #spent: { utterance: number; startedAt: number; turns: number } | null = null;
   readonly #handoffs = new Set<() => void>();
@@ -1548,8 +1629,13 @@ export class LiveAgentLoop {
       }
       case "speechFallback": {
         // The words still come, from this Mac: the request runs as usual, and the pill says so,
-        // never aloud. The helper sends at most one per utterance.
-        this.#speechNote = speechFallbackText(event.reason);
+        // never aloud. The helper sends at most one per utterance. The local model does not come
+        // back within a session, so its note shows once.
+        if (LOCAL_SPEECH_FALLBACK.has(event.reason)) {
+          if (this.#localSpeechNoted) return;
+          this.#localSpeechNoted = true;
+        }
+        this.#speechNote = speechFallbackText(event.reason, this.#deps.appleSpeech?.() ?? true);
         this.#speechNoteUntil = null;
         return;
       }
@@ -2023,6 +2109,9 @@ export class LiveAgentLoop {
       front: "",
       tried: [],
       refusals: [],
+      refusalDetails: [],
+      turnsMs: [],
+      lookMs: null,
       proven: [],
       provenKeys: [],
       note: undefined,
@@ -2733,14 +2822,18 @@ export class LiveAgentLoop {
     yieldTo?: LiveAgentObserveYield,
     onRequested?: () => void,
   ) {
+    const grantAt = this.#deps.now();
     if (!(await this.#grantOk(task, gen))) return "lost" as const;
-    this.#stamp(task, "observeStart");
+    const lookAt = this.#deps.now();
+    this.#stamp(task, "observeStart", lookAt);
     const pending = this.#deps.helper
       .request({ op: "observe", elements, ...(yieldTo ? { yield: yieldTo } : {}) })
       .catch(() => null);
     onRequested?.();
     const reply = await pending;
-    this.#stamp(task, "observeReply");
+    const doneAt = this.#deps.now();
+    this.#stamp(task, "observeReply", doneAt);
+    task.lookMs = { grant: Math.round(lookAt - grantAt), look: Math.round(doneAt - lookAt) };
     return this.#stale(gen) ? ("lost" as const) : reply;
   }
 
@@ -2786,9 +2879,18 @@ export class LiveAgentLoop {
       ...(task.corrected ? { corrected: true as const } : {}),
       tried: [...task.tried],
       refusals: task.refusals.slice(0, LOG_MAX_REFUSALS),
+      refusalDetails: task.refusalDetails.slice(0, LOG_MAX_REFUSALS),
       ended: task.ended ?? endReason(outcome, task),
       ...(task.resolved ? { resolved: task.resolved } : {}),
       ...(task.micSilent ? { micSilent: true as const } : {}),
+      ...(task.turnsMs.length > 0
+        ? {
+            turnsMs: task.turnsMs.map((timing) => ({
+              ...timing,
+              ...(timing.checks ? { checks: [...timing.checks] } : {}),
+            })),
+          }
+        : {}),
     });
     this.#rememberRequest(task, outcome, noAction);
     task.acts.forEach((act, index) => {
@@ -2875,7 +2977,14 @@ export class LiveAgentLoop {
     });
   }
 
-  #history(task: Task, line: LineResult, outcome: HistoryOutcome, reason?: string): void {
+  /** `detail`: the helper's own reason when `reason` is not it, for the log's detail word. */
+  #history(
+    task: Task,
+    line: LineResult,
+    outcome: HistoryOutcome,
+    reason?: string,
+    detail?: string,
+  ): void {
     // A command made from a handwrite or place line is shown as that line, never its strokes.
     const shown = this.#shownAs.get(line as ParsedLine);
     const entry = historyLine(shown?.line ?? line, outcome, reason);
@@ -2892,10 +3001,20 @@ export class LiveAgentLoop {
       task.turnOutcomes.push(outcomeKey(verb, outcome));
       return;
     }
+    // An unknown effect keeps its own code whatever the helper path; the path is the detail.
     const code: RefusalCode =
-      outcome === "rejected" ? "rejected_line" : refusalCode(reason ?? outcome);
-    task.turnOutcomes.push(outcomeKey(verb, outcome, code));
-    this.#refused(task, code);
+      outcome === "rejected"
+        ? "rejected_line"
+        : outcome === "unknown_effect"
+          ? "unknown_effect"
+          : refusalCode(reason ?? outcome);
+    const word = refusalDetail(detail ?? reason);
+    // The repeat rule matches the same step on the same window only: an opaque key, never text.
+    const target = stepKey(
+      `${task.front}|${JSON.stringify(line.kind === "command" ? line.command : line)}`,
+    );
+    task.turnOutcomes.push(outcomeKey(verb, outcome, code, { target, detail: word }));
+    this.#refused(task, code, word);
   }
 
   /** A step is proven: its verb for the spoken ending, its opaque key for the progress rule. */
@@ -2909,9 +3028,15 @@ export class LiveAgentLoop {
     );
   }
 
-  #refused(task: Task, code: RefusalCode): void {
-    if (task.refusals.length < LOG_MAX_REFUSALS) task.refusals.push(code);
-    else task.refusals.splice(0, task.refusals.length, ...task.refusals.slice(1), code);
+  #refused(task: Task, code: RefusalCode, detail: RefusalDetail = "none"): void {
+    // The newest 12 are kept, code and detail at the same index.
+    for (const [list, value] of [
+      [task.refusals, code],
+      [task.refusalDetails, detail],
+    ] as const) {
+      (list as string[]).push(value);
+      if (list.length > LOG_MAX_REFUSALS) list.splice(0, list.length - LOG_MAX_REFUSALS);
+    }
   }
 
   #feedback(task: Task, text: string): void {
@@ -3202,8 +3327,20 @@ export class LiveAgentLoop {
         this.#enqueue(task, turn, line, gen);
       }
     };
-    this.#stamp(task, "modelStart");
+    const askedAt = this.#deps.now();
+    this.#stamp(task, "modelStart", askedAt);
+    // At most one entry per turn, and the hard turn limit bounds the turns.
+    const timing: TurnTiming = { ...(task.lookMs ?? {}) };
+    task.lookMs = null;
+    if (task.turnsMs.length < LIVE_AGENT_HARD_TURNS) task.turnsMs.push(timing);
     const result = await this.#deps.server.turn(request, reading.signal, (chunk) => {
+      if (chunk.t === "timing" && timing.service === undefined)
+        timing.service = {
+          headers: Math.round(chunk.headersMs),
+          firstToken: chunk.firstTokenMs === null ? null : Math.round(chunk.firstTokenMs),
+        };
+      if (chunk.t === "text" && chunk.v && timing.firstText === undefined)
+        timing.firstText = Math.round(this.#deps.now() - askedAt);
       if (this.#stale(gen) || turn.halted) return;
       if (chunk.t !== "text") return;
       if (chunk.v) this.#stamp(task, "firstText");
@@ -3213,6 +3350,14 @@ export class LiveAgentLoop {
         turn.abort.abort();
       } else if (parser.stoppedAtReject) reading.abort();
     });
+    timing.plan = Math.round(this.#deps.now() - askedAt);
+    timing.end = result.ok ? result.end.reason : result.error;
+    if (result.plan) {
+      timing.model = result.plan.model;
+      timing.effort = result.plan.effort;
+      if (result.plan.asked !== undefined) timing.asked = result.plan.asked;
+      timing.tier = result.plan.tier;
+    }
     // A step that ended the request while the model wrote (a doubt, a refusal) closed the stream
     // too: that is not a lost answer, and the person already heard the one ending.
     if (this.#stale(gen) || task.finished) return "end";
@@ -3784,13 +3929,19 @@ export class LiveAgentLoop {
       task: task.text,
     };
     const signal = turn.abort.signal;
+    // The check belongs to the turn that planned the line, even when it runs after the stream.
+    const timing = task.turnsMs.at(-1);
     const asked = this.#lastDecide
       .catch(() => undefined)
       .then(async () => {
         if (signal.aborted) return null;
-        this.#stamp(task, "riskStart");
+        const startedAt = this.#deps.now();
+        this.#stamp(task, "riskStart", startedAt);
         const answer = await this.#deps.server.decide(request, signal);
-        this.#stamp(task, "riskReply");
+        const answeredAt = this.#deps.now();
+        this.#stamp(task, "riskReply", answeredAt);
+        if (timing && (timing.checks?.length ?? 0) < LOG_MAX_CHECKS)
+          (timing.checks ??= []).push(Math.round(answeredAt - startedAt));
         return decisionScore(request, answer);
       })
       .catch(() => null);
@@ -5064,7 +5215,7 @@ export class LiveAgentLoop {
       if (this.#stale(gen)) return;
       flewAt = flown.flewAt;
       if (!flown.reply || "error" in flown.reply || !flown.reply.landed) {
-        this.#history(task, line, "stale_target");
+        this.#history(task, line, "stale_target", undefined, "no_flight");
         this.#halt(task, turn, "The pointer could not reach the target. Look again.");
         return;
       }
@@ -5359,7 +5510,7 @@ export class LiveAgentLoop {
         );
         break;
       case "stale_target":
-        this.#history(task, line, "stale_target");
+        this.#history(task, line, "stale_target", undefined, reply.reason);
         // t106: nothing was posted. The same step is tried once more on a new look before the
         // turn ends; every rule and pill runs again for it.
         if (real && (await this.#retryStale(task, turn, line, target?.element ?? null, gen)))
@@ -5367,8 +5518,7 @@ export class LiveAgentLoop {
         this.#feedback(task, "The target changed before the step. Look again.");
         break;
       case "unknown_effect":
-        // Never retried, never success, and no further input for this request: the next turn
-        // may only look at what actually happened and say so.
+        // Never retried, never success, and no further input for this request.
         task.steps.push("unknown");
         task.inputClosed = true;
         this.#history(task, line, "unknown_effect", reply.reason);
@@ -5410,18 +5560,18 @@ export class LiveAgentLoop {
           if (!this.#stale(gen)) this.#finish(task, "unverified");
           return;
         }
-        this.#feedback(
-          task,
-          "It is not certain the last step happened. Do not act again; look and report what you see.",
-        );
-        break;
+        // H10: after an unknown effect the verdict can never be `done`, so a further turn could
+        // only be held back: its say lines are never spoken and any step it plans is refused. The
+        // request ends now with the words that turn would have ended on, one planner turn sooner.
+        turn.halted = true;
+        turn.abort.abort();
+        await this.#conclude(task, turn, gen, "");
+        return;
       case "stopped":
         return this.#finish(task, "stopped");
     }
-    // A refusal or a stale target did not happen as planned; an unknown effect is already
-    // recorded as unknown (H10).
-    if (reply.outcome !== "unknown_effect")
-      task.steps.push(reply.outcome === "refused" ? "refused" : "failed");
+    // A refusal or a stale target did not happen as planned (H10).
+    task.steps.push(reply.outcome === "refused" ? "refused" : "failed");
     turn.halted = true;
     turn.abort.abort();
   }

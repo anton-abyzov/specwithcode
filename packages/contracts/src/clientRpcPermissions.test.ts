@@ -18,6 +18,7 @@ import {
   type ProjectSyncRepositoryFacts,
   projectSyncRpcs,
 } from "./projectSync.ts";
+import { SHARE_BUNDLES_RPC_METHODS, shareBundlesRpcs } from "./shareBundlesRpc.ts";
 import { SLACK_RPC_METHODS, slackRpcs } from "./slack.ts";
 
 const facts = (change: Partial<ProjectSyncRepositoryFacts> = {}): ProjectSyncRepositoryFacts => ({
@@ -221,5 +222,25 @@ describe("live document session scopes (1480)", () => {
     expect(CLIENT_GUARDED_RPC_SCOPES[DOCUMENT_SESSION_RPC_METHODS.documentSessionPresence]).toBe(
       AuthFilesystemReadScope,
     );
+  });
+});
+
+describe("share bundle scopes (1930 AC-18)", () => {
+  const expected = {
+    [SHARE_BUNDLES_RPC_METHODS.shareBundlesPreview]: AuthFilesystemReadScope,
+    [SHARE_BUNDLES_RPC_METHODS.shareBundlesList]: AuthFilesystemReadScope,
+    [SHARE_BUNDLES_RPC_METHODS.shareBundlesGet]: AuthFilesystemReadScope,
+    [SHARE_BUNDLES_RPC_METHODS.shareBundlesFreeze]: AuthFilesystemWriteScope,
+    [SHARE_BUNDLES_RPC_METHODS.shareBundlesExportZip]: AuthFilesystemWriteScope,
+    [SHARE_BUNDLES_RPC_METHODS.shareBundlesDelete]: AuthFilesystemWriteScope,
+  };
+
+  it("gives every call the contract defines exactly one scope", () => {
+    expect(shareBundlesRpcs.map((rpc) => rpc._tag).toSorted()).toEqual(
+      Object.keys(expected).toSorted(),
+    );
+    for (const [method, scope] of Object.entries(expected)) {
+      expect(clientRpcRequiredScopes(method, undefined), method).toEqual([scope]);
+    }
   });
 });

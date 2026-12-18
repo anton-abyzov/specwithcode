@@ -946,6 +946,10 @@
     "./previewEgressProxy": {
       "types": "./src/previewEgressProxy.ts",
       "import": "./src/previewEgressProxy.ts"
+    },
+    "./shareBundlePath": {
+      "types": "./src/shareBundlePath.ts",
+      "import": "./src/shareBundlePath.ts"
     }
   },
   "scripts": {

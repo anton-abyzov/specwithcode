@@ -16,6 +16,7 @@ import * as Schema from "effect/Schema";
 import type * as Semaphore from "effect/Semaphore";
 import type { SqlError } from "effect/sql/SqlError";
 
+import { routineDefinitionAllowed } from "./ScheduledTaskGrantGate.ts";
 import { accountInGrant, projectInGrant } from "../fleet/workGrantPolicy.ts";
 import type { ReceiverCaller } from "../handoff/HandoffReceiver.ts";
 import { othersRoutineRefusal } from "../mcp/routineOwnership.ts";
@@ -450,8 +451,15 @@ export const makeRunnerReceive = (parts: RunnerReceiveParts) => {
             ? task.modelSelection
             : routine.modelSelection;
           if (
-            !kept.has("modelSelection") &&
-            !accountInGrant(grant.accounts, routine.modelSelection.instanceId)
+            (!kept.has("modelSelection") ||
+              (routine.modelPinned ?? false) !== (task.modelPinned ?? false) ||
+              (routine.modelTrack ?? "project") !== (task.modelTrack ?? "project") ||
+              routine.schedule.type !== task.schedule.type) &&
+            !(yield* routineDefinitionAllowed(grant.accounts, row.value.projectId, {
+              ...routine,
+              modelSelection,
+              ownThread: task.ownThread,
+            }))
           )
             return yield* refuseTransfer(
               403,
@@ -471,6 +479,7 @@ export const makeRunnerReceive = (parts: RunnerReceiveParts) => {
             interactionMode: routine.interactionMode,
             createdBy: task.createdBy,
             creationSource: task.creationSource,
+            modelTrack: routine.modelTrack,
             modelPinned: routine.modelPinned ?? false,
             check: routine.check ?? null,
             brief: routine.brief ?? null,

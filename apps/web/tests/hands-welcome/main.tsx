@@ -7,6 +7,8 @@
 //   &connection=<code>|wait and &vision=<code>|wait set the two compatible server checks
 //   &keybad=1       OpenAI refuses the saved key when the model list is read
 //   &planwait=1     the ChatGPT plan check never answers, so the page stays on Checking
+//   &localmodel=absent|partial|downloading|verifying|failed|ready   local speech on, with the
+//                   local model in that state (localSpeech.tsx); &localscope=read: no downloads
 // With sidebar=1 the page starts on a stand-in sidebar with the real Persi Jarvis button, which
 // opens the window the way the app does. The voice practice is driven from the page through
 // window.__practice: nothing listens. verify.mjs walks the pages, presses keys on the shortcut
@@ -42,6 +44,7 @@ import { SidebarHands } from "../../src/components/sidebar/SidebarHands";
 import { SidebarMenu, SidebarProvider } from "../../src/components/ui/sidebar";
 import { MAC_SPEECH_MODEL, SpeechModelList } from "../../src/components/settings/SpeechModelList";
 import { jevKeySaved, jevLabel } from "./mocks";
+import { LocalSpeechHost } from "./localSpeech";
 import "./fixture.css";
 
 const params = new URLSearchParams(location.search);
@@ -137,7 +140,10 @@ const PLAN_MODELS = [
 ] as const;
 /** What the server's plan check answers, with a reset in two hours for a reached limit. */
 function planStatus() {
-  const text = describePlanState(planState);
+  // An untested Codex is a newer release than any tested one, as after a Codex update.
+  const version =
+    planState === "codex_missing" ? null : planState === "untested_version" ? "0.180.0" : "0.177.3";
+  const text = describePlanState(planState, undefined, version);
   return {
     state: planState,
     sentence: text.sentence,
@@ -145,7 +151,7 @@ function planStatus() {
     action: text.action,
     model: planPicked.model,
     effort: planState === "ready" || planState === "limit_reached" ? "low" : null,
-    version: planState === "codex_missing" ? null : "0.177.3",
+    version,
     resetsAtMs: planState === "limit_reached" ? Date.now() + 2 * 3_600_000 : null,
     checkedAtMs: Date.now(),
     tier: planPicked.tier,
@@ -595,6 +601,8 @@ createRoot(document.getElementById("root")!).render(
   ) : params.get("sidebar") ? (
     <Sidebar />
   ) : (
-    <HandsWelcome onClose={() => {}} />
+    <LocalSpeechHost>
+      <HandsWelcome onClose={() => {}} />
+    </LocalSpeechHost>
   ),
 );

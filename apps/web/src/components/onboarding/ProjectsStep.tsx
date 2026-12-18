@@ -784,6 +784,7 @@ function ImportRowMeta({
         {sources?.includes("claudeAgent") ? (
           <span role="img" aria-label="Claude Code">
             <ProviderInstanceIcon
+              openModelPreset={null}
               driverKind={ProviderDriverKind.make("claudeAgent")}
               displayName="Claude Code"
               iconClassName="size-3"
@@ -795,6 +796,7 @@ function ImportRowMeta({
         {sources?.includes("codex") ? (
           <span role="img" aria-label="Codex">
             <ProviderInstanceIcon
+              openModelPreset={null}
               driverKind={ProviderDriverKind.make("codex")}
               displayName="Codex"
               iconClassName="size-3"

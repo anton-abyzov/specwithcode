@@ -974,6 +974,8 @@ describe("LiveAgentSettings", () => {
     expect(speech).toBeGreaterThan(more);
     expect(text().indexOf("Speak replies")).toBeGreaterThan(speech);
     expect(text()).toContain("Apple speech recognition. Your audio never leaves this Mac.");
+    // Without local speech in this build there is no local model entry anywhere.
+    expect(text()).not.toMatch(/Parakeet|local model/);
     expect(bridge.saveConfig).not.toHaveBeenCalled();
   });
 
