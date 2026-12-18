@@ -2182,11 +2182,16 @@ struct AgentTests {
     for i in 0..<4 { _ = held.feed(-28, at: at + Double(i) * 0.1) { [-28, -28] } }
     for i in 4..<7 { _ = held.feed(-21, at: at + Double(i) * 0.1) }
     expect(held.speaking, "a held flat sound learns the room gradually before a normal voice")
+    var ringing = fan
     for i in 0..<15 {
-      if let event = fan.feed(-28, at: at + Double(i) * 0.02, slices: { [-25.6, -33.6] }) {
+      let time = at + Double(i) * 0.02
+      let dip: [Float] = [-25.6, -33.6]
+      _ = ringing.feed(-28, at: time) { i == 0 ? dip : [-28, -28] }
+      if let event = fan.feed(-28, at: time, slices: { i == 0 || i == 3 ? dip : [-28, -28] }) {
         fanEvents.append(event)
       }
     }
+    expect(!ringing.speaking, "one drop followed by a ringing tone does not start a request")
     expect(fanEvents.count == 3 && fan.speaking,
            "a voice with a syllable 9 dB above the fan peak starts after the floor settles")
     var wobble = SpeechEndpoint()

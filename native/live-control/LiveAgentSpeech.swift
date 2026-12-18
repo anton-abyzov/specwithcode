@@ -39,6 +39,7 @@ struct SpeechEndpoint {
   private var startedAt: Double?
   private var above: Double?
   private var softOnset = false
+  private var repeatedDip = false
   private var startupPeak: Float = -100
   private var startupFall: Float = 0
   private var below: Double?
@@ -75,19 +76,24 @@ struct SpeechEndpoint {
     startupFall = max(startupFall, startupPeak - db)
   }
 
-  /// A click over a fan can raise an entire buffer's average. Require sound throughout
-  /// the buffer (at least twice the fan's power), and a dip within the first one.
-  private func softSpeech(_ levels: [Float]) -> Bool {
+  /// A click can raise an entire buffer's average. Require sound throughout the buffer
+  /// and a dip in two different buffers before the attack ends. A single ring can decay once.
+  private mutating func softSpeech(_ levels: [Float], at t: Double) -> Bool {
     guard levels.count >= 2, levels.allSatisfy({ $0.isFinite && $0 > steadyHigh + 3 }) else {
       return false
     }
-    if softOnset && above != nil { return true }
+    let continuing = softOnset && above != nil
+    if continuing && repeatedDip { return true }
     var peak = -Float.infinity
     for level in levels {
       peak = max(peak, level)
-      if peak - level > Self.steadySpread { return true }
+      if peak - level > Self.steadySpread {
+        repeatedDip = continuing
+        return true
+      }
     }
-    return false
+    // A flat buffer can bridge two dips, but cannot complete an unconfirmed onset.
+    return softOnset && above.map { t - $0 < Self.attack } == true
   }
 
   mutating func feed(_ raw: Float, at t: Double, slices: () -> [Float] = { [] }) -> Event? {
@@ -107,7 +113,7 @@ struct SpeechEndpoint {
       // Once the floor catches up with a fan, a softer voice may clear its measured peak
       // by 8 dB but miss the usual 12 dB margin. Require a syllable, never just a louder fan.
       let soft = lastEnd == "noise" && floor <= steadyHigh && level <= threshold
-        && level > max(steadyHigh + Self.overNoise, -52) && softSpeech(slices())
+        && level > max(steadyHigh + Self.overNoise, -52) && softSpeech(slices(), at: t)
       guard level > threshold || soft else {
         if level > -90 { floor += (level - floor) * 0.1 }
         above = nil
