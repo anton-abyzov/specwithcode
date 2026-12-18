@@ -105,7 +105,7 @@ import {
 } from "./OverviewRows";
 import { useProviderEntriesByEnvironment } from "./shell/ModelBadge";
 import { MachineResourcePill } from "../machineResources/MachineResourcePill";
-import { prefersReducedMotion, scrollPageTo, undoClippedScroll } from "../../lib/scrollWithinPage";
+import { landOnPage, prefersReducedMotion, undoClippedScroll } from "../../lib/scrollWithinPage";
 import { MachineResourceLeaderboard } from "../machineResources/MachineResourceLeaderboard";
 import "./overview.css";
 import {
@@ -590,7 +590,7 @@ export function StudioOverview() {
   };
   const jump = (id: string) => {
     const target = document.getElementById(id);
-    if (target !== null) scrollPageTo(target, { smooth: !prefersReducedMotion(), margin: 12 });
+    if (target !== null) landOnPage(target, { smooth: !prefersReducedMotion(), margin: 12 });
   };
   // Focus and jumps elsewhere can still scroll the clipped shell around this page, which no
   // wheel can undo. Scroll events do not bubble, so listen while they are captured.

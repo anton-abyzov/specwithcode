@@ -9,7 +9,7 @@ import { type ReactNode, useCallback, useId, useState } from "react";
 
 import { useOpenChat } from "../../hooks/useOpenChat";
 import { useMachineResources } from "../../lib/machineResourcesState";
-import { prefersReducedMotion, scrollPageTo } from "../../lib/scrollWithinPage";
+import { landOnPage, prefersReducedMotion } from "../../lib/scrollWithinPage";
 import { usePrimaryEnvironmentId } from "../../state/environments";
 import { useWindowMachineName } from "../sidebar/SidebarWindowMachine";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
@@ -75,7 +75,7 @@ export function MachineResourcePill(props: {
     const section =
       typeof document === "undefined" ? null : document.getElementById(MACHINE_RESOURCES_ANCHOR);
     if (section !== null) {
-      scrollPageTo(section, { smooth: !prefersReducedMotion(), margin: 12 });
+      landOnPage(section, { smooth: !prefersReducedMotion(), margin: 12 });
       return;
     }
     void navigate({ to: "/", hash: MACHINE_RESOURCES_ANCHOR, hashScrollIntoView: false });

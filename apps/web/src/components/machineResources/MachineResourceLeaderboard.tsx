@@ -9,7 +9,7 @@ import { useLocation } from "@tanstack/react-router";
 import { Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 
 import { useMachineResources } from "../../lib/machineResourcesState";
-import { prefersReducedMotion, scrollPageTo } from "../../lib/scrollWithinPage";
+import { landOnPage, prefersReducedMotion } from "../../lib/scrollWithinPage";
 import { useEnvironments, usePrimaryEnvironmentId } from "../../state/environments";
 import { useEnvironmentScopeAccess } from "../../state/session";
 import {
@@ -405,7 +405,8 @@ export function MachineResourceLeaderboard(): ReactNode {
     if (scrolledFor.current === hash) return;
     scrolledFor.current = hash;
     // Not scrollIntoView: it also scrolls the clipped shell around the page (see the helper).
-    scrollPageTo(section, { smooth: !prefersReducedMotion(), margin: 12 });
+    // The rows may still be loading: the landing waits for them (see the helper).
+    landOnPage(section, { smooth: !prefersReducedMotion(), margin: 12 });
   }, [hash, section]);
 
   return (
