@@ -112,7 +112,7 @@ const DECIDERS: ReadonlyArray<{
   {
     value: "openai-decisions",
     label: "OpenAI Decisions",
-    hint: "GPT-6 Luna takes a quick second look. OpenAI gets the step, its target and your request.",
+    hint: "GPT-6 Luna takes a quick second look. OpenAI gets the step, its target and your request. Needs an OpenAI API key and bills that API account.",
   },
   {
     value: "jev",
@@ -122,12 +122,12 @@ const DECIDERS: ReadonlyArray<{
   {
     value: "planner",
     label: "Same model",
-    hint: "The model checks its own steps. Nothing extra is sent.",
+    hint: "The model checks its own steps. Nothing extra is sent. No extra key needed.",
   },
   {
     value: "off",
     label: "Built-in rules only",
-    hint: "No second look. It still asks before it sends, pays, deletes, types a password or submits a sign-in.",
+    hint: "No second look. It still asks before it sends, pays, deletes, types a password or submits a sign-in. No key needed.",
   },
 ];
 

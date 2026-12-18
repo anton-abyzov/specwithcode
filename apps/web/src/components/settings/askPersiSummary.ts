@@ -44,7 +44,9 @@ export function setupSummary(
         ? tx("Uses its own OpenAI key.")
         : config.provider === "openai" && config.hasKey
           ? tx("Uses the same OpenAI key.")
-          : tx("Add an OpenAI key for safety checks.")
+          : config.provider === "openai"
+            ? tx("Add an OpenAI key for safety checks.")
+            : tx("Needs its own OpenAI API key. Add one, or pick a check that needs no key.")
       : decider === "jev"
         ? jev
           ? tx("Checks each step through {provider}.", { provider: jev })
@@ -76,11 +78,17 @@ export function setupSummary(
   const priced = prices && (prices.inputPerM > 0 || prices.outputPerM > 0);
   const metered =
     route.cost === "api" || route.cost === "provider-billed" || (route.local && priced);
+  // Two bills, two labels: the plan pays for the model, the API account for OpenAI Decisions.
+  const planAndDecisions = route.cost === "plan" && decider === "openai-decisions";
   const modelCost =
     route.cost === "plan"
-      ? tx(
-          "Shared ChatGPT plan allowance, never bought credits. OpenAI’s terms and your data settings apply.",
-        )
+      ? planAndDecisions
+        ? tx(
+            "Model: shared ChatGPT plan allowance, never bought credits. OpenAI’s terms and your data settings apply.",
+          )
+        : tx(
+            "Shared ChatGPT plan allowance, never bought credits. OpenAI’s terms and your data settings apply.",
+          )
       : route.cost === "api"
         ? tx("Billed to your OpenAI API account.")
         : route.id === "openrouter"
@@ -94,8 +102,9 @@ export function setupSummary(
             : route.name
               ? tx("Billed by {host}.", { host: route.name })
               : tx("Cost depends on your server.");
-  const checkCost =
-    decider === "openai-decisions" && (route.id !== "openai" || config.hasDecisionsKey)
+  const checkCost = planAndDecisions
+    ? tx("Safety check: billed to your OpenAI API account, not your plan.")
+    : decider === "openai-decisions" && (route.id !== "openai" || config.hasDecisionsKey)
       ? tx("OpenAI bills the check separately.")
       : decider === "jev" && (!jev || check !== route.recipient)
         ? jev

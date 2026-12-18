@@ -1260,7 +1260,13 @@ it("asks for a separate OpenAI key for checks only beside another server, and sa
     { ready: false, reason: "no_decision_key", recipients: ["api.example.com", "OpenAI"] },
   );
   await click("Continue");
-  expect(text()).toContain("Add an OpenAI key for safety checks");
+  expect(text()).toContain(
+    "Needs its own OpenAI API key. Add one, or pick a check that needs no key.",
+  );
+  expect(text()).toContain(
+    "OpenAI Decisions is a separate OpenAI API. It needs its own API key and bills your API account.",
+  );
+  expect(text()).not.toContain("ChatGPT plan");
   expect(text()).toContain(
     "api.example.com gets screen images, app details, your request and prior steps. OpenAI gets your request and each step as text.",
   );
@@ -1697,4 +1703,79 @@ it("counts every permission macOS turned down, never just one", async () => {
   await click("Continue");
   expect(text()).toContain("1 of 3 allowed, 2 blocked");
   expect(text()).not.toContain("one blocked");
+});
+
+it("shows the no-key checks first beside the ChatGPT plan and keeps a saved OpenAI Decisions choice", async () => {
+  const planStatus = vi.fn(async (_recheck: boolean) =>
+    ok({
+      state: "ready" as const,
+      sentence: "",
+      next: "",
+      action: "none" as const,
+      model: "gpt-6.1-terra",
+      effort: "low",
+      version: "0.177.3",
+      resetsAtMs: null,
+      checkedAtMs: 1,
+      tier: "standard" as const,
+      models: [
+        {
+          id: "gpt-6.1-terra",
+          label: "GPT-6.1 Terra",
+          result: "recommended" as const,
+          note: "",
+          faster: true,
+          ultrafast: false,
+        },
+      ],
+    }),
+  );
+  const plan = {
+    ...chosen,
+    provider: "codex-plan" as const,
+    model: "gpt-6.1-terra",
+    prices: null,
+    hasKey: false,
+    decider: "openai-decisions" as const,
+    deciderChosen: true,
+  };
+  const { bridge, buttons, click } = await mount(
+    plan,
+    true,
+    { ready: false, reason: "no_decision_key" },
+    { planStatus },
+  );
+  await click("Continue");
+  // The saved check stays; opening setup saves nothing.
+  expect(text()).toContain("OpenAI Decisions (GPT-6 Luna)");
+  expect(bridge.saveConfig).not.toHaveBeenCalled();
+  // Why it asks for a key, and the two bills named apart.
+  expect(text()).toContain("OpenAI Decisions is a separate OpenAI API.");
+  expect(text()).toContain("Model: shared ChatGPT plan allowance");
+  expect(text()).toContain("Safety check: billed to your OpenAI API account, not your plan.");
+  // The picker lists the checks that need no key first, with the plan's own model name.
+  await act(async () => buttons("Change")[1]!.props.onClick());
+  const cards = tree.root.findAllByProps({ role: "radio" }).map(textOf);
+  const titles = ["Same model", "Built-in rules only", "Jev", "OpenAI Decisions (GPT-6 Luna)"];
+  expect(cards.map((card, i) => card.startsWith(titles[i]!))).toEqual([true, true, true, true]);
+  expect(cards[0]).toContain("GPT-6.1 Terra checks its own steps on your ChatGPT plan.");
+  expect(cards[0]).toContain("No key needed.");
+  expect(cards[1]).toContain("No key needed.");
+  expect(cards[3]).toContain("Needs its own OpenAI API key, billed apart from your ChatGPT plan.");
+  // Only a click moves it to Same model, and nothing else is saved with it.
+  await click("Use Same model instead, no key");
+  expect(bridge.saveConfig).toHaveBeenCalledExactlyOnceWith({ decider: "planner" });
+  expect(text()).not.toContain("OpenAI Decisions is a separate OpenAI API.");
+});
+
+it("keeps OpenAI Decisions first and asks no key of it beside an OpenAI key planner", async () => {
+  const { buttons, toReview } = await mount(chosen);
+  await toReview();
+  expect(text()).not.toContain("OpenAI Decisions is a separate OpenAI API.");
+  await act(async () => buttons("Change")[1]!.props.onClick());
+  const cards = tree.root.findAllByProps({ role: "radio" }).map(textOf);
+  expect(cards[0]).toContain("OpenAI Decisions (GPT-6 Luna)");
+  expect(cards[0]).not.toContain("Needs its own");
+  // The OpenAI key pays for Same model here, so it is not called keyless.
+  expect(cards.find((card) => card.startsWith("Same model"))).not.toContain("No key needed.");
 });

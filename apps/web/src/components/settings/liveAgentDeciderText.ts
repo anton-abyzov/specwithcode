@@ -1,4 +1,7 @@
-import type { LiveAgentConfig } from "@specweave-studio/shared/liveAgent/protocol";
+import type {
+  LiveAgentConfig,
+  LiveAgentDecider,
+} from "@specweave-studio/shared/liveAgent/protocol";
 
 /**
  * Measured on December 17, 2026 on 71 written steps (server side, p50): Jev on OpenRouter 91 ms
@@ -41,4 +44,35 @@ export function suggestsJev(
     jev.apiKey.length > 0 &&
     jev.model.trim() === ""
   );
+}
+
+/**
+ * Why OpenAI Decisions asks for a key beside a planner that has none: it is OpenAI's separate
+ * Decisions API (POST /v1/decisions), which takes only an OpenAI API key and bills that API
+ * account. A ChatGPT plan sign-in cannot pay for it.
+ */
+export function decisionsOwnKey(config: Pick<LiveAgentConfig, "provider">): string {
+  return config.provider === "codex-plan"
+    ? "OpenAI Decisions is a separate OpenAI API. It needs its own API key and bills your API account, not your ChatGPT plan."
+    : "OpenAI Decisions is a separate OpenAI API. It needs its own API key and bills your API account.";
+}
+
+/** Whether OpenAI Decisions would need a key of its own: the planner holds no OpenAI key. */
+export function decisionsNeedsOwnKey(
+  config: Pick<LiveAgentConfig, "provider" | "hasKey" | "hasDecisionsKey">,
+): boolean {
+  return config.hasDecisionsKey !== true && !(config.provider === "openai" && config.hasKey);
+}
+
+/**
+ * The check order a setup shows. Beside a planner with no OpenAI key of its own (the ChatGPT plan,
+ * a compatible or local server), the checks that need no key come first. A saved choice is never
+ * changed by the order.
+ */
+export function deciderOrder(
+  config: Pick<LiveAgentConfig, "provider">,
+): readonly LiveAgentDecider[] {
+  return config.provider === "openai"
+    ? ["openai-decisions", "jev", "planner", "off"]
+    : ["planner", "off", "jev", "openai-decisions"];
 }
