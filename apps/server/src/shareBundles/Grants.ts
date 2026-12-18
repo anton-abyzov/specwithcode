@@ -22,6 +22,8 @@ const sharingAllowed = (_channel: ShareChannel) => true;
 const refuse = (message: string, code: ShareBundleError["code"] = "invalid") =>
   new ShareBundleError({ code, message });
 const isBundleError = Schema.is(ShareBundleError);
+// Bind each set as one SQLite parameter even for large access histories.
+const encodeRowIds = Schema.encodeSync(Schema.fromJsonString(Schema.Array(Schema.Number)));
 const failure = (cause: unknown) =>
   isBundleError(cause) ? cause : refuse("Persi could not update sharing history.", "failed");
 type Target = Pick<ShareGrantInput, "bundleId" | "rootHash" | "confirmedTitle">;
@@ -244,9 +246,9 @@ export function makeGrants(
                       .withTransaction(
                         Effect.gen(function* () {
                           yield* sql`UPDATE share_grants SET deleted_at=NULL WHERE bundle_id=${id}
-                            AND rowid IN (SELECT value FROM json_each(${JSON.stringify(stamped.grants.map((row) => row.key))}))`;
+                            AND rowid IN (SELECT value FROM json_each(${encodeRowIds(stamped.grants.map((row) => row.key))}))`;
                           yield* sql`UPDATE share_access_rollup SET deleted_at=NULL WHERE bundle_id=${id}
-                            AND rowid IN (SELECT value FROM json_each(${JSON.stringify(stamped.rollups.map((row) => row.key))}))`;
+                            AND rowid IN (SELECT value FROM json_each(${encodeRowIds(stamped.rollups.map((row) => row.key))}))`;
                         }),
                       )
                       .pipe(Effect.mapError(failure)),
