@@ -4275,7 +4275,7 @@ export type LiveAgentVoiceChunk =
   | { readonly t: "open"; readonly voice: string; readonly model: LiveAgentLiveModel }
   /**
    * What the person said in utterance `item` (1, 2, ... per voice session), the whole text so
-   * far, not a delta. `final` once it settled (no new words for 500 ms): only a final enters the
+   * far, not a delta. `final` once it settled (no new words for 900 ms): only a final enters the
    * turn entry, and only on a turn the shortcut or the helper's endpoint started.
    */
   | {

@@ -43,9 +43,10 @@ const SECOND_BYTES = LIVE_AGENT_VOICE_SAMPLE_RATE * 2;
 /**
  * How long the helper's final waits for GPT-Live's settled transcript. Measured on December 18,
  * 2026 (`reports/measurement.md`): GPT-Live's last input words came 1.3 s after the end of
- * speech (median, gpt-live-1.2), and the server settles a transcript 0.5 s after its last words.
- * The helper's own final comes about 0.7 s after the end of speech, so the wait is about 1.1 s
- * at the median; 2.5 s leaves room for a slow one before the words from this Mac are used.
+ * speech (median, gpt-live-1.2), and the server settles a transcript 0.9 s after its last words.
+ * The helper's own final comes about 0.7 s after the end of speech, so the wait is about 1.5 s
+ * at the median and 1.8 s at worst; 2.5 s leaves room for a slow one before the words from this
+ * Mac are used.
  */
 export const VOICE_FINAL_WAIT_MS = 2_500;
 

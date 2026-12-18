@@ -73,8 +73,15 @@ import { LiveAgentLiveVoice } from "./LiveAgentLiveVoice.ts";
 import * as LiveAgentModelsLayer from "./LiveAgentModels.ts";
 import * as LiveAgentSpend from "./LiveAgentSpend.ts";
 
-/** No new words for this long: the utterance settled and its transcript is final. */
-const VOICE_SETTLE_MS = 500;
+/**
+ * No new words for this long: the utterance settled and its transcript is final. The Live socket
+ * has no event that ends an input transcript. On the real-model proof of December 18, 2026
+ * (gpt-live-1.2, "Open main dot py in VS Code."), 549 ms passed between " VS" and " Code", so
+ * 500 ms cut the sentence in two. The last input words came 1.3 s after the end of speech at the
+ * median and 1.6 s at worst (`reports/measurement.md`), so 900 ms still settles inside the
+ * desktop's 2.5 s wait.
+ */
+export const VOICE_SETTLE_MS = 900;
 /** How often an open session re-checks its grant, the rules, idle time and its reservation. */
 const VOICE_TICK_MS = 1_000;
 /** Time reserved in the session cap at a time. */
@@ -122,6 +129,8 @@ export interface HeardState {
   readonly lastAt: number;
   /** It settled and its final transcript was sent: the next words start a new utterance. */
   readonly final: boolean;
+  /** When it went final; 0 before. */
+  readonly finalAt: number;
   readonly seen: ReadonlySet<string>;
 }
 
@@ -130,6 +139,7 @@ export const initialHeard: HeardState = {
   text: "",
   lastAt: 0,
   final: false,
+  finalAt: 0,
   seen: new Set(),
 };
 
@@ -145,13 +155,16 @@ type TranscriptChunk = Extract<LiveAgentVoiceChunk, { t: "transcript" }>;
 /**
  * One `session.input_transcript.delta`. A replayed event id is ignored. After an utterance went
  * final, only words start the next one: the closing punctuation OpenAI often sends after the reply
- * began is dropped, so it never produces a second final.
+ * began is dropped, so it never produces a second final. Words that come after the final while
+ * the person was not heard since (`heardSince` false) are the late tail of that utterance: they
+ * join it quietly, so a released line for it still counts, and they start no new turn.
  */
 export function hearDelta(
   state: HeardState,
   delta: string,
   eventId: string | undefined,
   at: number,
+  heardSince: boolean = true,
 ): { readonly state: HeardState; readonly chunk: TranscriptChunk | null } {
   if (eventId !== undefined) {
     if (state.seen.has(eventId)) return { state, chunk: null };
@@ -166,6 +179,15 @@ export function hearDelta(
   if (delta === "") return { state, chunk: null };
   const fresh = state.item === 0 || state.final;
   if (fresh && WORDLESS.test(delta)) return { state, chunk: null };
+  if (state.final && !heardSince)
+    return {
+      state: {
+        ...state,
+        text: `${state.text}${delta}`.slice(0, LIVE_AGENT_MAX_TEXT * 2),
+        lastAt: at,
+      },
+      chunk: null,
+    };
   const next: HeardState = fresh
     ? { ...state, item: state.item + 1, text: delta, lastAt: at, final: false }
     : { ...state, text: `${state.text}${delta}`.slice(0, LIVE_AGENT_MAX_TEXT * 2), lastAt: at };
@@ -185,7 +207,7 @@ export function settleHeard(
     return { state, chunk: null };
   const text = clean(state.text);
   return {
-    state: { ...state, final: true },
+    state: { ...state, final: true, finalAt: at },
     chunk: text === "" ? null : { t: "transcript", item: state.item, text, final: true },
   };
 }
@@ -340,7 +362,9 @@ const make = Effect.gen(function* () {
       switch (event.type) {
         case "session.input_transcript.delta": {
           const before = s.heard.item;
-          const step = hearDelta(s.heard, event.delta ?? "", event.event_id, at);
+          // A voiced frame since the last final means the person spoke again.
+          const heardSince = s.lastVoicedAt > s.heard.finalAt;
+          const step = hearDelta(s.heard, event.delta ?? "", event.event_id, at, heardSince);
           if (step.state === s.heard) return;
           s.heard = step.state;
           // A new utterance: an earlier released line no longer opens the reply window.

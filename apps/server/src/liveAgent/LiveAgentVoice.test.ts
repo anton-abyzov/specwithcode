@@ -33,6 +33,7 @@ import {
   LiveAgentVoice,
   layer as voiceLayer,
   settleHeard,
+  VOICE_SETTLE_MS,
   voiceUsd,
 } from "./LiveAgentVoice.ts";
 
@@ -175,14 +176,18 @@ it("keeps one final per utterance and drops late punctuation and replays", () =>
     null,
     "Open main dot py",
   ]);
-  expect(settleHeard(state, 400).chunk).toBeNull();
-  const final = settleHeard(state, 503);
+  expect(settleHeard(state, 3 + VOICE_SETTLE_MS - 1).chunk).toBeNull();
+  const final = settleHeard(state, 3 + VOICE_SETTLE_MS);
   expect(final.chunk).toEqual({ t: "transcript", item: 1, text: "Open main dot py", final: true });
   state = final.state;
   expect(settleHeard(state, 2_000).chunk).toBeNull();
   // The closing punctuation arrives after the reply began: no second utterance, no second final.
-  state = hearDelta(state, ".", "e4", 900).state;
+  state = hearDelta(state, ".", "e4", 2_100).state;
   expect(state.item).toBe(1);
+  // Words that come after the final with nothing heard since are its late tail, not a new turn.
+  const tail = hearDelta(state, " now", "e6", 2_200, false);
+  expect(tail).toEqual({ state: expect.objectContaining({ item: 1, final: true }), chunk: null });
+  state = tail.state;
   const next = hearDelta(state, "Stop", "e5", 3_000);
   expect(next.chunk).toEqual({ t: "transcript", item: 2, text: "Stop", final: false });
 });
@@ -257,7 +262,7 @@ it.effect(
         yield* send({ m: "say", item: 1, text: "Done." });
         expect(session!.sent).toEqual([]);
 
-        yield* TestClock.adjust("500 millis");
+        yield* TestClock.adjust(VOICE_SETTLE_MS);
         yield* settle;
         expect(lines.at(-1)).toEqual({ t: "transcript", item: 1, text: "Open", final: true });
         yield* send({ m: "say", item: 2, text: "Done." });
@@ -305,7 +310,7 @@ it.effect("a second line while the first reply plays keeps the reply window open
       const { lines, send } = yield* read(voice);
       const [session] = fake.sessions;
       yield* session!.emit({ type: "session.input_transcript.delta", event_id: "i1", delta: "Hi" });
-      yield* TestClock.adjust("500 millis");
+      yield* TestClock.adjust(VOICE_SETTLE_MS);
       yield* settle;
       yield* send({ m: "say", item: 1, text: "Checking." });
       yield* session!.emit({ type: "session.output_audio.delta", delta: VOICED });

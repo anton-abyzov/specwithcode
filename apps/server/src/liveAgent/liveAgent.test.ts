@@ -5546,7 +5546,7 @@ describe("GPT-Live voice from the helper to OpenAI and back (1953)", () => {
         expect(d.delivered).toEqual([]);
         // Whatever the model may delegate starts nothing.
         yield* socket.emit({ type: "session.delegation.created", delegation: { id: "del_1" } });
-        yield* TestClock.adjust("500 millis");
+        yield* TestClock.adjust(LiveAgentVoice.VOICE_SETTLE_MS);
         yield* until(() => d.delivered.length === 1, "the turn entry got the settled words");
         expect(d.delivered[0]).toMatchObject({
           utterance: 1,
@@ -5559,7 +5559,7 @@ describe("GPT-Live voice from the helper to OpenAI and back (1953)", () => {
           event_id: "in_3",
           delta: ".",
         });
-        yield* TestClock.adjust("500 millis");
+        yield* TestClock.adjust(LiveAgentVoice.VOICE_SETTLE_MS);
         yield* until(() => d.chunks.length >= 3, "chunks read");
         expect(d.delivered).toHaveLength(1);
         expect(d.chunks.filter((chunk) => chunk.t === "transcript" && chunk.final)).toHaveLength(1);
