@@ -195,7 +195,10 @@ import { CheckpointServiceV2 } from "./CheckpointService.ts";
 import { CommandPolicyV2, resolveMessageDispatchIntent } from "./CommandPolicy.ts";
 import { CommandReceiptStoreV2 } from "./CommandReceiptStore.ts";
 import { ContextHandoffServiceV2 } from "./ContextHandoffService.ts";
-import { CONTEXT_COMPACT_MESSAGE_PREFIX } from "./contextRecoveryIds.ts";
+import {
+  CONTEXT_COMPACT_MESSAGE_PREFIX,
+  CONTEXT_RETRY_MESSAGE_PREFIX,
+} from "./contextRecoveryIds.ts";
 import { notificationTurnItem } from "./Notification.ts";
 import {
   continuationFailedBeforePrompt,
@@ -706,6 +709,34 @@ function isFallbackContinuation(
     !isNativeMaintenanceCommand(command) &&
     (isServerContinuation(command) ||
       SAME_PROVIDER_CONTINUATION_PREFIXES.some((prefix) => command.commandId.startsWith(prefix)))
+  );
+}
+
+const RESOLUTION_HOLD_REASON =
+  "Resolve kept this queue on hold. Continue the thread or resume its queue before running more work.";
+
+function hasResolutionHold(runs: ReadonlyArray<OrchestrationV2Run>): boolean {
+  return runs.some((run) => run.status === "queued" && run.queueHeldForResolution === true);
+}
+
+// The server also carries real replies from a person. Only recovery and
+// scheduled work are refused. A notification can arrive without releasing the hold.
+function resolutionBlocksDelivery(
+  command: Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>,
+): boolean {
+  return (
+    command.scheduledTaskId !== undefined ||
+    command.usageLimitContinuationOfRunId !== undefined ||
+    command.limitBlockedReportRunId !== undefined ||
+    isRestartDelivery(command) ||
+    isServerContinuation(command) ||
+    isFallbackContinuation(command) ||
+    (command.creationSource === "server" &&
+      (command.manualContinuationOfRunId !== undefined ||
+        command.messageId.startsWith(CONTEXT_COMPACT_MESSAGE_PREFIX) ||
+        command.messageId.startsWith(CONTEXT_RETRY_MESSAGE_PREFIX) ||
+        command.commandId.startsWith("server:idle-compact:") ||
+        command.commandId.startsWith("command:lost-work-wake:")))
   );
 }
 
@@ -2865,7 +2896,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const held = yield* projectionStore.getHeldQueuedRuns(threadId);
     // Maintenance and notification turns can finish without anyone continuing
     // the parked work. Only a deliberate send or queue resume releases it.
-    if (held.length === 0 || held.some((run) => run.queueHeldForResolution)) return;
+    if (held.length === 0 || hasResolutionHold(held)) return;
     const projection = yield* projectionStore.getThreadRecords(
       threadId,
       ["runs", "messages", "turnItems"],
@@ -6160,22 +6191,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       }
       // A tick or recovery selected before Resolve may arrive after it.
       // Reject it before it can clear settlement or re-enqueue the work.
-      if (
-        (command.scheduledTaskId !== undefined ||
-          isServerContinuation(command) ||
-          isFallbackContinuation(command) ||
-          command.usageLimitContinuationOfRunId !== undefined ||
-          command.limitBlockedReportRunId !== undefined ||
-          isRestartDelivery(command)) &&
-        projection.runs.some(
-          (run) => run.status === "queued" && run.queueHeldForResolution === true,
-        )
-      ) {
+      if (resolutionBlocksDelivery(command) && hasResolutionHold(projection.runs)) {
         return yield* new OrchestratorDispatchError({
           commandId: command.commandId,
           commandType: command.type,
-          cause:
-            "Resolve kept this queue on hold. Continue the thread or resume its queue before running more work.",
+          cause: RESOLUTION_HOLD_REASON,
         });
       }
       if (continuesUnofferedStartOnlyRun(command, projection))
@@ -13843,6 +13863,19 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             commandId: command.commandId,
             commandType: command.type,
             cause: `Thread ${command.threadId} is not active.`,
+          });
+        }
+        // Releasing an update or away hold cannot release a later Resolve hold.
+        // Check again here under the same thread lock as settlement.
+        if (
+          hasResolutionHold(projection.runs) &&
+          (command.commandId.startsWith("command:restart-queue-resume:") ||
+            command.commandId.startsWith("command:away-hold-released:"))
+        ) {
+          return yield* new OrchestratorDispatchError({
+            commandId: command.commandId,
+            commandType: command.type,
+            cause: RESOLUTION_HOLD_REASON,
           });
         }
         if (queueBlockedByLimit(projection)) {
