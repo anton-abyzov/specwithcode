@@ -182,7 +182,8 @@ it("retains the open board and queues the first 32 desktop links in order", asyn
   const take = vi
     .fn()
     .mockResolvedValueOnce([{ kind: "file", path: "/fixture/plan.excalidraw" }])
-    .mockResolvedValueOnce(Array.from({ length: 33 }, (_, i) => make(i)));
+    .mockResolvedValueOnce([make(0)])
+    .mockResolvedValueOnce(Array.from({ length: 32 }, (_, i) => make(i + 1)));
   let drain!: () => void;
   vi.stubGlobal("desktopBridge", {
     takeOpenRequests: take,
@@ -198,6 +199,8 @@ it("retains the open board and queues the first 32 desktop links in order", asyn
   const board = host.querySelector("textarea")!;
   board.value = "unsaved";
   await act(async () => drain());
+  expect(host.textContent).toContain("s0.example.test");
+  await act(async () => drain());
   for (let i = 0; i < 32; i++) {
     expect(host.textContent).toContain("s" + i + ".example.test");
     expect(run).toHaveBeenCalledTimes(i + 1);
@@ -205,6 +208,7 @@ it("retains the open board and queues the first 32 desktop links in order", asyn
     await click("Cancel");
   }
   expect(run).toHaveBeenCalledTimes(32);
+  expect(host.textContent).not.toContain("Receive from a link");
   expect(host.querySelector("textarea")?.value).toBe("unsaved");
 });
 vi.mock("../../logicalProject", () => ({ selectProjectGroupingSettings: () => ({}) }));

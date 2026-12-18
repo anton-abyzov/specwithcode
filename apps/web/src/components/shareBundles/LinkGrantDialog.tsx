@@ -120,7 +120,10 @@ function CopyReceipt({ result, onClose }: { result: Receipt; onClose: () => void
             {[result.url, result.passcode].map(
               (value, index) =>
                 value && (
-                  <div className="flex flex-wrap items-center gap-2" key={index}>
+                  <div
+                    className="flex flex-wrap items-center gap-2"
+                    key={index ? "passcode" : "link"}
+                  >
                     <textarea
                       readOnly
                       dir="ltr"
