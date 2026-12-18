@@ -1237,6 +1237,19 @@ describe("ClaudeAdapterV2 MCP query overrides", () => {
 });
 
 describe("ClaudeAdapterV2 native protocol logging", () => {
+  it("explains an incompatible CLI without repeating the SDK error", () => {
+    assert.include(
+      ClaudeAdapterV2.claudeProcessEndedMessage(
+        "This Claude Code is too old to read MCP servers from the initialize request",
+      ),
+      "Update Claude Code",
+    );
+    assert.equal(
+      ClaudeAdapterV2.claudeProcessEndedMessage("unrelated"),
+      ClaudeAdapterV2.CLAUDE_PROCESS_ENDED_MESSAGE,
+    );
+  });
+
   it("injects thread-scoped MCP configuration without logging the credential", () => {
     const threadId = ThreadId.make("thread-claude-mcp");
     McpProviderSession.setMcpProviderSession({
@@ -1318,13 +1331,47 @@ describe("ClaudeAdapterV2 native protocol logging", () => {
         "secret-claude-token",
       );
       assert.notInclude(JSON.stringify(scrubbed.mcpServers), "secret-claude-token");
+      for (const scrub of ["true", "yes", "on", "TRUE"]) {
+        for (const override of [
+          { env: { ...options.env, CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: scrub } },
+          { settings: { env: { CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: scrub } } },
+        ]) {
+          assert.equal(
+            ClaudeAdapterV2.claudeMcpDeliveryOptions({ ...options, ...override })
+              .mcpServersDelivery,
+            "initialize",
+          );
+        }
+      }
+      for (const key of ["sdk-url", "sdk-url=ws://localhost"]) {
+        assert.throws(
+          () =>
+            ClaudeAdapterV2.claudeMcpDeliveryOptions({
+              ...scrubbed,
+              extraArgs: { [key]: "ws://localhost" },
+            }),
+          /Remove --sdk-url/,
+        );
+      }
       assert.throws(
         () =>
           ClaudeAdapterV2.claudeMcpDeliveryOptions({
             ...scrubbed,
-            extraArgs: { "sdk-url": "ws://localhost" },
+            executableArgs: ["--sdk-url=ws://localhost"],
           }),
         /Remove --sdk-url/,
+      );
+      ClaudeAdapterV2.assertPrivateMcpArgs(
+        ["--mcp-config", JSON.stringify(options.mcpServers)],
+        "Bearer secret-claude-token",
+      );
+      assert.throws(
+        () =>
+          ClaudeAdapterV2.assertPrivateMcpArgs(
+            ["--mcp-config", JSON.stringify(launch.mcpServers)],
+            "Bearer secret-claude-token",
+          ),
+        /private MCP header/,
       );
     } finally {
       McpProviderSession.clearMcpProviderSession(threadId);

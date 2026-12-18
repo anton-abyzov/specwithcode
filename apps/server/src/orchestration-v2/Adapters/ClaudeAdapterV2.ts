@@ -896,6 +896,12 @@ export const layerQueryRunner: Layer.Layer<
               options: {
                 ...claudeMcpDeliveryOptions(input.options),
                 spawnClaudeCodeProcess: (spawnOptions) => {
+                  // The SDK chooses transport after we build options. Fail closed
+                  // before spawning even if a future SDK changes that decision.
+                  assertPrivateMcpArgs(
+                    spawnOptions.args,
+                    input.options.env?.[CLAUDE_STUDIO_MCP_AUTHORIZATION_ENV],
+                  );
                   owned = spawnOwnedProcess(spawnOptions);
                   return owned.child;
                 },
@@ -1486,6 +1492,14 @@ const STUDIO_MCP_SERVER_NAME = "studio-code";
  */
 export const CLAUDE_STUDIO_MCP_AUTHORIZATION_ENV = "SPECWITHCODE_STUDIO_MCP_AUTHORIZATION";
 
+export function assertPrivateMcpArgs(args: readonly string[], authorization: string | undefined) {
+  if (authorization && args.some((arg) => arg.includes(authorization))) {
+    throw new Error(
+      "Persi stopped the launch because the SDK put a private MCP header on the command line.",
+    );
+  }
+}
+
 // Open-model routes scrub subprocess variables. Claude Code also drops
 // environment-backed HTTP headers in that mode. Resolve only our header at
 // the SDK boundary, after policy hashing and outside the protocol logger.
@@ -1494,7 +1508,11 @@ export function claudeMcpDeliveryOptions(
 ): ClaudeAgentSdkQueryOptions {
   const server = options.mcpServers?.[STUDIO_MCP_SERVER_NAME];
   const env = options.env;
-  if (server?.type !== "http" || env?.CLAUDE_CODE_SUBPROCESS_ENV_SCRUB !== "1") return options;
+  if (server?.type !== "http" || !env) return options;
+  const settingsEnv = typeof options.settings === "object" ? options.settings?.env : undefined;
+  const scrub =
+    settingsEnv?.CLAUDE_CODE_SUBPROCESS_ENV_SCRUB ?? env.CLAUDE_CODE_SUBPROCESS_ENV_SCRUB;
+  if (!/^(1|true|yes|on)$/iu.test(scrub ?? "")) return options;
   const authorization = env[CLAUDE_STUDIO_MCP_AUTHORIZATION_ENV];
   if (
     !authorization ||
@@ -1503,7 +1521,9 @@ export function claudeMcpDeliveryOptions(
     return options;
   // The SDK falls back to argv for --sdk-url even with initialize selected.
   if (
-    Object.hasOwn(options.extraArgs ?? {}, "sdk-url") ||
+    Object.keys(options.extraArgs ?? {}).some(
+      (key) => key === "sdk-url" || key.startsWith("sdk-url="),
+    ) ||
     options.executableArgs?.some((arg) => arg === "--sdk-url" || arg.startsWith("--sdk-url="))
   ) {
     throw new Error(
@@ -3539,6 +3559,12 @@ function claudeResultSubtypeMessage(subtype: string): string | undefined {
 /** Shown when the Claude process exits, or Studio restarts, while a turn is running. */
 export const CLAUDE_PROCESS_ENDED_MESSAGE =
   "The Claude process stopped before this turn finished, for example because Persi restarted for an update. Send your message again to continue.";
+
+export function claudeProcessEndedMessage(detail: string) {
+  return detail.includes("too old to read MCP servers")
+    ? "Update Claude Code to connect Persi tools, then send another message in this thread."
+    : CLAUDE_PROCESS_ENDED_MESSAGE;
+}
 
 function providerFailureFromApiRetry(message: SDKAPIRetryMessage): OrchestrationV2ProviderFailure {
   const errorName = message.error.replaceAll("_", " ");
@@ -6498,11 +6524,9 @@ export function makeClaudeAdapterV2(
               : {
                   failure: makeProviderFailure({
                     cause: cause === undefined ? undefined : Cause.squash(cause),
-                    message:
-                      cause !== undefined &&
-                      Cause.pretty(cause).includes("too old to read MCP servers")
-                        ? "Update Claude Code to connect Persi tools, then send another message in this thread."
-                        : CLAUDE_PROCESS_ENDED_MESSAGE,
+                    message: claudeProcessEndedMessage(
+                      cause === undefined ? "" : Cause.pretty(cause),
+                    ),
                     class: "transport_error",
                   }),
                 }),
