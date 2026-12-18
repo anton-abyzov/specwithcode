@@ -427,6 +427,21 @@ extension AgentTests {
     expect(cancel.result.1 == "released_mid_drag" && cancelled.ups == [start] && cancelLedger.holding.isEmpty,
            "a cancel mid drag lets go at the start")
 
+    // One shared app: it leaves the front mid drag, so the drag ends there on the app check alone.
+    let away = Recorder()
+    let awayLedger = away.ledger()
+    var front = true
+    var awayWhy: String?
+    let left = run(true, plan, awayLedger, live: {
+      awayWhy = LiveInput.gestureStop(current: true, paused: false, latched: false, secure: false, inSharedApp: front)
+      return awayWhy == nil
+    }, at: { if $0 == 30 { front = false } })
+    expect(left.result.1 == "released_mid_drag" && away.ups == [start] && awayLedger.holding.isEmpty
+      && awayWhy == "other_app", "the shared app leaving the front lets go at the start, as other_app")
+    expect(LiveInput.gestureStop(current: false, paused: true, latched: true, secure: true, inSharedApp: false) == "cancelled"
+      && LiveInput.gestureStop(current: true, paused: false, latched: false, secure: false, inSharedApp: true) == nil,
+           "a new request is named first, and nothing stops a gesture in the shared app")
+
     // Pipe closed or a signal: the exit trips the latch, then lets go of what the drag holds.
     let exiting = Recorder()
     let exitLatch = AgentStopLatch()

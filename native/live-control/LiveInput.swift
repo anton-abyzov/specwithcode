@@ -1147,6 +1147,18 @@ final class LiveInput {
     return restrictionHolds()
   }
 
+  /// Which check ends a held gesture, or nil while it may go on. Checks run in order and stop at
+  /// the first that fails. A one-app share also ends when the chosen app leaves the front or quits.
+  static func gestureStop(current: Bool, paused: @autoclosure () -> Bool, latched: @autoclosure () -> Bool,
+                          secure: @autoclosure () -> Bool, inSharedApp: @autoclosure () -> Bool) -> String? {
+    if !current { return "cancelled" }
+    if paused() { return "takeover" }
+    if latched() { return "stop_latch" }
+    if secure() { return "secure_input" }
+    if !inSharedApp() { return "other_app" }
+    return nil
+  }
+
   /// True without a one-app share. No file resolution or AX calls: this runs under the input
   /// ledger lock. The running application object pins this process instance, including across PID reuse.
   private func restrictionHolds() -> Bool {
@@ -1799,10 +1811,11 @@ final class LiveInput {
     // every such end as `released_mid_drag`.
     var why = "none"
     hooks.live = { [self] in
-      if self.token != token { why = "cancelled" } else if paused() { why = "takeover" }
-      else if AgentStopLatch.shared.tripped { why = "stop_latch" } else if IsSecureEventInputEnabled() { why = "secure_input" }
-      else if !restrictionHolds() { why = "other_app" }
+      guard let reason = Self.gestureStop(current: self.token == token, paused: paused(),
+                                          latched: AgentStopLatch.shared.tripped,
+                                          secure: IsSecureEventInputEnabled(), inSharedApp: restrictionHolds())
       else { return true }
+      why = reason
       return false
     }
     var checks = 0
