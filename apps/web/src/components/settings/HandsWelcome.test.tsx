@@ -2555,6 +2555,29 @@ it("asks for a GPT-Live agreement that names its audio, its price and the replie
   });
 });
 
+it("says GPT-Live voice time counts toward the spending limit, not that it is billed apart", async () => {
+  const { click } = await mount(
+    {
+      ...chosen,
+      speechBackend: "openai-live",
+      consent: {
+        recipients: ["OpenAI", "OpenAI GPT-Live"],
+        audio: ["OpenAI GPT-Live"],
+        version: LIVE_AGENT_CONSENT_VERSION,
+        share: LIVE_AGENT_SHARE_SCREEN,
+      },
+    },
+    true,
+    {},
+    {},
+    true,
+    true,
+  );
+  await click("More options");
+  expect(text()).toContain("GPT-Live voice time counts toward it.");
+  expect(text()).not.toContain("OpenAI transcription is billed separately.");
+});
+
 it("asks only to agree again when the consent text changed since the person agreed", async () => {
   // As after a release that raises the consent version: the saved agreement is for older text.
   const stale = {

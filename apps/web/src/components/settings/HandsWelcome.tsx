@@ -2310,7 +2310,9 @@ export function HandsSteps({
                 min: usd.format(LIVE_AGENT_CAP_USD.min),
                 max: usd.format(LIVE_AGENT_CAP_USD.max),
               })}
-              {audio.length > 0 && " " + tx("OpenAI transcription is billed separately.")}
+              {audio.includes(LIVE_AGENT_LIVE_AUDIO_RECIPIENT)
+                ? " " + tx("GPT-Live voice time counts toward it.")
+                : audio.length > 0 && " " + tx("OpenAI transcription is billed separately.")}
             </p>
           </div>
           <Input

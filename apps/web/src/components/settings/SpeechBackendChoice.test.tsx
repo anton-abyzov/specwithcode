@@ -70,7 +70,7 @@ const FALLBACK_LINE =
 const LIVE_PRICE_LINE =
   "$0.05 a minute while the session is open, billed to your OpenAI API key, not your ChatGPT plan. It counts toward the spend cap per session.";
 const LIVE_FALLBACK_LINE =
-  "When GPT-Live cannot run, Persi Jarvis uses speech recognition and the voice on this Mac for that request and shows a note.";
+  "When GPT-Live cannot run, Persi Jarvis uses speech recognition and the voice on this Mac for the rest of the session and shows a note.";
 const PRICE_LINE =
   "An OpenAI API key is required. Audio costs $0.017 per minute, outside the session cap.";
 
@@ -215,7 +215,7 @@ describe("SpeechBackendChoice", () => {
     expect(group().props["data-value"]).toBe("apple");
     expect(text()).toContain("GPT-Live voice");
     expect(text()).toContain(
-      "OpenAI GPT-Live listens to you and speaks Persi's answers. Persi still plans and acts.",
+      "OpenAI GPT-Live listens to you. With Speak replies on, it also speaks Persi's answers. Persi still plans and acts.",
     );
     expect(text()).toContain(LIVE_PRICE_LINE);
     expect(groupNamed("GPT-Live model")).toBeUndefined();

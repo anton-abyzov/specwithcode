@@ -305,8 +305,9 @@ model, access, voice and the summary. Nothing opens Settings.
    Speech Recognition enabled. You can switch back to **On this Mac** at any time.
 
    **GPT-Live voice** appears only in builds that offer it, and Persi never
-   picks it for you. OpenAI GPT-Live listens to you and speaks Persi's
-   answers. Persi still plans and acts, and confirmations stay clicks. It costs
+   picks it for you. OpenAI GPT-Live listens to you, and with **Speak replies**
+   on it also speaks Persi's answers. Persi still plans and acts, and
+   confirmations stay clicks. It costs
    $0.05 a minute while the session is open, silence included, billed to your
    OpenAI API key, not your ChatGPT plan. OpenAI bills at least 15 seconds of
    every session. It counts toward the spend cap per session. Microphone audio
@@ -316,7 +317,7 @@ model, access, voice and the summary. Nothing opens Settings.
    (Recommended) or **GPT-Live 1.1** in Settings > Persi Jarvis. Changing only
    the model keeps your agreement. Listening pauses while it speaks. If
    GPT-Live cannot run, Persi Jarvis uses speech recognition and the voice on
-   this Mac for that request and shows a note.
+   this Mac for the rest of the session and shows a note.
 
    **Continue** takes you to review.
 

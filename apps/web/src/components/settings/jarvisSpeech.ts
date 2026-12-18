@@ -29,7 +29,7 @@ export function speechBilling(tx: Tx) {
  */
 export const LIVE_VOICE_LABEL = "GPT-Live voice";
 export const LIVE_VOICE_DETAIL =
-  "OpenAI GPT-Live listens to you and speaks Persi's answers. Persi still plans and acts.";
+  "OpenAI GPT-Live listens to you. With Speak replies on, it also speaks Persi's answers. Persi still plans and acts.";
 
 /** The price line, always shown with GPT-Live voice. */
 export function liveVoiceBilling(tx: Tx) {
@@ -58,7 +58,7 @@ export function liveVoiceConsent(tx: Tx) {
 
 export function liveVoiceFallback(tx: Tx) {
   return tx(
-    "When GPT-Live cannot run, {name} uses speech recognition and the voice on this Mac for that request and shows a note.",
+    "When GPT-Live cannot run, {name} uses speech recognition and the voice on this Mac for the rest of the session and shows a note.",
     { name: LIVE_AGENT_NAME },
   );
 }
