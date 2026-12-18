@@ -123,6 +123,28 @@ export interface VoiceRelayServer {
   ): Promise<LiveAgentBridgeResult<{ readonly ok: true }>>;
 }
 
+const wordsOf = (text: string): Set<string> =>
+  new Set(text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []);
+
+/** Share of the shorter text's words found in the other. */
+const overlap = (a: Set<string>, b: Set<string>): number => {
+  if (a.size === 0 || b.size === 0) return 0;
+  let shared = 0;
+  for (const word of a) if (b.has(word)) shared++;
+  return shared / Math.min(a.size, b.size);
+};
+
+/**
+ * Whether GPT-Live's words are the late transcript of a turn that already went out with this
+ * Mac's words: they match that turn at least half, and no worse than the final now waiting.
+ */
+export const isLateWords = (text: string, owed: string, waiting?: string): boolean => {
+  const words = wordsOf(text);
+  const late = overlap(words, wordsOf(owed));
+  if (late < 0.5) return false;
+  return waiting === undefined || late >= overlap(words, wordsOf(waiting));
+};
+
 /** The helper requests the relay makes. A failed one is dropped; the pipe reports its own end. */
 export type VoiceHelperRequest =
   | { readonly op: "voicePlay"; readonly seq: number; readonly pcm: string }
@@ -189,6 +211,12 @@ export class VoiceRelay {
   #seenItem = 0;
   #floorItem = 0;
   #settled: { readonly item: number; readonly text: string }[] = [];
+  /**
+   * A turn that went out with this Mac's words before GPT-Live sent anything for it: the next new
+   * GPT-Live utterance may be its late transcript. Its words are compared before any turn takes it.
+   */
+  #owed: string | null = null;
+  #owedItem: number | null = null;
   /** The GPT-Live utterance the newest turn's words came from; null for words from this Mac. */
   #turnItem: number | null = null;
   #held: Held | null = null;
@@ -227,6 +255,8 @@ export class VoiceRelay {
     this.#settled = [];
     this.#seenItem = 0;
     this.#floorItem = 0;
+    this.#owed = null;
+    this.#owedItem = null;
     // What was heard just before is the start of what the person says now.
     for (const pcm of this.#preroll) this.#queueAudio(pcm);
     this.#preroll = [];
@@ -371,6 +401,19 @@ export class VoiceRelay {
       case "transcript": {
         if (chunk.item <= this.#floorItem) return;
         this.#seenItem = Math.max(this.#seenItem, chunk.item);
+        if (this.#owed !== null && this.#owedItem === null) this.#owedItem = chunk.item;
+        if (chunk.final && chunk.item === this.#owedItem) {
+          const owed = this.#owed!;
+          this.#owed = null;
+          this.#owedItem = null;
+          if (isLateWords(chunk.text, owed, this.#held?.event.text)) {
+            // The earlier turn's late words: dropped, and nothing up to them is used.
+            this.#unsettled.delete(chunk.item);
+            this.#floorItem = Math.max(this.#floorItem, chunk.item);
+            this.#settle();
+            return;
+          }
+        }
         if (chunk.final) {
           this.#unsettled.delete(chunk.item);
           const text = chunk.text.trim();
@@ -475,6 +518,9 @@ export class VoiceRelay {
       const value = later(held.event[key], 120_000);
       if (value !== undefined) Object.assign(timing, { [key]: value });
     }
+    const owes = this.#seenItem === this.#floorItem && this.#unsettled.size === 0;
+    this.#owed = null;
+    this.#owedItem = null;
     if (live && this.#settled.length > 0) {
       const words = this.#settled.map((entry) => entry.text).join(" ");
       this.#turnItem = Math.max(...this.#settled.map((entry) => entry.item));
@@ -491,6 +537,9 @@ export class VoiceRelay {
     this.#turnItem = null;
     // What GPT-Live heard so far belonged to this final: no later turn takes it.
     this.#passOver();
+    // GPT-Live sent nothing for it yet: its words may still come, as the next utterance.
+    if (owes && this.#state === "open" && held.event.text.trim() !== "")
+      this.#owed = held.event.text;
     if (slow) this.#deps.note(VOICE_SLOW_TEXT);
     held.deliver({ ...held.event, ...timing });
   }

@@ -101,8 +101,14 @@ const {
   speechUnavailableText,
 } = await import("./LiveAgentSession.ts");
 const { RecentTargets, targetOf: followUpTarget } = await import("./liveAgentFollowUp.ts");
-const { VoiceRelay, VOICE_FINAL_WAIT_MS, VOICE_OPEN_WAIT_MS, VOICE_SLOW_TEXT, voiceFallbackText } =
-  await import("./liveAgentVoice.ts");
+const {
+  VoiceRelay,
+  VOICE_FINAL_WAIT_MS,
+  VOICE_OPEN_WAIT_MS,
+  VOICE_SLOW_TEXT,
+  voiceFallbackText,
+  isLateWords,
+} = await import("./liveAgentVoice.ts");
 const { LIVE_VOICE_HELPER_TEXT } = await import("./LiveAgentSession.ts");
 type HelperRequestBody = import("./LiveAgentPipe.ts").HelperRequestBody;
 type LoopGrants = import("./liveAgentLoop.ts").LoopGrants;
@@ -354,6 +360,21 @@ describe("the helper pipe", () => {
       expect(r.actOpen).toEqual([true]);
     },
   );
+
+  it("sends GPT-Live reply audio at once while a spoken line is still open (1953)", async () => {
+    const r = pipeRig();
+    let said = false;
+    const say = r.pipe.request({ op: "say", text: "Opening it.", speak: true }).then(() => {
+      said = true;
+    });
+    const play = r.pipe.request({ op: "voicePlay", seq: 1, pcm: "AAAAAAAAAAA=" });
+    expect(r.written.map((line) => JSON.parse(line).op)).toEqual(["say", "voicePlay"]);
+    r.socket.push(encodeHelperMessage({ id: 2, op: "voicePlay", ok: true })!);
+    await expect(play).resolves.toMatchObject({ ok: true });
+    expect(said).toBe(false);
+    r.socket.push(encodeHelperMessage({ id: 1, op: "say", spoken: true, t: 5 })!);
+    await say;
+  });
 
   it("applies a release only to input sent before that cancellation", async () => {
     const r = pipeRig();
@@ -12690,6 +12711,42 @@ describe("GPT-Live voice on the desktop (1953)", () => {
       expect.objectContaining({ utterance: 2, text: "Open Safari.", speech: "openai-live" }),
     );
     expect(r.relay.turnItem).toBe(2);
+  });
+
+  it("drops an earlier turn's words that come only after the next utterance opened", async () => {
+    const r = rig();
+    await r.opened();
+    r.relay.utteranceOpened();
+    r.take(final(1, "scroll down"));
+    // GPT-Live says nothing about it in time: this Mac's words go.
+    await r.advance(VOICE_FINAL_WAIT_MS);
+    expect(r.delivered).toEqual([expect.objectContaining({ utterance: 1, text: "scroll down" })]);
+    r.relay.utteranceOpened();
+    r.take(final(2, "open safari"));
+    r.streams[0]!.emit({ t: "transcript", item: 1, text: "Scroll", final: false });
+    r.streams[0]!.emit({ t: "transcript", item: 1, text: "Scroll down.", final: true });
+    expect(r.delivered).toHaveLength(1);
+    r.streams[0]!.emit({ t: "transcript", item: 2, text: "Open Safari.", final: true });
+    expect(r.delivered[1]).toEqual(
+      expect.objectContaining({ utterance: 2, text: "Open Safari.", speech: "openai-live" }),
+    );
+    expect(r.relay.turnItem).toBe(2);
+  });
+
+  it("takes the next utterance's words when GPT-Live never heard the earlier one", async () => {
+    const r = rig();
+    await r.opened();
+    r.relay.utteranceOpened();
+    r.take(final(1, "scroll down"));
+    await r.advance(VOICE_FINAL_WAIT_MS);
+    r.relay.utteranceOpened();
+    r.take(final(2, "open safari"));
+    r.streams[0]!.emit({ t: "transcript", item: 1, text: "Open Safari.", final: true });
+    expect(r.delivered[1]).toEqual(
+      expect.objectContaining({ utterance: 2, text: "Open Safari.", speech: "openai-live" }),
+    );
+    expect(isLateWords("Scroll down.", "scroll down", "open safari")).toBe(true);
+    expect(isLateWords("Open Safari.", "scroll down", "open safari")).toBe(false);
   });
 
   it("does not let an utterance that never settles hold up a later turn", async () => {
