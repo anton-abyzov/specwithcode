@@ -8,6 +8,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it, vi } from "@effect/vitest";
 import * as NodeHttpPlatform from "@effect/platform-node/NodeHttpPlatform";
 import {
+  ProjectId,
   ShareBundleId,
   ShareBundleError,
   type ShareBundleManifest,
@@ -22,12 +23,47 @@ import * as ServerConfig from "../config.ts";
 import { layerBrowserApiCors, layerHttpCompression } from "../http.ts";
 import { BundleStore, shareBundleRootHash } from "./BundleStore.ts";
 import { canonicalJson, signedBytes } from "./BundleSigning.ts";
-import { layer, mintView } from "./BundleViewHttp.ts";
+import { makeLayer, mintView } from "./BundleViewHttp.ts";
 import { zipLayout } from "./zipLayout.ts";
-import { zipRange, readBlobs } from "./ZipWriter.ts";
-import { commonHeaders, entryHeaders, wrapperHeaders } from "./bundlePolicy.ts";
-import { bundleType } from "./bundleTypes.ts";
-
+import { canonicalBlobStore, zipRange, readBlobs } from "./ZipWriter.ts";
+const commonHeaders = {
+  "cache-control": "private, no-store, no-transform",
+  "x-robots-tag": "noindex, nofollow",
+  vary: "Sec-Fetch-Dest",
+  "permissions-policy": "camera=(), microphone=(), geolocation=()",
+  "x-content-type-options": "nosniff",
+  "x-dns-prefetch-control": "off",
+  "referrer-policy": "no-referrer",
+};
+const refused = { ...commonHeaders, "content-security-policy": "sandbox; default-src 'none'" };
+async function empty(
+  response: Response,
+  status: number,
+  headers: Record<string, string> = refused,
+) {
+  expect(response.status).toBe(status);
+  expect(Object.fromEntries(response.headers)).toEqual(headers);
+  expect(await response.text()).toBe("");
+}
+const wrapperFields = (base: string) => ({
+  ...commonHeaders,
+  "content-type": "text/html; charset=utf-8",
+  "content-security-policy": `default-src 'none'; style-src 'unsafe-inline'; frame-src ${site}${base}f/; frame-ancestors 'self' studio://app studio-dev://app; base-uri 'none'; form-action 'none'`,
+});
+const entryFields = (base: string, mime: string, scripts = false, disposition = "inline") => {
+  const f = site + base + "f/";
+  const on = `sandbox allow-scripts; default-src 'none'; script-src ${f} 'unsafe-inline'; style-src ${f} 'unsafe-inline'; img-src ${f} data: blob:; media-src ${f} data: blob:; font-src ${f} data: blob:; connect-src ${f}; form-action 'none'; base-uri 'none'; frame-src 'none'; worker-src 'none'; object-src 'none'; frame-ancestors 'self' studio://app studio-dev://app`;
+  const off = `sandbox; default-src 'none'; script-src 'none'; style-src ${f} 'unsafe-inline'; img-src ${f} data: blob:; media-src ${f} data: blob:; font-src ${f} data: blob:; connect-src ${f}; form-action 'none'; base-uri 'none'; frame-src 'none'; worker-src 'none'; object-src 'none'; frame-ancestors 'self' studio://app studio-dev://app`;
+  const svg =
+    "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'self' studio://app studio-dev://app";
+  return {
+    ...commonHeaders,
+    "access-control-allow-origin": "null",
+    "content-type": mime,
+    "content-disposition": disposition,
+    "content-security-policy": mime === "image/svg+xml" ? svg : scripts ? on : off,
+  };
+};
 const site = "https://backend.example";
 const payload = "0123456789";
 const files = [
@@ -42,20 +78,25 @@ const files = [
   "a.wasm",
   "a.svg",
   "a.bin",
+  "a.png",
+  "dir/café 1.bin",
   "a.xml",
   "dir/100%2F #&.txt",
   "large.mp4",
   "empty.pdf",
 ];
 async function fixture(now: number) {
-  const dir = await NodeFSP.realpath(
-    await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "bundle-http-")),
-  );
+  const temp = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "bundle-http-"));
+  const actual = NodePath.join(temp, "actual");
+  const dir = NodePath.join(temp, "linked");
+  await NodeFSP.mkdir(actual);
+  await NodeFSP.symlink(actual, dir, "junction");
   const id = ShareBundleId.make("a".repeat(32));
   const folder = NodePath.join(dir, "userdata", "share-bundles", "bundles", id);
   await NodeFSP.mkdir(folder, { recursive: true });
   const entries = [];
-  const blobPath = (hash: string) => NodePath.join(dir, hash);
+  const blobPath = (hash: string) =>
+    NodePath.join(dir, "userdata", "share-bundles", "blobs", hash.slice(0, 2), hash);
   for (const path of files) {
     const bytes = Buffer.from(
       path === "large.mp4"
@@ -67,6 +108,7 @@ async function fixture(now: number) {
             : path + payload,
     );
     const sha256 = NodeCrypto.createHash("sha256").update(bytes).digest("hex");
+    await NodeFSP.mkdir(NodePath.dirname(blobPath(sha256)), { recursive: true });
     await NodeFSP.writeFile(blobPath(sha256), bytes);
     entries.push({
       path,
@@ -95,7 +137,7 @@ async function fixture(now: number) {
     }),
   );
   await NodeFSP.writeFile(NodePath.join(folder, "persi-share.json"), signed);
-  const state = { deleted: false, lookups: 0, reads: [] as string[] };
+  const state = { now, own: false, deleted: false, lookups: 0, reads: [] as string[] };
   const store = BundleStore.of({
     get: (requested) => {
       state.lookups++;
@@ -103,11 +145,23 @@ async function fixture(now: number) {
         ? Effect.fail(new ShareBundleError({ code: "not_found", message: "hidden" }))
         : Effect.succeed({
             manifest: structuredClone(manifest),
-            local: {
-              origin: "received" as const,
-              importedAt: manifest.createdAt,
-              signerFingerprint: "fixture",
-            },
+            local: state.own
+              ? {
+                  origin: "own" as const,
+                  source: {
+                    projectId: ProjectId.make("synthetic"),
+                    items: [],
+                    choices: { addBack: [], remove: [], includeFlagged: [] },
+                  },
+                  exclusions: {},
+                  findings: {},
+                  scan: { checked: 0, partlyChecked: 0, notCheckedBinary: 0, notCheckedBudget: 0 },
+                }
+              : {
+                  origin: "received" as const,
+                  importedAt: manifest.createdAt,
+                  signerFingerprint: "fixture",
+                },
           });
     },
     put: () => Effect.die("write"),
@@ -118,7 +172,11 @@ async function fixture(now: number) {
       return blobPath(hash);
     },
   });
-  const app = Layer.mergeAll(layer, layerBrowserApiCors, layerHttpCompression).pipe(
+  const app = Layer.mergeAll(
+    makeLayer(Effect.sync(() => state.now)),
+    layerBrowserApiCors,
+    layerHttpCompression,
+  ).pipe(
     Layer.provide(Layer.succeed(BundleStore, store)),
     Layer.provide(ServerConfig.layerTest(dir, dir)),
     Layer.provideMerge(NodeHttpPlatform.layer),
@@ -140,27 +198,20 @@ async function fixture(now: number) {
         },
       }),
     );
-  const view = {
-    wrapper: site + base.slice(0, -1),
-    files: site + base.slice(0, -1),
-    origin: "received",
-    permission: "copy",
-    runScripts: false,
-    appAncestors: "'self' studio://app studio-dev://app",
-  } as const;
   return {
     manifest,
     base,
     enabled,
     state,
     request,
-    view,
     now,
     signed,
     blobPath,
+    folder,
+    directory: NodePath.join(dir, "userdata", "share-bundles"),
     close: async () => {
       await dispose();
-      await NodeFSP.rm(dir, { recursive: true, force: true });
+      await NodeFSP.rm(temp, { recursive: true, force: true });
     },
   };
 }
@@ -179,7 +230,7 @@ const check = (run: (f: Awaited<ReturnType<typeof fixture>>) => Promise<void>) =
 const dest = { "sec-fetch-dest": "iframe" };
 it.live(
   "contains the frame, decodes paths once and refuses malformed inputs before lookup",
-  check(async ({ base, request, view, state }) => {
+  check(async ({ base, request, state }) => {
     for (const path of [
       "dir%2Fa.pdf",
       "a%5Cb",
@@ -190,17 +241,18 @@ it.live(
       "bad%20",
       "a%2Fb",
     ]) {
-      expect((await request(base + "f/" + path, dest)).status, path).toBe(404);
-      expect((await request(base + "?open=" + path)).status).toBe(404);
+      await empty(await request(base + "f/" + path, dest), 404);
+      await empty(await request(base + "?open=" + path), 404);
     }
     for (const path of ["%2e", "%2e%2e/x", "%", "%ff"])
-      expect((await request(base + "?open=" + path)).status).toBe(404);
+      await empty(await request(base + "?open=" + path), 404);
     expect(state.lookups).toBe(0);
     const wrapper = await request(base + "?open=a.pdf");
     expect(wrapper.status).toBe(200);
-    expect(Object.fromEntries(wrapper.headers)).toEqual(wrapperHeaders(view));
+    expect(Object.fromEntries(wrapper.headers)).toEqual(wrapperFields(base));
     const html = await wrapper.text();
-    expect(html).toContain('sandbox=""');
+    expect(html).not.toContain("sandbox=");
+    await empty(await request(base, {}, "HEAD"), 200, wrapperFields(base));
     expect(html).toContain('src="' + site + base + 'f/a.pdf"');
     const path = "dir/100%252F%20%23%26.txt";
     expect(html).toContain('href="' + site + base + "?open=" + path + '"');
@@ -208,15 +260,17 @@ it.live(
       "dir/100%2F #&.txt" + payload,
     );
     const redirect = await request(base + "f/" + path, { "sec-fetch-dest": "document" });
-    expect(redirect.status).toBe(302);
-    expect(redirect.headers.get("location")).toBe(site + base + "?open=" + path);
-    for (const headers of [{}, { "sec-fetch-dest": "worker" }])
-      expect((await request(base + "f/a.pdf", headers)).status).toBe(403);
-    for (const method of ["POST", "OPTIONS", "DELETE"]) {
-      const response = await request(base, dest, method);
-      expect(response.status).toBe(405);
-      expect(response.headers.get("allow")).toBe("GET, HEAD");
+    await empty(redirect, 302, { ...refused, location: site + base + "?open=" + path });
+    for (const value of ["worker", "sharedworker", "serviceworker", "object", "embed", undefined]) {
+      await empty(await request(base + "f/a.pdf", value ? { "sec-fetch-dest": value } : {}), 403);
     }
+    for (const method of ["POST", "OPTIONS", "DELETE"])
+      for (const suffix of ["", "f/a.pdf", "zip"]) {
+        await empty(await request(base + suffix, dest, method), 405, {
+          ...refused,
+          allow: "GET, HEAD",
+        });
+      }
   }),
 );
 it.live(
@@ -224,27 +278,26 @@ it.live(
   check(async ({ base, enabled, request }) => {
     for (const ext of ["js", "mjs", "cjs", "wasm"]) {
       const file = "f/a." + ext;
-      expect((await request(base + file, dest)).status).toBe(403);
+      await empty(await request(base + file, dest), 403);
       expect(await (await request(enabled + file, dest)).text()).toBe("a." + ext + payload);
-      expect((await request(base + file, dest)).status).toBe(403);
+      await empty(await request(base + file, dest), 403);
     }
-    const svg = await request(enabled + "f/a.svg", dest);
-    expect(svg.headers.get("content-security-policy")).not.toContain("allow-scripts");
-    expect(await svg.text()).toBe("a.svg" + payload);
-    const unknown = await request(base + "f/a.bin", dest);
-    expect(unknown.headers.get("content-disposition")).toBe("attachment");
-    expect(await unknown.text()).toBe("a.bin" + payload);
   }),
 );
 it.live(
   "streams PDF, MP4, WebM and MP3 with exact headers, HEAD, If-Range and 416",
-  check(async ({ manifest, request, base, view }) => {
+  check(async ({ manifest, request, base }) => {
     const etag = '"' + manifest.rootHash + '"';
-    for (const path of ["a.pdf", "a.mp4", "a.webm", "a.mp3"]) {
+    for (const [path, mime] of [
+      ["a.pdf", "application/pdf"],
+      ["a.mp4", "video/mp4"],
+      ["a.webm", "video/webm"],
+      ["a.mp3", "audio/mpeg"],
+    ] as const) {
       const url = base + "f/" + path;
       const text = path === "a.pdf" ? payload : path + payload;
       const headers = {
-        ...entryHeaders(view, bundleType(path, false, "copy")),
+        ...entryFields(base, mime),
         etag,
         "accept-ranges": "bytes",
       };
@@ -276,20 +329,41 @@ it.live(
       });
       expect(await bad.text()).toBe("");
     }
-    expect((await request(base + "f/empty.pdf", { ...dest, range: "bytes=0-" })).status).toBe(416);
+    await empty(await request(base + "f/empty.pdf", { ...dest, range: "bytes=0-" }), 416, {
+      ...entryFields(base, "application/pdf"),
+      etag,
+      "accept-ranges": "bytes",
+      "content-length": "0",
+      "content-range": "bytes */0",
+    });
+    for (const range of ["bytes=3-2", "bytes=0-1,3-4", "items=0-1", "garbage"]) {
+      const full = await request(base + "f/a.pdf", { ...dest, range });
+      expect(full.status).toBe(200);
+      expect(Object.fromEntries(full.headers)).toEqual({
+        ...entryFields(base, "application/pdf"),
+        etag,
+        "accept-ranges": "bytes",
+        "content-length": "10",
+      });
+      expect(await full.text()).toBe(payload);
+    }
   }),
 );
 it.live(
   "sends exact whole and partial zip bytes under gzip and touches only intersecting blobs",
-  check(async ({ manifest, request, base, signed, state, blobPath }) => {
+  check(async ({ manifest, request, base, signed, state, blobPath, directory }) => {
     const layout = zipLayout(manifest, signed);
-    const expected = Buffer.concat(await Array.fromAsync(zipRange(layout, readBlobs(blobPath))));
+    const canonical = await canonicalBlobStore(directory, blobPath);
+    const expected = Buffer.concat(
+      await Array.fromAsync(zipRange(layout, readBlobs(canonical.blobPath))),
+    );
     const member = layout.members[1]!;
     const start = member.dataOffset;
     const headers = {
       ...commonHeaders,
+      "content-security-policy": "sandbox; default-src 'none'",
       "content-type": "application/zip",
-      "content-disposition": "attachment",
+      "content-disposition": `attachment; filename="Report.zip"; filename*=UTF-8''Report.zip`,
       "accept-ranges": "bytes",
       etag: '"' + manifest.rootHash + '"',
     };
@@ -310,8 +384,11 @@ it.live(
     });
     expect(Buffer.from(await full.arrayBuffer()).equals(expected)).toBe(true);
     const bad = await request(base + "zip", { range: "bytes=" + expected.length + "-" });
-    expect(bad.status).toBe(416);
-    expect(bad.headers.get("content-range")).toBe("bytes */" + expected.length);
+    await empty(bad, 416, {
+      ...headers,
+      "content-range": "bytes */" + expected.length,
+      "content-length": "0",
+    });
   }),
 );
 it.live(
@@ -338,11 +415,11 @@ it.live(
     const missing = async (path: string) => {
       const response = await request(path, dest);
       expect(response.status).toBe(404);
-      expect(Object.fromEntries(response.headers)).toEqual(commonHeaders);
+      expect(Object.fromEntries(response.headers)).toEqual(refused);
       expect(await response.text()).toBe("");
     };
     await missing(base.replace(".0.", ".1."));
-    await missing(mintView(manifest, "received", false, now - 301000).relativeUrl);
+    await missing(mintView(manifest, "received", false, now - 43_200_001).relativeUrl);
     expect(state.lookups).toBe(0);
     await missing(
       mintView({ ...manifest, id: ShareBundleId.make("b".repeat(32)) }, "received", false, now)
@@ -355,5 +432,117 @@ it.live(
     await missing(base + "zip");
     state.deleted = true;
     for (const suffix of ["", "f/a.pdf", "zip"]) await missing(base + suffix);
+  }),
+);
+
+it.live(
+  "accepts a linked app home but refuses a linked blob shard for entries and zip",
+  check(async ({ manifest, blobPath, request, base, folder }) => {
+    const path = blobPath(manifest.entries[1]!.sha256);
+    const shard = NodePath.dirname(path);
+    const original = shard + "-old";
+    const entry = await request(base + "f/a.pdf", dest);
+    expect(entry.status).toBe(200);
+    expect(await entry.text()).toBe(payload);
+    const zip = await request(base + "zip", {}, "HEAD");
+    expect(zip.status).toBe(200);
+    await NodeFSP.rename(folder, folder + "-old");
+    await NodeFSP.symlink(folder + "-old", folder, "junction");
+    for (const suffix of ["", "f/a.pdf", "zip"])
+      await empty(await request(base + suffix, dest), 404);
+    await NodeFSP.unlink(folder);
+    await NodeFSP.rename(folder + "-old", folder);
+    expect(await (await request(base + "f/a.pdf", dest)).text()).toBe(payload);
+    await NodeFSP.rename(path, path + ".original");
+    await NodeFSP.symlink(path + ".original", path);
+    await empty(await request(base + "f/a.pdf", dest), 404);
+    await empty(await request(base + "zip"), 404);
+    await NodeFSP.unlink(path);
+    await NodeFSP.rename(path + ".original", path);
+    await NodeFSP.rename(shard, original);
+    await NodeFSP.symlink(original, shard, "junction");
+    await empty(await request(base + "f/a.pdf", dest), 404);
+    await empty(await request(base + "zip"), 404);
+  }),
+);
+it.live(
+  "pins own and received CSP and filenames for every entry class",
+  check(async ({ request, base, enabled, state, manifest, now }) => {
+    const own = mintView(manifest, "own", false, now).relativeUrl;
+    for (const [prefix, path, mime, disposition] of [
+      [base, "index.html", "text/html; charset=utf-8", "inline"],
+      [enabled, "index.html", "text/html; charset=utf-8", "inline"],
+      [enabled, "a.svg", "image/svg+xml", "inline"],
+      [enabled, "a.js", "text/javascript; charset=utf-8", "inline"],
+      [base, "a.xml", "text/plain; charset=utf-8", "inline"],
+      [base, "a.png", "image/png", "inline"],
+      [
+        base,
+        "a.bin",
+        "application/octet-stream",
+        `attachment; filename="a.bin"; filename*=UTF-8''a.bin`,
+      ],
+      [
+        base,
+        "dir/café 1.bin",
+        "application/octet-stream",
+        `attachment; filename="caf_ 1.bin"; filename*=UTF-8''caf%C3%A9%201.bin`,
+      ],
+      [own, "index.html", "text/html; charset=utf-8", "inline"],
+    ] as const) {
+      state.own = prefix === own;
+      const response = await request(
+        prefix + "f/" + path.split("/").map(encodeURIComponent).join("/"),
+        dest,
+      );
+      expect(response.status).toBe(200);
+      expect(Object.fromEntries(response.headers)).toEqual({
+        ...entryFields(prefix, mime, prefix !== base, disposition),
+        etag: '"' + manifest.rootHash + '"',
+        "content-length": String(Buffer.byteLength(path + payload)),
+      });
+      expect(await response.text()).toBe(path + payload);
+    }
+    const wrapper = await request(own);
+    expect(Object.fromEntries(wrapper.headers)).toEqual(wrapperFields(own));
+    expect(await wrapper.text()).not.toContain("sandbox=");
+  }),
+);
+it.live(
+  "serves a seek at 11 h 59 min and refuses it at 12 h 1 min",
+  check(async ({ state, base, request, manifest, now }) => {
+    const seek = () => request(base + "f/a.pdf", { ...dest, range: "bytes=9-" });
+    state.now = now + 719 * 60_000;
+    const last = await seek();
+    expect(last.status).toBe(206);
+    expect(Object.fromEntries(last.headers)).toEqual({
+      ...entryFields(base, "application/pdf"),
+      etag: '"' + manifest.rootHash + '"',
+      "accept-ranges": "bytes",
+      "content-length": "1",
+      "content-range": "bytes 9-9/10",
+    });
+    expect(await last.text()).toBe("9");
+    state.now = now + 721 * 60_000;
+    await empty(await seek(), 404);
+    expect(state.lookups).toBe(1);
+  }),
+);
+
+it.live(
+  "redirects only document requests to the wrapper",
+  check(async ({ request, base }) => {
+    const entry = base + "f/a.mp4?ignored";
+    await empty(await request(entry, { "sec-fetch-dest": "document" }), 302, {
+      ...refused,
+      location: site + base + "?open=a.mp4",
+    });
+    for (const destination of ["iframe", "video", "empty"]) {
+      const response = await request(entry, { "sec-fetch-dest": destination });
+      expect(response.status).toBe(200);
+      expect(response.headers.has("location")).toBe(false);
+      expect(await response.text()).toBe("a.mp4" + payload);
+    }
+    await empty(await request(entry), 403);
   }),
 );
