@@ -54,7 +54,7 @@ const calls = vi.hoisted(() => ({
     workspaceRoot: string | null;
     workspaceSettings?: Record<string, unknown>;
   }>,
-  configs: new Map([["local", { scratchWorkspaceRoot: "/scratch" }]]),
+  configs: new Map([["local", { scratchWorkspaceRoot: "/projects/unassigned" }]]),
 }));
 vi.mock("../../state/entities", () => ({
   useProjects: () => calls.projects,
@@ -202,7 +202,7 @@ it("offers only ordinary rooted projects on this machine", async () => {
   const p = calls.projects[0]!;
   calls.projects.push(
     ...[
-      { workspaceRoot: "/scratch" },
+      { workspaceRoot: "/projects/unassigned" },
       { workspaceRoot: null },
       { workspaceRoot: "" },
       { environmentId: "away" },
@@ -228,4 +228,12 @@ it.each(["review", "submit", "draft"])("checks live eligibility before %s", asyn
   expect(host.querySelector('[role="alert"]')?.textContent).toContain("no longer available");
   expect(calls.navigate).not.toHaveBeenCalled();
   expect(calls.start).not.toHaveBeenCalled();
+});
+it("refuses a checkout whose folder changed after review", async () => {
+  await choose();
+  await click("Review files");
+  calls.projects[0]!.workspaceRoot = "/another-folder";
+  await click("Add to project");
+  expect(calls.addToProject).toHaveBeenCalledTimes(1);
+  expect(host.querySelector('[role="alert"]')?.textContent).toContain("no longer available");
 });
