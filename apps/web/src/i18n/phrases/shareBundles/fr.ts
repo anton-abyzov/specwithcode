@@ -60,7 +60,6 @@ export const shareBundlesFr = {
   "In this bundle": "Dans ce lot",
   "Outside this bundle": "Hors de ce lot",
   "Filter paths": "Filtrer les chemins",
-  Previous: "Précédent",
   "Follows the selection": "Suit la sélection",
   "A title is required": "Le titre est obligatoire",
   "No files selected": "Aucun fichier sélectionné",
@@ -81,6 +80,24 @@ export const shareBundlesFr = {
   "Bundle storage is full.": "L’espace des lots est saturé.",
   "This item cannot be shared yet.": "Cet élément ne peut pas encore être partagé.",
   "The zip could not be verified.": "Impossible de vérifier le zip.",
-  "Use Persi directly to share files.": "Partagez vos fichiers directement dans Persi.",
+  "Open Persi on this computer to save the zip.":
+    "Ouvrez Persi sur cet ordinateur pour enregistrer le ZIP.",
+  "Connect to the environment to save a zip.":
+    "Connectez-vous à l’environnement pour enregistrer un ZIP.",
+  "Open this project in a browser to download the zip.":
+    "Ouvrez ce projet dans un navigateur pour télécharger le ZIP.",
+  "Drawing…": "Création de l’image…",
+  "private key": "Clé privée",
+  "AWS access key": "Clé d’accès AWS",
+  "Google API key": "Clé API Google",
+  "secret-like text": "Texte potentiellement confidentiel",
+  "GitHub token": "Jeton GitHub",
+  "GitLab token": "Jeton GitLab",
+  "Slack token": "Jeton Slack",
+  "npm token": "Jeton npm",
+  "PyPI token": "Jeton PyPI",
+  "Stripe key": "Clé Stripe",
+  "Anthropic key": "Clé Anthropic",
+  "OpenAI key": "Clé OpenAI",
   "Could not share these files. Try again.": "Impossible de partager les fichiers. Réessayez.",
 };

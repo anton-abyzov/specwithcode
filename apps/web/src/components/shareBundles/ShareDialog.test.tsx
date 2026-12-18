@@ -29,6 +29,7 @@ const calls = vi.hoisted(() => ({
   readBoard: vi.fn(),
   pick: vi.fn(),
   write: true,
+  connected: true,
   personal: false,
 }));
 vi.mock("../../studio/shareBundles", () => ({ shareBundles: calls }));
@@ -40,7 +41,9 @@ vi.mock("../../state/entities", () => ({
 vi.mock("../../state/session", () => ({
   useEnvironmentScope: (_: unknown, scope: string) =>
     scope !== AuthFilesystemWriteScope || calls.write,
-  readPreparedConnection: () => ({ httpBaseUrl: "https://files.example.test/base" }),
+  usePreparedConnection: () => ({ _tag: calls.connected ? "Some" : "None" }),
+  readPreparedConnection: () =>
+    calls.connected ? { httpBaseUrl: "https://files.example.test/base" } : null,
 }));
 vi.mock("../../state/environments", () => ({ usePrimaryEnvironmentId: () => "primary" }));
 vi.mock("../../localApi", () => ({
@@ -80,7 +83,13 @@ const data: SharePreview = {
     { path: "secret.env", reason: "secret-name", override: "never" },
   ],
   findings: [
-    { path: "private.md", finding: "token", scan: "checked", included: false, detail: "API key" },
+    {
+      path: "private.md",
+      finding: "token",
+      scan: "checked",
+      included: false,
+      detail: "GitHub token",
+    },
     {
       path: "docs/notes.md",
       finding: "home-path",
@@ -107,6 +116,7 @@ beforeEach(() => {
   vi.stubGlobal("desktopBridge", { pickSaveFile: calls.pick });
   vi.clearAllMocks();
   calls.write = true;
+  calls.connected = true;
   calls.personal = false;
   calls.preview.mockResolvedValue(success(data));
   calls.freeze.mockResolvedValue(success({ manifest: { id: "frozen" } }));
@@ -159,6 +169,7 @@ it("labels each count, findings and size and requires a case-sensitive name", as
     "Names your home folder",
     "Sensitive name",
     "Token",
+    "GitHub token",
     "No image",
     "File partly scanned",
   ])
@@ -221,49 +232,79 @@ it("retries a failed export without creating a second bundle", async () => {
   await click("Retry");
   expect(calls.freeze).toHaveBeenCalledTimes(1);
   expect(calls.exportZip).toHaveBeenCalledTimes(2);
+  expect(calls.pick).toHaveBeenCalledTimes(1);
   expect(calls.exportZip.mock.calls[1]).toEqual(calls.exportZip.mock.calls[0]);
 });
 it("previews again on a mismatch and waits for fresh consent", async () => {
   calls.freeze.mockRejectedValueOnce({ code: "preview_mismatch" });
   await render();
+  const typed = host.querySelector<HTMLInputElement>("details input")!;
+  await type(typed, "priv");
   calls.preview.mockResolvedValue(success({ ...data, digest: "b".repeat(64) }));
   await click("Save as zip");
   expect(button("Save as zip").disabled).toBe(true);
   await next();
+  expect(host.querySelector("details input")).toBe(typed);
+  expect(typed.value).toBe("priv");
   expect(host.textContent).toContain("The files changed. Check the new list and save again.");
   expect(calls.preview).toHaveBeenCalledTimes(2);
   expect(calls.exportZip).not.toHaveBeenCalled();
   await click("Save as zip");
   expect(calls.freeze.mock.calls[1]![0].input.digest).toBe("b".repeat(64));
 });
-it.each(["browser", "remote", "local-off"])(
-  "downloads the environment zip for %s",
+it.each(["primary", "remote"])("opens a separate browser download for %s", async (id) => {
+  vi.stubGlobal("desktopBridge", undefined);
+  const download = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (
+    this: HTMLAnchorElement,
+  ) {
+    expect(this.href).toBe("https://files.example.test/view/abc/zip");
+    expect(this.target).toBe("_blank");
+    expect(this.rel).toBe("noopener");
+    expect(this.referrerPolicy).toBe("no-referrer");
+  });
+  await render(<ShareDialog {...target} environmentId={EnvironmentId.make(id)} />);
+  await click("Save as zip");
+  expect(calls.pick).not.toHaveBeenCalled();
+  expect(calls.exportZip).not.toHaveBeenCalled();
+  expect(calls.open.mock.calls[0]![0].input).toEqual({ id: "frozen" });
+  expect(download).toHaveBeenCalledTimes(1);
+  expect(target.onClose).toHaveBeenCalledTimes(1);
+});
+it.each(["remote", "local-off", "no-picker"])(
+  "keeps signed URLs out of the system browser on desktop %s",
   async (mode) => {
-    if (mode === "browser") vi.stubGlobal("desktopBridge", undefined);
     if (mode === "local-off")
       vi.stubGlobal("desktopBridge", {
         pickSaveFile: calls.pick,
         getLocalEnvironmentEnabled: () => false,
       });
-    const downloads: string[] = [];
-    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (
-      this: HTMLAnchorElement,
-    ) {
-      downloads.push(this.href);
-    });
+    if (mode === "no-picker") vi.stubGlobal("desktopBridge", {});
     await render(
       <ShareDialog
         {...target}
         environmentId={EnvironmentId.make(mode === "remote" ? "remote" : "primary")}
       />,
     );
+    expect(button("Save as zip").disabled).toBe(true);
+    expect(host.textContent).toContain("Open this project in a browser");
     await click("Save as zip");
-    expect(calls.pick).not.toHaveBeenCalled();
-    expect(calls.exportZip).not.toHaveBeenCalled();
-    expect(calls.open.mock.calls[0]![0].input).toEqual({ id: "frozen" });
-    expect(downloads).toEqual(["https://files.example.test/view/abc/zip"]);
+    expect(calls.open).not.toHaveBeenCalled();
+    expect(calls.freeze).not.toHaveBeenCalled();
   },
 );
+it("requires a prepared connection before freezing", async () => {
+  calls.connected = false;
+  await render();
+  expect(button("Save as zip").disabled).toBe(true);
+  await click("Save as zip");
+  expect(calls.freeze).not.toHaveBeenCalled();
+});
+it("does not freeze an unnormalized extension", async () => {
+  calls.pick.mockResolvedValueOnce("/tmp/a.ZIP");
+  await render();
+  await click("Save as zip");
+  expect(calls.freeze).not.toHaveBeenCalled();
+});
 it("explains missing write access", async () => {
   calls.write = false;
   await render();
@@ -338,6 +379,12 @@ it("drops a declined pair once and caches the drawing across title edits", async
   await type(host.querySelector("input")!, "Updated");
   await next();
   expect(load).toHaveBeenCalledTimes(1);
+  calls.readBoard.mockResolvedValue(
+    success({ contents: emptyWhiteboardText({ source: "edited" }) }),
+  );
+  await type(host.querySelector("input")!, "Another title");
+  await next();
+  expect(load).toHaveBeenCalledTimes(2);
 });
 it("attempts at most twenty boards and omits failed drawings", async () => {
   const files = Array.from({ length: 21 }, (_, i) => ({
@@ -489,4 +536,121 @@ it("revokes consent for a flagged generated view without removing the source", a
     addBack: [],
     includeFlagged: [],
   });
+});
+
+it.each([undefined, "other.excalidraw"])("stops on a drawing refusal naming %s", async (path) => {
+  drawing();
+  calls.readBoard.mockResolvedValue(success({ contents: emptyWhiteboardText() }));
+  calls.preview
+    .mockResolvedValueOnce(success({ ...data, files: [board] }))
+    .mockResolvedValueOnce({
+      _tag: "Failure",
+      cause: Cause.fail({ code: "invalid", ...(path ? { path } : {}) }),
+    });
+  await render();
+  expect(calls.preview).toHaveBeenCalledTimes(2);
+  expect(host.textContent).toContain("Check the selection and zip destination.");
+  expect(button("Save as zip").disabled).toBe(true);
+});
+it("shows files immediately and stops a stalled read at the 30 second deadline", async () => {
+  calls.preview.mockResolvedValue(
+    success({ ...data, files: [board, ...data.files], noImage: [board.path] }),
+  );
+  calls.readBoard.mockReturnValueOnce(new Promise(() => {}));
+  await render();
+  expect(host.textContent).toContain("Drawing…");
+  expect(host.textContent).toContain("notes.md");
+  expect(button("Save as zip").disabled).toBe(true);
+  await act(async () => vi.advanceTimersByTimeAsync(30000));
+  expect(host.textContent).toContain("No image");
+  expect(button("Save as zip").disabled).toBe(false);
+});
+it.each(["abort", "timeout"])(
+  "clears the local frame on %s and strips element links",
+  async (mode) => {
+    const controller = new AbortController();
+    const pending = whiteboardExports(
+      [board],
+      async () =>
+        JSON.stringify({
+          elements: [
+            { type: "rectangle", link: "https://example.invalid" },
+            { isDeleted: true, x: 20000 },
+          ],
+        }),
+      controller.signal,
+    );
+    await vi.advanceTimersByTimeAsync(0);
+    const frame = document.querySelector("iframe") as WhiteboardFrameElement;
+    expect(frame.src.endsWith("whiteboard.html")).toBe(true);
+    expect(JSON.parse(frame[WHITEBOARD_HOST_PROPERTY]!.text).elements[0].link).toBeNull();
+    if (mode === "abort") controller.abort();
+    else await vi.advanceTimersByTimeAsync(15000);
+    expect(await pending).toEqual([]);
+    expect(frame.isConnected).toBe(false);
+  },
+);
+it.each([
+  { files: { image: { dataURL: "https://example.invalid/remote" } } },
+  {
+    elements: [
+      { type: "rectangle", x: 0, y: 0 },
+      { type: "rectangle", x: 16000, y: 16000 },
+    ],
+  },
+  { elements: [{ type: "rectangle", width: 6000, height: 6000 }] },
+  { elements: [{ type: "rectangle", width: 8200, height: 1 }] },
+])("rejects held files and oversized canvases before attaching the frame", async (scene) => {
+  const append = vi.spyOn(document.body, "append");
+  const result = await whiteboardExports(
+    [board],
+    async () => JSON.stringify(scene),
+    new AbortController().signal,
+  );
+  expect(result).toEqual([]);
+  expect(append).not.toHaveBeenCalled();
+});
+it("names withheld and included pages in selection order across a numbering gap", async () => {
+  const pages = ["a", "b"].map((attachmentId) => ({
+    kind: "html-render" as const,
+    threadId: ThreadId.make("t"),
+    attachmentId,
+  }));
+  const path = "page-2.html";
+  calls.preview.mockResolvedValueOnce(
+    success({
+      ...data,
+      generated: [{ path: "page-3.html", role: "view", size: 16 }],
+      pages: [{ ...pages[1], size: 16 }],
+      excluded: [{ path, override: "type-name", reason: "token" }],
+      findings: [
+        { ...data.findings[0], path },
+        { ...data.findings[0], path: "page-3.html", included: true },
+      ],
+    }),
+  );
+  await render(
+    <ShareDialog
+      {...target}
+      items={pages}
+      pageTitles={
+        new Map([
+          ["a", "Intro"],
+          ["b", "Conclusion"],
+        ])
+      }
+    />,
+  );
+  expect(host.textContent?.match(/Intro · page-2.html/g)).toHaveLength(2);
+  expect(host.textContent?.match(/Conclusion · page-3.html/g)).toHaveLength(2);
+});
+it.each(["Leave out", "Include"])("keeps focus in the dialog after %s", async (label) => {
+  await render();
+  if (label === "Include")
+    await type(host.querySelector<HTMLInputElement>("details input")!, "private.md");
+  button(label).focus();
+  await click(label);
+  expect(document.activeElement).toBe(host.querySelector("input"));
+  expect(host.querySelector('[aria-busy="true"]')).toBeTruthy();
+  expect(button(label).disabled).toBe(true);
 });

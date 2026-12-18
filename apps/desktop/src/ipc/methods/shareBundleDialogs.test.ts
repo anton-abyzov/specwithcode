@@ -1,3 +1,5 @@
+import * as FileSystem from "effect/FileSystem";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import { vi } from "vite-plus/test";
 vi.mock("electron", () => ({ app: { getPath: (key: string) => "/" + key } }));
@@ -31,6 +33,7 @@ it.effect.each([false, true])(
       let checked = false;
       const result = yield* pickSaveFile.handler("Example", { sender: { id: 42 } }).pipe(
         Effect.provide(Path.layer),
+        Effect.provideService(FileSystem.FileSystem, FileSystem.makeNoop({})),
         Effect.provideService(DesktopAppSettings, {
           get: Effect.succeed({ localEnvironmentEnabled }),
         } as DesktopAppSettings["Service"]),
@@ -54,6 +57,7 @@ it.effect("refuses a registered page window even when the general lookup finds i
     const page = { webContents: { id: 42 } };
     const result = yield* pickSaveFile.handler("Example", { sender: { id: 42 } }).pipe(
       Effect.provide(Path.layer),
+      Effect.provideService(FileSystem.FileSystem, FileSystem.makeNoop({})),
       Effect.provideService(DesktopAppSettings, {
         get: Effect.succeed({ localEnvironmentEnabled: true }),
       } as DesktopAppSettings["Service"]),
@@ -75,6 +79,7 @@ it.effect("opens the picker in Downloads for an app window", () =>
     const pick = vi.fn(() => Effect.succeedSome("/downloads/Example.zip"));
     const result = yield* pickSaveFile.handler("Example", { sender: { id: 42 } }).pipe(
       Effect.provide(Path.layer),
+      Effect.provideService(FileSystem.FileSystem, FileSystem.makeNoop({})),
       Effect.provideService(DesktopAppSettings, {
         get: Effect.succeed({ localEnvironmentEnabled: true }),
       } as DesktopAppSettings["Service"]),
@@ -86,6 +91,9 @@ it.effect("opens the picker in Downloads for an app window", () =>
       } as unknown as ElectronDialog["Service"]),
     );
     expect(result).toBe("/downloads/Example.zip");
-    expect(pick).toHaveBeenCalledWith(expect.objectContaining({ defaultPath: result }));
+    expect(pick).toHaveBeenCalledWith({
+      owner: Option.some(owner),
+      defaultPath: "/downloads/Example.zip",
+    });
   }),
 );

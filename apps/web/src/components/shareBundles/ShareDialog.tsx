@@ -25,7 +25,11 @@ import { ensureLocalApi } from "../../localApi";
 import { usePrimaryEnvironmentId } from "../../state/environments";
 import { resolveAssetUrl } from "@specweave-studio/client-runtime/state/assets";
 import { formatLibrarySize } from "../../studio/projectPaneModel";
-import { readPreparedConnection, useEnvironmentScope } from "../../state/session";
+import {
+  usePreparedConnection,
+  readPreparedConnection,
+  useEnvironmentScope,
+} from "../../state/session";
 import { useProject, useThreadShell } from "../../state/entities";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { shareBundles } from "../../studio/shareBundles";
@@ -41,8 +45,22 @@ import {
 } from "../ui/dialog";
 import { MenuItem } from "../ui/menu";
 import { emptySelection, selectedItems, toggleSelection, type PickRow } from "./selectionModel";
-import { initialChoices, restoreFile, removeFile, confirmedPreview } from "./sharePreviewModel";
-import { whiteboardExports } from "./whiteboardExports";
+import {
+  scans,
+  findings,
+  reasons,
+  fileScans,
+  errors,
+  noticeLabels,
+  channels,
+  tokenKinds,
+  isPagePath,
+  initialChoices,
+  restoreFile,
+  removeFile,
+  confirmedPreview,
+} from "./sharePreviewModel";
+import { type DrawingCache, whiteboardExports } from "./whiteboardExports";
 
 type Target = { environmentId: EnvironmentId; projectId: ProjectId; workspaceRoot: string };
 type Request = Target & {
@@ -179,8 +197,10 @@ export function SharePageButton({
 function Restore({
   row,
   onRestore,
+  busy,
 }: {
   row: SharePreviewExcluded;
+  busy: boolean;
   onRestore: (name: string) => void;
 }) {
   const tx = useTx();
@@ -201,7 +221,8 @@ function Restore({
       <Button
         variant="outline"
         size="sm"
-        disabled={required && (!typed || typed !== row.path.split("/").at(-1))}
+        data-choice=""
+        disabled={busy || (required && (!typed || typed !== row.path.split("/").at(-1)))}
         onClick={() => onRestore(typed)}
       >
         {tx("Include")}
@@ -210,40 +231,6 @@ function Restore({
   );
 }
 
-const scans = {
-  checked: "Fully scanned",
-  "partly-checked": "Partly checked",
-  "not-checked-binary": "Not checked (binary)",
-  "not-checked-budget": "Not checked (limit)",
-};
-const findings = {
-  token: "Token",
-  "home-path": "Names your home folder",
-  "user-name": "Names your user account",
-};
-const reasons = {
-  link: "Symbolic link",
-  "hard-link": "Hard link",
-  "version-control": "Version control",
-  "tool-settings": "Tool settings",
-  rebuildable: "Rebuildable",
-  "system-file": "System file",
-  "working-notes": "Working notes",
-  "secret-name": "Sensitive name",
-  protected: "Protected",
-  "form-responses": "Form responses",
-  token: "Token",
-  "unsafe-name": "Unsafe name",
-  "special-file": "Special file",
-  unreadable: "Unreadable",
-  removed: "Left out by you",
-};
-const fileScans = {
-  checked: "File scanned in full",
-  "partly-checked": "File partly scanned",
-  "not-checked-binary": "Binary file, not scanned",
-  "not-checked-budget": "Scan limit reached",
-};
 const limit = 200;
 function ListWindow<T>({
   rows,
@@ -278,7 +265,7 @@ function ListWindow<T>({
       {matches.slice(start, start + limit).map(render)}
       {start > 0 && (
         <Button size="sm" variant="outline" onClick={() => setOffset(start - limit)}>
-          {tx("Previous")}
+          {tx("Previous page")}
         </Button>
       )}
       {start + limit < matches.length && (
@@ -318,6 +305,9 @@ function sizeFormatter(locale: string) {
 
 export function PreviewDetails({
   preview: p,
+  drawing = false,
+  busy = false,
+  selectedItems,
   remove,
   restore,
   leavePage,
@@ -327,6 +317,9 @@ export function PreviewDetails({
   name,
 }: {
   preview: SharePreview;
+  drawing?: boolean;
+  busy?: boolean;
+  selectedItems?: readonly ShareSelectionItem[];
   remove: (path: string) => void;
   restore: (row: SharePreviewExcluded, name: string) => void;
   includeFlagged?: readonly string[];
@@ -379,14 +372,46 @@ export function PreviewDetails({
       });
     return rows;
   }, [p, pageTitles, name]);
-  const notices = useMemo(
-    () => [
-      ...(p.noImage ?? []).map((path) => ({ path, label: "No image" })),
-      ...(p.noView ?? []).map((path) => ({ path, label: "No preview" })),
-      ...(p.skippedGenerated ?? []).map((path) => ({ path, label: "Name conflict" })),
-    ],
-    [p],
-  );
+  const pageNames = useMemo(() => {
+    // Withheld views are absent from pages, but consume a number in selection order.
+    const paths = new Set<string>();
+    for (const file of p.generated ?? [])
+      if (file.role === "view" && isPagePath(file.path)) paths.add(file.path);
+    for (const row of p.excluded)
+      if (row.override === "type-name" && isPagePath(row.path)) paths.add(row.path);
+    const ordered = [...paths].sort((a, b) => parseInt(a.slice(5), 10) - parseInt(b.slice(5), 10));
+    const names = new Map<string, string>();
+    const seen = new Set<string>();
+    for (const item of selectedItems ?? []) {
+      if (item.kind !== "html-render") continue;
+      const key = JSON.stringify([item.threadId, item.attachmentId]);
+      if (seen.has(key)) continue;
+      const path = ordered[seen.size];
+      seen.add(key);
+      if (path) names.set(path, pageTitles?.get(item.attachmentId) ?? name ?? item.attachmentId);
+    }
+    return names;
+  }, [p, selectedItems, pageTitles, name]);
+  const displayPath = (path: string) =>
+    pageNames.has(path) ? pageNames.get(path) + " · " + path : path;
+  const notices = useMemo(() => {
+    const pending = new Set(
+      drawing
+        ? p.files
+            .filter((f) => f.type === "whiteboard")
+            .slice(0, 20)
+            .map((f) => f.path)
+        : [],
+    );
+    return [
+      ...[...pending].map((path) => ({ path, label: noticeLabels.drawing })),
+      ...(p.noImage ?? [])
+        .filter((path) => !pending.has(path))
+        .map((path) => ({ path, label: noticeLabels.noImage })),
+      ...(p.noView ?? []).map((path) => ({ path, label: noticeLabels.noView })),
+      ...(p.skippedGenerated ?? []).map((path) => ({ path, label: noticeLabels.conflict })),
+    ];
+  }, [p, drawing]);
   return (
     <div className="space-y-3">
       <div className="grid grid-cols-2 gap-2 rounded-lg bg-muted p-3 sm:grid-cols-4">
@@ -409,12 +434,16 @@ export function PreviewDetails({
           </strong>
           <ListWindow
             rows={p.findings}
-            text={(f) => f.path}
+            text={(f) => displayPath(f.path)}
             render={(f) => (
               <div className={rowClass} key={JSON.stringify([f.path, f.finding, f.detail])}>
-                <bdi className={pathClass}>{f.path}</bdi>
+                <bdi className={pathClass}>{displayPath(f.path)}</bdi>
                 <span>
-                  {tx(findings[f.finding])} · {tx(fileScans[f.scan])} ·{" "}
+                  {tx(findings[f.finding])}
+                  {f.finding === "token" && f.detail && tokenKinds.includes(f.detail) && (
+                    <> · {tx(f.detail)}</>
+                  )}{" "}
+                  · {tx(fileScans[f.scan])} ·{" "}
                   {tx(f.included ? "In this bundle" : "Outside this bundle")}
                 </span>
               </div>
@@ -437,12 +466,12 @@ export function PreviewDetails({
         </summary>
         <ListWindow
           rows={p.excluded}
-          text={(r) => r.path}
+          text={(r) => displayPath(r.path)}
           render={(row) => (
             <div key={row.path} className={rowClass}>
-              <bdi className={pathClass}>{row.path}</bdi>
+              <bdi className={pathClass}>{displayPath(row.path)}</bdi>
               {tx(reasons[row.reason])}
-              <Restore row={row} onRestore={(typed) => restore(row, typed)} />
+              <Restore busy={busy} row={row} onRestore={(typed) => restore(row, typed)} />
             </div>
           )}
         />
@@ -467,6 +496,8 @@ export function PreviewDetails({
                 <Button
                   size="sm"
                   variant="ghost"
+                  disabled={busy}
+                  data-choice=""
                   onClick={() =>
                     file.attachment
                       ? leavePage?.(file.attachment)
@@ -488,23 +519,6 @@ export function PreviewDetails({
   );
 }
 
-const errors = {
-  invalid: "Check the selection and zip destination.",
-  not_found: "A selected item is missing.",
-  outside_project: "Choose files inside this project.",
-  personal_project: "Personal projects cannot share files.",
-  too_many_entries: "Choose fewer files.",
-  too_large: "The bundle exceeds 4 GB.",
-  reserved_name: "Rename the top-level persi-share.json file.",
-  changed: "A file changed while being read. Try again.",
-  preview_mismatch: "The files changed. Check the new list and save again.",
-  path_conflict: "Resolve conflicting file names.",
-  quota: "Bundle storage is full.",
-  "not-yet-supported": "This item cannot be shared yet.",
-  integrity: "The zip could not be verified.",
-  person_only: "Use Persi directly to share files.",
-  failed: "Could not share these files. Try again.",
-} satisfies Record<ShareBundleErrorCode, string>;
 function codeOf(error: unknown): ShareBundleErrorCode {
   if (
     error &&
@@ -562,7 +576,11 @@ function ShareSession({
     [environmentId, projectId, items, choices, workspaceRoot, retry],
   );
   const input = useMemo(() => ({ selection, title: title.trim() }), [selection, title]);
-  const [result, setResult] = useState<{ input: typeof input; receipt: Receipt } | null>(null);
+  const [result, setResult] = useState<{
+    input: typeof input;
+    receipt: Receipt;
+    drawing?: boolean;
+  } | null>(null);
   const [previewError, setPreviewError] = useState<{
     input: typeof input;
     code: ShareBundleErrorCode;
@@ -571,46 +589,50 @@ function ShareSession({
     input: typeof input;
     code: ShareBundleErrorCode;
   } | null>(null);
-  const frozen = useRef<{ receipt: Receipt; id: ShareBundleId } | null>(null);
-  const current = read && result?.input === input ? result.receipt : null;
-  const drawings = useRef<{
-    selection: typeof selection;
-    pairs: Promise<Awaited<ReturnType<typeof whiteboardExports>>>;
-    controller: AbortController;
-  } | null>(null);
-  useEffect(
-    () => () => {
-      if (!read || drawings.current?.selection !== selection) return;
-      drawings.current.controller.abort();
-      drawings.current = null;
-    },
-    [selection, read],
-  );
+  const frozen = useRef<{ receipt: Receipt; id: ShareBundleId; path: string | null } | null>(null);
+  const current = read && result?.input === input && !result.drawing ? result.receipt : null;
+  const drawings = useRef<{ selection: typeof selection; cache: DrawingCache } | null>(null);
+  const titleField = useRef<HTMLInputElement>(null);
+  const connected = usePreparedConnection(environmentId)._tag === "Some";
+  const desktop = !!window.desktopBridge || window.location.protocol === "studio:";
+  const native =
+    desktop &&
+    primary === environmentId &&
+    !!window.desktopBridge?.pickSaveFile &&
+    !isLocalEnvironmentDisabled();
+  const unavailable = !write
+    ? tx("Write access is required to save a zip.")
+    : !connected
+      ? tx("Connect to the environment to save a zip.")
+      : desktop && !native
+        ? tx("Open this project in a browser to download the zip.")
+        : null;
   useEffect(() => {
     if (!read || !input.title || !items.length) return;
     let stale = false;
+    const controller = new AbortController();
     async function load() {
       const request = { projectId, items, title: input.title, choices };
       const first = unwrap(await preview({ environmentId, input: request }));
       if (stale) return;
-      if (drawings.current?.selection !== selection) {
-        const controller = new AbortController();
-        const pairs = whiteboardExports(
-          first.files,
-          async (relativePath) => {
-            const board = unwrap(
-              await readBoard({
-                environmentId,
-                input: { cwd: workspaceRoot, relativePath, maxBytes: WHITEBOARD_LIMITS.bytes },
-              }),
-            );
-            return board.truncated ? null : board.contents;
-          },
-          controller.signal,
-        );
-        drawings.current = { selection, pairs, controller };
-      }
-      let whiteboards = await drawings.current.pairs;
+      if (first.files.some((file) => file.type === "whiteboard"))
+        setResult({ input, receipt: { input: request, preview: first }, drawing: true });
+      if (drawings.current?.selection !== selection)
+        drawings.current = { selection, cache: new Map() };
+      let whiteboards = await whiteboardExports(
+        first.files,
+        async (relativePath) => {
+          const board = unwrap(
+            await readBoard({
+              environmentId,
+              input: { cwd: workspaceRoot, relativePath, maxBytes: WHITEBOARD_LIMITS.bytes },
+            }),
+          );
+          return board.truncated ? null : board.contents;
+        },
+        controller.signal,
+        drawings.current.cache,
+      );
       let final = first;
       // Retry only if the server named a drawing we can actually drop.
       while (whiteboards.length) {
@@ -650,6 +672,7 @@ function ShareSession({
     );
     return () => {
       stale = true;
+      controller.abort();
       clearTimeout(timer);
     };
   }, [
@@ -667,7 +690,8 @@ function ShareSession({
   async function save() {
     if (
       !current ||
-      !write ||
+      unavailable ||
+      !readPreparedConnection(environmentId) ||
       savePending.current ||
       !current.preview.count ||
       current.preview.conflict
@@ -678,30 +702,25 @@ function ShareSession({
     setSaveError(null);
     setChanged(false);
     try {
-      const native =
-        primary === environmentId &&
-        window.desktopBridge?.pickSaveFile &&
-        !isLocalEnvironmentDisabled();
+      const prior = frozen.current?.receipt === current ? frozen.current : null;
       const path = native
-        ? await ensureLocalApi().dialogs.pickSaveFile?.(current.input.title)
+        ? (prior?.path ?? (await ensureLocalApi().dialogs.pickSaveFile?.(current.input.title)))
         : null;
-      if (!mounted.current) return;
-      if (path && !/\.zip$/i.test(path)) {
+      if (!mounted.current || (desktop && !path)) return;
+      if ((path && !path.endsWith(".zip")) || !readPreparedConnection(environmentId)) {
         setSaveError({ input, code: "invalid" });
         return;
       }
-      if (native && !path && !isLocalEnvironmentDisabled()) return;
       const id =
-        frozen.current?.receipt === current
-          ? frozen.current.id
-          : unwrap(
-              await freeze({
-                environmentId,
-                input: confirmedPreview(current.input, current.preview),
-              }),
-            ).manifest.id;
+        prior?.id ??
+        unwrap(
+          await freeze({
+            environmentId,
+            input: confirmedPreview(current.input, current.preview),
+          }),
+        ).manifest.id;
       if (!mounted.current) return;
-      frozen.current = { receipt: current, id };
+      frozen.current = { receipt: current, id, path: path ?? null };
       if (path) unwrap(await exportZip({ environmentId, input: { id, path } }));
       else {
         const view = unwrap(await open({ environmentId, input: { id } }));
@@ -712,6 +731,8 @@ function ShareSession({
           throw new Error();
         const link = document.createElement("a");
         link.href = url;
+        link.target = "_blank";
+        link.rel = "noopener";
         link.download = current.input.title + ".zip";
         link.referrerPolicy = "no-referrer";
         document.body.append(link);
@@ -726,7 +747,6 @@ function ShareSession({
       if (!mounted.current) return;
       const code = codeOf(error);
       if (code === "preview_mismatch") {
-        setResult(null);
         setChanged(true);
         setRetry((r) => r + 1);
       } else setSaveError({ input, code });
@@ -752,6 +772,7 @@ function ShareSession({
               {tx("Title")}
               <input
                 className="mt-1 block w-full rounded-md border bg-background px-3 py-2"
+                ref={titleField}
                 value={title}
                 maxLength={200}
                 aria-invalid={!input.title}
@@ -780,9 +801,26 @@ function ShareSession({
               <p role="status">{tx("Preparing preview…")}</p>
             ) : null}
             {read && items.length > 0 && result && (
-              <div inert={!current} className={!current ? "opacity-50" : undefined}>
+              <div
+                aria-busy={!current}
+                className={!current && !result.drawing ? "opacity-50" : undefined}
+                onClickCapture={(event) => {
+                  if (
+                    !(event.target instanceof Element) ||
+                    !event.target.closest("button[data-choice]")
+                  )
+                    return;
+
+                  titleField.current?.focus({ preventScroll: true });
+                }}
+              >
                 <PreviewDetails
                   preview={result.receipt.preview}
+                  busy={!current}
+                  selectedItems={result.receipt.input.items}
+                  drawing={
+                    !!result.drawing && result.input === input && previewError?.input !== input
+                  }
                   pageTitles={pageTitles}
                   name={name}
                   includeFlagged={choices.includeFlagged}
@@ -810,27 +848,33 @@ function ShareSession({
             )}
           </fieldset>
         </DialogPanel>
-        {!write && (
+        {unavailable && (
           <p className="px-6 text-sm" role="alert">
-            {tx("Write access is required to save a zip.")}
+            {unavailable}
           </p>
         )}
         {saveError?.input === input && (
           <p className="px-6 text-sm" role="alert">
             {tx(errors[saveError.code])}{" "}
-            <Button size="sm" disabled={!write || !current || saving} onClick={() => void save()}>
+            <Button
+              size="sm"
+              disabled={!!unavailable || !current || saving}
+              onClick={() => void save()}
+            >
               {tx("Retry")}
             </Button>
           </p>
         )}
         <DialogFooter className="flex-wrap sm:justify-start">
           <Button
-            disabled={!write || saving || !current?.preview.count || !!current.preview.conflict}
+            disabled={
+              !!unavailable || saving || !current?.preview.count || !!current.preview.conflict
+            }
             onClick={() => void save()}
           >
             {tx("Save as zip")}
           </Button>
-          {["Private link", "Public link", "Share with a person"].map((label) => (
+          {channels.map((label) => (
             <Button size="sm" variant="ghost-muted" key={label} disabled>
               {tx(label)}
             </Button>

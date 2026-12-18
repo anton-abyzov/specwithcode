@@ -20,3 +20,15 @@ it("keeps permanent exclusions and restores removed files", () => {
     }),
   ).toEqual(initialChoices);
 });
+
+it("revokes numbered page consent on changes to source files", () => {
+  const accepted = { ...initialChoices, includeFlagged: ["page-2.html", "docs/keep.txt"] };
+  expect(removeFile(accepted, "page-1.html").includeFlagged).toEqual(["docs/keep.txt"]);
+  expect(
+    restoreFile(accepted, { path: "a", reason: "removed", override: "add-back" }).includeFlagged,
+  ).toEqual(["docs/keep.txt"]);
+  expect(
+    restoreFile(accepted, { path: "b", reason: "working-notes", override: "add-back" })
+      .includeFlagged,
+  ).toEqual(["docs/keep.txt"]);
+});

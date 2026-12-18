@@ -4,6 +4,7 @@ import * as NodeFS from "node:fs";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- a test that reads source files.
 import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
+import { sharePhrases } from "../components/shareBundles/sharePreviewModel";
 import { MODEL_TRACK_LABELS } from "@specweave-studio/contracts";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
@@ -358,6 +359,7 @@ const FIRST_RUN_PHRASES = [
       "an-agent-it-does-not-know",
     ].map(onboardingAgentUses),
     // Shown through a variable, so the scan above cannot see them.
+    ...sharePhrases,
     ...Object.values(FULL_DISK_ACCESS_UNLOCK_PHRASES),
     FULL_DISK_ACCESS_RISK_PHRASE,
     ...Object.values(COMPUTER_USE_PERMISSION_COPY).map((copy) => copy.title),

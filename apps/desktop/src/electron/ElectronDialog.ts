@@ -1,3 +1,4 @@
+import * as FileSystem from "effect/FileSystem";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -96,7 +97,7 @@ export class ElectronDialog extends Context.Service<
     readonly pickSaveFile: (input: {
       owner: Option.Option<Electron.BrowserWindow>;
       defaultPath: string;
-    }) => Effect.Effect<Option.Option<string>, ElectronDialogPickFilesError>;
+    }) => Effect.Effect<Option.Option<string>, ElectronDialogPickFilesError, FileSystem.FileSystem>;
     readonly pickFolder: (
       input: ElectronDialogPickFolderInput,
     ) => Effect.Effect<Option.Option<string>, ElectronDialogPickFolderError>;
@@ -116,26 +117,34 @@ export const make = ElectronDialog.of({
     owner,
     defaultPath,
   }) {
-    const options: Electron.SaveDialogOptions = {
-      defaultPath,
-      filters: [{ name: "ZIP", extensions: ["zip"] }],
-    };
-    const result = yield* Effect.tryPromise({
-      try: () =>
-        Option.isSome(owner)
-          ? Electron.dialog.showSaveDialog(owner.value, options)
-          : Electron.dialog.showSaveDialog(options),
-      catch: (cause) =>
-        new ElectronDialogPickFilesError({
-          ownerWindowId: Option.isSome(owner) ? owner.value.id : null,
-          defaultPath,
-          cause,
-        }),
-    });
-    if (result.canceled || !result.filePath) return Option.none();
-    return Option.some(
-      /\.zip$/i.test(result.filePath) ? result.filePath : result.filePath + ".zip",
-    );
+    const fs = yield* FileSystem.FileSystem;
+    const failed = (cause: unknown) =>
+      new ElectronDialogPickFilesError({
+        ownerWindowId: Option.isSome(owner) ? owner.value.id : null,
+        defaultPath,
+        cause,
+      });
+    while (true) {
+      const options: Electron.SaveDialogOptions = {
+        defaultPath,
+        properties: ["showOverwriteConfirmation", "createDirectory"],
+        filters: [{ name: "ZIP", extensions: ["zip"] }],
+      };
+      const result = yield* Effect.tryPromise({
+        try: () =>
+          Option.isSome(owner)
+            ? Electron.dialog.showSaveDialog(owner.value, options)
+            : Electron.dialog.showSaveDialog(options),
+        catch: failed,
+      });
+      if (result.canceled || !result.filePath) return Option.none();
+      const selected = result.filePath;
+      const target = selected.replace(/\.zip$/i, "") + ".zip";
+      // GTK may leave the suffix off. Its overwrite prompt only covered the path it returned.
+      if (target === selected || !(yield* fs.exists(target).pipe(Effect.mapError(failed))))
+        return Option.some(target);
+      defaultPath = target;
+    }
   }),
   pickFolder: Effect.fn("desktop.electron.dialog.pickFolder")(function* (input) {
     const ownerWindowId = Option.match(input.owner, {
