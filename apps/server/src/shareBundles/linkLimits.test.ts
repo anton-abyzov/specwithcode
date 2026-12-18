@@ -84,11 +84,14 @@ it.effect("declines a third simultaneous hash and releases both slots", () =>
     const a = yield* Effect.forkChild(attempt);
     const b = yield* Effect.forkChild(attempt);
     yield* Effect.promise(() => started.promise);
+    expect(yield* limits.hashAvailable).toBe(false);
     const result = yield* attempt;
     pause.resolve(true);
     expect(result).toBe("busy");
     expect(yield* Fiber.join(a)).toBe("ok");
     expect(yield* Fiber.join(b)).toBe("ok");
+    expect(yield* limits.hashAvailable).toBe(true);
+    expect(yield* sql`SELECT * FROM share_link_misses`).toEqual([]);
     expect(yield* attempt).toBe("ok");
   }),
 );

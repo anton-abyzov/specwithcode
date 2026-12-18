@@ -6,7 +6,13 @@ import * as Stream from "effect/Stream";
 import type { ShareGrant } from "@specweave-studio/contracts";
 import { dayMs, type shareEvents } from "./ShareEvents.ts";
 
-type Ticket = { busy?: boolean; id: string; stopped: boolean; stop: Deferred.Deferred<void> };
+type Ticket = {
+  progress?: number;
+  busy?: boolean;
+  id: string;
+  stopped: boolean;
+  stop: Deferred.Deferred<void>;
+};
 type Events = ReturnType<typeof shareEvents>;
 const day = (now: number) => Math.floor(now / dayMs);
 const stop = (ticket: Ticket) => {
@@ -17,13 +23,25 @@ const stop = (ticket: Ticket) => {
 // Register before any asynchronous lookup so invalidation also covers queued requests.
 export function makeStreamGate(budget = 5 * 1024 ** 3) {
   const active = new Set<Ticket>();
-  const reservations = new Map<string, number>();
+  // Outstanding accepted chunks are included until their SQLite settlement.
+  // Share one daily total across overlapping streams, even when a peer ends.
+  type Account = { used: number; users: number; failed: boolean };
+  const accounts = new Map<string, Account>();
   const locked = Semaphore.makeUnsafe(1).withPermits(1);
   type Client = (at: number) => string;
-  type Waiter = { ticket: Ticket; client: Client; until: number; ready: Deferred.Deferred<void> };
+  type Waiter = {
+    ticket: Ticket;
+    client: Client;
+    small: boolean;
+    cap: number;
+    until: number;
+    ready: Deferred.Deferred<void>;
+  };
   const files = new Map<Ticket, Client>();
+  const smallFiles = new Map<Ticket, Client>();
   const queue = new Set<Waiter>();
-  const room = (id: string, at: number, client: Client) => {
+  const room = (id: string, at: number, client: Client, small: boolean) => {
+    if (small) return smallFiles.size < 256;
     if (files.size >= 8) return false;
     let count = 0;
     const key = client(at);
@@ -31,41 +49,86 @@ export function makeStreamGate(budget = 5 * 1024 ** 3) {
       if (owner.id === id && keyAt(at) === key && ++count >= 3) return false;
     return true;
   };
-  // Grant the oldest eligible waiter before waking it. A saturated client
-  // cannot block an unrelated client behind it.
+  // Look at the visitor's own active transfers only. Recompute on wakeup,
+  // not on every chunk. A release also carries forward its last progress.
+  const extend = (w: Waiter, at: number, holder: Ticket, client: Client) => {
+    if (
+      holder.progress !== undefined &&
+      holder.id === w.ticket.id &&
+      holder.progress + 15000 > w.until &&
+      client(at) === w.client(at)
+    )
+      w.until = Math.min(w.cap, holder.progress + 15000);
+  };
   const release = (ticket: Ticket, at: number) => {
-    if (!files.delete(ticket)) return;
+    const pool = files.has(ticket) ? files : smallFiles;
+    const client = pool.get(ticket);
+    if (!client) return;
+    pool.delete(ticket);
+    let assigned = false;
     for (const w of queue) {
-      if (w.ticket.stopped || at >= w.until || !room(w.ticket.id, at, w.client)) continue;
+      extend(w, at, ticket, client);
+      if (at >= w.until && at < w.cap) {
+        for (const holders of [files, smallFiles])
+          for (const [holder, keyAt] of holders) extend(w, at, holder, keyAt);
+      }
+      if (
+        assigned ||
+        w.small !== (pool === smallFiles) ||
+        w.ticket.stopped ||
+        at >= w.until ||
+        !room(w.ticket.id, at, w.client, w.small)
+      )
+        continue;
       queue.delete(w);
-      files.set(w.ticket, w.client);
+      pool.set(w.ticket, w.client);
       Deferred.doneUnsafe(w.ready, Effect.void);
-      break;
+      assigned = true;
     }
   };
-  const acquire = (ticket: Ticket, client: Client, deadline: number) =>
+  const acquire = (ticket: Ticket, client: Client, deadline: number, small = false) =>
     Effect.gen(function* () {
       const now = yield* Clock.currentTimeMillis;
       if (now >= deadline) stop(ticket);
       if (ticket.stopped) return false;
-      if (files.has(ticket)) return true;
-      if (room(ticket.id, now, client)) {
-        files.set(ticket, client);
+      const pool = small ? smallFiles : files;
+      if (pool.has(ticket)) return true;
+      if (room(ticket.id, now, client, small)) {
+        pool.set(ticket, client);
         return true;
       }
       const key = client(now);
       let count = 0;
       for (const w of queue) if (w.ticket.id === ticket.id && w.client(now) === key) count++;
-      if (queue.size >= 64 || count >= 16) {
+      if (queue.size >= 64 || count >= 32) {
         ticket.busy = true;
         return false;
       }
-      const until = Math.min(now + 15000, deadline);
-      const w = { ticket, client, until, ready: Deferred.makeUnsafe<void>() };
+      const cap = Math.min(now + 120000, deadline);
+      const w = {
+        ticket,
+        client,
+        small,
+        cap,
+        until: Math.min(cap, now + 15000),
+        ready: Deferred.makeUnsafe<void>(),
+      };
       queue.add(w);
+      const timeout = Effect.gen(function* () {
+        for (;;) {
+          const at = yield* Clock.currentTimeMillis;
+          if (at >= cap) return;
+          if (at >= w.until) {
+            for (const holders of [files, smallFiles])
+              for (const [holder, keyAt] of holders) extend(w, at, holder, keyAt);
+            if (at >= w.until) return;
+          }
+          yield* Effect.sleep(w.until - at);
+        }
+      });
       yield* Effect.raceFirst(
         Deferred.await(w.ready),
-        Effect.raceFirst(Deferred.await(ticket.stop), Effect.sleep(until - now)),
+        Effect.raceFirst(Deferred.await(ticket.stop), timeout),
       ).pipe(
         Effect.ensuring(
           Effect.sync(() => {
@@ -75,8 +138,8 @@ export function makeStreamGate(budget = 5 * 1024 ** 3) {
       );
       const at = yield* Clock.currentTimeMillis;
       if (at >= deadline) stop(ticket);
-      if (!files.has(ticket)) ticket.busy = true;
-      return !ticket.stopped && files.has(ticket);
+      if (!pool.has(ticket)) ticket.busy = true;
+      return !ticket.stopped && pool.has(ticket);
     });
   const invalidate = (id?: string) => {
     for (const t of active) if (id === undefined || t.id === id) stop(t);
@@ -110,9 +173,8 @@ export function makeStreamGate(budget = 5 * 1024 ** 3) {
           const at = yield* Clock.currentTimeMillis;
           return (
             !ticket.stopped &&
-            (yield* events.dailyBytes(ticket.id, at)) +
-              (reservations.get(ticket.id + ":" + day(at)) ?? 0) <
-              budget
+            (accounts.get(ticket.id + ":" + day(at))?.used ??
+              (yield* events.dailyBytes(ticket.id, at))) < budget
           );
         }),
       );
@@ -122,7 +184,7 @@ export function makeStreamGate(budget = 5 * 1024 ** 3) {
     grant: ShareGrant,
     events: Events,
     client: (time: number) => string,
-    kind: "open" | "file" | "zip",
+    kind: "open" | "file" | "zip" | "resume",
     expected: number | undefined,
     live: Effect.Effect<boolean>,
     deadline = grant.expiresAt,
@@ -130,16 +192,16 @@ export function makeStreamGate(budget = 5 * 1024 ** 3) {
   ) =>
     Effect.gen(function* () {
       const clock = yield* Clock.Clock;
-      if (
-        (kind === "zip" || (kind === "file" && (expected ?? 0) > 1048576)) &&
-        !(yield* acquire(ticket, client, deadline))
-      )
-        return null;
+      // Unknown lengths cannot safely use the small pool.
+      const small =
+        kind !== "zip" && kind !== "resume" && expected !== undefined && expected <= 1048576;
+      if (!(yield* acquire(ticket, client, deadline, small))) return null;
       let now = yield* clock.currentTimeMillis;
       let key = grant.grantId + ":" + day(now);
       const target = { bundleId: grant.bundleId, grantId: grant.grantId };
       let clientKey = client(now);
-      let held = 0;
+      let account: Account | undefined;
+      let pendingChunk = 0;
       let sent = 0;
       let finished = false;
       let started = false;
@@ -152,6 +214,7 @@ export function makeStreamGate(budget = 5 * 1024 ** 3) {
       let first = 0;
       const accepted = (at: number, size: number) => {
         if (!size) return;
+        ticket.progress = at;
         const end = recent.at(-1);
         if (end && end.at === at) end.size += size;
         else recent.push({ at, size });
@@ -166,11 +229,18 @@ export function makeStreamGate(budget = 5 * 1024 ** 3) {
       const reserve = (count: number) =>
         Effect.gen(function* () {
           if (finished || ticket.stopped) return false;
-          const used = yield* events.dailyBytes(grant.grantId, now);
-          const pending = reservations.get(key) ?? 0;
-          if (used + pending + count > budget || used + pending >= budget) return false;
-          reservations.set(key, pending + count);
-          held += count;
+          if (!account) {
+            account = accounts.get(key) ?? {
+              used: yield* events.dailyBytes(grant.grantId, now),
+              users: 0,
+              failed: false,
+            };
+            accounts.set(key, account);
+            account.users++;
+          }
+          if (account.used + count > budget || account.used >= budget) return false;
+          account.used += count;
+          pendingChunk += count;
           return true;
         });
       const settle = Effect.gen(function* () {
@@ -181,10 +251,15 @@ export function makeStreamGate(budget = 5 * 1024 ** 3) {
       }).pipe(
         Effect.ensuring(
           Effect.sync(() => {
-            const remaining = (reservations.get(key) ?? 0) - held + sent;
-            if (remaining > 0) reservations.set(key, remaining);
-            else reservations.delete(key);
-            held = 0;
+            if (account) {
+              // Refund only the chunk rejected before handoff. If the write
+              // failed, retain the charge for bytes already delivered.
+              account.used -= pendingChunk;
+              if (sent) account.failed = true;
+              if (--account.users === 0 && !account.failed) accounts.delete(key);
+              account = undefined;
+            }
+            pendingChunk = 0;
             sent = 0;
           }),
         ),
@@ -203,7 +278,7 @@ export function makeStreamGate(budget = 5 * 1024 ** 3) {
       const admitted = yield* Effect.uninterruptible(
         Effect.gen(function* () {
           yield* Effect.addFinalizer(() => finish);
-          if (yield* locked(reserve(expected ?? 0))) return true;
+          if (yield* locked(reserve(0))) return true;
           yield* finish;
           return false;
         }),
@@ -235,45 +310,47 @@ export function makeStreamGate(budget = 5 * 1024 ** 3) {
           Effect.ensuring(Effect.suspend(() => (ticket.stopped ? finish : Effect.void))),
         ),
       );
-      const valid = Effect.gen(function* () {
-        if (ticket.stopped || !(yield* live)) {
-          stop(ticket);
-          return false;
-        }
-        const at = yield* clock.currentTimeMillis;
-        if (ticket.stopped || finished || at >= deadline) return false;
-        if (Math.floor(at / 3600000) !== Math.floor(now / 3600000)) {
-          const ok = yield* locked(
+      // Admission probes the budget without holding unsent bytes. A pull
+      // settles the previous hour and charges only this chunk under one lock.
+      const check = (size: number) =>
+        Effect.gen(function* () {
+          if (ticket.stopped || !(yield* live)) {
+            stop(ticket);
+            return false;
+          }
+          return yield* locked(
             Effect.gen(function* () {
-              if (finished || ticket.stopped) return false;
-              const remaining = held - sent;
-              yield* settle;
-              now = at;
-              key = grant.grantId + ":" + day(now);
-              clientKey = client(now);
-              return yield* reserve(remaining);
+              const at = yield* clock.currentTimeMillis;
+              if (ticket.stopped || finished || at >= deadline) return false;
+              if (Math.floor(at / 3600000) !== Math.floor(now / 3600000)) {
+                yield* settle;
+                now = at;
+                key = grant.grantId + ":" + day(now);
+                clientKey = client(now);
+              }
+              if (!(yield* reserve(size))) return false;
+              return !ticket.stopped && !finished;
             }),
           ).pipe(Effect.uninterruptible);
-          if (!ok) return false;
-        }
-        return !ticket.stopped && !finished;
-      });
+        });
+      const valid = check(0);
       const wrap = <E>(body: Stream.Stream<Uint8Array, E>) =>
         body.pipe(
           Stream.mapEffect((chunk) =>
             Effect.gen(function* () {
-              if (!(yield* valid)) return yield* Effect.fail("Share ended");
-              if (
-                sent + chunk.length > held &&
-                !(yield* locked(reserve(sent + chunk.length - held)))
-              )
-                return yield* Effect.fail("Share limit");
-              if (!started) yield* events.recordAccess(target, clientKey, now, kind);
+              if (!(yield* check(chunk.length))) {
+                const ended =
+                  ticket.stopped || finished || (yield* clock.currentTimeMillis) >= deadline;
+                return yield* Effect.fail(ended ? "Share ended" : "Share limit");
+              }
+              if (!started && kind !== "resume")
+                yield* events.recordAccess(target, clientKey, now, kind);
               const at = yield* clock.currentTimeMillis;
               if (ticket.stopped || finished || at >= deadline)
                 return yield* Effect.fail("Share ended");
               started = true;
               accepted(at, chunk.length);
+              pendingChunk -= chunk.length;
               sent += chunk.length;
               return chunk;
             }),
@@ -292,6 +369,9 @@ export function makeStreamGate(budget = 5 * 1024 ** 3) {
     invalidate,
     transfer,
     available,
+    get smallOccupied() {
+      return smallFiles.size;
+    },
     get waiting() {
       return queue.size;
     },

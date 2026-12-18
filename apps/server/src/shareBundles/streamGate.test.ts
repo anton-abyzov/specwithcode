@@ -50,16 +50,16 @@ const fixture = Effect.gen(function* () {
 });
 const chunk = new Uint8Array(3);
 it.effect(
-  "reserves concurrent bytes, settles partial streams on failure and releases unused quota",
+  "charges only accepted chunks and rejects an over-budget chunk without partial delivery",
   () =>
     Effect.gen(function* () {
       const { start, bytes } = yield* fixture;
       yield* Effect.scoped(
         Effect.gen(function* () {
           const first = yield* start(7);
-          expect(yield* start(4)).toBeNull();
+          expect(yield* start(4)).not.toBeNull();
           expect(yield* start(3)).not.toBeNull();
-          expect(yield* start(0)).toBeNull();
+          expect(yield* start(0)).not.toBeNull();
           yield* first!
             .wrap(Stream.concat(Stream.succeed(chunk), Stream.fail("read")))
             .pipe(Stream.runDrain, Effect.flip);
@@ -67,7 +67,21 @@ it.effect(
       );
       expect(yield* bytes).toBe(3);
       const last = yield* start(7);
-      expect(last).not.toBeNull();
+      const peer = yield* start(10);
+      yield* last!.wrap(Stream.succeed(chunk)).pipe(Stream.runDrain);
+      const delivered: number[] = [];
+      expect(
+        yield* peer!.wrap(Stream.fromIterable([chunk, chunk])).pipe(
+          Stream.runForEach((c) =>
+            Effect.sync(() => {
+              delivered.push(c.length);
+            }),
+          ),
+          Effect.flip,
+        ),
+      ).toBe("Share limit");
+      expect(delivered).toEqual([3]);
+      yield* last!.wrap(Stream.succeed(new Uint8Array(1))).pipe(Stream.runDrain);
       expect(yield* start(1)).toBeNull();
     }),
 );
@@ -142,7 +156,7 @@ it.effect.each(["expiry", "unlink", "revoke"])("stops on the next chunk after %s
     expect(yield* bytes).toBe(3);
   }),
 );
-it.effect("moves the remaining reservation to the new UTC day and rotates the client key", () =>
+it.effect("moves the next chunk to the new UTC day and rotates the client key", () =>
   Effect.gen(function* () {
     const db = yield* Layer.build(NodeSqliteClient.layer({ filename: ":memory:" }));
     yield* migrate.pipe(Effect.provide(db));
@@ -198,7 +212,7 @@ it.effect.each(["revoke", "idle"])(
       yield* Deferred.await(entered);
       if (reason === "idle") {
         yield* TestClock.adjust("59 seconds");
-        expect(yield* start(1)).toBeNull();
+        expect(yield* start(1)).not.toBeNull();
         yield* TestClock.adjust("1 second");
       } else gate.invalidate(grant.grantId);
       expect(yield* Fiber.join(fiber)).toBe("Share ended");
@@ -208,7 +222,7 @@ it.effect.each(["revoke", "idle"])(
     }),
 );
 
-it.effect("keeps the admitted reservation ahead of a competing request at hour rollover", () =>
+it.effect("keeps the rollover chunk ahead of a competing request at hour rollover", () =>
   Effect.gen(function* () {
     const db = yield* Layer.build(NodeSqliteClient.layer({ filename: ":memory:" }));
     yield* migrate.pipe(Effect.provide(db));
@@ -304,8 +318,8 @@ it.effect("bounds the waiting queue, exempts 1 MiB and interrupts on expiry", ()
     expect(yield* Fiber.join(expires)).toBeNull();
     expect(gate.waiting).toBe(0);
     for (let i = 0; i < 64; i++) {
-      yield* Effect.forkChild(start(String(Math.floor(i / 16))), { startImmediately: true });
-      if (i === 15) expect(yield* start("0")).toBeNull();
+      yield* Effect.forkChild(start(String(Math.floor(i / 32))), { startImmediately: true });
+      if (i === 31) expect(yield* start("0")).toBeNull();
     }
     expect(gate.waiting).toBe(64);
     expect(yield* start("another")).toBeNull();
@@ -401,5 +415,125 @@ it.effect("does not send the first chunk if the deadline passes during accountin
       "Share ended",
     );
     expect(yield* bytes).toBe(0);
+  }),
+);
+
+const poolFixture = Effect.gen(function* () {
+  const { events } = yield* fixture;
+  const gate = makeStreamGate();
+  const start = (key = "a", size: number | undefined = 3145728) =>
+    Effect.gen(function* () {
+      const ticket = yield* gate.register(grant.grantId);
+      return yield* gate.transfer(
+        ticket,
+        { ...grant, expiresAt: 180000 },
+        events,
+        () => key.repeat(16),
+        "file",
+        size === -1 ? undefined : size,
+        Effect.succeed(true),
+      );
+    });
+  return { start, gate, events };
+});
+it.effect.each([12, 24])(
+  "serves %i paced 3 MiB responses while the visitor keeps progressing",
+  (count) =>
+    Effect.gen(function* () {
+      const { gate, start, events } = yield* poolFixture;
+      const part = new Uint8Array(524288);
+      const load = Effect.scoped(
+        Effect.gen(function* () {
+          const tx = yield* start();
+          expect(tx).not.toBeNull();
+          for (let i = 0; i < 6; i++) {
+            yield* Effect.sleep(1250);
+            yield* tx!.wrap(Stream.succeed(part)).pipe(Stream.runDrain);
+          }
+        }),
+      );
+      const jobs = [];
+      for (let i = 0; i < count; i++)
+        jobs.push(yield* Effect.forkChild(load, { startImmediately: true }));
+      expect(gate.waiting).toBe(count - 3);
+      for (let tick = 0; tick < 56; tick++) yield* TestClock.adjust(1250);
+      for (const job of jobs) yield* Fiber.join(job);
+      expect(gate.occupied).toBe(0);
+      expect(yield* events.dailyBytes(grant.grantId, 0)).toBe(count * 3145728);
+    }),
+);
+it.effect("caps a progressing visitor at two minutes even with no Content-Length", () =>
+  Effect.gen(function* () {
+    const { gate, start } = yield* poolFixture;
+    const holders = [yield* start("a", -1), yield* start(), yield* start()];
+    expect(gate.occupied).toBe(3);
+    const waiting = yield* Effect.forkChild(start(), { startImmediately: true });
+    for (let i = 0; i < 12; i++) {
+      for (const holder of holders)
+        yield* holder!.wrap(Stream.succeed(new Uint8Array(262144))).pipe(Stream.runDrain);
+      expect(gate.waiting).toBe(1);
+      yield* TestClock.adjust(10000);
+    }
+    expect(yield* Fiber.join(waiting)).toBeNull();
+    expect(gate.waiting).toBe(0);
+  }),
+);
+it.effect("bounds small streams at 256 and extends only the progressing visitor's wait", () =>
+  Effect.gen(function* () {
+    const { gate, start } = yield* poolFixture;
+    for (let i = 0; i < 256; i++) expect(yield* start("a", 1048576)).not.toBeNull();
+    expect(gate.smallOccupied).toBe(256);
+    const own = yield* Effect.forkChild(start("a", 10), { startImmediately: true });
+    const other = yield* Effect.forkChild(start("b", 10), { startImmediately: true });
+    const large = yield* start();
+    yield* TestClock.adjust(10000);
+    yield* large!.wrap(Stream.succeed(chunk)).pipe(Stream.runDrain);
+    yield* TestClock.adjust(5000);
+    expect(yield* Fiber.join(other)).toBeNull();
+    expect(gate.waiting).toBe(1);
+    gate.invalidate(grant.grantId);
+    expect(yield* Fiber.join(own)).toBeNull();
+  }),
+);
+it.effect("admits B then both A waiters in order when A is at its client cap", () =>
+  Effect.gen(function* () {
+    const { start, gate } = yield* poolFixture;
+    const order: string[] = [];
+    const hold = (client: string, label?: string) =>
+      Effect.gen(function* () {
+        const release = yield* Deferred.make<void>();
+        const ready = yield* Deferred.make<void>();
+        const fiber = yield* Effect.forkChild(
+          Effect.scoped(
+            Effect.gen(function* () {
+              expect(yield* start(client)).not.toBeNull();
+              if (label) order.push(label);
+              yield* Deferred.succeed(ready, undefined);
+              yield* Deferred.await(release);
+            }),
+          ),
+          { startImmediately: true },
+        );
+        return {
+          ready: Deferred.await(ready),
+          end: Deferred.succeed(release, undefined).pipe(Effect.andThen(Fiber.join(fiber))),
+        };
+      });
+    const first = yield* hold("a");
+    const second = yield* hold("a");
+    yield* start("a");
+    const extra = yield* hold("c");
+    for (const c of ["c", "c", "d", "d"]) yield* start(c);
+    const a = yield* hold("a", "A1"),
+      b = yield* hold("b", "B"),
+      last = yield* hold("a", "A2");
+    expect(gate.waiting).toBe(3);
+    yield* extra.end;
+    yield* b.ready;
+    yield* first.end;
+    yield* a.ready;
+    yield* second.end;
+    yield* last.ready;
+    expect(order).toEqual(["B", "A1", "A2"]);
   }),
 );

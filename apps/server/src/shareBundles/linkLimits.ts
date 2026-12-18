@@ -115,12 +115,12 @@ export function makeLinkLimits(sql: SqlClient.SqlClient, compare = matchesPassco
           const unlocked = successes(grantId, now, key, previous);
           const inFlight = (pending.get(local) ?? 0) + (pending.get(prior) ?? 0);
           if (unlocked.times.length + unlocked.pending >= 50) return "locked" as const;
+          if (state.blocked) return "locked" as const;
           if (
-            state.blocked ||
             (inFlight > 0 && state.failures + inFlight >= 5) ||
             (pending.has(grantId) && state.total + pending.get(grantId)! >= 100)
           )
-            return "locked" as const;
+            return "busy" as const;
           unlocked.pending++;
           const names = [local, grantId];
           for (const name of names) pending.set(name, (pending.get(name) ?? 0) + 1);
@@ -188,6 +188,9 @@ export function makeLinkLimits(sql: SqlClient.SqlClient, compare = matchesPassco
       .pipe(Effect.map((result) => Option.getOrElse(result, () => "busy" as const)));
   return {
     guesses,
+    // Do not hold a hash permit while reading an untrusted request body.
+    // attempt rechecks availability atomically after the form is read.
+    hashAvailable: slots.withPermitsIfAvailable(1)(Effect.void).pipe(Effect.map(Option.isSome)),
     requests,
     attempt,
     blocked: (target: Target, keyAt: (at: number) => string, now: number) =>

@@ -494,12 +494,15 @@ const formHeaders = { "content-type": "application/x-www-form-urlencoded" };
 it.effect("locks both wrapper and POST after five misses without setting a cookie", () =>
   Effect.gen(function* () {
     const { grant, request } = yield* setup;
-    const link = yield* grant("view", "private-link");
+    const link = yield* grant("copy", "private-link");
     const post = (code: string) =>
       request(link.url!, formHeaders, "POST", new URLSearchParams({ passcode: code }).toString());
     for (let i = 1; i <= 5; i++) expect((yield* post("wrong")).status).toBe(i === 5 ? 429 : 403);
     const correct = yield* post(link.passcode!);
     expect(correct.status).toBe(429);
+    expect(correct.text).toContain("Too many attempts.");
+    expect(correct.headers.has("retry-after")).toBe(false);
+    expect((yield* request(link.url! + "zip", { range: "bytes=0-" })).status).toBe(403);
     expect(correct.headers.has("set-cookie")).toBe(false);
     expect((yield* request(link.url!)).status).toBe(429);
   }),
@@ -521,7 +524,10 @@ it.effect("refuses a busy hash and revocation during POST without issuing a cook
     const busy = yield* post;
     yield* sharing.revoke(link.grant.grantId);
     paused.resolve(true);
-    expect(busy.status).toBe(429);
+    expect(busy.status).toBe(503);
+    expect(busy.headers.get("retry-after")).toBe("1");
+    expect(busy.text).toContain("This share is busy.");
+    expect(calls).toBe(2);
     expect(busy.headers.has("set-cookie")).toBe(false);
     for (const result of [yield* Fiber.join(a), yield* Fiber.join(b)]) {
       expect(result.status).toBe(404);
@@ -567,6 +573,9 @@ it.effect("isolates wrapper and ZIP starts per grant from per-client entries and
     const url = (yield* grant("copy")).url!;
     for (let i = 0; i < 120; i++) expect((yield* request(url)).status).toBe(200);
     expect((yield* request(url)).status).toBe(429);
+    expect(
+      (yield* request(url, formHeaders, "POST", "passcode=test")).headers.get("retry-after"),
+    ).toBe("60");
     expect((yield* request(url + "zip")).status).toBe(429);
     expect((yield* request((yield* grant("view")).url!)).status).toBe(200);
     const serve = vi.spyOn(Viewer, "serveBundle");
@@ -916,5 +925,27 @@ it.effect(
       expect(gate.waiting).toBe(0);
       for (const finish of held) expect(yield* finish).toBe(404);
       expect(gate.occupied).toBe(0);
+    }),
+);
+
+it.effect(
+  "counts only byte-zero ZIP responses including oversized suffixes, never HEAD or resumes",
+  () =>
+    Effect.gen(function* () {
+      const { sql, grant, request } = yield* setup;
+      const zip = (yield* grant("copy")).url! + "zip";
+      const total = sql`SELECT coalesce(sum(zip_starts),0) AS starts FROM share_access_rollup`;
+      expect((yield* request(zip, {}, "HEAD")).status).toBe(200);
+      expect((yield* request(zip, { range: "bytes=5-7" })).status).toBe(206);
+      expect(yield* total).toEqual([{ starts: 0 }]);
+      for (const range of ["bytes=0-2", "bytes=3-5", "bytes=6-"]) {
+        expect((yield* request(zip, { range })).status).toBe(206);
+      }
+      expect(yield* total).toEqual([{ starts: 1 }]);
+      const suffix = yield* request(zip, { range: "bytes=-999999" });
+      expect(suffix.headers.get("content-range")).toMatch(/^bytes 0-/);
+      expect(yield* total).toEqual([{ starts: 2 }]);
+      expect((yield* request(zip)).status).toBe(200);
+      expect(yield* total).toEqual([{ starts: 3 }]);
     }),
 );

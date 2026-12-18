@@ -64,10 +64,17 @@ export function makeGrants(
             const [row] = yield* sql<{
               deleted_at: number | null;
             }>`SELECT deleted_at FROM share_grants WHERE grant_id=${grantId} AND bundle_id=${bundleId}`;
-            if (kind !== "bytes" && row?.deleted_at !== null) return undefined;
+            const pending = deleting.get(bundleId);
+            // Count accesses already in flight during removal. The deletion
+            // stamp follows the same rollback path as late bytes.
+            if (
+              kind !== "bytes" &&
+              row?.deleted_at !== null &&
+              !(pending && row && (kind === "open" || kind === "file"))
+            )
+              return undefined;
             yield* events.recordAccess(...args);
-            if (kind === "bytes" && row?.deleted_at !== null) {
-              const pending = deleting.get(bundleId);
+            if (row?.deleted_at !== null) {
               const deleted =
                 row?.deleted_at ??
                 pending?.at ??

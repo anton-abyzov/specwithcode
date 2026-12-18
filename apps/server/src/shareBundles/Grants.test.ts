@@ -583,12 +583,23 @@ it.effect.each([true, false])(
       );
       yield* sharing.access.recordAccess(other, "a".repeat(16), 0, "file");
       yield* Fiber.join(late);
+      if (!success) {
+        yield* sharing.access.recordAccess(grant, "a".repeat(16), 0, "open");
+        yield* sharing.access.recordAccess(grant, "b".repeat(16), 0, "file");
+      }
       expect((yield* sharing.grant(input).pipe(Effect.flip)).code).toBe("not_found");
       yield* Deferred.succeed(resume, undefined);
       expect((yield* Fiber.join(removing))._tag).toBe(success ? "Success" : "Failure");
       expect(
-        yield* sql`SELECT deleted_at,bytes_sent FROM share_access_rollup WHERE bundle_id=${id}`,
-      ).toEqual([{ deleted_at: success ? 0 : null, bytes_sent: 43 }]);
+        yield* sql`SELECT deleted_at,bytes_sent,opens,files FROM share_access_rollup WHERE bundle_id=${id} ORDER BY client_key`,
+      ).toEqual(
+        success
+          ? [{ deleted_at: 0, bytes_sent: 43, opens: 0, files: 0 }]
+          : [
+              { deleted_at: null, bytes_sent: 43, opens: 1, files: 0 },
+              { deleted_at: null, bytes_sent: 0, opens: 0, files: 1 },
+            ],
+      );
       expect(yield* sql`SELECT * FROM share_events WHERE kind='deleted'`).toHaveLength(
         success ? 1 : 0,
       );
@@ -610,8 +621,12 @@ it.effect("keeps a moved grant's late bytes live after the source was re-importe
 it.effect("restores stamps and releases the bundle fence on a removal defect", () =>
   Effect.gen(function* () {
     const { sharing, sql } = yield* fixture;
-    yield* sharing.grant(input);
+    const { grant } = yield* sharing.grant(input);
     const result = yield* Effect.exit(sharing.remove(id, () => Effect.die("filesystem failure")));
+    yield* sharing.access.recordAccess(grant, "a".repeat(16), 0, "bytes", 37);
+    expect(yield* sql`SELECT deleted_at,bytes_sent FROM share_access_rollup`).toEqual([
+      { deleted_at: null, bytes_sent: 37 },
+    ]);
     expect(result._tag).toBe("Failure");
     expect(yield* sql`SELECT deleted_at FROM share_grants`).toEqual([{ deleted_at: null }]);
     expect((yield* sharing.grant(input)).grant.bundleId).toBe(id);

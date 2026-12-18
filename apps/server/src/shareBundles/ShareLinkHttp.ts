@@ -18,19 +18,32 @@ import { linkClient, makeLinkLimits, tunnelPeer } from "./linkLimits.ts";
 import { unlockSeconds } from "./linkSigning.ts";
 
 type Request = HttpServerRequest.HttpServerRequest;
+const rateLimited = (request: Request) =>
+  request.method === "POST"
+    ? Response.setHeader(unavailable(429), "retry-after", "60")
+    : unavailable(429);
 const cookieName = "persi-share";
-function passcodePage(wrapper: string, head: boolean, miss = false) {
+function passcodePage(wrapper: string, head: boolean, status: 200 | 403 | 429 | 503 = 200) {
+  const message =
+    status === 403
+      ? "The passcode did not match."
+      : status === 503
+        ? "This share is busy. Try again later."
+        : status === 429
+          ? "Too many attempts. Try again later."
+          : "";
   const headers = {
     ...commonHeaders,
+    ...(status === 503 ? { "retry-after": "1" } : {}),
     "content-type": "text/html; charset=utf-8",
     "content-security-policy": `default-src 'none'; style-src 'unsafe-inline'; form-action ${wrapper}/; frame-ancestors 'none'; base-uri 'none'`,
   };
-  if (head) return Response.empty({ status: 200, headers });
+  if (head) return Response.empty({ status, headers });
   return Response.text(
     `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Open a shared bundle</title>
 <style>body{font:1rem/1.5 system-ui;color:#172033;background:#f8fafc;margin:0}main{margin:12vh auto;max-width:28rem;padding:1.5rem}input,button{box-sizing:border-box;width:100%;margin-top:.75rem;padding:.8rem;border:1px solid #64748b;border-radius:.5rem;font:inherit}button{background:#244ea0;color:white;cursor:pointer}</style>
-<main><strong>Persi</strong><h1>Open a shared bundle</h1>${miss ? '<p role="alert">The passcode did not match.</p>' : ""}<form method="post" action="${wrapper}/"><label>Six-word passcode<input name="passcode" type="password" autocomplete="off" required maxlength="512"></label><button>Open bundle</button></form></main></html>`,
-    { headers, status: miss ? 403 : 200 },
+<main><strong>Persi</strong><h1>Open a shared bundle</h1>${message ? '<p role="alert">' + message + "</p>" : ""}<form method="post" action="${wrapper}/"><label>Six-word passcode<input name="passcode" type="password" autocomplete="off" required maxlength="512"></label><button>Open bundle</button></form></main></html>`,
+    { headers, status },
   );
 }
 const readForm = (request: Request) =>
@@ -113,7 +126,7 @@ export const makeRoutes = (compare?: Parameters<typeof makeLinkLimits>[1]) =>
             tail === "zip" && request.method === "GET" && request.headers.range !== undefined;
           const asset = rangedZip || tail.startsWith("f/") || !!unlocked;
           if (asset && !limits.requests(id, now, keyAt(now), keyAt(now - dayMs)))
-            return unavailable(429);
+            return rateLimited(request);
           // Only a syntactically possible resume may defer the start charge
           // until the actual archive length and strong ETag are available.
           const candidate = rangedZip
@@ -121,14 +134,14 @@ export const makeRoutes = (compare?: Parameters<typeof makeLinkLimits>[1]) =>
             : null;
           const possibleResume = candidate?.status === 206 && candidate.start > 0;
           if ((!asset || (rangedZip && !possibleResume)) && !limits.requests(id, now))
-            return unavailable(429);
+            return rateLimited(request);
           const resolved = yield* sharing.resolveLink(id);
           if (!resolved || resolved.origin !== origin || ticket.stopped) return unavailable();
           const { grant, bundle } = resolved;
           const validator = request.headers["if-range"];
           const stale =
             possibleResume && validator !== undefined && validator !== '"' + grant.rootHash + '"';
-          if (stale && !limits.requests(id, now)) return unavailable(429);
+          if (stale && !limits.requests(id, now)) return rateLimited(request);
           const target = { grantId: id, bundleId: grant.bundleId };
           const refused = (status = 403) =>
             events
@@ -145,7 +158,9 @@ export const makeRoutes = (compare?: Parameters<typeof makeLinkLimits>[1]) =>
           const head = request.method === "HEAD";
           const live = links.origin.pipe(Effect.map((current) => current === origin));
           if (request.method === "POST" && privateLink && route === "wrapper" && query < 0) {
-            if (yield* limits.blocked(target, keyAt, now)) return unavailable(429);
+            if (yield* limits.blocked(target, keyAt, now)) return passcodePage(wrapper, false, 429);
+            if (!signer.expiry(id, unlockCookie(request), now) && !(yield* limits.hashAvailable))
+              return passcodePage(wrapper, false, 503);
             const code = yield* readForm(request);
             if (typeof code === "number") return unavailable(code);
             if (!(yield* live)) return unavailable();
@@ -157,8 +172,8 @@ export const makeRoutes = (compare?: Parameters<typeof makeLinkLimits>[1]) =>
             if (result === "unknown" || !(yield* live)) return unavailable();
             const at = yield* Clock.currentTimeMillis;
             if (ticket.stopped || at >= grant.expiresAt) return unavailable();
-            if (result === "miss") return passcodePage(wrapper, false, true);
-            if (result !== "ok") return unavailable(429);
+            if (result === "miss") return passcodePage(wrapper, false, 403);
+            if (result !== "ok") return passcodePage(wrapper, false, result === "busy" ? 503 : 429);
             return Response.redirect(wrapper + "/", {
               status: 303,
               headers: {
@@ -182,7 +197,8 @@ export const makeRoutes = (compare?: Parameters<typeof makeLinkLimits>[1]) =>
             const expiry = signer.expiry(id, unlock, now, route === "entry" ? "frame" : "unlock");
             if (!expiry) {
               if (route === "wrapper") {
-                if (yield* limits.blocked(target, keyAt, now)) return unavailable(429);
+                if (yield* limits.blocked(target, keyAt, now))
+                  return passcodePage(wrapper, head, 429);
                 return passcodePage(wrapper, head);
               }
               if (route === "zip" && request.headers["sec-fetch-dest"] === "document")
@@ -232,7 +248,14 @@ export const makeRoutes = (compare?: Parameters<typeof makeLinkLimits>[1]) =>
             grant,
             events,
             keyAt,
-            route === "wrapper" ? "open" : route === "zip" ? "zip" : "file",
+            route === "wrapper"
+              ? "open"
+              : route !== "zip"
+                ? "file"
+                : response.status === 206 &&
+                    /^bytes [1-9]/.test(response.headers["content-range"] ?? "")
+                  ? "resume"
+                  : "zip",
             length === undefined ? undefined : Number(length),
             live,
             deadline,
@@ -264,7 +287,9 @@ export const makeRoutes = (compare?: Parameters<typeof makeLinkLimits>[1]) =>
             headers: response.headers,
           });
         }).pipe(
-          Effect.catch((error) => Effect.succeed(unavailable(error === "limited" ? 429 : 404))),
+          Effect.catch((error) =>
+            Effect.succeed(error === "limited" ? rateLimited(request) : unavailable()),
+          ),
           Effect.withTracerEnabled(false),
         );
       // HttpRouter expands this wildcard to include bare /s.
