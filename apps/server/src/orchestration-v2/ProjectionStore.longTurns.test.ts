@@ -17,6 +17,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as Tracer from "effect/Tracer";
 
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
@@ -594,6 +595,49 @@ it.layer(layerTest)("ProjectionStoreV2 long turns", (it) => {
       assert.deepEqual(
         older,
         Array.from({ length: 121 }, (_, index) => `${threadId}:item:${earlierRunId}:${index}`),
+      );
+    }),
+  );
+
+  it.effect("walks turn anchors on the index entries of non-user items", () =>
+    Effect.gen(function* () {
+      const store = yield* ProjectionStore.ProjectionStoreV2;
+      const sql = yield* SqlClient.SqlClient;
+      const threadId = ThreadId.make("thread:anchor-walk");
+      const runId = RunId.make("run:anchor-walk");
+      yield* createThread(threadId, null);
+      yield* putRun({ threadId, runId, ordinal: 1, status: "completed" });
+      yield* insertTurn({ threadId, runId, firstOrdinal: 1, steps: 300, prompt: false });
+      const statements: Array<string> = [];
+      const tracer = Tracer.make({
+        span(options) {
+          const span = new Tracer.NativeSpan(options);
+          const end = span.end.bind(span);
+          span.end = (endTime, exit) => {
+            end(endTime, exit);
+            const query = span.attributes.get("db.query.text");
+            if (typeof query === "string") statements.push(query);
+          };
+          return span;
+        },
+      });
+      yield* store
+        .getThreadSnapshotWindow(threadId, {
+          rowLimit: THREAD_HISTORY_SNAPSHOT_ROW_LIMIT,
+          userTurnLimit: THREAD_HISTORY_PAGE_POLICY.maxUserTurns,
+          boundLongTurns: true,
+        })
+        .pipe(Effect.withTracer(tracer));
+      const window = statements.find((query) => query.includes("turn_anchors AS ("));
+      assert.isDefined(window);
+      // A thread with fewer anchors than the walk's limit is walked whole on
+      // every open. On a 17 GB database a table row per item made that walk
+      // take 1-1.2 s cold on 9k-31k item threads; the rowid list keeps the
+      // other items on the index.
+      const plan = yield* sql.unsafe<{ readonly detail: string }>(`EXPLAIN QUERY PLAN ${window!}`);
+      assert.include(
+        plan.map((row) => row.detail),
+        "SEARCH orchestration_v2_projection_turn_items USING COVERING INDEX project_context_compaction_lookup (thread_id=? AND type=?)",
       );
     }),
   );

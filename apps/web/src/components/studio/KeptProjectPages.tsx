@@ -1,13 +1,17 @@
 import { Activity, type ReactElement, useEffect, useLayoutEffect, useRef, useState } from "react";
 
+import { HIDDEN_EVICT_MS, evictWhileHidden } from "../../lib/hiddenEviction";
 import { PageReaders, usePageReaders } from "../../state/pageRetention";
 import { PageHiddenContext } from "../../state/shownPage";
 import { createPagePopups, type PagePopups, PagePopupsContext } from "../ui/pagePopups";
 
 /** Recently visited project pages stay mounted, hidden, so switching back only shows them. */
 export const KEPT_PROJECT_PAGES = 2;
-/** Drop hidden project pages only after a sustained hide so quick window switches stay warm. */
-export const KEPT_PROJECT_PAGES_HIDDEN_EVICT_MS = 2 * 60_000;
+/**
+ * Drop hidden project pages only after a sustained hide so quick window switches stay warm:
+ * half an hour, or sooner once the heap nears its limit (evictWhileHidden).
+ */
+export const KEPT_PROJECT_PAGES_HIDDEN_EVICT_MS = HIDDEN_EVICT_MS;
 type KeptPage = { key: string; page: ReactElement };
 
 /**
@@ -71,30 +75,15 @@ export function KeptProjectPages({
   });
   // Drop hidden project pages after a sustained window hide so long-backgrounded
   // windows release detached DOM/fiber trees without slowing quick window switches.
-  useEffect(() => {
-    if (typeof document === "undefined") return;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const clearTimer = () => {
-      if (timer !== undefined) {
-        clearTimeout(timer);
-        timer = undefined;
-      }
-    };
-    const onVisibilityChange = () => {
-      clearTimer();
-      if (document.visibilityState !== "hidden") return;
-      timer = setTimeout(() => {
-        timer = undefined;
-        if (document.visibilityState !== "hidden") return;
-        setKept((current) => (current.length <= 1 ? current : current.slice(0, 1)));
-      }, KEPT_PROJECT_PAGES_HIDDEN_EVICT_MS);
-    };
-    document.addEventListener("visibilitychange", onVisibilityChange);
-    return () => {
-      clearTimer();
-      document.removeEventListener("visibilitychange", onVisibilityChange);
-    };
-  }, []);
+  // A window another app covers counts as hidden on macOS, so this waits for
+  // memory pressure or half an hour, not two minutes.
+  useEffect(
+    () =>
+      evictWhileHidden({
+        evict: () => setKept((current) => (current.length <= 1 ? current : current.slice(0, 1))),
+      }),
+    [],
+  );
   const hidden = kept.filter((entry) => entry.key !== shown.key && isLive(entry.key));
   const popupsOf = (key: string) => {
     let popups = pagePopups.get(key);
@@ -111,7 +100,11 @@ export function KeptProjectPages({
   ));
 }
 
-function ProjectPage({ hidden, popups, children }: {
+function ProjectPage({
+  hidden,
+  popups,
+  children,
+}: {
   hidden: boolean;
   popups: PagePopups;
   children: ReactElement;

@@ -417,12 +417,16 @@ describe("thread history retention", () => {
               },
             ],
           });
+          const store = yield* ProjectionStore.ProjectionStoreV2;
+          const writesBefore = yield* store.writeCount!;
           const second = yield* ThreadHistoryRetention.runThreadHistoryRetention({
             policy: POLICY,
             nowMs: NOW_MS,
           });
           assert.equal(second.purgedThreadCount, 1);
           assert.equal(second.skipped.forkSource, 1);
+          // A purge writes projection rows with no event: shell sweeps must not reuse a snapshot.
+          assert.isAbove(yield* store.writeCount!, writesBefore);
           const third = yield* ThreadHistoryRetention.runThreadHistoryRetention({
             policy: POLICY,
             nowMs: NOW_MS,

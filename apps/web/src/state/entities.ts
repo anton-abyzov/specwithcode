@@ -9,6 +9,7 @@ import {
   EMPTY_THREAD_HISTORY_META,
   type EnvironmentThreadStatus,
   type ThreadHistoryMeta,
+  type ThreadLineageShell,
   type ThreadLinkTarget,
 } from "@specweave-studio/client-runtime/state/threads";
 import type { ScopedProjectRef, ScopedThreadRef, ServerConfig } from "@specweave-studio/contracts";
@@ -106,6 +107,11 @@ export function useThreadShells(enabled = true): ReadonlyArray<EnvironmentThread
   return useAtomValue(
     enabled ? environmentThreadShells.threadShellsAtom : EMPTY_THREAD_SHELLS_ATOM,
   );
+}
+
+/** Every thread for ancestry walks; a streamed status or activity update leaves it as it was. */
+export function useThreadLineageShells(): ReadonlyArray<ThreadLineageShell> {
+  return useAtomValue(environmentThreadShells.threadLineageShellsAtom);
 }
 
 export function useAllEnvironmentShellsBootstrapped(): boolean {

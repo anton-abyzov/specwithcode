@@ -927,3 +927,21 @@ describe("threadHistoryPaging", () => {
     });
   });
 });
+
+describe("selectRecentTimelineWindow cost", () => {
+  it("never serializes the row past the item limit to measure it", () => {
+    const rows = Array.from({ length: 10 }, (_, index) => makeRow(index));
+    const measured: Array<number> = [];
+    const page = selectRecentTimelineWindow({
+      items: rows,
+      snapshotSequence: 1,
+      policy: { ...THREAD_HISTORY_PAGE_POLICY, maxItems: 3 },
+      rowEncodedBytes: (row) => {
+        measured.push(row.position);
+        return projectedRowEncodedBytes(row);
+      },
+    });
+    expect(page.items.map((row) => row.item.ordinal)).toEqual([8, 9, 10]);
+    expect(measured).toEqual([9, 8, 7]);
+  });
+});

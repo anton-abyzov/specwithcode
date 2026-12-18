@@ -95,7 +95,7 @@ import {
   switchThreadBackToPick,
 } from "./ChatView.logic";
 import * as DateTime from "effect/DateTime";
-import { restorePlanFollowUpComposer } from "./ChatView.logic";
+import { internLimitNextTurn, restorePlanFollowUpComposer } from "./ChatView.logic";
 import { assistantCitationsToPlainText } from "@specweave-studio/shared/assistantCitations";
 import { prepareQueuedEditAttachments, recoverQueuedMessageEdit } from "./chat/queuedMessageEdit";
 import {
@@ -643,10 +643,12 @@ import {
   useThreadVisibleTurnItems,
   waitForThreadShell,
 } from "../state/entities";
+import { useCoordinatorFallbackShell } from "../state/coordinatorFallbackShell";
 import { environmentShell } from "../state/shell";
 import { ChatComposer, type ChatComposerHandle } from "./chat/ChatComposer";
 import { createPageScrollController, type PageScrollKey } from "./chat/pageScrollController";
 import { isTimelineScrollTarget } from "./chat/timelineScrollTarget";
+import { startSwitchComposerFocus } from "./chat/switchComposerFocus";
 import { DraftHeroHeadline } from "./chat/DraftHeroHeadline";
 import { fallbackModelState } from "./chat/ModelStateTag";
 import { DraftMachinePicker } from "./chat/DraftMachinePicker";
@@ -3187,7 +3189,8 @@ function useChatViewState(props: ChatViewProps) {
         : null,
     [activeCoordinatorThreadId, activeThread],
   );
-  const coordinatorThreadShell = useThreadShell(activeCoordinatorTarget);
+  // Only the fields the fallback reads, so the coordinator's streamed updates do not render this view.
+  const activeCoordinatorShell = useCoordinatorFallbackShell(activeCoordinatorTarget);
   // 1396 AC-18: the coordinator's composer may offer SpecWeave once.
   const specweaveOffer = useMemo(
     () =>
@@ -3198,19 +3201,6 @@ function useChatViewState(props: ChatViewProps) {
         />
       ) : null,
     [activeCoordinatorThreadId, activeThread],
-  );
-  const activeCoordinatorShell = useMemo(
-    () =>
-      coordinatorThreadShell === null
-        ? null
-        : {
-            id: coordinatorThreadShell.id,
-            providerInstanceId: coordinatorThreadShell.providerInstanceId,
-            modelSelection: coordinatorThreadShell.modelSelection,
-            status: coordinatorThreadShell.runtime?.status ?? "idle",
-            lastErrorClass: coordinatorThreadShell.runtime?.lastErrorClass ?? null,
-          },
-    [coordinatorThreadShell],
   );
   // Environment settings with the active project's overrides applied.
   const activeProjectSettings = useMemo(
@@ -6006,6 +5996,7 @@ function useChatViewActions(
     storeSplitTerminalVertical,
     supportsProviderSwitchingViaHandoff,
     supportsPullRequests,
+    suspendChatInput,
     switchGitRevision,
     terminalUiState,
     threadDetailLoading,
@@ -8616,15 +8607,34 @@ function useChatViewActions(
   // The viewer overlay's copy of the thread leaves focus with the viewer, so
   // its keys (arrows, zoom) work on open; a click puts it in the composer.
   const inViewerOverlay = useContext(InViewerOverlay);
-  useEffect(() => {
-    if (!activeThread?.id || terminalUiState.terminalOpen || inViewerOverlay) return;
-    const frame = window.requestAnimationFrame(() => {
-      focusComposer();
+  // Focus lands in the commit that shows the thread, so keys typed right after
+  // the click reach the composer; a not-yet-ready editor gets a few frames.
+  // Only a thread switch starts it: a layout change (the composer remounting,
+  // the terminal closing) never moves focus or the caret of a draft in
+  // progress. Never from a dialog, menu, search field or anything else that
+  // takes typing, never into a thread that leaves its input alone (review,
+  // transcript, behind the viewer overlay), and it ends at the first input
+  // from the person. It writes nothing: the composer places the new thread's
+  // caret itself.
+  const canTakeSwitchFocus = useEffectEvent(
+    () =>
+      !terminalUiState.terminalOpen &&
+      !inViewerOverlay &&
+      !suspendChatInput &&
+      shouldRefocusComposerOnWindowFocus(document.activeElement),
+  );
+  const takeSwitchFocus = useEffectEvent(() => composerRef.current?.takeFocus() === true);
+  const activeThreadIdForFocus = activeThread?.id;
+  useLayoutEffect(() => {
+    if (!activeThreadIdForFocus) return;
+    return startSwitchComposerFocus({
+      focus: () => takeSwitchFocus(),
+      canTakeFocus: () => canTakeSwitchFocus(),
+      requestFrame: (callback) => window.requestAnimationFrame(callback),
+      cancelFrame: (frame) => window.cancelAnimationFrame(frame),
+      eventTarget: document,
     });
-    return () => {
-      window.cancelAnimationFrame(frame);
-    };
-  }, [activeThread?.id, focusComposer, inViewerOverlay, terminalUiState.terminalOpen]);
+  }, [activeThreadIdForFocus, composerRef]);
 
   // Tabbing back into the app lands focus wherever it last was, often the right panel or the
   // body. Put it in the composer unless something that takes typing already holds it. The
@@ -16161,46 +16171,50 @@ export default function ChatView(props: ChatViewProps) {
   // same pre-turn rule (ProviderFallbackWorker): the chip says "next on <model>"
   // only when the rule would really move it.
   const threadLimitRule = activeProjectSettings.settings;
-  const threadNextTurn = (() => {
-    if (!activeThreadShell || !supportsProviderSwitchingViaHandoff) return null;
-    const from = activeThreadShell.modelSelection;
-    const provider = providerStatuses.find(
-      (candidate) => candidate.instanceId === activeThreadShell.providerInstanceId,
-    );
-    if (
-      !shouldSwitchBeforeTurn({
-        provider,
-        model: from.model,
+  // Interned by value: the rule reads the clock on every render, and a fresh
+  // object would render the memoized composer again each time.
+  const threadNextTurn = internLimitNextTurn(
+    (() => {
+      if (!activeThreadShell || !supportsProviderSwitchingViaHandoff) return null;
+      const from = activeThreadShell.modelSelection;
+      const provider = providerStatuses.find(
+        (candidate) => candidate.instanceId === activeThreadShell.providerInstanceId,
+      );
+      if (
+        !shouldSwitchBeforeTurn({
+          provider,
+          model: from.model,
+          rule: threadLimitRule,
+          nowMs: renderNowMs,
+        })
+      )
+        return null;
+      const target = resolveProviderFallback({
+        providers: providerStatuses,
+        currentInstanceId: activeThreadShell.providerInstanceId,
+        currentModel: from.model,
+        currentOptions: from.options,
         rule: threadLimitRule,
         nowMs: renderNowMs,
-      })
-    )
-      return null;
-    const target = resolveProviderFallback({
-      providers: providerStatuses,
-      currentInstanceId: activeThreadShell.providerInstanceId,
-      currentModel: from.model,
-      currentOptions: from.options,
-      rule: threadLimitRule,
-      nowMs: renderNowMs,
-      belowPercent: threadLimitRule.providerLimitSwitchAtPercent,
-      anyReady: true,
-      proven: provenFallbackSelection(activeThreadShell, activeCoordinatorShell),
-      // The worker's own reading of the thread, so the chip never names a move it declines.
-      review: isReviewWork(activeThreadShell),
-      lane: activeThreadShell.routing?.lane,
-    });
-    if (target === null) return null;
-    if (target.instanceId === from.instanceId && target.model === from.model) return null;
-    return {
-      from: { instanceId: from.instanceId, model: from.model },
-      label: threadIdentityLabel(
-        providerInstanceEntries.find((entry) => entry.instanceId === target.instanceId) ?? null,
-        target.instanceId,
-        target.model,
-      ).model,
-    };
-  })();
+        belowPercent: threadLimitRule.providerLimitSwitchAtPercent,
+        anyReady: true,
+        proven: provenFallbackSelection(activeThreadShell, activeCoordinatorShell),
+        // The worker's own reading of the thread, so the chip never names a move it declines.
+        review: isReviewWork(activeThreadShell),
+        lane: activeThreadShell.routing?.lane,
+      });
+      if (target === null) return null;
+      if (target.instanceId === from.instanceId && target.model === from.model) return null;
+      return {
+        from: { instanceId: from.instanceId, model: from.model },
+        label: threadIdentityLabel(
+          providerInstanceEntries.find((entry) => entry.instanceId === target.instanceId) ?? null,
+          target.instanceId,
+          target.model,
+        ).model,
+      };
+    })(),
+  );
   // The models a limit moves this thread to, best first, for the limits view.
   const threadFallbackOrder =
     threadLimitRule.providerLimitAction === "switch"

@@ -1,12 +1,13 @@
-import type {
-  EnvironmentId,
-  OrchestrationV2ShellSnapshot,
+import {
   OrchestrationV2ThreadShell,
-  ProjectId,
-  ScopedProjectRef,
-  ScopedThreadRef,
-  ThreadId,
+  type EnvironmentId,
+  type OrchestrationV2ShellSnapshot,
+  type ProjectId,
+  type ScopedProjectRef,
+  type ScopedThreadRef,
+  type ThreadId,
 } from "@specweave-studio/contracts";
+import * as Schema from "effect/Schema";
 import { Atom } from "effect/reactivity";
 
 import type { EnvironmentThreadShell } from "./models.ts";
@@ -36,6 +37,24 @@ function sameLinkTarget(left: ThreadLinkTarget, right: ThreadLinkTarget): boolea
     left.projectId === right.projectId &&
     left.title === right.title &&
     left.deletedAt === right.deletedAt
+  );
+}
+/** What walking a thread's ancestry reads: who started it and where it came from. */
+export type ThreadLineageShell = Pick<
+  EnvironmentThreadShell,
+  "environmentId" | "id" | "projectId" | "createdBy" | "lineage" | "forkedFrom" | "deletedAt"
+>;
+const sameLineage = Schema.toEquivalence(OrchestrationV2ThreadShell.fields.lineage);
+const sameForkedFrom = Schema.toEquivalence(OrchestrationV2ThreadShell.fields.forkedFrom);
+function sameLineageShell(left: ThreadLineageShell, right: ThreadLineageShell): boolean {
+  return (
+    left.environmentId === right.environmentId &&
+    left.id === right.id &&
+    left.projectId === right.projectId &&
+    left.deletedAt === right.deletedAt &&
+    left.createdBy === right.createdBy &&
+    sameLineage(left.lineage, right.lineage) &&
+    sameForkedFrom(left.forkedFrom, right.forkedFrom)
   );
 }
 const EMPTY_SCOPED_THREAD_REFS: ReadonlyArray<ScopedThreadRef> = Object.freeze([]);
@@ -243,6 +262,33 @@ export function createEnvironmentThreadShellAtoms(input: {
     return previousThreadShells;
   }).pipe(Atom.withLabel("environment-thread-shell-list"));
 
+  // Lineage walks (where a link or route opens) read only ancestry, which a
+  // streamed update leaves alone. Keep the list while no thread's ancestry
+  // changed, so those readers skip the several updates a second a run sends.
+  // Only the picked fields are kept, so the list never holds a replaced shell alive.
+  let previousLineageShells: ReadonlyArray<ThreadLineageShell> = [];
+  const threadLineageShellsAtom = Atom.make((get) => {
+    const shells = get(threadShellsAtom);
+    let changed = shells.length !== previousLineageShells.length;
+    const next = shells.map((thread, index): ThreadLineageShell => {
+      const previous = previousLineageShells[index];
+      if (previous !== undefined && sameLineageShell(previous, thread)) return previous;
+      changed = true;
+      return {
+        environmentId: thread.environmentId,
+        id: thread.id,
+        projectId: thread.projectId,
+        ...(thread.createdBy === undefined ? {} : { createdBy: thread.createdBy }),
+        lineage: thread.lineage,
+        forkedFrom: thread.forkedFrom,
+        deletedAt: thread.deletedAt,
+      };
+    });
+    if (!changed) return previousLineageShells;
+    previousLineageShells = next;
+    return previousLineageShells;
+  }).pipe(Atom.withLabel("environment-thread-lineage-shells"));
+
   let previousNavigationShells: ReadonlyArray<EnvironmentThreadShell> = [];
   const navigationThreadShellsAtom = Atom.make((get) => {
     const next: EnvironmentThreadShell[] = [];
@@ -266,6 +312,7 @@ export function createEnvironmentThreadShellAtoms(input: {
     environmentThreadLinkTargetsAtom,
     threadRefsAtom,
     threadShellsAtom,
+    threadLineageShellsAtom,
     navigationThreadShellsAtom,
     threadShellsForProjectRefsAtom: (refs: ReadonlyArray<ScopedProjectRef>) =>
       threadShellsForProjectRefsAtomFamily(projectRefCollectionKey(refs)),

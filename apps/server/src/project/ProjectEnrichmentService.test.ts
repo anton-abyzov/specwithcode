@@ -6,6 +6,7 @@ import * as Layer from "effect/Layer";
 import * as PubSub from "effect/PubSub";
 import * as Ref from "effect/Ref";
 import { TestClock } from "effect/testing";
+import * as Tracer from "effect/Tracer";
 
 import * as ProjectEnrichment from "./ProjectEnrichmentService.ts";
 import * as ProjectFaviconResolver from "./ProjectFaviconResolver.ts";
@@ -477,4 +478,48 @@ it.effect(
         assert.equal(yield* Ref.get(faviconScans), 1);
       }).pipe(Effect.provide(layer(layerMetadata)));
     }),
+);
+
+it.effect("reads cached metadata without asking for it again", () =>
+  Effect.gen(function* () {
+    const roots = Array.from({ length: 21 }, (_, index) => `/project-${index}`);
+    const spans = new Map<string, number>();
+    const tracer = Tracer.make({
+      span(options) {
+        spans.set(options.name, (spans.get(options.name) ?? 0) + 1);
+        return new Tracer.NativeSpan(options);
+      },
+    });
+    const layerMetadata = Layer.merge(
+      Layer.succeed(RepositoryIdentityResolver.RepositoryIdentityResolver, {
+        resolve: (workspaceRoot) => Effect.succeed(identity(workspaceRoot)),
+      }),
+      Layer.succeed(ProjectFaviconResolver.ProjectFaviconResolver, {
+        resolvePath: (workspaceRoot) => Effect.succeed(`${workspaceRoot}/favicon.svg`),
+      }),
+    );
+    yield* Effect.gen(function* () {
+      const service = yield* ProjectEnrichment.ProjectEnrichmentService;
+      for (const root of roots) {
+        yield* service.request(root);
+        yield* waitForAvailable(
+          service,
+          root,
+          (value) => value.repositoryIdentity !== null && value.faviconPath !== null,
+        );
+      }
+      spans.clear();
+      // A minute of project lists on a busy server: 70 lists of 21 projects.
+      for (let list = 0; list < 70; list++) {
+        for (const root of roots) {
+          const available = yield* service.getAvailable(root);
+          assert.equal(available.faviconPath, `${root}/favicon.svg`);
+        }
+      }
+    }).pipe(Effect.withTracer(tracer), Effect.provide(layer(layerMetadata)));
+    // Before: each read also ran peek and request (1,470 each, 4,410 spans).
+    assert.equal(spans.get("ProjectEnrichmentService.getAvailable"), 70 * 21);
+    assert.equal(spans.get("ProjectEnrichmentService.request") ?? 0, 0);
+    assert.equal(spans.get("ProjectEnrichmentService.peek") ?? 0, 0);
+  }),
 );

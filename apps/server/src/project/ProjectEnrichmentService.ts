@@ -263,21 +263,26 @@ export const make = Effect.fn("ProjectEnrichmentService.make")(function* (
     }
   });
 
-  const peek: ProjectEnrichmentService["Service"]["peek"] = Effect.fn(
-    "ProjectEnrichmentService.peek",
-  )(function* (workspaceRoot) {
-    const [repositoryIdentity, faviconPath] = yield* Effect.all(
+  const readCached = (workspaceRoot: string) =>
+    Effect.all(
       [
         Cache.getSuccess(repositoryIdentityCache, workspaceRoot),
         Cache.getSuccess(faviconCache, workspaceRoot),
       ] as const,
       { concurrency: "unbounded" },
     );
-    return {
-      repositoryIdentity: availableValue(repositoryIdentity),
-      faviconPath: availableValue(faviconPath),
-      repositoryIdentityResolved: isSuccessfullyResolved(repositoryIdentity),
-    };
+  const toEnrichment = ([repositoryIdentity, faviconPath]: Effect.Success<
+    ReturnType<typeof readCached>
+  >): ProjectEnrichment => ({
+    repositoryIdentity: availableValue(repositoryIdentity),
+    faviconPath: availableValue(faviconPath),
+    repositoryIdentityResolved: isSuccessfullyResolved(repositoryIdentity),
+  });
+
+  const peek: ProjectEnrichmentService["Service"]["peek"] = Effect.fn(
+    "ProjectEnrichmentService.peek",
+  )(function* (workspaceRoot) {
+    return toEnrichment(yield* readCached(workspaceRoot));
   });
 
   const repositoryIdentityNow: ProjectEnrichmentService["Service"]["repositoryIdentityNow"] =
@@ -309,9 +314,12 @@ export const make = Effect.fn("ProjectEnrichmentService.make")(function* (
   const getAvailable: ProjectEnrichmentService["Service"]["getAvailable"] = Effect.fn(
     "ProjectEnrichmentService.getAvailable",
   )(function* (workspaceRoot) {
-    const available = yield* peek(workspaceRoot);
-    yield* request(workspaceRoot);
-    return available;
+    // Every project list and project read asks for every project's metadata,
+    // about 25 times a second on a busy server. With both fields cached (the
+    // usual case) `request` would queue nothing, so it is not asked.
+    const cached = yield* readCached(workspaceRoot);
+    if (Option.isNone(cached[0]) || Option.isNone(cached[1])) yield* request(workspaceRoot);
+    return toEnrichment(cached);
   });
 
   const invalidate: ProjectEnrichmentService["Service"]["invalidate"] = Effect.fn(

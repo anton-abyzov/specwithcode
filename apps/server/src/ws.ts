@@ -46,6 +46,7 @@ import * as Cause from "effect/Cause";
 import * as Deferred from "effect/Deferred";
 import * as Exit from "effect/Exit";
 import * as DateTime from "effect/DateTime";
+import * as Clock from "effect/Clock";
 import * as Duration from "effect/Duration";
 import * as Base64 from "effect/encoding/Base64";
 import * as Effect from "effect/Effect";
@@ -201,9 +202,13 @@ import {
   shellStreamItemsFromInitialSnapshot,
   shellStreamItemsFromResumeSnapshot,
   skipUnchangedThreadShells,
-  toShellApplicationEvent,
   type ShellApplicationEvent,
 } from "./orchestration-v2/ShellStream.ts";
+import {
+  makeShellProjectionGate,
+  toGatedShellApplicationEvent,
+  type GatedShellApplicationEvent,
+} from "./ws.shellProjectionGate.ts";
 import {
   compactActiveThreadShellsWithAncestors,
   compactArchivedThreadShellsWithAncestors,
@@ -1396,10 +1401,31 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
     // for that thread in the current window; reading only the affected
     // threads keeps the cost of a busy stream independent of how many
     // threads exist overall.
+    // Skips the shell read of a thread whose events in this window change
+    // nothing the shell shows but its activity times (ws.shellProjectionGate.ts).
+    const shellGate = makeShellProjectionGate();
     const projectShellItems = Effect.fn("ws.orchestrationV2.projectShellItems")(function* (
-      events: ReadonlyArray<ShellApplicationEvent>,
+      events: ReadonlyArray<GatedShellApplicationEvent>,
     ) {
-      const coalesced = coalesceShellApplicationEvents(events);
+      const nowMs = yield* Clock.currentTimeMillis;
+      const eventsByThread = new Map<ThreadId, Array<GatedShellApplicationEvent>>();
+      for (const stored of events) {
+        if ("aggregateKind" in stored) continue;
+        const threadEvents = eventsByThread.get(stored.event.threadId);
+        if (threadEvents === undefined) eventsByThread.set(stored.event.threadId, [stored]);
+        else threadEvents.push(stored);
+      }
+      const unreadThreadIds = new Set<ThreadId>();
+      for (const [threadId, threadEvents] of eventsByThread) {
+        if (shellGate.shouldProject(threadId, threadEvents, nowMs)) {
+          shellGate.recordProjected(threadId, nowMs);
+        } else {
+          unreadThreadIds.add(threadId);
+        }
+      }
+      const coalesced = coalesceShellApplicationEvents(events).filter(
+        (stored) => "aggregateKind" in stored || !unreadThreadIds.has(stored.event.threadId),
+      );
       // Read affected shells/projects concurrently without mutating stream state.
       const loaded = yield* Effect.forEach(
         coalesced,
@@ -1479,7 +1505,7 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
       });
     });
 
-    const toShellStream = <E, R>(stream: Stream.Stream<ShellApplicationEvent, E, R>) =>
+    const toShellStream = <E, R>(stream: Stream.Stream<GatedShellApplicationEvent, E, R>) =>
       stream.pipe(
         Stream.groupedWithin(512, Duration.millis(50)),
         Stream.mapEffect((events) => projectShellItems(Array.from(events))),
@@ -1492,7 +1518,7 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
         toShellStream(
           applicationEvents.streamProjectedApplicationEvents({
             afterSequence,
-            project: toShellApplicationEvent,
+            project: toGatedShellApplicationEvent,
           }),
         ),
       );
@@ -1607,10 +1633,12 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
 
       const loaded = yield* loadProjectMetadataSnapshot(highWater);
       const replay = toShellStream(
-        applicationEvents.readApplicationEvents({
-          afterSequence: resumeAfter,
-          throughSequence: highWater,
-        }),
+        applicationEvents
+          .readApplicationEvents({
+            afterSequence: resumeAfter,
+            throughSequence: highWater,
+          })
+          .pipe(Stream.map(toGatedShellApplicationEvent)),
       );
       return composeShellStreamWithEnrichment({
         initial: initialEnrichmentItems(loaded),

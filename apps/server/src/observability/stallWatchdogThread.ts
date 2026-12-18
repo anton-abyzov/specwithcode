@@ -3,8 +3,9 @@
  * `worker_threads` worker (see `StallWatchdog.ts`), so the event loop it
  * watches cannot stop it.
  *
- * {@link stallWatchdogStep} travels into that source through `toString()`, so
- * it must stay self-contained: no imports, no references outside its body.
+ * {@link stallWatchdogStep} and {@link readTracedSql} travel into that source
+ * through `toString()`, so they must stay self-contained: no imports, no
+ * references outside their bodies.
  *
  * @module stallWatchdogThread
  */
@@ -101,6 +102,50 @@ export function stallWatchdogStep(
   return { state: next, action: "none", stalledMs };
 }
 
+/**
+ * The SQLite statement trace (`installSqlStatementTrace` in
+ * `@specweave-studio/shared/nodeSqliteClient`): cell 0 holds the id of the
+ * statement running now, cell 1 the last one that ended; each id names a slot
+ * of an Int32 id, an Int32 byte length and UTF-8 SQL text.
+ */
+export interface StallSqlTrace {
+  readonly state: SharedArrayBuffer;
+  readonly slots: SharedArrayBuffer;
+  readonly slotCount: number;
+  readonly slotBytes: number;
+}
+
+/**
+ * Names the statement the stalled loop is running, read from shared memory
+ * while that loop cannot answer: `sql` when one is running, else `lastSql`,
+ * the last that ended (the stall is then after it, such as encoding its rows).
+ * A slot being rewritten reads as nothing.
+ */
+export function readTracedSql(trace: StallSqlTrace | null | undefined): {
+  readonly sql?: string;
+  readonly lastSql?: string;
+} {
+  if (trace === null || trace === undefined) return {};
+  const state = new Int32Array(trace.state);
+  const headers = new Int32Array(trace.slots);
+  const bytes = new Uint8Array(trace.slots);
+  const slotInts = trace.slotBytes / 4;
+  const textOf = (id: number): string | undefined => {
+    if (!(id > 0)) return undefined;
+    const header = (id % trace.slotCount) * slotInts;
+    if (Atomics.load(headers, header) !== id) return undefined;
+    const length = Math.min(Math.max(Atomics.load(headers, header + 1), 0), trace.slotBytes - 8);
+    const start = header * 4 + 8;
+    const copy = bytes.slice(start, start + length);
+    if (Atomics.load(headers, header) !== id) return undefined;
+    return new TextDecoder().decode(copy);
+  };
+  const sql = textOf(Atomics.load(state, 0));
+  if (sql !== undefined) return { sql };
+  const lastSql = textOf(Atomics.load(state, 1));
+  return lastSql === undefined ? {} : { lastSql };
+}
+
 export interface StallWatchdogThreadData {
   readonly cells: SharedArrayBuffer;
   readonly pid: number;
@@ -113,6 +158,8 @@ export interface StallWatchdogThreadData {
   readonly keepSamples: number;
   /** A line that would take the lifecycle file past this drops the older half first. */
   readonly maxBytes: number;
+  /** Names the SQLite statement in flight in `stall` and `stall-exit` lines. */
+  readonly sqlTrace: StallSqlTrace | null;
 }
 
 /** File name of the lifecycle record; the same as `serverLifecycleLog.ts`. */
@@ -120,14 +167,21 @@ const LIFECYCLE_FILE = "server-lifecycle.ndjson";
 /** Folder under the logs folder for process samples; the exit helper writes there too. */
 export const STALL_SAMPLES_DIR = "stalls";
 
-/** The worker's source. `stepSource` is `stallWatchdogStep.toString()`. */
-export const stallWatchdogThreadSource = (stepSource: string): string => `
+/**
+ * The worker's source. `stepSource` is `stallWatchdogStep.toString()` and
+ * `sqlSource` is `readTracedSql.toString()`.
+ */
+export const stallWatchdogThreadSource = (stepSource: string, sqlSource: string): string => `
 "use strict";
 const { workerData } = require("node:worker_threads");
 const fs = require("node:fs");
 const path = require("node:path");
 const { spawn } = require("node:child_process");
 const step = (${stepSource});
+const readTracedSql = (${sqlSource});
+const tracedSql = () => {
+  try { return readTracedSql(workerData.sqlTrace); } catch { return {}; }
+};
 const cells = new Int32Array(workerData.cells);
 const { pid, logsDir, platform, tickMs, recordMs, exitMs, keepSamples, maxBytes } = workerData;
 const samplesDir = path.join(logsDir, ${JSON.stringify(STALL_SAMPLES_DIR)});
@@ -209,13 +263,14 @@ setInterval(() => {
     append({
       kind: "stall",
       stalledMs,
+      ...tracedSql(),
       ...(sample === undefined ? {} : { sample }),
       ...(threadState === undefined ? {} : { mainThreadState: threadState }),
     });
   } else if (result.action === "recovered") {
     append({ kind: "stall-recovered", stalledMs });
   } else if (result.action === "exit") {
-    append({ kind: "stall-exit", stalledMs });
+    append({ kind: "stall-exit", stalledMs, ...tracedSql() });
     try { process.kill(pid, "SIGKILL"); } catch {}
   }
 }, tickMs);

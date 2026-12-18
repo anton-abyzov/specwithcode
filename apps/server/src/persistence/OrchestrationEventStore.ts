@@ -34,6 +34,7 @@ import * as PubSub from "effect/PubSub";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
+import { withReadConnection } from "@specweave-studio/shared/nodeSqliteClient";
 
 import { replayAndBufferProjectedLiveEvents } from "../orchestration-v2/LiveStreamBudget.ts";
 
@@ -423,7 +424,11 @@ const makeEventStore = Effect.gen(function* () {
     readonly onlyAgentEvents?: boolean;
     readonly limit: number;
   }) =>
-    sql<ApplicationEventRow>`
+    // Replay and catch-up reads go to a WAL reader, off the writer's queue of
+    // streaming transactions. Inside an open write transaction they stay on
+    // the writer and see its uncommitted rows (SqlClient prefers the
+    // transaction's connection).
+    withReadConnection(sql<ApplicationEventRow>`
       SELECT
         sequence,
         event_id,
@@ -467,7 +472,7 @@ const makeEventStore = Effect.gen(function* () {
         ])}
       ORDER BY sequence ASC
       LIMIT ${input.limit}
-    `;
+    `);
 
   const appendAgentEvents: OrchestrationEventStore["Service"]["appendAgentEvents"] = (input) =>
     Effect.forEach(
@@ -617,7 +622,7 @@ const makeEventStore = Effect.gen(function* () {
   };
 
   const getAgentReplayStats: OrchestrationEventStore["Service"]["getAgentReplayStats"] = (input) =>
-    sql<{
+    withReadConnection(sql<{
       readonly eventCount: number;
       readonly rawPayloadBytes: number;
       readonly hasCreateEvent: number;
@@ -637,7 +642,7 @@ const makeEventStore = Effect.gen(function* () {
         ORDER BY sequence ASC
         LIMIT ${Math.max(0, Math.floor(input.maxEvents)) + 1}
       )
-    `.pipe(
+    `).pipe(
       Effect.mapError(toPersistenceSqlError("OrchestrationEventStore.getAgentReplayStats:query")),
       Effect.map((rows) => ({
         eventCount: rows[0]?.eventCount ?? 0,
@@ -648,13 +653,13 @@ const makeEventStore = Effect.gen(function* () {
 
   const threadHistoryCompactedAfter: OrchestrationEventStore["Service"]["threadHistoryCompactedAfter"] =
     (input) =>
-      sql<{ readonly compacted: number }>`
+      withReadConnection(sql<{ readonly compacted: number }>`
         SELECT EXISTS (
           SELECT 1 FROM orchestration_v2_thread_history_compactions
           WHERE thread_id = ${input.threadId}
             AND through_sequence > ${input.afterSequence}
         ) AS compacted
-      `.pipe(
+      `).pipe(
         Effect.map((rows) => (rows[0]?.compacted ?? 0) !== 0),
         Effect.mapError(
           toPersistenceSqlError("OrchestrationEventStore.threadHistoryCompactedAfter:query"),
@@ -664,18 +669,18 @@ const makeEventStore = Effect.gen(function* () {
   const historyCompactedAfter: OrchestrationEventStore["Service"]["historyCompactedAfter"] = (
     afterSequence,
   ) =>
-    sql<{ readonly compacted: number }>`
+    withReadConnection(sql<{ readonly compacted: number }>`
       SELECT EXISTS (
         SELECT 1 FROM orchestration_v2_thread_history_compactions
         WHERE through_sequence > ${afterSequence}
       ) AS compacted
-    `.pipe(
+    `).pipe(
       Effect.map((rows) => (rows[0]?.compacted ?? 0) !== 0),
       Effect.mapError(toPersistenceSqlError("OrchestrationEventStore.historyCompactedAfter:query")),
     );
 
   const getReplayStats: OrchestrationEventStore["Service"]["getReplayStats"] = (input) =>
-    sql<{ readonly eventCount: number; readonly rawPayloadBytes: number }>`
+    withReadConnection(sql<{ readonly eventCount: number; readonly rawPayloadBytes: number }>`
       SELECT
         COUNT(*) AS "eventCount",
         COALESCE(SUM(octet_length(${replayPayload})), 0) AS "rawPayloadBytes"
@@ -686,7 +691,7 @@ const makeEventStore = Effect.gen(function* () {
           aggregate_kind = 'project'
           OR (application_event_version = 2 AND aggregate_kind = 'thread')
         )
-    `.pipe(
+    `).pipe(
       Effect.mapError(toPersistenceSqlError("OrchestrationEventStore.getReplayStats:query")),
       Effect.map((rows) => ({
         eventCount: rows[0]?.eventCount ?? 0,
@@ -697,7 +702,7 @@ const makeEventStore = Effect.gen(function* () {
   const latestAgentSequence: OrchestrationEventStore["Service"]["latestAgentSequence"] = (
     threadId,
   ) =>
-    sql<{ readonly sequence: number | null }>`
+    withReadConnection(sql<{ readonly sequence: number | null }>`
       SELECT MAX(sequence) AS sequence
       FROM orchestration_events
       ${
@@ -708,18 +713,18 @@ const makeEventStore = Effect.gen(function* () {
       WHERE application_event_version = 2
         AND aggregate_kind = 'thread'
         ${threadId === undefined ? sql`` : sql`AND stream_id = ${threadId}`}
-    `.pipe(
+    `).pipe(
       Effect.map((rows) => rows[0]?.sequence ?? 0),
       Effect.mapError(toPersistenceSqlError("OrchestrationEventStore.latestAgentSequence:query")),
     );
 
   // The OR planner otherwise scans every V2 event instead of seeking the final sequence.
-  const latestApplicationSequence = sql<{ readonly sequence: number | null }>`
+  const latestApplicationSequence = withReadConnection(sql<{ readonly sequence: number | null }>`
     SELECT MAX(sequence) AS sequence
     FROM orchestration_events INDEXED BY idx_orchestration_events_application_high_water
     WHERE aggregate_kind = 'project'
       OR (application_event_version = 2 AND aggregate_kind = 'thread')
-  `.pipe(
+  `).pipe(
     Effect.map((rows) => rows[0]?.sequence ?? 0),
     Effect.mapError(
       toPersistenceSqlError("OrchestrationEventStore.latestApplicationSequence:query"),

@@ -11,6 +11,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import { withReadSnapshot } from "@specweave-studio/shared/nodeSqliteClient";
 
 import {
   ProjectUsageReadError,
@@ -65,7 +66,9 @@ export const make = Effect.gen(function* () {
     Effect.gen(function* () {
       // One database snapshot across project settings, thread membership and
       // turn records prevents mixed totals during dispatch, replay or deletion.
-      const snapshot = yield* sql.withTransaction(
+      // It is a read snapshot on a WAL reader, so it never takes the write lock.
+      const snapshot = yield* withReadSnapshot(
+        sql,
         Effect.gen(function* () {
           const project = yield* projects.get(input.projectId);
           if (Option.isNone(project))

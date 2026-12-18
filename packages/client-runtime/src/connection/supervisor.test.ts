@@ -367,7 +367,7 @@ describe("retryDelayMs", () => {
 });
 
 describe("retryMaxDelayMs", () => {
-  it("waits longer only when the relay reports the machine itself unreachable", () => {
+  it("caps a machine the relay reports unreachable at five minutes, like any other", () => {
     const offline = new ConnectionTransientError({
       reason: "endpoint-unavailable",
       detail: "offline",
@@ -386,7 +386,7 @@ describe("retryMaxDelayMs", () => {
         0,
         EnvironmentSupervisor.OFFLINE_MACHINE_RETRY_MAX_DELAY_MS,
       ),
-    ).toBe(300_000);
+    ).toBe(150_000);
     expect(EnvironmentSupervisor.retryMaxDelayMs(false, provisioning)).toBe(300_000);
     expect(EnvironmentSupervisor.retryMaxDelayMs(true, offline)).toBe(
       EnvironmentSupervisor.LOOPBACK_RETRY_MAX_DELAY_MS,
@@ -421,9 +421,9 @@ describe("retryMaxDelayMs for a machine that was just connected", () => {
   it("keeps the long ceilings for a machine not seen for longer, or never in this run", () => {
     const week = 7 * 24 * 60 * 60_000;
     expect(EnvironmentSupervisor.retryMaxDelayMs(false, silent, week)).toBe(300_000);
-    expect(EnvironmentSupervisor.retryMaxDelayMs(false, offline, week)).toBe(600_000);
+    expect(EnvironmentSupervisor.retryMaxDelayMs(false, offline, week)).toBe(300_000);
     expect(EnvironmentSupervisor.retryMaxDelayMs(false, silent, null)).toBe(300_000);
-    expect(EnvironmentSupervisor.retryMaxDelayMs(false, offline)).toBe(600_000);
+    expect(EnvironmentSupervisor.retryMaxDelayMs(false, offline)).toBe(300_000);
   });
 });
 
@@ -791,7 +791,7 @@ describe("EnvironmentSupervisor", () => {
     }).pipe(Effect.provide(TestClock.layer())),
   );
 
-  it.effect("a retry hint cuts a long backoff short", () =>
+  it.effect("a retry request from a page cuts a long backoff short", () =>
     Effect.gen(function* () {
       const harness = yield* makeHarness({
         prepare: (attempt) =>
@@ -813,7 +813,7 @@ describe("EnvironmentSupervisor", () => {
         );
       }
 
-      yield* harness.wake("retry-hint");
+      yield* harness.wake("retry-requested");
       yield* awaitState(supervisor.state, (state) => state.phase === "connected");
       expect(yield* Ref.get(harness.prepareCount)).toBe(7);
     }).pipe(Effect.provide(TestClock.layer())),

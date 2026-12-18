@@ -51,6 +51,7 @@ import {
   startAttachmentUpload,
 } from "./attachmentUploadQueue";
 import { createIndexedDbDraftJournal } from "./durableComposerDraftJournal";
+import { createOpenComposerRecheck } from "./openComposerRecheck";
 import {
   createDurableDraftSync,
   type DurableDraftAttachment,
@@ -234,6 +235,8 @@ function refreshOpenComposers(): void {
     });
   }
 }
+
+const recheckOpenComposers = createOpenComposerRecheck({ run: refreshOpenComposers });
 
 function openComposerInput(environmentId: string, key: ComposerDraftKey): RestoreInput | undefined {
   return openComposers.get(`${environmentId}\u0000${key}`);
@@ -556,10 +559,12 @@ if (typeof window !== "undefined" && typeof window.addEventListener === "functio
   window.addEventListener("focusout", flush);
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "hidden") flush();
-    else refreshOpenComposers();
+    else recheckOpenComposers();
   });
   // Back in front: a draft shown here may have been sent from another window or machine.
-  window.addEventListener("focus", refreshOpenComposers);
+  window.addEventListener("focus", () => {
+    recheckOpenComposers();
+  });
 }
 
 // A personal continuation snapshots the visible editor but never clears or transfers its

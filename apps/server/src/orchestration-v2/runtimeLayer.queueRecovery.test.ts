@@ -200,25 +200,33 @@ it.layer(layerTest)("queue and continuation recovery", (it) => {
       const startedRunIds = yield* Queue.unbounded<RunId>();
       // Run updates in commit order; the run-update listener handles them in this order too.
       const runUpdates: Array<OrchestrationV2Run> = [];
+      const runUpdated = yield* Queue.unbounded<void>();
       yield* eventSink
         .stream({ threadId, afterSequence: yield* orchestrator.getThreadEventSequence(threadId) })
         .pipe(
           Stream.runForEach((stored) => {
             if (stored.event.type !== "run.updated") return Effect.void;
             runUpdates.push(stored.event.payload);
-            return stored.event.payload.status === "starting"
-              ? Queue.offer(startedRunIds, stored.event.payload.id)
-              : Effect.void;
+            return Queue.offer(runUpdated, undefined).pipe(
+              Effect.andThen(
+                stored.event.payload.status === "starting"
+                  ? Queue.offer(startedRunIds, stored.event.payload.id)
+                  : Effect.void,
+              ),
+            );
           }),
           Effect.forkScoped,
         );
       yield* Effect.yieldNow;
+      // The run-update listener releases holds after the completion commits, so
+      // wait for the release, then check it came after the completion.
       const releasedAfter = (key: string, completedKey: string) =>
         Effect.gen(function* () {
           const [run, completed] = [yield* runFor(key), yield* runFor(completedKey)];
-          const released = runUpdates.findIndex(
-            (update) => update.id === run.id && update.queueHeld === false,
-          );
+          const releaseIndex = () =>
+            runUpdates.findIndex((update) => update.id === run.id && update.queueHeld === false);
+          while (releaseIndex() === -1) yield* Queue.take(runUpdated);
+          const released = releaseIndex();
           const completion = runUpdates.findIndex(
             (update) => update.id === completed.id && update.status === "completed",
           );
