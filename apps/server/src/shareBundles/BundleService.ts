@@ -408,6 +408,55 @@ const machineIdentity = (): ScanIdentity => {
   return { homeDirs: [NodeOS.homedir()], userNames };
 };
 
+/** Share the settings gate and cache only a verified, generation-stable origin.
+ * A failed read denies its caller. Only confirmed unlink/replacement stops peers. */
+export function linkAccess(
+  settings: ServerSettingsService["Service"],
+  secrets: ServerSecretStore.ServerSecretStore["Service"],
+  environment: ServerEnvironment["Service"],
+  sql: SqlClient.SqlClient,
+) {
+  const gate = settings.shareStreamGate ?? makeStreamGate();
+  let last: string | null = null;
+  let cached: { generation: number; approval: number; value: string } | undefined;
+  const origin = Effect.gen(function* () {
+    const generation = secrets.generation?.();
+    const approval = yield* settings.approvedWebLinksEvent ?? Effect.succeed(null);
+    if (approval === null) return null;
+    if (cached && cached.generation === generation && cached.approval === approval)
+      return cached.value;
+    if (!(yield* webLinksEnabled(settings, sql))) return null;
+    // readConnectOrigin normally treats a read failure like an absent secret.
+    // Distinguish that case from an actual unlink, including its fallback path.
+    let failed = false;
+    const value = yield* readConnectOrigin.pipe(
+      Effect.provideService(ServerEnvironment, environment),
+      Effect.provideService(ServerSecretStore.ServerSecretStore, {
+        ...secrets,
+        get: (name) =>
+          secrets.get(name).pipe(
+            Effect.tapError(() =>
+              Effect.sync(() => {
+                failed = true;
+              }),
+            ),
+          ),
+      }),
+    );
+    if (
+      failed ||
+      generation !== secrets.generation?.() ||
+      approval !== (yield* settings.approvedWebLinksEvent!)
+    )
+      return null;
+    if (!value || (last && last !== value)) gate.invalidate();
+    last = value;
+    cached = value && generation !== undefined ? { generation, approval, value } : undefined;
+    return value;
+  });
+  return { gate, origin };
+}
+
 export const layer = Layer.effect(
   BundleService,
   Effect.gen(function* () {
@@ -415,25 +464,7 @@ export const layer = Layer.effect(
     const environment = yield* ServerEnvironment;
     const secrets = yield* ServerSecretStore.ServerSecretStore;
     const sql = yield* SqlClient.SqlClient;
-    const gate = settings.shareStreamGate ?? makeStreamGate();
-    let lastOrigin: string | null = null;
-    const origin = webLinksEnabled(settings, sql).pipe(
-      Effect.flatMap((enabled) =>
-        enabled
-          ? readConnectOrigin.pipe(
-              Effect.provideService(ServerEnvironment, environment),
-              Effect.provideService(ServerSecretStore.ServerSecretStore, secrets),
-            )
-          : Effect.succeed(null),
-      ),
-      Effect.orElseSucceed(() => null),
-      Effect.tap((value) =>
-        Effect.sync(() => {
-          if (!value || (lastOrigin && lastOrigin !== value)) gate.invalidate();
-          lastOrigin = value;
-        }),
-      ),
-    );
+    const { gate, origin } = linkAccess(settings, secrets, environment, sql);
     const { shareBundlesDir } = yield* ServerConfig.ServerConfig;
     const sharing = makeGrants(
       sql,

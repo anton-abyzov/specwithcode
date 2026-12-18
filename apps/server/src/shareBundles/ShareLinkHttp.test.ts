@@ -1,4 +1,8 @@
 // @effect-diagnostics nodeBuiltinImport:off -- disposable signed files and synthetic fixture.
+import { ServerSecretStore } from "../auth/ServerSecretStore.ts";
+import { zipLayout } from "./zipLayout.ts";
+import { canonicalBlobStore, zipRange, readBlobs } from "./ZipWriter.ts";
+import * as Viewer from "./BundleViewHttp.ts";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
@@ -20,14 +24,15 @@ import * as Layer from "effect/Layer";
 import * as Fiber from "effect/Fiber";
 import * as Clock from "effect/Clock";
 import * as TestClock from "effect/testing/TestClock";
-import { HttpRouter, HttpServerResponse } from "effect/http";
+import * as Option from "effect/Option";
+import { HttpRouter, HttpServerResponse, HttpServerRequest } from "effect/http";
 
 import * as ServerConfig from "../config.ts";
 import { layerBrowserApiCors, layerHttpCompression, layerUnloggedSignedRequests } from "../http.ts";
 import { BundleStore, shareBundleRootHash } from "./BundleStore.ts";
 import { canonicalJson, signedBytes } from "./BundleSigning.ts";
 import { byFolder, wrapperDocument } from "./bundlePolicy.ts";
-import { routes } from "./ShareLinkHttp.ts";
+import { makeRoutes } from "./ShareLinkHttp.ts";
 import * as NodeSqliteClient from "@specweave-studio/shared/nodeSqliteClient";
 import * as Context from "effect/Context";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -36,9 +41,6 @@ import { BundleService } from "./BundleService.ts";
 import { makeGrants } from "./Grants.ts";
 import { makeStreamGate } from "./streamGate.ts";
 import { linkSigner } from "./linkSigning.ts";
-import { ServerSecretStore } from "../auth/ServerSecretStore.ts";
-import { zipLayout } from "./zipLayout.ts";
-import { canonicalBlobStore, zipRange, readBlobs } from "./ZipWriter.ts";
 const site = "https://prod-0123456789abcdef.spec-weave.com";
 const files = ["index.html", "a.bin", "empty.pdf"];
 async function fixture(extra: number) {
@@ -152,9 +154,10 @@ async function fixture(extra: number) {
   );
   return { manifest, store, dir, temp, archive, replacement, pause };
 }
-const setupWith = (extra: number) =>
+const setupWith = (extra: number, compare?: Parameters<typeof makeRoutes>[0]) =>
   Effect.gen(function* () {
-    yield* TestClock.setTime(yield* TestClock.withLive(Clock.currentTimeMillis));
+    yield* TestClock.setTime(10 * 86400000);
+    const clock = yield* Clock.Clock;
     const { manifest, store, dir, archive, replacement, pause } = yield* Effect.acquireRelease(
       Effect.promise(() => fixture(extra)),
       ({ temp }) => Effect.promise(() => NodeFSP.rm(temp, { recursive: true, force: true })),
@@ -162,18 +165,31 @@ const setupWith = (extra: number) =>
     const db = yield* Layer.build(NodeSqliteClient.layer({ filename: ":memory:" }));
     const sql = Context.get(db, SqlClient.SqlClient);
     yield* migrate.pipe(Effect.provide(db));
-    const state = { origin: site as string | null, checks: 0 };
+    const state = { origin: site as string | null, checks: 0, peer: "127.0.0.1", failAt: 0 };
     const signer = linkSigner(Buffer.alloc(32, 3));
     const sharing = makeGrants(sql, store, {
       gate: makeStreamGate(),
       origin: Effect.sync(() => {
         state.checks++;
-        return state.origin;
+        return state.failAt === state.checks ? null : state.origin;
       }),
       signer: Effect.succeed(signer),
     });
     const app = Layer.mergeAll(
-      routes,
+      makeRoutes(compare),
+      HttpRouter.middleware(
+        (app) =>
+          Effect.flatMap(HttpServerRequest.HttpServerRequest, (request) =>
+            app.pipe(
+              Effect.provideService(
+                HttpServerRequest.HttpServerRequest,
+                request.modify({ remoteAddress: Option.some(state.peer) }),
+              ),
+              Effect.provideService(Clock.Clock, clock),
+            ),
+          ),
+        { global: true },
+      ),
       HttpRouter.add("GET", "*", HttpServerResponse.text("SPA")),
       layerBrowserApiCors,
       layerHttpCompression,
@@ -302,8 +318,15 @@ it.effect("keeps private unlocks out of copy actions, redirects and ZIP bytes", 
       "; Path=" + new URL(url).pathname + "; HttpOnly; Secure; SameSite=Lax; Max-Age=43200",
     );
     const auth = { cookie: cookie.split(";")[0]! };
-    const unlock = auth.cookie.split("=")[1]!;
+    const cookieValue = auth.cookie.split("=")[1]!;
+    const unlock = signer.frame(link.grant.grantId, Number(cookieValue.split(".")[0]));
+    expect(unlock).not.toBe(cookieValue);
     const wrapper = yield* request(url, auth);
+    expect(wrapper.text).not.toContain(cookieValue);
+    const copied = { cookie: "persi-share=" + unlock };
+    expect((yield* request(url, copied)).text).toContain("<form");
+    expect((yield* request(url + "zip", copied)).status).toBe(403);
+    expect((yield* request(url + "u/" + cookieValue + "/f/index.html", frame)).status).toBe(403);
     expect(wrapper.text).toContain(url + "u/" + unlock + "/f/index.html");
     expect(wrapper.text).toContain('href="' + url + 'zip">Download zip');
     expect(wrapper.text).toContain(
@@ -345,7 +368,11 @@ it.effect("limits wrong tokens separately and refuses exhausted grants before re
   Effect.gen(function* () {
     const { request, grant, sql } = yield* setup;
     const link = yield* grant("copy");
-    for (let i = 0; i < 30; i++) expect((yield* request(site + "/s/invalid/")).status).toBe(404);
+    const missing = yield* request(site + "/s/invalid/");
+    const id = link.grant.grantId;
+    for (const token of [id + "." + "0".repeat(64), linkSigner(Buffer.alloc(32, 8)).token(id)])
+      expect(yield* request(site + "/s/" + token + "/")).toEqual(missing);
+    for (let i = 3; i < 30; i++) expect((yield* request(site + "/s/invalid/")).status).toBe(404);
     expect((yield* request(site + "/s/invalid/")).status).toBe(429);
     expect((yield* request(link.url!)).status).toBe(200);
     yield* sql`UPDATE share_access_rollup SET bytes_sent=${5 * 1024 ** 3}`;
@@ -430,5 +457,135 @@ it.effect("accounts only successful empty file GETs and enforces the daily budge
     expect((yield* request(file, frame, "HEAD")).status).toBe(200);
     expect(yield* counts).toEqual([{ files: 1, bytes: budget }]);
     expect(transfers).toHaveBeenCalledTimes(2);
+  }),
+);
+
+const formHeaders = { "content-type": "application/x-www-form-urlencoded" };
+it.effect("locks both wrapper and POST after five misses without setting a cookie", () =>
+  Effect.gen(function* () {
+    const { grant, request } = yield* setup;
+    const link = yield* grant("view", "private-link");
+    const post = (code: string) =>
+      request(link.url!, formHeaders, "POST", new URLSearchParams({ passcode: code }).toString());
+    for (let i = 1; i <= 5; i++) expect((yield* post("wrong")).status).toBe(i === 5 ? 429 : 403);
+    const correct = yield* post(link.passcode!);
+    expect(correct.status).toBe(429);
+    expect(correct.headers.has("set-cookie")).toBe(false);
+    expect((yield* request(link.url!)).status).toBe(429);
+  }),
+);
+it.effect("refuses a busy hash and revocation during POST without issuing a cookie", () =>
+  Effect.gen(function* () {
+    const paused = Promise.withResolvers<boolean>();
+    const ready = Promise.withResolvers<void>();
+    let calls = 0;
+    const { request, grant, sharing } = yield* setupWith(0, () => {
+      if (++calls === 2) ready.resolve();
+      return paused.promise;
+    });
+    const link = yield* grant("view", "private-link");
+    const post = request(link.url!, formHeaders, "POST", "passcode=example");
+    const a = yield* Effect.forkChild(post);
+    const b = yield* Effect.forkChild(post);
+    yield* Effect.promise(() => ready.promise);
+    const busy = yield* post;
+    yield* sharing.revoke(link.grant.grantId);
+    paused.resolve(true);
+    expect(busy.status).toBe(429);
+    expect(busy.headers.has("set-cookie")).toBe(false);
+    for (const result of [yield* Fiber.join(a), yield* Fiber.join(b)]) {
+      expect(result.status).toBe(404);
+      expect(result.headers.has("set-cookie")).toBe(false);
+    }
+  }),
+);
+it.effect(
+  "skips scrypt for an unlocked POST and caps fresh successes per client for 15 minutes",
+  () =>
+    Effect.gen(function* () {
+      const compare = vi.fn(async () => true);
+      const { request, grant } = yield* setupWith(0, compare);
+      const link = yield* grant("copy", "private-link");
+      const post = (headers: Record<string, string> = {}) =>
+        request(link.url!, { ...formHeaders, ...headers }, "POST", "passcode=test");
+      const cookie = (yield* post()).headers.get("set-cookie")!.split(";")[0]!;
+      const repeat = yield* post({ cookie });
+      expect(repeat.status).toBe(303);
+      expect(repeat.headers.has("set-cookie")).toBe(false);
+      expect(compare).toHaveBeenCalledTimes(1);
+      for (let i = 1; i < 10; i++) expect((yield* post()).status).toBe(303);
+      expect((yield* post()).status).toBe(429);
+      expect(compare).toHaveBeenCalledTimes(10);
+      expect((yield* post({ "cf-connecting-ip": "192.0.2.7" })).status).toBe(303);
+      yield* TestClock.adjust("15 minutes");
+      expect((yield* post()).status).toBe(303);
+    }),
+);
+it.effect("requires a tunnel peer and rejects a frame prefix on a public link", () =>
+  Effect.gen(function* () {
+    const { request, grant, state } = yield* setup;
+    const link = yield* grant("view");
+    const missing = yield* request(site + "/s/no/");
+    expect(yield* request(link.url! + "u/x/f/index.html", frame)).toEqual(missing);
+    state.peer = "192.0.2.2";
+    expect(yield* request(link.url!, { "cf-connecting-ip": "192.0.2.7" })).toEqual(missing);
+  }),
+);
+it.effect(
+  "isolates wrapper and ZIP starts per grant from per-client entries and ranges",
+  () =>
+    Effect.gen(function* () {
+      const { request, grant } = yield* setup;
+      const url = (yield* grant("copy")).url!;
+      for (let i = 0; i < 120; i++) expect((yield* request(url, {}, "HEAD")).status).toBe(200);
+      expect((yield* request(url)).status).toBe(429);
+      expect((yield* request(url + "zip")).status).toBe(429);
+      expect((yield* request((yield* grant("view")).url!)).status).toBe(200);
+      expect((yield* request(url + "zip", { range: "bytes=0-3" })).status).toBe(206);
+      const file = url + "f/index.html";
+      for (let i = 0; i < 1199; i++)
+        expect((yield* request(file, frame, i < 200 ? "GET" : "HEAD")).status).toBe(200);
+      expect((yield* request(file, frame)).status).toBe(429);
+      expect((yield* request(file, { ...frame, "cf-connecting-ip": "192.0.2.8" })).status).toBe(
+        200,
+      );
+      yield* TestClock.adjust("1 minute");
+      expect((yield* request(file, frame)).status).toBe(200);
+    }),
+  30000,
+);
+it.effect("denies a failed transfer.valid before either a streamed or empty access", () =>
+  Effect.gen(function* () {
+    const { request, grant, state, sql } = yield* setup;
+    const url = (yield* grant("view")).url!;
+    for (const path of ["index.html", "empty.pdf"]) {
+      state.failAt = state.checks + 4;
+      expect((yield* request(url + "f/" + path, frame)).status).toBe(404);
+    }
+    expect(yield* sql`SELECT * FROM share_access_rollup`).toHaveLength(0);
+  }),
+);
+it.effect("checks ZIP saturation before serving and stops revoke during serveBundle", () =>
+  Effect.gen(function* () {
+    const { request, grant, sharing, sql } = yield* setup;
+    const link = yield* grant("copy");
+    yield* request(link.url!);
+    yield* sql`UPDATE share_access_rollup SET bytes_sent=${5 * 1024 ** 3}`;
+    const original = Viewer.serveBundle;
+    const serve = vi.spyOn(Viewer, "serveBundle");
+    try {
+      expect((yield* request(link.url! + "zip")).status).toBe(429);
+      expect(serve).not.toHaveBeenCalled();
+      yield* sql`UPDATE share_access_rollup SET bytes_sent=0`;
+      serve.mockImplementationOnce((...args) =>
+        original(...args).pipe(
+          Effect.tap(() => sharing.revoke(link.grant.grantId).pipe(Effect.orDie)),
+        ),
+      );
+      expect((yield* request(link.url! + "zip")).status).toBe(404);
+      expect(serve).toHaveBeenCalledTimes(1);
+    } finally {
+      serve.mockRestore();
+    }
   }),
 );

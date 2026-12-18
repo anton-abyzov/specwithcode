@@ -1,3 +1,5 @@
+import { linkSigner } from "./linkSigning.ts";
+import { makeStreamGate } from "./streamGate.ts";
 import { describe, expect, it } from "@effect/vitest";
 import {
   AuthSettingsWriteScope,
@@ -49,8 +51,6 @@ const store = {
       local: { origin: key === received ? "received" : "own" },
     } as ShareBundleDetail),
 };
-import { linkSigner } from "./linkSigning.ts";
-import { makeStreamGate } from "./streamGate.ts";
 const testLinks = (enabled = true) => ({
   origin: Effect.succeed(enabled ? "https://prod-0123456789abcdef.spec-weave.com" : null),
   signer: Effect.succeed(linkSigner(Buffer.alloc(32, 42))),
@@ -525,5 +525,24 @@ it.effect("stops pending link requests on missing-folder reconciliation", () =>
     const ticket = yield* links.gate.register(grant.grantId);
     yield* sharing.sweep;
     expect(ticket.stopped).toBe(true);
+  }),
+);
+
+it.effect("late byte settlement cannot resurrect a deleted grant or duplicate its receipt", () =>
+  Effect.gen(function* () {
+    const { sql } = yield* fixture;
+    const sharing = makeGrants(
+      sql,
+      store,
+      testLinks(),
+      undefined,
+      Effect.succeed(new Set<string>()),
+    );
+    const { grant } = yield* sharing.grant(input);
+    yield* sharing.remove(id, () => Effect.void);
+    yield* sharing.access.recordAccess(grant, "a".repeat(16), 3600000, "bytes", 37);
+    yield* sharing.sweep;
+    expect(yield* sql`SELECT * FROM share_access_rollup`).toHaveLength(0);
+    expect(yield* sql`SELECT * FROM share_events WHERE kind='deleted'`).toHaveLength(1);
   }),
 );

@@ -43,6 +43,19 @@ export function makeGrants(
   bundleFolders?: Effect.Effect<ReadonlySet<string>, ShareBundleError>,
 ) {
   const events = shareEvents(sql);
+  // A stalled response can settle after deletion. Serialize the check and
+  // rollup so it cannot resurrect a deleted bundle during reconciliation.
+  const access = {
+    ...events,
+    recordAccess: (...args: Parameters<typeof events.recordAccess>) =>
+      sql.withTransaction(
+        Effect.gen(function* () {
+          const [row] =
+            yield* sql`SELECT 1 FROM share_grants WHERE grant_id=${args[0].grantId} AND deleted_at IS NULL`;
+          if (row) yield* events.recordAccess(...args);
+        }),
+      ),
+  };
   // Lock order: import/reconcile, grant changes, then the store writer. Imports
   // never acquire the grant permit, and revocation only needs the grant permit.
   const withImportPermit = Semaphore.makeUnsafe(1).withPermits(1);
@@ -234,6 +247,7 @@ export function makeGrants(
   });
   return {
     grant,
+    access,
     links,
     get,
     // History reads retain expired rows. A link lookup must recheck the local

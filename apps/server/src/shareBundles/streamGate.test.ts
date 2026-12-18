@@ -1,3 +1,5 @@
+import * as Deferred from "effect/Deferred";
+import * as Fiber from "effect/Fiber";
 import { expect, it } from "@effect/vitest";
 import { ShareBundleId, type ShareGrant } from "@specweave-studio/contracts";
 import * as NodeSqliteClient from "@specweave-studio/shared/nodeSqliteClient";
@@ -150,5 +152,84 @@ it.effect("moves the remaining reservation to the new UTC day and rotates the cl
     expect(yield* sql`SELECT client_key,bytes_sent FROM share_access_rollup ORDER BY hour`).toEqual(
       ["a", "b"].map((c) => ({ client_key: c.repeat(16), bytes_sent: 3 })),
     );
+  }),
+);
+
+it.effect.each(["revoke", "idle"])(
+  "reclaims stalled permits and bytes on %s without a second pull",
+  (reason) =>
+    Effect.gen(function* () {
+      const { start, gate, bytes } = yield* fixture;
+      const entered = yield* Deferred.make<void>();
+      const tx = yield* start(10);
+      const fiber = yield* Effect.forkChild(
+        tx!
+          .wrap(
+            Stream.concat(
+              Stream.succeed(chunk),
+              Stream.fromEffect(
+                Deferred.succeed(entered, undefined).pipe(Effect.andThen(Effect.never)),
+              ),
+            ),
+          )
+          .pipe(Stream.runDrain, Effect.flip),
+      );
+      yield* Deferred.await(entered);
+      if (reason === "idle") {
+        yield* TestClock.adjust("59 seconds");
+        expect(yield* start(1)).toBeNull();
+        yield* TestClock.adjust("1 second");
+      } else gate.invalidate(grant.grantId);
+      expect(yield* Fiber.join(fiber)).toBe("Share ended");
+      yield* Effect.yieldNow;
+      expect(yield* bytes).toBe(3);
+      for (let i = 0; i < 7; i++) expect(yield* start(0)).not.toBeNull();
+      expect(yield* start(7)).not.toBeNull();
+    }),
+);
+
+it.effect("keeps the admitted reservation ahead of a competing request at hour rollover", () =>
+  Effect.gen(function* () {
+    const db = yield* Layer.build(NodeSqliteClient.layer({ filename: ":memory:" }));
+    yield* migrate.pipe(Effect.provide(db));
+    const events = shareEvents(Context.get(db, SqlClient.SqlClient));
+    const gate = makeStreamGate(6);
+    const settling = yield* Deferred.make<void>();
+    const resume = yield* Deferred.make<void>();
+    const paused = {
+      ...events,
+      recordAccess: (...args: Parameters<typeof events.recordAccess>) =>
+        args[3] !== "bytes"
+          ? events.recordAccess(...args)
+          : Deferred.succeed(settling, undefined).pipe(
+              Effect.andThen(Deferred.await(resume)),
+              Effect.andThen(events.recordAccess(...args)),
+            ),
+    };
+    yield* TestClock.setTime(3599999);
+    const start = (size: number) =>
+      Effect.gen(function* () {
+        const ticket = yield* gate.register(grant.grantId);
+        return yield* gate.transfer(
+          ticket,
+          { ...grant, expiresAt: 7200000 },
+          paused,
+          () => "a".repeat(16),
+          "file",
+          size,
+          Effect.succeed(true),
+        );
+      });
+    const admitted = yield* start(6);
+    const body = Stream.concat(
+      Stream.succeed(chunk),
+      Stream.fromEffect(TestClock.setTime(3600000).pipe(Effect.as(chunk))),
+    );
+    const transfer = yield* Effect.forkChild(admitted!.wrap(body).pipe(Stream.runDrain));
+    yield* Deferred.await(settling);
+    const competing = yield* Effect.forkChild(start(3), { startImmediately: true });
+    yield* Deferred.succeed(resume, undefined);
+    yield* Fiber.join(transfer);
+    expect(yield* Fiber.join(competing)).toBeNull();
   }),
 );

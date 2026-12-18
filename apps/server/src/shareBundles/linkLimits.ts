@@ -12,10 +12,14 @@ import { requestRemoteAddress } from "../auth/utils.ts";
 import { matchesPasscode } from "./passcode.ts";
 import { dayMs, shareEvents } from "./ShareEvents.ts";
 
+export function tunnelPeer(request: HttpServerRequest.HttpServerRequest) {
+  const peer = requestRemoteAddress(request);
+  return !!peer && /^(?:127(?:\.\d{1,3}){3}|::1)$/i.test(peer) && arrivedOverConnect(request);
+}
 export function linkClient(request: HttpServerRequest.HttpServerRequest) {
   const peer = requestRemoteAddress(request);
   if (!peer) return "unknown";
-  if (/^(?:127(?:\.\d{1,3}){3}|::1|localhost)$/i.test(peer) && arrivedOverConnect(request)) {
+  if (tunnelPeer(request)) {
     const forwarded = request.headers["cf-connecting-ip"]?.trim();
     if (forwarded && forwarded.length <= 64) return clientAddressKey(forwarded);
   }
@@ -29,16 +33,32 @@ type Target = { grantId: string; bundleId: import("@specweave-studio/contracts")
 export function makeLinkLimits(sql: SqlClient.SqlClient, compare = matchesPasscode) {
   const events = shareEvents(sql);
   const guesses = makeCredentialFailureLimiter();
-  const recent = new Map<string, number[]>();
-  const requests = (id: string, now: number) => {
-    const times = recent.get(id) ?? [];
-    while (times.length && times[0]! <= now - minute) times.shift();
-    if (times.length >= 120) return false;
-    if (!times.length && recent.size >= 1024) {
-      for (const [key, values] of recent) if (values.at(-1)! <= now - minute) recent.delete(key);
-    }
+  // Keep distinct capacities so heavy file traffic cannot evict wrapper or
+  // passcode counters. Fail closed until space expires instead of resetting hot keys.
+  const windowFor = (period: number) => {
+    const buckets = new Map<string, number[]>();
+    return (key: string, now: number) => {
+      let times = buckets.get(key);
+      if (!times) {
+        if (buckets.size >= 2048) {
+          for (const [id, values] of buckets)
+            if (!values.length || values.at(-1)! <= now - period) buckets.delete(id);
+          if (buckets.size >= 2048) return null;
+        }
+        times = [];
+        buckets.set(key, times);
+      }
+      while (times.length && times[0]! <= now - period) times.shift();
+      return times;
+    };
+  };
+  const assets = windowFor(minute),
+    starts = windowFor(minute),
+    successes = windowFor(lock);
+  const requests = (id: string, now: number, client?: string) => {
+    const times = client === undefined ? starts(id, now) : assets(id + ":" + client, now);
+    if (!times || times.length >= (client === undefined ? 120 : 1200)) return false;
     times.push(now);
-    recent.set(id, times);
     return true;
   };
   const slots = Semaphore.makeUnsafe(2);
@@ -48,9 +68,7 @@ export function makeLinkLimits(sql: SqlClient.SqlClient, compare = matchesPassco
     return sql<Miss>`SELECT client_key,window_start,failures,blocked_until FROM share_link_misses
       WHERE grant_id=${grantId} AND client_key IN (${key},${previous},'all')`.pipe(
       Effect.map((rows) => {
-        const active = rows.filter(
-          (r) => r.blocked_until > now || (r.blocked_until === 0 && r.window_start > now - hour),
-        );
+        const active = rows.filter((r) => r.blocked_until > now || r.window_start > now - hour);
         const local = active.filter((r) => r.client_key !== "all");
         const total = active.find((r) => r.client_key === "all");
         return {
@@ -73,10 +91,13 @@ export function makeLinkLimits(sql: SqlClient.SqlClient, compare = matchesPassco
           const previous = keyAt(now - dayMs);
           const state = yield* check(target, key, previous, now);
           const local = grantId + ":" + key;
+          const unlocked = successes(local, now);
+          const inFlight = pending.get(local) ?? 0;
+          if (!unlocked || unlocked.length + inFlight >= 10) return "locked" as const;
           if (
             state.blocked ||
-            state.failures + (pending.get(local) ?? 0) >= 5 ||
-            state.total + (pending.get(grantId) ?? 0) >= 100
+            (inFlight > 0 && state.failures + inFlight >= 5) ||
+            (pending.has(grantId) && state.total + pending.get(grantId)! >= 100)
           )
             return "locked" as const;
           const names = [local, grantId];
@@ -86,8 +107,10 @@ export function makeLinkLimits(sql: SqlClient.SqlClient, compare = matchesPassco
               passcode_hash: string | null;
             }>`SELECT passcode_hash FROM share_grants WHERE grant_id=${grantId} AND revoked_at IS NULL AND expired_at IS NULL AND expires_at>${now}`;
             if (!row?.passcode_hash) return "unknown" as const;
-            if (yield* Effect.tryPromise(() => compare(code, row.passcode_hash)))
+            if (yield* Effect.tryPromise(() => compare(code, row.passcode_hash))) {
+              unlocked.push(now);
               return "ok" as const;
+            }
             return yield* sql.withTransaction(
               Effect.gen(function* () {
                 // A revoke can commit during scrypt. Never recreate miss

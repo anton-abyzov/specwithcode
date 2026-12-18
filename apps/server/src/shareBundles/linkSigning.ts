@@ -6,7 +6,7 @@ import { ServerSecretStore } from "../auth/ServerSecretStore.ts";
 
 export const unlockSeconds = 43200;
 export function linkSigner(key: Uint8Array) {
-  const mac = (purpose: "link" | "unlock", claim: string) =>
+  const mac = (purpose: "link" | "unlock" | "frame", claim: string) =>
     NodeCrypto.createHmac("sha256", key)
       .update("persi-share-" + purpose + "-v1\n" + claim)
       .digest("hex");
@@ -22,9 +22,12 @@ export function linkSigner(key: Uint8Array) {
       const expiry = now + unlockSeconds * 1000;
       return expiry + "." + mac("unlock", id + "." + expiry);
     },
-    expiry(id: string, value: string, now: number) {
+    frame(id: string, expiry: number) {
+      return expiry + "." + mac("frame", id + "." + expiry);
+    },
+    expiry(id: string, value: string, now: number, purpose: "unlock" | "frame" = "unlock") {
       const m = /^([1-9][0-9]{0,14})\.([a-f0-9]{64})$/.exec(value);
-      return m && Number(m[1]) > now && same(m[2]!, mac("unlock", id + "." + m[1]))
+      return m && Number(m[1]) > now && same(m[2]!, mac(purpose, id + "." + m[1]))
         ? Number(m[1])
         : null;
     },

@@ -88,3 +88,16 @@ it.effect("declines a third simultaneous hash and releases both slots", () =>
     expect(yield* attempt).toBe("ok");
   }),
 );
+it.effect("keeps hourly misses across a lock and resets only after the hour", () =>
+  Effect.gen(function* () {
+    const sql = yield* fixture;
+    const limits = makeLinkLimits(sql, async () => false);
+    const client = key("192.0.2.42");
+    for (let i = 0; i < 5; i++) yield* limits.attempt(target, client, 0, "bad");
+    expect(yield* limits.attempt(target, client, 900000, "bad")).toBe("locked");
+    expect(yield* sql`SELECT failures,window_start FROM share_link_misses`).toEqual(
+      Array(2).fill({ failures: 6, window_start: 0 }),
+    );
+    expect(yield* limits.attempt(target, client, 3600000, "bad")).toBe("miss");
+  }),
+);
