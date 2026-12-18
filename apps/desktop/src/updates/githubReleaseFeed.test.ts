@@ -312,6 +312,153 @@ describe("githubReleaseFeed", () => {
     expect(second.map((entry) => entry.tagName)).toEqual(["v1.0.44"]);
   });
 
+  it("revalidates page two by its own ETag when page one returns 304", async () => {
+    const cache = createReleaseFeedCache();
+    const feed = { owner: "acme", repo: "studio", token: null };
+    const page1Url = "https://api.github.com/repos/acme/studio/releases?per_page=30";
+    const page2Url = "https://api.github.com/repos/acme/studio/releases?per_page=30&page=2";
+    const page1 = Array.from({ length: 30 }, (_, idx) => ({
+      tag_name: `v1.4.${30 - idx}`,
+      assets: [],
+    }));
+    let page2Updated = false;
+    const calls: Array<{ url: string; etag: string | undefined }> = [];
+    const fetchImpl = async (url: string, init?: RequestInit) => {
+      const headers = init?.headers as Record<string, string>;
+      const sentEtag = headers["If-None-Match"];
+      calls.push({ url, etag: sentEtag });
+      if (url === page1Url) {
+        if (sentEtag === '"p1"') return new Response(null, { status: 304 });
+        return new Response(JSON.stringify(page1), {
+          status: 200,
+          headers: { etag: '"p1"', link: `<${page2Url}>; rel="next"` },
+        });
+      }
+      if (url === page2Url) {
+        if (!page2Updated) {
+          if (sentEtag === '"p2-v1"') return new Response(null, { status: 304 });
+          return new Response(
+            JSON.stringify([
+              { tag_name: "v1.3.2", assets: [] },
+              {
+                tag_name: "v1.3.1",
+                assets: [{ id: 1, name: "latest-mac.yml", size: 120, state: "uploaded" }],
+              },
+            ]),
+            { status: 200, headers: { etag: '"p2-v1"' } },
+          );
+        }
+        if (sentEtag === '"p2-v2"') return new Response(null, { status: 304 });
+        return new Response(
+          JSON.stringify([
+            {
+              tag_name: "v1.3.2",
+              assets: [{ id: 2, name: "latest-mac.yml", size: 120, state: "uploaded" }],
+            },
+            {
+              tag_name: "v1.3.1",
+              assets: [{ id: 1, name: "latest-mac.yml", size: 120, state: "uploaded" }],
+            },
+          ]),
+          { status: 200, headers: { etag: '"p2-v2"' } },
+        );
+      }
+      return new Response("[]", { status: 200 });
+    };
+
+    const hasManifest = (list: ReadonlyArray<{ assets: ReadonlyArray<{ name: string }> }>) =>
+      list.some((release) => release.assets.some((asset) => asset.name === "latest-mac.yml"));
+
+    // Lookup 1: discovers v1.3.1 on page 2 and caches each page with its own ETag.
+    const first = await fetchReleases(feed, fetchImpl, { cache, stopWhen: hasManifest });
+    expect(first.find((r) => r.assets.some((a) => a.name === "latest-mac.yml"))?.tagName).toBe(
+      "v1.3.1",
+    );
+
+    // Lookup 2: page 1 returns 304, page 2 now carries latest-mac.yml on v1.3.2.
+    page2Updated = true;
+    const second = await fetchReleases(feed, fetchImpl, { cache, stopWhen: hasManifest });
+    expect(second.find((r) => r.assets.some((a) => a.name === "latest-mac.yml"))?.tagName).toBe(
+      "v1.3.2",
+    );
+
+    // Lookup 3: both pages return 304 and reuse their cached answers.
+    const third = await fetchReleases(feed, fetchImpl, { cache, stopWhen: hasManifest });
+    expect(third.find((r) => r.assets.some((a) => a.name === "latest-mac.yml"))?.tagName).toBe(
+      "v1.3.2",
+    );
+
+    expect(calls).toEqual([
+      { url: page1Url, etag: undefined },
+      { url: page2Url, etag: undefined },
+      { url: page1Url, etag: '"p1"' },
+      { url: page2Url, etag: '"p2-v1"' },
+      { url: page1Url, etag: '"p1"' },
+      { url: page2Url, etag: '"p2-v2"' },
+    ]);
+  });
+
+  it("follows pagination beyond 5 pages and stops on Link cycles", async () => {
+    const cache = createReleaseFeedCache();
+    const feed = { owner: "acme", repo: "studio", token: null };
+    const base = "https://api.github.com/repos/acme/studio/releases?per_page=30";
+    const seen: string[] = [];
+    const fetchImpl = async (url: string) => {
+      seen.push(url);
+      const page = Number(new URL(url).searchParams.get("page") ?? "1");
+      if (page <= 5) {
+        const items = Array.from({ length: 30 }, (_, idx) => ({
+          tag_name: `v1.${10 - page}.${30 - idx}`,
+          assets: [],
+        }));
+        return new Response(JSON.stringify(items), {
+          status: 200,
+          headers: { link: `<${base}&page=${page + 1}>; rel="next"` },
+        });
+      }
+      return new Response(
+        JSON.stringify([
+          {
+            tag_name: "v1.0.1",
+            assets: [{ id: 151, name: "latest-mac.yml", size: 120, state: "uploaded" }],
+          },
+        ]),
+        { status: 200 },
+      );
+    };
+
+    const releases = await fetchReleases(feed, fetchImpl, {
+      cache,
+      stopWhen: (list) =>
+        list.some((release) => release.assets.some((asset) => asset.name === "latest-mac.yml")),
+    });
+    expect(seen).toHaveLength(6);
+    expect(releases).toHaveLength(151);
+
+    // Cyclic next link stops after visiting each URL once.
+    const cyclicCache = createReleaseFeedCache();
+    const cyclicSeen: string[] = [];
+    const page2 = `${base}&page=2`;
+    await fetchReleases(
+      feed,
+      async (url: string) => {
+        cyclicSeen.push(url);
+        if (url === page2) {
+          return new Response(JSON.stringify([{ tag_name: "v1.3.0", assets: [] }]), {
+            status: 200,
+            headers: { link: `<${base}>; rel="next"` },
+          });
+        }
+        return new Response(JSON.stringify([{ tag_name: "v1.4.0", assets: [] }]), {
+          status: 200,
+          headers: { link: `<${page2}>; rel="next"` },
+        });
+      },
+      { cache: cyclicCache, stopWhen: () => false },
+    );
+    expect(cyclicSeen).toEqual([base, page2]);
+  });
+
   it("backs off after a rate limit until Retry-After passes", async () => {
     const cache = createReleaseFeedCache();
     const feed = { owner: "acme", repo: "studio", token: null };
