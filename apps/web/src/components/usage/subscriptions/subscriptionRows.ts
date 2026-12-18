@@ -303,7 +303,10 @@ export function subscriptionRows(
   now: number,
 ): SubscriptionRow[] {
   const rows = accounts.map((account): SubscriptionRow => {
-    const accountKey = limitAccountKey(account.driver, account.email, account.limits);
+    // An open model bills per token: no subscription key, renewal or reset loss.
+    const accountKey = account.openModelPreset
+      ? null
+      : limitAccountKey(account.driver, account.email, account.limits);
     const windows = windowsOf(account, now);
     const reported = parseTime(account.limits.renewsAt);
     const renewalKey = renewalKeyOf(account.driver, accountKey, account.limits);

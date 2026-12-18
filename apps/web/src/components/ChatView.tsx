@@ -4398,7 +4398,12 @@ function useChatViewState(props: ChatViewProps) {
   // elsewhere the name stays the provider's own and is sent through untouched.
   const usageLimitsOffered =
     activeProviderStatus !== null &&
-    hasProviderUsageLimits(activeProviderStatus.driver, providerStatuses, usageLimitSources);
+    hasProviderUsageLimits(
+      activeProviderStatus.driver,
+      providerStatuses,
+      usageLimitSources,
+      activeProviderStatus.openModelPreset,
+    );
   // Answered locally from the last Limits snapshot; the agent never sees it.
   const openUsageLimits = useCallback(() => {
     const now = Date.now();

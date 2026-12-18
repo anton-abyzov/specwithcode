@@ -10,7 +10,10 @@ import {
   type LimitPresentations,
   NO_READING_API_BILLING,
   collectLimitAccounts,
+  collectLimitNotices,
   collectProviderUsageLimits,
+  hasProviderUsageLimits,
+  withUsageLimitsCommands,
   collectUnreportedLimitAccounts,
 } from "./usageLimits.ts";
 
@@ -258,5 +261,64 @@ describe("an open model run through Claude Code", () => {
     expect(forDeepSeek?.accounts).toEqual([
       expect.objectContaining({ id: "claudeAgent_deepseek", openModelPreset: "deepseek" }),
     ]);
+  });
+  // The real DeepSeek reading: no windows, a balance in currency.
+  const balance = provider({
+    ...deepseek,
+    usageLimits: {
+      checkedAt,
+      windows: [],
+      deepSeekBalance: {
+        isAvailable: true,
+        balances: [{ currency: "USD", total: "1.00", granted: "0.00", toppedUp: "1.00" }],
+      },
+    },
+  });
+
+  it("keeps the DeepSeek balance as a By account notice while Claude stays out", () => {
+    const presentations: LimitPresentations = new Map([
+      [env, machine("Studio Mac", [claudeSignIn, balance])],
+    ]);
+    const notices = collectLimitNotices(presentations, { excludeSubscriptionAgents: true });
+    expect(notices).toEqual([expect.stringMatching(/^DeepSeek: .*1\.00 USD/)]);
+  });
+
+  it("does not call an open model without readings a missing Claude sign-in", () => {
+    const kimi = provider({
+      instanceId: ProviderInstanceId.make("claudeAgent_kimi"),
+      driver: claude,
+      displayName: "Kimi",
+      openModelPreset: "kimi",
+      auth: { status: "authenticated", email: "robin@example.test" },
+    });
+    const presentations: LimitPresentations = new Map([[env, machine("Studio Mac", [kimi])]]);
+    expect(collectLimitNotices(presentations)).toEqual([]);
+  });
+
+  it("offers /usage-limits only to the vendor that has a reading", () => {
+    const kimi = provider({
+      instanceId: ProviderInstanceId.make("claudeAgent_kimi"),
+      driver: claude,
+      displayName: "Kimi",
+      openModelPreset: "kimi",
+    });
+    const providers = [claudeSignIn, kimi];
+    expect(hasProviderUsageLimits(claude, providers, [])).toBe(true);
+    expect(hasProviderUsageLimits(claude, providers, [], "kimi")).toBe(false);
+    expect(collectProviderUsageLimits(kimi.instanceId, providers, [], Date.parse(checkedAt))).toBe(
+      null,
+    );
+    const offered = withUsageLimitsCommands(providers, []).map((entry) =>
+      entry.slashCommands.some((command) => command.name === "usage-limits"),
+    );
+    expect(offered).toEqual([true, false]);
+  });
+
+  it("keeps two machines' open models with one instance id as two accounts", () => {
+    const presentations: LimitPresentations = new Map([
+      [env, machine("Studio Mac", [deepseek])],
+      [EnvironmentId.make("laptop"), machine("Laptop", [deepseek])],
+    ]);
+    expect(collectLimitAccounts(presentations)).toHaveLength(2);
   });
 });

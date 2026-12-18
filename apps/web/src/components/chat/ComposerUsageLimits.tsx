@@ -152,6 +152,7 @@ function UsageLimitsBannerBody({
                   <LimitWindows
                     compact
                     driver={account.driver}
+                    openModelPreset={account.openModelPreset ?? null}
                     windows={account.limits.windows}
                     now={now}
                   />

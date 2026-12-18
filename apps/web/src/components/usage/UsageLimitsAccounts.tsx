@@ -326,7 +326,7 @@ function UnreportedCard({ entry }: { readonly entry: UnreportedLimitAccount }) {
         </div>
       </header>
       <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-        <span className="inline-flex min-w-0 items-center gap-1.5 rounded-full border border-border/70 bg-muted/40 px-2 py-0.5 text-2xs text-foreground">
+        <span className="inline-flex max-w-full min-w-0 flex-wrap items-center gap-x-1.5 rounded-xl border border-border/70 bg-muted/40 px-2 py-0.5 text-2xs text-foreground">
           <span
             aria-hidden
             className={cn(

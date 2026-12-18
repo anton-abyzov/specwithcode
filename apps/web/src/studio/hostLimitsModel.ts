@@ -296,7 +296,7 @@ function providerRows(
         // An open-model instance is its own account: it never shares a quota with a
         // Claude sign-in that happens to report the same email.
         key: preset
-          ? `${preset}:instance:${provider.instanceId}`
+          ? `instance:${preset}:${provider.instanceId}`
           : (limitAccountKey(provider.driver, email, limits) ??
             `instance:${provider.driver}:${provider.instanceId}`),
         instanceId: provider.instanceId,

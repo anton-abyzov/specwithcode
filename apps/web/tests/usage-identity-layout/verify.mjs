@@ -54,7 +54,9 @@ function cardProblems() {
           [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim())),
     );
   const name = (el) => (el.textContent || el.tagName).trim().slice(0, 40);
-  for (const card of document.querySelectorAll("[data-limit-account],[data-limit-recent]")) {
+  for (const card of document.querySelectorAll(
+    "[data-limit-account],[data-limit-recent],[data-limit-unreported]",
+  )) {
     const box = card.getBoundingClientRect();
     const label = card.getAttribute("aria-label");
     for (const el of leaves(card)) {
@@ -78,6 +80,19 @@ function cardProblems() {
           for (const rect of range.getClientRects()) tops.add(Math.round(rect.top));
         }
         const lines = tops.size;
+        // A single word split over two lines ("Nickna" / "me") reads as two words.
+        for (const node of texts) {
+          for (const match of node.textContent.matchAll(/\S+/g)) {
+            if (match[0].includes("@") || match[0].includes("-")) continue;
+            const range = document.createRange();
+            range.setStart(node, match.index);
+            range.setEnd(node, match.index + match[0].length);
+            const wordTops = new Set(
+              [...range.getClientRects()].map((rect) => Math.round(rect.top)),
+            );
+            if (wordTops.size > 1) out.push(`${label}: "${match[0]}" is split over two lines`);
+          }
+        }
         const words = texts
           .map((n) => n.textContent)
           .join(" ")
@@ -106,9 +121,11 @@ function cardProblems() {
         if (x > 1 && y > 1) out.push(`${label}: "${name(parts[i])}" overlaps "${name(parts[j])}"`);
       }
   }
-  const cards = [...document.querySelectorAll("[data-limit-account],[data-limit-recent]")].map(
-    (c) => c.getBoundingClientRect(),
-  );
+  const cards = [
+    ...document.querySelectorAll(
+      "[data-limit-account],[data-limit-recent],[data-limit-unreported]",
+    ),
+  ].map((c) => c.getBoundingClientRect());
   for (let i = 0; i < cards.length; i++)
     for (let j = i + 1; j < cards.length; j++) {
       const a = cards[i],
@@ -128,7 +145,6 @@ const SIZES = [100, 150, 200];
 for (const theme of ["light", "dark"]) {
   for (const width of WIDTHS) {
     for (const size of SIZES) {
-      if (theme === "dark" && size !== 100) continue;
       const page = await browser.newPage({
         viewport: { width, height: 900 },
         deviceScaleFactor: 2,
@@ -149,6 +165,7 @@ for (const theme of ["light", "dark"]) {
         "Studio Mac",
         "Travel Laptop With A Long Name",
         "No machine reports it now",
+        "Build Server In The Back Room With A Long Nickname",
       ])
         if (!text.includes(expected)) problems.push(`${tag}: missing "${expected}"`);
       if (errors.length) problems.push(`${tag}: ${errors.join("; ")}`);

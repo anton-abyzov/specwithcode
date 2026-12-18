@@ -355,6 +355,7 @@ export function MachineLimitBlocks({
           providers: block.providers.filter((row) =>
             keepsProviderSource(drivers, {
               driver: row.driver,
+              openModelPreset: row.openModelPreset ?? null,
               displayName:
                 row.displayName === undefined
                   ? row.label === UNNAMED_REGISTRY_AGENT

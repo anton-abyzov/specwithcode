@@ -211,7 +211,18 @@ createRoot(document.getElementById("root")!).render(
     ) : (
       <AccountCards
         pool={pool}
-        unreported={[]}
+        unreported={[
+          {
+            key: "unreported-claude",
+            driver: "claudeAgent" as ProviderDriverKind,
+            environmentLabel: "Build Server In The Back Room With A Long Nickname",
+            offline: true,
+            email: "someone.with.a.long.address@example.test",
+            plan: "Claude Max Twenty Times",
+            reason: "signedOut",
+            message: "Not signed in, so no limits to show.",
+          },
+        ]}
         recent={recent}
         color="var(--foreground)"
         now={NOW}

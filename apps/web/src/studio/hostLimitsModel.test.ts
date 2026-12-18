@@ -95,12 +95,33 @@ describe("host limit blocks", () => {
     const deepseek = blocks[0]!.providers.find((row) => row.instanceId === "claudeAgent_deepseek");
     expect(deepseek).toMatchObject({
       openModelPreset: "deepseek",
-      key: "deepseek:instance:claudeAgent_deepseek",
+      key: "instance:deepseek:claudeAgent_deepseek",
       sharedWith: [],
     });
     expect(
       blocks[0]!.providers.find((row) => row.instanceId === "claudeAgent")?.openModelPreset,
     ).toBe(undefined);
+  });
+  it("never reports two machines' open models with the same instance id as one account", () => {
+    const deepseek = () =>
+      provider({
+        driver: "claudeAgent",
+        instanceId: ProviderInstanceId.make("claudeAgent_deepseek"),
+        displayName: "DeepSeek",
+        openModelPreset: "deepseek",
+        auth: { status: "authenticated" },
+      });
+    const blocks = collectHostLimitBlocks(
+      new Map([
+        [m3, host("M3", "connected", [deepseek()])],
+        [m4, host("M4", "connected", [deepseek()])],
+      ]),
+      { projectEnvironmentId: m3, saved: new Map(), driverLabel: label, now },
+    );
+    for (const block of blocks)
+      expect(
+        block.providers.find((row) => row.instanceId === "claudeAgent_deepseek")?.sharedWith,
+      ).toEqual([]);
   });
   it("keeps an absent registry name separate from the displayed fallback", () => {
     const blocks = collectHostLimitBlocks(

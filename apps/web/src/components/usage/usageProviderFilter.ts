@@ -232,7 +232,11 @@ export function accountProviderKeyResolver(
   const byAccount = new Map<string, string>();
   const aliases = new Map<string, string | null>();
   for (const instance of instances) {
-    const accountKey = usageAccountKey(instance);
+    // An open model never claims the Claude account key of the home it shares.
+    const preset = instance.driver === "claudeAgent" ? instance.openModelPreset : null;
+    const accountKey = preset
+      ? `${preset}:instance:${instance.instanceId}`
+      : usageAccountKey(instance);
     const key = providerFilterKeyOf(instance);
     if (!byAccount.has(accountKey) || byAccount.get(accountKey) === REGISTRY_DRIVER) {
       byAccount.set(accountKey, key);

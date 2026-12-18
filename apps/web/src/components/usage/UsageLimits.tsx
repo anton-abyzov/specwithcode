@@ -162,16 +162,19 @@ function WindowBar({
  */
 export function LimitWindows({
   driver,
+  openModelPreset,
   windows,
   now,
   compact = false,
 }: {
   readonly driver: ServerProvider["driver"];
+  /** An open model on Claude Code draws its vendor's colour, not Claude's. */
+  readonly openModelPreset?: string | null | undefined;
   readonly windows: ReadonlyArray<ServerProviderUsageWindow>;
   readonly now: number;
   readonly compact?: boolean;
 }) {
-  const color = barColor(driver);
+  const color = barColor(driver, openModelPreset);
   return (
     <div
       className={

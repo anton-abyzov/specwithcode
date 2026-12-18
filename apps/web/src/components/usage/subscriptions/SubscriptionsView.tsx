@@ -75,12 +75,17 @@ export function subscriptionLabel(account: LimitAccount): string {
 // A registry agent reads as itself (GitHub Copilot, Gemini CLI), never "ACP Registry" (1571).
 const driverLabel = (
   driver: LimitAccount["driver"],
-  provider?: { readonly displayName?: string | undefined; readonly iconUrl?: string | undefined },
+  provider?: {
+    readonly displayName?: string | undefined;
+    readonly iconUrl?: string | undefined;
+    readonly openModelPreset?: string | undefined;
+  },
 ) =>
   providerDisplayLabel({
     driver,
     displayName: provider?.displayName ?? null,
     iconUrl: provider?.iconUrl ?? null,
+    openModelPreset: provider?.openModelPreset ?? null,
   });
 
 /**
@@ -186,6 +191,8 @@ export function SubscriptionsView({
   const byKey = useMemo(() => {
     const map = new Map<string, LimitAccount>();
     for (const account of accounts) {
+      // An open model bills per token: it has no subscription key to share.
+      if (account.openModelPreset) continue;
       const key = limitAccountKey(account.driver, account.email, account.limits);
       if (key !== null) map.set(key, account);
     }
@@ -223,7 +230,9 @@ export function SubscriptionsView({
   for (const account of accounts) {
     running(
       account.driver,
-      limitAccountKey(account.driver, account.email, account.limits) ?? account.key,
+      (account.openModelPreset
+        ? null
+        : limitAccountKey(account.driver, account.email, account.limits)) ?? account.key,
       timeOr(account.limits.checkedAt, now),
     );
   }
@@ -268,7 +277,10 @@ export function SubscriptionsView({
   };
   const colorOf = (accountKey: string) => {
     const account = byKey.get(accountKey);
-    return account?.accentColor ?? (account ? barColor(account.driver) : "var(--foreground)");
+    return (
+      account?.accentColor ??
+      (account ? barColor(account.driver, account.openModelPreset) : "var(--foreground)")
+    );
   };
   // Settings patches merge, so one entry is enough and the others stay.
   // Saved under the row's renewal key: the account key, else the subscription Copilot names.
@@ -348,7 +360,7 @@ export function SubscriptionsView({
               <SubscriptionRow
                 key={row.key}
                 row={row}
-                color={colorOf(row.accountKey ?? "") ?? barColor(row.driver)}
+                color={colorOf(row.accountKey ?? "") ?? barColor(row.driver, row.openModelPreset)}
                 now={now}
                 onSetDay={setDay}
               />

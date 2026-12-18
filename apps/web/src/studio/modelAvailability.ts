@@ -213,7 +213,8 @@ export function modelAvailability(input: ModelAvailabilityInput): ModelAvailabil
   }
   if (isPerTokenProvider(provider)) return { kind: "perToken" };
   if (limits === undefined) {
-    if (!SUBSCRIPTION_DRIVERS.has(provider.driver)) return { kind: "unreported" };
+    if (!SUBSCRIPTION_DRIVERS.has(provider.driver) || provider.openModelPreset)
+      return { kind: "unreported" };
     if (provider.auth.status === "unauthenticated") {
       return { kind: "unknown", reason: "notSignedIn" };
     }
