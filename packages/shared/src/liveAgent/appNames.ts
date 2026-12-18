@@ -168,6 +168,7 @@ export const APP_ALIASES: Readonly<Record<string, readonly string[]>> = {
   vs: ["com.microsoft.VSCode", "com.microsoft.VSCodeInsiders", "com.vscodium"],
   maps: ["com.apple.Maps"],
   applemaps: ["com.apple.Maps"],
+  applepages: ["com.apple.iWork.Pages"],
   textmessages: ["com.apple.MobileSMS"],
   findmy: ["com.apple.findmy"],
   photoshop: ["com.adobe.Photoshop"],

@@ -74,6 +74,7 @@ import {
   launchTarget,
   matchInstant,
   matchNamedControl,
+  matchSite,
   onlyLaunches,
   scrollRepeat,
   type InstantMatch,
@@ -191,6 +192,7 @@ import {
   FOLDER_LOOKUP_LIMIT,
   PROJECTS_TTL_MS,
   answerChoice,
+  namesPageOnly,
   resolveOpen,
   withAnswer,
   type OpenLookup,
@@ -1976,11 +1978,13 @@ export class LiveAgentLoop {
       // app index, an open is matched before any element walk; the look it acts on is kept.
       const placeAnswer = answer !== null && choice !== null && "place" in choice;
       // Guide never opens anything, so it never looks past a protected app either.
-      const launch =
+      let launch =
         (answer !== null && !placeAnswer) ||
         open !== null ||
         (this.#mode !== "guide" && onlyLaunches(task.text));
-      const light = indexed && launch;
+      // A page on the web that is no known site ("the Lincoln page", "LinkedIn profile") is the
+      // planner's: it looks past Persi only, with the elements, like any planner request.
+      let planner = open !== null && namesPageOnly(open, task.text);
       // A named launch needs only the app list. Other opens can build it alongside the look.
       let index: Promise<readonly AppEntry[] | null> | undefined;
       const lookupApps = async () => {
@@ -2020,7 +2024,12 @@ export class LiveAgentLoop {
           if (command?.verb === "open" && isLaunchBundle(command.name))
             return this.#openPlan(task, plan, null, gen);
         }
+        // Settled with the index: an open that opens nothing and no site goes to the planner.
+        planner =
+          plan.kind === "pass" && plan.resolved !== undefined && matchSite(task.text) === null;
       }
+      if (planner) launch = false;
+      const light = indexed && launch;
       first = await this.#observe(task, gen, launch ? "any" : "persi", !light, () => {
         if (open) index ??= lookupApps();
       });
@@ -2083,8 +2092,12 @@ export class LiveAgentLoop {
       let match = matchInstant(task.text, instantContext(first));
       if (light && !(match && match.lines.every((line) => /^(?:open|visit) /.test(line)))) {
         // Anything but an open or a visit is judged against the elements: look again with them.
+        const yieldedFrom = first.yieldedFrom;
         first = await this.#observe(task, gen, undefined, true);
         if (!first || this.#stale(gen)) return;
+        // The window the first look brought forward is still one the person never saw.
+        if (yieldedFrom !== undefined && first.yieldedFrom === undefined)
+          first = { ...first, yieldedFrom };
         match = matchInstant(task.text, instantContext(first));
       }
       if (match) return this.#instant(task, match, first, gen);

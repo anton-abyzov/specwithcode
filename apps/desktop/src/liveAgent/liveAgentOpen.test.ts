@@ -192,13 +192,19 @@ describe("resolveOpen", () => {
 
   it("never answers a page on the web with no such app", async () => {
     const pass = { kind: "pass", resolved: { kind: "none" } };
-    const mac = [...APPS, { bundleId: "com.apple.iWork.Pages", names: ["Pages"], running: false }];
+    const mac = [
+      ...APPS,
+      { bundleId: "com.apple.iWork.Pages", names: ["Pages"], running: false },
+      { bundleId: "com.apple.MobileSMS", names: ["Messages"], running: false },
+    ];
     const apps = async () => mac;
     // A known site with a page word the site grammar reads: the site.
     expect(await plan("open LinkedIn web page", { apps })).toEqual(pass);
     // Speech splits the name: never the folder "linked" opened in Pages, nor a question.
     const projects = async () => [{ name: "Linked", path: "/Users/someone/code/linked" }];
     expect(await plan("open linked in page", { apps, projects })).toEqual(pass);
+    // A place at the site, split the same way, is never that folder opened in Messages.
+    expect(await plan("open linked in messages", { apps, projects })).toEqual(pass);
     // A page that is no known site, and a place at one, go to the planner, which can see.
     expect(await plan("open Lincoln page", { apps })).toEqual(pass);
     expect(await plan("open LinkedIn profile", { apps })).toEqual(pass);
