@@ -1845,6 +1845,21 @@ it("saves Standard chosen on purpose in a first plan setup, so Faster is never s
   expect(planChoose).toHaveBeenCalledExactlyOnceWith({ tier: "standard" });
 });
 
+it("saves no speed for a first plan setup whose check listed no models", async () => {
+  const planStatus = vi.fn(async (_recheck: boolean) =>
+    ok({ ...planAnswer("standard", false), models: [] }),
+  );
+  const planChoose = vi.fn<NonNullable<HandsBridge["planChoose"]>>(async () =>
+    ok(planAnswer("standard", true)),
+  );
+  const { click, pick } = await mount({ enabled: true }, true, {}, { planStatus, planChoose });
+  await click("Continue");
+  await pick("Your ChatGPT plan");
+  await click("Continue");
+  // No speed was on screen to choose, so none is marked as chosen.
+  expect(planChoose).not.toHaveBeenCalled();
+});
+
 it("never changes a saved speed or a plan already in use when the setup opens", async () => {
   // A speed saved before (Standard on purpose): shown as saved, nothing is sent on Continue.
   const saved = vi.fn(async (_recheck: boolean) => ok(planAnswer("standard", true)));

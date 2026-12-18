@@ -1140,9 +1140,12 @@ export function HandsSteps({
     if (planShown && planPick && bridge.planChoose) {
       const choice = {
         ...(planPick.model !== planShown.model ? { model: planPick.model } : {}),
-        // A first plan setup saves its speed even when it is the default, so Standard picked on
-        // purpose is never replaced by the recommended speed later.
-        ...(planPick.tier !== planShown.tier || planFirstChoice ? { tier: planPick.tier } : {}),
+        // A first plan setup with the speeds shown saves its speed even when it is the default, so
+        // Standard picked on purpose is never replaced by the recommended speed later. Without the
+        // speeds on screen nothing was chosen, so nothing is marked as saved.
+        ...(planPick.tier !== planShown.tier || (planFirstChoice && planOffersChoice)
+          ? { tier: planPick.tier }
+          : {}),
       };
       if (choice.model !== undefined || choice.tier !== undefined) {
         const result = await savePlanChoice(bridge, choice);
