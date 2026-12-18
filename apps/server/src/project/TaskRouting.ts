@@ -74,6 +74,19 @@ export function complexFreeBaselineMessage(model: string): string {
   return `${COMPLEX_FREE_BASELINE_PREFIX}, and ${model} is a free model, which never takes complex work. Add a model to the Complex track, sign in to a plan in Settings > Models, or name a model.`;
 }
 
+const complexWorkRefusals = new WeakSet<object>();
+
+/** A routing refusal raised for complex work, marked so callers never read it from the text. */
+function refusingComplexWork(failure: OrchestratorMcpFailure): OrchestratorMcpFailure {
+  complexWorkRefusals.add(failure);
+  return failure;
+}
+
+/** Whether `cause` is `routeWorkerTask` refusing complex work (1934). */
+export function refusedComplexWork(cause: unknown): boolean {
+  return typeof cause === "object" && cause !== null && complexWorkRefusals.has(cause);
+}
+
 /** A caller named the model or provider: a pin, which Auto never touches. */
 export function targetPinsModel(target: OrchestratorMcpTarget | undefined): boolean {
   return Boolean(target?.providerInstanceId || target?.driverKind || target?.model);
@@ -168,11 +181,14 @@ export const routeWorkerTask = Effect.fn("project.routeWorkerTask")(function* (i
   // A Complex track emptied by choice is a setting too: complex work then
   // starts on Daily or is refused, never left to the caller's model unasked.
   // So is the switch turned off: complex work is refused even when the
-  // built-in orders fit to nothing here.
+  // built-in orders fit to nothing here. And a free baseline on Tracks is
+  // judged too, as complex work never stays on a free model.
+  const freeModel = tracks && isFreeTrackModel({ slug: input.baseline.model });
   const lanesSet =
     rule.modelLanes.complex.length > 0 ||
     rule.modelLanes.routine.length > 0 ||
     rule.learnedModelPreferences.length > 0 ||
+    freeModel ||
     (tracks && (isComplexTrackEmpty(rule.modelLanes) || !complexFallsBackToDaily(rule.modelLanes)));
   if (rule.taskRouting.mode !== "auto" && !lanesSet) {
     if (heldBaseline) return yield* refuseHeldBaseline();
@@ -261,10 +277,12 @@ export const routeWorkerTask = Effect.fn("project.routeWorkerTask")(function* (i
   // straight calls of the resolver, never a loop.
   const complexMiss = tracks && first !== null && !first.found && first.decision.lane === "complex";
   if (complexMiss && !complexFallsBackToDaily(rule.modelLanes))
-    return yield* new OrchestratorMcpFailure({
-      code: "model_unavailable",
-      message: complexUnavailableMessage(first.missReason ?? "no Complex model can run now"),
-    });
+    return yield* refusingComplexWork(
+      new OrchestratorMcpFailure({
+        code: "model_unavailable",
+        message: complexUnavailableMessage(first.missReason ?? "no Complex model can run now"),
+      }),
+    );
   const onDaily = complexMiss
     ? dailyPassForComplexWork(first, rule.modelLanes, routingInput)
     : null;
@@ -274,17 +292,22 @@ export const routeWorkerTask = Effect.fn("project.routeWorkerTask")(function* (i
   }
   // Complex work that neither Complex nor Daily can take never stays on a
   // free model: free models never take complex work (1934 AC-05).
-  const freeBaseline = complexMiss && isFreeTrackModel({ slug: input.baseline.model });
+  // It wins over every other reason the baseline cannot run (review round 2).
+  const freeBaseline = complexMiss && freeModel;
   const refuseFreeBaseline = () =>
-    new OrchestratorMcpFailure({
-      code: "model_unavailable",
-      message: complexFreeBaselineMessage(input.baseline.model),
-    });
-  const unavailableBaseline = (lane: TaskRoutingDecision["lane"], why: string) =>
-    new OrchestratorMcpFailure({
+    refusingComplexWork(
+      new OrchestratorMcpFailure({
+        code: "model_unavailable",
+        message: complexFreeBaselineMessage(input.baseline.model),
+      }),
+    );
+  const unavailableBaseline = (lane: TaskRoutingDecision["lane"], why: string) => {
+    const failure = new OrchestratorMcpFailure({
       code: "model_unavailable",
       message: `No permitted ${lane} model can run now. Baseline ${input.baseline.model}: ${why}. Update the model lane or learned preference before retrying.`,
     });
+    return lane === "complex" ? refusingComplexWork(failure) : failure;
+  };
   // A Complex track emptied by choice stands where its list stood: when Daily
   // cannot take the work and the baseline cannot run either, the launch is
   // refused as it was for the built-in order, not left to fail on that model.
@@ -294,15 +317,17 @@ export const routeWorkerTask = Effect.fn("project.routeWorkerTask")(function* (i
     isComplexTrackEmpty(rule.modelLanes) &&
     first.baselineUnavailable !== null
   )
-    return yield* unavailableBaseline("complex", first.baselineUnavailable);
+    return yield* freeBaseline
+      ? refuseFreeBaseline()
+      : unavailableBaseline("complex", first.baselineUnavailable);
   // A Complex track with no entry at all is what the lanes had nothing to say
   // about before: Auto, or the caller's model, decides as it did then.
   const lane = first?.emptyLane === true ? null : first;
   if (lane !== null) {
+    if (!lane.found && freeBaseline) return yield* refuseFreeBaseline();
     if (!lane.found && lane.baselineUnavailable !== null)
       return yield* unavailableBaseline(lane.decision.lane, lane.baselineUnavailable);
     if (!lane.found && heldBaseline) return yield* refuseHeldBaseline();
-    if (!lane.found && freeBaseline) return yield* refuseFreeBaseline();
     yield* logDecision(input.project, lane.decision);
     return lane.decision;
   }

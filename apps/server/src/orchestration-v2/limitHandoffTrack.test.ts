@@ -46,6 +46,7 @@ import { provider } from "../studio/fixtures.ts";
 import { accountFingerprint, accountPoolKey } from "../usage/providerUsageSummary.ts";
 import {
   judgeTrackMachine,
+  limitHandoffStillAdmitted,
   limitHandoffTrackState,
   TRACK_RECHECK_UNKNOWN_MS,
   TRACK_RECHECK_UNREACHED_MS,
@@ -815,5 +816,15 @@ describe("a Complex thread on a machine whose Complex track has no models (1934 
     expect(allows(tracks)).toBe(false);
     // A Daily thread asks for Daily as its own track, not as a fallback.
     expect(allows(emptied(), routed("routine"))).toBe(false);
+  });
+
+  it("stops a hand off onto another machine's Daily when the switch turns off before the send", () => {
+    const spent = source(claude, "claudeAgent", "a@example.test", [OPUS, SONNET, FABLE], 100);
+    const read = (rule: Record<string, unknown>) => {
+      const track = state([spent], onDaily, rule);
+      return { key: "stop-1", track: track.kind === "track" ? track : undefined };
+    };
+    expect(limitHandoffStillAdmitted(read(emptied()), read(emptied()))).toBe(true);
+    expect(limitHandoffStillAdmitted(read(emptied()), read(emptied(false)))).toBe(false);
   });
 });

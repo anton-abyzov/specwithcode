@@ -7,7 +7,11 @@ import type {
   ServerProvider,
   TaskRoutingDecision,
 } from "@specweave-studio/contracts";
-import { isHeldSource, withoutTrackUltracode } from "@specweave-studio/shared/modelTracks";
+import {
+  isFreeTrackModel,
+  isHeldSource,
+  withoutTrackUltracode,
+} from "@specweave-studio/shared/modelTracks";
 import { resolveProjectSettings } from "@specweave-studio/shared/projectSettings";
 import { providerEnforcesNoShell } from "@specweave-studio/contracts";
 import * as Effect from "effect/Effect";
@@ -16,8 +20,8 @@ import * as Option from "effect/Option";
 import * as ServerSettings from "../serverSettings.ts";
 import { projectKeepsConversationsNarrow } from "./assistantNarrowMode.ts";
 import {
-  COMPLEX_FREE_BASELINE_PREFIX,
   COMPLEX_UNAVAILABLE_PREFIX,
+  refusedComplexWork,
   routedSelection,
   routeWorkerTask,
 } from "./TaskRouting.ts";
@@ -109,7 +113,7 @@ export const routeUnnamedLaunch = Effect.fn("project.routeUnnamedLaunch")(functi
       ? {}
       : { runnableInstanceIds: input.runnableInstanceIds }),
   }).pipe(
-    Effect.map((routed) => ({ routed, failure: null as string | null })),
+    Effect.map((routed) => ({ routed, failure: null as string | null, complexWork: false })),
     Effect.catch((cause) =>
       Effect.logWarning("project.tracks-launch.kept-model", {
         projectId: project.id,
@@ -118,6 +122,7 @@ export const routeUnnamedLaunch = Effect.fn("project.routeUnnamedLaunch")(functi
         Effect.as({
           routed: null,
           failure: cause instanceof Error ? cause.message : String(cause),
+          complexWork: refusedComplexWork(cause),
         }),
       ),
     ),
@@ -132,8 +137,13 @@ export const routeUnnamedLaunch = Effect.fn("project.routeUnnamedLaunch")(functi
   )
     return { ...kept, refused: decision.failure };
   // Complex work nothing on the tracks can take, and the launch would keep a
-  // free model: free models never take complex work, picked or seeded (1934).
-  if (decision.failure?.startsWith(COMPLEX_FREE_BASELINE_PREFIX) === true)
+  // free model: free models never take complex work, picked or seeded, and
+  // whatever reason routing gave (1934).
+  if (
+    decision.failure !== null &&
+    decision.complexWork &&
+    isFreeTrackModel({ slug: input.modelSelection.model })
+  )
     return { ...kept, refused: decision.failure };
   // Routing refused and the model the launch would keep is billed per use:
   // starting on it would be a spend nobody chose.

@@ -8,6 +8,7 @@ import {
 } from "@specweave-studio/contracts";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as TestClock from "effect/testing/TestClock";
 
 import type * as ServerSettings from "../serverSettings.ts";
 import { routeUnnamedLaunch } from "./TracksLaunch.ts";
@@ -366,5 +367,99 @@ it.effect("refuses a draft seeded with a free model when only it is left for com
     assert.isNull(result.routing);
     assert.isTrue(result.refused?.startsWith("No model that may take complex work can run now"));
     assert.include(result.refused, "never takes complex work");
+  }),
+);
+
+// Review round 2: the free-model refusal wins whatever else made the baseline unusable.
+const busy = (percent: number) => ({
+  usageLimits: {
+    checkedAt: "2026-10-25T00:00:00.000Z",
+    windows: [
+      {
+        id: "five_hour",
+        kind: "session" as const,
+        label: "Session",
+        usedPercent: percent,
+        resetsAt: "2099-10-25T05:00:00.000Z",
+      },
+    ],
+  },
+});
+const lunaAt92 = [providers[0]!, { ...withLuna[1]!, ...busy(92) }];
+const freeLeft = (
+  over: Record<string, unknown>,
+  list: ReadonlyArray<ServerProvider>,
+  seededFromTrack = true,
+) =>
+  Effect.gen(function* () {
+    yield* TestClock.setTime(Date.parse("2026-10-25T01:00:00.000Z"));
+    return yield* routeUnnamedLaunch({
+      project: { projectId },
+      providers: list,
+      modelSelection: luna,
+      title: "New thread",
+      text: "Design the sync protocol",
+      laneHint: "complex",
+      settings: Option.some({
+        getSettings: Effect.succeed({
+          ...DEFAULT_SERVER_SETTINGS,
+          providerLimitSwitchAtPercent: 90,
+          modelLanes: { complex: [], routine: [luna], complexEmpty: true },
+          ...over,
+          projectSettingsOverrides: { [projectId]: { threadModelMode: "tracks" } },
+        }),
+      } as unknown as ServerSettings.ServerSettingsService["Service"]),
+      seededFromTrack,
+    });
+  });
+const refusedFree = (result: { readonly refused: string | null; readonly routing: unknown }) => {
+  assert.isNull(result.routing);
+  assert.isTrue(result.refused?.startsWith("No model that may take complex work can run now"));
+};
+
+it.effect("refuses complex work on a free model at 92% usage when Complex was emptied", () =>
+  Effect.gen(function* () {
+    refusedFree(yield* freeLeft({}, lunaAt92));
+  }),
+);
+
+it.effect("refuses complex work on a free model an avoid rule rules out", () =>
+  Effect.gen(function* () {
+    const avoid = {
+      learnedModelPreferences: [
+        {
+          id: "avoid-luna",
+          keywords: [],
+          lane: "complex" as const,
+          action: { kind: "avoid" as const, model: luna },
+          createdAt: "2026-10-25T00:00:00.000Z",
+        },
+      ],
+    };
+    refusedFree(yield* freeLeft(avoid, withLuna));
+  }),
+);
+
+it.effect("refuses complex work on a free model when every Complex entry is at its limit", () =>
+  Effect.gen(function* () {
+    const spent = [{ ...providers[0]!, ...busy(97) }, lunaAt92[1]!];
+    const lanes = { modelLanes: { complex: [opusHere], routine: [luna] } };
+    refusedFree(yield* freeLeft(lanes, spent));
+  }),
+);
+
+it.effect("refuses complex work on a free model it did not seed when the switch is off", () =>
+  Effect.gen(function* () {
+    const off = {
+      modelLanes: {
+        complex: [],
+        routine: [luna],
+        complexEmpty: true,
+        complexFallsBackToDaily: false,
+      },
+    };
+    const result = yield* freeLeft(off, withLuna, false);
+    assert.isNull(result.routing);
+    assert.isTrue(result.refused?.startsWith("Complex work has no model that can run here"));
   }),
 );

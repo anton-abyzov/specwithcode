@@ -510,7 +510,10 @@ describe("sharedModelSetup", () => {
     expect(publishLocalEdits(m3RejoinedViaSync, M3, T4)).toBeNull();
 
     // Path B: m3 clicks "Join shared setup" in the UI (atomic joinSharedSetup).
-    const m3RejoinedViaUi = apply(m3Local, joinSharedSetup(m4Narrow.sharedModelSetup, readded));
+    const m3RejoinedViaUi = apply(
+      m3Local,
+      joinSharedSetup(m4Narrow.sharedModelSetup, readded, m3Local.modelLanes),
+    );
     expect(m3RejoinedViaUi.sharedModelSetup.enabled).toBe(true);
     expect(m3RejoinedViaUi.modelLanes.complex).toEqual([fable]);
     expect(publishLocalEdits(m3RejoinedViaUi, M3, T4)).toBeNull();
@@ -1026,5 +1029,88 @@ describe("sharedModelSetup with an older peer relaying the Complex flags", () =>
     expect(publishLocalEdits(m5After, M5, T5)).toBeNull();
     expect(mergeSharedModelSetup(m6, sent(m5After), M6, T5)).toBeNull();
     expect(mergeSharedModelSetup(m5After, sent(m6), M5, T5)).toBeNull();
+  });
+
+  it("joins an older peer's setup without spreading this machine's flags (review round 2, #2)", () => {
+    // The group's copy, as an older build stores it: no flags and nothing assumed.
+    const group = sharedFrom([], M4);
+    const stored = group.sharedModelSetup.sections.tracks!;
+    const older = apply(group, {
+      sharedModelSetup: {
+        sections: { tracks: { ...stored, values: withoutFlags(stored.values) } },
+      },
+    });
+    const m6Before = apply(settings([], [neon]), lanes(true, false));
+    const target = makeSharedTarget("all", M6, T1);
+    const m6 = apply(
+      m6Before,
+      joinSharedSetup(older.sharedModelSetup, target, m6Before.modelLanes),
+    );
+    expect(m6.modelLanes).toEqual({
+      complex: [],
+      routine: [],
+      complexEmpty: true,
+      complexFallsBackToDaily: false,
+    });
+    expect(m6.sharedModelSetup.sections.tracks?.assumed).toEqual([
+      "complexEmpty",
+      "complexFallsBackToDaily",
+    ]);
+    expect(publishLocalEdits(m6, M6, T2)).toBeNull();
+    // What it relays is the group's copy, never its own flags.
+    expect(sent(m6).sections.tracks?.values.modelLanes).toEqual({ complex: [], routine: [] });
+    // Joining from a new machine's copy that only assumed the flags does the same.
+    const m6Again = apply(
+      m6Before,
+      joinSharedSetup(m6.sharedModelSetup, target, m6Before.modelLanes),
+    );
+    expect(publishLocalEdits(m6Again, M6, T2)).toBeNull();
+    expect(sent(m6Again).sections.tracks?.values.modelLanes).toEqual({ complex: [], routine: [] });
+  });
+
+  it("never assumes complexEmpty beside a Complex list, so a later reset spreads (review round 2, #3)", () => {
+    let m5 = published(apply(start(), lanes(true)), M5, T1);
+    let m6 = merged(start(), sent(m5), M6, T1);
+    expect(m6.modelLanes.complexEmpty).toBe(true);
+    // An older m4 saves a Complex list; M5 hears it while m6 is away.
+    const m4 = published(
+      apply(merged(start(), relayed(m5), M4, T1), {
+        modelLanes: { complex: [astra], routine: [] },
+      }),
+      M4,
+      T2,
+    );
+    m5 = merged(m5, relayed(m4), M5, T3);
+    expect(m5.modelLanes.complex).toEqual([astra]);
+    expect(m5.sharedModelSetup.sections.tracks?.values.modelLanes?.complexEmpty).toBe(false);
+    expect(m5.sharedModelSetup.sections.tracks?.assumed ?? []).not.toContain("complexEmpty");
+    // M5 puts the built-in order back: the reset names complexEmpty.
+    m5 = published(apply(m5, lanes(false)), M5, T4);
+    expect(sent(m5).sections.tracks?.values.modelLanes?.complexEmpty).toBe(false);
+    m6 = merged(m6, sent(m5), M6, T5);
+    expect(m6.modelLanes.complexEmpty ?? false).toBe(false);
+  });
+
+  it("replaces assumed flags in a local-only section when the same edit arrives with them (review round 2, #4)", () => {
+    const m5 = published(apply(start(), lanes(true, false)), M5, T1);
+    let m6 = apply(apply(start(), keepSectionLocal("tracks")), {
+      modelLanes: { complex: [], routine: [neon] },
+    });
+    m6 = merged(m6, relayed(m5), M6, T2);
+    expect(m6.sharedModelSetup.sections.tracks?.assumed).toEqual([
+      "complexEmpty",
+      "complexFallsBackToDaily",
+    ]);
+    m6 = merged(m6, sent(m5), M6, T3);
+    expect(m6.sharedModelSetup.sections.tracks?.assumed).toBeUndefined();
+    // The local list is untouched until the person follows the shared setup again.
+    expect(m6.modelLanes.routine).toEqual([neon]);
+    const followed = apply(m6, followSharedSection(m6.sharedModelSetup, "tracks"));
+    expect(followed.modelLanes).toEqual({
+      complex: [],
+      routine: [],
+      complexEmpty: true,
+      complexFallsBackToDaily: false,
+    });
   });
 });

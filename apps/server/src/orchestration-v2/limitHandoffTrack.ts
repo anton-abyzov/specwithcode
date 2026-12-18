@@ -232,7 +232,7 @@ type AdmittedTrigger = {
 /**
  * Does the trigger a move was decided on still hold, read afresh at the send?
  * It must be the same stop (or idle window), on the same track, and that track
- * must be out here as it was: a move is for all three.
+ * must be out here as it was, with the Daily fallback as it was: a move is for all of them.
  */
 export function limitHandoffStillAdmitted(
   admitted: AdmittedTrigger | null,
@@ -243,7 +243,9 @@ export function limitHandoffStillAdmitted(
     fresh !== null &&
     fresh.key === admitted.key &&
     fresh.track?.track === admitted.track?.track &&
-    fresh.track?.outHere === admitted.track?.outHere
+    fresh.track?.outHere === admitted.track?.outHere &&
+    // A move onto another machine's Daily needs the switch as it was (1934).
+    (fresh.track?.allowDailyFallback ?? false) === (admitted.track?.allowDailyFallback ?? false)
   );
 }
 
