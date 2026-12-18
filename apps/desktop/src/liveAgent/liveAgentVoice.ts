@@ -198,6 +198,11 @@ export class VoiceRelay {
   #abort: AbortController | null = null;
   #cancelOpenWait: (() => void) | null = null;
   #voice: string | null = null;
+  /**
+   * The grant the open stream belongs to. Every `voiceSend` names it, and a `revoked` end is final
+   * only while no newer grant replaced it (a mode change issues a new grant and ends the old one).
+   */
+  #streamSession: string | null = null;
   /** Microphone audio kept while closed, and queued for the server while opening or open. */
   #preroll: Buffer[] = [];
   #prerollBytes = 0;
@@ -250,6 +255,7 @@ export class VoiceRelay {
     this.#abort = abort;
     this.#state = "opening";
     this.#voice = null;
+    this.#streamSession = session;
     this.#audioSeq = 0;
     this.#unsettled.clear();
     this.#settled = [];
@@ -361,7 +367,7 @@ export class VoiceRelay {
     if (this.#state === "over") return;
     const wasServing = this.#state === "open" || this.#state === "opening";
     const voice = this.#voice;
-    const session = this.#deps.session();
+    const session = this.#streamSession;
     this.#state = "over";
     this.#generation++;
     this.#release(false);
@@ -456,8 +462,10 @@ export class VoiceRelay {
       return;
     }
     if (result.ok && result.end === "revoked") {
-      // The grant ended: the session stops; nothing reopens on it.
-      this.#state = "over";
+      const current = this.#deps.session();
+      // A mode change swapped the grant: the next speech or talk press opens on the new one.
+      // Otherwise the grant ended and nothing reopens on it.
+      this.#state = current !== null && current !== this.#streamSession ? "closed" : "over";
       this.#voice = null;
       this.#out = [];
       this.#outAudioBytes = 0;
@@ -565,7 +573,7 @@ export class VoiceRelay {
   /** One `voiceSend` in flight; adjacent frames join in order up to the chunk cap. */
   #pump(): void {
     if (this.#sending || this.#state !== "open" || this.#voice === null) return;
-    const session = this.#deps.session();
+    const session = this.#streamSession;
     const head = this.#out[0];
     if (session === null || head === undefined) return;
     let body: LiveAgentVoiceSend;

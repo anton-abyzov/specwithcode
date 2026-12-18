@@ -12489,7 +12489,7 @@ describe("GPT-Live voice on the desktop (1953)", () => {
     audioEndMsAgo: 300,
   });
 
-  const rig = () => {
+  const rig = (session: () => string | null = () => grant.session) => {
     const clock = { now: 0 };
     const timers: { at: number; run: () => void; live: boolean }[] = [];
     const streams: {
@@ -12522,7 +12522,7 @@ describe("GPT-Live voice on the desktop (1953)", () => {
     const delivered: Final[] = [];
     const relay = new VoiceRelay({
       server,
-      session: () => grant.session,
+      session,
       helper,
       now: () => clock.now,
       after: (ms, run) => {
@@ -12800,6 +12800,33 @@ describe("GPT-Live voice on the desktop (1953)", () => {
     await r.advance(VOICE_OPEN_WAIT_MS);
     expect(r.fallback).toHaveBeenCalledWith("unreachable");
     expect(r.streams[1]!.signal.aborted).toBe(true);
+  });
+
+  it("reopens on the new grant after a mode change, and stops when the grant ended", async () => {
+    let current: string | null = grant.session;
+    const r = rig(() => current);
+    await r.opened();
+    // A mode change issues a new grant; the server ends the old one's voice as revoked.
+    current = "hands-next-grant";
+    r.relay.input(pcm(960));
+    await flush();
+    expect(r.sent.at(-1)).toMatchObject({ session: grant.session, m: "audio" });
+    r.streams[0]!.end({ ok: true, end: "revoked" });
+    await flush();
+    expect(r.relay.state).toBe("closed");
+    expect(r.fallback).not.toHaveBeenCalled();
+    r.relay.utteranceOpened();
+    expect(r.streams[1]!.session).toBe("hands-next-grant");
+    r.streams[1]!.emit({ t: "open", voice: "voice-2", model: "gpt-live-1.2" });
+    r.relay.input(pcm(960));
+    await flush();
+    expect(r.sent.at(-1)).toMatchObject({ session: "hands-next-grant", voice: "voice-2" });
+    // The grant itself ended: nothing reopens.
+    r.streams[1]!.end({ ok: true, end: "revoked" });
+    await flush();
+    expect(r.relay.state).toBe("over");
+    r.relay.utteranceOpened();
+    expect(r.server.voice).toHaveBeenCalledTimes(2);
   });
 
   it("closes GPT-Live on Stop before the stream is dropped", async () => {
