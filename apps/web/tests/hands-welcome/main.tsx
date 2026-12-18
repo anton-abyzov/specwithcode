@@ -5,6 +5,7 @@
 //   &view=speech    the speech model list alone, with every download state
 //   &guide=new|hinted   the first-call guide's local flag; without it the guide counts as done
 //   &connection=<code>|wait and &vision=<code>|wait set the two compatible server checks
+//   &start=provider_auth|provider_model|...   refuse a Claude session after setup
 //   &keybad=1       OpenAI refuses the saved key when the model list is read
 //   &planwait=1     the ChatGPT plan check never answers, so the page stays on Checking
 //   &localmodel=absent|partial|downloading|verifying|failed|ready   local speech on, with the
@@ -16,6 +17,7 @@
 // page and screenshots each step.
 import {
   LIVE_AGENT_CONSENT_VERSION,
+  LIVE_AGENT_ROUTE_ERRORS,
   LIVE_AGENT_DEFAULT_CONFIG,
   defaultDecider,
   type LiveAgentConfig,
@@ -250,6 +252,12 @@ function status(): LiveAgentStatus {
 /** What a start answers for the setup as it is now: started, or the refusal the Mac gives. */
 function startResult() {
   const { ready, reason } = status();
+  if (ready && config.provider === "anthropic") {
+    const failure = LIVE_AGENT_ROUTE_ERRORS.find(
+      (code) => code.startsWith("provider_") && code === params.get("start"),
+    );
+    if (failure) return { ok: false as const, error: failure };
+  }
   if (ready) return ok({ state: "started" as const });
   const error =
     reason === "disabled" || reason === "consent_required" || reason === "rules_hold"

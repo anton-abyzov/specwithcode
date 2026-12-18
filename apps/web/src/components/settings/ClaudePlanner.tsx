@@ -3,7 +3,6 @@ import {
   anthropicPrices,
   isAnthropicApiKey,
   parseRouteCheckRequest,
-  type LiveAgentConnectionCode,
 } from "@specweave-studio/shared/liveAgent/modelRoutes";
 import type {
   LiveAgentConfig,
@@ -14,21 +13,12 @@ import { useId, useState } from "react";
 import { useTx } from "../../i18n";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
-import { liveAgentErrorText, type HandsBridge } from "./liveAgentBridge";
+import {
+  CLAUDE_CONNECTION_PROBLEMS as problems,
+  liveAgentErrorText,
+  type HandsBridge,
+} from "./liveAgentBridge";
 import { friendlyModel } from "./liveAgentDeciderText";
-
-const problems: Record<Exclude<LiveAgentConnectionCode, "listed" | "ok">, string> = {
-  key_missing: "Enter your Anthropic API key to list models.",
-  key_rejected: "Anthropic refused this key. Check its access or enter another Anthropic API key.",
-  model_missing:
-    "No supported Claude model with image access and known prices was found. Check model access in Anthropic Console or try another key.",
-  billing: "Check your credits and spending limit in Anthropic Console before trying again.",
-  rate_limited: "Anthropic’s rate limit was reached. Wait and try again.",
-  overloaded: "Anthropic is busy. Try again later.",
-  timeout: "Anthropic took too long to answer. Try again.",
-  unreachable: "Couldn’t reach Anthropic. Check your connection and try again.",
-  not_compatible: "Couldn’t read Anthropic’s model list. Update Persi and try again.",
-};
 
 const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
 
