@@ -65,6 +65,12 @@ const PLANNER_KEY_LINE =
 const NO_KEY_LINE =
   "Add an OpenAI API key to use this. Until then Persi Jarvis uses speech recognition on this Mac.";
 
+// The fallback and price lines name what really happens and the setting the cap really has.
+const FALLBACK_LINE =
+  "When OpenAI cannot transcribe a request, Persi Jarvis uses speech recognition on this Mac for that request and shows a note.";
+const PRICE_LINE =
+  "OpenAI lists $0.017 per minute of audio. It does not count toward the spend cap per session.";
+
 let renderer: ReactTestRenderer;
 
 /** Renders the row over an in-memory config that a save patches, as the server would. */
@@ -126,8 +132,9 @@ describe("SpeechBackendChoice", () => {
     expect(save).toHaveBeenCalledExactlyOnceWith({ speechBackend: "openai-realtime" });
     expect(group().props["data-value"]).toBe("openai-realtime");
     expect(text()).toContain("OpenAI API key for speech");
-    expect(text()).toContain("$0.017 per minute of audio");
-    expect(text()).toContain("that request uses speech recognition on this Mac");
+    expect(text()).toContain("OpenAI real-time transcription (GPT-Live Transcribe)");
+    expect(text()).toContain(PRICE_LINE);
+    expect(text()).toContain(FALLBACK_LINE);
     await choose("apple");
     expect(save).toHaveBeenLastCalledWith({ speechBackend: "apple" });
     expect(text()).not.toContain("OpenAI API key for speech");

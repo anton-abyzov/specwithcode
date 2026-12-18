@@ -259,13 +259,17 @@ export function applyPatch(
     fields.provider === "codex-plan" &&
     current.provider !== "codex-plan" &&
     fields.model === undefined;
-  const next: Stored = {
+  const merged: Stored = {
     ...current,
     ...fields,
     ...(toPlan ? { model: LIVE_AGENT_PLAN_DEFAULT_MODEL } : {}),
     mode: "act",
     version: current.version + 1,
   };
+  // The recognizer on this Mac is saved as no choice at all: a build from before speech choices
+  // refuses a settings file that names one, and would lose every other setting with it.
+  const { speechBackend, ...onThisMac } = merged;
+  const next: Stored = speechBackend === "apple" ? onThisMac : merged;
   const decided =
     followDefault !== null && patch.decider === undefined
       ? { ...next, decider: defaultDecider(next, followDefault.decisionsAllowed) }

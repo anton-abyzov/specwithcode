@@ -227,6 +227,8 @@ function harness(
       }),
     ),
     Layer.provide(Layer.succeed(LiveAgentModels.LiveAgentConnect, () => provider.send)),
+    // Consent, rules and grants see the same switch as the speech secret route.
+    Layer.provide(Layer.succeed(LiveAgentCloudSpeech, options.cloudSpeech ?? false)),
     Layer.provide(
       options.codex === undefined
         ? Layer.empty
@@ -3778,6 +3780,13 @@ it.effect(
 
       const cleared = yield* json("PUT", LIVE_AGENT_ROUTES.config, { speechApiKey: "" });
       expect(cleared.body).toMatchObject({ hasSpeechKey: false });
+      // Neither speech slot keeps the removed key.
+      const secrets = yield* ServerSecretStore.ServerSecretStore;
+      for (const slot of ["a", "b"] as const)
+        expect(
+          Option.isNone(yield* secrets.get(LiveAgentConfig.keySlotName("speech", slot))),
+          slot,
+        ).toBe(true);
       store = yield* restartedStore;
       read = yield* store.read;
       expect(Redacted.value((yield* store.speechKey(read))!)).toBe(READY.apiKey);
@@ -3828,6 +3837,14 @@ it.effect("saves the speech choice, and loads a file written before it existed a
     store = yield* restartedStore;
     read = yield* store.read;
     expect(read.speechBackend).toBe("openai-realtime");
+
+    // Back to the recognizer on this Mac: the file names no choice, as before speech choices.
+    const back = yield* json("PUT", LIVE_AGENT_ROUTES.config, { speechBackend: "apple" });
+    expect(back.status).toBe(200);
+    expect(back.body).not.toHaveProperty("speechBackend");
+    expect(JSON.parse(yield* file.text)).not.toHaveProperty("speechBackend");
+    read = yield* (yield* restartedStore).read;
+    expect(read).not.toHaveProperty("speechBackend");
   }).pipe(Effect.provide(h.socket));
 });
 
@@ -3837,7 +3854,9 @@ it("a speech choice moves a recipient: new version, consent cleared, unless it s
   const cloud = LiveAgentConfig.applyPatch(stored, { speechBackend: "openai-realtime" });
   expect(cloud).toMatchObject({ version: stored.version + 1, consent: null });
   const back = LiveAgentConfig.applyPatch(cloud!, { speechBackend: "apple", consent: null });
-  expect(back).toMatchObject({ speechBackend: "apple", version: stored.version + 2 });
+  expect(back).toMatchObject({ version: stored.version + 2 });
+  // The recognizer on this Mac is saved as no choice, so an older build still reads the file.
+  expect(back).not.toHaveProperty("speechBackend");
   expect(
     LiveAgentConfig.applyPatch(back!, { speechBackend: "openai-realtime" })?.consent,
   ).toBeNull();
@@ -3966,6 +3985,93 @@ it.effect("mints no speech secret while OpenAI speech is switched off", () => {
     const { call, json, main } = yield* h.client;
     yield* json("PUT", LIVE_AGENT_ROUTES.config, { ...SPEECH_READY, speechApiKey: SPEECH_KEY });
     expect((yield* mintRequest(call, main)).text).toBe('{"error":"not_configured"}');
+    expect(h.provider.calls).toHaveLength(0);
+  }).pipe(Effect.provide(h.socket));
+});
+
+const startSession = (
+  json: (
+    method: string,
+    path: string,
+    body?: unknown,
+  ) => Effect.Effect<{ status: number; body: Record<string, unknown> }>,
+) =>
+  Effect.map(json("POST", LIVE_AGENT_ROUTES.session, { action: "start", mode: "act" }), (r) =>
+    r.status === 200 ? "ok" : r.body.error,
+  );
+
+it.effect("OpenAI speech needs consent that names OpenAI, also for another planner", () => {
+  const h = harness({ cloudSpeech: true });
+  return Effect.gen(function* () {
+    const { call, json, main } = yield* h.client;
+    yield* json("PUT", LIVE_AGENT_ROUTES.config, {
+      ...SPEECH_READY,
+      speechApiKey: SPEECH_KEY,
+      consent: { recipients: ["router.example"], version: LIVE_AGENT_CONSENT_VERSION },
+    });
+    expect((yield* json("GET", LIVE_AGENT_ROUTES.status)).body).toMatchObject({
+      ready: false,
+      reason: "consent_required",
+    });
+    expect(yield* startSession(json)).toBe("consent_required");
+    expect((yield* mintRequest(call, main)).text).toBe('{"error":"consent_required"}');
+    expect(h.provider.calls).toHaveLength(0);
+
+    yield* json("PUT", LIVE_AGENT_ROUTES.config, { consent: SPEECH_READY.consent });
+    expect((yield* json("GET", LIVE_AGENT_ROUTES.status)).body).toMatchObject({ ready: true });
+    expect(yield* startSession(json)).toBe("ok");
+  }).pipe(Effect.provide(h.socket));
+});
+
+it.effect("the team rules stop OpenAI speech like any other model", () => {
+  const h = harness({ cloudSpeech: true });
+  const plannerOnly = {
+    status: "active",
+    rules: { ai: { providers: ["openai"], models: ["gpt-test"] } },
+    fingerprint: "test",
+    warnings: [],
+  } as unknown as TeamRulesState;
+  return Effect.gen(function* () {
+    const { call, json, main } = yield* h.client;
+    yield* json("PUT", LIVE_AGENT_ROUTES.config, {
+      ...READY,
+      speechBackend: "openai-realtime",
+      speechApiKey: SPEECH_KEY,
+    });
+    const session = yield* startGrant(json);
+    // Rules that allow the planner but not the transcription model end the session.
+    h.rules.state = plannerOnly;
+    expect(yield* json("POST", LIVE_AGENT_ROUTES.turn, turnBody(session))).toEqual({
+      status: 403,
+      body: { error: "rules_hold" },
+    });
+    expect((yield* json("GET", LIVE_AGENT_ROUTES.status)).body).toMatchObject({
+      ready: false,
+      reason: "rules_hold",
+    });
+    expect(yield* startSession(json)).toBe("rules_hold");
+    expect((yield* mintRequest(call, main)).text).toBe('{"error":"rules_hold"}');
+    expect(h.provider.calls).toHaveLength(0);
+
+    // The same rules with the recognizer on this Mac pass: only the speech model was refused.
+    yield* json("PUT", LIVE_AGENT_ROUTES.config, {
+      speechBackend: "apple",
+      consent: READY.consent,
+    });
+    expect((yield* json("GET", LIVE_AGENT_ROUTES.status)).body).toMatchObject({ ready: true });
+    yield* json("PUT", LIVE_AGENT_ROUTES.config, {
+      speechBackend: "openai-realtime",
+      consent: READY.consent,
+    });
+    h.rules.state = {
+      ...plannerOnly,
+      rules: { ai: { providers: ["openai"], models: ["gpt-test", LIVE_AGENT_CLOUD_SPEECH_MODEL] } },
+    } as unknown as TeamRulesState;
+    expect((yield* json("GET", LIVE_AGENT_ROUTES.status)).body).toMatchObject({ ready: true });
+
+    // A hold refuses the mint as it refuses a start.
+    h.rules.state = { status: "hold", issues: ["broken"] };
+    expect((yield* mintRequest(call, main)).text).toBe('{"error":"rules_hold"}');
     expect(h.provider.calls).toHaveLength(0);
   }).pipe(Effect.provide(h.socket));
 });

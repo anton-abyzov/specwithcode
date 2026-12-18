@@ -42,6 +42,7 @@ import {
   encodeStreamChunk,
   OPENAI_DECISIONS_MODEL,
   LIVE_AGENT_CLOUD_SPEECH,
+  LIVE_AGENT_CLOUD_SPEECH_MODEL,
   LIVE_AGENT_MAX_TURN_TEXT,
   LIVE_AGENT_VISION_MODELS,
   narrowerMode,
@@ -126,6 +127,7 @@ import {
   writePlanTier,
 } from "./LiveAgentPlan.ts";
 import { checkConnection, checkVision } from "./LiveAgentRouteCheck.ts";
+import { LiveAgentCloudSpeech } from "./LiveAgentSpeechSecret.ts";
 import * as LiveAgentSpend from "./LiveAgentSpend.ts";
 import { VISION_PROBES } from "./visionProbes.ts";
 
@@ -266,14 +268,25 @@ function meterPrices(config: LiveAgentConfig): LiveAgentPrices | null {
   return config.prices;
 }
 
-/** The team-rules refusal for this selection, with `computerUse`: screen viewing counts. */
+/**
+ * The team-rules refusal for this selection, with `computerUse`: screen viewing counts. OpenAI
+ * speech sends audio to OpenAI's transcription model, so the rules must allow that model too.
+ */
 export function rulesRefusal(
   rules: TeamRulesState,
-  selection: Pick<LiveAgentConfig, "provider" | "model"> & { readonly decider: LiveAgentDecider },
+  selection: Pick<LiveAgentConfig, "provider" | "model" | "speechBackend"> & {
+    readonly decider: LiveAgentDecider;
+  },
+  cloudSpeech: boolean = LIVE_AGENT_CLOUD_SPEECH,
 ): boolean {
   if (teamRulesHoldRefusal(rules) || teamRulesToolRefusal(rules, "computerUse")) return true;
   if (
     teamRulesSelectionRefusal(rules, { driver: plannerDriver(selection), model: selection.model })
+  )
+    return true;
+  if (
+    speechBackendOf(selection, cloudSpeech) === "openai-realtime" &&
+    teamRulesSelectionRefusal(rules, { driver: "openai", model: LIVE_AGENT_CLOUD_SPEECH_MODEL })
   )
     return true;
   return (
@@ -542,6 +555,13 @@ export class LiveAgentModels extends Context.Service<
     /** Ends every grant: the config changed. */
     readonly revokeAll: Effect.Effect<void>;
     /**
+     * Why a speech secret may not be minted for `config` now: the rules, an update hold, or consent
+     * that does not name every recipient. Null when it may.
+     */
+    readonly speechRefusal: (
+      config: LiveAgentConfig,
+    ) => Effect.Effect<"rules_hold" | "busy" | "consent_required" | null>;
+    /**
      * A live grant whose rules, recipients and consent still pass; refreshes its idle timer. `mode`
      * may be narrower than the grant's, never wider.
      */
@@ -586,6 +606,7 @@ const make = Effect.gen(function* () {
   const injectedCodex = yield* LiveAgentCodexOpen;
   const resolve = yield* LiveAgentResolve;
   const connect = (yield* LiveAgentConnect) ?? pinnedConnect;
+  const cloudSpeech = yield* LiveAgentCloudSpeech;
   const grants = new Map<string, GrantState>();
   let codex: CodexPlanClient | null = null;
   /** The binary and Codex home the client was started with; another pair starts a new client. */
@@ -654,7 +675,8 @@ const make = Effect.gen(function* () {
   /** `rules_hold` or `busy` when the rules or an update stop this selection now. */
   const policy = (selection: Parameters<typeof rulesRefusal>[1]) =>
     Effect.gen(function* () {
-      if (rulesRefusal(yield* teamRules.current, selection)) return "rules_hold" as const;
+      if (rulesRefusal(yield* teamRules.current, selection, cloudSpeech))
+        return "rules_hold" as const;
       if (yield* updateHold.isHeld) return "busy" as const;
       return null;
     });
@@ -669,7 +691,7 @@ const make = Effect.gen(function* () {
         LIVE_AGENT_VISION_MODELS.filter(
           ({ value, retired }) =>
             (!retired || value === config.model) &&
-            !rulesRefusal(rules, { ...config, model: value }),
+            !rulesRefusal(rules, { ...config, model: value }, cloudSpeech),
         ),
       );
       if (!(yield* allowed).length) return "rules_hold" as const;
@@ -687,6 +709,16 @@ const make = Effect.gen(function* () {
       const permitted = yield* allowed;
       if (!permitted.length) return "rules_hold" as const;
       return permitted.map((entry) => entry.value).filter((id) => ids.has(id));
+    });
+
+  const speechRefusal = (config: LiveAgentConfig) =>
+    Effect.gen(function* () {
+      const refused = yield* policy(config);
+      if (refused !== null) return refused;
+      const jev = config.decider === "jev" ? yield* jevProvider : null;
+      return consentCovers(config, recipientsOf(config, labelOf(jev), cloudSpeech))
+        ? null
+        : ("consent_required" as const);
     });
 
   const sessionId = Effect.map(
@@ -714,7 +746,7 @@ const make = Effect.gen(function* () {
       // A generic settings change can move or turn on the Jev destination without a new config
       // version: the recipients must still be the ones the grant was issued for.
       const jev = config.decider === "jev" ? yield* jevProvider : null;
-      const recipients = recipientsOf(config, labelOf(jev));
+      const recipients = recipientsOf(config, labelOf(jev), cloudSpeech);
       const moved =
         jev !== state.jev ||
         recipients.length !== grant.recipients.length ||
@@ -730,12 +762,16 @@ const make = Effect.gen(function* () {
         (!(yield* codexAvailable) || (yield* codexHomeNow) !== state.codexHome)
       )
         return "grant_revoked" as const;
-      return yield* policy(grant);
+      // The version matched, so the speech choice is still the one the grant was issued for.
+      return yield* policy({
+        ...grant,
+        ...(config.speechBackend === undefined ? {} : { speechBackend: config.speechBackend }),
+      });
     });
 
   const status = Effect.gen(function* () {
     const config = yield* store.read;
-    const recipients = recipientsOf(config, yield* jevLabel);
+    const recipients = recipientsOf(config, yield* jevLabel, cloudSpeech);
     const codex = yield* codexAvailable;
     let reason: LiveAgentStatusReason | null = configReason(config, codex);
     if (reason === null) reason = yield* jevReason(config);
@@ -859,7 +895,7 @@ const make = Effect.gen(function* () {
       const refused = yield* policy(config);
       if (refused !== null) return { ok: false, error: refused } as const;
       const jev = config.decider === "jev" ? yield* jevProvider : null;
-      const recipients = recipientsOf(config, labelOf(jev));
+      const recipients = recipientsOf(config, labelOf(jev), cloudSpeech);
       if (!consentCovers(config, recipients))
         return { ok: false, error: "consent_required" } as const;
       // A mode change in the same panel keeps its spend: the cap is per panel session. A named
@@ -1360,6 +1396,7 @@ const make = Effect.gen(function* () {
     start,
     end,
     revokeAll,
+    speechRefusal,
     routeCheck,
     visionModels,
     check,

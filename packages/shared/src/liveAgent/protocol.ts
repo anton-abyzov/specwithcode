@@ -1193,6 +1193,8 @@ export const LIVE_AGENT_SPEECH_FALLBACK_REASONS = [
   "timeout",
   "provider_error",
   "expired",
+  /** OpenAI failed and the recognizer on this Mac had stopped early: nothing ran. */
+  "lost",
 ] as const;
 export type LiveAgentSpeechFallbackReason = (typeof LIVE_AGENT_SPEECH_FALLBACK_REASONS)[number];
 

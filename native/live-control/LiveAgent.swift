@@ -109,7 +109,7 @@ enum AgentWire {
   static let changeKinds = ["frame", "region", "element"]
   static let utteranceEnds = ["silence", "noise", "cap", "finish"]
   /// Why one utterance used the recognizer on this Mac in place of the chosen backend.
-  static let speechFallbackReasons = ["no_key", "connect_failed", "timeout", "provider_error", "expired"]
+  static let speechFallbackReasons = ["no_key", "connect_failed", "timeout", "provider_error", "expired", "lost"]
 
   /// A speech backend id, as protocol.ts `SPEECH_BACKEND` reads it.
   static func speechBackend(_ value: Any?) -> String? {
@@ -1468,7 +1468,7 @@ enum AgentMessages {
     case "listen": return J.keys(v, ["id", "op", "listening"]) && J.bool(v["listening"]) != nil
     case "recordable": return J.keys(v, ["id", "op", "on"]) && J.bool(v["on"]) != nil
     case "textWindow": return J.keys(v, ["id", "op", "visible"]) && J.bool(v["visible"]) != nil
-    case "speechKey": return J.keys(v, ["id", "op", "ok"]) && v["ok"] as? Bool == true
+    case "speechKey": return J.keys(v, ["id", "op", "ok"]) && J.bool(v["ok"]) == true
     case "cancel":
       // `held`: what may still be down when `released` is false, as a stop event names it.
       return J.keys(v, ["id", "op", "stopped", "released"], ["held"]) && J.bool(v["stopped"]) != nil
@@ -2385,6 +2385,18 @@ enum AgentRules {
     return keys
   }
 
+  /// A final and what goes out with it, in order. In a cloud session the one fallback note comes
+  /// first, so the desktop attaches it to the state change the final starts; a final without
+  /// words gets no note, since no text came from the recognizer here, unless words were lost.
+  static func speechFinal(_ event: AgentJSONObject, words: String, clean: String, trace: SpeechTrace?,
+                          cloud: String?, now: Double) -> [AgentJSONObject] {
+    guard let cloud, let trace else { return [event] }
+    var final = event
+    if !clean.isEmpty { final.merge(speechTrace(trace, now: now)) { $1 } }
+    guard let reason = trace.fallback, !words.isEmpty || reason == "lost" else { return [final] }
+    return [["event": "speechFallback", "from": cloud, "reason": reason], final]
+  }
+
   static func audioEndMsAgo(spokeUntil: Double?, now: Double) -> Int? {
     guard let spokeUntil, spokeUntil.isFinite, now.isFinite else { return nil }
     let ms = max(0, ((now - spokeUntil) * 1000).rounded())
@@ -2991,6 +3003,8 @@ final class AgentController {
   private var cloudSpeech: OpenAISpeechBackend?
   /// Each utterance's trace until its final event.
   private var speechTraces: [Int: SpeechTrace] = [:]
+  /// CloudSpeechTests points the link at a local server.
+  var makeSpeechLink: (DispatchQueue) -> OpenAISpeechLink = { OpenAISpeechLink(queue: $0) }
   private var turn = ListenTurn()
   /// The mic-silent warning the desktop was last told about.
   private var micSilentSent = false
@@ -3695,7 +3709,7 @@ final class AgentController {
     }
     // Before anything listens. Any other id keeps the recognizer here, as without the key.
     if speechBackend == OpenAISpeechBackend.id {
-      let backend = OpenAISpeechBackend(apple: speech.apple, link: OpenAISpeechLink(queue: speech.queue))
+      let backend = OpenAISpeechBackend(apple: speech.apple, link: makeSpeechLink(speech.queue))
       cloudSpeech = backend
       speech.backend = backend
     }
@@ -4669,19 +4683,14 @@ final class AgentController {
         event["firstSoundMsAgo"] = Int(min(120_000, max(0, (stamp - first) * 1000)).rounded())
       }
     }
+    var events = [event]
     if kind == "final" {
       let trace = speechTraces.removeValue(forKey: utterance)
       speechTraces = speechTraces.filter { $0.key > utterance }
-      if let cloudSpeech, let trace {
-        // Before the final: the desktop attaches the note to the state change the final starts.
-        if let reason = trace.fallback {
-          emit(["event": "speechFallback", "from": cloudSpeech.id, "reason": reason])
-        }
-        if !clean.isEmpty { event.merge(AgentRules.speechTrace(trace, now: stamp)) { $1 } }
-      }
+      events = AgentRules.speechFinal(event, words: words, clean: clean, trace: trace, cloud: cloudSpeech?.id, now: stamp)
     }
     // The desktop must see the final (including cancellation) before mute retires speculation.
-    emit(event)
+    for line in events { emit(line) }
     if kind == "final" {
       let once = turn.mode == .once
       turn.final(empty: words.isEmpty)

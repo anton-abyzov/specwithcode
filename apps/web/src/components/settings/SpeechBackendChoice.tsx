@@ -25,7 +25,7 @@ const BACKENDS: ReadonlyArray<{
   { value: "apple", ...ON_THIS_MAC },
   {
     value: "openai-realtime",
-    label: "OpenAI real-time transcription",
+    label: "OpenAI real-time transcription (GPT-Live Transcribe)",
     hint: "Audio is sent to OpenAI while you speak. OpenAI bills each use to your API key. A ChatGPT subscription does not cover it.",
   },
 ];
@@ -114,13 +114,13 @@ export function SpeechBackendChoice(props: {
           <p>{speechKeySource(props.config, tx)}</p>
           <p>
             {tx(
-              "If OpenAI does not answer, that request uses speech recognition on this Mac and {name} says so.",
+              "When OpenAI cannot transcribe a request, {name} uses speech recognition on this Mac for that request and shows a note.",
               { name: LIVE_AGENT_NAME },
             )}
           </p>
           <p>
             {tx(
-              "OpenAI lists {price} per minute of audio. This is not counted in the spending limit.",
+              "OpenAI lists {price} per minute of audio. It does not count toward the spend cap per session.",
               { price: perMinute },
             )}
           </p>

@@ -512,6 +512,14 @@ struct SpeechTrace: Equatable {
   var firstSent: Double?
   var speech: String?
   var fallback: String?
+
+  /// A segment of the utterance is done: how it heard joins the trace. The first send and the
+  /// first fallback stand; the last segment names the producer.
+  mutating func note(_ segment: SpeechSegmentTrace) {
+    if firstSent == nil { firstSent = segment.firstSent }
+    speech = segment.producer
+    if fallback == nil { fallback = segment.fallback }
+  }
 }
 
 /// The on-device recognizer. Its recognizer delivers on the speech queue, so segments need no hop.
@@ -1195,10 +1203,6 @@ final class LiveAgentSpeech {
   private func note(_ generation: Int) {
     guard let number = owners.removeValue(forKey: generation) else { return }
     guard let segment = segments[generation] as? SpeechSegmentTrace else { return }
-    var trace = traces[number] ?? SpeechTrace()
-    if trace.firstSent == nil { trace.firstSent = segment.firstSent }
-    trace.speech = segment.producer
-    if trace.fallback == nil { trace.fallback = segment.fallback }
-    traces[number] = trace
+    traces[number, default: SpeechTrace()].note(segment)
   }
 }

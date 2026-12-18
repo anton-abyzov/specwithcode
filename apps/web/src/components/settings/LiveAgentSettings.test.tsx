@@ -180,9 +180,11 @@ function fakeBridge(initial: LiveAgentConfig) {
 
 let renderer: ReactTestRenderer;
 
-async function render(onThisMac = true) {
+async function render(onThisMac = true, cloud?: boolean) {
   await act(async () => {
-    renderer = create(<LiveAgentSettings onThisMac={onThisMac} />);
+    renderer = create(
+      <LiveAgentSettings onThisMac={onThisMac} {...(cloud === undefined ? {} : { cloud })} />,
+    );
   });
 }
 
@@ -617,6 +619,59 @@ describe("LiveAgentSettings", () => {
     );
     expect(button("Start").props.disabled).toBe(true);
     expect(bridge.start).not.toHaveBeenCalled();
+  });
+
+  const SCREEN_ONLY =
+    "While a session runs, each request sends a picture of the screen, the words of your request and the names of controls on screen. Audio, Persi's own windows and password fields are never sent.";
+  const WITH_AUDIO =
+    "While a session runs, each request sends a picture of the screen, the words of your request and the names of controls on screen. The microphone audio of each spoken request goes to OpenAI for speech to text. Persi's own windows and password fields are never sent.";
+
+  it("says audio is never sent while speech runs on this Mac", async () => {
+    setBridge(fakeBridge({ ...configured, consent: null, speechBackend: "apple" }));
+    await render(true, true);
+    expect(text()).toContain(SCREEN_ONLY);
+    expect(text()).not.toContain(WITH_AUDIO);
+  });
+
+  it("says the microphone audio goes to OpenAI with OpenAI speech", async () => {
+    setBridge(fakeBridge({ ...configured, consent: null, speechBackend: "openai-realtime" }));
+    await render(true, true);
+    expect(text()).toContain(WITH_AUDIO);
+    expect(text()).not.toContain("Audio, Persi's own windows");
+  });
+
+  it("keeps today's consent text for a saved OpenAI choice while this build has no cloud speech", async () => {
+    setBridge(fakeBridge({ ...configured, consent: null, speechBackend: "openai-realtime" }));
+    await render(true, false);
+    expect(text()).toContain(SCREEN_ONLY);
+    expect(text()).not.toContain("microphone audio");
+  });
+
+  it("says why it asks again after the speech choice cleared consent", async () => {
+    const bridge = fakeBridge({
+      ...configured,
+      speechBackend: "apple",
+      consent: { recipients: ["OpenAI"], version: LIVE_AGENT_CONSENT_VERSION },
+    });
+    // The server clears consent when the speech choice changes.
+    const saveConfig = bridge.saveConfig.getMockImplementation()!;
+    bridge.saveConfig.mockImplementation(async (patch) =>
+      saveConfig(patch.speechBackend === undefined ? patch : { ...patch, consent: null }),
+    );
+    setBridge(bridge);
+    await render(true, true);
+    expect(button("Start").props.disabled).toBe(false);
+    const speech = hosts(
+      (node) => node.props.role === "radiogroup" && node.props["aria-label"] === "Speech to text",
+    )[0]!;
+    await act(async () => speech.props["data-change"]("openai-realtime"));
+    expect(bridge.saveConfig).toHaveBeenCalledWith({ speechBackend: "openai-realtime" });
+    expect(text()).toContain("You changed where speech becomes text. Agree again.");
+    expect(text()).toContain(WITH_AUDIO);
+    expect(button("Start").props.disabled).toBe(true);
+    await click("Agree and allow");
+    expect(text()).not.toContain("You changed where speech becomes text.");
+    expect(button("Start").props.disabled).toBe(false);
   });
 
   it("leads a plan without Codex to the setup walk-through instead of a dead end", async () => {

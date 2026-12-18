@@ -1266,6 +1266,11 @@
       "type": null
     },
     {
+      "name": "speech key reply with a number for ok",
+      "line": "{\"id\":150,\"op\":\"speechKey\",\"ok\":1}",
+      "type": null
+    },
+    {
       "name": "speech key reply echoing the secret",
       "line": "{\"id\":150,\"op\":\"speechKey\",\"ok\":true,\"secret\":\"ek_test_SYNTHETIC\"}",
       "type": null
@@ -1283,6 +1288,11 @@
     {
       "name": "speech fallback without a key",
       "line": "{\"event\":\"speechFallback\",\"from\":\"openai-realtime\",\"reason\":\"no_key\"}",
+      "type": "event"
+    },
+    {
+      "name": "speech fallback with the words lost",
+      "line": "{\"event\":\"speechFallback\",\"from\":\"openai-realtime\",\"reason\":\"lost\"}",
       "type": "event"
     },
     {

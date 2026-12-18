@@ -339,6 +339,9 @@ export const routeLayer = HttpRouter.use((router) =>
           const current = yield* store.read;
           if (!current.enabled) return refuse("disabled");
           if (speechBackendOf(current, cloudSpeech) === "apple") return refuse("not_configured");
+          // The same rules and consent a session start needs, before the key is even read.
+          const refused = yield* models.speechRefusal(current);
+          if (refused !== null) return refuse(refused);
           const key = yield* store.speechKey(current);
           if (key === null) return refuse("no_speech_key");
           const minted = yield* mintSpeechSecret(key, send);

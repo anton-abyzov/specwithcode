@@ -43,8 +43,15 @@ const browser = await chromium.launch({
   ...(executablePath ? { executablePath } : {}),
 });
 
-const FALLBACK = "If OpenAI does not answer, that request uses speech recognition on this Mac";
-const PRICE = "OpenAI lists $0.017 per minute of audio. This is not counted in the spending limit.";
+const FALLBACK =
+  "When OpenAI cannot transcribe a request, Persi Jarvis uses speech recognition on this Mac for that request and shows a note.";
+const PRICE =
+  "OpenAI lists $0.017 per minute of audio. It does not count toward the spend cap per session.";
+const OPENAI_LABEL = "OpenAI real-time transcription (GPT-Live Transcribe)";
+const NEVER_AUDIO = "Audio, Persi's own windows and password fields are never sent.";
+const SENDS_AUDIO =
+  "The microphone audio of each spoken request goes to OpenAI for speech to text. Persi's own windows and password fields are never sent.";
+const SPEECH_AGAIN = "You changed where speech becomes text. Agree again.";
 const PLANNER = "Uses the OpenAI API key saved above.";
 const NO_KEY = "Until then Persi Jarvis uses speech recognition on this Mac.";
 const STATES = {
@@ -53,7 +60,7 @@ const STATES = {
     reject: ["OpenAI", "radio"],
   },
   "on-this-mac": {
-    expect: ["On this Mac", "OpenAI real-time transcription", "does not cover it", "radio"],
+    expect: ["On this Mac", OPENAI_LABEL, "does not cover it", "radio"],
     reject: ["OpenAI API key for speech", PRICE],
     checked: "On this Mac",
   },
@@ -70,17 +77,27 @@ const STATES = {
   "openai-no-key": {
     expect: ["OpenAI API key for speech", "No key saved", NO_KEY, FALLBACK, PRICE],
     reject: [PLANNER],
-    checked: "OpenAI real-time transcription",
+    checked: OPENAI_LABEL,
   },
   "openai-planner-key": {
     expect: ["OpenAI API key for speech", PLANNER, FALLBACK, PRICE],
     reject: [NO_KEY],
-    checked: "OpenAI real-time transcription",
+    checked: OPENAI_LABEL,
   },
   "openai-own-key": {
     expect: ["OpenAI API key for speech", "Saved", "Speech uses this key.", "Remove", PRICE],
     reject: [NO_KEY, PLANNER],
-    checked: "OpenAI real-time transcription",
+    checked: OPENAI_LABEL,
+  },
+  "consent-on-this-mac": {
+    expect: ["Who receives your screen", NEVER_AUDIO, "Agree and allow"],
+    reject: [SENDS_AUDIO, SPEECH_AGAIN],
+    checked: "On this Mac",
+  },
+  "consent-openai": {
+    expect: ["Who receives your screen", SENDS_AUDIO, SPEECH_AGAIN, "Agree and allow"],
+    reject: [NEVER_AUDIO],
+    checked: OPENAI_LABEL,
   },
 };
 

@@ -111,7 +111,13 @@ struct CloudSpeechTests {
         self.connections.append(connection)
         if raw401 {
           connection.start(queue: self.queue)
-          connection.receive(minimumIncompleteLength: 1, maximumLength: 65_536) { _, _, _, _ in
+          connection.receive(minimumIncompleteLength: 1, maximumLength: 65_536) { [weak self] data, _, _, _ in
+            var map: [String: String] = [:]
+            for line in String(decoding: data ?? Data(), as: UTF8.self).components(separatedBy: "\r\n").dropFirst() {
+              guard let colon = line.firstIndex(of: ":") else { continue }
+              map[line[..<colon].lowercased()] = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
+            }
+            self?.headers.append(map)
             let reply = "HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
             connection.send(content: Data(reply.utf8), completion: .contentProcessed { _ in connection.cancel() })
           }
@@ -265,9 +271,26 @@ struct CloudSpeechTests {
     expect(none.endAudio(at: 1) == nil && none.wake == 1 + CloudTurn.deadline, "settled with no delta waits")
     expect(none.completed("", at: 1.5) == .final(""), "an empty completed is no speech")
 
+    // Deltas that only start after the end may still be partial: wait for completed.
+    var lateDelta = CloudTurn(rule: .settled(quiet: 0.12))
+    expect(lateDelta.endAudio(at: 1) == nil, "no delta at the end")
+    expect(lateDelta.delta("Open", at: 1.1) == .partial("Open"), "a late delta still shows")
+    expect(lateDelta.tick(at: 1.5) == nil && lateDelta.wake == 1 + CloudTurn.deadline, "a late delta never settles")
+    expect(lateDelta.completed("Open notes.", at: 1.6) == .final("Open notes."), "completed is the final")
+    var lateTimeout = CloudTurn(rule: .settled(quiet: 0.12))
+    _ = lateTimeout.endAudio(at: 1)
+    _ = lateTimeout.delta("Open", at: 1.1)
+    expect(lateTimeout.tick(at: 2.2) == .fallback("timeout"), "or the deadline is a timeout")
+
     var failed = CloudTurn()
     expect(failed.failed("provider_error") == .fallback("provider_error"), "a failure falls back")
-    expect(CloudTurn.finalRule == .completed && CloudTurn.deadline == 1.2, "shipped rule and deadline")
+    expect(CloudTurn.finalRule == .settled(quiet: 0.12) && CloudTurn.deadline == 1.2, "shipped rule and deadline")
+    var shipped = CloudTurn()
+    _ = shipped.delta("Open notes", at: 1)
+    expect(shipped.endAudio(at: 1.2) == .final("Open notes"), "shipped: the settled delta text is the final")
+    var shippedNone = CloudTurn()
+    expect(shippedNone.endAudio(at: 1) == nil && shippedNone.completed("Hi.", at: 1.3) == .final("Hi."),
+           "shipped: with no delta at the end, completed is the final")
   }
 
   // MARK: Link and backend
@@ -288,12 +311,22 @@ struct CloudSpeechTests {
     expect(session["type"] as? String == "transcription" && session.count == 2, "a transcription session")
     expect(format["type"] as? String == "audio/pcm" && format["rate"] as? Int == 24_000 && format.count == 2, "24 kHz PCM")
     expect(transcription["model"] as? String == "gpt-live-transcribe" && transcription["delay"] as? String == "minimal"
-      && transcription.count == 3, "model and minimal delay")
+      && transcription.count == 4, "model, minimal delay and keywords")
+    expect(transcription["keywords"] as? [String] == LiveAgentSpeech.vocabulary, "the vocabulary hints are keywords")
     let languages = transcription["languages"] as? [String] ?? []
     expect(languages == OpenAISpeechLink.languages() && languages.last == "en" && languages.count <= 2
       && languages.allSatisfy { $0.count == 2 }, "this Mac's language, then English")
     expect(input["turn_detection"] is NSNull && input.count == 3, "the client commits")
     expect(OpenAISpeechLink.languages(Locale(identifier: "de_DE")) == ["de", "en"], "German then English")
+    let other = OpenAISpeechLink.sessionUpdate(model: "gpt-transcribe", languages: ["en"])
+    let otherInput = ((other["session"] as? [String: Any])?["audio"] as? [String: Any])?["input"] as? [String: Any]
+    let otherTranscription = otherInput?["transcription"] as? [String: Any] ?? [:]
+    expect(otherTranscription["keywords"] == nil && otherTranscription.count == 3, "keywords only for gpt-live-transcribe")
+    expect(OpenAISpeechLink.keywords(["Safari", "a<b", "c>d", "e\rf", "g\nh", "i\r\nj", "Persi Jarvis"])
+      == ["Safari", "Persi Jarvis"], "no angle bracket or line break in a keyword")
+    let dated = OpenAISpeechLink.sessionUpdate(model: "gpt-live-transcribe-2026-12-01", languages: ["en"], vocabulary: ["Zoom", "<x>"])
+    let datedInput = ((dated["session"] as? [String: Any])?["audio"] as? [String: Any])?["input"] as? [String: Any]
+    expect((datedInput?["transcription"] as? [String: Any])?["keywords"] as? [String] == ["Zoom"], "a dated model id gets keywords")
     expect(OpenAISpeechLink.languages(Locale(identifier: "en_GB")) == ["en"], "English once")
     rig.link.warm()
     settle(0.2)
@@ -322,6 +355,8 @@ struct CloudSpeechTests {
            "about 40 ms per append")
     expect(abs(sizes.reduce(0, +) - 48_000) <= 200, "one second, preroll included: \(sizes.reduce(0, +)) bytes")
     expect(appends.allSatisfy { $0.count == 2 }, "append carries only audio")
+    let commit = messages.last ?? [:]
+    expect(commit.count == 2 && (commit["event_id"] as? String)?.hasPrefix("commit-") == true, "a commit carries its own event_id")
     expect(rig.sync { rig.apple.made.first?.frames } == 48_000 && rig.sync { rig.apple.made.first?.ended } == true,
            "the recognizer here hears the same audio")
     rig.sync { segment.cancel() }
@@ -503,6 +538,70 @@ struct CloudSpeechTests {
     expect(rig.sync { both.results }.isEmpty, "no text when neither answers")
   }
 
+  /// The recognizer here ends early, the person keeps talking, then OpenAI gives up: its text
+  /// misses the rest, so the segment fails instead of reporting a cut-short final.
+  static func staleApple() {
+    let server = MockServer()
+    let rig = Rig(url: server.url)
+    let recorder = Recorder()
+    guard let segment = rig.segment(recorder) else { return expect(false, "segment") }
+    rig.sync { for buffer in tone(rate: 48_000, seconds: 0.1) { segment.append(buffer) } }
+    rig.sync { rig.apple.made[0].events.result("Open", true) }
+    rig.sync { for buffer in tone(rate: 48_000, seconds: 0.1) { segment.append(buffer) } }
+    rig.sync { segment.endAudio() }
+    until("timeout", 3) { rig.sync { recorder.failures } == [false] }
+    settle(0.1)
+    expect(rig.sync { recorder.results }.isEmpty, "no cut-short final: \(rig.sync { recorder.results })")
+    expect(rig.sync { rig.fallbacks } == ["timeout"], "one fallback")
+
+    // No audio after the early final: it holds every word and still stands.
+    let whole = Recorder()
+    guard let two = rig.segment(whole) else { return expect(false, "segment") }
+    rig.sync { for buffer in tone(rate: 48_000, seconds: 0.1) { two.append(buffer) } }
+    rig.sync { rig.apple.made[1].events.result("Open notes", true) }
+    rig.sync { two.endAudio() }
+    until("timeout final", 3) { rig.sync { whole.final } != nil }
+    expect(rig.sync { whole.final } == "Open notes" && rig.sync { whole.failures }.isEmpty, "the early final stands")
+    rig.link.close()
+    server.stop()
+  }
+
+  /// An error that names the refused commit fails that turn alone; later turns keep their items.
+  static func refusedCommit() {
+    let server = MockServer()
+    var commits = 0
+    server.onMessage = { server, connection, message in
+      guard message["type"] as? String == "input_audio_buffer.commit" else { return }
+      commits += 1
+      if commits == 1 {
+        // The top-level event_id is the server's own; error.event_id names the client event.
+        server.send(connection, ["type": "error", "event_id": "event_server_1",
+                                 "error": ["type": "invalid_request_error", "code": "input_audio_buffer_commit_empty",
+                                           "message": "buffer too small", "event_id": message["event_id"] ?? NSNull()]])
+        return
+      }
+      server.send(connection, ["type": "input_audio_buffer.committed", "item_id": "i\(commits)"])
+      server.send(connection, ["type": "conversation.item.input_audio_transcription.completed", "item_id": "i\(commits)",
+                               "transcript": commits == 2 ? "Two." : "Three."])
+    }
+    let rig = Rig(url: server.url)
+    let a = Recorder(), b = Recorder(), c = Recorder()
+    guard let one = rig.segment(a) else { return expect(false, "segment") }
+    rig.sync { for buffer in tone(rate: 48_000, seconds: 0.2) { one.append(buffer) }; one.endAudio() }
+    until("refused") { rig.sync { rig.fallbacks } == ["provider_error"] }
+    rig.sync { one.cancel() }
+    guard let two = rig.segment(b) else { return expect(false, "segment") }
+    rig.sync { for buffer in tone(rate: 48_000, seconds: 0.2) { two.append(buffer) }; two.endAudio() }
+    until("second final") { rig.sync { b.final } != nil }
+    guard let three = rig.segment(c) else { return expect(false, "segment") }
+    rig.sync { for buffer in tone(rate: 48_000, seconds: 0.2) { three.append(buffer) }; three.endAudio() }
+    until("third final") { rig.sync { c.final } != nil }
+    expect(rig.sync { b.final } == "Two." && rig.sync { c.final } == "Three.", "each turn gets its own transcript")
+    expect(rig.sync { rig.fallbacks } == ["provider_error"], "only the refused turn falls back")
+    rig.link.close()
+    server.stop()
+  }
+
   static func reconnect() {
     let server = MockServer()
     server.onMessage = { server, connection, message in
@@ -577,7 +676,10 @@ struct CloudSpeechTests {
     rig.link.setKey(secret: "ek_test_SYNTHETIC_2", model: "gpt-live-transcribe")
     let fresh = Recorder()
     _ = rig.segment(fresh)
-    until("a new secret connects") { server.sync { $0.connections.count } == 2 }
+    until("a new secret connects") { server.sync { $0.headers.count } == 2 }
+    let headers = server.sync { $0.headers }
+    expect(headers[0]["authorization"] == "Bearer " + secret && headers[1]["authorization"] == "Bearer ek_test_SYNTHETIC_2",
+           "the new secret is used after expiry")
     server.stop()
   }
 
@@ -651,7 +753,7 @@ struct CloudSpeechTests {
     }
     if case .hello(_, _, let backend)? = AgentWire.parseRequest(#"{"id":1,"op":"hello","version":6,"mode":"act"}"#)?.body {
       expect(backend == nil, "no speechBackend is the recognizer here")
-    }
+    } else { expect(false, "plain hello parses") }
     let key = AgentWire.parseRequest(#"{"id":2,"op":"speechKey","secret":"ek_test_SYNTHETIC","model":"gpt-live-transcribe"}"#)
     if case .speechKey(let secret, let model)? = key?.body {
       expect(secret == Self.secret && model == "gpt-live-transcribe", "speechKey parses")
@@ -679,28 +781,84 @@ struct CloudSpeechTests {
     expect(AgentRules.speechTrace(SpeechTrace(), now: stamp).isEmpty, "no trace, no keys")
   }
 
-  /// The real helper's request path on a socket pair: hello with OpenAI, then the key. The reply
-  /// never carries the secret.
-  @MainActor static func controller() {
-    var pair: [Int32] = [0, 0]
-    expect(socketpair(AF_UNIX, SOCK_STREAM, 0, &pair) == 0, "socket pair")
-    let controller = AgentController(channel: AgentChannel(descriptor: pair[0]))
-    controller.begin()
-    let peer = FileHandle(fileDescriptor: pair[1], closeOnDealloc: false)
+  /// A final whose words came from the recognizer here, traced the way LiveAgentSpeech notes its
+  /// segment, through the step the controller's speechEvent emits: the note goes immediately
+  /// before that utterance's final, and the final names the recognizer here.
+  @MainActor static func fallbackThenFinal() {
+    let server = MockServer()
+    let rig = Rig(url: server.url, key: false)
+    let recorder = Recorder()
+    guard let segment = rig.segment(recorder) else { return expect(false, "segment") }
+    rig.sync { rig.apple.made[0].events.result("open", false); segment.endAudio() }
+    rig.sync { rig.apple.made[0].events.result("Open notes", true) }
+    expect(rig.sync { recorder.final } == "Open notes", "the recognizer here answers")
+    guard let traced = segment as? SpeechSegmentTrace else { return expect(false, "segment trace") }
+    let now = OpenAISpeechLink.now
+    var trace = SpeechTrace(firstPartial: now - 0.4)
+    rig.sync { trace.note(traced) }
+    expect(trace.speech == "apple" && trace.fallback == "no_key", "the trace names the recognizer here and why")
+    let cloud = OpenAISpeechBackend.id
+    let final: AgentJSONObject = ["event": "final", "utterance": 4, "revision": 2, "text": "open notes"]
+    let lines = AgentRules.speechFinal(final, words: "Open notes", clean: "open notes", trace: trace, cloud: cloud, now: now)
+    expect(lines.count == 2 && lines[0]["event"] as? String == "speechFallback" && lines[0]["reason"] as? String == "no_key"
+      && lines[0]["from"] as? String == cloud, "the note first: \(lines)")
+    expect(lines[1]["event"] as? String == "final" && lines[1]["utterance"] as? Int == 4
+      && lines[1]["speech"] as? String == "apple" && lines[1]["firstPartialMsAgo"] as? Int == 400, "then its final")
+    expect(lines.allSatisfy { AgentMessages.event($0) }, "both are valid events")
+    let empty: AgentJSONObject = ["event": "final", "utterance": 5, "revision": 1, "text": ""]
+    let cancelled = AgentRules.speechFinal(empty, words: "", clean: "", trace: trace, cloud: cloud, now: now)
+    expect(cancelled.count == 1 && cancelled[0]["speech"] == nil, "a final without words gets no note")
+    let display = AgentRules.speechFinal(empty, words: "bigger", clean: "", trace: trace, cloud: cloud, now: now)
+    expect(display.count == 2 && display[1]["speech"] == nil, "a display command keeps its note, no trace keys")
+    let apple = AgentRules.speechFinal(final, words: "Open notes", clean: "open notes", trace: trace, cloud: nil, now: now)
+    expect(apple.count == 1 && apple[0].count == final.count, "the recognizer alone: the final as before")
+    rig.link.close()
+    server.stop()
+  }
+
+  /// One helper on a socket pair, its link factory pointed at `server`. Every link it makes is kept.
+  @MainActor final class Helper {
     final class Inbox: @unchecked Sendable {
       let lock = NSLock()
       var text = ""
     }
+    let controller: AgentController
+    let peer: FileHandle
     let inbox = Inbox()
-    peer.readabilityHandler = { handle in
-      let data = handle.availableData
-      inbox.lock.lock(); inbox.text += String(decoding: data, as: UTF8.self); inbox.lock.unlock()
+    var links: [OpenAISpeechLink] = []
+
+    init(server: MockServer) {
+      var pair: [Int32] = [0, 0]
+      expect(socketpair(AF_UNIX, SOCK_STREAM, 0, &pair) == 0, "socket pair")
+      controller = AgentController(channel: AgentChannel(descriptor: pair[0]))
+      peer = FileHandle(fileDescriptor: pair[1], closeOnDealloc: false)
+      let url = server.url
+      controller.makeSpeechLink = { [weak self] queue in
+        let link = OpenAISpeechLink(queue: queue, url: url)
+        self?.links.append(link)
+        return link
+      }
+      controller.begin()
+      let inbox = inbox
+      peer.readabilityHandler = { handle in
+        let data = handle.availableData
+        inbox.lock.lock(); inbox.text += String(decoding: data, as: UTF8.self); inbox.lock.unlock()
+      }
     }
+
     func lines() -> [String] {
       inbox.lock.lock(); defer { inbox.lock.unlock() }
       return inbox.text.split(separator: "\n").map(String.init)
     }
     func send(_ line: String) { peer.write(Data((line + "\n").utf8)) }
+  }
+
+  /// The real helper's request path on a socket pair: hello with OpenAI, then the key. The reply
+  /// never carries the secret, and the link uses it once listening warms it.
+  @MainActor static func controller() {
+    let server = MockServer()
+    let helper = Helper(server: server)
+    let lines = helper.lines, send = helper.send
     send(#"{"id":1,"op":"speechKey","secret":"ek_test_SYNTHETIC","model":"gpt-live-transcribe"}"#)
     until("not started") { lines().count == 1 }
     expect(lines()[0] == #"{"error":"not_started","id":1,"op":"speechKey"}"# || lines()[0].contains("\"not_started\""),
@@ -713,7 +871,25 @@ struct CloudSpeechTests {
     let reply = (try? JSONSerialization.jsonObject(with: Data(lines()[2].utf8))) as? [String: Any] ?? [:]
     expect(reply["ok"] as? Bool == true && reply["id"] as? Int == 3 && reply.count == 3, "speechKey ok: \(lines()[2])")
     expect(!lines().joined().contains("SYNTHETIC"), "the secret is never sent back")
-    peer.readabilityHandler = nil
+    expect(helper.links.count == 1, "one link for the OpenAI session")
+    helper.links.first?.warm()
+    until("the link connects") { server.sync { $0.headers.count } == 1 }
+    expect(server.sync { $0.headers }[0]["authorization"] == "Bearer " + secret, "the key from speechKey is used")
+    helper.links.first?.close()
+    helper.peer.readabilityHandler = nil
+
+    // A plain hello keeps the recognizer here: a key changes nothing and nothing connects.
+    let plain = Helper(server: server)
+    plain.send(#"{"id":1,"op":"hello","version":\#(AgentWire.version),"mode":"guide"}"#)
+    until("plain hello") { plain.lines().count == 1 }
+    plain.send(#"{"id":2,"op":"speechKey","secret":"ek_test_SYNTHETIC","model":"gpt-live-transcribe"}"#)
+    until("plain speechKey") { plain.lines().count == 2 }
+    expect(plain.lines()[1].contains("\"ok\":true"), "the key is still acknowledged: \(plain.lines()[1])")
+    settle(0.3)
+    expect(plain.links.isEmpty, "no link without speechBackend")
+    expect(server.sync { $0.connections.count } == 1, "no connection after a plain hello")
+    plain.peer.readabilityHandler = nil
+    server.stop()
   }
 
   @MainActor static func main() {
@@ -727,10 +903,13 @@ struct CloudSpeechTests {
     outOfOrder()
     fallbacks()
     reconnect()
+    staleApple()
+    refusedCommit()
     sessionLimit()
     expired()
     noKey()
     cancel()
+    fallbackThenFinal()
     controller()
     print("Cloud speech checks passed (\(checks) checks). Local server only; no audio input, network or secret used.")
     exit(0)

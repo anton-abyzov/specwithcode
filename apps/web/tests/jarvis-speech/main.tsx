@@ -5,12 +5,14 @@
 import { LIVE_AGENT_SETTINGS_LABEL } from "@specweave-studio/shared/liveAgent/names";
 import {
   LIVE_AGENT_DEFAULT_CONFIG,
+  speechBackendOf,
   type LiveAgentConfig,
   type LiveAgentConfigPatch,
 } from "@specweave-studio/shared/liveAgent/protocol";
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { AskPersiMark } from "../../src/components/settings/AskPersiMark";
+import { ConsentRow } from "../../src/components/settings/LiveAgentSettings";
 import { SettingsRow, SettingsSection } from "../../src/components/settings/settingsLayout";
 import { SpeechBackendChoice } from "../../src/components/settings/SpeechBackendChoice";
 import { Switch } from "../../src/components/ui/switch";
@@ -26,7 +28,7 @@ const base: LiveAgentConfig = {
   hasKey: false,
 };
 const openai = { speechBackend: "openai-realtime" } as const;
-const STATES: Record<string, { cloud: boolean; config: LiveAgentConfig }> = {
+const STATES: Record<string, { cloud: boolean; config: LiveAgentConfig; consent?: true }> = {
   "flag-off": { cloud: false, config: { ...base, ...openai, hasKey: true } },
   "on-this-mac": { cloud: true, config: base },
   "on-this-mac-saved-key": { cloud: true, config: { ...base, hasSpeechKey: true } },
@@ -36,6 +38,9 @@ const STATES: Record<string, { cloud: boolean; config: LiveAgentConfig }> = {
     cloud: true,
     config: { ...base, ...openai, provider: "openai-compatible", hasKey: true, hasSpeechKey: true },
   },
+  // The consent row below, after the speech choice cleared an earlier agreement.
+  "consent-on-this-mac": { cloud: true, config: { ...base, hasKey: true }, consent: true },
+  "consent-openai": { cloud: true, config: { ...base, ...openai, hasKey: true }, consent: true },
 };
 const chosen = STATES[params.get("state") ?? "on-this-mac"] ?? STATES["on-this-mac"]!;
 
@@ -61,6 +66,19 @@ function Page() {
         <details open>
           <summary className="cursor-pointer px-4 py-3 text-sm font-medium">More options</summary>
           <SpeechBackendChoice config={config} busy={false} save={save} cloud={chosen.cloud} />
+          {chosen.consent ? (
+            <ConsentRow
+              recipients={["OpenAI"]}
+              consented={false}
+              changed
+              speechChanged={speechBackendOf(config, chosen.cloud) === "openai-realtime"}
+              speech={speechBackendOf(config, chosen.cloud)}
+              statusRead
+              disabled={false}
+              onRetry={() => undefined}
+              onAgree={() => undefined}
+            />
+          ) : null}
           <SettingsRow
             id="live-agent-speak"
             title="Speak replies"
