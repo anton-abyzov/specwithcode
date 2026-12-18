@@ -395,6 +395,7 @@ export function HandsSteps({
 }) {
   const tx = useTx();
   const startHint = useId();
+  const continueHint = useId();
   const [setup, setSetup] = useState<Setup | null>(null);
   const [lastReport, setLastReport] = useState<LiveAgentPermissionReport | null>(null);
   // How the newest read of macOS went. A failed read never turns a held report into "missing".
@@ -514,6 +515,8 @@ export function HandsSteps({
   const planOffersChoice =
     !!bridge.planChoose && !!planShown && planShown.models.length > 0 && planChoosable(plan.check);
   const showPlanOptions = planOptions && page === "model" && choice === PLAN && planOffersChoice;
+  /** The plan is chosen but cannot be saved yet: Continue stays off and says why. */
+  const planBlocked = choice === PLAN && plan.supported && !planChoosable(plan.check);
   const readiness = setupReadiness({ report: lastReport, check: accessCheck, status, consent });
   const { access } = readiness;
   const hearAllowed = access.groups.find((g) => g.spec.id === "hear")?.granted ?? false;
@@ -2329,13 +2332,21 @@ export function HandsSteps({
                 busy ||
                 !choice ||
                 (!!routes.current && !routes.keep && !routes.patch) ||
-                (choice === PLAN && plan.supported && !planChoosable(plan.check))
+                planBlocked
               }
+              aria-describedby={planBlocked ? continueHint : undefined}
               onClick={() => void run(routes.current ? chooseServer : chooseModel)}
             >
               {tx("Continue")}
             </Button>
           ))}
+        {page === "model" && !showPlanOptions && planBlocked && (
+          <p id={continueHint} className="w-full text-right text-xs text-muted-foreground">
+            {plan.check.kind === "idle" || plan.check.kind === "checking"
+              ? tx("Checking your ChatGPT plan.")
+              : tx("Continue turns on when your ChatGPT plan is ready. Or choose another model.")}
+          </p>
+        )}
         {page === "review" &&
           (editing ? (
             <Button disabled={busy} onClick={back}>

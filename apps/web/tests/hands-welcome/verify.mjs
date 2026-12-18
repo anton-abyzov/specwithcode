@@ -1097,6 +1097,12 @@ for (const pass of ["light", "dark", "reduced"].filter((p) => !only[0] || only.i
       const usable = state === "ready" || state === "limit_reached";
       if (disabled === usable)
         failures.push(`plan ${state} ${pass} ${width}: Continue is ${disabled ? "off" : "on"}`);
+      // A Continue that is off says why, next to it.
+      const why = dialog.getByText("Continue turns on when your ChatGPT plan is ready.", {
+        exact: false,
+      });
+      if (disabled && !(await why.isVisible()))
+        failures.push(`plan ${state} ${pass} ${width}: Continue is off with no reason`);
     }
     // The plan's model and speed: Terra first and recommended, the cost of Faster and Ultrafast
     // said plainly.
