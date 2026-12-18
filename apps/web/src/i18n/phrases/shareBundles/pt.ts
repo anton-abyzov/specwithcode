@@ -1,4 +1,7 @@
 export const shareBundlesPt = {
+  "Draft a request in the coordinator": "Preparar pedido no coordenador",
+  "Start a new thread in this project for the following request.":
+    "Inicie uma nova conversa neste projeto para o seguinte pedido.",
   "Could not download the zip.": "Não foi possível baixar o zip.",
   Sharing: "Compartilhamento",
   Mine: "Meus",

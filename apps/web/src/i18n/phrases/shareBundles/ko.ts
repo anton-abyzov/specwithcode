@@ -1,4 +1,7 @@
 export const shareBundlesKo = {
+  "Draft a request in the coordinator": "코디네이터에서 요청 초안 작성",
+  "Start a new thread in this project for the following request.":
+    "다음 요청을 위해 이 프로젝트에서 새 스레드를 시작하세요.",
   "Could not download the zip.": "ZIP을 다운로드할 수 없습니다.",
   Sharing: "공유",
   Mine: "내 번들",

@@ -1,4 +1,7 @@
 export const shareBundlesRu = {
+  "Draft a request in the coordinator": "Подготовить запрос у координатора",
+  "Start a new thread in this project for the following request.":
+    "Начни новое обсуждение в этом проекте для следующего запроса.",
   "Could not download the zip.": "Не удалось скачать ZIP.",
   Sharing: "Обмен файлами",
   Mine: "Мои",

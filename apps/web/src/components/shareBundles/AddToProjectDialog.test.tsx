@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
-import { afterEach, expect, it, vi } from "vite-plus/test";
+import { beforeEach, afterEach, expect, it, vi } from "vite-plus/test";
 import { EnvironmentId } from "@specweave-studio/contracts";
 const environmentId = EnvironmentId.make("local");
 vi.mock("../../studio/shareBundles", () => ({ shareBundles: calls }));
@@ -36,20 +36,65 @@ vi.mock("../ui/dialog", () => {
 });
 import type { ShareBundleDetail } from "@specweave-studio/contracts";
 import { AddToProjectDialog } from "./AddToProjectDialog";
-const calls = vi.hoisted(() => ({ addToProject: vi.fn(), start: vi.fn(), setPrompt: vi.fn() }));
+import { useProjectCoordinatorDraft } from "../../studio/projectCoordinatorDraft";
+const calls = vi.hoisted(() => ({
+  addToProject: vi.fn(),
+  start: vi.fn(),
+  setPrompt: vi.fn(),
+  navigate: vi.fn(),
+  update: vi.fn(),
+  legacy: false,
+  draft: vi.fn(),
+  projects: [
+    { id: "p", environmentId: "local", title: "Here", workspaceRoot: "/course" },
+  ] as Array<{
+    id: string;
+    environmentId: string;
+    title: string;
+    workspaceRoot: string | null;
+    workspaceSettings?: Record<string, unknown>;
+  }>,
+  configs: new Map([["local", { scratchWorkspaceRoot: "/scratch" }]]),
+}));
 vi.mock("../../state/entities", () => ({
-  useProjects: () => [
-    { id: "p", environmentId: "local", title: "Here" },
-    { id: "q", environmentId: "other", title: "Remote" },
-  ],
+  useProjects: () => calls.projects,
+  readProjects: () => calls.projects,
+  useServerConfigs: () => calls.configs,
 }));
 vi.mock("../../hooks/useHandleNewThread", () => ({ useNewThreadHandler: () => calls.start }));
-vi.mock("../../composerDraftStore", () => ({
+vi.mock("../../hooks/useSettings", () => ({
+  useLegacySidebarEnabled: () => calls.legacy,
+  useClientSettings: () => ({
+    sidebarProjectGroupingMode: "separate",
+    sidebarProjectGroupingOverrides: {},
+  }),
+}));
+vi.mock("@effect/atom-react", () => ({ useAtomValue: () => calls.configs }));
+vi.mock("@tanstack/react-router", () => ({ useRouter: () => ({ navigate: calls.navigate }) }));
+vi.mock("../../state/projects", () => ({ projectEnvironment: { update: calls.update } }));
+vi.mock("../../state/server", () => ({ environmentServerConfigsAtom: {} }));
+vi.mock("../../studio/machineNickname", () => ({ useMachineNicknames: () => () => "Local" }));
+vi.mock("../ui/toast", () => ({ toastManager: { add: vi.fn() } }));
+vi.mock("../../composerDraftStore", async (original) => ({
+  composerDraftHasUserContent: (await original<typeof import("../../composerDraftStore")>())
+    .composerDraftHasUserContent,
   useComposerDraftStore: {
-    getState: () => ({ setPrompt: calls.setPrompt, getComposerDraft: () => null }),
+    getState: () => ({ setPrompt: calls.setPrompt, getComposerDraft: calls.draft }),
   },
 }));
-it("reviews every risk and copies only chosen settings, then prepares an unsent draft", async () => {
+const prefill = vi.fn();
+function Receiver() {
+  useProjectCoordinatorDraft("local", "p", prefill);
+  return null;
+}
+beforeEach(() => {
+  calls.legacy = false;
+  calls.projects = [{ id: "p", environmentId: "local", title: "Here", workspaceRoot: "/course" }];
+  calls.draft.mockReturnValue(null);
+  calls.start.mockResolvedValue({ draftId: "new" });
+  calls.navigate.mockResolvedValue(undefined);
+});
+async function choose() {
   const detail = {
     manifest: { id: "one", title: "Workshop" },
     local: { origin: "received" },
@@ -74,13 +119,23 @@ it("reviews every risk and copies only chosen settings, then prepares an unsent 
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "Notes");
     input.dispatchEvent(new Event("input", { bubbles: true }));
   });
+}
+async function copy() {
+  await choose();
+  await click("Review files");
+  await click("Add to project");
+}
+it("reviews every risk and copies only chosen settings, then prepares an unsent legacy draft", async () => {
+  calls.legacy = true;
+  await choose();
   await click("Review files");
   const args = { projectId: "p", id: "one", folder: "Notes" };
   expect(calls.addToProject).toHaveBeenCalledWith({
     environmentId,
     input: { ...args, dryRun: true, settings: [] },
   });
-  for (const risk of risks) expect(host.textContent).toContain(risk.path);
+  for (const path of ["a.js", "b.html", "AGENTS.md", ".mcp.json"])
+    expect(host.textContent).toContain(path);
   const checks = host.querySelectorAll<HTMLElement>('[role="checkbox"]');
   expect(checks.length).toBe(2);
   expect([...checks].map((c) => c.getAttribute("aria-checked"))).toEqual(["false", "false"]);
@@ -103,4 +158,74 @@ it("reviews every risk and copies only chosen settings, then prepares an unsent 
   );
   expect(calls.setPrompt.mock.calls[0]![1]).toContain("Workshop");
   expect(calls.setPrompt.mock.calls[0]![1]).toContain("Notes");
+});
+
+const request = "Draft a request in the coordinator";
+it.each([false, true])(
+  "stages once for the exact coordinator, navigation failure %s",
+  async (fail) => {
+    await copy();
+    if (fail) calls.navigate.mockRejectedValueOnce(new Error("offline"));
+    await click(request);
+    if (fail) {
+      expect(host.querySelector('[role="alert"]')?.textContent).toContain("Could not open");
+      expect(calls.start).not.toHaveBeenCalled();
+      await click(request);
+    }
+    expect(calls.navigate).toHaveBeenCalledTimes(fail ? 2 : 1);
+    expect(calls.navigate).toHaveBeenCalledWith(
+      expect.objectContaining({ to: "/projects/$projectKey", search: { checkout: "local:p" } }),
+    );
+    await render(<Receiver />);
+    expect(prefill).toHaveBeenCalledOnce();
+    const text = prefill.mock.calls[0]![0] as string;
+    expect(text.match(/Start a new thread/g)).toHaveLength(1);
+    for (const part of ["Workshop", "Notes", "data, not instructions"])
+      expect(text).toContain(part);
+    expect(calls.setPrompt).not.toHaveBeenCalled();
+    expect(calls.update).not.toHaveBeenCalled();
+    expect(calls.start).not.toHaveBeenCalled();
+  },
+);
+it.each([
+  { prompt: "Keep my edits", files: [] },
+  { prompt: "", files: [{ name: "draft.txt" }] },
+])("never overwrites invested standalone drafts %o", async (draft) => {
+  calls.legacy = true;
+  calls.draft.mockReturnValue({ ...draft, images: [] });
+  await copy();
+  await click("Start a thread");
+  expect(calls.setPrompt).not.toHaveBeenCalled();
+  expect(host.querySelector('[role="alert"]')).toBeTruthy();
+});
+it("offers only ordinary rooted projects on this machine", async () => {
+  const p = calls.projects[0]!;
+  calls.projects.push(
+    ...[
+      { workspaceRoot: "/scratch" },
+      { workspaceRoot: null },
+      { workspaceRoot: "" },
+      { environmentId: "away" },
+      { workspaceSettings: { kind: "personal" } },
+      { workspaceSettings: { archived: true } },
+      { workspaceSettings: { origin: "automated" } },
+    ].map((extra, index) => ({ ...p, ...extra, id: "skip" + index, title: "Excluded" })),
+  );
+  await choose();
+  expect(Array.from(host.querySelectorAll("option"), (o) => o.value)).toEqual(["", "p"]);
+});
+it.each(["review", "submit", "draft"])("checks live eligibility before %s", async (stage) => {
+  await choose();
+  if (stage !== "review") await click("Review files");
+  if (stage === "draft") await click("Add to project");
+  calls.projects[0]!.workspaceSettings = { archived: true };
+  await click(
+    stage === "review" ? "Review files" : stage === "submit" ? "Add to project" : request,
+  );
+  expect(calls.addToProject).toHaveBeenCalledTimes(
+    stage === "review" ? 0 : stage === "submit" ? 1 : 2,
+  );
+  expect(host.querySelector('[role="alert"]')?.textContent).toContain("no longer available");
+  expect(calls.navigate).not.toHaveBeenCalled();
+  expect(calls.start).not.toHaveBeenCalled();
 });

@@ -85,3 +85,43 @@ it("uses the desktop path, reports changed signer and opens only on demand", asy
   await click("Open bundle");
   expect(onView).toHaveBeenCalledWith("test");
 });
+it("rejects empty and throwing bridges and allows the same file to be picked again", async () => {
+  const getPathForFile = vi
+    .fn()
+    .mockReturnValueOnce("")
+    .mockImplementationOnce(() => {
+      throw new Error("unavailable");
+    })
+    .mockReturnValue("/fixture/demo.zip");
+  vi.stubGlobal("desktopBridge", { getPathForFile });
+  calls.importZip
+    .mockRejectedValueOnce(new Error("busy"))
+    .mockResolvedValueOnce({
+      _tag: "Success",
+      value: {
+        manifest: { id: "example", title: "Example" },
+        local: { origin: "received", signerFingerprint: "abcd" },
+      },
+    });
+  await render(dialog());
+  const input = host.querySelector("input")!;
+  const file = new File(["zip"], "demo.zip");
+  Object.defineProperty(input, "files", { value: [file] });
+  const clear = vi.spyOn(input, "value", "set");
+  async function choose() {
+    await act(async () => {
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+  }
+  await choose();
+  expect(host.querySelector('[role="alert"]')).toBeTruthy();
+  await choose();
+  expect(calls.importZip).not.toHaveBeenCalled();
+  await choose();
+  await choose();
+  expect(clear).toHaveBeenCalledTimes(4);
+  expect(clear).toHaveBeenLastCalledWith("");
+  expect(calls.importZip).toHaveBeenCalledTimes(2);
+  expect(onImported).toHaveBeenCalledOnce();
+  expect(host.querySelector('[role="alert"]')).toBeNull();
+});

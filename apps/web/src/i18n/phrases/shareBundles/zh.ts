@@ -1,4 +1,7 @@
 export const shareBundlesZh = {
+  "Draft a request in the coordinator": "在协调器中起草请求",
+  "Start a new thread in this project for the following request.":
+    "请在此项目中新建对话，处理以下请求。",
   "Could not download the zip.": "无法下载 ZIP。",
   Sharing: "共享",
   Mine: "我的",

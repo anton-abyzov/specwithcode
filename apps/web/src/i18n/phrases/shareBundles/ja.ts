@@ -1,4 +1,7 @@
 export const shareBundlesJa = {
+  "Draft a request in the coordinator": "コーディネーターで依頼を下書き",
+  "Start a new thread in this project for the following request.":
+    "次の依頼について、このプロジェクトで新しいスレッドを開始してください。",
   "Could not download the zip.": "ZIPをダウンロードできませんでした。",
   Sharing: "共有",
   Mine: "自分のバンドル",
