@@ -142,6 +142,11 @@ const fixture = (mode: string) =>
           new Promise<NodeHttp.Server>((resolve) => {
             const endpoint = NodeHttp.createServer((req, res) => {
               requests.push({ method: req.method, url: req.url, headers: req.headers });
+              if (mode === "forbidden") {
+                res.writeHead(403);
+                res.end();
+                return;
+              }
               if (mode === "hang") {
                 waiting.resolve();
                 return;
@@ -369,6 +374,7 @@ it.effect.each(["public", "private", "drop", "busy"])(
     }).pipe(Effect.provide(config)),
 );
 it.effect.each([
+  "forbidden",
   "shifted",
   "short",
   "missingRange",
@@ -395,7 +401,8 @@ it.effect.each([
     if (mode === "huge") expect(error.code).toBe("too_large");
     if (["changed", "whole", "total"].includes(mode)) expect(requests).toHaveLength(2);
     if (mode === "broken") expect(requests).toHaveLength(3);
-    if (["host", "path", "redirect", "wrong"].includes(mode)) expect(requests).toHaveLength(1);
+    if (["host", "path", "redirect", "wrong", "forbidden"].includes(mode))
+      expect(requests).toHaveLength(1);
     for (const value of [passcode, cookie, path, "incorrect"])
       expect(String(error)).not.toContain(value);
     expect(yield* store.list).toEqual([]);

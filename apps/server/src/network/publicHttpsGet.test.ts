@@ -1,7 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off -- ephemeral TLS endpoint, pinned test dialer only.
 import * as DateTime from "effect/DateTime";
-import { EventEmitter } from "node:events";
-import type { ClientRequest } from "node:http";
+import * as NodeEvents from "node:events";
+import type * as NodeHttp from "node:http";
 import * as NodeHttps from "node:https";
 import { expect, it, vi } from "@effect/vitest";
 import { createLanCertificate } from "../fleet/folderTransfer/lanCertificate.ts";
@@ -184,7 +184,7 @@ it("pins the checked address, verifies the hostname and checks DNS again per con
 
 // A failed connect can deliver an already destroyed socket before the request error.
 function fakeRequest(state: "destroyed" | "stalled" | "connected") {
-  const events = new EventEmitter();
+  const events = new NodeEvents.EventEmitter();
   const request = Object.assign(events, {
     destroyed: false,
     end: vi.fn(),
@@ -197,7 +197,7 @@ function fakeRequest(state: "destroyed" | "stalled" | "connected") {
     },
   });
   queueMicrotask(() => {
-    const socket = Object.assign(new EventEmitter(), {
+    const socket = Object.assign(new NodeEvents.EventEmitter(), {
       connecting: state !== "destroyed",
       destroyed: state === "destroyed",
     });
@@ -247,7 +247,7 @@ it("falls back only before connect for POST and ranged GET and never replays a d
       if (options.hostname !== v4) {
         const rejected = fakeRequest("destroyed");
         failed.push(rejected);
-        return rejected as unknown as ClientRequest;
+        return rejected as unknown as NodeHttp.ClientRequest;
       }
       expect(options.servername).toBe(
         options.headers && "host" in options.headers ? options.headers.host : undefined,
@@ -340,7 +340,7 @@ it.each([1, 2])(
         const request = fakeRequest("stalled");
         if (tried.length === count) started.resolve();
         else queueMicrotask(() => controllers.get(3000)!.abort());
-        return request as unknown as ClientRequest;
+        return request as unknown as NodeHttp.ClientRequest;
       },
       deadline,
     );
@@ -362,7 +362,7 @@ it.each(["idle", "post", "range"])(
       const request = (req = fakeRequest("connected"));
       request.end.mockImplementation(() => started.resolve());
       options.signal?.addEventListener("abort", () => request.destroy(new Error("abort")));
-      return request as unknown as ClientRequest;
+      return request as unknown as NodeHttp.ClientRequest;
     });
     const client = guardedClient(async () => ["8.8.8.8", "1.1.1.1"], dial, deadline);
     const result = client(
