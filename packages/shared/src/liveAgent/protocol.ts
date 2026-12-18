@@ -3261,6 +3261,27 @@ export interface LiveAgentRecentRequest {
   readonly said?: string;
 }
 
+/** Confirmed targets kept for follow-ups in one Persi Jarvis session: at most this many. */
+export const LIVE_AGENT_FOLLOW_UP_MAX = 5;
+/** A kept target is used for a follow-up only this long after it was confirmed. */
+export const LIVE_AGENT_FOLLOW_UP_TTL_MS = 10 * 60_000;
+/** The app name and the workspace label of a follow-up fact: one short line each. */
+export const LIVE_AGENT_MAX_FOLLOW_UP_TEXT = 120;
+export const LIVE_AGENT_FOLLOW_UP_SOURCES = ["focus", "recent"] as const;
+
+/**
+ * The window a follow-up ("open Chapter 3" after "open VS Code") continues in. It always names
+ * the app already in this turn's picture, and the workspace only when its window is that picture:
+ * nothing beyond the screen goes with it. `focus`: the person's front window; `recent`: the window
+ * an earlier request of this session opened, `agoS` seconds ago. Untrusted text for the model.
+ */
+export interface LiveAgentFollowUpFact {
+  readonly app: string;
+  readonly workspace?: string;
+  readonly source: (typeof LIVE_AGENT_FOLLOW_UP_SOURCES)[number];
+  readonly agoS?: number;
+}
+
 /** No observation id: the server never needs one. Frame, elements and history are untrusted. */
 export interface LiveAgentTurnRequest {
   /** User requested the fastest available plan speed during this task. Never persisted. */
@@ -3287,6 +3308,8 @@ export interface LiveAgentTurnRequest {
   readonly yielded?: true;
   /** Earlier requests of this panel session, oldest first. */
   readonly recent?: readonly LiveAgentRecentRequest[];
+  /** The request continues in the window shown, picked by the follow-up rule. */
+  readonly followUp?: LiveAgentFollowUpFact;
   /**
    * The t83 lines this Mac's helper can run now, from its hello. The planner is told to write
    * `drag`, `draw`, `handwrite`, `text`, `ink` or `place` only when they are listed here.
@@ -3321,6 +3344,17 @@ function readRecent(value: unknown): boolean {
       label(item.request, LIVE_AGENT_MAX_RECENT_TEXT) &&
       label(item.outcome, LIVE_AGENT_MAX_RECENT_TEXT) &&
       optional(item.said, (x) => label(x, LIVE_AGENT_MAX_RECENT_TEXT)),
+  );
+}
+
+function readFollowUp(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    keys(value, ["app", "source"], ["workspace", "agoS"]) &&
+    label(value.app, LIVE_AGENT_MAX_FOLLOW_UP_TEXT) &&
+    optional(value.workspace, (x) => label(x, LIVE_AGENT_MAX_FOLLOW_UP_TEXT)) &&
+    oneOf(LIVE_AGENT_FOLLOW_UP_SOURCES, value.source) &&
+    optional(value.agoS, (x) => int(x, 0, LIVE_AGENT_FOLLOW_UP_TTL_MS / 1000))
   );
 }
 
@@ -3359,13 +3393,14 @@ export function parseTurnRequest(value: unknown): LiveAgentTurnRequest | null {
         "elements",
         "history",
       ],
-      ["feedback", "yielded", "recent", "gestures", "drawingApps", "boost"],
+      ["feedback", "yielded", "recent", "followUp", "gestures", "drawingApps", "boost"],
     )
   )
     return null;
   const { session, turn, of, task, transcripts, speculative, frame, cursor, app, feedback } = value;
   if (value.boost !== undefined && value.boost !== true) return null;
   if (value.recent !== undefined && !readRecent(value.recent)) return null;
+  if (value.followUp !== undefined && !readFollowUp(value.followUp)) return null;
   if (value.yielded !== undefined && value.yielded !== true) return null;
   if (
     value.gestures !== undefined &&

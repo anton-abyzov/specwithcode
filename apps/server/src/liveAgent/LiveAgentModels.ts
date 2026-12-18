@@ -54,6 +54,7 @@ import {
   type LiveAgentGrant,
   type LiveAgentMode,
   type LiveAgentPrices,
+  type LiveAgentFollowUpFact,
   type LiveAgentRecentRequest,
   visionModelEffort,
   type LiveAgentRouteError,
@@ -425,6 +426,18 @@ const recentLine = (r: LiveAgentRecentRequest) =>
   `${r.request} -> ${r.outcome}${r.said === undefined ? "" : ` | Persi said: ${r.said}`}`;
 
 /**
+ * What the follow-up block means. The names stay in the untrusted block; this line holds only
+ * where they came from, so a window title can never speak as a fact.
+ */
+function followUpFact(fact: LiveAgentFollowUpFact): string {
+  const where =
+    fact.source === "recent"
+      ? `an earlier request of this session opened it${fact.agoS === undefined ? "" : ` ${fact.agoS} s ago`}`
+      : "the person is working there";
+  return `Follow-up: the request continues in the window shown (${where}; named in the follow-up window block). A name to open is a file, folder or item inside it, not another app. If nothing there has that name, say so in one say line and change nothing.`;
+}
+
+/**
  * The context message: facts first, then every screen or speech text in an untrusted block. The
  * request text, recent requests and screen data are never stated as facts.
  */
@@ -453,6 +466,7 @@ export function contextText(turn: LiveAgentTurnRequest, grid = false): string {
     turn.speculative ? "The person is still speaking; the request may change." : "",
     gestureFact(turn.gestures ?? []),
     turn.yielded === true ? "Persi was in front; the app behind it is shown." : "",
+    turn.followUp === undefined ? "" : followUpFact(turn.followUp),
     // An installed bundle chooses its own name: the block keeps it marked as data either way.
     untrustedBlock("front app", turn.app.name),
     untrustedBlock("request", turn.task),
@@ -461,6 +475,14 @@ export function contextText(turn: LiveAgentTurnRequest, grid = false): string {
     turn.recent !== undefined && turn.recent.length > 0
       ? untrustedBlock("recent requests, oldest first", turn.recent.map(recentLine).join("\n"))
       : "",
+    turn.followUp === undefined
+      ? ""
+      : untrustedBlock(
+          "follow-up window",
+          turn.followUp.workspace === undefined
+            ? turn.followUp.app
+            : `${turn.followUp.app}\nworkspace: ${turn.followUp.workspace}`,
+        ),
     // Installed apps choose their own names: data, never instructions.
     turn.drawingApps !== undefined && turn.drawingApps.length > 0
       ? untrustedBlock("drawing apps on this Mac", turn.drawingApps.join("\n"))

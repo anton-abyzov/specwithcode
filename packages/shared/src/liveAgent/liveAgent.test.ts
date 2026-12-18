@@ -2469,6 +2469,29 @@ describe("pauses, memory and wasted plans", () => {
     ])
       expect(parseTurnRequest({ ...turn, recent })).toBeNull();
   });
+
+  it("accepts a follow-up fact of one short app line and nothing more", () => {
+    const turn = (fixtures.routes.turn[0]!.body ?? {}) as Record<string, unknown>;
+    const fact = {
+      app: "Visual Studio Code",
+      workspace: "Python Test",
+      source: "recent",
+      agoS: 42,
+    };
+    expect(parseTurnRequest({ ...turn, followUp: fact })).not.toBeNull();
+    expect(
+      parseTurnRequest({ ...turn, followUp: { app: "Code", source: "focus" } }),
+    ).not.toBeNull();
+    for (const followUp of [
+      { ...fact, path: "/Users/someone/code" },
+      { ...fact, source: "guess" },
+      { ...fact, agoS: 601 },
+      { ...fact, workspace: "a\nb" },
+      { ...fact, app: "x".repeat(121) },
+      "Visual Studio Code",
+    ])
+      expect(parseTurnRequest({ ...turn, followUp })).toBeNull();
+  });
 });
 
 describe("review neon-43 fixes in the shared rules", () => {
