@@ -113,7 +113,11 @@ export function SpeechBackendChoice(props: {
         title={title}
         description={tx("How {name} turns what you say into text.", { name: LIVE_AGENT_NAME })}
         value={backend}
-        options={options}
+        options={options.map((option) => ({
+          ...option,
+          label: tx(option.label),
+          hint: tx(option.hint),
+        }))}
         disabled={props.busy}
         onChange={(speechBackend) => void props.save({ speechBackend })}
       />

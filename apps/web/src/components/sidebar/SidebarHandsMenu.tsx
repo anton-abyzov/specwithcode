@@ -76,11 +76,11 @@ export function SidebarHandsMenu({
         : `${tx("Reading…")} · ${role}`
       : `${value} · ${role}`;
   const model = saved
-    ? saved.provider === "codex-plan"
-      ? tx("{model} on your ChatGPT plan", { model: friendlyModel(saved.model) })
-      : saved.model
-        ? friendlyModel(saved.model)
-        : tx("Not chosen yet")
+    ? !saved.model
+      ? tx("Not chosen yet")
+      : saved.provider === "codex-plan"
+        ? tx("{model} on your ChatGPT plan", { model: friendlyModel(saved.model) })
+        : friendlyModel(saved.model)
     : null;
   // OpenAI Decisions with no OpenAI key anywhere: nothing can start until one is added.
   const noKey =

@@ -3716,6 +3716,13 @@ it.effect("reads a missing speed file as never saved and a damaged one as saved"
     const path = yield* Path.Path;
     const dir = yield* fs.makeTempDirectoryScoped();
     expect(yield* readPlanTierChoice(fs, path, dir)).toEqual({ tier: "standard", saved: false });
+    // A path that exists but cannot be read as a file is not a first setup either.
+    const unreadable = yield* fs.makeTempDirectoryScoped();
+    yield* fs.makeDirectory(path.join(unreadable, LIVE_AGENT_PLAN_CHOICE_FILE));
+    expect(yield* readPlanTierChoice(fs, path, unreadable)).toEqual({
+      tier: "standard",
+      saved: true,
+    });
     // A damaged file still means someone chose: no setup may preselect a faster speed over it.
     yield* fs.writeFileString(path.join(dir, LIVE_AGENT_PLAN_CHOICE_FILE), "{not json");
     expect(yield* readPlanTierChoice(fs, path, dir)).toEqual({ tier: "standard", saved: true });

@@ -39,11 +39,8 @@ export const readPlanTierChoice = (
   stateDir: string,
 ): Effect.Effect<{ readonly tier: LiveAgentPlanTier; readonly saved: boolean }> =>
   Effect.gen(function* () {
-    const text = yield* fs
-      .readFileString(path.join(stateDir, LIVE_AGENT_PLAN_CHOICE_FILE))
-      .pipe(Effect.option);
-    if (Option.isNone(text)) return { tier: LIVE_AGENT_PLAN_DEFAULT_TIER, saved: false };
-    const value = decodeJson(text.value);
+    const text = yield* fs.readFileString(path.join(stateDir, LIVE_AGENT_PLAN_CHOICE_FILE));
+    const value = decodeJson(text);
     const tier = Option.isSome(value) ? (value.value as { tier?: unknown } | null)?.tier : null;
     return {
       tier: (LIVE_AGENT_PLAN_TIERS as readonly unknown[]).includes(tier)
@@ -51,7 +48,15 @@ export const readPlanTierChoice = (
         : LIVE_AGENT_PLAN_DEFAULT_TIER,
       saved: true,
     };
-  }).pipe(Effect.orElseSucceed(() => ({ tier: LIVE_AGENT_PLAN_DEFAULT_TIER, saved: true })));
+  }).pipe(
+    Effect.catchTags({
+      PlatformError: (error) =>
+        Effect.succeed({
+          tier: LIVE_AGENT_PLAN_DEFAULT_TIER,
+          saved: error.reason._tag !== "NotFound",
+        }),
+    }),
+  );
 
 /** The saved tier; a missing or damaged file reads as the default, never as a faster tier. */
 export const readPlanTier = (fs: FileSystem.FileSystem, path: Path.Path, stateDir: string) =>

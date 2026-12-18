@@ -787,6 +787,24 @@ describe("LiveAgentSettings", () => {
     expect(button("Start").props.disabled).toBe(true);
   });
 
+  it("opens the plan picker when a saved plan has no model", async () => {
+    const bridge = fakeBridge({ ...configured, provider: "codex-plan", model: "", hasKey: false });
+    bridge.status.mockResolvedValue({
+      ok: true,
+      value: { ...readyStatus(["OpenAI"]), ready: false, reason: "no_model" },
+    });
+    setBridge({ ...bridge, planStatus: async () => ({ ok: false, error: "unavailable" }) });
+    const getElementById = vi.fn(() => null);
+    vi.stubGlobal("document", { getElementById });
+    await render();
+    const next = hosts(
+      (node) => node.type === "button" && node.children.includes("Choose a model"),
+    );
+    await act(async () => next[0]!.props.onClick());
+    expect(getElementById).toHaveBeenCalledWith("live-agent-plan");
+    expect(bridge.start).not.toHaveBeenCalled();
+  });
+
   it("leads a plan without Codex to the setup walk-through instead of a dead end", async () => {
     const bridge = fakeBridge({ ...configured, provider: "codex-plan", hasKey: false });
     bridge.status.mockImplementation(async () => ({

@@ -152,7 +152,7 @@ type View = "summary" | "check" | "more";
 type Spot = { readonly page: Page; readonly view: View; readonly opener?: string | undefined };
 /**
  * Leaves an inner screen for the one that opened it and answers true, or answers false on a main
- * page. With "close" the window is about to close: a typed limit is saved and nothing moves.
+ * page. On "close", true means the page will close the window after saving the limit.
  */
 type StepBack = (how?: "close") => boolean;
 type Setup = { config: LiveAgentConfig; status: LiveAgentStatus };
@@ -258,10 +258,7 @@ export default function HandsWelcome({ onClose }: { onClose: () => void }) {
       open
       onOpenChange={(open, details) => {
         if (open) return;
-        if (details.reason === "close-press") {
-          stepBack.current?.("close");
-          onClose();
-        } else if (!stepBack.current?.()) onClose();
+        if (!stepBack.current?.(details.reason === "close-press" ? "close" : undefined)) onClose();
       }}
     >
       <DialogPopup
@@ -470,6 +467,7 @@ export function HandsSteps({
   const accessCheck = typeof probe === "string" ? probe : "failed";
   // A recheck asked for while another task held the lock; it runs when that task ends.
   const recheckQueued = useRef(false);
+  const recheckVersion = useRef(0);
   const [page, setPage] = useState<Page>("welcome");
   // While a resumed window finds its step, Welcome is not shown, not even for a frame.
   const [resuming, setResuming] = useState(resume);
@@ -524,7 +522,8 @@ export function HandsSteps({
   const [asked, setAsked] = useState<readonly LiveAgentPermissionName[]>([]);
   const [pendingPane, setPendingPane] = useState<LiveAgentPermissionName | null>(null);
   const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [activity, setActivity] = useState<"idle" | "working" | "recheck">("idle");
+  const busy = activity !== "idle";
   // Model page.
   const [choice, setChoice] = useState("");
   const [listed, setListed] = useState<readonly string[] | null>(null);
@@ -552,7 +551,8 @@ export function HandsSteps({
     if (here.page === next.page && here.view === next.view) return;
     const last = trail.current.at(-1);
     returnFocus.current = null;
-    if (last && last.page === next.page && last.view === next.view) {
+    // An explicit opener starts a new visit even when the same page is just behind us.
+    if (!opener && last && last.page === next.page && last.view === next.view) {
       trail.current = trail.current.slice(0, -1);
       returnFocus.current = last;
       return;
@@ -561,6 +561,7 @@ export function HandsSteps({
   }
   /** Opens a choice of the last page in its place: More options or the safety check. */
   function openView(next: View, opener: string) {
+    if (next === "more") cancelRecheck();
     record({ page: "review", view: next }, opener);
     setView(next);
   }
@@ -568,6 +569,7 @@ export function HandsSteps({
   const [changing, setChanging] = useState(false);
   const [checkKey, setCheckKey] = useState("");
   const [cap, setCap] = useState("");
+  const afterOptionsSave = useRef<(() => void | Promise<void>) | null>(null);
   // Voice step: spoken replies are saved on Continue, the one way on from this page.
   const [speakDraft, setSpeakDraft] = useState(false);
   const voice = usePrimarySettings((settings) => settings.voice);
@@ -626,6 +628,10 @@ export function HandsSteps({
     planDraftBefore.current = planDraft;
     setPlanOptions(true);
   };
+  function closePlanOptions() {
+    returnFocus.current = { page: "model", view: "summary", opener: "plan-options" };
+    setPlanOptions(false);
+  }
   const planShown = plan.check.kind === "read" ? plan.check.status : null;
   const planModelPick = planShown
     ? (planDraft.model ?? initialPlanModel(planShown, planShown.model))
@@ -682,18 +688,18 @@ export function HandsSteps({
   const fail = (code: string) => setError(liveAgentErrorText(code, tx));
   // A single owner for probes and practice. A focus change while a mic or a
   // permission sheet is up must never launch a second helper.
-  async function run(task: () => Promise<unknown>, options?: { keepError: boolean }) {
+  async function run(task: () => Promise<unknown>, kind: "working" | "recheck" = "working") {
     if (lock.current || practiceTask.current) return;
     lock.current = true;
-    setBusy(true);
-    if (!options?.keepError) setError("");
+    setActivity(kind);
+    if (kind === "working") setError("");
     try {
       await task();
     } catch {
       if (active.current) fail("unavailable");
     } finally {
       lock.current = false;
-      if (active.current) setBusy(false);
+      if (active.current) setActivity("idle");
     }
     if (recheckQueued.current && active.current) recheckSoon();
   }
@@ -704,7 +710,13 @@ export function HandsSteps({
       return;
     }
     recheckQueued.current = false;
-    void run(refresh, { keepError: true });
+    void run(() => refresh(recheckVersion.current), "recheck");
+  }
+  // Discard the old screen's answer and queued focus events. The helper remains reserved
+  // until it finishes. The summary and sample each request a fresh reading on entry.
+  function cancelRecheck() {
+    recheckVersion.current++;
+    recheckQueued.current = false;
   }
   function savedPreset(saved: LiveAgentConfig | undefined) {
     return saved?.provider === "openai"
@@ -757,9 +769,10 @@ export function HandsSteps({
             : (preset?.value ?? ""),
       );
     }
-    // Back keeps a limit still being typed on More options; arriving anew shows the saved one.
     if (next === "review" && config && !options.back) setCap(String(config.capUsd));
-    if (next === "voice") setSpeakDraft(!!config?.speak);
+    // Returning from Allow Hear keeps the spoken reply choice until Voice's Continue saves it.
+    if (next === "voice" && returnFocus.current?.opener !== "allow-hear")
+      setSpeakDraft(!!config?.speak);
     setPage(next);
   }
   async function read(patch?: LiveAgentConfigPatch) {
@@ -798,12 +811,12 @@ export function HandsSteps({
     setLastReport(value);
     setProbe("idle");
   }
-  async function refresh() {
+  async function refresh(version?: number) {
     setProbe("checking");
     const result = await bridge
       .permissions()
       .catch(() => ({ ok: false as const, error: "unavailable" }));
-    if (!active.current) return;
+    if (!active.current || (version !== undefined && version !== recheckVersion.current)) return;
     if (result.ok) {
       recordReport(result.value);
       return result.value;
@@ -829,12 +842,13 @@ export function HandsSteps({
       !showVoiceAccess
     )
       return;
-    if (voiceOpen) return;
+    // More options uses no permissions. The sample and summary both check on entry.
+    if (voiceOpen || (page === "review" && view === "more")) return;
     // A focus event during a probe or practice must wait for the helper to be free.
     const check = () => recheckSoon();
     window.addEventListener("focus", check);
     return () => window.removeEventListener("focus", check);
-  }, [bridge, page, voiceOpen, showVoiceAccess]);
+  }, [bridge, page, view, voiceOpen, showVoiceAccess]);
   useEffect(() => {
     if (!report) return;
     const missing = report.required.filter((name) => report.permissions[name] !== "granted");
@@ -882,13 +896,14 @@ export function HandsSteps({
    * one frame. `orReview` goes on to the summary when everything needed is already allowed.
    */
   async function openAccess(orReview = false, back = false) {
+    const opener = page === "voice" ? "allow-hear" : undefined;
     const current = await refresh();
     if (!active.current) return;
     if (!current) {
-      if (!back) record({ page: "access", view: "summary" });
+      if (!back) record({ page: "access", view: "summary" }, opener);
       return setPage("access");
     }
-    go(orReview && current.ready ? "review" : "access", { back });
+    go(orReview && current.ready ? "review" : "access", opener ? { back, opener } : { back });
   }
   /**
    * A resumed window goes to the step still needed once the first read is in: the model page, or
@@ -963,7 +978,7 @@ export function HandsSteps({
     }
     // Reserve a single continuation synchronously, before React updates the footer.
     lock.current = true;
-    setBusy(true);
+    setActivity("working");
     const ticket = ++practiceTicket.current;
     voicePractice.stop();
     setPhase("stopping");
@@ -975,12 +990,19 @@ export function HandsSteps({
       lock.current = false;
       if (active.current) {
         if (practiceTicket.current === ticket) setPhase(null);
-        setBusy(false);
+        setActivity("idle");
       }
     }
     if (active.current) then?.();
     if (active.current && recheckQueued.current) recheckSoon();
   }
+  const backTo = trail.current.at(-1);
+  // A return to an opener needs no helper and can proceed during a passive access check.
+  const backDuringCheck =
+    activity === "recheck" &&
+    (backTo?.page === "review" || backTo?.opener === "allow-hear") &&
+    (view !== "more" || cap === String(config?.capUsd));
+  const backDisabled = busy && !backDuringCheck;
   /**
    * Goes back to the screen seen before this one, puts focus on the control that opened this one,
    * and keeps every choice made. False when there is no earlier screen on record.
@@ -989,19 +1011,16 @@ export function HandsSteps({
     if (showPlanOptions) {
       // Back restores the pick from before the inner view opened; Done keeps the new one.
       setPlanDraft(planDraftBefore.current);
-      setPlanOptions(false);
+      closePlanOptions();
       return true;
     }
     const to = trail.current.at(-1);
     if (!to) return false;
     const from = spot.current;
-    // A check or a permission read is still running: stay until it ends, unless this only swaps
-    // a view of the summary with nothing to save. The close button still works.
-    if (lock.current && !(to.page === from.page && from.view !== "more")) return true;
-    // Escape does not blur the field, so a typed limit is saved here too.
-    if (from.page === "review" && from.view === "more") saveCap();
-    trail.current = trail.current.slice(0, -1);
+    if (lock.current && !backDuringCheck && !(to.page === from.page && from.view !== "more"))
+      return true;
     const arrive = () => {
+      trail.current = trail.current.slice(0, -1);
       returnFocus.current = to;
       if (to.page === from.page) setView(to.view);
       // Access is shown from a fresh reading, as when it was first reached.
@@ -1010,9 +1029,17 @@ export function HandsSteps({
         go(to.page, { back: true });
         if (to.page === "review") setView(to.view);
       }
-      if (to.page === "review") recheckSoon();
+      if (
+        (to.page === "review" && to.view !== "more") ||
+        (backDuringCheck && to.opener === "allow-hear")
+      )
+        recheckSoon();
     };
-    if (from.page === "sample" || practiceTask.current) void leavePractice(arrive);
+    if (backDuringCheck) {
+      cancelRecheck();
+      arrive();
+    } else if (from.view === "more") saveOptions(arrive);
+    else if (from.page === "sample" || practiceTask.current) void leavePractice(arrive);
     else arrive();
     return true;
   }
@@ -1024,8 +1051,12 @@ export function HandsSteps({
    */
   function back(how?: "close"): boolean {
     if (how === "close") {
-      if (page === "review" && view === "more") saveCap();
-      return false;
+      if (page !== "review" || view !== "more") return false;
+      // If the write is underway, Close supersedes its destination without a second write.
+      if (afterOptionsSave.current) afterOptionsSave.current = onClose;
+      else if (!lock.current) saveOptions(onClose);
+      else return false;
+      return true;
     }
     const opened = trail.current.at(-1);
     const fromChange =
@@ -1033,6 +1064,7 @@ export function HandsSteps({
     const inner =
       showPlanOptions ||
       (page === "review" && editing) ||
+      (page === "access" && opened?.opener === "allow-hear") ||
       page === "sample" ||
       (page === "model" && changing) ||
       fromChange === true;
@@ -1052,10 +1084,11 @@ export function HandsSteps({
       stepBack.current = null;
     };
   });
-  function saveCap() {
+  // A blur fires before the click that caused it. Commit the limit with that action so the
+  // write cannot disable its own button or race a second write on the way out.
+  function saveOptions(then: () => void | Promise<void>, speak?: boolean) {
     if (!config) return;
-    const value = Number(cap.trim());
-    if (cap.trim() === "" || value === config.capUsd) return setCap(String(config.capUsd));
+    const value = cap.trim() === "" ? config.capUsd : Number(cap.trim());
     if (parseConfigPatch({ capUsd: value }) === null) {
       setCap(String(config.capUsd));
       return setError(
@@ -1065,8 +1098,23 @@ export function HandsSteps({
         }),
       );
     }
+    const patch: LiveAgentConfigPatch = {
+      ...(value !== config.capUsd ? { capUsd: value } : {}),
+      ...(speak !== undefined ? { speak } : {}),
+    };
     void run(async () => {
-      await read({ capUsd: value });
+      if (value === config.capUsd && speak === undefined) {
+        setCap(String(value));
+        return then();
+      }
+      afterOptionsSave.current = then;
+      try {
+        if (!(await read(patch))) return;
+        setCap(String(value));
+        return afterOptionsSave.current();
+      } finally {
+        afterOptionsSave.current = null;
+      }
     });
   }
   function rehearse(
@@ -1217,6 +1265,9 @@ export function HandsSteps({
     // Only a plan that answered may be saved; the panel says what to do otherwise.
     // A plan whose saved model is gone may be saved with another model it offers.
     if (plan.supported && !planChoosable(plan.check)) return;
+    // The server needs the provider first. Keep the exact choice across a partial save,
+    // including Standard selected explicitly when no tier has ever been saved.
+    if (planFirstChoice && planPick && planOffersChoice) setPlanDraft(planPick);
     const saved =
       setup.config.provider === "codex-plan" ? setup : await read({ provider: "codex-plan" });
     if (!saved) return;
@@ -1228,7 +1279,10 @@ export function HandsSteps({
         // A first plan setup with the speeds shown saves its speed even when it is the default, so
         // Standard picked on purpose is never replaced by the recommended speed later. Without the
         // speeds on screen nothing was chosen, so nothing is marked as saved.
-        ...(planPick.tier !== planShown.tier || (planFirstChoice && planOffersChoice)
+        ...(planPick.tier !== planShown.tier ||
+        (planOffersChoice &&
+          !planShown.tierSaved &&
+          (planFirstChoice || planDraft.tier !== undefined))
           ? { tier: planPick.tier }
           : {}),
       };
@@ -1236,7 +1290,7 @@ export function HandsSteps({
         const result = await savePlanChoice(bridge, choice);
         if (!active.current) return;
         if (!result.ok) return fail(result.error);
-        plan.accept(result.value);
+        if (!plan.accept(result.value)) return fail("unavailable");
         setPlanDraft({});
       }
     }
@@ -2099,11 +2153,7 @@ export function HandsSteps({
             checked={config.speak}
             disabled={busy}
             aria-label={tx("Speak replies")}
-            onCheckedChange={(speak) =>
-              void run(async () => {
-                await read({ speak });
-              })
-            }
+            onCheckedChange={(speak) => saveOptions(() => {}, speak)}
           />
         </div>
         <div className={optionRow}>
@@ -2118,7 +2168,7 @@ export function HandsSteps({
             variant="outline"
             disabled={busy}
             data-return="voice-options"
-            onClick={() => void leavePractice(() => void run(openSample))}
+            onClick={() => saveOptions(openSample)}
           >
             {tx("Voice options")}
             <ChevronRightIcon aria-hidden className="size-4" />
@@ -2147,7 +2197,6 @@ export function HandsSteps({
             disabled={busy}
             value={cap}
             onChange={(event) => setCap(event.target.value)}
-            onBlur={saveCap}
           />
         </div>
       </section>
@@ -2438,6 +2487,7 @@ export function HandsSteps({
               variant="link"
               className="h-auto px-0"
               disabled={busy}
+              data-return="allow-hear"
               onClick={() => void run(() => openAccess())}
             >
               {tx("Allow Hear")}
@@ -2505,7 +2555,6 @@ export function HandsSteps({
   }
 
   // Back names where it goes when that is an inner screen's parent, for screen readers.
-  const backTo = trail.current.at(-1);
   const backLabel = showPlanOptions
     ? undefined
     : backTo?.page === "review" && backTo.view === "more"
@@ -2670,14 +2719,19 @@ export function HandsSteps({
       {/* A reused Back or Done button would keep focus when the destination has its own
           footer. Let the returning screen restore focus to the control that opened it. */}
       <div
-        key={`${page}-${view}`}
+        key={`${page}-${view}-${showPlanOptions}`}
         data-slot="hands-footer"
         className="flex shrink-0 flex-wrap items-center justify-between gap-2 px-5 pt-3 pb-5"
       >
         {!backTo && !showPlanOptions ? (
           <span />
         ) : (
-          <Button disabled={busy} variant="ghost" aria-label={backLabel} onClick={() => goBack()}>
+          <Button
+            disabled={backDisabled}
+            variant="ghost"
+            aria-label={backLabel}
+            onClick={() => goBack()}
+          >
             <ChevronLeftIcon />
             {tx("Back")}
           </Button>
@@ -2709,7 +2763,9 @@ export function HandsSteps({
           (access.ready ? (
             <Button
               disabled={busy}
-              onClick={() => (shortened.current ? void run(() => openReview()) : go("voice"))}
+              onClick={() =>
+                shortened.current && backTo?.page !== "voice" ? void run(openReview) : go("voice")
+              }
             >
               {access.all ? tx("Continue") : tx("Continue without Hear")}
             </Button>
@@ -2723,7 +2779,7 @@ export function HandsSteps({
         )}
         {page === "model" &&
           (showPlanOptions ? (
-            <Button disabled={busy} onClick={() => setPlanOptions(false)}>
+            <Button disabled={busy} onClick={closePlanOptions}>
               {tx("Done")}
             </Button>
           ) : (
@@ -2741,7 +2797,7 @@ export function HandsSteps({
             </Button>
           ))}
         {page === "sample" && (
-          <Button disabled={busy} onClick={() => back()}>
+          <Button disabled={backDisabled} onClick={() => back()}>
             {tx("Done")}
           </Button>
         )}
@@ -2754,7 +2810,7 @@ export function HandsSteps({
         )}
         {page === "review" &&
           (editing ? (
-            <Button disabled={busy} onClick={() => back()}>
+            <Button disabled={backDisabled} onClick={() => back()}>
               {tx("Done")}
             </Button>
           ) : (

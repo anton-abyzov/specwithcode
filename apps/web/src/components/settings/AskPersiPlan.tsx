@@ -710,6 +710,7 @@ export function PlanStatusPanel({
                   <button
                     type="button"
                     data-plan-choice-open
+                    data-return="plan-options"
                     disabled={disabled}
                     onClick={choice.onOpen}
                     className="w-fit text-start text-sm font-medium text-primary underline-offset-2 outline-hidden hover:underline focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"

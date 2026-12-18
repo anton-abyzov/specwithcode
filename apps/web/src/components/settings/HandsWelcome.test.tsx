@@ -278,7 +278,7 @@ it("rehearses the saved sample without a paid synthesis, desktop session or cons
   expect(bridge.start).not.toHaveBeenCalled();
 });
 
-it("keeps an invalid spending limit visible after leaving options and rechecking access", async () => {
+it("keeps More options open to correct an invalid spending limit", async () => {
   const { bridge, click, dismiss, toReview } = await mount(chosen);
   await toReview();
   await click("More options");
@@ -286,6 +286,7 @@ it("keeps an invalid spending limit visible after leaving options and rechecking
   await act(async () => limit.props.onChange({ target: { value: "9999" } }));
   await dismiss();
   expect(text()).toContain("Enter a limit from");
+  expect(text()).toContain("Spending limit");
   expect(bridge.saveConfig).not.toHaveBeenCalled();
 });
 
@@ -973,7 +974,7 @@ it("closes an inner page back to the page that opened it, and the setup only fro
 });
 
 it("walks Back through the screens actually seen, inner pages first, keeping every choice", async () => {
-  const { bridge, events, click, report } = await mount(chosen, false);
+  const { bridge, events, click, report, dismiss } = await mount(chosen, false);
   await click("Continue");
   expect(text()).toContain("Allow access on this Mac");
   bridge.permissions.mockResolvedValue(
@@ -986,6 +987,10 @@ it("walks Back through the screens actually seen, inner pages first, keeping eve
   expect(text()).toContain("Talk to Persi Jarvis");
   await click("Continue");
   expect(text()).toContain("Ready when you are");
+  // Voice was the last step. Opening it again from Change must not consume that history.
+  await changeVoice();
+  expect(await dismiss()).toBe(true);
+  expect(text()).toContain("Ready when you are");
   // Summary, More options, Voice options: each inner page has Back and Done.
   await click("More options");
   const footer = () =>
@@ -997,6 +1002,7 @@ it("walks Back through the screens actually seen, inner pages first, keeping eve
   const limit = tree.root.findByProps({ "aria-label": "Spending limit" });
   await act(async () => limit.props.onChange({ target: { value: "8" } }));
   await click("Voice options");
+  expect(bridge.saveConfig).toHaveBeenCalledExactlyOnceWith({ capUsd: 8 });
   expect(text()).toContain("Hear a sample reply");
   expect(footer()).toEqual(["Back|Back to More options", "Done|"]);
   await click("Back");
@@ -1016,19 +1022,90 @@ it("walks Back through the screens actually seen, inner pages first, keeping eve
   expect(bridge.start).not.toHaveBeenCalled();
 });
 
-it("ends the setup from the close button on any page, after saving a limit still being typed", async () => {
-  const { bridge, dismiss, toReview, click } = await mount(chosen);
+it("leaves Voice options during a focus check and ignores the late failure", async () => {
+  const { bridge, events, dismiss, click, close, toReview, openVoiceOptions } = await mount(chosen);
+  await toReview();
+  await openVoiceOptions();
+  const pending = deferredPromise<{ ok: false; error: "busy" }>();
+  bridge.permissions.mockReturnValueOnce(pending.promise);
+  await act(async () => {
+    events.dispatchEvent(new Event("focus"));
+    events.dispatchEvent(new Event("focus"));
+  });
+  const calls = bridge.permissions.mock.calls.length;
+  expect(await dismiss()).toBe(true);
+  expect(text()).toContain("Spending limit");
+  expect(close).not.toHaveBeenCalled();
+  await act(async () => pending.resolve({ ok: false, error: "busy" }));
+  expect(bridge.permissions).toHaveBeenCalledTimes(calls);
+  expect(tree.root.findAllByProps({ role: "alert" })).toHaveLength(0);
+  await click("Back");
+  expect(text()).toContain("Ready when you are");
+  expect(bridge.permissions).toHaveBeenCalledTimes(calls + 1);
+  expect(bridge.start).not.toHaveBeenCalled();
+});
+
+it("returns from Change Voice during a focus check and waits for a fresh summary reading", async () => {
+  const { bridge, events, click, toReview, buttons } = await mount(chosen);
+  await toReview();
+  await changeVoice();
+  const pending = deferredPromise<{ ok: false; error: "busy" }>();
+  bridge.permissions.mockReturnValueOnce(pending.promise);
+  await act(async () => {
+    events.dispatchEvent(new Event("focus"));
+  });
+  const calls = bridge.permissions.mock.calls.length;
+  await click("Back");
+  expect(text()).toContain("Checking access");
+  expect(buttons("Agree and start")[0]!.props.disabled).toBe(true);
+  expect(bridge.permissions).toHaveBeenCalledTimes(calls);
+  await act(async () => pending.resolve({ ok: false, error: "busy" }));
+  expect(bridge.permissions).toHaveBeenCalledTimes(calls + 1);
+  expect(text()).toContain("Ready when you are");
+  expect(buttons("Agree and start")[0]!.props.disabled).toBe(false);
+  expect(bridge.start).not.toHaveBeenCalled();
+});
+
+it("waits for the typed limit before closing and never writes it twice", async () => {
+  const { bridge, dismiss, toReview, click, close, events } = await mount(chosen);
   await toReview();
   await click("More options");
   const limit = tree.root.findByProps({ "aria-label": "Spending limit" });
   await act(async () => limit.props.onChange({ target: { value: "6" } }));
-  // The window's close button: nothing steps back, the window is told to close.
-  let stepped = true;
+  const saved = deferredPromise<Awaited<ReturnType<HandsBridge["saveConfig"]>>>();
+  bridge.saveConfig.mockReturnValueOnce(saved.promise);
   await act(async () => {
-    stepped = (dismiss as unknown as { close: () => boolean }).close();
+    events.dispatchEvent(new Event("focus"));
   });
-  expect(stepped).toBe(false);
+  await click("Done");
+  await act(async () => {
+    expect(dismiss.close()).toBe(true);
+  });
+  expect(close).not.toHaveBeenCalled();
+  expect(text()).toContain("Spending limit");
+  await act(async () => saved.resolve(ok({ ...LIVE_AGENT_DEFAULT_CONFIG, ...chosen, capUsd: 6 })));
+  expect(bridge.saveConfig).toHaveBeenCalledExactlyOnceWith({ capUsd: 6 });
+  expect(close).toHaveBeenCalledOnce();
+  expect(bridge.start).not.toHaveBeenCalled();
+});
+
+it("keeps the limit available for retry when Close cannot save it", async () => {
+  const { bridge, dismiss, toReview, click, close } = await mount(chosen);
+  await toReview();
+  await click("More options");
+  const limit = () => tree.root.findByProps({ "aria-label": "Spending limit" });
+  await act(async () => limit().props.onChange({ target: { value: "6" } }));
+  bridge.saveConfig.mockResolvedValueOnce({ ok: false, error: "unavailable" });
+  await act(async () => {
+    expect(dismiss.close()).toBe(true);
+  });
+  expect(close).not.toHaveBeenCalled();
+  expect(limit().props.value).toBe("6");
+  await act(async () => {
+    dismiss.close();
+  });
   expect(bridge.saveConfig).toHaveBeenLastCalledWith({ capUsd: 6 });
+  expect(close).toHaveBeenCalledOnce();
 });
 
 it("opens the voice step from the summary and comes back to it on Continue", async () => {
@@ -1869,7 +1946,33 @@ it("starts a first plan setup on the recommended Faster speed and saves it on Co
   expect(planChoose).toHaveBeenCalledExactlyOnceWith({ tier: "faster" });
 });
 
-it("saves Standard chosen on purpose in a first plan setup, so Faster is never suggested over it", async () => {
+it("retains the recommended speed if the provider saves but the first speed write fails", async () => {
+  const planStatus = async () => ok(planAnswer("standard", false));
+  const planChoose = vi.fn<NonNullable<HandsBridge["planChoose"]>>(async () =>
+    ok(planAnswer("faster", true)),
+  );
+  planChoose.mockRejectedValueOnce(new Error("offline"));
+  const { click, pick, bridge } = await mount(
+    { enabled: true },
+    true,
+    {},
+    { planStatus, planChoose },
+  );
+  await click("Continue");
+  await pick("Your ChatGPT plan");
+  await click("Continue");
+  expect(planLine()).toBe("Model and speed: Terra, Faster");
+  planChoose.mockResolvedValueOnce(ok({}));
+  await click("Continue");
+  expect(planLine()).toBe("Model and speed: Terra, Faster");
+  await click("Continue");
+  expect(planChoose).toHaveBeenCalledTimes(3);
+  expect(planChoose.mock.calls.every(([choice]) => choice.tier === "faster")).toBe(true);
+  expect(bridge.saveConfig).toHaveBeenCalledExactlyOnceWith({ provider: "codex-plan" });
+  expect(bridge.start).not.toHaveBeenCalled();
+});
+
+it("saves Standard chosen on purpose in a first plan setup, including on retry", async () => {
   const planStatus = vi.fn(async (_recheck: boolean) => ok(planAnswer("standard", false)));
   const planChoose = vi.fn<NonNullable<HandsBridge["planChoose"]>>(async (choice) =>
     ok({ ...planAnswer(choice.tier ?? "standard", true) }),
@@ -1887,8 +1990,10 @@ it("saves Standard chosen on purpose in a first plan setup, so Faster is never s
   await act(async () => standard.props.onClick());
   await click("Done");
   expect(planLine()).toBe("Model and speed: Terra, Standard");
+  planChoose.mockResolvedValueOnce({ ok: false, error: "unavailable" });
   await click("Continue");
-  expect(planChoose).toHaveBeenCalledExactlyOnceWith({ tier: "standard" });
+  await click("Continue");
+  expect(planChoose.mock.calls).toEqual([[{ tier: "standard" }], [{ tier: "standard" }]]);
 });
 
 it("saves no speed for a first plan setup whose check listed no models", async () => {
@@ -2208,12 +2313,33 @@ it("goes from the resumed model page straight to the last page, without access o
   expect(text()).not.toContain("All set on this Mac");
   expect(text()).not.toContain("Talk to Persi Jarvis");
   expect(bridge.start).not.toHaveBeenCalled();
+  await act(async () => opener("change-model").props.onClick());
+  await click("Back");
+  expect(text()).toContain("Ready when you are");
   await click("Agree and start listening");
   expect(bridge.saveConfig).toHaveBeenLastCalledWith({
     consent: { recipients: ["OpenAI"], version: LIVE_AGENT_CONSENT_VERSION },
   });
   expect(bridge.start).toHaveBeenCalledOnce();
   expect(close).toHaveBeenCalledOnce();
+});
+
+it("returns from Allow Hear to the voice choice without adding a second summary", async () => {
+  const { bridge, click, report, events, buttons } = await resumeAt(chosen);
+  bridge.permissions.mockResolvedValue(
+    ok({ ...report, permissions: { ...report.permissions, microphone: "denied" } }),
+  );
+  await act(async () => {
+    events.dispatchEvent(new Event("focus"));
+  });
+  await changeVoice();
+  await click("Allow Hear");
+  await click("Continue without Hear");
+  expect(text()).toContain("Talk to Persi Jarvis");
+  await click("Continue");
+  expect(text()).toContain("Ready when you are");
+  expect(buttons("Back")).toHaveLength(0);
+  expect(bridge.start).not.toHaveBeenCalled();
 });
 
 it("goes from resumed access to the last page once allowed, without the voice step", async () => {

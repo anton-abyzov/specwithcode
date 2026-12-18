@@ -321,10 +321,12 @@ model, access, voice and the summary. Nothing opens Settings.
    **More options** groups **Voice** (**Speak replies**, off by default, and
    **Voice options** to hear a sample) and **Spending** (the limit for each
    time you call it). **Back** returns to the screen you came from and puts
-   focus on the control that opened the page; Voice options goes back to More
+   focus on the control that opened the page. Voice options goes back to More
    options, then to the summary. **Done** keeps your choices and goes back the
    same way. **Esc** or a click outside also goes back one screen. The close
-   button always ends setup, after saving a limit you were still typing.
+   button ends setup. If you edited the spending limit, the app saves it
+   before leaving More options or closing setup. If the save fails, the
+   page stays open so you can retry.
    **Back** on the summary goes to the screen you saw before it. The summary checks
    access on entry, when you return to the app and before starting. If the
    check fails, choose **Check again**. If a grant is missing, follow the

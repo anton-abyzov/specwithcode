@@ -614,9 +614,17 @@ function LiveAgentControls({
       ? status.reason
       : undefined;
 
+  const modelStep =
+    config.provider === "codex-plan"
+      ? plan.supported
+        ? "plan"
+        : "provider"
+      : manual
+        ? "custom-model"
+        : "model";
   const setupStep =
     blockingReason === "no_model"
-      ? ([manual ? "custom-model" : "model", tx("Choose a model")] as const)
+      ? ([modelStep, tx("Choose a model")] as const)
       : blockingReason === "no_key"
         ? (["key", tx("Add an API key")] as const)
         : blockingReason === "no_base_url"
@@ -655,14 +663,6 @@ function LiveAgentControls({
       : config.provider === "openai"
         ? tx("{model} with your OpenAI key", { model: plannerName })
         : tx("{model} on your own server", { model: plannerName });
-  const modelStep =
-    config.provider === "codex-plan"
-      ? plan.supported
-        ? "plan"
-        : "provider"
-      : manual
-        ? "custom-model"
-        : "model";
   function goToStep(id: string) {
     if (id === "setup") return showHandsWelcome();
     const row = document.getElementById("live-agent-" + id);
@@ -767,7 +767,11 @@ function LiveAgentControls({
           title={tx("Where the model runs")}
           description={tx("The model sees your screen and picks each step.")}
           value={config.provider}
-          options={providerOptions(config.provider, plan.supported)}
+          options={providerOptions(config.provider, plan.supported).map((option) => ({
+            ...option,
+            label: tx(option.label),
+            hint: tx(option.hint),
+          }))}
           disabled={busy}
           onChange={(provider) => {
             setCustomModel(false);
@@ -1486,7 +1490,6 @@ export function ChoiceRow<Value extends string>(props: {
   readonly disabled: boolean;
   readonly onChange: (value: Value) => void;
 }) {
-  const tx = useTx();
   const blocked = new Set(props.options.filter((o) => o.disabled === true).map((o) => o.value));
   return (
     <SettingsRow
@@ -1522,8 +1525,8 @@ export function ChoiceRow<Value extends string>(props: {
                 className="mt-0.5"
               />
               <span className="grid gap-0.5">
-                <span className="text-sm font-medium">{tx(option.label)}</span>
-                <span className="text-xs text-muted-foreground">{tx(option.hint)}</span>
+                <span className="text-sm font-medium">{option.label}</span>
+                <span className="text-xs text-muted-foreground">{option.hint}</span>
               </span>
             </label>
           ))}
