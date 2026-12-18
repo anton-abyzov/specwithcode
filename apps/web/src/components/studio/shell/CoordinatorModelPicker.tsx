@@ -316,9 +316,9 @@ export function CoordinatorModelPicker(props: {
       ),
     );
   useImperativeHandle(
-    props.recoveryRef,
-    () => (canSwitch ? { open: () => setRecovering(true) } : null),
-    [canSwitch],
+    canSwitch ? props.recoveryRef : null,
+    () => ({ open: () => setRecovering(true) }),
+    [],
   );
   useEffect(() => {
     if (!canSwitch) setRecovering(false);
