@@ -8538,9 +8538,14 @@ describe("opening by name and the progress rule (t80)", () => {
       apps: [...INDEX, { bundleId: "com.vivaldi.Vivaldi", names: ["Vivaldi"], running: true }],
     });
     /** 1Password in front and VS Code behind it: "persi" is refused, "any" brings VS Code forward. */
-    const behindProtected = (paths: readonly string[], locked: () => boolean = () => true) => {
+    const behindProtected = (
+      paths: readonly string[],
+      locked: () => boolean = () => true,
+      capabilities?: readonly LiveAgentCapability[],
+    ) => {
       const front = editor("main.py — Billing");
       return fileRig(paths, {
+        ...(capabilities ? { capabilities } : {}),
         answers: {
           apps: withVivaldi,
           observe: (body) =>
@@ -8667,6 +8672,79 @@ describe("opening by name and the progress rule (t80)", () => {
           expect(r.rows[0], text).toMatchObject({ outcome: "refused", withheld: "denied_app" });
         }
       }
+    });
+
+    it("refuses launch words that are no site visit behind a protected app, with one look", async () => {
+      // The launch grammar takes these; the site grammar does not. With 1Password in front each
+      // is refused at the first look, with or without the helper's app index.
+      const phrases = [
+        "open up utils.py",
+        "open the utils.py",
+        "open my utils.py",
+        "open our utils.py",
+        "open up docs.rs",
+        "open the docs.rs",
+        "open my docs.rs",
+        "open foo-.py",
+        "switch to utils.py",
+        "switch to docs.rs",
+        "bring up foo-.py",
+        "bring up the docs.rs",
+      ];
+      for (const capabilities of [
+        [...ALL, "files", "openContext"],
+        [...ALL, "files"],
+      ] as const) {
+        for (const text of phrases) {
+          const label = `${text} (${capabilities.includes("openContext") ? "with" : "without"} openContext)`;
+          const r = behindProtected(
+            [`${B}/utils.py`, `${B}/docs.rs`, `${B}/foo-.py`],
+            () => true,
+            capabilities,
+          );
+          r.typed(text);
+          await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+          expect(r.says(), label).toEqual([WITHHELD_TEXT.denied_app]);
+          expect(r.rows[0], label).toMatchObject({ outcome: "refused", withheld: "denied_app" });
+          const looks = r.sent.filter((body) => body.op === "observe");
+          expect(
+            looks.some((body) => body.yield === "any"),
+            label,
+          ).toBe(false);
+          expect(looks, label).toHaveLength(1);
+          expect(r.server.turn, label).not.toHaveBeenCalled();
+          expect(r.acts(), label).toEqual([]);
+        }
+      }
+    });
+
+    it("visits a site in a new tab with an editor in front, never an app called a new tab", async () => {
+      for (const text of [
+        "open docs.rs in a new tab",
+        "open docs.rs in a tab",
+        "open docs.rs in a new Chrome tab",
+      ]) {
+        const r = fileRig([`${B}/docs.rs`]);
+        r.typed(text);
+        await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+        expect(r.acts(), text).toMatchObject([{ verb: "visit", url: "https://docs.rs/" }]);
+        expect(
+          r.says().some((line) => /couldn't find an app/i.test(line)),
+          text,
+        ).toBe(false);
+        expect(r.server.turn, text).not.toHaveBeenCalled();
+      }
+    });
+
+    it("opens a file in an editor with a five-word name on this Mac", async () => {
+      const r = fileRig([`${B}/main.py`]);
+      r.typed("open main.py in Visual Studio Code - Insiders");
+      // Settled on this Mac: the file opens in Insiders, the editor the words name.
+      await vi.waitFor(() => expect(r.acts()).toHaveLength(1));
+      expect(r.server.turn).not.toHaveBeenCalled();
+      expect(r.acts()).toEqual([
+        { verb: "openFile", path: `${B}/main.py`, app: "com.microsoft.VSCodeInsiders" },
+      ]);
     });
 
     it("refuses a spoken file request behind a protected app as a typed one", async () => {

@@ -68,7 +68,7 @@ const OPEN_REFUSED = /^(?:up|over|the|my|our|a|an|settings for .*|a .*|an .*|new
  * Things inside the app in front that "open X" usually means. Without a noun such as "folder"
  * they go to the planner, which can see the screen; they are never matched as app names.
  */
-const IN_APP_OBJECTS =
+export const IN_APP_OBJECTS =
   /^(?:menu|menus|settings|preferences|options|sidebar|side bar|inspector|console|downloads|history|bookmarks|inbox|drafts|notifications|profile|account|search|help|the menu|chat|chats|message|email message)$/i;
 
 function cleanSlot(raw: string): string | null {

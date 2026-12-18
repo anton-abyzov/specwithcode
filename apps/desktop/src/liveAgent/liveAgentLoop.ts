@@ -2246,7 +2246,8 @@ export class LiveAgentLoop {
         const siteWords =
           fileAsk !== null &&
           !fileAsk.sure &&
-          onlyLaunches(task.text) &&
+          // Only the site grammar's words: "open up utils.py" or "switch to docs.rs" is no visit.
+          matchSite(task.text) !== null &&
           !(fileAsk.app !== null && namesEditor(fileAsk.app, await this.#appIndex(gen)));
         if (this.#stale(gen) || task.finished) return;
         const look = await this.#observe(task, gen, "persi", false, undefined, {
@@ -2330,6 +2331,8 @@ export class LiveAgentLoop {
           apps: async () => apps,
         });
         if (this.#stale(gen) || task.finished) return;
+        // A question about the words is no site visit: refused as the look past a protected app.
+        if (fileDenied && plan.kind === "ask") return this.#behindProtected(task, gen);
         if (plan.kind === "ask" || (plan.kind === "run" && plan.steps[0]?.denied))
           return this.#openPlan(task, plan, null, gen);
         if (
@@ -2416,10 +2419,11 @@ export class LiveAgentLoop {
         nowMs: this.#deps.now(),
       });
       let match = matchInstant(task.text, instantContext(first));
-      if (
-        (light && !(match && match.lines.every((line) => /^(?:open|visit) /.test(line)))) ||
-        (focus && !needsOnlyFocus(match))
-      ) {
+      const visitOnly = (m: typeof match) =>
+        !!m && m.lines.every((line) => /^(?:open|visit) /.test(line));
+      // Refused before any control walk of the window a denied file request brought forward.
+      if (fileDenied && !visitOnly(match)) return this.#behindProtected(task, gen);
+      if ((light && !visitOnly(match)) || (focus && !needsOnlyFocus(match))) {
         // The match now needs the controls. Never judge a pointer action without them.
         const yieldedFrom = first.yieldedFrom;
         first = await this.#observe(task, gen, undefined, true);
@@ -2429,8 +2433,7 @@ export class LiveAgentLoop {
           first = { ...first, yieldedFrom };
         match = matchInstant(task.text, instantContext(first));
       }
-      if (fileDenied && !(match && match.lines.every((line) => /^(?:open|visit) /.test(line))))
-        return this.#behindProtected(task, gen);
+      if (fileDenied && !visitOnly(match)) return this.#behindProtected(task, gen);
       if (match) return this.#instant(task, match, first, gen);
       if (scrollRepeat(task.text)) {
         this.#lastScroll = undefined;

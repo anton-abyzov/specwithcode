@@ -8,7 +8,7 @@
  * A file is opened in a code editor and never run. A name here is the person's words, untrusted:
  * it is one file name, never a path, and only a fixed list of extensions counts.
  */
-import { plainOpen } from "./openRequests.ts";
+import { IN_APP_OBJECTS, OPEN_MAX_NAME_WORDS, plainOpen } from "./openRequests.ts";
 import { fileExtension, LIVE_AGENT_FILE_EXTENSIONS } from "./protocol.ts";
 
 export type FileRequest =
@@ -91,11 +91,12 @@ const NAME = "([A-Za-z0-9_][A-Za-z0-9_-]*(?:(?:\\.| dot )[A-Za-z0-9_-]+)+)";
 const APP = "(?:in|with|using) (?:(?:the|my|our) )?([\\p{L}\\p{N}][\\p{L}\\p{N} .'&+_-]{0,40})";
 
 /**
- * Words that make the app slot more than an app: a scope ("this project"), or a second step
- * ("in Cursor and run it", "in Chrome then search"), which is the planner's, as on `parseOpenRequest`.
+ * Words that make the app slot more than an app: a scope ("this project"), a place in a browser
+ * ("in a new tab", "in a new Chrome tab"), or a second step ("in Cursor and run it", "in Chrome
+ * then search"), which is the planner's, as on `parseOpenRequest`.
  */
 const NOT_AN_APP =
-  /^(?:this|the|my|our)\b|\b(?:project|repo|repository|codebase|code base|workspace|file|folder|and|then|or|but|after|before|to|for|from|about)\b/i;
+  /^(?:this|the|my|our)\b|\b(?:project|repo|repository|codebase|code base|workspace|file|folder|tab|window|and|then|or|but|after|before|to|for|from|about)\b/i;
 
 /** The file name the words spell, or null when it is not one plain file name with a listed extension. */
 function spokenFileName(raw: string): string | null {
@@ -110,7 +111,7 @@ function spokenFileName(raw: string): string | null {
 function appSlot(raw: string | undefined): string | null | false {
   if (raw === undefined) return null;
   const app = raw.trim();
-  if (!app || app.split(" ").length > 4 || NOT_AN_APP.test(app)) return false;
+  if (!app || app.split(" ").length > OPEN_MAX_NAME_WORDS || NOT_AN_APP.test(app)) return false;
   return app;
 }
 
@@ -200,6 +201,9 @@ function growingFileWords(words: string): boolean {
   return !WEB_ENDINGS.has(last);
 }
 
+/** Places in a code editor people go to by voice, beside `IN_APP_OBJECTS`; never a file name. */
+const IN_EDITOR_PLACES = /^(?:terminal|diff|definition|references|problems|output|explorer)$/i;
+
 /**
  * Words that may still become a file request as more is said: "open the main", "show me main
  * dot", "open main.py in", "show me the file called main", "show me this project's". Speech waits
@@ -216,11 +220,16 @@ export function mayBeFileRequest(text: string): boolean {
   ).exec(text.trim().replace(/[\s,.!?]+$/, ""));
   if (!go) return false;
   // "Please show me", "show me tsconfig", "show me the README": a verb alone, or one word after
-  // it, may still get its file name or its extension. "Open Safari" is the open grammar's.
+  // it, may still get its file name or its extension. "Open Safari" is the open grammar's, and
+  // a place in the app in front ("show me settings", "go to the inbox", "jump to definition")
+  // is the planner's, planned on a pause as before.
   if (go[1] === undefined) return true;
+  const word = /^(?:the\s+)?([a-z0-9_][a-z0-9_-]*)$/i.exec(go[1].trim());
   if (
+    word &&
     !/^(?:(?:please|can|could|would|will|you|hey|ok|okay)\s+)*open\b/i.test(text.trim()) &&
-    /^(?:the\s+)?[a-z0-9_][a-z0-9_-]*$/i.test(go[1].trim())
+    !IN_APP_OBJECTS.test(word[1]!) &&
+    !IN_EDITOR_PLACES.test(word[1]!)
   )
     return true;
   const rest = go[1]

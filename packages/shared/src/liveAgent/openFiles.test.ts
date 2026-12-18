@@ -92,6 +92,28 @@ describe("parseFileRequest", () => {
     expect(parseFileRequest("open the utils.py file in Vivaldi")).toMatchObject({ sure: true });
   });
 
+  it("leaves a browser tab or window to the site grammar, never an app called a new tab", () => {
+    for (const text of [
+      "open docs.rs in a new tab",
+      "open docs.rs in a tab",
+      "open docs.rs in a new Chrome tab",
+      "open docs.rs in a new window",
+    ]) {
+      expect(parseFileRequest(text), text).toBeNull();
+      expect(matchSite(text), text).not.toBeNull();
+    }
+  });
+
+  it("takes an editor name as long as the open grammar's", () => {
+    expect(parseFileRequest("open main.py in Visual Studio Code - Insiders")).toEqual({
+      kind: "named",
+      name: "main.py",
+      app: "Visual Studio Code - Insiders",
+      sure: true,
+    });
+    expect(parseFileRequest("open main.py in one two three four five six")).toBeNull();
+  });
+
   it("leaves a second step after the app to the planner, as the open grammar does", () => {
     for (const text of [
       "open main.py in Cursor and run it",
@@ -207,6 +229,39 @@ describe("parseFileRequest", () => {
       "show me the main points of this article",
     ])
       expect(mayBeFileRequest(text), text).toBe(false);
+  });
+
+  it("never holds a place in the app in front after one bare word", () => {
+    for (const text of [
+      "show me settings",
+      "show me notifications",
+      "show me downloads",
+      "show me bookmarks",
+      "show me history",
+      "show me the sidebar",
+      "show me the console",
+      "show me the menu",
+      "show me the terminal",
+      "show me the diff",
+      "go to settings",
+      "go to inbox",
+      "go to the inbox",
+      "go to the settings",
+      "pull up settings",
+      "jump to definition",
+      "jump to references",
+    ]) {
+      expect(mayBeFileRequest(text), text).toBe(false);
+      const voice = new VoiceIntent();
+      voice.onPartial(1, 1, text, 10_000);
+      expect(
+        voice.onTick(15_000).map((action) => action.type),
+        text,
+      ).toContain("plan");
+    }
+    // A name before its extension is still held.
+    for (const text of ["show me tsconfig", "show me README", "show me the README"])
+      expect(mayBeFileRequest(text), text).toBe(true);
   });
 });
 
