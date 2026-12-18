@@ -316,7 +316,7 @@ export function ShareRank({
   ];
   const largest = rows.reduce((max, row) => Math.max(max, row.value), 0);
   return (
-    <div className="min-w-0" data-share-rank={title}>
+    <div className="usage-machines-rank-wrap min-w-0" data-share-rank={title}>
       <h4 className="mb-2 text-xs font-medium text-muted-foreground">{title}</h4>
       {rows.length === 0 ? (
         <p className="text-xs text-muted-foreground">Nothing in this period.</p>
@@ -327,7 +327,7 @@ export function ShareRank({
         >
           {rows.map((row) => (
             <div key={row.key} className="contents">
-              <span className="truncate text-foreground">{row.label}</span>
+              <span className="min-w-0 text-foreground [overflow-wrap:anywhere]">{row.label}</span>
               <span className="text-foreground tabular-nums">
                 {formatMeasure(row.value, measure)}
               </span>

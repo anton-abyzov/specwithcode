@@ -127,14 +127,15 @@ describe("buildAccountGrid", () => {
           plan: "Claude Max",
           signIn: "in",
           instance: null,
+          perToken: false,
         },
       ],
       // The signed-in account's own use, and what earlier or unnamed accounts used here.
-      usage: { costUsd: 7, tokens: 100 },
-      otherUsage: { costUsd: 6, tokens: 200 },
+      usage: { costUsd: 7, tokens: 100, requests: 0, unpricedRequests: 0 },
+      otherUsage: { costUsd: 6, tokens: 200, requests: 0, unpricedRequests: 0 },
     });
     expect(grid.rows[0]!.cells[1]!.accounts[0]!.email).toBe("a••••n@ex••••le.com #2");
-    expect(grid.rows[0]!.cells[1]!.usage).toEqual({ costUsd: 2, tokens: 100 });
+    expect(grid.rows[0]!.cells[1]!.usage).toMatchObject({ costUsd: 2, tokens: 100 });
     expect(grid.rows[1]!.cells[0]!.accounts[0]!.email).toBe("d••••a@••••.ex••••le.com");
     // No report: the account still shows, the use is unknown rather than zero.
     expect(grid.rows[1]!.cells[0]!.usage).toBeNull();
@@ -190,9 +191,54 @@ describe("buildAccountGrid", () => {
       ...range,
     });
     expect(grid.rows[0]!.cells[0]!.accounts).toEqual([
-      { email: "a••••@ex••••le.com", plan: null, signIn: "in", instance: "Claude" },
-      { email: null, plan: null, signIn: "out", instance: "Claude work" },
+      {
+        email: "a••••@ex••••le.com",
+        plan: null,
+        signIn: "in",
+        instance: "Claude",
+        perToken: false,
+      },
+      { email: null, plan: null, signIn: "out", instance: "Claude work", perToken: false },
     ]);
+  });
+
+  it("counts requests and requests without a price, and names a per-token sign-in", () => {
+    const grid = buildAccountGrid({
+      machines: [
+        {
+          machineId: "desk",
+          name: "desk",
+          online: true,
+          providers: [
+            provider({
+              instanceId: "claudeAgent_deepseek",
+              displayName: "DeepSeek",
+              openModelPreset: "deepseek",
+              auth: { status: "authenticated", type: "apiKey", label: "Your key" },
+            } as never),
+          ],
+          report: {
+            cells: [
+              {
+                day: range.sinceDay,
+                accountKey: "deepseek:instance:claudeAgent_deepseek",
+                model: "deepseek-v4",
+                origin: "app",
+                tokens: 50,
+                costUsd: 0.5,
+                requests: 3,
+                unpricedRequests: 1,
+                sessions: 1,
+              },
+            ],
+          } as never,
+        },
+      ],
+      ...range,
+    });
+    const cell = grid.rows[0]!.cells[0]!;
+    expect(cell.accounts[0]!.perToken).toBe(true);
+    expect(cell.usage).toEqual({ costUsd: 0.5, tokens: 50, requests: 3, unpricedRequests: 1 });
   });
 
   it("leaves out a provider no machine is signed in to or used", () => {

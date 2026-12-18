@@ -17,6 +17,7 @@ import { usageAccountKeyDriver } from "@specweave-studio/shared/usageAccountKey"
 import { ChevronDownIcon, ChevronRightIcon } from "lucide-react";
 import { useMemo, useState } from "react";
 
+import { Button } from "../../ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../../ui/table";
 import { Toggle, ToggleGroup } from "../../ui/toggle-group";
 import {
@@ -35,6 +36,10 @@ import {
   VIEWER_TIME_ZONE,
   buildSubscriptionViews,
 } from "./machineShareView";
+import { MachineAccounts } from "./MachineAccounts";
+import { UsageMachinesSkeleton } from "./UsageMachinesSkeleton";
+import type { AccountGrid } from "./machineAccountGridModel";
+import type { MachineReadState } from "./machineReadState";
 import "./usage-machines.css";
 
 const MEASURE_NOUN: Record<ShareMeasure, string> = {
@@ -155,7 +160,7 @@ function SubscriptionCard({
       data-share-subscription={view.accountKey}
     >
       <header className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-        <h3 className="min-w-0 truncate text-sm font-medium text-foreground">
+        <h3 className="min-w-0 text-sm font-medium text-foreground [overflow-wrap:anywhere]">
           {view.provider}
           <span className="font-normal text-muted-foreground">
             {" · "}
@@ -180,6 +185,9 @@ function SubscriptionCard({
               }`
             : ""}
           {unpriced ? " · no price is known for this provider, so it is shown in tokens" : ""}
+          {measure === "cost" && view.subscription.total.unpricedRequests > 0
+            ? ` · ${view.subscription.total.unpricedRequests} requests have no price, so the cost shown is too low`
+            : ""}
           {view.resetDayWhole
             ? ` · ${formatDayShort(view.period.sinceDay)} is counted as a whole day for a machine with no hourly record of it`
             : ""}
@@ -197,43 +205,48 @@ function SubscriptionCard({
         }}
       />
 
-      <ul className="grid gap-x-6 gap-y-1.5 text-xs sm:grid-cols-2" aria-label="Machines">
+      <ul className="usage-share-machines text-xs" aria-label="Machines">
         {view.subscription.machines.map((machine) => {
           const identity = identityOf(machine.machineId);
           const silent = view.subscription.silentHolders.includes(identity.name);
           return (
-            <li key={machine.machineId} className="flex min-w-0 items-baseline gap-2">
+            <li key={machine.machineId} className="usage-share-machine">
               <span className="translate-y-px">
                 <ShareSwatch kind="app" machineId={machine.machineId} identityOf={identityOf} />
               </span>
-              <span className="min-w-0 flex-1">
-                <span className="font-medium text-foreground">{identity.name}</span>
-                <span className="text-muted-foreground">
-                  {" · "}
-                  {machineDetail(machine, measure)}
-                  {silent ? " · did not report the whole period" : ""}
+              <span className="usage-share-machine-name font-medium text-foreground [overflow-wrap:anywhere]">
+                {identity.name}
+              </span>
+              <span className="usage-share-machine-value tabular-nums">
+                <span className="text-foreground">
+                  {formatMeasure(measureOf(machine.total, measure), measure)}
+                </span>
+                <span className="min-w-9 text-right text-muted-foreground">
+                  {formatPercent(shareOf(machine), 0)}
                 </span>
               </span>
-              <span className="text-foreground tabular-nums">
-                {formatMeasure(measureOf(machine.total, measure), measure)}
-              </span>
-              <span className="w-9 text-right text-muted-foreground tabular-nums">
-                {formatPercent(shareOf(machine), 0)}
+              <span className="usage-share-machine-detail text-muted-foreground">
+                {machineDetail(machine, measure)}
+                {silent ? " · did not report the whole period" : ""}
               </span>
             </li>
           );
         })}
         {outside ? (
-          <li className="flex min-w-0 items-baseline gap-2">
+          <li className="usage-share-machine">
             <span className="translate-y-px">
               <ShareSwatch kind="outside" machineId={null} identityOf={identityOf} />
             </span>
-            <span className="min-w-0 flex-1 font-medium text-foreground">{OUTSIDE_LABEL}</span>
-            <span className="text-foreground tabular-nums">
-              {outside.value === null ? "" : `≈ ${formatMeasure(outside.value, measure)}`}
+            <span className="usage-share-machine-name font-medium text-foreground">
+              {OUTSIDE_LABEL}
             </span>
-            <span className="w-9 text-right text-muted-foreground tabular-nums">
-              {formatPercent(outside.share, 0)}
+            <span className="usage-share-machine-value tabular-nums">
+              <span className="text-foreground">
+                {outside.value === null ? "" : `≈ ${formatMeasure(outside.value, measure)}`}
+              </span>
+              <span className="min-w-9 text-right text-muted-foreground">
+                {formatPercent(outside.share, 0)}
+              </span>
             </span>
           </li>
         ) : null}
@@ -282,7 +295,7 @@ function SubscriptionCard({
                   </Toggle>
                 ))}
             </ToggleGroup>
-            <div className="grid gap-6 md:grid-cols-3" data-share-breakdown={selected ?? "all"}>
+            <div className="usage-share-breakdown" data-share-breakdown={selected ?? "all"}>
               <ShareRank
                 title="By model"
                 entries={breakdown.models}
@@ -311,22 +324,34 @@ function SubscriptionCard({
   );
 }
 
+const TABLE_UNIT: Record<ShareMeasure, string> = {
+  cost: "API-equivalent cost",
+  tokens: "tokens",
+  requests: "requests",
+};
+
+/** Every subscription's machines as rows under its own heading, each in its own unit. */
 function ShareTable({
   views,
   identityOf,
+  measure: pageMeasure,
 }: {
   readonly views: readonly SubscriptionView[];
   readonly identityOf: ShareIdentityOf;
+  readonly measure: ShareMeasure;
 }) {
+  const unsplit = views.some((view) =>
+    view.subscription.machines.some((machine) => measureOf(machine.unsplit, view.measure) > 0),
+  );
+  const columns = unsplit ? 6 : 5;
   return (
-    <Table data-share-table>
+    <Table data-share-table aria-label="Each subscription by machine">
       <TableHeader>
         <TableRow>
-          <TableHead>Subscription</TableHead>
           <TableHead>Machine</TableHead>
           <TableHead className="text-right">In Persi</TableHead>
           <TableHead className="text-right">Outside the app</TableHead>
-          <TableHead className="text-right">Not split</TableHead>
+          {unsplit ? <TableHead className="text-right">Not split</TableHead> : null}
           <TableHead className="text-right">Total</TableHead>
           <TableHead className="text-right">Share</TableHead>
         </TableRow>
@@ -338,11 +363,22 @@ function ShareTable({
           // Each subscription is in its own measure: tokens where its use has no price.
           const measure = view.measure;
           const cell = (value: number) => (value > 0 ? formatMeasure(value, measure) : "");
+          const heading = (
+            <TableRow key={`${view.accountKey}:heading`} data-share-table-group>
+              <TableCell colSpan={columns} className="whitespace-normal">
+                <span className="font-medium text-foreground [overflow-wrap:anywhere]">{name}</span>
+                <span className="text-muted-foreground">
+                  {" · "}
+                  {TABLE_UNIT[measure]}
+                  {measure !== pageMeasure ? " (no price is known)" : ""}
+                </span>
+              </TableCell>
+            </TableRow>
+          );
           const rows = view.subscription.machines.map((machine) => (
             <TableRow key={`${view.accountKey}:${machine.machineId}`}>
-              <TableCell>{name}</TableCell>
-              <TableCell>
-                <span className="flex items-center gap-1.5">
+              <TableCell className="whitespace-normal">
+                <span className="flex min-w-36 items-center gap-1.5">
                   <ShareSwatch kind="app" machineId={machine.machineId} identityOf={identityOf} />
                   {identityOf(machine.machineId).name}
                 </span>
@@ -353,9 +389,11 @@ function ShareTable({
               <TableCell className="text-right tabular-nums">
                 {cell(measureOf(machine.native, measure))}
               </TableCell>
-              <TableCell className="text-right tabular-nums">
-                {cell(measureOf(machine.unsplit, measure))}
-              </TableCell>
+              {unsplit ? (
+                <TableCell className="text-right tabular-nums">
+                  {cell(measureOf(machine.unsplit, measure))}
+                </TableCell>
+              ) : null}
               <TableCell className="text-right tabular-nums">
                 {formatMeasure(measureOf(machine.total, measure), measure)}
               </TableCell>
@@ -369,43 +407,38 @@ function ShareTable({
               </TableCell>
             </TableRow>
           ));
-          return outside
-            ? [
-                ...rows,
-                <TableRow key={`${view.accountKey}:outside`}>
-                  <TableCell>{name}</TableCell>
-                  <TableCell>
-                    <span className="flex items-center gap-1.5">
-                      <ShareSwatch kind="outside" machineId={null} identityOf={identityOf} />
-                      {OUTSIDE_LABEL}
-                    </span>
-                  </TableCell>
-                  <TableCell />
-                  <TableCell />
-                  <TableCell />
-                  <TableCell className="text-right tabular-nums">
-                    {outside.value === null ? "" : `≈ ${formatMeasure(outside.value, measure)}`}
-                  </TableCell>
-                  <TableCell className="text-right tabular-nums">
-                    {formatPercent(outside.share, 0)}
-                  </TableCell>
-                </TableRow>,
-              ]
-            : rows;
+          const estimate = outside ? (
+            <TableRow key={`${view.accountKey}:outside`}>
+              <TableCell className="whitespace-normal">
+                <span className="flex items-center gap-1.5">
+                  <ShareSwatch kind="outside" machineId={null} identityOf={identityOf} />
+                  {OUTSIDE_LABEL}
+                </span>
+              </TableCell>
+              <TableCell />
+              <TableCell />
+              {unsplit ? <TableCell /> : null}
+              <TableCell className="text-right tabular-nums">
+                {outside.value === null ? "" : `≈ ${formatMeasure(outside.value, measure)}`}
+              </TableCell>
+              <TableCell className="text-right tabular-nums">
+                {formatPercent(outside.share, 0)}
+              </TableCell>
+            </TableRow>
+          ) : null;
+          return [heading, ...rows, ...(estimate ? [estimate] : [])];
         })}
       </TableBody>
     </Table>
   );
 }
 
-const MACHINE_STATE_TEXT = {
-  live: "reporting",
-  summary: "older version, totals only",
-  missing: "no report",
-} as const;
-
 export interface UsageMachinesProps {
   readonly inputs: readonly ShareMachineInput[];
+  /** Where each machine's usage stands, by machine id (`machineReadState`). */
+  readonly machineStates: ReadonlyMap<string, MachineReadState>;
+  /** Who each machine is signed in to, per provider, with its use. */
+  readonly grid: AccountGrid;
   readonly histories: ReadonlyArray<ReadonlyArray<UsageLimitHistorySeries>>;
   readonly scopedWindowIds: ReadonlySet<string>;
   readonly identityOf: ShareIdentityOf;
@@ -418,16 +451,85 @@ export interface UsageMachinesProps {
   readonly drivers: ReadonlySet<string>;
   /** The provider key of an account, so each registry agent filters as itself (1571). */
   readonly providerKeyOf?: (accountKey: string, providerName: string) => string;
-  /** No machine has answered yet. */
-  readonly loading: boolean;
+  /** Reads every machine again, after they all failed. */
+  readonly onRetry: () => void;
+}
+
+/** One status per machine, in words, with a quiet pulse while it reads. */
+function MachineStatusList({
+  inputs,
+  states,
+  identityOf,
+}: {
+  readonly inputs: readonly ShareMachineInput[];
+  readonly states: ReadonlyMap<string, MachineReadState>;
+  readonly identityOf: ShareIdentityOf;
+}) {
+  return (
+    <ul className="usage-machines-status" aria-label="Machines" data-share-machines>
+      {inputs.map((input) => {
+        const state = states.get(input.machineId);
+        return (
+          <li key={input.machineId} data-machine-state={state?.kind}>
+            <span className="translate-y-px">
+              <ShareSwatch kind="app" machineId={input.machineId} identityOf={identityOf} />
+            </span>
+            {/* One line of text that wraps between words, never a squeezed column. */}
+            <span className="min-w-0">
+              <span className="font-medium text-foreground [overflow-wrap:anywhere]">
+                {identityOf(input.machineId).name}
+              </span>{" "}
+              {state?.pending ? <span className="usage-machines-pulse" aria-hidden /> : null}
+              <span className="text-muted-foreground">{state?.words ?? ""}</span>
+            </span>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+/** The key to the bar, naming only the kinds of use the cards show. */
+function ShareKey({
+  views,
+  identityOf,
+}: {
+  readonly views: readonly SubscriptionView[];
+  readonly identityOf: ShareIdentityOf;
+}) {
+  const kinds = new Set(views.flatMap((view) => view.segments.map((segment) => segment.kind)));
+  const items: Array<{ kind: "app" | "native" | "unsplit" | "outside"; text: string }> = [
+    { kind: "app", text: "In Persi, in the machine's colour" },
+    { kind: "native", text: "Outside the app on that machine" },
+    { kind: "unsplit", text: "From an older version that does not split the two" },
+    { kind: "outside", text: OUTSIDE_LABEL },
+  ];
+  const shown = items.filter((item) => kinds.has(item.kind));
+  if (shown.length <= 1) return null;
+  return (
+    <ul
+      className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground"
+      aria-label="Key to the bars"
+    >
+      {shown.map((item) => (
+        <li key={item.kind} className="flex items-center gap-1.5">
+          <ShareSwatch kind={item.kind} machineId={null} identityOf={identityOf} />
+          {item.text}
+        </li>
+      ))}
+    </ul>
+  );
 }
 
 /**
- * Usage > Machines: each subscription as a bar split by the machines that used
- * it, with the days and the breakdown behind it.
+ * Usage > Machines: the machines and where each stands, who each is signed in
+ * to with its use, then each subscription as a bar split by the machines that
+ * used it, with the days and the breakdown behind it.
  */
 export function UsageMachines({
   inputs,
+  machineStates,
+  grid,
   histories,
   scopedWindowIds,
   identityOf,
@@ -437,7 +539,7 @@ export function UsageMachines({
   onFollowResetChange,
   drivers,
   providerKeyOf = (accountKey) => usageAccountKeyDriver(accountKey),
-  loading,
+  onRetry,
 }: UsageMachinesProps) {
   const [measure, setMeasure] = useState<ShareMeasure>("cost");
   const [layout, setLayout] = useState<"chart" | "table">("chart");
@@ -455,138 +557,175 @@ export function UsageMachines({
       }),
     [inputs, histories, scopedWindowIds, period, measure, now],
   );
-  // A signed-in subscription nothing used in the period gets a line, not a card.
+  const states = [...machineStates.values()];
+  const pendingMachines = inputs.filter((input) => machineStates.get(input.machineId)?.pending);
+  const anyReport = states.some((state) => state.hasReport);
+  const firstLoad = pendingMachines.length > 0 && !anyReport;
+  const refreshing = pendingMachines.length > 0 && anyReport;
+  const allFailed =
+    inputs.length > 0 &&
+    pendingMachines.length === 0 &&
+    !anyReport &&
+    states.some((state) => state.kind === "failed");
+  // An account a machine still reading holds may yet show use: it waits, it is not idle.
+  const waitingKeys = new Set(pendingMachines.flatMap((input) => input.heldAccountKeys));
   const kept = views.filter((view) =>
     keepsProviderKey(drivers, providerKeyOf(view.accountKey, view.provider)),
   );
   const used = kept.filter((view) => view.segments.length > 0);
-  const idle = kept.filter((view) => view.segments.length === 0);
+  const idle = kept.filter(
+    (view) => view.segments.length === 0 && !waitingKeys.has(view.accountKey),
+  );
+  const rangeLabel = period.kind === "reset" ? "the reset window" : pageRangeLabel;
   // The most used subscription starts open; after that the reader decides.
   const open = opened ?? new Set(used[0] ? [used[0].accountKey] : []);
+  const answered = inputs.length - pendingMachines.length;
 
   return (
-    <div className="flex min-w-0 flex-col gap-5" data-usage-machines>
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <ToggleGroup
-          aria-label="Period"
-          variant="segmented"
-          className="max-w-full flex-wrap"
-          value={[period.kind === "reset" ? "reset" : "page"]}
-          onValueChange={(next) => {
-            if (next[0] === "reset" || next[0] === "page") onFollowResetChange(next[0] === "reset");
-          }}
-        >
-          <Toggle value="page" title="The range picked at the top of the page">
-            {pageRangeLabel}
-          </Toggle>
-          <Toggle value="reset" title="Each subscription's current limit window">
-            Reset window
-          </Toggle>
-        </ToggleGroup>
-        <div className="ms-auto flex flex-wrap items-center gap-2">
+    <div className="flex min-w-0 flex-col gap-5" data-usage-machines aria-busy={firstLoad}>
+      <div className="flex flex-col gap-2">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           <ToggleGroup
-            aria-label="Measure"
+            aria-label="Period"
             variant="segmented"
-            value={[measure]}
+            className="max-w-full flex-wrap"
+            value={[period.kind === "reset" ? "reset" : "page"]}
             onValueChange={(next) => {
-              const option = SHARE_MEASURE_OPTIONS.find((entry) => entry.value === next[0]);
-              if (option) setMeasure(option.value);
+              if (next[0] === "reset" || next[0] === "page")
+                onFollowResetChange(next[0] === "reset");
             }}
           >
-            {SHARE_MEASURE_OPTIONS.map((option) => (
-              <Toggle key={option.value} value={option.value}>
-                {option.label}
-              </Toggle>
-            ))}
+            <Toggle value="page">{pageRangeLabel}</Toggle>
+            <Toggle value="reset">Reset window</Toggle>
           </ToggleGroup>
-          <ToggleGroup
-            aria-label="View"
-            variant="segmented"
-            value={[layout]}
-            onValueChange={(next) => {
-              if (next[0] === "chart" || next[0] === "table") setLayout(next[0]);
-            }}
-          >
-            <Toggle value="chart">Charts</Toggle>
-            <Toggle value="table">Table</Toggle>
-          </ToggleGroup>
+          <div className="ms-auto flex max-w-full flex-wrap items-center gap-2">
+            <ToggleGroup
+              aria-label="Measure"
+              variant="segmented"
+              className="max-w-full flex-wrap"
+              value={[measure]}
+              onValueChange={(next) => {
+                const option = SHARE_MEASURE_OPTIONS.find((entry) => entry.value === next[0]);
+                if (option) setMeasure(option.value);
+              }}
+            >
+              {SHARE_MEASURE_OPTIONS.map((option) => (
+                <Toggle key={option.value} value={option.value}>
+                  {option.value === "cost" ? "API-equivalent cost" : option.label}
+                </Toggle>
+              ))}
+            </ToggleGroup>
+            <ToggleGroup
+              aria-label="View"
+              variant="segmented"
+              value={[layout]}
+              onValueChange={(next) => {
+                if (next[0] === "chart" || next[0] === "table") setLayout(next[0]);
+              }}
+            >
+              <Toggle value="chart">Charts</Toggle>
+              <Toggle value="table">Table</Toggle>
+            </ToggleGroup>
+          </div>
         </div>
-      </div>
-
-      <div className="flex flex-col gap-2 text-xs text-muted-foreground">
-        <ul
-          className="flex flex-wrap gap-x-4 gap-y-1"
-          aria-label="Machines asked"
-          data-share-machines
-        >
-          {inputs.map((input) => (
-            <li key={input.machineId} className="flex items-center gap-1.5">
-              <ShareSwatch kind="app" machineId={input.machineId} identityOf={identityOf} />
-              <span className="font-medium text-foreground">
-                {identityOf(input.machineId).name}
-              </span>
-              <span>
-                {input.state === "cached"
-                  ? `out of reach, last reported ${
-                      input.report ? formatDateTimeShort(input.report.readAt) : "earlier"
-                    }`
-                  : (input.note ?? MACHINE_STATE_TEXT[input.state])}
-              </span>
-            </li>
-          ))}
-        </ul>
-        <ul className="flex flex-wrap gap-x-4 gap-y-1" aria-label="Legend">
-          <li className="flex items-center gap-1.5">
-            <ShareSwatch kind="app" machineId={null} identityOf={identityOf} />
-            In Persi, in the machine's colour
-          </li>
-          <li className="flex items-center gap-1.5">
-            <ShareSwatch kind="native" machineId={null} identityOf={identityOf} />
-            Outside the app on that machine
-          </li>
-          <li className="flex items-center gap-1.5">
-            <ShareSwatch kind="outside" machineId={null} identityOf={identityOf} />
-            {OUTSIDE_LABEL}
-          </li>
-        </ul>
-      </div>
-
-      {used.length === 0 ? (
-        <p className="py-10 text-center text-sm text-muted-foreground">
-          {loading
-            ? "Asking each machine what it recorded."
-            : inputs.length === 0
-              ? "No machine to ask."
-              : "No subscription use recorded on these machines in this period."}
+        <p className="text-xs text-muted-foreground">
+          {period.kind === "reset"
+            ? "Each subscription from its current limit window's start. "
+            : ""}
+          {measure === "cost"
+            ? "API-equivalent cost is what the tokens would cost at API list prices. It is not what you were charged."
+            : measure === "tokens"
+              ? "Tokens are input and output tokens, with cache reads."
+              : "Requests are model responses for transcript providers, and turns for the others."}
         </p>
-      ) : layout === "table" ? (
-        <ShareTable views={used} identityOf={identityOf} />
-      ) : (
-        used.map((view) => (
-          <SubscriptionCard
-            key={view.accountKey}
-            view={view}
-            measure={view.measure}
-            unpriced={view.measure !== measure}
-            identityOf={identityOf}
-            open={open.has(view.accountKey)}
-            onToggle={() => {
-              const next = new Set(open);
-              if (!next.delete(view.accountKey)) next.add(view.accountKey);
-              setOpened(next);
-            }}
-          />
-        ))
-      )}
-      {idle.length > 0 ? (
-        <p className="text-xs text-muted-foreground" data-share-idle>
-          No use in this period:{" "}
-          {idle
-            .map((view) => `${view.provider}${view.account ? ` (${view.account})` : ""}`)
-            .join(", ")}
+      </div>
+
+      <MachineStatusList inputs={inputs} states={machineStates} identityOf={identityOf} />
+      <p className="sr-only" role="status" aria-live="polite">
+        {firstLoad
+          ? "Reading each machine's usage."
+          : refreshing
+            ? `Updating: ${answered} of ${inputs.length} machines answered.`
+            : ""}
+      </p>
+      {refreshing ? (
+        <p className="-mt-3 text-xs text-muted-foreground" data-machines-updating>
+          Updating. Showing what is known; still reading{" "}
+          {pendingMachines.length <= 3
+            ? pendingMachines.map((input) => identityOf(input.machineId).name).join(", ")
+            : `${pendingMachines.length} machines`}
           .
         </p>
       ) : null}
+
+      {firstLoad ? (
+        <UsageMachinesSkeleton machines={inputs.length} />
+      ) : allFailed ? (
+        <div
+          className="flex flex-col items-start gap-2 rounded-lg border border-border p-4 text-sm"
+          role="alert"
+          data-machines-failed
+        >
+          <p className="font-medium text-foreground">Could not read usage from any machine.</p>
+          <p className="text-xs text-muted-foreground">
+            No machine answered, so nothing here means no use. Machines that are out of reach are
+            listed above.
+          </p>
+          <Button size="sm" variant="outline" onClick={onRetry}>
+            Try again
+          </Button>
+        </div>
+      ) : (
+        <>
+          <MachineAccounts
+            grid={grid}
+            measure={measure}
+            identityOf={identityOf}
+            states={machineStates}
+            rangeLabel={rangeLabel}
+          />
+          <div className="flex flex-col gap-3">
+            <h3 className="text-sm font-medium text-foreground">Each subscription by machine</h3>
+            {layout === "chart" ? <ShareKey views={used} identityOf={identityOf} /> : null}
+            {used.length === 0 ? (
+              <p className="py-6 text-center text-sm text-muted-foreground">
+                {inputs.length === 0
+                  ? "No machine to ask."
+                  : pendingMachines.length > 0
+                    ? "No use reported yet. Some machines are still reading."
+                    : "No subscription use recorded on these machines in this period."}
+              </p>
+            ) : layout === "table" ? (
+              <ShareTable views={used} identityOf={identityOf} measure={measure} />
+            ) : (
+              used.map((view) => (
+                <SubscriptionCard
+                  key={view.accountKey}
+                  view={view}
+                  measure={view.measure}
+                  unpriced={view.measure !== measure}
+                  identityOf={identityOf}
+                  open={open.has(view.accountKey)}
+                  onToggle={() => {
+                    const next = new Set(open);
+                    if (!next.delete(view.accountKey)) next.add(view.accountKey);
+                    setOpened(next);
+                  }}
+                />
+              ))
+            )}
+            {idle.length > 0 ? (
+              <p className="text-xs text-muted-foreground" data-share-idle>
+                Signed in, no use in this period:{" "}
+                {idle
+                  .map((view) => `${view.provider}${view.account ? ` (${view.account})` : ""}`)
+                  .join(", ")}
+                .
+              </p>
+            ) : null}
+          </div>
+        </>
+      )}
     </div>
   );
 }

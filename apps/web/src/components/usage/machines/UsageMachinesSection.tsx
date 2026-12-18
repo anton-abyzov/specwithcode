@@ -10,7 +10,7 @@ import {
   type ShareMachineInput,
   shareMachineInput,
 } from "@specweave-studio/shared/usageMachineShare";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { environmentPresentations } from "../../../state/presentation";
 import { serverEnvironment } from "../../../state/server";
@@ -18,7 +18,6 @@ import { useEnvironmentsWithScope } from "../../../state/session";
 import type { EnvironmentUsageStatus } from "../../../state/usage";
 import { useAtomCommand } from "../../../state/use-atom-command";
 import { useMachineIdentities } from "../../../studio/machineIdentity";
-import { MachineAccountGrid } from "./MachineAccountGrid";
 import { UsageMachines } from "./UsageMachines";
 import { buildAccountGrid } from "./machineAccountGridModel";
 import { readMachineReportCache, saveMachineReports } from "./machineReportCache";
@@ -29,7 +28,10 @@ import {
   buildSubscriptionViews,
 } from "./machineShareView";
 import { keptCoversStart } from "./keptReport";
+import { machineReadState } from "./machineReadState";
 import { accountProviderKeyResolver } from "../usageProviderFilter";
+
+const EMPTY_SET: ReadonlySet<string> = new Set();
 
 type Answer =
   | { readonly kind: "report"; readonly report: UsageMachineReport }
@@ -70,10 +72,16 @@ export function UsageMachinesSection({
         : { kind: "custom", sinceDay: pageRange.sinceDay, untilDay: pageRange.untilDay },
     [followReset, pageRange.sinceDay, pageRange.untilDay],
   );
+  // Answers for one range. A refresh keeps them while the new round reads; each machine's
+  // answer lands on its own, and one from an older round is dropped.
   const [read, setRead] = useState<{
     readonly rangeKey: string;
+    readonly round: number;
     readonly answers: ReadonlyMap<string, Answer>;
+    readonly reading: ReadonlySet<string>;
   } | null>(null);
+  const round = useRef(0);
+  const [retryKey, setRetryKey] = useState(0);
   const [histories, setHistories] = useState<ReadonlyArray<ReadonlyArray<UsageLimitHistorySeries>>>(
     [],
   );
@@ -101,7 +109,9 @@ export function UsageMachinesSection({
   const range = reportRange(period, now, VIEWER_TIME_ZONE);
   // Answers only stand for the range they were read for; a new range shows loading until its own arrive.
   const rangeKey = `${range.sinceDay}|${range.untilDay}`;
-  const answers = read?.rangeKey === rangeKey ? read.answers : null;
+  const current = read?.rangeKey === rangeKey ? read : null;
+  const answers = current?.answers ?? null;
+  const reading = current?.reading ?? EMPTY_SET;
   // Only machines that can answer are asked; the key changes when one joins or leaves.
   const askKey = machineIds
     .filter((id) => {
@@ -118,49 +128,57 @@ export function UsageMachinesSection({
     .join("\n");
 
   useEffect(() => {
-    let cancelled = false;
     const ids = askKey === "" ? [] : (askKey.split("\n") as EnvironmentId[]);
-    void Promise.all(
-      ids.map((environmentId): Promise<readonly [string, Answer]> =>
-        Promise.resolve(
-          readReport({
-            environmentId,
-            input: {
-              sinceDay: range.sinceDay as UsageMachineReport["sinceDay"],
-              untilDay: range.untilDay as UsageMachineReport["untilDay"],
-              timeZone: VIEWER_TIME_ZONE,
-            },
-          }),
+    const key = `${range.sinceDay}|${range.untilDay}`;
+    const mine = (round.current += 1);
+    setRead((previous) => ({
+      rangeKey: key,
+      round: mine,
+      // A refresh of the same range keeps what is shown until each machine answers again.
+      answers:
+        previous?.rangeKey === key
+          ? new Map([...previous.answers].filter(([id]) => ids.includes(id as EnvironmentId)))
+          : new Map(),
+      reading: new Set(ids),
+    }));
+    for (const environmentId of ids) {
+      void Promise.resolve(
+        readReport({
+          environmentId,
+          input: {
+            sinceDay: range.sinceDay as UsageMachineReport["sinceDay"],
+            untilDay: range.untilDay as UsageMachineReport["untilDay"],
+            timeZone: VIEWER_TIME_ZONE,
+          },
+        }),
+      )
+        .then((result): Answer =>
+          // Only an answer for exactly this range counts as live.
+          result?._tag === "Success" &&
+          result.value.sinceDay === range.sinceDay &&
+          result.value.untilDay === range.untilDay
+            ? { kind: "report", report: result.value }
+            : { kind: "failed" },
         )
-          .then((result): readonly [string, Answer] => [
-            environmentId,
-            // Only an answer for exactly this range counts as live.
-            result?._tag === "Success" &&
-            result.value.sinceDay === range.sinceDay &&
-            result.value.untilDay === range.untilDay
-              ? { kind: "report", report: result.value }
-              : { kind: "failed" },
-          ])
-          .catch((): readonly [string, Answer] => [environmentId, { kind: "failed" }]),
-      ),
-    ).then((entries) => {
-      if (cancelled) return;
-      const next = new Map(entries);
-      setRead({ rangeKey: `${range.sinceDay}|${range.untilDay}`, answers: next });
-      saveMachineReports(
-        new Map(
-          entries.flatMap(([id, answer]) =>
-            answer.kind === "report" ? [[id, answer.report] as const] : [],
-          ),
-        ),
-        Date.now(),
-      );
-    });
-    return () => {
-      cancelled = true;
-    };
-    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- refreshKey re-reads on refresh.
-  }, [askKey, range.sinceDay, range.untilDay, readReport, refreshKey]);
+        .catch((): Answer => ({ kind: "failed" }))
+        .then((answer) => {
+          if (round.current !== mine) return;
+          setRead((previous) => {
+            if (previous === null || previous.round !== mine) return previous;
+            const answers = new Map(previous.answers);
+            // A failed refresh falls back to the kept report, named as such.
+            answers.set(environmentId, answer);
+            const reading = new Set(previous.reading);
+            reading.delete(environmentId);
+            return { ...previous, answers, reading };
+          });
+          if (answer.kind === "report") {
+            saveMachineReports(new Map([[environmentId, answer.report]]), Date.now());
+          }
+        });
+    }
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- refreshKey and retryKey re-read.
+  }, [askKey, range.sinceDay, range.untilDay, readReport, refreshKey, retryKey]);
 
   useEffect(() => {
     let cancelled = false;
@@ -202,7 +220,7 @@ export function UsageMachinesSection({
         // and never while this range is still being read.
         kept: (() => {
           const kept = cache[machineId]?.report ?? null;
-          if (kept === null || (answers === null && asked.has(machineId))) return null;
+          if (kept === null || (answer === undefined && asked.has(machineId))) return null;
           if (followReset) return kept;
           return keptCoversStart(kept, pageRange.sinceDay) ? kept : null;
         })(),
@@ -288,26 +306,36 @@ export function UsageMachinesSection({
     [inputs, presentations, drivers, pageRange.sinceDay, pageRange.untilDay, resetUsage],
   );
 
+  const machineStates = useMemo(
+    () =>
+      new Map(
+        inputs.map((input) => [
+          input.machineId,
+          machineReadState(input, {
+            connected:
+              presentations.get(input.machineId as EnvironmentId)?.connection.phase === "connected",
+            reading: reading.has(input.machineId),
+          }),
+        ]),
+      ),
+    [inputs, presentations, reading],
+  );
+
   return (
-    <div className="flex flex-col gap-4">
-      <MachineAccountGrid
-        grid={grid}
-        identityOf={identities}
-        rangeLabel={followReset ? "Reset window" : rangeLabel}
-      />
-      <UsageMachines
-        inputs={inputs}
-        providerKeyOf={providerKeyOf}
-        histories={histories}
-        scopedWindowIds={scopedWindowIds}
-        identityOf={identities}
-        now={now}
-        period={period}
-        pageRangeLabel={rangeLabel}
-        onFollowResetChange={setFollowReset}
-        drivers={drivers}
-        loading={asked.size > 0 && answers === null}
-      />
-    </div>
+    <UsageMachines
+      inputs={inputs}
+      machineStates={machineStates}
+      grid={grid}
+      providerKeyOf={providerKeyOf}
+      histories={histories}
+      scopedWindowIds={scopedWindowIds}
+      identityOf={identities}
+      now={now}
+      period={period}
+      pageRangeLabel={rangeLabel}
+      onFollowResetChange={setFollowReset}
+      drivers={drivers}
+      onRetry={() => setRetryKey((key) => key + 1)}
+    />
   );
 }

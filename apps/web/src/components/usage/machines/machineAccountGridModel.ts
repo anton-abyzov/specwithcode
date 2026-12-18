@@ -18,6 +18,7 @@ import {
   usageAccountKeyName,
 } from "@specweave-studio/shared/usageAccountKey";
 import type { ShareReport } from "@specweave-studio/shared/usageMachineShare";
+import { isPerTokenProvider } from "@specweave-studio/shared/providerFallback";
 
 import {
   isOpenModelGroup,
@@ -38,11 +39,16 @@ export interface GridAccount {
   readonly signIn: GridSignIn;
   /** The instance's own name when a machine has several of one provider. */
   readonly instance: string | null;
+  /** The provider bills this sign-in per token (an API key); false when not known to. */
+  readonly perToken: boolean;
 }
 
 export interface GridUse {
   readonly costUsd: number;
   readonly tokens: number;
+  readonly requests: number;
+  /** Requests whose tokens count but for which no price is known. */
+  readonly unpricedRequests: number;
 }
 
 export interface GridCell {
@@ -56,6 +62,10 @@ export interface GridCell {
 export interface GridColumn {
   readonly key: string;
   readonly label: string;
+  /** What draws its mark: the driver, an open model's preset, a registry agent's icon. */
+  readonly driver: string;
+  readonly openModelPreset: string | null;
+  readonly iconUrl: string | null;
 }
 
 export interface GridRow {
@@ -101,9 +111,15 @@ function labelOfDriver(driver: string): string {
  */
 function columnOf(source: ProviderGroupSource): GridColumn {
   const group = providerGroupOf(source);
-  if (isOpenModelGroup(group)) return { key: group.key, label: group.label };
+  const mark = {
+    driver: String(source.driver),
+    openModelPreset: source.openModelPreset ?? null,
+    iconUrl: source.iconUrl ?? null,
+  };
+  if (isOpenModelGroup(group)) return { key: group.key, label: group.label, ...mark };
   return {
     key: group.key,
+    ...mark,
     label:
       group.driver === REGISTRY_DRIVER
         ? (maskedAccountText(group.label) ?? "Account")
@@ -131,6 +147,7 @@ function entryOfProvider(provider: ServerProvider): GridEntry {
       plan: auth.label ?? null,
       signIn,
       instance: maskedAccountText(instanceName),
+      perToken: isOpenModelGroup(group) || isPerTokenProvider({ ...provider, auth }),
     },
     // Keyed by the sign-in shown, so a machine's last known account still finds its use.
     accountKey:
@@ -158,6 +175,7 @@ function entriesOfReport(report: ShareReport): GridEntry[] {
           plan: null,
           signIn: "in",
           instance: maskedAccountText(account.label),
+          perToken: false,
         },
         accountKey: account.accountKey,
       },
@@ -171,7 +189,14 @@ interface GridPeriod {
   readonly sinceDay: string;
   readonly untilDay: string;
   readonly resetUsage?:
-    | readonly (GridUse & { readonly machineId: string; readonly accountKey: string })[]
+    | readonly {
+        readonly costUsd: number;
+        readonly tokens: number;
+        readonly requests?: number;
+        readonly unpricedRequests?: number;
+        readonly machineId: string;
+        readonly accountKey: string;
+      }[]
     | undefined;
 }
 
@@ -244,7 +269,8 @@ export function buildAccountGrid(
         cell != null &&
         (cell.accounts.some((account) => account.email !== null) ||
           (cell.usage?.costUsd ?? 0) + (cell.otherUsage?.costUsd ?? 0) > 0 ||
-          (cell.usage?.tokens ?? 0) + (cell.otherUsage?.tokens ?? 0) > 0)
+          (cell.usage?.tokens ?? 0) + (cell.otherUsage?.tokens ?? 0) > 0 ||
+          (cell.usage?.requests ?? 0) + (cell.otherUsage?.requests ?? 0) > 0)
       );
     }),
   );
@@ -284,8 +310,8 @@ function usageOf(
   const driver = entries[0]!.driver;
   const hosted = HOST_DRIVERS.has(driver);
   const keys = new Set(entries.map((entry) => entry.accountKey));
-  const own = { costUsd: 0, tokens: 0 };
-  const other = { costUsd: 0, tokens: 0 };
+  const own = { costUsd: 0, tokens: 0, requests: 0, unpricedRequests: 0 };
+  const other = { costUsd: 0, tokens: 0, requests: 0, unpricedRequests: 0 };
   const cells =
     range.resetUsage?.filter((cell) => cell.machineId === machine.machineId) ??
     report.cells.filter((cell) => cell.day >= range.sinceDay && cell.day <= range.untilDay);
@@ -298,6 +324,8 @@ function usageOf(
     if (target === null) continue;
     target.costUsd += cell.costUsd;
     target.tokens += cell.tokens;
+    target.requests += cell.requests ?? 0;
+    target.unpricedRequests += cell.unpricedRequests ?? 0;
   }
   return { own, other };
 }
