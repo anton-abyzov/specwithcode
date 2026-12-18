@@ -36,7 +36,7 @@ Import is available only in the desktop app on the local machine. In a browser, 
 
 Persi limits what bundled HTML can access. A copied or extracted HTML file opened outside Persi loses those protections.
 
-PDF viewing was verified in Chrome and the Mac desktop renderer. Other browsers may show their own fallback. The built-in PDF viewer runs outside the HTML sandbox. A link inside a PDF can open an external site. Check the destination before confirming any prompt to open a link.
+PDF viewing was verified in Chrome and the Mac desktop renderer. Other browsers may show their own fallback. The built-in PDF viewer runs outside the HTML sandbox. A link inside a PDF can open an external site. Check the destination before clicking a PDF link.
 
 ## Work with a copy
 

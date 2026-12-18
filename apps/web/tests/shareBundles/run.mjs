@@ -162,6 +162,26 @@ async function main(scratch) {
   NodeAssert.ok(staysInside("pages/a.html", "../guide1.pdf?chapter=../#route"));
   for (const path of ["../../guide1.pdf", "../%2e%2e/guide1.pdf", "/../guide1.pdf"])
     NodeAssert.equal(staysInside("pages/a.html", path), false);
+  // These references would silently become valid after URL normalization.
+  const cases = NodePath.join(scratch, "link-cases");
+  await NodeFSP.mkdir(cases);
+  const sample = NodePath.join(cases, "sample.html");
+  const rows = [{ path: "sample.html" }];
+  await NodeFSP.writeFile(
+    sample,
+    '<img src="data:application/octet-stream,%FF"><a id="route" href="./sample.html?chapter=2#route">Next</a>',
+  );
+  NodeAssert.deepEqual(await checkLinks(cases, rows), {
+    pages: 1,
+    links: 1,
+    chapters: 1,
+    broken: 0,
+  });
+  for (const bad of ["/sample.html", "%2fsample.html", "../sample.html"]) {
+    await NodeFSP.writeFile(sample, '<a href="' + bad + '">Outside</a>');
+    await NodeAssert.rejects(checkLinks(cases, rows), /needs a relative path inside the course/);
+  }
+  console.log("PASS inline data, relative query and fragment, root-relative and escaping paths");
   const results = [];
   NodeChildProcess.execFileSync(
     process.execPath,
@@ -561,6 +581,114 @@ async function renderBoard(site, files, project) {
     await browser.close();
   }
 }
+// Use a second loopback port. Neither the control nor the policy test uses
+// a synthetic response for the protected document.
+async function checkFramePolicy(browser, origin, other, entry, served, title) {
+  const page = await browser.newPage({ viewport: { width: 820, height: 450 } });
+  page.setDefaultTimeout(8000);
+  try {
+    await page.goto(other);
+    const host = await page.evaluate(() => location.origin);
+    NodeAssert.notEqual(host, origin);
+    NodeAssert.equal(host, other);
+    await page
+      .locator("#control")
+      .evaluate((frame, url) => (frame.src = url), origin + "/frame-control");
+    const control = page.frameLocator("#control").locator("h2");
+    await control.waitFor({ state: "visible" });
+    const controlText = await control.innerText();
+    NodeAssert.equal(controlText, "Control loaded");
+    const prior = served.length;
+    // Only the second frame navigates during the observation window.
+    // Never serialize the console text or the signed document URL.
+    const decision = page.waitForEvent("console", {
+      timeout: 8000,
+      predicate: (m) =>
+        m.type() === "error" &&
+        m.text().includes("frame-ancestors") &&
+        !/report.only/i.test(m.text()) &&
+        m.text().includes(origin) &&
+        /blocked|refused/i.test(m.text()),
+    });
+    const [event] = await Promise.all([
+      decision,
+      page.locator("#protected").evaluate((frame, url) => (frame.src = url), entry),
+    ]).catch(() => {
+      throw Error("Inconclusive frame check: Chrome did not report enforcement of frame-ancestors");
+    });
+    const matched = served.slice(prior).filter((r) => r.url === entry);
+    NodeAssert.equal(matched.length, 1);
+    const [{ status, destination }] = matched;
+    NodeAssert.equal(status, 200);
+    NodeAssert.equal(destination, "iframe");
+    const directive = event.text().match(/frame-ancestors/)?.[0];
+    const action = event
+      .text()
+      .match(/blocked|refused/i)?.[0]
+      .toLowerCase();
+    const receipt = {
+      viewerOrigin: origin,
+      embeddingOrigin: host,
+      controlText,
+      status,
+      destination,
+      directive,
+      action,
+    };
+    await page
+      .locator("#decision")
+      .evaluate(
+        (el, text) => (el.textContent = text),
+        "Chrome: " + action + " by " + directive + " · HTTP " + status,
+      );
+    await page.screenshot({
+      path: NodePath.join(report, title + "-frame-policy.png"),
+      mask: [page.locator("#protected")],
+      maskColor: "#e2e8f0",
+    });
+    return receipt;
+  } finally {
+    await page.close();
+  }
+}
+async function checkConnectPolicy(page, clip, other, sinkHits) {
+  const endpoint = other + "/sink";
+  // First show this browser can reach the exact target outside the sandbox.
+  const responseType = await page.evaluate(
+    (url) => fetch(url, { mode: "no-cors" }).then((r) => r.type),
+    endpoint,
+  );
+  NodeAssert.equal(responseType, "opaque");
+  const controlHits = sinkHits.length;
+  NodeAssert.equal(controlHits, 1);
+  const decision = await clip.evaluate(async (url) => {
+    const violation = new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(Error("No connect-src decision")), 5000);
+      document.addEventListener("securitypolicyviolation", (event) => {
+        if (
+          event.effectiveDirective !== "connect-src" ||
+          new URL(event.blockedURI).origin !== new URL(url).origin
+        )
+          return;
+        clearTimeout(timer);
+        resolve({ directive: event.effectiveDirective, disposition: event.disposition });
+      });
+    });
+    const rejected = await fetch(url, { mode: "no-cors" }).then(
+      () => false,
+      () => true,
+    );
+    return { rejected, ...(await violation) };
+  }, endpoint);
+  const probeHits = sinkHits.length - controlHits;
+  NodeAssert.deepEqual(decision, {
+    rejected: true,
+    directive: "connect-src",
+    disposition: "enforce",
+  });
+  NodeAssert.equal(probeHits, 0);
+  return { responseType, controlHits, probeHits, ...decision };
+}
 async function exercise({
   recipient,
   run,
@@ -578,11 +706,20 @@ async function exercise({
   const errors = [],
     opens = [],
     ranges = [],
-    blocked = [];
+    outsideLoopback = [];
+  const served = [],
+    sinkHits = [];
   const isolationHits = [];
   const http = NodeHttp.createServer(async (req, res) => {
     try {
       const url = new URL(req.url, origin);
+      if (url.pathname === "/frame-control") {
+        res.writeHead(200, { "content-type": "text/html" });
+        res.end(
+          '<body style="font:16px system-ui;color:#176450;padding:12px"><h2>Control loaded</h2>Viewer origin</body>',
+        );
+        return;
+      }
       if (url.pathname === siblingUrl) isolationHits.push("sibling");
       if (["/api/test-only", "/local-sink"].includes(url.pathname)) {
         isolationHits.push(url.pathname);
@@ -593,6 +730,12 @@ async function exercise({
         const response = await recipient.handler(
           new Request(url, { method: req.method, headers: req.headers }),
         );
+        if (url.pathname.endsWith("/f/index.html"))
+          served.push({
+            url: url.href,
+            status: response.status,
+            destination: req.headers["sec-fetch-dest"],
+          });
         if (response.status === 206) ranges.push(response.headers.get("content-range"));
         res.writeHead(response.status, Object.fromEntries(response.headers));
         if (!response.body) return res.end();
@@ -617,8 +760,27 @@ async function exercise({
   });
   await new Promise((resolve) => http.listen(0, "127.0.0.1", resolve));
   const origin = "http://127.0.0.1:" + http.address().port;
+  const second = NodeHttp.createServer((req, res) => {
+    if (req.url === "/sink") {
+      sinkHits.push(req.method);
+      res.end("reachable");
+      return;
+    }
+    if (req.url !== "/") {
+      res.writeHead(404);
+      res.end();
+      return;
+    }
+    res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+    res.end(`<style>body{font:16px system-ui;padding:24px;color:#203046}main{display:flex;gap:20px}section{flex:1}iframe{border:1px solid #ced6e1;border-radius:8px;width:100%;height:140px}p{font-size:14px}</style>
+    <h1>Cross-origin frame check</h1><p>${title} · separate loopback origin</p><main><section><h3>Control document</h3><iframe id="control"></iframe></section><section><h3>Bundle index · frame masked</h3><iframe id="protected"></iframe><p id="decision"></p></section></main>`);
+  });
   let browser;
   try {
+    await new Promise((resolve, reject) =>
+      second.once("error", reject).listen(0, "127.0.0.1", resolve),
+    );
+    const other = "http://127.0.0.1:" + second.address().port;
     browser = await chromium.launch({
       headless: true,
       ...(process.env.STUDIO_CHROME
@@ -628,11 +790,13 @@ async function exercise({
     const page = await browser.newPage({ viewport: { width: 1160, height: 800 } });
     page.setDefaultTimeout(15000);
     page.on("pageerror", (e) => errors.push(e.message));
-    await page.route(/^https?:/, (route) => {
-      if (new URL(route.request().url()).origin === origin) return route.continue();
-      blocked.push(route.request().resourceType());
-      return route.abort();
+    const outside = (url) =>
+      /^https?:$/.test(url.protocol) && url.origin !== origin && url.origin !== other;
+    page.on("request", (req) => {
+      if (outside(new URL(req.url()))) outsideLoopback.push(req.resourceType());
     });
+    // Only non-fixture destinations are intercepted. Both local origins use real HTTP.
+    await page.route(outside, (route) => route.abort());
     const service = recipient.service;
     await page.exposeBinding("action", async ({ frame }, method, input) => {
       NodeAssert.equal(frame, page.mainFrame());
@@ -724,6 +888,7 @@ async function exercise({
     );
     NodeAssert.deepEqual(probes, ["blocked", "blocked", "blocked"]);
     NodeAssert.deepEqual(isolationHits, []);
+    const crossOriginConnect = await checkConnectPolicy(page, clip, other, sinkHits);
     await shot("quiz");
     await content.getByText("Field guide").click();
     const pdfFrame =
@@ -754,6 +919,18 @@ async function exercise({
       NodeAssert.equal(denied.status, 403);
       await denied.body?.cancel();
     }
+    const entry = origin + opens.at(-1).relativeUrl + "f/index.html";
+    await select("index.html");
+    const heading = content.getByRole("heading", { name: title, exact: true });
+    await heading.waitFor({ state: "visible" });
+    const normal = page.frames().find((f) => f.url() === entry);
+    NodeAssert.ok(normal, "The local viewer must display the same signed index");
+    const normalHeading = await normal
+      .getByRole("heading", { name: title, exact: true })
+      .innerText();
+    await shot("index");
+    const crossOriginFrame = await checkFramePolicy(browser, origin, other, entry, served, title);
+    console.log("Browser decisions", { normalHeading, crossOriginFrame, crossOriginConnect });
     const direct = await fetch(base + "f/pages/1.html", {
       headers: { "sec-fetch-dest": "document" },
       redirect: "manual",
@@ -839,13 +1016,14 @@ async function exercise({
     await page.getByText(draft[0], { exact: true }).waitFor();
     await shot("draft");
     NodeAssert.deepEqual(errors, []);
-    NodeAssert.deepEqual(blocked, []);
+    NodeAssert.deepEqual(outsideLoopback, []);
     result.ui = {
       chapterPath,
-      externalRequests: blocked.length,
+      passiveNonFixtureRequests: outsideLoopback.length,
+      crossOriginConnect,
       sameOriginBlocked: probes.length,
       documentRedirect: direct.status,
-      otherOriginFrame: "blocked",
+      otherOriginFrame: { normalHeading, ...crossOriginFrame },
       wrongBundle: wrong.status,
       omissions404: withheld.length * opens.length,
       pdfPages: 1,
@@ -861,6 +1039,8 @@ async function exercise({
     };
   } finally {
     await browser?.close();
+    second.closeAllConnections();
+    second.close();
     http.closeAllConnections();
     http.close();
   }

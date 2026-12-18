@@ -6,7 +6,8 @@ import { JSDOM } from "jsdom";
 // URL resolution silently clamps excess parent segments at the origin root.
 export function staysInside(name, raw) {
   const path = decodeURIComponent(raw.trim().split(/[?#]/, 1)[0]).replaceAll("\\", "/");
-  let depth = path.startsWith("/") ? 0 : name.split("/").length - 1;
+  if (path.startsWith("/")) return false;
+  let depth = name.split("/").length - 1;
   for (const part of path.split("/")) {
     if (!part || part === ".") continue;
     if (part === "..") {
@@ -37,9 +38,12 @@ export async function checkLinks(root, entries) {
   for (const [name, page] of pages) {
     for (const node of page.querySelectorAll("[href],[src]")) {
       const raw = node.getAttribute("href") ?? node.getAttribute("src");
-      NodeAssert.ok(staysInside(name, raw), name + " goes above the course root: " + raw);
+      if (/^data:/i.test(raw.trimStart())) continue;
+      NodeAssert.ok(
+        staysInside(name, raw),
+        name + " needs a relative path inside the course: " + raw,
+      );
       const url = new URL(raw, page.URL);
-      if (url.protocol === "data:") continue;
       links++;
       const path = decodeURIComponent(url.pathname.slice(1));
       const anchor = decodeURIComponent(url.hash.slice(1));
