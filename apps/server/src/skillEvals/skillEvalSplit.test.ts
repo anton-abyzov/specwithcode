@@ -2,6 +2,7 @@ import type { SkillEvalCase } from "@specweave-studio/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  assignNewSkillEvalGroups,
   checkSkillEvalSplit,
   digestCaseSet,
   drawSkillEvalSplit,
@@ -102,6 +103,57 @@ describe("drawSkillEvalSplit", () => {
       expect(findBrokenGroups(result.cases)).toEqual([]);
       expect(result.status).toBe("split");
     }
+  });
+});
+
+describe("assignNewSkillEvalGroups", () => {
+  const frozen = () => {
+    const drawn = drawSkillEvalSplit(
+      Array.from({ length: 20 }, (_, i) => makeCase(i, { group: `g-${Math.floor(i / 2)}` })),
+      seededRandom(3),
+    );
+    if (drawn.status !== "split") throw new Error("expected a split");
+    return drawn.cases;
+  };
+
+  it("leaves a set with no side or every side alone", () => {
+    const none = Array.from({ length: 16 }, (_, i) => makeCase(i));
+    expect(assignNewSkillEvalGroups(none, seededRandom(1))).toEqual({
+      cases: none,
+      assignedGroups: 0,
+    });
+    const all = frozen();
+    expect(assignNewSkillEvalGroups(all, seededRandom(1)).cases).toBe(all);
+  });
+
+  it("moves nobody, puts a case in a known group on that side and sides a new group", () => {
+    const old = frozen();
+    const holdoutGroup = old.find((c) => c.split === "holdout")?.group as string;
+    const added = [
+      ...old,
+      makeCase(40, { group: holdoutGroup }),
+      makeCase(41, { group: "g-new" }),
+      makeCase(42, { group: "g-new" }),
+    ];
+    for (let seed = 1; seed <= 20; seed += 1) {
+      const result = assignNewSkillEvalGroups(added, seededRandom(seed));
+      expect(result.assignedGroups).toBe(1);
+      expect(result.cases.slice(0, old.length)).toEqual(old);
+      expect(result.cases.every((c) => c.split !== null)).toBe(true);
+      expect(result.cases[old.length]?.split).toBe("holdout");
+      expect(findBrokenGroups(result.cases)).toEqual([]);
+    }
+  });
+
+  it("keeps the holdout near 40% of groups as groups are added", () => {
+    const old = frozen();
+    const added = [...old, ...Array.from({ length: 10 }, (_, i) => makeCase(50 + i))];
+    const result = assignNewSkillEvalGroups(added, seededRandom(9));
+    const holdoutGroups = new Set(
+      result.cases.filter((c) => c.split === "holdout").map((c) => skillEvalGroupKey(c)),
+    );
+    // 10 old groups and 10 new ones: round(0.4 × 20) = 8 groups in holdout.
+    expect(holdoutGroups.size).toBe(8);
   });
 });
 

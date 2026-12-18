@@ -151,6 +151,8 @@ describe("skill eval schemas", () => {
     ok(SkillEvalCaseSet, { ...caseSet, storage: "app-data", savable: false, targetPath: null });
     bad(SkillEvalCaseSet, { ...caseSet, targetPath: null });
     bad(SkillEvalCaseSet, { ...caseSet, savable: false });
+    ok(SkillEvalCaseSet, { ...caseSet, earlierHoldoutLooks: 2 });
+    bad(SkillEvalCaseSet, { ...caseSet, earlierHoldoutLooks: -1 });
   });
 
   it("decodes the run config and allows only 3 or 5 repeats", () => {
@@ -182,6 +184,20 @@ describe("skill eval schemas", () => {
     });
     bad(SkillEvalRunSummary, { ...summary, verdict: "maybe" });
     bad(SkillEvalRunSummary, { ...summary, engagedRate: 1.2 });
+  });
+
+  it("decodes an unfinished run: not-run count, budget stop and an outside read", () => {
+    ok(SkillEvalRunSummary, { ...summary, verdict: null, notRunCells: 41 });
+    ok(SkillEvalRunSummary, { ...summary, earlierHoldoutLooks: 3 });
+    bad(SkillEvalRunSummary, { ...summary, earlierHoldoutLooks: 1.5 });
+    bad(SkillEvalRunSummary, { ...summary, notRunCells: -1 });
+    ok(SkillEvalRun, { ...run, status: "stopped-budget" });
+    ok(SkillEvalRun, {
+      ...run,
+      status: "refused",
+      refusal: { reason: "read_outside_arm" },
+      summary: null,
+    });
   });
 
   it("decodes runs and stream events", () => {

@@ -148,32 +148,34 @@ export function SkillEvalCases({
                   <td className="px-2 py-1.5">{c.group ?? ""}</td>
                   <td className="px-2 py-1.5">
                     <div className="flex flex-wrap items-center justify-end gap-1">
-                      {c.verified ? null : (
+                      {c.verified ? (
+                        <Button
+                          size="xs"
+                          variant="outline"
+                          aria-label={`Edit ${c.id}`}
+                          onClick={() => setEditing(c.id)}
+                        >
+                          Edit
+                        </Button>
+                      ) : (
                         <>
                           <Badge variant="warning" size="sm">
                             Unverified
                           </Badge>
+                          {/* Approval happens in the form, where the expected answer and checks show. */}
                           <Button
                             size="xs"
                             variant="outline"
-                            aria-label={`Approve ${c.id}`}
-                            onClick={() => replace({ ...c, verified: true })}
+                            aria-label={`Review ${c.id}`}
+                            onClick={() => setEditing(c.id)}
                           >
-                            Approve
+                            Review
                           </Button>
                         </>
                       )}
                       <Button
                         size="xs"
-                        variant="ghost"
-                        aria-label={`Edit ${c.id}`}
-                        onClick={() => setEditing(c.id)}
-                      >
-                        Edit
-                      </Button>
-                      <Button
-                        size="xs"
-                        variant="ghost"
+                        variant="destructive-outline"
                         aria-label={`Remove ${c.id}`}
                         onClick={() => onChange(cases.filter((other) => other.id !== c.id))}
                       >
@@ -302,7 +304,7 @@ function SkillEvalSaveBar({
         {unsaved ? (
           <>
             <Badge variant="warning">Unsaved changes</Badge>
-            <Button size="xs" variant="ghost" disabled={save.busy} onClick={onDiscard}>
+            <Button size="xs" variant="outline" disabled={save.busy} onClick={onDiscard}>
               Discard changes
             </Button>
           </>
@@ -357,7 +359,7 @@ function SkillEvalSaveBar({
             <Button size="sm" disabled={save.busy} onClick={onConfirm}>
               Confirm and save
             </Button>
-            <Button size="sm" variant="ghost" disabled={save.busy} onClick={onCancel}>
+            <Button size="sm" variant="outline" disabled={save.busy} onClick={onCancel}>
               Cancel
             </Button>
           </div>
@@ -415,6 +417,7 @@ function SkillEvalCaseForm({
   );
   const [error, setError] = useState<string | null>(null);
   const generated = existing?.source === "generated";
+  const reviewing = existing !== undefined && !existing.verified;
 
   const submit = () => {
     if (!prompt.trim()) return setError("Type the prompt.");
@@ -454,7 +457,14 @@ function SkillEvalCaseForm({
         submit();
       }}
     >
-      <p className="font-medium">{existing ? `Edit ${existing.id}` : "New case"}</p>
+      <p className="font-medium">
+        {reviewing ? `Review ${existing.id}` : existing ? `Edit ${existing.id}` : "New case"}
+      </p>
+      {reviewing ? (
+        <p className="text-xs text-muted-foreground">
+          Check the expected answer before you approve it.
+        </p>
+      ) : null}
       <label className="block space-y-1 text-xs text-muted-foreground">
         Prompt
         <Textarea
@@ -542,9 +552,9 @@ function SkillEvalCaseForm({
       ) : null}
       <div className="flex gap-2">
         <Button size="sm" type="submit">
-          {existing ? "Save case" : "Add case"}
+          {reviewing ? "Approve" : existing ? "Save case" : "Add case"}
         </Button>
-        <Button size="sm" variant="ghost" type="button" onClick={onCancel}>
+        <Button size="sm" variant="outline" type="button" onClick={onCancel}>
           Cancel
         </Button>
       </div>

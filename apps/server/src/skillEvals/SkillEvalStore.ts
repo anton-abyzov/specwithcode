@@ -14,6 +14,10 @@
  *   `cases.json` (the frozen cases and grader settings, written before any
  *   call) and, for dev runs only, `outputs.jsonl` with the raw answers.
  * - Holdout looks per case-set digest: `stateDir/skill-evals/holdout-looks.json`.
+ * - `<skill>/evals` and `evals/evals.json` are never read or written through a
+ *   symbolic link, and must resolve inside the real skill folder.
+ * - Cases added to a frozen suite get a side once (see `settleFrozenSides`);
+ *   no case that has a side moves.
  *
  * @module skillEvals/SkillEvalStore
  */
@@ -44,7 +48,12 @@ import {
   type SkillEvalGraderProblemKind,
   validateGraders,
 } from "./skillEvalGraders.ts";
-import { digestCaseSet, SKILL_EVAL_MIN_CASES_FOR_SPLIT } from "./skillEvalSplit.ts";
+import {
+  assignNewSkillEvalGroups,
+  digestCaseSet,
+  SKILL_EVAL_MIN_CASES_FOR_SPLIT,
+  seededRandom,
+} from "./skillEvalSplit.ts";
 
 /** Runs a read returns, newest first. */
 export const SKILL_EVAL_RUNS_LISTED = 20;
@@ -78,6 +87,12 @@ export interface SkillEvalLoadedCases {
   readonly problems: ReadonlyArray<SkillEvalStoredProblem>;
   /** Cases whose stored form has a split; the others carry a drawn split or none. */
   readonly explicitSplits: ReadonlySet<string>;
+  /**
+   * Holdout looks on earlier versions of this case set, counted when cases
+   * changed after a freeze. The Results can say "Earlier versions of this
+   * case set were looked at N times."
+   */
+  readonly earlierHoldoutLooks: number;
 }
 
 /** One raw answer of a dev cell; never written for a holdout run. */
@@ -94,6 +109,17 @@ export interface SkillEvalOutputRecord {
 // ---------------------------------------------------------------------------
 
 const segmentsOf = (relative: string) => relative.split(/[\\/]+/).filter((part) => part !== "");
+
+/**
+ * Whether a `path.relative(folder, other)` result points inside `folder`:
+ * not empty, not `..` or below it, and not absolute. On Windows a path on
+ * another drive comes back absolute (`D:\repo`), so it is outside.
+ */
+export function isInsideRelative(relative: string): boolean {
+  if (relative === "" || /^[A-Za-z]:|^[\\/]/.test(relative)) return false;
+  const first = segmentsOf(relative)[0];
+  return first !== undefined && first !== "..";
+}
 
 /** Folder names that mark a skill another tool installed, not one the project owns. */
 const FOREIGN_SEGMENTS = new Set(["node_modules", "plugins", ".git"]);
@@ -112,11 +138,11 @@ export function skillFolderSavable(input: {
 }): boolean {
   if (input.userLevel) return false;
   const inside = input.relative(input.projectFolder, input.skillFolder);
-  if (inside === "" || inside.startsWith("..") || /^[A-Za-z]:|^[\\/]/.test(inside)) return false;
+  if (!isInsideRelative(inside)) return false;
   if (segmentsOf(inside).some((part) => FOREIGN_SEGMENTS.has(part.toLowerCase()))) return false;
   const homeFromProject = input.relative(input.projectFolder, input.home);
   // The project folder is the home folder or one of its ancestors.
-  if (homeFromProject === "" || !homeFromProject.startsWith("..")) return false;
+  if (homeFromProject === "" || isInsideRelative(homeFromProject)) return false;
   return true;
 }
 
@@ -318,6 +344,14 @@ const AppDataCases = Schema.Struct({
   splits: Schema.Record(Schema.String, SkillEvalSplit),
   /** Digest of the case set when its split was frozen. */
   frozenDigest: Schema.NullOr(Schema.String),
+  /**
+   * Digests this case set was frozen under before its cases changed, with the
+   * holdout looks each had then. Not in the contract yet; kept here so the
+   * Results can name looks on earlier versions.
+   */
+  earlier: Schema.optionalKey(
+    Schema.Array(Schema.Struct({ digest: Schema.String, looks: Schema.Number })),
+  ),
 });
 type AppDataCases = typeof AppDataCases.Type;
 const AppDataCasesJson = Schema.fromJsonString(AppDataCases);
@@ -344,10 +378,60 @@ const encodeRunCases = Schema.encodeEffect(CasesJson);
 const encodeLooks = Schema.encodeEffect(HoldoutLooks);
 const decodeLooks = Schema.decodeUnknownEffect(HoldoutLooks);
 
+/** Earlier frozen digests kept per skill; the oldest drop off. */
+const EARLIER_DIGESTS_KEPT = 50;
+
+/**
+ * Sides for cases added after a split was frozen (AC-07).
+ *
+ * - Cases that have a side keep it.
+ * - A new case in a group that has a side joins that side.
+ * - New groups are assigned by the seeded stratified rule of
+ *   `assignNewSkillEvalGroups`, without moving anyone. The seed comes from the
+ *   frozen digest, so a preview, a load and the write give the same sides.
+ * - The caller stores the sides and the digest of the resulting set in one
+ *   write. Holdout looks are keyed by digest, so the new set starts at zero
+ *   looks and the old digest moves to `earlier` with its count.
+ */
+export function settleFrozenSides(
+  cases: ReadonlyArray<SkillEvalCase>,
+  frozenDigest: string | null,
+): ReadonlyArray<SkillEvalCase> {
+  if (frozenDigest === null || cases.length < SKILL_EVAL_MIN_CASES_FOR_SPLIT) return cases;
+  const seed = Number.parseInt(frozenDigest.replace(/^v\d+-/, "").slice(0, 8), 16);
+  return assignNewSkillEvalGroups(cases, seededRandom(Number.isFinite(seed) ? seed : 1)).cases;
+}
+
 const sameSkill = (a: SkillEvalSkillRef, b: SkillEvalSkillRef) =>
   a.projectId === b.projectId &&
   a.skill === b.skill &&
   (a.userLevel === true) === (b.userLevel === true);
+
+const isFinishedCell = (outcome: SkillEvalRun["cells"][number]["outcome"]) =>
+  outcome !== "not-run" && outcome !== "pending" && outcome !== "running";
+
+/**
+ * The measured floor of the newest dev run on `digest` that ran every cell
+ * (AC-04, AC-06), in points. A cancelled, usage-stopped, budget-stopped or
+ * otherwise partial dev run never supplies the floor a holdout verdict is
+ * judged by. `runs` is newest first. The web holdout gate applies the same
+ * rule.
+ */
+export function completedDevFloor(
+  runs: ReadonlyArray<SkillEvalRun>,
+  digest: string,
+): number | null {
+  const run = runs.find(
+    (candidate) =>
+      candidate.config.stage === "dev" &&
+      candidate.status === "completed" &&
+      candidate.caseSetDigest === digest &&
+      candidate.cells.length > 0 &&
+      candidate.cells.every((cell) => isFinishedCell(cell.outcome)) &&
+      typeof candidate.summary?.measuredFloor === "number",
+  );
+  return run?.summary?.measuredFloor ?? null;
+}
 
 // ---------------------------------------------------------------------------
 // Service
@@ -381,7 +465,7 @@ export interface SkillEvalStoreShape {
   readonly listRuns: (
     ref: SkillEvalSkillRef,
   ) => Effect.Effect<ReadonlyArray<SkillEvalRun>, SkillEvalsError>;
-  /** The measured floor of the latest completed dev run on this digest, in points. */
+  /** {@link completedDevFloor} over this skill's runs on disk, in points. */
   readonly devFloor: (
     ref: SkillEvalSkillRef,
     digest: string,
@@ -418,13 +502,92 @@ export const makeSkillEvalStore = Effect.fn("SkillEvalStore.make")(function* (st
       Effect.mapError((cause) => readFailed(cause)),
     );
 
-  const writeAtomic = (file: string, text: string) =>
+  /** Writes through a temp file beside `file`; `wx` never opens an existing file or link. */
+  const replaceFile = (file: string, text: string) =>
     Effect.gen(function* () {
-      yield* fs.makeDirectory(path.dirname(file), { recursive: true });
       const temp = `${file}.${yield* crypto.randomUUIDv4}.tmp`;
-      yield* fs.writeFileString(temp, text, { mode: 0o600 });
+      yield* fs.writeFileString(temp, text, { mode: 0o600, flag: "wx" });
+      // A rename replaces a link at `file` instead of writing through it.
       yield* fs.rename(temp, file).pipe(Effect.onError(() => fs.remove(temp).pipe(Effect.ignore)));
     }).pipe(Effect.mapError((cause) => writeFailed(cause)));
+
+  const writeAtomic = (file: string, text: string) =>
+    fs.makeDirectory(path.dirname(file), { recursive: true }).pipe(
+      Effect.mapError((cause) => writeFailed(cause)),
+      Effect.flatMap(() => replaceFile(file, text)),
+    );
+
+  const isLink = (target: string) =>
+    fs.readLink(target).pipe(
+      Effect.as(true),
+      Effect.orElseSucceed(() => false),
+    );
+
+  const linkDetail =
+    "The evals folder or evals.json in this skill is a link. Persi does not read or write through links in a skill folder.";
+
+  /**
+   * Checks `<skill>/evals` and `<skill>/evals/evals.json` before any read or
+   * write: neither may be a symbolic link, and each that exists must resolve
+   * inside the real skill folder. Returns the real target path, or why it
+   * was refused.
+   */
+  const checkEvalsTarget = (location: SkillEvalLocation) =>
+    Effect.gen(function* () {
+      const skillFolder = yield* fs.realPath(location.skillFolder);
+      const evalsFolder = path.join(skillFolder, "evals");
+      const target = path.join(evalsFolder, "evals.json");
+      for (const entry of [evalsFolder, target]) {
+        if (yield* isLink(entry)) return { ok: false as const, detail: linkDetail };
+        if (!(yield* fs.exists(entry))) continue;
+        const real = yield* fs.realPath(entry);
+        if (!isInsideRelative(path.relative(skillFolder, real))) {
+          return { ok: false as const, detail: linkDetail };
+        }
+      }
+      return { ok: true as const, evalsFolder, target };
+    }).pipe(Effect.mapError((cause) => readFailed(cause, "The skill folder could not be read.")));
+
+  const refusedTarget = (detail: string) =>
+    Effect.fail(new SkillEvalsError({ reason: "invalid", detail }));
+
+  /** Writes `evals/evals.json` only inside the checked, real evals folder. */
+  const writeEvalsFile = (location: SkillEvalLocation, text: string) =>
+    Effect.gen(function* () {
+      const before = yield* checkEvalsTarget(location);
+      if (!before.ok) return yield* refusedTarget(before.detail);
+      yield* fs
+        .makeDirectory(before.evalsFolder, { recursive: true })
+        .pipe(Effect.mapError((cause) => writeFailed(cause)));
+      // Checked again: the folder may have been swapped for a link meanwhile.
+      const checked = yield* checkEvalsTarget(location);
+      if (!checked.ok) return yield* refusedTarget(checked.detail);
+      yield* replaceFile(checked.target, text);
+    });
+
+  const readLooks = readOptional(looksFile).pipe(
+    Effect.flatMap((text) =>
+      text === null
+        ? Effect.succeed({} as Record<string, number>)
+        : decodeLooks(text).pipe(Effect.mapError((cause) => readFailed(cause))),
+    ),
+  );
+
+  /**
+   * The `earlier` list after the case set moves from the frozen digest to
+   * `nextDigest`: the old digest joins it with its holdout looks so far.
+   */
+  const earlierAfter = (record: AppDataCases, nextDigest: string) =>
+    Effect.gen(function* () {
+      const kept = (record.earlier ?? []).filter((entry) => entry.digest !== nextDigest);
+      const previous = record.frozenDigest;
+      if (previous === null || previous === nextDigest) return kept;
+      const looks = yield* readLooks;
+      return [
+        ...kept.filter((entry) => entry.digest !== previous),
+        { digest: previous, looks: looks[previous] ?? 0 },
+      ].slice(-EARLIER_DIGESTS_KEPT);
+    });
 
   const key: SkillEvalStoreShape["key"] = (ref) =>
     crypto
@@ -475,10 +638,13 @@ export const makeSkillEvalStore = Effect.fn("SkillEvalStore.make")(function* (st
   const loadUnlocked = (location: SkillEvalLocation) =>
     Effect.gen(function* () {
       const { record } = yield* readAppData(location);
-      const folderText =
-        location.savable && location.targetPath !== null
-          ? yield* readOptional(location.targetPath)
-          : null;
+      const checked =
+        location.savable && location.targetPath !== null ? yield* checkEvalsTarget(location) : null;
+      const folderText = checked?.ok === true ? yield* readOptional(checked.target) : null;
+      const linkProblems: ReadonlyArray<SkillEvalStoredProblem> =
+        checked?.ok === false
+          ? [{ caseId: "evals.json", kind: "invalid_case", detail: checked.detail }]
+          : [];
       const fromFolder = folderText === null ? null : parseSkillEvalsFile(folderText);
       const local = record.cases;
       const stored = fromFolder
@@ -504,14 +670,18 @@ export const makeSkillEvalStore = Effect.fn("SkillEvalStore.make")(function* (st
               .filter((c) => c.split !== null && record.splits[c.id] === undefined)
               .map((c) => c.id),
       );
-      const cases = stored.map((c) =>
-        c.split !== null ? c : { ...c, split: record.splits[c.id] ?? null },
+      const cases = settleFrozenSides(
+        stored.map((c) => (c.split !== null ? c : { ...c, split: record.splits[c.id] ?? null })),
+        record.frozenDigest,
       );
       const digest = digestCaseSet(cases);
       const frozenSplit =
         cases.length >= SKILL_EVAL_MIN_CASES_FOR_SPLIT &&
         cases.every((c) => c.split !== null) &&
         record.frozenDigest === digest;
+      const earlierHoldoutLooks = (record.earlier ?? [])
+        .filter((entry) => entry.digest !== digest)
+        .reduce((sum, entry) => sum + entry.looks, 0);
       const caseSet: SkillEvalCaseSet = {
         skill: location.ref,
         cases,
@@ -520,11 +690,13 @@ export const makeSkillEvalStore = Effect.fn("SkillEvalStore.make")(function* (st
         storage: fromFolder ? "skill-folder" : "app-data",
         savable: location.savable,
         targetPath: location.savable ? location.targetPath : null,
+        ...(earlierHoldoutLooks > 0 ? { earlierHoldoutLooks } : {}),
       };
       return {
         caseSet,
-        problems: fromFolder?.problems ?? [],
+        problems: [...linkProblems, ...(fromFolder?.problems ?? [])],
         explicitSplits,
+        earlierHoldoutLooks,
       } satisfies SkillEvalLoadedCases;
     });
 
@@ -554,15 +726,38 @@ export const makeSkillEvalStore = Effect.fn("SkillEvalStore.make")(function* (st
           });
         }
         const { record, text: oldAppText } = yield* readAppData(location);
-        const local = cases.filter((c) => c.source === "production-derived");
-        const keptSplits = Object.fromEntries(
-          Object.entries(record.splits).filter(([id]) => ids.has(id)),
-        );
+        // A case added to a frozen suite gets its side once, here; nobody else moves.
+        const settled = settleFrozenSides(cases, record.frozenDigest);
+        const refreeze =
+          record.frozenDigest !== null &&
+          settled.length >= SKILL_EVAL_MIN_CASES_FOR_SPLIT &&
+          settled.every((c) => c.split !== null);
+        // Refrozen in the same write as the sides: the digest always covers the stored sides.
+        const nextDigest = refreeze ? digestCaseSet(settled) : null;
+        const frozen: Pick<AppDataCases, "splits" | "frozenDigest" | "earlier"> =
+          nextDigest !== null
+            ? {
+                splits: Object.fromEntries(
+                  settled.map((c) => [c.id, c.split as "dev" | "holdout"] as const),
+                ),
+                frozenDigest: nextDigest,
+                earlier: yield* earlierAfter(record, nextDigest),
+              }
+            : {
+                splits: Object.fromEntries(
+                  Object.entries(record.splits).filter(([id]) => ids.has(id)),
+                ),
+                frozenDigest: record.frozenDigest,
+                ...(record.earlier === undefined ? {} : { earlier: record.earlier }),
+              };
+        const local = settled.filter((c) => c.source === "production-derived");
 
         if (location.savable && location.targetPath !== null) {
           const target = location.targetPath;
-          const folderCases = cases.filter((c) => c.source !== "production-derived");
-          const oldText = yield* readOptional(target);
+          const checked = yield* checkEvalsTarget(location);
+          if (!checked.ok) return yield* refusedTarget(checked.detail);
+          const folderCases = settled.filter((c) => c.source !== "production-derived");
+          const oldText = yield* readOptional(checked.target);
           const newText = renderSkillEvalsFile(oldText, location.skillName, folderCases);
           const note =
             local.length === 0
@@ -577,17 +772,13 @@ export const makeSkillEvalStore = Effect.fn("SkillEvalStore.make")(function* (st
               caseSet: current.caseSet,
             };
           }
-          yield* writeAtomic(target, newText);
-          yield* writeAppData(location, {
-            ...record,
-            cases: local,
-            splits: keptSplits,
-          });
+          yield* writeEvalsFile(location, newText);
+          yield* writeAppData(location, { ...record, ...frozen, cases: local });
           const reloaded = yield* loadUnlocked(location);
           return { saved: true, diff: null, targetPath: target, caseSet: reloaded.caseSet };
         }
 
-        const next: AppDataCases = { ...record, cases: [...cases], splits: keptSplits };
+        const next: AppDataCases = { ...record, ...frozen, cases: [...settled] };
         if (!options.confirm) {
           const file = appDataFile(location);
           const oldText = oldAppText === null ? "" : yield* renderAppData(record);
@@ -609,12 +800,17 @@ export const makeSkillEvalStore = Effect.fn("SkillEvalStore.make")(function* (st
           if (evalCase.split !== null) splits[evalCase.id] = evalCase.split;
         const digest = digestCaseSet(cases);
         // App-data cases carry their side themselves; folder cases carry it in the overlay.
+        // Every side is the one the digest covers, so the stored cases always match it.
         const appCases = record.cases.map((c) =>
-          c.split === null && splits[c.id] !== undefined
-            ? { ...c, split: splits[c.id] ?? null }
-            : c,
+          splits[c.id] === undefined ? c : { ...c, split: splits[c.id] ?? null },
         );
-        yield* writeAppData(location, { ...record, cases: appCases, splits, frozenDigest: digest });
+        yield* writeAppData(location, {
+          ...record,
+          cases: appCases,
+          splits,
+          frozenDigest: digest,
+          earlier: yield* earlierAfter(record, digest),
+        });
         return digest;
       }),
     );
@@ -666,27 +862,7 @@ export const makeSkillEvalStore = Effect.fn("SkillEvalStore.make")(function* (st
     });
 
   const devFloor: SkillEvalStoreShape["devFloor"] = (ref, digest) =>
-    listRuns(ref).pipe(
-      Effect.map((runs) => {
-        const run = runs.find(
-          (candidate) =>
-            candidate.config.stage === "dev" &&
-            candidate.status === "completed" &&
-            candidate.caseSetDigest === digest &&
-            candidate.summary?.measuredFloor !== null &&
-            candidate.summary?.measuredFloor !== undefined,
-        );
-        return run?.summary?.measuredFloor ?? null;
-      }),
-    );
-
-  const readLooks = readOptional(looksFile).pipe(
-    Effect.flatMap((text) =>
-      text === null
-        ? Effect.succeed({} as Record<string, number>)
-        : decodeLooks(text).pipe(Effect.mapError((cause) => readFailed(cause))),
-    ),
-  );
+    listRuns(ref).pipe(Effect.map((runs) => completedDevFloor(runs, digest)));
 
   const holdoutLooks: SkillEvalStoreShape["holdoutLooks"] = (digest) =>
     locked(readLooks.pipe(Effect.map((looks) => looks[digest] ?? 0)));

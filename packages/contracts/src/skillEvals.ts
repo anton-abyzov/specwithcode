@@ -138,6 +138,11 @@ export const SkillEvalCaseSet = Schema.Struct({
   savable: Schema.Boolean,
   /** Absolute path of `evals/evals.json` when savable, else null. */
   targetPath: Schema.NullOr(TrimmedNonEmptyString),
+  /**
+   * Holdout looks on earlier versions of this case set, before cases changed
+   * after a freeze. Absent when there are none.
+   */
+  earlierHoldoutLooks: Schema.optional(NonNegativeInt),
 }).check(
   Schema.makeFilter((value) => value.savable === (value.targetPath !== null), {
     expected: "a target path exactly when the case set is savable",
@@ -288,7 +293,10 @@ export const SkillEvalRunSummary = Schema.Struct({
   controlDelta: Schema.NullOr(SkillEvalPoints),
   /** Null when the verdict is withheld (for example more than 10% excluded). */
   verdict: Schema.NullOr(SkillEvalVerdict),
-  /** True below 15 cases or for a synthetic-only suite. */
+  /**
+   * True for a suite under 15 cases; with a split, for every dev run and a
+   * holdout run under 10 groups; and for a synthetic-only suite.
+   */
   directional: Schema.Boolean,
   /** No hand-written or production-derived case (AC-02). */
   syntheticOnly: Schema.Boolean,
@@ -300,6 +308,13 @@ export const SkillEvalRunSummary = Schema.Struct({
   excludedRate: SkillEvalRate,
   /** Holdout runs counted for this case-set digest, shown next to the verdict. */
   holdoutLooks: NonNegativeInt,
+  /** Holdout runs counted on earlier versions of this case set. Absent when none. */
+  earlierHoldoutLooks: Schema.optional(NonNegativeInt),
+  /**
+   * Cells that never ran (cancelled, usage limit, call budget). Above 0 the
+   * verdict is withheld. Absent on runs saved before the field existed.
+   */
+  notRunCells: Schema.optional(NonNegativeInt),
   tradeOffs: Schema.NullOr(SkillEvalTradeOffs),
   /** Dev runs only; empty on holdout. */
   cases: Schema.Array(SkillEvalCaseResult),
@@ -318,6 +333,8 @@ export const SkillEvalRunStatus = Schema.Literals([
   "completed",
   "cancelled",
   "stopped-usage-limit",
+  /** Retries used up the call budget before every cell ran. */
+  "stopped-budget",
   "refused",
   "failed",
 ]);
@@ -346,6 +363,8 @@ export const SkillEvalRefusalReason = Schema.Literals([
   "invalid_grader",
   /** A holdout run needs a finished dev run on the same case set for its noise floor. */
   "no_dev_floor",
+  /** An arm read a file outside its folder and got content: isolation failed, the run is void. */
+  "read_outside_arm",
 ]);
 export type SkillEvalRefusalReason = typeof SkillEvalRefusalReason.Type;
 

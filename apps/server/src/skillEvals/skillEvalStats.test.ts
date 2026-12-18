@@ -60,6 +60,8 @@ const baseVerdict: SkillEvalVerdictInput = {
   caseCount: 30,
   syntheticOnly: false,
   groups: 12,
+  notRunCells: 0,
+  plannedCells: 72,
   delta: 20,
   intervalLow: 8,
   intervalHigh: 32,
@@ -135,6 +137,7 @@ describe("interval", () => {
     const run = (repeats: number) =>
       summariseSkillEvalRun({
         cases,
+        suite: cases,
         cells: cases.flatMap((c, i) => uniformCells(c.id, repeats, pattern(i))),
         stage: "dev",
         minGainPoints: 10,
@@ -160,6 +163,7 @@ describe("interval", () => {
     const single = handCases(10);
     const singleRun = summariseSkillEvalRun({
       cases: single,
+      suite: single,
       cells: single.flatMap((c, i) => uniformCells(c.id, 3, outcomes(i))),
       stage: "dev",
       minGainPoints: 10,
@@ -176,6 +180,7 @@ describe("interval", () => {
     );
     const variantRun = summariseSkillEvalRun({
       cases: variants,
+      suite: variants,
       cells: variants.flatMap((c) =>
         uniformCells(c.id, 3, outcomes(Number((c.group ?? "").slice(1)))),
       ),
@@ -312,7 +317,8 @@ describe("summariseSkillEvalRun", () => {
   it("summarises a dev run with tallies, floor, trade-offs and engaged rate", () => {
     const summary = summariseSkillEvalRun({
       cases,
-      cells: [...cells, cell("c0", "with", 3, "not-run")],
+      suite: cases,
+      cells,
       stage: "dev",
       minGainPoints: 10,
       holdoutLooks: 0,
@@ -334,15 +340,20 @@ describe("summariseSkillEvalRun", () => {
     });
     expect(summary.tradeOffs).toMatchObject({ outputTokensRatio: 1, secondsRatio: 1 });
     expect(summary.tradeOffs?.with.secondsPerCase).toBe(2);
-    // Dev cannot read Helps: it needs a holdout run.
+    // Dev of a 20-case suite cannot read Helps: it needs a holdout run.
     expect(summary.verdict).toBe("cannot-tell");
-    expect(summary.directional).toBe(false);
+    expect(summary.directional).toBe(true);
+    expect(summary.reasons).toContain(
+      "Dev runs guide your edits. Run the holdout for the verdict.",
+    );
+    expect(summary.notRunCells).toBe(0);
   });
 
   it("leaves per-case results out on holdout and uses the dev floor", () => {
     const holdoutCells = cells.filter((c) => c.arm !== "control");
     const summary = summariseSkillEvalRun({
       cases,
+      suite: cases,
       cells: holdoutCells,
       stage: "holdout",
       minGainPoints: 10,
@@ -363,6 +374,7 @@ describe("summariseSkillEvalRun", () => {
     );
     const summary = summariseSkillEvalRun({
       cases,
+      suite: cases,
       cells: withExcluded,
       stage: "dev",
       minGainPoints: 10,
@@ -377,6 +389,7 @@ describe("summariseSkillEvalRun", () => {
     const generated = cases.map((c) => ({ ...c, source: "generated" as const }));
     const summary = summariseSkillEvalRun({
       cases: generated,
+      suite: generated,
       cells,
       stage: "dev",
       minGainPoints: 10,
@@ -394,6 +407,7 @@ describe("summariseSkillEvalRun", () => {
     );
     const summary = summariseSkillEvalRun({
       cases: vetoCases,
+      suite: vetoCases,
       cells: vetoCells.filter((c) => c.arm !== "control"),
       stage: "holdout",
       minGainPoints: 10,
@@ -403,5 +417,160 @@ describe("summariseSkillEvalRun", () => {
     });
     expect(summary.verdict).toBe("cannot-tell");
     expect(summary.reasons.join(" ")).toContain("must-pass");
+  });
+});
+
+describe("AC-06: the split and holdout gates read the whole suite", () => {
+  // The split puts about 40% of a suite of 15 or more on holdout; below 15 there is no split.
+  const holdoutSize = (size: number) => (size < 15 ? size : Math.round(size * 0.4));
+  const sliceSize = (size: number, stage: "dev" | "holdout") =>
+    size < 15 ? size : stage === "holdout" ? holdoutSize(size) : size - holdoutSize(size);
+
+  const summarise = (size: number, stage: "dev" | "holdout", skillHelps: boolean) => {
+    const suite = handCases(size);
+    const slice = suite.slice(0, sliceSize(size, stage));
+    const good = skillHelps ? "pass" : "fail";
+    const bad = skillHelps ? "fail" : "pass";
+    return summariseSkillEvalRun({
+      cases: slice,
+      suite,
+      cells: slice.flatMap((c) =>
+        uniformCells(
+          c.id,
+          3,
+          stage === "dev"
+            ? { with: good, without: bad, control: bad }
+            : { with: good, without: bad },
+        ),
+      ),
+      stage,
+      minGainPoints: 10,
+      holdoutLooks: stage === "holdout" ? 1 : 0,
+      random: seededRandom(11),
+      ...(stage === "holdout" ? { priorFloorPoints: 0 } : {}),
+    });
+  };
+
+  const DEV_REASON = "Dev runs guide your edits. Run the holdout for the verdict.";
+  const rows: ReadonlyArray<
+    readonly [
+      size: number,
+      stage: "dev" | "holdout",
+      helps: string,
+      directional: boolean,
+      reason: string,
+    ]
+  > = [
+    [10, "dev", "helps", true, "Only 10 cases. Below 15 there is no holdout"],
+    [10, "holdout", "helps", true, "Only 10 cases. Below 15 there is no holdout"],
+    [20, "dev", "cannot-tell", true, DEV_REASON],
+    [20, "holdout", "cannot-tell", true, "The holdout has 8 groups. Below 10"],
+    [30, "dev", "cannot-tell", true, DEV_REASON],
+    [30, "holdout", "helps", false, ""],
+    [40, "dev", "cannot-tell", true, DEV_REASON],
+    [40, "holdout", "helps", false, ""],
+  ];
+
+  it.each(rows)(
+    "suite of %i cases, %s run: a better skill reads %s, directional %s",
+    (size, stage, helps, directional, reason) => {
+      const summary = summarise(size, stage, true);
+      expect(summary.verdict).toBe(helps);
+      expect(summary.directional).toBe(directional);
+      const text = summary.reasons.join(" ");
+      if (reason) expect(text).toContain(reason);
+      else expect(text).not.toContain("directional");
+      if (stage === "dev" && size >= 15) expect(summary.reasons).toContain(DEV_REASON);
+    },
+  );
+
+  it.each(rows)(
+    "suite of %i cases, %s run: a worse skill reads Hurts (a better one: %s), directional %s",
+    (size, stage, _helps, directional) => {
+      const summary = summarise(size, stage, false);
+      expect(summary.verdict).toBe("hurts");
+      expect(summary.directional).toBe(directional);
+    },
+  );
+
+  it("takes synthetic only from the whole suite, not the stage slice", () => {
+    // Hand-written cases sit on dev, the drafted ones on holdout.
+    const suite: StatsCase[] = handCases(30).map((c, i) =>
+      i < 18 ? c : { ...c, source: "generated" as const },
+    );
+    const holdout = suite.slice(18);
+    const summary = summariseSkillEvalRun({
+      cases: holdout,
+      suite,
+      cells: holdout.flatMap((c) => uniformCells(c.id, 3, { with: "pass", without: "fail" })),
+      stage: "holdout",
+      minGainPoints: 10,
+      holdoutLooks: 1,
+      random: seededRandom(2),
+      priorFloorPoints: 0,
+    });
+    expect(summary.syntheticOnly).toBe(false);
+    expect(summary.directional).toBe(false);
+    expect(summary.verdict).toBe("helps");
+  });
+});
+
+describe("unfinished runs and holdout privacy", () => {
+  it("withholds the verdict and counts the cells that did not run", () => {
+    const suite = handCases(30);
+    const holdout = suite.slice(0, 12);
+    const cells = holdout
+      .flatMap((c) => uniformCells(c.id, 3, { with: "pass", without: "fail" }))
+      .map((c, index) => (index >= 31 ? { ...c, outcome: "not-run" as const } : c));
+    const summary = summariseSkillEvalRun({
+      cases: holdout,
+      suite,
+      cells,
+      stage: "holdout",
+      minGainPoints: 10,
+      holdoutLooks: 1,
+      random: seededRandom(4),
+      priorFloorPoints: 0,
+    });
+    expect(summary.notRunCells).toBe(41);
+    expect(summary.verdict).toBeNull();
+    expect(summary.reasons).toContain("Run did not finish: 41 of 72 calls not made.");
+  });
+
+  it("names regressed must-pass cases on dev and only counts them on holdout", () => {
+    const suite: StatsCase[] = handCases(30).map((c, i) =>
+      i === 0 ? { ...c, id: "secret-holdout-id", veto: true } : c,
+    );
+    const slice = suite.slice(0, 12);
+    const cellsFor = (stage: "dev" | "holdout") =>
+      slice.flatMap((c) =>
+        c.veto
+          ? uniformCells(c.id, 3, {
+              with: "fail",
+              without: "pass",
+              ...(stage === "dev" ? { control: "pass" as const } : {}),
+            })
+          : uniformCells(c.id, 3, {
+              with: "pass",
+              without: "fail",
+              ...(stage === "dev" ? { control: "fail" as const } : {}),
+            }),
+      );
+    const run = (stage: "dev" | "holdout") =>
+      summariseSkillEvalRun({
+        cases: slice,
+        suite,
+        cells: cellsFor(stage),
+        stage,
+        minGainPoints: 10,
+        holdoutLooks: stage === "holdout" ? 1 : 0,
+        random: seededRandom(8),
+        priorFloorPoints: 0,
+      });
+    const holdout = run("holdout");
+    expect(holdout.verdict).toBe("cannot-tell");
+    expect(holdout.reasons.join(" ")).not.toContain("secret-holdout-id");
+    expect(holdout.reasons.join(" ")).toContain("the skill fails 1 must-pass case");
+    expect(run("dev").reasons.join(" ")).toContain("must-pass cases: secret-holdout-id");
   });
 });

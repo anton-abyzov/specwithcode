@@ -32,9 +32,14 @@ export const MAX_SKILL_FILES = 500;
 
 const SKILL_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 
-/** True for an entry the copy skips: eval data, run history, workspaces and dotfiles. */
+/**
+ * True for an entry the copy skips: eval data, run history, workspaces and
+ * dotfiles. Case-insensitive, since `Evals/` is the same folder as `evals/`
+ * on the default macOS and Windows file systems.
+ */
 export function isExcludedSkillEntry(name: string): boolean {
-  return name.startsWith(".") || EXCLUDED_NAMES.has(name) || name.endsWith("-workspace");
+  const lower = name.toLowerCase();
+  return lower.startsWith(".") || EXCLUDED_NAMES.has(lower) || lower.endsWith("-workspace");
 }
 
 /** True for a skill name that is safe as one folder name. */

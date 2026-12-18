@@ -37,6 +37,7 @@ import { SkillEvalRunSection, type SkillEvalRunSettings } from "./SkillEvalRun";
 import {
   budgetPlan,
   casesKey,
+  evalRunAgents,
   holdoutGate,
   mergeLiveRuns,
   nextCaseId,
@@ -60,8 +61,6 @@ export interface SkillEvalsActions {
   ) => Promise<SkillEvalsStartResult>;
   readonly cancel: (runId: string) => Promise<boolean>;
 }
-
-const TERMINAL = new Set(["completed", "cancelled", "stopped-usage-limit", "refused", "failed"]);
 
 export function SkillEvalsPanel({ row }: { row: ProjectSkillRow }) {
   const controls = useSkillControls();
@@ -110,7 +109,8 @@ function ConnectedSkillEvalsPanel({
     const run = stream.data?.run;
     if (!run || !sameSkill(run.skill, skillRef)) return;
     setLive((current) => new Map(current).set(run.runId, run));
-    if (TERMINAL.has(run.status)) refresh();
+    // Any status but running is final, including ones added after this build.
+    if (run.status !== "running") refresh();
   }, [stream.data, refresh]);
 
   const saveCommand = useAtomCommand(projectWorkspace.skillEvalsSaveCases, {
@@ -154,17 +154,8 @@ function ConnectedSkillEvalsPanel({
   }, [saveCommand, draftCommand, startCommand, cancelCommand, environmentId, skillRef]);
 
   const entries = useProviderEntries(environmentId);
-  const agents = useMemo(
-    () =>
-      [...entries.values()].filter(
-        (agent) =>
-          agent.driverKind === "claudeAgent" &&
-          agent.enabled &&
-          agent.installed &&
-          agent.isAvailable,
-      ),
-    [entries],
-  );
+  // Subscription Claude instances only, with no model billed per token; the server refuses the rest.
+  const agents = useMemo(() => evalRunAgents(entries.values()), [entries]);
 
   return (
     <SkillEvalsView
@@ -204,7 +195,7 @@ export function SkillEvalsView({
   loadError: string | null;
   onRetry: () => void;
   liveRuns: ReadonlyMap<string, SkillEvalRun>;
-  /** Claude instances ready on this machine; arms run on Claude only. */
+  /** Claude subscription instances ready on this machine; arms run on Claude only. */
   agents: readonly ProviderInstanceEntry[];
   canRead: boolean;
   canWrite: boolean;
@@ -245,7 +236,7 @@ export function SkillEvalsView({
   const running = activeRun?.status === "running";
   const holdout = data
     ? holdoutGate(data.caseSet, runs)
-    : { enabled: false, reason: null, looks: 0 };
+    : { enabled: false, reason: null, looks: 0, earlierLooks: 0 };
   const stage = settings.stage === "holdout" && !holdout.enabled ? "dev" : settings.stage;
   const budget = budgetPlan(cases, settings.repeats, stage);
   const latestFloor =

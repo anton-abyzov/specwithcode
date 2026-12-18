@@ -25,7 +25,7 @@ import {
   readArmStreamLine,
   type SkillEvalArmInit,
 } from "./skillEvalArmStream.ts";
-import { skillEvalArmEnvironment } from "./skillEvalArmWorkspace.ts";
+import { isExcludedSkillEntry, skillEvalArmEnvironment } from "./skillEvalArmWorkspace.ts";
 
 const FIXTURES = NodePath.join(import.meta.dirname, "fixtures");
 const FIXTURE_FOLDER = "/tmp/persi-arm-fixture";
@@ -298,6 +298,24 @@ describe("SkillEvalArmRunner", () => {
     }),
   );
 
+  it.effect("reports a per-token key even when the same call hit a usage limit", () =>
+    Effect.gen(function* () {
+      const { result } = yield* run({ arm: "with" }, (spawn) => ({
+        stdout: adapt(readFixture("with-arm.jsonl"), spawn.cwd, (event) =>
+          event.subtype === "init"
+            ? { ...event, apiKeySource: "ANTHROPIC_API_KEY" }
+            : event.type === "rate_limit_event"
+              ? {
+                  ...event,
+                  rate_limit_info: { ...(event.rate_limit_info as object), status: "rejected" },
+                }
+              : event,
+        ),
+      }));
+      expect(result).toMatchObject({ _tag: "RunVoided", refusal: { reason: "per_token_source" } });
+    }),
+  );
+
   it.effect("voids the run when init lacks a field it depends on", () =>
     Effect.gen(function* () {
       const { result } = yield* run({ arm: "with" }, (spawn) => ({
@@ -509,6 +527,15 @@ describe("SkillEvalArmRunner", () => {
       ).toBe(false);
     }),
   );
+
+  it("skips eval data in any letter case", () => {
+    for (const name of ["evals", "Evals", "EVALS", "Benchmark.json", "History", "Run-Workspace"]) {
+      expect(isExcludedSkillEntry(name)).toBe(true);
+    }
+    for (const name of ["SKILL.md", "scripts", "evaluate.md"]) {
+      expect(isExcludedSkillEntry(name)).toBe(false);
+    }
+  });
 
   it("reads the with fixture through the pure classifier", () => {
     const state = makeArmStreamState();

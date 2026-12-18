@@ -1,7 +1,14 @@
 import { describe, expect, it } from "vite-plus/test";
-import type { SkillEvalCase, SkillEvalRun, SkillEvalRunSummary } from "@specweave-studio/contracts";
+import type {
+  ServerProvider,
+  SkillEvalCase,
+  SkillEvalCell,
+  SkillEvalRun,
+  SkillEvalRunSummary,
+} from "@specweave-studio/contracts";
 import {
   budgetPlan,
+  evalRunAgents,
   formatInterval,
   formatPoints,
   formatRate,
@@ -9,6 +16,10 @@ import {
   isSyntheticOnly,
   nearDuplicatePairs,
   parseFieldChecks,
+  runCallProgress,
+  runStatusLabel,
+  runStopLabel,
+  sameSkill,
   startBlocker,
   tradeOffRows,
 } from "./SkillEvalsPanel.logic";
@@ -109,7 +120,7 @@ describe("start gate", () => {
     canOperate: true,
     hasModel: true,
     running: false,
-    holdout: { enabled: false, reason: "no", looks: 0 },
+    holdout: { enabled: false, reason: "no", looks: 0, earlierLooks: 0 },
     stage: "dev" as const,
   };
   it("allows a reviewed, saved, acknowledged dev run", () => {
@@ -144,6 +155,127 @@ describe("holdout gate", () => {
     const gate = holdoutGate({ cases, frozenSplit: true, digest: "d" }, [devRun("d", 5)]);
     expect(gate.enabled).toBe(true);
     expect(gate.looks).toBe(2);
+  });
+  it("does not take the floor from a dev run that stopped on its call budget", () => {
+    const stopped = { ...devRun("d", 5), cells: [cellOf("not-run")] } as SkillEvalRun;
+    expect(holdoutGate({ cases, frozenSplit: true, digest: "d" }, [stopped]).enabled).toBe(false);
+  });
+  it("keeps looks on earlier versions of the cases apart from the new count", () => {
+    const gate = holdoutGate({ cases, frozenSplit: true, digest: "d", earlierHoldoutLooks: 3 }, [
+      devRun("d", 5),
+    ]);
+    expect(gate.looks).toBe(2);
+    expect(gate.earlierLooks).toBe(3);
+    expect(holdoutGate({ cases, frozenSplit: false, digest: "d" }, []).earlierLooks).toBe(0);
+  });
+});
+
+const cellOf = (outcome: SkillEvalCell["outcome"]): SkillEvalCell => ({
+  caseId: "c",
+  arm: "with",
+  repeat: 0,
+  outcome,
+  outputTokens: 0,
+  durationMs: 0,
+  skillInvoked: false,
+});
+
+describe("run status", () => {
+  const run = (status: SkillEvalRun["status"], outcomes: SkillEvalCell["outcome"][]) =>
+    ({ status, cells: outcomes.map(cellOf), summary: null }) as Pick<
+      SkillEvalRun,
+      "status" | "cells" | "summary"
+    >;
+  it("names every way a run can stop before the end", () => {
+    expect(runStopLabel(run("completed", ["pass", "fail"]))).toBeNull();
+    expect(runStopLabel(run("running", ["pass", "pending"]))).toBeNull();
+    expect(runStopLabel(run("cancelled", ["pass", "not-run"]))).toBe("Cancelled");
+    expect(runStopLabel(run("stopped-usage-limit", ["not-run"]))).toBe(
+      "Stopped: usage limit reached",
+    );
+    expect(runStopLabel(run("completed", ["pass", "not-run"]))).toBe(
+      "Stopped: call budget used up",
+    );
+    expect(runStopLabel(run("stopped-budget", ["pass", "not-run"]))).toBe(
+      "Stopped: call budget used up",
+    );
+    expect(runStatusLabel("some-new-status" as SkillEvalRun["status"])).toBe(
+      "Stopped before the end",
+    );
+  });
+
+  it("counts holdout progress from the planned calls, since finished cells are not sent", () => {
+    const holdout = (status: SkillEvalRun["status"], outcomes: SkillEvalCell["outcome"][]) =>
+      ({
+        status,
+        config: { stage: "holdout" },
+        budget: { planned: 10, used: 4, cap: 10 },
+        cells: outcomes.map(cellOf),
+      }) as unknown as SkillEvalRun;
+    expect(runCallProgress(holdout("running", ["running", "pending", "pending"]))).toEqual({
+      done: 7,
+      total: 10,
+      running: 1,
+      notRun: 0,
+    });
+    expect(runCallProgress(holdout("cancelled", ["not-run", "not-run"]))).toEqual({
+      done: 8,
+      total: 10,
+      running: 0,
+      notRun: 2,
+    });
+  });
+});
+
+describe("run with picker", () => {
+  const entry = (
+    id: string,
+    auth: Partial<ServerProvider["auth"]> = {},
+    extra: Partial<ServerProvider> = {},
+    models: ReadonlyArray<{ slug: string; billing?: string }> = [{ slug: "m" }],
+  ) => {
+    const snapshot = {
+      instanceId: id,
+      driver: "claudeAgent",
+      auth: { status: "authenticated", ...auth },
+      models,
+      ...extra,
+    } as unknown as ServerProvider;
+    return {
+      instanceId: id,
+      driverKind: "claudeAgent",
+      enabled: true,
+      installed: true,
+      isAvailable: true,
+      snapshot,
+      models,
+    };
+  };
+  it("offers only Claude subscription instances and models not billed per token", () => {
+    const agents = evalRunAgents([
+      entry("subscription", { type: "claude.ai" }),
+      entry("console", { apiKeyBilling: true }),
+      entry("key", { type: "apiKey" }),
+      entry("bedrock", { type: "bedrock" }),
+      entry("route", {}, { openModelPreset: "deepseek" }),
+      entry("mixed", {}, {}, [{ slug: "m" }, { slug: "paid", billing: "api" }]),
+      { ...entry("codex"), driverKind: "codex" },
+      { ...entry("off"), enabled: false },
+    ]);
+    expect(agents.map((agent) => [agent.instanceId, agent.models.map((m) => m.slug)])).toEqual([
+      ["subscription", ["m"]],
+      ["mixed", ["m"]],
+    ]);
+  });
+});
+
+describe("same skill", () => {
+  it("matches a run from another worktree of the project, as the server lists it", () => {
+    const panel = { projectId: "p", skill: "s", cwd: "/work/p" };
+    expect(sameSkill(panel, { projectId: "p", skill: "s", cwd: "/work/p-thread" })).toBe(true);
+    expect(sameSkill(panel, { projectId: "p", skill: "s" })).toBe(true);
+    expect(sameSkill(panel, { projectId: "p", skill: "s", userLevel: true })).toBe(false);
+    expect(sameSkill(panel, { projectId: "p", skill: "other" })).toBe(false);
   });
 });
 

@@ -26,8 +26,9 @@ import {
   outcomeLabel,
   progressRows,
   refusalLabel,
-  runProgress,
+  runCallProgress,
   runStatusLabel,
+  runStopLabel,
   SKILL_EVAL_SECOND_CONFIRM_CALLS,
   timesLabel,
   type HoldoutGate,
@@ -117,7 +118,10 @@ export function SkillEvalRunSection({
         <div className="space-y-1 text-xs text-muted-foreground">
           <span>Run with</span>
           {agents.length === 0 ? (
-            <p className="text-sm text-foreground">No Claude provider is ready on this machine.</p>
+            <p className="text-sm text-foreground">
+              No Claude subscription is ready on this machine. Evals do not run on providers billed
+              per token.
+            </p>
           ) : (
             <ProviderModelPicker
               activeInstanceId={
@@ -197,6 +201,9 @@ export function SkillEvalRunSection({
           </div>
           {holdout.reason ? <p>{holdout.reason}</p> : null}
           <p>Holdout looked at {timesLabel(holdout.looks)}</p>
+          {holdout.earlierLooks > 0 ? (
+            <p>Earlier versions of these cases: {timesLabel(holdout.earlierLooks)}</p>
+          ) : null}
         </fieldset>
       </div>
       {floorNearGain ? (
@@ -233,7 +240,7 @@ export function SkillEvalRunSection({
             <Button size="sm" disabled={starting} onClick={start}>
               Start {budget.calls} calls
             </Button>
-            <Button size="sm" variant="ghost" onClick={() => setConfirmLarge(false)}>
+            <Button size="sm" variant="outline" onClick={() => setConfirmLarge(false)}>
               Go back
             </Button>
           </div>
@@ -270,17 +277,18 @@ export function SkillEvalRunSection({
 }
 
 function SkillEvalProgress({ run }: { run: SkillEvalRunRecord }) {
-  const progress = runProgress(run.cells);
+  const progress = runCallProgress(run);
   const holdout = run.config.stage === "holdout";
   return (
     <div className="space-y-2 rounded-md border p-3" aria-label="Run progress">
       <div className="flex flex-wrap items-center gap-2 text-xs">
         <Badge variant={run.status === "running" ? "info" : "outline"}>
-          {runStatusLabel(run.status)}
+          {runStopLabel(run) ?? runStatusLabel(run.status)}
         </Badge>
         <span>
           {holdout ? "Holdout" : "Dev"} · {progress.done} of {progress.total} calls finished
           {progress.running > 0 ? ` · ${progress.running} running` : ""}
+          {progress.notRun > 0 ? ` · ${progress.notRun} did not run` : ""}
         </span>
         <span className="text-muted-foreground">
           Budget {run.budget.used} of {run.budget.cap} calls used
@@ -294,7 +302,7 @@ function SkillEvalProgress({ run }: { run: SkillEvalRunRecord }) {
         </p>
       ) : null}
       {holdout ? (
-        <SkillEvalAggregateProgress cells={run.cells} />
+        <SkillEvalAggregateProgress run={run} />
       ) : (
         <SkillEvalProgressGrid cells={run.cells} />
       )}
@@ -302,10 +310,14 @@ function SkillEvalProgress({ run }: { run: SkillEvalRunRecord }) {
   );
 }
 
-/** Holdout progress shows totals only, never a per-case outcome (AC-07). */
-function SkillEvalAggregateProgress({ cells }: { cells: ReadonlyArray<SkillEvalCell> }) {
-  const progress = runProgress(cells);
-  const counts = failCounts(cells);
+/**
+ * Holdout progress shows totals only, never a per-case outcome (AC-07). The
+ * server sends no graded cell until the run ends, so the fail totals appear
+ * only for a run that ran to the end.
+ */
+function SkillEvalAggregateProgress({ run }: { run: SkillEvalRunRecord }) {
+  const progress = runCallProgress(run);
+  const counts = failCounts(run.cells);
   const share = progress.total === 0 ? 0 : progress.done / progress.total;
   return (
     <div className="space-y-1" data-testid="eval-holdout-progress">
@@ -314,7 +326,11 @@ function SkillEvalAggregateProgress({ cells }: { cells: ReadonlyArray<SkillEvalC
       </div>
       <p className="text-2xs text-muted-foreground">
         Holdout shows totals only.{" "}
-        {FAIL_COLUMNS.map((column) => `${failColumnLabel(column)} ${counts[column]}`).join(", ")}.
+        {run.status === "running"
+          ? "Outcomes appear when the run ends."
+          : runStopLabel(run) !== null
+            ? "The run did not finish, so its outcomes stay hidden."
+            : `${FAIL_COLUMNS.map((column) => `${failColumnLabel(column)} ${counts[column]}`).join(", ")}.`}
       </p>
     </div>
   );

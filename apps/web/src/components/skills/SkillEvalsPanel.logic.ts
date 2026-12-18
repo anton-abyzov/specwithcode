@@ -4,6 +4,7 @@
  * rows. No React, no I/O.
  */
 import {
+  type ServerProvider,
   skillEvalCallBudget,
   type SkillEvalArm,
   type SkillEvalCase,
@@ -22,6 +23,8 @@ import {
   type SkillEvalStage,
   type SkillEvalVerdict,
 } from "@specweave-studio/contracts";
+import { isOpenModelRoute } from "@specweave-studio/shared/openModelPresets";
+import { isPaidModelOn } from "@specweave-studio/shared/providerFallback";
 
 /** Below this many cases there is no split and every verdict is directional (AC-06). */
 export const SKILL_EVAL_MIN_CASES_FOR_SPLIT = 15;
@@ -115,12 +118,37 @@ export function runStatusLabel(status: SkillEvalRunStatus): string {
     case "cancelled":
       return "Cancelled";
     case "stopped-usage-limit":
-      return "Stopped at a usage limit";
+      return "Stopped: usage limit reached";
+    case "stopped-budget":
+      return "Stopped: call budget used up";
     case "refused":
       return "Refused";
     case "failed":
       return "Failed";
+    default:
+      // A status this build does not know yet still reads as a stop.
+      return "Stopped before the end";
   }
+}
+
+/** Cells that never ran because the run stopped first. */
+export function notRunCount(run: Pick<SkillEvalRun, "cells" | "summary">): number {
+  const counted = run.cells.filter((cell) => cell.outcome === "not-run").length;
+  return Math.max(counted, run.summary?.notRunCells ?? 0);
+}
+
+/**
+ * Why a finished run is not a clean completion, or null when it ran to the
+ * end (or is still running). A run that reports "completed" with cells left
+ * over stopped on its call budget.
+ */
+export function runStopLabel(
+  run: Pick<SkillEvalRun, "status" | "cells" | "summary">,
+): string | null {
+  if (run.status === "running") return null;
+  if (run.status === "completed")
+    return notRunCount(run) > 0 ? "Stopped: call budget used up" : null;
+  return runStatusLabel(run.status);
 }
 
 /** A plain sentence for each refusal reason; the server's detail is shown verbatim beside it. */
@@ -164,6 +192,10 @@ export function refusalLabel(reason: SkillEvalRefusalReason): string {
       return "A grader setting is malformed.";
     case "no_dev_floor":
       return "Finish a dev run on these cases first.";
+    case "read_outside_arm":
+      return "An arm read a file outside its folder.";
+    default:
+      return "The run was stopped by a check.";
   }
 }
 
@@ -401,26 +433,36 @@ export interface HoldoutGate {
   readonly enabled: boolean;
   readonly reason: string | null;
   readonly looks: number;
+  /** Holdout looks on earlier versions of these cases, before they changed. */
+  readonly earlierLooks: number;
 }
 
 /** Holdout opens once the split is frozen and a dev run on the same digest finished (AC-07). */
 export function holdoutGate(
-  caseSet: Pick<SkillEvalCaseSet, "frozenSplit" | "digest" | "cases">,
+  caseSet: Pick<SkillEvalCaseSet, "frozenSplit" | "digest" | "cases" | "earlierHoldoutLooks">,
   runs: ReadonlyArray<SkillEvalRun>,
 ): HoldoutGate {
   const sameDigest = runs.filter((run) => run.caseSetDigest === caseSet.digest);
   const looks = sameDigest.reduce((max, run) => Math.max(max, run.summary?.holdoutLooks ?? 0), 0);
+  const earlierLooks = caseSet.earlierHoldoutLooks ?? 0;
   if (caseSet.cases.length < SKILL_EVAL_MIN_CASES_FOR_SPLIT)
     return {
       enabled: false,
       reason: `Holdout needs at least ${SKILL_EVAL_MIN_CASES_FOR_SPLIT} cases.`,
       looks,
+      earlierLooks,
     };
   if (!caseSet.frozenSplit)
-    return { enabled: false, reason: "Run dev first to draw and freeze the split.", looks };
+    return {
+      enabled: false,
+      reason: "Run dev first to draw and freeze the split.",
+      looks,
+      earlierLooks,
+    };
   const devDone = sameDigest.some(
     (run) =>
       run.config.stage === "dev" &&
+      runStopLabel(run) === null &&
       run.status === "completed" &&
       run.summary !== null &&
       run.summary.measuredFloor !== null,
@@ -430,8 +472,9 @@ export function holdoutGate(
       enabled: false,
       reason: "Finish a dev run on these cases first. Its noise floor is reused on holdout.",
       looks,
+      earlierLooks,
     };
-  return { enabled: true, reason: null, looks };
+  return { enabled: true, reason: null, looks, earlierLooks };
 }
 
 /** The first reason Start is disabled, or null. */
@@ -485,19 +528,41 @@ export function failCounts(cells: ReadonlyArray<Pick<SkillEvalCell, "outcome">>)
 }
 
 export interface RunProgress {
+  /** Calls that finished, graded or excluded. */
   readonly done: number;
   readonly total: number;
   readonly running: number;
+  /** Calls the run stopped before making. */
+  readonly notRun: number;
 }
 
 export function runProgress(cells: ReadonlyArray<Pick<SkillEvalCell, "outcome">>): RunProgress {
   let done = 0;
   let running = 0;
+  let notRun = 0;
   for (const cell of cells) {
     if (cell.outcome === "running") running += 1;
+    else if (cell.outcome === "not-run") notRun += 1;
     else if (cell.outcome !== "pending") done += 1;
   }
-  return { done, total: cells.length, running };
+  return { done, total: cells.length, running, notRun };
+}
+
+/**
+ * Progress of a run as the client sees it. A holdout run sends only the cells
+ * that tell no outcome (unfinished while live, not-run once stopped), so the
+ * total comes from the planned calls and the rest are finished calls.
+ */
+export function runCallProgress(
+  run: Pick<SkillEvalRun, "cells" | "budget" | "config" | "summary">,
+): RunProgress {
+  const counted = runProgress(run.cells);
+  const notRun = notRunCount(run);
+  if (run.config.stage !== "holdout") return { ...counted, notRun };
+  const total = Math.max(run.budget.planned, run.cells.length);
+  const pending = run.cells.filter((cell) => cell.outcome === "pending").length;
+  const done = total - counted.running - pending - notRun;
+  return { done: Math.max(0, done), total, running: counted.running, notRun };
 }
 
 export interface ProgressRow {
@@ -642,6 +707,39 @@ export function mergeLiveRuns(
   );
 }
 
+/**
+ * The instances the "Run with" picker offers: enabled, ready Claude instances
+ * on a Claude subscription, each with only the models not billed per token.
+ * The rule is the one the server applies (`isPaidModelOn`, open-model routes
+ * refused), so the picker never offers a choice the server would refuse.
+ */
+export function evalRunAgents<
+  Entry extends {
+    readonly driverKind: string;
+    readonly enabled: boolean;
+    readonly installed: boolean;
+    readonly isAvailable: boolean;
+    readonly snapshot: ServerProvider;
+    readonly models: ReadonlyArray<{ readonly slug: string }>;
+  },
+>(entries: Iterable<Entry>): Entry[] {
+  const eligible: Entry[] = [];
+  for (const entry of entries) {
+    if (entry.driverKind !== "claudeAgent" || !entry.enabled) continue;
+    if (!entry.installed || !entry.isAvailable) continue;
+    if (isOpenModelRoute(entry.snapshot)) continue;
+    const models = entry.models.filter((model) => !isPaidModelOn(entry.snapshot, model.slug));
+    if (models.length === 0) continue;
+    eligible.push(models.length === entry.models.length ? entry : { ...entry, models });
+  }
+  return eligible;
+}
+
+/**
+ * Whether a run belongs to the skill the panel shows. The worktree is not
+ * compared: the server keeps one set of runs per skill across a project's
+ * worktrees, so a run started from another worktree is listed here too.
+ */
 export function sameSkill(
   a: {
     readonly projectId: string;
@@ -659,7 +757,6 @@ export function sameSkill(
   return (
     a.projectId === b.projectId &&
     a.skill === b.skill &&
-    (a.cwd ?? "") === (b.cwd ?? "") &&
     (a.userLevel ?? false) === (b.userLevel ?? false)
   );
 }

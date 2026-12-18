@@ -20,6 +20,7 @@ import * as Layer from "effect/Layer";
 import { afterEach, describe, expect } from "vite-plus/test";
 
 import {
+  isInsideRelative,
   locateSkill,
   makeSkillEvalStore,
   parseSkillEvalsFile,
@@ -27,6 +28,7 @@ import {
   type SkillEvalLocation,
   skillFolderSavable,
 } from "./SkillEvalStore.ts";
+import { digestCaseSet } from "./skillEvalSplit.ts";
 
 const layer = Layer.merge(NodeServices.layer, NodeCrypto.layer);
 const temps: Array<string> = [];
@@ -95,6 +97,37 @@ describe("skillFolderSavable", () => {
         ...base,
         projectFolder: "/home/user",
         skillFolder: "/home/user/.claude/skills/a",
+      }),
+    ).toBe(false);
+  });
+});
+
+describe("isInsideRelative and Windows drives", () => {
+  it("treats only a relative path below the folder as inside", () => {
+    expect(isInsideRelative("a/b")).toBe(true);
+    expect(isInsideRelative("..notes/a")).toBe(true);
+    expect(isInsideRelative("")).toBe(false);
+    expect(isInsideRelative("..")).toBe(false);
+    expect(isInsideRelative("../a")).toBe(false);
+    expect(isInsideRelative("..\\a")).toBe(false);
+    expect(isInsideRelative("C:\\Users\\alice")).toBe(false);
+    expect(isInsideRelative("/home/user")).toBe(false);
+  });
+
+  it("allows a project on another drive than the home folder", () => {
+    const win = {
+      projectFolder: "D:\\repo",
+      home: "C:\\Users\\alice",
+      userLevel: false,
+      relative: NodePath.win32.relative,
+    };
+    expect(skillFolderSavable({ ...win, skillFolder: "D:\\repo\\.claude\\skills\\a" })).toBe(true);
+    expect(skillFolderSavable({ ...win, skillFolder: "E:\\other\\skills\\a" })).toBe(false);
+    expect(
+      skillFolderSavable({
+        ...win,
+        projectFolder: "C:\\Users",
+        skillFolder: "C:\\Users\\.claude\\skills\\a",
       }),
     ).toBe(false);
   });
@@ -266,7 +299,17 @@ describe("SkillEvalStore", () => {
         status: "completed",
         refusal: null,
         budget: { planned: 9, used: 9, cap: 9 },
-        cells: [],
+        cells: [
+          {
+            caseId: "a",
+            arm: "with",
+            repeat: 0,
+            outcome: "pass",
+            outputTokens: 0,
+            durationMs: 0,
+            skillInvoked: true,
+          },
+        ],
         summary: {
           passRate: { with: 1, without: 0, control: 0 },
           delta: 100,
@@ -295,6 +338,25 @@ describe("SkillEvalStore", () => {
       expect(runs.map((r) => r.runId)).toEqual(["run-new", "run-old"]);
       expect(yield* store.devFloor(ref, "v1-a")).toBe(7);
       expect(yield* store.devFloor(ref, "v1-b")).toBeNull();
+
+      // A newer run with a cell that did not run, or one that stopped early, sets no floor.
+      const cell = (outcome: "pass" | "not-run") => ({
+        caseId: "a",
+        arm: "with" as const,
+        repeat: 0,
+        outcome,
+        outputTokens: 0,
+        durationMs: 0,
+        skillInvoked: false,
+      });
+      const partial = run("run-partial", "2026-12-17T13:00:00.000Z", 11);
+      yield* store.writeRun({ ...partial, cells: [cell("pass"), cell("not-run")] });
+      const stopped = run("run-stopped", "2026-12-17T14:00:00.000Z", 12);
+      yield* store.writeRun({ ...stopped, status: "stopped-budget", cells: [cell("pass")] });
+      // A run with no cells at all measured nothing.
+      const empty = run("run-empty", "2026-12-17T15:00:00.000Z", 13);
+      yield* store.writeRun({ ...empty, cells: [] });
+      expect(yield* store.devFloor(ref, "v1-a")).toBe(7);
     }).pipe(Effect.provide(layer)),
   );
 
@@ -319,6 +381,178 @@ describe("SkillEvalStore", () => {
       });
       const outside = yield* locate(NodePath.join(linked, "SKILL.md"));
       expect(outside).toMatchObject({ savable: false, targetPath: null });
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("refuses an evals.json that links outside and never shows its content", () =>
+    Effect.gen(function* () {
+      const { skillFolder, stateDir, location } = setup();
+      const outside = NodePath.join(tempFolder("evals-outside-"), "secret.json");
+      NodeFS.writeFileSync(
+        outside,
+        JSON.stringify({
+          skill_name: "x",
+          evals: [{ id: 1, prompt: "OUTSIDE-SECRET", expected_output: "OUTSIDE-SECRET" }],
+        }),
+      );
+      NodeFS.mkdirSync(NodePath.join(skillFolder, "evals"));
+      const target = NodePath.join(skillFolder, "evals", "evals.json");
+      NodeFS.symlinkSync(outside, target);
+      const store = yield* makeSkillEvalStore(stateDir);
+
+      const loaded = yield* store.loadCases(location(true));
+      expect(JSON.stringify(loaded.caseSet)).not.toContain("OUTSIDE-SECRET");
+      expect(loaded.problems[0]?.detail).toContain("is a link");
+
+      const preview = yield* store
+        .saveCases(location(true), [evalCase("a")], { confirm: false })
+        .pipe(Effect.flip);
+      expect(preview.reason).toBe("invalid");
+      expect(preview.message).not.toContain("OUTSIDE-SECRET");
+      const write = yield* store
+        .saveCases(location(true), [evalCase("a")], { confirm: true })
+        .pipe(Effect.flip);
+      expect(write.reason).toBe("invalid");
+      expect(NodeFS.lstatSync(target).isSymbolicLink()).toBe(true);
+      expect(NodeFS.readFileSync(outside, "utf8")).toContain("OUTSIDE-SECRET");
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("refuses an evals folder that links outside and writes nothing there", () =>
+    Effect.gen(function* () {
+      const { skillFolder, stateDir, location } = setup();
+      const outside = tempFolder("evals-outside-dir-");
+      NodeFS.symlinkSync(outside, NodePath.join(skillFolder, "evals"));
+      const store = yield* makeSkillEvalStore(stateDir);
+      const preview = yield* store
+        .saveCases(location(true), [evalCase("a")], { confirm: false })
+        .pipe(Effect.flip);
+      expect(preview.reason).toBe("invalid");
+      const write = yield* store
+        .saveCases(location(true), [evalCase("a")], { confirm: true })
+        .pipe(Effect.flip);
+      expect(write.reason).toBe("invalid");
+      expect(NodeFS.readdirSync(outside)).toEqual([]);
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("sides a case added to a frozen suite once and keeps the old sides", () =>
+    Effect.gen(function* () {
+      const { stateDir, location } = setup();
+      const store = yield* makeSkillEvalStore(stateDir);
+      const cases = Array.from({ length: 15 }, (_, index) =>
+        evalCase(`c${String(index).padStart(2, "0")}`, { group: `g${Math.floor(index / 3)}` }),
+      );
+      yield* store.saveCases(location(false), cases, { confirm: true });
+      // g0 and g1 in holdout, the other three groups in dev.
+      const split = cases.map((c, index) => ({
+        ...c,
+        split: index < 6 ? ("holdout" as const) : ("dev" as const),
+      }));
+      const firstDigest = yield* store.freezeSplit(location(false), split);
+      yield* store.addHoldoutLook(firstDigest);
+      yield* store.addHoldoutLook(firstDigest);
+
+      const before = yield* store.loadCases(location(false));
+      const added = [
+        ...before.caseSet.cases,
+        evalCase("n-joins", { group: "g0" }),
+        evalCase("n-new", { group: "g-new" }),
+      ];
+      const preview = yield* store.saveCases(location(false), added, { confirm: false });
+      expect(preview.diff).toContain('"n-new"');
+      const saved = yield* store.saveCases(location(false), added, {
+        confirm: true,
+        expectedDigest: before.caseSet.digest,
+      });
+      const after = yield* store.loadCases(location(false));
+      const sideOf = (id: string) => after.caseSet.cases.find((c) => c.id === id)?.split;
+      for (const c of split) expect(sideOf(c.id)).toBe(c.split);
+      expect(sideOf("n-joins")).toBe("holdout");
+      expect(sideOf("n-new")).not.toBeNull();
+      expect(after.caseSet.cases.every((c) => c.split !== null)).toBe(true);
+      // The digest covers the new set and is stored with its sides.
+      expect(after.caseSet.digest).toBe(digestCaseSet(after.caseSet.cases));
+      expect(after.caseSet.digest).not.toBe(firstDigest);
+      expect(after.caseSet.frozenSplit).toBe(true);
+      expect(saved.caseSet.digest).toBe(after.caseSet.digest);
+      // The new set has not been looked at; the old one was, twice.
+      expect(yield* store.holdoutLooks(after.caseSet.digest)).toBe(0);
+      expect(after.earlierHoldoutLooks).toBe(2);
+      // The client sees the earlier looks next to the zero for the new set.
+      expect(after.caseSet.earlierHoldoutLooks).toBe(2);
+      expect(before.caseSet.earlierHoldoutLooks).toBeUndefined();
+      // Loading again does not move anyone.
+      const again = yield* store.loadCases(location(false));
+      expect(again.caseSet.cases).toEqual(after.caseSet.cases);
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("sides a case added to evals.json by hand and freezes what the digest covers", () =>
+    Effect.gen(function* () {
+      const { skillFolder, stateDir, location } = setup();
+      const target = NodePath.join(skillFolder, "evals", "evals.json");
+      NodeFS.mkdirSync(NodePath.dirname(target), { recursive: true });
+      const entry = (id: string) => ({
+        id,
+        prompt: `Convert ${id} inches.`,
+        expected_output: "2.54",
+        verified: true,
+      });
+      const ids = Array.from({ length: 15 }, (_, index) => `c${String(index).padStart(2, "0")}`);
+      NodeFS.writeFileSync(
+        target,
+        JSON.stringify({ skill_name: "unit-converter", evals: ids.map(entry) }),
+      );
+      const store = yield* makeSkillEvalStore(stateDir);
+      const first = yield* store.loadCases(location(true));
+      const split = first.caseSet.cases.map((c, index) => ({
+        ...c,
+        split: index < 6 ? ("holdout" as const) : ("dev" as const),
+      }));
+      yield* store.freezeSplit(location(true), split);
+
+      NodeFS.writeFileSync(
+        target,
+        JSON.stringify({ skill_name: "unit-converter", evals: [...ids, "n-hand"].map(entry) }),
+      );
+      const loaded = yield* store.loadCases(location(true));
+      const side = loaded.caseSet.cases.find((c) => c.id === "n-hand")?.split;
+      expect(side).not.toBeNull();
+      expect(loaded.caseSet.cases.slice(0, 15).map((c) => c.split)).toEqual(
+        split.map((c) => c.split),
+      );
+      // Not frozen until a dev run freezes the new set.
+      expect(loaded.caseSet.frozenSplit).toBe(false);
+      const digest = yield* store.freezeSplit(location(true), loaded.caseSet.cases);
+      const frozen = yield* store.loadCases(location(true));
+      expect(frozen.caseSet.digest).toBe(digest);
+      expect(frozen.caseSet.frozenSplit).toBe(true);
+      expect(frozen.caseSet.cases.find((c) => c.id === "n-hand")?.split).toBe(side);
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("stores the sides it freezes, so a later freeze never leaves a mixed split", () =>
+    Effect.gen(function* () {
+      const { stateDir, location } = setup();
+      const store = yield* makeSkillEvalStore(stateDir);
+      const cases = Array.from({ length: 15 }, (_, index) => evalCase(`c${index}`));
+      yield* store.saveCases(location(false), cases, { confirm: true });
+      const side = (holdout: (index: number) => boolean) =>
+        cases.map((c, index) => ({
+          ...c,
+          split: holdout(index) ? ("holdout" as const) : ("dev" as const),
+        }));
+      yield* store.freezeSplit(
+        location(false),
+        side((index) => index < 6),
+      );
+      const redrawn = side((index) => index >= 9);
+      const digest = yield* store.freezeSplit(location(false), redrawn);
+      const loaded = yield* store.loadCases(location(false));
+      expect(loaded.caseSet.digest).toBe(digest);
+      expect(loaded.caseSet.frozenSplit).toBe(true);
+      expect(loaded.caseSet.cases.map((c) => c.split)).toEqual(redrawn.map((c) => c.split));
     }).pipe(Effect.provide(layer)),
   );
 });

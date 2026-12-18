@@ -7,8 +7,8 @@
  *
  * Method:
  * - Each cell scores pass = 1; fail, timeout, truncated, refusal = 0;
- *   excluded is dropped; not-run, pending and running are not finished and
- *   are left out.
+ *   excluded is dropped; not-run, pending and running are not finished: they
+ *   are counted in `notRunCells` and withhold the verdict.
  * - For each case, repeat r of the with arm pairs with repeat r of the without
  *   arm. A pair is dropped only when either side is excluded (or unfinished).
  *   The case difference is mean(with) minus mean(without) over kept pairs.
@@ -220,9 +220,16 @@ export function groupDifferences(
 
 export interface SkillEvalVerdictInput {
   readonly stage: SkillEvalStage;
+  /** Cases in the whole suite, not the stage slice: it decides whether a split exists. */
   readonly caseCount: number;
+  /** No case in the whole suite is hand-written or production-derived. */
   readonly syntheticOnly: boolean;
+  /** Groups with a measured difference in this run. */
   readonly groups: number;
+  /** Cells of this run that never finished (not run, pending or running). */
+  readonly notRunCells: number;
+  /** Every planned cell of this run. */
+  readonly plannedCells: number;
   /** Points. */
   readonly delta: number | null;
   readonly intervalLow: number | null;
@@ -233,7 +240,7 @@ export interface SkillEvalVerdictInput {
   readonly withoutPassRate: number | null;
   readonly engagedRate: number | null;
   readonly excludedRate: number;
-  /** Veto case ids the skill regressed on. */
+  /** Veto case ids the skill regressed on. Never shown on holdout, only counted. */
   readonly vetoRegressions: ReadonlyArray<string>;
 }
 
@@ -250,28 +257,51 @@ const pct = (value: number): string => `${round(value * 100, 1)}%`;
 /**
  * AC-06, evaluated in the order Hurts, Helps, Saturated, Cannot tell.
  *
- * - Withheld (verdict null) when more than 10% of cells are excluded.
+ * - Withheld (verdict null) when any cell did not run (cancelled, usage
+ *   limit, call budget) or more than 10% of cells are excluded.
  * - Hurts: interval upper bound below 0 and a drop larger than the floor.
  * - Helps: lower bound above 0; delta at or above the smallest gain and the
  *   floor; engaged in at least 80% of with-arm repeats; no veto regression;
- *   and a holdout run with at least 10 groups. Below 15 cases there is no
- *   holdout, so the holdout rule cannot apply and the verdict is directional.
+ *   and, whenever the suite has a split, a holdout run with at least 10
+ *   groups. Below 15 cases there is no split, so the holdout rule cannot
+ *   apply and the verdict is directional.
  * - Saturated: the bare model passes 95% or more.
  * - Cannot tell: anything else, including an interval that contains 0 and
  *   headroom below the floor.
- * - Directional: fewer than 15 cases or a synthetic-only suite.
+ * - Directional: a suite under 15 cases; with a split, every dev run and a
+ *   holdout run with fewer than 10 groups; or a synthetic-only suite.
+ *
+ * `caseCount` and `syntheticOnly` describe the whole suite, never the stage
+ * slice: a 30-case suite has a 12-case holdout, and that is still a split.
  */
 export function decideSkillEvalVerdict(input: SkillEvalVerdictInput): SkillEvalVerdictResult {
   const reasons: string[] = [];
   const noSplit = input.caseCount < SKILL_EVAL_MIN_CASES_FOR_SPLIT;
-  const directional = noSplit || input.syntheticOnly;
+  const holdout = input.stage === "holdout";
+  const devOfSplit = !noSplit && !holdout;
+  const smallHoldout = !noSplit && holdout && input.groups < SKILL_EVAL_MIN_HOLDOUT_GROUPS;
+  const directional = noSplit || devOfSplit || smallHoldout || input.syntheticOnly;
   if (noSplit) {
     reasons.push(
       `Only ${input.caseCount} cases. Below ${SKILL_EVAL_MIN_CASES_FOR_SPLIT} there is no holdout, so the verdict is directional.`,
     );
   }
+  if (devOfSplit) {
+    reasons.push("Dev runs guide your edits. Run the holdout for the verdict.");
+  }
+  if (smallHoldout) {
+    reasons.push(
+      `The holdout has ${input.groups} groups. Below ${SKILL_EVAL_MIN_HOLDOUT_GROUPS} the verdict is directional.`,
+    );
+  }
   if (input.syntheticOnly) {
     reasons.push("Every case was drafted by a model. The verdict is directional.");
+  }
+  if (input.notRunCells > 0) {
+    reasons.push(
+      `Run did not finish: ${input.notRunCells} of ${input.plannedCells} calls not made.`,
+    );
+    return { verdict: null, directional, reasons };
   }
   if (input.excludedRate > SKILL_EVAL_MAX_EXCLUDED_RATE) {
     reasons.push(
@@ -316,13 +346,17 @@ export function decideSkillEvalVerdict(input: SkillEvalVerdictInput): SkillEvalV
       );
     }
     if (input.vetoRegressions.length > 0) {
+      const count = input.vetoRegressions.length;
+      // AC-07: holdout results show aggregates only, so holdout case ids stay hidden.
       blockers.push(
-        `the skill fails must-pass cases: ${input.vetoRegressions.slice(0, 5).join(", ")}`,
+        holdout
+          ? `the skill fails ${count} must-pass ${count === 1 ? "case" : "cases"}`
+          : `the skill fails must-pass cases: ${input.vetoRegressions.slice(0, 5).join(", ")}`,
       );
     }
-    if (!noSplit && (input.stage !== "holdout" || input.groups < SKILL_EVAL_MIN_HOLDOUT_GROUPS)) {
+    if (devOfSplit || smallHoldout) {
       blockers.push(
-        input.stage === "holdout"
+        holdout
           ? `the holdout has ${input.groups} groups, fewer than ${SKILL_EVAL_MIN_HOLDOUT_GROUPS}`
           : `Helps needs a holdout run with at least ${SKILL_EVAL_MIN_HOLDOUT_GROUPS} groups`,
       );
@@ -363,7 +397,13 @@ export function decideSkillEvalVerdict(input: SkillEvalVerdictInput): SkillEvalV
 // ---------------------------------------------------------------------------
 
 export interface SkillEvalStatsInput {
+  /** The cases this run ran: the stage slice when the suite has a split. */
   readonly cases: ReadonlyArray<StatsCase>;
+  /**
+   * The whole suite the stage was drawn from. Whether a split exists and
+   * whether the suite is synthetic only depend on it, never on the slice.
+   */
+  readonly suite: ReadonlyArray<Pick<SkillEvalCase, "source">>;
   readonly cells: ReadonlyArray<SkillEvalCell>;
   readonly stage: SkillEvalStage;
   readonly minGainPoints: number;
@@ -450,7 +490,9 @@ export function summariseSkillEvalRun(input: SkillEvalStatsInput): SkillEvalRunS
   }
   let terminal = 0;
   let excluded = 0;
+  let notRun = 0;
   for (const cell of input.cells) {
+    if (!isTerminal(cell.outcome)) notRun += 1;
     const row = data.get(cell.caseId);
     if (!row || !isTerminal(cell.outcome)) continue;
     const score = scoreOutcome(cell.outcome);
@@ -526,16 +568,18 @@ export function summariseSkillEvalRun(input: SkillEvalStatsInput): SkillEvalRunS
   const excludedRate = terminal === 0 ? 0 : round(excluded / terminal);
   const engagedRate = withCounted === 0 ? null : round(engaged / withCounted);
   const syntheticOnly =
-    input.cases.length > 0 && input.cases.every((c) => c.source === "generated");
+    input.suite.length > 0 && input.suite.every((c) => c.source === "generated");
 
   const deltaPoints = delta === null ? null : round(toPoints(delta));
   const intervalLow = interval ? round(toPoints(interval.low)) : null;
   const intervalHigh = interval ? round(toPoints(interval.high)) : null;
   const verdict = decideSkillEvalVerdict({
     stage: input.stage,
-    caseCount: input.cases.length,
+    caseCount: input.suite.length,
     syntheticOnly,
     groups: groupDiffs.length,
+    notRunCells: notRun,
+    plannedCells: input.cells.length,
     delta: deltaPoints,
     intervalLow,
     intervalHigh,
@@ -562,6 +606,7 @@ export function summariseSkillEvalRun(input: SkillEvalStatsInput): SkillEvalRunS
     engagedRate,
     excludedRate,
     holdoutLooks: input.holdoutLooks,
+    notRunCells: notRun,
     tradeOffs: computeTradeOffs(input.cells, input.cases.length),
     // AC-07: holdout results show aggregates only.
     cases: input.stage === "holdout" ? [] : caseResults,

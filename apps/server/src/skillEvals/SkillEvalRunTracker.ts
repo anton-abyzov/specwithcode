@@ -14,14 +14,21 @@
  * cells run:
  *
  * - The budget (`cases × R × 3` on dev with the control arm, `cases × R × 2`
- *   on holdout) is a hard cap on spawned calls, retries included.
- * - At most 2 arm calls run at once per provider instance, across runs.
+ *   on holdout) is a hard cap on spawned calls, retries included. When
+ *   retries use it up the run ends as `stopped-budget`.
+ * - At most 2 arm calls run at once per provider instance, across runs. The
+ *   stop flag is checked again inside the permit, so nothing spawns after it.
  * - Arm order is shuffled within each case and repeat from a seed taken from
  *   the run id.
+ * - Without cells run alone first until one reports its setup; every later
+ *   cell's model, tools and skills are compared with the first setup seen.
  * - A transport error before the first token is retried at most 2 times,
  *   then the cell is excluded.
  * - The first usage-limit error stops the run; the rest is marked not run.
- * - An isolation failure from the arm runner voids the whole run.
+ * - An isolation failure from the arm runner, including a Read outside the
+ *   arm folder that returned content, voids the whole run.
+ * - A run with any cell not run gets no verdict, and only a dev run that ran
+ *   every cell supplies the noise floor for holdout.
  * - Every cell change publishes a snapshot. Snapshots carry no answer text
  *   and no expected answer; holdout cells carry no detail either.
  *
@@ -210,6 +217,9 @@ const isGraded = (outcome: SkillEvalCell["outcome"]) =>
 
 const nowIso = Effect.map(DateTime.now, DateTime.formatIso);
 
+const isFinished = (outcome: SkillEvalCell["outcome"]) =>
+  isGraded(outcome) || outcome === "excluded";
+
 export const makeSkillEvalRunTracker = Effect.fn("SkillEvalRunTracker.make")(function* (
   deps: SkillEvalRunTrackerDeps,
 ) {
@@ -275,10 +285,13 @@ export const makeSkillEvalRunTracker = Effect.fn("SkillEvalRunTracker.make")(fun
       const { runId, location, config, provider, control } = input;
       const holdout = config.stage === "holdout";
       const limiter = limiterFor(provider.instanceId);
+      // Calls reserved against the cap, retries included. A reservation is
+      // released when admission or the stop flag keeps the call from spawning.
       let used = 0;
+      // Calls actually spawned; what the snapshot shows, and it only grows.
+      let spawned = 0;
       let builtInSkills: ReadonlyArray<string> | undefined;
-      const inits: { with?: SkillEvalArmInit; without?: SkillEvalArmInit } = {};
-      let compared = false;
+      let baseline: SkillEvalArmInit | undefined;
 
       const stopWith = (reason: StopReason, detail: string, refusal?: SkillEvalRefusal) => {
         if (control.stop !== null) return;
@@ -286,32 +299,30 @@ export const makeSkillEvalRunTracker = Effect.fn("SkillEvalRunTracker.make")(fun
         control.stopDetail = detail;
         if (refusal) control.refusal = refusal;
       };
-      const notRunDetail = () => control.stopDetail ?? "Not run.";
 
+      // Every cell's inventory, control cells and late cells included, is
+      // compared with the first one any cell reported.
       const noteInit = (arm: SkillEvalArm, init: SkillEvalArmInit | null) => {
         if (init === null) return;
         if (arm === "without" && builtInSkills === undefined) builtInSkills = init.skills;
-        if (arm === "with" && !inits.with) inits.with = init;
-        if (arm === "without" && !inits.without) inits.without = init;
-        if (!compared && inits.with && inits.without) {
-          compared = true;
-          const same = compareArmInventories(inits.with, inits.without, location.skillName);
-          if (!same.same) {
-            stopWith("voided", same.detail, { reason: "arm_mismatch", detail: same.detail });
-          }
+        if (baseline === undefined) {
+          baseline = init;
+          return;
+        }
+        const same = compareArmInventories(baseline, init, location.skillName);
+        if (!same.same) {
+          stopWith("voided", same.detail, { reason: "arm_mismatch", detail: same.detail });
         }
       };
 
+      // Cells left pending when the run stops are marked not run once, in
+      // `finalize`; a stopped run publishes no snapshot per skipped cell.
       const runJob = (job: Job) =>
         Effect.gen(function* () {
           for (let attempt = 0; attempt <= SKILL_EVAL_MAX_RETRIES; attempt += 1) {
-            if (control.stop !== null) {
-              yield* setCell(runId, job.index, { outcome: "not-run", detail: notRunDetail() });
-              return;
-            }
+            if (control.stop !== null) return;
             if (used >= input.cap) {
               stopWith("budget", "The call budget is used up.");
-              yield* setCell(runId, job.index, { outcome: "not-run", detail: notRunDetail() });
               return;
             }
             // Reserved in the same step as the check, before anything yields, so
@@ -326,25 +337,38 @@ export const makeSkillEvalRunTracker = Effect.fn("SkillEvalRunTracker.make")(fun
             if (refusedByCapacity !== null) {
               used -= 1;
               stopWith("usage", clip(refusedByCapacity));
-              yield* setCell(runId, job.index, { outcome: "not-run", detail: notRunDetail() });
               return;
             }
-            const usedNow = used;
-            yield* update(runId, (run) => ({ ...run, budget: { ...run.budget, used: usedNow } }));
-            yield* setCell(runId, job.index, { outcome: "running" });
             const result = yield* limiter.withPermits(1)(
-              deps.runArm({
-                skillPath: location.skillFolder,
-                skillName: location.skillName,
-                arm: job.arm,
-                prompt: job.evalCase.prompt,
-                model: config.modelSelection.model,
-                binaryPath: provider.binaryPath,
-                environment: provider.environment,
-                ...(deps.armTimeoutMs === undefined ? {} : { timeoutMs: deps.armTimeoutMs }),
-                ...(builtInSkills === undefined ? {} : { builtInSkills }),
+              Effect.gen(function* () {
+                // A stop can land while this cell waits for a permit: never
+                // spawn after it.
+                if (control.stop !== null) {
+                  used -= 1;
+                  return null;
+                }
+                spawned += 1;
+                yield* update(runId, (run) => ({
+                  ...run,
+                  budget: { ...run.budget, used: Math.max(run.budget.used, spawned) },
+                  cells: run.cells.map((cell, at) =>
+                    at === job.index ? { ...cell, outcome: "running" as const } : cell,
+                  ),
+                }));
+                return yield* deps.runArm({
+                  skillPath: location.skillFolder,
+                  skillName: location.skillName,
+                  arm: job.arm,
+                  prompt: job.evalCase.prompt,
+                  model: config.modelSelection.model,
+                  binaryPath: provider.binaryPath,
+                  environment: provider.environment,
+                  ...(deps.armTimeoutMs === undefined ? {} : { timeoutMs: deps.armTimeoutMs }),
+                  ...(builtInSkills === undefined ? {} : { builtInSkills }),
+                });
               }),
             );
+            if (result === null) return;
             switch (result._tag) {
               case "Completed": {
                 noteInit(job.arm, result.init);
@@ -378,13 +402,14 @@ export const makeSkillEvalRunTracker = Effect.fn("SkillEvalRunTracker.make")(fun
                 });
                 return;
               }
-              case "CellVoided":
-                yield* setCell(runId, job.index, {
-                  outcome: "excluded",
-                  durationMs: Math.max(0, Math.round(result.durationMs)),
-                  ...(holdout ? {} : { detail: clip(result.detail) }),
-                });
+              case "CellVoided": {
+                // The only cell-level void is a Read outside the arm folder that
+                // returned content. Isolation failed, so the whole run is void
+                // (AC-03), not just this cell.
+                const detail = clip(result.detail);
+                stopWith("voided", detail, { reason: "read_outside_arm", detail });
                 return;
+              }
               case "TransportError":
                 if (attempt < SKILL_EVAL_MAX_RETRIES) continue;
                 yield* setCell(runId, job.index, {
@@ -397,7 +422,6 @@ export const makeSkillEvalRunTracker = Effect.fn("SkillEvalRunTracker.make")(fun
                 return;
               case "UsageLimit":
                 stopWith("usage", clip(`A usage limit stopped the run: ${result.detail}`));
-                yield* setCell(runId, job.index, { outcome: "not-run", detail: notRunDetail() });
                 return;
               case "RunVoided":
                 stopWith(
@@ -405,31 +429,57 @@ export const makeSkillEvalRunTracker = Effect.fn("SkillEvalRunTracker.make")(fun
                   clip(result.refusal.detail ?? "An isolation check failed."),
                   result.refusal,
                 );
-                yield* setCell(runId, job.index, { outcome: "not-run", detail: notRunDetail() });
                 return;
             }
           }
         });
 
-      // A without cell runs first and alone: its skill list is the baseline the
-      // other cells are checked against.
-      const first = input.jobs.findIndex((job) => job.arm === "without");
-      const ordered =
-        first < 0
-          ? input.jobs
-          : [input.jobs[first] as Job, ...input.jobs.filter((_, index) => index !== first)];
-      const [head, ...rest] = ordered;
-      if (head) yield* runJob(head);
-      yield* Effect.forEach(rest, runJob, { concurrency: SKILL_EVAL_CONCURRENCY, discard: true });
+      // Without cells run first and alone until one reports its setup: its
+      // skill list is the baseline every other cell is checked against. A
+      // without cell that times out or fails before init does not leave the
+      // rest of the run unchecked.
+      const queue = [...input.jobs];
+      const hasBaseline = () => builtInSkills !== undefined;
+      while (control.stop === null && !hasBaseline()) {
+        const at = queue.findIndex((job) => job.arm === "without");
+        if (at < 0) break;
+        const [job] = queue.splice(at, 1);
+        if (job) yield* runJob(job);
+      }
+      if (control.stop === null && !hasBaseline() && queue.length > 0) {
+        const detail =
+          "No without-skill call reported its setup, so the other arms cannot be checked.";
+        stopWith("voided", detail, { reason: "init_missing", detail });
+      }
+
+      // Workers pull the next job until the queue is empty or the run stops;
+      // nothing is iterated after a stop.
+      let next = 0;
+      const worker = Effect.gen(function* () {
+        while (control.stop === null && next < queue.length) {
+          const job = queue[next] as Job;
+          next += 1;
+          yield* runJob(job);
+        }
+      });
+      yield* Effect.all(
+        Array.from({ length: SKILL_EVAL_CONCURRENCY }, () => worker),
+        { concurrency: "unbounded", discard: true },
+      );
     });
 
   const finalize = (input: {
     readonly runId: string;
     readonly location: SkillEvalLocation;
     readonly config: SkillEvalRunConfig;
+    /** The cases this run ran: the stage slice when the suite has a split. */
     readonly cases: ReadonlyArray<SkillEvalCase>;
+    /** The whole suite, for the split and synthetic-only rules (AC-02, AC-06). */
+    readonly suite: ReadonlyArray<SkillEvalCase>;
     readonly control: Control;
     readonly priorFloor: number | null;
+    /** Holdout looks on earlier versions of the case set (holdout runs only). */
+    readonly earlierLooks: number;
     readonly exit: Exit.Exit<unknown, unknown>;
   }) =>
     Effect.gen(function* () {
@@ -442,9 +492,11 @@ export const makeSkillEvalRunTracker = Effect.fn("SkillEvalRunTracker.make")(fun
             ? "cancelled"
             : control.stop === "usage"
               ? "stopped-usage-limit"
-              : control.stop === "voided"
-                ? "refused"
-                : "completed";
+              : control.stop === "budget"
+                ? "stopped-budget"
+                : control.stop === "voided"
+                  ? "refused"
+                  : "completed";
       const tracked = (yield* Ref.get(runs)).get(input.runId);
       if (!tracked) return;
       const stopDetail =
@@ -461,29 +513,35 @@ export const makeSkillEvalRunTracker = Effect.fn("SkillEvalRunTracker.make")(fun
         looked ? deps.store.addHoldoutLook(digest) : deps.store.holdoutLooks(digest)
       ).pipe(Effect.orElseSucceed(() => 0));
       const summary =
-        status === "refused" ||
-        status === "failed" ||
-        !cells.some((c) => isGraded(c.outcome) || c.outcome === "excluded")
+        status === "refused" || status === "failed" || !cells.some((c) => isFinished(c.outcome))
           ? null
-          : summariseSkillEvalRun({
-              cases: input.cases,
-              cells,
-              stage: input.config.stage,
-              minGainPoints: input.config.minGainPoints,
-              holdoutLooks: looks,
-              random: seededRandom(seedFromRunId(input.runId) ^ 0x5bd1e995),
-              priorFloorPoints: input.priorFloor,
-            });
+          : {
+              ...summariseSkillEvalRun({
+                cases: input.cases,
+                suite: input.suite,
+                cells,
+                stage: input.config.stage,
+                minGainPoints: input.config.minGainPoints,
+                holdoutLooks: looks,
+                random: seededRandom(seedFromRunId(input.runId) ^ 0x5bd1e995),
+                priorFloorPoints: input.priorFloor,
+              }),
+              // Editing the cases starts a new look count; the old one stays visible (AC-07).
+              ...(input.earlierLooks > 0 ? { earlierHoldoutLooks: input.earlierLooks } : {}),
+            };
       const finishedAt = yield* nowIso;
-      const run = yield* update(input.runId, (current) => ({
-        ...current,
+      const run: SkillEvalRun = {
+        ...tracked.run,
         status,
         refusal: status === "refused" ? control.refusal : null,
         cells,
         summary,
         finishedAt,
-      }));
-      if (run) yield* deps.store.writeRun(run).pipe(Effect.ignore);
+      };
+      // On disk before the final snapshot: a client that starts the holdout as
+      // soon as it sees the dev run finish must find the run record.
+      yield* deps.store.writeRun(run).pipe(Effect.ignore);
+      yield* update(input.runId, () => run);
       yield* prune;
     });
 
@@ -567,6 +625,7 @@ export const makeSkillEvalRunTracker = Effect.fn("SkillEvalRunTracker.make")(fun
 
       let priorFloor: number | null = null;
       if (config.stage === "holdout") {
+        // Only a dev run that ran every cell supplies the floor (completedDevFloor).
         priorFloor = yield* deps.store.devFloor(location.ref, digest);
         if (priorFloor === null) {
           return refused(
@@ -640,7 +699,17 @@ export const makeSkillEvalRunTracker = Effect.fn("SkillEvalRunTracker.make")(fun
         cap: planned,
       }).pipe(
         Effect.onExit((exit) =>
-          finalize({ runId, location, config, cases: stageCases, control, priorFloor, exit }),
+          finalize({
+            runId,
+            location,
+            config,
+            cases: stageCases,
+            suite: cases,
+            control,
+            priorFloor,
+            earlierLooks: config.stage === "holdout" ? loaded.earlierHoldoutLooks : 0,
+            exit,
+          }),
         ),
         Effect.forkIn(runScope),
       );

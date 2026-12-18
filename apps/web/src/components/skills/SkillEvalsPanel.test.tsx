@@ -155,7 +155,18 @@ describe("skill evals view", () => {
     expect(blockerText()).toMatch(/unverified/);
     expect(host.textContent).toContain("Drafted by model-x");
     expect(host.textContent).toContain("Synthetic only");
-    await click(host.querySelector('[aria-label="Approve a"]'));
+    // No one-click approval from a row that hides the expected answer.
+    expect(host.querySelector('[aria-label="Approve a"]')).toBeNull();
+    expect(button("Approve")).toBeUndefined();
+    await click(host.querySelector('[aria-label="Review a"]'));
+    const form = host.querySelector('form[aria-label="Edit case a"]')!;
+    expect(form.textContent).toContain("Review a");
+    expect(form.querySelector<HTMLTextAreaElement>('[aria-label="Expected answer"]')?.value).toBe(
+      "answer",
+    );
+    await click(button("Approve"));
+    expect(host.querySelector('form[aria-label="Edit case a"]')).toBeNull();
+    expect(host.querySelector('[aria-label="Review a"]')).toBeNull();
     expect(blockerText()).toMatch(/Save the cases first/);
   });
 
@@ -258,19 +269,20 @@ describe("skill evals view", () => {
       caseSetDigest: "digest-a",
       status: "running",
       refusal: null,
-      budget: { planned: 36, used: 2, cap: 36 },
+      budget: { planned: 36, used: 3, cap: 36 },
+      // As the server sends a live holdout run: only unfinished cells, no case ids.
       cells: [
         {
-          caseId: "c10",
+          caseId: "holdout-1",
           arm: "with",
           repeat: 0,
-          outcome: "pass",
-          outputTokens: 1,
-          durationMs: 1,
-          skillInvoked: true,
+          outcome: "running",
+          outputTokens: 0,
+          durationMs: 0,
+          skillInvoked: false,
         },
         {
-          caseId: "c11",
+          caseId: "holdout-2",
           arm: "without",
           repeat: 0,
           outcome: "pending",
@@ -289,7 +301,8 @@ describe("skill evals view", () => {
     );
     expect(host.querySelector('[data-testid="eval-progress-grid"]')).toBeNull();
     expect(host.querySelector('[data-testid="eval-holdout-progress"]')).not.toBeNull();
-    expect(host.textContent).toContain("1 of 2 calls finished");
+    expect(host.textContent).toContain("34 of 36 calls finished · 1 running");
+    expect(host.textContent).toContain("Outcomes appear when the run ends.");
     const progress = host.querySelector('[aria-label="Run progress"]')!.textContent;
     expect(progress).not.toContain("c10");
     expect(progress).not.toContain("c11");

@@ -12,6 +12,7 @@ import {
   type ProjectSkillsReadError,
   type ServerProvider,
   type SkillEvalCase,
+  type SkillEvalCell,
   type SkillEvalRun,
   type SkillEvalSkillRef,
   SkillEvalsError,
@@ -24,6 +25,8 @@ import {
   WS_METHODS,
   WsSkillEvalsRpcGroup,
 } from "@specweave-studio/contracts";
+import { isOpenModelRoute } from "@specweave-studio/shared/openModelPresets";
+import { isPaidModelOn } from "@specweave-studio/shared/providerFallback";
 import * as Crypto from "effect/Crypto";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -51,9 +54,35 @@ import * as SkillEvalStore from "./SkillEvalStore.ts";
 const fromReadError = (error: ProjectSkillsReadError) =>
   new SkillEvalsError({ reason: error.reason, cause: error });
 
+/** Shown verbatim when a model billed per token is picked for drafting. */
+export const DRAFT_PER_TOKEN_DETAIL =
+  "This provider bills per token. Drafting cases runs on a subscription only.";
+
+/**
+ * Why `model` on `instance` may not draft cases, or null. Any provider is
+ * fine when it is enabled, offers the model and is not billed per token. The
+ * billing rule is the one routines use (`isPaidModelOn`): an API key, Bedrock,
+ * a Gemini or Vertex project, or a model served through a paid router.
+ */
+export function draftProviderRefusal(input: {
+  readonly instance: ProviderInstance | undefined;
+  readonly snapshot: ServerProvider | null;
+  readonly model: string;
+}): string | null {
+  const { instance, snapshot } = input;
+  if (!instance || !instance.enabled) return "Pick an enabled provider to draft cases.";
+  if (!snapshot || !snapshot.models.some((model) => model.slug === input.model)) {
+    return "Pick a model this provider offers.";
+  }
+  if (isPaidModelOn(snapshot, input.model)) return DRAFT_PER_TOKEN_DETAIL;
+  return null;
+}
+
 /**
  * Whether an instance can run the arms: Claude only in v1, enabled, signed in
- * to a subscription (no API key, no cloud provider) and offering the model.
+ * to a Claude subscription and offering the model. Per-token billing uses the
+ * same rule as routines (`isPaidModelOn`: API key, Bedrock, Console billing,
+ * a paid model); an open-model route is refused too, since it is not Claude.
  * The arm runner checks `apiKeySource` again on every call (AC-03).
  */
 export function claudeArmProvider(input: {
@@ -73,7 +102,7 @@ export function claudeArmProvider(input: {
   if (!snapshot || snapshot.auth.status !== "authenticated") {
     return unavailable("Sign this Claude instance in first.");
   }
-  if (snapshot.auth.apiKeyBilling === true || snapshot.auth.vertexTarget !== undefined) {
+  if (isPaidModelOn(snapshot, input.model) || snapshot.auth.vertexTarget !== undefined) {
     return {
       ok: false,
       refusal: {
@@ -81,6 +110,11 @@ export function claudeArmProvider(input: {
         detail: "This instance bills per token. Evals run on a Claude subscription only.",
       },
     };
+  }
+  if (isOpenModelRoute(snapshot)) {
+    return unavailable(
+      "This instance sends Claude Code to another model. Evals run on a Claude subscription only.",
+    );
   }
   if (!snapshot.models.some((model) => model.slug === input.model)) {
     return unavailable("Pick a model this instance offers.");
@@ -93,29 +127,133 @@ export function claudeArmProvider(input: {
   };
 }
 
+const ARM_RANK: Record<SkillEvalCell["arm"], number> = { with: 0, without: 1, control: 2 };
+const OUTCOME_RANK: Record<SkillEvalCell["outcome"], number> = {
+  running: 0,
+  pending: 1,
+  pass: 2,
+  fail: 3,
+  timeout: 4,
+  truncated: 5,
+  refusal: 6,
+  excluded: 7,
+  "not-run": 8,
+};
+const rankOf = (table: Record<string, number>, key: string) => table[key] ?? 99;
+const isLive = (cell: SkillEvalCell) => cell.outcome === "pending" || cell.outcome === "running";
+
+/** True for a run that completed with every planned cell run. */
+export function ranToTheEnd(run: SkillEvalRun): boolean {
+  return (
+    run.status === "completed" &&
+    !run.cells.some((cell) => isLive(cell) || cell.outcome === "not-run")
+  );
+}
+
 /**
- * A holdout run as the client sees it: totals only (AC-07). Each cell keeps
- * its arm, repeat and outcome so progress can stream, but its case id is
- * replaced by an opaque `holdout-N`, so no client can tell which holdout case
- * passed or failed. Dev runs pass through unchanged.
+ * Cells that cannot be tied to a case: no case id, repeat, tokens, time,
+ * engagement or detail, sorted by arm and outcome, then numbered by position.
+ * Two runs with the same totals give the same cells whichever case failed.
+ */
+function anonymousCells(cells: ReadonlyArray<SkillEvalCell>): ReadonlyArray<SkillEvalCell> {
+  return cells
+    .map((cell) => ({ arm: cell.arm, outcome: cell.outcome }))
+    .sort(
+      (a, b) =>
+        rankOf(ARM_RANK, a.arm) - rankOf(ARM_RANK, b.arm) ||
+        rankOf(OUTCOME_RANK, a.outcome) - rankOf(OUTCOME_RANK, b.outcome),
+    )
+    .map((cell, index) => ({
+      caseId: `holdout-${index + 1}`,
+      arm: cell.arm,
+      repeat: 0,
+      outcome: cell.outcome,
+      outputTokens: 0,
+      durationMs: 0,
+      skillInvoked: false,
+    }));
+}
+
+const MUST_PASS_LIST = "must-pass cases: ";
+const tokensOf = (text: string) =>
+  text
+    .split(/[\s,;:()"'`]+/)
+    .map((token) => token.replace(/\.+$/, ""))
+    .filter((token) => token.length > 0);
+
+/**
+ * A verdict reason without holdout case ids: the must-pass list becomes a
+ * count, and any other sentence that still names a holdout case is replaced.
+ * Ids made only of digits are matched only inside the must-pass list, so a
+ * number such as "10 groups" is not taken for a case.
+ */
+export function scrubHoldoutText(text: string, caseIds: ReadonlySet<string>): string {
+  let scrubbed = text;
+  const at = scrubbed.indexOf(MUST_PASS_LIST);
+  if (at >= 0) {
+    const rest = scrubbed.slice(at + MUST_PASS_LIST.length);
+    const end = rest.indexOf("; ");
+    let list = end < 0 ? rest : rest.slice(0, end);
+    let tail = end < 0 ? "" : rest.slice(end);
+    if (end < 0 && list.endsWith(".")) {
+      list = list.slice(0, -1);
+      tail = ".";
+    }
+    const count = list.split(", ").filter((id) => id.length > 0).length;
+    scrubbed = `${scrubbed.slice(0, at)}${count} must-pass ${count === 1 ? "case" : "cases"}${tail}`;
+  }
+  const namesCase = tokensOf(scrubbed).some((token) => /[^0-9]/.test(token) && caseIds.has(token));
+  return namesCase ? "A reason that names a holdout case is hidden." : scrubbed;
+}
+
+/**
+ * A holdout run as the client sees it: aggregates only (AC-07). No cell keeps
+ * its case id, repeat, tokens, time or engagement, and the cells are sorted so
+ * their order says nothing about the case order. While the run is live only
+ * the unfinished cells are sent, so the stream never shows which call just
+ * passed or failed; progress is `budget.planned` minus those. A run that ended
+ * early keeps only its not-run cells and no summary, because a partial run
+ * covers the first cases in order and its totals would point at them. A run
+ * that ran to the end keeps every cell's outcome, sorted, and its summary with
+ * no per-case rows and no case id in the reasons. Dev runs pass through.
  */
 export function redactHoldoutRun(run: SkillEvalRun): SkillEvalRun {
   if (run.config.stage !== "holdout") return run;
-  const opaque = new Map<string, string>();
-  const cells = run.cells.map((cell) => {
-    let caseId = opaque.get(cell.caseId);
-    if (caseId === undefined) {
-      caseId = `holdout-${opaque.size + 1}`;
-      opaque.set(cell.caseId, caseId);
-    }
-    const { detail: _detail, ...rest } = cell;
-    return { ...rest, caseId };
-  });
+  const caseIds = new Set(run.cells.map((cell) => cell.caseId));
+  const complete = ranToTheEnd(run);
+  const visible =
+    run.status === "running"
+      ? run.cells.filter(isLive)
+      : complete
+        ? run.cells
+        : run.cells.filter((cell) => cell.outcome === "not-run");
+  const refusal =
+    run.refusal === null
+      ? null
+      : {
+          reason: run.refusal.reason,
+          ...(run.refusal.detail === undefined
+            ? {}
+            : { detail: scrubHoldoutText(run.refusal.detail, caseIds) }),
+        };
   return {
     ...run,
-    cells,
-    summary: run.summary === null ? null : { ...run.summary, cases: [] },
+    refusal,
+    cells: anonymousCells(visible),
+    summary:
+      run.summary === null || !complete
+        ? null
+        : {
+            ...run.summary,
+            cases: [],
+            reasons: run.summary.reasons.map((reason) => scrubHoldoutText(reason, caseIds)),
+          },
   };
+}
+
+/** Model calls one draft request may make: enough full batches, plus one spare. */
+export function draftBatchLimit(count: number): number {
+  return Math.ceil(count / MAX_DRAFT_COUNT) + 1;
 }
 
 /** Runs from memory (fresher) over runs from disk, newest first. */
@@ -253,6 +391,15 @@ const layerHandlers = WsSkillEvalsRpcGroup.middleware(RpcInstrumentation).toLaye
 
     const draftCases = (input: SkillEvalsDraftCasesInput) =>
       Effect.gen(function* () {
+        const instance = yield* instances.getInstance(input.modelSelection.instanceId);
+        const refusal = draftProviderRefusal({
+          instance,
+          snapshot: instance ? yield* instance.snapshot.getSnapshot : null,
+          model: input.modelSelection.model,
+        });
+        if (refusal !== null) {
+          return yield* new SkillEvalsError({ reason: "unavailable", detail: refusal });
+        }
         const { location, skillMdPath } = yield* locate(input);
         const loaded = yield* store.loadCases(location);
         const skillMarkdown = yield* fs
@@ -263,7 +410,9 @@ const layerHandlers = WsSkillEvalsRpcGroup.middleware(RpcInstrumentation).toLaye
           .makeTempDirectoryScoped({ prefix: "persi-skill-eval-draft-" })
           .pipe(Effect.mapError((cause) => new SkillEvalsError({ reason: "unavailable", cause })));
         const drafted: SkillEvalCase[] = [];
-        while (drafted.length < input.count) {
+        // A model may return fewer cases than asked; one spare call per request, then stop.
+        const maxBatches = draftBatchLimit(input.count);
+        for (let batches = 0; drafted.length < input.count && batches < maxBatches; batches += 1) {
           const batch = yield* draftEvalCases({
             cwd,
             skillName: location.skillName,
@@ -273,7 +422,6 @@ const layerHandlers = WsSkillEvalsRpcGroup.middleware(RpcInstrumentation).toLaye
             modelSelection: input.modelSelection,
           });
           drafted.push(...batch);
-          if (batch.length === 0) break;
         }
         return { cases: drafted };
       }).pipe(

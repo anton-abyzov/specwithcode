@@ -8,6 +8,8 @@
  * - Groups are stratified by the first tag of the group's first case (by id),
  *   else by its source.
  * - About 40% of groups go to holdout. Below 15 cases there is no split.
+ * - `assignNewSkillEvalGroups` sides groups added after a freeze without
+ *   moving any case that has a side.
  * - `digestCaseSet` freezes the split: it hashes the normalised prompts,
  *   expected answers, grader settings, groups, tags and split sides.
  */
@@ -89,6 +91,45 @@ const shuffle = <T>(items: ReadonlyArray<T>, random: () => number): T[] => {
   return copy;
 };
 
+/**
+ * Picks `target` groups for the holdout, stratified: each stratum (by the
+ * group's first case) gets its share by largest remainder, ties broken at
+ * random, then its groups are picked at random.
+ */
+function pickHoldoutGroups<T extends SplitCase>(
+  groups: ReadonlyArray<{ readonly key: string; readonly cases: ReadonlyArray<T> }>,
+  target: number,
+  random: () => number,
+): Set<string> {
+  const strata = new Map<string, string[]>();
+  for (const group of groups) {
+    const stratum = skillEvalStratum(group.cases[0] as T);
+    const list = strata.get(stratum);
+    if (list) list.push(group.key);
+    else strata.set(stratum, [group.key]);
+  }
+  const strataKeys = [...strata.keys()].sort();
+  const quotas = strataKeys.map((key) => {
+    const exact = ((strata.get(key)?.length ?? 0) * target) / groups.length;
+    return { key, base: Math.floor(exact), remainder: exact - Math.floor(exact) };
+  });
+  let left = target - quotas.reduce((sum, q) => sum + q.base, 0);
+  // Ties in the remainder are broken at random so no stratum is favoured by name.
+  const order = shuffle(quotas, random).sort((a, b) => b.remainder - a.remainder);
+  const allocation = new Map(quotas.map((q) => [q.key, q.base]));
+  for (const quota of order) {
+    if (left <= 0) break;
+    allocation.set(quota.key, (allocation.get(quota.key) ?? 0) + 1);
+    left -= 1;
+  }
+  const holdout = new Set<string>();
+  for (const key of strataKeys) {
+    const picked = shuffle(strata.get(key) ?? [], random).slice(0, allocation.get(key) ?? 0);
+    for (const groupKey of picked) holdout.add(groupKey);
+  }
+  return holdout;
+}
+
 export type SkillEvalSplitResult<T> =
   | {
       readonly status: "split";
@@ -112,36 +153,11 @@ export function drawSkillEvalSplit<T extends SplitCase>(
     return { status: "too-few-cases", cases: cases.map((c) => ({ ...c, split: null })) };
   }
   const groups = groupCases(cases);
-  const strata = new Map<string, string[]>();
-  for (const group of groups) {
-    const stratum = skillEvalStratum(group.cases[0] as T);
-    const list = strata.get(stratum);
-    if (list) list.push(group.key);
-    else strata.set(stratum, [group.key]);
-  }
   const target = Math.min(
     groups.length - 1,
     Math.max(1, Math.round(groups.length * SKILL_EVAL_HOLDOUT_SHARE)),
   );
-  const strataKeys = [...strata.keys()].sort();
-  const quotas = strataKeys.map((key) => {
-    const exact = ((strata.get(key)?.length ?? 0) * target) / groups.length;
-    return { key, base: Math.floor(exact), remainder: exact - Math.floor(exact) };
-  });
-  let left = target - quotas.reduce((sum, q) => sum + q.base, 0);
-  // Ties in the remainder are broken at random so no stratum is favoured by name.
-  const order = shuffle(quotas, random).sort((a, b) => b.remainder - a.remainder);
-  const allocation = new Map(quotas.map((q) => [q.key, q.base]));
-  for (const quota of order) {
-    if (left <= 0) break;
-    allocation.set(quota.key, (allocation.get(quota.key) ?? 0) + 1);
-    left -= 1;
-  }
-  const holdout = new Set<string>();
-  for (const key of strataKeys) {
-    const picked = shuffle(strata.get(key) ?? [], random).slice(0, allocation.get(key) ?? 0);
-    for (const groupKey of picked) holdout.add(groupKey);
-  }
+  const holdout = pickHoldoutGroups(groups, target, random);
   const side = (evalCase: T): SkillEvalSplit =>
     holdout.has(skillEvalGroupKey(evalCase)) ? "holdout" : "dev";
   return {
@@ -149,6 +165,51 @@ export function drawSkillEvalSplit<T extends SplitCase>(
     cases: cases.map((c) => ({ ...c, split: side(c) })),
     holdoutGroups: holdout.size,
     devGroups: groups.length - holdout.size,
+  };
+}
+
+/**
+ * Gives a side to cases added after a split was frozen. No case that already
+ * has a side moves.
+ *
+ * - A new case in a group that already has a side joins that side (the side
+ *   of the group's first sided case by id).
+ * - A group with no sided case is new. The new groups together get
+ *   `round(0.4 × all groups)` minus the holdout groups already there, kept
+ *   between 0 and the number of new groups, so the holdout share stays near
+ *   40%. That count is shared out across the new groups' strata as in
+ *   `drawSkillEvalSplit`. At least one group stays in dev.
+ *
+ * Returns the cases unchanged when none has a side yet (draw the split
+ * instead) or every case has one.
+ */
+export function assignNewSkillEvalGroups<T extends SplitCase>(
+  cases: ReadonlyArray<T>,
+  random: () => number,
+): { readonly cases: ReadonlyArray<T>; readonly assignedGroups: number } {
+  const unchanged = { cases, assignedGroups: 0 };
+  if (cases.every((c) => c.split === null) || cases.every((c) => c.split !== null)) {
+    return unchanged;
+  }
+  const groups = groupCases(cases);
+  const sideOf = new Map<string, SkillEvalSplit>();
+  const fresh: Array<(typeof groups)[number]> = [];
+  for (const group of groups) {
+    const sided = group.cases.find((c) => c.split !== null);
+    if (sided?.split) sideOf.set(group.key, sided.split);
+    else fresh.push(group);
+  }
+  const holdoutNow = [...sideOf.values()].filter((side) => side === "holdout").length;
+  const devNow = sideOf.size - holdoutNow;
+  const wanted = Math.round(groups.length * SKILL_EVAL_HOLDOUT_SHARE) - holdoutNow;
+  const target = Math.max(0, Math.min(wanted, fresh.length - (devNow === 0 ? 1 : 0)));
+  const holdout = fresh.length > 0 ? pickHoldoutGroups(fresh, target, random) : new Set<string>();
+  for (const group of fresh) sideOf.set(group.key, holdout.has(group.key) ? "holdout" : "dev");
+  return {
+    cases: cases.map((c) =>
+      c.split !== null ? c : { ...c, split: sideOf.get(skillEvalGroupKey(c)) ?? "dev" },
+    ),
+    assignedGroups: fresh.length,
   };
 }
 

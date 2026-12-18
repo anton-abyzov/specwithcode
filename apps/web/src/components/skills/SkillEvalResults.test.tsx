@@ -144,12 +144,58 @@ describe("skill eval results", () => {
     expect(table.textContent).toContain("Excluded");
   });
 
+  it("shows holdout looks on earlier versions of the cases next to the verdict", async () => {
+    await render([run("holdout", { cases: [], holdoutLooks: 1, earlierHoldoutLooks: 4 })]);
+    const banner = host.querySelector('[data-testid="eval-verdict"]')!;
+    expect(banner.textContent).toContain("Holdout looked at 1 time");
+    expect(banner.textContent).toContain("Earlier versions of these cases: 4 times");
+    await render([run("holdout", { cases: [] })]);
+    expect(host.textContent).not.toContain("Earlier versions");
+  });
+
   it("shows aggregates only on holdout", async () => {
     await render([run("holdout", { cases: [] })]);
     expect(host.querySelector('table[aria-label="Per-case results"]')).toBeNull();
     expect(host.querySelector('[data-testid="eval-holdout-aggregate"]')).not.toBeNull();
     expect(host.textContent).not.toContain("case-a");
     expect(host.textContent).not.toContain("case-hidden");
+  });
+
+  it.each<[SkillEvalRun["status"], SkillEvalCell["outcome"][], string]>([
+    ["cancelled", ["pass", "not-run", "not-run"], "Cancelled"],
+    ["stopped-usage-limit", ["pass", "fail", "not-run"], "Stopped: usage limit reached"],
+    ["completed", ["pass", "fail", "not-run"], "Stopped: call budget used up"],
+    ["stopped-budget", ["pass", "fail", "not-run"], "Stopped: call budget used up"],
+  ])("shows a %s run that did not finish with no verdict", async (status, outcomes, label) => {
+    const stopped = {
+      ...run("dev", { verdict: "helps" }),
+      status,
+      budget: { planned: 3, used: 3, cap: 3 },
+      cells: outcomes.map((outcome) => cell("case-a", outcome)),
+    } as SkillEvalRun;
+    await render([stopped]);
+    expect(host.querySelector('[data-testid="eval-verdict"]')).toBeNull();
+    expect(host.textContent).not.toContain("Helps");
+    const notice = host.querySelector('[data-testid="eval-run-incomplete"]')!;
+    expect(notice.textContent).toContain(label);
+    const notRun = outcomes.filter((outcome) => outcome === "not-run").length;
+    expect(notice.textContent).toContain(`${notRun} of 3 calls did not run.`);
+    expect(notice.textContent).toContain("No verdict: the run did not finish.");
+  });
+
+  it("shows a stopped holdout run, which the server sends without a summary", async () => {
+    const stopped = {
+      ...run("holdout"),
+      status: "cancelled",
+      budget: { planned: 4, used: 2, cap: 4 },
+      cells: [cell("holdout-1", "not-run"), cell("holdout-2", "not-run")],
+      summary: null,
+    } as SkillEvalRun;
+    await render([stopped]);
+    const notice = host.querySelector('[data-testid="eval-run-incomplete"]')!;
+    expect(notice.textContent).toContain("Cancelled");
+    expect(notice.textContent).toContain("2 of 4 calls did not run.");
+    expect(notice.textContent).toContain("No verdict: the run did not finish.");
   });
 
   it("greys a pass-rate difference inside the noise floor", async () => {

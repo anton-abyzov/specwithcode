@@ -33,7 +33,12 @@ import {
   type SkillEvalRunTrackerShape,
 } from "./SkillEvalRunTracker.ts";
 import { seededRandom } from "./skillEvalSplit.ts";
-import { makeSkillEvalStore, type SkillEvalLocation } from "./SkillEvalStore.ts";
+import {
+  completedDevFloor,
+  makeSkillEvalStore,
+  type SkillEvalLocation,
+  type SkillEvalStoreShape,
+} from "./SkillEvalStore.ts";
 
 const layer = Layer.merge(NodeServices.layer, NodeCrypto.layer);
 const temps: Array<string> = [];
@@ -115,6 +120,7 @@ const answer = (request: SkillEvalArmRequest): SkillEvalArmResult => ({
 
 interface Harness {
   readonly tracker: SkillEvalRunTrackerShape;
+  readonly store: SkillEvalStoreShape;
   readonly calls: Array<SkillEvalArmRequest>;
   readonly location: SkillEvalLocation;
   readonly stateDir: string;
@@ -155,7 +161,7 @@ const harness = (
     const digest = store.loadCases(location).pipe(Effect.map((loaded) => loaded.caseSet.digest));
     const save = (cases: ReadonlyArray<SkillEvalCase>) =>
       store.saveCases(location, cases, { confirm: true }).pipe(Effect.andThen(digest));
-    return { tracker, calls, location, stateDir, save, digest } satisfies Harness;
+    return { tracker, store, calls, location, stateDir, save, digest } satisfies Harness;
   });
 
 const finished = (tracker: SkillEvalRunTrackerShape, runId: string) =>
@@ -179,6 +185,62 @@ const startRun = (h: Harness, overrides: Partial<SkillEvalRunConfig> = {}, diges
     if (result.status !== "started") throw new Error(`refused: ${result.refusal.reason}`);
     return yield* finished(h.tracker, result.runId);
   });
+
+/** Cases whose prompts share no word, so no split can find near duplicates. */
+const uniqueCases = (count: number) =>
+  Array.from({ length: count }, (_, index) =>
+    evalCase(`u${index}`, {
+      prompt: `q${index}a q${index}b q${index}c q${index}d q${index}e`,
+    }),
+  );
+
+const DEV_REASON = "Dev runs guide your edits. Run the holdout for the verdict.";
+
+describe("completedDevFloor", () => {
+  const base: SkillEvalRun = {
+    runId: "dev-1",
+    skill: { projectId: ProjectId.make("project-1"), skill: SKILL },
+    config: config(),
+    caseSetDigest: "v1-a",
+    status: "completed",
+    refusal: null,
+    budget: { planned: 3, used: 3, cap: 3 },
+    cells: (["with", "without", "control"] as const).map((arm) => ({
+      caseId: "a",
+      arm,
+      repeat: 0,
+      outcome: "pass" as const,
+      outputTokens: 1,
+      durationMs: 1,
+      skillInvoked: arm === "with",
+    })),
+    summary: null,
+    startedAt: "2026-12-18T00:00:00.000Z",
+    finishedAt: "2026-12-18T00:01:00.000Z",
+  };
+  const withFloor = (run: SkillEvalRun, floor: number): SkillEvalRun => ({
+    ...run,
+    summary: { measuredFloor: floor } as SkillEvalRun["summary"],
+  });
+
+  it("accepts only a completed dev run on the digest that ran every cell", () => {
+    const full = withFloor(base, 7);
+    expect(completedDevFloor([full], "v1-a")).toBe(7);
+    expect(completedDevFloor([full], "v1-b")).toBeNull();
+    for (const status of ["cancelled", "stopped-usage-limit", "stopped-budget"] as const) {
+      expect(completedDevFloor([{ ...full, status }], "v1-a")).toBeNull();
+    }
+    // A completed record with a cell that never ran (saved before the budget status) is not accepted.
+    const partial = {
+      ...full,
+      cells: full.cells.map((c, i) => (i === 0 ? { ...c, outcome: "not-run" as const } : c)),
+    };
+    expect(completedDevFloor([partial, withFloor(base, 4)], "v1-a")).toBe(4);
+    expect(
+      completedDevFloor([{ ...full, config: config({ stage: "holdout" }) }], "v1-a"),
+    ).toBeNull();
+  });
+});
 
 describe("planSkillEvalCells", () => {
   it("runs every arm once per case and repeat, in a seeded random order", () => {
@@ -284,20 +346,49 @@ describe("SkillEvalRunTracker", () => {
     }).pipe(Effect.scoped, Effect.provide(layer)),
   );
 
-  it.effect("caps spawned calls at the budget, retries included", () =>
+  it.effect("caps spawned calls at the budget, retries included, and ends as stopped-budget", () =>
     Effect.gen(function* () {
-      const h = yield* harness(() =>
-        Effect.succeed({ _tag: "TransportError", detail: "socket closed", durationMs: 5 }),
+      // The with arm never connects, so its retries eat the budget.
+      const h = yield* harness((request) =>
+        Effect.succeed(
+          request.arm === "with"
+            ? { _tag: "TransportError", detail: "socket closed", durationMs: 5 }
+            : answer(request),
+        ),
       );
       yield* h.save([evalCase("a"), evalCase("b")]);
       const run = yield* startRun(h);
       expect(run.budget).toEqual({ planned: 18, used: 18, cap: 18 });
       expect(h.calls).toHaveLength(18);
-      // Each cell took 3 tries, so 6 cells ran and were excluded; the rest were not run.
-      expect(run.cells.filter((c) => c.outcome === "excluded")).toHaveLength(6);
-      expect(run.cells.filter((c) => c.outcome === "not-run")).toHaveLength(12);
-      expect(run.status).toBe("completed");
+      expect(run.status).toBe("stopped-budget");
+      const notRun = run.cells.filter((c) => c.outcome === "not-run").length;
+      expect(notRun).toBeGreaterThan(0);
+      expect(run.summary?.notRunCells).toBe(notRun);
       expect(run.summary?.verdict).toBeNull();
+      expect(run.summary?.reasons).toContain(`Run did not finish: ${notRun} of 18 calls not made.`);
+    }).pipe(Effect.scoped, Effect.provide(layer)),
+  );
+
+  it.effect("takes the holdout floor only from a dev run that ran every cell", () =>
+    Effect.gen(function* () {
+      const h = yield* harness((request) =>
+        Effect.succeed(
+          request.arm === "with"
+            ? { _tag: "TransportError", detail: "socket closed", durationMs: 5 }
+            : answer(request),
+        ),
+      );
+      yield* h.save(uniqueCases(15));
+      const dev = yield* startRun(h);
+      expect(dev.status).toBe("stopped-budget");
+      expect(dev.summary?.measuredFloor).not.toBeNull();
+      const holdout = yield* h.tracker.start({
+        location: h.location,
+        config: config({ stage: "holdout" }),
+        caseSetDigest: yield* h.digest,
+        provider,
+      });
+      expect(holdout).toMatchObject({ status: "refused", refusal: { reason: "no_dev_floor" } });
     }).pipe(Effect.scoped, Effect.provide(layer)),
   );
 
@@ -313,6 +404,210 @@ describe("SkillEvalRunTracker", () => {
       expect(run.status).toBe("stopped-usage-limit");
       expect(h.calls.length).toBeLessThanOrEqual(4);
       expect(run.cells.filter((c) => c.outcome === "not-run").length).toBeGreaterThanOrEqual(14);
+    }).pipe(Effect.scoped, Effect.provide(layer)),
+  );
+
+  it.effect("judges the verdict gates on the whole suite, not the stage slice", () =>
+    Effect.gen(function* () {
+      const h = yield* harness();
+      yield* h.save(uniqueCases(30));
+      const dev = yield* startRun(h);
+      expect(dev.status).toBe("completed");
+      // A dev run of a split suite is always directional and never reads Helps.
+      expect(dev.summary?.directional).toBe(true);
+      expect(dev.summary?.verdict).toBe("cannot-tell");
+      expect(dev.summary?.reasons).toContain(DEV_REASON);
+      const holdout = yield* startRun(h, { stage: "holdout" }, dev.caseSetDigest);
+      expect(holdout.status).toBe("completed");
+      // The 30-case suite has a split: its 12-case holdout is not "below 15 cases".
+      expect(holdout.summary?.groups).toBeGreaterThanOrEqual(10);
+      expect(holdout.summary?.verdict).toBe("helps");
+      expect(holdout.summary?.directional).toBe(false);
+      expect(holdout.summary?.reasons.join(" ")).not.toContain("Below 15");
+    }).pipe(Effect.scoped, Effect.provide(layer)),
+  );
+
+  it.effect("keeps holdout looks on the earlier case set next to the new count", () =>
+    Effect.gen(function* () {
+      const h = yield* harness();
+      yield* h.save(uniqueCases(30));
+      const dev = yield* startRun(h);
+      const first = yield* startRun(h, { stage: "holdout" }, dev.caseSetDigest);
+      expect(first.summary?.holdoutLooks).toBe(1);
+      expect(first.summary?.earlierHoldoutLooks).toBeUndefined();
+      // One more case is a new case set: its own count starts again at zero.
+      yield* h.save(uniqueCases(31));
+      const devAgain = yield* startRun(h);
+      expect(devAgain.caseSetDigest).not.toBe(dev.caseSetDigest);
+      const second = yield* startRun(h, { stage: "holdout" }, devAgain.caseSetDigest);
+      expect(second.summary?.holdoutLooks).toBe(1);
+      expect(second.summary?.earlierHoldoutLooks).toBe(1);
+    }).pipe(Effect.scoped, Effect.provide(layer)),
+  );
+
+  it.effect("voids the whole run when a Read outside the arm folder returned content", () =>
+    Effect.gen(function* () {
+      const h = yield* harness((request, call) =>
+        Effect.succeed(
+          call === 3
+            ? {
+                _tag: "CellVoided",
+                detail: "A Read outside the arm folder returned content.",
+                durationMs: 10,
+              }
+            : answer(request),
+        ),
+      );
+      yield* h.save([evalCase("a"), evalCase("b")]);
+      const run = yield* startRun(h);
+      expect(run.status).toBe("refused");
+      expect(run.refusal).toEqual({
+        reason: "read_outside_arm",
+        detail: "A Read outside the arm folder returned content.",
+      });
+      expect(run.summary).toBeNull();
+      expect(run.cells.some((c) => c.outcome === "excluded")).toBe(false);
+    }).pipe(Effect.scoped, Effect.provide(layer)),
+  );
+
+  it.effect("compares every cell's setup with the first, control and late cells included", () =>
+    Effect.gen(function* () {
+      const drift = [
+        { arm: "control", init: { ...init("control"), model: "claude-other" } },
+        {
+          arm: "with",
+          init: { ...init("with"), tools: ["Read", "Skill", "Skill"], model: "claude-other" },
+        },
+      ] as const;
+      for (const change of drift) {
+        let seen = 0;
+        const h = yield* harness((request) => {
+          if (request.arm !== change.arm) return Effect.succeed(answer(request));
+          seen += 1;
+          // The third cell of that arm drifts: not the first one compared.
+          return Effect.succeed(
+            seen === 3 ? { ...answer(request), init: change.init } : answer(request),
+          );
+        });
+        yield* h.save([evalCase("a"), evalCase("b")]);
+        const run = yield* startRun(h);
+        expect(run.status).toBe("refused");
+        expect(run.refusal?.reason).toBe("arm_mismatch");
+        expect(run.summary).toBeNull();
+      }
+    }).pipe(Effect.scoped, Effect.provide(layer)),
+  );
+
+  it.effect(
+    "checks every cell against built-in skills even when the first without cell fails",
+    () =>
+      Effect.gen(function* () {
+        let withoutCalls = 0;
+        const h = yield* harness((request) => {
+          if (request.arm === "without") {
+            withoutCalls += 1;
+            // The first without cell times out before its setup; the next one works.
+            if (withoutCalls === 1) {
+              return Effect.succeed({ ...answer(request), outcome: "timeout", init: null });
+            }
+          }
+          return Effect.succeed(answer(request));
+        });
+        yield* h.save([evalCase("a"), evalCase("b")]);
+        const run = yield* startRun(h);
+        expect(run.status).toBe("completed");
+        const others = h.calls.filter((request) => request.arm !== "without");
+        expect(others.length).toBeGreaterThan(0);
+        expect(others.every((request) => request.builtInSkills !== undefined)).toBe(true);
+      }).pipe(Effect.scoped, Effect.provide(layer)),
+  );
+
+  it.effect("voids the run when no without cell ever reports its setup", () =>
+    Effect.gen(function* () {
+      const h = yield* harness((request) =>
+        Effect.succeed(
+          request.arm === "without"
+            ? { _tag: "TransportError", detail: "reset", durationMs: 1 }
+            : answer(request),
+        ),
+      );
+      yield* h.save([evalCase("a")]);
+      const run = yield* startRun(h);
+      expect(run.status).toBe("refused");
+      expect(run.refusal?.reason).toBe("init_missing");
+      expect(h.calls.every((request) => request.arm === "without")).toBe(true);
+    }).pipe(Effect.scoped, Effect.provide(layer)),
+  );
+
+  it.effect("spawns nothing after a stop, even for a cell already waiting for a permit", () =>
+    Effect.gen(function* () {
+      const gate = yield* Deferred.make<void>();
+      const OTHER = "other-skill";
+      let ownCalls = 0;
+      const h = yield* harness((request) => {
+        if (request.skillName === OTHER)
+          return Deferred.await(gate).pipe(Effect.as(answer(request)));
+        ownCalls += 1;
+        if (ownCalls === 2) {
+          // Give the second worker time to queue for the permit this call holds.
+          return Effect.gen(function* () {
+            for (let i = 0; i < 20; i += 1) yield* Effect.yieldNow;
+            return { _tag: "UsageLimit", detail: "You hit your limit." } as const;
+          });
+        }
+        return Effect.succeed(answer(request));
+      });
+      // Another skill on the same Claude instance holds one of the 2 permits.
+      const other: SkillEvalLocation = {
+        ...h.location,
+        ref: { ...h.location.ref, skill: OTHER },
+        skillName: OTHER,
+        skillFolder: `${h.location.skillFolder}-other`,
+        key: "other-skill-test",
+      };
+      yield* h.store.saveCases(other, [evalCase("z")], { confirm: true });
+      const otherDigest = (yield* h.store.loadCases(other)).caseSet.digest;
+      const blocker = yield* h.tracker.start({
+        location: other,
+        config: config(),
+        caseSetDigest: otherDigest,
+        provider,
+      });
+      while (!h.calls.some((request) => request.skillName === OTHER)) yield* Effect.yieldNow;
+
+      yield* h.save([evalCase("a"), evalCase("b"), evalCase("c")]);
+      const run = yield* startRun(h);
+      expect(run.status).toBe("stopped-usage-limit");
+      expect(ownCalls).toBe(2);
+      expect(run.budget.used).toBe(2);
+      if (blocker.status === "started") yield* h.tracker.cancel(blocker.runId);
+    }).pipe(Effect.scoped, Effect.provide(layer)),
+  );
+
+  it.effect("publishes no snapshot per skipped cell after a stop, and used never goes back", () =>
+    Effect.gen(function* () {
+      const h = yield* harness((request, call) =>
+        Effect.succeed(
+          call === 3 ? { _tag: "UsageLimit", detail: "You hit your limit." } : answer(request),
+        ),
+      );
+      yield* h.save(uniqueCases(10));
+      const events: Array<SkillEvalRunEvent> = [];
+      const collector = yield* h.tracker.stream.pipe(
+        Stream.runForEach((event) => Effect.sync(() => events.push(event))),
+        Effect.forkChild,
+      );
+      yield* Effect.yieldNow;
+      const run = yield* startRun(h);
+      yield* Effect.yieldNow;
+      yield* Fiber.interrupt(collector);
+      expect(run.status).toBe("stopped-usage-limit");
+      expect(run.cells.filter((c) => c.outcome === "not-run").length).toBeGreaterThan(80);
+      const runEvents = events.filter((e) => e.run.runId === run.runId);
+      // 90 cells, at most a handful of which ran: snapshots stay near the calls made.
+      expect(runEvents.length).toBeLessThan(15);
+      const used = runEvents.map((e) => e.run.budget.used);
+      expect(used).toEqual([...used].sort((a, b) => a - b));
     }).pipe(Effect.scoped, Effect.provide(layer)),
   );
 

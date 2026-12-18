@@ -13,7 +13,9 @@ import {
   formatPoints,
   formatRate,
   intervalPlotGeometry,
+  runCallProgress,
   runStatusLabel,
+  runStopLabel,
   tallyText,
   timesLabel,
   tradeOffRows,
@@ -66,7 +68,7 @@ export function SkillEvalResults({
               <option key={candidate.runId} value={candidate.runId}>
                 {runDate(candidate.startedAt)} ·{" "}
                 {candidate.config.stage === "holdout" ? "Holdout" : "Dev"} ·{" "}
-                {runStatusLabel(candidate.status)}
+                {runStopLabel(candidate) ?? runStatusLabel(candidate.status)}
               </option>
             ))}
           </select>
@@ -74,16 +76,43 @@ export function SkillEvalResults({
       </div>
       {!run ? (
         <p className="text-muted-foreground">No runs yet. Results appear here after a run.</p>
+      ) : run.status === "running" ? (
+        <p className="text-muted-foreground">Results appear when enough calls finish.</p>
       ) : run.summary === null ? (
-        <p className="text-muted-foreground">
-          {run.status === "running"
-            ? "Results appear when enough calls finish."
-            : `${runStatusLabel(run.status)}. This run has no results.`}
-        </p>
+        runStopLabel(run) !== null ? (
+          <SkillEvalIncomplete run={run} />
+        ) : (
+          <p className="text-muted-foreground">
+            {runStatusLabel(run.status)}. This run has no results.
+          </p>
+        )
       ) : (
         <SkillEvalRunResults run={run} summary={run.summary} />
       )}
     </section>
+  );
+}
+
+/**
+ * A run that stopped before the end: its status, the calls that did not run
+ * and no verdict, whatever the partial numbers say (AC-04, AC-06).
+ */
+export function SkillEvalIncomplete({ run }: { run: SkillEvalRun }) {
+  const progress = runCallProgress(run);
+  return (
+    <div
+      className="space-y-1 rounded-md border border-warning/40 bg-warning/8 p-3"
+      data-testid="eval-run-incomplete"
+    >
+      <p className="text-base font-semibold">{runStopLabel(run) ?? runStatusLabel(run.status)}</p>
+      {progress.notRun > 0 ? (
+        <p className="text-sm">
+          {progress.notRun} of {progress.total} {progress.total === 1 ? "call" : "calls"} did not
+          run.
+        </p>
+      ) : null}
+      <p className="text-sm">No verdict: the run did not finish.</p>
+    </div>
   );
 }
 
@@ -97,35 +126,15 @@ export function SkillEvalRunResults({
   const holdout = run.config.stage === "holdout";
   const tone = VERDICT_TONE[summary.verdict ?? "none"];
   const counts = failCounts(run.cells);
+  const stopped = runStopLabel(run) !== null;
   return (
     <div className="space-y-4">
-      <div className={`space-y-1 rounded-md border p-3 ${tone}`} data-testid="eval-verdict">
-        <div className="flex flex-wrap items-center gap-2">
-          <p className="text-base font-semibold">{verdictLabel(summary.verdict)}</p>
-          {summary.directional ? <Badge variant="outline">Directional</Badge> : null}
-          {summary.syntheticOnly ? <Badge variant="warning">Synthetic only</Badge> : null}
-          <Badge variant="outline">{holdout ? "Holdout" : "Dev"}</Badge>
-          <span className="text-xs">Holdout looked at {timesLabel(summary.holdoutLooks)}</span>
-        </div>
-        <p className="text-sm">{verdictSentence(summary.verdict)}</p>
-        {summary.reasons.length > 0 ? (
-          <ul className="list-disc ps-5 text-xs" aria-label="Verdict reasons">
-            {summary.reasons.map((reason) => (
-              <li key={reason}>{reason}</li>
-            ))}
-          </ul>
-        ) : null}
-      </div>
-
-      <p className="text-sm" data-testid="eval-numbers">
-        With {formatRate(summary.passRate.with)} · Without {formatRate(summary.passRate.without)} ·
-        Difference {formatPoints(summary.delta)} (
-        {formatInterval(summary.intervalLow, summary.intervalHigh)}) · {summary.groups}{" "}
-        {summary.groups === 1 ? "group" : "groups"} · Measured noise floor{" "}
-        {formatPoints(summary.measuredFloor, false)} · Control difference{" "}
-        {formatPoints(summary.controlDelta)} · Engaged {formatRate(summary.engagedRate)} · Excluded{" "}
-        {formatRate(summary.excludedRate)} · Holdout looks {summary.holdoutLooks}
-      </p>
+      {stopped ? (
+        <SkillEvalIncomplete run={run} />
+      ) : (
+        <SkillEvalVerdictBanner summary={summary} holdout={holdout} tone={tone} />
+      )}
+      <SkillEvalNumbers summary={summary} />
 
       <SkillEvalIntervalPlot summary={summary} />
 
@@ -142,6 +151,55 @@ export function SkillEvalRunResults({
 
       <SkillEvalTradeOffs summary={summary} />
     </div>
+  );
+}
+
+function SkillEvalVerdictBanner({
+  summary,
+  holdout,
+  tone,
+}: {
+  summary: SkillEvalRunSummary;
+  holdout: boolean;
+  tone: string;
+}) {
+  return (
+    <div className={`space-y-1 rounded-md border p-3 ${tone}`} data-testid="eval-verdict">
+      <div className="flex flex-wrap items-center gap-2">
+        <p className="text-base font-semibold">{verdictLabel(summary.verdict)}</p>
+        {summary.directional ? <Badge variant="outline">Directional</Badge> : null}
+        {summary.syntheticOnly ? <Badge variant="warning">Synthetic only</Badge> : null}
+        <Badge variant="outline">{holdout ? "Holdout" : "Dev"}</Badge>
+        <span className="text-xs">Holdout looked at {timesLabel(summary.holdoutLooks)}</span>
+        {summary.earlierHoldoutLooks ? (
+          <span className="text-xs">
+            Earlier versions of these cases: {timesLabel(summary.earlierHoldoutLooks)}
+          </span>
+        ) : null}
+      </div>
+      <p className="text-sm">{verdictSentence(summary.verdict)}</p>
+      {summary.reasons.length > 0 ? (
+        <ul className="list-disc ps-5 text-xs" aria-label="Verdict reasons">
+          {summary.reasons.map((reason) => (
+            <li key={reason}>{reason}</li>
+          ))}
+        </ul>
+      ) : null}
+    </div>
+  );
+}
+
+function SkillEvalNumbers({ summary }: { summary: SkillEvalRunSummary }) {
+  return (
+    <p className="text-sm" data-testid="eval-numbers">
+      With {formatRate(summary.passRate.with)} · Without {formatRate(summary.passRate.without)} ·
+      Difference {formatPoints(summary.delta)} (
+      {formatInterval(summary.intervalLow, summary.intervalHigh)}) · {summary.groups}{" "}
+      {summary.groups === 1 ? "group" : "groups"} · Measured noise floor{" "}
+      {formatPoints(summary.measuredFloor, false)} · Control difference{" "}
+      {formatPoints(summary.controlDelta)} · Engaged {formatRate(summary.engagedRate)} · Excluded{" "}
+      {formatRate(summary.excludedRate)} · Holdout looks {summary.holdoutLooks}
+    </p>
   );
 }
 

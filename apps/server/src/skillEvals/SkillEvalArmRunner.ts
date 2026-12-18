@@ -11,7 +11,8 @@
  *
  * Read is confined to the arm folder by two layers: `dontAsk` refuses any
  * Read outside the working folder (checked against CLI 2.1.352), and the
- * runner voids the cell if a Read outside the folder ever returns content.
+ * runner returns `CellVoided` if a Read outside the folder ever returns
+ * content; the tracker then voids the whole run (`read_outside_arm`).
  * `--restricted` would confine Read too, but it also stops project skills
  * from loading, so the with arm could not see the skill.
  *
@@ -90,7 +91,10 @@ export interface SkillEvalArmCompleted {
   readonly outsideReadsDenied: number;
 }
 
-/** The cell is excluded: a Read outside the arm folder returned content. */
+/**
+ * A Read outside the arm folder returned content. Isolation failed, so the
+ * tracker voids the whole run with `read_outside_arm`, not just this cell.
+ */
 export interface SkillEvalArmVoided {
   readonly _tag: "CellVoided";
   readonly detail: string;
@@ -265,16 +269,9 @@ export function classifyArmStream(input: {
   const result = state.result;
   const durationMs = Math.max(0, Math.round(result?.durationMs ?? input.elapsedMs));
 
-  if (state.rateLimitRejected) {
-    return { _tag: "UsageLimit", detail: "The provider rejected the request on a usage limit." };
-  }
-  if (result?.isError && (result.apiErrorStatus === 429 || USAGE_LIMIT_TEXT.test(result.text))) {
-    return { _tag: "UsageLimit", detail: clip(result.text || "Usage limit reached.") };
-  }
-  if (!result && !state.sawAssistant && USAGE_LIMIT_TEXT.test(input.stderr)) {
-    return { _tag: "UsageLimit", detail: clip(input.stderr) };
-  }
-
+  // Isolation and billing checks come first: a rate-limited call on a
+  // per-token key must void the run as `per_token_source`, not read as a
+  // usage limit that hides the key.
   if (state.sawInit && state.init === null) {
     return runVoided("init_missing", "The CLI init event lacks a field the run depends on.");
   }
@@ -297,6 +294,16 @@ export function classifyArmStream(input: {
     if (request.arm !== "with" && skillInvoked(state.toolCalls, request.skillName)) {
       return runVoided("skill_leaked", `The ${request.arm} arm loaded the skill under test.`);
     }
+  }
+
+  if (state.rateLimitRejected) {
+    return { _tag: "UsageLimit", detail: "The provider rejected the request on a usage limit." };
+  }
+  if (result?.isError && (result.apiErrorStatus === 429 || USAGE_LIMIT_TEXT.test(result.text))) {
+    return { _tag: "UsageLimit", detail: clip(result.text || "Usage limit reached.") };
+  }
+  if (!result && !state.sawAssistant && USAGE_LIMIT_TEXT.test(input.stderr)) {
+    return { _tag: "UsageLimit", detail: clip(input.stderr) };
   }
 
   const outside = outsideReads(state.toolCalls, input.armFolders);
