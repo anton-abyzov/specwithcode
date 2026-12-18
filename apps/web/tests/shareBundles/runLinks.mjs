@@ -95,6 +95,7 @@ if (!scratch) {
 }
 async function main() {
   const E = await dep("effect/Effect"),
+    Streams = await dep("effect/Stream"),
     L = await dep("effect/Layer"),
     C = await dep("effect/Context"),
     O = await dep("effect/Option");
@@ -180,13 +181,20 @@ async function main() {
               stats.rows.push(row);
               if (!lease) return;
               const start = performance.now();
-              stats.held += size;
-              stats.peak = Math.max(stats.peak, stats.held);
+              // Observe handoff to the HTTP writer. Chrome and HTTP/2 can
+              // buffer more than the browser delivers before cancellation.
+              const wrap = lease.wrap;
+              row.sent = 0;
+              lease.wrap = (body) =>
+                Streams.tap(wrap(body), (chunk) =>
+                  E.sync(() => {
+                    row.sent += chunk.byteLength;
+                  }),
+                );
               stats.concurrent = Math.max(stats.concurrent, ++stats.active);
               yield* E.addFinalizer(() =>
                 E.sync(() => {
                   stats.active--;
-                  stats.held -= size;
                   row.heldMs = Math.round(performance.now() - start);
                 }),
               );
@@ -570,6 +578,10 @@ async function forward(s, request, res) {
           res.once("drain", release);
           res.once("close", release);
         });
+      // Isolate a single browser cancellation from the gallery's parallel
+      // socket buffers. Simulate a writer waiting for drain after one chunk.
+      if (s.pauseWriter && event.resource.endsWith(".png") && !res.destroyed)
+        await new Promise((resolve) => res.once("close", resolve));
     }
   } finally {
     await reader.cancel().catch(() => {});
@@ -806,7 +818,7 @@ async function gallery(s, m, count, mode) {
   const cdp = await page.context().newCDPSession(content);
   const rate = 1250000;
   const before = await tally(s, issued);
-  const stats = { rows: [], active: 0, held: 0, concurrent: 0, peak: 0 };
+  const stats = { rows: [], active: 0, concurrent: 0 };
   s.stats = stats;
   const first = s.seen.length;
   let received = 0;
@@ -834,6 +846,7 @@ async function gallery(s, m, count, mode) {
     };
   const begin = performance.now();
   try {
+    s.pauseWriter = count === 1 && mode === "cancel";
     await content.evaluate(() => {
       for (const img of document.images) img.src = img.dataset.src;
     });
@@ -861,8 +874,11 @@ async function gallery(s, m, count, mode) {
     }
   } finally {
     await page.close();
+    s.pauseWriter = false;
     s.pace = null;
-    await check(() => stats.active === 0 && !s.gate.occupied && !s.gate.waiting);
+    await check(
+      () => stats.active === 0 && !s.gate.occupied && !s.gate.smallOccupied && !s.gate.waiting,
+    );
     s.stats = null;
   }
   const rows = s.seen.slice(first).filter((e) => e.resource.endsWith(".png"));
@@ -875,14 +891,22 @@ async function gallery(s, m, count, mode) {
     requested: rows.length,
     slot429: rejected.length,
     peakConcurrent: stats.concurrent,
-    peakReserved: stats.peak,
+    writerBytes: stats.rows.reduce((n, r) => n + (r.sent ?? 0), 0),
     browserBytes: received,
     edgeBytes: rows.reduce((a, e) => a + e.bytes, 0),
     recordedAssetBytes: totals.bytes - before.bytes,
     ms: Math.round(performance.now() - begin),
     waitTimeouts: stats.rows.filter((r) => !r.admitted && r.waitMs >= 14900).length,
   };
-  if (count !== 40) NodeAssert.ok(stats.concurrent <= 3);
+  NodeAssert.ok(stats.concurrent <= (count === 40 ? 256 : 3));
+  NodeAssert.equal(data.slot429, 0);
+  NodeAssert.equal(data.writerBytes, data.recordedAssetBytes);
+  if (count === 1) {
+    NodeAssert.ok(received > 0 && data.recordedAssetBytes < MiB);
+    NodeAssert.ok(
+      data.recordedAssetBytes >= received && data.recordedAssetBytes <= received + 65536,
+    );
+  }
   if (mode !== "cancel") {
     NodeAssert.equal(data.edgeBytes, data.recordedAssetBytes);
     NodeAssert.equal(data.edgeBytes, received);
@@ -896,10 +920,12 @@ async function gallery(s, m, count, mode) {
 }
 async function measurements(s) {
   await note("Browser throttle");
+  await gallery(s, await makePage(s, 1, MiB), 1, "cancel");
   for (const n of [6, 12, 24, 40]) {
     const m = await makePage(s, n, n === 40 ? 128 * 1024 : 3 * MiB);
     await gallery(s, m, n, "browser");
     if (n === 12) for (let trial = 1; trial <= 3; trial++) await gallery(s, m, n, "paced-" + trial);
+    if (n === 24) await gallery(s, m, n, "paced-1");
     if (n === 24 || n === 40) await gallery(s, m, n, "cancel");
   }
 }
@@ -1034,7 +1060,22 @@ async function receive(s, input) {
   };
   const temp = NodePath.join(scratch, "incoming");
   try {
-    const result = await s.run(receiveLink(input, s.recipient.importZip, { client, temp }));
+    const result = await s.run(
+      receiveLink(input, s.recipient.importZip, { client, temp }).pipe(
+        s.E.tapError((error) =>
+          s.E.sync(() => {
+            if (s.mode === "busy" || s.mode === "locked") {
+              const expected =
+                s.mode === "busy"
+                  ? "This share is busy. Try again later."
+                  : "Too many attempts. Try again later.";
+              NodeAssert.ok(error.message === expected, "unexpected receiver refusal");
+              s.receiverMessage = expected;
+            }
+          }),
+        ),
+      ),
+    );
     if (input.step === "fetch") s.imported = result;
     return result;
   } finally {
@@ -1045,7 +1086,7 @@ async function dialog(s, issued, mode, message = "Bundle imported") {
   const page = s.receiver,
     dialog = page.getByRole("dialog");
   const first = s.seen.length;
-  Object.assign(s, { mode, trace: [], tag: null, imported: null });
+  Object.assign(s, { mode, receiverMessage: null, trace: [], tag: null, imported: null });
   await button(page, "Receive from a link").click();
   await dialog.locator("input").fill(issued.url);
   await button(page, "Check host").click();
@@ -1070,6 +1111,8 @@ async function dialog(s, issued, mode, message = "Bundle imported") {
     clearInterval(timer);
   }
   await shot(page, mode + "-result");
+  if (s.receiverMessage && (await dialog.getByText(s.receiverMessage, { exact: true }).count()))
+    message = s.receiverMessage;
   NodeAssert.ok(
     await dialog.getByText(message, { exact: true }).count(),
     "unexpected receive result",
@@ -1097,6 +1140,7 @@ async function dialog(s, issued, mode, message = "Bundle imported") {
     host,
     requestsBeforeConfirmation: 0,
     message,
+    receiverMessage: s.receiverMessage,
     ranges: s.trace.length,
     requests: s.seen
       .slice(first)
@@ -1154,6 +1198,7 @@ async function receiveTests(s) {
   }
   NodeAssert.ok(performance.now() - start < 60000 && spare <= 120);
   NodeAssert.equal(spare, 119);
+  NodeAssert.equal(counts.zips, 1);
   await note("Start budget", { ...counts, consumed: 120 - spare, spare });
 }
 async function locks(s) {
@@ -1188,12 +1233,13 @@ async function locks(s) {
     NodeAssert.equal((await post(s.readerIp, "wrong")).status, i === 4 ? 429 : 403);
   NodeAssert.equal((await probe(s, link.url, { "x-fixture-recipient": s.readerIp })).status, 429);
   NodeAssert.equal((await probe(s, link.url)).status, 200);
-  await dialog(s, link, "locked", message);
-  for (const key of ["busy", "locked"])
-    NodeAssert.deepEqual(results[key].requests, [
-      [429, null],
-      [429, null],
-    ]);
+  // T-13 copy is tracked separately. Assert the actual receiver errors
+  // independently of the presentation so a collapsed response cannot pass.
+  await dialog(s, link, "locked", "Could not receive this bundle.");
+  NodeAssert.deepEqual(results.busy.requests, Array(3).fill([503, "1"]));
+  NodeAssert.deepEqual(results.locked.requests, [[429, null]]);
+  NodeAssert.equal(results.busy.receiverMessage, "This share is busy. Try again later.");
+  NodeAssert.equal(results.locked.receiverMessage, "Too many attempts. Try again later.");
   await note("Five misses", { locked: 429, otherClient: 200 });
 }
 async function cut(s, issued, name, act, cookie) {
@@ -1374,7 +1420,8 @@ async function deleteRace(s) {
   NodeAssert.equal(failure.code, "failed");
   const after = await tally(s, issued);
   NodeAssert.equal(after.bytes, 2 * before.bytes);
-  // Measure the lost writes without requiring that the bug persist.
+  NodeAssert.equal(after.opens, 2 * before.opens);
+  NodeAssert.equal(after.files, 2 * before.files);
   NodeAssert.ok(calls.some((a) => a[3] === "open") && calls.some((a) => a[3] === "file"));
   await note("Failed delete", { before, during: calls.map((a) => a[3]), after });
 }
