@@ -436,3 +436,20 @@ it("waits for a ready catalog before deciding a machine was removed", async () =
   await render(null);
   expect(host.querySelector("textarea")?.value).toBe("fixture-link");
 });
+it.each(["relay", "hosted", "local"])(
+  "only offers links with a usable receipt while signed out of Connect (%s)",
+  async (kind) => {
+    access.relay = kind === "relay";
+    access.hosted = kind === "hosted";
+    setConnectAccountState("signed-out");
+    await render(<LinkActions {...props} />);
+    const buttons = Array.from(host.querySelectorAll("button")).filter((b) =>
+      ["Private link", "Public link"].includes(b.textContent ?? ""),
+    );
+    expect(buttons.map((b) => b.disabled)).toEqual([kind !== "local", kind !== "local"]);
+    if (kind === "local") {
+      await issue();
+      expect(host.querySelector("textarea")?.value).toBe("fixture-link");
+    }
+  },
+);

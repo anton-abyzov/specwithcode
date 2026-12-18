@@ -22,6 +22,7 @@ import {
   useCallback,
   type ReactNode,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -59,7 +60,10 @@ type Props = {
 type Origin = { environmentId: EnvironmentId; machine: string; relayManaged: boolean };
 type Receipt = Origin & { title: string; url: string; passcode?: string };
 type GrantNotice = Receipt | (Origin & { warning: string });
-const ReceiptContext = createContext<((receipt: GrantNotice) => void) | null>(null);
+const ReceiptContext = createContext<{
+  enqueue: (receipt: GrantNotice) => void;
+  hostedStatic: boolean;
+} | null>(null);
 // The one-time result must survive the machine panel or preview unmounting
 // during reconnect. Keep it in memory only until close or loss of access.
 export function LinkReceipts({
@@ -87,8 +91,9 @@ function ReceiptQueue({ children, hostedStatic }: { children: ReactNode; hostedS
   const remove = useCallback((id: number) => {
     setQueue((q) => q.filter((item) => item.id !== id));
   }, []);
+  const context = useMemo(() => ({ enqueue, hostedStatic }), [enqueue, hostedStatic]);
   return (
-    <ReceiptContext.Provider value={enqueue}>
+    <ReceiptContext.Provider value={context}>
       {children}
       {queue.map(({ id, notice }, index) => (
         <QueuedNotice
@@ -248,7 +253,7 @@ export function LinkGrantDialog({
     busy = useRef(false);
   const [error, setError] = useState("");
   const source = useEnvironment(environmentId);
-  const showReceipt = useContext(ReceiptContext);
+  const showReceipt = useContext(ReceiptContext)?.enqueue;
   const active = useRef(enabled);
   useLayoutEffect(() => {
     active.current = enabled;
@@ -456,7 +461,13 @@ export function LinkActions({
   const { environment, setting, linked, serving } = useLinkEnvironment(environmentId);
   const canGrant = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
   const showConnectionHint = setting === false || linked === false;
+  // Do not issue a one-time passcode that the queue would immediately discard.
+  const receipts = useContext(ReceiptContext);
+  const account = useAtomValue(connectAccountStateAtom);
+  const signedOut =
+    account === "signed-out" && (receipts?.hostedStatic || environment?.relayManaged);
   const enabled = !!(
+    !signedOut &&
     serving &&
     canGrant &&
     !disabled &&
