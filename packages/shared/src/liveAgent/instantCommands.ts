@@ -304,35 +304,37 @@ export function withoutFillers(text: string): { readonly text: string; readonly 
   return { text: s, asked };
 }
 
-/** A follow-up changes the running task only. It never supplies an action of its own. */
-export function isSpeedCue(text: string): boolean {
-  return /^(?:speed (?:it|this) up|swarm (?:it|this)|do (?:it|this) faster|faster|quickly|ultra[ -]?fast|as fast as possible)(?: please)?[.!]*$/i.test(
-    withoutFillers(text).text,
-  );
+// Share the cue grammar so a trailing "do it faster" never leaves "do it" in an app name.
+const SPEED =
+  /(?:speed (?:it|this) up|swarm (?:it|this)|do (?:it|this) faster|faster|quickly|real quick|quick|ultra[ -]?fast|as fast as possible|at (?:full|top|maximum) speed)/
+    .source;
+const SPEED_ONLY = new RegExp(String.raw`^${SPEED}(?: please)?[.!]*$`, "i");
+const SPEED_PREFIX = new RegExp(String.raw`^${SPEED}(?: and)?\s*[:,]?\s+(.+)$`, "i");
+const SPEED_SUFFIX = new RegExp(String.raw`(?:,\s*|\s+)${SPEED}(?: please)?[.!]*$`, "i");
+const SPEED_ACTION =
+  /^(?:open|launch|start|bring up|switch to|pull up|scroll|zoom|move|resize|click|press|select|show|find|play|create|make|draw|build|prepare|review|analyze|write|do|run|check|arrange|go to|put|tile|snap|split|maximize|minimize|close|quit|visit|navigate|describe|explain|summarize|fix|reply|send|watch|monitor)\s+/i;
+
+function speedWords(text: string) {
+  return withoutFillers(text.trim().replace(/^(?:(?:ok|okay|hey),?\s+)+/i, "")).text;
 }
 
-// A speed cue belongs to the current instruction. Never scan history, screen text or a
-// dictated payload for a command. A bare cue must not turn into a replay of the last action.
-const SPEED_PREFIX =
-  /^(?:quickly|faster|ultra[ -]?fast|as fast as possible|at (?:full|top|maximum) speed|(?:speed (?:it|this) up|swarm (?:it|this)|do (?:it|this) faster)(?: and)?)\s*[:,]?\s+(.+)$/i;
-const SPEED_SUFFIX =
-  /(?:,\s*|\s+)(?:quickly|faster|ultra[ -]?fast|as fast as possible|at (?:full|top|maximum) speed|speed it up|swarm it)(?: please)?[.!?]*$/i;
-const SPEED_ACTION =
-  /^(?:open|launch|start|bring up|switch to|pull up|scroll|zoom|move|resize|click|press|select|show|find|play|create|make|draw|build|prepare|review|analyze|write|do|run|check|arrange|go to)\s+/i;
+/** A follow-up changes the running task only. It never supplies an action of its own. */
+export function isSpeedCue(text: string): boolean {
+  return !/[\r\n?]/.test(text) && SPEED_ONLY.test(speedWords(text));
+}
 
 /** Return the instruction for local matching, or null when no explicit boost was requested. */
 export function speedInstruction(text: string): string | null {
-  if (/[\r\n]/.test(text)) return null;
-  const words = withoutFillers(text).text;
-  const prefix = SPEED_PREFIX.exec(words);
-  if (prefix && SPEED_ACTION.test(prefix[1]!)) return prefix[1]!;
   if (
-    !SPEED_ACTION.test(words) ||
-    /\b(?:how|phrase|words?|meaning|not|never|no|don['’]t|type|say|called|named|search|for|write)\b|["“”]/i.test(
-      words,
+    /[\r\n?"“”‘’]|(?:^|\s)'|\b(?:how|phrase|words?|meaning|not|never|no|don['’]?t|without|type|say|called|named)\b/i.test(
+      text,
     )
   )
     return null;
+  const words = speedWords(text);
+  const prefix = SPEED_PREFIX.exec(words);
+  if (prefix && SPEED_ACTION.test(prefix[1]!)) return prefix[1]!;
+  if (!SPEED_ACTION.test(words) || /\b(?:search|for|write)\b/i.test(words)) return null;
   const rest = words.replace(SPEED_SUFFIX, "").trimEnd();
   return rest !== words && SPEED_ACTION.test(rest) && !/\b(?:and|or|but|then)$/i.test(rest)
     ? rest

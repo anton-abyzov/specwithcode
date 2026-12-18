@@ -791,3 +791,36 @@ describe("spoken launch vocabulary", () => {
     expect(speedInstruction(text)).toBeNull();
   });
 });
+
+describe("speed grammar boundaries", () => {
+  it.each([
+    "Open Notes quickly?",
+    "Launch Safari ultra fast?",
+    "Quickly open Notes?",
+    "Open Calendar, speed it up?",
+  ])("preserves questions %s", (text) => {
+    expect(speedInstruction(text)).toBeNull();
+    expect(parseOpenRequest(text)).toBeNull();
+  });
+  it.each([
+    "quickly do not open Notes",
+    "faster, do not delete that",
+    "swarm it, do not run tests",
+    'quickly open "Notes"',
+    "open Notes dont go faster",
+    "open Notes without going faster",
+    "quickly show me how not to go faster",
+  ])("rejects %s", (text) => expect(speedInstruction(text)).toBeNull());
+  it.each([
+    "open Notes, do it faster",
+    "open Notes do this faster",
+    "open Notes speed this up",
+    "open Notes swarm this",
+    "quick, open Notes",
+    "open Notes real quick",
+    "Okay, quickly open Notes",
+  ])("strips the whole cue in %s", (text) => {
+    expect(speedInstruction(text)).toBe("open Notes");
+    expect(parseOpenRequest(text)?.steps).toEqual([{ kind: "app", name: "Notes" }]);
+  });
+});

@@ -123,7 +123,8 @@ function plain(text: string): string | null {
   // Only the comma after a wake name goes with the fillers; any other comma is not plain.
   if (s.includes(",")) return null;
   // "Can you open Zoom?" is a request; any other question is not.
-  if (s.includes("?") && !(opened.asked && /^[^?]*\?+[.!]*$/.test(s))) return null;
+  if (opened.text.includes("?") && !(opened.asked && /^[^?]*\?+[.!]*$/.test(opened.text)))
+    return null;
   for (;;) {
     const next = s
       .replace(/[.!?]+$/, "")
