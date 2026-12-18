@@ -82,7 +82,7 @@ import {
 } from "@specweave-studio/shared/threadPullRequests";
 import {
   ORCHESTRATION_V2_WORKSPACE_PREPARATION_FAILURE_CODE,
-  readBlockedPreviewQuestion,
+  readBlockedPageQuestion,
   manualCreditBindingMatches,
   manualCreditDispatchAllowed,
   type ChatAttachment,
@@ -9424,7 +9424,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const blockedPreview =
         runtimeRequest.responseCapability.type === "message" &&
         context.item?.type === "user_input_request"
-          ? readBlockedPreviewQuestion(command.requestId, context.item.questions)
+          ? readBlockedPageQuestion(command.requestId, context.item.questions)
           : null;
       const approvalTurnItem: typeof context.item =
         blockedPreview && context.item?.type === "user_input_request"

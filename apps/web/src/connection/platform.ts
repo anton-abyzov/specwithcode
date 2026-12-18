@@ -68,7 +68,11 @@ import {
 } from "./desktopLocal";
 import * as ConnectionStorage from "./storage";
 import { clientPresentationMetadata } from "./clientMetadata";
-import { createApplicationActiveGate } from "./applicationActiveGate";
+import {
+  APPLICATION_ACTIVE_MIN_INTERVAL_MS,
+  createApplicationActiveGate,
+} from "./applicationActiveGate";
+import { createRetryRequestGate } from "./retryRequestGate";
 import { onConnectionRetryRequest } from "./retryRequests";
 
 let nextObservedRpcRequestId = 0;
@@ -201,11 +205,20 @@ export const systemResumes = Stream.callback<"application-active-probe">((queue)
 export const layerWakeups = Wakeups.layer({
   changes: Stream.mergeAll(
     [
-      Stream.callback<"application-active" | "desktop-window-active" | "retry-hint">((queue) =>
+      Stream.callback<
+        "application-active" | "desktop-window-active" | "retry-hint" | "retry-requested"
+      >((queue) =>
         Effect.acquireRelease(
           Effect.sync(() => {
             const desktop = typeof window !== "undefined" && window.desktopBridge !== undefined;
             const gate = createApplicationActiveGate({ desktop });
+            // Its own interval, so a focus a moment before a click on
+            // "Try again" cannot swallow the click, and a click inside the
+            // interval is delayed to its end, never dropped.
+            const requestGate = createRetryRequestGate({
+              intervalMs: APPLICATION_ACTIVE_MIN_INTERVAL_MS,
+              send: () => Queue.offerUnsafe(queue, "retry-requested"),
+            });
             const listener = () => {
               if (document.visibilityState !== "visible") gate.hidden();
               else if (gate.shown()) {
@@ -213,8 +226,9 @@ export const layerWakeups = Wakeups.layer({
               } else if (gate.hinted()) Queue.offerUnsafe(queue, "retry-hint");
             };
             // Moving between windows, or back to a window that stayed visible,
-            // fires no visibility change. Focus only cuts short a pending retry
-            // to a machine that may be back.
+            // fires no visibility change. Focus only brings forward a pending
+            // retry to this machine or one connected recently; a machine that
+            // keeps failing keeps its backoff (supervisor.ts).
             const focus = () => {
               if (document.visibilityState === "visible" && gate.hinted()) {
                 Queue.offerUnsafe(queue, "retry-hint");
@@ -222,19 +236,19 @@ export const layerWakeups = Wakeups.layer({
             };
             document.addEventListener("visibilitychange", listener);
             window.addEventListener("focus", focus);
-            // A page showing a machine offline asks for a retry while the window stays put.
+            // A page showing a machine offline asks for a retry while the window
+            // stays put. Unlike focus, it does run a pending retry now.
             const stopRequests = onConnectionRetryRequest(() => {
-              if (document.visibilityState === "visible" && gate.hinted()) {
-                Queue.offerUnsafe(queue, "retry-hint");
-              }
+              if (document.visibilityState === "visible") requestGate.request();
             });
-            return { listener, focus, stopRequests };
+            return { listener, focus, stopRequests, requestGate };
           }),
-          ({ listener, focus, stopRequests }) =>
+          ({ listener, focus, stopRequests, requestGate }) =>
             Effect.sync(() => {
               document.removeEventListener("visibilitychange", listener);
               window.removeEventListener("focus", focus);
               stopRequests();
+              requestGate.dispose();
             }),
         ).pipe(Effect.asVoid),
       ),

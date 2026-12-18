@@ -58,7 +58,7 @@ vi.mock("../sidebarPendingFileDropStore", () => ({
 }));
 vi.mock("../state/entities", () => ({
   useServerConfigs: () => new Map([["remote", { scratchWorkspaceRoot: "/scratch" }]]),
-  useThreadShells: () => state.ancestors,
+  useThreadLineageShells: () => state.ancestors,
   useEnvironmentThreadRefs: () => [],
   useThreadRefs: () => [],
   useThreadShell: () => state.shell,

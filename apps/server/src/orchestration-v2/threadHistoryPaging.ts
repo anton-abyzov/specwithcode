@@ -231,18 +231,15 @@ function selectOlderTimelinePage(input: {
     turnLimit === undefined ? policy.maxItems : (policy.maxTurnItems ?? policy.maxItems);
   for (let index = end - 1; index >= 0; index -= 1) {
     const row = input.items[index]!;
-    const rowBytes = wholeTurns ? 0 : rowCost(row);
     const turnsFull =
       turnLimit !== undefined &&
       (userTurns >= turnLimit || rawTurns >= THREAD_HISTORY_MAX_RAW_TURNS);
-    if (
-      selected.length > 0 &&
-      (wholeTurns
-        ? turnsFull
-        : selected.length >= maxItems ||
-          encodedBytes + rowBytes > policy.maxEncodedBytes ||
-          turnsFull)
-    ) {
+    // The cheap limits first: the row past them is never serialized for its cost.
+    if (selected.length > 0 && (turnsFull || (!wholeTurns && selected.length >= maxItems))) {
+      break;
+    }
+    const rowBytes = wholeTurns ? 0 : rowCost(row);
+    if (selected.length > 0 && encodedBytes + rowBytes > policy.maxEncodedBytes) {
       break;
     }
     selected.push(row);

@@ -359,6 +359,49 @@ it.effect("a blocked Preview decline keeps its wire value and sends the displaye
   }).pipe(Effect.provide(layerTest)),
 );
 
+it.effect("an older unreadable Chrome card answers with today's wording, never payment", () =>
+  Effect.gen(function* () {
+    const legacy = {
+      id: "allow",
+      header: "Page unavailable",
+      question: [
+        "Persi could not read this page.",
+        "Site: Unknown\nAmount: Unknown\nPayee: Unknown",
+        "Requested action: chrome_evaluate. Only enter card details yourself, directly on the site.",
+        "The agent will not perform this step. Continue on the page yourself or stop here.",
+      ].join("\n\n"),
+      multiSelect: false,
+      allowCustomAnswer: false,
+      options: [
+        { label: PAYMENT_DECLINE, description: "Stop this action." },
+        { label: "I'll take over", description: "Leave this step to me." },
+      ],
+    };
+    const { orchestrator, projections, threadId, requestId } = yield* askUser(
+      "chrome-stop",
+      [legacy],
+      undefined,
+      RuntimeRequestId.make("payment:v1:" + "b".repeat(64) + ":1"),
+    );
+    yield* orchestrator.dispatch({
+      type: "runtime-request.respond",
+      commandId: CommandId.make("respond:chrome-stop"),
+      answeredBy: { presence: "person", route: "own-app" },
+      threadId,
+      requestId,
+      answers: { allow: PAYMENT_DECLINE },
+    });
+    const projection = yield* projections.getThreadProjection(threadId);
+    const reply = projection.messages.find(
+      (message) => message.id === MessageId.make(`async-answer:${requestId}`),
+    );
+    assert.ok(reply);
+    assert.equal(reply.text, "Stop this action");
+    assert.notInclude(yield* withAskedQuestions(projections, reply, reply.text), "payment");
+    assert.deepEqual(projection.runtimeRequests[0]?.answers, { allow: PAYMENT_DECLINE });
+  }).pipe(Effect.provide(layerTest)),
+);
+
 it.effect("a resent answer is delivered once", () =>
   Effect.gen(function* () {
     const { orchestrator, projections, threadId, requestId } = yield* askUser("resend", [

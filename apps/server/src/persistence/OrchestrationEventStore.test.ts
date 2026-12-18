@@ -1,5 +1,7 @@
 import * as NodeV8 from "node:v8";
 
+import * as NodeServices from "@effect/platform-node/NodeServices";
+
 import {
   CommandId,
   EventId,
@@ -14,7 +16,9 @@ import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Fiber from "effect/Fiber";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -518,4 +522,79 @@ it.effect("releases consumed application replay pages", () =>
       );
     assert.equal(count, 1501);
   }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("reads replay from the last commit outside a write and its own rows inside one", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const directory = yield* fs.makeTempDirectoryScoped({ prefix: "event-store-reader-" });
+    yield* Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const store = yield* OrchestrationEventStore.OrchestrationEventStore;
+      const now = yield* DateTime.now;
+      const threadId = ThreadId.make("thread:reader-replay");
+      const commandId = CommandId.make("command:reader-replay");
+      const event: OrchestrationV2DomainEvent = {
+        id: EventId.make("event:reader-replay"),
+        type: "turn-item.updated",
+        threadId,
+        occurredAt: now,
+        payload: {
+          id: TurnItemId.make("tool:reader-replay"),
+          type: "command_execution",
+          threadId,
+          runId: null,
+          nodeId: null,
+          providerThreadId: null,
+          providerTurnId: null,
+          nativeItemRef: null,
+          parentItemId: null,
+          ordinal: 1,
+          status: "running",
+          title: "Command",
+          input: "ls",
+          startedAt: now,
+          completedAt: null,
+          updatedAt: now,
+        },
+      };
+      const replayStats = (throughSequence: number) =>
+        store.getAgentReplayStats({ threadId, afterSequence: 0, throughSequence, maxEvents: 10 });
+      const sequences = <E>(events: Stream.Stream<{ readonly sequence: number }, E>) =>
+        Effect.map(Stream.runCollect(events), (chunk) => Array.from(chunk, (e) => e.sequence));
+      const appended = yield* Deferred.make<number>();
+      const release = yield* Deferred.make<void>();
+      const writer = yield* sql
+        .withTransaction(
+          Effect.gen(function* () {
+            const [stored] = yield* store.appendAgentEvents({ commandId, events: [event] });
+            const sequence = stored!.sequence;
+            // Read-your-writes: inside the transaction the reads stay on the writer.
+            assert.equal(yield* store.latestAgentSequence(threadId), sequence);
+            assert.deepEqual(yield* sequences(store.readAgentEvents({ commandId })), [sequence]);
+            assert.equal((yield* replayStats(sequence)).eventCount, 1);
+            yield* Deferred.succeed(appended, sequence);
+            yield* Deferred.await(release);
+          }),
+        )
+        .pipe(Effect.forkChild);
+      const sequence = yield* Deferred.await(appended);
+      // The write transaction holds the writer across a yield. Resume reads do
+      // not queue behind it; they answer from the last commit.
+      assert.equal(yield* store.latestAgentSequence(threadId), 0);
+      assert.deepEqual(yield* sequences(store.readAgentEvents({ threadId })), []);
+      assert.equal((yield* replayStats(sequence)).eventCount, 0);
+      yield* Deferred.succeed(release, undefined);
+      yield* Fiber.join(writer);
+      assert.equal(yield* store.latestAgentSequence(threadId), sequence);
+      assert.deepEqual(yield* sequences(store.readAgentEvents({ threadId })), [sequence]);
+    }).pipe(
+      Effect.provide(
+        OrchestrationEventStore.layer.pipe(
+          Layer.provideMerge(SqlitePersistence.layerFromPath(path.join(directory, "state.sqlite"))),
+        ),
+      ),
+    );
+  }).pipe(Effect.provide(NodeServices.layer)),
 );

@@ -92,6 +92,12 @@ export interface ComposerPromptEditorHandle {
   focus: () => void;
   focusAt: (cursor: number) => void;
   focusAtEnd: () => void;
+  /**
+   * Focuses the editor and leaves its caret and the draft as they are: true
+   * once it holds focus. While it cannot take focus (not ready, inert or
+   * hidden) it changes nothing and returns false.
+   */
+  takeFocus: () => boolean;
   readSelectionRange: () => { start: number; end: number };
   requestCitationComment: (request: ComposerCitationCommentRequest) => void;
   readSnapshot: () => {
@@ -1277,6 +1283,20 @@ function ComposerPromptEditorTiptapInner(props: ComposerPromptEditorProps) {
             snapshotRef.current.value.length,
           ),
         );
+      },
+      takeFocus: () => {
+        if (!editor || editor.isDestroyed) return false;
+        const dom = editor.view.dom;
+        if (document.activeElement === dom) return true;
+        dom.focus({ preventScroll: true });
+        if (document.activeElement !== dom) return false;
+        // An empty paragraph has no off-screen caret. Avoid a second
+        // transaction and layout measurement on the ordinary empty switch.
+        const { doc } = editor.state;
+        if (doc.childCount !== 1 || doc.firstChild?.content.size !== 0) {
+          scrollTiptapCaretIntoView(editor);
+        }
+        return true;
       },
       readSelectionRange: () => {
         readSnapshot();

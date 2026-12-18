@@ -284,7 +284,7 @@ export function estimateInstall(
   elapsedMs: number,
   nowMs: number,
   appHalf: boolean,
-): { readonly leftMs: number; readonly progress: number; readonly long: boolean } | null {
+): { readonly leftMs: number | null; readonly progress: number; readonly long: boolean } | null {
   const started = step.phaseStartedAt ? Date.parse(step.phaseStartedAt) : Number.NaN;
   if (
     step.phaseExpectedMs === undefined ||
@@ -300,7 +300,7 @@ export function estimateInstall(
     (appHalf ? APP_HALF_MS : 0);
   const done = Math.max(0, elapsedMs);
   return {
-    leftMs,
+    leftMs: inPhaseMs >= step.phaseExpectedMs ? null : leftMs,
     progress: Math.min(MAX_PROGRESS, done + leftMs > 0 ? done / (done + leftMs) : 0),
     long: inPhaseMs > Math.max(LONG_PHASE_MIN_MS, step.phaseExpectedMs * 1.5),
   };
@@ -445,16 +445,18 @@ export function describeServiceUpdateRun(
       const installing = Number.isFinite(elapsedMs) ? formatRunDuration(elapsedMs) : null;
       const estimate = estimateInstall(step, elapsedMs, nowMs, run.appTargetVersion !== null);
       const left =
-        estimate === null
+        estimate?.leftMs == null
           ? null
           : estimate.leftMs >= 5_000
             ? `about ${formatRunDuration(estimate.leftMs)} left`
             : "almost done";
       return live(
         `Installing Persi ${version}`,
-        estimate !== null && estimate.leftMs >= 5_000
+        estimate?.leftMs != null && estimate.leftMs >= 5_000
           ? `Installing, ${formatRunDuration(estimate.leftMs)} left…`
-          : "Installing update…",
+          : estimate?.leftMs === null && step.label === "readiness"
+            ? "Verifying update…"
+            : "Installing update…",
         [
           step.serviceBack ? RUN_SERVICE_BACK_LINE : null,
           installing ? `${installing} elapsed${left ? `, ${left}` : ""}.` : null,

@@ -15,7 +15,7 @@ panel=("${resolver[@]}" "$src/LiveSelection.swift" "$src/LiveHUD.swift" "$src/Li
 agent=("$src/LiveAgent.swift" "$src/LiveCapture.swift" "$src/LiveCaptureStreams.swift" "$src/LiveElements.swift" "$src/LiveInput.swift"
   "$src/LiveWindow.swift"
   "$src/LiveTakeover.swift" "$src/LiveCompanion.swift" "$src/LiveInk.swift" "$src/LivePermissions.swift"
-  "$src/LiveAgentSpeech.swift" "$src/LiveListenTurn.swift" "$src/LiveJarvisMark.swift")
+  "$src/LiveAgentSpeech.swift" "$src/LiveListenTurn.swift" "$src/LiveJarvisMark.swift" "$src/LiveTextWindow.swift")
 agent_host="$(uname -m)-apple-macos14.0"
 
 # The production binary for this Mac, built and never opened.
@@ -201,6 +201,13 @@ case "${1:-all}" in
     fixture Panel "${panel[@]}"
     "$out" --render "${1:?Provide an absolute PNG path}" "${@:2}"
     ;;
+  textwindow)
+    # The text window's pure rules; with an absolute directory, offscreen renders at a small and a
+    # very large size in two fonts, light and dark. No window is ordered and nothing posts input.
+    "${compiler[@]}" -target "$agent_host" -parse-as-library -D TEXT_WINDOW_RENDER "${panel[@]}" "${agent[@]}" \
+      "$src/tests/TextWindowTests.swift" -o "$out"
+    "$out" "${@:2}"
+    ;;
   render-companion)
     # Every pill state, the pointer and its ink, offscreen to PNG in light and dark at text
     # sizes 100% and 175%. No window is ordered and nothing listens, speaks or posts input.
@@ -220,6 +227,9 @@ case "${1:-all}" in
     fixture Selection "${panel[@]}"
     "$out"
     fixture HUD -D HUD_TESTS "${panel[@]}"
+    "$out"
+    "${compiler[@]}" -target "$agent_host" -parse-as-library -D TEXT_WINDOW_RENDER "${panel[@]}" "${agent[@]}" \
+      "$src/tests/TextWindowTests.swift" -o "$out"
     "$out"
     streams
     # Some recent Command Line Tools ship arm64-only compatibility archives.
@@ -251,5 +261,5 @@ case "${1:-all}" in
       apps/desktop/src/screenShare/ScreenControlDeps.test.ts \
       apps/desktop/src/ipc/methods/computerUse.test.ts
     ;;
-  *) echo "Usage: $0 access|resolver|panel|selection|hud|speech|render|render-companion <dir>|bench|agent|shipped|apps <names-file>|streams|capture-soak [looks]|agent-live|all" >&2; exit 2 ;;
+  *) echo "Usage: $0 access|resolver|panel|selection|hud|speech|render|render-companion <dir>|textwindow [dir]|bench|agent|shipped|apps <names-file>|streams|capture-soak [looks]|agent-live|all" >&2; exit 2 ;;
 esac

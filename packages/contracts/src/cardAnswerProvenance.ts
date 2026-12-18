@@ -101,8 +101,9 @@ export function blockedPreviewQuestion(action: string) {
 }
 
 // Old unanswered requests survive upgrades. Only group the two known forms of
-// a blocked Preview read, never an actual checkout or another tool's question.
-export function readBlockedPreviewQuestion(
+// a blocked Preview or Chrome read, never an actual checkout or another tool's
+// question. An unreadable page shows no checkout, so it never says "payment".
+export function readBlockedPageQuestion(
   requestId: string,
   questions: readonly OrchestrationV2UserInputQuestion[],
 ) {
@@ -121,7 +122,7 @@ export function readBlockedPreviewQuestion(
     (q.options[1]?.value ?? q.options[1]?.label) !== "I'll take over"
   )
     return null;
-  const action = /Requested action: (preview_(?:click|type|press|evaluate))\./.exec(
+  const action = /Requested action: ((?:preview|chrome)_(?:click|type|press|evaluate))\./.exec(
     q.question,
   )?.[1];
   if (!action) return null;
@@ -133,6 +134,15 @@ export function readBlockedPreviewQuestion(
     "The agent will not perform this step. Continue on the page yourself or stop here.",
   ].join("\n\n");
   return q.question === current.question || q.question === legacy ? current : null;
+}
+
+/** Only blocked Preview reads, the ones the composer groups and dismisses together. */
+export function readBlockedPreviewQuestion(
+  requestId: string,
+  questions: readonly OrchestrationV2UserInputQuestion[],
+) {
+  const blocked = readBlockedPageQuestion(requestId, questions);
+  return blocked?.question.includes("Requested action: preview_") ? blocked : null;
 }
 
 /**

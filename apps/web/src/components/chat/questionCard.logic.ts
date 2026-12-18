@@ -1,4 +1,5 @@
 import {
+  readBlockedPageQuestion,
   readBlockedPreviewQuestion,
   type UserInputAttachmentAnswerPayload,
 } from "@specweave-studio/contracts";
@@ -14,6 +15,13 @@ import {
 export function blockedPreviewCard(input: PendingUserInput) {
   return input.dismissible && input.responseCapability === "message"
     ? readBlockedPreviewQuestion(input.requestId, input.questions)
+    : null;
+}
+
+/** Any unreadable-page hold, Preview or Chrome, shown in its current wording. */
+export function blockedPageCard(input: PendingUserInput) {
+  return input.dismissible && input.responseCapability === "message"
+    ? readBlockedPageQuestion(input.requestId, input.questions)
     : null;
 }
 

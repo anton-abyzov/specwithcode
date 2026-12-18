@@ -1,12 +1,14 @@
 // The question card under real pointer and key input (increment 1883), on
 // synthetic questions. The host keeps drafts the way the chat view does: the
 // stored draft wrapped with attachment state for display. Query:
-//   ?scene=report|steps|two&theme=light|dark
+//   ?scene=report|steps|two|waiting&theme=light|dark
 // verify.mjs clicks and types with a real browser and screenshots each scene.
 import { RuntimeRequestId } from "@specweave-studio/contracts";
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
 
+import { ComposerBanner } from "../../src/components/chat/ComposerBanner";
+import { ThreadBlockerNote } from "../../src/components/chat/ThreadBlockerNote";
 import { ComposerPendingUserInputPanel } from "../../src/components/chat/ComposerPendingUserInputPanel";
 import {
   togglePendingUserInputOptionSelection,
@@ -128,6 +130,80 @@ function Card(props: { name: string; requests: PendingUserInput[] }) {
   );
 }
 
+// Match the coordinator's sibling notice and form, including the display:contents
+// wrapper. A short panel forces ordinary descriptions into compact rows.
+function Waiting() {
+  const [dismissed, setDismissed] = useState(false);
+  const compact = params.has("compact");
+  const question = {
+    ...single("room", "Workshop schedule"),
+    question:
+      "Which schedule gives the volunteers time to prepare both rooms and leaves a break between the morning and afternoon workshops?",
+    options: compact
+      ? [
+          {
+            label: "Morning",
+            description: "Book the large room for the first session and allow time for setup.",
+            recommended: true,
+          },
+          { label: "Afternoon", description: "Give both groups more time to prepare." },
+          {
+            label: "Both sessions",
+            description: "Reserve the same room twice with a break for lunch.",
+          },
+          { label: "Postpone", description: "Ask the volunteers for another date." },
+        ]
+      : [
+          {
+            label:
+              "Start the first session at nine, keep the larger room for both groups and leave an hour for the volunteers to move the tables and check the projector.",
+            description: "",
+          },
+        ],
+  };
+  return (
+    <section
+      className="project-coordinator sws-coordinator"
+      style={{ ["--chat-panel-height" as string]: compact ? "440px" : "900px" }}
+    >
+      <div className="contents">
+        <div className="project-conversation">
+          <p>Both rooms are available on Friday.</p>
+        </div>
+        {!dismissed && (
+          <ThreadBlockerNote
+            decision
+            blocker="Choose a workshop schedule before we reserve the rooms. The volunteers need the final start time and a break between sessions to prepare the equipment."
+            onDismiss={() => setDismissed(true)}
+          />
+        )}
+        <form className="project-composer sws-composer">
+          <ComposerBanner.Root
+            placement="floating"
+            variant="info"
+            className="mb-2"
+            data-coordinator-question="room"
+          >
+            <ComposerPendingUserInputPanel
+              pendingUserInputs={[request("room", [question])]}
+              respondingRequestIds={[]}
+              answers={{}}
+              questionIndex={0}
+              askedBy="Coordinator"
+              onToggleOption={() => {}}
+              onAdvance={() => {}}
+              onDismiss={() => {}}
+            />
+          </ComposerBanner.Root>
+          <div className="sws-composer-card">
+            <textarea aria-label="Reply" placeholder="Ask Persi anything" />
+          </div>
+        </form>
+      </div>
+    </section>
+  );
+}
+
 const scenes: Record<string, React.ReactNode> = {
   report: <Card name="report" requests={[request("r-report", [nudges("nudges")])]} />,
   steps: (
@@ -148,7 +224,11 @@ const scenes: Record<string, React.ReactNode> = {
 };
 
 createRoot(document.getElementById("root")!).render(
-  <div className="p-6" style={{ ["--chat-panel-height" as string]: "900px" }}>
-    {scenes[scene] ?? scenes.report}
-  </div>,
+  scene === "waiting" ? (
+    <Waiting />
+  ) : (
+    <div className="p-6" style={{ ["--chat-panel-height" as string]: "900px" }}>
+      {scenes[scene] ?? scenes.report}
+    </div>
+  ),
 );

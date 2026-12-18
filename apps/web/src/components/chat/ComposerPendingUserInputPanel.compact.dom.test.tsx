@@ -143,6 +143,25 @@ describe("blocked Preview actions", () => {
     ],
   });
 
+  it("shows an older unreadable Chrome card without payment wording, outside the Preview group", async () => {
+    await act(async () =>
+      root.render(
+        <ComposerPendingUserInputPanel
+          pendingUserInputs={[blocked("e", "chrome_evaluate")]}
+          respondingRequestIds={[]}
+          answers={{}}
+          questionIndex={0}
+          onToggleOption={vi.fn()}
+          onAdvance={vi.fn()}
+          onDismiss={vi.fn()}
+        />,
+      ),
+    );
+    expect(option("A").textContent).toContain("Stop this action");
+    expect(container.textContent).not.toMatch(/Stop payment|card details|Amount/);
+    expect(container.querySelector("[data-dismiss-blocked-preview]")).toBeNull();
+  });
+
   it("cancels only blocked Preview requests, including a reopened one, without sending a pending choice", async () => {
     vi.useFakeTimers();
     const first = blocked("a", "preview_evaluate");

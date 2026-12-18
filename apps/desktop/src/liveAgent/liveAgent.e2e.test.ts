@@ -314,6 +314,7 @@ function fakeHelper(socket: NodeNet.Socket) {
       case "facts":
       case "hitTest":
       case "recordable":
+      case "textWindow":
         return { id, op: request.op, error: "unsupported" };
     }
   };

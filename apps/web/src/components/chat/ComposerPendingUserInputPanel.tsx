@@ -37,6 +37,7 @@ import { OnActionMachine, type ActionMachine } from "../../studio/actionMachine"
 import { PersonOnlyTailnetNote, usePersonOnlyAcceptBlock } from "./CardAnswerNote";
 import { useQuestionOptionsLayout } from "./questionOptionsLayout";
 import {
+  blockedPageCard,
   blockedPreviewCard,
   deriveQuestionStep,
   isCarriedOverQuestionPress,
@@ -111,6 +112,7 @@ export const ComposerPendingUserInputPanel = memo(function ComposerPendingUserIn
   const activePrompt = pendingUserInputs[0];
   if (!activePrompt) return null;
   const blocked = blockedPreviewCard(activePrompt);
+  const page = blockedPageCard(activePrompt);
   const blockedIds = blocked
     ? [...new Set(pendingUserInputs.filter(blockedPreviewCard).map((input) => input.requestId))]
     : [];
@@ -119,7 +121,7 @@ export const ComposerPendingUserInputPanel = memo(function ComposerPendingUserIn
     <ComposerPendingUserInputCard
       key={activePrompt.requestId}
       stepGuard={stepGuardRef.current}
-      prompt={blocked ? { ...activePrompt, questions: [blocked] } : activePrompt}
+      prompt={page ? { ...activePrompt, questions: [page] } : activePrompt}
       blockedIds={blockedIds}
       blockedBusy={blockedIds.some((id) => respondingRequestIds.includes(id))}
       waitingCount={pendingUserInputs.length - 1}
@@ -669,8 +671,9 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
                 const optionKey = `${activeQuestion.id}:${optionValue}`;
                 const hasDescription = Boolean(presented.description);
                 const pinned = pinnedOptionKeys.has(optionKey);
+                // Label-only options have no disclosure button to reveal clipped text.
                 const expanded =
-                  hasDescription && (!compactOptions || pinned || focusedOptionKey === optionKey);
+                  !hasDescription || !compactOptions || pinned || focusedOptionKey === optionKey;
                 // Hover never resizes a row: a clipped description shows in a
                 // tooltip instead, so nothing under the pointer moves.
                 const showDescriptionTip =
@@ -782,7 +785,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
                       <span
                         className={cn(
                           "text-sm font-semibold text-foreground",
-                          expanded ? "min-w-0" : "max-w-[70%] shrink-0 truncate",
+                          expanded ? "min-w-0" : "min-w-0 max-w-[70%] truncate",
                         )}
                       >
                         {presented.label}

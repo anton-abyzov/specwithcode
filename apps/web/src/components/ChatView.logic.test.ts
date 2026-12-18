@@ -972,6 +972,22 @@ describe("resolveThreadSwitchTimeline", () => {
     });
   });
 
+  it("remembers several destinations within an entry budget and drops the oldest past it", () => {
+    const keys = ["a", "b", "c", "d"].map((id) => `env-1:thread-${id}`);
+    for (const key of keys) rememberReadyThreadTimeline({ threadKey: key, entries: [key] });
+    for (const key of keys) expect(peekRememberedThreadTimeline<string[]>(key)).toEqual([key]);
+
+    const long = Array.from({ length: 1_999 }, (_, index) => `e${index}`);
+    rememberReadyThreadTimeline({ threadKey: "env-1:thread-long", entries: long });
+    expect(peekRememberedThreadTimeline<string[]>(keys[0]!)).toBeNull();
+    expect(peekRememberedThreadTimeline<string[]>(keys[3]!)).toEqual([keys[3]]);
+    // The thread just shown stays even when it alone is over the budget.
+    const huge = Array.from({ length: 5_000 }, (_, index) => `h${index}`);
+    rememberReadyThreadTimeline({ threadKey: "env-1:thread-huge", entries: huge });
+    expect(peekRememberedThreadTimeline<string[]>("env-1:thread-long")).toBeNull();
+    expect(peekHeldThreadTimeline<string[]>()?.entries).toBe(huge);
+  });
+
   it.each([true, false])(
     "prefers live entries over a remembered snapshot (loading: %s)",
     (loading) => {

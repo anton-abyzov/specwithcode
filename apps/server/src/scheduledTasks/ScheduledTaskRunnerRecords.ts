@@ -231,6 +231,12 @@ export const makeRunnerRecords = (sql: SqlClient.SqlClient) => {
           asked_json = excluded.asked_json,
           copy_enabled = excluded.copy_enabled,
           installed_revision = excluded.installed_revision
+        WHERE (state, runner_environment_id, runner_label, revision, acked_json,
+               operation_id, operation_json, asked_json, copy_enabled, installed_revision)
+           IS NOT (excluded.state, excluded.runner_environment_id, excluded.runner_label,
+                   excluded.revision, excluded.acked_json, excluded.operation_id,
+                   excluded.operation_json, excluded.asked_json, excluded.copy_enabled,
+                   excluded.installed_revision)
       `;
       if (record.definitionHash == null)
         yield* sql`DELETE FROM scheduled_task_copy_definitions WHERE task_id = ${record.taskId}`;
@@ -239,6 +245,7 @@ export const makeRunnerRecords = (sql: SqlClient.SqlClient) => {
           INSERT INTO scheduled_task_copy_definitions (task_id, definition_hash)
           VALUES (${record.taskId}, ${record.definitionHash})
           ON CONFLICT (task_id) DO UPDATE SET definition_hash = excluded.definition_hash
+          WHERE definition_hash IS NOT excluded.definition_hash
         `;
     });
   const remove = (taskId: string) =>

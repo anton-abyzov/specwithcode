@@ -54,6 +54,7 @@ import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
+import { withReadSnapshot } from "@specweave-studio/shared/nodeSqliteClient";
 
 import { writeFileStringAtomically } from "../atomicWrite.ts";
 import * as ServerConfig from "../config.ts";
@@ -481,13 +482,14 @@ export const make = Effect.gen(function* () {
     const turnsSinceIso = DateTime.formatIso(
       DateTime.makeUnsafe(Date.parse(scanSinceIso) - DAY_MS),
     );
-    const snapshot = yield* sql
-      .withTransaction(
-        Effect.gen(function* () {
-          const owned = yield* sql<{
-            readonly native_id: string | null;
-            readonly project_id: string | null;
-          }>`
+    // A read snapshot on a WAL reader: the report never takes the write lock.
+    const snapshot = yield* withReadSnapshot(
+      sql,
+      Effect.gen(function* () {
+        const owned = yield* sql<{
+          readonly native_id: string | null;
+          readonly project_id: string | null;
+        }>`
             SELECT json_extract(p.payload_json, '$.nativeThreadRef.nativeId') AS native_id,
                    t.project_id AS project_id
             FROM orchestration_v2_projection_provider_threads p
@@ -498,20 +500,19 @@ export const make = Effect.gen(function* () {
             FROM orchestration_v2_projection_run_attempts a
             LEFT JOIN orchestration_v2_projection_threads t ON t.thread_id = a.thread_id
           `;
-          const projects = yield* sql<{ readonly project_id: string; readonly title: string }>`
+        const projects = yield* sql<{ readonly project_id: string; readonly title: string }>`
             SELECT project_id, title FROM projection_projects
           `;
-          const turns = yield* readRecordedTurns(
-            sql,
-            turnsSinceIso,
-            DateTime.formatIso(
-              DateTime.makeUnsafe(Date.parse(input.untilDay + "T00:00:00Z") + 2 * DAY_MS),
-            ),
-          );
-          return { owned, projects, turns };
-        }),
-      )
-      .pipe(Effect.mapError(failed("Persi's own records could not be read.")));
+        const turns = yield* readRecordedTurns(
+          sql,
+          turnsSinceIso,
+          DateTime.formatIso(
+            DateTime.makeUnsafe(Date.parse(input.untilDay + "T00:00:00Z") + 2 * DAY_MS),
+          ),
+        );
+        return { owned, projects, turns };
+      }),
+    ).pipe(Effect.mapError(failed("Persi's own records could not be read.")));
 
     const ownedSessions = new Map<string, string | null>();
     for (const row of snapshot.owned) {
