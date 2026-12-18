@@ -78,10 +78,15 @@ let shells = recovery
       shell("coord", "Project coordinator", {
         latestRun: { runId: recoveryFailureId, status: "failed" },
         runtime: {
+          ...(recovery === "limit" || recovery === "alone"
+            ? { lastErrorClass: "usage_limit" }
+            : {}),
           lastError:
-            recovery === "full-access"
-              ? "The previous provider session ended before answering. Retry the message."
-              : "This provider cannot enforce additional project folder access. Choose a Codex, Claude or Muse Code coordinator for this project.",
+            recovery === "limit" || recovery === "alone"
+              ? "This profile has reached its weekly usage limit."
+              : recovery === "full-access"
+                ? "The previous provider session ended before answering. Retry the message."
+                : "This provider cannot enforce additional project folder access. Choose a Codex, Claude or Muse Code coordinator for this project.",
         },
         modelSelection: settings.coordinatorModelSelection,
         runtimeMode: recovery === "full-access" ? "full-access" : "approval-required",
@@ -562,7 +567,7 @@ export const useEnvironment = (environmentId) => ({
               displayName: "Copilot",
               models: [{ slug: "claude-opus-5.5", name: "Opus 5.5", isDefault: true }],
             }),
-          ],
+          ].filter((entry) => recovery !== "alone" || entry.instanceId === "claudeAgent"),
         },
       }
     : legacy === null || legacy === "loading"
