@@ -290,8 +290,6 @@ export const importZip = (path: string, policy: Policy, store: BundleStore["Serv
       }
     }
     if (!header) return yield* refuse("The bundle manifest is missing.");
-    const conflict = shareBundlePathConflict([...files.keys(), manifestName]);
-    if (conflict) return yield* refuse(shareBundleConflictMessage(conflict), "path_conflict");
     if (header.uncompressedSize > framing)
       return yield* refuse("The manifest exceeds 64 MiB.", "too_large");
     const member = header;
@@ -330,17 +328,22 @@ export const importZip = (path: string, policy: Policy, store: BundleStore["Serv
       if (policy.imitates) return yield* refuse("A file name imitates a settings path.");
       if (policy.git) return yield* refuse("A manifest path contains .git.");
     }
-    const manifestConflict = shareBundlePathConflict(names);
-    if (manifestConflict)
-      return yield* refuse(shareBundleConflictMessage(manifestConflict), "path_conflict");
     const expected = new Set(names);
     if (manifest.startPage !== undefined && !expected.has(manifest.startPage))
       return yield* refuse("The manifest start page is missing.");
-    for (const name of expected)
-      if (!files.has(name)) return yield* refuse("A manifest file is missing from the archive.");
-    for (const name of files.keys())
-      if (!expected.has(name))
-        return yield* refuse("The archive contains a file outside the manifest.");
+    // Exact set equality plus the store's preflight covers both lists. Only
+    // diagnose them separately if the archive and signed manifest disagree.
+    const missing = names.some((name) => !files.has(name));
+    if (missing || expected.size !== files.size) {
+      const conflict =
+        shareBundlePathConflict([...files.keys(), manifestName]) ?? shareBundlePathConflict(names);
+      if (conflict) return yield* refuse(shareBundleConflictMessage(conflict), "path_conflict");
+      return yield* refuse(
+        missing
+          ? "A manifest file is missing from the archive."
+          : "The archive contains a file outside the manifest.",
+      );
+    }
     const total = manifest.entries.reduce((n, e) => n + e.size, 0);
     if (total > maxBytes) return yield* refuse("The manifest total exceeds 4 GiB.", "too_large");
     const detail = yield* store.put(

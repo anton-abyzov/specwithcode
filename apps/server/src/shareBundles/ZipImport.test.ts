@@ -649,3 +649,43 @@ it.effect.each([
       yield* empty;
     }).pipe(Effect.provide(config)),
 );
+
+it.effect("refuses duplicate signed paths even when the archive has the same set of names", () =>
+  Effect.gen(function* () {
+    const { load, empty } = yield* fixture;
+    const entries = [file, file];
+    const record = { ...manifest, entries, rootHash: shareBundleRootHash(entries) };
+    const error = yield* load([data, header(record)]).pipe(Effect.flip);
+    expect(error).toMatchObject({
+      code: "path_conflict",
+      message: expect.stringContaining("repeated"),
+    });
+    yield* empty;
+  }).pipe(Effect.provide(config)),
+);
+
+it.effect("refuses a changed draft instead of reusing the checked manifest paths", () =>
+  Effect.gen(function* () {
+    const { path, fs, store, policy, empty } = yield* fixture;
+    yield* fs.writeFile(path, archive([data, signed]));
+    const error = yield* importZip(path, policy, {
+      ...store,
+      put: (build, received) =>
+        store.put(
+          (writer) =>
+            build(writer).pipe(
+              Effect.map((draft) => ({
+                ...draft,
+                entries: [{ ...file, path: "different.txt" }],
+              })),
+            ),
+          received,
+        ),
+    }).pipe(Effect.flip);
+    expect(error).toMatchObject({
+      code: "path_conflict",
+      message: expect.stringContaining("changed"),
+    });
+    yield* empty;
+  }).pipe(Effect.provide(config)),
+);

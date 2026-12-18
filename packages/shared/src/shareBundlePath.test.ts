@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import {
+  type ShareBundlePathConflict,
   SHARE_BUNDLE_MAX_PATH_BYTES,
   shareBundlePath,
   shareBundlePathConflict,
@@ -173,4 +174,113 @@ it("checks 20,000 files under 250 shared folders without walking every prefix ag
   expect(conflict).toBeNull();
   // Parent and file per path, plus three lookups per distinct ancestor.
   expect(count).toBeLessThanOrEqual(2 * paths.length + 3 * 250);
+});
+
+// Reference from 8281fc70b. Only use on small, bounded inputs.
+function referenceConflict(paths: ReadonlyArray<string>): ShareBundlePathConflict | null {
+  // A compatibility character can fold to text containing "/". Only a
+  // literal separator in the source creates a boundary. NUL is forbidden.
+  const files = new Map<string, string>();
+  type Prefix = { key: string; first?: string };
+  const prefixes = new Map<string, Prefix>();
+  // Paths are byte-bounded. Each distinct directory needs one fold, even
+  // when every file is in a different child of the same deep directory.
+  const prefixOf = (spelling: string): Prefix => {
+    const known = prefixes.get(spelling);
+    if (known !== undefined) return known;
+    const slash = spelling.lastIndexOf("/");
+    const parent = slash < 0 ? "" : prefixOf(spelling.slice(0, slash)).key + "\0";
+    const prefix = { key: parent + shareBundlePathKey(spelling.slice(slash + 1)) };
+    prefixes.set(spelling, prefix);
+    return prefix;
+  };
+  for (const path of paths) {
+    const slash = path.lastIndexOf("/");
+    const parent = slash < 0 ? null : prefixOf(path.slice(0, slash));
+    if (parent) parent.first ??= path;
+    const key = (parent ? parent.key + "\0" : "") + shareBundlePathKey(path.slice(slash + 1));
+    const taken = files.get(key);
+    if (taken !== undefined) return { kind: "same-name", first: taken, second: path };
+    files.set(key, path);
+  }
+  const folders = new Map<string, { spelling: string; first: string }>();
+  for (const [raw, { key: folded, first: path }] of prefixes) {
+    if (path === undefined) continue;
+    let spelling = raw;
+    let key = folded;
+    while (true) {
+      const previous = folders.get(key);
+      if (previous) {
+        // An identical prefix also proves every ancestor has been checked.
+        if (previous.spelling === spelling) break;
+        return { kind: "folder-spelling", first: previous.first, second: path };
+      }
+      const file = files.get(key);
+      if (file !== undefined) return { kind: "folder-and-file", first: file, second: path };
+      folders.set(key, { spelling, first: path });
+      const slash = spelling.lastIndexOf("/");
+      if (slash < 0) break;
+      spelling = spelling.slice(0, slash);
+      key = key.slice(0, key.lastIndexOf("\0"));
+    }
+  }
+  return null;
+}
+
+it("agrees with the prior conflict check on 5,000 deterministic small selections", () => {
+  let seed = 1930;
+  const pick = (limit: number) => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return Math.floor((seed * limit) / 2 ** 32);
+  };
+  const parts = [
+    "a",
+    "A",
+    "aa",
+    "b",
+    "C",
+    "c",
+    "x",
+    "café",
+    "cafe\u0301",
+    "℅",
+    "℆",
+    "o",
+    "ſ",
+    "S",
+    "ß",
+    "ss",
+    "日本語",
+    "Å",
+    "A\u030a",
+  ];
+  const coverage = new Set<string>();
+  for (let i = 0; i < 5000; i++) {
+    const names = Array.from({ length: 2 + pick(8) }, () =>
+      Array.from({ length: 1 + pick(5) }, () => parts[pick(parts.length)]!).join("/"),
+    );
+    const previous = referenceConflict(names);
+    const current = shareBundlePathConflict(names);
+    coverage.add(current?.kind ?? "ok");
+    // Multiple valid conflicts can change which pair sorts first. In that
+    // case the reference must independently confirm the reported witnesses.
+    expect(current === null).toBe(previous === null);
+    if (current) {
+      const pair = [current.first, current.second];
+      expect(referenceConflict(pair)).toEqual(current);
+      if (previous?.kind === "same-name" || names.length === 2) expect(current).toEqual(previous);
+      if (current.kind === "folder-spelling")
+        expect(names.indexOf(current.first)).toBeLessThan(names.indexOf(current.second));
+    }
+  }
+  expect(coverage).toEqual(new Set(["ok", "same-name", "folder-and-file", "folder-spelling"]));
+});
+
+it("handles 20,000 disjoint 511-byte paths at depth 255", () => {
+  const paths = Array.from(
+    { length: 20_000 },
+    (_, i) => i.toString(36).padStart(3, "0") + "/a".repeat(254),
+  );
+  expect(paths[0]!.length).toBe(511);
+  expect(shareBundlePathConflict(paths)).toBeNull();
 });

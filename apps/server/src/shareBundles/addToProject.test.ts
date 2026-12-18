@@ -13,6 +13,8 @@ import {
 } from "@specweave-studio/contracts";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as Logger from "effect/Logger";
+import { vi } from "vite-plus/test";
 import * as FileSystem from "effect/FileSystem";
 import { addToProject as copyBundle, sweepShareRollbacks } from "./addToProject.ts";
 import type { BlobReader } from "./ZipWriter.ts";
@@ -592,5 +594,58 @@ it.effect.each([
           "replacement",
         );
     }
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("removes a partially written rollback record before preserving the original copy", () =>
+  Effect.gen(function* () {
+    const { root, fs } = yield* fixture;
+    const state = yield* fs.makeTempDirectoryScoped();
+    const sample = yield* Effect.promise(() => NodeFSP.open(NodePath.join(root, "sample"), "wx"));
+    const prototype: NodeFSP.FileHandle = Object.getPrototypeOf(sample);
+    yield* Effect.promise(() => sample.close());
+    const write = vi.spyOn(prototype, "writeFile").mockImplementationOnce(async function (
+      this: NodeFSP.FileHandle,
+    ) {
+      await this.write('{"version":1,');
+      throw Object.assign(new Error("synthetic full disk"), { code: "ENOSPC" });
+    });
+    const detail = bundle([{ ...entry("bad"), sha256: "0".repeat(64) }]);
+    try {
+      const error = yield* copyBundle(input, root, detail, read, guard, state).pipe(
+        Effect.provideService(HostProcessPlatform, "darwin"),
+        Effect.flip,
+      );
+      expect(write).toHaveBeenCalledOnce();
+      expect(error.code).toBe("integrity");
+      const saved = (yield* fs.readDirectory(root)).find((name) =>
+        name.startsWith("copy.persi-incomplete-"),
+      );
+      expect(saved).toBeDefined();
+      expect(error.message).toContain(NodePath.join(root, saved!));
+      expect(yield* fs.readFileString(NodePath.join(root, saved!, "bad"))).toBe("ab");
+      expect(yield* fs.readDirectory(state)).toEqual([]);
+    } finally {
+      write.mockRestore();
+    }
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("logs the retained folder itself when the copy is absent", () =>
+  Effect.gen(function* () {
+    const { root, fs } = yield* fixture;
+    yield* fs.makeDirectory(NodePath.join(root, "share-rollback-empty"));
+    const messages: unknown[] = [];
+    const logger = Logger.make(({ message }) => {
+      messages.push(message);
+    });
+    yield* sweepShareRollbacks(root).pipe(
+      Effect.provide(Logger.layer([logger], { mergeWithExisting: false })),
+    );
+    const dirs = yield* fs.readDirectory(root);
+    expect(dirs).toEqual([expect.stringMatching(/^share-retained-/)]);
+    expect(messages).toEqual([
+      ["shareBundles.rollback.retained", { path: NodePath.join(root, dirs[0]!) }],
+    ]);
   }).pipe(Effect.provide(NodeServices.layer)),
 );

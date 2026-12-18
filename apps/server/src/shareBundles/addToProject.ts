@@ -166,13 +166,25 @@ async function writeRecord(folder: string, created: CreatedEntry[]) {
     ino: identity.ino.toString(),
     directory: identity.isDirectory(),
   }));
-  const file = await NodeFSP.open(NodePath.join(folder, recordName), "wx", 0o600);
+  const name = NodePath.join(folder, recordName);
+  const file = await NodeFSP.open(name, "wx", 0o600);
+  let identity: Identity | undefined;
   try {
-    await file.writeFile(JSON.stringify({ version: 1, entries: rows }));
-    await file.sync();
-    return await file.stat({ bigint: true });
-  } finally {
-    await file.close();
+    try {
+      identity = await file.stat({ bigint: true });
+      await file.writeFile(JSON.stringify({ version: 1, entries: rows }));
+      await file.sync();
+    } finally {
+      await file.close();
+    }
+    return identity;
+  } catch (error) {
+    // The source has not moved yet. Remove only our own partial record,
+    // after closing its handle so this also works on Windows.
+    const current = await inspect(name).catch(() => null);
+    if (identity && current && same(identity, current))
+      await NodeFSP.unlink(name).catch(() => undefined);
+    throw error;
   }
 }
 
@@ -226,6 +238,11 @@ async function finishRollback(folder: string, record: Identity) {
   await NodeFSP.rmdir(folder);
 }
 
+async function retainedPath(folder: string) {
+  const copy = NodePath.join(folder, "copy");
+  return (await inspect(copy).catch(() => null)) ? copy : folder;
+}
+
 async function retain(folder: string) {
   const saved = NodePath.join(
     NodePath.dirname(folder),
@@ -233,7 +250,7 @@ async function retain(folder: string) {
   );
   if (await inspect(saved)) throw changed();
   await NodeFSP.rename(folder, saved);
-  return NodePath.join(saved, "copy");
+  return retainedPath(saved);
 }
 
 async function recoverRollback(folder: string, platform: NodeJS.Platform) {
@@ -332,7 +349,7 @@ async function quarantine(
     await finishRollback(privateDir, record);
     return null;
   } catch {
-    if (moved && privateDir) return await retain(privateDir).catch(() => moved!);
+    if (moved && privateDir) return await retain(privateDir).catch(() => retainedPath(privateDir!));
     if (privateDir && record) await finishRollback(privateDir, record).catch(() => undefined);
     // Never copy across devices or recursively remove a tree in the project.
     const incomplete = incompletePath(destination);

@@ -129,55 +129,87 @@ export function shareBundleConflictMessage({ kind, first, second }: ShareBundleP
   return `“${first}” and “${second}” are repeated paths after folding.`;
 }
 
-/** A bounded number of lookups per file and folder prefix. Preserve both original paths for the preview. */
+/** A real slash separates segments. Folding a character such as ℅ can
+ * introduce a slash, so the sort key uses NUL, forbidden in bundle paths.
+ * This puts each folder's descendants together immediately after the folder.
+ */
 export function shareBundlePathConflict(
   paths: ReadonlyArray<string>,
 ): ShareBundlePathConflict | null {
-  // A compatibility character can fold to text containing "/". Only a
-  // literal separator in the source creates a boundary. NUL is forbidden.
-  const files = new Map<string, string>();
-  type Prefix = { key: string; first?: string };
-  const prefixes = new Map<string, Prefix>();
-  // Paths are byte-bounded. Each distinct directory needs one fold, even
-  // when every file is in a different child of the same deep directory.
-  const prefixOf = (spelling: string): Prefix => {
-    const known = prefixes.get(spelling);
-    if (known !== undefined) return known;
-    const slash = spelling.lastIndexOf("/");
-    const parent = slash < 0 ? "" : prefixOf(spelling.slice(0, slash)).key + "\0";
-    const prefix = { key: parent + shareBundlePathKey(spelling.slice(slash + 1)) };
-    prefixes.set(spelling, prefix);
-    return prefix;
-  };
-  for (const path of paths) {
-    const slash = path.lastIndexOf("/");
-    const parent = slash < 0 ? null : prefixOf(path.slice(0, slash));
-    if (parent) parent.first ??= path;
-    const key = (parent ? parent.key + "\0" : "") + shareBundlePathKey(path.slice(slash + 1));
-    const taken = files.get(key);
-    if (taken !== undefined) return { kind: "same-name", first: taken, second: path };
-    files.set(key, path);
-  }
-  const folders = new Map<string, { spelling: string; first: string }>();
-  for (const [raw, { key: folded, first: path }] of prefixes) {
-    if (path === undefined) continue;
-    let spelling = raw;
-    let key = folded;
-    while (true) {
-      const previous = folders.get(key);
-      if (previous) {
-        // An identical prefix also proves every ancestor has been checked.
-        if (previous.spelling === spelling) break;
-        return { kind: "folder-spelling", first: previous.first, second: path };
-      }
-      const file = files.get(key);
-      if (file !== undefined) return { kind: "folder-and-file", first: file, second: path };
-      folders.set(key, { spelling, first: path });
-      const slash = spelling.lastIndexOf("/");
-      if (slash < 0) break;
-      spelling = spelling.slice(0, slash);
-      key = key.slice(0, key.lastIndexOf("\0"));
+  if (paths.length < 2) return null;
+  const segments = new Map<string, string>();
+  const fold = (segment: string) => {
+    let key = segments.get(segment);
+    if (key === undefined) {
+      key = shareBundlePathKey(segment);
+      segments.set(segment, key);
     }
+    return key;
+  };
+  // Reuse just the last parent for consecutive siblings, never an index
+  // of ancestors. Each row holds one original path and one folded key.
+  let lastFolder = "";
+  let prefix = "";
+  const rows = paths.map((path, index) => {
+    const end = path.lastIndexOf("/") + 1;
+    const folder = path.slice(0, end);
+    if (folder !== lastFolder) {
+      lastFolder = folder;
+      prefix = end ? folder.slice(0, -1).split("/").map(fold).join("\0") + "\0" : "";
+    }
+    return { path, index, folder, key: prefix + fold(path.slice(end)) };
+  });
+  const sorted = rows.slice().sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+  const rawPrefix = (path: string, depth: number) => {
+    let slash = -1;
+    for (let j = 0; j < depth; j++) slash = path.indexOf("/", slash + 1);
+    return path.slice(0, slash + 1);
+  };
+  let duplicate: ShareBundlePathConflict | null = null;
+  let secondIndex = Infinity;
+  let nested: ShareBundlePathConflict | null = null;
+  let spelling: { prefix: string; depth: number } | undefined;
+  for (let i = 1; i < sorted.length; i++) {
+    const left = sorted[i - 1]!;
+    const right = sorted[i]!;
+    if (left.key === right.key) {
+      if (right.index < secondIndex) {
+        duplicate = { kind: "same-name", first: left.path, second: right.path };
+        secondIndex = right.index;
+      }
+      continue;
+    }
+    if (duplicate || nested) continue;
+    if (right.key[left.key.length] === "\0" && right.key.startsWith(left.key)) {
+      nested = { kind: "folder-and-file", first: left.path, second: right.path };
+      continue;
+    }
+    if (spelling || left.folder === right.folder) continue;
+    // Only complete shared segments matter. A different raw spelling of
+    // any such segment is a folder conflict, even with different leaves.
+    let boundary = -1;
+    let depth = 0;
+    for (let j = 0; j < left.key.length && left.key[j] === right.key[j]; j++) {
+      if (left.key[j] === "\0") {
+        boundary = j;
+        depth++;
+      }
+    }
+    if (boundary < 0) continue;
+    if (!right.path.startsWith(rawPrefix(left.path, depth)))
+      spelling = { prefix: left.key.slice(0, boundary + 1), depth };
+  }
+  if (duplicate || nested || !spelling) return duplicate ?? nested;
+  // Select the first two original witnesses for the preview, even when
+  // sorting moved a later child of the same folder next to the conflict.
+  let first: string | undefined;
+  let original = "";
+  for (const { path, key } of rows) {
+    if (!key.startsWith(spelling.prefix)) continue;
+    if (first === undefined) {
+      first = path;
+      original = rawPrefix(path, spelling.depth);
+    } else if (!path.startsWith(original)) return { kind: "folder-spelling", first, second: path };
   }
   return null;
 }

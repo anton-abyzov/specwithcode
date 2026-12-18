@@ -36,6 +36,7 @@ import {
   ShareBundleManifest,
 } from "@specweave-studio/contracts";
 import {
+  SHARE_BUNDLE_MANIFEST_NAME,
   occupiesShareManifestPath,
   shareBundlePath,
   shareBundlePathConflict,
@@ -532,6 +533,7 @@ export const make = (
     const entryRefusal = (
       entries: ReadonlyArray<ShareBundleEntry>,
       known: (sha256: string) => number | undefined,
+      checked: readonly string[] | undefined,
     ): ShareBundleError | null => {
       for (const entry of entries) {
         if (occupiesShareManifestPath(entry.path))
@@ -552,6 +554,14 @@ export const make = (
             `${entry.path} was not stored whole, so the bundle was not made.`,
           );
       }
+      if (checked) {
+        if (
+          checked.length !== entries.length ||
+          entries.some((entry, i) => checked[i] !== entry.path)
+        )
+          return refuse("path_conflict", "The received file list changed during import.");
+        return null;
+      }
       const conflict = shareBundlePathConflict(entries.map((entry) => entry.path));
       if (conflict !== null)
         return refuse("path_conflict", shareBundleConflictMessage(conflict), conflict.second);
@@ -564,6 +574,18 @@ export const make = (
     ) =>
       writes.withPermits(1)(
         Effect.gen(function* () {
+          // Check received names before opening staging. Snapshot the exact
+          // sequence so a changed draft cannot reuse this validation.
+          const checked = received?.entries.map((entry) => entry.path);
+          if (checked) {
+            const conflict = shareBundlePathConflict([...checked, SHARE_BUNDLE_MANIFEST_NAME]);
+            if (conflict)
+              return yield* refuse(
+                "path_conflict",
+                shareBundleConflictMessage(conflict),
+                conflict.second,
+              );
+          }
           const existing = yield* Effect.tryPromise({
             try: readAll,
             catch: () => failed("The share bundle folder could not be read."),
@@ -590,7 +612,7 @@ export const make = (
                   !existing.bundles.some(({ manifest }) => manifest.id === draft.replaces)
                 )
                   return yield* notFound();
-                const refusal = entryRefusal(draft.entries, write.known);
+                const refusal = entryRefusal(draft.entries, write.known, checked);
                 if (refusal !== null) return yield* refusal;
                 const manifest: ShareBundleManifest = received ?? {
                   version: 1,
