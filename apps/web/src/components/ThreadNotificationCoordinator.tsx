@@ -403,16 +403,6 @@ function EnvironmentNotifications({
   useLayoutEffect(() => {
     latestOnScreenProjects.current = onScreenProjects;
   }, [onScreenProjects]);
-  // The person is looking at the thread (or its host) now, so its question needs no card.
-  useEffect(() => {
-    if (activeEnvironmentId !== environmentId || !activeThreadId) return;
-    const directTag = `${environmentId}:${activeThreadId}`;
-    alertToasts.withdraw(directTag);
-    const cachedTag = previous.current.get(activeThreadId as ThreadId)?.alertTag;
-    if (cachedTag && cachedTag !== directTag) {
-      alertToasts.withdraw(cachedTag);
-    }
-  }, [activeEnvironmentId, activeThreadId, alertToasts, environmentId]);
   // A subagent open in its host's peek is on screen too. Its toast shares the
   // host's tag, so only its own requests' toasts are withdrawn.
   const openPeek = useSubagentPeekStore((store) => store.peek);
@@ -423,6 +413,17 @@ function EnvironmentNotifications({
   const peekedSubagentId =
     openPeek?.environmentId === environmentId ? openPeek.subagentThreadId : null;
   const previous = useRef(new Map<ThreadId, NotificationState>());
+  // The person is looking at the thread (or its host) now, so its question needs no card.
+  // A host's pane lists its waiting subagents, so their toasts close with it.
+  useEffect(() => {
+    if (activeEnvironmentId !== environmentId || !activeThreadId) return;
+    const directTag = `${environmentId}:${activeThreadId}`;
+    alertToasts.withdraw(directTag);
+    const cachedTag = previous.current.get(activeThreadId as ThreadId)?.alertTag;
+    if (cachedTag && cachedTag !== directTag) {
+      alertToasts.withdraw(cachedTag);
+    }
+  }, [activeEnvironmentId, activeThreadId, alertToasts, environmentId]);
   // Opening a subagent's peek withdraws its own requests' toasts.
   useEffect(() => {
     const peeked = peekedSubagentId ? previous.current.get(peekedSubagentId as ThreadId) : null;

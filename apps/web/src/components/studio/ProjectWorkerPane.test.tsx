@@ -166,6 +166,18 @@ describe("a subagent waiting on the person", () => {
     expect(onPeekSubagent).toHaveBeenCalledWith("tests");
   });
 
+  it("leaves out a subagent whose question goes to the agent that started it", async () => {
+    await render("m4", {
+      subagents: [
+        subagent("asks-lead", { awaitingPerson: "answer", leadHandles: true }),
+        subagent("tests", { awaitingPerson: "approval" }),
+      ],
+      onPeekSubagent: vi.fn(),
+    });
+    const rows = [...notice()!.querySelectorAll<HTMLElement>("li")];
+    expect(rows.map((row) => row.dataset.subagentNeedsYou)).toEqual(["tests"]);
+  });
+
   it("names a waiting subagent with no title as a subagent", async () => {
     await render("m4", {
       subagents: [subagent("untitled", { awaitingPerson: "approval", title: "  " })],

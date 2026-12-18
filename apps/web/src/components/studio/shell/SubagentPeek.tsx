@@ -161,8 +161,9 @@ export function SubagentPeek(props: {
   }, [onClose]);
 
   if (!environmentId || !threadId) return null;
-  // Without a listed entry, a delegate_task child is known by how it was created.
-  const delegated = entry ? entry.origin === "app_owned" : thread?.source?.creationSource === "mcp";
+  // Without a known origin, a delegate_task child is known by how it was created.
+  const delegated =
+    entry?.origin != null ? entry.origin === "app_owned" : thread?.source?.creationSource === "mcp";
   const kind = delegated ? "delegated task" : "subagent";
 
   return (

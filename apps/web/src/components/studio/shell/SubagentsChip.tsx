@@ -96,7 +96,9 @@ export function SubagentsChip(props: {
   const total = props.entries.length;
   // A subagent blocked on the person is waiting, not working.
   const running = workingSubagentEntryCount(props.entries);
-  const awaiting = props.entries.filter((entry) => entry.awaitingPerson !== undefined).length;
+  const awaiting = props.entries.filter(
+    (entry) => entry.awaitingPerson !== undefined && entry.leadHandles !== true,
+  ).length;
   const summary = [
     running > 0 ? `${running} working` : null,
     ...(

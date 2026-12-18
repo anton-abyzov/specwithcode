@@ -26,6 +26,7 @@ export function SubagentNeedsYouNotice(props: {
   const waiting = (props.entries ?? []).filter(
     (entry) =>
       entry.awaitingPerson !== undefined &&
+      entry.leadHandles !== true &&
       entry.childThreadId !== null &&
       entry.childThreadId !== props.openThreadId,
   );

@@ -304,6 +304,14 @@ describe("SubagentPeek", () => {
     );
   });
 
+  it("names a delegated task by how it was created when its entry has no origin", async () => {
+    withAccessCard("running");
+    await renderPeek(makeShell(null, "mcp"), entryOf(null));
+    expect(container.querySelector("footer")?.textContent).toContain(
+      "To redirect this delegated task, reply in Persi Jarvis for Mac.",
+    );
+  });
+
   it("offers no answers and no approval wording for a card whose run ended", async () => {
     withAccessCard("completed");
     await renderPeek(makeShell(null), entryOf("app_owned"));
