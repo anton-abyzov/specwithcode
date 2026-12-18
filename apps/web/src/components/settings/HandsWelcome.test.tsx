@@ -1740,6 +1740,10 @@ it("starts a first plan setup on the recommended Faster speed and saves it on Co
   await click("Continue");
   await pick("Your ChatGPT plan");
   expect(planLine()).toBe("Model and speed: Terra, Faster");
+  // Said before Continue, with what it uses, without opening Model and speed.
+  expect(textOf(tree.root.findAll((el) => el.props["data-plan-recommended"] === true)[0]!)).toBe(
+    "Faster is recommended for a new setup and is saved with Continue. Terra runs at Faster, which uses your plan about 2.5 times as fast as Standard.",
+  );
   await act(async () =>
     tree.root.findAll((el) => el.props["data-plan-choice-open"] === true)[0]!.props.onClick(),
   );

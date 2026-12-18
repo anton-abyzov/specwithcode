@@ -56,12 +56,15 @@ import {
   planChoosable,
   planSummary,
   planUsable,
+  planUsageLine,
   resetLabel,
   savePlanChoice,
   usePlanStatus,
 } from "./AskPersiPlan";
 import {
+  LIVE_AGENT_PLAN_TIER_TEXT,
   planRecommendedTier,
+  planTierRuns,
   type LiveAgentPlanTier,
 } from "@specweave-studio/shared/liveAgent/planStatus";
 import { SPEECH_MODELS, MAC_SPEECH_MODEL, SpeechModelList } from "./SpeechModelList";
@@ -904,9 +907,10 @@ export function HandsSteps({
     }
     const to = trail.current.at(-1);
     if (!to) return false;
-    // A check or a permission read is still running: stay until it ends. Close still works.
-    if (lock.current) return true;
     const from = spot.current;
+    // A check or a permission read is still running: stay until it ends, unless this only swaps
+    // a view of the summary with nothing to save. The close button still works.
+    if (lock.current && !(to.page === from.page && from.view !== "more")) return true;
     // Escape does not blur the field, so a typed limit is saved here too.
     if (from.page === "review" && from.view === "more") saveCap();
     trail.current = trail.current.slice(0, -1);
@@ -1696,6 +1700,26 @@ export function HandsSteps({
                     <PlanConnectSteps check={plan.check} />
                   )}
                 </PlanStatusPanel>
+                {/* A first plan setup starts on the recommended speed: say so, and what it uses,
+                    before Continue saves it. */}
+                {planFirstChoice &&
+                  planPick &&
+                  planOffersChoice &&
+                  planDraft.tier === undefined &&
+                  planPick.tier !== planShown?.tier &&
+                  (() => {
+                    const entry = planShown?.models.find((item) => item.id === planPick.model);
+                    return (
+                      <p className="text-xs text-muted-foreground" data-plan-recommended>
+                        {tx("{tier} is recommended for a new setup and is saved with Continue.", {
+                          tier: tx(LIVE_AGENT_PLAN_TIER_TEXT[planPick.tier].label),
+                        })}
+                        {entry
+                          ? ` ${planUsageLine(entry, planTierRuns(planPick.tier, entry), tx)}`
+                          : ""}
+                      </p>
+                    );
+                  })()}
               </div>
             ) : null
           ) : needsKey ? (
@@ -2353,8 +2377,9 @@ export function HandsSteps({
 
   // Back names where it goes when that is an inner screen's parent, for screen readers.
   const backTo = trail.current.at(-1);
-  const backLabel =
-    backTo?.page === "review" && backTo.view === "more"
+  const backLabel = showPlanOptions
+    ? undefined
+    : backTo?.page === "review" && backTo.view === "more"
       ? tx("Back to More options")
       : backTo?.page === "review" && (editing || page !== "review")
         ? tx("Back to the summary")
