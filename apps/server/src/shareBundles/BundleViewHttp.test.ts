@@ -5,8 +5,8 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeZlib from "node:zlib";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { expect, it } from "@effect/vitest";
-import { vi } from "vitest";
+import { expect, it, vi } from "@effect/vitest";
+import * as NodeHttpPlatform from "@effect/platform-node/NodeHttpPlatform";
 import {
   ShareBundleId,
   ShareBundleError,
@@ -121,6 +121,7 @@ async function fixture(now: number) {
   const app = Layer.mergeAll(layer, layerBrowserApiCors, layerHttpCompression).pipe(
     Layer.provide(Layer.succeed(BundleStore, store)),
     Layer.provide(ServerConfig.layerTest(dir, dir)),
+    Layer.provideMerge(NodeHttpPlatform.layer),
     Layer.provide(NodeServices.layer),
   );
   const { handler, dispose } = HttpRouter.toWebHandler(app, { disableLogger: true });
