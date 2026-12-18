@@ -97,6 +97,7 @@ struct AgentTests {
       takeover()
       speech()
       listenTurn()
+      micNotices()
       capture()
       recordings()
       secureNames()

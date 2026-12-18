@@ -945,6 +945,11 @@ describe("voice intent", () => {
     expect(voice.onFinal(2, 2, "opening safari now", 1300), "own voice").toEqual([]);
     expect(voice.onFinal(3, 1, "echo", 1700), "within the tail").toEqual([]);
     expect(voice.onFinal(4, 1, "open mail", 1900)).toMatchObject([{ type: "run", utterance: 4 }]);
+    // The next reply and its tail pass the same way, and the request after them still runs.
+    voice.onSpeaking(true, 2000);
+    voice.onSpeaking(false, 2400);
+    expect(voice.onFinal(5, 1, "mail is open", 2900), "own voice again").toEqual([]);
+    expect(voice.onFinal(6, 1, "open calendar", 3100)).toMatchObject([{ type: "run", utterance: 6 }]);
   });
 });
 

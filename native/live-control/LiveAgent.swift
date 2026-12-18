@@ -3065,7 +3065,9 @@ final class AgentController {
     }
     speech.onListening = { [weak self] listening in
       guard let self else { return }
-      self.turn.engine(listening, at: self.now)
+      // Said once, when a mic kept on first listens, a retried start included; never for a mic
+      // that never started.
+      if self.turn.engine(listening, at: self.now) { self.companion.notice(ListenTurn.keepOnNotice) }
       self.companion.showMic(self.turn)
       self.companion.setListening(listening)
       if !listening { self.micSilent(false) }
@@ -3166,9 +3168,12 @@ final class AgentController {
     companion.onTyped = { [weak self] text, hasReply in self?.typed(text, hasReply: hasReply) }
     companion.onMode = { [weak self] chosen in self?.choose(chosen) }
     companion.onSpeaking = { [weak self] speaking in
+      guard let self else { return }
       // Display-only captions leave listening alone. Match VOICE_SPEAKING_TAIL_MS.
-      self?.emit(["event": "speaking", "on": speaking])
-      if speaking { self?.speech.suspend() } else { self?.speech.resume(after: 0.6) }
+      self.emit(["event": "speaking", "on": speaking])
+      // A turn that waits for the engine during the line is not failing to start.
+      self.turn.hold(speaking, at: self.now)
+      if speaking { self.speech.suspend() } else { self.speech.resume(after: 0.6) }
     }
     permissions.onStop = { [weak self] in self?.stop("stop_button") }
     permissions.onMode = { [weak self] chosen in self?.choose(chosen) }
@@ -3356,15 +3361,20 @@ final class AgentController {
       checkPermissions()
       guard phase == .running else { fail(id, "listen", "stopped"); return }
       companion.openInput()
-      if !on || !listeningEnabled {
-        if let missing = MicStatus.missing(lastPermissions) {
-          endVoice(missing)
-        } else if on && !companion.hasDraft {
-          voiceRequested = true
-          enableVoice(.once)
-        } else {
-          endVoice()
-        }
+      switch ListenTurn.request(on: on, listening: listeningEnabled, missing: MicStatus.missing(lastPermissions),
+                                draft: companion.hasDraft) {
+      case .keep:
+        // A press while the mic stays on: Persi's line ends, and listening resumes after its tail.
+        companion.yieldVoice()
+      case .missing(let missing): endVoice(missing)
+      case .enable:
+        voiceRequested = true
+        enableVoice(.once)
+      case .draft:
+        // The press is not lost silently: the words stay, and the pill says what to do.
+        endVoice()
+        companion.notice(ListenTurn.draftNotice)
+      case .off: endVoice()
       }
       reply(id, "listen", ["listening": turn.status.live])
     case .observe(let elements, let scope): observe(id, elements: elements, yield: scope)
@@ -3871,18 +3881,24 @@ final class AgentController {
       endVoice(.failure(LiveAgentSpeech.unavailableReason, access: lastPermissions))
       return
     }
+    // The person asked to speak: Persi's line ends now, and the engine opens after its quiet
+    // tail, so it never hears Persi's own voice.
+    companion.yieldVoice()
+    // A refused press's line is answered now; showMic renders the change.
+    companion.endNotice(on: .micOn)
     companion.showMic(turn)
     listeningEnabled = true
     lastRequest = now
     companion.voiceEnabled()
     speech.setMuted(false)
     emit(["event": "mute", "on": false])
-    speech.start()
+    speech.start(playing: companion.speakingLine)
     cloudSpeech?.link.warm()
   }
 
   private func endVoice(_ reason: MicStatus = .off) {
     let active = listeningEnabled
+    if active { companion.clearNotice() }
     voiceRequested = false
     listeningEnabled = false
     turn.end(reason)
@@ -4731,6 +4747,15 @@ final class AgentController {
   }
 
   private func escapeOnce() {
+    // Esc ends listening at once, a mic kept on included, and cancels a click still waiting on a
+    // permission grant. A second Esc still stops the session.
+    if phase == .running, practice == nil {
+      switch ListenTurn.escape(listening: listeningEnabled, requested: voiceRequested) {
+      case .end: endVoice()
+      case .cancel: voiceRequested = false
+      case .none: break
+      }
+    }
     ink.clearAll()
     companion.escape()
     companion.showEscapeHint()

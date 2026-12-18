@@ -5515,6 +5515,17 @@ describe("a session on this Mac", () => {
     expect(wire.ops().filter((op) => op === "listen")).toHaveLength(1);
   });
 
+  it("asks for a new turn on every press after the mic turned off", async () => {
+    const sessions = await started();
+    // One-shot turns end in the helper with the mic off; each press must re-arm it.
+    for (const press of [1, 2, 3]) {
+      expect(await sessions.listen()).toBe(true);
+      wire.socket.push(encodeHelperMessage({ event: "mute", on: true })!);
+      await flush();
+      expect(wire.received.filter((r) => r.op === "listen" && r.on)).toHaveLength(press);
+    }
+  });
+
   const pendingScroll = async () => {
     const sessions = await started();
     wire.socket.push(encodeHelperMessage({ event: "typed", text: "scroll down" })!);
