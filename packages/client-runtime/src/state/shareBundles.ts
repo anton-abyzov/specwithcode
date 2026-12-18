@@ -11,6 +11,18 @@ export function createShareBundleAtoms<R, E>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry | Crypto.Crypto | R, E>,
 ) {
   return {
+    importZip: createEnvironmentRpcCommand(runtime, {
+      label: "share:importZip",
+      tag: WS_METHODS.shareBundlesImportZip,
+    }),
+    addToProject: createEnvironmentRpcCommand(runtime, {
+      label: "share:addToProject",
+      tag: WS_METHODS.shareBundlesAddToProject,
+    }),
+    delete: createEnvironmentRpcCommand(runtime, {
+      label: "share:delete",
+      tag: WS_METHODS.shareBundlesDelete,
+    }),
     preview: createEnvironmentRpcCommand(runtime, {
       label: "share:preview",
       tag: WS_METHODS.shareBundlesPreview,

@@ -78,6 +78,14 @@ describe("Integrations tabs", () => {
     expect(integrationsTabForAnchor("#no-such-row")).toBe("access");
   });
 
+  it("routes Sharing search results to the selected machine", async () => {
+    const router = createIntegrationsRouter("/settings/integrations?machine=mini#sharing");
+    await router.load();
+    await follow(router);
+    expect(router.state.location.pathname).toBe("/settings/integrations/sharing");
+    expect(router.state.location.search).toEqual({ machine: "mini" });
+    expect(INTEGRATIONS_MACHINE_TAB_PATHS).toContain("/settings/integrations/sharing");
+  });
   it("opens the Slack tab for its search rows", () => {
     expect(integrationsTabForAnchor("#slack")).toBe("slack");
     expect(integrationsTabForAnchor("#slack-project-access")).toBe("slack");

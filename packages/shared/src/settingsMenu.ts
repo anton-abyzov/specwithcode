@@ -72,6 +72,7 @@ export const SETTINGS_MENU = [
       { path: "/settings/integrations/devices", label: "Devices" },
       { path: "/settings/integrations/preview", label: "Preview and recording" },
       { path: "/settings/integrations/slack", label: "Slack" },
+      { path: "/settings/integrations/sharing", label: "Sharing" },
     ],
   },
   { label: "Skills", heading: "AI", tabs: [{ path: "/settings/skills", label: "Skills" }] },
