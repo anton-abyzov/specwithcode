@@ -1593,7 +1593,7 @@ const MAX_USER_AGENT = 1_000;
  * digits never compete with it and a long agent that does not match fails in linear time.
  */
 const USER_AGENT_VERSION =
-  /^[A-Za-z0-9_.-]+\/(\d{1,9}\.\d{1,9}\.\d{1,9}(?:[-.][A-Za-z0-9.-]{0,60})?)(?:\s|$)/;
+  /^[A-Za-z0-9_.-]+\/(\d{1,9}\.\d{1,9}\.\d{1,9}(?:[-.][A-Za-z0-9.-]{1,60})?)(?:\s|$)/;
 
 /** The version in an `initialize` user agent, or null. */
 export function codexVersion(userAgent: unknown): string | null {

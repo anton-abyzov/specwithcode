@@ -61,7 +61,12 @@ import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { Capacity } from "../studio/Capacity.ts";
-import { CodexInstallation, type CodexExecutable } from "../provider/CodexInstallation.ts";
+import {
+  CodexInstallation,
+  codexProbeTimeoutError,
+  type CodexExecutable,
+  type CodexInstallationError,
+} from "../provider/CodexInstallation.ts";
 import { TeamRules } from "../teamRules/TeamRules.ts";
 import {
   ServiceUpdateHold,
@@ -178,8 +183,11 @@ function harness(
      * app-server each chosen binary starts.
      */
     readonly installed?: {
-      /** What `resolve` finds now; null when no Codex is installed any more. */
-      readonly local: () => CodexExecutable | null;
+      /**
+       * What `resolve` finds now; null when no Codex is installed any more, `"timed_out"` when
+       * its probe ran out of time.
+       */
+      readonly local: () => CodexExecutable | null | "timed_out";
       readonly managed: () => CodexExecutable | null;
       readonly forgetProbes: () => void;
       readonly spawn: (binary: string) => CodexOpen;
@@ -249,10 +257,13 @@ function harness(
         : Layer.mergeAll(
             Layer.succeed(CodexInstallation, {
               resolve: () =>
-                Effect.suspend(() => {
-                  const local = options.installed!.local();
-                  return local === null ? Effect.fail("none") : Effect.succeed(local);
-                }),
+                Effect.suspend(
+                  (): Effect.Effect<CodexExecutable, string | CodexInstallationError> => {
+                    const local = options.installed!.local();
+                    if (local === "timed_out") return Effect.fail(codexProbeTimeoutError());
+                    return local === null ? Effect.fail("none") : Effect.succeed(local);
+                  },
+                ),
               resolveManaged: () =>
                 Effect.suspend(() => {
                   const managed = options.installed!.managed();
@@ -3300,7 +3311,7 @@ it.effect("the plan status route checks once, rechecks on request and answers on
       version: "0.177.3",
       resetsAtMs: null,
     });
-    // A read reuses the check; Recheck starts Codex again.
+    // A read reuses the check; Check again starts Codex again.
     yield* json("GET", LIVE_AGENT_PLAN_ROUTE);
     expect(stub.seen.filter((rpc) => rpc.method === "initialize")).toHaveLength(1);
     const again = yield* json("POST", LIVE_AGENT_PLAN_ROUTE, JSON.stringify("recheck"));
@@ -3412,6 +3423,50 @@ it.effect("Check again ends the running Codex when Codex is no longer installed"
     const again = yield* json("POST", LIVE_AGENT_PLAN_ROUTE, JSON.stringify("recheck"));
     expect(parsePlanStatus(again.body)).toMatchObject({ state: "codex_missing" });
     expect(running).toBe(0);
+  }).pipe(Effect.provide(h.socket));
+});
+
+it.effect("Check again keeps the running Codex when its probe runs out of time", () => {
+  const found: CodexExecutable = {
+    executablePath: "/usr/local/bin/codex",
+    source: "local",
+    version: "0.177.3",
+    managedVersionDirectory: null,
+  };
+  let local: CodexExecutable | "timed_out" = found;
+  let started = 0;
+  /** App-server processes not yet closed. */
+  let running = 0;
+  const h = harness({
+    installed: {
+      local: () => local,
+      managed: () => null,
+      forgetProbes: () => undefined,
+      spawn: () => (handlers) => {
+        started += 1;
+        running += 1;
+        return planStub().open({ ...handlers, closed: () => ((running -= 1), handlers.closed()) });
+      },
+    },
+  });
+  return Effect.gen(function* () {
+    const { json } = yield* h.client;
+    expect(parsePlanStatus((yield* json("GET", LIVE_AGENT_PLAN_ROUTE)).body)).toMatchObject({
+      state: "ready",
+    });
+    // Codex slow to answer under load: the check could not finish, and Codex is not missing.
+    local = "timed_out";
+    const again = yield* json("POST", LIVE_AGENT_PLAN_ROUTE, JSON.stringify("recheck"));
+    expect(parsePlanStatus(again.body)).toMatchObject({ state: "check_failed" });
+    expect(running).toBe(1);
+    // The next check runs on the same warm process.
+    local = found;
+    expect(parsePlanStatus((yield* json("GET", LIVE_AGENT_PLAN_ROUTE)).body)).toMatchObject({
+      state: "ready",
+      version: "0.177.3",
+    });
+    expect(started).toBe(1);
+    expect(running).toBe(1);
   }).pipe(Effect.provide(h.socket));
 });
 

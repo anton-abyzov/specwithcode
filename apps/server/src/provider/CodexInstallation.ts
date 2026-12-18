@@ -119,6 +119,17 @@ const installationError = (operation: string, detail: string, cause?: unknown) =
   new CodexInstallationError({ operation, detail, ...(cause === undefined ? {} : { cause }) });
 const wrapFailure = (operation: string, detail: string) => (cause: unknown) =>
   isInstallationError(cause) ? cause : installationError(operation, detail, cause);
+/** The operation of the error `resolve` fails with when the local probe ran out of time. */
+const PROBE_TIMED_OUT = "probe_timed_out";
+/**
+ * Whether `resolve` failed only because `codex --version` did not answer in time: a slow start
+ * under load, not evidence that Codex is missing.
+ */
+export const isCodexProbeTimeout = (error: unknown): boolean =>
+  isInstallationError(error) && error.operation === PROBE_TIMED_OUT;
+/** The error `resolve` fails with when the local probe ran out of time and no download exists. */
+export const codexProbeTimeoutError = () =>
+  installationError(PROBE_TIMED_OUT, "The installed Codex did not answer in time.");
 export interface CodexExecutable {
   readonly executablePath: string;
   readonly source: "managed" | "local";
@@ -132,8 +143,9 @@ interface CodexInstallationService {
   readonly resolveManaged?: () => Effect.Effect<CodexExecutable, CodexInstallationError>;
   /**
    * Forgets every local probe, so the next resolve runs `codex --version` again. A probe that
-   * failed (a slow first start) is redone, and so is one that worked: a version-manager shim
-   * keeps its size and modification time when the Codex behind it changes.
+   * failed (a broken copy) is redone, and so is one that worked: a version-manager shim keeps its
+   * size and modification time when the Codex behind it changes. A redone probe that runs out of
+   * time keeps the last probe that worked for every later resolve.
    */
   readonly forgetProbes?: () => Effect.Effect<void>;
   readonly acquire: () => Effect.Effect<CodexExecutable, CodexInstallationError, Scope.Scope>;
@@ -348,7 +360,11 @@ export const makeCodexInstallation = Effect.fn("makeCodexInstallation")(function
       );
     return output;
   }, Effect.scoped);
-  const localCache = new Map<string, { fingerprint: string; executable: CodexExecutable | null }>();
+  /** Local probes by path; `stale` marks one that `forgetProbes` asked to run again. */
+  const localCache = new Map<
+    string,
+    { fingerprint: string; executable: CodexExecutable | null; stale: boolean }
+  >();
   const resolveLocal = Effect.fn("CodexInstallation.resolveLocal")(
     function* () {
       const executablePath = yield* resolveCommandPath("codex", { env: environment }).pipe(
@@ -358,7 +374,7 @@ export const makeCodexInstallation = Effect.fn("makeCodexInstallation")(function
       );
       // Keep launcher symlinks intact: version-manager shims dispatch by their invoked name.
       const realExecutablePath = yield* fs.realPath(executablePath);
-      // A PATH entry pointing into Studio's download remains a managed installation.
+      // A PATH entry pointing into Persi's download remains a managed installation.
       const realManaged = yield* fs.realPath(managedDirectory).pipe(Effect.option);
       if (
         realExecutablePath.startsWith(
@@ -369,25 +385,34 @@ export const makeCodexInstallation = Effect.fn("makeCodexInstallation")(function
       const info = yield* fs.stat(executablePath);
       const fingerprint = `${realExecutablePath}:${info.size}:${Option.getOrUndefined(info.mtime)?.getTime()}:${Option.getOrUndefined(info.ino)}`;
       const cached = localCache.get(executablePath);
-      const executable =
-        cached?.fingerprint === fingerprint
-          ? cached.executable
-          : yield* Effect.gen(function* () {
-              const output = yield* runCommand(executablePath, ["--version"]);
-              const version = /^codex-cli (\d+\.\d+\.\d+)$/u.exec(output.trim())?.[1];
-              if (!version) return null;
-              yield* runCommand(executablePath, ["app-server", "--help"]);
-              return {
-                executablePath,
-                source: "local",
-                version,
-                managedVersionDirectory: null,
-              } satisfies CodexExecutable;
-            }).pipe(
-              Effect.timeout("5 seconds"),
-              Effect.orElseSucceed(() => null),
-            );
-      localCache.set(executablePath, { fingerprint, executable });
+      let executable: CodexExecutable | null;
+      if (cached !== undefined && !cached.stale && cached.fingerprint === fingerprint)
+        executable = cached.executable;
+      else {
+        const probed = yield* Effect.gen(function* () {
+          const output = yield* runCommand(executablePath, ["--version"]);
+          const version = /^codex-cli (\d+\.\d+\.\d+)$/u.exec(output.trim())?.[1];
+          if (!version) return null;
+          yield* runCommand(executablePath, ["app-server", "--help"]);
+          return {
+            executablePath,
+            source: "local",
+            version,
+            managedVersionDirectory: null,
+          } satisfies CodexExecutable;
+        }).pipe(
+          Effect.timeoutOption("5 seconds"),
+          Effect.orElseSucceed(() => Option.some(null)),
+        );
+        if (Option.isNone(probed)) {
+          // A slow start under load is not a missing Codex: nothing is cached for it, and a probe
+          // that worked before stays in use for every later resolve.
+          if (cached?.executable) localCache.set(executablePath, { ...cached, stale: false });
+          return PROBE_TIMED_OUT;
+        }
+        executable = probed.value;
+        localCache.set(executablePath, { fingerprint, executable, stale: false });
+      }
       if (!executable) return null;
       // Cache executable probes, but reclassify against the current manifest on every resolve.
       const advisory = yield* compatibility(executable.version);
@@ -397,15 +422,16 @@ export const makeCodexInstallation = Effect.fn("makeCodexInstallation")(function
   );
   const resolve = Effect.fn("CodexInstallation.resolve")(function* () {
     const local = yield* resolveLocal();
-    return local ?? (yield* resolveManaged());
+    if (local !== PROBE_TIMED_OUT) return local ?? (yield* resolveManaged());
+    return yield* resolveManaged().pipe(Effect.mapError(codexProbeTimeoutError));
   });
   const forgetProbes = () =>
     Effect.sync(() => {
-      localCache.clear();
+      for (const entry of localCache.values()) entry.stale = true;
     });
   const reuseLocal = Effect.fn("CodexInstallation.reuseLocal")(function* () {
     const local = yield* resolveLocal();
-    if (!local) return false;
+    if (local === null || local === PROBE_TIMED_OUT) return false;
     yield* SubscriptionRef.update(
       state,
       (current) =>

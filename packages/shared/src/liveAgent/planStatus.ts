@@ -1,6 +1,6 @@
 /**
  * The ChatGPT plan check for Ask Persi: one state, one plain sentence and the next action. The
- * server fills it from the installed Codex CLI; the setup page shows it and offers Recheck.
+ * server fills it from the installed Codex CLI; the setup page shows it and offers Check again.
  *
  * The check never reads, copies or logs a credential: it only asks the Codex app-server who is
  * signed in, which models the plan offers and whether a limit is reached. A refused sign-in (an

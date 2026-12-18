@@ -84,6 +84,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Random from "effect/Random";
 import * as Redacted from "effect/Redacted";
+import * as Result from "effect/Result";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 
@@ -94,7 +95,7 @@ import {
   JEV_PROVIDER_LABELS,
   type JevProvider,
 } from "../decisions/jevClient.ts";
-import { CodexInstallation } from "../provider/CodexInstallation.ts";
+import { CodexInstallation, isCodexProbeTimeout } from "../provider/CodexInstallation.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as ServiceUpdateHold from "../serviceUpdate/ServiceUpdateHold.ts";
 import { Capacity } from "../studio/Capacity.ts";
@@ -1031,26 +1032,28 @@ const make = Effect.gen(function* () {
       if (injectedCodex === null && Option.isSome(installation)) {
         const forget = installation.value.forgetProbes;
         if (recheck && forget !== undefined) yield* forget();
-        const binary = yield* installation.value.resolve().pipe(Effect.option);
-        if (Option.isNone(binary)) {
+        const found = yield* installation.value.resolve().pipe(Effect.result);
+        // A probe that ran out of time says nothing about Codex: the warm process keeps running.
+        if (Result.isFailure(found) && isCodexProbeTimeout(found.failure))
+          return "check_failed" as const;
+        if (Result.isFailure(found)) {
           // Codex is gone: a warm process from before does not run on until Persi exits.
           codex?.close();
           codex = null;
           codexKey = null;
           return "codex_missing" as const;
         }
+        const binary = found.success;
         const resolveManaged = installation.value.resolveManaged;
         const managed =
-          binary.value.source === "local" &&
-          !testedCodexRelease(binary.value.version) &&
+          binary.source === "local" &&
+          !testedCodexRelease(binary.version) &&
           resolveManaged !== undefined
             ? Option.getOrNull(yield* resolveManaged().pipe(Effect.option))
             : null;
-        binaryPath = planCodexBinary(binary.value, managed);
+        binaryPath = planCodexBinary(binary, managed);
         version =
-          binaryPath === binary.value.executablePath
-            ? binary.value.version
-            : (managed?.version ?? null);
+          binaryPath === binary.executablePath ? binary.version : (managed?.version ?? null);
         const read = yield* readSettings;
         home = Option.isSome(read) ? read.value.providers.codex?.homePath : undefined;
       }

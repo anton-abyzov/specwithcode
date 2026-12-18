@@ -1002,6 +1002,9 @@ describe("the Codex version in the initialize user agent", () => {
       "0.180.0-alpha.2",
     );
     // The plan status carries a version of at most 100 characters.
+    // A bare separator is no pre-release.
+    expect(codexVersion("a/0.180.0-")).toBeNull();
+    expect(codexVersion("a/0.180.0. (Mac OS)")).toBeNull();
     expect(codexVersion(`a/0.180.0-${"x".repeat(150)}`)).toBeNull();
     expect(codexVersion(`a/0.180.0-${"x".repeat(150)} (Mac OS)`)).toBeNull();
     expect(codexVersion(`a/${"1".repeat(150)}.0.0`)).toBeNull();
