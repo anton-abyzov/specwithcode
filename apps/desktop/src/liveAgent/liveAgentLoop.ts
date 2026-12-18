@@ -3079,8 +3079,10 @@ export class LiveAgentLoop {
     if (this.#stale(gen) || task.finished) return;
     if (!listed || "error" in listed) return this.#windowMessage(task, NO_WINDOW, gen);
     if ("withheld" in listed) {
-      task.withheld = listed.withheld;
-      return this.#windowMessage(task, WITHHELD_TEXT[listed.withheld], gen);
+      // With one app shared, a protected app in front reads as any other app here too.
+      const why = this.#outsideReason(listed.withheld) ?? listed.withheld;
+      task.withheld = why;
+      return this.#windowMessage(task, withheldText(why, this.#share), gen);
     }
     // With one app shared, only that app's windows are offered or brought forward.
     const windows = listed.windows.filter((entry) => this.#inScope(entry.app.bundleId));

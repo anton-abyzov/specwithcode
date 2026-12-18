@@ -4069,6 +4069,24 @@ describe("sharing only one app", () => {
     },
   );
 
+  it("says the same for a protected app as for any other app when asked to change a window", async () => {
+    const run = async (withheld: "denied_app" | "other_app") => {
+      const r = loopRig("act", {
+        grants,
+        capabilities: ["focusFrame", "windowTargets", "showInput"],
+        answers: { windowTargets: () => ({ withheld }) },
+      });
+      r.typed("Make it bigger");
+      await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+      r.loop.close();
+      return { says: says(r), labels: r.labels, rows: JSON.stringify(r.rows) };
+    };
+    const denied = await run("denied_app");
+    expect(denied).toEqual(await run("other_app"));
+    expect(denied.says).toEqual(["I'm only using Safari."]);
+    expect(denied.rows).not.toContain("denied_app");
+  });
+
   it("ends a request on the native app boundary and never re-plans after refusal", async () => {
     const r = loopRig("act", {
       grants,
@@ -6441,6 +6459,23 @@ describe("a session on this Mac", () => {
     });
     expect(spawn).not.toHaveBeenCalled();
     expect(notify).toHaveBeenCalledWith(SETTINGS_CHANGED);
+  });
+
+  it("never turns the mic on for a shortcut's start under settings the setup page did not show", async () => {
+    const sessions = new LiveAgentSessions({
+      host: mac,
+      server: server as never,
+      notify,
+      record: () => undefined,
+    });
+    const shortcut = sessions.start();
+    expect(await sessions.startForPanel(true, false, config.version - 1)).toEqual({
+      ok: false,
+      error: "unavailable",
+    });
+    expect((await shortcut).ok).toBe(true);
+    expect(wire.ops()).not.toContain("listen");
+    cancel.resolve();
   });
 
   it("does not start the helper if the grant widens an app to the screen", async () => {
