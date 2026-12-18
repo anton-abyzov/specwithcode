@@ -352,7 +352,7 @@ describe("GitHubCli.listPullRequestsByHead", () => {
     }).pipe(Effect.provide(layer));
   });
 
-  it.effect("reports a renamed repository's own pull requests under the remote's old name", () => {
+  it.effect("marks a renamed repository's own pull requests with the remote's old name", () => {
     // `acme/web` was renamed to `acme/site`; the remote still says `acme/web`.
     const renamed = {
       ...node(1782, "feature/a"),
@@ -394,14 +394,19 @@ describe("GitHubCli.listPullRequestsByHead", () => {
       yield* TestClock.adjust("50 millis");
       const rows = yield* Fiber.join(listed);
       assert.deepStrictEqual(
-        rows.map((pr) => [pr.number, pr.headRepositoryNameWithOwner, pr.url]),
+        rows.map((pr) => [
+          pr.number,
+          pr.headRepositoryNameWithOwner,
+          pr.headRepositoryPreviousNameWithOwner,
+          pr.url,
+        ]),
         [
-          [1782, "acme/web", "https://github.com/acme/site/pull/1782"],
-          [1783, "someone/site", fork.url],
+          [1782, "acme/site", "acme/web", "https://github.com/acme/site/pull/1782"],
+          [1783, "someone/site", undefined, fork.url],
         ],
       );
       const byNumber = yield* gh.getPullRequest({ cwd: "/repo", reference: "1782" });
-      assert.strictEqual(byNumber.headRepositoryNameWithOwner, "acme/web");
+      assert.strictEqual(byNumber.headRepositoryPreviousNameWithOwner, "acme/web");
       assert.isTrue(documents.every((query) => query.includes("nameWithOwner\n")));
     }).pipe(Effect.provide(layer));
   });

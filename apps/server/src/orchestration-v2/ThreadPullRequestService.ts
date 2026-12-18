@@ -1,7 +1,4 @@
-import {
-  canonicalRepositoryKey,
-  sourceControlRepositorySelector,
-} from "@specweave-studio/shared/sourceControl";
+import { sourceControlRepositorySelector } from "@specweave-studio/shared/sourceControl";
 import {
   CommandId,
   type OrchestrationProjectShell,
@@ -59,11 +56,10 @@ function pullRequestMatchesProject(
   pullRequest: GitManager.GitBranchPullRequest,
   project: OrchestrationProjectShell,
 ): boolean {
+  // A renamed repository's pull request URL names the new repository; the remote may not.
   return (
-    pullRequest.repositoryKey !== null &&
     project.repositoryIdentity != null &&
-    canonicalRepositoryKey(pullRequest.repositoryKey) ===
-      canonicalRepositoryKey(project.repositoryIdentity.canonicalKey)
+    GitManager.branchPullRequestInRepository(pullRequest, project.repositoryIdentity.canonicalKey)
   );
 }
 

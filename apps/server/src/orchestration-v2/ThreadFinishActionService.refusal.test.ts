@@ -199,6 +199,20 @@ describe("pull request refusal notices", () => {
     );
   });
 
+  it("reports links it could not add when every pull request was already open (1926)", () => {
+    const message = worktreeSetFailureNotice(
+      [],
+      [
+        { label: "app", number: 1, created: false },
+        { label: "umbrella", number: 2, created: false },
+      ],
+      ["app: not allowed"],
+    );
+    expect(message).toBe(
+      "Found app #1, umbrella #2 already open.\nCould not link them to each other: app: not allowed",
+    );
+  });
+
   it("summarizes opened and found pull requests and rewrites a resolved notice (1926)", () => {
     expect(
       worktreeSetOpenedSummary([

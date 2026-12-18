@@ -51,6 +51,7 @@ import {
   sanitizeFeatureBranchName,
 } from "@specweave-studio/shared/git";
 import {
+  canonicalRepositoryKey,
   getChangeRequestTerminologyForKind,
   isSshRemoteUrl,
   type ChangeRequestTerminology,
@@ -82,11 +83,10 @@ import { detachStackFrame } from "./detachStackFrame.ts";
 import {
   firstGenerated,
   isPullRequestAlreadyExists,
-  plainCommitMessage,
   plainPullRequestContent,
+  textFallbackModels,
   textModelChain,
 } from "./pullRequestFallbacks.ts";
-import { fallbackModelOrder } from "@specweave-studio/shared/modelTiers";
 import * as ServerSettings from "../serverSettings.ts";
 import type { GitManagerServiceError } from "@specweave-studio/contracts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
@@ -112,6 +112,8 @@ export interface GitRemoteStatusOptions extends GitVcsDriver.GitRemoteStatusOpti
 
 export type GitBranchPullRequest = NonNullable<VcsStatusResult["pr"]> & {
   readonly repositoryKey: string | null;
+  /** The repository's key under the name the checkout's remote still uses, after a rename. */
+  readonly repositoryAliasKeys?: ReadonlyArray<string>;
   readonly updatedAt: string | null;
   readonly closedAt?: string | null;
   readonly mergedAt?: string | null;
@@ -252,6 +254,7 @@ interface PullRequestHeadRemoteInfo {
   isCrossRepository?: boolean | undefined;
   headRepositoryNameWithOwner?: string | null | undefined;
   headRepositoryOwnerLogin?: string | null | undefined;
+  headRepositoryPreviousNameWithOwner?: string | undefined;
 }
 
 interface BranchHeadContext {
@@ -425,6 +428,58 @@ function resolvePullRequestHeadIdentity(pr: PullRequestInfo): PullRequestHeadIde
   };
 }
 
+/** Whether `head` can be the expected repository: name and owner agree wherever both are known. */
+function sameHeadIdentity(
+  expected: PullRequestHeadIdentity,
+  head: PullRequestHeadIdentity,
+): boolean {
+  if (
+    expected.repositoryNameWithOwner &&
+    head.repositoryNameWithOwner &&
+    expected.repositoryNameWithOwner !== head.repositoryNameWithOwner
+  )
+    return false;
+  return !(expected.ownerLogin && head.ownerLogin && expected.ownerLogin !== head.ownerLogin);
+}
+
+/** The head repository under the name the checkout asked for, when GitHub has renamed it. */
+function resolvePreviousHeadIdentity(
+  pr: PullRequestHeadRemoteInfo,
+): PullRequestHeadIdentity | null {
+  const repositoryNameWithOwner = normalizeOptionalRepositoryNameWithOwner(
+    pr.headRepositoryPreviousNameWithOwner,
+  );
+  if (repositoryNameWithOwner === null) return null;
+  return {
+    repositoryNameWithOwner,
+    ownerLogin: parseRepositoryOwnerLogin(repositoryNameWithOwner),
+  };
+}
+
+/**
+ * Whether a branch pull request belongs to the repository `canonicalKey` names, under its
+ * own URL or the name the checkout still uses for a renamed repository.
+ */
+export function branchPullRequestInRepository(
+  pullRequest: Pick<GitBranchPullRequest, "repositoryKey" | "repositoryAliasKeys">,
+  canonicalKey: string,
+): boolean {
+  const expected = canonicalRepositoryKey(canonicalKey);
+  return [pullRequest.repositoryKey, ...(pullRequest.repositoryAliasKeys ?? [])].some(
+    (key) => key !== null && canonicalRepositoryKey(key) === expected,
+  );
+}
+
+/** A pull request URL's repository key under `nameWithOwner` instead, on the same host. */
+function renamedRepositoryKey(url: string, nameWithOwner: string | undefined): string | null {
+  if (nameWithOwner === undefined) return null;
+  try {
+    return normalizeGitRemoteUrl(`${new URL(url).origin}/${nameWithOwner}`);
+  } catch {
+    return null;
+  }
+}
+
 export function matchesBranchHeadContext(
   pr: PullRequestInfo,
   headContext: Pick<
@@ -439,23 +494,13 @@ export function matchesBranchHeadContext(
   const expectedHead = resolveExpectedHeadIdentity(headContext);
   const pullRequestHead = resolvePullRequestHeadIdentity(pr);
 
-  if (expectedHead.repositoryNameWithOwner) {
-    if (pullRequestHead.repositoryNameWithOwner) {
-      if (expectedHead.repositoryNameWithOwner !== pullRequestHead.repositoryNameWithOwner) {
-        return false;
-      }
-    }
-    if (expectedHead.ownerLogin && pullRequestHead.ownerLogin) {
-      if (expectedHead.ownerLogin !== pullRequestHead.ownerLogin) {
-        return false;
-      }
-    }
-  }
-
-  if (expectedHead.ownerLogin && pullRequestHead.ownerLogin) {
-    if (expectedHead.ownerLogin !== pullRequestHead.ownerLogin) {
-      return false;
-    }
+  // A renamed repository's pull request also answers to the name the checkout asked under.
+  const previousHead = resolvePreviousHeadIdentity(pr);
+  if (
+    !sameHeadIdentity(expectedHead, pullRequestHead) &&
+    (previousHead === null || !sameHeadIdentity(expectedHead, previousHead))
+  ) {
+    return false;
   }
 
   if (headContext.isCrossRepository) {
@@ -504,6 +549,9 @@ function toPullRequestInfo(summary: ChangeRequest): PullRequestInfo {
       : {}),
     ...(summary.headRepositoryOwnerLogin !== undefined
       ? { headRepositoryOwnerLogin: summary.headRepositoryOwnerLogin }
+      : {}),
+    ...(summary.headRepositoryPreviousNameWithOwner !== undefined
+      ? { headRepositoryPreviousNameWithOwner: summary.headRepositoryPreviousNameWithOwner }
       : {}),
   };
 }
@@ -716,11 +764,7 @@ function shouldPreferSshRemote(url: string | null): boolean {
   return isSshRemoteUrl(url);
 }
 
-function toPullRequestHeadRemoteInfo(pr: {
-  isCrossRepository?: boolean | undefined;
-  headRepositoryNameWithOwner?: string | null | undefined;
-  headRepositoryOwnerLogin?: string | null | undefined;
-}): PullRequestHeadRemoteInfo {
+function toPullRequestHeadRemoteInfo(pr: PullRequestHeadRemoteInfo): PullRequestHeadRemoteInfo {
   return {
     ...(pr.isCrossRepository !== undefined ? { isCrossRepository: pr.isCrossRepository } : {}),
     ...(pr.headRepositoryNameWithOwner !== undefined
@@ -728,6 +772,9 @@ function toPullRequestHeadRemoteInfo(pr: {
       : {}),
     ...(pr.headRepositoryOwnerLogin !== undefined
       ? { headRepositoryOwnerLogin: pr.headRepositoryOwnerLogin }
+      : {}),
+    ...(pr.headRepositoryPreviousNameWithOwner !== undefined
+      ? { headRepositoryPreviousNameWithOwner: pr.headRepositoryPreviousNameWithOwner }
       : {}),
   };
 }
@@ -1960,22 +2007,7 @@ export const make = Effect.gen(function* () {
             ...(policy ? { policy } : {}),
             modelSelection,
           }),
-      ).pipe(
-        Effect.map((result) => sanitizeCommitMessage(result)),
-        // No model could write it: a plain message, so committing never fails on text.
-        Effect.catch((error) =>
-          Effect.logWarning("Commit message written without a model", {
-            detail: error.message,
-          }).pipe(
-            Effect.as(
-              ((plain) =>
-                input.includeBranch
-                  ? { ...plain, branch: sanitizeFeatureBranchName(plain.subject) }
-                  : plain)(plainCommitMessage(context.stagedSummary)),
-            ),
-          ),
-        ),
-      );
+      ).pipe(Effect.map((result) => sanitizeCommitMessage(result)));
 
       return {
         subject: generated.subject,
@@ -2533,6 +2565,9 @@ export const make = Effect.gen(function* () {
       // Hosting CLIs can select an upstream repository instead of origin.
       // The returned PR URL names the repository that actually owns it.
       repositoryKey: pullRequestRepositoryKey(latest.url),
+      ...((alias) => (alias === null ? {} : { repositoryAliasKeys: [alias] }))(
+        renamedRepositoryKey(latest.url, latest.headRepositoryPreviousNameWithOwner),
+      ),
     };
   });
   const invalidateLocalStatus: GitManager["Service"]["invalidateLocalStatus"] = Effect.fn(
@@ -2970,26 +3005,24 @@ export const make = Effect.gen(function* () {
 
         const textGenerationSettings = yield* projectSettingsFor(input).pipe(
           Effect.flatMap((settings) =>
-            settings.sourceControlWriterModelSelection === null
-              ? Effect.succeed({
-                  modelSelection: settings.textGenerationModelSelection,
-                  fallbackModelSelections: fallbackModelOrder(settings),
-                  style: settings.sourceControlWritingStyle,
-                })
-              : providerRegistry.getProviders.pipe(
-                  Effect.map((providers) => ({
-                    modelSelection: ServerSettings.resolveSourceControlWriterModelSelection(
-                      settings,
-                      providers,
-                    ),
-                    // The general text model first, then the user's fallback order.
-                    fallbackModelSelections: [
-                      settings.textGenerationModelSelection,
-                      ...fallbackModelOrder(settings),
-                    ],
-                    style: settings.sourceControlWritingStyle,
-                  })),
-                ),
+            Effect.gen(function* () {
+              const providers = yield* providerRegistry.getProviders;
+              const writer = settings.sourceControlWriterModelSelection !== null;
+              const modelSelection = writer
+                ? ServerSettings.resolveSourceControlWriterModelSelection(settings, providers)
+                : settings.textGenerationModelSelection;
+              return {
+                modelSelection,
+                fallbackModelSelections: textFallbackModels({
+                  rule: settings,
+                  providers,
+                  chosen: modelSelection,
+                  general: writer ? settings.textGenerationModelSelection : null,
+                  nowMs: DateTime.toEpochMillis(yield* DateTime.now),
+                }),
+                style: settings.sourceControlWritingStyle,
+              };
+            }),
           ),
           Effect.mapError(
             (cause) =>

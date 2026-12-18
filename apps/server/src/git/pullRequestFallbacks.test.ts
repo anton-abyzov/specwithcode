@@ -7,10 +7,12 @@ import {
   commitSubjects,
   firstGenerated,
   isPullRequestAlreadyExists,
-  plainCommitMessage,
   plainPullRequestContent,
+  textFallbackModels,
   textModelChain,
 } from "./pullRequestFallbacks.ts";
+import { provider } from "../studio/fixtures.ts";
+import type { ServerProvider } from "@specweave-studio/contracts";
 
 const model = (instanceId: string, name: string) => ({ instanceId, model: name }) as ModelSelection;
 
@@ -31,6 +33,71 @@ describe("textModelChain", () => {
     );
     assert.strictEqual(chain.length, MAX_TEXT_FALLBACKS + 1);
     assert.deepStrictEqual(textModelChain(chosen, undefined), [chosen]);
+  });
+});
+
+describe("textFallbackModels", () => {
+  const now = Date.parse("2026-12-18T03:00:00Z");
+  const codex = ((base: ServerProvider): ServerProvider => ({
+    ...base,
+    models: [{ slug: "gpt-fallback", name: "GPT fallback", isCustom: false, capabilities: null }],
+    usageLimits: {
+      ...base.usageLimits!,
+      windows: [
+        {
+          id: "weekly",
+          kind: "weekly",
+          label: "Weekly",
+          usedPercent: 10,
+          resetsAt: "2026-12-20T00:00:00Z",
+        },
+      ],
+    },
+  }))(provider("codex", "codex", now));
+  const chosen = model("claudeAgent", "claude-fable-5-2");
+  const saved = [model("codex", "gpt-fallback"), model("codex", "gpt-removed")];
+  const rule = (threadModelMode: "tracks" | "model") =>
+    ({
+      threadModelMode,
+      providerLimitFallbackModels: saved,
+      providerLimitFallbackModelSelection: null,
+      providerLimitExcludedModels: [],
+      modelLanes: null,
+      defaultModelProviders: [],
+    }) as never;
+
+  it("keeps the saved order's usable models in model mode, after the general text model", () => {
+    const general = model("cursor", "general");
+    assert.deepStrictEqual(
+      textFallbackModels({ rule: rule("model"), providers: [codex], chosen, general, nowMs: now }),
+      [general, saved[0]],
+    );
+  });
+
+  it("follows the tracks, not a stale saved order, in Tracks mode", () => {
+    assert.deepStrictEqual(
+      textFallbackModels({
+        rule: rule("tracks"),
+        providers: [codex],
+        chosen,
+        general: null,
+        nowMs: now,
+      }),
+      [],
+    );
+  });
+
+  it("drops a fallback whose provider is disabled", () => {
+    assert.deepStrictEqual(
+      textFallbackModels({
+        rule: rule("model"),
+        providers: [{ ...codex, enabled: false }],
+        chosen,
+        general: null,
+        nowMs: now,
+      }),
+      [],
+    );
   });
 });
 
@@ -118,18 +185,6 @@ describe("plainPullRequestContent", () => {
       "first",
       "second",
     ]);
-  });
-});
-
-describe("plainCommitMessage", () => {
-  it("names one file, or counts and lists several", () => {
-    assert.deepStrictEqual(plainCommitMessage("M\tapps/server/src/git/GitManager.ts"), {
-      subject: "Update GitManager.ts",
-      body: "",
-    });
-    const several = plainCommitMessage("A\ta.ts\nR100\told.ts\tnew.ts");
-    assert.strictEqual(several.subject, "Update 2 files");
-    assert.strictEqual(several.body, "- a.ts\n- new.ts");
   });
 });
 

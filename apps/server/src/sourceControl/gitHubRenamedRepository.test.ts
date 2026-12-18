@@ -1,8 +1,8 @@
 import { assert, describe, it } from "@effect/vitest";
 import * as Option from "effect/Option";
 
-import { matchesBranchHeadContext } from "../git/GitManager.ts";
-import { reportUnderQueriedName, repositoryCurrentName } from "./gitHubRenamedRepository.ts";
+import { branchPullRequestInRepository, matchesBranchHeadContext } from "../git/GitManager.ts";
+import { repositoryCurrentName, withPreviousHeadName } from "./gitHubRenamedRepository.ts";
 import type { NormalizedGitHubPullRequestRecord } from "./gitHubPullRequests.ts";
 
 const row = (
@@ -22,52 +22,47 @@ const row = (
   headRepositoryOwnerLogin: head.split("/")[0]!,
 });
 
-const oldRemote = {
+const remoteNamed = (headRepositoryNameWithOwner: string) => ({
   headBranch: "feat/jarvis",
-  headRepositoryNameWithOwner: "anton-abyzov/specwithcode",
-  headRepositoryOwnerLogin: "anton-abyzov",
+  headRepositoryNameWithOwner,
+  headRepositoryOwnerLogin: headRepositoryNameWithOwner.split("/")[0]!,
   isCrossRepository: false,
-};
+});
+const oldRemote = remoteNamed("anton-abyzov/specwithcode");
+const newRemote = remoteNamed("anton-abyzov/persi");
+const queried = { owner: "anton-abyzov", name: "specwithcode" };
 
-describe("reportUnderQueriedName", () => {
-  const queried = { owner: "anton-abyzov", name: "specwithcode" };
-
-  it("reports a renamed repository's own pull request under the old name the remote uses", () => {
+describe("withPreviousHeadName", () => {
+  it("lets a checkout whose remote still uses the old name recognize its own pull request", () => {
     const raw = row("anton-abyzov/persi", false);
-    // Before: the checkout's old remote name rejects its own pull request.
+    // Before: the old remote name rejects the pull request GitHub reports under the new one.
     assert.isFalse(matchesBranchHeadContext(raw, oldRemote));
-    const [reported] = reportUnderQueriedName([raw], queried, "anton-abyzov/persi");
-    assert.strictEqual(reported?.headRepositoryNameWithOwner, "anton-abyzov/specwithcode");
-    assert.strictEqual(reported?.url, raw.url);
-    assert.isTrue(matchesBranchHeadContext(reported!, oldRemote));
+    const [marked] = withPreviousHeadName([raw], queried, "anton-abyzov/persi");
+    assert.strictEqual(marked?.headRepositoryNameWithOwner, "anton-abyzov/persi");
+    assert.strictEqual(marked?.headRepositoryPreviousNameWithOwner, "anton-abyzov/specwithcode");
+    assert.isTrue(matchesBranchHeadContext(marked!, oldRemote));
+    // A remote already on the new name still matches, as before (mixed old and new remotes).
+    assert.isTrue(matchesBranchHeadContext(marked!, newRemote));
   });
 
   it("follows a transfer to another owner", () => {
-    const [reported] = reportUnderQueriedName(
-      [row("new-org/persi", false)],
-      queried,
-      "New-Org/Persi",
-    );
-    assert.strictEqual(reported?.headRepositoryNameWithOwner, "anton-abyzov/specwithcode");
-    assert.strictEqual(reported?.headRepositoryOwnerLogin, "anton-abyzov");
+    const [marked] = withPreviousHeadName([row("new-org/persi", false)], queried, "New-Org/Persi");
+    assert.strictEqual(marked?.headRepositoryPreviousNameWithOwner, "anton-abyzov/specwithcode");
+    assert.isTrue(matchesBranchHeadContext(marked!, oldRemote));
   });
 
   it("leaves forks, other repositories and unrenamed reads alone", () => {
     const fork = row("someone/persi", true);
-    assert.deepStrictEqual(reportUnderQueriedName([fork], queried, "anton-abyzov/persi"), [fork]);
-    // A fork can't be the base repository itself, even when GitHub omits the flag.
+    assert.deepStrictEqual(withPreviousHeadName([fork], queried, "anton-abyzov/persi"), [fork]);
+    assert.isFalse(matchesBranchHeadContext(fork, oldRemote));
     const other = row("other/persi", false);
-    assert.deepStrictEqual(reportUnderQueriedName([other], queried, "anton-abyzov/persi"), [other]);
-    const same = row("anton-abyzov/specwithcode", false);
-    const unchanged = [same];
+    assert.deepStrictEqual(withPreviousHeadName([other], queried, "anton-abyzov/persi"), [other]);
+    const unchanged = [row("anton-abyzov/specwithcode", false)];
     assert.strictEqual(
-      reportUnderQueriedName(unchanged, queried, "Anton-Abyzov/SpecWithCode"),
+      withPreviousHeadName(unchanged, queried, "Anton-Abyzov/SpecWithCode"),
       unchanged,
     );
-    assert.strictEqual(reportUnderQueriedName(unchanged, queried, null), unchanged);
-    // A fork's pull request in the renamed repository still fails the head match.
-    const [still] = reportUnderQueriedName([fork], queried, "anton-abyzov/persi");
-    assert.isFalse(matchesBranchHeadContext(still!, oldRemote));
+    assert.strictEqual(withPreviousHeadName(unchanged, queried, null), unchanged);
   });
 
   it("reads the repository's current name next to its aliases", () => {
@@ -76,5 +71,26 @@ describe("reportUnderQueriedName", () => {
       "anton-abyzov/persi",
     );
     assert.isNull(repositoryCurrentName({ h0: { nodes: [] } }));
+  });
+});
+
+describe("branchPullRequestInRepository", () => {
+  it("places a renamed repository's pull request in the project its old remote names", () => {
+    const pullRequest = {
+      repositoryKey: "github.com/anton-abyzov/persi",
+      repositoryAliasKeys: ["github.com/anton-abyzov/specwithcode"],
+    };
+    assert.isTrue(
+      branchPullRequestInRepository(pullRequest, "github.com/anton-abyzov/specwithcode"),
+    );
+    assert.isTrue(branchPullRequestInRepository(pullRequest, "github.com/anton-abyzov/persi"));
+    assert.isFalse(branchPullRequestInRepository(pullRequest, "github.com/anton-abyzov/other"));
+    assert.isFalse(
+      branchPullRequestInRepository(
+        { repositoryKey: "github.com/anton-abyzov/persi" },
+        "github.com/anton-abyzov/specwithcode",
+      ),
+    );
+    assert.isFalse(branchPullRequestInRepository({ repositoryKey: null }, "github.com/a/b"));
   });
 });

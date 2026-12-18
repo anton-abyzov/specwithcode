@@ -29,7 +29,7 @@ import * as GitHubApi from "./GitHubApi.ts";
 import * as GitHubCredentials from "./GitHubCredentials.ts";
 import * as GitHubGraphQlBudget from "./githubGraphQlBudget.ts";
 import * as SourceControlRateLimit from "./SourceControlRateLimit.ts";
-import { reportUnderQueriedName, repositoryCurrentName } from "./gitHubRenamedRepository.ts";
+import { withPreviousHeadName, repositoryCurrentName } from "./gitHubRenamedRepository.ts";
 import {
   decodeGitHubPullRequestEntries,
   type NormalizedGitHubPullRequestRecord,
@@ -195,6 +195,7 @@ export interface GitHubPullRequestSummary {
   readonly isCrossRepository?: boolean;
   readonly headRepositoryNameWithOwner?: string | null;
   readonly headRepositoryOwnerLogin?: string | null;
+  readonly headRepositoryPreviousNameWithOwner?: string;
 }
 
 function pullRequestSummary(input: NormalizedGitHubPullRequestRecord): GitHubPullRequestSummary {
@@ -725,7 +726,7 @@ export const make = Effect.gen(function* () {
               Exit.succeed(
                 alias == null || typeof alias === "string"
                   ? []
-                  : reportUnderQueriedName(
+                  : withPreviousHeadName(
                       decodeGitHubPullRequestEntries(alias.nodes),
                       { owner, name },
                       current,
@@ -842,7 +843,7 @@ export const make = Effect.gen(function* () {
         cause: new Error("The pull request does not exist."),
       });
     }
-    const [record] = reportUnderQueriedName(
+    const [record] = withPreviousHeadName(
       decodeGitHubPullRequestEntries([node]),
       locator,
       decoded.data.repository?.nameWithOwner,

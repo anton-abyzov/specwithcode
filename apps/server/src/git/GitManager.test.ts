@@ -28,6 +28,7 @@ import type {
   GitManagerServiceError,
   GitPreparePullRequestThreadInput,
   ModelSelection,
+  ServerProvider,
 } from "@specweave-studio/contracts";
 
 import {
@@ -74,6 +75,7 @@ import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.t
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as GitManager from "./GitManager.ts";
+import { provider } from "../studio/fixtures.ts";
 
 const encodeCliJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 const decodeForgejoPullRequest = Schema.decodeEffect(ForgejoPullRequestSchema);
@@ -692,6 +694,7 @@ function makeManager(input?: {
   sourceControlProvider?: SourceControlProvider["Service"];
   textGeneration?: Partial<FakeGitTextGeneration>;
   serverSettings?: Parameters<typeof ServerSettings.layerTest>[0];
+  providers?: ReadonlyArray<ServerProvider>;
   setupScriptRunner?: ProjectSetupScriptRunner.ProjectSetupScriptRunner["Service"];
   gitConfigReads?: string[];
   wrapVcsDriver?: (
@@ -766,7 +769,7 @@ function makeManager(input?: {
   const layerManager = Layer.mergeAll(
     Layer.succeed(TextGeneration.TextGeneration, textGeneration),
     Layer.mock(ProviderRegistry.ProviderRegistry)({
-      getProviders: Effect.succeed([]),
+      getProviders: Effect.succeed([...(input?.providers ?? [])]),
     }),
     Layer.succeed(
       ProjectSetupScriptRunner.ProjectSetupScriptRunner,
@@ -4560,6 +4563,30 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
 
   // 1926: when no model can write the pull request text, or it opened meanwhile.
   {
+    // A subscription Codex with room, serving the saved fallback model.
+    const fallbackProvider = DateTime.now.pipe(
+      Effect.map((now): ServerProvider => {
+        const base = provider("codex", "codex", DateTime.toEpochMillis(now));
+        return {
+          ...base,
+          models: [
+            { slug: "gpt-fallback", name: "GPT fallback", isCustom: false, capabilities: null },
+          ],
+          usageLimits: {
+            ...base.usageLimits!,
+            windows: [
+              {
+                id: "weekly",
+                kind: "weekly",
+                label: "Weekly",
+                usedPercent: 10,
+                resetsAt: DateTime.formatIso(DateTime.add(now, { days: 3 })),
+              },
+            ],
+          },
+        };
+      }),
+    );
     const branchWithCommits = (repoDir: string) =>
       Effect.gen(function* () {
         yield* initRepo(repoDir);
@@ -4619,8 +4646,10 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
         const tried: Array<string> = [];
         const { manager, ghCalls } = yield* makeManager({
           serverSettings: {
+            threadModelMode: "model",
             providerLimitFallbackModels: [{ instanceId: "codex", model: "gpt-fallback" }],
           },
+          providers: [yield* fallbackProvider],
           textGeneration: {
             generatePrContent: (input) => {
               tried.push(`${input.modelSelection.instanceId}/${input.modelSelection.model}`);
@@ -4638,6 +4667,42 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
         expect(tried[1]).toBe("codex/gpt-fallback");
         expect(ghCalls.find((call) => call.startsWith("pr create"))).toContain(
           "--title Speed up Jarvis",
+        );
+      }),
+    );
+
+    it.effect("writes the commit message with the configured fallback model (1926)", () =>
+      Effect.gen(function* () {
+        const repoDir = yield* makeTempDir("studio-git-manager-");
+        yield* initRepo(repoDir);
+        NodeFS.writeFileSync(NodePath.join(repoDir, "README.md"), "hello\nfallback\n");
+        const tried: Array<string> = [];
+        const { manager } = yield* makeManager({
+          serverSettings: {
+            threadModelMode: "model",
+            providerLimitFallbackModels: [{ instanceId: "codex", model: "gpt-fallback" }],
+          },
+          providers: [yield* fallbackProvider],
+          textGeneration: {
+            generateCommitMessage: (input) => {
+              tried.push(input.modelSelection.model);
+              return input.modelSelection.model === "gpt-fallback"
+                ? Effect.succeed({ subject: "Say hello from the fallback", body: "" })
+                : Effect.fail(
+                    new TextGenerationError({
+                      operation: "generateCommitMessage",
+                      detail: "no remaining permitted usage",
+                    }),
+                  );
+            },
+          },
+        });
+        const result = yield* runStackedAction(manager, { cwd: repoDir, action: "commit" });
+
+        expect(result.commit.status).toBe("created");
+        expect(tried).toHaveLength(2);
+        expect((yield* runGit(repoDir, ["log", "-1", "--format=%s"])).stdout.trim()).toBe(
+          "Say hello from the fallback",
         );
       }),
     );

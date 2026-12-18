@@ -91,11 +91,10 @@ function pullRequestMatchesProject(
     readonly repositoryIdentity?: { readonly canonicalKey: string } | null | undefined;
   },
 ): boolean {
+  // A renamed repository's pull request URL names the new repository; the remote may not.
   return (
-    pullRequest.repositoryKey !== null &&
     project.repositoryIdentity != null &&
-    canonicalRepositoryKey(pullRequest.repositoryKey) ===
-      canonicalRepositoryKey(project.repositoryIdentity.canonicalKey)
+    GitManager.branchPullRequestInRepository(pullRequest, project.repositoryIdentity.canonicalKey)
   );
 }
 

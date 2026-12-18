@@ -483,7 +483,9 @@ export function worktreeSetFailureNotice(
   );
   const summary = worktreeSetOpenedSummary(opened);
   const first = [
-    `Could not open every pull request: ${parsed.map((entry) => entry.head).join("; ")}`,
+    ...(parsed.length > 0
+      ? [`Could not open every pull request: ${parsed.map((entry) => entry.head).join("; ")}`]
+      : []),
     ...fixes,
     ...(summary === null ? [] : [`${summary}.`]),
     ...(linkProblems.length > 0
@@ -508,18 +510,23 @@ export function resolvedNoticeMessage(outcome: string, previous: string): string
 export const RESOLVED_NOTICE_TITLE = "Pull request open";
 
 /**
- * The thread's blocked finish notices not yet resolved, each with its run, rewritten with
- * `outcome`. A notice whose run is gone is left as it is.
+ * The thread's notices that it could not open `branch`'s pull request, not yet resolved, each
+ * with its run, rewritten with `outcome`. A notice whose run is gone is left as it is.
  */
 export function resolvedBlockedNotices(
   runs: ReadonlyArray<OrchestrationV2Run>,
   turnItems: ReadonlyArray<OrchestrationV2TurnItem>,
+  branch: string,
   outcome: string,
   now: DateTime.Utc,
 ): ReadonlyArray<{ readonly run: OrchestrationV2Run; readonly item: OrchestrationV2TurnItem }> {
+  const onBranch = `\nBranch: ${branch}\n`;
   return turnItems.flatMap((item) => {
     if (item.type !== "system_notice" || !item.id.endsWith(":signal:finish-blocked")) return [];
     if (item.message.startsWith(RESOLVED_NOTICE_PREFIX)) return [];
+    // Only a failure to open this branch's pull request: a merge block ("Checks failed on #N")
+    // or another branch's failure has no such line and stays as it is.
+    if (!`${item.message}\n`.includes(onBranch)) return [];
     const run = runs.find((entry) => entry.id === item.runId);
     if (run === undefined) return [];
     return [
@@ -634,8 +641,9 @@ export const make = Effect.gen(function* () {
    * open (1926): a notice is per run, so a later success never replaced it, and the warning
    * stayed in the timeline after the pull request existed.
    */
-  const resolveBlocked = Effect.fn("ThreadFinishActionService.resolveBlocked")(function* (
+  const resolveBlockedNow = Effect.fn("ThreadFinishActionService.resolveBlocked")(function* (
     threadId: ThreadId,
+    branch: string,
     outcome: string,
   ) {
     const { runs, turnItems } = yield* projections.getThreadRecords(
@@ -648,7 +656,7 @@ export const make = Effect.gen(function* () {
       `command:thread-finish:resolved:${threadId}:${DateTime.toEpochMillis(now)}`,
     );
     const events: Array<OrchestrationV2DomainEvent> = [];
-    for (const { run, item } of resolvedBlockedNotices(runs, turnItems, outcome, now)) {
+    for (const { run, item } of resolvedBlockedNotices(runs, turnItems, branch, outcome, now)) {
       events.push({
         id: yield* ids.allocate.event({ threadId, commandId }),
         type: "turn-item.updated",
@@ -670,6 +678,16 @@ export const make = Effect.gen(function* () {
       effects: [],
     });
   });
+  // Only the timeline's wording: a failure here never stops linking or merging the pull request.
+  const resolveBlocked = (threadId: ThreadId, branch: string, outcome: string) =>
+    resolveBlockedNow(threadId, branch, outcome).pipe(
+      Effect.catchCause((cause) =>
+        Effect.logWarning("Could not mark earlier blocked notices resolved", {
+          threadId,
+          cause: Cause.pretty(cause),
+        }),
+      ),
+    );
 
   /**
    * Handoff mode: a copy fenced by another machine opens and merges nothing,
@@ -789,6 +807,8 @@ export const make = Effect.gen(function* () {
     const { thread, path } = input;
     const ready: Array<{ readonly label: string; readonly cwd: string }> = [];
     const signatures: string[] = [];
+    // Members that may still owe a pull request: unreadable, or on the branch with uncommitted work.
+    let unsettled = 0;
     for (const member of input.members) {
       const cwd = worktreeSetMemberPath(input.folder, member, path);
       if (
@@ -797,8 +817,14 @@ export const make = Effect.gen(function* () {
         continue;
       yield* git.invalidateStatus(cwd);
       const status = yield* git.status({ cwd }).pipe(Effect.option);
-      if (Option.isNone(status) || !branchReadyForPullRequest(status.value, thread.branch))
+      if (Option.isNone(status) || !branchReadyForPullRequest(status.value, thread.branch)) {
+        if (
+          Option.isNone(status) ||
+          (status.value.refName === thread.branch && status.value.hasWorkingTreeChanges)
+        )
+          unsettled += 1;
         continue;
+      }
       signatures.push(checkoutSignature(cwd, status.value));
       ready.push({
         label: member.id ?? (member.relativePath || path.basename(member.repository)),
@@ -895,8 +921,10 @@ export const make = Effect.gen(function* () {
             : []),
         ].join("\n"),
       );
-    if (problems.length > 0) {
-      const detail = problems.join("; ");
+    // Links nobody saw: no pull request opened now, so no "opened" notice carries them.
+    const unseenLinkProblems = !opened.some((pr) => pr.created) && linkProblems.length > 0;
+    if (problems.length > 0 || unseenLinkProblems) {
+      const detail = [...problems, ...linkProblems].join("; ");
       reported.set(thread.id, { checkout, detail, at: startedAt });
       if (failureNoticeDue(previous, checkout, detail))
         yield* notice(
@@ -906,7 +934,8 @@ export const make = Effect.gen(function* () {
         );
     } else {
       reported.delete(thread.id);
-      if (summary !== null) yield* resolveBlocked(thread.id, `${summary}.`);
+      if (summary !== null && unsettled === 0)
+        yield* resolveBlocked(thread.id, thread.branch, `${summary}.`);
     }
   });
 
@@ -989,10 +1018,6 @@ export const make = Effect.gen(function* () {
     reported.delete(threadId);
     const key = createdPullRequestKey(result.success, project);
     if (key === null) return;
-    yield* resolveBlocked(
-      threadId,
-      `#${key.number} is open${result.success.pr.status === "created" ? "" : " (it already was)"}.`,
-    );
     if (createEffect !== null)
       yield* journal(createEffect, `${key.host}/${key.repository}#${key.number}`);
     yield* orchestrator
@@ -1007,6 +1032,11 @@ export const make = Effect.gen(function* () {
     const baseBranch = result.success.pr.baseBranch ?? "the default branch";
     if (result.success.pr.status === "created")
       yield* notice(threadId, "opened", `Opened #${key.number} into ${baseBranch}`);
+    yield* resolveBlocked(
+      threadId,
+      branch,
+      `#${key.number} is open${result.success.pr.status === "created" ? "" : " (it already was)"}.`,
+    );
     if (action !== "auto_merge") return;
     yield* merge(threadId, {
       ref: {

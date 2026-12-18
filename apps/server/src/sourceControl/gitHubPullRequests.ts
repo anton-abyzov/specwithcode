@@ -21,6 +21,8 @@ export interface NormalizedGitHubPullRequestRecord {
   readonly isCrossRepository?: boolean;
   readonly headRepositoryNameWithOwner?: string | null;
   readonly headRepositoryOwnerLogin?: string | null;
+  /** The name the checkout asked under, when GitHub has since renamed the head repository. */
+  readonly headRepositoryPreviousNameWithOwner?: string;
 }
 
 const GitHubPullRequestSchema = Schema.Struct({

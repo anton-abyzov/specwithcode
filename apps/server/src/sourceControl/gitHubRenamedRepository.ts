@@ -10,10 +10,11 @@ import type { NormalizedGitHubPullRequestRecord } from "./gitHubPullRequests.ts"
 
 /**
  * `rows` read from the repository asked for as `queried`, whose current name GitHub gave as
- * `current`. Rows whose head is that same repository are reported under the queried name,
- * so they match the checkout's remote. A fork's head is another repository and stays as it is.
+ * `current`. Rows whose head is that same repository keep GitHub's name and also carry the
+ * queried one, so a checkout matches them under either: a remote may still use the old name
+ * while another already uses the new one. A fork's head is another repository: left as is.
  */
-export function reportUnderQueriedName(
+export function withPreviousHeadName(
   rows: ReadonlyArray<NormalizedGitHubPullRequestRecord>,
   queried: { readonly owner: string; readonly name: string },
   current: string | null | undefined,
@@ -23,11 +24,7 @@ export function reportUnderQueriedName(
   if (currentKey === "" || currentKey === queriedName.toLowerCase()) return rows;
   return rows.map((row) =>
     row.isCrossRepository !== true && row.headRepositoryNameWithOwner?.toLowerCase() === currentKey
-      ? {
-          ...row,
-          headRepositoryNameWithOwner: queriedName,
-          headRepositoryOwnerLogin: queried.owner,
-        }
+      ? { ...row, headRepositoryPreviousNameWithOwner: queriedName }
       : row,
   );
 }

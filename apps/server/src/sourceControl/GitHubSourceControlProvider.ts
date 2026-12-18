@@ -65,6 +65,9 @@ function toChangeRequest(summary: GitHubCli.GitHubPullRequestSummary): ChangeReq
     ...(summary.headRepositoryOwnerLogin !== undefined
       ? { headRepositoryOwnerLogin: summary.headRepositoryOwnerLogin }
       : {}),
+    ...(summary.headRepositoryPreviousNameWithOwner !== undefined
+      ? { headRepositoryPreviousNameWithOwner: summary.headRepositoryPreviousNameWithOwner }
+      : {}),
   };
 }
 

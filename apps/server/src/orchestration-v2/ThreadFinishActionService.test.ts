@@ -332,22 +332,32 @@ describe("resolved blocked notices (1926)", () => {
       message,
     }) as unknown as OrchestrationV2TurnItem;
   const now = at("2026-12-18T03:10:00Z");
-
-  it("rewrites each unresolved blocked notice of a run that still exists, once", () => {
-    const blocked = notice(
-      "run-19",
+  const blockedOn = (runId: string, branch: string) =>
+    notice(
+      runId,
       "finish-blocked",
-      "Could not open every pull request: repositories/anton-abyzov/specwithcode: Text generation failed",
+      `Could not open every pull request: app: Text generation failed\n\nRepository: app\nBranch: ${branch}\nWorktree: /w`,
     );
+
+  it("rewrites each unresolved notice about this branch's pull request, once", () => {
+    const blocked = blockedOn("run-19", "feat/jarvis");
     const resolved = resolvedBlockedNotices(
-      [run(18, "completed"), run(19, "completed")],
+      [run(17, "completed"), run(18, "completed"), run(19, "completed")],
       [
         blocked,
         notice("run-18", "finish-opened", "Opened specweave-umb #523"),
-        notice("run-18", "finish-blocked", "Resolved: #1 is open.\n\nEarlier: x"),
-        notice("run-7", "finish-blocked", "Could not open a pull request: gone"),
+        notice(
+          "run-18",
+          "finish-blocked",
+          "Resolved: #1 is open.\n\nEarlier: x\nBranch: feat/jarvis",
+        ),
+        // Another branch's failure and a merge block stay warnings.
+        blockedOn("run-17", "feat/other"),
+        notice("run-17", "finish-blocked", "Checks failed on #5; not merging into main"),
+        blockedOn("run-7", "feat/jarvis"),
       ],
-      "Found repositories/anton-abyzov/specwithcode #1782 already open.",
+      "feat/jarvis",
+      "Found app #1782 already open.",
       now,
     );
     expect(resolved).toHaveLength(1);
@@ -357,7 +367,19 @@ describe("resolved blocked notices (1926)", () => {
     expect(entry!.item.title).toBe(RESOLVED_NOTICE_TITLE);
     expect(entry!.item.updatedAt).toBe(now);
     expect(entry!.item.type === "system_notice" && entry!.item.message).toBe(
-      "Resolved: Found repositories/anton-abyzov/specwithcode #1782 already open.\n\nEarlier: Could not open every pull request: repositories/anton-abyzov/specwithcode: Text generation failed",
+      "Resolved: Found app #1782 already open.\n\nEarlier: Could not open every pull request: app: Text generation failed\n\nRepository: app\nBranch: feat/jarvis\nWorktree: /w",
     );
+  });
+
+  it("matches the branch line exactly, not a branch that only starts the same", () => {
+    expect(
+      resolvedBlockedNotices(
+        [run(1, "completed")],
+        [blockedOn("run-1", "feat/jarvis-2")],
+        "feat/jarvis",
+        "x",
+        now,
+      ),
+    ).toHaveLength(0);
   });
 });

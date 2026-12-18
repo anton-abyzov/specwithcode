@@ -2,16 +2,44 @@
  * What opening a pull request falls back on (1926): the user's fallback models
  * when the model that writes its text is refused or fails, then a plain title
  * and body from the branch and its commits. A pull request that already exists
- * counts as opened, not as a failure.
+ * counts as opened, not as a failure. Commit messages try the same fallback
+ * models but never a plain message: a commit nobody could describe stays
+ * uncommitted, with the user's staging as it was.
  *
  * @module pullRequestFallbacks
  */
 import * as Effect from "effect/Effect";
-import type { ModelSelection } from "@specweave-studio/contracts";
+import type { ModelSelection, ServerProvider } from "@specweave-studio/contracts";
 import { fallbackSelectionKey } from "@specweave-studio/shared/modelTiers";
+import { describeFallbackOrder } from "@specweave-studio/shared/providerFallback";
 
 /** Fallback models tried after the chosen one, at most. */
 export const MAX_TEXT_FALLBACKS = 3;
+
+/**
+ * The models text may fall back on: the general text model when a writer model was chosen, then
+ * the fallback chain a limited thread would follow (the saved order, or the model tracks in
+ * Tracks mode), keeping only entries that can take a turn now. Per-token, signed-out, full,
+ * disabled and excluded models are left out, as thread fallback leaves them out.
+ */
+export function textFallbackModels(input: {
+  readonly rule: Parameters<typeof describeFallbackOrder>[0]["rule"];
+  readonly providers: ReadonlyArray<ServerProvider>;
+  readonly chosen: ModelSelection;
+  readonly general: ModelSelection | null;
+  readonly nowMs: number;
+}): ReadonlyArray<ModelSelection> {
+  const usable = describeFallbackOrder({
+    providers: input.providers,
+    currentInstanceId: input.chosen.instanceId,
+    currentModel: input.chosen.model,
+    rule: input.rule,
+    nowMs: input.nowMs,
+  })
+    .filter((entry) => entry.unavailable === null)
+    .map((entry) => entry.selection);
+  return input.general === null ? usable : [input.general, ...usable];
+}
 
 /** The chosen model, then the fallback order without repeats, capped. */
 export function textModelChain(
@@ -131,27 +159,6 @@ export function plainPullRequestContent(input: {
     "_Written from the commits: the model that writes pull request text was not available._",
   ].join("\n");
   return { title, body };
-}
-
-/**
- * A commit message without a model, from `git diff --cached --name-status`:
- * "Update <file>" for one file, else "Update N files", listing them below.
- */
-export function plainCommitMessage(nameStatus: string): {
-  readonly subject: string;
-  readonly body: string;
-} {
-  const paths = nameStatus
-    .split(/\r?\n/u)
-    .map((line) => line.trim().split(/\t/u).at(-1)?.trim() ?? "")
-    .filter((path) => path.length > 0);
-  const subject =
-    paths.length === 1
-      ? cap(`Update ${paths[0]!.split("/").at(-1)}`, 72)
-      : `Update ${paths.length} files`;
-  const listed = paths.slice(0, 30).map((path) => `- ${path}`);
-  if (paths.length > listed.length) listed.push(`- …and ${paths.length - listed.length} more`);
-  return { subject, body: paths.length > 1 ? listed.join("\n") : "" };
 }
 
 /** GitHub's refusal to open a second pull request for the same head and base. */
