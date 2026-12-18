@@ -67,31 +67,32 @@ export function setupSummary(
           : tx("No risk rating. Built-in rules still ask first.");
 
   // Only the first hop is known. A loopback service may forward data, even if its price is zero.
-  const screen =
-    (decider === "jev" && !jev) || (!route.local && !route.recipient)
-      ? tx("Nothing is sent until setup is finished.")
-      : route.recipient
-        ? (route.recipient.length > 75
-            ? tx("Your server gets screen images, app details, your request and prior steps.")
-            : tx("{name} gets screen images, app details, your request and prior steps.", {
-                name: route.recipient,
-              })) +
-          (separate
-            ? " " + tx("{name} gets your request and each step as text.", { name: separate })
-            : "")
-        : separate
-          ? tx(
-              "{name} gets your request and each step as text only. Screen images go to your local server.",
-              { name: separate },
-            )
-          : cloud
-            ? tx("Screen images go to your local server, which may forward requests.")
-            : tx("Persi sends nothing off this Mac. Your local server may forward requests.");
-  const leaves = cloud
-    ? screen +
-      " " +
-      tx("OpenAI receives microphone audio for each spoken request when a key is available.")
-    : screen;
+  const incomplete = (decider === "jev" && !jev) || (!route.local && !route.recipient);
+  const screen = incomplete
+    ? tx("Nothing is sent until setup is finished.")
+    : route.recipient
+      ? (route.recipient.length > 75
+          ? tx("Your server gets screen images, app details, your request and prior steps.")
+          : tx("{name} gets screen images, app details, your request and prior steps.", {
+              name: route.recipient,
+            })) +
+        (separate
+          ? " " + tx("{name} gets your request and each step as text.", { name: separate })
+          : "")
+      : separate
+        ? tx(
+            "{name} gets your request and each step as text only. Screen images go to your local server.",
+            { name: separate },
+          )
+        : cloud
+          ? tx("Screen images go to your local server, which may forward requests.")
+          : tx("Persi sends nothing off this Mac. Your local server may forward requests.");
+  const leaves =
+    cloud && !incomplete
+      ? screen +
+        " " +
+        tx("OpenAI receives microphone audio for each spoken request when a key is available.")
+      : screen;
 
   const priced = prices && (prices.inputPerM > 0 || prices.outputPerM > 0);
   const metered =

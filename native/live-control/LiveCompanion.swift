@@ -1333,10 +1333,13 @@ struct CompanionRecipients {
     if practicing { return ("Voice check", "Local voice practice") }
     guard let planner = names.first else { return ("Local only", "Nothing leaves this Mac") }
     let audio = speechKeyAvailable ? " · Audio → OpenAI" : ""
+    // The grant deduplicates recipients. OpenAI may be approved for speech, checks or both.
+    let others = names.dropFirst().filter { $0 != planner && !(speechKeyAvailable && $0 == "OpenAI") }
+    let approved = others.isEmpty ? "" : " · Approved: " + others.joined(separator: ", ")
     let detail = "Screen and requests go to \(planner)." +
       (speechKeyAvailable ? " OpenAI receives speech audio." : "") +
       (names.count > 1 ? " Approved recipients: " + names.joined(separator: ", ") : "")
-    return ("Screen → \(planner)" + audio, detail)
+    return ("Screen → \(planner)" + audio + approved, detail)
   }
 }
 
@@ -2257,9 +2260,12 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     let controls = showControls ? mic + separation + stopWidth : 0
     // Leave the full text and controls available on a small display.
     let waveWidth = ceil(42 * ui)
-    let baseWidth = pad + markSide + inner + textNeed + inner + controls + right
+    let fixedWidth = pad + markSide + inner * 2 + controls + right
+    let baseWidth = fixedWidth + textNeed
     let natural = baseWidth + waveWidth + gap
-    let widest = min(area.width - 2 * m, ceil(640 * ui * max(1, type * 0.8)))
+    // Let the recipient row exceed the usual cap, but keep long transcripts bounded.
+    let disclosureWidth = destinations.names.count > 1 ? fixedWidth + waveWidth + gap + titleWidth + 4 : 0
+    let widest = min(area.width - 2 * m, ceil(max(640 * ui * max(1, type * 0.8), disclosureWidth)))
     let least = expanded ? ceil(470 * ui * max(1, type * 0.8)) : ceil(260 * ui)
     // Live words hold the pill at one width, so the mark does not slide with every word.
     let live = !expanded && !transcript.isEmpty && line.keys == 0 && line.detail.contains(transcript)
@@ -3156,7 +3162,7 @@ extension LiveCompanion {
     hinting = nil
     pointing = nil
     destinations.speechKeyAvailable = look == .words
-    updateRecipient(destinations.speechKeyAvailable ? ["Local server", "OpenAI"] : [])
+    updateRecipient(destinations.speechKeyAvailable ? ["Local server", "OpenAI", "OpenRouter"] : [])
     switch look {
     case .replySpeaking:
       state = .done

@@ -142,6 +142,9 @@ it("discloses speech separately for a local model and a plan, including a missin
   } as const;
   const local = summary(config);
   expect(local.destinations).toEqual(["OpenAI"]);
+  const incomplete = summary({ ...config, decider: "jev", hasSpeechKey: true });
+  expect(incomplete.leaves).toBe("Nothing is sent until setup is finished.");
+  expect(incomplete.cost).toContain("$0.017");
   expect(local.leaves).toContain("OpenAI receives microphone audio");
   expect(local.leaves).not.toContain("nothing off this Mac");
   expect(local.voice).toContain("Add an OpenAI API key for speech");

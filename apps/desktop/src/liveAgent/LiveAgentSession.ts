@@ -261,8 +261,8 @@ interface Live {
   speechWait: (() => void) | null;
   /** Cancels the next speech secret refresh. */
   speechRefresh: (() => void) | null;
-  /** A speech secret is being asked for or sent; a second ask waits for the next turn. */
-  speechMinting: boolean;
+  /** A refusal blocks both scheduled and helper-requested renewals until a new session. */
+  speechMint: "idle" | "pending" | "refused";
   /** Failed speech secrets in a row, for the retry pace. */
   speechFailures: number;
   /** When the helper's last expired or missing secret asked for a new one. */
@@ -681,7 +681,7 @@ export class LiveAgentSessions {
       speechModel: null,
       speechWait: null,
       speechRefresh: null,
-      speechMinting: false,
+      speechMint: "idle",
       speechFailures: 0,
       speechForcedAt: null,
       recordable: false,
@@ -875,19 +875,32 @@ export class LiveAgentSessions {
   }
 
   async #speechKey(live: Live, first: boolean): Promise<void> {
-    if (live.speechMinting) return;
-    live.speechMinting = true;
+    if (live.speechMint !== "idle") return;
+    live.speechMint = "pending";
     live.speechRefresh?.();
     live.speechRefresh = null;
     let sent: LiveAgentBridgeError | number | "over";
     try {
       sent = await this.#sendSpeechKey(live);
     } finally {
-      live.speechMinting = false;
+      live.speechMint = "idle";
     }
     if (sent === "over") return;
     const error = typeof sent === "number" ? null : sent;
-    // A failed secret tries again soon, then at the usual pace. A secret in use is renewed at 45
+    if (first && error !== null) this.#deps.notify(speechUnavailableText(error));
+    // Changing a key or consent ends the grant. Retry only transport and service failures.
+    if (
+      error !== null &&
+      error !== "speech_unavailable" &&
+      error !== "unavailable" &&
+      error !== "timeout" &&
+      error !== "busy" &&
+      error !== "internal"
+    ) {
+      live.speechMint = "refused";
+      return;
+    }
+    // A transient failure tries again soon, then at the usual pace. A secret in use is renewed at 45
     // minutes, or sooner when it ends sooner, but never within a minute.
     const wait =
       typeof sent === "number"
@@ -901,7 +914,6 @@ export class LiveAgentSessions {
       live.speechRefresh = null;
       if (!live.halted && this.#live === live) void this.#speechKey(live, false);
     });
-    if (first && error !== null) this.#deps.notify(speechUnavailableText(error));
   }
 
   /** When the helper took a new secret, its expiry; "over" when the session ended meanwhile. */
@@ -932,7 +944,7 @@ export class LiveAgentSessions {
       !live.capabilities.includes("cloudSpeech")
     )
       return;
-    if (live.speechMinting) return;
+    if (live.speechMint !== "idle") return;
     const now = this.#now();
     if (live.speechForcedAt !== null && now - live.speechForcedAt < SPEECH_KEY_FORCED_EVERY_MS)
       return;

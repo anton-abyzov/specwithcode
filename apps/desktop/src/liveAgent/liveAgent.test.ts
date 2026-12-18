@@ -6410,6 +6410,12 @@ describe("a session on this Mac", () => {
         expect(notify).toHaveBeenCalledTimes(1);
         expect(notify.mock.calls[0]![0]).toMatch(note);
         expect(sessions.running).toBe(true);
+        if (error !== "speech_unavailable") {
+          expect(speechTimers()).toHaveLength(0);
+          wire.socket.push(fallbackEvent("no_key"));
+          await flush();
+          expect(speechSecret).toHaveBeenCalledTimes(1);
+        }
         sessions.stop();
         cancel.resolve();
       },
@@ -6543,6 +6549,22 @@ describe("a session on this Mac", () => {
       expect(notify).toHaveBeenCalledTimes(1);
       sessions.stop();
       expect(speechTimers()).toHaveLength(0);
+      cancel.resolve();
+    });
+
+    it("stops both renewal paths when a retry finds the grant revoked", async () => {
+      speechSecret
+        .mockResolvedValueOnce({ ok: false, error: "timeout" })
+        .mockResolvedValueOnce({ ok: false, error: "grant_revoked" });
+      const sessions = await begin(true, ["cloudSpeech"]);
+      await fire(15_000);
+      expect(speechTimers()).toHaveLength(0);
+      clock.now += SPEECH_KEY_FORCED_EVERY_MS;
+      wire.socket.push(keyLostEvent("expired"));
+      await flush();
+      expect(speechSecret).toHaveBeenCalledTimes(2);
+      expect(wire.ops()).not.toContain("speechKey");
+      sessions.stop();
       cancel.resolve();
     });
 

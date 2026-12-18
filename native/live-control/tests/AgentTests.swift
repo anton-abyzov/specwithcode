@@ -2734,11 +2734,13 @@ struct AgentTests {
     recipients.speechKeyAvailable = true
     recipients.setPlanner("Planner")
     let disclosed = recipients.label(practicing: false)
-    expect(disclosed.text == "Screen → Planner · Audio → OpenAI", "screen and audio have separate destinations")
+    expect(disclosed.text == "Screen → Planner · Audio → OpenAI · Approved: OpenRouter",
+           "the bar shows the separate check alongside the screen and audio destinations")
     expect(disclosed.detail.contains("Planner, OpenAI, OpenRouter"), "changing the screen label preserves safety recipients")
     expect(recipients.label(practicing: true).text == "Voice check", "practice always stays local")
     recipients.speechKeyAvailable = false
-    expect(recipients.label(practicing: false).text == "Screen → Planner", "rejected key clears the audio destination")
+    expect(recipients.label(practicing: false).text == "Screen → Planner · Approved: OpenAI, OpenRouter",
+           "a rejected key clears the audio claim without hiding other approved recipients")
     func wave(_ input: Bool, _ silent: Bool = false, level: CGFloat = 0, reply: Bool = false,
               stopped: Bool = false, reduced: Bool = false) -> CGFloat? {
       CompanionSpeech.strength(listening: input, silent: silent, level: level, speaking: reply,
