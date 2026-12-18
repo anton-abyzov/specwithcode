@@ -1,3 +1,4 @@
+import { LIVE_AGENT_SETTINGS_LABEL } from "@specweave-studio/shared/liveAgent/names";
 import { isElectron } from "~/env";
 import { DESIGN_FEATURES } from "~/components/design/designFeatures";
 import { isMacPlatform, isWindowsPlatform, normalizeSearchText } from "~/lib/utils";
@@ -29,6 +30,7 @@ export type SettingsPath =
   | "/settings/quick-ask"
   | "/settings/providers"
   | "/settings/models"
+  | "/settings/jarvis"
   | "/settings/model-defaults"
   | "/settings/model-usage"
   | "/settings/integrations"
@@ -129,6 +131,7 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
   "/settings/models": "Tracks",
   "/settings/model-defaults": "Defaults",
   "/settings/model-usage": "Usage",
+  "/settings/jarvis": LIVE_AGENT_SETTINGS_LABEL,
   "/settings/providers": "Providers",
   "/settings/agents": "Instructions",
   "/settings/integrations": "Integrations",
@@ -192,6 +195,7 @@ export const SETTINGS_NAV_GROUPS: ReadonlyArray<{
     heading: "AI",
     paths: ["/settings/models", "/settings/model-defaults", "/settings/model-usage"],
   },
+  { label: LIVE_AGENT_SETTINGS_LABEL, heading: "AI", paths: ["/settings/jarvis"] },
   { label: "Providers", heading: "AI", paths: ["/settings/providers"] },
   { label: "Instructions", heading: "AI", paths: ["/settings/agents"] },
   { label: "Integrations", heading: "AI", paths: ["/settings/integrations"] },
@@ -253,6 +257,7 @@ const SETTINGS_CATEGORY_SCOPES: Readonly<Record<SettingsPath, SettingsSearchScop
   "/settings/keybindings": null,
   "/settings/providers": null,
   "/settings/models": null,
+  "/settings/jarvis": null,
   "/settings/model-defaults": "project-defaults",
   "/settings/model-usage": null,
   "/settings/integrations": null,

@@ -101,6 +101,16 @@ export function redirectSettingsEntry(input: {
 }): void {
   const { location, search, cause } = input;
   const entry = cause === "enter" ? settingsEntrySearch(search, readSettingsOriginProject()) : null;
+  // Old menu actions and saved links used anchors on Tracks. Keep the requested
+  // machine (including remote read-only views) and the specific control.
+  if (location.pathname === "/settings/models" && /^live-agent(?:-|$)/.test(location.hash)) {
+    throw redirect({
+      to: "/settings/jarvis",
+      search: { ...location.search, ...entry },
+      hash: location.hash,
+      replace: true,
+    });
+  }
   if (entry === null) {
     if (location.pathname === "/settings") {
       throw redirect({ to: "/settings/general", replace: true });
