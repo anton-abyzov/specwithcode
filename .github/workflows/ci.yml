@@ -414,6 +414,15 @@ jobs:
             cargo test --locked --manifest-path "native/$crate/Cargo.toml"
           done
 
+      # The Linux service archives carry this static build (scripts/studio-fleet/bundle.mjs). The
+      # release Mac can only check its file format, so the reading is taken here, on Linux.
+      - name: Build and probe the static resource monitor
+        run: |
+          node scripts/studio-fleet/resource-monitor-helper.mjs build --platform linux --arch x64 \
+            --out "$RUNNER_TEMP/resource-monitor/linux-x64/studio-resource-monitor"
+          STUDIO_RESOURCE_MONITOR_HELPER="$RUNNER_TEMP/resource-monitor/linux-x64/studio-resource-monitor" \
+            node --test scripts/studio-fleet/test-resource-monitor-helper.mjs
+
   # The static analysis below needs a macOS runner, which bills ~6.7x a Linux
   # minute, so gate it on the native sources it actually lints instead of paying
   # for it on every push. Detection is API-only (no checkout) and fails open: if

@@ -29,7 +29,7 @@ RETIRED = re.compile(r'\.retired-((?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-
 REMOVE_ATTEMPTS = 3
 RETRY_PAUSE_SECONDS = 0.5
 STALE_LOCK_SECONDS = 3600
-PAYLOAD = re.compile(r'(?:assets|runtime|runtime-linux-(?:arm64|x64)|google-verify|verify-runtime|verify-runtime-linux-(?:arm64|x64))-([a-f0-9]{12})')
+PAYLOAD = re.compile(r'(?:assets|runtime|runtime-linux-(?:arm64|x64)|resource-monitor|google-verify|verify-runtime|verify-runtime-linux-(?:arm64|x64))-([a-f0-9]{12})')
 
 
 def version(value):

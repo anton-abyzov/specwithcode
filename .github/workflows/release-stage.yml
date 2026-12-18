@@ -141,7 +141,9 @@ jobs:
         uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
         with:
           toolchain: stable
-          targets: aarch64-apple-darwin
+          # The Linux targets are the static resource monitor each Linux service archive carries
+          # (scripts/studio-fleet/resource-monitor-helper.mjs), linked here with Rust's own linker.
+          targets: aarch64-apple-darwin, x86_64-unknown-linux-musl, aarch64-unknown-linux-musl
 
       # The same settings files release-macos.yml writes, mode 600 under the runner's temp folder.
       - name: Write release settings
