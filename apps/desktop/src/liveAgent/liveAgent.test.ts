@@ -8062,12 +8062,13 @@ describe("opening by name and the progress rule (t80)", () => {
       }
     });
 
-    it("keeps a site that ends like a file a site when the project has no such file", async () => {
+    it("never visits a file name with an editor in front, even when the file is elsewhere", async () => {
       const r = fileRig([]);
-      r.typed("open docs.rs");
+      r.typed("open server.py");
       await vi.waitFor(() => expect(r.rows).toHaveLength(1));
-      expect(r.acts()).toEqual([{ verb: "visit", url: "https://docs.rs/", app: null }]);
-      expect(r.says()).toEqual([]);
+      expect(r.says()).toEqual(["I didn't find server.py in Billing."]);
+      expect(r.acts()).toEqual([]);
+      onlyOpened(r);
     });
 
     it("looks past a protected app only for a file or an open, as before", async () => {

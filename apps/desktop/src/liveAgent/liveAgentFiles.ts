@@ -14,6 +14,7 @@
 import * as NodeFS from "node:fs";
 
 import {
+  BROWSER_BUNDLE_IDS,
   isFolderEditor,
   matchApp,
   nameReply,
@@ -290,14 +291,19 @@ async function editorFor(request: FileRequest, lookup: FileLookup): Promise<AppE
 }
 
 /**
- * The plan for a file request. Words that may be a site ("open docs.rs") open a file only when the
- * project in front has it; otherwise they pass to the usual grammar, as before. Words that can only
- * be a file are answered here and never go to a planner.
+ * The plan for a file request. Words that may be a site ("open docs.rs") pass to the usual grammar
+ * with no code editor in front, or when they name a browser ("open docs.rs in Chrome"). Anything
+ * else is answered here and never goes to a planner: with an editor in front, "open server.py"
+ * never becomes a web address, even when the file is not found.
  */
 export async function resolveFileOpen(request: FileRequest, lookup: FileLookup): Promise<FilePlan> {
   if (!request.sure && !isFolderEditor(lookup.front.bundleId)) return { kind: "pass" };
-  const plan = await settleFileOpen(request, lookup);
-  return !request.sure && plan.kind === "ask" && plan.choice === null ? { kind: "pass" } : plan;
+  if (!request.sure && request.app !== null) {
+    const match = matchApp(request.app, (await lookup.apps()) ?? [], lookup.front.bundleId);
+    if (match.kind === "one" && BROWSER_BUNDLE_IDS.has(match.entry.bundleId.toLowerCase()))
+      return { kind: "pass" };
+  }
+  return settleFileOpen(request, lookup);
 }
 
 async function settleFileOpen(request: FileRequest, lookup: FileLookup): Promise<Settled> {

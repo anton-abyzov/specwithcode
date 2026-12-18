@@ -18,6 +18,7 @@ const APPS = [
   { ...VSCODE, running: true },
   { bundleId: "com.todesktop.230313mzl4w4u92", names: ["Cursor"], running: false },
   { bundleId: "com.apple.Safari", names: ["Safari"], running: true },
+  { bundleId: "com.google.Chrome", names: ["Google Chrome", "Chrome"], running: false },
   { bundleId: "com.apple.Terminal", names: ["Terminal"], running: false },
 ];
 const PROJECTS = [
@@ -229,26 +230,21 @@ describe("resolveFileOpen", () => {
     expect(old.asked).toEqual([]);
   });
 
-  it("leaves words that may be a site to the site grammar unless the file is there", async () => {
-    // With an editor in front, "open docs.rs" opens the file only when the project has it.
+  it("with an editor in front, never turns a file name into a web address", async () => {
     const there = await plan("open docs.rs", { [`${B}/docs.rs`]: "file" });
     expect(there.plan).toMatchObject({ kind: "run", step: { command: { path: `${B}/docs.rs` } } });
-    for (const [text, over] of [
-      ["open docs.rs", {}],
-      ["open docs.rs in Chrome", {}],
-      ["open docs.rs", { title: "Welcome" }],
-      ["open docs.rs", { title: "Billing — Website" }],
-      ["open docs.rs", { fileOpen: false }],
-    ] as const) {
-      expect((await plan(text, {}, over)).plan, `${text} ${JSON.stringify(over)}`).toEqual({
-        kind: "pass",
-      });
-    }
-    // Words that can only be a file still get a plain answer.
-    expect((await plan("open the file docs.rs", {})).plan).toMatchObject({
+    // "open server.py" with the file elsewhere in the project: a plain answer, never a site.
+    for (const [text, said] of [
+      ["open server.py", "I didn't find server.py in Billing."],
+      ["open README.md", "I didn't find README.md in Billing."],
+    ] as const)
+      expect((await plan(text, {})).plan, text).toMatchObject({ kind: "ask", text: said });
+    expect((await plan("open server.py", {}, { title: "Welcome" })).plan).toMatchObject({
       kind: "ask",
-      text: "I didn't find docs.rs in Billing.",
+      text: NO_PROJECT_TEXT,
     });
+    // A browser named by the person is the site grammar's.
+    expect((await plan("open docs.rs in Chrome", {})).plan).toEqual({ kind: "pass" });
   });
 
   it("names two projects only when it found two", async () => {
