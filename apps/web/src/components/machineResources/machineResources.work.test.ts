@@ -173,6 +173,11 @@ describe("processes under a popover row", () => {
     expect(ownerProcessList(preview, leaderboardSnapshot, true).lines).toHaveLength(5);
   });
 
+  it("shows nothing as listed while the full reading is unavailable", () => {
+    const failed = { ...leaderboardSnapshot, status: "unavailable" as const, processes: [] };
+    expect(ownerProcessList(preview, failed, false)).toMatchObject({ ready: false, unlisted: 0 });
+  });
+
   it("says so when an idle thread's processes are still busy, and only then", () => {
     expect(ownerProcessList(preview, leaderboardSnapshot, false).note).toBe(
       "The agent is idle. Processes it started are still running.",

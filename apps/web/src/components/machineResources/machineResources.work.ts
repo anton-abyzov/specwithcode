@@ -302,10 +302,11 @@ const IDLE_BUSY_CORES = 0.1;
 /** An owner's processes for the popover, busiest first. */
 export function ownerProcessList(
   owner: MachineResourceOwner,
-  snapshot: Pick<MachineResourceSnapshot, "processes"> | null,
+  snapshot: Pick<MachineResourceSnapshot, "processes" | "status"> | null,
   all: boolean,
 ): ProcessList {
-  if (snapshot === null) return LOADING;
+  // A reading that failed lists no processes; counting them as "smaller" would be wrong.
+  if (snapshot === null || snapshot.status !== "ok") return LOADING;
   return processLines({
     processes: snapshot.processes.filter((process) => process.ownerId === owner.id),
     detailOf: roleWords,
@@ -322,10 +323,10 @@ export function ownerProcessList(
 /** A project's processes across its threads, busiest first, each with its thread's title. */
 export function projectProcessList(
   project: Pick<MachineResourceProject, "projectId" | "workingCount" | "cpuCores" | "processCount">,
-  snapshot: Pick<MachineResourceSnapshot, "owners" | "processes"> | null,
+  snapshot: Pick<MachineResourceSnapshot, "owners" | "processes" | "status"> | null,
   all: boolean,
 ): ProcessList {
-  if (snapshot === null) return LOADING;
+  if (snapshot === null || snapshot.status !== "ok") return LOADING;
   const owners = new Map(
     snapshot.owners
       .filter(

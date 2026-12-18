@@ -8,16 +8,16 @@ const state = vi.hoisted(() => ({
   snapshot: null as MachineResourceSnapshot | null,
   openChat: vi.fn(async () => undefined),
   navigate: vi.fn(async () => undefined),
-  requests: [] as Array<{ environmentId: string | null; detail: string }>,
+  requests: [] as Array<{ environmentId: string | null; detail: string; enabled: boolean }>,
 }));
 
 vi.mock("../../lib/machineResourcesState", () => ({
-  useMachineResources: (environmentId: string | null, detail: string) => {
-    state.requests.push({ environmentId, detail });
+  useMachineResources: (environmentId: string | null, detail: string, enabled = true) => {
+    state.requests.push({ environmentId, detail, enabled });
     return {
       supported: state.summary !== null,
       summary: state.summary,
-      snapshot: detail === "full" ? state.snapshot : null,
+      snapshot: detail === "full" && enabled ? state.snapshot : null,
       error: null,
     };
   },
@@ -92,7 +92,14 @@ afterEach(async () => {
 describe("MachineResourcePill (AC-09)", () => {
   it("asks for the window machine's summary, not a full snapshot", async () => {
     await render(quietSummary);
-    expect(state.requests.at(-1)).toEqual({ environmentId: "window-machine", detail: "summary" });
+    expect(
+      state.requests.filter((request) => request.enabled && request.detail === "full"),
+    ).toEqual([]);
+    expect(state.requests[0]).toEqual({
+      environmentId: "window-machine",
+      detail: "summary",
+      enabled: true,
+    });
   });
 
   it("renders nothing for a server without the stream or with no sample", async () => {
@@ -147,10 +154,15 @@ describe("MachineResourcePill (AC-09)", () => {
       );
     expect(toggle().props["aria-expanded"]).toBe(false);
     // Closed rows cost nothing: only the summary is asked for.
-    expect(state.requests.every((request) => request.detail === "summary")).toBe(true);
+    const fullStreams = () =>
+      state.requests.filter((request) => request.detail === "full" && request.enabled).length;
+    expect(fullStreams()).toBe(0);
+    const popoverBefore = tree.root.find((node) => node.props.className === "mr-popover");
     await act(() => toggle().props.onClick());
     expect(toggle().props["aria-expanded"]).toBe(true);
-    expect(state.requests.at(-1)?.detail).toBe("full");
+    expect(fullStreams()).toBeGreaterThan(0);
+    // The same popover element, not a rebuilt one: focus and scroll position stay.
+    expect(tree.root.find((node) => node.props.className === "mr-popover")).toBe(popoverBefore);
     const dialog = tree.root.find((node) => node.props.role === "dialog");
     expect(text(dialog)).toContain("Reading processes…");
 

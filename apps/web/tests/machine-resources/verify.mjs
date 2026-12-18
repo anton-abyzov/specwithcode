@@ -130,6 +130,10 @@ try {
     await toggle.focus();
     await page.keyboard.press("Enter");
     await popup.locator(".mr-procs").first().waitFor();
+    const focused = await page.evaluate(() =>
+      document.activeElement?.getAttribute("aria-expanded"),
+    );
+    if (focused !== "true") failures.push(`rows-${width}: focus left the row after opening it`);
     let text = await popup.innerText();
     for (const expected of [
       "The agent is idle. Processes it started are still running.",

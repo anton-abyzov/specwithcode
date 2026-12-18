@@ -9,6 +9,7 @@ import { type ReactNode, useCallback, useId, useState } from "react";
 
 import { useOpenChat } from "../../hooks/useOpenChat";
 import { useMachineResources } from "../../lib/machineResourcesState";
+import { prefersReducedMotion, scrollPageTo } from "../../lib/scrollWithinPage";
 import { usePrimaryEnvironmentId } from "../../state/environments";
 import { useWindowMachineName } from "../sidebar/SidebarWindowMachine";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
@@ -69,10 +70,20 @@ export function MachineResourcePill(props: {
   );
   const openLeaderboard = useCallback(() => {
     // The leaderboard scrolls itself into place; the router's own jump would move the shell too.
+    // Already on Overview: the hash may still be there from the last visit, so nothing would
+    // react to setting it again. Scroll the section itself.
+    const section =
+      typeof document === "undefined" ? null : document.getElementById(MACHINE_RESOURCES_ANCHOR);
+    if (section !== null) {
+      scrollPageTo(section, { smooth: !prefersReducedMotion(), margin: 12 });
+      return;
+    }
     void navigate({ to: "/", hash: MACHINE_RESOURCES_ANCHOR, hashScrollIntoView: false });
   }, [navigate]);
   const processSource = useCallback<ProcessSource>(
-    (render) => <LiveProcesses environmentId={environmentId} render={render} />,
+    (active, render) => (
+      <LiveProcesses environmentId={environmentId} active={active} render={render} />
+    ),
     [environmentId],
   );
   if (summary === null || state === null) return null;
@@ -94,16 +105,22 @@ export function MachineResourcePill(props: {
  * full reading is asked for only while a row is open inside an open popover.
  */
 export type ProcessSource = (
+  /** Whether any row is open. The element it returns keeps one shape either way. */
+  active: boolean,
   render: (snapshot: MachineResourceSnapshot | null) => ReactNode,
 ) => ReactNode;
 
-const NO_PROCESSES: ProcessSource = (render) => render(null);
+const NO_PROCESSES: ProcessSource = (_active, render) => render(null);
 
 function LiveProcesses(props: {
   readonly environmentId: EnvironmentId | null;
+  readonly active: boolean;
   readonly render: (snapshot: MachineResourceSnapshot | null) => ReactNode;
 }): ReactNode {
-  return props.render(useMachineResources(props.environmentId, "full").snapshot);
+  // Always mounted, so opening the first row or closing the last never rebuilds the popover
+  // (that would drop keyboard focus and the scroll position). Only the stream comes and goes.
+  const { snapshot } = useMachineResources(props.environmentId, "full", props.active);
+  return props.render(props.active ? snapshot : null);
 }
 
 /** Which rows are open and which show every process. Kept while the pill is on screen. */
@@ -212,11 +229,12 @@ export function MachineResourcePopoverBody(props: {
   const owners = summary.topOwners.filter(
     (owner, index) => index < limit || owner.id === summary.hotOwnerId,
   );
+  const projectsTitleId = useId();
   const anyOpen =
     owners.some((owner) => rows.open.has(owner.id)) ||
     projects.some((project) => rows.open.has(`project:${project.key}`));
   // One subscription for every open row, and none while all are closed.
-  return anyOpen ? props.processSource(body) : body(null);
+  return props.processSource(anyOpen, body);
 
   function body(snapshot: MachineResourceSnapshot | null): ReactNode {
     return (
@@ -230,8 +248,8 @@ export function MachineResourcePopoverBody(props: {
         <ResourceLegend />
         <p className="mr-muted mr-overhead">{persiOverhead(summary.totals)}</p>
         {projects.length === 0 ? null : (
-          <section aria-labelledby="mr-popover-projects">
-            <h3 id="mr-popover-projects" className="mr-section-title">
+          <section aria-labelledby={projectsTitleId}>
+            <h3 id={projectsTitleId} className="mr-section-title">
               By project
             </h3>
             <ul className="mr-owners" aria-label="Busiest projects on this machine">
@@ -350,6 +368,9 @@ function RowToggle(props: {
             </p>
           ) : (
             <>
+              {list.lines.length === 0 && list.unlisted === 0 ? (
+                <p className="mr-muted">No processes of its own right now.</p>
+              ) : null}
               {list.lines.length === 0 ? null : (
                 <ul
                   className="mr-proc-list"
