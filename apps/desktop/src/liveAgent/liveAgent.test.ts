@@ -6557,7 +6557,7 @@ describe("a session on this Mac", () => {
       speechSecret.mockResolvedValueOnce({ ok: false, error: "key_rejected" });
       await fire(SPEECH_KEY_REFRESH_MS);
       expect(speechTimers()).toHaveLength(0);
-      expect(notify.mock.calls[0]?.[0]).toMatch(/renew OpenAI speech.*did not accept the API key/);
+      expect(notify.mock.calls[0]?.[0]).toMatch(/did not accept the API key.*OpenAI speech access/);
       expect(notify.mock.calls[0]?.[0]).not.toContain("Using speech recognition on this Mac");
       clock.now += SPEECH_KEY_FORCED_EVERY_MS;
       wire.socket.push(keyLostEvent("expired"));
@@ -6580,6 +6580,11 @@ describe("a session on this Mac", () => {
       await flush();
       expect(speechSecret).toHaveBeenCalledTimes(2);
       expect(wire.ops()).not.toContain("speechKey");
+      expect(notify).toHaveBeenCalledTimes(2);
+      expect(notify.mock.calls[1]?.[0]).toMatch(
+        /Permission for this session ended.*OpenAI speech access/,
+      );
+      expect(notify.mock.calls[1]?.[0]).not.toContain("renew");
       sessions.stop();
       cancel.resolve();
     });

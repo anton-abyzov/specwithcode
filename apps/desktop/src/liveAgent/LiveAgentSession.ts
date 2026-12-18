@@ -910,7 +910,9 @@ export class LiveAgentSessions {
       // A previous secret may still work until expiry. Only the helper knows when it switches.
       if (!first) {
         const reason = speechRefusalReason(error) ?? "Check Settings before your next session.";
-        this.#deps.notify(`Jarvis couldn't renew OpenAI speech. ${reason}`);
+        this.#deps.notify(
+          `${reason} Jarvis won't request OpenAI speech access again this session.`,
+        );
       }
       return;
     }
