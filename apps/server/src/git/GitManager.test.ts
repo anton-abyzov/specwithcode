@@ -28,6 +28,7 @@ import type {
   GitManagerServiceError,
   GitPreparePullRequestThreadInput,
   ModelSelection,
+  ServerProvider,
 } from "@specweave-studio/contracts";
 
 import {
@@ -74,6 +75,7 @@ import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.t
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as GitManager from "./GitManager.ts";
+import { provider } from "../studio/fixtures.ts";
 
 const encodeCliJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 const decodeForgejoPullRequest = Schema.decodeEffect(ForgejoPullRequestSchema);
@@ -101,6 +103,8 @@ interface FakeGhScenario {
   failWith?: GitHubCli.GitHubCliError;
   /** Let this many gh calls succeed before failWith kicks in (default 0 = fail immediately). */
   failAfterCalls?: number;
+  /** `pr create` fails with this; other calls still answer. */
+  createFailWith?: GitHubCli.GitHubCliError;
 }
 
 function fakeGhOutput(stdout: string): VcsProcess.VcsProcessOutput {
@@ -433,6 +437,7 @@ function createGitHubCliWithFakeGh(scenario: FakeGhScenario = {}): {
     }
 
     if (args[0] === "pr" && args[1] === "create") {
+      if (scenario.createFailWith) return Effect.fail(scenario.createFailWith);
       return Effect.succeed(
         fakeGhOutput((scenario.createdPrUrl ?? "https://github.com/acme/studio/pull/101") + "\n"),
       );
@@ -689,6 +694,7 @@ function makeManager(input?: {
   sourceControlProvider?: SourceControlProvider["Service"];
   textGeneration?: Partial<FakeGitTextGeneration>;
   serverSettings?: Parameters<typeof ServerSettings.layerTest>[0];
+  providers?: ReadonlyArray<ServerProvider>;
   setupScriptRunner?: ProjectSetupScriptRunner.ProjectSetupScriptRunner["Service"];
   gitConfigReads?: string[];
   wrapVcsDriver?: (
@@ -763,7 +769,7 @@ function makeManager(input?: {
   const layerManager = Layer.mergeAll(
     Layer.succeed(TextGeneration.TextGeneration, textGeneration),
     Layer.mock(ProviderRegistry.ProviderRegistry)({
-      getProviders: Effect.succeed([]),
+      getProviders: Effect.succeed([...(input?.providers ?? [])]),
     }),
     Layer.succeed(
       ProjectSetupScriptRunner.ProjectSetupScriptRunner,
@@ -4554,6 +4560,199 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
       );
     }),
   );
+
+  // 1926: when no model can write the pull request text, or it opened meanwhile.
+  {
+    // A subscription Codex with room, serving the saved fallback model.
+    const fallbackProvider = DateTime.now.pipe(
+      Effect.map((now): ServerProvider => {
+        const base = provider("codex", "codex", DateTime.toEpochMillis(now));
+        return {
+          ...base,
+          models: [
+            { slug: "gpt-fallback", name: "GPT fallback", isCustom: false, capabilities: null },
+          ],
+          usageLimits: {
+            ...base.usageLimits!,
+            windows: [
+              {
+                id: "weekly",
+                kind: "weekly",
+                label: "Weekly",
+                usedPercent: 10,
+                resetsAt: DateTime.formatIso(DateTime.add(now, { days: 3 })),
+              },
+            ],
+          },
+        };
+      }),
+    );
+    const branchWithCommits = (repoDir: string) =>
+      Effect.gen(function* () {
+        yield* initRepo(repoDir);
+        const remoteDir = yield* createBareRemote();
+        yield* runGit(repoDir, ["remote", "add", "origin", remoteDir]);
+        yield* runGit(repoDir, ["push", "origin", "main"]);
+        yield* runGit(repoDir, ["checkout", "-b", "feat/1925-jarvis-speed"]);
+        for (const [file, subject] of [
+          ["a.txt", "1925: Answer instant commands first"],
+          ["b.txt", "1925: Recognize spoken app names"],
+        ] as const) {
+          NodeFS.writeFileSync(NodePath.join(repoDir, file), `${file}\n`);
+          yield* runGit(repoDir, ["add", file]);
+          yield* runGit(repoDir, ["commit", "-m", subject]);
+        }
+        yield* runGit(repoDir, ["push", "-u", "origin", "feat/1925-jarvis-speed"]);
+      });
+    const usageLimit = () =>
+      Effect.fail(
+        new TextGenerationError({
+          operation: "generatePrContent",
+          detail:
+            "This native subscription profile has no remaining permitted usage under its current usage limit.",
+        }),
+      );
+    const created = JSON.stringify([
+      {
+        number: 1782,
+        title: "1925: Jarvis speed",
+        url: "https://github.com/acme/studio/pull/1782",
+        baseRefName: "main",
+        headRefName: "feat/1925-jarvis-speed",
+      },
+    ]);
+
+    it.effect("opens the pull request with a plain title and body from the commits (1926)", () =>
+      Effect.gen(function* () {
+        const repoDir = yield* makeTempDir("studio-git-manager-");
+        yield* branchWithCommits(repoDir);
+        const { manager, ghCalls } = yield* makeManager({
+          textGeneration: { generatePrContent: usageLimit },
+          ghScenario: { prListSequence: ["[]", created], defaultBranch: "main" },
+        });
+        const result = yield* runStackedAction(manager, { cwd: repoDir, action: "create_pr" });
+        const create = ghCalls.find((call) => call.startsWith("pr create"));
+
+        expect(result.pr.status).toBe("created");
+        expect(result.pr.number).toBe(1782);
+        expect(create).toContain("--title 1925: Jarvis speed --body-file");
+      }),
+    );
+
+    it.effect("tries the configured fallback model before writing plain text (1926)", () =>
+      Effect.gen(function* () {
+        const repoDir = yield* makeTempDir("studio-git-manager-");
+        yield* branchWithCommits(repoDir);
+        const tried: Array<string> = [];
+        const { manager, ghCalls } = yield* makeManager({
+          serverSettings: {
+            threadModelMode: "model",
+            providerLimitFallbackModels: [{ instanceId: "codex", model: "gpt-fallback" }],
+          },
+          providers: [yield* fallbackProvider],
+          textGeneration: {
+            generatePrContent: (input) => {
+              tried.push(`${input.modelSelection.instanceId}/${input.modelSelection.model}`);
+              return input.modelSelection.model === "gpt-fallback"
+                ? Effect.succeed({ title: "Speed up Jarvis", body: "From the fallback" })
+                : usageLimit();
+            },
+          },
+          ghScenario: { prListSequence: ["[]", created], defaultBranch: "main" },
+        });
+        const result = yield* runStackedAction(manager, { cwd: repoDir, action: "create_pr" });
+
+        expect(result.pr.status).toBe("created");
+        expect(tried).toHaveLength(2);
+        expect(tried[1]).toBe("codex/gpt-fallback");
+        expect(ghCalls.find((call) => call.startsWith("pr create"))).toContain(
+          "--title Speed up Jarvis",
+        );
+      }),
+    );
+
+    it.effect("writes the commit message with the configured fallback model (1926)", () =>
+      Effect.gen(function* () {
+        const repoDir = yield* makeTempDir("studio-git-manager-");
+        yield* initRepo(repoDir);
+        NodeFS.writeFileSync(NodePath.join(repoDir, "README.md"), "hello\nfallback\n");
+        const tried: Array<string> = [];
+        const { manager } = yield* makeManager({
+          serverSettings: {
+            threadModelMode: "model",
+            providerLimitFallbackModels: [{ instanceId: "codex", model: "gpt-fallback" }],
+          },
+          providers: [yield* fallbackProvider],
+          textGeneration: {
+            generateCommitMessage: (input) => {
+              tried.push(input.modelSelection.model);
+              return input.modelSelection.model === "gpt-fallback"
+                ? Effect.succeed({ subject: "Say hello from the fallback", body: "" })
+                : Effect.fail(
+                    new TextGenerationError({
+                      operation: "generateCommitMessage",
+                      detail: "no remaining permitted usage",
+                    }),
+                  );
+            },
+          },
+        });
+        const result = yield* runStackedAction(manager, { cwd: repoDir, action: "commit" });
+
+        expect(result.commit.status).toBe("created");
+        expect(tried).toHaveLength(2);
+        expect((yield* runGit(repoDir, ["log", "-1", "--format=%s"])).stdout.trim()).toBe(
+          "Say hello from the fallback",
+        );
+      }),
+    );
+
+    it.effect("takes a pull request opened meanwhile as the existing one (1926)", () =>
+      Effect.gen(function* () {
+        const repoDir = yield* makeTempDir("studio-git-manager-");
+        yield* branchWithCommits(repoDir);
+        const { manager } = yield* makeManager({
+          ghScenario: {
+            prListSequence: ["[]", created],
+            defaultBranch: "main",
+            createFailWith: new GitHubCli.GitHubCliCommandError({
+              command: "gh",
+              cwd: repoDir,
+              cause: new Error("A pull request already exists for acme:feat/1925-jarvis-speed."),
+            }),
+          },
+        });
+        const result = yield* runStackedAction(manager, { cwd: repoDir, action: "create_pr" });
+
+        expect(result.pr.status).toBe("opened_existing");
+        expect(result.pr.number).toBe(1782);
+      }),
+    );
+
+    it.effect("keeps a genuine GitHub refusal (1926)", () =>
+      Effect.gen(function* () {
+        const repoDir = yield* makeTempDir("studio-git-manager-");
+        yield* branchWithCommits(repoDir);
+        const { manager } = yield* makeManager({
+          ghScenario: {
+            prListSequence: ["[]", "[]"],
+            defaultBranch: "main",
+            createFailWith: new GitHubCli.GitHubCliCommandError({
+              command: "gh",
+              cwd: repoDir,
+              cause: new Error("Validation Failed; must be a collaborator"),
+            }),
+          },
+        });
+        const error = yield* runStackedAction(manager, {
+          cwd: repoDir,
+          action: "create_pr",
+        }).pipe(Effect.flip);
+
+        expect(error.message).toContain("must be a collaborator");
+      }),
+    );
+  }
 
   it.effect("generates PR content from branch changes when the remote base advances", () =>
     Effect.gen(function* () {

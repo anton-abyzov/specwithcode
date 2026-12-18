@@ -29,6 +29,7 @@ import * as GitHubApi from "./GitHubApi.ts";
 import * as GitHubCredentials from "./GitHubCredentials.ts";
 import * as GitHubGraphQlBudget from "./githubGraphQlBudget.ts";
 import * as SourceControlRateLimit from "./SourceControlRateLimit.ts";
+import { withPreviousHeadName, repositoryCurrentName } from "./gitHubRenamedRepository.ts";
 import {
   decodeGitHubPullRequestEntries,
   type NormalizedGitHubPullRequestRecord,
@@ -194,6 +195,7 @@ export interface GitHubPullRequestSummary {
   readonly isCrossRepository?: boolean;
   readonly headRepositoryNameWithOwner?: string | null;
   readonly headRepositoryOwnerLogin?: string | null;
+  readonly headRepositoryPreviousNameWithOwner?: string;
 }
 
 function pullRequestSummary(input: NormalizedGitHubPullRequestRecord): GitHubPullRequestSummary {
@@ -409,13 +411,15 @@ function buildPullRequestsByHeadQuery(
     );
   }
   return {
-    document: `query PullRequestsByHead(${declarations.join(", ")}) {\n  repository(owner: $owner, name: $name) {\n${selections.join("\n")}\n  }\n}`,
+    // The repository's own current name: a renamed one still answers under its old name.
+    document: `query PullRequestsByHead(${declarations.join(", ")}) {\n  repository(owner: $owner, name: $name) {\n    nameWithOwner\n${selections.join("\n")}\n  }\n}`,
     variables,
   };
 }
 
 const PULL_REQUEST_BY_NUMBER_QUERY = `query PullRequestByNumber($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) {
+    nameWithOwner
     pullRequest(number: $number) { ${PULL_REQUEST_NODE_SELECTION} }
   }
 }`;
@@ -426,7 +430,10 @@ const decodePullRequestsByHead = decodeJsonResult(
       repository: Schema.NullOr(
         Schema.Record(
           Schema.String,
-          Schema.NullOr(Schema.Struct({ nodes: Schema.Array(Schema.Unknown) })),
+          // Each alias's connection, and the repository's `nameWithOwner`.
+          Schema.NullOr(
+            Schema.Union([Schema.String, Schema.Struct({ nodes: Schema.Array(Schema.Unknown) })]),
+          ),
         ),
       ),
     }),
@@ -436,7 +443,12 @@ const decodePullRequestsByHead = decodeJsonResult(
 const decodePullRequestByNumber = decodeJsonResult(
   Schema.Struct({
     data: Schema.Struct({
-      repository: Schema.NullOr(Schema.Struct({ pullRequest: Schema.NullOr(Schema.Unknown) })),
+      repository: Schema.NullOr(
+        Schema.Struct({
+          nameWithOwner: Schema.optional(Schema.String),
+          pullRequest: Schema.NullOr(Schema.Unknown),
+        }),
+      ),
     }),
   }),
 );
@@ -707,10 +719,19 @@ export const make = Effect.gen(function* () {
           new GitHubChangeRequestListDecodeError({ command: "gh", cwd, cause }),
       }).pipe(
         Effect.map((aliases) => {
+          const current = repositoryCurrentName(aliases);
           for (const [index, entry] of entries.entries()) {
             const alias = aliases[`h${index}`];
             entry.completeUnsafe(
-              Exit.succeed(alias == null ? [] : decodeGitHubPullRequestEntries(alias.nodes)),
+              Exit.succeed(
+                alias == null || typeof alias === "string"
+                  ? []
+                  : withPreviousHeadName(
+                      decodeGitHubPullRequestEntries(alias.nodes),
+                      { owner, name },
+                      current,
+                    ),
+              ),
             );
           }
         }),
@@ -753,9 +774,15 @@ export const make = Effect.gen(function* () {
     );
     if (!ownerMatch) return rows;
     const headOwner = ownerMatch[1]!.toLowerCase();
-    return rows
-      .filter((row) => row.headRepositoryOwnerLogin?.toLowerCase() === headOwner)
-      .slice(0, limit);
+    // A transferred repository's rows also answer to the owner the checkout still names, after
+    // the rows whose head that owner holds now (a fork it made since keeps its place first).
+    const owned = rows.filter((row) => row.headRepositoryOwnerLogin?.toLowerCase() === headOwner);
+    const formerlyOwned = rows.filter(
+      (row) =>
+        row.headRepositoryOwnerLogin?.toLowerCase() !== headOwner &&
+        row.headRepositoryPreviousNameWithOwner?.split("/")[0]?.toLowerCase() === headOwner,
+    );
+    return [...owned, ...formerlyOwned].slice(0, limit);
   });
 
   const toSummaries = (rows: ReadonlyArray<NormalizedGitHubPullRequestRecord>) =>
@@ -822,7 +849,11 @@ export const make = Effect.gen(function* () {
         cause: new Error("The pull request does not exist."),
       });
     }
-    const [record] = decodeGitHubPullRequestEntries([node]);
+    const [record] = withPreviousHeadName(
+      decodeGitHubPullRequestEntries([node]),
+      locator,
+      decoded.data.repository?.nameWithOwner,
+    );
     if (record === undefined) return yield* decodeFailure(new Error("Malformed pull request."));
     return record;
   });

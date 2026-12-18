@@ -58,8 +58,9 @@ export interface WorktreeSetOpenedPullRequest {
  * Opens a pull request for each ready repository in order, each carrying the
  * set note as it stands (so later ones link the earlier ones), then rewrites
  * every opened one so all link each other. `open` returns null when it left
- * no pull request, and fails with a sentence; `edit` failures are reported,
- * never fatal. A single ready repository gets no note.
+ * no pull request, and fails with a sentence (a `problem`); `edit` failures
+ * are `linkProblems`, never fatal: their pull requests did open. A single
+ * ready repository gets no note.
  */
 export const openWorktreeSetPullRequests = Effect.fn("worktreeSet.openPullRequests")(
   function* (input: {
@@ -80,6 +81,7 @@ export const openWorktreeSetPullRequests = Effect.fn("worktreeSet.openPullReques
   }) {
     const opened: Array<WorktreeSetOpenedPullRequest> = [];
     const problems: Array<string> = [];
+    const linkProblems: Array<string> = [];
     const note = (): string =>
       worktreeSetPullRequestNote({
         branch: input.branch,
@@ -104,9 +106,9 @@ export const openWorktreeSetPullRequests = Effect.fn("worktreeSet.openPullReques
         const edited = yield* input
           .edit(pr, (body) => replaceWorktreeSetPullRequestNote(body, final))
           .pipe(Effect.result);
-        if (Result.isFailure(edited)) problems.push(`${pr.label} links: ${edited.failure}`);
+        if (Result.isFailure(edited)) linkProblems.push(`${pr.label}: ${edited.failure}`);
       }
     }
-    return { opened, problems };
+    return { opened, problems, linkProblems };
   },
 );
