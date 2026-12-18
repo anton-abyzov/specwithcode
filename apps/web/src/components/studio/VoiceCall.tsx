@@ -228,7 +228,9 @@ export function useCoordinatorVoiceAsk(
   return useCallback(async (text, signal) => {
     if (!latest.current.loaded) {
       // Without the conversation so far, any old reply would look like the answer.
-      throw new Error("The coordinator conversation is still loading. Try again in a moment.");
+      throw new Error(
+        "The conversation with the coordinator is still loading. Try again in a moment.",
+      );
     }
     const waiter = new CoordinatorReplyWaiter(latest.current, text);
     let stopWaiting = () => {};
