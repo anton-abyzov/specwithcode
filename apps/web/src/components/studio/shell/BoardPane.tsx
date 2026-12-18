@@ -508,9 +508,32 @@ function BoardCards({
     () => boardExceptionRoutines(routineTasks, null, threadsById, EMPTY_THREAD_IDS, true),
     [routineTasks, threadsById],
   );
+  const searchedAllRoutines = useMemo(() => {
+    const needle = searched.toLowerCase();
+    if (needle === "") return allRoutines;
+    return allRoutines.filter(
+      (routine) =>
+        routine.title.toLowerCase().includes(needle) ||
+        routine.reason.toLowerCase().includes(needle) ||
+        routine.statusLabel.toLowerCase().includes(needle),
+    );
+  }, [allRoutines, searched]);
+  const searchedRoutinesOnly = useMemo(() => {
+    const needle = searched.toLowerCase();
+    if (needle === "") return routinesOnly;
+    return routinesOnly.filter(
+      (routine) =>
+        routine.title.toLowerCase().includes(needle) ||
+        routine.reason.toLowerCase().includes(needle) ||
+        routine.statusLabel.toLowerCase().includes(needle),
+    );
+  }, [routinesOnly, searched]);
   const kindCounts = useMemo(
-    () => ({ ...boardKindCounts(openCards, allRoutines), routines: routinesOnly.length }),
-    [openCards, allRoutines, routinesOnly.length],
+    () => ({
+      ...boardKindCounts(openCards, searchedAllRoutines),
+      routines: searchedRoutinesOnly.length,
+    }),
+    [openCards, searchedAllRoutines, searchedRoutinesOnly.length],
   );
   const groups = useMemo(() => boardGroups(board?.cards ?? [], waitingIds), [board, waitingIds]);
   const counts = useMemo(
@@ -520,13 +543,13 @@ function BoardCards({
   const routineHealthCounts = useMemo(() => {
     let needsYou = 0;
     let readyToPost = 0;
-    for (const routine of allRoutines) {
+    for (const routine of searchedAllRoutines) {
       const target = boardRoutineGroup(routine);
       if (target === "needsYou") needsYou += 1;
       else if (target === "readyToPost") readyToPost += 1;
     }
     return { needsYou, readyToPost };
-  }, [allRoutines]);
+  }, [searchedAllRoutines]);
   const healthOptions = useMemo(
     () =>
       board ? boardHealthOptions(board.cards, working.byIncrement, now, routineHealthCounts) : [],
@@ -715,8 +738,7 @@ function BoardCards({
     if (healthChoice !== null && healthChoice !== "needsYou" && healthChoice !== "readyToPost") {
       return [];
     }
-    const needle = searched.toLowerCase();
-    const sourceRoutines = kindChoice === "routines" ? routinesOnly : allRoutines;
+    const sourceRoutines = kindChoice === "routines" ? searchedRoutinesOnly : searchedAllRoutines;
     return sourceRoutines.filter((routine) => {
       const target = boardRoutineGroup(routine);
       if (status !== "all" && groupStatus[target] !== status) return false;
@@ -724,14 +746,17 @@ function BoardCards({
       if (healthChoice === "needsYou" && target !== "needsYou") return false;
       if (healthChoice === "readyToPost" && target !== "readyToPost") return false;
       if (!boardRoutineMatchesKind(routine, kindChoice)) return false;
-      if (needle === "") return true;
-      return (
-        routine.title.toLowerCase().includes(needle) ||
-        routine.reason.toLowerCase().includes(needle) ||
-        routine.statusLabel.toLowerCase().includes(needle)
-      );
+      return true;
     });
-  }, [allRoutines, routinesOnly, healthChoice, kindChoice, workKind, status, machine, searched]);
+  }, [
+    searchedAllRoutines,
+    searchedRoutinesOnly,
+    healthChoice,
+    kindChoice,
+    workKind,
+    status,
+    machine,
+  ]);
   const pullRequestStates = useMemo(() => boardPullRequestStates(threads), [threads]);
 
   // The open increment: the page's navigation state when it gives one, else our own.
@@ -759,18 +784,19 @@ function BoardCards({
     sideBySide,
     viewOpen,
   });
+  const { bindStackContainer } = scroll;
   const bindBoardRoot = useCallback(
     (el: HTMLDivElement | null) => {
       setBody(el);
-      if (!sideBySide && !viewOpen) scroll.bindStackContainer(el);
+      if (!sideBySide && !viewOpen) bindStackContainer(el);
     },
-    [scroll, sideBySide, viewOpen],
+    [bindStackContainer, sideBySide, viewOpen],
   );
   const bindBoardList = useCallback(
     (el: HTMLDivElement | null) => {
-      if (!sideBySide && viewOpen && layout === "split") scroll.bindStackContainer(el);
+      if (!sideBySide && viewOpen && layout === "split") bindStackContainer(el);
     },
-    [layout, scroll, sideBySide, viewOpen],
+    [bindStackContainer, layout, sideBySide, viewOpen],
   );
   const viewId = useId();
   const heading = useRef<HTMLHeadingElement>(null);
@@ -1169,7 +1195,7 @@ function BoardCards({
           {board !== null ? (
             <BoardSummary
               notDone={boardNotDone(board)}
-              routines={allRoutines.length}
+              routines={searchedAllRoutines.length}
               behind={board.behind}
               now={now}
             />

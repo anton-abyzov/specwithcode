@@ -683,11 +683,12 @@ export function boardGroupCounts(
       shelved[group] += 1;
     }
   }
-  const needsFix = counts.needsFix ?? shelved.needsFix;
-  const scheduled = counts.scheduled ?? shelved.scheduled;
-  const parked = counts.parked ?? shelved.parked;
-  const readyToPost = cards.length > 0 ? readyToPostCards : (counts.readyToPost ?? 0);
-  const reviewLifted = cards.length > 0 ? lifted.review : readyToPost;
+  const hasOpenCards = cards.some((card) => card.column !== "done");
+  const needsFix = hasOpenCards ? shelved.needsFix : (counts.needsFix ?? 0);
+  const scheduled = hasOpenCards ? shelved.scheduled : (counts.scheduled ?? 0);
+  const parked = hasOpenCards ? shelved.parked : (counts.parked ?? 0);
+  const readyToPost = hasOpenCards ? readyToPostCards : (counts.readyToPost ?? 0);
+  const reviewLifted = hasOpenCards ? lifted.review : readyToPost;
   return {
     needsYou,
     active: Math.max(0, counts.active - lifted.active),

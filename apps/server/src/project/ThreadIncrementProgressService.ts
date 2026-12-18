@@ -1088,11 +1088,13 @@ export const make = Effect.gen(function* () {
     Effect.gen(function* () {
       const project = yield* folderProjectOf(input.projectId);
       const now = yield* Clock.currentTimeMillis;
+      const queuedReasons = getBoardAutoStartQueuedReasons(input.projectId);
       const increment = yield* Effect.promise(() =>
         readProjectBoardIncrement(project.workspaceRoot, {
           incrementId: input.incrementId,
           now,
           cacheDir: boardCopiesDir,
+          ...(queuedReasons === undefined ? {} : { queuedReasons }),
           ...(input.includeDone === undefined ? {} : { includeDone: input.includeDone }),
         }),
       );

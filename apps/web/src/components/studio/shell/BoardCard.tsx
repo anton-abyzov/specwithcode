@@ -276,11 +276,7 @@ export function BoardCard({
         ) : null}
       </button>
       {waitChip !== null && stuck === null && shownReasons.length === 0 ? (
-        <p
-          className="sws-board-wait-reason"
-          data-wait-state={waitChip.state}
-          title={waitChip.reason}
-        >
+        <p className="sws-board-wait-reason" data-wait-state={waitChip.state}>
           {waitChip.reason}
         </p>
       ) : null}

@@ -1,3 +1,4 @@
+// @effect-diagnostics globalDate:off - Pure shared helper; Effect callers pass explicit Clock timestamps via nowMs.
 /**
  * Ordering for SpecWeave increment folders (`0973-budget`, `10001-export`).
  * Folder numbers grow past 9999, so a plain string sort would put `10000-x`

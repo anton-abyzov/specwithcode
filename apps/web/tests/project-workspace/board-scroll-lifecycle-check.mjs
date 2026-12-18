@@ -51,8 +51,8 @@ function findChromiumExecutable() {
   if (NodeFS.existsSync(cacheDir)) {
     const dirs = NodeFS.readdirSync(cacheDir)
       .filter((d) => d.startsWith("chromium-"))
-      .sort()
-      .reverse();
+      .toSorted()
+      .toReversed();
     for (const d of dirs) {
       for (const arch of ["chrome-mac-arm64", "chrome-mac-x64", "chrome-mac"]) {
         const candidate = NodePath.join(
@@ -304,7 +304,7 @@ async function startFixtureServer() {
           return null;
         },
         configureServer(srv) {
-          srv.middlewares.use(async (req, res, next) => {
+          const handleRequest = async (req, res, next) => {
             if (req.url === "/favicon.ico") {
               res.statusCode = 204;
               res.end();
@@ -314,6 +314,9 @@ async function startFixtureServer() {
             const html = `<!DOCTYPE html><html><head><meta charset="UTF-8"><link rel="stylesheet" href="/@fs/${appDir}/dist/assets/${cssFile}"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body><div id="root"></div><script type="module" src="/board-fixture.tsx"></script></body></html>`;
             res.setHeader("Content-Type", "text/html");
             res.end(await srv.transformIndexHtml("/", html));
+          };
+          srv.middlewares.use((req, res, next) => {
+            void handleRequest(req, res, next).catch(next);
           });
         },
       },

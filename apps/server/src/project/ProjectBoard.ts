@@ -391,14 +391,6 @@ async function buildCard(
     { finished: detail.finished, blocked: detail.blockedTasks, active: detail.active },
   );
   const blockedTasks = closed ? 0 : detail.blockedTasks;
-  const shelf = closed
-    ? null
-    : incrementShelf(meta.status, {
-        pauseKind: meta.pauseKind,
-        pausedReason: meta.pausedReason,
-        scheduledFor: meta.scheduledFor,
-        nowMs: now,
-      });
   const updatedAt =
     !closed && detail.ledgerAt !== null && detail.ledgerAt > (meta.updatedAt ?? "")
       ? detail.ledgerAt
@@ -422,6 +414,15 @@ async function buildCard(
       publishState,
       allTasksDone,
     });
+  const shelf =
+    closed || readyToPost
+      ? null
+      : incrementShelf(meta.status, {
+          pauseKind: meta.pauseKind,
+          pausedReason: meta.pausedReason,
+          scheduledFor: meta.scheduledFor,
+          nowMs: now,
+        });
   const authorized = isIncrementExecutionAuthorized(meta);
   const queuedReason = queuedReasons?.get(id) ?? null;
   const shouldClassifyWait =
@@ -539,13 +540,14 @@ export async function readBoardCard(
   copies: BoardCopies,
   incrementId: string,
   now: number,
+  queuedReasons?: ReadonlyMap<string, string>,
 ): Promise<BuiltCard | null> {
   // Only what the board lists: an increment folder name (never "", ".." or a
   // path). Each checkout lists real folders only, not a link that may lead
   // out of its root.
   if (!INCREMENT_FOLDER.test(incrementId)) return null;
   const copy = await chooseCopy(copies, incrementId);
-  return copy === null ? null : buildCard(copies, incrementId, copy, now);
+  return copy === null ? null : buildCard(copies, incrementId, copy, now, queuedReasons);
 }
 
 const newestFirst = (left: ProjectBoardCard, right: ProjectBoardCard) =>

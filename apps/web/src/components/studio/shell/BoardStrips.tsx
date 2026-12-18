@@ -192,7 +192,7 @@ export function BoardSummary(props: {
         {tx("{count} not done", { count: props.notDone })}
       </span>
       {routines > 0 ? (
-        <span className="sws-board-routine-total" data-routines-count={routines}>
+        <span data-routines-count={routines}>
           {" · "}
           {routines} {routines === 1 ? "routine" : "routines"}
         </span>

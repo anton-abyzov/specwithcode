@@ -4,7 +4,7 @@
  * open/close, and tab switches for the same project. Resets only when the
  * search query or project changes.
  */
-import { useCallback, useLayoutEffect, useRef, type UIEvent } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, type UIEvent } from "react";
 
 import type { BoardGroupId } from "../../../studio/projectBoardModel";
 
@@ -85,162 +85,209 @@ export interface UseBoardScrollInput {
   readonly viewOpen: boolean;
 }
 
-export function useBoardScroll(input: UseBoardScrollInput) {
-  const key = storageKey(input.environmentId, input.projectId);
-  const keyRef = useRef(key);
-  const searchRef = useRef(input.searchKey);
-  const sideBySideRef = useRef(input.sideBySide);
-  sideBySideRef.current = input.sideBySide;
-  const snapshotRef = useRef<BoardScrollSnapshot>(readPersistedScroll(key));
+interface BoardScrollState {
+  initialized: boolean;
+  key: string;
+  searchKey: string;
+  sideBySide: boolean;
+  lastRevision: number;
+  lastViewOpen: boolean;
+  restoring: boolean;
+  snapshot: BoardScrollSnapshot;
+  columnNodes: Map<BoardGroupId, HTMLDivElement>;
+  columnsTrack: HTMLDivElement | null;
+  stackNode: HTMLElement | null;
+}
 
-  const columnNodesRef = useRef<Map<BoardGroupId, HTMLDivElement>>(new Map());
-  const columnsTrackRef = useRef<HTMLDivElement | null>(null);
-  const stackNodeRef = useRef<HTMLElement | null>(null);
-  const restoringRef = useRef(false);
+function applyBoardScroll(state: BoardScrollState): void {
+  const snap = state.snapshot;
+  state.restoring = true;
+  try {
+    if (state.sideBySide) {
+      for (const [group, node] of state.columnNodes) {
+        const target = snap.columns[group] ?? 0;
+        if (node.scrollTop !== target) {
+          node.scrollTop = target;
+        }
+      }
+      if (state.columnsTrack && state.columnsTrack.scrollLeft !== snap.columnsLeft) {
+        state.columnsTrack.scrollLeft = snap.columnsLeft;
+      }
+    } else if (state.stackNode && state.stackNode.scrollTop !== snap.stackTop) {
+      state.stackNode.scrollTop = snap.stackTop;
+    }
+  } finally {
+    state.restoring = false;
+  }
+}
 
-  const applyScroll = useCallback(() => {
-    const snap = snapshotRef.current;
-    restoringRef.current = true;
+function registerColumnNode(
+  state: BoardScrollState,
+  group: BoardGroupId,
+  el: HTMLDivElement | null,
+): void {
+  if (el === null) {
+    state.columnNodes.delete(group);
+    return;
+  }
+  state.columnNodes.set(group, el);
+  if (!state.initialized || !state.sideBySide) return;
+  const target = state.snapshot.columns[group] ?? 0;
+  if (target > 0 && el.scrollTop !== target) {
+    state.restoring = true;
     try {
-      if (sideBySideRef.current) {
-        for (const [group, node] of columnNodesRef.current) {
-          const target = snap.columns[group] ?? 0;
-          if (node.scrollTop !== target) {
-            node.scrollTop = target;
-          }
-        }
-        if (columnsTrackRef.current && columnsTrackRef.current.scrollLeft !== snap.columnsLeft) {
-          columnsTrackRef.current.scrollLeft = snap.columnsLeft;
-        }
-      } else if (stackNodeRef.current && stackNodeRef.current.scrollTop !== snap.stackTop) {
-        stackNodeRef.current.scrollTop = snap.stackTop;
-      }
+      el.scrollTop = target;
     } finally {
-      restoringRef.current = false;
+      state.restoring = false;
     }
-  }, []);
+  }
+}
 
-  // Switch project -> load that project's stored positions.
-  // Change search query within same project -> reset to top.
-  useLayoutEffect(() => {
-    if (keyRef.current !== key) {
-      keyRef.current = key;
-      searchRef.current = input.searchKey;
-      snapshotRef.current = readPersistedScroll(key);
-      applyScroll();
-      return;
-    }
-    if (searchRef.current !== input.searchKey) {
-      searchRef.current = input.searchKey;
-      snapshotRef.current = emptySnapshot();
-      writePersistedScroll(key, snapshotRef.current);
-      applyScroll();
-    }
-  }, [applyScroll, input.searchKey, key]);
+export function useBoardScroll(input: UseBoardScrollInput) {
+  const { environmentId, projectId, searchKey, revision, sideBySide, viewOpen } = input;
+  const key = storageKey(environmentId, projectId);
+  const stateRef = useRef<BoardScrollState>({
+    initialized: false,
+    key,
+    searchKey,
+    sideBySide,
+    lastRevision: revision,
+    lastViewOpen: viewOpen,
+    restoring: false,
+    snapshot: emptySnapshot(),
+    columnNodes: new Map(),
+    columnsTrack: null,
+    stackNode: null,
+  });
 
-  // Restore scroll positions after mount, refresh, move, or detail open/close.
+  // Synchronize layout mode, project switch, search reset, and DOM scroll restoration.
   useLayoutEffect(() => {
-    applyScroll();
+    const state = stateRef.current;
+    state.sideBySide = sideBySide;
+    state.lastRevision = revision;
+    state.lastViewOpen = viewOpen;
+    if (!state.initialized) {
+      state.initialized = true;
+      state.key = key;
+      state.searchKey = searchKey;
+      state.snapshot = readPersistedScroll(key);
+    } else if (state.key !== key) {
+      state.key = key;
+      state.searchKey = searchKey;
+      state.snapshot = readPersistedScroll(key);
+    } else if (state.searchKey !== searchKey) {
+      state.searchKey = searchKey;
+      state.snapshot = emptySnapshot();
+      writePersistedScroll(key, state.snapshot);
+    }
+
+    applyBoardScroll(state);
     if (typeof window.requestAnimationFrame !== "function") return;
-    const raf = window.requestAnimationFrame(() => applyScroll());
+    const raf = window.requestAnimationFrame(() => applyBoardScroll(state));
     return () => window.cancelAnimationFrame(raf);
-  }, [applyScroll, input.revision, input.sideBySide, input.viewOpen]);
+  }, [key, revision, searchKey, sideBySide, viewOpen]);
 
-  const bindColumnBody = useCallback(
-    (group: BoardGroupId) => (el: HTMLDivElement | null) => {
-      if (el === null) {
-        columnNodesRef.current.delete(group);
-        return;
-      }
-      columnNodesRef.current.set(group, el);
-      if (!sideBySideRef.current) return;
-      const target = snapshotRef.current.columns[group] ?? 0;
-      if (target > 0 && el.scrollTop !== target) {
-        restoringRef.current = true;
-        try {
-          el.scrollTop = target;
-        } finally {
-          restoringRef.current = false;
-        }
-      }
-    },
+  const columnBinders = useMemo<Record<BoardGroupId, (el: HTMLDivElement | null) => void>>(
+    () => ({
+      needsYou: (el) => registerColumnNode(stateRef.current, "needsYou", el),
+      active: (el) => registerColumnNode(stateRef.current, "active", el),
+      readyToPost: (el) => registerColumnNode(stateRef.current, "readyToPost", el),
+      review: (el) => registerColumnNode(stateRef.current, "review", el),
+      needsFix: (el) => registerColumnNode(stateRef.current, "needsFix", el),
+      planned: (el) => registerColumnNode(stateRef.current, "planned", el),
+      scheduled: (el) => registerColumnNode(stateRef.current, "scheduled", el),
+      parked: (el) => registerColumnNode(stateRef.current, "parked", el),
+      done: (el) => registerColumnNode(stateRef.current, "done", el),
+    }),
     [],
   );
 
+  const bindColumnBody = useCallback(
+    (group: BoardGroupId): ((el: HTMLDivElement | null) => void) => columnBinders[group],
+    [columnBinders],
+  );
+
   const onColumnScroll = useCallback((group: BoardGroupId, event: UIEvent<HTMLDivElement>) => {
-    if (restoringRef.current || !sideBySideRef.current) return;
+    const state = stateRef.current;
+    if (!state.initialized || state.restoring || !state.sideBySide) return;
     const el = event.currentTarget;
     // Ignore browser-clamped 0 scroll events fired when an element temporarily
     // becomes non-scrollable (e.g. hidden or transitioning out of columns mode).
     if (
       el.scrollTop === 0 &&
       el.scrollHeight <= el.clientHeight &&
-      (snapshotRef.current.columns[group] ?? 0) > 0
+      (state.snapshot.columns[group] ?? 0) > 0
     ) {
       return;
     }
-    snapshotRef.current.columns[group] = el.scrollTop;
-    writePersistedScroll(keyRef.current, snapshotRef.current);
+    state.snapshot.columns[group] = el.scrollTop;
+    writePersistedScroll(state.key, state.snapshot);
   }, []);
 
   const bindColumnsTrack = useCallback((el: HTMLDivElement | null) => {
-    columnsTrackRef.current = el;
-    if (el && sideBySideRef.current && snapshotRef.current.columnsLeft > 0) {
-      restoringRef.current = true;
+    const state = stateRef.current;
+    state.columnsTrack = el;
+    if (el && state.initialized && state.sideBySide && state.snapshot.columnsLeft > 0) {
+      state.restoring = true;
       try {
-        el.scrollLeft = snapshotRef.current.columnsLeft;
+        el.scrollLeft = state.snapshot.columnsLeft;
       } finally {
-        restoringRef.current = false;
+        state.restoring = false;
       }
     }
   }, []);
 
   const onColumnsTrackScroll = useCallback((event: UIEvent<HTMLDivElement>) => {
-    if (restoringRef.current || !sideBySideRef.current) return;
+    const state = stateRef.current;
+    if (!state.initialized || state.restoring || !state.sideBySide) return;
     const el = event.currentTarget;
-    if (
-      el.scrollLeft === 0 &&
-      el.scrollWidth <= el.clientWidth &&
-      snapshotRef.current.columnsLeft > 0
-    ) {
+    if (el.scrollLeft === 0 && el.scrollWidth <= el.clientWidth && state.snapshot.columnsLeft > 0) {
       return;
     }
-    snapshotRef.current.columnsLeft = el.scrollLeft;
-    writePersistedScroll(keyRef.current, snapshotRef.current);
+    state.snapshot.columnsLeft = el.scrollLeft;
+    writePersistedScroll(state.key, state.snapshot);
   }, []);
 
   const bindStackContainer = useCallback((el: HTMLElement | null) => {
-    stackNodeRef.current = el;
-    if (el && !sideBySideRef.current && snapshotRef.current.stackTop > 0) {
-      restoringRef.current = true;
+    const state = stateRef.current;
+    state.stackNode = el;
+    if (el && state.initialized && !state.sideBySide && state.snapshot.stackTop > 0) {
+      state.restoring = true;
       try {
-        el.scrollTop = snapshotRef.current.stackTop;
+        el.scrollTop = state.snapshot.stackTop;
       } finally {
-        restoringRef.current = false;
+        state.restoring = false;
       }
     }
   }, []);
 
   const onStackScroll = useCallback((event: UIEvent<HTMLElement>) => {
-    if (restoringRef.current || sideBySideRef.current) return;
+    const state = stateRef.current;
+    if (!state.initialized || state.restoring || state.sideBySide) return;
     const el = event.currentTarget;
-    if (
-      el.scrollTop === 0 &&
-      el.scrollHeight <= el.clientHeight &&
-      snapshotRef.current.stackTop > 0
-    ) {
+    if (el.scrollTop === 0 && el.scrollHeight <= el.clientHeight && state.snapshot.stackTop > 0) {
       return;
     }
-    snapshotRef.current.stackTop = el.scrollTop;
-    writePersistedScroll(keyRef.current, snapshotRef.current);
+    state.snapshot.stackTop = el.scrollTop;
+    writePersistedScroll(state.key, state.snapshot);
   }, []);
 
-  return {
-    bindColumnBody,
-    onColumnScroll,
-    bindColumnsTrack,
-    onColumnsTrackScroll,
-    bindStackContainer,
-    onStackScroll,
-  };
+  return useMemo(
+    () => ({
+      bindColumnBody,
+      onColumnScroll,
+      bindColumnsTrack,
+      onColumnsTrackScroll,
+      bindStackContainer,
+      onStackScroll,
+    }),
+    [
+      bindColumnBody,
+      onColumnScroll,
+      bindColumnsTrack,
+      onColumnsTrackScroll,
+      bindStackContainer,
+      onStackScroll,
+    ],
+  );
 }

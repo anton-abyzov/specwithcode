@@ -313,8 +313,6 @@ import * as AideBriefingSetup from "./project/AideBriefingSetup.ts";
 import * as MemoryDreamSetup from "./project/MemoryDreamSetup.ts";
 import * as PersonalShare from "./project/PersonalShare.ts";
 import * as PersonalContinuation from "./project/PersonalContinuation.ts";
-import * as BoardAutoStartService from "./project/BoardAutoStartService.ts";
-import * as CoordinatorWakeGate from "./project/CoordinatorWakeGate.ts";
 import * as ProjectAdmission from "./project/ProjectAdmission.ts";
 import * as CommandReceiptsV2 from "./orchestration-v2/CommandReceiptStore.ts";
 import * as EventStoreV2 from "./orchestration-v2/EventStore.ts";
@@ -877,12 +875,6 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
     Layer.provide(ProjectionStoreV2.layer),
     Layer.provide(ProjectStore.layer),
     Layer.provide(ThreadManagementService.layer),
-  ),
-  BoardAutoStartService.layerStart.pipe(
-    Layer.provide(Scheduler.layer),
-    Layer.provide(ProjectStore.layer),
-    Layer.provide(ProjectAdmission.layer),
-    Layer.provide(CoordinatorWakeGate.layer),
   ),
   // Renames threads an earlier build imported with a harness line as their title.
   ImportedThreadTitleRepair.layerStart.pipe(

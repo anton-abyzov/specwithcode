@@ -1304,4 +1304,41 @@ describe("Scheduled drawer, Ready to post, wait-state chips, stale Active, and c
     expect(byId.readyToPost).toBe(2);
     expect(byId.ready).toBe(1);
   });
+
+  it("never double-counts a card that carries both a server shelf and readyToPost", () => {
+    const cards = [
+      {
+        column: "planned" as const,
+        status: "planned",
+        shelf: "scheduled" as const,
+        readyToPost: true,
+        tasks: { total: 2, done: 2, active: 0, finished: 0 },
+        blockedTasks: 0,
+        blocked: false,
+      },
+      {
+        column: "planned" as const,
+        status: "planned",
+        tasks: { total: 2, done: 0, active: 0, finished: 0 },
+        blockedTasks: 0,
+        blocked: false,
+      },
+    ];
+    const counts = boardGroupCounts(
+      { planned: 2, active: 0, review: 0, done: 0, scheduled: 1, readyToPost: 1 },
+      cards,
+    );
+    expect(counts).toEqual({
+      needsYou: 0,
+      planned: 1,
+      active: 0,
+      readyToPost: 1,
+      review: 0,
+      needsFix: 0,
+      scheduled: 0,
+      parked: 0,
+      done: 0,
+    });
+    expect(Object.values(counts).reduce((sum, n) => sum + n, 0)).toBe(2);
+  });
 });

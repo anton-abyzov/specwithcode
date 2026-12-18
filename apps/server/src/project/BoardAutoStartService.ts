@@ -1,4 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off globalDate:off - Reads local SpecWeave board metadata and coordinates with Scheduler/ProjectAdmission.
+import * as NodeCrypto from "node:crypto";
+import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 
 import {
@@ -12,6 +14,7 @@ import {
   type ThreadId,
 } from "@specweave-studio/contracts";
 import { defaultWorkerModelSelection } from "@specweave-studio/shared/coordinatorDefault";
+import type { WorkerLaunchSelectionReason } from "@specweave-studio/shared/providerFallback";
 import { compareIncrementFolders } from "@specweave-studio/shared/specweaveIncrement";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -27,16 +30,23 @@ import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import { Scheduler } from "../scheduling/Scheduler.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import {
+  projectBoardLeaseKey,
+  withWorkspaceLease,
+  withWorkspaceLeases,
+} from "../workspace/workspaceLease.ts";
 import * as CoordinatorRole from "./CoordinatorRole.ts";
 import * as CoordinatorWakeGate from "./CoordinatorWakeGate.ts";
-import { ProjectAdmission } from "./ProjectAdmission.ts";
+import * as ProjectAdmission from "./ProjectAdmission.ts";
 import {
+  canonicalRootPath,
   moveProjectBoardCard,
   readProjectBoard,
   type MoveProjectBoardCardResult,
 } from "./ProjectBoard.ts";
 import { newWorkerModel } from "./ProjectDelegation.ts";
-import { workerLaunchWithRoom } from "./WorkerLaunchRoom.ts";
+import { specweaveStudioThreadBindingPath } from "./ThreadIncrementProgress.ts";
+import { workerLaunchDecisionWithRoom } from "./WorkerLaunchRoom.ts";
 
 const DEFAULT_SWEEP_INTERVAL_MS = 15_000;
 const DEFAULT_MAX_GLOBAL_WORKERS = 6;
@@ -95,7 +105,9 @@ export interface BoardAutoStartDeps {
     workspaceRoot: string,
     now: number,
   ) => Effect.Effect<ReadonlyArray<ProjectBoardCard>, unknown>;
-  readonly queryLiveExecution: () => Effect.Effect<BoardAutoStartLiveExecution, unknown>;
+  readonly queryLiveExecution: (
+    projects?: ReadonlyArray<BoardAutoStartProject>,
+  ) => Effect.Effect<BoardAutoStartLiveExecution, unknown>;
   readonly resolveWorkerModel: (
     project: BoardAutoStartProject,
   ) => Effect.Effect<
@@ -113,6 +125,7 @@ export interface BoardAutoStartDeps {
     workspaceRoot: string,
     incrementId: string,
     now: number,
+    projectId?: ProjectId,
   ) => Effect.Effect<MoveProjectBoardCardResult, unknown>;
   readonly nowMs: () => Effect.Effect<number, never>;
 }
@@ -150,6 +163,28 @@ export function getBoardAutoStartQueuedReasons(
 
 export function clearBoardAutoStartQueuedReasons(): void {
   queuedReasonsByProject.clear();
+}
+
+/** Whether `workerLaunchWithRoom` found a provider with active room right now. */
+export function hasWorkerLaunchRoom(reason: WorkerLaunchSelectionReason): boolean {
+  return reason !== "no-room" && reason !== "waits-for-reset" && reason !== "preferred-resets-soon";
+}
+
+/** Reads the increment id seeded on disk by `ThreadLaunchService` / `specweave pickup`, if any. */
+export async function readBoundIncrementId(
+  threadId: string,
+  home?: string,
+): Promise<string | null> {
+  try {
+    const raw = await NodeFSP.readFile(specweaveStudioThreadBindingPath(threadId, home), "utf8");
+    const parsed = JSON.parse(raw) as { readonly incrementId?: unknown };
+    if (typeof parsed.incrementId === "string" && parsed.incrementId.trim() !== "") {
+      return parsed.incrementId.trim();
+    }
+    return null;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -229,7 +264,7 @@ export function makeBoardAutoStartRunner(
       .listProjects()
       .pipe(Effect.orElseSucceed(() => [] as ReadonlyArray<BoardAutoStartProject>));
 
-    const live = yield* deps.queryLiveExecution().pipe(
+    const live = yield* deps.queryLiveExecution(projects).pipe(
       Effect.orElseSucceed((): BoardAutoStartLiveExecution => ({
         globalActiveWorkers: 0,
         projectActiveWorkers: new Map(),
@@ -337,10 +372,12 @@ export function makeBoardAutoStartRunner(
         }
 
         // Execute launch under ProjectAdmission lock + in-flight dedup guard.
+        // Include timestamp + random nonce so restarts never collide with durable CommandReceiptStore.
         const attempt = (attemptSeq.get(key) ?? 0) + 1;
         attemptSeq.set(key, attempt);
+        const nonce = NodeCrypto.randomUUID().slice(0, 8);
         const commandId = CommandId.make(
-          `board-auto-start:${project.id}:${card.incrementId}:${attempt}`,
+          `board-auto-start:${project.id}:${card.incrementId}:${now}:${attempt}:${nonce}`,
         );
 
         inFlight.add(key);
@@ -363,7 +400,7 @@ export function makeBoardAutoStartRunner(
               }
               // Step 2: ONLY after launch succeeds with a live threadId, mark Active (`specweave start`).
               const moved = yield* deps
-                .markActive(project.workspaceRoot, card.incrementId, now)
+                .markActive(project.workspaceRoot, card.incrementId, now, project.id)
                 .pipe(
                   Effect.catch((error) =>
                     Effect.logWarning(
@@ -415,7 +452,13 @@ export function makeBoardAutoStartRunner(
           continue;
         }
 
-        failureBackoff.delete(key);
+        if (outcome.success.markedActive) {
+          failureBackoff.delete(key);
+        } else {
+          // Worker started, but marking Active failed: apply backoff so the next tick
+          // does not immediately spawn a duplicate worker even before live links catch up.
+          recordFailure(key, now, "Worker started but marking Active failed");
+        }
         globalActive += 1;
         projectActiveCounts.set(project.id, projectActive + 1);
         launchedInProject += 1;
@@ -481,13 +524,14 @@ function toProjectObject(row: BoardAutoStartProject): Project {
 const makeLive = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const projectsStore = yield* ProjectStore.ProjectStoreV2;
-  const admission = yield* ProjectAdmission;
+  const admission = yield* ProjectAdmission.ProjectAdmission;
   const wakeGate = yield* CoordinatorWakeGate.CoordinatorWakeGate;
   const threadLaunch = yield* ThreadLaunchService.ThreadLaunchService;
   const providers = yield* ProviderRegistry.ProviderRegistry;
   const serverConfig = yield* ServerConfig.ServerConfig;
   const coordinatorRole = yield* Effect.serviceOption(CoordinatorRole.CoordinatorRole);
   const settingsService = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
+  const runLease = Effect.runPromiseWith(yield* Effect.context<never>());
   const boardCopiesDir = NodePath.join(serverConfig.stateDir, "board-copies");
 
   const deps: BoardAutoStartDeps = {
@@ -544,8 +588,16 @@ const makeLive = Effect.gen(function* () {
           doneLimit: 1,
         }).then((result) => result.cards),
       ),
-    queryLiveExecution: () =>
+    queryLiveExecution: (projects = []) =>
       Effect.gen(function* () {
+        const coordinatorThreadIds = new Set<string>();
+        for (const project of projects) {
+          const cid = project.workspaceSettings?.coordinatorThreadId;
+          if (typeof cid === "string" && cid.trim() !== "") {
+            coordinatorThreadIds.add(cid.trim());
+          }
+          coordinatorThreadIds.add(`project-coordinator:${project.id}`);
+        }
         const rows = yield* sql<{
           readonly threadId: string;
           readonly projectId: string;
@@ -558,24 +610,51 @@ const makeLive = Effect.gen(function* () {
           FROM orchestration_v2_projection_runs r
           JOIN orchestration_v2_projection_threads t ON t.thread_id = r.thread_id
           LEFT JOIN thread_increment_links l ON l.thread_id = t.thread_id
-          WHERE r.status IN ('preparing', 'starting', 'running', 'waiting')
+          WHERE r.status IN ('queued', 'preparing', 'starting', 'running', 'waiting')
             AND t.deleted_at IS NULL
         `;
         const projectActiveWorkers = new Map<ProjectId, number>();
         const linkedActiveIncrements = new Set<string>();
+        const countedWorkers = new Set<string>();
+        const unlinkedThreads: Array<{ readonly threadId: string; readonly projectId: ProjectId }> =
+          [];
         let globalActiveWorkers = 0;
 
         for (const row of rows) {
           const pid = row.projectId as ProjectId;
-          const isCoordinator = row.threadId.startsWith("project-coordinator:");
-          if (!isCoordinator) {
+          const isCoordinator =
+            coordinatorThreadIds.has(row.threadId) ||
+            row.threadId.startsWith("project-coordinator:");
+          if (!isCoordinator && !countedWorkers.has(row.threadId)) {
+            countedWorkers.add(row.threadId);
             globalActiveWorkers += 1;
             projectActiveWorkers.set(pid, (projectActiveWorkers.get(pid) ?? 0) + 1);
           }
           if (row.linkedIncrementId !== null && row.linkedIncrementId.trim() !== "") {
             linkedActiveIncrements.add(makeIncrementKey(pid, row.linkedIncrementId.trim()));
+          } else {
+            unlinkedThreads.push({ threadId: row.threadId, projectId: pid });
           }
         }
+
+        // Also check launch/pickup disk bindings for active threads that were not manually pinned
+        // in `thread_increment_links` (e.g. workers started by ThreadLaunchService.launch).
+        if (unlinkedThreads.length > 0) {
+          const boundIds = yield* Effect.promise(() =>
+            Promise.all(
+              unlinkedThreads.map(async (entry) => ({
+                projectId: entry.projectId,
+                incrementId: await readBoundIncrementId(entry.threadId),
+              })),
+            ),
+          );
+          for (const entry of boundIds) {
+            if (entry.incrementId !== null) {
+              linkedActiveIncrements.add(makeIncrementKey(entry.projectId, entry.incrementId));
+            }
+          }
+        }
+
         return { globalActiveWorkers, projectActiveWorkers, linkedActiveIncrements };
       }),
     resolveWorkerModel: (project) =>
@@ -593,14 +672,15 @@ const makeLive = Effect.gen(function* () {
           proj.defaultModelSelection ??
           defaultWorkerModelSelection(available);
         if (!preferred) return null;
-        const launch = yield* workerLaunchWithRoom({
+        const launch = yield* workerLaunchDecisionWithRoom({
           project: proj,
           preferred,
           coordinator: proj.defaultModelSelection,
           providers: available,
           runtimePolicy: { runtimeMode: "full-access", interactionMode: "default" },
         }).pipe(Effect.orElseSucceed(() => null));
-        return launch;
+        if (launch === null || !hasWorkerLaunchRoom(launch.reason)) return null;
+        return { selection: launch.selection, fallbackFrom: launch.fallbackFrom };
       }),
     launchWorker: ({ project, card, commandId, modelSelection, fallbackFrom }) =>
       threadLaunch
@@ -627,14 +707,36 @@ const makeLive = Effect.gen(function* () {
           createdBy: "system",
           creationSource: "server",
         })
-        .pipe(Effect.map((result) => ({ threadId: result.threadId }))),
-    markActive: (workspaceRoot, incrementId, now) =>
+        .pipe(
+          Effect.tap((result) =>
+            sql`
+              INSERT OR IGNORE INTO thread_increment_links (thread_id, project_id, increment_id, linked_at)
+              VALUES (${result.threadId}, ${project.id}, ${card.incrementId}, ${new Date().toISOString()})
+            `.pipe(Effect.ignore),
+          ),
+          Effect.map((result) => ({ threadId: result.threadId })),
+        ),
+    markActive: (workspaceRoot, incrementId, now, projectId) =>
       Effect.promise(() =>
         moveProjectBoardCard(workspaceRoot, {
           incrementId,
           target: "active",
           now,
           cacheDir: boardCopiesDir,
+          ...(projectId === undefined
+            ? {}
+            : {
+                withCheckoutLock: (checkoutRoot, fn) => {
+                  const resolved = NodePath.resolve(checkoutRoot);
+                  const real = canonicalRootPath(checkoutRoot);
+                  return runLease(
+                    withWorkspaceLease(
+                      projectBoardLeaseKey(projectId),
+                      withWorkspaceLeases([resolved, real], Effect.promise(fn)),
+                    ),
+                  );
+                },
+              }),
         }),
       ),
     nowMs: () => Clock.currentTimeMillis,
@@ -643,7 +745,9 @@ const makeLive = Effect.gen(function* () {
   return BoardAutoStartService.of(makeBoardAutoStartRunner(deps));
 });
 
-export const layer = Layer.effect(BoardAutoStartService, makeLive);
+export const layer = Layer.effect(BoardAutoStartService, makeLive).pipe(
+  Layer.provide(ProjectAdmission.layer),
+);
 
 /** Registers the board auto-start sweep with Persi's existing Scheduler. */
 export const layerStart = Layer.effectDiscard(
