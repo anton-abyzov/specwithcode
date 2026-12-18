@@ -2,6 +2,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import { ShareBundleId, type ShareBundleManifest } from "@specweave-studio/contracts";
 import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
 import { bundleSigner, canonicalJson, signedBytes, verifyManifest } from "./BundleSigning.ts";
@@ -39,8 +40,11 @@ it.effect("reopens the machine key and authenticates every field", () =>
     expect(yield* Effect.promise(() => restart(manifest))).toEqual(bytes);
     checkFields(bytes);
   }).pipe(
-    Effect.provide(ServerConfig.layerTest(process.cwd(), { prefix: "signing-" })),
-    Effect.provide(NodeServices.layer),
+    Effect.provide(
+      ServerConfig.layerTest(process.cwd(), { prefix: "signing-" }).pipe(
+        Layer.provideMerge(NodeServices.layer),
+      ),
+    ),
   ),
 );
 

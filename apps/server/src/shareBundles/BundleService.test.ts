@@ -125,7 +125,7 @@ describe("BundleService", () => {
       const save = service.exportZip({ id: manifest.id, path: output });
       yield* save;
       const first = yield* fs.readFile(output);
-      expect(Buffer.from(first).includes(signed)).toBe(true);
+      expect(Buffer.from(first).includes(Buffer.from(signed))).toBe(true);
       yield* save;
       expect(yield* fs.readFile(output)).toEqual(first);
     }).pipe(Effect.provide(config)),

@@ -59,7 +59,10 @@ it.effect("writes identical STORE archives with UTC timestamps, UTF-8 and the ma
     );
     const path = NodePath.join(dir, "out.zip");
     yield* Effect.promise(() => NodeFSP.writeFile(path, output));
-    const archive = yield* openZipArchive(path, (message) => new Error(message));
+    const archive = yield* openZipArchive(path, (message) => ({
+      _tag: "ZipReadError" as const,
+      message,
+    }));
     expect(archive.entryCount).toBe(3);
     for (const name of ["Bundle/a.txt", "Bundle/folder/é.txt", "Bundle/persi-share.json"]) {
       const entry = yield* archive.next;

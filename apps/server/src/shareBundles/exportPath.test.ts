@@ -7,6 +7,7 @@ import { it, expect } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { ShareBundleId, type ShareBundleManifest } from "@specweave-studio/contracts";
 import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
 import { bundleSigner } from "./BundleSigning.ts";
@@ -65,9 +66,12 @@ const manifest: ShareBundleManifest = {
 };
 const signed = bundleSigner.pipe(
   Effect.flatMap((sign) => Effect.promise(() => sign(manifest))),
-  Effect.provide(ServerSecretStore.layer),
-  Effect.provide(ServerConfig.layerTest(process.cwd(), { prefix: "export-key-" })),
-  Effect.provide(NodeServices.layer),
+  Effect.provide(
+    ServerSecretStore.layer.pipe(
+      Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "export-key-" })),
+      Layer.provide(NodeServices.layer),
+    ),
+  ),
 );
 const read: BlobReader = async function* () {
   yield Buffer.from("abc");
