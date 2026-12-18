@@ -188,6 +188,7 @@ const DONE_PHRASES: Readonly<Partial<Record<AgentVerb, string>>> = {
   open: "opened the app",
   visit: "opened the page",
   openFolder: "opened the folder",
+  openFile: "opened the file",
   click: "clicked",
   pressElement: "clicked",
   focusElement: "picked the field",

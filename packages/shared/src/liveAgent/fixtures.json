@@ -2631,6 +2631,41 @@
       "valid": false
     },
     {
+      "name": "open file in editor",
+      "line": "{\"id\":159,\"op\":\"act\",\"obs\":\"a\",\"command\":{\"verb\":\"openFile\",\"path\":\"/Users/someone/work/billing/main.py\",\"app\":\"com.microsoft.VSCode\"},\"dryRun\":false}",
+      "valid": true
+    },
+    {
+      "name": "open file in its default editor",
+      "line": "{\"id\":160,\"op\":\"act\",\"obs\":\"a\",\"command\":{\"verb\":\"openFile\",\"path\":\"/Users/someone/work/billing/src/index.ts\",\"app\":null},\"dryRun\":false}",
+      "valid": true
+    },
+    {
+      "name": "open file hidden",
+      "line": "{\"id\":161,\"op\":\"act\",\"obs\":\"a\",\"command\":{\"verb\":\"openFile\",\"path\":\"/Users/someone/.config/tool/main.py\",\"app\":\"com.microsoft.VSCode\"},\"dryRun\":false}",
+      "valid": false
+    },
+    {
+      "name": "open file script",
+      "line": "{\"id\":162,\"op\":\"act\",\"obs\":\"a\",\"command\":{\"verb\":\"openFile\",\"path\":\"/Users/someone/work/billing/run.sh\",\"app\":\"com.microsoft.VSCode\"},\"dryRun\":false}",
+      "valid": false
+    },
+    {
+      "name": "open file that is a folder",
+      "line": "{\"id\":163,\"op\":\"act\",\"obs\":\"a\",\"command\":{\"verb\":\"openFile\",\"path\":\"/Users/someone/work/billing\",\"app\":\"com.microsoft.VSCode\"},\"dryRun\":false}",
+      "valid": false
+    },
+    {
+      "name": "open file parent step",
+      "line": "{\"id\":164,\"op\":\"act\",\"obs\":\"a\",\"command\":{\"verb\":\"openFile\",\"path\":\"/Users/someone/work/../main.py\",\"app\":\"com.microsoft.VSCode\"},\"dryRun\":false}",
+      "valid": false
+    },
+    {
+      "name": "open file app by name",
+      "line": "{\"id\":165,\"op\":\"act\",\"obs\":\"a\",\"command\":{\"verb\":\"openFile\",\"path\":\"/Users/someone/work/billing/main.py\",\"app\":\"Visual Studio Code\"},\"dryRun\":false}",
+      "valid": false
+    },
+    {
       "name": "one bundle can be opened without a screenshot",
       "line": "{\"id\":103,\"op\":\"facts\",\"openBundle\":\"com.apple.iCal\"}",
       "valid": true
@@ -2766,6 +2801,16 @@
       "name": "facts withheld",
       "line": "{\"id\":5,\"op\":\"facts\",\"withheld\":\"secure_input\"}",
       "type": "reply"
+    },
+    {
+      "name": "observe frame with the editor's document",
+      "line": "{\"id\":170,\"op\":\"observe\",\"obs\":\"o1\",\"frame\":{\"jpeg\":\"AAAA\",\"width\":1280,\"height\":800},\"t\":12.5,\"cursor\":{\"x\":1,\"y\":2},\"app\":{\"name\":\"Code\",\"bundleId\":\"com.microsoft.VSCode\",\"pid\":42},\"window\":{\"id\":7,\"title\":\"main.py — billing\",\"document\":\"/Users/someone/work/billing/main.py\"},\"focused\":{\"role\":\"AXTextArea\",\"name\":\"Note\",\"isTextField\":true,\"isSecure\":false},\"elements\":[{\"n\":1,\"role\":\"AXButton\",\"name\":\"New\",\"x\":0,\"y\":0,\"w\":10,\"h\":10}]}",
+      "type": "reply"
+    },
+    {
+      "name": "observe frame with a hidden document",
+      "line": "{\"id\":171,\"op\":\"observe\",\"obs\":\"o1\",\"frame\":{\"jpeg\":\"AAAA\",\"width\":1280,\"height\":800},\"t\":12.5,\"cursor\":{\"x\":1,\"y\":2},\"app\":{\"name\":\"Code\",\"bundleId\":\"com.microsoft.VSCode\",\"pid\":42},\"window\":{\"id\":7,\"title\":\"main.py — billing\",\"document\":\"/Users/someone/.config/main.py\"},\"focused\":{\"role\":\"AXTextArea\",\"name\":\"Note\",\"isTextField\":true,\"isSecure\":false},\"elements\":[{\"n\":1,\"role\":\"AXButton\",\"name\":\"New\",\"x\":0,\"y\":0,\"w\":10,\"h\":10}]}",
+      "type": null
     }
   ],
   "helperRequestsGestures": [

@@ -8,7 +8,12 @@
 import { APP_ALIASES, BROWSER_BUNDLE_IDS, compactName } from "./appNames.ts";
 import { LIVE_AGENT_MAX_SCROLL_PX } from "./limits.ts";
 import { LIVE_AGENT_SPOKEN_FIRST, LIVE_AGENT_SPOKEN_SECOND } from "./names.ts";
-import { isVisitUrl, type AgentCommand, type WindowAction } from "./protocol.ts";
+import {
+  LIVE_AGENT_FILE_EXTENSIONS,
+  isVisitUrl,
+  type AgentCommand,
+  type WindowAction,
+} from "./protocol.ts";
 import { checkPlacement, readSlot, type PlaceDisplay, type WindowSlot } from "./windowSlots.ts";
 import {
   allowedInMode,
@@ -477,6 +482,14 @@ export function namesSitePlace(name: string): boolean {
   return false;
 }
 
+/**
+ * Source and manifest file extensions that no site's name ends in. The ones that are also
+ * country sites (py, rs, md) are left out: "docs.rs" is a site.
+ */
+const SOURCE_FILE_ENDINGS: ReadonlySet<string> = new Set(
+  LIVE_AGENT_FILE_EXTENSIONS.filter((ext) => !["py", "rs", "md"].includes(ext)),
+);
+
 /** A spoken or written site: a known name or a literal domain ("x.com", "x dot com"). */
 export function siteUrl(slot: string): string | null {
   const written = slot
@@ -494,6 +507,8 @@ export function siteUrl(slot: string): string | null {
     );
   if (!domain) return null;
   const host = domain[1]!;
+  // "index.ts", "main.go", "package.json" are files: no site ends in a source file's extension.
+  if (SOURCE_FILE_ENDINGS.has(host.slice(host.lastIndexOf(".") + 1))) return null;
   const url = SITE_HOSTS.get(host) ?? `https://${spoken.includes("www.") ? "www." : ""}${host}/`;
   return isVisitUrl(url) ? url : null;
 }
