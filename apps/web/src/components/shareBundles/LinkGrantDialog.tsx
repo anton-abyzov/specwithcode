@@ -49,6 +49,7 @@ type Props = {
   prepare: () => Promise<{ bundleId: ShareBundleId; rootHash: string }>;
   onClose: () => void;
   onCreated: () => void;
+  onStale?: (code: "not_found" | "preview_mismatch") => void;
 };
 type Receipt = { title: string; url: string; passcode?: string };
 type GrantNotice = Receipt | { warning: string };
@@ -166,6 +167,7 @@ export function LinkGrantDialog({
   prepare,
   onClose,
   onCreated,
+  onStale,
 }: Props) {
   const tx = useTx();
   const [permission, setPermission] = useState<ShareGrantInput["permission"]>("view");
@@ -192,9 +194,11 @@ export function LinkGrantDialog({
     busy.current = true;
     setPending(true);
     setError("");
+    let granting = false;
     try {
       const target = await prepare();
       if (!active.current) return;
+      granting = true;
       const value = unwrap(
         await run({
           environmentId,
@@ -229,12 +233,18 @@ export function LinkGrantDialog({
         onClose();
         return;
       }
+      if (code === "preview_mismatch" && onStale) {
+        onClose();
+        onStale(code);
+        return;
+      }
+      if (granting && code === "not_found") onStale?.(code);
       setError(
-        code === "not_found"
+        granting && code === "not_found"
           ? tx("This bundle no longer exists.")
           : code === "not-available"
             ? tx("Turn on Web links and connect this machine to Connect.")
-            : tx(errors[code]),
+            : tx(errors[granting && code === "invalid" ? "failed" : code]),
       );
     } finally {
       busy.current = false;
@@ -340,8 +350,11 @@ export function LinkActions({
   title,
   prepare,
   onCreated,
+  onStale,
   disabled = false,
-}: Pick<Props, "environmentId" | "title" | "prepare" | "onCreated"> & { disabled?: boolean }) {
+}: Pick<Props, "environmentId" | "title" | "prepare" | "onCreated" | "onStale"> & {
+  disabled?: boolean;
+}) {
   const tx = useTx();
   const [channel, setChannel] = useState<LinkChannel | null>(null);
   const environment = useEnvironment(environmentId);
@@ -384,7 +397,7 @@ export function LinkActions({
       )}
       {channel && (
         <LinkGrantDialog
-          {...{ environmentId, title, channel, prepare, enabled, onCreated }}
+          {...{ environmentId, title, channel, prepare, enabled, onCreated, onStale }}
           onClose={() => setChannel(null)}
         />
       )}

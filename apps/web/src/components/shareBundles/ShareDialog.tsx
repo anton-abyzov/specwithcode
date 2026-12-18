@@ -717,15 +717,14 @@ function ShareSession({
       current.preview.conflict
     )
       throw new Error();
-    try {
-      const { id, rootHash } = await freezeCurrent(current);
-      return { bundleId: id, rootHash };
-    } catch (error) {
-      if (codeOf(error) === "preview_mismatch") {
-        setChanged(true);
-        setRetry((r) => r + 1);
-      }
-      throw error;
+    const { id, rootHash } = await freezeCurrent(current);
+    return { bundleId: id, rootHash };
+  }
+  function invalidateLinkTarget(code: "not_found" | "preview_mismatch") {
+    if (frozen.current?.receipt === current) frozen.current = null;
+    if (code === "preview_mismatch") {
+      setChanged(true);
+      setRetry((r) => r + 1);
     }
   }
   async function save() {
@@ -922,6 +921,7 @@ function ShareSession({
                 environmentId={environmentId}
                 title={current.input.title}
                 prepare={prepareLink}
+                onStale={invalidateLinkTarget}
                 disabled={saving || !write || !current.preview.count || !!current.preview.conflict}
                 onCreated={() => {}}
               />

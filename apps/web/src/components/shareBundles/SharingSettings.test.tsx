@@ -24,6 +24,7 @@ afterEach(() => {
   act(() => root.unmount());
   root = createRoot(host);
   calls.grants = [];
+  Object.assign(calls, { enabled: true, access: "granted", failure: false, write: true });
   vi.clearAllMocks();
   vi.unstubAllGlobals();
 });
@@ -40,7 +41,7 @@ vi.mock("../ui/dialog", () => {
 });
 import { WebLinksSetting, BundleList } from "./SharingSettings";
 const calls = vi.hoisted(() => ({
-  eventsFor: vi.fn(() => "events"),
+  eventsFor: vi.fn((_request: unknown) => "events"),
   list: vi.fn(() => "list"),
   update: vi.fn(),
   revoke: vi.fn(),
@@ -197,7 +198,7 @@ it("shows activity and access, cancels or confirms revocation of the selected gr
   expect(host.textContent).toContain("Last opened");
   await click("Activity");
   expect(host.textContent).toContain("Access revoked");
-  expect(calls.eventsFor).toHaveBeenLastCalledWith({ environmentId, input: {} });
+  expect(calls.eventsFor.mock.lastCall).toStrictEqual([{ environmentId, input: {} }]);
   await click("Close");
   for (const [selector, input] of [
     ['[aria-label="Activity · Notes"]', { bundleId: "one" }],
@@ -205,7 +206,7 @@ it("shows activity and access, cancels or confirms revocation of the selected gr
   ] as const) {
     calls.eventsFor.mockClear();
     await act(async () => host.querySelector<HTMLButtonElement>(selector)!.click());
-    expect(calls.eventsFor).toHaveBeenLastCalledWith({ environmentId, input });
+    expect(calls.eventsFor.mock.lastCall).toStrictEqual([{ environmentId, input }]);
     await click("Close");
   }
   await click("Revoke");

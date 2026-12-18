@@ -799,6 +799,7 @@ it("blocks link creation on a preview conflict", async () => {
 });
 
 it.each([
+  ["not_found", "A selected item is missing."],
   ["quota", "Bundle storage is full."],
   ["too_large", "The bundle exceeds 4 GB."],
   ["too_many_entries", "Choose fewer files."],
@@ -826,4 +827,17 @@ it("closes the stale link form and shows the changed-files alert on the new prev
   expect(host.textContent).toContain("The files changed. Check the new list and save again.");
   expect(calls.preview).toHaveBeenCalledTimes(2);
   expect(calls.grant).not.toHaveBeenCalled();
+});
+
+it("freezes again if the bundle was removed before the grant", async () => {
+  calls.links = true;
+  calls.grant.mockRejectedValueOnce({ code: "not_found" });
+  calls.grant.mockResolvedValueOnce(success({ url: "example", passcode: "words" }));
+  await render();
+  await click("Private link");
+  await click("Create link");
+  expect(host.textContent).toContain("This bundle no longer exists.");
+  await click("Create link");
+  expect(calls.freeze).toHaveBeenCalledTimes(2);
+  expect(calls.grant).toHaveBeenCalledTimes(2);
 });
