@@ -8049,6 +8049,7 @@ export function makeAcpAdapterV2(
                         .join("\n")
                         .slice(-32000);
                       if (!history) return null;
+                      clientProjectFolders = [];
                       const fresh = yield* startReplacementAcpRuntime(
                         turnInput.threadId,
                         (candidate) =>
@@ -8082,6 +8083,7 @@ export function makeAcpAdapterV2(
                         runtime,
                         turnInput.runtimePolicy.runtimeMode,
                       );
+                      clientProjectFolders = latestProjectAdditionalDirectories;
                       yield* Ref.set(activeSelection, turnInput.modelSelection);
                       yield* Ref.set(
                         activeInteractionMode,
@@ -8100,6 +8102,10 @@ export function makeAcpAdapterV2(
                       // Release the transition only after cancel can target this
                       // prompt. A dispatch error must also release the waiter.
                       const dispatched = yield* Deferred.make<void>();
+                      // The attempt still names the old session. This one now owns
+                      // the replay and cannot be replaced as an empty folder binding.
+                      if (flavor.sessionAdditionalDirectories)
+                        promptedNativeSessionIds.add(fresh.sessionId);
                       const response = yield* runtime
                         .prompt({ prompt: parts.prompt }, { ...promptOptions, dispatched })
                         .pipe(
@@ -8546,7 +8552,10 @@ export function makeAcpAdapterV2(
                   const resumeFolders = flavor.sessionAdditionalDirectories?.(
                     latestProjectAdditionalDirectories,
                   );
+                  // Unpublished client grants can be empty on a fresh binding. Only
+                  // a downgrade must narrow the same session before turn validation.
                   const foldersChanged =
+                    !fullAccessAcpProjectFolders(nextRuntimePolicy) &&
                     resumeFolders !== undefined &&
                     !sameDirectories(resumeFolders, activeSessionAdditionalDirectories);
                   latestModelSelection = threadInput.modelSelection ?? input.modelSelection;

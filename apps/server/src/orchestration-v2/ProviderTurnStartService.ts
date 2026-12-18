@@ -43,6 +43,8 @@ import {
   type OrchestrationV2ThreadShell,
   type OrchestrationV2TurnItem,
   type ProviderTurnId,
+  ProjectEnvironmentError,
+  ProjectWorkspaceError,
   RunId,
   ThreadId,
 } from "@specweave-studio/contracts";
@@ -1096,7 +1098,12 @@ export const layer: Layer.Layer<
         Effect.gen(function* () {
           const loaded = yield* Effect.result(load);
           if (loaded._tag === "Success") return loaded.success;
-          if (input.willRetry === true) return yield* loaded.failure;
+          // A rejected project folder binding needs a policy or workspace change.
+          const refusedBinding =
+            loaded.failure._tag === "ProviderAdapterTurnStartError" &&
+            (loaded.failure.cause instanceof ProjectEnvironmentError ||
+              loaded.failure.cause instanceof ProjectWorkspaceError);
+          if (input.willRetry === true && !refusedBinding) return yield* loaded.failure;
           yield* settleStartFailure({
             signal: "provider-thread-load-failure",
             title: "Provider turn failed to start",

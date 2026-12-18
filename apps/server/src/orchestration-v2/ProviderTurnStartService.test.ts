@@ -19,6 +19,7 @@ import {
   ScheduledTaskId,
   ThreadId,
   ProjectId,
+  ProjectEnvironmentError,
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2ThreadShell,
   OrchestrationV2DomainEvent,
@@ -56,6 +57,7 @@ import * as ProjectionStore from "./ProjectionStore.ts";
 import {
   ProviderAdapterEventStreamError,
   ProviderAdapterOpenSessionError,
+  ProviderAdapterTurnStartError,
 } from "./ProviderAdapter.ts";
 import * as ProviderSessionManager from "./ProviderSessionManager.ts";
 import * as ProviderTurnStart from "./ProviderTurnStartService.ts";
@@ -514,7 +516,7 @@ function makeLocalCommandHarness(input: {
   readonly failReadsAfterRunning?: boolean;
   /** Starts the root run without failing later state reads. */
   readonly startsRootRun?: boolean;
-  readonly bindFolders?: boolean;
+  readonly bindFolders?: boolean | "denied";
   readonly realCreditExecution?: boolean;
   readonly projectContext?: ProjectContextDelivery.ProjectContextDelivery["Service"];
   /** What the run's provider instance lists as slash commands. */
@@ -831,14 +833,28 @@ function makeLocalCommandHarness(input: {
                   ...(input.bindFolders
                     ? {
                         bindProjectFolders: () =>
-                          Effect.succeed({
-                            ...providerThread,
-                            nativeThreadRef: {
-                              driver: providerThread.driver,
-                              nativeId: "bound-session",
-                              strength: "strong",
-                            },
-                          }),
+                          input.bindFolders === "denied"
+                            ? Effect.fail(
+                                new ProviderAdapterTurnStartError({
+                                  driver: providerThread.driver,
+                                  threadId,
+                                  providerThreadId,
+                                  runId,
+                                  cause: new ProjectEnvironmentError({
+                                    projectId: ProjectId.make("folder-project"),
+                                    code: "unsupported_provider",
+                                    detail: "Select a provider that supports these folders.",
+                                  }),
+                                }),
+                              )
+                            : Effect.succeed({
+                                ...providerThread,
+                                nativeThreadRef: {
+                                  driver: providerThread.driver,
+                                  nativeId: "bound-session",
+                                  strength: "strong",
+                                },
+                              }),
                       }
                     : {}),
                   startTurn: nativeStarts,
@@ -1076,6 +1092,21 @@ function makeLocalCommandHarness(input: {
     }).pipe(Effect.provide(layer)),
   };
 }
+
+effectIt.effect("settles a folder policy refusal without retrying the provider load", () =>
+  Effect.gen(function* () {
+    const harness = makeLocalCommandHarness({
+      text: "Continue",
+      startsRootRun: true,
+      bindFolders: "denied",
+    });
+    yield* harness.startWithRetry;
+    expect(harness.startRootRun).not.toHaveBeenCalled();
+    expect(harness.projection().turnItems).toMatchObject([
+      { type: "error", failure: { message: "Select a provider that supports these folders." } },
+    ]);
+  }),
+);
 
 effectIt.effect("records the folder-bound native identity before the attempt and handoff run", () =>
   Effect.gen(function* () {

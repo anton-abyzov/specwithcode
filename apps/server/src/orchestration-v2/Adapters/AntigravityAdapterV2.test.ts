@@ -633,6 +633,14 @@ describe("AntigravityAdapterV2 workspace changes", () => {
         const bound = yield* session.bindProjectFolders!(pending);
         assert.notEqual(providerThread.nativeThreadRef?.nativeId, "mock-session-1");
         assert.equal(bound.nativeThreadRef?.nativeId, "mock-session-1");
+        // Retry before the first prompt published its file grants. A full-access
+        // resume must leave this fresh native session alone until dispatch.
+        const beforeResume = yield* readRpcRequests(requestLogPath);
+        yield* session.resumeThread({ providerThread: bound, modelSelection, runtimePolicy });
+        const redundantActivations = (yield* readRpcRequests(requestLogPath))
+          .slice(beforeResume.length)
+          .filter((req) => req.method === "session/resume" || req.method === "session/load");
+        assert.isEmpty(redundantActivations);
         yield* session.startTurn({ ...pending, providerThread: bound });
         yield* session.events.pipe(
           Stream.filter((event) => event.type === "turn.terminal"),
@@ -809,6 +817,7 @@ describe("AntigravityAdapterV2 workspace changes", () => {
                 env: {
                   STUDIO_ACP_ANTIGRAVITY: "1",
                   STUDIO_ACP_REQUEST_LOG_PATH: resumedRequestLogPath,
+                  STUDIO_ACP_FAIL_PROMPT_ON_LOADED_SESSION: "1",
                 },
               },
             }).pipe(Effect.provideService(Crypto.Crypto, crypto)),
@@ -832,10 +841,18 @@ describe("AntigravityAdapterV2 workspace changes", () => {
             strength: "strong" as const,
           },
         };
-        yield* resumedSession.startTurn(makeTurnInput(4, [approvedExtra], resumedProviderThread));
-        yield* resumedSession.events.pipe(
-          Stream.filter((event) => event.type === "turn.terminal"),
-          Stream.runHead,
+        yield* resumedSession.startTurn({
+          ...makeTurnInput(4, [approvedExtra], resumedProviderThread),
+          runtimePolicy: ProviderAdapterV2RuntimePolicy.make({
+            ...runtimePolicy,
+            isCoordinator: true,
+          }),
+        });
+        const events = Array.from(
+          yield* resumedSession.events.pipe(
+            Stream.takeUntil((event) => event.type === "turn.terminal"),
+            Stream.runCollect,
+          ),
         );
         const resumedRpcs = yield* readRpcRequests(resumedRequestLogPath);
         const resumedActivations = resumedRpcs.filter(
@@ -847,6 +864,25 @@ describe("AntigravityAdapterV2 workspace changes", () => {
           serverConfig.attachmentsDir,
           approvedExtra,
         ]);
+        assert.equal(events.find((event) => event.type === "turn.terminal")?.status, "completed");
+        const recovered = events
+          .filter((event) => event.type === "provider_thread.updated")
+          .at(-1)?.providerThread;
+        if (!recovered) return yield* Effect.die("Missing recovered session");
+        assert.notEqual(recovered.nativeThreadRef?.nativeId, "existing-ag-session");
+        const recoveryPrompts = resumedRpcs.filter((req) => req.method === "session/prompt");
+        assert.lengthOf(recoveryPrompts, 2);
+        assert.include(JSON.stringify(recoveryPrompts[1]?.params), "user: native-resume-started");
+        // The original attempt still names the rejected session. The new one
+        // already holds the replay and must survive a change of folders.
+        yield* resumedSession.bindProjectFolders!({
+          ...makeTurnInput(5, [], recovered),
+          nativeThreadHasTurns: false,
+        });
+        const afterRecovery = yield* readRpcRequests(resumedRequestLogPath);
+        assert.isEmpty(
+          afterRecovery.slice(resumedRpcs.length).filter((req) => req.method === "session/new"),
+        );
       }).pipe(Effect.provide(layerSession), Effect.scoped),
   );
 });
