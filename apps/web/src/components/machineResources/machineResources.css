@@ -184,6 +184,8 @@
   margin: 0;
   padding: 0;
   border-top: 1px solid var(--border);
+  /* Re-sorted with every sample, like the table below: see .mr-lb-table. */
+  overflow-anchor: none;
 }
 .mr-owner {
   display: grid;
@@ -651,6 +653,7 @@
   list-style: none;
   display: grid;
   gap: 2px;
+  overflow-anchor: none;
 }
 .mr-top-list li {
   display: grid;

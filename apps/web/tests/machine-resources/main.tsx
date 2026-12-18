@@ -111,7 +111,7 @@ const byWorkPlaces: Record<string, ThreadPlace> = {
   "project-scratch": { kind: "chats" },
   "project-personal": { kind: "assistant" },
 };
-// Sixty threads whose CPU order turns over with every sample, as a busy machine's does.
+// Sixty threads whose CPU order shifts with every sample, as a busy machine's does.
 const liveSnapshot = (sample: number): MachineResourceSnapshot => ({
   ...leaderboardSnapshot,
   owners: Array.from({ length: 60 }, (_unused, index) =>
@@ -119,7 +119,9 @@ const liveSnapshot = (sample: number): MachineResourceSnapshot => ({
       `live-${index}`,
       `Live thread ${index + 1}`,
       "project-light",
-      sample % 2 === 0 ? (60 - index) / 10 : (index + 1) / 10,
+      // A block of fifteen moves to the top each sample; the other rows keep their DOM place
+      // and shift, which is what scroll anchoring follows.
+      (60 - ((((index - sample * 15) % 60) + 60) % 60)) / 10,
       1,
     ),
   ),
