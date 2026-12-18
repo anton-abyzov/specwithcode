@@ -393,6 +393,7 @@ async function buildUI() {
  return r;
  }
  export const useAtomCommand=tag=>value=>send(tag,value),runAtomCommand=(_,tag,value)=>send(tag,value);
+ export const useEnvironmentPresentation=()=>({isReady:true}),useEnvironmentSessionState=()=>({data:{authenticated:true}});
  export const usePrimaryCloudLinkState=()=>({target:{environmentId},data:{linked:true,managedTunnelActive:true}});
  export const usePrimaryEnvironmentId=()=>environmentId,useEnvironmentScope=()=>true,useEnvironmentScopeAccess=()=>"granted",useProjects=()=>[],useNavigate=()=>()=>{};
  export const useSettingsScope=()=>({environment:{environmentId}}),IntegrationsMachineState=({children})=>children, IntegrationsTabPanel=IntegrationsMachineState;
@@ -400,7 +401,7 @@ async function buildUI() {
  export function useEnvironment(){
  const [settings,set]=useState({shareWebLinks:false});
  useEffect(()=>{const load=()=>window.rpc("settings").then(r=>set(r.value));load();window.addEventListener("saved",load);return()=>window.removeEventListener("saved",load)},[]);
- return {connection:{phase:"connected"},serverConfig:{settings}};
+ return {label:"Course laptop",relayManaged:false,connection:{phase:"connected"},serverConfig:{settings}};
  }
  export function useEnvironmentQuery(query){
  const key=JSON.stringify(query),[data,set]=useState();
@@ -764,6 +765,7 @@ async function create(s, channel, title, copy) {
   await page.keyboard.press("Escape");
   await page.mouse.click(5, 5);
   await dialog.getByText("Link created").waitFor();
+  await dialog.getByText("Course laptop", { exact: true }).waitFor();
   for (const [label, expected] of [
     ["Copy link", issued.url],
     ["Copy passcode", issued.passcode],
