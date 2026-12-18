@@ -647,6 +647,66 @@
       "name": "recordable extra key",
       "line": "{\"id\":124,\"op\":\"recordable\",\"on\":true,\"windows\":[1]}",
       "valid": false
+    },
+    {
+      "name": "text window shown",
+      "line": "{\"id\":130,\"op\":\"textWindow\",\"visible\":true,\"font\":\"serif\",\"size\":48,\"reset\":0}",
+      "valid": true
+    },
+    {
+      "name": "text window installed family",
+      "line": "{\"id\":131,\"op\":\"textWindow\",\"visible\":false,\"font\":\"Helvetica Neue\",\"size\":160,\"reset\":2}",
+      "valid": true
+    },
+    {
+      "name": "text window size too small",
+      "line": "{\"id\":132,\"op\":\"textWindow\",\"visible\":true,\"font\":\"system\",\"size\":11,\"reset\":0}",
+      "valid": false
+    },
+    {
+      "name": "text window size too large",
+      "line": "{\"id\":133,\"op\":\"textWindow\",\"visible\":true,\"font\":\"system\",\"size\":161,\"reset\":0}",
+      "valid": false
+    },
+    {
+      "name": "text window fractional size",
+      "line": "{\"id\":134,\"op\":\"textWindow\",\"visible\":true,\"font\":\"system\",\"size\":22.5,\"reset\":0}",
+      "valid": false
+    },
+    {
+      "name": "text window font with a line break",
+      "line": "{\"id\":135,\"op\":\"textWindow\",\"visible\":true,\"font\":\"Serif\\nBold\",\"size\":22,\"reset\":0}",
+      "valid": false
+    },
+    {
+      "name": "text window font with spaces around",
+      "line": "{\"id\":136,\"op\":\"textWindow\",\"visible\":true,\"font\":\" Georgia\",\"size\":22,\"reset\":0}",
+      "valid": false
+    },
+    {
+      "name": "text window empty font",
+      "line": "{\"id\":137,\"op\":\"textWindow\",\"visible\":true,\"font\":\"\",\"size\":22,\"reset\":0}",
+      "valid": false
+    },
+    {
+      "name": "text window long font",
+      "line": "{\"id\":138,\"op\":\"textWindow\",\"visible\":true,\"font\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"size\":22,\"reset\":0}",
+      "valid": false
+    },
+    {
+      "name": "text window negative reset",
+      "line": "{\"id\":139,\"op\":\"textWindow\",\"visible\":true,\"font\":\"system\",\"size\":22,\"reset\":-1}",
+      "valid": false
+    },
+    {
+      "name": "text window without reset",
+      "line": "{\"id\":140,\"op\":\"textWindow\",\"visible\":true,\"font\":\"system\",\"size\":22}",
+      "valid": false
+    },
+    {
+      "name": "text window frame from the desktop",
+      "line": "{\"id\":141,\"op\":\"textWindow\",\"visible\":true,\"font\":\"system\",\"size\":22,\"reset\":0,\"frame\":[0,0,10,10]}",
+      "valid": false
     }
   ],
   "helperMessages": [
@@ -1089,6 +1149,36 @@
       "name": "hello with recordable",
       "line": "{\"id\":1,\"op\":\"hello\",\"version\":6,\"capabilities\":[\"capture\",\"recordable\"],\"permissions\":{\"microphone\":\"granted\",\"speech\":\"granted\",\"screen\":\"granted\",\"accessibility\":\"granted\",\"inputMonitoring\":\"notRequired\"}}",
       "type": "reply"
+    },
+    {
+      "name": "text window reply",
+      "line": "{\"id\":130,\"op\":\"textWindow\",\"visible\":true}",
+      "type": "reply"
+    },
+    {
+      "name": "text window reply as text",
+      "line": "{\"id\":130,\"op\":\"textWindow\",\"visible\":\"true\"}",
+      "type": null
+    },
+    {
+      "name": "text window refused",
+      "line": "{\"id\":130,\"op\":\"textWindow\",\"error\":\"bad_request\"}",
+      "type": "reply"
+    },
+    {
+      "name": "text window hidden by the person",
+      "line": "{\"event\":\"textWindow\",\"visible\":false}",
+      "type": "event"
+    },
+    {
+      "name": "text window event with a frame",
+      "line": "{\"event\":\"textWindow\",\"visible\":true,\"frame\":[0,0,1,1]}",
+      "type": null
+    },
+    {
+      "name": "hello with text window",
+      "line": "{\"id\":1,\"op\":\"hello\",\"version\":5,\"capabilities\":[\"capture\",\"recordable\",\"textWindow\"],\"permissions\":{\"microphone\":\"granted\",\"speech\":\"granted\",\"screen\":\"granted\",\"accessibility\":\"granted\",\"inputMonitoring\":\"notRequired\"}}",
+      "type": "reply"
     }
   ],
   "commandLines": [
@@ -1435,6 +1525,51 @@
         "name": "show in recordings as text",
         "body": {
           "showInRecordings": "yes"
+        },
+        "valid": false
+      },
+      {
+        "name": "text window settings",
+        "body": {
+          "textWindow": true,
+          "textFont": "rounded",
+          "textSize": 96,
+          "textReset": 3
+        },
+        "valid": true
+      },
+      {
+        "name": "text window installed family",
+        "body": {
+          "textFont": "Georgia"
+        },
+        "valid": true
+      },
+      {
+        "name": "text window size too large",
+        "body": {
+          "textSize": 500
+        },
+        "valid": false
+      },
+      {
+        "name": "text window font with a tab",
+        "body": {
+          "textFont": "Geor\tgia"
+        },
+        "valid": false
+      },
+      {
+        "name": "text window negative reset",
+        "body": {
+          "textReset": -1
+        },
+        "valid": false
+      },
+      {
+        "name": "text window as text",
+        "body": {
+          "textWindow": "on"
         },
         "valid": false
       }

@@ -548,6 +548,11 @@ export const LIVE_AGENT_CAPABILITIES = [
    */
   "recordable",
   "listen",
+  /**
+   * Answers `textWindow` and sends `textWindow` events: the separate text window that shows the
+   * latest reply and request. Without it the desktop never sends the op.
+   */
+  "textWindow",
 ] as const;
 /**
  * Capabilities of the t83 gestures, kept in their own list until the helper lane joins the two:
@@ -851,7 +856,21 @@ export type HelperRequest =
    */
   | Req<"recordable", { readonly on: boolean }>
   /** Open the input bar. Only an explicit true requests a single microphone turn. */
-  | Req<"listen", { readonly on: boolean }>;
+  | Req<"listen", { readonly on: boolean }>
+  /**
+   * Capability `textWindow`: the separate text window's settings, display only. It shows during a
+   * session when `visible`. A `reset` different from the helper's saved one puts its frame back to
+   * the default. The frame itself stays on the Mac.
+   */
+  | Req<
+      "textWindow",
+      {
+        readonly visible: boolean;
+        readonly font: string;
+        readonly size: number;
+        readonly reset: number;
+      }
+    >;
 
 export const LIVE_AGENT_OBSERVE_YIELDS = ["persi", "any"] as const;
 export type LiveAgentObserveYield = (typeof LIVE_AGENT_OBSERVE_YIELDS)[number];
@@ -877,6 +896,7 @@ export const LIVE_AGENT_HELPER_OPS = [
   "facts",
   "recordable",
   "listen",
+  "textWindow",
 ] as const satisfies readonly HelperOp[];
 /** Ops behind the t83 capabilities; the helper lane joins them to `LIVE_AGENT_HELPER_OPS`. */
 export const LIVE_AGENT_GESTURE_OPS = ["hitTest"] as const satisfies readonly HelperOp[];
@@ -1031,6 +1051,8 @@ export type HelperReply =
   | Req<"hitTest", { readonly withheld: WithheldReason }>
   /** `on`: what the overlay windows use now. */
   | Req<"recordable", { readonly on: boolean }>
+  /** `visible`: what the text window setting is now. */
+  | Req<"textWindow", { readonly visible: boolean }>
   | Req<HelperReplyOp, { readonly error: HelperError }>;
 
 // Practice has no planner, screen or server. No audio crosses its boundary. The words of an inline
@@ -1106,6 +1128,8 @@ export type HelperEvent =
   | { readonly event: "typed"; readonly text: string }
   | { readonly event: "speaking"; readonly on: boolean }
   | { readonly event: "mute"; readonly on: boolean }
+  /** The person showed or hid the text window from its close button or the pill's menu. */
+  | { readonly event: "textWindow"; readonly visible: boolean }
   | { readonly event: "mode"; readonly mode: LiveAgentMode }
   | { readonly event: "permissions"; readonly permissions: LiveAgentPermissions }
   | { readonly event: "takeover" }
@@ -1179,6 +1203,10 @@ const optional = (value: unknown, check: (value: unknown) => boolean) =>
   value === undefined || check(value);
 
 const MAX_ID = 2 ** 31 - 1;
+
+/** A system design or an installed family name: one line, no spaces around it. */
+const textFont = (value: unknown): value is string =>
+  label(value, LIVE_AGENT_TEXT_FONT_MAX) && value.trim() === value;
 const MAX_COORD = LIVE_AGENT_MAX_FRAME_EDGE - 1;
 const MAX_T = Number.MAX_SAFE_INTEGER;
 const OBS_ID = /^[A-Za-z0-9_-]{1,64}$/;
@@ -1725,6 +1753,14 @@ function readRequest(v: Rec): HelperRequest | null {
       case "listen":
       case "recordable":
         return keys(v, ["id", "op", "on"]) && bool(v.on);
+      case "textWindow":
+        return (
+          keys(v, ["id", "op", "visible", "font", "size", "reset"]) &&
+          bool(v.visible) &&
+          textFont(v.font) &&
+          int(v.size, LIVE_AGENT_TEXT_SIZE.min, LIVE_AGENT_TEXT_SIZE.max) &&
+          int(v.reset, 0, MAX_ID)
+        );
       case "act":
         return (
           keys(v, ["id", "op", "obs", "command", "dryRun"], ["actId", "focusObs"]) &&
@@ -2041,6 +2077,8 @@ function readReply(v: Rec): HelperReply | null {
         return keys(v, ["id", "op", "spoken", "t"]) && bool(v.spoken) && num(v.t, 0, MAX_T);
       case "recordable":
         return keys(v, ["id", "op", "on"]) && bool(v.on);
+      case "textWindow":
+        return keys(v, ["id", "op", "visible"]) && bool(v.visible);
       case "cancel":
         return (
           keys(v, ["id", "op", "stopped", "released"], ["held"]) &&
@@ -2129,6 +2167,8 @@ function readEvent(v: Rec): HelperEvent | null {
       case "speaking":
       case "mute":
         return keys(v, ["event", "on"]) && bool(v.on);
+      case "textWindow":
+        return keys(v, ["event", "visible"]) && bool(v.visible);
       case "mode":
         return keys(v, ["event", "mode"]) && oneOf(LIVE_AGENT_MODES, v.mode);
       case "permissions":
@@ -2459,6 +2499,15 @@ export interface LiveAgentConfig {
    * default. Optional on the wire; absent means off. It never changes what the model sees.
    */
   readonly showInRecordings?: boolean;
+  /**
+   * The separate text window: shown during a session, its font (a `LIVE_AGENT_TEXT_FONTS` design
+   * or an installed family name) and size in points, and a counter that Reset raises so the Mac
+   * puts the window back. Display only and optional on the wire; absent means the defaults.
+   */
+  readonly textWindow?: boolean;
+  readonly textFont?: string;
+  readonly textSize?: number;
+  readonly textReset?: number;
   readonly capUsd: number;
   readonly confirmSeconds: number;
   readonly shortcut: string;
@@ -2495,6 +2544,10 @@ export type LiveAgentConfigPatch = {
   readonly mode?: LiveAgentMode;
   readonly speak?: boolean;
   readonly showInRecordings?: boolean;
+  readonly textWindow?: boolean;
+  readonly textFont?: string;
+  readonly textSize?: number;
+  readonly textReset?: number;
   readonly capUsd?: number;
   readonly confirmSeconds?: number;
   readonly shortcut?: string;
@@ -2504,6 +2557,11 @@ export type LiveAgentConfigPatch = {
 export const LIVE_AGENT_CAP_USD = { min: 0.1, max: 50, default: 2 } as const;
 export const LIVE_AGENT_CONFIRM_SECONDS = { min: 3, max: 30, default: 8 } as const;
 export const LIVE_AGENT_DEFAULT_SHORTCUT = "Control+Alt+H";
+/** Text window font size in points: small to very large, for reading from across a room. */
+export const LIVE_AGENT_TEXT_SIZE = { min: 12, max: 160, default: 22 } as const;
+/** System designs the helper maps to fonts; any other value is an installed family name. */
+export const LIVE_AGENT_TEXT_FONTS = ["system", "serif", "rounded", "monospaced"] as const;
+export const LIVE_AGENT_TEXT_FONT_MAX = 64;
 
 export const LIVE_AGENT_DEFAULT_CONFIG: LiveAgentConfig = {
   version: 0,
@@ -2519,6 +2577,10 @@ export const LIVE_AGENT_DEFAULT_CONFIG: LiveAgentConfig = {
   mode: "act",
   speak: false,
   showInRecordings: false,
+  textWindow: false,
+  textFont: "system",
+  textSize: LIVE_AGENT_TEXT_SIZE.default,
+  textReset: 0,
   capUsd: LIVE_AGENT_CAP_USD.default,
   confirmSeconds: LIVE_AGENT_CONFIRM_SECONDS.default,
   shortcut: LIVE_AGENT_DEFAULT_SHORTCUT,
@@ -2724,6 +2786,10 @@ const CONFIG_FIELDS = Object.keys(CONFIG_CHECKS) as (keyof typeof CONFIG_CHECKS)
  */
 const DISPLAY_CHECKS = {
   showInRecordings: bool,
+  textWindow: bool,
+  textFont,
+  textSize: (v: unknown) => int(v, LIVE_AGENT_TEXT_SIZE.min, LIVE_AGENT_TEXT_SIZE.max),
+  textReset: (v: unknown) => int(v, 0, MAX_ID),
 } as const satisfies Record<string, (value: unknown) => boolean>;
 
 const DISPLAY_FIELDS = Object.keys(DISPLAY_CHECKS) as (keyof typeof DISPLAY_CHECKS)[];
@@ -2806,6 +2872,21 @@ export function onlyDisplayChanged(before: LiveAgentConfig, after: LiveAgentConf
 /** Whether the overlays show in screen recordings and screen sharing; absent means off. */
 export const showsInRecordings = (config: Pick<LiveAgentConfig, "showInRecordings"> | null) =>
   config?.showInRecordings === true;
+
+/** The text window settings the helper uses, with defaults for a config saved before they existed. */
+export function textWindowOf(config: LiveAgentConfig | null): {
+  readonly visible: boolean;
+  readonly font: string;
+  readonly size: number;
+  readonly reset: number;
+} {
+  return {
+    visible: config?.textWindow === true,
+    font: config?.textFont ?? "system",
+    size: config?.textSize ?? LIVE_AGENT_TEXT_SIZE.default,
+    reset: config?.textReset ?? 0,
+  };
+}
 
 /** The consent on file names every current recipient and is for the current text. */
 export function consentCovers(config: LiveAgentConfig, recipients: readonly string[]): boolean {

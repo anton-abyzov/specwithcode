@@ -38,6 +38,7 @@ import {
   isAllowedBaseUrl,
   isCompatibleHello,
   isDisplayOnlyPatch,
+  onlyDisplayChanged,
   isVisitUrl,
   narrowerMode,
   parseConfig,
@@ -62,6 +63,7 @@ import {
   requiredPermissions,
   riskConfirmFor,
   showsInRecordings,
+  textWindowOf,
   toSayText,
   type AgentCommand,
   type HelperReply,
@@ -1124,6 +1126,35 @@ describe("server routes", () => {
     expect(isDisplayOnlyPatch({ showInRecordings: true })).toBe(true);
     expect(isDisplayOnlyPatch({ showInRecordings: true, speak: false })).toBe(false);
     expect(isDisplayOnlyPatch({ consent: null })).toBe(false);
+  });
+
+  it("reads the text window settings as optional, display-only and defaulted", () => {
+    const {
+      textWindow: _w,
+      textFont: _f,
+      textSize: _s,
+      textReset: _r,
+      ...older
+    } = LIVE_AGENT_DEFAULT_CONFIG;
+    // A file saved before the window existed still reads, with the window off.
+    expect(textWindowOf(parseConfig(older))).toEqual({
+      visible: false,
+      font: "system",
+      size: 22,
+      reset: 0,
+    });
+    expect(textWindowOf(null).visible).toBe(false);
+    const big = parseConfig({ ...older, textWindow: true, textFont: "Georgia", textSize: 160 });
+    expect(textWindowOf(big)).toEqual({ visible: true, font: "Georgia", size: 160, reset: 0 });
+    expect(parseConfig({ ...older, textSize: 161 })).toBeNull();
+    expect(parseConfig({ ...older, textFont: "" })).toBeNull();
+    expect(
+      isDisplayOnlyPatch({ textWindow: true, textFont: "serif", textSize: 40, textReset: 2 }),
+    ).toBe(true);
+    expect(isDisplayOnlyPatch({ textSize: 40, model: "x" })).toBe(false);
+    const before = { ...LIVE_AGENT_DEFAULT_CONFIG, version: 4 };
+    expect(onlyDisplayChanged(before, { ...before, textSize: 96, textReset: 1 })).toBe(true);
+    expect(onlyDisplayChanged(before, { ...before, textSize: 96, speak: true })).toBe(false);
   });
 
   it("asks for consent again when a recipient is new or the text changed", () => {

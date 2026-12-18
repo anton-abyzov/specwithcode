@@ -229,11 +229,22 @@ describe("describeServiceUpdateRun", () => {
     let last = 0;
     for (let at = 0; at <= 300_000; at += 1_000) {
       const estimate = estimateInstall(step!, at, helperStart + at, true);
-      expect(estimate!.leftMs).toBeGreaterThanOrEqual(0);
+      if (at >= 16_000) expect(estimate!.leftMs).toBeNull();
+      else expect(estimate!.leftMs).toBeGreaterThanOrEqual(0);
       expect(estimate!.progress).toBeGreaterThanOrEqual(last);
       expect(estimate!.progress).toBeLessThanOrEqual(0.97);
       last = estimate!.progress;
     }
+  });
+
+  it("drops an overdue estimate even when the desktop app still has to install", () => {
+    const view = describeServiceUpdateRun(
+      { ...estimating(), appTargetVersion: "1.0.70" },
+      helperStart + 120_000,
+    );
+    expect(view.label).toBe("Verifying update…");
+    expect(view.lines).toContain("2:00 elapsed.");
+    expect(view.lines.join(" ")).not.toMatch(/left|almost done/);
   });
 
   it("shows elapsed time alone from a helper with no estimate", () => {

@@ -18,17 +18,21 @@ const stubs = new Set(
     "state/use-atom-command",
     "localApi",
     "components/sidebar/SidebarWindowMachine",
+    "state/entities",
+    "components/settings/useSettingsProjectGroups",
+    "studio/standaloneChats",
   ].map((path) => NodePath.resolve(appSource, path)),
 );
 const bareStubs = new Set([
   "@tanstack/react-router",
   "@specweave-studio/client-runtime/state/runtime",
 ]);
-const containers = new Set(
-  ["MachineResourcePill.tsx", "MachineResourceLeaderboard.tsx", "OwnerActions.tsx"].map((file) =>
+const containers = new Set([
+  ...["MachineResourcePill.tsx", "MachineResourceLeaderboard.tsx", "OwnerActions.tsx"].map((file) =>
     NodePath.resolve(appSource, "components/machineResources", file),
   ),
-);
+  NodePath.resolve(appSource, "components/processes/LiveProcessesByWork.tsx"),
+]);
 export default defineConfig({
   root: fixture,
   plugins: [

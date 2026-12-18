@@ -76,6 +76,23 @@ vi.mock("../ui/radio-group", () => ({
     <span data-radio={value} data-disabled={disabled === true} />
   ),
 }));
+vi.mock("../ui/select", () => ({
+  Select: (props: {
+    value: string;
+    onValueChange: (value: string) => void;
+    children: ReactNode;
+  }) => (
+    <div role="listbox" data-value={props.value} data-change={props.onValueChange}>
+      {props.children}
+    </div>
+  ),
+  SelectTrigger: ({ children }: { children: ReactNode }) => <span>{children}</span>,
+  SelectValue: ({ children }: { children: ReactNode }) => <span>{children}</span>,
+  SelectPopup: ({ children }: { children: ReactNode }) => <span>{children}</span>,
+  SelectItem: ({ value, children }: { value: string; children: ReactNode }) => (
+    <span data-option={value}>{children}</span>
+  ),
+}));
 // The info buttons are Base UI tooltips, which need a DOM this renderer does not have.
 vi.mock("./AskPersiInfoTip", () => ({ InfoTip: () => null }));
 /** Jev's settings on this Mac, as the Decision model section saves them. */
@@ -852,8 +869,8 @@ describe("LiveAgentSettings", () => {
     expect(more).toBeGreaterThan(-1);
     expect(text().indexOf("Speak replies")).toBeGreaterThan(more);
     const switches = hosts((node) => node.props.role === "switch");
-    // Use Persi Jarvis, Speak replies, then Show Persi Jarvis in screen recordings.
-    expect(switches).toHaveLength(3);
+    // Use Persi Jarvis, Speak replies, Show Persi Jarvis in screen recordings, then Text window.
+    expect(switches).toHaveLength(4);
     expect(switches[1]!.props["aria-checked"]).toBe(false);
   });
 
@@ -879,6 +896,57 @@ describe("LiveAgentSettings", () => {
     await act(async () => toggle().props.onClick());
     expect(bridge.saveConfig).toHaveBeenLastCalledWith({ showInRecordings: false });
     expect(toggle().props["aria-checked"]).toBe(false);
+  });
+
+  it("shows the text window, changes its font and size live, and resets it", async () => {
+    const bridge = fakeBridge(configured);
+    setBridge(bridge);
+    await render();
+    const more = text().indexOf("More options");
+    expect(text().indexOf("Text window")).toBeGreaterThan(more);
+    const toggle = () =>
+      hosts(
+        (node) => node.props.role === "switch" && node.props["aria-label"] === "Text window",
+      )[0]!;
+    // Off by default, for a config saved before the setting existed too.
+    expect(toggle().props["aria-checked"]).toBe(false);
+    await act(async () => toggle().props.onClick());
+    expect(bridge.saveConfig).toHaveBeenLastCalledWith({ textWindow: true });
+    expect(toggle().props["aria-checked"]).toBe(true);
+
+    const fonts = () => hosts((node) => node.props.role === "listbox")[0]!;
+    expect(fonts().props["data-value"]).toBe("system");
+    await act(async () => fonts().props["data-change"]("serif"));
+    expect(bridge.saveConfig).toHaveBeenLastCalledWith({ textFont: "serif" });
+    // An installed font by name: an empty or multi-line name is never sent.
+    await act(async () => fonts().props["data-change"]("installed"));
+    const name = () =>
+      hosts((node) => node.type === "input" && node.props["aria-label"] === "Font name")[0]!;
+    await act(async () => name().props.onChange({ target: { value: "Georgia" } }));
+    await act(async () => name().props.onKeyDown({ key: "Enter" }));
+    expect(bridge.saveConfig).toHaveBeenLastCalledWith({ textFont: "Georgia" });
+    expect(fonts().props["data-value"]).toBe("installed");
+
+    const size = () =>
+      hosts((node) => node.type === "input" && node.props["aria-label"] === "Text window size")[0]!;
+    expect(size().props.value).toBe("22");
+    const calls = bridge.saveConfig.mock.calls.length;
+    await act(async () => size().props.onChange({ target: { value: "500" } }));
+    await act(async () => size().props.onBlur());
+    expect(size().props["aria-invalid"]).toBe(true);
+    expect(bridge.saveConfig.mock.calls.length).toBe(calls);
+    await act(async () => size().props.onChange({ target: { value: "120" } }));
+    await act(async () => size().props.onBlur());
+    expect(bridge.saveConfig).toHaveBeenLastCalledWith({ textSize: 120 });
+
+    await click("Reset");
+    expect(bridge.saveConfig).toHaveBeenLastCalledWith({
+      textFont: "system",
+      textSize: 22,
+      textReset: 1,
+    });
+    expect(fonts().props["data-value"]).toBe("system");
+    expect(size().props.value).toBe("22");
   });
 
   it("does not offer the ChatGPT plan on a build that cannot check it (H8)", async () => {
