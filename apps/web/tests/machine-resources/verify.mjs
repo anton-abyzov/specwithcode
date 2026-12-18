@@ -242,6 +242,48 @@ try {
       await page.close();
     }
   }
+  // A long leaderboard keeps its place when a sample re-sorts the rows: parked mid-list and at
+  // the last row, at a desktop and a phone width.
+  for (const width of [1280, 390]) {
+    const page = await browser.newPage({ viewport: { width, height: 700 } });
+    page.on("pageerror", (error) => failures.push(`live-${width}: ${error.message}`));
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(`${origin}/?view=leaderboard-live`);
+    await page.locator("#machine-resources tr.mr-lb-owner").first().waitFor();
+    const place = () =>
+      page.evaluate(() => {
+        const scroller = document.querySelector(".fixture-scroll");
+        return {
+          top: Math.round(scroller.scrollTop),
+          end: scroller.scrollHeight - scroller.clientHeight,
+          first: document.querySelector("#machine-resources tr.mr-lb-owner .mr-lb-label")
+            ?.textContent,
+        };
+      });
+    const start = await place();
+    if (start.end < 2000) failures.push(`live-${width}: the list is not long (${start.end}px)`);
+    for (const park of ["middle", "end"]) {
+      await page.evaluate((to) => {
+        const scroller = document.querySelector(".fixture-scroll");
+        scroller.scrollTop = to === "end" ? scroller.scrollHeight : 1500;
+      }, park);
+      await page.waitForTimeout(150);
+      const before = await place();
+      await page.evaluate(() => window.nextSample());
+      await page.waitForTimeout(400);
+      const after = await place();
+      if (after.first === before.first)
+        failures.push(`live-${width}-${park}: rows did not re-sort`);
+      if (Math.abs(after.top - before.top) > 2)
+        failures.push(
+          `live-${width}-${park}: a sample moved the list from ${before.top} to ${after.top}`,
+        );
+      await page.screenshot({
+        path: NodePath.join(output, `leaderboard-live-${park}-${width}.png`),
+      });
+    }
+    await page.close();
+  }
   // Live Processes "By work" (1920): projects, chats, the assistant and a shared browser, a
   // thread opened to its processes.
   const BY_WORK_TEXT = [

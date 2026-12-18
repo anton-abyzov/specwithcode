@@ -1,7 +1,9 @@
 // The machine resource pill and its popover (increment 1904) on the mockup's numbers.
 // Query: ?state=hot|app|quiet&theme=light|dark. verify.mjs clicks the pill to pin the
 // popover open, checks its text and screenshots it. ?view=leaderboard draws the Overview
-// leaderboard on the 8:47 AM snapshot with its first row expanded.
+// leaderboard on the 8:47 AM snapshot with its first row expanded. ?view=leaderboard-live draws
+// a long leaderboard in a scrolling page; window.nextSample() delivers a sample that re-sorts it.
+import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 
 import type { EnvironmentId } from "@specweave-studio/contracts";
@@ -109,6 +111,42 @@ const byWorkPlaces: Record<string, ThreadPlace> = {
   "project-scratch": { kind: "chats" },
   "project-personal": { kind: "assistant" },
 };
+// Sixty threads whose CPU order shifts with every sample, as a busy machine's does.
+const liveSnapshot = (sample: number): MachineResourceSnapshot => ({
+  ...leaderboardSnapshot,
+  owners: Array.from({ length: 60 }, (_unused, index) =>
+    extraThread(
+      `live-${index}`,
+      `Live thread ${index + 1}`,
+      "project-light",
+      // A block of fifteen moves to the top each sample; the other rows keep their DOM place
+      // and shift, which is what scroll anchoring follows.
+      (60 - ((((index - sample * 15) % 60) + 60) % 60)) / 10,
+      1,
+    ),
+  ),
+});
+function LiveLeaderboard() {
+  const [sample, setSample] = useState(0);
+  useEffect(() => {
+    Object.assign(window, { nextSample: () => setSample((n) => n + 1) });
+  }, []);
+  return (
+    <main className="fixture-page fixture-scroll">
+      <section id="machine-resources" className="mr-lb" aria-labelledby="mr-lb-title">
+        <MachineResourceLeaderboardView
+          machines={machines}
+          selectedId={machines[0]!.environmentId}
+          onSelectMachine={() => {}}
+          notice={null}
+          snapshot={liveSnapshot(sample)}
+          canAct={false}
+          renderActions={() => null}
+        />
+      </section>
+    </main>
+  );
+}
 if (params.get("view") === "by-work") {
   root.render(
     <main className="fixture-page">
@@ -130,6 +168,8 @@ if (params.get("view") === "by-work") {
       />
     </main>,
   );
+} else if (params.get("view") === "leaderboard-live") {
+  root.render(<LiveLeaderboard />);
 } else if (params.get("view") === "leaderboard") {
   root.render(
     <main className="fixture-page">
