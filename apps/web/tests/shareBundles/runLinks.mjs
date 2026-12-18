@@ -51,7 +51,7 @@ const exec = (cmd, args, opts) =>
     stdio: "pipe",
   });
 const scratch = process.argv[3];
-if (!scratch) {
+if (scratch === undefined) {
   let child, dir, deadline, escalation;
   const signals = ["SIGINT", "SIGTERM", "SIGHUP"];
   function stop() {
@@ -62,7 +62,12 @@ if (!scratch) {
   }
   for (const signal of signals) process.on(signal, stop);
   try {
-    dir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "persi-links-"));
+    const parentTmp = await NodeFSP.realpath(NodeOS.tmpdir());
+    dir = await NodeFSP.mkdtemp(NodePath.join(parentTmp, "persi-links-"));
+    const tmp = NodePath.join(dir, "tmp");
+    await NodeFSP.mkdir(tmp, { mode: 0o700 });
+    const nonce = NodeCrypto.randomBytes(24).toString("hex");
+    await NodeFSP.writeFile(NodePath.join(dir, ".child"), nonce, { flag: "wx", mode: 0o600 });
     if (process.exitCode) throw new Error("Interrupted during setup");
     child = NodeChildProcess.spawn(
       process.execPath,
@@ -78,6 +83,11 @@ if (!scratch) {
         env: {
           PATH: process.env.PATH,
           HOME: dir,
+          TMPDIR: tmp,
+          TEMP: tmp,
+          TMP: tmp,
+          PERSI_LINKS_PARENT_TMP: parentTmp,
+          PERSI_LINKS_CHILD: nonce,
           GIT_CONFIG_NOSYSTEM: "1",
           PWDEBUG: "0",
           STUDIO_CHROME: process.env.STUDIO_CHROME,
@@ -105,6 +115,36 @@ if (!scratch) {
     for (const signal of signals) process.off(signal, stop);
   }
 } else {
+  // The child's own tmpdir is inside its home. Check against the parent's
+  // original temp root and consume the marker before launching any tools.
+  const nonce = process.env.PERSI_LINKS_CHILD;
+  const parentTmp = process.env.PERSI_LINKS_PARENT_TMP;
+  delete process.env.PERSI_LINKS_CHILD;
+  delete process.env.PERSI_LINKS_PARENT_TMP;
+  const marker = NodePath.join(scratch, ".child");
+  const tmp = NodePath.join(scratch, "tmp");
+  if (
+    process.argv.length !== 4 ||
+    !nonce ||
+    !/^[a-f0-9]{48}$/.test(nonce) ||
+    !parentTmp ||
+    !NodePath.isAbsolute(parentTmp) ||
+    NodePath.dirname(scratch) !== parentTmp ||
+    !/^persi-links-[A-Za-z0-9]{6}$/.test(NodePath.basename(scratch)) ||
+    process.env.HOME !== scratch ||
+    NodeOS.homedir() !== scratch ||
+    NodeOS.tmpdir() !== tmp ||
+    (await NodeFSP.realpath(tmp)) !== tmp
+  )
+    throw new Error("Only the link runner can start an isolated child.");
+  const home = await NodeFSP.lstat(scratch);
+  if (
+    !home.isDirectory() ||
+    (process.getuid && home.uid !== process.getuid()) ||
+    (await NodeFSP.readFile(marker, "utf8")) !== nonce
+  )
+    throw new Error("Only the link runner can start an isolated child.");
+  await NodeFSP.unlink(marker);
   await NodeFSP.mkdir(report, { recursive: true });
   try {
     await main();
