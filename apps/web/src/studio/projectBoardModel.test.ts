@@ -22,6 +22,11 @@ import {
   boardCardOnMachine,
   boardCardPaused,
   boardCardReadyToClose,
+  boardCardReadyToPost,
+  boardCardStaleActive,
+  boardKindCounts,
+  boardRoutineGroup,
+  boardWaitStateChip,
   boardColumnMore,
   boardDropRefusalReason,
   boardDropTargetAllowed,
@@ -335,9 +340,11 @@ describe("board groups", () => {
       needsYou: 0,
       planned: 1,
       active: 3,
+      readyToPost: 0,
       review: 1,
       done: 40,
       parked: 2,
+      scheduled: 0,
       needsFix: 2,
     });
     // An older server counts no shelves: the cards at hand do.
@@ -346,9 +353,11 @@ describe("board groups", () => {
       needsYou: 0,
       planned: 1,
       active: 3,
+      readyToPost: 0,
       review: 1,
       done: 40,
       parked: 2,
+      scheduled: 0,
       needsFix: 2,
     });
     expect(Object.values(counts).reduce((sum, value) => sum + value, 0)).toBe(49);
@@ -356,9 +365,11 @@ describe("board groups", () => {
       needsYou: 0,
       planned: 0,
       active: 0,
+      readyToPost: 0,
       review: 0,
       done: 0,
       parked: 0,
+      scheduled: 0,
       needsFix: 0,
     });
   });
@@ -443,6 +454,7 @@ describe("board health strip", () => {
     expect(BOARD_HEALTH_FILTERS).toEqual([
       "live",
       "needsYou",
+      "readyToPost",
       "ready",
       "blocked",
       "needsFix",
@@ -477,6 +489,7 @@ describe("board health strip", () => {
     expect(boardHealthOptions(all, threads, now)).toEqual([
       { id: "live", label: "Live", count: 1 },
       { id: "needsYou", label: "Needs you", count: 0 },
+      { id: "readyToPost", label: "Ready to post", count: 0 },
       { id: "ready", label: "Ready to close", count: 1 },
       { id: "blocked", label: "Blocked", count: 1 },
       { id: "needsFix", label: "Needs fix", count: 1 },
@@ -1084,4 +1097,211 @@ it("emits one scheduled marketing card unless a visible increment represents its
   expect(list([])).toMatchObject([{ id: "newsletter", exception: "schedule" }]);
   expect(list(["writer"])).toEqual([]);
   expect(list(["desk\u0000writer"])).toEqual([]);
+});
+
+describe("Scheduled drawer, Ready to post, wait-state chips, stale Active, and count consistency", () => {
+  const now = Date.parse("2026-12-18T12:00:00.000Z");
+
+  it("separates future-scheduled increments and scheduled routines into Scheduled, never Planned", () => {
+    const scheduledCard = blockedCard({
+      incrementId: "1941-future-campaign",
+      column: "planned",
+      status: "planned",
+      shelf: "scheduled",
+      waitState: "scheduled",
+      scheduledFor: "2026-12-22T09:00:00.000Z",
+      waitReason: "Scheduled for Dec 22, 9:00 AM",
+    });
+    const plannedReady = blockedCard({
+      incrementId: "1942-ready-work",
+      column: "planned",
+      status: "planned",
+      waitState: "ready",
+      waitReason: "Authorized and ready to start",
+      authorized: true,
+    });
+    const groups = boardGroups([scheduledCard, plannedReady]);
+    expect(groups.scheduled.map((c) => c.incrementId)).toEqual(["1941-future-campaign"]);
+    expect(groups.planned.map((c) => c.incrementId)).toEqual(["1942-ready-work"]);
+    expect(boardCardMatchesHealth(scheduledCard, [], "unstarted", now)).toBe(false);
+    expect(boardDropTargetAllowed(plannedReady, "scheduled")).toBeNull();
+    expect(boardDropRefusalReason(plannedReady, "scheduled")).toContain("Scheduled lists routines");
+    expect(boardRoutineGroup({ exception: "schedule" })).toBe("scheduled");
+    expect(boardRoutineGroup({ exception: "draft" })).toBe("readyToPost");
+    expect(boardRoutineGroup({ exception: "failed" })).toBe("needsYou");
+    expect(boardRoutineGroup({ exception: "waiting" })).toBe("needsYou");
+  });
+
+  it("routes social/marketing drafts to Ready to post and blocks Done without owner confirmation", () => {
+    const draftCard = blockedCard({
+      incrementId: "1944-launch-post",
+      column: "review",
+      status: "ready-to-post",
+      kind: "marketing",
+      workKind: "social-post",
+      readyToPost: true,
+      publishState: "ready-to-post",
+      tasks: { total: 2, done: 2 },
+    });
+    const codeReviewCard = blockedCard({
+      incrementId: "1945-code-ready",
+      column: "review",
+      status: "ready-for-review",
+      tasks: { total: 3, done: 3 },
+    });
+
+    expect(boardCardReadyToPost(draftCard)).toBe(true);
+    expect(boardCardReadyToClose(draftCard)).toBe(false);
+    expect(boardCardReadyToClose(codeReviewCard)).toBe(true);
+
+    const groups = boardGroups([draftCard, codeReviewCard]);
+    expect(groups.readyToPost.map((c) => c.incrementId)).toEqual(["1944-launch-post"]);
+    expect(groups.review.map((c) => c.incrementId)).toEqual(["1945-code-ready"]);
+
+    expect(boardDropTargetAllowed(draftCard, "done")).toBeNull();
+    expect(boardDropRefusalReason(draftCard, "done")).toContain("confirm publishing");
+    expect(boardCardMoveOptions(draftCard).map((o) => o.target)).not.toContain("done");
+
+    const ask = boardAsk(draftCard);
+    expect(ask?.label).toBe("Review draft");
+    expect(ask?.prompt).toContain("Do not post automatically");
+  });
+
+  it("classifies all ten explicit wait-state chips and stale Active detection", () => {
+    const states = [
+      ["proposal", "Proposal"],
+      ["plan-only", "Plan only"],
+      ["stopped", "Stopped"],
+      ["scheduled", "Scheduled"],
+      ["approval", "Needs approval"],
+      ["blocked", "Blocked"],
+      ["incomplete-spec", "Needs spec"],
+      ["queued", "Queued"],
+      ["ready", "Ready"],
+      ["unconfirmed", "Unconfirmed"],
+    ] as const;
+
+    for (const [waitState, label] of states) {
+      const chip = boardWaitStateChip(
+        blockedCard({
+          column: "planned",
+          status: "planned",
+          waitState,
+          waitReason: `Reason for ${waitState}`,
+          ...(waitState === "scheduled" ? { shelf: "scheduled" as const } : {}),
+        }),
+      );
+      expect(chip?.state).toBe(waitState);
+      expect(chip?.label).toBe(label);
+      expect(chip?.reason).toBe(`Reason for ${waitState}`);
+    }
+
+    const staleActive = blockedCard({
+      incrementId: "1946-stale",
+      column: "active",
+      status: "active",
+      staleActive: true,
+      tasks: { total: 2, done: 0, active: 0 },
+      hasTaskEvents: false,
+    });
+    expect(boardCardStaleActive(staleActive, false)).toBe(true);
+    expect(boardCardStaleActive(staleActive, true)).toBe(false);
+    expect(boardCardMatchesHealth(staleActive, [], "unstarted", now)).toBe(true);
+    expect(boardCardMatchesHealth(staleActive, [{ tone: "working" }], "unstarted", now)).toBe(
+      false,
+    );
+  });
+
+  it("keeps group counts, kind-strip counts, and health counts mathematically consistent", () => {
+    const openCards = [
+      blockedCard({ incrementId: "1901-eng-planned", column: "planned", kind: "engineering" }),
+      blockedCard({
+        incrementId: "1902-mkt-scheduled",
+        column: "planned",
+        kind: "marketing",
+        shelf: "scheduled",
+        waitState: "scheduled",
+      }),
+      blockedCard({
+        incrementId: "1903-eng-parked",
+        column: "planned",
+        status: "paused",
+        paused: true,
+        shelf: "parked",
+        kind: "engineering",
+      }),
+      blockedCard({ incrementId: "1904-eng-active", column: "active", kind: "engineering" }),
+      blockedCard({
+        incrementId: "1905-mkt-draft",
+        column: "review",
+        kind: "marketing",
+        readyToPost: true,
+        publishState: "ready-to-post",
+        tasks: { total: 2, done: 2 },
+      }),
+      blockedCard({
+        incrementId: "1906-eng-review",
+        column: "review",
+        kind: "engineering",
+        tasks: { total: 2, done: 2 },
+      }),
+    ];
+    const routines = [
+      { id: "r1", kind: "marketing" as const, exception: "draft" as const },
+      { id: "r2", kind: "marketing" as const, exception: "schedule" as const },
+      { id: "r3", kind: "engineering" as const, exception: "failed" as const },
+    ];
+
+    const serverCounts = {
+      planned: 3,
+      active: 1,
+      review: 2,
+      done: 10,
+      parked: 1,
+      needsFix: 0,
+      scheduled: 1,
+      readyToPost: 1,
+    };
+    const gCounts = boardGroupCounts(serverCounts, openCards);
+    expect(gCounts).toEqual({
+      needsYou: 0,
+      planned: 1,
+      active: 1,
+      readyToPost: 1,
+      review: 1,
+      needsFix: 0,
+      scheduled: 1,
+      parked: 1,
+      done: 10,
+    });
+    const openGroupSum =
+      gCounts.needsYou +
+      gCounts.planned +
+      gCounts.active +
+      gCounts.readyToPost +
+      gCounts.review +
+      gCounts.needsFix +
+      gCounts.scheduled +
+      gCounts.parked;
+    expect(openGroupSum).toBe(openCards.length);
+
+    const kCounts = boardKindCounts(openCards, routines);
+    expect(kCounts).toEqual({
+      all: 9,
+      engineering: 5,
+      marketing: 4,
+      routines: 3,
+    });
+    expect(kCounts.engineering + kCounts.marketing).toBe(kCounts.all);
+    expect(openCards.length + routines.length).toBe(kCounts.all);
+
+    const hOptions = boardHealthOptions(openCards, new Map(), now, {
+      needsYou: 1,
+      readyToPost: 1,
+    });
+    const byId = Object.fromEntries(hOptions.map((o) => [o.id, o.count]));
+    expect(byId.needsYou).toBe(1);
+    expect(byId.readyToPost).toBe(2);
+    expect(byId.ready).toBe(1);
+  });
 });
