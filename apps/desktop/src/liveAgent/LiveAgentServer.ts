@@ -108,7 +108,12 @@ export type TurnResult =
       /** On the ChatGPT plan: the model, effort and tiers the service named for this turn. */
       readonly plan?: LiveAgentPlanTurn;
     }
-  | { readonly ok: false; readonly error: TurnFailure };
+  | {
+      readonly ok: false;
+      readonly error: TurnFailure;
+      /** The plan header, when the service sent it before the stream failed (log only). */
+      readonly plan?: LiveAgentPlanTurn;
+    };
 
 function usable(place: LiveAgentPlace | null, token: string): place is LiveAgentPlace {
   if (!place || !token || !place.proof) return false;
@@ -434,9 +439,13 @@ export class LiveAgentServer {
     const timer = setTimeout(() => limit.abort(), MAX_TURN_MS);
     const both = AbortSignal.any([signal, limit.signal]);
     let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+    // Read from the response headers; a stream that fails later still names its plan.
+    let plan: LiveAgentPlanTurn | null = null;
+    const failed = (error: TurnFailure): TurnResult =>
+      plan === null ? { ok: false, error } : { ok: false, error, plan };
     const fail = async (error: TurnFailure): Promise<TurnResult> => {
       await reader?.cancel().catch(() => undefined);
-      return { ok: false, error };
+      return failed(error);
     };
     try {
       const response = await this.#send(
@@ -451,7 +460,7 @@ export class LiveAgentServer {
       }
       reader = response.body?.getReader();
       if (!reader) return { ok: false, error: "unavailable" };
-      const plan = parsePlanTurnHeader(response.headers.get(LIVE_AGENT_PLAN_TURN_HEADER));
+      plan = parsePlanTurnHeader(response.headers.get(LIVE_AGENT_PLAN_TURN_HEADER));
       const decoder = new TextDecoder("utf-8", { fatal: true });
       let pending = "";
       let bytes = 0;
@@ -496,14 +505,14 @@ export class LiveAgentServer {
       try {
         pending += decoder.decode();
       } catch {
-        return { ok: false, error: "malformed" };
+        return failed("malformed");
       }
       // A last record without its newline still counts; a cut record fails to parse.
       if (pending.trim()) {
         const problem = take(pending);
-        if (problem) return { ok: false, error: problem };
+        if (problem) return failed(problem);
       }
-      if (seen.end === null) return { ok: false, error: "no_end" };
+      if (seen.end === null) return failed("no_end");
       return plan === null ? { ok: true, end: seen.end } : { ok: true, end: seen.end, plan };
     } catch {
       return fail(signal.aborted ? "aborted" : limit.signal.aborted ? "timeout" : "unavailable");

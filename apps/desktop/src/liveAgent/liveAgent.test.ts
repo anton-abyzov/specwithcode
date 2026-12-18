@@ -711,6 +711,24 @@ describe("the turn loop", () => {
     },
   );
 
+  it("keeps the plan header of a turn whose stream fails (1884 review)", async () => {
+    const plan = { model: "gpt-6.1-terra", effort: "low", tier: "faster", asked: "ultrafast" };
+    const server = new LiveAgentServer({
+      place: async () => ({ httpBaseUrl: new URL("http://127.0.0.1:3773"), proof: "test-proof" }),
+      token: async () => "test-token",
+      fetch: async () =>
+        new Response(`${JSON.stringify({ t: "text", v: "click 10 20" })}\n`, {
+          status: 200,
+          headers: {
+            "content-type": "application/x-ndjson",
+            "x-persi-plan-turn": JSON.stringify(plan),
+          },
+        }),
+    });
+    const result = await server.turn({} as never, new AbortController().signal, () => undefined);
+    expect(result).toEqual({ ok: false, error: "no_end", plan });
+  });
+
   it("passes a rejected OpenAI key through as its own word", async () => {
     const answer = (status: number, body: unknown) =>
       new LiveAgentServer({
@@ -1401,6 +1419,24 @@ describe("the turn loop", () => {
     });
   });
 
+  it.each(["focus_changed", "cancelled", "focus_unverified", "typing_deadline", "target_changed"])(
+    "logs an unknown effect as unknown_effect whatever its helper path (%s)",
+    async (reason) => {
+      const r = loopRig("act", {
+        answers: { act: () => ({ outcome: "unknown_effect", reason, t: 20 }) },
+        turns: [stream("click 10 20\n"), stream("done\n")],
+      });
+      r.typed("show me the first result");
+      await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+      expect(r.count("act")).toBe(1);
+      expect(r.rows[0]).toMatchObject({
+        outcome: "unverified",
+        refusals: ["unknown_effect"],
+        refusalDetails: [reason],
+      });
+    },
+  );
+
   it("ends the request on a helper safety refusal or a cut-short step, with no new plan (seam C1, C4, C5)", async () => {
     for (const reason of ["credential_field", "unjudged_control", "changed_between_steps"]) {
       const r = loopRig("act", {
@@ -1515,6 +1551,29 @@ describe("the turn loop", () => {
     expect(cut.rows[0]?.turnsMs).toHaveLength(1);
     expect(cut.rows[0]?.turnsMs?.[0]).not.toHaveProperty("plan");
     expect(cut.rows[0]?.turnsMs?.[0]).not.toHaveProperty("end");
+  });
+
+  it("keeps the model and tier in the timing entry of a turn whose stream failed (1884 review)", async () => {
+    const r = loopRig("act", {
+      turns: [
+        async (onChunk) => {
+          onChunk({ t: "text", v: "click 10 20\n" });
+          return {
+            ok: false,
+            error: "no_end",
+            plan: { model: "gpt-6.1-terra", effort: "low", tier: "faster" },
+          };
+        },
+      ],
+    });
+    r.typed("show me the first result");
+    await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+    expect(r.rows[0]?.turnsMs?.[0]).toMatchObject({
+      model: "gpt-6.1-terra",
+      effort: "low",
+      tier: "faster",
+      end: "no_end",
+    });
   });
 
   it("stops before the next effect when the grant is gone", async () => {
@@ -7829,6 +7888,90 @@ describe("opening by name and the progress rule (t80)", () => {
       refusals: ["terminal_focus_unknown", "terminal_focus_unknown"],
     });
     expect(r.turnRequests.map((turn) => turn.of)).toEqual([12, 12]);
+  });
+
+  describe("one repeat stops only the same refusal on the same target (1884 review)", () => {
+    const clickAt = (body: HelperRequestBody) =>
+      body.op === "act" && body.command.verb === "click" ? body.command.x : null;
+
+    it("stops at the second turn when the same click meets the same stale target", async () => {
+      const r = openRig({
+        answers: { act: () => ({ outcome: "stale_target", reason: "unlisted_control", t: 15 }) },
+        turns: Array.from({ length: 12 }, () => stream("click 10 20\n")),
+      });
+      r.typed("click the first result");
+      await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+      expect(r.turnRequests).toHaveLength(2);
+      expect(r.rows[0]).toMatchObject({ ended: "stalled" });
+    });
+
+    it("gives a third turn when the person's input refused both turns", async () => {
+      // Two warm turns can both land inside the helper's 1.5 s quiet window after a pointer move.
+      const r = openRig({
+        answers: { act: () => ({ outcome: "refused", reason: "person_input", t: 15 }) },
+        turns: Array.from({ length: 12 }, () => stream("click 10 20\n")),
+      });
+      r.typed("click the first result");
+      await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+      expect(r.turnRequests.length).toBeGreaterThanOrEqual(3);
+      expect(r.rows[0]?.refusals?.slice(0, 2)).toEqual(["person_input", "person_input"]);
+    });
+
+    it("gives a third turn after a turn that did something new and then met a stale target", async () => {
+      const r = openRig({
+        answers: {
+          act: (body) =>
+            clickAt(body) === null
+              ? { outcome: "done", t: 15 }
+              : { outcome: "stale_target", reason: "element_changed", t: 15 },
+        },
+        turns: [
+          stream("scroll 10 10 0 100\nclick 10 20\n"),
+          ...Array.from({ length: 11 }, () => stream("click 10 20\n")),
+        ],
+      });
+      r.typed("scroll down and click the first result");
+      await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+      expect(r.turnRequests).toHaveLength(3);
+      expect(r.rows[0]).toMatchObject({ ended: "stalled" });
+    });
+
+    it("gives a third turn when each turn's refusal is on another target or another reason", async () => {
+      const stale = openRig({
+        answers: {
+          act: (body) => ({
+            outcome: "stale_target",
+            reason: clickAt(body) === 500 ? "unlisted_control" : "no_hit",
+            t: 15,
+          }),
+        },
+        turns: [
+          stream("click 500 300\n"),
+          stream("click 620 340\n"),
+          ...Array.from({ length: 10 }, () => stream("click 700 380\n")),
+        ],
+      });
+      stale.typed("click the first result");
+      await vi.waitFor(() => expect(stale.rows).toHaveLength(1));
+      expect(stale.turnRequests.length).toBeGreaterThanOrEqual(3);
+
+      // Two helper refusals with no code of their own share the bucket `other`: never one repeat.
+      let n = 0;
+      const other = openRig({
+        answers: {
+          act: () => ({
+            outcome: "refused",
+            reason: ++n === 1 ? "repeat_act" : "paste_control",
+            t: 15,
+          }),
+        },
+        turns: Array.from({ length: 12 }, () => stream("click 10 20\n")),
+      });
+      other.typed("click the first result");
+      await vi.waitFor(() => expect(other.rows).toHaveLength(1));
+      expect(other.turnRequests.length).toBeGreaterThanOrEqual(3);
+      expect(other.rows[0]?.refusals?.slice(0, 2)).toEqual(["other", "other"]);
+    });
   });
 
   it("keeps going while turns make progress, up to the hard limit", async () => {

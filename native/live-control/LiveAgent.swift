@@ -2282,6 +2282,12 @@ enum AgentRules {
   /// focus is still the bound field, and the field grew by every unit typed (a field that moved
   /// focus after four digits holds four, not sixteen). Only plain text can continue if the
   /// same editor reports no length at either end.
+  /// Why typing stopped part way, for the reply: the tap never saw the text already sent
+  /// (`ack_timeout`), or focus left the field (`focus_changed`). The outcome is the same.
+  static func typingStop(ackMissed: Bool) -> String {
+    ackMissed ? "ack_timeout" : "focus_changed"
+  }
+
   static func mayContinueTyping(acked: Bool, sameFocus: Bool, before: Int?, now: Int?, typed: Int,
                                 plain: Bool = false) -> Bool {
     guard acked, sameFocus else { return false }

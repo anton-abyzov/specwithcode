@@ -2914,10 +2914,20 @@ export class LiveAgentLoop {
       task.turnOutcomes.push(outcomeKey(verb, outcome));
       return;
     }
+    // An unknown effect keeps its own code whatever the helper path; the path is the detail.
     const code: RefusalCode =
-      outcome === "rejected" ? "rejected_line" : refusalCode(reason ?? outcome);
-    task.turnOutcomes.push(outcomeKey(verb, outcome, code));
-    this.#refused(task, code, refusalDetail(detail ?? reason));
+      outcome === "rejected"
+        ? "rejected_line"
+        : outcome === "unknown_effect"
+          ? "unknown_effect"
+          : refusalCode(reason ?? outcome);
+    const word = refusalDetail(detail ?? reason);
+    // The repeat rule matches the same step on the same window only: an opaque key, never text.
+    const target = stepKey(
+      `${task.front}|${JSON.stringify(line.kind === "command" ? line.command : line)}`,
+    );
+    task.turnOutcomes.push(outcomeKey(verb, outcome, code, { target, detail: word }));
+    this.#refused(task, code, word);
   }
 
   /** A step is proven: its verb for the spoken ending, its opaque key for the progress rule. */
@@ -3254,7 +3264,7 @@ export class LiveAgentLoop {
     });
     timing.plan = Math.round(this.#deps.now() - askedAt);
     timing.end = result.ok ? result.end.reason : result.error;
-    if (result.ok && result.plan) {
+    if (result.plan) {
       timing.model = result.plan.model;
       timing.effort = result.plan.effort;
       if (result.plan.asked !== undefined) timing.asked = result.plan.asked;

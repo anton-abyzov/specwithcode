@@ -2381,10 +2381,12 @@ final class LiveInput {
     let overdue = { AgentTyping.overdue(elapsed: ProcessInfo.processInfo.systemUptime - began, plan: plan) }
     // A control key can submit a form. Require proof that the preceding text landed.
     let plainText = !text.contains("\n") && !text.contains("\r") && !text.contains("\t")
+    // Why the last `ready` said no: the tap never saw the text already sent, or focus moved.
+    var ackMissed = false
     let ready = { [self] () -> Bool in
       guard live(token) else { return false }
       if !sent { return stillFocused(focused, pid: pid, role: role, name: name) }
-      guard confirmed().0 == "done" else { return false }
+      guard confirmed().0 == "done" else { ackMissed = true; return false }
       usleep(Self.typingSettleMicros)
       let length = fieldLength(focused)
       return AgentRules.mayContinueTyping(acked: true, sameFocus: stillFocused(focused, pid: pid, role: role, name: name),
@@ -2415,15 +2417,21 @@ final class LiveInput {
       case .run(let piece):
         let flushed = flush(piece)
         if flushed == .late { return late() }
-        guard flushed == .ok else { return outcome(flushed, token, changed: "focus_changed") }
+        guard flushed == .ok else {
+          return outcome(flushed, token, changed: AgentRules.typingStop(ackMissed: ackMissed))
+        }
       case .returnKey:
-        guard ready() else { return (sent ? "unknown_effect" : "stale_target", "focus_changed") }
+        guard ready() else {
+          return (sent ? "unknown_effect" : "stale_target", AgentRules.typingStop(ackMissed: ackMissed))
+        }
         if overdue() { return late() }
         let pressed = press(AgentKeys.Stroke(code: 36, flags: [], modifiers: []), token)
         guard pressed == .ok else { return outcome(pressed, token, changed: "focus_changed") }
         sent = true
         typedUnits += 1
-        guard confirmed().0 == "done", stillFocused(focused, pid: pid, role: role, name: name) else { return ("unknown_effect", "focus_changed") }
+        let ack = confirmed()
+        guard ack.0 == "done" else { return ack }
+        guard stillFocused(focused, pid: pid, role: role, name: name) else { return ("unknown_effect", "focus_changed") }
       case .tabKey:
         // A Tab moves focus to a field nobody judged; `typedText` refuses it before this loop.
         return sent ? ("unknown_effect", "focus_key_in_text") : ("refused", "focus_key_in_text")

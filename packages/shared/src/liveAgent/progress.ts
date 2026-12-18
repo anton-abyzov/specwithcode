@@ -161,7 +161,10 @@ export interface TurnFacts {
    * its arguments, the front window and the frame size before the step. Never text.
    */
   readonly proven: readonly string[];
-  /** One key per step outcome of this turn: verb, outcome and refusal code, never text. */
+  /**
+   * One key per step outcome of this turn: verb, outcome and refusal code, never text. A refused
+   * step's key may also carry an opaque target key and the refusal's detail word.
+   */
   readonly outcomes: readonly string[];
   /** The front app and window after the turn, as an opaque key (bundle id and window id). */
   readonly front: string;
@@ -171,13 +174,39 @@ export type TurnVerdict =
   | { readonly go: true }
   | { readonly go: false; readonly reason: "stalled" | "turn_limit" };
 
-/** The outcome key for one step: `open:refused:app_not_found`. */
-export function outcomeKey(verb: AgentVerb | "line", outcome: string, code?: RefusalCode): string {
-  return code === undefined ? `${verb}:${outcome}` : `${verb}:${outcome}:${code}`;
+/**
+ * The outcome key for one step: `open:refused:app_not_found`. A refusal may name `which` step it
+ * was, as an opaque target key and a detail word (`click:stale_target:stale_target:1a2b:no_hit`),
+ * so the repeat rule only matches the very same refusal on the very same target.
+ */
+export function outcomeKey(
+  verb: AgentVerb | "line",
+  outcome: string,
+  code?: RefusalCode,
+  which?: { readonly target: string; readonly detail: RefusalDetail },
+): string {
+  if (code === undefined) return `${verb}:${outcome}`;
+  const key = `${verb}:${outcome}:${code}`;
+  return which === undefined ? key : `${key}:${which.target}:${which.detail}`;
 }
 
 /** An outcome key with a refusal code (`verb:outcome:code`): something did not run or work. */
 const isRefusalKey = (key: string) => key.split(":").length >= 3;
+
+/**
+ * Refusals that may clear on their own between two fast turns, or whose code is a bucket of
+ * unrelated reasons: one repeat of these never stops a request (the stall rule still does). The
+ * helper refuses input for 1.5 s after the person's last input, and two warm turns fit in that.
+ */
+const TRANSIENT_REFUSALS: ReadonlySet<string> = new Set<RefusalCode>([
+  "person_input",
+  "risk_unavailable",
+  "other",
+]);
+
+/** A refusal key the repeat rule may match: a refusal whose code is not transient. */
+const isRepeatKey = (key: string) =>
+  isRefusalKey(key) && !TRANSIENT_REFUSALS.has(key.split(":")[2]!);
 
 /**
  * The progress rule. Feed it each finished turn; it says whether another turn may start. A turn
@@ -185,16 +214,17 @@ const isRefusalKey = (key: string) => key.split(":").length >= 3;
  * again is not new), brings a window to the front that no earlier turn had, or has an outcome no
  * earlier turn had. Only the first new refusal of a request counts: a planner that fails each
  * time in another way, or toggles between two windows, stalls like one that repeats itself.
- * A turn that meets the very refusal the turn before it met (same verb, outcome and code), on the
- * same window and with nothing else new, stops the request at once: another turn would plan the
- * same step into the same rule.
+ * A turn that meets the very refusal the turn before it met (same verb, outcome, code, target and
+ * detail), with nothing else new, stops the request at once: another turn would plan the same step
+ * into the same rule. Only a turn that made no progress of its own is remembered for that, and a
+ * transient refusal (the person's input, an unanswered risk check, an unnamed reason) never is.
  */
 export class TurnProgress {
   #turns = 0;
   #idle = 0;
   #front: string | null = null;
   #refusalCredited = false;
-  /** The refusal keys of the turn before, for the repeat rule. */
+  /** The refusal keys of the turn before, for the repeat rule; empty after a turn that progressed. */
   #lastRefusals: ReadonlySet<string> = new Set();
   readonly #seen = new Set<string>();
   readonly #provenSeen = new Set<string>();
@@ -226,12 +256,12 @@ export class TurnProgress {
       this.#front !== null && facts.front !== this.#front && !this.#fronts.has(facts.front);
     this.#fronts.add(facts.front);
     let newOutcome = fresh.some((key) => !isRefusalKey(key));
+    // Progress of the turn's own, before a first new refusal is credited: a turn that proved a
+    // step, brought a new window or did something new is never the start of a repeat.
+    const moved = newStep || newFront || newOutcome;
     const repeated =
-      !newStep &&
-      !newFront &&
-      !newOutcome &&
-      facts.outcomes.some((key) => isRefusalKey(key) && this.#lastRefusals.has(key));
-    this.#lastRefusals = new Set(facts.outcomes.filter(isRefusalKey));
+      !moved && facts.outcomes.some((key) => isRepeatKey(key) && this.#lastRefusals.has(key));
+    this.#lastRefusals = moved ? new Set() : new Set(facts.outcomes.filter(isRepeatKey));
     if (!newOutcome && !this.#refusalCredited && fresh.some(isRefusalKey)) {
       this.#refusalCredited = true;
       newOutcome = true;

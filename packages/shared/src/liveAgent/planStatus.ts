@@ -449,7 +449,10 @@ export function parsePlanWarm(value: unknown): LiveAgentPlanWarm | null {
     : null;
 }
 
-/** The turn header value, or null when it is missing or malformed. */
+/**
+ * The turn header value, or null when it is missing or malformed. Only the known fields are read
+ * and checked; a key a newer service adds is left out, never a reason to drop the whole header.
+ */
 export function parsePlanTurnHeader(header: string | null | undefined): LiveAgentPlanTurn | null {
   if (typeof header !== "string" || header.length > 300) return null;
   let value: unknown;
@@ -459,10 +462,8 @@ export function parsePlanTurnHeader(header: string | null | undefined): LiveAgen
     return null;
   }
   if (!isRecord(value)) return null;
-  const names = Object.keys(value);
   const tiers = LIVE_AGENT_PLAN_TIERS as readonly unknown[];
   const ok =
-    names.length === (value.asked === undefined ? 3 : 4) &&
     typeof value.model === "string" &&
     ID.test(value.model) &&
     (value.effort === null || (typeof value.effort === "string" && ID.test(value.effort))) &&
