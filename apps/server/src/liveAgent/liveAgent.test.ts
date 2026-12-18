@@ -2052,6 +2052,32 @@ it.effect("finding 23: OpenAI Decisions has its own OpenAI key beside another pl
   }).pipe(Effect.provide(h.socket));
 });
 
+it.effect("OpenAI Decisions beside the ChatGPT plan with no key for checks starts nothing", () => {
+  const stub = planStub();
+  const h = harness({ codex: stub.open });
+  return Effect.gen(function* () {
+    const { json } = yield* h.client;
+    // An OpenAI key saved for the OpenAI planner, then the plan with OpenAI Decisions picked.
+    yield* json("PUT", LIVE_AGENT_ROUTES.config, READY);
+    const moved = yield* json("PUT", LIVE_AGENT_ROUTES.config, {
+      provider: "codex-plan",
+      decider: "openai-decisions",
+      consent: { recipients: ["OpenAI"], version: LIVE_AGENT_CONSENT_VERSION },
+    });
+    // The OpenAI key saved for the earlier planner is not a key for checks beside the plan.
+    expect(moved.body).toMatchObject({ decider: "openai-decisions", hasDecisionsKey: false });
+    // The plan cannot pay for the Decisions API: the check is unavailable and nothing starts.
+    expect((yield* json("GET", LIVE_AGENT_ROUTES.status)).body).toMatchObject({
+      ready: false,
+      reason: "no_decision_key",
+    });
+    expect(
+      (yield* json("POST", LIVE_AGENT_ROUTES.session, { action: "start", mode: "act" })).body,
+    ).toEqual({ error: "not_configured" });
+    expect(h.provider.calls).toHaveLength(0);
+  }).pipe(Effect.provide(h.socket));
+});
+
 it.effect("finding 31: a failed settings write keeps the published key and ends the grant", () => {
   const h = harness();
   return Effect.gen(function* () {
