@@ -164,7 +164,10 @@ import {
 } from "../orchestration-v2/DispatchModeLimit.ts";
 import * as ServerConfig from "../config.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
-import type { ProjectionRecordField } from "../orchestration-v2/ProjectionStore.ts";
+import {
+  pendingPersonCardCount,
+  type ProjectionRecordField,
+} from "../orchestration-v2/ProjectionStore.ts";
 import { answeredCardByPerson } from "../orchestration-v2/messageSenderNote.ts";
 import {
   assistantMayReach,
@@ -1042,7 +1045,10 @@ export function threadSendHeldQueueReport(input: {
 }
 
 function threadDetail(
-  projection: Pick<OrchestrationV2ThreadProjection, "thread" | "runs" | "runtimeRequests">,
+  projection: Pick<
+    OrchestrationV2ThreadProjection,
+    "thread" | "runs" | "runtimeRequests" | "turnItems"
+  >,
   itemCount: number,
   servingEnvironmentId: EnvironmentId | null,
 ): OrchestratorMcpThreadDetail {
@@ -1080,9 +1086,9 @@ function threadDetail(
     relationshipToParent: projection.thread.lineage.relationshipToParent,
     runCount: projection.runs.length,
     itemCount,
-    pendingRequestCount: projection.runtimeRequests.filter(
-      (request) => request.status === "pending",
-    ).length,
+    pendingRequestCount:
+      projection.runtimeRequests.filter((request) => request.status === "pending").length +
+      pendingPersonCardCount(projection),
     ...heldQueuedMessagesField(projection.runs),
     archived: projection.thread.archivedAt !== null,
     ...threadSettlement(projection.thread),
@@ -1988,11 +1994,12 @@ const make = Effect.gen(function* () {
         }
       }
       const target = yield* threadManagement
-        .getProjectThreadRecords({ projectId: shell.projectId, threadId }, [
-          "runs",
-          "runtimeRequests",
-          "contextTransfers",
-        ])
+        .getProjectThreadRecords(
+          { projectId: shell.projectId, threadId },
+          ["runs", "runtimeRequests", "contextTransfers", "turnItems"],
+          // Only the waiting person cards studio_thread_read counts as pending.
+          { turnItemTypes: ["secret_request", "access_request"], turnItemStatuses: ["waiting"] },
+        )
         .pipe(Effect.mapError(threadManagementFailure));
       return { parent, target } as const;
     });
