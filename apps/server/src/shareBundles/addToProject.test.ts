@@ -407,3 +407,33 @@ it.effect.each(["private", "unavailable", "foreign"])(
       }
     }).pipe(Effect.provide(NodeServices.layer)),
 );
+
+it.effect.each(["copy", "nested", "file"])(
+  "cleans an unpinned %s created during interruption under an intact parent",
+  (leaf) =>
+    Effect.gen(function* () {
+      const { fs, root, folder } = yield* fixture;
+      const state = yield* fs.makeTempDirectoryScoped();
+      const paused = Promise.withResolvers<void>();
+      const resume = Promise.withResolvers<void>();
+      const pause = async (path: string) => {
+        if (NodePath.basename(path) !== leaf) return;
+        paused.resolve();
+        await resume.promise;
+      };
+      const detail = bundle([entry("nested/file")]);
+      const copying = yield* copyBundle(input, root, detail, read, guard, state, pause).pipe(
+        Effect.provideService(HostProcessPlatform, "darwin"),
+        Effect.forkChild({ startImmediately: true }),
+      );
+      yield* Effect.promise(() => paused.promise);
+      const interrupt = yield* Fiber.interrupt(copying).pipe(
+        Effect.forkChild({ startImmediately: true }),
+      );
+      yield* Effect.yieldNow;
+      resume.resolve();
+      yield* Fiber.join(interrupt);
+      expect(yield* fs.exists(folder)).toBe(false);
+      expect(yield* fs.readDirectory(state)).toEqual([]);
+    }).pipe(Effect.provide(NodeServices.layer)),
+);

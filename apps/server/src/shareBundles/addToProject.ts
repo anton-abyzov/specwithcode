@@ -85,17 +85,20 @@ async function cleanRecorded(
   root: Identity,
   created: CreatedEntry[],
 ) {
-  const children = new Map<Identity, CreatedEntry[]>();
+  const key = (id: Identity) => id.dev.toString() + ":" + id.ino.toString();
+  const children = new Map<string, CreatedEntry[]>();
   for (const entry of created) {
-    const list = children.get(entry.parent) ?? [];
+    const list = children.get(key(entry.parent)) ?? [];
     list.push(entry);
-    children.set(entry.parent, list);
+    children.set(key(entry.parent), list);
   }
   let incomplete = false;
   const clean = async (parent: string, expected: Identity): Promise<void> => {
-    for (const { path, identity } of (children.get(expected) ?? []).toReversed()) {
+    for (const { path, identity } of (children.get(key(expected)) ?? []).toReversed()) {
       try {
-        if (!same(expected, await NodeFSP.stat(parent, { bigint: true }))) throw changed();
+        const actual =
+          platform === "linux" ? await NodeFSP.stat(parent, { bigint: true }) : await stat(parent);
+        if (!same(expected, actual)) throw changed();
         let candidate = NodePath.join(parent, NodePath.basename(path));
         const original = await inspect(candidate);
         if (!original || !same(identity, original)) {
@@ -251,12 +254,16 @@ async function copy(
     if (!identity.isDirectory()) throw changed();
     identities.set(path, identity);
   }
-  const check = async (path: string) => {
-    signal.throwIfAborted();
+  const verifyChain = async (path: string) => {
     for (const dir of ancestors(path)) {
       const expected = identities.get(dir);
       if (!expected || !same(expected, await stat(dir))) throw changed();
     }
+  };
+
+  const check = async (path: string) => {
+    signal.throwIfAborted();
+    await verifyChain(path);
   };
 
   const denied = (relative: string) =>
@@ -279,10 +286,20 @@ async function copy(
         await removePinnedEmpty(name, identity);
         return;
       } catch {
-        // Preserve the original refusal and identify any remaining entry.
+        // Resolve through the held parent before its descriptor closes.
+        stray = await realpathNative(name).catch(() => path);
+        return;
       }
     }
-    stray = await realpathNative(path).catch(() => path);
+    // Cancellation and file-level failures can happen before registration.
+    // With the original parents intact, quarantine owns this entry too.
+    const parent = NodePath.dirname(path);
+    try {
+      await verifyChain(parent);
+      createdEntries.push({ path, identity, parent: identities.get(parent)! });
+    } catch {
+      stray = await realpathNative(path).catch(() => path);
+    }
   };
   const createFolder = async (path: string) => {
     const parent = NodePath.dirname(path);
