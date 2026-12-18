@@ -2374,7 +2374,7 @@ export function ProjectWorkspaceSurface({
                           {say(notice)}
                         </p>
                       )}
-                    <VoiceCallBar call={voiceCall} />
+                    <VoiceCallBar call={voiceCall} say={say} />
                     <VoiceDictationBar dictation={dictation} />
                   </>
                 }
@@ -2457,6 +2457,7 @@ export function ProjectWorkspaceSurface({
                         call={voiceCall}
                         callDisabled={Boolean(blocked) || (!model && !coordinatorId)}
                         shortcut={shortcutLabelForCommand(keybindings, "composer.dictation.toggle")}
+                        say={say}
                       />
                       {coordinator && coordinatorTone ? (
                         <Tip
