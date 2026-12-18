@@ -128,6 +128,12 @@ const STRICT_FEATURES = [
   "in_app_browser",
   "tool_suggest",
   "memories",
+  // Off by default, so a person may turn them on in config.toml for normal Codex use: the network
+  // proxy and the newer MCP and apps paths. Forced off and read back as false on 0.177.3, 0.177.4,
+  // 0.178.0 and 0.179.0, also over a config.toml that turns all three on.
+  "network_proxy",
+  "codex_apps_mcp_2026_07_28",
+  "mcp_2026_07_28",
 ];
 /** No analytics, no update check, no AGENTS.md from parent folders, no skills list. */
 const STRICT_SETTINGS = [
@@ -1579,10 +1585,20 @@ function codexSnapshot(value: Rec): Rec | null {
   return id === undefined || id === null || id === "codex" ? summary : null;
 }
 
+/** Longer than any real `initialize` user agent (about 90 characters); refused unread. */
+const MAX_USER_AGENT = 1_000;
+/**
+ * A release with an optional pre-release, at most 9 + 1 + 9 + 1 + 9 + 61 = 90 characters, so the
+ * plan status can carry it (its ids hold 100). The suffix must start with `-` or `.`, so the last
+ * digits never compete with it and a long agent that does not match fails in linear time.
+ */
+const USER_AGENT_VERSION =
+  /^[A-Za-z0-9_.-]+\/(\d{1,9}\.\d{1,9}\.\d{1,9}(?:[-.][A-Za-z0-9.-]{0,60})?)(?:\s|$)/;
+
 /** The version in an `initialize` user agent, or null. */
 export function codexVersion(userAgent: unknown): string | null {
-  if (typeof userAgent !== "string") return null;
-  return /^[A-Za-z0-9_.-]+\/(\d+\.\d+\.\d+[A-Za-z0-9.-]*)(?:\s|$)/.exec(userAgent)?.[1] ?? null;
+  if (typeof userAgent !== "string" || userAgent.length > MAX_USER_AGENT) return null;
+  return USER_AGENT_VERSION.exec(userAgent)?.[1] ?? null;
 }
 
 /**
@@ -1590,7 +1606,7 @@ export function codexVersion(userAgent: unknown): string | null {
  * a plain release of a tested line passes; a pre-release, a missing or a malformed agent does not.
  */
 export function testedCodexVersion(userAgent: unknown): boolean {
-  if (typeof userAgent !== "string") return false;
+  if (typeof userAgent !== "string" || userAgent.length > MAX_USER_AGENT) return false;
   const version = /^[A-Za-z0-9_.-]+\/(\d+\.\d+\.\d+)(?:\s|$)/.exec(userAgent)?.[1];
   return version !== undefined && testedCodexRelease(version);
 }

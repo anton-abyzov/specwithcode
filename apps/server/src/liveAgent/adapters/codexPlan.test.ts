@@ -13,10 +13,12 @@ import {
   MAX_WARM_FAILURES,
   WARMUP_TEXT,
   codexArgs,
+  codexVersion,
   limitOf,
   planCodexBinary,
   resolvePlanTier,
   testedCodexRelease,
+  testedCodexVersion,
   type CodexOpen,
 } from "./codexPlan.ts";
 import type { PlannerEvent } from "./stream.ts";
@@ -990,5 +992,28 @@ describe("the Codex binary the plan route runs (t101)", () => {
     expect(planCodexBinary({ ...brew, version: "0.179.0" }, managed)).toBe("/opt/brew/codex");
     // Exact releases only: a patch nobody measured is not tested by its line.
     expect(planCodexBinary({ ...brew, version: "0.177.1" }, managed)).toBe("/persi/codex");
+  });
+});
+
+describe("the Codex version in the initialize user agent", () => {
+  it("reads a release or pre-release, and nothing the plan status could not carry", () => {
+    expect(codexVersion(USER_AGENT)).toBe("0.177.3");
+    expect(codexVersion("codex_cli_rs/0.180.0-alpha.2 (Mac OS 27.2.1; arm64)")).toBe(
+      "0.180.0-alpha.2",
+    );
+    // The plan status carries a version of at most 100 characters.
+    expect(codexVersion(`a/0.180.0-${"x".repeat(150)}`)).toBeNull();
+    expect(codexVersion(`a/0.180.0-${"x".repeat(150)} (Mac OS)`)).toBeNull();
+    expect(codexVersion(`a/${"1".repeat(150)}.0.0`)).toBeNull();
+    expect(codexVersion(`a/0.177.3 ${"x".repeat(5_000)}`)).toBeNull();
+    expect(testedCodexVersion(`a/0.177.3 ${"x".repeat(5_000)}`)).toBe(false);
+  });
+
+  it("answers at once on a long agent that does not match", () => {
+    const hostile = `a/1.2.${"3".repeat(50_000)}!`;
+    const started = performance.now();
+    expect(codexVersion(hostile)).toBeNull();
+    expect(codexVersion(hostile.slice(0, 1_000))).toBeNull();
+    expect(performance.now() - started).toBeLessThan(250);
   });
 });

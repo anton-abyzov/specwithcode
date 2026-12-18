@@ -178,9 +178,10 @@ function harness(
      * app-server each chosen binary starts.
      */
     readonly installed?: {
-      readonly local: () => CodexExecutable;
+      /** What `resolve` finds now; null when no Codex is installed any more. */
+      readonly local: () => CodexExecutable | null;
       readonly managed: () => CodexExecutable | null;
-      readonly forgetFailedProbes: () => void;
+      readonly forgetProbes: () => void;
       readonly spawn: (binary: string) => CodexOpen;
     };
     /** The plan's capacity gate refuses with this usage limit instead of admitting the step. */
@@ -247,13 +248,17 @@ function harness(
         ? Layer.empty
         : Layer.mergeAll(
             Layer.succeed(CodexInstallation, {
-              resolve: () => Effect.sync(options.installed!.local),
+              resolve: () =>
+                Effect.suspend(() => {
+                  const local = options.installed!.local();
+                  return local === null ? Effect.fail("none") : Effect.succeed(local);
+                }),
               resolveManaged: () =>
                 Effect.suspend(() => {
                   const managed = options.installed!.managed();
                   return managed === null ? Effect.fail("none") : Effect.succeed(managed);
                 }),
-              forgetFailedProbes: () => Effect.sync(options.installed!.forgetFailedProbes),
+              forgetProbes: () => Effect.sync(options.installed!.forgetProbes),
             } as never),
             Layer.succeed(LiveAgentModels.LiveAgentCodexSpawn, (binary: string) =>
               options.installed!.spawn(binary),
@@ -1169,6 +1174,10 @@ it("starts the plan client with every switch the tested client honours turned of
     "features.in_app_browser=false",
     "features.tool_suggest=false",
     "features.memories=false",
+    // Off-by-default flags a config.toml can turn on: the network proxy and the newer MCP paths.
+    "features.network_proxy=false",
+    "features.codex_apps_mcp_2026_07_28=false",
+    "features.mcp_2026_07_28=false",
     "analytics.enabled=false",
     "check_for_update_on_startup=false",
     "project_doc_max_bytes=0",
@@ -1194,6 +1203,11 @@ it("refuses a plan client whose settings read back with a tool, project docs or 
     features({ view_image: true }),
     features({ code_mode_host: true }),
     features({ memories: true }),
+    // Turned on in the person's config.toml for normal Codex use, never for the plan.
+    features({ network_proxy: true }),
+    features({ network_proxy: null }),
+    features({ codex_apps_mcp_2026_07_28: true }),
+    features({ mcp_2026_07_28: true }),
     { ...STRICT_CONFIG, project_doc_max_bytes: 32768 },
     { ...STRICT_CONFIG, skills: { include_instructions: true, bundled: { enabled: false } } },
     { ...STRICT_CONFIG, skills: { include_instructions: false, bundled: { enabled: true } } },
@@ -1750,11 +1764,20 @@ function holdingAppServer(hold: "model/list" | "thread/start" | "turn/start") {
   let heldId: number | null = null;
   let arrived!: () => void;
   const reached = new Promise<void>((resolve) => (arrived = resolve));
-  const open: CodexOpen = ({ line }) => {
-    emit = (message) => line(JSON.stringify(message));
+  const open: CodexOpen = ({ line, closed }) => {
+    let open = true;
+    emit = (message) => {
+      if (open) line(JSON.stringify(message));
+    };
     return {
-      close: () => undefined,
+      // Like the real app-server: closing reports the close at once, exactly once.
+      close: () => {
+        if (!open) return;
+        open = false;
+        closed();
+      },
       write: (text) => {
+        if (!open) return;
         const rpc = JSON.parse(text) as Rpc;
         seen.push(rpc);
         if (rpc.id === undefined) return;
@@ -3310,7 +3333,7 @@ it.effect("Check again runs the Codex installed now and names the version it ref
     installed: {
       local: () => local,
       managed: () => managed,
-      forgetFailedProbes: () => void (forgotten += 1),
+      forgetProbes: () => void (forgotten += 1),
       spawn: (binary) => {
         clients.push(binary);
         // Each process start reads the version at that path now, as a real start would.
@@ -3354,6 +3377,41 @@ it.effect("Check again runs the Codex installed now and names the version it ref
     expect(clients.at(-1)).toBe("/persi/tools/codex/0.177.3/codex");
     // The replaced 0.179.0 process is ended: only Persi's copy runs.
     expect(running).toBe(1);
+  }).pipe(Effect.provide(h.socket));
+});
+
+it.effect("Check again ends the running Codex when Codex is no longer installed", () => {
+  let local: CodexExecutable | null = {
+    executablePath: "/usr/local/bin/codex",
+    source: "local",
+    version: "0.177.3",
+    managedVersionDirectory: null,
+  };
+  /** App-server processes not yet closed. */
+  let running = 0;
+  const h = harness({
+    installed: {
+      local: () => local,
+      managed: () => null,
+      forgetProbes: () => undefined,
+      spawn: () => (handlers) => {
+        running += 1;
+        return planStub().open({ ...handlers, closed: () => ((running -= 1), handlers.closed()) });
+      },
+    },
+  });
+  return Effect.gen(function* () {
+    const { json } = yield* h.client;
+    expect(parsePlanStatus((yield* json("GET", LIVE_AGENT_PLAN_ROUTE)).body)).toMatchObject({
+      state: "ready",
+      version: "0.177.3",
+    });
+    expect(running).toBe(1);
+    // Codex uninstalled: the warm process goes with it instead of running until Persi exits.
+    local = null;
+    const again = yield* json("POST", LIVE_AGENT_PLAN_ROUTE, JSON.stringify("recheck"));
+    expect(parsePlanStatus(again.body)).toMatchObject({ state: "codex_missing" });
+    expect(running).toBe(0);
   }).pipe(Effect.provide(h.socket));
 });
 

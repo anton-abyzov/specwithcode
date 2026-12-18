@@ -231,9 +231,37 @@ it.effect.skipIf(windowsHost)(
       );
       expect(Exit.isFailure(yield* Effect.exit(h.installation.resolve()))).toBe(true);
       yield* h.fs.writeFileString(ready, "");
-      // A failed probe stays cached for an unchanged file until it is forgotten.
+      // A failed probe stays cached for an unchanged file until probes are forgotten.
       expect(Exit.isFailure(yield* Effect.exit(h.installation.resolve()))).toBe(true);
-      yield* h.installation.forgetFailedProbes!();
+      yield* h.installation.forgetProbes!();
+      expect(yield* h.installation.resolve()).toMatchObject({
+        source: "local",
+        version: "0.156.1",
+      });
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect.skipIf(windowsHost)(
+  "probes a version-manager shim again on recheck when only the Codex behind it changed",
+  () =>
+    Effect.gen(function* () {
+      const h = yield* makeHarness({ local: { version: "0.156.1" } });
+      // A static shim: the file itself never changes; the version it dispatches to does.
+      const selected = h.path.join(h.baseDir, "selected");
+      yield* h.fs.writeFileString(selected, "0.156.0");
+      yield* h.fs.writeFileString(
+        h.localBinaryPath,
+        `#!/bin/sh\ncase "$1" in\n--version) printf 'codex-cli %s\\n' "$(cat '${selected}')";;\nesac\n`,
+        { mode: 0o755 },
+      );
+      expect(yield* h.installation.resolve()).toMatchObject({
+        source: "local",
+        version: "0.156.0",
+      });
+      yield* h.fs.writeFileString(selected, "0.156.1");
+      // Unchanged stat fingerprint: a plain resolve keeps the cached probe.
+      expect(yield* h.installation.resolve()).toMatchObject({ version: "0.156.0" });
+      yield* h.installation.forgetProbes!();
       expect(yield* h.installation.resolve()).toMatchObject({
         source: "local",
         version: "0.156.1",

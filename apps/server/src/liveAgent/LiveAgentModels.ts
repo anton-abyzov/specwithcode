@@ -1011,7 +1011,8 @@ const make = Effect.gen(function* () {
    * The one plan client, or why there is none: no Codex CLI, or Codex is off or unreadable. Codex
    * being on is checked on every call, and a new binary, version or Codex home replaces the client,
    * so a step never runs on an account Settings no longer names. A recheck probes a local Codex
-   * again even when its last probe failed, and never reuses a client its version check refused.
+   * again, also one whose last probe failed or that a version manager switched, and never reuses
+   * a client its version check refused.
    */
   const codexClientFor = (recheck: boolean) =>
     Effect.gen(function* () {
@@ -1028,10 +1029,16 @@ const make = Effect.gen(function* () {
         return "check_failed" as const;
       }
       if (injectedCodex === null && Option.isSome(installation)) {
-        const forget = installation.value.forgetFailedProbes;
+        const forget = installation.value.forgetProbes;
         if (recheck && forget !== undefined) yield* forget();
         const binary = yield* installation.value.resolve().pipe(Effect.option);
-        if (Option.isNone(binary)) return "codex_missing" as const;
+        if (Option.isNone(binary)) {
+          // Codex is gone: a warm process from before does not run on until Persi exits.
+          codex?.close();
+          codex = null;
+          codexKey = null;
+          return "codex_missing" as const;
+        }
         const resolveManaged = installation.value.resolveManaged;
         const managed =
           binary.value.source === "local" &&
