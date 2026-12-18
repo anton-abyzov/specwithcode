@@ -3,6 +3,7 @@ import { XIcon } from "lucide-react";
 import { useId, useState, type RefObject } from "react";
 
 import { useTx } from "../../i18n";
+import { macShortcut } from "../settings/HandsArtwork";
 import { Button } from "../ui/button";
 import { Popover, PopoverPopup } from "../ui/popover";
 
@@ -19,6 +20,20 @@ function closeOnEscape(onClose: () => void) {
 }
 
 /**
+ * How to reach Persi Jarvis, true as built: typing goes to the bar only after a click in it (the
+ * bar never takes the keyboard by itself, so the window in front keeps it), and the talk shortcut
+ * opens one listening turn. Never "Type" without where: words typed anywhere else land in Persi.
+ */
+function useHowToAsk(shortcut: string | null | undefined) {
+  const tx = useTx();
+  const type = tx("Click in the {name} bar, type it and press Return.", { name: LIVE_AGENT_NAME });
+  const speak = shortcut
+    ? tx("Or press {keys} and say it.", { keys: macShortcut(shortcut) })
+    : tx("Or click the microphone in the bar and say it.");
+  return `${type} ${speak}`;
+}
+
+/**
  * The first hint beside the launcher, for someone who has never called it. It never blocks: a click
  * anywhere else or Escape closes it, like its own button.
  */
@@ -26,13 +41,24 @@ export function FirstCallHint({
   anchor,
   open,
   onDismiss,
+  shortcut,
 }: {
   anchor: Anchor;
   open: boolean;
   onDismiss: () => void;
+  /** The talk shortcut as an accelerator, when known; null while it does nothing. */
+  shortcut?: string | null | undefined;
 }) {
   const tx = useTx();
   const title = useId();
+  const how = shortcut
+    ? tx("Click in the {name} bar to type, or press {keys} and speak.", {
+        name: LIVE_AGENT_NAME,
+        keys: macShortcut(shortcut),
+      })
+    : tx("Click in the {name} bar to type, or click its microphone and speak.", {
+        name: LIVE_AGENT_NAME,
+      });
   return (
     <Popover open={open} onOpenChange={(next) => (next ? undefined : onDismiss())}>
       <PopoverPopup
@@ -50,9 +76,7 @@ export function FirstCallHint({
             {tx("Talk to your Mac")}
           </p>
           <p className="text-sm text-muted-foreground">
-            {tx("Type in the bar or speak when it says Listening. {name} acts on your screen.", {
-              name: LIVE_AGENT_NAME,
-            })}
+            {how} {tx("It acts on the window in front, never on Persi.")}
           </p>
           <div className="mt-1 flex justify-end">
             <Button size="sm" variant="outline" onClick={onDismiss}>
@@ -65,35 +89,63 @@ export function FirstCallHint({
   );
 }
 
-/** Three things to say that work today, and how to stop. Shown once, after the first start. */
+/**
+ * Three things to say that work today, and how to stop. Shown once, after the first start. The
+ * card lives in Persi's window, so while it is read Persi is in front: the window step says to
+ * click the other app's window first, and "Show the bar" puts the keyboard in the bar itself.
+ */
 export function FirstCallCoach({
   anchor,
   open,
   onDone,
+  shortcut,
+  onShowBar,
+  initialStep = 0,
 }: {
   anchor: Anchor;
   open: boolean;
   onDone: () => void;
+  /** The talk shortcut as an accelerator, when known; null while it does nothing. */
+  shortcut?: string | null | undefined;
+  /** Opens the bar's text field with the keyboard in it; resolves whether the Mac could. */
+  onShowBar?: (() => Promise<boolean>) | undefined;
+  initialStep?: number;
 }) {
   const tx = useTx();
   const title = useId();
-  const [step, setStep] = useState(0);
+  const [step, setStep] = useState(initialStep);
+  // Only the latest press speaks, and only when the Mac could not open the bar.
+  const [shown, setShown] = useState<"idle" | "busy" | "missed">("idle");
+  const how = useHowToAsk(shortcut);
   const steps = [
     {
       heading: tx("Open an app by name"),
       say: tx("“Open Calendar.”"),
+      note: null,
     },
     {
-      heading: tx("Change the window in front"),
+      heading: tx("Change a window"),
       say: tx("“Make this window bigger.”"),
+      note: tx(
+        "{name} never changes Persi itself. Click a Calendar window first, so it is in front, then ask.",
+        { name: LIVE_AGENT_NAME },
+      ),
     },
     {
       heading: tx("Point something out"),
       say: tx("“Highlight the search box.”"),
+      note: tx("It points in the window in front."),
     },
   ];
-  const current = steps[step]!;
-  const last = step === steps.length - 1;
+  const current = steps[Math.min(Math.max(step, 0), steps.length - 1)]!;
+  const last = step >= steps.length - 1;
+  const showBar = onShowBar
+    ? async () => {
+        setShown("busy");
+        const ok = await onShowBar().catch(() => false);
+        setShown(ok ? "idle" : "missed");
+      }
+    : undefined;
   return (
     <Popover open={open} onOpenChange={closeOnEscape(onDone)}>
       <PopoverPopup
@@ -126,9 +178,30 @@ export function FirstCallCoach({
               <XIcon aria-hidden className="size-3.5" />
             </Button>
           </div>
-          <p aria-live="polite" className="rounded-md bg-muted/60 px-3 py-2 text-sm">
-            {tx("Type {words} or say it when the bar says Listening.", { words: current.say })}
-          </p>
+          <div aria-live="polite" className="grid gap-1 rounded-md bg-muted/60 px-3 py-2 text-sm">
+            <p className="font-medium">{current.say}</p>
+            <p className="text-muted-foreground">{how}</p>
+          </div>
+          {current.note && <p className="text-sm">{current.note}</p>}
+          {showBar && (
+            <div className="grid gap-1">
+              <div>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  aria-busy={shown === "busy"}
+                  onClick={() => void showBar()}
+                >
+                  {tx("Show the bar")}
+                </Button>
+              </div>
+              {shown === "missed" && (
+                <p aria-live="polite" className="text-sm text-muted-foreground">
+                  {tx("The bar could not open from here. Click in it to type.")}
+                </p>
+              )}
+            </div>
+          )}
           <p className="text-sm text-muted-foreground">
             {tx("To stop at once, press Esc twice. Move the pointer to pause.")}
           </p>

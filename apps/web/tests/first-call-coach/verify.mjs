@@ -1,0 +1,123 @@
+// Headless screenshots and checks of the Persi Jarvis first-call hint and steps. Run after building:
+//   node node_modules/vite-plus/bin/vp build --config apps/web/tests/first-call-coach/vite.config.ts --outDir /tmp/persi-first-call/site
+//   node apps/web/tests/first-call-coach/verify.mjs /tmp/persi-first-call/site /absolute/owned/report-dir [label]
+// Set STUDIO_TEST_CHROMIUM (or STUDIO_CHROME) to a headless Chromium. Each shot is cropped to the
+// popup. Exits non-zero when a view misses an expected text, shows a rejected one or throws.
+// With the label "before" the words are only printed, for a shot of the earlier copy.
+import * as NodeFSP from "node:fs/promises";
+import * as NodeHttp from "node:http";
+import * as NodeModule from "node:module";
+import * as NodePath from "node:path";
+import * as NodeURL from "node:url";
+
+const { chromium } = process.env.STUDIO_PLAYWRIGHT_MODULE
+  ? await import(NodeURL.pathToFileURL(process.env.STUDIO_PLAYWRIGHT_MODULE).href)
+  : NodeModule.createRequire(NodePath.resolve("apps/server/package.json"))("playwright-core");
+const site = NodePath.resolve(process.argv[2] ?? "/tmp/persi-first-call/site");
+const output = NodePath.resolve(process.argv[3] ?? "/tmp/persi-first-call/evidence");
+const label = process.argv[4] ?? "after";
+await NodeFSP.mkdir(output, { recursive: true });
+const MIME = { ".js": "text/javascript", ".css": "text/css", ".woff2": "font/woff2" };
+const server = NodeHttp.createServer(async (req, res) => {
+  try {
+    const pathname = new URL(req.url, "http://localhost").pathname;
+    const file = NodePath.resolve(site, `.${pathname === "/" ? "/index.html" : pathname}`);
+    if (!file.startsWith(site + NodePath.sep)) return void res.writeHead(403).end();
+    const body = await NodeFSP.readFile(file);
+    res.writeHead(200, { "Content-Type": MIME[NodePath.extname(file)] ?? "text/html" }).end(body);
+  } catch {
+    res.writeHead(404).end();
+  }
+});
+await new Promise((done) => server.listen(0, "127.0.0.1", done));
+const origin = `http://127.0.0.1:${server.address().port}`;
+const executablePath = process.env.STUDIO_TEST_CHROMIUM ?? process.env.STUDIO_CHROME;
+const browser = await chromium.launch({
+  headless: true,
+  ...(executablePath ? { executablePath } : {}),
+});
+
+// No step may send typing to Persi's own chat, or say "Type" without saying where.
+const NEVER = ["Studio", "chat", "composer", "Type “"];
+const HOW = "Click in the Persi Jarvis bar, type it and press Return.";
+const VIEWS = [
+  {
+    name: "hint",
+    query: "view=hint",
+    expect: ["Click in the Persi Jarvis bar to type", "Command + Shift + Space", "never on Persi"],
+  },
+  {
+    name: "coach-1",
+    query: "view=coach&step=1",
+    expect: ["Try it, 1 of 3", "Open Calendar.", HOW, "Command + Shift + Space", "Show the bar"],
+  },
+  {
+    name: "coach-2",
+    query: "view=coach&step=2",
+    expect: [
+      "Try it, 2 of 3",
+      "Make this window bigger.",
+      "Persi Jarvis never changes Persi itself.",
+      "Click a Calendar window first",
+      HOW,
+      "Show the bar",
+    ],
+  },
+  { name: "coach-3", query: "view=coach&step=3", expect: ["Try it, 3 of 3", "Highlight", HOW] },
+  {
+    name: "coach-2-no-shortcut",
+    query: "view=coach&step=2&shortcut=0",
+    expect: ["Or click the microphone in the bar and say it.", "Show the bar"],
+    reject: ["Command +"],
+  },
+];
+
+const problems = [];
+for (const theme of ["light", "dark"]) {
+  for (const view of VIEWS) {
+    const page = await browser.newPage({
+      viewport: { width: 760, height: 560 },
+      deviceScaleFactor: 2,
+    });
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(String(error)));
+    await page.goto(`${origin}/?${view.query}&theme=${theme}`);
+    const popup = page.locator(`[data-first-call="${view.name === "hint" ? "hint" : "coach"}"]`);
+    await popup.waitFor({ timeout: 15_000 });
+    // The earlier coach had no initial step: walk to it with Next.
+    const want = Number(new URLSearchParams(view.query).get("step") ?? "1");
+    if (label === "before" && view.name.startsWith("coach")) {
+      for (let i = 1; i < want; i++) await page.getByRole("button", { name: "Next" }).click();
+    }
+    await page.waitForTimeout(300);
+    const text = await popup.innerText();
+    console.log(theme, view.name, JSON.stringify(text.split("\n").filter(Boolean)));
+    if (label !== "before") {
+      for (const expected of view.expect)
+        if (!text.includes(expected)) problems.push(`${theme} ${view.name}: missing "${expected}"`);
+      for (const rejected of [...NEVER, ...(view.reject ?? [])])
+        if (text.includes(rejected))
+          problems.push(`${theme} ${view.name}: unexpected "${rejected}"`);
+      if (view.name === "coach-2" && theme === "light") {
+        await page.getByRole("button", { name: "Show the bar" }).click();
+        const calls = await page.evaluate(() => window.showBar.length);
+        if (calls !== 1) problems.push(`Show the bar sent ${calls} requests`);
+      }
+    }
+    // Cropped to the popup with a small margin, never the whole page.
+    const box = await popup.boundingBox();
+    await page.screenshot({
+      path: NodePath.join(output, `${label}-${view.name}-${theme}.png`),
+      clip: { x: box.x - 8, y: box.y - 8, width: box.width + 16, height: box.height + 16 },
+    });
+    if (errors.length) problems.push(`${theme} ${view.name}: ${errors.join("; ")}`);
+    await page.close();
+  }
+}
+await browser.close();
+server.close();
+if (problems.length) {
+  console.error(problems.join("\n"));
+  process.exit(1);
+}
+console.log(`ok: screenshots in ${output}`);

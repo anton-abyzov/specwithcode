@@ -124,6 +124,10 @@ export function SidebarHands() {
   function started() {
     if (readGuideStage() !== "done") setCoaching(true);
   }
+  // The steps name the talk shortcut: read it once if setup or Settings have not.
+  useEffect(() => {
+    if (coaching) learnShortcut();
+  }, [coaching]);
   // A session started from the setup window also gets the first-call steps, once. Setup opened
   // another way (the menu, Settings) answers the hint, which would otherwise sit above it.
   useEffect(() => {
@@ -179,7 +183,10 @@ export function SidebarHands() {
    * neither has yet, it is read once when the tooltip first opens, never to draw the button.
    */
   function tooltipOpened(open: boolean) {
-    if (!open || !bridge) return;
+    if (open) learnShortcut();
+  }
+  function learnShortcut() {
+    if (!bridge) return;
     const known = knownLiveAgentShortcut();
     if (known !== undefined) return setShortcut(known);
     if (shortcutAsked.current) return;
@@ -241,6 +248,15 @@ export function SidebarHands() {
       setOpening(false);
       setShowProgress(false);
     }
+  };
+
+  /**
+   * "Show the bar" in the steps: the bar's text field takes the keyboard, so the words go to
+   * Persi Jarvis and never to Persi's own chat. The microphone is left as it is.
+   */
+  const showBar = async (): Promise<boolean> => {
+    const result = await bridge.start({ input: true }).catch(() => null);
+    return !!result?.ok && result.value.input === true;
   };
 
   const label = showProgress ? tx("Opening…") : tx("Open {name}", { name: LIVE_AGENT_NAME });
@@ -305,11 +321,14 @@ export function SidebarHands() {
           anchor={button}
           open={hint && !opening && !coaching}
           onDismiss={dismissHint}
+          shortcut={shortcut}
         />
       )}
       <FirstCallCoach
         anchor={button}
         open={coaching}
+        shortcut={shortcut}
+        onShowBar={showBar}
         onDone={() => {
           setCoaching(false);
           moveGuide("done");
