@@ -1791,7 +1791,7 @@ it("starts a first plan setup on the recommended Faster speed and saves it on Co
   // Ultrafast on Terra: the line under the speeds says what runs.
   await act(async () => card("Ultrafast").props.onClick());
   expect(textOf(panel())).toContain(
-    "Terra has no Ultrafast tier on your plan, so its steps run at Faster. That uses your plan about 2.5 times as fast as Standard.",
+    "Terra has no Ultrafast tier on your plan, so its steps run at Faster. That is about 2.5 times the Standard rate.",
   );
   // A model without Faster: Standard is recommended, and the line says Faster runs at Standard.
   await act(async () => card("Astra").props.onClick());

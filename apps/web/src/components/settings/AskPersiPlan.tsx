@@ -394,7 +394,7 @@ function planRunsUsage(
   const usage = planTierUsage(model.id, runs);
   return usage === null
     ? tx("That uses your plan faster than Standard.")
-    : tx("That uses your plan about {times} times as fast as Standard.", { times: String(usage) });
+    : tx("That is about {times} times the Standard rate.", { times: String(usage) });
 }
 
 /**
