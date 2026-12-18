@@ -4,7 +4,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";
 import * as NodeZlib from "node:zlib";
-import type { Entry } from "yauzl";
+import type { Entry, LocalFileHeader } from "yauzl";
 import type * as NodeStream from "node:stream";
 import {
   SHARE_BUNDLE_LIMITS,
@@ -48,8 +48,11 @@ async function openChecked(path: string, policy: Policy) {
   const home = await NodeFSP.stat(policy.home, { bigint: true });
   const same = (a: NodeFS.BigIntStats, b: NodeFS.BigIntStats) => a.dev === b.dev && a.ino === b.ino;
   const check = async () => {
-    let folder = NodePath.parse(path).root;
-    const parts = path.slice(folder.length).split(NodePath.sep === "\\" ? /[\\/]/ : "/");
+    // exportPath resolves only the parent with realpathNative and applies
+    // both lexical and physical protections. Walk that physical path by inode.
+    const target = await exportPath(path, policy);
+    let folder = NodePath.parse(target).root;
+    const parts = target.slice(folder.length).split(NodePath.sep);
     for (const [i, part] of parts.entries()) {
       const parent = await stat(folder);
       if (
@@ -60,11 +63,11 @@ async function openChecked(path: string, policy: Policy) {
         throw denied();
       folder = NodePath.join(folder, part);
     }
-    const target = await exportPath(path, policy);
     const info = await stat(target);
     if (
       !info.isFile() ||
       info.nlink !== 1n ||
+      policy.guard.isDenied(NodePath.resolve(path), "read") ||
       policy.guard.isDenied(target, "read") ||
       (await policy.guard.matchesProtectedIdentity(target, new Map(), "read"))
     )
@@ -72,7 +75,11 @@ async function openChecked(path: string, policy: Policy) {
     if (info.size > BigInt(maxBytes + framing))
       throw refuse("The archive exceeds 4 GiB plus 64 MiB of framing.", "too_large");
     const parent = await stat(NodePath.dirname(target));
-    if (!parent.isDirectory() || !same(parent, await stat(NodePath.dirname(path)))) throw denied();
+    if (
+      !parent.isDirectory() ||
+      !same(parent, await NodeFSP.stat(NodePath.dirname(path), { bigint: true }))
+    )
+      throw denied();
     return { info, parent, target };
   };
   const before = await check();
@@ -161,6 +168,56 @@ function signedManifest(bytes: Buffer) {
   return { manifest, signerFingerprint: signerKeyFingerprint(publicKey) };
 }
 
+/** ZIP64 local fields contain sizes in sentinel order, never a directory offset. */
+function headerRefusal(entry: Entry, local: LocalFileHeader) {
+  if (local.generalPurposeBitFlag & 0x41 || local.compressionMethod === 99) return encrypted();
+  if (local.generalPurposeBitFlag !== entry.generalPurposeBitFlag)
+    return refuse("The local zip flags do not match the directory.");
+  if (
+    !local.fileName.equals(entry.fileNameRaw) ||
+    local.compressionMethod !== entry.compressionMethod
+  )
+    return refuse("A zip entry has inconsistent headers.");
+  const alias = (id: number) => id === 0x7075 || id === 0x6375;
+  const ambiguous = () => refuse("A zip entry contains an alternate Unicode name or comment.");
+  if (entry.extraFields.some((field) => alias(field.id))) return ambiguous();
+  const malformed = () => refuse("A local zip extra field is malformed.");
+  const extra = local.extraField;
+  let sizes: Buffer | undefined;
+  for (let offset = 0; offset < extra.length;) {
+    if (offset + 4 > extra.length) return malformed();
+    const id = extra.readUInt16LE(offset);
+    const length = extra.readUInt16LE(offset + 2);
+    offset += 4;
+    if (offset + length > extra.length) return malformed();
+    if (alias(id)) return ambiguous();
+    if (id === 1) {
+      if (sizes || (length !== 8 && length !== 16)) return malformed();
+      sizes = extra.subarray(offset, offset + length);
+    }
+    offset += length;
+  }
+  // Data descriptors leave the authoritative sizes and CRC in the directory.
+  if (local.generalPurposeBitFlag & 8) return null;
+  if (local.crc32 !== entry.crc32)
+    return refuse("The local CRC-32 does not match the zip directory.");
+  let cursor = 0;
+  for (const [raw, expected] of [
+    [local.uncompressedSize, entry.uncompressedSize],
+    [local.compressedSize, entry.compressedSize],
+  ] as const) {
+    let value = BigInt(raw);
+    if (raw === 0xffffffff) {
+      if (!sizes || cursor + 8 > sizes.length) return malformed();
+      value = sizes.readBigUInt64LE(cursor);
+      cursor += 8;
+    }
+    if (value !== BigInt(expected))
+      return refuse("The local zip sizes do not match the directory.");
+  }
+  return cursor === (sizes?.length ?? 0) ? null : malformed();
+}
+
 export const importZip = (path: string, policy: Policy, store: BundleStore["Service"]) =>
   Effect.gen(function* () {
     const archive = yield* Effect.uninterruptible(
@@ -196,6 +253,8 @@ export const importZip = (path: string, policy: Policy, store: BundleStore["Serv
       const mode = (entry.externalFileAttributes >>> 16) & 0o170000;
       if (mode !== 0 && mode !== 0o100000)
         return yield* refuse("A zip entry is a link, device, pipe, socket or directory.");
+      if (!(entry.generalPurposeBitFlag & 0x800) && entry.fileNameRaw.some((byte) => byte >= 0x80))
+        return yield* refuse("A non-ASCII zip name lacks the UTF-8 flag.");
       const name = yield* Effect.try({
         try: () => decoder.decode(entry.fileNameRaw),
         catch: () => refuse("A zip path is not valid UTF-8."),
@@ -215,13 +274,8 @@ export const importZip = (path: string, policy: Policy, store: BundleStore["Serv
       top ??= folder;
       if (top !== folder) return yield* refuse("A zip entry leaves the top folder.");
       const local = yield* archive.localHeader(entry);
-      if (local.generalPurposeBitFlag & 0x41) return yield* encrypted();
-      if (
-        !local.fileName.equals(entry.fileNameRaw) ||
-        local.compressionMethod !== entry.compressionMethod ||
-        entry.extraFields.some((field) => field.id === 0x7075)
-      )
-        return yield* refuse("A zip entry has inconsistent headers.");
+      const mismatch = headerRefusal(entry, local);
+      if (mismatch) return yield* mismatch;
       if (relative === manifestName) {
         if (header) return yield* refuse("The archive contains more than one manifest.");
         header = entry;
@@ -316,14 +370,9 @@ export const importZip = (path: string, policy: Policy, store: BundleStore["Serv
                         signal,
                       );
                       signal.throwIfAborted();
-                      const saved = await blob.commit();
-                      if (saved.sha256 !== file.sha256)
-                        throw refuse("A file SHA-256 does not match the manifest.");
-                      if (
-                        saved.crc32 !== file.crc32 ||
-                        entry.crc32 !== Number.parseInt(file.crc32, 16)
-                      )
-                        throw refuse("A file CRC-32 does not match the manifest.");
+                      if (entry.crc32 !== Number.parseInt(file.crc32, 16))
+                        throw refuse("The zip CRC-32 does not match the manifest.");
+                      await blob.commit(file);
                     } finally {
                       await blob.discard();
                     }

@@ -7,6 +7,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import {
   ProjectId,
+  type ShareBundleError,
   ShareBundleId,
   type ShareBundleManifest,
   type ShareBundleEntry,
@@ -29,6 +30,15 @@ interface Member {
   deflate?: boolean;
   size?: number;
   wide?: boolean;
+  rawName?: Buffer;
+  utf8?: boolean;
+  method?: number;
+  crc?: number;
+  localFlags?: number;
+  localExtra?: Buffer;
+  localSize?: number;
+  localCompressed?: number;
+  localCrc?: number;
 }
 // Independent local and central headers. ZIP64 sizes are forced even for a tiny member.
 function archive(members: Member[]) {
@@ -43,9 +53,18 @@ function archive(members: Member[]) {
     deflate,
     size = bytes.length,
     wide,
+    rawName,
+    utf8 = true,
+    method,
+    crc,
+    localFlags,
+    localExtra,
+    localSize,
+    localCompressed,
+    localCrc,
   } of members) {
     const data = deflate ? NodeZlib.deflateRawSync(bytes) : bytes;
-    const path = Buffer.from(name);
+    const path = rawName ?? Buffer.from(name);
     const extra = Buffer.alloc(wide ? 20 : 0);
     if (wide) {
       extra.writeUInt16LE(1);
@@ -56,9 +75,9 @@ function archive(members: Member[]) {
     const local = Buffer.alloc(30);
     local.writeUInt32LE(0x04034b50);
     local.writeUInt16LE(wide ? 45 : 20, 4);
-    local.writeUInt16LE(2048 | flags, 6);
-    local.writeUInt16LE(deflate ? 8 : 0, 8);
-    local.writeUInt32LE(NodeZlib.crc32(bytes), 14);
+    local.writeUInt16LE((utf8 ? 2048 : 0) | flags, 6);
+    local.writeUInt16LE(method ?? (deflate ? 8 : 0), 8);
+    local.writeUInt32LE(crc ?? NodeZlib.crc32(bytes), 14);
     local.writeUInt32LE(wide ? 0xffffffff : data.length, 18);
     local.writeUInt32LE(wide ? 0xffffffff : size, 22);
     local.writeUInt16LE(path.length, 26);
@@ -68,9 +87,15 @@ function archive(members: Member[]) {
     local.copy(record, 6, 4);
     record.writeUInt32LE((mode << 16) >>> 0, 38);
     record.writeUInt32LE(offset, 42);
-    body.push(local, path, extra, data);
+    const fields = localExtra ?? extra;
+    local.writeUInt16LE(fields.length, 28);
+    if (localFlags !== undefined) local.writeUInt16LE(localFlags, 6);
+    if (localCrc !== undefined) local.writeUInt32LE(localCrc, 14);
+    if (localCompressed !== undefined) local.writeUInt32LE(localCompressed, 18);
+    if (localSize !== undefined) local.writeUInt32LE(localSize, 22);
+    body.push(local, path, fields, data);
     directory.push(record, path, extra);
-    offset += 30 + path.length + extra.length + data.length;
+    offset += 30 + path.length + fields.length + data.length;
   }
   const end = Buffer.alloc(22);
   end.writeUInt32LE(0x06054b50);
@@ -146,23 +171,81 @@ const fixture = Effect.gen(function* () {
   const empty = Effect.gen(function* () {
     expect(yield* fs.readDirectory(NodePath.join(shareBundlesDir, "bundles"))).toEqual([]);
     const blobs = NodePath.join(shareBundlesDir, "blobs");
-    for (const shard of yield* fs.readDirectory(blobs)) {
-      expect(shard).not.toContain(".staging");
-      expect(yield* fs.readDirectory(NodePath.join(blobs, shard))).toEqual([]);
-    }
+    expect(yield* fs.readDirectory(blobs)).toEqual([]);
   });
-  return { load, fs, home, path, policy, store, empty };
+  return { load, fs, home, path, policy, store, empty, shareBundlesDir };
 });
 const withEntry = (entry: ShareBundleEntry) =>
   header({ ...manifest, entries: [entry], rootHash: shareBundleRootHash([entry]) });
-const bad: Array<[string, Member[], string]> = [
-  ["zip slip", [{ name: "Book/../escape" }, signed], "unsafe"],
-  ["absolute path", [{ name: "/etc/file" }, signed], "unsafe"],
-  ["backslash", [{ name: "Book/a\\b" }, signed], "unsafe"],
+const extraField = (id: number, payload: Buffer) => {
+  const bytes = Buffer.alloc(4 + payload.length);
+  bytes.writeUInt16LE(id);
+  bytes.writeUInt16LE(payload.length, 2);
+  payload.copy(bytes, 4);
+  return bytes;
+};
+const alias = Buffer.concat([Buffer.alloc(5), Buffer.from("Book/../evil.txt")]);
+alias[0] = 1;
+alias.writeUInt32LE(NodeZlib.crc32(Buffer.from(data.name)), 1);
+const bad: Array<[string, Member[], string, string?]> = [
+  [
+    "local Unicode path",
+    [{ ...data, localExtra: extraField(0x7075, alias) }, signed],
+    "alternate Unicode",
+  ],
+  [
+    "local Unicode comment",
+    [{ ...data, localExtra: extraField(0x6375, alias) }, signed],
+    "alternate Unicode",
+  ],
+  ["truncated local field", [{ ...data, localExtra: Buffer.from([1, 2, 3]) }, signed], "malformed"],
+  [
+    "short local payload",
+    [{ ...data, localExtra: Buffer.from([2, 0, 9, 0]) }, signed],
+    "malformed",
+  ],
+  ["wrong flags", [{ ...data, localFlags: 2056 }, signed], "flags"],
+  ["missing UTF-8 flag", [{ ...data, utf8: false }, signed], "UTF-8 flag"],
+  ["invalid UTF-8", [{ ...data, rawName: Buffer.from([0xff]) }, signed], "valid UTF-8"],
+  ["wrong local CRC", [{ ...data, localCrc: 0 }, signed], "local CRC-32"],
+  ["wrong local size", [{ ...data, localSize: 6 }, signed], "local zip sizes"],
+  ["wrong local compressed size", [{ ...data, localCompressed: 4 }, signed], "local zip sizes"],
+  [
+    "wrong local ZIP64 size",
+    [{ ...data, wide: true, localExtra: extraField(1, Buffer.alloc(16)) }, signed],
+    "local zip sizes",
+  ],
+  [
+    "missing local ZIP64 field",
+    [{ ...data, wide: true, localExtra: Buffer.alloc(0) }, signed],
+    "malformed",
+  ],
+  ["AES method 99", [{ ...data, method: 99 }, signed], "Encrypted"],
+  ["strong encryption", [{ ...data, flags: 64 }, signed], "Encrypted"],
+  [
+    "short deflated stream",
+    [{ ...data, bytes: Buffer.from("hi"), deflate: true, size: 5 }, signed],
+    "declared size",
+  ],
+  ["stored size mismatch", [{ ...data, size: 6 }, signed], "inconsistent sizes"],
+  [
+    "oversized manifest",
+    [data, { ...signed, deflate: true, size: 64 * 1024 ** 2 + 1 }],
+    "manifest exceeds",
+    "too_large",
+  ],
+  ["zip slip", [{ name: "Book/../escape" }, signed], "unsafe", "path_conflict"],
+  ["absolute path", [{ name: "/etc/file" }, signed], "unsafe", "path_conflict"],
+  ["backslash", [{ name: "Book/a\\b" }, signed], "unsafe", "path_conflict"],
   ["another top folder", [data, { name: "Other/file" }, signed], "leaves"],
   [".git segment", [{ name: "Book/a/.GIT/test" }, signed], ".git"],
-  ["folded duplicate", [data, { name: "Book/CAFE\u0301.TXT" }, signed], "repeated"],
-  ["file as folder", [data, { name: "Book/CAFÉ.txt/a" }, signed], "also a folder"],
+  [
+    "folded duplicate",
+    [data, { name: "Book/CAFE\u0301.TXT" }, signed],
+    "repeated",
+    "path_conflict",
+  ],
+  ["file as folder", [data, { name: "Book/CAFÉ.txt/a" }, signed], "also a folder", "path_conflict"],
   ["encryption", [{ ...data, flags: 1 }, signed], "Encrypted"],
   ["missing manifest", [data], "manifest is missing"],
   ["second manifest", [data, signed, signed], "more than one manifest"],
@@ -178,18 +261,29 @@ const bad: Array<[string, Member[], string]> = [
   ["wrong root", [data, header({ ...manifest, rootHash: "0".repeat(64) })], "root hash"],
   ["extra file", [data, { name: "Book/extra" }, signed], "outside the manifest"],
   ["missing file", [signed], "missing from the archive"],
-  ["tampered file", [{ ...data, bytes: Buffer.from("HELLO") }, signed], "SHA-256"],
-  ["wrong CRC", [data, withEntry({ ...file, crc32: "00000000" })], "CRC-32"],
-  ["oversized total", [data, withEntry({ ...file, size: 2 ** 32 + 1 })], "total exceeds"],
+  [
+    "tampered file",
+    [{ ...data, bytes: Buffer.from("HELLO"), crc: NodeZlib.crc32(data.bytes) }, signed],
+    "SHA-256",
+  ],
+  ["wrong CRC", [{ ...data, crc: 0 }, withEntry({ ...file, crc32: "00000000" })], "CRC-32"],
+  [
+    "oversized total",
+    [data, withEntry({ ...file, size: 2 ** 32 + 1 })],
+    "total exceeds",
+    "too_large",
+  ],
   [
     "lying deflated size",
     [{ ...data, deflate: true, bytes: Buffer.from("longer"), size: 5 }, signed],
     "allowed size",
+    "too_large",
   ],
   [
     "lying zip bomb",
     [{ ...data, deflate: true, bytes: Buffer.alloc(16384), size: 5 }, signed],
     "200 times",
+    "too_large",
   ],
 ];
 for (const [label, value] of noncanonical)
@@ -210,14 +304,17 @@ for (const path of [
   ]);
 for (const mode of [0o120000, 0o060000, 0o020000, 0o010000, 0o140000])
   bad.push(["special mode " + mode.toString(8), [{ ...data, mode }, signed], "link, device"]);
-it.effect.each(bad.map(([label, members, reason]) => ({ label, members, reason })))(
-  "refuses $label without keeping blobs or staging",
-  ({ members, reason }) =>
-    Effect.gen(function* () {
-      const { load, empty } = yield* fixture;
-      expect((yield* load(members).pipe(Effect.flip)).message).toContain(reason);
-      yield* empty;
-    }).pipe(Effect.provide(config)),
+it.effect.each(
+  bad.map(([label, members, reason, code = "integrity"]) => ({ label, members, reason, code })),
+)("refuses $label without keeping blobs or staging", ({ members, reason, code }) =>
+  Effect.gen(function* () {
+    const { load, empty } = yield* fixture;
+    expect(yield* load(members).pipe(Effect.flip)).toMatchObject({
+      code,
+      message: expect.stringContaining(reason),
+    });
+    yield* empty;
+  }).pipe(Effect.provide(config)),
 );
 it.effect("refuses 20,002 entries and an oversized sparse archive", () =>
   Effect.gen(function* () {
@@ -266,7 +363,7 @@ it.effect(
   "imports ZIP64 Unicode bytes and keeps a changed key unrelated without rewriting the signature",
   () =>
     Effect.gen(function* () {
-      const { load, fs, store } = yield* fixture;
+      const { load, fs, store, shareBundlesDir } = yield* fixture;
       const first = yield* load([{ ...data, wide: true }, signed]);
       expect(first.manifest).toEqual(manifest);
       expect(first.local).toMatchObject({
@@ -275,7 +372,24 @@ it.effect(
         importedAt: expect.any(String),
       });
       expect(yield* fs.readFileString(store.blobPath(file.sha256)!)).toBe("hello");
-      expect((yield* load([data, signed]).pipe(Effect.flip)).message).toContain("already");
+      const dir = NodePath.join(shareBundlesDir, "bundles", manifest.id);
+      expect(Buffer.from(yield* fs.readFile(NodePath.join(dir, "persi-share.json")))).toEqual(
+        signed.bytes,
+      );
+      const local = JSON.parse(yield* fs.readFileString(NodePath.join(dir, "local.json")));
+      expect(local).toEqual(first.local);
+      expect(local.signerFingerprint).toBe(
+        NodeCrypto.createHash("sha256")
+          .update(keys.publicKey.export({ format: "der", type: "spki" }))
+          .digest("hex"),
+      );
+      expect(JSON.parse(yield* fs.readFileString(NodePath.join(dir, "manifest.json")))).toEqual(
+        manifest,
+      );
+      expect(yield* load([data, signed]).pipe(Effect.flip)).toMatchObject({
+        code: "invalid",
+        message: expect.stringContaining("already"),
+      });
       const next = { ...manifest, id: ShareBundleId.make("b".repeat(32)), replaces: manifest.id };
       const changed = yield* load([{ ...data, deflate: true }, header(next, other)]);
       expect(changed.senderKeyChanged).toBe(true);
@@ -306,10 +420,10 @@ it.effect("waits for a pending commit and removes its blob on interruption", () 
                 const blob = await writer.openBlob();
                 return {
                   ...blob,
-                  commit: async () => {
+                  commit: async (expected?: Pick<ShareBundleEntry, "sha256" | "crc32">) => {
                     paused.resolve();
                     await resume.promise;
-                    return blob.commit();
+                    return blob.commit(expected);
                   },
                 };
               },
@@ -363,16 +477,26 @@ it("refuses any output for zero compressed bytes before passing it to staging", 
   ).rejects.toThrow("200 times");
   expect(written).toBe(false);
 });
-it.effect("refuses an archive below a symlinked ancestor", () =>
+it.effect("resolves a linked parent without allowing links to state or a secret folder", () =>
   Effect.gen(function* () {
-    const { fs, path, policy, store, home, empty } = yield* fixture;
-    yield* fs.writeFile(path, archive([data, signed]));
+    const { fs, path, policy, store, home } = yield* fixture;
+    const bytes = archive([data, signed]);
+    yield* fs.writeFile(path, bytes);
     const alias = NodePath.join(home, "alias");
-    yield* fs.symlink(home, alias);
-    expect(
-      (yield* importZip(NodePath.join(alias, "book.zip"), policy, store).pipe(Effect.flip)).code,
-    ).toBe("invalid");
-    yield* empty;
+    yield* Effect.promise(() => NodeFSP.symlink(home, alias, "junction"));
+    expect((yield* importZip(NodePath.join(alias, "book.zip"), policy, store)).manifest).toEqual(
+      manifest,
+    );
+    const secret = NodePath.join(home, ".ssh");
+    yield* fs.makeDirectory(secret);
+    for (const [index, target] of [secret, policy.stateDir].entries()) {
+      const linked = NodePath.join(home, "alias" + index);
+      yield* fs.writeFile(NodePath.join(target, "test.zip"), bytes);
+      yield* Effect.promise(() => NodeFSP.symlink(target, linked, "junction"));
+      expect(
+        (yield* importZip(NodePath.join(linked, "test.zip"), policy, store).pipe(Effect.flip)).code,
+      ).toBe("invalid");
+    }
   }).pipe(Effect.provide(config)),
 );
 
@@ -430,6 +554,14 @@ it.effect("checks a replacement against the frozen key of an own bundle", () =>
         };
       }),
     );
+    const collision = yield* load([data, header({ ...manifest, id: own.manifest.id }, other)]).pipe(
+      Effect.flip,
+    );
+    expect(collision).toMatchObject({
+      code: "invalid",
+      message: expect.stringContaining("already"),
+    });
+    expect(yield* store.get(own.manifest.id)).toEqual(own);
     const next = { ...manifest, replaces: own.manifest.id };
     const changed = yield* load([data, header(next, other)]);
     expect(changed.senderKeyChanged).toBe(true);
@@ -442,4 +574,41 @@ it.effect("checks a replacement against the frozen key of an own bundle", () =>
       replaces: own.manifest.id,
     });
   }).pipe(Effect.provide(config)),
+);
+
+it.effect(
+  "rejects bad digests while still staged and removes new shards after a later failure",
+  () =>
+    Effect.gen(function* () {
+      const { fs, store, shareBundlesDir, empty, load } = yield* fixture;
+      const blobs = NodePath.join(shareBundlesDir, "blobs");
+      for (const bad of [
+        { ...file, sha256: "0".repeat(64) },
+        { ...file, crc32: "00000000" },
+      ]) {
+        const attempt = store.put((writer) =>
+          Effect.gen(function* () {
+            const blob = yield* Effect.promise(() => writer.openBlob());
+            yield* Effect.promise(() => blob.write(data.bytes));
+            const failure = yield* Effect.tryPromise({
+              try: () => blob.commit(bad),
+              catch: (cause) => cause as ShareBundleError,
+            }).pipe(Effect.flip);
+            expect(failure).toMatchObject({ code: "integrity" });
+            expect(yield* fs.readDirectory(blobs)).toEqual([expect.stringMatching(/^\.staging-/)]);
+            return yield* Effect.fail(failure);
+          }),
+        );
+        expect(yield* attempt.pipe(Effect.flip)).toMatchObject({ code: "integrity" });
+        yield* empty;
+      }
+      const second = { ...file, path: "later.txt", sha256: "0".repeat(64) };
+      const entries = [file, second];
+      const record = { ...manifest, entries, rootHash: shareBundleRootHash(entries) };
+      expect(
+        (yield* load([data, { ...data, name: "Book/later.txt" }, header(record)]).pipe(Effect.flip))
+          .code,
+      ).toBe("integrity");
+      yield* empty;
+    }).pipe(Effect.provide(config)),
 );

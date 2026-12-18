@@ -81,7 +81,7 @@ export interface StagedBlob {
    */
   readonly write: (chunk: Uint8Array) => Promise<void>;
   /** Keeps the bytes written under their SHA-256. */
-  readonly commit: () => Promise<StoredBlob>;
+  readonly commit: (expected?: Pick<StoredBlob, "sha256" | "crc32">) => Promise<StoredBlob>;
   readonly discard: () => Promise<void>;
 }
 
@@ -409,6 +409,7 @@ export const make = (
       const usedBytes = [...used.values()].reduce((total, size) => total + size, damagedBytes);
       /** Files this write put under their hash, and whether they were there before. */
       const added = new Map<string, { readonly size: number; readonly created: boolean }>();
+      const createdShards = new Set<string>();
       let addedBytes = 0;
       let counter = 0;
 
@@ -440,10 +441,16 @@ export const make = (
             }
             size += chunk.byteLength;
           },
-          commit: async () => {
+          commit: async (expected) => {
             const sha256 = hash.digest("hex");
+            const crc32 = (crc >>> 0).toString(16).padStart(8, "0");
             // Only a completed hash tells us whether these bytes cost any quota.
             try {
+              // Imported bytes must verify before even creating a live shard.
+              if (expected && sha256 !== expected.sha256)
+                throw refuse("integrity", "A file SHA-256 does not match the manifest.");
+              if (expected && crc32 !== expected.crc32)
+                throw refuse("integrity", "A file CRC-32 does not match the manifest.");
               if (
                 !used.has(sha256) &&
                 !added.has(sha256) &&
@@ -460,14 +467,18 @@ export const make = (
               // The same bytes are already kept.
               await NodeFSP.rm(temp, { force: true });
             } else {
-              await NodeFSP.mkdir(NodePath.dirname(target), { recursive: true, mode: 0o700 });
+              const shard = await NodeFSP.mkdir(NodePath.dirname(target), {
+                recursive: true,
+                mode: 0o700,
+              });
+              if (expected && shard !== undefined) createdShards.add(shard);
               await NodeFSP.rename(temp, target);
             }
             if (!used.has(sha256) && !added.has(sha256)) {
               added.set(sha256, { size, created: present === null });
               addedBytes += size;
             }
-            return { sha256, crc32: (crc >>> 0).toString(16).padStart(8, "0"), size };
+            return { sha256, crc32, size };
           },
           discard: async () => {
             await close();
@@ -484,6 +495,7 @@ export const make = (
           if (blob.created)
             await NodeFSP.rm(blobPath(sha256)!, { force: true }).catch(() => undefined);
         }
+        for (const shard of createdShards) await NodeFSP.rmdir(shard).catch(() => undefined);
       };
 
       /** Writes the records and renames the bundle's folder into place. */

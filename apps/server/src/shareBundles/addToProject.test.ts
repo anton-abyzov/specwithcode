@@ -97,7 +97,7 @@ it.effect(
       expect(preview.written).toEqual([]);
       expect(yield* fs.exists(folder)).toBe(false);
       const result = yield* addToProject(
-        { ...input, settings: ["sub/.CLAUDE/a", "sub/agents.md"] },
+        { ...input, settings: ["sub/.CLAUDE/a", "sub/.claude/A", "sub/agents.md"] },
         root,
         detail,
         read,
@@ -108,9 +108,13 @@ it.effect(
       expect(yield* fs.readDirectory(NodePath.join(folder, "sub"))).toEqual([".CLAUDE"]);
       for (const path of ["page.html", "index.html", "persi-share.json"])
         expect(yield* fs.exists(NodePath.join(folder, path))).toBe(false);
-      expect(
-        (yield* addToProject(input, root, detail, read, guard).pipe(Effect.flip)).message,
-      ).toContain("already exists");
+      expect(yield* addToProject(input, root, detail, read, guard).pipe(Effect.flip)).toMatchObject(
+        { code: "invalid", message: expect.stringContaining("already exists") },
+      );
+      for (const name of ["run.sh", "run.command", "run.py"]) {
+        const stat = yield* Effect.promise(() => NodeFSP.stat(NodePath.join(folder, "lib", name)));
+        expect(stat.mode & 0o111).toBe(0);
+      }
     }).pipe(Effect.provide(NodeServices.layer)),
 );
 it.effect(
@@ -120,26 +124,34 @@ it.effect(
       const { fs, root, folder } = yield* fixture;
       const detail = bundle([entry("ok")]);
       for (const name of ["../x", "a/b", ".git", ".CLAUDE"])
-        yield* addToProject({ ...input, folder: name }, root, detail, read, guard).pipe(
-          Effect.flip,
-        );
+        expect(
+          yield* addToProject({ ...input, folder: name }, root, detail, read, guard).pipe(
+            Effect.flip,
+          ),
+        ).toMatchObject({ code: "invalid" });
       for (const paths of [["d/.Git/config"], ["../escape"], ["AGENTS.md", "agents.md"]])
-        yield* addToProject(
-          { ...input, settings: ["AGENTS.md"] },
-          root,
-          bundle(paths.map((p) => entry(p))),
-          read,
-          guard,
-        ).pipe(Effect.flip);
-      yield* addToProject(input, root, detail, read, { ...guard, isDenied: () => true }).pipe(
-        Effect.flip,
-      );
+        expect(
+          yield* addToProject(
+            { ...input, settings: ["AGENTS.md"] },
+            root,
+            bundle(paths.map((p) => entry(p))),
+            read,
+            guard,
+          ).pipe(Effect.flip),
+        ).toMatchObject({ code: "invalid" });
+      expect(
+        yield* addToProject(input, root, detail, read, { ...guard, isDenied: () => true }).pipe(
+          Effect.flip,
+        ),
+      ).toMatchObject({ code: "invalid" });
       const alias = NodePath.join(root, "alias");
       yield* fs.symlink(root, alias);
       yield* addToProject({ ...input, dryRun: true }, alias, detail, read, guard);
       expect(yield* fs.exists(folder)).toBe(false);
       yield* fs.symlink(root, folder);
-      yield* addToProject(input, root, detail, read, guard).pipe(Effect.flip);
+      expect(yield* addToProject(input, root, detail, read, guard).pipe(Effect.flip)).toMatchObject(
+        { code: "invalid" },
+      );
       expect(yield* fs.exists(NodePath.join(root, "ok"))).toBe(false);
     }).pipe(Effect.provide(NodeServices.layer)),
 );
@@ -170,13 +182,15 @@ it.effect.each(["symlink", "hard link", "renamed parent", "short read", "read fa
         if (attack === "read failure") throw new Error("fixture");
         yield Buffer.from(attack === "short read" ? "a" : "ab");
       };
-      yield* addToProject(
-        input,
-        root,
-        bundle([entry("first"), entry("nested/next")]),
-        source,
-        guard,
-      ).pipe(Effect.flip);
+      expect(
+        yield* addToProject(
+          input,
+          root,
+          bundle([entry("first"), entry("nested/next")]),
+          source,
+          guard,
+        ).pipe(Effect.flip),
+      ).toMatchObject({ code: "invalid" });
       expect(yield* fs.exists(NodePath.join(folder, "first"))).toBe(false);
       if (attack === "symlink" || attack === "renamed parent") {
         // Preserve a foreign replacement. Never recursively delete the folder around it.
@@ -225,6 +239,7 @@ it.effect("checks protected files during preview and accepts a trailing project 
       const error = yield* addToProject({ ...input, dryRun }, root, detail, read, policy).pipe(
         Effect.flip,
       );
+      expect(error.code).toBe("invalid");
       expect(error.message).toContain("protected");
       expect(yield* fs.exists(folder)).toBe(false);
     }
@@ -249,13 +264,15 @@ it.effect("rejects settings and Git imitations even if ticked", () =>
       ".GIT/config",
       ".gıt/config",
     ]) {
-      yield* addToProject(
-        { ...input, settings: [path] },
-        root,
-        bundle([entry(path)]),
-        read,
-        guard,
-      ).pipe(Effect.flip);
+      expect(
+        yield* addToProject(
+          { ...input, settings: [path] },
+          root,
+          bundle([entry(path)]),
+          read,
+          guard,
+        ).pipe(Effect.flip),
+      ).toMatchObject({ code: "invalid" });
     }
     expect(yield* fs.exists(folder)).toBe(false);
   }).pipe(Effect.provide(NodeServices.layer)),
@@ -299,6 +316,7 @@ it.effect.each(
           ? action
           : action.pipe(Effect.provideService(HostProcessPlatform, "darwin"))
       ).pipe(Effect.flip);
+      expect(failure.code).toBe("invalid");
       expect(failure.message).toContain("may still contain files");
       expect(swapped).toBe(true);
       expect(yield* fs.readDirectory(outside)).toEqual(["keep"]);

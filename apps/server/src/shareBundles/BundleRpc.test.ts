@@ -113,8 +113,12 @@ describe("Share bundle RPCs (AC-18)", () => {
       for (const action of restricted(client))
         expect(yield* action.pipe(Effect.flip)).toMatchObject({ code: "person_only" });
       expect(calls).toEqual([]);
-      yield* client[WS_METHODS.shareBundlesList]({}).pipe(Effect.flip);
-      yield* client[WS_METHODS.shareBundlesGet]({ id }).pipe(Effect.flip);
+      expect(yield* client[WS_METHODS.shareBundlesList]({}).pipe(Effect.flip)).toMatchObject({
+        code: "not_found",
+      });
+      expect(yield* client[WS_METHODS.shareBundlesGet]({ id }).pipe(Effect.flip)).toMatchObject({
+        code: "not_found",
+      });
       expect(calls).toEqual(["list", "get"]);
     }).pipe(Effect.scoped),
   );
@@ -136,7 +140,8 @@ describe("Share bundle RPCs (AC-18)", () => {
         Effect.suspend(() => (person ? session({}) : Effect.succeed(systemAnswerProvenance()))),
         calls,
       );
-      for (const action of restricted(client)) yield* action.pipe(Effect.flip);
+      for (const action of restricted(client))
+        expect(yield* action.pipe(Effect.flip)).toMatchObject({ code: "not_found" });
       person = false;
       for (const action of restricted(client))
         expect(yield* action.pipe(Effect.flip)).toMatchObject({ code: "person_only" });

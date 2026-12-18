@@ -159,7 +159,15 @@ async function copy(
   if (shareBundlePathConflict(manifest.entries.map((e) => e.path)))
     throw refuse("The bundle has conflicting paths.");
   const risks: Array<ShareAddToProjectResult["risks"][number]> = [];
-  const consent = new Map(input.settings.map((path) => [shareBundlePathKey(path), path]));
+  // Keep exact names within each folded key. An alias must neither grant
+  // consent nor overwrite a separate, exact tick.
+  const consent = new Map<string, Set<string>>();
+  for (const path of input.settings) {
+    const key = shareBundlePathKey(path);
+    const names = consent.get(key) ?? new Set<string>();
+    names.add(path);
+    consent.set(key, names);
+  }
   const files = manifest.entries.filter((entry) => {
     if (
       occupiesShareManifestPath(entry.path) ||
@@ -168,7 +176,7 @@ async function copy(
       return false;
     const kind = risk(entry.path);
     if (kind) risks.push({ path: entry.path, kind });
-    return kind !== "settings" || consent.get(shareBundlePathKey(entry.path)) === entry.path;
+    return kind !== "settings" || consent.get(shareBundlePathKey(entry.path))?.has(entry.path);
   });
   const written: string[] = [];
   const result = { folder, title: manifest.title, origin: local.origin, risks, written };
@@ -253,6 +261,7 @@ async function copy(
           NodeFS.constants.O_WRONLY | NodeFS.constants.O_CREAT | NodeFS.constants.O_EXCL | noFollow,
           0o600,
         );
+        let closed = false;
         try {
           const identity = await handle.stat({ bigint: true });
           const assertFile = async () => {
@@ -264,6 +273,8 @@ async function copy(
           try {
             await assertFile();
           } catch (error) {
+            await handle.close();
+            closed = true;
             await removeEmpty(name, identity);
             throw error;
           }
@@ -291,7 +302,7 @@ async function copy(
           await assertFile();
           written.push(entry.path);
         } finally {
-          await handle.close();
+          if (!closed) await handle.close();
         }
       } finally {
         await dir.close();

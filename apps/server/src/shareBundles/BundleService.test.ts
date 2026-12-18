@@ -108,11 +108,15 @@ describe("BundleService", () => {
       const { service, fs, path, project } = yield* fixture;
       yield* fs.writeFileString(path.join(project, "café-東京.txt"), "résumé");
       yield* fs.writeFileString(path.join(project, "résumé.md"), "notes");
+      yield* fs.writeFileString(path.join(project, "empty.txt"), "");
       yield* fs.makeDirectory(path.join(project, "日本語"));
       yield* fs.writeFileString(path.join(project, "日本語", "file.txt"), "test");
       const preview = yield* service.preview(input);
       const { manifest } = yield* service.freeze({ ...input, digest: preview.digest });
-      const output = path.join(project, "book.zip");
+      const alias = yield* fs.makeTempDirectoryScoped();
+      const downloads = path.join(alias, "Downloads");
+      yield* fs.symlink(project, downloads);
+      const output = path.join(downloads, "book.zip");
       yield* service.exportZip({ id: manifest.id, path: output });
       const bytes = yield* fs.readFile(output);
       yield* service.delete({ id: manifest.id });
@@ -128,6 +132,7 @@ describe("BundleService", () => {
           .pipe(Effect.flip)).code,
       ).toBe("personal_project");
       yield* service.addToProject(copy);
+      expect(yield* fs.readFileString(path.join(project, "copy", "empty.txt"))).toBe("");
       expect(yield* fs.readFileString(path.join(project, "copy", "résumé.md"))).toBe("notes");
       expect(yield* fs.readFileString(path.join(project, "copy", "日本語", "file.txt"))).toBe(
         "test",
