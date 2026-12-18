@@ -38,7 +38,7 @@ function risk(name: string) {
   return null;
 }
 
-type Identity = NodeFS.BigIntStats;
+type Identity = Pick<NodeFS.BigIntStats, "dev" | "ino" | "isDirectory">;
 const stat = (file: string) => NodeFSP.lstat(file, { bigint: true });
 const same = (a: Identity, b: Identity) => a.ino !== 0n && a.dev === b.dev && a.ino === b.ino;
 const noFollow = NodeFS.constants.O_NOFOLLOW ?? 0;
@@ -86,6 +86,7 @@ async function cleanRecorded(
   project: string,
   root: Identity,
   created: CreatedEntry[],
+  recovering = false,
 ) {
   const key = (id: Identity) => id.dev.toString() + ":" + id.ino.toString();
   const children = new Map<string, CreatedEntry[]>();
@@ -103,8 +104,11 @@ async function cleanRecorded(
         if (!same(expected, actual)) throw changed();
         let candidate = NodePath.join(parent, NodePath.basename(path));
         const original = await inspect(candidate);
+        // On restart only the exact recorded path is eligible. A previous
+        // cleanup may already have removed some of the recorded entries.
+        if (recovering && !original) continue;
         if (!original || !same(identity, original)) {
-          if (!identity.isDirectory()) throw changed();
+          if (recovering || !identity.isDirectory()) throw changed();
           for (const sibling of await NodeFSP.readdir(parent)) {
             const alternative = NodePath.join(parent, sibling);
             const other = await inspect(alternative);
@@ -116,6 +120,8 @@ async function cleanRecorded(
         }
         const current = await inspect(candidate);
         if (!current || !same(identity, current)) throw changed();
+        if (identity.isDirectory() !== current.isDirectory() || current.isSymbolicLink())
+          throw changed();
         if (identity.isDirectory()) {
           const dir = await pin(platform, candidate, identity);
           try {
@@ -137,36 +143,141 @@ async function cleanRecorded(
 }
 
 const rollbackPrefix = "share-rollback-";
+const recordName = "created.json";
+const isRecord = Schema.is(
+  Schema.Struct({
+    version: Schema.Literal(1),
+    entries: Schema.Array(
+      Schema.Struct({
+        path: Schema.String,
+        dev: Schema.String,
+        ino: Schema.String,
+        directory: Schema.Boolean,
+      }),
+    ),
+  }),
+);
 
-// Only direct children created for private rollback are sweep roots. Inside
-// one, unlink a link itself and never descend into its target.
-export const sweepShareRollbacks = (stateDir: string) => {
-  const remove = async (path: string, root: boolean): Promise<void> => {
-    const info = await stat(path);
-    if (!info.isDirectory()) {
-      if (!root) await NodeFSP.unlink(path);
-      return;
+async function writeRecord(folder: string, created: CreatedEntry[]) {
+  const root = created[0]!.path;
+  const rows = created.map(({ path, identity }) => ({
+    path: NodePath.relative(root, path).split(NodePath.sep).join("/"),
+    dev: identity.dev.toString(),
+    ino: identity.ino.toString(),
+    directory: identity.isDirectory(),
+  }));
+  const file = await NodeFSP.open(NodePath.join(folder, recordName), "wx", 0o600);
+  try {
+    await file.writeFile(JSON.stringify({ version: 1, entries: rows }));
+    await file.sync();
+    return await file.stat({ bigint: true });
+  } finally {
+    await file.close();
+  }
+}
+
+// Decode every row before removing anything. Parents must precede their
+// children and all names are relative to copy, never to the state directory.
+async function readRecord(folder: string, root: Identity) {
+  const name = NodePath.join(folder, recordName);
+  const info = await stat(name);
+  if (!info.isFile() || info.nlink !== 1n || info.size > 64n * 1024n * 1024n) throw changed();
+  const handle = await NodeFSP.open(
+    name,
+    NodeFS.constants.O_RDONLY | noFollow | (NodeFS.constants.O_NONBLOCK ?? 0),
+  );
+  let rows: unknown;
+  try {
+    const opened = await handle.stat({ bigint: true });
+    if (!opened.isFile() || opened.nlink !== 1n || opened.size !== info.size || !same(info, opened))
+      throw changed();
+    rows = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(await handle.readFile()));
+  } finally {
+    await handle.close();
+  }
+  if (!isRecord(rows) || !rows.entries.length) throw changed();
+  const entries: CreatedEntry[] = [];
+  const seen = new Map<string, Identity>();
+  const ids = new Set<string>([root.dev + ":" + root.ino]);
+  for (const { path, dev, ino, directory } of rows.entries) {
+    const first = entries.length === 0;
+    if (
+      (first ? path !== "" || !directory : !shareBundlePath(path).ok) ||
+      seen.has(path) ||
+      dev !== root.dev.toString() ||
+      !/^[1-9][0-9]{0,19}$/.test(ino) ||
+      ids.has(dev + ":" + ino)
+    )
+      throw changed();
+    const parent = first ? root : seen.get(path.substring(0, path.lastIndexOf("/")));
+    if (!parent?.isDirectory()) throw changed();
+    const identity = { dev: BigInt(dev), ino: BigInt(ino), isDirectory: () => directory };
+    seen.set(path, identity);
+    ids.add(dev + ":" + ino);
+    entries.push({ path: first ? "copy" : path, identity, parent });
+  }
+  return { info, entries };
+}
+
+async function finishRollback(folder: string, record: Identity) {
+  const name = NodePath.join(folder, recordName);
+  if (!same(record, await stat(name))) throw changed();
+  await NodeFSP.unlink(name);
+  await NodeFSP.rmdir(folder);
+}
+
+async function retain(folder: string) {
+  const saved = NodePath.join(
+    NodePath.dirname(folder),
+    "share-retained-" + NodeCrypto.randomUUID(),
+  );
+  if (await inspect(saved)) throw changed();
+  await NodeFSP.rename(folder, saved);
+  return NodePath.join(saved, "copy");
+}
+
+async function recoverRollback(folder: string, platform: NodeJS.Platform) {
+  const root = await stat(folder);
+  if (!root.isDirectory()) return null;
+  try {
+    const dir = await pin(platform, folder, root);
+    try {
+      const { info, entries } = await readRecord(dir.path, root);
+      await cleanRecorded(platform, dir.path, root, entries, true);
+      if (!same(root, await stat(folder))) throw changed();
+      await finishRollback(folder, info);
+    } finally {
+      await dir.close().catch(() => undefined);
     }
-    for (const name of await NodeFSP.readdir(path)) await remove(NodePath.join(path, name), false);
-    await NodeFSP.rmdir(path);
-  };
+    return null;
+  } catch {
+    // Missing, damaged or incomplete records never justify deleting a tree.
+    return retain(folder);
+  }
+}
+
+const logRetained = (path: string) => Effect.logWarning("shareBundles.rollback.retained", { path });
+export const sweepShareRollbacks = (stateDir: string) => {
   const warn = (cause: unknown) =>
     Effect.logWarning("shareBundles.rollbackSweep.failed", { cause });
-  return Effect.tryPromise(() => NodeFSP.readdir(stateDir)).pipe(
-    Effect.flatMap((names) =>
-      Effect.forEach(
-        names.filter(
-          (name) => name.startsWith(rollbackPrefix) && name.length > rollbackPrefix.length,
-        ),
-        (name) =>
-          Effect.tryPromise(() => remove(NodePath.join(stateDir, name), true)).pipe(
-            Effect.catch(warn),
+  return Effect.flatMap(HostProcessPlatform, (platform) =>
+    Effect.tryPromise(() => NodeFSP.readdir(stateDir)).pipe(
+      Effect.flatMap((names) =>
+        Effect.forEach(
+          names.filter(
+            (name) => name.startsWith(rollbackPrefix) && name.length > rollbackPrefix.length,
           ),
-        { discard: true },
+          (name) =>
+            Effect.tryPromise(() => recoverRollback(NodePath.join(stateDir, name), platform)).pipe(
+              Effect.flatMap((path) => (path ? logRetained(path) : Effect.void)),
+              Effect.catch(warn),
+            ),
+          { discard: true },
+        ),
       ),
+      Effect.catch(warn),
+      Effect.uninterruptible,
     ),
-    Effect.catch(warn),
-    Effect.uninterruptible,
   );
 };
 
@@ -202,23 +313,27 @@ async function quarantine(
   };
   let privateDir: string | undefined;
   let moved: string | undefined;
+  let record: Identity | undefined;
   try {
     const state = await realpathNative(stateDir);
     if ((await stat(state)).dev !== first.identity.dev) throw changed();
     privateDir = await NodeFSP.mkdtemp(NodePath.join(state, rollbackPrefix));
     const parent = await stat(privateDir);
     const target = NodePath.join(privateDir, "copy");
+    record = await writeRecord(privateDir, created);
     await checkSource();
     await NodeFSP.rename(destination, target);
     moved = target;
-    if (!same(first.identity, await stat(target))) return target;
+    if (!same(first.identity, await stat(target))) throw changed();
     await cleanRecorded(platform, privateDir, parent, [
       { ...first, path: target, parent },
       ...created.slice(1),
     ]);
+    await finishRollback(privateDir, record);
     return null;
   } catch {
-    if (moved) return moved;
+    if (moved && privateDir) return await retain(privateDir).catch(() => moved!);
+    if (privateDir && record) await finishRollback(privateDir, record).catch(() => undefined);
     // Never copy across devices or recursively remove a tree in the project.
     const incomplete = incompletePath(destination);
     try {
@@ -230,7 +345,7 @@ async function quarantine(
       return destination;
     }
   } finally {
-    if (privateDir) await NodeFSP.rmdir(privateDir).catch(() => undefined);
+    if (privateDir && !record) await NodeFSP.rmdir(privateDir).catch(() => undefined);
   }
 }
 
@@ -244,6 +359,7 @@ async function copy(
   guard: Guard,
   stateDir: string,
   signal: AbortSignal,
+  onRetained: (path: string) => void,
   beforeCreate?: BeforeCreate,
 ): Promise<ShareAddToProjectResult> {
   const { folder } = input;
@@ -451,7 +567,10 @@ async function copy(
         } catch {
           remaining = destination;
         }
-      } else remaining = await quarantine(platform, stateDir, expected, createdEntries);
+      } else {
+        remaining = await quarantine(platform, stateDir, expected, createdEntries);
+        if (remaining) onRetained(remaining);
+      }
     }
     if (remaining || stray) {
       const original = isBundleError(error) ? error : refuse("Persi could not copy the bundle.");
@@ -478,8 +597,9 @@ export const addToProject = (
   stateDir: string,
   beforeCreate?: BeforeCreate,
 ) =>
-  Effect.flatMap(HostProcessPlatform, (platform) =>
-    Effect.callback<ShareAddToProjectResult, ShareBundleError>((resume, signal) => {
+  Effect.flatMap(HostProcessPlatform, (platform) => {
+    let retained: string | null = null;
+    return Effect.callback<ShareAddToProjectResult, ShareBundleError>((resume, signal) => {
       const pending = copy(
         platform,
         input,
@@ -489,6 +609,9 @@ export const addToProject = (
         guard,
         stateDir,
         signal,
+        (path) => {
+          retained = path;
+        },
         beforeCreate,
       ).then(
         (value) => resume(Effect.succeed(value)),
@@ -503,5 +626,7 @@ export const addToProject = (
       );
       // On interruption wait for the active write and rollback before returning.
       return Effect.promise(() => pending);
-    }),
-  );
+    }).pipe(
+      Effect.ensuring(Effect.suspend(() => (retained ? logRetained(retained) : Effect.void))),
+    );
+  });

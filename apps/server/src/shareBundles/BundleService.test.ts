@@ -540,31 +540,49 @@ it.effect.each([
     }).pipe(Effect.provide(config)),
 );
 
-it.effect.each([".git", ".GIT", ".gıt", "AGENTſ.md", ".vſcode", "CLAUDE\u200b.md", "AGENTS.md"])(
-  "round trips a signed bundle with title %s through a safe top folder",
-  (title) =>
-    Effect.gen(function* () {
-      const { service, fs, path, project } = yield* fixture;
-      yield* fs.makeDirectory(path.join(project, "Docs"));
-      for (const name of ["a.txt", "b.txt"])
-        yield* fs.writeFileString(path.join(project, "Docs", name), name);
-      const request = { ...input, title };
-      const { digest, conflict } = yield* service.preview(request);
-      expect(conflict).toBeNull();
-      const { manifest } = yield* service.freeze({ ...request, digest });
-      const output = path.join(project, "book.zip");
-      yield* service.exportZip({ id: manifest.id, path: output });
-      const bytes = yield* fs.readFile(output);
-      yield* service.delete({ id: manifest.id });
-      const received = yield* service.importZip({ path: output });
-      expect(received.manifest).toEqual(manifest);
-      expect(received.manifest.title).toBe(title);
-      yield* service.exportZip({ id: manifest.id, path: output });
-      expect(yield* fs.readFile(output)).toEqual(bytes);
-    }).pipe(Effect.provide(config)),
+it.effect.each([
+  ".git",
+  ".GIT",
+  ".gıt",
+  "AGENTſ.md",
+  ".vſcode",
+  "CLAUDE\u200b.md",
+  "AGENTS.md",
+  ".claude",
+  ".codex",
+  ".cursor",
+  ".CODEX",
+  ".Cursor",
+  ".agents",
+  ".vscode",
+  ".VSCode",
+])("round trips a signed bundle with title %s through a safe top folder", (title) =>
+  Effect.gen(function* () {
+    const { service, fs, path, project } = yield* fixture;
+    yield* fs.makeDirectory(path.join(project, "Docs"));
+    for (const name of ["a.txt", "b.txt"])
+      yield* fs.writeFileString(path.join(project, "Docs", name), name);
+    yield* fs.writeFileString(path.join(project, "settings.json"), "{}");
+    const request = { ...input, title };
+    const { digest, conflict } = yield* service.preview(request);
+    expect(conflict).toBeNull();
+    const { manifest } = yield* service.freeze({ ...request, digest });
+    const output = path.join(project, "book.zip");
+    yield* service.exportZip({ id: manifest.id, path: output });
+    const bytes = yield* fs.readFile(output);
+    const archive = Buffer.from(bytes);
+    const memberName = archive.toString("utf8", 30, 30 + archive.readUInt16LE(26));
+    expect(memberName.split("/")[0]!.toLowerCase()).not.toBe(title.toLowerCase());
+    yield* service.delete({ id: manifest.id });
+    const received = yield* service.importZip({ path: output });
+    expect(received.manifest).toEqual(manifest);
+    expect(received.manifest.title).toBe(title);
+    yield* service.exportZip({ id: manifest.id, path: output });
+    expect(yield* fs.readFile(output)).toEqual(bytes);
+  }).pipe(Effect.provide(config)),
 );
 
-it.effect("sweeps only private rollback trees at startup without following links", () =>
+it.effect("retains a missing-record rollback at startup without following links", () =>
   Effect.gen(function* () {
     const { fs, path, state, project, file } = yield* fixture;
     const root = state.stateDir;
@@ -587,6 +605,13 @@ it.effect("sweeps only private rollback trees at startup without following links
     const store = yield* BundleStore.make({ maxBundles: 10, maxStoreBytes: 1024 });
     expect(yield* store.list).toEqual([]);
     expect(yield* fs.exists(old)).toBe(false);
+    const saved = (yield* fs.readDirectory(root)).filter((name) =>
+      name.startsWith("share-retained-"),
+    );
+    expect(saved).toHaveLength(1);
+    const kept = path.join(root, saved[0]!, "copy");
+    expect(yield* fs.readFileString(path.join(kept, "partial"))).toBe("incomplete");
+    expect(yield* fs.exists(path.join(kept, "link"))).toBe(true);
     expect(yield* fs.readFileString(file)).toBe("first");
     expect(yield* fs.exists(link)).toBe(true);
     for (const name of retained) expect(yield* fs.readFileString(name)).toBe("safe");

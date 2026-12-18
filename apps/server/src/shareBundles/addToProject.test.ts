@@ -14,7 +14,7 @@ import {
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
-import { addToProject as copyBundle } from "./addToProject.ts";
+import { addToProject as copyBundle, sweepShareRollbacks } from "./addToProject.ts";
 import type { BlobReader } from "./ZipWriter.ts";
 
 const input = {
@@ -353,6 +353,7 @@ it.effect.each(
         else expect(yield* fs.readDirectory(stray)).toEqual([]);
         const dirs = yield* fs.readDirectory(state);
         expect(dirs).toHaveLength(1);
+        expect(dirs[0]).toMatch(/^share-retained-/);
         const privateDir = NodePath.join(state, dirs[0]!);
         if ((yield* HostProcessPlatform) !== "win32") {
           const permissions = yield* Effect.promise(() => NodeFSP.stat(privateDir));
@@ -400,7 +401,18 @@ it.effect.each(["private", "unavailable", "foreign"])(
         expect(yield* fs.readFileString(NodePath.join(saved, "bad"))).toBe("ab");
       } else {
         const dirs = yield* fs.readDirectory(state);
+        expect(dirs).toEqual([expect.stringMatching(/^share-retained-/)]);
         const saved = NodePath.join(state, dirs[0]!, "copy");
+        const record = JSON.parse(
+          yield* fs.readFileString(NodePath.join(state, dirs[0]!, "created.json")),
+        );
+        expect(record.version).toBe(1);
+        expect(record.entries).toEqual([
+          { path: "", directory: true, dev: expect.any(String), ino: expect.any(String) },
+          { path: "bad", directory: false, dev: expect.any(String), ino: expect.any(String) },
+        ]);
+        yield* sweepShareRollbacks(state);
+        expect(yield* fs.readDirectory(state)).toEqual(dirs);
         expect(error.message).toContain(saved);
         expect(yield* fs.readDirectory(saved)).toEqual(["keep"]);
         expect(yield* fs.readFileString(NodePath.join(saved, "keep"))).toBe("unrelated");
@@ -483,5 +495,102 @@ it.effect("limits incomplete folder names to 255 UTF-8 bytes without splitting a
     expect(name).toMatch(/^😀+[.]persi-incomplete-[0-9a-f]{8}$/u);
     expect(error.message).toContain(NodePath.join(root, name));
     expect(yield* fs.readFileString(NodePath.join(root, name, "bad"))).toBe("ab");
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect.each([
+  "clean",
+  "before-rename",
+  "partial",
+  "foreign",
+  "corrupt",
+  "link",
+  "replaced",
+  "record-link",
+  "unpinned-link",
+])("recovers a crash during private rollback with a %s copy", (mode) =>
+  Effect.gen(function* () {
+    const { root, fs, folder } = yield* fixture;
+    const state = yield* fs.makeTempDirectoryScoped().pipe(Effect.flatMap(fs.realPath));
+    const temporary = NodePath.join(state, "share-rollback-abc123");
+    const copy = NodePath.join(temporary, "copy");
+    const journal = NodePath.join(temporary, "created.json");
+    const outside = NodePath.join(root, "elsewhere");
+    yield* fs.makeDirectory(temporary);
+    yield* fs.makeDirectory(NodePath.join(folder, "nested"), { recursive: true });
+    yield* fs.writeFileString(NodePath.join(folder, "nested", "item"), "ours");
+    yield* fs.writeFileString(NodePath.join(folder, "partial"), "partial");
+    const rows = yield* Effect.promise(() =>
+      Promise.all(
+        ["", "nested", "nested/item", "partial"].map(async (path) => {
+          const info = await NodeFSP.lstat(NodePath.join(folder, path), { bigint: true });
+          return {
+            path,
+            dev: info.dev.toString(),
+            ino: info.ino.toString(),
+            directory: info.isDirectory(),
+          };
+        }),
+      ),
+    );
+    if (mode === "corrupt") rows.push({ ...rows[0]!, path: "../elsewhere" });
+    if (mode === "record-link") {
+      yield* fs.writeFileString(outside, JSON.stringify({ version: 1, entries: rows }));
+      yield* fs.symlink(outside, journal);
+    } else yield* fs.writeFileString(journal, JSON.stringify({ version: 1, entries: rows }));
+    if (mode === "foreign") yield* fs.writeFileString(NodePath.join(folder, "keep"), "unrelated");
+    if (mode === "link" || mode === "unpinned-link") {
+      // The linked directory and its file have the recorded identities.
+      // A sweep that follows the link would delete the outside file.
+      yield* fs.rename(NodePath.join(folder, "nested"), outside);
+      yield* fs.symlink(outside, NodePath.join(folder, "nested"));
+    }
+    if (mode === "replaced") {
+      yield* fs.rename(NodePath.join(folder, "nested", "item"), outside);
+      yield* fs.writeFileString(NodePath.join(folder, "nested", "item"), "replacement");
+    }
+    if (mode !== "before-rename") yield* fs.rename(folder, copy);
+    if (mode === "partial") yield* fs.remove(NodePath.join(copy, "partial"));
+    const sweep = sweepShareRollbacks(state);
+    yield* mode === "unpinned-link"
+      ? sweep.pipe(Effect.provideService(HostProcessPlatform, "darwin"))
+      : sweep;
+    const dirs = yield* fs.readDirectory(state);
+    if (mode === "before-rename")
+      expect(yield* fs.readFileString(NodePath.join(folder, "partial"))).toBe("partial");
+    if (mode === "clean" || mode === "partial" || mode === "before-rename") {
+      expect(dirs).toEqual([]);
+      return;
+    }
+    expect(dirs).toEqual([expect.stringMatching(/^share-retained-/)]);
+    const saved = NodePath.join(state, dirs[0]!, "copy");
+    yield* sweepShareRollbacks(state);
+    expect(yield* fs.readDirectory(state)).toEqual(dirs);
+    if (mode === "corrupt" || mode === "record-link") {
+      expect(yield* fs.readFileString(NodePath.join(saved, "partial"))).toBe("partial");
+      expect(yield* fs.readFileString(NodePath.join(saved, "nested", "item"))).toBe("ours");
+      if (mode === "record-link")
+        expect(yield* fs.readFileString(outside)).toBe(
+          JSON.stringify({ version: 1, entries: rows }),
+        );
+    } else {
+      expect(yield* fs.exists(NodePath.join(saved, "partial"))).toBe(false);
+      if (mode === "foreign") {
+        expect(yield* fs.readDirectory(saved)).toEqual(["keep"]);
+        expect(yield* fs.readFileString(NodePath.join(saved, "keep"))).toBe("unrelated");
+      }
+      if (mode === "link" || mode === "unpinned-link") {
+        expect(yield* fs.readFileString(NodePath.join(outside, "item"))).toBe("ours");
+        expect(
+          (yield* Effect.promise(() =>
+            NodeFSP.lstat(NodePath.join(saved, "nested")),
+          )).isSymbolicLink(),
+        ).toBe(true);
+      }
+      if (mode === "replaced")
+        expect(yield* fs.readFileString(NodePath.join(saved, "nested", "item"))).toBe(
+          "replacement",
+        );
+    }
   }).pipe(Effect.provide(NodeServices.layer)),
 );

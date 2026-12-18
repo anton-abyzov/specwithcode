@@ -124,7 +124,7 @@ it("folds compatibility forms and default ignorables for duplicates and prefixes
 
 it("checks all 20,000 paths for folder spellings, including nested prefixes", () => {
   const paths = Array.from({ length: 20_000 }, (_, i) => "root/Docs/" + i + "/file");
-  // Count just the synchronous check. One file lookup plus two per prefix.
+  // Count just the synchronous check, including the cache of parent spellings.
   const lookups = vi.spyOn(Map.prototype, "get");
   let count: number;
   let conflict;
@@ -145,4 +145,32 @@ it("checks all 20,000 paths for folder spellings, including nested prefixes", ()
   });
   expect(shareBundlePathConflict(["Docs/a.txt", "Docs/b.txt"])).toBeNull();
   expect(shareBundlePathConflict(["a／b/c", "a／b/d"])).toBeNull();
+});
+
+it("keeps compatibility slashes inside their original segment", () => {
+  for (const name of ["℅", "℀", "℁", "℆"]) {
+    expect(shareBundlePathConflict([name + "/sub1/a.txt", name + "/sub2/b.txt"])).toBeNull();
+    expect(shareBundlePathConflict([name + "x", name.normalize("NFKC") + "x"])).toBeNull();
+  }
+  expect(shareBundlePathConflict(["c/foo.txt", "℅/bar.txt"])).toBeNull();
+  expect(shareBundlePathConflict(["℅x", "c/ox"])).toBeNull();
+  expect(shareBundlePathConflict(["Docs/a.txt", "docs/b.txt"])?.kind).toBe("folder-spelling");
+  expect(shareBundlePathConflict(["a/b", "a/b/c"])?.kind).toBe("folder-and-file");
+});
+
+it("checks 20,000 files under 250 shared folders without walking every prefix again", () => {
+  const base = "a/".repeat(250);
+  const paths = Array.from({ length: 20_000 }, (_, i) => base + i + ".txt");
+  const lookups = vi.spyOn(Map.prototype, "get");
+  let conflict;
+  let count: number;
+  try {
+    conflict = shareBundlePathConflict(paths);
+    count = lookups.mock.calls.length;
+  } finally {
+    lookups.mockRestore();
+  }
+  expect(conflict).toBeNull();
+  // Parent and file per path, plus three lookups per distinct ancestor.
+  expect(count).toBeLessThanOrEqual(2 * paths.length + 3 * 250);
 });
