@@ -70,7 +70,7 @@ export function makeGrants(
             if (
               kind !== "bytes" &&
               row?.deleted_at !== null &&
-              !(pending && row && (kind === "open" || kind === "file"))
+              !(pending && row && (kind === "open" || kind === "file" || kind === "zip"))
             )
               return undefined;
             yield* events.recordAccess(...args);

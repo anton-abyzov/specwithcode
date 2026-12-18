@@ -35,7 +35,7 @@ export function makeLinkLimits(sql: SqlClient.SqlClient, compare = matchesPassco
   const guesses = makeCredentialFailureLimiter();
   // Each signed grant owns its own bounded set. Once full, unseen clients
   // share a counter until that overflow window drains.
-  type Bucket = { times: number[]; pending: number };
+  type Bucket = { overflow: boolean; times: number[]; pending: number };
   const windowFor = (period: number) => {
     const grants = new Map<string, Map<string, Bucket>>();
     let sweepAt = 0;
@@ -64,7 +64,7 @@ export function makeLinkLimits(sql: SqlClient.SqlClient, compare = matchesPassco
           prune(clients, now);
           if (clients.size >= 256 || clients.has("")) key = "";
         }
-        b = clients.get(key) ?? { times: [], pending: 0 };
+        b = clients.get(key) ?? { overflow: key === "", times: [], pending: 0 };
         clients.set(key, b);
       }
       while (b.times.length && b.times[0]! <= now - period) b.times.shift();
@@ -114,8 +114,12 @@ export function makeLinkLimits(sql: SqlClient.SqlClient, compare = matchesPassco
           const prior = grantId + ":" + previous;
           const unlocked = successes(grantId, now, key, previous);
           const inFlight = (pending.get(local) ?? 0) + (pending.get(prior) ?? 0);
-          if (unlocked.times.length + unlocked.pending >= 50) return "locked" as const;
           if (state.blocked) return "locked" as const;
+          if (unlocked.times.length >= 50)
+            return {
+              retryAfterSeconds: Math.max(1, Math.ceil((unlocked.times[0]! + lock - now) / 1000)),
+            };
+          if (unlocked.times.length + unlocked.pending >= 50) return "busy" as const;
           if (
             (inFlight > 0 && state.failures + inFlight >= 5) ||
             (pending.has(grantId) && state.total + pending.get(grantId)! >= 100)
@@ -192,6 +196,35 @@ export function makeLinkLimits(sql: SqlClient.SqlClient, compare = matchesPassco
     // attempt rechecks availability atomically after the form is read.
     hashAvailable: slots.withPermitsIfAvailable(1)(Effect.void).pipe(Effect.map(Option.isSome)),
     requests,
+    // Pool overflow visitors together without changing their audit or passcode keys.
+    visitor: (id: string, now: number, keyAt: (at: number) => string) =>
+      Effect.acquireRelease(
+        Effect.sync(() => {
+          const bucket = assets(id, now, keyAt(now), keyAt(now - dayMs));
+          bucket.pending++;
+          return bucket;
+        }),
+        (bucket) =>
+          Effect.sync(() => {
+            bucket.pending--;
+          }),
+      ).pipe(
+        Effect.map((bucket) => {
+          if (bucket.overflow) return () => "";
+          // A handoff can compare hundreds of holders. Reuse only this
+          // request's day key and derive a new one at UTC rollover.
+          let day = Math.floor(now / dayMs),
+            key = keyAt(now);
+          return (at: number) => {
+            const next = Math.floor(at / dayMs);
+            if (next !== day) {
+              key = keyAt(at);
+              day = next;
+            }
+            return key;
+          };
+        }),
+      ),
     attempt,
     blocked: (target: Target, keyAt: (at: number) => string, now: number) =>
       check(target, keyAt(now), keyAt(now - dayMs), now).pipe(Effect.map((state) => state.blocked)),

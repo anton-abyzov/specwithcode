@@ -18,9 +18,9 @@ import { linkClient, makeLinkLimits, tunnelPeer } from "./linkLimits.ts";
 import { unlockSeconds } from "./linkSigning.ts";
 
 type Request = HttpServerRequest.HttpServerRequest;
-const rateLimited = (request: Request) =>
-  request.method === "POST"
-    ? Response.setHeader(unavailable(429), "retry-after", "60")
+const rateLimited = (request: Request, seconds?: number) =>
+  seconds !== undefined || request.method === "POST"
+    ? Response.setHeader(unavailable(429), "retry-after", String(seconds ?? 60))
     : unavailable(429);
 const cookieName = "persi-share";
 function passcodePage(wrapper: string, head: boolean, status: 200 | 403 | 429 | 503 = 200) {
@@ -113,9 +113,9 @@ export const makeRoutes = (compare?: Parameters<typeof makeLinkLimits>[1]) =>
           const guessKey = keyOf("invalid", address, now);
           const signer = id ? yield* links.signer : null;
           if (!id || !ticket || !signer || signer.verify(token) !== id) {
-            yield* limits.guesses
-              .gate(guessKey)
-              .pipe(Effect.catch(() => Effect.fail("limited" as const)));
+            const allowed = yield* Effect.result(limits.guesses.gate(guessKey));
+            if (allowed._tag === "Failure")
+              return rateLimited(request, allowed.failure.retryAfterSeconds);
             yield* limits.guesses.recordFailure(guessKey);
             return unavailable();
           }
@@ -172,6 +172,7 @@ export const makeRoutes = (compare?: Parameters<typeof makeLinkLimits>[1]) =>
             if (result === "unknown" || !(yield* live)) return unavailable();
             const at = yield* Clock.currentTimeMillis;
             if (ticket.stopped || at >= grant.expiresAt) return unavailable();
+            if (typeof result === "object") return rateLimited(request, result.retryAfterSeconds);
             if (result === "miss") return passcodePage(wrapper, false, 403);
             if (result !== "ok") return passcodePage(wrapper, false, result === "busy" ? 503 : 429);
             return Response.redirect(wrapper + "/", {
@@ -208,6 +209,7 @@ export const makeRoutes = (compare?: Parameters<typeof makeLinkLimits>[1]) =>
             deadline = Math.min(deadline, expiry);
             files += "/u/" + signer.frame(id, expiry);
           } else if (unlocked) return yield* refused(404);
+          const visitor = yield* limits.visitor(id, now, keyAt);
           const denied = () =>
             ticket.stopped
               ? unavailable()
@@ -216,7 +218,7 @@ export const makeRoutes = (compare?: Parameters<typeof makeLinkLimits>[1]) =>
                 : unavailable(429);
           if (
             route === "zip" &&
-            !(yield* links.gate.available(ticket, events, keyAt, deadline, head))
+            !(yield* links.gate.available(ticket, events, visitor, deadline, head))
           )
             return denied();
           const response = yield* serveBundle(
@@ -273,6 +275,7 @@ export const makeRoutes = (compare?: Parameters<typeof makeLinkLimits>[1]) =>
                   socket.destroy();
               }
             },
+            visitor,
           );
           if (!transfer) return denied();
           if (!(yield* transfer.valid)) return unavailable();
@@ -287,9 +290,7 @@ export const makeRoutes = (compare?: Parameters<typeof makeLinkLimits>[1]) =>
             headers: response.headers,
           });
         }).pipe(
-          Effect.catch((error) =>
-            Effect.succeed(error === "limited" ? rateLimited(request) : unavailable()),
-          ),
+          Effect.catch(() => Effect.succeed(unavailable())),
           Effect.withTracerEnabled(false),
         );
       // HttpRouter expands this wildcard to include bare /s.

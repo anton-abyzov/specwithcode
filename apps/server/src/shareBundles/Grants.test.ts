@@ -586,18 +586,19 @@ it.effect.each([true, false])(
       if (!success) {
         yield* sharing.access.recordAccess(grant, "a".repeat(16), 0, "open");
         yield* sharing.access.recordAccess(grant, "b".repeat(16), 0, "file");
+        yield* sharing.access.recordAccess(grant, "b".repeat(16), 0, "zip");
       }
       expect((yield* sharing.grant(input).pipe(Effect.flip)).code).toBe("not_found");
       yield* Deferred.succeed(resume, undefined);
       expect((yield* Fiber.join(removing))._tag).toBe(success ? "Success" : "Failure");
       expect(
-        yield* sql`SELECT deleted_at,bytes_sent,opens,files FROM share_access_rollup WHERE bundle_id=${id} ORDER BY client_key`,
+        yield* sql`SELECT deleted_at,bytes_sent,opens,files,zip_starts FROM share_access_rollup WHERE bundle_id=${id} ORDER BY client_key`,
       ).toEqual(
         success
-          ? [{ deleted_at: 0, bytes_sent: 43, opens: 0, files: 0 }]
+          ? [{ deleted_at: 0, bytes_sent: 43, opens: 0, files: 0, zip_starts: 0 }]
           : [
-              { deleted_at: null, bytes_sent: 43, opens: 1, files: 0 },
-              { deleted_at: null, bytes_sent: 0, opens: 0, files: 1 },
+              { deleted_at: null, bytes_sent: 43, opens: 1, files: 0, zip_starts: 0 },
+              { deleted_at: null, bytes_sent: 0, opens: 0, files: 1, zip_starts: 1 },
             ],
       );
       expect(yield* sql`SELECT * FROM share_events WHERE kind='deleted'`).toHaveLength(

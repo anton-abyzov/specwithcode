@@ -279,7 +279,7 @@ export const serveBundle = (
       // the wrapper branch, after verification, never changing zip member order.
       const rows = manifest.entries as Array<(typeof manifest.entries)[number]>;
       rows.sort(byFolder);
-      // A link must reserve the entire response before headers go out. Count
+      // Check the known length against the remaining budget before headers. Count
       // without buffering a potentially large list or changing in-app headers.
       const render = () => wrapperDocument(view, manifest.title, rows, entry.path);
       if (view.appAncestors === undefined) {

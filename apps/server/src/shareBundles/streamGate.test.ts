@@ -67,7 +67,8 @@ it.effect(
       );
       expect(yield* bytes).toBe(3);
       const last = yield* start(7);
-      const peer = yield* start(10);
+      expect(yield* start(8)).toBeNull();
+      const peer = yield* start(7);
       yield* last!.wrap(Stream.succeed(chunk)).pipe(Stream.runDrain);
       const delivered: number[] = [];
       expect(
@@ -261,10 +262,10 @@ it.effect("keeps the rollover chunk ahead of a competing request at hour rollove
     );
     const transfer = yield* Effect.forkChild(admitted!.wrap(body).pipe(Stream.runDrain));
     yield* Deferred.await(settling);
-    const competing = yield* Effect.forkChild(start(3), { startImmediately: true });
+    const competing = yield* start(3);
     yield* Deferred.succeed(resume, undefined);
     yield* Fiber.join(transfer);
-    expect(yield* Fiber.join(competing)).toBeNull();
+    expect(competing).toBeNull();
   }),
 );
 
@@ -421,12 +422,12 @@ it.effect("does not send the first chunk if the deadline passes during accountin
 const poolFixture = Effect.gen(function* () {
   const { events } = yield* fixture;
   const gate = makeStreamGate();
-  const start = (key = "a", size: number | undefined = 3145728) =>
+  const start = (key = "a", size: number | undefined = 3145728, id = grant.grantId) =>
     Effect.gen(function* () {
-      const ticket = yield* gate.register(grant.grantId);
+      const ticket = yield* gate.register(id);
       return yield* gate.transfer(
         ticket,
-        { ...grant, expiresAt: 180000 },
+        { ...grant, grantId: id, expiresAt: 180000 },
         events,
         () => key.repeat(16),
         "file",
@@ -481,7 +482,8 @@ it.effect("caps a progressing visitor at two minutes even with no Content-Length
 it.effect("bounds small streams at 256 and extends only the progressing visitor's wait", () =>
   Effect.gen(function* () {
     const { gate, start } = yield* poolFixture;
-    for (let i = 0; i < 256; i++) expect(yield* start("a", 1048576)).not.toBeNull();
+    for (const key of ["a", "b", "c", "d"])
+      for (let i = 0; i < 64; i++) expect(yield* start(key, 1048576)).not.toBeNull();
     expect(gate.smallOccupied).toBe(256);
     const own = yield* Effect.forkChild(start("a", 10), { startImmediately: true });
     const other = yield* Effect.forkChild(start("b", 10), { startImmediately: true });
@@ -548,6 +550,213 @@ it.effect("does not charge read-ahead after a writer accepts just one chunk", ()
         yield* tx!.wrap(body).pipe(Stream.take(1), Stream.runDrain);
       }),
     );
+    expect(yield* bytes).toBe(3);
+  }),
+);
+it.effect("extends only the same grant until exactly 15 seconds after its last chunk", () =>
+  Effect.gen(function* () {
+    const { start, gate } = yield* poolFixture;
+    const y = "b".repeat(32);
+    const tx = yield* start();
+    for (let i = 0; i < 2; i++) yield* start();
+    for (let i = 0; i < 3; i++) yield* start("a", 3145728, y);
+    const own = yield* Effect.forkChild(start(), { startImmediately: true });
+    for (let i = 1; i < 32; i++) yield* Effect.forkChild(start(), { startImmediately: true });
+    const other = yield* Effect.forkChild(start("a", 3145728, y), { startImmediately: true });
+    expect(gate.waiting).toBe(33);
+    yield* TestClock.adjust(10000);
+    yield* tx!.wrap(Stream.succeed(chunk)).pipe(Stream.runDrain);
+    yield* TestClock.adjust(5000);
+    expect(yield* Fiber.join(other)).toBeNull();
+    yield* TestClock.adjust(9999);
+    expect(gate.waiting).toBe(32);
+    yield* TestClock.adjust(1);
+    expect(gate.waiting).toBe(0);
+    expect(yield* Fiber.join(own)).toBeNull();
+  }),
+);
+it.effect("admits a different visitor before a 65th small response and hands off on release", () =>
+  Effect.gen(function* () {
+    const { start, gate } = yield* poolFixture;
+    for (let i = 0; i < 63; i++) yield* start("a", 1);
+    const end = yield* Deferred.make<void>();
+    const holder = yield* Effect.forkChild(
+      Effect.scoped(start("a", 1).pipe(Effect.andThen(Deferred.await(end)))),
+      { startImmediately: true },
+    );
+    const waiting = yield* Effect.forkChild(start("a", 1), { startImmediately: true });
+    expect(gate.waiting).toBe(1);
+    expect(yield* start("b", 1)).not.toBeNull();
+    expect(gate.smallOccupied).toBe(65);
+    yield* Deferred.succeed(end, undefined);
+    yield* Fiber.join(holder);
+    expect(yield* Fiber.join(waiting)).not.toBeNull();
+    expect(gate.waiting).toBe(0);
+  }),
+);
+it.effect("keeps separate large and small queues", () =>
+  Effect.gen(function* () {
+    const { start, gate } = yield* poolFixture;
+    for (const client of ["a", "b"]) {
+      for (let i = 0; i < 3; i++) yield* start(client);
+      for (let i = 0; i < 64; i++) yield* start(client, 1);
+    }
+    for (const size of [3145728, 1])
+      for (const client of ["a", "b"]) {
+        for (let i = 0; i < 32; i++)
+          yield* Effect.forkChild(start(client, size), { startImmediately: true });
+        expect(yield* start(client, size)).toBeNull();
+      }
+    expect(gate.waiting).toBe(128);
+    gate.invalidate();
+  }),
+);
+it.effect(
+  "stops an unknown length body at a chunk boundary and keeps overflow out of audit keys",
+  () =>
+    Effect.gen(function* () {
+      const { gate, events, bytes } = yield* fixture;
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const tx = yield* gate.transfer(
+            yield* gate.register(grant.grantId),
+            grant,
+            events,
+            () => "a".repeat(16),
+            "file",
+            undefined,
+            Effect.succeed(true),
+            grant.expiresAt,
+            undefined,
+            () => "",
+          );
+          const sent: number[] = [];
+          expect(
+            yield* tx!.wrap(Stream.fromIterable([chunk, chunk, chunk, chunk])).pipe(
+              Stream.runForEach((c) =>
+                Effect.sync(() => {
+                  sent.push(c.length);
+                }),
+              ),
+              Effect.flip,
+            ),
+          ).toBe("Share limit");
+          expect(sent).toEqual([3, 3, 3]);
+        }),
+      );
+      expect(yield* bytes).toBe(9);
+    }),
+);
+it.effect("retains the in-memory charge after a failed byte settlement", () =>
+  Effect.gen(function* () {
+    const { gate, events, bytes, start } = yield* fixture;
+    const broken = yield* Layer.build(NodeSqliteClient.layer({ filename: ":memory:" }));
+    const failed = shareEvents(Context.get(broken, SqlClient.SqlClient));
+    yield* Effect.scoped(
+      Effect.gen(function* () {
+        const tx = yield* gate.transfer(
+          yield* gate.register(grant.grantId),
+          grant,
+          {
+            ...events,
+            recordAccess: (...args) =>
+              args[3] === "bytes" ? failed.recordAccess(...args) : events.recordAccess(...args),
+          },
+          () => "a".repeat(16),
+          "file",
+          3,
+          Effect.succeed(true),
+        );
+        yield* tx!.wrap(Stream.succeed(chunk)).pipe(Stream.runDrain);
+      }),
+    );
+    expect(yield* bytes).toBe(0);
+    expect(yield* start(8)).toBeNull();
+    expect(yield* start(7)).not.toBeNull();
+  }),
+);
+it.effect("gives a fourth visitor the next free slot while three 24-photo pages finish", () =>
+  Effect.gen(function* () {
+    const { gate, start, events } = yield* poolFixture;
+    const order: string[] = [];
+    const releases: Deferred.Deferred<void>[] = [];
+    const image = new Uint8Array(3145728);
+    const load = (key: string) =>
+      Effect.forkChild(
+        Effect.scoped(
+          Effect.gen(function* () {
+            const tx = yield* start(key);
+            if (!tx) return false;
+            const release = yield* Deferred.make<void>();
+            order.push(key);
+            releases.push(release);
+            yield* tx.wrap(Stream.succeed(image)).pipe(Stream.runDrain);
+            yield* Deferred.await(release);
+            return true;
+          }),
+        ),
+        { startImmediately: true },
+      );
+    const jobs = [];
+    for (let n = 0; n < 24; n++) for (const key of ["a", "b", "c"]) jobs.push(yield* load(key));
+    expect(gate.waiting).toBe(64);
+    for (let i = 0; i < 73; i++) {
+      yield* TestClock.adjust(1000);
+      if (i === 1) {
+        expect(gate.waiting).toBe(63);
+        jobs.push(yield* load("d"));
+        expect(gate.waiting).toBe(64);
+      }
+      if (i === 2) expect(order[9]).toBe("d");
+      yield* Deferred.succeed(releases[i]!, undefined);
+    }
+    for (const job of jobs) expect(yield* Fiber.join(job)).toBe(true);
+    expect(yield* events.dailyBytes(grant.grantId, 0)).toBe(73 * image.length);
+    expect(gate.occupied).toBe(0);
+  }),
+);
+it.effect("settles outside the gate while keeping the outstanding charge visible", () =>
+  Effect.gen(function* () {
+    const { gate, events, start, bytes } = yield* fixture;
+    const writing = yield* Deferred.make<void>(),
+      release = yield* Deferred.make<void>();
+    const peer = yield* start(3, undefined, "c".repeat(32));
+    const finished = yield* Effect.forkChild(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const tx = yield* gate.transfer(
+            yield* gate.register(grant.grantId),
+            grant,
+            {
+              ...events,
+              recordAccess: (...args) =>
+                args[3] === "bytes"
+                  ? Deferred.succeed(writing, undefined).pipe(
+                      Effect.andThen(Deferred.await(release)),
+                      Effect.andThen(events.recordAccess(...args)),
+                    )
+                  : events.recordAccess(...args),
+            },
+            () => "a".repeat(16),
+            "file",
+            3,
+            Effect.succeed(true),
+          );
+          yield* tx!.wrap(Stream.succeed(chunk)).pipe(Stream.runDrain);
+        }),
+      ),
+    );
+    yield* Deferred.await(writing);
+    const check = yield* Effect.forkChild(peer!.valid, { startImmediately: true });
+    const budget = yield* Effect.forkChild(start(8), { startImmediately: true });
+    const denied = budget.pollUnsafe();
+    const ran = check.pollUnsafe();
+    yield* Deferred.succeed(release, undefined);
+    yield* Fiber.join(finished);
+    expect(ran?._tag).toBe("Success");
+    expect(denied?._tag).toBe("Success");
+    expect(yield* Fiber.join(budget)).toBeNull();
+    expect(yield* Fiber.join(check)).toBe(true);
     expect(yield* bytes).toBe(3);
   }),
 );

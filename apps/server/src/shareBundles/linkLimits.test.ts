@@ -129,7 +129,9 @@ it.effect("keeps the successful unlock ceiling across UTC midnight", () =>
     const client = key("192.0.2.6");
     for (let i = 0; i < 50; i++)
       expect(yield* limits.attempt(target, client, dayMs - 1, "code")).toBe("ok");
-    expect(yield* limits.attempt(target, client, dayMs, "code")).toBe("locked");
+    expect(yield* limits.attempt(target, client, dayMs + 1250, "code")).toEqual({
+      retryAfterSeconds: 899,
+    });
     expect(yield* limits.attempt(target, client, dayMs + 900000, "code")).toBe("ok");
   }),
 );
@@ -156,10 +158,44 @@ VALUES(${other.grantId},${target.bundleId},'hash','private-link','view',0,${dayM
     pause.resolve(true);
     yield* Fiber.join(slow);
     for (let i = 1; i < 50; i++) expect(yield* attempt(1)).toBe("ok");
-    expect(yield* attempt(1)).toBe("locked");
+    expect(yield* attempt(1)).toEqual({ retryAfterSeconds: 900 });
     for (let i = 3; i <= 256; i++) expect(yield* attempt(i)).toBe("ok");
     for (let i = 0; i < 50; i++) expect(yield* attempt(257 + i)).toBe("ok");
-    expect(yield* attempt(308)).toBe("locked");
+    expect(yield* attempt(308)).toEqual({ retryAfterSeconds: 900 });
     expect(yield* limits.attempt(other, () => "308", 900000, "ok")).toBe("ok");
+  }),
+);
+it.effect.each([4, 99])("returns busy without another miss at %i failures with one pending", (n) =>
+  Effect.gen(function* () {
+    const sql = yield* fixture;
+    const pause = Promise.withResolvers<boolean>(),
+      entered = Promise.withResolvers<void>();
+    const client = key("192.0.2.4");
+    const limits = makeLinkLimits(sql, async (code) => {
+      if (code !== "pending") return false;
+      entered.resolve();
+      return pause.promise;
+    });
+    for (let i = 0; i < n; i++)
+      yield* limits.attempt(target, n === 4 ? client : key("client" + i), 1, "miss");
+    const first = yield* Effect.forkChild(limits.attempt(target, client, 2, "pending"));
+    yield* Effect.promise(() => entered.promise);
+    const result = yield* limits.attempt(target, n === 4 ? client : key("different"), 3, "miss");
+    pause.resolve(true);
+    yield* Fiber.join(first);
+    expect(result).toBe("busy");
+    expect(yield* sql`SELECT failures FROM share_link_misses WHERE client_key='all'`).toEqual([
+      { failures: n },
+    ]);
+  }),
+);
+it.effect("pins live visitor buckets and shares overflow through sweeps", () =>
+  Effect.gen(function* () {
+    const limits = makeLinkLimits(yield* fixture);
+    for (let i = 0; i < 256; i++) yield* limits.visitor("id", 0, () => String(i));
+    const overflow = yield* limits.visitor("id", 0, () => "extra");
+    expect(overflow(0)).toBe("");
+    expect((yield* limits.visitor("id", 61000, () => "another"))(61000)).toBe("");
+    expect((yield* limits.visitor("id", 61000, () => "1"))(61000)).toBe("1");
   }),
 );

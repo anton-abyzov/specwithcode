@@ -403,9 +403,13 @@ it.effect("limits wrong tokens separately and refuses exhausted grants before re
     for (const token of [id + "." + "0".repeat(64), linkSigner(Buffer.alloc(32, 8)).token(id)])
       expect(yield* request(site + "/s/" + token + "/")).toEqual(missing);
     for (let i = 3; i < 30; i++) expect((yield* request(site + "/s/invalid/")).status).toBe(404);
-    expect((yield* request(site + "/s/invalid/")).status).toBe(429);
+    const blocked = yield* request(site + "/s/invalid/");
+    expect(blocked.status).toBe(429);
+    expect(blocked.headers.get("retry-after")).toBe("600");
+    yield* TestClock.adjust(1250);
+    expect((yield* request(site + "/s/invalid/")).headers.get("retry-after")).toBe("599");
     expect((yield* request(link.url!)).status).toBe(200);
-    yield* sql`UPDATE share_access_rollup SET bytes_sent=${5 * 1024 ** 3}`;
+    yield* sql`UPDATE share_access_rollup SET bytes_sent=${5 * 1024 ** 3 - 1}`;
     expect((yield* request(link.url! + "zip")).status).toBe(429);
     expect((yield* request(link.url!)).status).toBe(429);
   }),
@@ -550,7 +554,10 @@ it.effect(
       expect(repeat.headers.has("set-cookie")).toBe(false);
       expect(compare).toHaveBeenCalledTimes(1);
       for (let i = 1; i < 50; i++) expect((yield* post()).status).toBe(303);
-      expect((yield* post()).status).toBe(429);
+      yield* TestClock.adjust(2500);
+      const capped = yield* post();
+      expect(capped.status).toBe(429);
+      expect(capped.headers.get("retry-after")).toBe("898");
       expect(compare).toHaveBeenCalledTimes(50);
       expect((yield* post({ "cf-connecting-ip": "192.0.2.7" })).status).toBe(303);
       yield* TestClock.adjust("15 minutes");
