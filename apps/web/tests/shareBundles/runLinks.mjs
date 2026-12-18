@@ -309,7 +309,7 @@ async function buildUI() {
  const environmentId="fixture";
  export const connectionAtomRuntime={},serverEnvironment={updateSettings:"toggle"},shareBundles={list:()=>["list"],delete:"delete"};
  export const createEnvironmentRpcCommand=(_,opts)=>opts.label,createEnvironmentGuardedRpcQueryAtomFamily=(_,opts)=>({input})=>[opts.label,input];
- export const squashAtomCommandFailure=r=>r.error;
+ export const squashAtomCommandFailure=r=>r.error,isAtomCommandInterrupted=()=>false;
  async function send(tag,{input}){
  const r=await window.rpc(tag,input);
  if(tag==="toggle")window.dispatchEvent(new Event("saved"));
@@ -684,17 +684,35 @@ async function create(s, channel, title, copy) {
   await button(dialog, "Create link").click();
   await button(page, "Copy link").waitFor();
   const issued = s.grants.at(-1);
+  await page.keyboard.press("Escape");
+  await page.mouse.click(5, 5);
+  await dialog.getByText("Link created").waitFor();
   for (const [label, expected] of [
     ["Copy link", issued.url],
     ["Copy passcode", issued.passcode],
   ]) {
     if (!expected) continue;
-    NodeAssert.ok(!(await dialog.innerText()).includes(expected));
+    const field = dialog.getByRole("textbox", {
+      name: label === "Copy link" ? "Link" : "Passcode",
+      exact: true,
+    });
+    NodeAssert.ok(
+      await field.evaluate(
+        (element, value) => element.readOnly && element.value === value,
+        expected,
+      ),
+      "missing selectable receipt",
+    );
     await button(page, label).click();
     await check(() => s.copied === expected);
     s.copied = null;
   }
-  if (issued.passcode) await shot(page, "one-time");
+  if (issued.passcode)
+    await page.screenshot({
+      path: NodePath.join(report, "one-time.png"),
+      mask: [dialog.locator("textarea")],
+      animations: "disabled",
+    });
   await button(dialog, "Close").first().click();
   await dialog.waitFor({ state: "hidden" });
   NodeAssert.equal(await button(page, "Copy passcode").count(), 0);
@@ -1217,8 +1235,9 @@ async function stops(s) {
     .locator("li")
     .filter({ has: page.getByText("course-large", { exact: true }) })
     .filter({ has: page.getByText(/Private link · Allow copies/) });
-  await button(row, "Revoke").waitFor();
-  await button(row, "Revoke").scrollIntoViewIfNeeded();
+  const revoke = row.getByRole("button", { name: /^Revoke · course-large · Private link/ });
+  await revoke.waitFor();
+  await revoke.scrollIntoViewIfNeeded();
   await shot(page, "grants");
   const auth = await probe(
     s,
@@ -1227,7 +1246,7 @@ async function stops(s) {
     "POST",
     new URLSearchParams({ passcode: s.private.passcode }).toString(),
   );
-  await button(row, "Revoke").click();
+  await revoke.click();
   await cut(
     s,
     s.private,
