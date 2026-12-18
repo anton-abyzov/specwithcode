@@ -51,7 +51,11 @@ const maxBytes = 16 * 1024 * 1024;
 
 // The caller checks the status and metadata before any body is buffered.
 // No proxy, redirect handling, cookie jar, connection pool or second DNS lookup.
-export function guardedClient(resolve: Resolve = lookup, dial: Dial = NodeHttps.request) {
+export function guardedClient(
+  resolve: Resolve = lookup,
+  dial: Dial = NodeHttps.request,
+  deadline: (milliseconds: number) => AbortSignal = AbortSignal.timeout,
+) {
   return async (
     url: URL,
     input: Request,
@@ -73,12 +77,9 @@ export function guardedClient(resolve: Resolve = lookup, dial: Dial = NodeHttps.
       ("form" in input && Buffer.byteLength(input.form) > 4096)
     )
       throw new UnsafeResponse();
-    const timeout = AbortSignal.any([
-      signal,
-      AbortSignal.timeout("form" in input ? 60000 : 70 * 60000),
-    ]);
+    const timeout = AbortSignal.any([signal, deadline("form" in input ? 60000 : 70 * 60000)]);
     const addresses = await new Promise<readonly string[]>((ok, fail) => {
-      const limit = AbortSignal.any([timeout, AbortSignal.timeout(10000)]);
+      const limit = AbortSignal.any([timeout, deadline(10000)]);
       if (limit.aborted) return fail(new TransportFailure());
       const abort = () => fail(new TransportFailure());
       limit.addEventListener("abort", abort, { once: true });
@@ -104,7 +105,7 @@ export function guardedClient(resolve: Resolve = lookup, dial: Dial = NodeHttps.
           }),
     };
     // One DNS snapshot and header deadline across all connection attempts.
-    const headersDue = AbortSignal.timeout(45000);
+    const headersDue = deadline(45000);
     let response: NodeHttp.IncomingMessage | undefined;
     for (let i = 0; i < addresses.length; i++) {
       if (timeout.aborted || headersDue.aborted) throw new TransportFailure();
@@ -126,13 +127,13 @@ export function guardedClient(resolve: Resolve = lookup, dial: Dial = NodeHttps.
           },
           ok,
         );
-        const connectDue = AbortSignal.timeout(3000);
+        const connectDue = i + 1 < addresses.length ? deadline(3000) : undefined;
         const stop = () => request.destroy(new TransportFailure());
         headersDue.addEventListener("abort", stop, { once: true });
-        connectDue.addEventListener("abort", stop, { once: true });
+        connectDue?.addEventListener("abort", stop, { once: true });
         const clear = () => {
           headersDue.removeEventListener("abort", stop);
-          connectDue.removeEventListener("abort", stop);
+          connectDue?.removeEventListener("abort", stop);
         };
         request.once("response", clear);
         request.once("close", clear);
@@ -146,14 +147,14 @@ export function guardedClient(resolve: Resolve = lookup, dial: Dial = NodeHttps.
         // Never queue the body until TCP connects. Once connected, even a TLS
         // or response failure must not send the passcode to another address.
         request.once("socket", (socket) => {
-          const send = () => {
-            if (request.destroyed) return;
+          // A failed connect may already be destroyed and not connecting.
+          // With agent:false every request gets a fresh socket.
+          socket.once("connect", () => {
+            if (request.destroyed || socket.destroyed) return;
             connected = true;
-            connectDue.removeEventListener("abort", stop);
+            connectDue?.removeEventListener("abort", stop);
             request.end(post ? input.form : undefined);
-          };
-          if (socket.connecting) socket.once("connect", send);
-          else send();
+          });
         });
       });
       if (response) break;

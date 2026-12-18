@@ -1,5 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off -- ephemeral TLS endpoint, pinned test dialer only.
 import * as DateTime from "effect/DateTime";
+import { EventEmitter } from "node:events";
+import type { ClientRequest } from "node:http";
 import * as NodeHttps from "node:https";
 import { expect, it, vi } from "@effect/vitest";
 import { createLanCertificate } from "../fleet/folderTransfer/lanCertificate.ts";
@@ -95,6 +97,10 @@ it("pins the checked address, verifies the hostname and checks DNS again per con
   const server = NodeHttps.createServer(
     { key: cert.keyPem, cert: cert.certificatePem },
     (req, res) => {
+      if (req.url === "/refuse") {
+        res.flushHeaders();
+        return;
+      }
       if (req.url === "/unsized") {
         res.write("ok");
         res.end();
@@ -129,6 +135,27 @@ it("pins the checked address, verifies the hostname and checks DNS again per con
     expect((await client(url, get, signal, () => 2)).toString()).toBe("ok");
     expect(resolve).toHaveBeenCalledTimes(1);
     await expect(client(url, get, signal, () => 2)).rejects.toBeInstanceOf(UnsafeResponse);
+    for (const path of ["/success", "/refuse"]) {
+      const closed = Promise.withResolvers<void>();
+      const checked = guardedClient(
+        async () => ["8.8.8.8"],
+        (options, reply) => {
+          const request = NodeHttps.request(
+            { ...options, hostname: "127.0.0.1", port: address.port, ca: cert.certificatePem },
+            reply,
+          );
+          request.once("socket", (socket) => socket.once("close", () => closed.resolve()));
+          return request;
+        },
+      );
+      const result = checked(new URL(path, url), get, signal, () => {
+        if (path === "/refuse") throw new UnsafeResponse();
+        return 2;
+      });
+      if (path === "/refuse") await expect(result).rejects.toBeInstanceOf(UnsafeResponse);
+      else expect((await result).toString()).toBe("ok");
+      await closed.promise;
+    }
     for (const invalid of [new URL("https://wrong.test/"), new URL("/large", url)]) {
       answer = "8.8.8.8";
       await expect(client(invalid, get, signal, () => 2)).rejects.toBeInstanceOf(TransportFailure);
@@ -154,6 +181,32 @@ it("pins the checked address, verifies the hostname and checks DNS again per con
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
 });
+
+// A failed connect can deliver an already destroyed socket before the request error.
+function fakeRequest(state: "destroyed" | "stalled" | "connected") {
+  const events = new EventEmitter();
+  const request = Object.assign(events, {
+    destroyed: false,
+    end: vi.fn(),
+    setTimeout: vi.fn(),
+    destroy(error: Error) {
+      if (this.destroyed) return;
+      this.destroyed = true;
+      events.emit("error", error);
+      events.emit("close");
+    },
+  });
+  queueMicrotask(() => {
+    const socket = Object.assign(new EventEmitter(), {
+      connecting: state !== "destroyed",
+      destroyed: state === "destroyed",
+    });
+    request.emit("socket", socket);
+    if (state === "destroyed") request.destroy(new Error("ENETUNREACH"));
+    if (state === "connected") socket.emit("connect");
+  });
+  return request;
+}
 
 it("falls back only before connect for POST and ranged GET and never replays a delivered POST", async () => {
   const cert = createLanCertificate({
@@ -184,22 +237,27 @@ it("falls back only before connect for POST and ranged GET and never replays a d
   };
   const port = await listen(server);
   try {
-    const closed = NodeHttps.createServer();
-    const refused = await listen(closed);
-    await new Promise<void>((resolve) => closed.close(() => resolve()));
     const v6 = "2606:4700:4700::1111",
       v4 = "8.8.8.8";
     const resolve = vi.fn(async () => [v6, v4]);
     const tried: string[] = [];
+    const failed: ReturnType<typeof fakeRequest>[] = [];
     const client = guardedClient(resolve, (options, reply) => {
       tried.push(String(options.hostname));
-      expect(options.servername).toBe(url.hostname);
+      if (options.hostname !== v4) {
+        const rejected = fakeRequest("destroyed");
+        failed.push(rejected);
+        return rejected as unknown as ClientRequest;
+      }
+      expect(options.servername).toBe(
+        options.headers && "host" in options.headers ? options.headers.host : undefined,
+      );
       expect(options.agent).toBe(false);
       return NodeHttps.request(
         {
           ...options,
           hostname: "127.0.0.1",
-          port: options.hostname === v4 ? port : refused,
+          port,
           ca: cert.certificatePem,
         },
         reply,
@@ -214,6 +272,7 @@ it("falls back only before connect for POST and ranged GET and never replays a d
     resolve.mockResolvedValueOnce([v6, "1.1.1.1"]);
     await expect(client(url, post, signal, () => 2)).rejects.toBeInstanceOf(TransportFailure);
     expect(tried.splice(0)).toEqual([v6, "1.1.1.1"]);
+    for (const request of failed) expect(request.end).not.toHaveBeenCalled();
     resolve.mockResolvedValueOnce([v4, v6]);
     await expect(client(new URL("/drop", url), post, signal, () => 2)).rejects.toBeInstanceOf(
       TransportFailure,
@@ -221,8 +280,105 @@ it("falls back only before connect for POST and ranged GET and never replays a d
     expect(tried).toEqual([v4]);
     expect(seen).toEqual(["POST passcode=fixture", "GET bytes=0-1", "POST passcode=fixture"]);
     expect(resolve).toHaveBeenCalledTimes(4);
+    tried.length = 0;
+    resolve.mockResolvedValueOnce([v4, v6]);
+    await expect(
+      client(new URL("https://wrong.test/"), post, signal, () => 2),
+    ).rejects.toBeInstanceOf(TransportFailure);
+    expect(tried.splice(0)).toEqual([v4]);
+    expect(seen).toHaveLength(3);
+    expect((await client(url, get, signal, () => 2, 1)).toString()).toBe("ok");
+    expect(tried).toEqual([v4]);
   } finally {
     server.closeAllConnections();
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
 });
+
+function deadlines() {
+  const controllers = new Map<number, AbortController>();
+  const deadline = (ms: number) => {
+    const controller = new AbortController();
+    controllers.set(ms, controller);
+    return controller.signal;
+  };
+  return { controllers, deadline };
+}
+it("never dials with empty, rejected or stalled DNS answers", async () => {
+  const dial = vi.fn(() => {
+    throw new Error("Unexpected dial");
+  });
+  await expect(
+    guardedClient(async () => [], dial)(url, get, signal, () => 2),
+  ).rejects.toBeInstanceOf(UnsafeResponse);
+  await expect(
+    guardedClient(async () => {
+      throw new Error("DNS");
+    }, dial)(url, get, signal, () => 2),
+  ).rejects.toBeInstanceOf(TransportFailure);
+  const { controllers, deadline } = deadlines();
+  const result = guardedClient(() => new Promise<string[]>(() => {}), dial, deadline)(
+    url,
+    get,
+    signal,
+    () => 2,
+  );
+  controllers.get(10000)!.abort();
+  await expect(result).rejects.toBeInstanceOf(TransportFailure);
+  expect(dial).not.toHaveBeenCalled();
+});
+it.each([1, 2])(
+  "uses the shared header deadline for the last of %i stalled connections",
+  async (count) => {
+    const { controllers, deadline } = deadlines();
+    const started = Promise.withResolvers<void>();
+    const tried: string[] = [];
+    const client = guardedClient(
+      async () => ["8.8.8.8", "1.1.1.1"].slice(0, count),
+      (options) => {
+        tried.push(String(options.hostname));
+        const request = fakeRequest("stalled");
+        if (tried.length === count) started.resolve();
+        else queueMicrotask(() => controllers.get(3000)!.abort());
+        return request as unknown as ClientRequest;
+      },
+      deadline,
+    );
+    const result = client(url, get, signal, () => 2);
+    await started.promise;
+    expect(tried).toEqual(["8.8.8.8", "1.1.1.1"].slice(0, count));
+    expect(controllers.get(3000)?.signal.aborted).toBe(count === 1 ? undefined : true);
+    controllers.get(45000)!.abort();
+    await expect(result).rejects.toBeInstanceOf(TransportFailure);
+  },
+);
+it.each(["idle", "post", "range"])(
+  "ends a connected request at the %s deadline without replay",
+  async (mode) => {
+    const { controllers, deadline } = deadlines();
+    const started = Promise.withResolvers<void>();
+    let req!: ReturnType<typeof fakeRequest>;
+    const dial = vi.fn((options: NodeHttps.RequestOptions) => {
+      const request = (req = fakeRequest("connected"));
+      request.end.mockImplementation(() => started.resolve());
+      options.signal?.addEventListener("abort", () => request.destroy(new Error("abort")));
+      return request as unknown as ClientRequest;
+    });
+    const client = guardedClient(async () => ["8.8.8.8", "1.1.1.1"], dial, deadline);
+    const result = client(
+      url,
+      mode === "post" ? { form: "passcode=fixture" } : get,
+      signal,
+      () => 2,
+    );
+    await started.promise;
+    controllers.get(3000)!.abort();
+
+    expect(req.destroyed).toBe(false);
+    expect(req.setTimeout).toHaveBeenCalledWith(60000, expect.any(Function));
+    if (mode === "idle") req.setTimeout.mock.calls[0]![1]();
+    else controllers.get(mode === "post" ? 60000 : 70 * 60000)!.abort();
+    await expect(result).rejects.toBeInstanceOf(TransportFailure);
+    expect(dial).toHaveBeenCalledTimes(1);
+  },
+);

@@ -10,6 +10,7 @@ import {
   type ShareReceiveLinkResult,
 } from "@specweave-studio/contracts";
 import { parseShareLink } from "@specweave-studio/shared/shareLink";
+import * as DateTime from "effect/DateTime";
 import * as Clock from "effect/Clock";
 import * as Schema from "effect/Schema";
 import * as Effect from "effect/Effect";
@@ -59,18 +60,25 @@ async function retry<T>(
     }
   }
 }
-function statusCheck(clock: Clock.Clock, status: number, after?: string) {
-  if (status === 429) {
-    const seconds =
-      after === undefined
-        ? 15
-        : /^\d+$/.test(after)
-          ? Number(after)
-          : Math.ceil((Date.parse(after) - clock.currentTimeMillisUnsafe()) / 1000);
-    if (!Number.isFinite(seconds) || seconds > 60)
-      throw refusal("This share is busy. Try again later.");
-    throw new Busy(Math.max(1, seconds));
-  }
+function retrySeconds(clock: Clock.Clock, value?: string) {
+  if (!value) return undefined;
+  if (/^\d+$/.test(value)) return Number(value);
+  // Date.parse also accepts decimals, signed numbers and normalized invalid dates.
+  // Require a canonical IMF-fixdate including the correct weekday.
+  if (!/^[A-Z][a-z]{2}, \d{2} [A-Z][a-z]{2} \d{4} \d{2}:\d{2}:\d{2} GMT$/.test(value))
+    return undefined;
+  const millis = Date.parse(value);
+  if (
+    !Number.isFinite(millis) ||
+    DateTime.toDateUtc(DateTime.makeUnsafe(millis)).toUTCString() !== value
+  )
+    return undefined;
+  return Math.ceil((millis - clock.currentTimeMillisUnsafe()) / 1000);
+}
+function busy(seconds: number): never {
+  if (!Number.isFinite(seconds) || seconds > 60)
+    throw refusal("This share is busy. Try again later.");
+  throw new Busy(Math.max(1, seconds));
 }
 async function download(
   link: string,
@@ -90,14 +98,15 @@ async function download(
     await retry(
       () =>
         client(wrapper, { form }, signal, (status, headers) => {
-          if (status === 429 && headers["retry-after"] === undefined) {
+          if (status === 429) {
+            const seconds = retrySeconds(clock, headers["retry-after"]);
+            if (seconds !== undefined) busy(seconds);
             if (!retriedBusyPost) {
               retriedBusyPost = true;
               throw new Busy(1);
             }
-            throw refusal("Too many attempts. Try again later.");
+            throw refusal("This share is busy or locked. Try again later.");
           }
-          statusCheck(clock, status, headers["retry-after"]);
           if (status === 403) throw refusal("Check the passcode.", "invalid");
           const cookies = headers["set-cookie"]?.filter((value) => /^persi-share\s*=/.test(value));
           if (status !== 303 || headers.location !== link || cookies?.length !== 1) throw refusal();
@@ -138,7 +147,12 @@ async function download(
             },
             signal,
             (status, headers) => {
-              statusCheck(clock, status, headers["retry-after"]);
+              if (status === 429) busy(retrySeconds(clock, headers["retry-after"]) ?? 15);
+              if (status === 502 || status === 503 || status === 504) {
+                const seconds = retrySeconds(clock, headers["retry-after"]);
+                if (seconds !== undefined) busy(seconds);
+                throw new TransportFailure();
+              }
               if (status === 403)
                 throw refusal("A copy link and its passcode may be required.", "invalid");
               if (

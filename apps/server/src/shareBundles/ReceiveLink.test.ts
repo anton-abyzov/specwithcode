@@ -123,7 +123,12 @@ const fixture = (mode: string) =>
       importZip(path, { home, stateDir, guard }, store),
     );
     const { archive, etag } = yield* Effect.promise(() =>
-      sample(["drop", "changed", "whole", "total", "private"].includes(mode) ? block : 123),
+      sample(
+        mode.startsWith("gateway") ||
+          ["drop", "changed", "whole", "total", "private"].includes(mode)
+          ? block
+          : 123,
+      ),
     );
     const requests: {
       method: string | undefined;
@@ -151,10 +156,26 @@ const fixture = (mode: string) =>
                 res.end();
                 return;
               }
+              if (
+                mode.startsWith("postGateway") ||
+                (mode.startsWith("gateway") &&
+                  requests.length >= 2 &&
+                  (requests.length === 2 || mode === "gatewayDown"))
+              ) {
+                res.writeHead(mode === "gatewayDown" ? 503 : Number(mode.slice(-3)));
+                res.end();
+                return;
+              }
               const retryAfter: Record<string, string> = {
                 zero: "0",
                 date: "Thu, 01 Jan 1970 00:00:10 GMT",
                 badDate: "abc",
+                negative: "-1",
+                decimal: "5.5",
+                loose: "1970-01-01",
+                wrongDay: "Fri, 01 Jan 1970 00:00:10 GMT",
+                past: "Wed, 31 Dec 1969 23:59:59 GMT",
+                lateDate: "Thu, 01 Jan 1970 00:01:01 GMT",
               };
               if (requests.length === 1 && (mode === "postBusy" || retryAfter[mode])) {
                 res.writeHead(429, mode === "postBusy" ? {} : { "retry-after": retryAfter[mode] });
@@ -354,7 +375,6 @@ it.effect.each([
   "total",
   "weak",
   "missingTag",
-  "badDate",
   "wrong",
   "host",
   "path",
@@ -373,7 +393,7 @@ it.effect.each([
     if (mode === "changed" || mode === "whole" || mode === "total")
       expect(error.message).toBe("The share changed, start again.");
     if (mode === "huge") expect(error.code).toBe("too_large");
-    if (mode === "badDate") expect(requests).toHaveLength(1);
+    if (["changed", "whole", "total"].includes(mode)) expect(requests).toHaveLength(2);
     if (mode === "broken") expect(requests).toHaveLength(3);
     if (["host", "path", "redirect", "wrong"].includes(mode)) expect(requests).toHaveLength(1);
     for (const value of [passcode, cookie, path, "incorrect"])
@@ -392,6 +412,9 @@ it.effect.each([
   "malformed",
   "okCookie",
   "postDrop",
+  "postGateway502",
+  "postGateway503",
+  "postGateway504",
 ])("stops after one POST for %s", (mode) =>
   Effect.gen(function* () {
     const { fetch, requests, clean } = yield* fixture(mode);
@@ -413,7 +436,7 @@ it.effect.each(["bareFirst", "bareSecond"])(
       yield* clean;
     }).pipe(Effect.provide(config)),
 );
-it.effect.each(["zero", "date", "postBusy"])("waits once on %s", (mode) =>
+it.effect.each(["zero", "date", "past", "postBusy"])("waits once on %s", (mode) =>
   Effect.gen(function* () {
     yield* TestClock.setTime(0);
     const { fetch, requests, pause, clean } = yield* fixture(mode);
@@ -424,6 +447,48 @@ it.effect.each(["zero", "date", "postBusy"])("waits once on %s", (mode) =>
     );
     yield* clean;
   }).pipe(Effect.provide(config)),
+);
+it.effect.each(["negative", "decimal", "badDate", "loose", "wrongDay"])(
+  "treats malformed Retry-After %s like a missing header",
+  (mode) =>
+    Effect.gen(function* () {
+      const { fetch, pause, clean } = yield* fixture(mode);
+      yield* fetch();
+      expect(pause.mock.calls.map(([seconds]) => seconds)).toEqual([15]);
+      yield* clean;
+    }).pipe(Effect.provide(config)),
+);
+it.effect("uses the short POST retry for a malformed date and refuses an excessive date", () =>
+  Effect.gen(function* () {
+    yield* TestClock.setTime(0);
+    const first = yield* fixture("negative");
+    yield* first.fetch(passcode);
+    expect(first.pause.mock.calls.map(([seconds]) => seconds)).toEqual([1]);
+    yield* first.clean;
+    const last = yield* fixture("lateDate");
+    yield* last.fetch().pipe(Effect.flip);
+    expect(last.pause).not.toHaveBeenCalled();
+    expect(last.requests).toHaveLength(1);
+    yield* last.clean;
+  }).pipe(Effect.provide(config)),
+);
+it.effect.each(["gateway502", "gateway503", "gateway504", "gatewayDown"])(
+  "retries only the affected range within three attempts on %s",
+  (mode) =>
+    Effect.gen(function* () {
+      const { fetch, requests, etag, pause, clean } = yield* fixture(mode);
+      const down = mode === "gatewayDown";
+      if (down) yield* fetch().pipe(Effect.flip);
+      else expect(yield* fetch()).toMatchObject({ local: { origin: "received" } });
+      expect(requests).toHaveLength(down ? 4 : 3);
+      expect(requests[1]?.headers.range).toMatch(/^bytes=16777216-/);
+      for (const request of requests.slice(1)) {
+        expect(request.headers.range).toBe(requests[1]?.headers.range);
+        expect(request.headers["if-range"]).toBe(etag);
+      }
+      expect(pause.mock.calls.map(([seconds]) => seconds)).toEqual(down ? [1, 2] : [1]);
+      yield* clean;
+    }).pipe(Effect.provide(config)),
 );
 it.effect("rejects invalid passcodes before dialing and removes a transfer refused for space", () =>
   Effect.gen(function* () {
@@ -523,7 +588,7 @@ it.effect.each(["locked", "alwaysBusy", "later"])("bounds 429 waits on %s", (mod
     expect(requests).toHaveLength(mode === "alwaysBusy" ? 3 : mode === "locked" ? 2 : 1);
     if (mode === "locked") {
       expect(pause.mock.calls[0]?.[0]).toBe(1);
-      expect(error.message).toContain("Too many attempts");
+      expect(error.message).toBe("This share is busy or locked. Try again later.");
     }
     expect(pause).toHaveBeenCalledTimes(mode === "alwaysBusy" ? 2 : mode === "locked" ? 1 : 0);
     yield* clean;
