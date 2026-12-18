@@ -57,3 +57,15 @@ export function draftPrompt(bundle: ShareBundleDetail, folder: string, tx: Trans
     data
   );
 }
+
+export function accessMessage(
+  access: import("../../state/session").EnvironmentScopeAccess,
+  phase: string | undefined,
+  tx: TranslatePhrase,
+) {
+  if (access === "signed-out") return tx("Sign in to this machine to view bundles.");
+  if (!phase || phase === "connecting") return tx("Loading…");
+  if (phase !== "connected") return tx("This machine is offline.");
+  if (access === "denied") return tx("File access is required.");
+  return access === "granted" ? null : tx("Loading…");
+}

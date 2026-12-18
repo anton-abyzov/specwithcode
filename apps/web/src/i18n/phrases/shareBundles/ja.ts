@@ -1,4 +1,9 @@
 export const shareBundlesJa = {
+  "Sign in to this machine to view bundles.":
+    "このマシンにサインインしてバンドルを表示してください。",
+  "This machine is offline.": "このマシンはオフラインです。",
+  "No scripts, HTML or tool settings were found. Confirm the destination to copy the files.":
+    "スクリプト、HTML、ツール設定は見つかりませんでした。コピー先を確認してください。",
   "Draft a request in the coordinator": "コーディネーターで依頼を下書き",
   "Start a new thread in this project for the following request.":
     "次の依頼について、このプロジェクトで新しいスレッドを開始してください。",

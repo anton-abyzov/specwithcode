@@ -1,4 +1,8 @@
 export const shareBundlesKo = {
+  "Sign in to this machine to view bundles.": "번들을 보려면 이 기기에 로그인하세요.",
+  "This machine is offline.": "이 기기는 오프라인입니다.",
+  "No scripts, HTML or tool settings were found. Confirm the destination to copy the files.":
+    "스크립트, HTML 또는 도구 설정이 없습니다. 파일을 복사할 위치를 확인하세요.",
   "Draft a request in the coordinator": "코디네이터에서 요청 초안 작성",
   "Start a new thread in this project for the following request.":
     "다음 요청을 위해 이 프로젝트에서 새 스레드를 시작하세요.",

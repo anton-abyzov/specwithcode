@@ -5,54 +5,62 @@ import {
   type EnvironmentId,
   type ShareBundleId,
 } from "@specweave-studio/contracts";
-import { useNavigate } from "@tanstack/react-router";
-import { useState, useEffect } from "react";
+import { useEnvironment } from "../../state/environments";
+import { useCallback, useState, useEffect, useLayoutEffect, useRef } from "react";
 import { useTx } from "../../i18n";
 import { useEnvironmentQuery } from "../../state/query";
-import { usePreparedConnection, useEnvironmentScope } from "../../state/session";
+import {
+  usePreparedConnection,
+  useEnvironmentScope,
+  useEnvironmentScopeAccess,
+  readPreparedConnection,
+  readEnvironmentScopeAccess,
+} from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { shareBundles } from "../../studio/shareBundles";
 import { Button } from "../ui/button";
 import { AddToProjectDialog } from "./AddToProjectDialog";
 import { SenderNotice } from "./ImportBundleDialog";
-import { unwrap } from "./sharingModel";
+import { unwrap, accessMessage } from "./sharingModel";
 
 type Props = { environmentId: EnvironmentId; id: ShareBundleId };
 export function BundleViewer({ environmentId, id }: Props) {
-  const connection = usePreparedConnection(environmentId);
-  const read = useEnvironmentScope(environmentId, AuthFilesystemReadScope);
-  const tx = useTx(),
-    navigate = useNavigate();
-  const base = connection._tag === "Some" && read ? connection.value.httpBaseUrl : null;
+  const tx = useTx();
+  const connection = useEnvironment(environmentId)?.connection;
+  const access = useEnvironmentScopeAccess(environmentId, AuthFilesystemReadScope, connection);
+  const problem = accessMessage(access, connection?.phase, tx);
+  const prepared = usePreparedConnection(environmentId);
+  const session = prepared._tag === "Some" ? prepared.value : null;
+  // Remount even for a reconnect to the same origin. Do not put connection
+  // credentials in a DOM attribute or React key.
+  const [previous, setPrevious] = useState({ session, revision: 0 });
+  if (previous.session !== session) setPrevious({ session, revision: previous.revision + 1 });
   return (
-    <main className="flex h-full min-h-0 flex-col gap-3 overflow-auto p-4">
-      <div>
-        <Button
-          variant="outline"
-          onClick={() =>
-            void navigate({
-              to: "/settings/integrations/sharing",
-              search: { machine: environmentId },
-            })
-          }
-        >
-          {tx("Sharing")}
-        </Button>
-      </div>
-      {base ? (
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-auto p-4">
+      {problem || !session ? (
+        <p>{problem ?? tx("Loading…")}</p>
+      ) : (
         <Viewing
-          key={JSON.stringify([environmentId, id, base])}
+          key={JSON.stringify([environmentId, id, previous.revision])}
           environmentId={environmentId}
           id={id}
-          base={base}
+          session={session}
         />
-      ) : (
-        <p>{tx("File access is required.")}</p>
       )}
-    </main>
+    </div>
   );
 }
-function Viewing({ environmentId, id, base }: Props & { base: string }) {
+type Session = NonNullable<ReturnType<typeof readPreparedConnection>>;
+function Viewing({ environmentId, id, session }: Props & { session: Session }) {
+  const base = session.httpBaseUrl;
+  const active = useRef(false);
+  const downloadLock = useRef(false);
+  useLayoutEffect(() => {
+    active.current = true;
+    return () => {
+      active.current = false;
+    };
+  }, []);
   const tx = useTx();
   const write = useEnvironmentScope(environmentId, AuthFilesystemWriteScope);
   const query = useEnvironmentQuery(shareBundles.get({ environmentId, input: { id } }));
@@ -66,54 +74,76 @@ function Viewing({ environmentId, id, base }: Props & { base: string }) {
   const [url, setUrl] = useState("");
   const [failed, setFailed] = useState(false);
   const origin = detail?.local.origin;
+  const hash = detail?.manifest.rootHash;
+  const current = () =>
+    active.current &&
+    readPreparedConnection(environmentId) === session &&
+    readEnvironmentScopeAccess(environmentId, AuthFilesystemReadScope) === "granted";
+  const mint = useCallback(
+    async (runScripts: boolean) => {
+      if (!origin || !hash) throw new Error();
+      const view = unwrap(await open({ environmentId, input: { id, runScripts } }));
+      const expected = origin === "own" || runScripts;
+      const match =
+        /^\/api\/share-bundles\/view\/([a-f0-9]{32})\.([a-f0-9]{64})\.(own|received)\.([01])\.(\d{13})\.[a-f0-9]{64}\/$/.exec(
+          view.relativeUrl,
+        );
+      const src = resolveAssetUrl(base, view.relativeUrl);
+      if (
+        !match ||
+        match[1] !== id ||
+        match[2] !== hash ||
+        match[3] !== origin ||
+        match[4] !== String(Number(expected)) ||
+        view.scripts !== expected ||
+        Number(match[5]) !== view.expiresAt ||
+        view.expiresAt <= Date.now() ||
+        !src ||
+        new URL(src).origin !== new URL(base).origin
+      )
+        throw new Error();
+      return src;
+    },
+    [base, environmentId, id, hash, open, origin],
+  );
   useEffect(() => {
     if (!origin) return;
     let stale = false;
-
-    async function load() {
-      try {
-        const view = unwrap(
-          await open({ environmentId, input: { id, runScripts: attempt.scripts } }),
-        );
-        if (
-          !view.relativeUrl.startsWith("/api/share-bundles/view/" + id + ".") ||
-          !view.relativeUrl.endsWith("/")
-        )
-          throw new Error();
-        const src = resolveAssetUrl(base, view.relativeUrl);
-        if (
-          !src ||
-          new URL(src).origin !== new URL(base).origin ||
-          view.scripts !== (origin === "own" || attempt.scripts)
-        )
-          throw new Error();
+    void mint(attempt.scripts).then(
+      (src) => {
         if (!stale) setUrl(src);
-      } catch {
+      },
+      () => {
         if (!stale) setFailed(true);
-      }
-    }
-    void load();
+      },
+    );
     return () => {
       stale = true;
     };
-  }, [base, environmentId, id, open, origin, attempt]);
+  }, [mint, origin, attempt]);
   async function download() {
-    if (!url || downloading) return;
+    if (!url || downloadLock.current || !current()) return;
     setDownloadFailed(false);
-    const zip = url + "zip";
+
     if (window.desktopBridge || location.protocol === "studio:") {
+      downloadLock.current = true;
       setDownloading(true);
       try {
-        const result = await window.desktopBridge?.downloadShareZip?.(zip);
+        // A timed-out handshake retires its signed URL. Request a separate
+        // scripts-off download without replacing the visible document.
+        const src = await mint(false);
+        if (!current()) return;
+        const result = await window.desktopBridge?.downloadShareZip?.(src + "zip");
         setDownloadFailed(result !== "completed" && result !== "cancelled");
       } catch {
         setDownloadFailed(true);
       } finally {
+        downloadLock.current = false;
         setDownloading(false);
       }
     } else {
       const link = document.createElement("a");
-      link.href = zip;
+      link.href = url + "zip";
       link.download = detail?.manifest.title + ".zip";
       link.target = "_blank";
       link.rel = "noopener noreferrer";

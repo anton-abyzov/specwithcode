@@ -1,4 +1,8 @@
 export const shareBundlesZh = {
+  "Sign in to this machine to view bundles.": "请登录此设备以查看文件包。",
+  "This machine is offline.": "此设备已离线。",
+  "No scripts, HTML or tool settings were found. Confirm the destination to copy the files.":
+    "未发现脚本、HTML 或工具设置。请确认文件的复制位置。",
   "Draft a request in the coordinator": "在协调器中起草请求",
   "Start a new thread in this project for the following request.":
     "请在此项目中新建对话，处理以下请求。",

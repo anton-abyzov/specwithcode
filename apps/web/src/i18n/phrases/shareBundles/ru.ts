@@ -1,4 +1,9 @@
 export const shareBundlesRu = {
+  "Sign in to this machine to view bundles.":
+    "Войдите на этот компьютер, чтобы просмотреть пакеты.",
+  "This machine is offline.": "Этот компьютер не в сети.",
+  "No scripts, HTML or tool settings were found. Confirm the destination to copy the files.":
+    "Скриптов, HTML-файлов и настроек инструментов не найдено. Подтвердите место копирования файлов.",
   "Draft a request in the coordinator": "Подготовить запрос у координатора",
   "Start a new thread in this project for the following request.":
     "Начни новое обсуждение в этом проекте для следующего запроса.",

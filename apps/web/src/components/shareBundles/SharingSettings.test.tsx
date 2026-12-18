@@ -49,7 +49,11 @@ vi.mock("./ImportBundleDialog", () => ({ ImportBundleDialog: () => <span>Import 
 vi.mock("../../state/entities", () => ({
   useProjects: () => [{ environmentId: "local", id: "p", title: "Workshop" }],
 }));
+vi.mock("../../state/environments", () => ({
+  useEnvironment: () => ({ connection: { phase: "connected" } }),
+}));
 vi.mock("../../state/session", () => ({
+  useEnvironmentScopeAccess: () => "granted",
   useEnvironmentScope: (_: unknown, s: string) => !s.includes("write") || calls.write,
 }));
 vi.mock("../../state/query", () => ({
@@ -111,4 +115,29 @@ it("keeps read-only access free of mutations", async () => {
   expect(host.textContent).not.toContain("Delete");
   expect(host.textContent).not.toContain("Import zip");
   calls.write = true;
+});
+
+it("clears stale deletion failures and accepts only one same-tick retry", async () => {
+  calls.write = true;
+  await render(<BundleList environmentId={environmentId} />);
+  await click("Delete");
+  const confirm = () => Array.from(host.querySelectorAll("button")).at(-1)!.click();
+  calls.delete.mockRejectedValueOnce(new Error("refused"));
+  await act(async () => confirm());
+  expect(host.querySelector('[role="alert"]')).toBeTruthy();
+  let finish!: () => void;
+  calls.delete.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finish = () => resolve({ _tag: "Success", value: {} });
+      }),
+  );
+  await act(async () => {
+    confirm();
+    confirm();
+  });
+  expect(calls.delete).toHaveBeenCalledTimes(2);
+  expect(host.querySelector('[role="alert"]')).toBeNull();
+  await act(async () => finish());
+  expect(calls.refresh).toHaveBeenCalledOnce();
 });

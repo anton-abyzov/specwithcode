@@ -1,3 +1,4 @@
+import { useEnvironment } from "../../state/environments";
 import {
   AuthFilesystemReadScope,
   AuthFilesystemWriteScope,
@@ -7,11 +8,11 @@ import {
   projectDisplayTitle,
 } from "@specweave-studio/contracts";
 import { useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useLocale, useTx } from "../../i18n";
 import { useProjects } from "../../state/entities";
 import { useEnvironmentQuery } from "../../state/query";
-import { useEnvironmentScope } from "../../state/session";
+import { useEnvironmentScope, useEnvironmentScopeAccess } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { formatLibrarySize } from "../../studio/projectPaneModel";
 import { shareBundles } from "../../studio/shareBundles";
@@ -30,7 +31,7 @@ import {
   DialogFooter,
 } from "../ui/dialog";
 import { ImportBundleDialog } from "./ImportBundleDialog";
-import { unwrap } from "./sharingModel";
+import { unwrap, accessMessage } from "./sharingModel";
 
 export function SharingSettings() {
   const machine = useSettingsScope().environment?.environmentId;
@@ -48,7 +49,11 @@ export function BundleList({ environmentId }: { environmentId: EnvironmentId }) 
     locale = useLocale(),
     navigate = useNavigate();
   const projects = useProjects();
-  const read = useEnvironmentScope(environmentId, AuthFilesystemReadScope);
+  const connection = useEnvironment(environmentId)?.connection;
+  const access = useEnvironmentScopeAccess(environmentId, AuthFilesystemReadScope, connection);
+  const problem = accessMessage(access, connection?.phase, tx);
+  const read = !problem;
+  const deleting = useRef(false);
   const write = useEnvironmentScope(environmentId, AuthFilesystemWriteScope);
   const query = useEnvironmentQuery(read ? shareBundles.list({ environmentId, input: {} }) : null);
   const remove = useAtomCommand(shareBundles.delete, { reportFailure: false });
@@ -60,7 +65,9 @@ export function BundleList({ environmentId }: { environmentId: EnvironmentId }) 
   const label = (row: Row) =>
     "damaged" in row ? tx("Damaged bundle") + " · " + row.id : row.title;
   async function confirm() {
-    if (!target || pending || !write) return;
+    if (!target || deleting.current || !write) return;
+    deleting.current = true;
+    setFailed(false);
     setPending(true);
     try {
       unwrap(await remove({ environmentId, input: { id: target.id } }));
@@ -69,6 +76,7 @@ export function BundleList({ environmentId }: { environmentId: EnvironmentId }) 
     } catch {
       setFailed(true);
     } finally {
+      deleting.current = false;
       setPending(false);
     }
   }
@@ -90,7 +98,7 @@ export function BundleList({ environmentId }: { environmentId: EnvironmentId }) 
   }
   const date = new Intl.DateTimeFormat(locale, { dateStyle: "medium" });
   const rows = query.data?.bundles ?? [];
-  if (!read) return <p>{tx("File access is required.")}</p>;
+  if (problem) return <p>{problem}</p>;
   return (
     <section id="sharing" className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">

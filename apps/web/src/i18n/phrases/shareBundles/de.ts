@@ -1,4 +1,9 @@
 export const shareBundlesDe = {
+  "Sign in to this machine to view bundles.":
+    "Melde dich auf diesem Rechner an, um Pakete anzusehen.",
+  "This machine is offline.": "Dieser Rechner ist offline.",
+  "No scripts, HTML or tool settings were found. Confirm the destination to copy the files.":
+    "Keine Skripte, HTML-Dateien oder Werkzeugeinstellungen gefunden. Bestätige das Ziel, um die Dateien zu kopieren.",
   "Draft a request in the coordinator": "Anfrage im Koordinator entwerfen",
   "Start a new thread in this project for the following request.":
     "Starte für die folgende Anfrage einen neuen Thread in diesem Projekt.",

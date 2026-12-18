@@ -1,3 +1,11 @@
+import { useRouter } from "@tanstack/react-router";
+import { coordinatorCheckout } from "../../studio/workersOnlyCopy";
+import { projectWorkspaceSearch } from "../../studio/projectPaneThreads";
+import {
+  deriveLogicalProjectKeyFromSettings,
+  selectProjectGroupingSettings,
+} from "../../logicalProject";
+import { useClientSettings } from "../../hooks/useSettings";
 import {
   projectDisplayTitle,
   type EnvironmentId,
@@ -50,7 +58,9 @@ export function AddToProjectDialog({
   const [unavailable, setUnavailable] = useState(false);
   const coordinator = useProjectCoordinatorHandoff();
   const legacy = useLegacySidebarEnabled();
-  const [queued, setQueued] = useState(false);
+  const router = useRouter();
+  const grouping = useClientSettings(selectProjectGroupingSettings);
+  const [queued, setQueued] = useState<{ projectKey: string; checkout: string } | null>(null);
   const [folder, setFolder] = useState("");
   const [review, setReview] = useState<ShareAddToProjectResult | null>(null);
   const [done, setDone] = useState(false);
@@ -62,7 +72,8 @@ export function AddToProjectDialog({
   const start = useNewThreadHandler();
   async function submit() {
     if (!validFolder(folder) || lock.current) return;
-    const current = readProjects().find((p) => eligible(p) && selected(p));
+    const catalog = readProjects();
+    const current = catalog.find((p) => eligible(p) && selected(p));
     if (!current) {
       setUnavailable(true);
       return;
@@ -73,30 +84,36 @@ export function AddToProjectDialog({
     setFailed(false);
     try {
       if (done) {
+        // A failed navigation still leaves the request in the coordinator queue.
+        // Even an empty handoff would queue a second workers-only instruction.
+        if (queued) {
+          await router.navigate({
+            to: "/projects/$projectKey",
+            params: { projectKey: queued.projectKey },
+            search: projectWorkspaceSearch(null, queued.checkout),
+          });
+          onClose();
+          return;
+        }
         const prompt = draftPrompt(detail, folder, tx);
         if (!legacy && !scratchRootFor(environmentId)) throw new Error();
-        // The handoff queues before navigation. A navigation retry must only open
-        // that checkout, never prefill a second time or fall back to a new draft.
-        const outcome = await coordinator(
-          ref,
-          queued
-            ? {}
-            : {
-                prompt:
-                  tx("Start a new thread in this project for the following request.") +
-                  "\n\n" +
-                  prompt,
-              },
-        );
+        const destination = coordinatorCheckout(current, catalog);
+        const outcome = await coordinator(ref, {
+          prompt:
+            tx("Start a new thread in this project for the following request.") + "\n\n" + prompt,
+        });
         if (outcome.kind === "opened") {
           onClose();
           return;
         }
         if (outcome.kind === "unavailable") {
-          setQueued(true);
+          setQueued({
+            projectKey: deriveLogicalProjectKeyFromSettings(destination, grouping),
+            checkout: destination.environmentId + ":" + destination.id,
+          });
           throw new Error();
         }
-        if (queued || !legacy) throw new Error();
+        if (!legacy) throw new Error();
         const opened = await start(ref, { environmentSelection: "manual" });
         if (!opened) throw new Error();
         const store = useComposerDraftStore.getState();
@@ -150,7 +167,8 @@ export function AddToProjectDialog({
             </p>
             {done ? (
               <p className="break-words">
-                <bdi>{project?.title}</bdi> / <bdi>{folder}</bdi>
+                <bdi>{project && projectDisplayTitle(project, project.title)}</bdi> /{" "}
+                <bdi>{folder}</bdi>
               </p>
             ) : (
               <>
@@ -196,6 +214,13 @@ export function AddToProjectDialog({
                     }}
                   />
                 </label>
+                {review && review.risks.length === 0 && (
+                  <p>
+                    {tx(
+                      "No scripts, HTML or tool settings were found. Confirm the destination to copy the files.",
+                    )}
+                  </p>
+                )}
                 {review && review.risks.length > 0 && (
                   <>
                     <p>
@@ -252,9 +277,11 @@ export function AddToProjectDialog({
           )}
           <Button disabled={busy || !project || !validFolder(folder)} onClick={() => void submit()}>
             {done
-              ? legacy && !queued
-                ? tx("Start a thread")
-                : tx("Draft a request in the coordinator")
+              ? queued
+                ? tx("Retry")
+                : legacy
+                  ? tx("Start a thread")
+                  : tx("Draft a request in the coordinator")
               : review
                 ? tx("Add to project")
                 : tx("Review files")}

@@ -94,7 +94,7 @@ beforeEach(() => {
   calls.start.mockResolvedValue({ draftId: "new" });
   calls.navigate.mockResolvedValue(undefined);
 });
-async function choose() {
+async function choose(zeroRisks = false) {
   const detail = {
     manifest: { id: "one", title: "Workshop" },
     local: { origin: "received" },
@@ -105,7 +105,10 @@ async function choose() {
     { path: "AGENTS.md", kind: "settings" },
     { path: ".mcp.json", kind: "settings" },
   ];
-  calls.addToProject.mockResolvedValue({ _tag: "Success", value: { risks } });
+  calls.addToProject.mockResolvedValue({
+    _tag: "Success",
+    value: { risks: zeroRisks ? [] : risks },
+  });
   await render(
     <AddToProjectDialog environmentId={environmentId} detail={detail} onClose={vi.fn()} />,
   );
@@ -170,7 +173,7 @@ it.each([false, true])(
     if (fail) {
       expect(host.querySelector('[role="alert"]')?.textContent).toContain("Could not open");
       expect(calls.start).not.toHaveBeenCalled();
-      await click(request);
+      await click("Retry");
     }
     expect(calls.navigate).toHaveBeenCalledTimes(fail ? 2 : 1);
     expect(calls.navigate).toHaveBeenCalledWith(
@@ -236,4 +239,42 @@ it("refuses a checkout whose folder changed after review", async () => {
   await click("Add to project");
   expect(calls.addToProject).toHaveBeenCalledTimes(1);
   expect(host.querySelector('[role="alert"]')?.textContent).toContain("no longer available");
+});
+it("retries a workers-only checkout without staging another machine instruction", async () => {
+  const successor = { environmentId: "away", projectId: "main", coordinatorThreadId: "coord" };
+  calls.projects[0]!.workspaceSettings = {
+    coordinatorBinding: { epoch: 1, state: "transferred", successor },
+  };
+  calls.projects.push({
+    id: "main",
+    environmentId: "away",
+    title: "Main",
+    workspaceRoot: "/main",
+    workspaceSettings: { coordinatorThreadId: "coord" },
+  });
+  await copy();
+  calls.navigate.mockRejectedValueOnce(new Error("navigation failed"));
+  await click(request);
+  calls.projects[0]!.workspaceSettings = {};
+  await click("Retry");
+  expect(calls.navigate).toHaveBeenCalledTimes(2);
+  for (const [target] of calls.navigate.mock.calls)
+    expect(target.search.checkout).toBe("away:main");
+  function Destination() {
+    useProjectCoordinatorDraft("away", "main", prefill);
+    return null;
+  }
+  await render(<Destination />);
+  expect(prefill).toHaveBeenCalledOnce();
+  const text = prefill.mock.calls[0]![0] as string;
+  expect(text.match(/This request is for the copy on Local, in \/course/g)).toHaveLength(1);
+  expect(text.match(/Start a new thread/g)).toHaveLength(1);
+  expect(calls.start).not.toHaveBeenCalled();
+});
+
+it("explains the zero-risk confirmation before writing", async () => {
+  await choose(true);
+  await click("Review files");
+  expect(host.textContent).toContain("Confirm the destination");
+  expect(calls.addToProject).toHaveBeenCalledOnce();
 });
