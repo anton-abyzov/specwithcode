@@ -8351,7 +8351,12 @@ describe("opening by name and the progress rule (t80)", () => {
           act: (body) => {
             if (body.op !== "act" || body.command.verb !== "open")
               return { outcome: "done", t: 20 };
-            const app = body.command.name === VSCODE.bundleId ? VSCODE : SLACK;
+            const app =
+              body.command.name === VSCODE.bundleId
+                ? VSCODE
+                : body.command.name === SAFARI.bundleId
+                  ? SAFARI
+                  : SLACK;
             state.screen = {
               app,
               window:
@@ -8359,7 +8364,9 @@ describe("opening by name and the progress rule (t80)", () => {
                   ? state.editorWindow === undefined
                     ? PYTHON
                     : state.editorWindow
-                  : null,
+                  : app === SAFARI
+                    ? { id: 5, title: "Start Page" }
+                    : null,
             };
             return {
               outcome: "done",
@@ -8485,6 +8492,43 @@ describe("opening by name and the progress rule (t80)", () => {
       r.typed("Python Test");
       await vi.waitFor(() => expect(r.turnRequests).toHaveLength(1));
       expect(r.turnRequests[0]?.followUp?.agoS).toBeGreaterThanOrEqual(85);
+      r.loop.close();
+    });
+
+    it.each([true, false])(
+      "never offers or uses a terminal in front (the person's pick: %s)",
+      async (chosen) => {
+        const r = followRig();
+        await r.openEditor();
+        r.state.screen = {
+          app: { name: "Terminal", bundleId: "com.apple.Terminal", pid: 9 },
+          window: { id: 8, title: "zsh" },
+        };
+        r.state.persiFront = !chosen;
+        r.typed("Open Chapter 3");
+        await vi.waitFor(() => expect(r.says()).toHaveLength(1));
+        expect(r.says()[0]).not.toMatch(/Terminal|Python Test/);
+        expect(r.turnRequests).toHaveLength(0);
+        expect(r.acts()).toHaveLength(1);
+        r.loop.close();
+      },
+    );
+
+    it("tells the planner the window is the person's when it brings back the one they named", async () => {
+      const r = followRig();
+      await r.openEditor();
+      r.state.screen = { app: SAFARI, window: { id: 5, title: "Start Page" } };
+      r.typed("Open Chapter 3");
+      await vi.waitFor(() => expect(r.says()).toEqual(["In Safari or in Python Test?"]));
+      // The person went back to the editor, then named the window that was in front.
+      r.state.screen = { app: VSCODE, window: PYTHON };
+      r.typed("Safari");
+      await vi.waitFor(() => expect(r.turnRequests).toHaveLength(1));
+      expect(r.acts().at(-1)).toEqual({ verb: "open", name: SAFARI.bundleId });
+      expect(r.turnRequests[0]).toMatchObject({
+        app: { name: "Safari" },
+        followUp: { app: "Safari", source: "focus" },
+      });
       r.loop.close();
     });
 
