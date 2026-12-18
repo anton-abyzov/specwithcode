@@ -16,6 +16,7 @@ const t = (input: number, cached: number | null, output: number, cost: number | 
 const state = vi.hoisted(() => ({
   ratio: null as number | null | undefined,
   partial: false,
+  isFailure: false,
   costUnknown: 2,
   folder: null as unknown,
   threads: [] as unknown[],
@@ -25,6 +26,8 @@ vi.mock("../../studio/projectWorkspace", () => ({ projectWorkspace: { usage: () 
 vi.mock("../../state/query", () => ({
   useEnvironmentQuery: () => ({
     refresh: () => {},
+    isFailure: state.isFailure,
+    error: null,
     data: {
       readAt: new Date().toISOString(),
       cacheReadRatio: state.ratio,
@@ -87,6 +90,7 @@ beforeEach(() => {
   (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
   state.ratio = null;
   state.partial = false;
+  state.isFailure = false;
   state.costUnknown = 2;
   state.folder = null;
   state.daily = [];
@@ -163,6 +167,18 @@ describe("Project usage presentation", () => {
     expect(container.textContent).toContain("Input includes cache reads and writes");
     expect(container.textContent).toContain("2 turns have no cost estimate");
     expect(container.querySelector(".project-usage-gaps.project-notice")).toBeNull();
+  });
+
+  it("marks a retained report stale when the transport fails without an error message", async () => {
+    await render();
+    expect(summary("Tokens")).toBe("130");
+    state.isFailure = true;
+    await render();
+    expect(summary("Tokens")).toBe("130");
+    expect(container.querySelector('[role="alert"]')?.textContent).toMatch(/previous|last/i);
+    state.isFailure = false;
+    await render();
+    expect(container.querySelector('[role="alert"]')).toBeNull();
   });
 
   it("merges model spellings into one named row and hides threads without usage", async () => {

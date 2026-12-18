@@ -38,3 +38,5 @@ const workers = remote
 export function useProjectRemoteWorkers() {
   return { workers, loaded: true, available: false, refresh: () => {} };
 }
+
+export async function dismissStudioRemoteWorker() {}
