@@ -3506,6 +3506,10 @@ it("sends planner and risk-check calls through one long-lived connection pool (f
   expect(seen[0]).toBeUndefined();
   expect(seen[1]).toBeInstanceOf(Pool);
   expect(seen[2]).toBe(seen[1]);
+  // A switch to a system proxy must take effect even with an existing warm pool.
+  ready = false;
+  await send("https://api.openai.com/v1/responses", { method: "POST" });
+  expect(seen[3]).toBeUndefined();
   expect(made).toEqual([{ keepAliveTimeout: KEEP_ALIVE_MS, keepAliveMaxTimeout: 600_000 }]);
   expect(KEEP_ALIVE_MS).toBeGreaterThan(30_000);
 });

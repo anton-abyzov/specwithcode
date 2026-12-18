@@ -68,6 +68,11 @@ export const MachineResourceOwner = Schema.Struct({
   sharedThreadIds: Schema.optionalKey(Schema.Array(ThreadId)),
   /** CPU in cores (1 = one core fully busy). */
   cpuCores: NonNegativeNumber,
+  /**
+   * The part of `cpuCores` used by child processes that have already finished, such as
+   * compiler and test workers that live for under a sample. No listed process carries it.
+   */
+  finishedCpuCores: Schema.optionalKey(NonNegativeNumber),
   memoryBytes: NonNegativeInt,
   processCount: NonNegativeInt,
   flags: Schema.Array(MachineResourceOwnerFlag),
@@ -96,11 +101,24 @@ export const MachineResourceUsage = Schema.Struct({
 });
 export type MachineResourceUsage = typeof MachineResourceUsage.Type;
 
+/**
+ * Space on the disk that holds Persi's data and worktrees (1922): one filesystem capacity
+ * reading, never a scan. `availableBytes` is what a new file can use right now, the figure
+ * `df` reports; Finder can show more because it adds space macOS may free on demand.
+ */
+export const MachineResourceDisk = Schema.Struct({
+  totalBytes: NonNegativeInt,
+  availableBytes: NonNegativeInt,
+});
+export type MachineResourceDisk = typeof MachineResourceDisk.Type;
+
 export const MachineResourceTotals = Schema.Struct({
   cpuCount: NonNegativeInt,
   cpuCoresBusy: NonNegativeNumber,
   memoryTotalBytes: NonNegativeInt,
   memoryUsedBytes: NonNegativeInt,
+  /** Absent from servers older than 1922 and when the reading fails. */
+  disk: Schema.optionalKey(MachineResourceDisk),
   byKind: Schema.Struct({
     thread: MachineResourceUsage,
     persi: MachineResourceUsage,
@@ -113,7 +131,20 @@ export type MachineResourceTotals = typeof MachineResourceTotals.Type;
 export const MachineResourceStatus = Schema.Literals(["ok", "unavailable"]);
 export type MachineResourceStatus = typeof MachineResourceStatus.Type;
 
+/** One project's threads on this machine, added up (1922). Shared browsers are not included. */
+export const MachineResourceProject = Schema.Struct({
+  projectId: ProjectId,
+  title: Schema.String,
+  threadCount: NonNegativeInt,
+  workingCount: NonNegativeInt,
+  cpuCores: NonNegativeNumber,
+  memoryBytes: NonNegativeInt,
+  processCount: NonNegativeInt,
+});
+export type MachineResourceProject = typeof MachineResourceProject.Type;
+
 export const MACHINE_RESOURCE_TOP_OWNER_LIMIT = 5;
+export const MACHINE_RESOURCE_TOP_PROJECT_LIMIT = 4;
 export const MACHINE_RESOURCE_PROCESS_LIMIT = 200;
 
 export const MachineResourceSummary = Schema.Struct({
@@ -126,6 +157,8 @@ export const MachineResourceSummary = Schema.Struct({
   totals: MachineResourceTotals,
   /** At most 5 owners, by `cpuCores`. */
   topOwners: Schema.Array(MachineResourceOwner),
+  /** The busiest projects, most CPU first. Absent from servers older than 1922. */
+  topProjects: Schema.optionalKey(Schema.Array(MachineResourceProject)),
   /** Set while one owner stays above the hot threshold. */
   hotOwnerId: Schema.optionalKey(TrimmedNonEmptyString),
 });

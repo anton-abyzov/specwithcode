@@ -1077,6 +1077,21 @@ function isKeyed(command: AgentCommand): boolean {
   return command.verb === "type" || command.verb === "press";
 }
 
+// A key, text at the current focus or a window resize uses no control IDs or hit targets.
+// The preflight has no screen. Only the match on the real observation can dispatch a step.
+const preflightFrame = { width: 1, height: 1 };
+function needsOnlyFocus(match: InstantMatch | null): boolean {
+  return (
+    !!match?.lines.length &&
+    match.lines.every((line) => {
+      const parsed = parseCommandLine(line, preflightFrame);
+      return (
+        parsed.kind === "command" && (isKeyed(parsed.command) || parsed.command.verb === "window")
+      );
+    })
+  );
+}
+
 /** Where a pointer action lands, or null for keys, typing into focus and opening an app. */
 function targetOf(command: AgentCommand, obs: TurnLook) {
   if (obs.op === "facts") return null;
@@ -1985,6 +2000,18 @@ export class LiveAgentLoop {
       // A page on the web that is no known site ("the Lincoln page", "LinkedIn profile") is the
       // planner's: it looks past Persi only, with the elements, like any planner request.
       let planner = open !== null && namesPageOnly(open, task.text);
+      const focus =
+        !launch &&
+        !answer &&
+        this.#mode === "act" &&
+        this.#can("focusFrame") &&
+        needsOnlyFocus(
+          matchInstant(task.text, {
+            pointer: null,
+            frame: preflightFrame,
+            nowMs: this.#deps.now(),
+          }),
+        );
       // A named launch needs only the app list. Other opens can build it alongside the look.
       let index: Promise<readonly AppEntry[] | null> | undefined;
       const lookupApps = async () => {
@@ -2031,9 +2058,15 @@ export class LiveAgentLoop {
       }
       if (planner) launch = false;
       const light = indexed && launch;
-      first = await this.#observe(task, gen, launch ? "any" : "persi", !light, () => {
-        if (open) index ??= lookupApps();
-      });
+      first = await this.#observe(
+        task,
+        gen,
+        launch ? "any" : "persi",
+        focus ? "focus" : !light,
+        () => {
+          if (open) index ??= lookupApps();
+        },
+      );
       if (!first || this.#stale(gen)) return;
       if (answer && choice && "place" in choice)
         return this.#placeAnswer(task, choice, answer, first, gen);
@@ -2091,8 +2124,11 @@ export class LiveAgentLoop {
         nowMs: this.#deps.now(),
       });
       let match = matchInstant(task.text, instantContext(first));
-      if (light && !(match && match.lines.every((line) => /^(?:open|visit) /.test(line)))) {
-        // Anything but an open or a visit is judged against the elements: look again with them.
+      if (
+        (light && !(match && match.lines.every((line) => /^(?:open|visit) /.test(line)))) ||
+        (focus && !needsOnlyFocus(match))
+      ) {
+        // The match now needs the controls. Never judge a pointer action without them.
         const yieldedFrom = first.yieldedFrom;
         first = await this.#observe(task, gen, undefined, true);
         if (!first || this.#stale(gen)) return;
@@ -2408,7 +2444,7 @@ export class LiveAgentLoop {
     task: Task,
     gen: number,
     yieldTo?: LiveAgentObserveYield,
-    elements = true,
+    elements: boolean | "focus" = true,
     onRequested?: () => void,
   ): Promise<ObserveFrame | null> {
     // One yield per request, and none after a takeover: the second look never pulls the person
@@ -2474,7 +2510,7 @@ export class LiveAgentLoop {
   async #look(
     task: Task,
     gen: number,
-    elements: boolean,
+    elements: boolean | "focus",
     yieldTo?: LiveAgentObserveYield,
     onRequested?: () => void,
   ) {

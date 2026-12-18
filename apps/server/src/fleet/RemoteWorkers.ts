@@ -22,6 +22,7 @@ import {
   type ProviderInteractionMode,
   RunId,
   type RuntimeMode,
+  type TaskClass,
   ThreadId,
   decodeProjectFolderWire,
 } from "@specweave-studio/contracts";
@@ -199,6 +200,8 @@ export interface RemoteLaunchInput extends LauncherKey {
   readonly message: string | undefined;
   /** The SpecWeave increment ref, passed on unresolved. */
   readonly increment?: string | undefined;
+  /** The kind of work; there it also decides whether the thread gets a worktree. */
+  readonly taskClass?: TaskClass | undefined;
   /** Wakes the launching thread on completion; always false for an MCP client's launch. */
   readonly reportBack: boolean;
   /** The machines this launch came through, ending with this one. */
@@ -1131,6 +1134,7 @@ const make = Effect.gen(function* () {
             ...(input.userAskedForWorktree === true ? { userAskedForWorktree: true } : {}),
             ...(input.message === undefined ? {} : { message: input.message }),
             ...(input.increment === undefined ? {} : { increment: input.increment }),
+            ...(input.taskClass === undefined ? {} : { taskClass: input.taskClass }),
             delegation: input.delegation,
             ...(input.originHint === undefined ? {} : { originHint: input.originHint }),
           },
