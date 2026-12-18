@@ -3110,6 +3110,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
     });
 
   const makeWakeHarnessWithOptions = (options?: {
+    readonly reconnect?: (queue: Queue.Queue<SDKMessage>) => Effect.Effect<boolean>;
     readonly settings?: ClaudeSettings;
     readonly close?: (sdkMessages: Queue.Queue<SDKMessage>) => Effect.Effect<void>;
     readonly interrupt?: Effect.Effect<void, ClaudeAdapterV2.ClaudeAgentSdkQueryRunnerError>;
@@ -3181,6 +3182,9 @@ describe("ClaudeAdapterV2 background wake turns", () => {
               openedOptions = input.options;
               openCount += 1;
               return {
+                ...(options?.reconnect
+                  ? { reconnectMcpServerIfDown: () => options.reconnect!(sdkMessages) }
+                  : {}),
                 messages: Stream.fromQueue(sdkMessages).pipe(
                   Stream.flatMap((message) =>
                     Stream.make(message).pipe(
@@ -3283,6 +3287,51 @@ describe("ClaudeAdapterV2 background wake turns", () => {
         hasPendingBackgroundWork,
       };
     });
+  it.effect("does not enqueue a prompt on a prepared process that exits during reconnect", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        let reconnects = 0;
+        const harness = yield* makeWakeHarnessWithOptions({
+          reconnect: (queue) =>
+            Effect.gen(function* () {
+              reconnects++;
+              yield* Queue.shutdown(queue);
+              yield* Effect.yieldNow;
+              return false;
+            }),
+        });
+        const { threadId, providerThread, runtime } = harness;
+        McpProviderSession.setMcpProviderSession({
+          environmentId: EnvironmentId.make("environment-reconnect"),
+          threadId,
+          providerSessionId: "prepared-reconnect",
+          providerInstanceId: ClaudeAdapterV2.CLAUDE_DEFAULT_INSTANCE_ID,
+          endpoint: "http://127.0.0.1:1/mcp",
+          authorizationHeader: "Bearer fixture-only",
+          browserToolsAvailable: true,
+        });
+        try {
+          const turn = makeClaudeTestTurnInput({
+            threadId,
+            providerThread,
+            now: yield* DateTime.now,
+            attemptId: RunAttemptId.make("attempt-dead-reconnect"),
+            text: "List threads.",
+            attachments: [],
+          });
+          yield* runtime.prepareTurn!(turn);
+          const exit = yield* Effect.exit(runtime.startTurn(turn));
+          assert.equal(reconnects, 1);
+          assert.equal(exit._tag, "Failure");
+          assert.equal(harness.offeredMessages.length, 0);
+          assert.equal(harness.getOpenCount(), 1);
+        } finally {
+          McpProviderSession.clearMcpProviderSession(threadId);
+        }
+      }).pipe(Effect.provide(Layer.merge(IdAllocator.layer, NodeServices.layer))),
+    ),
+  );
+
   const makeWakeHarness = makeWakeHarnessWithOptions();
 
   it.effect("asks for prompt suggestions and offers the one after result for that run", () =>
