@@ -23,7 +23,11 @@ import { useProjectThreadInventory } from "../../studio/useProjectThreadInventor
 import { ProjectExecutionHistory, ProjectThreadAvailability } from "./ProjectExecutionHistory";
 import { ProjectHandoffRecovery } from "./ProjectHandoffRecovery";
 import { ProjectFolderHealthNotice } from "./ProjectFolderHealthNotice";
-import { toggleProjectThreadResolution } from "../../studio/projectThreadResolution";
+import {
+  toggleProjectThreadResolution,
+  resolutionKey,
+  useResolutionFeedback,
+} from "../../studio/projectThreadResolution";
 import { threadRenameBlockedReason } from "../../studio/threadTitles";
 import { useThreadResolveBlockedReason } from "../../studio/useThreadResolveAccess";
 import { ProjectWorkspaceColumns } from "./ProjectWorkspaceColumns";
@@ -65,7 +69,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { useNavigate } from "@tanstack/react-router";
-import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
+import { RegistryContext, useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { PanelRightIcon, SettingsIcon } from "lucide-react";
 import * as Schema from "effect/Schema";
 import {
@@ -227,6 +231,7 @@ import {
   type ProjectPaneTab,
 } from "../../studio/projectPaneModel";
 import { listedRunningSubagents, listedThreadDelegation } from "../../studio/threadSubagents";
+import { usePublishSubagentPeek } from "../../studio/subagentPeekStore";
 import { useThreadSubagents } from "./shell/SubagentsChip";
 import { useOpenLink } from "../../browser/useOpenLink";
 import { ProjectWorkerPane } from "./ProjectWorkerPane";
@@ -1523,13 +1528,19 @@ export function ProjectWorkspaceSurface({
     machineLabel: knownMachine,
     failureKey: coordinatorFailure?.runId ?? error ?? null,
   });
+  const registry = useContext(RegistryContext);
+  const resolution = useResolutionFeedback();
+  const currentThreadKey = useRef<string | null>(null);
+  currentThreadKey.current = selectedThread ? resolutionKey(selectedThread) : null;
   async function resolve(thread: EnvironmentThreadShell) {
-    const result = await toggleProjectThreadResolution(thread, actions, archived.refresh);
-    if (result?._tag === "Failure") {
-      const e = squashAtomCommandFailure(result);
-      setError(e instanceof Error ? e.message : say("Thread status could not be changed."));
-    }
-    return result;
+    const accepted = await resolution.run(
+      thread,
+      () => toggleProjectThreadResolution(thread, actions, archived.refresh),
+      say("Updating…"),
+      say("Thread status could not be changed."),
+    );
+    if (accepted) registry.refresh(environmentShell.stateAtom(thread.environmentId));
+    return accepted;
   }
   async function unpin(thread: EnvironmentThreadShell) {
     const result = await actions.confirmAndUnpinThread(
@@ -1543,7 +1554,7 @@ export function ProjectWorkspaceSurface({
   async function resolveOpenThread(thread: EnvironmentThreadShell) {
     const resolving = thread.archivedAt === null && thread.settledOverride !== "settled";
     const result = await resolve(thread);
-    if (!resolving || result?._tag === "Failure") return;
+    if (!resolving || !result || currentThreadKey.current !== resolutionKey(thread)) return;
     setFindQuery("");
     setPaneTab("threads");
     leaveThread();
@@ -1872,6 +1883,8 @@ export function ProjectWorkspaceSurface({
         ) ?? null)
       : null;
   const closeSubagentPeek = useCallback(() => setSubagentPeek(null), []);
+  // Alerts treat the peeked subagent as on screen.
+  usePublishSubagentPeek(selectedThread, subagentPeek);
   // Working subagents keep their thread's row busy: "Working · 2 subagents".
   const runningSubagents = useMemo(
     () =>
@@ -2642,6 +2655,7 @@ export function ProjectWorkspaceSurface({
                       connected &&
                       selectedThread.environmentId === project.environmentId,
                     resolveBlockedReason: resolveBlockedReason(selectedThread),
+                    resolveNotice: resolution.notice(selectedThread),
                     renameBlockedReason: threadRenameBlockedReason({
                       canOperate: canOperateSelectedThread,
                       connection: selectedThreadEnvironment?.connection,
@@ -2821,6 +2835,7 @@ export function ProjectWorkspaceSurface({
                     thread.environmentId === project.environmentId && canOperate && connected
                   }
                   resolveBlockedReason={resolveBlockedReason}
+                  resolveNotice={resolution.notice}
                   machineLabels={machineLabels}
                   starters={workers.length === 0 ? starterList : null}
                   bulk={

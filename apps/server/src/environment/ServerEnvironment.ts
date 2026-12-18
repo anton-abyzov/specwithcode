@@ -353,6 +353,7 @@ export const make = Effect.gen(function* () {
       projectSettingsOverrideChanges: true,
       skillInstallScope: true,
       projectTrackOverrides: true,
+      emptyComplexTrack: true,
       terminalElevationPrompt: true,
       documentSessions: true,
       threadSnooze: true,

@@ -1,3 +1,4 @@
+import { routineTrackTitle } from "../settings/RoutineTrackPicker";
 import { useId, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import {
@@ -408,6 +409,11 @@ function RoutineRow({
         </div>
         <p className="sws-routine-meta">
           <span data-routine-cadence>{routineCadenceLabel(task.schedule)}</span>
+          <span>
+            {task.modelPinned
+              ? `Pinned to ${task.modelSelection.model}`
+              : routineTrackTitle(task.modelTrack)}
+          </span>
           {showNext ? (
             <span>
               Next <time dateTime={task.nextRunAt!}>{routineRunTimeLabel(task.nextRunAt!)}</time>

@@ -3374,6 +3374,19 @@ html.dark[data-theme-id]:not([data-theme-id=""])
   background: var(--accent);
   color: var(--foreground);
 }
+.sws-resolve-note {
+  flex: none;
+  margin: 0;
+  padding: 6px 12px;
+  font-size: var(--text-compact);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  color: var(--muted-foreground);
+}
+.sws-resolve-note[role="alert"] {
+  color: var(--destructive-foreground);
+  background: color-mix(in oklab, var(--destructive) 8%, transparent);
+}
 .sws-thread-head {
   container-type: inline-size;
 }

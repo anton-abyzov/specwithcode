@@ -201,6 +201,30 @@ describe("thread subagents", () => {
     expect(withRunningSubagents("Blocked", 0)).toBe("Blocked");
   });
 
+  it("marks a subagent whose question goes to the agent that started it", () => {
+    const running = { status: "running" } as EnvironmentThreadShell["runtime"];
+    const pending = (id: string) =>
+      ({
+        source: {
+          pendingRuntimeRequest: { id, kind: "user_input", createdAt: "2026-12-18T05:00:00.000Z" },
+        },
+        runtime: running,
+      }) as unknown as Partial<EnvironmentThreadShell>;
+    const entries = threadSubagentEntries({
+      parent: worker,
+      shells: [
+        ...all,
+        shell("lead", "native", pending("question-1")),
+        shell("secret", "native", pending("turn-item:secret-request:thread:key")),
+      ],
+      projected: [],
+    });
+    const row = (id: string) => entries.find((entry) => entry.childThreadId === id)!;
+    expect(row("lead")).toMatchObject({ awaitingPerson: "answer", leadHandles: true });
+    expect(row("secret").awaitingPerson).toBeDefined();
+    expect(row("secret").leadHandles).toBeUndefined();
+  });
+
   it("shows a delegated task held on an approval as needing you, not working", () => {
     const running = { status: "running" } as EnvironmentThreadShell["runtime"];
     const held = shell("held", "native", { runtime: running, hasPendingApprovals: true });

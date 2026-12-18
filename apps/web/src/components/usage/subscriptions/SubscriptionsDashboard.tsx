@@ -161,6 +161,8 @@ function GroupRow({
         {driver === null ? null : (
           <ProviderInstanceIcon
             driverKind={driver}
+            // Groups are built from subscription reset periods; an open model has none.
+            openModelPreset={null}
             displayName={group.label}
             acpRegistryIconUrl={iconUrl ?? undefined}
             showBadge={false}

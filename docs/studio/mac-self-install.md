@@ -58,3 +58,34 @@ AppleScript injection (CVE-2026-34779, GHSA-5rqw-r77c-jp79, fixed in 38.8.6, 39.
 ## Turning it off
 
 `STUDIO_SELF_INSTALL=off` skips the step, for automation that runs the app from a disk image.
+
+## One Persi in the Dock
+
+An installed Mac app takes Electron's single-instance lock for its profile folder
+(`apps/desktop/src/app/macInstanceLock.ts`). macOS keeps one copy running only for opens from
+Finder or the Dock at the same path. `open -n` (the install and rename relaunch scripts), a copy at
+another path, or a Dock tile whose bundle moved would otherwise start a second Persi with its own
+Dock icon. With the lock, the second launch quits and the running Persi comes forward. A
+disk-image copy takes the lock after the install dialogs above, so "Switch to it" and "Open it"
+still show. The profile folder lives under the user's `HOME` (`~/Library/Application Support`), so
+a Persi started with another `HOME` still runs side by side; another Persi home folder under the
+same `HOME` shares the profile and hands over to the running Persi.
+
+Persi never edits the Dock's preferences to remove a tile. A tile left from an earlier copy, such as
+the disk-image copy in the recent-apps part of the Dock, stays until the user removes it. Safe
+steps for a user who sees two Persi icons:
+
+1. With Persi open, find the live icon: it has the running dot, and its right-click menu lists
+   Persi's windows and Quit.
+2. Right-click the other icon, and only that one, then choose Options > Remove from Dock. If that
+   was the pinned Persi, right-click the live icon and choose Options > Keep in Dock.
+3. Or, without removing anything: quit Persi, then log out and back in. The Dock reloads and a tile
+   for a deleted copy usually points back to the installed app.
+4. A tile that opens "Install Persi" or "Persi is already open" is the disk-image copy: choose
+   "Switch to it", eject the Persi disk image in Finder, then remove that tile as in step 2.
+5. Do not delete `~/Library/Preferences/com.apple.dock.plist` or run `defaults delete
+   com.apple.dock`: both remove every pinned app.
+
+To tell the two cases apart without changing anything, `lsappinfo list | grep -B1 -A6
+com.specweave.studio` shows one entry for one running Persi (the other icon is a stale tile) and two
+for two running copies.

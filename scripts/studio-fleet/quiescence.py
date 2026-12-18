@@ -9,8 +9,9 @@ the owned service on one of its own profiles, plus that browser's helpers.
 `assert_quiescence` stops it gracefully right before the restart and reports it.
 The service's own SpecWithCode Connect tunnel (the managed cloudflared, see
 _managed_tunnels) is infrastructure the restart replaces: it never keeps an update
-waiting and is never signalled. Anything else beneath the service still refuses the
-update. Two fallbacks stop more,
+waiting and is never signalled. Nor is the service's own resource monitor (the helper
+of the release it runs, see _resource_monitors). Anything else beneath the service still
+refuses the update. Two fallbacks stop more,
 each between snapshots and never as part of one: `reap_descendants` for a held service
 (Update now), and, with `select=idle_provider_trees`, the provider servers an idle
 service keeps open between turns (a normal update, update.py idle_agent_refusal).
@@ -285,6 +286,73 @@ def _assert_managed_tunnel(arguments, kernel_executable, tunnel, home):
         raise UnexpectedDescendants([tunnel])
 
 
+# The service's own resource monitor (apps/server/src/resourceTelemetry/NativeTelemetryClient.ts):
+# the helper a service archive carries beside its bin.mjs
+# (scripts/studio-fleet/resource-monitor-helper.mjs: resource-monitor/<platform>-<arch>/
+# studio-resource-monitor), started directly by the service with no arguments and restarted by
+# it when it exits. It reads the machine and answers on a pipe, holds no database and ends when
+# the service closes that pipe, so it is not work: it never keeps an update waiting and no
+# update or reap signals it. Only the helper of a release in this user's release store counts,
+# and a capture, a reap and the idle-provider read also need the kernel to show the helper of
+# the release the service itself runs, started with no arguments and no terminal
+# (_assert_resource_monitor). The same name anywhere else, a second copy, one started in a
+# terminal or one with a process beneath it stays work.
+RESOURCE_MONITOR_MAX = 1
+_RESOURCE_MONITOR_TAIL = r'/releases/[0-9a-f]{20}/resource-monitor/darwin-(?:arm64|x64)/studio-resource-monitor'
+
+
+def _release_stores(home):
+    """Where this user's releases can be (studio_paths.install_root), from the service's home
+    <user home>/<root>/<identity>: the install folder beside the identity homes and the legacy
+    store, each also as the file system resolves it."""
+    root = posixpath.dirname(home)
+    user = posixpath.dirname(root)
+    stores = [root + '/install']
+    if user not in ('', '/'):
+        stores += [user + '/.specwithcode/install', user + '/.local/share/specweave-studio']
+    return sorted({item for store in stores for item in (store, posixpath.realpath(store))})
+
+
+def _resource_monitor_executable(home):
+    return re.compile('(?:' + '|'.join(re.escape(store) for store in _release_stores(home)) + ')' + _RESOURCE_MONITOR_TAIL)
+
+
+def _resource_monitors(root_pid, uid, home, descendants):
+    """The service's own resource monitor among its descendants, by structure: a direct child of
+    the root, owned by the service's user, running the helper of a release in this user's
+    release store, with nothing beneath it. More than RESOURCE_MONITOR_MAX such processes are
+    none of them. A capture, a reap and the idle-provider read also prove it by kernel reads
+    (_assert_resource_monitor)."""
+    if home is None:
+        return []
+    executable = _resource_monitor_executable(home)
+    parents = {item['parent'] for item in descendants}
+    found = [item for item in descendants if item['parent'] == root_pid and item['uid'] == uid
+             and executable.fullmatch(item['executable']) and item['pid'] not in parents]
+    return found if len(found) <= RESOURCE_MONITOR_MAX else []
+
+
+def _assert_resource_monitor(service_arguments, monitor, arguments, kernel_executable, known):
+    """A structurally matched monitor is the helper of the release the service runs, as the
+    service starts it: the service's kernel argv names <release>/bin.mjs (the verified launch.sh:
+    node, then that file) and the monitor is the file beside it; its own kernel argv is that path
+    alone; the kernel runs that file (ps lists the name a process chose, so a command started as
+    `exec -a <helper path>` is refused here); and the kernel (`known`, kernel_process) shows it
+    without a controlling terminal, so it is not one a person started in an app terminal. Node
+    starts the helper by the resolved path of its own bin.mjs, so paths are resolved before
+    comparing. Every read is required: one that is missing refuses."""
+    listed = monitor['executable']
+    release = posixpath.dirname(posixpath.dirname(posixpath.dirname(listed)))
+    if not (isinstance(service_arguments, list) and len(service_arguments) >= 2
+            and isinstance(service_arguments[1], str) and posixpath.basename(service_arguments[1]) == 'bin.mjs'
+            and posixpath.isabs(service_arguments[1])
+            and posixpath.realpath(posixpath.dirname(service_arguments[1])) == posixpath.realpath(release)
+            and arguments == [listed]
+            and isinstance(kernel_executable, str) and kernel_executable == posixpath.realpath(listed)
+            and known is not None and known[1] is False):
+        raise UnexpectedDescendants([monitor])
+
+
 # The two ways the recorded service process can be gone. Both refuse. An exited one (stopped,
 # booted out or restarted by launchd) is no longer there at all; a changed one is a listed
 # process under that pid owned by another user. update.py turns an exit into a retryable refusal.
@@ -294,8 +362,9 @@ SERVICE_CHANGED = 'Owned service process identity changed'
 
 def _owned_tree(processes, pid, uid, executable, home=None, check_browsers=True, supervisor_of=None, passing=None):
     """With a `passing` list (the page proof after a restart, update_apply), the service user's own
-    descendants outside its server browser and tunnel go into it instead of refusing, for the caller
-    to see exit (update_apply PageMode._children_exit); every other check is unchanged."""
+    descendants outside its server browser, tunnel and resource monitor go into it instead of
+    refusing, for the caller to see exit (update_apply PageMode._children_exit); every other check
+    is unchanged. Returns (root, parent, supervisor, browsers, others, tunnels, monitors)."""
     root = processes.get(pid)
     assert pid > 0, SERVICE_CHANGED
     assert root is not None, SERVICE_EXITED
@@ -316,8 +385,8 @@ def _owned_tree(processes, pid, uid, executable, home=None, check_browsers=True,
             pending.append(child['pid'])
     # The verified LaunchAgent requires exactly this supervisor, with no work
     # beneath it. Even idle native/MCP/repl resources require operator review.
-    # The service's own server browser (see _server_browsers) and its own tunnel (_managed_tunnels)
-    # are the exceptions.
+    # The service's own server browser (see _server_browsers), its own tunnel (_managed_tunnels)
+    # and its own resource monitor (_resource_monitors) are the exceptions.
     # The supervisor is a caffeinate started directly by the service; one started deeper (an
     # agent's `caffeinate -i npm test`) is work like any other. `supervisor_of` (the reap)
     # picks the one with the LaunchAgent's arguments when the service has several.
@@ -333,13 +402,16 @@ def _owned_tree(processes, pid, uid, executable, home=None, check_browsers=True,
     # The service's own tunnel is set apart: it is neither work nor stopped (_managed_tunnels).
     tunnels = _managed_tunnels(pid, uid, home, others)
     others = [item for item in others if item not in tunnels]
+    # So is its own resource monitor (_resource_monitors): it runs for as long as the service does.
+    monitors = _resource_monitors(pid, uid, home, others)
+    others = [item for item in others if item not in monitors]
     if passing is not None and others:
         spared = _spared_browsers(processes, pid, uid, home, others)
         passing.extend(item for item in others if item['pid'] not in spared and item['uid'] == uid)
         others = [item for item in others if item['pid'] in spared or item['uid'] != uid]
     browsers = _server_browsers(processes, pid, uid, home, others) if others and check_browsers else []
     return (root, parent, supervisor, browsers, sorted(others, key=lambda item: item['pid']),
-            sorted(tunnels, key=lambda item: item['pid']))
+            sorted(tunnels, key=lambda item: item['pid']), sorted(monitors, key=lambda item: item['pid']))
 
 
 def _hash(value):
@@ -379,6 +451,9 @@ def _capture(pid, uid, executable, supervisor_argv, process_reader, argv_reader,
         _server_browser_argv(kernel(argv_reader, browser['pid']), home)
     for tunnel in first[5]:
         _assert_managed_tunnel(kernel(argv_reader, tunnel['pid']), kernel(executable_reader, tunnel['pid']), tunnel, home)
+    for monitor in first[6]:
+        _assert_resource_monitor(kernel(argv_reader, pid), monitor, kernel(argv_reader, monitor['pid']),
+                                 kernel(executable_reader, monitor['pid']), KERNEL_PROCESS(monitor['pid']))
     for item in first[4]:
         # ps reports a name the process chose; the kernel resolves the file it actually runs.
         if kernel(executable_reader, item['pid']) != item['executable']:
@@ -391,7 +466,7 @@ def _capture(pid, uid, executable, supervisor_argv, process_reader, argv_reader,
             if (item['pid'], item['startedAt']) not in known:
                 known.add((item['pid'], item['startedAt']))
                 passing.append(item)
-    root, parent, supervisor, browsers, others, _ = second
+    root, parent, supervisor, browsers, others, _, _ = second
     proof = {'root': _identity(root), 'parentIdentitySha256': _hash(parent),
              'supervisor': _identity(supervisor), 'treeSha256': _hash([root, parent, supervisor]),
              'descendantCount': 1}
@@ -592,7 +667,7 @@ def _spared_browsers(processes, root_pid, uid, home, others):
     return spared
 
 
-def _reap_inventory(pid, uid, executable, supervisor_argv, process_reader, argv_reader):
+def _reap_inventory(pid, uid, executable, supervisor_argv, process_reader, argv_reader, executable_reader):
     """One inventory of the verified service for a reap: (processes, root, others, spared pids).
     The supervisor is the caffeinate the service started with the LaunchAgent's arguments."""
     home = studio_home_of(supervisor_argv)
@@ -608,9 +683,16 @@ def _reap_inventory(pid, uid, executable, supervisor_argv, process_reader, argv_
         return chosen
 
     processes = process_reader()
-    root, _, supervisor, _, others, _ = _owned_tree(processes, pid, uid, executable, home, check_browsers=False,
-                                                    supervisor_of=supervisor_of)
+    root, _, supervisor, _, others, _, monitors = _owned_tree(processes, pid, uid, executable, home,
+                                                              check_browsers=False, supervisor_of=supervisor_of)
     assert argv_reader(supervisor['pid']) == supervisor_argv, 'Supervisor arguments differ from the verified LaunchAgent'
+    for monitor in monitors:  # Spared only as the helper of the release the service runs, proved as in a capture.
+        try:
+            proof = (argv_reader(pid), monitor, argv_reader(monitor['pid']), executable_reader(monitor['pid']),
+                     KERNEL_PROCESS(monitor['pid']))
+        except (AssertionError, OSError):
+            raise UnexpectedDescendants([monitor]) from None  # Unreadable, as while it exits: the next read settles it.
+        _assert_resource_monitor(*proof)
     return processes, root, others, _spared_browsers(processes, pid, uid, home, others)
 
 
@@ -767,9 +849,10 @@ def idle_providers(pid, uid, executable, supervisor_argv, *, process_reader=None
     idle_provider_trees does. `servers`, when given, receives {pid: kernel birth} of each
     server, so a caller can tell a server started since. Read-only: nothing is signalled."""
     argv_reader = argv_reader or read_argv
+    executable_reader = executable_reader or read_executable
     processes, _, others, spared = _reap_inventory(pid, uid, executable, supervisor_argv,
-                                                   process_reader or read_processes, argv_reader)
-    found = idle_provider_trees(processes, pid, uid, others, spared, argv_reader, executable_reader or read_executable,
+                                                   process_reader or read_processes, argv_reader, executable_reader)
+    found = idle_provider_trees(processes, pid, uid, others, spared, argv_reader, executable_reader,
                                 leftovers=leftovers)
     names = {}
     for item_pid, name in found.items():
@@ -787,6 +870,12 @@ def managed_tunnel_pids(processes, root_pid, home, descendants):
     """Pids of the service's own tunnel among `descendants`, which never keeps an update waiting:
     a refusal does not name it."""
     return {item['pid'] for item in _managed_tunnels(root_pid, processes[root_pid]['uid'], home, descendants)}
+
+
+def resource_monitor_pids(processes, root_pid, home, descendants):
+    """Pids of the service's own resource monitor among `descendants`, which never keeps an
+    update waiting: a refusal does not name it."""
+    return {item['pid'] for item in _resource_monitors(root_pid, processes[root_pid]['uid'], home, descendants)}
 
 
 def server_browser_pids(processes, root_pid, home, descendants):
@@ -842,8 +931,8 @@ def reap_descendants(pid, uid, executable, supervisor_argv, *, process_reader=No
 
     The service and its supervisor are verified as for a snapshot; the supervisor is the
     caffeinate the service started with the LaunchAgent's arguments, and any other caffeinate
-    is work. Every other process beneath the service, except its own server browser and its own
-    tunnel (_managed_tunnels), is recorded by pid, owner, start time and the executable the
+    is work. Every other process beneath the service, except its own server browser, its own
+    tunnel (_managed_tunnels) and its own resource monitor (_resource_monitors), is recorded by pid, owner, start time and the executable the
     kernel resolves; one whose executable cannot be read is never signalled. SIGTERM, then
     SIGKILL for what is still
     there. Each round takes one inventory; each signal goes to one pid, right after that pid
@@ -870,7 +959,8 @@ def reap_descendants(pid, uid, executable, supervisor_argv, *, process_reader=No
     report = {} if report is None else report
     report.update(processCount=0, sparedBrowserCount=0, unverifiedCount=0, processes=[], signals=[],
                   survivors=[], budgetExceeded=False)
-    processes, root, others, spared = _reap_inventory(pid, uid, executable, supervisor_argv, process_reader, argv_reader)
+    processes, root, others, spared = _reap_inventory(pid, uid, executable, supervisor_argv, process_reader, argv_reader,
+                                                      executable_reader)
     chosen = select(processes, pid, uid, others, spared, argv_reader, executable_reader) if select else None
     targets, unverified = [], 0
     for item in others:

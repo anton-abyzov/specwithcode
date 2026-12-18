@@ -11,6 +11,7 @@ import { RunId, threadExecutionSummary, ThreadId } from "@specweave-studio/contr
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 
+import { pendingPersonCardCount } from "../orchestration-v2/ProjectionStore.ts";
 import type * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as RemoteStudioMcpClient from "./RemoteStudioMcpClient.ts";
 
@@ -71,17 +72,24 @@ export const make = (threads: Threads) => {
       const threadId = String(input.threadId);
       yield* shellOf(threadId);
       const records = yield* threads
-        .getThreadRecords(ThreadId.make(threadId), ["runs", "messages", "runtimeRequests"], {
-          messageRoles: ["user"],
-        })
+        .getThreadRecords(
+          ThreadId.make(threadId),
+          ["runs", "messages", "runtimeRequests", "turnItems"],
+          {
+            messageRoles: ["user"],
+            turnItemTypes: ["secret_request", "access_request"],
+            turnItemStatuses: ["waiting"],
+          },
+        )
         .pipe(Effect.mapError(unavailable));
       const execution = records.thread.execution ?? null;
       return {
         thread: {
           runCount: records.runs.length,
-          pendingRequestCount: records.runtimeRequests.filter(
-            (request) => request.status === "pending",
-          ).length,
+          // Secret and access cards wait on the person like a question does.
+          pendingRequestCount:
+            records.runtimeRequests.filter((request) => request.status === "pending").length +
+            pendingPersonCardCount(records),
           ...threadExecutionSummary(records.thread),
           ...(execution === null ? {} : { executionHistory: execution.history }),
         },

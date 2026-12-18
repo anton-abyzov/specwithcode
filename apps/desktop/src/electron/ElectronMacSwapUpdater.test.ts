@@ -595,3 +595,142 @@ describe("makeMacSwapUpdater with Include pre-releases", () => {
     );
   });
 });
+
+describe("makeMacSwapUpdater pagination", () => {
+  const manifest = (version: string, zip: string) =>
+    `version: ${version}\nfiles:\n  - url: ${zip}\n    sha512: abc\n    size: 1\n`;
+
+  const swapUpdater = (fetchImpl: typeof fetch, currentVersion = "1.2.3") => {
+    const dir = FS.mkdtempSync(Path.join(OS.tmpdir(), "studio-swap-pagination-"));
+    scratch.push(dir);
+    return makeMacSwapUpdater({
+      app: {
+        getPath: () => dir,
+        getVersion: () => currentVersion,
+        quit: () => undefined,
+        on: () => undefined as never,
+      },
+      fetch: fetchImpl,
+      resolveToken: async () => null,
+      arch: "arm64",
+      execPath: Path.join(dir, "bin", "electron"),
+      pid: 999_999,
+    });
+  };
+
+  effectIt.effect("stops after page one when the newest release is already installed", () => {
+    const base = "https://api.github.com/repos/o/up-to-date/releases?per_page=30";
+    const calls: string[] = [];
+    const fetchImpl = (async (input: string | URL) => {
+      const url = String(input);
+      calls.push(url);
+      if (url === base) {
+        return new Response(
+          JSON.stringify([
+            {
+              tag_name: "v1.2.3",
+              prerelease: false,
+              assets: [
+                { id: 10, name: "latest-mac.yml", size: 80, state: "uploaded" },
+                { id: 11, name: "Persi-1.2.3-arm64.zip", size: 1, state: "uploaded" },
+              ],
+            },
+          ]),
+          { status: 200, headers: { link: `<${base}&page=2>; rel="next"` } },
+        );
+      }
+      return new Response(
+        JSON.stringify([
+          {
+            tag_name: "v1.2.2",
+            prerelease: false,
+            assets: [{ id: 20, name: "latest-mac.yml", size: 80, state: "uploaded" }],
+          },
+        ]),
+        { status: 200, headers: { link: `<${base}&page=3>; rel="next"` } },
+      );
+    }) as typeof fetch;
+
+    const updater = swapUpdater(fetchImpl, "1.2.3");
+    return Effect.scoped(
+      Effect.gen(function* () {
+        const events: Array<string | null> = [];
+        yield* updater.on("update-available", (info: { version: string }) => {
+          events.push(info.version);
+        });
+        yield* updater.on("update-not-available", () => {
+          events.push(null);
+        });
+        yield* updater.setFeedURL({ provider: "github", owner: "o", repo: "up-to-date" } as never);
+        yield* updater.checkForUpdates;
+        expect(events).toEqual([null]);
+        expect(calls).toEqual([base]);
+      }),
+    );
+  });
+
+  effectIt.effect(
+    "walks past page one when newer releases lack latest-mac.yml and stops on a candidate",
+    () => {
+      const base = "https://api.github.com/repos/o/multi-page/releases?per_page=30";
+      const page2 = `${base}&page=2`;
+      const manifestBody = manifest("1.2.4", "Persi-1.2.4-arm64.zip");
+      const releaseCalls: string[] = [];
+      const fetchImpl = (async (input: string | URL) => {
+        const url = String(input);
+        if (url === base) {
+          releaseCalls.push(url);
+          return new Response(
+            JSON.stringify([
+              {
+                tag_name: "v1.2.5",
+                prerelease: false,
+                assets: [{ id: 10, name: "latest.yml", size: 80, state: "uploaded" }],
+              },
+            ]),
+            { status: 200, headers: { link: `<${page2}>; rel="next"` } },
+          );
+        }
+        if (url === page2) {
+          releaseCalls.push(url);
+          return new Response(
+            JSON.stringify([
+              {
+                tag_name: "v1.2.4",
+                prerelease: false,
+                assets: [
+                  { id: 20, name: "latest-mac.yml", size: manifestBody.length, state: "uploaded" },
+                  { id: 21, name: "Persi-1.2.4-arm64.zip", size: 1, state: "uploaded" },
+                ],
+              },
+            ]),
+            { status: 200, headers: { link: `<${base}&page=3>; rel="next"` } },
+          );
+        }
+        if (url.endsWith("/20")) return new Response(manifestBody, { status: 200 });
+        return new Response(null, { status: 404 });
+      }) as typeof fetch;
+
+      const updater = swapUpdater(fetchImpl, "1.2.3");
+      return Effect.scoped(
+        Effect.gen(function* () {
+          const events: Array<string | null> = [];
+          yield* updater.on("update-available", (info: { version: string }) => {
+            events.push(info.version);
+          });
+          yield* updater.on("update-not-available", () => {
+            events.push(null);
+          });
+          yield* updater.setFeedURL({
+            provider: "github",
+            owner: "o",
+            repo: "multi-page",
+          } as never);
+          yield* updater.checkForUpdates;
+          expect(events).toEqual(["1.2.4"]);
+          expect(releaseCalls).toEqual([base, page2]);
+        }),
+      );
+    },
+  );
+});

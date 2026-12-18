@@ -1,7 +1,8 @@
 /**
  * A thread's subagents, kept out of the thread list: one chip in the header
- * ("3 subagents", with a pulse while any works) opening a popover with a row
- * per subagent. A row opens that subagent's transcript in a read-only peek.
+ * ("3 subagents", with a pulse while any works, a still dot while one waits on
+ * the person) opening a popover with a row per subagent. A row opens that
+ * subagent's transcript in a read-only peek.
  */
 import { scopeThreadRef } from "@specweave-studio/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@specweave-studio/client-runtime/state/shell";
@@ -95,6 +96,9 @@ export function SubagentsChip(props: {
   const total = props.entries.length;
   // A subagent blocked on the person is waiting, not working.
   const running = workingSubagentEntryCount(props.entries);
+  const awaiting = props.entries.filter(
+    (entry) => entry.awaitingPerson !== undefined && entry.leadHandles !== true,
+  ).length;
   const summary = [
     running > 0 ? `${running} working` : null,
     ...(
@@ -114,9 +118,7 @@ export function SubagentsChip(props: {
       ).length;
       return count > 0 ? `${count} ${label}` : null;
     }),
-    props.entries.some((entry) => entry.awaitingPerson !== undefined)
-      ? `${props.entries.filter((entry) => entry.awaitingPerson !== undefined).length} need your input`
-      : null,
+    awaiting > 0 ? `${awaiting} need your input` : null,
   ]
     .filter(Boolean)
     .join(" · ");
@@ -129,6 +131,7 @@ export function SubagentsChip(props: {
       <PopoverTrigger
         className="sws-chip sws-subagents-chip"
         data-running={running > 0 ? "true" : undefined}
+        data-awaiting={awaiting > 0 ? "true" : undefined}
         aria-label={summary ? `${noun}, ${summary}` : noun}
       >
         <BotIcon aria-hidden />
@@ -136,7 +139,12 @@ export function SubagentsChip(props: {
         <span className="sr-only">
           {workflows === 0 ? ` ${agents === 1 ? "subagent" : "subagents"}` : ` (${noun})`}
         </span>
-        {running > 0 ? <span className="sws-dot" data-tone="working" aria-hidden /> : null}
+        {/* A subagent waiting on the person outranks working ones; its dot holds still. */}
+        {awaiting > 0 ? (
+          <span className="sws-dot" data-tone="waiting" style={{ animation: "none" }} aria-hidden />
+        ) : running > 0 ? (
+          <span className="sws-dot" data-tone="working" aria-hidden />
+        ) : null}
       </PopoverTrigger>
       <PopoverPopup side="bottom" align="start" width="lg" padding="none">
         <div className="sws-subagents-popover">

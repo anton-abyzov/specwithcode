@@ -60,7 +60,7 @@ const releaseUnusedClaims = Effect.fn("ThreadMessageIntake.releaseUnusedClaims")
 /**
  * A client command, after the WebSocket intake. `answeredBy` says who the
  * connection's session is (1550); it is read only for a card answer (respond
- * or dismiss) and an explicit access change (as `raisedBy`), and written over
+ * or dismiss), Resolve and an explicit access change (as `raisedBy`), and written over
  * whatever the command carried.
  */
 export const dispatchCommand = Effect.fn("ThreadMessageIntake.dispatchCommand")(function* (
@@ -68,6 +68,15 @@ export const dispatchCommand = Effect.fn("ThreadMessageIntake.dispatchCommand")(
   answeredBy: Effect.Effect<CardAnswerProvenance>,
 ) {
   const threads = yield* ThreadManagement.ThreadManagementService;
+  if (clientCommand.type === "thread.settle") {
+    // RPC operate access has already been checked on this machine. A fleet
+    // window can park work too, but never gains person status for a card.
+    const session = yield* answeredBy;
+    return yield* threads.dispatch({
+      ...clientCommand,
+      directResolve: session.presence === "person" || session.route === "fleet-window",
+    });
+  }
   if (clientCommand.type === "thread.user-input.dismiss")
     return yield* threads.dispatch(withAnswerProvenance(clientCommand, yield* answeredBy));
   if (clientCommand.type === "thread.runtime-mode.set") {

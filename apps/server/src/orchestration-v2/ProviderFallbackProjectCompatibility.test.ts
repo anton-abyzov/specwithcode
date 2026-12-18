@@ -157,8 +157,27 @@ function sweepFixture(
     Layer.mock(ProjectionStore.ProjectionStoreV2)({
       getShellSnapshot: () => Effect.succeed(snapshot),
       getThreadShell: (id) => Effect.succeed(threads.find((thread) => thread.id === id) ?? null),
-      getThreadRecords: (id) =>
-        Effect.fail(new ProjectionStore.ProjectionStoreReadError({ threadId: id })),
+      getThreadRecords: (id, _fields, filter) => {
+        // Supply the interactive turn the sweep checks before considering a
+        // project fallback. An unreadable origin would skip the folder checks.
+        const current = threads.find((entry) => entry.id === id);
+        if (!current?.latestRunId || !filter?.runIds?.includes(current.latestRunId))
+          return Effect.fail(new ProjectionStore.ProjectionStoreReadError({ threadId: id }));
+        return Effect.succeed({
+          thread: current,
+          runs: [
+            {
+              id: current.latestRunId,
+              userMessageId: "interactive-request",
+              status: current.status,
+              providerInstanceId: current.providerInstanceId,
+              modelSelection: current.modelSelection,
+              startedAt: current.createdAt,
+              completedAt: current.updatedAt,
+            },
+          ],
+        } as never);
+      },
     }),
     Layer.mock(Threads.ThreadManagementService)({
       dispatch: (command) =>

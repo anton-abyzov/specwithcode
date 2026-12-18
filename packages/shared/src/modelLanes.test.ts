@@ -832,3 +832,65 @@ describe("unlistedModelReason", () => {
     ).toBe("not offered by this account");
   });
 });
+
+describe("an empty Complex track on Tracks (1934)", () => {
+  const full = (text: string, over: Partial<Parameters<typeof resolveLaneRouting>[0]> = {}) =>
+    resolveLaneRouting({
+      lanes,
+      preferences: [],
+      task: { text },
+      classification: classifyTask({ text }),
+      baseline: astra,
+      providers,
+      nowMs: now,
+      policy,
+      switchAtPercent: 95,
+      ...over,
+    });
+  const hard = "Design a new architecture for offline sync from scratch";
+  const emptied: ModelLanes = { complex: [], routine: lanes.routine, complexEmpty: true };
+
+  it("has nothing to say about it by default, as before", () => {
+    expect(full(hard, { lanes: emptied })).toBeNull();
+  });
+
+  it("is a miss that names the lane and the cause when asked to decide", () => {
+    const result = full(hard, { lanes: emptied, emptyComplexDecides: true });
+    expect(result).toMatchObject({
+      found: false,
+      emptyLane: true,
+      missReason: "the Complex track has no models",
+      decision: { lane: "complex", moved: false, selection: astra },
+    });
+    expect(result?.decision.reason).toContain("the Complex track has no models");
+  });
+
+  it("says no Complex model is installed when the built-in order fits to nothing here", () => {
+    expect(
+      full(hard, { lanes: { complex: [], routine: lanes.routine }, emptyComplexDecides: true }),
+    ).toMatchObject({
+      found: false,
+      emptyLane: true,
+      missReason: "no Complex model is installed here",
+    });
+  });
+
+  it("names the skipped entries when Complex has entries and none can run", () => {
+    const result = full(hard, {
+      lanes: { complex: [sel("claudeAgent", "claude-fable-9")], routine: lanes.routine },
+      emptyComplexDecides: true,
+    });
+    expect(result?.found).toBe(false);
+    expect(result?.emptyLane).toBeUndefined();
+    expect(result?.missReason).toContain("claude-fable-9: not offered by this account");
+  });
+
+  it("leaves routine work alone: an empty Daily list still has nothing to say", () => {
+    expect(
+      full("Update the changelog for 1.0.73", {
+        lanes: { ...emptied, routine: [] },
+        emptyComplexDecides: true,
+      }),
+    ).toBeNull();
+  });
+});

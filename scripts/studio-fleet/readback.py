@@ -76,7 +76,7 @@ proof = {'observedAtUTC': now.isoformat(), 'observedAtNewYork': now.astimezone(Z
                       'defaultRuntimeMode': settings.get('defaultRuntimeMode')},
          'service': service, 'runtime': runtime, 'http': http, 'cookieName': cookie_name,
          'environmentIdFingerprint': hashlib.sha256((state / 'environment-id').read_bytes()).hexdigest(),
-         'providerVersions': provider_versions, 'resourceTelemetry': manifest['resourceTelemetry'],
+         'providerVersions': provider_versions, 'resourceTelemetry': manifest.get('resourceTelemetry'),
          'nativeAuthRead': False, 'nativeAuthCopied': False, 'inferenceExecuted': False,
          'legalFiles': ['LICENSE', 'UPSTREAM.md', 'third-party-licenses.json', 'client/third-party-licenses.json']}
 print(json.dumps(proof))

@@ -256,6 +256,24 @@ describe("regular work never falls back to a Review-track model", () => {
     expect(own({ model: "gpt-6-astra" })).toBe(false);
   });
 
+  it("holds back a reviewer the person took off an emptied Complex track (1934)", () => {
+    const fableReviewer = { reviewers: [{ instanceId: id("claudeAgent"), model: FABLE }] };
+    // Left built-in, Complex runs Fable: regular work may fall back to it.
+    expect(
+      reviewOnlyModel({
+        adversarialReview: fableReviewer,
+        modelLanes: { complex: [], routine: [] },
+      })({ model: FABLE }),
+    ).toBe(false);
+    // Emptied by choice, Complex runs nothing: Fable is the Review track's only.
+    expect(
+      reviewOnlyModel({
+        adversarialReview: fableReviewer,
+        modelLanes: { complex: [], routine: [], complexEmpty: true },
+      })({ model: FABLE }),
+    ).toBe(true);
+  });
+
   it("waits on the saved model instead of guessing Muse for the coordinator", () => {
     expect(
       resolveCoordinatorTurnSelection({

@@ -42,6 +42,14 @@ class Retention(unittest.TestCase):
                 (stage / 'markers' / name).write_text('once\n')
         return stage
 
+    def test_every_folder_the_bundle_stage_makes_is_a_rebuildable_payload(self):
+        for prefix in ('assets', 'runtime', 'runtime-linux-arm64', 'resource-monitor', 'google-verify',
+                       'verify-runtime', 'verify-runtime-linux-x64'):
+            match = retention.PAYLOAD.fullmatch(prefix + '-' + SHA[:12])
+            self.assertIsNotNone(match, prefix)
+            self.assertEqual(match.group(1), SHA[:12])
+        self.assertIsNone(retention.PAYLOAD.fullmatch('resource-monitor-linux-x64-' + SHA[:12]))
+
     def test_normal_publish_removes_old_stages_and_compacts_previous_not_current(self):
         old = self.stage('1.0.0')
         previous = self.stage('1.1.0')

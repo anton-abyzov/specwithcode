@@ -278,7 +278,7 @@ describe("Personal routines", () => {
     });
     expect(state.refresh).toHaveBeenCalled();
   });
-  it("waits for the models before saving the reset watch, then names the model it uses (1340 AC-09)", async () => {
+  it("waits for the models before saving the reset watch, then saves an explicit track alongside the safe baseline (1340 AC-09)", async () => {
     state.tasks = [];
     await render(true, false, true);
     const openWatch = () =>
@@ -309,17 +309,19 @@ describe("Personal routines", () => {
     root = createRoot(container);
     await render(true, false, true);
     await openWatch();
-    expect(container.textContent).toContain(
-      "The everyday model fixture-everyday is billed per token, so it uses fixture, the coordinator's model.",
-    );
-    // Scheduled on the plan-billed coordinator: the form names the plan's limits.
+    const track = container.querySelector<HTMLSelectElement>("[data-routine-track]")!;
+    expect(track.value).toBe("project");
+    await act(async () => {
+      track.value = "lightweight";
+      track.dispatchEvent(new Event("change", { bubbles: true }));
+    });
     await act(async () =>
       container
         .querySelectorAll<HTMLInputElement>('.sws-routine-form input[type="radio"]')[1]!
         .click(),
     );
-    expect(container.textContent).toContain("Each scheduled run uses your plan's limits.");
     await click("Save routine");
+    expect(state.upsert.mock.calls[0]![0].input.modelTrack).toBe("lightweight");
     expect(state.upsert.mock.calls[0]![0].input.schedule).toEqual({
       type: "interval",
       everyMs: 2 * 60 * 60_000,

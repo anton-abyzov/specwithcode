@@ -139,6 +139,44 @@ describe("the usage-limit card's choices (1579)", () => {
   });
 });
 
+describe("the usage-limit card's pick for complex work on Daily (1934)", () => {
+  const all = () => true;
+  const ready = [claudeSpent, codex(10)];
+  const ownComplex = {
+    ...rule,
+    modelLanes: { ...rule.modelLanes, complex: [{ instanceId: id("claudeAgent"), model: FABLE }] },
+  };
+  const card = (lane: "complex" | "routine", modelLanes = ownComplex.modelLanes) =>
+    limitCardOrder({
+      providers: ready,
+      currentInstanceId: id("claudeAgent"),
+      currentModel: lane === "complex" ? FABLE : OPUS,
+      lane,
+      rule: { ...ownComplex, modelLanes },
+      nowMs: now,
+      belowPercent: 100,
+    });
+
+  it("never recommends a free Daily model for a Complex thread, and still lists it", () => {
+    const complex = card("complex");
+    expect(complex.map((entry) => entry.selection.model)).toContain("gpt-6-luna");
+    const pick = recommendedLimitChoice(complex, all, ctx(ready));
+    expect(pick?.selection.model).not.toBe("gpt-6-luna");
+    expect(pick?.selection.model).toBe("gpt-6.2-sol");
+    // Complex emptied by choice: the Daily entries are all it crosses to.
+    const emptied = card("complex", { ...rule.modelLanes, complexEmpty: true } as never);
+    expect(recommendedLimitChoice(emptied, all, ctx(ready))?.selection.model).not.toBe(
+      "gpt-6-luna",
+    );
+  });
+
+  it("still recommends a free Daily model for a Daily thread", () => {
+    expect(recommendedLimitChoice(card("routine"), all, ctx(ready))?.selection.model).toBe(
+      "gpt-6-luna",
+    );
+  });
+});
+
 describe("the usage-limit card offers the same account and this machine (1664)", () => {
   const SONNET = "claude-sonnet-5-5";
   const HAIKU = "claude-haiku-5-5";
@@ -243,5 +281,32 @@ describe("same-account choices need a verified one-model limit (1664 review)", (
       card([claudeOn([weekly(63), fableWeekly(100)])], [{ model: OPUS }]),
     ).map((entry) => entry.selection.model);
     expect(models).toEqual([SONNET]);
+  });
+});
+
+describe('the usage-limit card with "Use Daily when Complex has no model" off (1934)', () => {
+  const offRule = { ...rule, modelLanes: { ...rule.modelLanes, complexFallsBackToDaily: false } };
+  const card = (modelLanes: typeof offRule.modelLanes) =>
+    limitCardOrder({
+      providers: [claudeSpent, codex(10, now - 60 * 60_000)],
+      currentInstanceId: id("claudeAgent"),
+      currentModel: FABLE,
+      rule: { ...rule, modelLanes },
+      nowMs: now,
+      belowPercent: 100,
+    });
+
+  it("offers no Daily entry to a Complex thread", () => {
+    const models = card(offRule.modelLanes).map((entry) => entry.selection.model);
+    expect(models).toContain("gpt-6.2-astra");
+    expect(models).not.toContain(OPUS);
+    expect(models).not.toContain("gpt-6-luna");
+  });
+
+  it("offers Daily again with the switch on", () => {
+    const models = card({ ...rule.modelLanes, complexFallsBackToDaily: true }).map(
+      (entry) => entry.selection.model,
+    );
+    expect(models).toContain(OPUS);
   });
 });

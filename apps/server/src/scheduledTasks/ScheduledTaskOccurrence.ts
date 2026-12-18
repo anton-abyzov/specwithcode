@@ -14,6 +14,7 @@ import {
 } from "../orchestration-v2/providerOpenFailure.ts";
 import { PROVIDER_RETRY_MESSAGE_PREFIX } from "../orchestration-v2/unopenableFallback.ts";
 import type { ScheduledTask, ScheduledTaskSchedule } from "@specweave-studio/contracts";
+import { isPersonStopRequest } from "../orchestration-v2/systemInterruptReasons.ts";
 import { firstLineOf } from "./dispatchFailureReason.ts";
 import { isSameSchedule } from "./Schedule.ts";
 import { DEFER_DEFAULT_MS } from "./ScheduledTaskProviderRoute.ts";
@@ -43,6 +44,7 @@ export const ScheduledOccurrence = Schema.Struct({
   reason: Schema.NullOr(Schema.String),
   /** Posts of it that failed so far; a one-time task gives up after a few. */
   failedPosts: Schema.optionalKey(Schema.Number),
+  waitingForProvider: Schema.optionalKey(Schema.Boolean),
 });
 export type ScheduledOccurrence = typeof ScheduledOccurrence.Type;
 
@@ -158,6 +160,7 @@ export const pendingOccurrence = Effect.fn("ScheduledTaskService.pendingOccurren
 export function firedOccurrence(input: {
   readonly fireKey: string;
   readonly waiting: boolean;
+  readonly waitingForProvider?: boolean;
   readonly dispatchedTo: string | null;
   readonly messageId: string;
   readonly dispatchedAt: string;
@@ -173,6 +176,7 @@ export function firedOccurrence(input: {
       messageId: null,
       dispatchedAt: null,
       reason: input.reason,
+      ...(input.waitingForProvider ? { waitingForProvider: true } : {}),
       ...(input.failedPosts > 0 ? { failedPosts: input.failedPosts } : {}),
     };
   if (input.dispatchedTo === null) return null;
@@ -639,3 +643,53 @@ export function isFinalPostFailure(cause: Cause.Cause<unknown>): boolean {
     FINAL_POST_ERRORS.has(String(error._tag))
   );
 }
+
+/** Never wake a stopped queue. Coalesce ticks while the prior occurrence
+ * or one of its automatic continuations is queued, waiting or running. */
+export const routineInFlight = Effect.fn("ScheduledTaskService.routineInFlight")(function* (
+  task: Pick<ScheduledTask, "id" | "createdAt">,
+  threadId: string,
+  scheduled: boolean,
+  nowMs: number,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  // A Stop can hold even an empty queue. Only a later turn or an explicit
+  // re-arm of that run clears it. Watchdog and update interrupts are not Stops.
+  const interrupts = yield* sql<{ cause: string | null; message: string }>`
+    SELECT json_extract(item.payload_json,'$.cause') AS cause,
+           json_extract(item.payload_json,'$.message') AS message
+    FROM orchestration_v2_projection_turn_items item
+    JOIN orchestration_v2_projection_threads t ON t.thread_id=item.thread_id
+    WHERE item.thread_id=${threadId} AND item.type='run_interrupt_request'
+      AND item.run_id=(SELECT run_id FROM orchestration_v2_projection_runs
+                       WHERE thread_id=${threadId} AND status<>'queued' ORDER BY ordinal DESC LIMIT 1)
+      AND NOT (json_extract(t.payload_json,'$.limitRecovery.runId') IS item.run_id
+        AND json_extract(t.payload_json,'$.limitRecovery.autoResume') IS 1
+        AND json_extract(t.payload_json,'$.limitRecovery.explicitArm') IS 1)`;
+  if (
+    interrupts.some((row) =>
+      isPersonStopRequest({ cause: row.cause ?? undefined, message: row.message }),
+    )
+  )
+    return "This thread was stopped. Resume it before running this routine.";
+  const active = yield* sql<{
+    held: number;
+  }>`SELECT status='queued' AND json_extract(payload_json,'$.queueHeld')=1 AS held
+    FROM orchestration_v2_projection_runs WHERE thread_id=${threadId}
+    AND status IN ('preparing','queued','starting','running','waiting')`;
+  if (active.some((row) => row.held === 1)) return "The thread queue is on hold.";
+  if (!scheduled || active.length === 0) return null;
+  const [row] = yield* sql<{
+    result_json: string;
+  }>`SELECT result_json FROM scheduled_task_run_receipts
+    WHERE command_id>=${RECEIPT_PREFIX} AND command_id<${RECEIPT_PREFIX_END}
+      AND task_id=${task.id} AND task_created_at=${task.createdAt}
+      AND json_extract(result_json,'$.threadId')=${threadId}
+      AND json_extract(result_json,'$.state')='dispatched'
+    ORDER BY started_at DESC LIMIT 1`;
+  if (!row) return null;
+  const occurrence = decodeOccurrence(row.result_json);
+  if (occurrence._tag === "None") return "Could not verify the previous routine run.";
+  const outcome = yield* followOccurrence(occurrence.value, nowMs);
+  return outcome.type === "pending" ? "Waiting for the previous routine run." : null;
+});

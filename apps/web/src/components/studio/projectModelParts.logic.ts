@@ -5,11 +5,14 @@
  * module reads, per part, which machines hold the project's own value and
  * which follow, so the Models page can say so and reset one part at a time.
  */
-import type {
-  EnvironmentId,
-  ProjectScopedServerSettingKey,
-  ProjectSettingsOverrides,
-  ServerSettings,
+import {
+  complexFallsBackToDaily,
+  type EnvironmentId,
+  isComplexTrackEmpty,
+  type ModelLanes,
+  type ProjectScopedServerSettingKey,
+  type ProjectSettingsOverrides,
+  type ServerSettings,
 } from "@specweave-studio/contracts";
 
 import {
@@ -66,7 +69,8 @@ export const PROJECT_MODEL_PART_STORAGE: Readonly<
   >
 > = {
   daily: { key: "modelLanes", field: "routine" },
-  complex: { key: "modelLanes", field: "complex" },
+  // The Complex card also holds the "Use Daily when Complex has no model" switch (1934).
+  complex: { key: "modelLanes", field: "complex", also: ["complexFallsBackToDaily"] },
   reviewOrder: { key: "adversarialReview", field: "reviewers" },
   autoReview: { key: "adversarialReview", field: "autoOnFeatureComplete" },
   reviewDepth: { key: "adversarialReview", field: "tier" },
@@ -124,7 +128,37 @@ export interface ProjectModelPartState {
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
+/**
+ * The Complex part's value: its list, and its empty state and Daily switch
+ * only when they differ from the defaults, so a part without them compares
+ * as before.
+ */
+export interface ComplexPartValue {
+  readonly complex: ModelLanes["complex"];
+  readonly complexEmpty?: true;
+  readonly complexFallsBackToDaily?: false;
+}
+
+export function complexPartValue(lanes: ModelLanes | undefined): ComplexPartValue {
+  return {
+    complex: lanes?.complex ?? [],
+    ...(isComplexTrackEmpty(lanes) ? { complexEmpty: true as const } : {}),
+    ...(complexFallsBackToDaily(lanes) ? {} : { complexFallsBackToDaily: false as const }),
+  };
+}
+
+/** The fields a Use everywhere save writes for the Complex part, from what the view shows. */
+export function complexPartFields(value: unknown): Readonly<Record<string, unknown>> {
+  const part = value as Partial<ComplexPartValue> | undefined;
+  return {
+    complex: part?.complex ?? [],
+    complexEmpty: part?.complexEmpty === true,
+    complexFallsBackToDaily: part?.complexFallsBackToDaily !== false,
+  };
+}
+
 function partValue(part: ProjectModelPartId, settings: ServerSettings): unknown {
+  if (part === "complex") return complexPartValue(settings.modelLanes);
   const storage = PROJECT_MODEL_PART_STORAGE[part];
   if ("keys" in storage)
     return storage.keys.length === 1
@@ -156,7 +190,9 @@ export function ownsProjectModelPart(
   return (
     typeof own === "object" &&
     own !== null &&
-    (own as Record<string, unknown>)[storage.field] !== undefined
+    [storage.field, ...(storage.also ?? [])].some(
+      (field) => (own as Record<string, unknown>)[field] !== undefined,
+    )
   );
 }
 
@@ -363,8 +399,15 @@ export function projectModelPartLine(
   format: (key: keyof ServerSettings, value: unknown) => string,
 ): string {
   switch (part) {
+    case "complex": {
+      const own = value as Partial<ComplexPartValue> | undefined;
+      const list =
+        own?.complexEmpty === true
+          ? "No models"
+          : projectModelPartLine("daily", own?.complex, modelName, format);
+      return own?.complexFallsBackToDaily === false ? `${list}. Use Daily: Off` : list;
+    }
     case "daily":
-    case "complex":
     case "reviewOrder": {
       const models = Array.isArray(value) ? value : [];
       return models.length === 0

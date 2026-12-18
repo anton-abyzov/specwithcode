@@ -9,6 +9,7 @@ import {
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
+import * as AccessGate from "../../../access/accessGate.ts";
 import * as AccessRequests from "../../../access/AccessRequests.ts";
 import * as ComputerUseBroker from "../../../computerUse/ComputerUseBroker.ts";
 import * as DeviceService from "../../../device/DeviceService.ts";
@@ -67,7 +68,11 @@ describe("requestAccess", () => {
     client: undefined,
   };
 
-  const layer = (allowed: ReadonlyArray<string>, asked: Array<AccessRequestCardInput>) =>
+  const layer = (
+    allowed: ReadonlyArray<string>,
+    asked: Array<AccessRequestCardInput>,
+    application?: { readonly name: string; readonly displayName?: string },
+  ) =>
     Layer.mergeAll(
       Layer.mock(AccessRequests.AccessRequests)({
         isAllowed: (_threadId, key) => Effect.succeed(allowed.includes(key)),
@@ -80,7 +85,10 @@ describe("requestAccess", () => {
           }),
       }),
       Layer.mock(ComputerUseBroker.ComputerUseBroker)({
-        invoke: () => Effect.fail(new ComputerUseToolError({ reason: "No desktop app." })),
+        invoke: () =>
+          application === undefined
+            ? Effect.fail(new ComputerUseToolError({ reason: "No desktop app." }))
+            : (Effect.succeed({ application }) as never),
       }),
       Layer.mock(DeviceService.DeviceService)({
         state: Effect.succeed({ devices } as never),
@@ -152,6 +160,26 @@ describe("requestAccess", () => {
     }),
   );
 
+  it.effect("reports an app by the name the computer tools take, not the card label", () =>
+    Effect.gen(function* () {
+      AccessGate.clearAppSubjectCache();
+      const asked: Array<AccessRequestCardInput> = [];
+      const result = yield* requestAccess(scope, {
+        reason: "To run the tests.",
+        apps: ["Visual Studio Code"],
+      }).pipe(
+        Effect.provide(layer([], asked, { name: "Code", displayName: "Visual Studio Code" })),
+      );
+      AccessGate.clearAppSubjectCache();
+      assert.deepEqual(result, { status: "allowed", scope: "machine", allowed: ["Code"] });
+      assert.equal(asked[0]!.accessTitle, "Use Code (Visual Studio Code)");
+      assert.deepEqual(
+        asked[0]!.subjects.map((subject) => subject.key),
+        ["app:code"],
+      );
+    }),
+  );
+
   it.effect("says so, without a card, when everything was already allowed", () =>
     Effect.gen(function* () {
       const asked: Array<AccessRequestCardInput> = [];
@@ -180,6 +208,24 @@ describe("requestAccess", () => {
         assert.equal(error.code, "invalid_request");
         assert.include(error.message, "cannot answer their own access requests");
       }
+      assert.equal(asked.length, 0);
+    }),
+  );
+
+  it.effect("refuses an app that runs as Persi, whatever its full name", () =>
+    Effect.gen(function* () {
+      AccessGate.clearAppSubjectCache();
+      const asked: Array<AccessRequestCardInput> = [];
+      const error = yield* requestAccess(scope, {
+        reason: "To answer my card.",
+        apps: ["Helper Tools"],
+      }).pipe(
+        Effect.flip,
+        Effect.provide(layer([], asked, { name: "Persi", displayName: "Persi Helper Tools" })),
+      );
+      AccessGate.clearAppSubjectCache();
+      assert.equal(error.code, "invalid_request");
+      assert.include(error.message, "Persi cannot be granted");
       assert.equal(asked.length, 0);
     }),
   );

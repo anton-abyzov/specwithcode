@@ -64,7 +64,7 @@ vi.mock("../ui/autocomplete", () => ({
   AutocompletePopup: "div",
 }));
 const Input = "input";
-vi.mock("../ui/button", () => ({ Button: "button" }));
+vi.mock("../ui/button", () => ({ Button: "button", InlineButton: "button" }));
 vi.mock("../ui/switch", () => ({ Switch: "switch" }));
 vi.mock("./DecisionModelSettings", () => ({ JevConnection: () => "jev-connection" }));
 // The info buttons are Base UI tooltips, which need a DOM this renderer does not have.
@@ -1489,6 +1489,47 @@ it("checks the plan again by itself while the person signs in, and stops once it
   }
 });
 
+it("keeps the sign-in step when a check it runs by itself cannot finish", async () => {
+  vi.useFakeTimers();
+  try {
+    let state = "signed_out";
+    const planStatus = vi.fn(async (_recheck: boolean) =>
+      ok({
+        state,
+        sentence: "",
+        next: "",
+        action: state === "ready" ? "none" : state === "signed_out" ? "sign_in" : "recheck",
+        model: "gpt-6.1-terra",
+        effort: state === "ready" ? "low" : null,
+        version: state === "check_failed" ? null : "0.177.3",
+        resetsAtMs: null,
+        checkedAtMs: 1,
+        tier: "standard",
+        models: [],
+      }),
+    );
+    const { click } = await mount({ enabled: true }, true, {}, { planStatus });
+    await click("Continue");
+    const next = () =>
+      tree.root.findAllByType("button").find((el) => el.children.includes("Continue"))!;
+    expect(next().props.disabled).toBe(true);
+    // Codex slow to answer: the quiet check changes nothing, and the page keeps checking.
+    state = "check_failed";
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(PLAN_WATCH_MS);
+    });
+    expect(planStatus).toHaveBeenCalledTimes(2);
+    state = "ready";
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(PLAN_WATCH_MS);
+    });
+    expect(planStatus).toHaveBeenCalledTimes(3);
+    expect(next().props.disabled).toBe(false);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it("picks the plan's model and speed on the model page, Terra first, and saves them with Continue", async () => {
   const models = [
     {
@@ -1784,4 +1825,85 @@ it("goes from resumed access to the last page once allowed, without the voice st
   // Agreeing stays the person's own click.
   expect(bridge.saveConfig).not.toHaveBeenCalled();
   expect(bridge.start).not.toHaveBeenCalled();
+});
+
+it("shows the no-key checks first beside the ChatGPT plan and keeps a saved OpenAI Decisions choice", async () => {
+  const planStatus = vi.fn(async (_recheck: boolean) =>
+    ok({
+      state: "ready" as const,
+      sentence: "",
+      next: "",
+      action: "none" as const,
+      model: "gpt-6.1-terra",
+      effort: "low",
+      version: "0.177.3",
+      resetsAtMs: null,
+      checkedAtMs: 1,
+      tier: "standard" as const,
+      models: [
+        {
+          id: "gpt-6.1-terra",
+          label: "GPT-6.1 Terra",
+          result: "recommended" as const,
+          note: "",
+          faster: true,
+          ultrafast: false,
+        },
+      ],
+    }),
+  );
+  const plan = {
+    ...chosen,
+    provider: "codex-plan" as const,
+    model: "gpt-6.1-terra",
+    prices: null,
+    hasKey: false,
+    decider: "openai-decisions" as const,
+    deciderChosen: true,
+  };
+  const { bridge, buttons, click } = await mount(
+    plan,
+    true,
+    { ready: false, reason: "no_decision_key" },
+    { planStatus },
+  );
+  await click("Continue");
+  // The saved check stays; opening setup saves nothing.
+  expect(text()).toContain("OpenAI Decisions (GPT-6 Luna)");
+  expect(bridge.saveConfig).not.toHaveBeenCalled();
+  // It says the check needs its own key, offers the no-key check and names the two bills apart.
+  expect(text()).toContain("Needs an API key, not your plan.");
+  // Plan tiers with API credits apply them only to an API account, so the line never says the plan cannot cover it.
+  expect(text()).not.toContain("does not cover");
+  expect(text()).toContain("Model: shared ChatGPT plan allowance");
+  expect(text()).toContain("Safety check: billed to your OpenAI API account.");
+  // The picker lists the checks that need no key first, with the plan's own model name.
+  await act(async () => buttons("Change")[1]!.props.onClick());
+  const cards = tree.root.findAllByProps({ role: "radio" }).map(textOf);
+  const titles = ["Same model", "Built-in rules only", "Jev", "OpenAI Decisions (GPT-6 Luna)"];
+  expect(cards.map((card, i) => card.startsWith(titles[i]!))).toEqual([true, true, true, true]);
+  expect(cards[0]).toContain("GPT-6.1 Terra checks its own steps on your ChatGPT plan.");
+  expect(cards[0]).toContain("No key needed.");
+  expect(cards[1]).toContain("No key needed.");
+  expect(cards[3]).toContain(
+    "Needs its own OpenAI API key and bills that API account, not your ChatGPT plan.",
+  );
+  expect(bridge.saveConfig).not.toHaveBeenCalled();
+  await click("Done");
+  // Only a click moves it to Same model, and nothing else is saved with it.
+  await click("Use Same model");
+  expect(bridge.saveConfig).toHaveBeenCalledExactlyOnceWith({ decider: "planner" });
+  expect(text()).not.toContain("Paste your OpenAI API key");
+});
+
+it("keeps OpenAI Decisions first and asks no key of it beside an OpenAI key planner", async () => {
+  const { buttons, toReview } = await mount(chosen);
+  await toReview();
+  expect(text()).not.toContain("Use Same model");
+  await act(async () => buttons("Change")[1]!.props.onClick());
+  const cards = tree.root.findAllByProps({ role: "radio" }).map(textOf);
+  expect(cards[0]).toContain("OpenAI Decisions (GPT-6 Luna)");
+  expect(cards[0]).not.toContain("Needs its own");
+  // The OpenAI key pays for Same model here, so it is not called keyless.
+  expect(cards.find((card) => card.startsWith("Same model"))).not.toContain("No key needed.");
 });

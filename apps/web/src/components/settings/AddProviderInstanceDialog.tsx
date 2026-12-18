@@ -538,6 +538,7 @@ export function AddProviderInstanceDialog({
               {wizardStep === 0 && !isAcpRegistry && (
                 <div className="flex items-center gap-3 text-sm">
                   <ProviderInstanceIcon
+                    openModelPreset={null}
                     driverKind={driver}
                     displayName={driverOption.label}
                     iconClassName="size-6"

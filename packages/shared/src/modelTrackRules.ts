@@ -273,6 +273,11 @@ export interface TrackRow {
 export function describeTrack(input: {
   readonly track: ModelTrack;
   readonly saved: ReadonlyArray<ModelSelection>;
+  /**
+   * The track was emptied by choice (`isComplexTrackEmpty`): with nothing
+   * saved it has no rows, not the built-in order. Only Complex can be.
+   */
+  readonly empty?: boolean | undefined;
   readonly providers: ReadonlyArray<ServerProvider>;
   readonly sourceOrder?: ReadonlyArray<ProviderInstanceId> | null | undefined;
   readonly nowMs: number;
@@ -335,6 +340,7 @@ export function describeTrack(input: {
       };
     });
   };
+  if (input.saved.length === 0 && input.empty === true && input.track === "complex") return [];
   if (input.saved.length > 0) {
     return input.saved.map((selection) => {
       const provider = input.providers.find((entry) => entry.instanceId === selection.instanceId);

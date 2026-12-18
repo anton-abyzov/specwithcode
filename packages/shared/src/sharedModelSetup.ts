@@ -18,8 +18,11 @@
  */
 import * as DateTime from "effect/DateTime";
 import {
+  complexFallsBackToDaily,
+  isComplexTrackEmpty,
   MACHINE_SETUP_SECTION_KEYS,
   MACHINE_SETUP_SECTIONS,
+  SHARED_SETUP_LANE_FLAGS,
   type MachineSetupSection,
   type MachineSetupValues,
   type ServerSettings,
@@ -27,11 +30,13 @@ import {
   type SharedModelSetup,
   type SharedModelSetupExchange,
   type SharedModelSetupPatch,
+  type SharedSetupLaneFlag,
   type SharedSetupSectionState,
   type SharedSetupStamp,
   type SharedSetupTarget,
 } from "@specweave-studio/contracts";
 
+import { mergeModelLanesPatch } from "./serverSettings.ts";
 import {
   applySharedModelSetupPatch,
   isNewerStamp,
@@ -148,7 +153,15 @@ export function sectionValues(
   switch (section) {
     case "tracks":
       return {
-        modelLanes: { routine: settings.modelLanes.routine, complex: settings.modelLanes.complex },
+        // Both flags, so a peer that receives them can tell a reset to the
+        // default from an older build that leaves them out. `sameSetupValues`
+        // reads an absent flag as its default, so a copy shared before them still matches.
+        modelLanes: {
+          routine: settings.modelLanes.routine,
+          complex: settings.modelLanes.complex,
+          complexEmpty: isComplexTrackEmpty(settings.modelLanes),
+          complexFallsBackToDaily: complexFallsBackToDaily(settings.modelLanes),
+        },
         defaultModelProviders: settings.defaultModelProviders,
       };
     case "review":
@@ -171,21 +184,45 @@ export function machineSetupValues(settings: SetupSettings): MachineSetupValues 
   ) as MachineSetupValues;
 }
 
-/** JSON with object keys sorted, so two equal values read alike whatever order they were built in. */
-export function canonicalJson(value: unknown): string {
-  return JSON.stringify(value, (_key, inner: unknown) =>
-    inner !== null && typeof inner === "object" && !Array.isArray(inner)
-      ? Object.fromEntries(
-          Object.entries(inner as Record<string, unknown>)
-            .filter(([, v]) => v !== undefined)
-            .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
-        )
-      : inner,
-  );
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
+/** `inner` with its keys sorted and undefined keys dropped, when it is a plain object. */
+function sortedKeys(inner: unknown): unknown {
+  return isPlainObject(inner)
+    ? Object.fromEntries(
+        Object.entries(inner)
+          .filter(([, v]) => v !== undefined)
+          .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
+      )
+    : inner;
+}
+
+/** JSON with object keys sorted, so two equal values read alike whatever order they were built in. */
+export function canonicalJson(value: unknown): string {
+  return JSON.stringify(value, (_key, inner: unknown) => sortedKeys(inner));
+}
+
+/**
+ * Whether two setup values are the same. Both Complex flags of a `modelLanes`
+ * read as their meaning, so an absent flag (a copy from a build before 1934)
+ * equals the default and a stray `complexEmpty` beside a list counts as false.
+ */
 export function sameSetupValues(a: unknown, b: unknown): boolean {
-  return canonicalJson(a ?? null) === canonicalJson(b ?? null);
+  const comparable = (value: unknown) =>
+    JSON.stringify(value ?? null, (key, inner: unknown) =>
+      sortedKeys(
+        key === "modelLanes" && isPlainObject(inner)
+          ? {
+              ...inner,
+              complexEmpty: isComplexTrackEmpty(inner),
+              complexFallsBackToDaily: complexFallsBackToDaily(inner),
+            }
+          : inner,
+      ),
+    );
+  return comparable(a) === comparable(b);
 }
 
 /** A stamp for now, at least 1 ms past `after`, so it always wins over the stamp it replaces. */
@@ -218,7 +255,7 @@ export function exchangeOf(
     const state = setup.sections[section];
     if (state !== undefined)
       sections[section] = {
-        values: state.values,
+        values: withoutAssumed(state),
         stamp: state.stamp,
         ...(state.seen === undefined ? {} : { seen: state.seen }),
       };
@@ -279,16 +316,114 @@ export function publishLocalEdits(
     const local = sectionValues(settings, section);
     const shared = setup.sections[section];
     if (shared !== undefined && sameSetupValues(local, shared.values)) continue;
+    // A flag this machine only assumed and did not change stays assumed: the
+    // edit spreads without it, so a guess never overrides another machine's choice.
+    const carried = (shared?.assumed ?? []).filter(
+      (flag) =>
+        local.modelLanes?.[flag] === shared?.values.modelLanes?.[flag] &&
+        // A Complex list settles complexEmpty: it is known, not a guess.
+        !(flag === "complexEmpty" && (local.modelLanes?.complex ?? []).length > 0),
+    );
     sections[section] = {
       values: local,
       stamp: stampOf(machine, now, shared?.stamp),
       ...(shared === undefined ? {} : { seen: seenWith(shared) }),
       ...(shared?.replaced === undefined ? {} : { replaced: shared.replaced }),
+      ...(carried.length === 0 ? {} : { assumed: carried }),
     };
   }
   return Object.keys(sections).length === 0
     ? null
     : { sections: sections as SharedModelSetup["sections"], onlyFollowed: true };
+}
+
+/**
+ * The Complex flags a section's `modelLanes` leaves out (an older build
+ * relayed it) and that its lists do not settle: a Complex list with entries
+ * is never empty by choice, so `complexEmpty` is then known, not assumed.
+ */
+function missingFlags(values: MachineSetupValues): ReadonlyArray<SharedSetupLaneFlag> {
+  const lanes = values.modelLanes;
+  if (lanes === undefined) return [];
+  return SHARED_SETUP_LANE_FLAGS.filter(
+    (flag) =>
+      typeof lanes[flag] !== "boolean" && !(flag === "complexEmpty" && complexListed(lanes)),
+  );
+}
+
+/** A Complex list with entries and no `complexEmpty`: the flag is false, whoever sent it. */
+function complexListed(lanes: NonNullable<MachineSetupValues["modelLanes"]>): boolean {
+  return typeof lanes.complexEmpty !== "boolean" && (lanes.complex ?? []).length > 0;
+}
+
+/**
+ * `state` with each flag its values leave out set to the value this machine
+ * holds once it took them (`after`), and those flags listed as `assumed`: the
+ * stored copy then agrees with this machine's settings, so leaving a flag out
+ * never reads as a local edit that a publish would spread.
+ */
+function withHeldFlags(
+  state: SharedSetupSectionState,
+  after: SetupSettings["modelLanes"],
+): SharedSetupSectionState {
+  const { assumed: _assumed, ...rest } = state;
+  const lanes = state.values.modelLanes;
+  if (lanes === undefined) return rest;
+  const missing = missingFlags(state.values);
+  const settled = complexListed(lanes);
+  if (missing.length === 0 && !settled) return rest;
+  const held = {
+    complexEmpty: isComplexTrackEmpty(after),
+    complexFallsBackToDaily: complexFallsBackToDaily(after),
+  };
+  const filled: Record<string, unknown> = { ...lanes };
+  if (settled) filled.complexEmpty = false;
+  for (const flag of missing) filled[flag] = held[flag];
+  return {
+    ...rest,
+    values: {
+      ...state.values,
+      modelLanes: filled as NonNullable<MachineSetupValues["modelLanes"]>,
+    },
+    ...(missing.length === 0 ? {} : { assumed: [...missing] }),
+  };
+}
+
+/** A stored section's values as received: without the flags this machine filled in. */
+function withoutAssumed(state: SharedSetupSectionState): MachineSetupValues {
+  const lanes = state.values.modelLanes;
+  if (state.assumed === undefined || state.assumed.length === 0 || lanes === undefined)
+    return state.values;
+  const sent: Record<string, unknown> = { ...lanes };
+  for (const flag of state.assumed) delete sent[flag];
+  return { ...state.values, modelLanes: sent as NonNullable<MachineSetupValues["modelLanes"]> };
+}
+
+/** Whether `sent` is the same edit as `mine` and names a flag `mine` only assumed. */
+function namesAssumedFlag(
+  mine: SharedSetupSectionState | undefined,
+  sent: { readonly values: MachineSetupValues; readonly stamp: SharedSetupStamp },
+): boolean {
+  if (mine?.assumed === undefined || mine.assumed.length === 0) return false;
+  if (
+    mine.stamp.environmentId !== sent.stamp.environmentId ||
+    time(mine.stamp.updatedAt) !== time(sent.stamp.updatedAt)
+  )
+    return false;
+  const lanes = sent.values.modelLanes;
+  return mine.assumed.some((flag) => typeof lanes?.[flag] === "boolean");
+}
+
+/** The tracks a machine holding `lanes` holds after it writes `values`, or its own when it does not. */
+function lanesAfter(
+  lanes: SetupSettings["modelLanes"],
+  values: MachineSetupValues,
+  writes: boolean,
+): SetupSettings["modelLanes"] {
+  const patch = setupValuesPatch(values).modelLanes as
+    | Parameters<typeof mergeModelLanesPatch>[1]
+    | undefined;
+  return writes && patch !== undefined ? mergeModelLanesPatch(lanes, patch) : lanes;
 }
 
 /**
@@ -390,15 +525,30 @@ export function mergeSharedModelSetup(
       if (sent === undefined) continue;
       if (!isSectionAdmitted(winningTarget, sent.stamp)) continue;
       // Only the section's own keys: a peer never changes another section through this one.
-      const theirs = {
+      const received = {
         values: onlySection(section, sent.values),
         stamp: sent.stamp,
         ...(sent.seen === undefined ? {} : { seen: sent.seen }),
       };
       const mine = joining ? undefined : current.sections[section];
-      if (!joining && !isNewerStamp(theirs.stamp, mine?.stamp)) continue;
       const followed = joining ? true : !current.localOnly.includes(section);
+      // The same edit is taken again only when it names a flag this copy had to
+      // assume, and never over an edit made here that has not been sent yet. A
+      // section kept local has no such edit: its settings are its own.
+      if (
+        !joining &&
+        !isNewerStamp(received.stamp, mine?.stamp) &&
+        !(
+          namesAssumedFlag(mine, received) &&
+          (!followed || sameSetupValues(sectionValues(settings, section), mine!.values))
+        )
+      )
+        continue;
       const here = sectionValues(settings, section);
+      const theirs = withHeldFlags(
+        received,
+        lanesAfter(settings.modelLanes, received.values, followed),
+      );
       const unsent = mine !== undefined && !sameSetupValues(here, mine.values);
       const unseen =
         mine !== undefined &&
@@ -511,23 +661,32 @@ export function excludeFromSharedSetup(target: SharedSetupTarget): ServerSetting
  * Atomic join patch for a machine entering or re-joining an active shared
  * group: writes the group's current values, sections and updated `target` in
  * one patch so diverged local edits never overwrite the shared group.
+ * `modelLanes` is the joining machine's own: a Complex flag the group's copy
+ * leaves out keeps its value there and is stored as assumed, as a join by
+ * `mergeSharedModelSetup` does, so it is never published as a new edit.
  */
 export function joinSharedSetup(
   shared: SharedModelSetup,
   target: SharedSetupTarget,
+  modelLanes: SetupSettings["modelLanes"],
 ): ServerSettingsPatch {
   const sections: Record<string, SharedSetupSectionState> = {};
   const values: Record<string, unknown> = {};
   for (const section of MACHINE_SETUP_SECTIONS) {
     const state = shared.sections[section];
     if (state === undefined) continue;
-    const clean = onlySection(section, state.values);
-    sections[section] = {
-      values: clean,
-      stamp: state.stamp,
-      ...(state.seen === undefined ? {} : { seen: state.seen }),
-    };
-    Object.assign(values, clean);
+    // The group's copy as it was sent: a flag the source only assumed is its guess, not the group's.
+    const clean = onlySection(section, withoutAssumed(state));
+    const joined = withHeldFlags(
+      {
+        values: clean,
+        stamp: state.stamp,
+        ...(state.seen === undefined ? {} : { seen: state.seen }),
+      },
+      lanesAfter(modelLanes, clean, true),
+    );
+    sections[section] = joined;
+    Object.assign(values, joined.values);
   }
   return {
     ...valuesPatch(values as MachineSetupValues),

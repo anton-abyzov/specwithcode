@@ -119,6 +119,17 @@ const STATES: Record<string, Partial<LiveAgentConfig>> = {
   router: { ...server, baseUrl: "https://openrouter.ai/api/v1", decider: "jev" },
   jev: { ...openai, decider: "jev" },
   plan: chatgptPlan,
+  // A saved OpenAI Decisions choice beside the plan, with no OpenAI key for checks.
+  planDecisions: {
+    enabled: true,
+    provider: "codex-plan",
+    model: "gpt-6.1-terra",
+    prices: null,
+    hasKey: false,
+    decider: "openai-decisions",
+  },
+  // The plan with no check picked yet: the check follows `defaultDecider`.
+  planFresh: { enabled: true, provider: "codex-plan", model: "gpt-6.1-terra", prices: null },
   revoked: { ...openai, consent: { recipients: ["OpenAI"], version: LIVE_AGENT_CONSENT_VERSION } },
   // Set up on the ChatGPT plan, then the safety check changed to OpenAI Decisions in Settings:
   // the server cleared consent, and the check has no key of its own yet.
@@ -127,6 +138,8 @@ const STATES: Record<string, Partial<LiveAgentConfig>> = {
 let config: LiveAgentConfig = { ...LIVE_AGENT_DEFAULT_CONFIG, version: 1, ...STATES[state] };
 /** As the server keeps it: until someone picks a check, the check follows `defaultDecider`. */
 let deciderPicked = STATES[state]?.decider !== undefined;
+if (!deciderPicked && config.provider === "codex-plan")
+  config = { ...config, decider: defaultDecider(config, true) };
 let planState = (params.get("plan") ?? "ready") as LiveAgentPlanState;
 /** The plan's saved model and speed, as the plan choice route keeps them. */
 let planPicked: { model: string; tier: LiveAgentPlanTier } = {
@@ -145,7 +158,10 @@ const PLAN_MODELS = [
 ] as const;
 /** What the server's plan check answers, with a reset in two hours for a reached limit. */
 function planStatus() {
-  const text = describePlanState(planState);
+  // An untested Codex is a newer release than any tested one, as after a Codex update.
+  const version =
+    planState === "codex_missing" ? null : planState === "untested_version" ? "0.180.0" : "0.177.3";
+  const text = describePlanState(planState, undefined, version);
   return {
     state: planState,
     sentence: text.sentence,
@@ -153,7 +169,7 @@ function planStatus() {
     action: text.action,
     model: planPicked.model,
     effort: planState === "ready" || planState === "limit_reached" ? "low" : null,
-    version: planState === "codex_missing" ? null : "0.177.3",
+    version,
     resetsAtMs: planState === "limit_reached" ? Date.now() + 2 * 3_600_000 : null,
     checkedAtMs: Date.now(),
     tier: planPicked.tier,

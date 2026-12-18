@@ -9,6 +9,7 @@ import type { EnvironmentThreadShell } from "@specweave-studio/client-runtime/st
 import { AuthOrchestrationOperateScope } from "@specweave-studio/contracts";
 import { useCallback, useMemo } from "react";
 
+import { describeThreadResolveBlocker } from "../lib/threadResolveBlocker";
 import { useServerConfigs } from "../state/entities";
 import { useEnvironments } from "../state/environments";
 import { useEnvironmentsScopeAccess } from "../state/session";
@@ -17,7 +18,13 @@ import { threadResolveAction, threadResolveBlockedReason } from "./threadResolve
 
 export type ThreadResolveTarget = Pick<
   EnvironmentThreadShell,
-  "environmentId" | "archivedAt" | "settledOverride"
+  | "environmentId"
+  | "archivedAt"
+  | "settledOverride"
+  | "runtime"
+  | "title"
+  | "hasPendingApprovals"
+  | "heldQueuedCount"
 >;
 
 /**
@@ -44,7 +51,8 @@ export function useThreadResolveBlockedReason(
       const config = configs.get(thread.environmentId);
       // The member map falls back to the ID; the machine's own label is better.
       const memberLabel = machineLabels?.get(thread.environmentId);
-      return threadResolveBlockedReason({
+      const action = threadResolveAction(thread);
+      const blocked = threadResolveBlockedReason({
         access: access.get(thread.environmentId) ?? "unknown",
         connection: environment?.connection,
         machinesLoaded: isReady,
@@ -58,8 +66,11 @@ export function useThreadResolveBlockedReason(
             ? (environment?.label ?? memberLabel)
             : memberLabel,
         reach: reach.get(thread.environmentId),
-        ...threadResolveAction(thread),
+        ...action,
       });
+      if (blocked || action.action === "reopen") return blocked;
+      const work = describeThreadResolveBlocker(thread, Date.now());
+      return work ? `${work}. Finish or stop the work before resolving.` : null;
     },
     [environments, isReady, access, configs, machineLabels, reach],
   );

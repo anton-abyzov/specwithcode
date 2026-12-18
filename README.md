@@ -60,6 +60,8 @@ curl -fsSL https://specwithcode.com/install.sh | bash
 
 ## What it does
 
+In a project's Threads pane, **Resolve** can close a failed thread even when a usage limit holds its queue. It uses no model or credits. **Reopen** leaves those messages paused. Resume the queue or send a message when you want them to run. Routine deliveries cannot release this hold.
+
 <table>
 <tr>
 <td colspan="2">
@@ -172,6 +174,10 @@ Open a project and choose **Ask Persi** beside the voice menu. Type a task or en
 ### Find a control on your Mac
 
 Open **File → Live Control** (⌃⌘L) on Mac. The floating microphone listens for local commands like “Make it bigger.” Choose a supported window to type instead. Persi points to the match and asks for a separate click before each supported press. [See supported apps, models and privacy](docs/user/computer-use.md#live-control-on-mac).
+
+### Schedule a routine
+
+In **Settings > Projects > Routines**, [choose a track](docs/user/routine-routing.md) for each routine. Lightweight tries subscription Haiku and Sonnet first. A command check can skip a run without calling a model.
 
 ### The command line
 

@@ -24,8 +24,13 @@ const KILL_COOLDOWN_MS = 30_000;
 const TERM_GRACE = "5 seconds";
 const DEFAULT_PAGE_BYTES = 4096;
 const MIN_VICTIM_RSS_BYTES = 1024 ** 3;
-/** Keeps remote connections up: it is small and never the cause. */
-const NEVER_MARKED = new Set(["cloudflared"]);
+/**
+ * What the server starts for itself and keeps for as long as it runs: its tunnel and its
+ * resource monitor, by the name the kernel keeps for a process (15 bytes, so
+ * `studio-resource-monitor` is cut). Small, never the cause, and not agent work.
+ */
+export const SERVER_SIDECARS: ReadonlySet<string> = new Set(["cloudflared", "studio-resource"]);
+const NEVER_MARKED = SERVER_SIDECARS;
 /**
  * Only work that can simply be run again is ended early. An agent harness can
  * sit at any depth (Gemini re-spawns itself; npx adds a level) and ending one

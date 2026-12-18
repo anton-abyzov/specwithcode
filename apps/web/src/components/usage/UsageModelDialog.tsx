@@ -95,6 +95,7 @@ export function UsageModelDialog({
         <DialogHeader>
           <div className="flex items-center gap-2">
             <ProviderInstanceIcon
+              openModelPreset={null}
               driverKind={presentation.driverKind}
               displayName={presentation.label}
               iconClassName="size-5"
