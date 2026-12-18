@@ -172,3 +172,24 @@ it("discloses speech separately for a local model and a plan, including a missin
   expect(typing.cost).toContain("If you enable the microphone later");
   expect(typing.cost).toContain("$0.017");
 });
+
+it("says one app's picture stays on this Mac with a local server, as the whole screen does", () => {
+  const share = {
+    kind: "app",
+    name: "Safari",
+    bundleId: "com.apple.Safari",
+    path: "/Applications/Safari.app",
+  } as const;
+  const local = summary({ ...ollama, share, decider: "planner", speechBackend: "apple" });
+  expect(local.leaves).toContain("Your server on this Mac gets a picture of Safari’s windows");
+  expect(local.leaves).toContain("including parts hidden behind other windows");
+  expect(local.leaves).toContain("Persi sends nothing off this Mac.");
+  expect(local.leaves).not.toContain("Your server gets");
+  expect(summary({ ...ollama, decider: "planner", speechBackend: "apple" }).leaves).toContain(
+    "Persi sends nothing off this Mac.",
+  );
+  // A cloud model names its company and never says nothing leaves.
+  const cloud = summary({ provider: "openai", share, decider: "planner" });
+  expect(cloud.leaves).toContain("OpenAI gets a picture of Safari’s windows");
+  expect(cloud.leaves).not.toContain("nothing off this Mac");
+});
