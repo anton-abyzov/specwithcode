@@ -1,3 +1,6 @@
+import * as NodeEvents from "node:events";
+import * as Fiber from "effect/Fiber";
+import * as TestClock from "effect/testing/TestClock";
 import type * as Electron from "electron";
 import { ORCHESTRATION_PROTOCOL_VERSION } from "@specweave-studio/contracts";
 import * as FileSystem from "effect/FileSystem";
@@ -109,32 +112,31 @@ const archiveUrl =
   "c".repeat(64) +
   "/zip";
 function setupDownload() {
-  const { observe, download } = shareDownloads();
+  const { observe, download, onDownload } = shareDownloads();
   const mainFrame = {};
-  const preventDefault = vi.fn();
-  const setSaveDialogOptions = vi.fn();
-  let listener: (event: unknown, item: unknown, source: unknown) => void;
-  const session = {
-    on: vi.fn((_: string, cb: typeof listener) => {
-      listener = cb;
-    }),
-    removeListener: vi.fn(),
-  };
-  const contents = {
+  const contents = Object.assign(new NodeEvents.EventEmitter(), {
     id: 42,
     mainFrame,
-    session,
     isDestroyed: () => false,
-    once: vi.fn(),
-    removeListener: vi.fn(),
-    downloadURL: vi.fn((url: string) => {
-      listener(
-        { preventDefault },
-        { getURLChain: () => [url], getMimeType: () => "application/zip", setSaveDialogOptions },
-        contents,
-      );
-    }),
-  };
+    downloadURL: vi.fn(),
+  });
+  function headers(url = archiveUrl, chain = [url], mime = "application/zip", source = contents) {
+    const event = { preventDefault: vi.fn() };
+    const item = Object.assign(new NodeEvents.EventEmitter(), {
+      cancel: vi.fn(() => {
+        item.emit("done", {}, "cancelled");
+      }),
+      getURLChain: () => chain,
+      getMimeType: () => mime,
+      setSaveDialogOptions: vi.fn(),
+    });
+    onDownload(
+      event as unknown as Electron.Event,
+      item as unknown as Electron.DownloadItem,
+      source as unknown as Electron.WebContents,
+    );
+    return { item, event };
+  }
   const upgrade = (statusCode = 101) =>
     observe({
       frame: mainFrame as Electron.WebFrameMain,
@@ -151,17 +153,19 @@ function setupDownload() {
         appWindows: Effect.succeed(app ? [{ webContents: contents }] : []),
       } as unknown as ElectronWindow["Service"]),
     );
-  return { invoke, upgrade, contents, setSaveDialogOptions, preventDefault };
+  const begin = (url = archiveUrl) =>
+    invoke(url).pipe(Effect.forkChild({ startImmediately: true }));
+  return { invoke, upgrade, contents, headers, begin };
 }
 it.effect("only a connected app main frame can start the matching zip download", () =>
   Effect.gen(function* () {
-    const { invoke, upgrade, contents, setSaveDialogOptions } = setupDownload();
-    expect(yield* invoke(archiveUrl)).toBe(false);
+    const { invoke, upgrade, contents, headers, begin } = setupDownload();
+    expect(yield* invoke(archiveUrl)).toBe("failed");
     upgrade(403);
-    expect(yield* invoke(archiveUrl)).toBe(false);
+    expect(yield* invoke(archiveUrl)).toBe("failed");
     upgrade();
-    expect(yield* invoke(archiveUrl, false)).toBe(false);
-    expect(yield* invoke(archiveUrl, true, {})).toBe(false);
+    expect(yield* invoke(archiveUrl, false)).toBe("failed");
+    expect(yield* invoke(archiveUrl, true, {})).toBe("failed");
     for (const url of [
       archiveUrl.replace("machine.", "other."),
       archiveUrl.replace("https:", "http:"),
@@ -172,15 +176,85 @@ it.effect("only a connected app main frame can start the matching zip download",
       archiveUrl.replace("/view/", "/view/x/../"),
       "https://machine.example/api/share-bundles/view/fake/zip",
     ]) {
-      expect(yield* invoke(url)).toBe(false);
+      expect(yield* invoke(url)).toBe("failed");
     }
     expect(contents.downloadURL).not.toHaveBeenCalled();
-    expect(yield* invoke(archiveUrl)).toBe(true);
+    const attempt = yield* begin();
     expect(contents.downloadURL).toHaveBeenCalledExactlyOnceWith(archiveUrl);
-    expect(setSaveDialogOptions).toHaveBeenCalledTimes(1);
-    expect(contents.session.removeListener).toHaveBeenCalledWith(
-      "will-download",
-      expect.any(Function),
-    );
+    const { item } = headers();
+    expect(item.setSaveDialogOptions).toHaveBeenCalledTimes(1);
+    expect(attempt.pollUnsafe()).toBeUndefined();
+    item.emit("done", {}, "completed");
+    expect(yield* Fiber.join(attempt)).toBe("completed");
+    expect(contents.listenerCount("destroyed")).toBe(0);
+    expect(item.listenerCount("updated")).toBe(0);
+    expect(item.listenerCount("done")).toBe(0);
+  }),
+);
+it.effect(
+  "bounds deferred headers but never the picker or transfer and blocks a late first response",
+  () =>
+    Effect.gen(function* () {
+      const { upgrade, headers, begin, invoke, contents } = setupDownload();
+      upgrade();
+      const first = yield* begin();
+      yield* TestClock.adjust("31 seconds");
+      expect(yield* Fiber.join(first)).toBe("failed");
+      expect(yield* invoke(archiveUrl)).toBe("failed");
+      const url = archiveUrl.replace("1800000000000", "1800000000001");
+      const retry = yield* begin(url);
+      expect(headers().event.preventDefault).toHaveBeenCalledTimes(1);
+      yield* TestClock.adjust("28 seconds");
+      const { item } = headers(url);
+      yield* TestClock.adjust("2 minutes");
+      expect(retry.pollUnsafe()).toBeUndefined();
+      item.emit("updated", {}, "progressing");
+      yield* TestClock.adjust("2 hours");
+      expect(retry.pollUnsafe()).toBeUndefined();
+      item.emit("done", {}, "completed");
+      expect(yield* Fiber.join(retry)).toBe("completed");
+      expect(contents.downloadURL).toHaveBeenCalledTimes(2);
+    }),
+);
+it.effect.each(["cancelled", "interrupted", "updated", "destroyed"])(
+  "settles %s once and permits a second attempt",
+  (mode) =>
+    Effect.gen(function* () {
+      const { upgrade, headers, begin, contents } = setupDownload();
+      upgrade();
+      const first = yield* begin();
+      const { item } = headers();
+      if (mode === "updated") item.emit("updated", {}, "interrupted");
+      else if (mode === "destroyed") contents.emit("destroyed");
+      else item.emit("done", {}, mode);
+      expect(yield* Fiber.join(first)).toBe(mode === "cancelled" ? "cancelled" : "failed");
+      expect(item.cancel).toHaveBeenCalledTimes(mode === "updated" || mode === "destroyed" ? 1 : 0);
+      expect(contents.listenerCount("destroyed")).toBe(0);
+      expect(item.listenerCount("updated")).toBe(0);
+      expect(item.listenerCount("done")).toBe(0);
+      const retry = yield* begin();
+      headers().item.emit("done", {}, "completed");
+      expect(yield* Fiber.join(retry)).toBe("completed");
+    }),
+);
+it.effect("rejects foreign sources, redirects and non-zip responses", () =>
+  Effect.gen(function* () {
+    const { upgrade, headers, begin } = setupDownload();
+    upgrade();
+    const first = yield* begin();
+    expect(
+      headers(archiveUrl, [archiveUrl], "application/zip", setupDownload().contents).event
+        .preventDefault,
+    ).toHaveBeenCalledOnce();
+    expect(first.pollUnsafe()).toBeUndefined();
+    expect(
+      headers(archiveUrl, [archiveUrl, "https://other.example/"]).event.preventDefault,
+    ).toHaveBeenCalledOnce();
+    expect(yield* Fiber.join(first)).toBe("failed");
+    const second = yield* begin();
+    expect(
+      headers(archiveUrl, [archiveUrl], "text/html").event.preventDefault,
+    ).toHaveBeenCalledOnce();
+    expect(yield* Fiber.join(second)).toBe("failed");
   }),
 );

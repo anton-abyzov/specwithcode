@@ -115,6 +115,10 @@ const target = {
 let root: Root, host: HTMLDivElement;
 beforeEach(() => {
   vi.useFakeTimers();
+  Object.defineProperty(navigator, "userActivation", {
+    configurable: true,
+    value: { isActive: true },
+  });
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal("desktopBridge", { pickSaveFile: calls.pick });
   vi.clearAllMocks();
@@ -124,7 +128,9 @@ beforeEach(() => {
   calls.preview.mockResolvedValue(success(data));
   calls.freeze.mockResolvedValue(success({ manifest: { id: "frozen" } }));
   calls.exportZip.mockResolvedValue(success({}));
-  calls.open.mockResolvedValue(success({ relativeUrl: "/view/abc/" }));
+  calls.open.mockResolvedValue(
+    success({ relativeUrl: "/view/abc/", expiresAt: Date.now() + 60000 }),
+  );
   calls.pick.mockResolvedValue("/tmp/a.zip");
   host = document.createElement("div");
   document.body.append(host);
@@ -135,6 +141,7 @@ afterEach(async () => {
   host.remove();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+  Reflect.deleteProperty(navigator, "userActivation");
   vi.useRealTimers();
 });
 const next = () =>
@@ -227,17 +234,24 @@ it("orders the channels, cancels before freeze and saves exactly the confirmed p
   });
   expect(calls.freeze).toHaveBeenCalledBefore(calls.exportZip);
 });
-it("retries a failed export without creating a second bundle", async () => {
-  calls.exportZip.mockRejectedValueOnce({ code: "integrity" });
-  await render();
-  await click("Save as zip");
-  expect(host.textContent).toContain("The zip could not be verified.");
-  await click("Retry");
-  expect(calls.freeze).toHaveBeenCalledTimes(1);
-  expect(calls.exportZip).toHaveBeenCalledTimes(2);
-  expect(calls.pick).toHaveBeenCalledTimes(1);
-  expect(calls.exportZip.mock.calls[1]).toEqual(calls.exportZip.mock.calls[0]);
-});
+it.each(["Retry", "Save as zip"])(
+  "picks another destination with %s without refreezing",
+  async (action) => {
+    calls.pick.mockResolvedValueOnce("/tmp/denied.zip").mockResolvedValueOnce("/tmp/another.zip");
+    calls.exportZip.mockRejectedValueOnce({ code: "integrity" });
+    await render();
+    await click("Save as zip");
+    expect(host.textContent).toContain("The zip could not be verified.");
+    await click(action);
+    expect(calls.freeze).toHaveBeenCalledTimes(1);
+    expect(calls.exportZip).toHaveBeenCalledTimes(2);
+    expect(calls.pick).toHaveBeenCalledTimes(2);
+    expect(calls.exportZip.mock.calls.map(([request]) => request.input)).toEqual([
+      { id: "frozen", path: "/tmp/denied.zip" },
+      { id: "frozen", path: "/tmp/another.zip" },
+    ]);
+  },
+);
 it("previews again on a mismatch and waits for fresh consent", async () => {
   calls.freeze.mockRejectedValueOnce({ code: "preview_mismatch" });
   await render();
@@ -282,7 +296,10 @@ it.each(["remote", "local-off"])(
       downloadShareZip: calls.download,
       getLocalEnvironmentEnabled: () => mode !== "local-off",
     });
-    calls.download.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    calls.download
+      .mockResolvedValueOnce("cancelled")
+      .mockResolvedValueOnce("failed")
+      .mockResolvedValueOnce("completed");
     await render(
       <ShareDialog
         {...target}
@@ -291,12 +308,15 @@ it.each(["remote", "local-off"])(
     );
     await click("Save as zip");
     expect(target.onClose).not.toHaveBeenCalled();
+    expect(button("Retry")).toBeUndefined();
+    await click("Save as zip");
+    expect(target.onClose).not.toHaveBeenCalled();
     await click("Retry");
     expect(anchor).not.toHaveBeenCalled();
     expect(calls.pick).not.toHaveBeenCalled();
     expect(calls.exportZip).not.toHaveBeenCalled();
     expect(calls.freeze).toHaveBeenCalledTimes(1);
-    expect(calls.download).toHaveBeenCalledTimes(2);
+    expect(calls.download).toHaveBeenCalledTimes(3);
     expect(calls.download).toHaveBeenCalledWith("https://files.example.test/view/abc/zip");
     expect(target.onClose).toHaveBeenCalledTimes(1);
   },
@@ -682,4 +702,50 @@ it.each(["Leave out", "Include"])("keeps focus in the dialog after %s", async (l
   expect(document.activeElement).toBe(host.querySelector("input"));
   expect(host.querySelector('[aria-busy="true"]')).toBeTruthy();
   expect(button(label).disabled).toBe(true);
+});
+
+it("keeps a delayed cross-origin download in the dialog for an explicit click", async () => {
+  vi.stubGlobal("desktopBridge", undefined);
+  const anchor = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+  calls.open.mockImplementationOnce(async () => {
+    Object.defineProperty(navigator, "userActivation", {
+      configurable: true,
+      value: { isActive: false },
+    });
+    return success({ relativeUrl: "/view/abc/", expiresAt: Date.now() + 60000 });
+  });
+  await render();
+  await click("Save as zip");
+  expect(anchor).not.toHaveBeenCalled();
+  expect(target.onClose).not.toHaveBeenCalled();
+  await click("Download zip");
+  expect(anchor).toHaveBeenCalledTimes(1);
+  expect(anchor.mock.contexts[0]).toMatchObject({
+    href: "https://files.example.test/view/abc/zip",
+    target: "_blank",
+    rel: "noopener",
+    referrerPolicy: "no-referrer",
+  });
+  expect(calls.freeze).toHaveBeenCalledTimes(1);
+  expect(calls.open).toHaveBeenCalledTimes(1);
+  expect(target.onClose).not.toHaveBeenCalled();
+  await type(host.querySelector("input")!, "Updated");
+  expect(button("Download zip")).toBeUndefined();
+});
+it("removes the frame immediately if the ready callback cannot load the scene", async () => {
+  const pending = whiteboardExports(
+    [board],
+    async () => emptyWhiteboardText(),
+    new AbortController().signal,
+  );
+  await vi.advanceTimersByTimeAsync(0);
+  const frame = document.querySelector("iframe") as WhiteboardFrameElement;
+  const load = vi.fn(() => {
+    throw new Error("bad scene");
+  });
+  frame[WHITEBOARD_HOST_PROPERTY]!.onReady({ load } as unknown as WhiteboardFrameApi);
+  expect(await pending).toEqual([]);
+  expect(load).toHaveBeenCalledOnce();
+  expect(frame.isConnected).toBe(false);
+  expect(vi.getTimerCount()).toBe(0);
 });

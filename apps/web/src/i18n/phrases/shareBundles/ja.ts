@@ -30,6 +30,7 @@ export const shareBundlesJa = {
   "No preview": "プレビューなし",
   "Read access required": "読み取り権限が必要です",
   "Preparing preview…": "プレビューを準備中…",
+  "Download zip": "ZIP をダウンロード",
   "Save as zip": "ZIP で保存",
   "Private link": "非公開リンク",
   "Public link": "公開リンク",

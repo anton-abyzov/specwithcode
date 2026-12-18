@@ -530,6 +530,21 @@ function codeOf(error: unknown): ShareBundleErrorCode {
     return error.code as ShareBundleErrorCode;
   return "failed";
 }
+function startBrowserDownload(url: string, title: string) {
+  const link = document.createElement("a");
+  link.href = url;
+  link.target = "_blank";
+  link.rel = "noopener";
+  link.download = title + ".zip";
+  link.referrerPolicy = "no-referrer";
+  document.body.append(link);
+  try {
+    link.click();
+  } finally {
+    link.remove();
+  }
+}
+
 export function ShareDialog(props: Request) {
   return (
     <ShareSession
@@ -589,7 +604,12 @@ function ShareSession({
     input: typeof input;
     code: ShareBundleErrorCode;
   } | null>(null);
-  const frozen = useRef<{ receipt: Receipt; id: ShareBundleId; path: string | null } | null>(null);
+  const frozen = useRef<{ receipt: Receipt; id: ShareBundleId } | null>(null);
+  const [readyDownload, setReadyDownload] = useState<{
+    receipt: Receipt;
+    url: string;
+    expiresAt: number;
+  } | null>(null);
   const current = read && result?.input === input && !result.drawing ? result.receipt : null;
   const drawings = useRef<{ selection: typeof selection; cache: DrawingCache } | null>(null);
   const titleField = useRef<HTMLInputElement>(null);
@@ -687,6 +707,7 @@ function ShareSession({
     readBoard,
     workspaceRoot,
   ]);
+  const browserDownload = !desktop && readyDownload?.receipt === current ? readyDownload : null;
   async function save() {
     if (
       !current ||
@@ -702,9 +723,19 @@ function ShareSession({
     setSaveError(null);
     setChanged(false);
     try {
+      if (
+        browserDownload &&
+        browserDownload.expiresAt > Date.now() &&
+        new URL(browserDownload.url).origin ===
+          new URL(readPreparedConnection(environmentId)!.httpBaseUrl).origin
+      ) {
+        startBrowserDownload(browserDownload.url, current.input.title);
+        return;
+      }
+      setReadyDownload(null);
       const prior = frozen.current?.receipt === current ? frozen.current : null;
       const path = native
-        ? (prior?.path ?? (await ensureLocalApi().dialogs.pickSaveFile?.(current.input.title)))
+        ? await ensureLocalApi().dialogs.pickSaveFile?.(current.input.title)
         : null;
       if (!mounted.current || (native && !path)) return;
       if ((path && !path.endsWith(".zip")) || !readPreparedConnection(environmentId)) {
@@ -720,7 +751,7 @@ function ShareSession({
           }),
         ).manifest.id;
       if (!mounted.current) return;
-      frozen.current = { receipt: current, id, path: path ?? null };
+      frozen.current = { receipt: current, id };
       if (path) unwrap(await exportZip({ environmentId, input: { id, path } }));
       else {
         const view = unwrap(await open({ environmentId, input: { id } }));
@@ -730,20 +761,16 @@ function ShareSession({
         if (!url || !connection || new URL(url).origin !== new URL(connection.httpBaseUrl).origin)
           throw new Error();
         if (desktop) {
-          if (!(await ensureLocalApi().dialogs.downloadShareZip?.(url))) throw new Error();
+          const outcome = await ensureLocalApi().dialogs.downloadShareZip?.(url);
+          if (outcome === "cancelled") return;
+          if (outcome !== "completed") throw new Error();
+        } else if (!navigator.userActivation?.isActive) {
+          // Freezing a large selection can outlast the activating click. Let the
+          // user start the download synchronously without navigating this tab.
+          setReadyDownload({ receipt: current, url, expiresAt: view.expiresAt });
+          return;
         } else {
-          const link = document.createElement("a");
-          link.href = url;
-          link.target = "_blank";
-          link.rel = "noopener";
-          link.download = current.input.title + ".zip";
-          link.referrerPolicy = "no-referrer";
-          document.body.append(link);
-          try {
-            link.click();
-          } finally {
-            link.remove();
-          }
+          startBrowserDownload(url, current.input.title);
         }
       }
       if (mounted.current) onClose();
@@ -876,7 +903,7 @@ function ShareSession({
             }
             onClick={() => void save()}
           >
-            {tx("Save as zip")}
+            {browserDownload ? tx("Download zip") : tx("Save as zip")}
           </Button>
           {channels.map((label) => (
             <Button size="sm" variant="ghost-muted" key={label} disabled>

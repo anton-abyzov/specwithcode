@@ -376,6 +376,7 @@ it("first run's Full Disk Access words match the contracts", () => {
 });
 
 it("keeps sharing distinct from deletion and uses page navigation labels", () => {
+  expect(PHRASE_CATALOGS.es["Leave out"]).toBe("Dejar fuera");
   expect(PHRASE_CATALOGS["pt-BR"]["Leave out"]).toBe("Deixar de fora");
   expect(PHRASE_CATALOGS["pt-BR"]["Left out by you"]).toBe("Deixado de fora por você");
   expect(PHRASE_CATALOGS.de["Follows the selection"]).toBe("Folgt der Auswahl");

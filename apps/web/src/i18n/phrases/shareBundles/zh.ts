@@ -30,6 +30,7 @@ export const shareBundlesZh = {
   "No preview": "无预览",
   "Read access required": "需要读取权限",
   "Preparing preview…": "正在准备预览…",
+  "Download zip": "下载 ZIP",
   "Save as zip": "另存为 ZIP",
   "Private link": "私密链接",
   "Public link": "公开链接",

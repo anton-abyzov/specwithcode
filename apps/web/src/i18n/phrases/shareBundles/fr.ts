@@ -30,6 +30,7 @@ export const shareBundlesFr = {
   "No preview": "Sans aperçu",
   "Read access required": "Accès en lecture requis",
   "Preparing preview…": "Préparation de l’aperçu…",
+  "Download zip": "Télécharger le ZIP",
   "Save as zip": "Enregistrer au format zip",
   "Private link": "Lien privé",
   "Public link": "Lien public",

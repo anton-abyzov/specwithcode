@@ -30,6 +30,7 @@ export const shareBundlesKo = {
   "No preview": "미리보기 없음",
   "Read access required": "읽기 권한 필요",
   "Preparing preview…": "미리보기 준비 중…",
+  "Download zip": "ZIP 다운로드",
   "Save as zip": "ZIP으로 저장",
   "Private link": "비공개 링크",
   "Public link": "공개 링크",

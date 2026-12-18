@@ -30,6 +30,7 @@ export const shareBundlesRu = {
   "No preview": "Без предпросмотра",
   "Read access required": "Нужен доступ на чтение",
   "Preparing preview…": "Подготовка предпросмотра…",
+  "Download zip": "Скачать ZIP",
   "Save as zip": "Сохранить как zip",
   "Private link": "Приватная ссылка",
   "Public link": "Публичная ссылка",
