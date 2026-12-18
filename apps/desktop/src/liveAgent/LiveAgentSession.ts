@@ -77,6 +77,7 @@ import { heldButtonsText } from "./liveAgentGestures.ts";
 import { LiveAgentPipe } from "./LiveAgentPipe.ts";
 import { markLocalSpeechLoadFailed } from "./localSpeechModel.ts";
 import { GrantKeeper, type LiveAgentServer } from "./LiveAgentServer.ts";
+import { claudeFailureText } from "./turnFailureText.ts";
 
 // Only disambiguates "switch to". LiveInput still checks the actual app's
 // name, bundle and policy before activation.
@@ -237,6 +238,7 @@ interface Live {
   readonly grants: GrantKeeper;
   /** The renderer may show its first-turn coach only for a running companion. */
   readonly running: PromiseWithResolvers<boolean>;
+  grantError?: LiveAgentBridgeError;
   readonly probe: false | "permissions" | "voiceCheck";
   practice?: PracticeOwner;
   /** Concurrent readers share only a passive checklist probe, never a permission action. */
@@ -404,19 +406,19 @@ export class LiveAgentSessions {
     if (!live || live.probe || live.halted || this.#stops !== stops)
       return { ok: false, error: "unavailable" };
     if (listen !== undefined) void this.listen(listen);
-    return (await live.running.promise) && this.#live === live && !live.halted
-      ? result
-      : { ok: false, error: "unavailable" };
+    const error = await this.panelError();
+    return error === null ? result : { ok: false, error };
   }
 
   /**
-   * After a start or a focus: whether the session's native panel is up. False once it stopped,
-   * or when it never came up (the person was told why).
+   * Setup and the sidebar wait for this session's grant and panel. Keep the refusal on the
+   * originating session so the next attempt cannot inherit it.
    */
-  async panelUp(): Promise<boolean> {
+  async panelError(): Promise<LiveAgentBridgeError | null> {
     const live = this.#live;
-    if (!live || live.probe || live.halted) return false;
-    return (await live.running.promise) && this.#live === live && !live.halted;
+    if (!live || live.probe || live.halted) return "unavailable";
+    if ((await live.running.promise) && this.#live === live && !live.halted) return null;
+    return live.grantError ?? "unavailable";
   }
 
   async #start(): Promise<StartResult> {
@@ -1070,10 +1072,13 @@ export class LiveAgentSessions {
     };
     if (live.halted) return drop();
     if (!grant.ok) {
+      const recovery =
+        live.config?.provider === "anthropic" ? claudeFailureText(grant.error) : null;
+      if (recovery) live.grantError = grant.error;
       this.#deps.notify(
         grant.error === "consent_required"
           ? "Confirm who receives the screen in Settings first."
-          : "This Mac's Persi service did not allow the session.",
+          : (recovery ?? "This Mac's Persi service did not allow the session."),
       );
       return null;
     }

@@ -1741,9 +1741,9 @@ export class LiveAgentLoop {
    */
   async #failureText(result: TurnResult): Promise<string> {
     const code = result.ok ? result.end.code : undefined;
-    const onPlan = this.#deps.grants.grant?.provider === "codex-plan";
+    const provider = this.#deps.grants.grant?.provider;
     const ask = this.#deps.server.planStatus;
-    if (onPlan && ask && code !== undefined && PLAN_CHECKED_CODES.has(code)) {
+    if (provider === "codex-plan" && ask && code !== undefined && PLAN_CHECKED_CODES.has(code)) {
       let cancel = () => {};
       const answer = await Promise.race([
         ask.call(this.#deps.server, false).catch(() => null),
@@ -1756,7 +1756,7 @@ export class LiveAgentLoop {
       const said = status === null ? null : planFailureText(status);
       if (said !== null) return said;
     }
-    return turnFailureText(code, onPlan);
+    return turnFailureText(code, provider);
   }
 
   /** New speech on the ChatGPT plan: a thread warms while the person talks, once per utterance. */
