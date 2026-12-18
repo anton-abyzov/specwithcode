@@ -295,3 +295,46 @@ it.effect("accepts a notice sent to an idle thread, and the same notice sent aga
     assert.deepEqual(yield* runs(threadId), ["completed"]);
   }).pipe(Effect.provide(layerTest)),
 );
+
+it.effect(
+  "Resolve refuses running work, then preserves a person's Stop and the order of held messages",
+  () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const threadId = ThreadId.make("thread:resolve-stopped");
+      yield* createThread(threadId);
+      yield* send(threadId, "request", "start_immediately", "user");
+      yield* send(threadId, "one", "queue_after_active", "schedule");
+      yield* send(threadId, "two", "queue_after_active", "user");
+      const settle = {
+        type: "thread.settle" as const,
+        threadId,
+        commandId: CommandId.make("refuse:active"),
+        directResolve: true,
+      };
+      yield* orchestrator.dispatch(settle).pipe(Effect.flip);
+      assert.deepEqual((yield* runs(threadId)).slice(1), ["queued", "queued"]);
+      yield* stop(threadId);
+      const queued = (yield* orchestrator.getThreadProjection(threadId)).runs.slice(1);
+      yield* orchestrator.dispatch({ ...settle, commandId: CommandId.make("resolve:stopped") });
+      yield* send(threadId, "scheduled", "queue_after_active", "schedule").pipe(Effect.flip);
+      assert.deepEqual(
+        (yield* orchestrator.getThreadProjection(threadId)).runs.slice(1),
+        queued.map((r) => ({ ...r, queueHeldForResolution: true })),
+      );
+      assert.deepEqual(yield* runs(threadId), ["interrupted", "queued:held", "queued:held"]);
+      yield* orchestrator.dispatch({
+        type: "thread.unsettle",
+        threadId,
+        commandId: CommandId.make("reopen"),
+        reason: "user",
+      });
+      assert.deepEqual(yield* runs(threadId), ["interrupted", "queued:held", "queued:held"]);
+      yield* send(threadId, "go on", "start_immediately", "user");
+      assert.deepEqual(
+        (yield* orchestrator.getThreadProjection(threadId)).runs.slice(1, 3).map((r) => r.id),
+        queued.map((r) => r.id),
+      );
+      assert.deepEqual((yield* runs(threadId)).slice(1, 3), ["queued", "queued"]);
+    }).pipe(Effect.provide(layerTest)),
+);

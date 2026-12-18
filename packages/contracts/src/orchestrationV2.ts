@@ -815,6 +815,8 @@ export const OrchestrationV2Run = Schema.Struct({
    * person's, and only the person releases it.
    */
   queueHeldForRestart: Schema.optional(Schema.Boolean),
+  /** Resolve retained this message. Automatic recovery cannot release it, even after Reopen. */
+  queueHeldForResolution: Schema.optional(Schema.Boolean),
   /** A service update cancelled this queued run; the restart queues its message again. */
   cancelledForUpdate: Schema.optional(Schema.Boolean),
   /** Starts at once or never: not queued or continued before a provider takes it (1427). */
@@ -4090,12 +4092,17 @@ export type OrchestrationV2ServerCommand =
           | "thread.create"
           | "delegated_task.request"
           | "thread.auto-settle"
+          | "thread.settle"
           | "thread.runtime-mode.set"
           | "runtime-request.respond"
           | "thread.user-input.dismiss"
           | "message.dispatch";
       }
     >
+  | (Extract<OrchestrationV2Command, { readonly type: "thread.settle" }> & {
+      /** The destination accepted a direct app action. Never sent over the wire. */
+      readonly directResolve?: boolean;
+    })
   | (Extract<OrchestrationV2Command, { readonly type: "thread.runtime-mode.set" }> & {
       /**
        * Server only (1550 AC-10): who raised the thread, derived on this
