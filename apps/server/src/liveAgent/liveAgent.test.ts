@@ -102,6 +102,7 @@ import * as LiveAgentModels from "./LiveAgentModels.ts";
 import { LIVE_AGENT_PLAN_CHOICE_FILE, planStatusOf, readPlanTierChoice } from "./LiveAgentPlan.ts";
 import * as LiveAgentSpend from "./LiveAgentSpend.ts";
 import { LiveAgentLocalSpeech } from "./LiveAgentLocalSpeech.ts";
+import { LiveAgentLiveVoice } from "./LiveAgentLiveVoice.ts";
 import { LiveAgentCloudSpeech, OPENAI_CLIENT_SECRETS_URL } from "./LiveAgentSpeechSecret.ts";
 
 const secret = "live-agent-route-fixture";
@@ -201,6 +202,8 @@ function harness(
     /** OpenAI speech switched on; off, as it ships, by default. */
     readonly cloudSpeech?: boolean;
     readonly localSpeech?: boolean;
+    /** GPT-Live voice switched on (1953); off, as it ships, by default. */
+    readonly liveVoice?: boolean;
   } = {},
 ) {
   const provider = fakeProvider();
@@ -255,6 +258,7 @@ function harness(
     Layer.provide(Layer.succeed(LiveAgentModels.LiveAgentConnect, () => provider.send)),
     // Consent, rules and grants see the same switch as the speech secret route.
     Layer.provide(Layer.succeed(LiveAgentCloudSpeech, options.cloudSpeech ?? false)),
+    Layer.provide(Layer.succeed(LiveAgentLiveVoice, options.liveVoice ?? false)),
     Layer.provide(
       options.installed === undefined
         ? Layer.empty
@@ -321,6 +325,7 @@ function harness(
         Layer.succeed(LiveAgentModels.LiveAgentFetch, provider.send),
         Layer.succeed(LiveAgentCloudSpeech, options.cloudSpeech ?? false),
         Layer.succeed(LiveAgentLocalSpeech, options.localSpeech ?? false),
+        Layer.succeed(LiveAgentLiveVoice, options.liveVoice ?? false),
       ),
     ),
     Layer.provideMerge(services),
@@ -5118,6 +5123,42 @@ it.effect("saves only a speech choice this build offers", () => {
     ),
   );
 });
+
+it.effect(
+  "saves GPT-Live voice only while its switch is on, with its model, across a restart",
+  () => {
+    const off = harness({ cloudSpeech: true });
+    const on = harness({ cloudSpeech: true, liveVoice: true });
+    return Effect.gen(function* () {
+      const { json } = yield* off.client;
+      yield* json("PUT", LIVE_AGENT_ROUTES.config, READY);
+      for (const patch of [{ speechBackend: "openai-live" }, { liveModel: "gpt-live-1.1" }])
+        expect(yield* json("PUT", LIVE_AGENT_ROUTES.config, patch)).toEqual({
+          status: 400,
+          body: { error: "bad_request" },
+        });
+    }).pipe(
+      Effect.provide(off.socket),
+      Effect.andThen(
+        Effect.gen(function* () {
+          const { json } = yield* on.client;
+          yield* json("PUT", LIVE_AGENT_ROUTES.config, READY);
+          const chosen = yield* json("PUT", LIVE_AGENT_ROUTES.config, {
+            speechBackend: "openai-live",
+            liveModel: "gpt-live-1.1",
+          });
+          expect(chosen.body).toMatchObject({
+            speechBackend: "openai-live",
+            liveModel: "gpt-live-1.1",
+            consent: null,
+          });
+          const read = yield* (yield* restartedStore).read;
+          expect(read).toMatchObject({ speechBackend: "openai-live", liveModel: "gpt-live-1.1" });
+        }).pipe(Effect.provide(on.socket)),
+      ),
+    );
+  },
+);
 
 it.effect(
   "a consent that named no audio covers the recognizer on this Mac, never OpenAI speech",

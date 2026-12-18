@@ -1455,8 +1455,9 @@ export type HelperEvent =
    */
   | { readonly event: "voiceIn"; readonly seq: number; readonly pcm: string }
   /**
-   * Capability `liveVoice`: reply audio started (`on`) or the queue drained or was stopped. The
-   * desktop forwards it as `mute` or `unmute`, so GPT-Live hears nothing while it talks.
+   * Capability `liveVoice`: reply audio started (`on`), or stopped, or the queue stayed empty for
+   * `LIVE_AGENT_VOICE_PLAY_HOLD_MS`. The desktop forwards it as `mute` or `unmute`, so GPT-Live
+   * hears nothing while it talks.
    */
   | { readonly event: "voicePlaying"; readonly on: boolean }
   /**
@@ -4197,6 +4198,11 @@ export const LIVE_AGENT_VOICE_MAX_CHUNK_BYTES = 9_600;
 const VOICE_MAX_PCM_BASE64 = Math.ceil(LIVE_AGENT_VOICE_MAX_CHUNK_BYTES / 3) * 4;
 /** One NDJSON voice line or `voiceSend` body, with room for the largest chunk. */
 export const LIVE_AGENT_VOICE_MAX_LINE = 16 * 1024;
+/**
+ * The helper reports `voicePlaying` off only after its queue stayed empty this long: OpenAI sends
+ * no audio-done event on the WebSocket, and reply chunks arrive about 100 ms apart.
+ */
+export const LIVE_AGENT_VOICE_PLAY_HOLD_MS = 300;
 /** The server closes a session after this long with no voiced frame; the next press reopens. */
 export const LIVE_AGENT_VOICE_IDLE_SECONDS = 60;
 /** A voice session id: the server's, never OpenAI's. */
@@ -4292,7 +4298,12 @@ export type LiveAgentVoiceSend = {
   readonly session: string;
   readonly voice: string;
 } &
-  /** A helper `voiceIn` frame, passed on unchanged. */
+  /**
+   * Microphone audio from helper `voiceIn` frames. The desktop keeps one `voiceSend` in flight
+   * per voice session and joins the frames that queued meanwhile, in order, up to
+   * `LIVE_AGENT_VOICE_MAX_CHUNK_BYTES`; `seq` is the desktop's own count (1, 2, ...), and the
+   * server drops a `seq` not above the last one it took.
+   */
   (
     | { readonly m: "audio"; readonly seq: number; readonly pcm: string }
     /** Reply audio started or stopped playing on the Mac (`voicePlaying`). */
