@@ -933,19 +933,24 @@ export function HandsSteps({
   }
   /**
    * Escape and a click outside: an inner screen (a choice of the last page, Voice options, the
-   * model opened from Change, the plan's model and speed) goes back; a main page answers false and
-   * the window closes. With "close" only a typed limit is saved.
+   * model or the voice step opened from the summary's Change, the plan's model and speed) goes
+   * back; a main page answers false and the window closes. With "close" only a typed limit is
+   * saved.
    */
   function back(how?: "close"): boolean {
     if (how === "close") {
       if (page === "review" && view === "more") saveCap();
       return false;
     }
+    const opened = trail.current.at(-1);
+    const fromChange =
+      page !== "review" && opened?.page === "review" && opened.opener?.startsWith("change-");
     const inner =
       showPlanOptions ||
       (page === "review" && editing) ||
       page === "sample" ||
-      (page === "model" && changing);
+      (page === "model" && changing) ||
+      fromChange === true;
     if (!inner) return false;
     if (goBack()) return true;
     // Nothing on record (an inner screen reached some other way): the summary is its parent.

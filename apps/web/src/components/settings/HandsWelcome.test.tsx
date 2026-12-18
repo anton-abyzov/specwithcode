@@ -1028,11 +1028,15 @@ it("ends the setup from the close button on any page, after saving a limit still
 });
 
 it("opens the voice step from the summary and comes back to it on Continue", async () => {
-  const { bridge, click, toReview } = await mount(chosen);
+  const { bridge, click, dismiss, toReview } = await mount(chosen);
   await toReview();
   await changeVoice();
   expect(text()).toContain("Talk to Persi Jarvis");
   await click("Back");
+  expect(text()).toContain("Ready when you are");
+  // Escape or a click outside goes back the same way, never ending the setup from a Change.
+  await changeVoice();
+  expect(await dismiss()).toBe(true);
   expect(text()).toContain("Ready when you are");
   await changeVoice();
   await click("Continue");
