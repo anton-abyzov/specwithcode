@@ -189,7 +189,7 @@ export function probeResourceMonitor(file, { timeoutMs = 15_000 } = {}) {
 
 function toolEnv() {
   // Non-login shells often miss rustup's directory (see withBuildToolsOnPath).
-  const cargoBin = join(homedir(), ".cargo", "bin");
+  const cargoBin = join(process.env.CARGO_HOME || join(homedir(), ".cargo"), "bin");
   const entries = (process.env.PATH ?? "").split(delimiter).filter(Boolean);
   if (existsSync(cargoBin) && !entries.includes(cargoBin)) entries.unshift(cargoBin);
   return { ...process.env, PATH: entries.join(delimiter) };

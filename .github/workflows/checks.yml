@@ -162,7 +162,7 @@ jobs:
           out first_run "$(any "^(apps/web/src/components/onboarding/|apps/web/src/onboarding/|apps/web/src/components/computerUse/|apps/web/src/components/settings/BrowserExtension|apps/web/src/components/chat/Access(Recommendation|Glyph)\.tsx$|apps/web/src/components/ui/|apps/web/src/i18n/|apps/web/src/index\.css$|apps/web/src/styles/|apps/web/index\.html$|apps/web/vite\.config\.|apps/web/tests/first-run-walk/|apps/web/tests/access-recommendation/|scripts/studio-verify/first-run-walk\.mjs$)|$shared_re")"
           out google "$(any "^(scripts/studio-google/|apps/server/src/integrations/google/|apps/server/src/mcp/toolkits/google/|apps/server/src/google/|apps/server/src/auth/|apps/server/src/scheduledTasks/|apps/server/src/ws/|apps/server/src/ws\.ts$|apps/server/src/server\.ts$|apps/server/src/http\.ts$|apps/server/src/rpc/|apps/server/src/mcp/|apps/server/src/bin\.ts$|apps/server/src/serverSettings\.ts$|apps/web/src/components/settings/|apps/web/src/components/google/|apps/web/src/components/studio/AssistantServices\.tsx$|apps/web/src/routes/settings|packages/contracts/|packages/shared/|package\.json$|pnpm-lock\.yaml$|$wf$)")"
           out slack "$(any "^(scripts/studio-slack/|scripts/studio-chaos/lib/|apps/server/src/integrations/|apps/server/src/mcp/|apps/server/src/personalData/|apps/server/src/auth/|apps/server/src/orchestration-v2/CardAnswer|apps/server/src/ws/|apps/server/src/ws\.ts$|apps/server/src/server\.ts$|apps/server/src/http\.ts$|apps/server/src/rpc/|apps/server/src/bin\.ts$|apps/server/src/serverSettings\.ts$|apps/web/src/components/settings/|apps/web/src/components/chat/ComposerPendingUserInputPanel\.tsx$|apps/web/src/routes/settings|packages/contracts/|packages/shared/|packages/client-runtime/|package\.json$|pnpm-lock\.yaml$|$wf$)")"
-          out fleet "$(any "^(scripts/studio-fleet/|apps/server/src/persistence/Migrations/|apps/server/src/project/|apps/server/src/serviceUpdate/|packages/contracts/src/settings\.ts$|apps/server/src/serverSettings\.ts$|packages/shared/src/serverSettings\.ts$|$wf$)")"
+          out fleet "$(any "^(scripts/studio-fleet/|native/resource-monitor/|apps/server/src/persistence/Migrations/|apps/server/src/project/|apps/server/src/serviceUpdate/|packages/contracts/src/settings\.ts$|apps/server/src/serverSettings\.ts$|packages/shared/src/serverSettings\.ts$|$wf$)")"
           out native "$(any "^(patches/|pnpm-workspace\.yaml$|pnpm-lock\.yaml$|apps/mobile/scripts/|$wf$)")"
           out deps "$(any '^pnpm-lock\.yaml$')"
           out workflows "$(any '^\.github/')"
@@ -1213,11 +1213,23 @@ jobs:
           # two servers from apps/server/src/bin.ts.
           pnpm install --frozen-lockfile --filter @specweave-studio/scripts --filter "specweave-studio..."
 
+      # As the release Mac does for its service archives: the native helper, and the static Linux
+      # one linked from macOS. The fleet tests then take a reading from the native one.
+      - name: Build the resource monitor helpers
+        run: |
+          node scripts/studio-fleet/resource-monitor-helper.mjs build --platform darwin --arch arm64 \
+            --out "$RUNNER_TEMP/resource-monitor/darwin-arm64/studio-resource-monitor"
+          node scripts/studio-fleet/resource-monitor-helper.mjs build --platform linux --arch x64 \
+            --out "$RUNNER_TEMP/resource-monitor/linux-x64/studio-resource-monitor"
+          node scripts/studio-fleet/resource-monitor-helper.mjs build --platform linux --arch arm64 \
+            --out "$RUNNER_TEMP/resource-monitor/linux-arm64/studio-resource-monitor"
+
       - name: Run the fleet tests
         env:
           GIT_CONFIG_NOSYSTEM: "1"
           PWDEBUG: "0"
           PLAYWRIGHT_HTML_OPEN: never
+          STUDIO_RESOURCE_MONITOR_HELPER: ${{ runner.temp }}/resource-monitor/darwin-arm64/studio-resource-monitor
         run: bash scripts/studio-fleet/run-tests.sh --out "$RUNNER_TEMP/fleet" --jobs 3
 
       - name: Upload fleet logs
@@ -1236,15 +1248,33 @@ jobs:
     needs: changes
     if: needs.changes.outputs.fleet == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          sparse-checkout: scripts/studio-fleet
+          sparse-checkout: |
+            scripts/studio-fleet
+            scripts/release
+            native/resource-monitor
+            apps/server/src/resourceTelemetry
 
       - name: Run the Linux rollout tests
         run: python3 -B scripts/studio-fleet/test-linux-rollout.py
+
+      - name: Setup Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22.20.0
+
+      # The Linux service archives carry this static build. The release Mac can only check its
+      # file format, so the reading is taken here, on Linux.
+      - name: Build and probe the static resource monitor
+        run: |
+          node scripts/studio-fleet/resource-monitor-helper.mjs build --platform linux --arch x64 \
+            --out "$RUNNER_TEMP/resource-monitor/linux-x64/studio-resource-monitor"
+          STUDIO_RESOURCE_MONITOR_HELPER="$RUNNER_TEMP/resource-monitor/linux-x64/studio-resource-monitor" \
+            node --test scripts/studio-fleet/test-resource-monitor-helper.mjs
 
   native:
     name: PR Gate (mobile native)
