@@ -761,7 +761,10 @@ export const OrchestratorMcpThreadDetail = Schema.Struct({
   relationshipToParent: Schema.NullOr(Schema.Literals(["fork", "subagent"])),
   runCount: NonNegativeInt,
   itemCount: NonNegativeInt,
-  pendingRequestCount: NonNegativeInt,
+  pendingRequestCount: NonNegativeInt.annotate({
+    description:
+      "Requests waiting on the person: questions, approvals, and secret and access cards in a run that has not ended. Secret and access cards are answered on their card in the app, never through studio_pending_request_respond.",
+  }),
   heldQueuedMessages: Schema.optional(
     NonNegativeInt.annotate({
       description:

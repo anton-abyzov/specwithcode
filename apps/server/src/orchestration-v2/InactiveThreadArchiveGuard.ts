@@ -19,6 +19,7 @@ import * as ServerConfig from "../config.ts";
 import { acquireDraftLease, hasProtectedDraft } from "../composerDrafts/draftFiles.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as TerminalManager from "../terminal/Manager.ts";
+import { requestCardRunEnded } from "./DeferredThreadResolution.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProjectStore from "./ProjectStore.ts";
 
@@ -299,7 +300,7 @@ const make = Effect.gen(function* () {
       );
       const latest = records.runs.find((run) => run.id === thread.latestRunId);
       if (
-        records.turnItems.length > 0 ||
+        records.turnItems.some((item) => !requestCardRunEnded(item, records.runs)) ||
         (overflow && isFinishedRunlessSubagent(thread)
           ? records.runs.length > 0
           : latest?.status !== "completed") ||
@@ -334,8 +335,12 @@ const make = Effect.gen(function* () {
         controls.turnItems.some(
           (item) =>
             (item.type === "run_interrupt_request" && item.runId === thread.latestRunId) ||
-            (item.type === "secret_request" && item.secretStatus === "pending") ||
-            (item.type === "access_request" && item.accessStatus === "pending") ||
+            (item.type === "secret_request" &&
+              item.secretStatus === "pending" &&
+              !requestCardRunEnded(item, records.runs)) ||
+            (item.type === "access_request" &&
+              item.accessStatus === "pending" &&
+              !requestCardRunEnded(item, records.runs)) ||
             (item.type === "user_input_request" &&
               !["completed", "cancelled"].includes(item.status)),
         )

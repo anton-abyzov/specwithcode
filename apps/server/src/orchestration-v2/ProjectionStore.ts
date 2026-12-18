@@ -1726,6 +1726,21 @@ function buildVisibleTurnItems(input: {
   ]);
 }
 
+/** A secret or access card still waiting on the person, in a run that has not ended. */
+const isPendingPersonCard = (item: OrchestrationV2TurnItem, liveRunIds: ReadonlySet<RunId>) =>
+  (item.type === "secret_request" || item.type === "access_request") &&
+  item.status === "waiting" &&
+  item.runId !== null &&
+  liveRunIds.has(item.runId);
+
+/** The cards above in a thread, which the shell stands in as its pending request. */
+export const pendingPersonCardCount = (
+  projection: Pick<OrchestrationV2ThreadProjection, "runs" | "turnItems">,
+): number => {
+  const liveRunIds = new Set(projection.runs.filter(isActivityRunForShell).map((run) => run.id));
+  return projection.turnItems.filter((item) => isPendingPersonCard(item, liveRunIds)).length;
+};
+
 /**
  * An agent waiting on a secret or on access is waiting on the user just like
  * a question, so the shell reports it as a pending request. Secret requests have no
@@ -1846,13 +1861,7 @@ export function threadShellFromProjection(
       )[0] ??
     secretRequestAsPendingInput(
       projection.turnItems
-        .filter(
-          (item) =>
-            (item.type === "secret_request" || item.type === "access_request") &&
-            item.status === "waiting" &&
-            item.runId !== null &&
-            liveRunIds.has(item.runId),
-        )
+        .filter((item) => isPendingPersonCard(item, liveRunIds))
         .toSorted(
           (left, right) =>
             DateTime.toEpochMillis(right.updatedAt) - DateTime.toEpochMillis(left.updatedAt),
