@@ -662,13 +662,15 @@ it.effect(
       let approval = 1;
       let fail = false;
       let reads = 0;
-      let unrelated = false;
+      let unrelated = false,
+        slow = false;
       const links = BundleService.linkAccess(
         { ...settings, shareStreamGate: gate, approvedWebLinksEvent: Effect.sync(() => approval) },
         {
           ...secrets,
           get: (name) => {
             reads++;
+            if (slow) return TestClock.adjust(2100).pipe(Effect.andThen(secrets.get(name)));
             if (unrelated) {
               unrelated = false;
               return secrets
@@ -710,6 +712,14 @@ it.effect(
       const before = reads;
       expect(yield* links.origin).toBe(second);
       expect(reads - before).toBeGreaterThan(count);
+      yield* TestClock.adjust(2000);
+      slow = true;
+      expect(yield* links.origin).toBe(second);
+      expect(peer.stopped).toBe(false);
+      slow = false;
+      const afterSlow = reads;
+      expect(yield* links.origin).toBe(second);
+      expect(reads).toBeGreaterThan(afterSlow);
       const independent = yield* ServerSecretStore.make;
       yield* independent.remove(CLOUD_LINKED_USER_ID);
       yield* TestClock.adjust("2 seconds");

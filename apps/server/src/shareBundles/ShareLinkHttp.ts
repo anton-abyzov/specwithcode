@@ -13,6 +13,7 @@ import { canonicalBlobStore } from "./ZipWriter.ts";
 import { parseResource, serveBundle, unavailable } from "./BundleViewHttp.ts";
 import { commonHeaders, refusalHeaders } from "./bundlePolicy.ts";
 import { dayMs, storedClientKey } from "./ShareEvents.ts";
+import { byteRange } from "./rangeStream.ts";
 import { linkClient, makeLinkLimits, tunnelPeer } from "./linkLimits.ts";
 import { unlockSeconds } from "./linkSigning.ts";
 
@@ -108,12 +109,19 @@ export const makeRoutes = (compare?: Parameters<typeof makeLinkLimits>[1]) =>
           const keyAt = (at: number) => keyOf(id, address, at);
           const tail = match![2]!;
           const unlocked = /^u\/([^/]+)\/(f\/.*)$/.exec(tail);
-          const rangedZip = tail === "zip" && request.method === "GET" && !!request.headers.range;
-          const count = (asset: boolean) =>
-            asset
-              ? limits.requests(id, now, keyAt(now), keyAt(now - dayMs))
-              : limits.requests(id, now);
-          if (!rangedZip && !count(tail.startsWith("f/") || !!unlocked)) return unavailable(429);
+          const rangedZip =
+            tail === "zip" && request.method === "GET" && request.headers.range !== undefined;
+          const asset = rangedZip || tail.startsWith("f/") || !!unlocked;
+          if (asset && !limits.requests(id, now, keyAt(now), keyAt(now - dayMs)))
+            return unavailable(429);
+          // Only a syntactically possible resume may defer the start charge
+          // until the actual archive length and strong ETag are available.
+          const candidate = rangedZip
+            ? byteRange(Number.MAX_SAFE_INTEGER, { range: request.headers.range! }, "")
+            : null;
+          const possibleResume = candidate?.status === 206 && candidate.start > 0;
+          if ((!asset || (rangedZip && !possibleResume)) && !limits.requests(id, now))
+            return unavailable(429);
           const resolved = yield* sharing.resolveLink(id);
           if (!resolved || resolved.origin !== origin || ticket.stopped) return unavailable();
           const { grant, bundle } = resolved;
@@ -180,8 +188,17 @@ export const makeRoutes = (compare?: Parameters<typeof makeLinkLimits>[1]) =>
             deadline = Math.min(deadline, expiry);
             files += "/u/" + signer.frame(id, expiry);
           } else if (unlocked) return yield* refused(404);
-          if (route === "zip" && !(yield* links.gate.available(id, events, keyAt)))
-            return unavailable(ticket.stopped ? 404 : 429);
+          const denied = () =>
+            ticket.stopped
+              ? unavailable()
+              : ticket.busy
+                ? Response.setHeader(unavailable(429), "retry-after", "15")
+                : unavailable(429);
+          if (
+            route === "zip" &&
+            !(yield* links.gate.available(ticket, events, keyAt, deadline, head))
+          )
+            return denied();
           const response = yield* serveBundle(
             request,
             blobs,
@@ -194,7 +211,7 @@ export const makeRoutes = (compare?: Parameters<typeof makeLinkLimits>[1]) =>
               runScripts: true,
             },
             resource,
-            rangedZip ? count : undefined,
+            possibleResume ? (resume) => resume || limits.requests(id, now) : undefined,
           );
           if (!(yield* live) || ticket.stopped || (yield* Clock.currentTimeMillis) >= deadline)
             return unavailable();
@@ -230,7 +247,7 @@ export const makeRoutes = (compare?: Parameters<typeof makeLinkLimits>[1]) =>
               }
             },
           );
-          if (!transfer) return unavailable(ticket.stopped ? 404 : 429);
+          if (!transfer) return denied();
           if (!(yield* transfer.valid)) return unavailable();
           if (response.body._tag !== "Stream") {
             // A successful empty file has no first chunk to record its access.

@@ -455,11 +455,13 @@ export function linkAccess(
         }),
       );
       if (failed || approval !== (yield* settings.approvedWebLinksEvent!)) return null;
-      if (generation !== secrets.generation?.() || (yield* Clock.currentTimeMillis) - at >= 2000)
-        continue;
+      if (generation !== secrets.generation?.()) continue;
       if (!value || (last && last !== value)) gate.invalidate();
       last = value;
-      cached = value && generation !== undefined ? { at, generation, approval, value } : undefined;
+      cached =
+        value && generation !== undefined && (yield* Clock.currentTimeMillis) - at < 2000
+          ? { at, generation, approval, value }
+          : undefined;
       return value;
     }
     return null;

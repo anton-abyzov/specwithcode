@@ -555,3 +555,55 @@ it.effect.each([true, false])("stamps late bytes without a second deletion after
     expect(yield* sql`SELECT * FROM share_events WHERE kind='deleted'`).toHaveLength(1);
   }),
 );
+
+it.effect.each([true, false])(
+  "settles bytes during removal while unrelated access continues, success=%s",
+  (success) =>
+    Effect.gen(function* () {
+      const { sharing, sql } = yield* fixture;
+      const { grant } = yield* sharing.grant(input);
+      const other = (yield* sharing.grant({ ...input, ...target })).grant;
+      const entered = yield* Deferred.make<void>(),
+        resume = yield* Deferred.make<void>();
+      const removing = yield* Effect.forkChild(
+        sharing
+          .remove(id, () =>
+            Effect.gen(function* () {
+              yield* Deferred.succeed(entered, undefined);
+              yield* Deferred.await(resume);
+              if (!success)
+                return yield* new ShareBundleError({ code: "failed", message: "Rename failed." });
+            }),
+          )
+          .pipe(Effect.result),
+      );
+      yield* Deferred.await(entered);
+      const late = yield* Effect.forkChild(
+        sharing.access.recordAccess(grant, "a".repeat(16), 0, "bytes", 43),
+      );
+      yield* sharing.access.recordAccess(other, "a".repeat(16), 0, "file");
+      yield* Fiber.join(late);
+      expect((yield* sharing.grant(input).pipe(Effect.flip)).code).toBe("not_found");
+      yield* Deferred.succeed(resume, undefined);
+      expect((yield* Fiber.join(removing))._tag).toBe(success ? "Success" : "Failure");
+      expect(
+        yield* sql`SELECT deleted_at,bytes_sent FROM share_access_rollup WHERE bundle_id=${id}`,
+      ).toEqual([{ deleted_at: success ? 0 : null, bytes_sent: 43 }]);
+      expect(yield* sql`SELECT * FROM share_events WHERE kind='deleted'`).toHaveLength(
+        success ? 1 : 0,
+      );
+    }),
+);
+it.effect("keeps a moved grant's late bytes live after the source was re-imported", () =>
+  Effect.gen(function* () {
+    const { sharing, sql } = yield* fixture;
+    yield* sharing.audit("deleted", id);
+    yield* sharing.audit("imported", id);
+    const { grant } = yield* sharing.grant(input);
+    yield* sharing.moveGrant({ ...target, grantId: grant.grantId });
+    yield* sharing.access.recordAccess(grant, "b".repeat(16), 0, "bytes", 11);
+    expect(yield* sql`SELECT deleted_at,bytes_sent FROM share_access_rollup`).toEqual([
+      { deleted_at: null, bytes_sent: 11 },
+    ]);
+  }),
+);

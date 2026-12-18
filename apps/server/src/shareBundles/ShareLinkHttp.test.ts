@@ -5,7 +5,7 @@ import { canonicalBlobStore, zipRange, readBlobs } from "./ZipWriter.ts";
 import * as Viewer from "./BundleViewHttp.ts";
 import * as NodeHttp from "node:http";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
-import { clientKey } from "./ShareEvents.ts";
+
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
@@ -62,7 +62,9 @@ async function fixture(extra: number, large: boolean) {
     const bytes =
       large && path === "index.html"
         ? Buffer.alloc(16 * 1024 * 1024, 65)
-        : Buffer.from(path === "empty.pdf" ? "" : path.repeat(300));
+        : large && path === "a.bin"
+          ? Buffer.alloc(40960, 65)
+          : Buffer.from(path === "empty.pdf" ? "" : path.repeat(300));
     const sha256 = NodeCrypto.createHash("sha256").update(bytes).digest("hex");
     await NodeFSP.mkdir(NodePath.dirname(blobPath(sha256)), { recursive: true });
     await NodeFSP.writeFile(blobPath(sha256), bytes);
@@ -567,15 +569,21 @@ it.effect("isolates wrapper and ZIP starts per grant from per-client entries and
     expect((yield* request(url)).status).toBe(429);
     expect((yield* request(url + "zip")).status).toBe(429);
     expect((yield* request((yield* grant("view")).url!)).status).toBe(200);
-    for (const range of ["bytes=0-", "x", "bytes=0-3"])
-      expect((yield* request(url + "zip", { range })).status).toBe(429);
+    const serve = vi.spyOn(Viewer, "serveBundle");
+    try {
+      for (const range of ["bytes=0-", "x", "bytes=0-3"])
+        expect((yield* request(url + "zip", { range })).status).toBe(429);
+      expect(serve).not.toHaveBeenCalled();
+    } finally {
+      serve.mockRestore();
+    }
     expect((yield* request(url + "zip", { range: "bytes=1-", "if-range": "stale" })).status).toBe(
       429,
     );
     expect((yield* request(url + "zip", { range: "bytes=1-" }, "HEAD")).status).toBe(429);
     expect((yield* request(url + "zip", { range: "bytes=1-3" })).status).toBe(206);
     const file = url + "f/index.html";
-    for (let i = 0; i < 1199; i++)
+    for (let i = 0; i < 1195; i++)
       expect((yield* request(file, frame, i < 200 ? "GET" : "HEAD")).status).toBe(200);
     expect((yield* request(file, frame)).status).toBe(429);
     expect((yield* request(file, { ...frame, "cf-connecting-ip": "192.0.2.8" })).status).toBe(200);
@@ -723,12 +731,7 @@ it.effect("destroys a backpressured Node socket on revoke and releases its file 
     const address = server.address();
     if (!address || typeof address === "string") return yield* Effect.die("No loopback port");
     const id = link.grant.grantId;
-    const key = (at: number) => clientKey(Buffer.alloc(32, 5), id, "127.0.0.1", at);
     const gate = sharing.links.gate;
-    const peer = yield* gate.register("control");
-    expect(
-      yield* gate.transfer(peer, link.grant, sharing.access, key, "file", 0, Effect.succeed(true)),
-    ).not.toBeNull();
     const transfer = gate.transfer;
     const aborted = vi.fn();
     vi.spyOn(gate, "transfer").mockImplementationOnce((...args) => {
@@ -763,11 +766,11 @@ it.effect("destroys a backpressured Node socket on revoke and releases its file 
     );
     const response = yield* Effect.promise(() => ready.promise);
     expect(response.statusCode).toBe(200);
-    expect(yield* gate.available(id, sharing.access, key)).toBe(false);
+    expect(gate.occupied).toBe(1);
     yield* sharing.revoke(id);
     yield* Effect.promise(() => closed.promise);
     expect(aborted).toHaveBeenCalledTimes(1);
-    expect(yield* gate.available(id, sharing.access, key)).toBe(true);
+    expect(gate.occupied).toBe(0);
   }),
 );
 
@@ -797,4 +800,121 @@ it.effect.each(["expiry", "invalidate"])("rechecks %s before a passcode comparis
     expect(result.headers.has("set-cookie")).toBe(false);
     expect(compare).not.toHaveBeenCalled();
   }),
+);
+
+it.effect(
+  "limits ranged ZIP refusals before resolution and stops recording at the client cap",
+  () =>
+    Effect.gen(function* () {
+      const { request, grant, sharing, sql } = yield* setup;
+      const link = yield* grant("view");
+      const zip = link.url! + "zip";
+      const attempt = request(zip, { range: "bytes=0-" });
+      for (let i = 0; i < 120; i++) {
+        expect((yield* attempt).status).toBe(403);
+      }
+      expect((yield* attempt).status).toBe(429);
+      // A possible resume still spends an asset request even before authorization.
+      const resume = request(zip, { range: "bytes=1-" });
+      for (let i = 121; i < 1200; i++) expect((yield* resume).status).toBe(403);
+      const resolve = vi.spyOn(sharing, "resolveLink");
+      expect((yield* resume).status).toBe(429);
+      expect((yield* attempt).status).toBe(429);
+      expect(resolve).not.toHaveBeenCalled();
+      expect(yield* sql`SELECT count(*) AS n FROM share_events WHERE kind='refused'`).toEqual([
+        { n: 1199 },
+      ]);
+    }),
+);
+it.effect.each(["expired", "revoked"])(
+  "counts ranged ZIP attempts before the %s lookup",
+  (reason) =>
+    Effect.gen(function* () {
+      const { request, grant, sharing } = yield* setup;
+      const link = yield* grant("copy");
+      if (reason === "expired") yield* TestClock.setTime(link.grant.expiresAt);
+      else yield* sharing.revoke(link.grant.grantId);
+      const zip = request(link.url! + "zip", { range: "bytes=0-" });
+      for (let i = 0; i < 120; i++) expect((yield* zip).status).toBe(404);
+      expect((yield* zip).status).toBe(429);
+    }),
+);
+
+it.effect(
+  "queues large responses fairly while six parallel 40 KiB entries and HEAD bypass slots",
+  () =>
+    Effect.gen(function* () {
+      const { request, grant, sharing } = yield* setupWith(0, undefined, true);
+      const link = yield* grant("copy");
+      const gate = sharing.links.gate;
+      const original = gate.transfer;
+      const big = link.url! + "f/index.html";
+      const zip = link.url! + "zip";
+      const headers = (client: number) => ({ ...frame, "cf-connecting-ip": "192.0.2." + client });
+      // Hold real router admissions before the first pull, without relying on TCP buffer sizes.
+      const hold = (client: number) =>
+        Effect.gen(function* () {
+          const entered = Promise.withResolvers<void>(),
+            release = Promise.withResolvers<void>();
+          vi.spyOn(gate, "transfer").mockImplementationOnce((...args) =>
+            original(...args).pipe(
+              Effect.tap(() =>
+                Effect.promise(() => {
+                  entered.resolve();
+                  return release.promise;
+                }),
+              ),
+            ),
+          );
+          const reader = yield* Effect.forkChild(request(big, headers(client)));
+          yield* Effect.promise(() => entered.promise);
+          return Effect.gen(function* () {
+            release.resolve();
+            return (yield* Fiber.join(reader)).status;
+          });
+        });
+      const waitFor = (count: number) =>
+        Effect.gen(function* () {
+          while (gate.waiting !== count)
+            yield* Effect.promise(() => new Promise<void>((done) => setImmediate(done)));
+        });
+      const held = [];
+      for (const client of [1, 1, 1]) held.push(yield* hold(client));
+      expect(gate.occupied).toBe(3);
+      const small = yield* Effect.all(
+        Array.from({ length: 6 }, () => request(link.url! + "f/a.bin", headers(1))),
+        { concurrency: 6 },
+      );
+      expect(small.map((r) => [r.status, r.bytes.length])).toEqual(
+        Array.from({ length: 6 }, () => [200, 40960]),
+      );
+      expect((yield* request(zip, headers(1), "HEAD")).status).toBe(200);
+      const fourth = yield* Effect.forkChild(request(big, headers(1)));
+      yield* waitFor(1);
+      expect((yield* request(big, headers(2))).status).toBe(200);
+      expect(yield* held.shift()!).toBe(200);
+      expect((yield* Fiber.join(fourth)).status).toBe(200);
+      held.push(yield* hold(1));
+      const timed = yield* Effect.forkChild(request(zip, headers(1)));
+      yield* waitFor(1);
+      yield* TestClock.adjust(14999);
+      expect(gate.waiting).toBe(1);
+      yield* TestClock.adjust(1);
+      const timeout = yield* Fiber.join(timed);
+      expect(timeout.status).toBe(429);
+      expect(timeout.headers.get("retry-after")).toBe("15");
+      for (const client of [2, 2, 2, 3, 3]) held.push(yield* hold(client));
+      expect(gate.occupied).toBe(8);
+      const ninth = yield* Effect.forkChild(request(big, headers(4)));
+      yield* waitFor(1);
+      expect(yield* held.pop()!).toBe(200);
+      expect((yield* Fiber.join(ninth)).status).toBe(200);
+      const waiting = yield* Effect.forkChild(request(zip, headers(1)));
+      yield* waitFor(1);
+      yield* sharing.revoke(link.grant.grantId);
+      expect((yield* Fiber.join(waiting)).status).toBe(404);
+      expect(gate.waiting).toBe(0);
+      for (const finish of held) expect(yield* finish).toBe(404);
+      expect(gate.occupied).toBe(0);
+    }),
 );

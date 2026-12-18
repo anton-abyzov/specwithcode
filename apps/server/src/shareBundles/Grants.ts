@@ -49,8 +49,9 @@ export function makeGrants(
   const exclusive = Semaphore.makeUnsafe(1).withPermits(1);
   const withBothPermits = <A, E, R>(work: Effect.Effect<A, E, R>) =>
     withImportPermit(exclusive(work));
-  // Wait out removal (including a failed rename's compensating transaction).
-  // Bytes already sent belong to the original bundle even after a move.
+  // Store removal owns its writer until the blob sweep finishes. While it
+  // runs, fence only this bundle and remember late stamps for compensation.
+  const deleting = new Map<ShareBundleId, { at: number; late: number[] }>();
   const access = {
     ...events,
     recordAccess: (...args: Parameters<typeof events.recordAccess>) =>
@@ -64,15 +65,22 @@ export function makeGrants(
             if (kind !== "bytes" && row?.deleted_at !== null) return undefined;
             yield* events.recordAccess(...args);
             if (kind === "bytes" && row?.deleted_at !== null) {
+              const pending = deleting.get(bundleId);
               const deleted =
                 row?.deleted_at ??
-                (yield* sql<{
-                  at: number;
-                }>`SELECT at FROM share_events WHERE bundle_id=${bundleId} AND kind='deleted' ORDER BY id DESC LIMIT 1`)[0]
+                pending?.at ??
+                (yield* sql<{ at: number }>`
+                SELECT at FROM (SELECT kind,at FROM share_events WHERE bundle_id=${bundleId}
+                AND kind IN ('made','imported','deleted') ORDER BY id DESC LIMIT 1) WHERE kind='deleted'`)[0]
                   ?.at;
-              if (deleted !== undefined)
-                yield* sql`UPDATE share_access_rollup SET deleted_at=${deleted}
-        WHERE grant_id=${grantId} AND bundle_id=${bundleId} AND client_key=${key} AND hour=${Math.floor(at / 3600000) * 3600000} AND deleted_at IS NULL`;
+              if (deleted !== undefined) {
+                const changed = yield* sql<{
+                  key: number;
+                }>`UPDATE share_access_rollup SET deleted_at=${deleted}
+                  WHERE grant_id=${grantId} AND bundle_id=${bundleId} AND client_key=${key}
+                  AND hour=${Math.floor(at / 3600000) * 3600000} AND deleted_at IS NULL RETURNING rowid AS key`;
+                for (const entry of changed) pending?.late.push(entry.key);
+              }
             }
             return undefined;
           }),
@@ -94,6 +102,8 @@ export function makeGrants(
     }).pipe(Effect.mapError(failure));
   const validate = (input: Target, channel: ShareChannel) =>
     Effect.gen(function* () {
+      if (deleting.has(input.bundleId))
+        return yield* refuse("That bundle is being deleted.", "not_found");
       if (!allowed(channel)) return yield* refuse("Sharing is unavailable.", "not-available");
       const link = channel === "public-link" || channel === "private-link";
       const origin = link ? yield* links.origin : null;
@@ -200,6 +210,7 @@ export function makeGrants(
             bundleId === undefined
               ? undefined
               : {
+                  at: now,
                   grants: yield* sql<{ key: number }>`UPDATE share_grants SET deleted_at=${now}
               WHERE bundle_id=${bundleId} AND deleted_at IS NULL RETURNING rowid AS key`,
                   rollups: yield* sql<{
@@ -293,29 +304,47 @@ export function makeGrants(
     audit,
     revoke: (grantId: string) => exclusive(finish(grantId).pipe(Effect.andThen(get(grantId)))),
     remove: (id: ShareBundleId, remove: BundleStore["Service"]["remove"]) =>
-      withBothPermits(
-        finish(undefined, id).pipe(
-          Effect.flatMap((stamped) =>
-            remove(id).pipe(
-              Effect.tapError((error) =>
-                error.code === "not_found" || !stamped
-                  ? Effect.void
-                  : sql
-                      .withTransaction(
-                        Effect.gen(function* () {
-                          yield* sql`UPDATE share_grants SET deleted_at=NULL WHERE bundle_id=${id}
-                            AND rowid IN (SELECT value FROM json_each(${encodeRowIds(stamped.grants.map((row) => row.key))}))`;
-                          yield* sql`UPDATE share_access_rollup SET deleted_at=NULL WHERE bundle_id=${id}
-                            AND rowid IN (SELECT value FROM json_each(${encodeRowIds(stamped.rollups.map((row) => row.key))}))`;
-                        }),
-                      )
-                      .pipe(Effect.mapError(failure)),
+      withImportPermit(
+        Effect.gen(function* () {
+          const stamped = yield* exclusive(
+            finish(undefined, id).pipe(
+              Effect.tap((rows) =>
+                Effect.sync(() => {
+                  if (rows) deleting.set(id, { at: rows.at, late: [] });
+                }),
               ),
             ),
-          ),
-          Effect.tap(() => audit("deleted", id)),
-          Effect.uninterruptible,
-        ),
+          );
+          const result = yield* Effect.result(remove(id));
+          yield* exclusive(
+            Effect.gen(function* () {
+              if (result._tag === "Success") return yield* audit("deleted", id);
+              if (result.failure.code !== "not_found" && stamped) {
+                const rollups = [
+                  ...stamped.rollups.map((row) => row.key),
+                  ...(deleting.get(id)?.late ?? []),
+                ];
+                yield* sql
+                  .withTransaction(
+                    Effect.gen(function* () {
+                      yield* sql`UPDATE share_grants SET deleted_at=NULL WHERE bundle_id=${id}
+              AND rowid IN (SELECT value FROM json_each(${encodeRowIds(stamped.grants.map((row) => row.key))}))`;
+                      yield* sql`UPDATE share_access_rollup SET deleted_at=NULL WHERE bundle_id=${id}
+              AND rowid IN (SELECT value FROM json_each(${encodeRowIds(rollups)}))`;
+                    }),
+                  )
+                  .pipe(Effect.mapError(failure));
+              }
+              return yield* Effect.fail(result.failure);
+            }).pipe(
+              Effect.ensuring(
+                Effect.sync(() => {
+                  deleting.delete(id);
+                }),
+              ),
+            ),
+          );
+        }).pipe(Effect.uninterruptible),
       ),
     sweep: withBothPermits(
       finish().pipe(

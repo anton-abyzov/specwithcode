@@ -6,7 +6,7 @@ import * as Stream from "effect/Stream";
 import type { ShareGrant } from "@specweave-studio/contracts";
 import { dayMs, type shareEvents } from "./ShareEvents.ts";
 
-type Ticket = { id: string; stopped: boolean; stop: Deferred.Deferred<void> };
+type Ticket = { busy?: boolean; id: string; stopped: boolean; stop: Deferred.Deferred<void> };
 type Events = ReturnType<typeof shareEvents>;
 const day = (now: number) => Math.floor(now / dayMs);
 const stop = (ticket: Ticket) => {
@@ -19,47 +19,104 @@ export function makeStreamGate(budget = 5 * 1024 ** 3) {
   const active = new Set<Ticket>();
   const reservations = new Map<string, number>();
   const locked = Semaphore.makeUnsafe(1).withPermits(1);
-  type Lease = { id: string; client: (at: number) => string };
-  const files = new Set<Lease>();
-  const room = (id: string, at: number, client: (at: number) => string) => {
+  type Client = (at: number) => string;
+  type Waiter = { ticket: Ticket; client: Client; until: number; ready: Deferred.Deferred<void> };
+  const files = new Map<Ticket, Client>();
+  const queue = new Set<Waiter>();
+  const room = (id: string, at: number, client: Client) => {
     if (files.size >= 8) return false;
-    let grantCount = 0,
-      clientCount = 0;
+    let count = 0;
     const key = client(at);
-    for (const lease of files) {
-      if (lease.id !== id) continue;
-      if (++grantCount >= 4) return false;
-      if (lease.client(at) === key && ++clientCount >= 2) return false;
-    }
+    for (const [owner, keyAt] of files)
+      if (owner.id === id && keyAt(at) === key && ++count >= 3) return false;
     return true;
   };
+  // Grant the oldest eligible waiter before waking it. A saturated client
+  // cannot block an unrelated client behind it.
+  const release = (ticket: Ticket, at: number) => {
+    if (!files.delete(ticket)) return;
+    for (const w of queue) {
+      if (w.ticket.stopped || at >= w.until || !room(w.ticket.id, at, w.client)) continue;
+      queue.delete(w);
+      files.set(w.ticket, w.client);
+      Deferred.doneUnsafe(w.ready, Effect.void);
+      break;
+    }
+  };
+  const acquire = (ticket: Ticket, client: Client, deadline: number) =>
+    Effect.gen(function* () {
+      const now = yield* Clock.currentTimeMillis;
+      if (now >= deadline) stop(ticket);
+      if (ticket.stopped) return false;
+      if (files.has(ticket)) return true;
+      if (room(ticket.id, now, client)) {
+        files.set(ticket, client);
+        return true;
+      }
+      const key = client(now);
+      let count = 0;
+      for (const w of queue) if (w.ticket.id === ticket.id && w.client(now) === key) count++;
+      if (queue.size >= 64 || count >= 16) {
+        ticket.busy = true;
+        return false;
+      }
+      const until = Math.min(now + 15000, deadline);
+      const w = { ticket, client, until, ready: Deferred.makeUnsafe<void>() };
+      queue.add(w);
+      yield* Effect.raceFirst(
+        Deferred.await(w.ready),
+        Effect.raceFirst(Deferred.await(ticket.stop), Effect.sleep(until - now)),
+      ).pipe(
+        Effect.ensuring(
+          Effect.sync(() => {
+            queue.delete(w);
+          }),
+        ),
+      );
+      const at = yield* Clock.currentTimeMillis;
+      if (at >= deadline) stop(ticket);
+      if (!files.has(ticket)) ticket.busy = true;
+      return !ticket.stopped && files.has(ticket);
+    });
   const invalidate = (id?: string) => {
     for (const t of active) if (id === undefined || t.id === id) stop(t);
   };
   const register = (id: string) =>
     Effect.acquireRelease(
       Effect.sync(() => {
-        const ticket = { id, stopped: false, stop: Deferred.makeUnsafe<void>() };
+        const ticket: Ticket = { id, stopped: false, stop: Deferred.makeUnsafe<void>() };
         active.add(ticket);
         return ticket;
       }),
       (ticket) =>
-        Effect.sync(() => {
+        Effect.gen(function* () {
+          release(ticket, yield* Clock.currentTimeMillis);
           active.delete(ticket);
         }),
     );
-  // Reject a saturated ZIP request before walking its members. Admission still
-  // rechecks under the lock once the precise response length is known.
-  const available = (id: string, events: Events, client: (at: number) => string) =>
-    locked(
-      Effect.gen(function* () {
-        const at = yield* Clock.currentTimeMillis;
-        if (!room(id, at, client)) return false;
-        return (
-          (yield* events.dailyBytes(id, at)) + (reservations.get(id + ":" + day(at)) ?? 0) < budget
-        );
-      }),
-    );
+  // ZIP GETs keep this slot through verification and streaming. HEAD only
+  // probes the budget. Neither path reserves bytes while waiting.
+  const available = (
+    ticket: Ticket,
+    events: Events,
+    client: Client,
+    deadline: number,
+    head = false,
+  ) =>
+    Effect.gen(function* () {
+      if (!head && !(yield* acquire(ticket, client, deadline))) return false;
+      return yield* locked(
+        Effect.gen(function* () {
+          const at = yield* Clock.currentTimeMillis;
+          return (
+            !ticket.stopped &&
+            (yield* events.dailyBytes(ticket.id, at)) +
+              (reservations.get(ticket.id + ":" + day(at)) ?? 0) <
+              budget
+          );
+        }),
+      );
+    });
   const transfer = (
     ticket: Ticket,
     grant: ShareGrant,
@@ -73,6 +130,11 @@ export function makeStreamGate(budget = 5 * 1024 ** 3) {
   ) =>
     Effect.gen(function* () {
       const clock = yield* Clock.Clock;
+      if (
+        (kind === "zip" || (kind === "file" && (expected ?? 0) > 1048576)) &&
+        !(yield* acquire(ticket, client, deadline))
+      )
+        return null;
       let now = yield* clock.currentTimeMillis;
       let key = grant.grantId + ":" + day(now);
       const target = { bundleId: grant.bundleId, grantId: grant.grantId };
@@ -81,7 +143,7 @@ export function makeStreamGate(budget = 5 * 1024 ** 3) {
       let sent = 0;
       let finished = false;
       let started = false;
-      const lease = { id: grant.grantId, client };
+
       // Retain only the newest 256 KiB. The oldest contributing chunk
       // determines the next instant at which the window can fall short.
       const minimum = 256 * 1024;
@@ -131,7 +193,7 @@ export function makeStreamGate(budget = 5 * 1024 ** 3) {
         Effect.gen(function* () {
           if (finished) return;
           finished = true;
-          files.delete(lease);
+          release(ticket, yield* clock.currentTimeMillis);
           yield* settle;
         }),
       ).pipe(
@@ -140,10 +202,6 @@ export function makeStreamGate(budget = 5 * 1024 ** 3) {
       );
       const admitted = yield* Effect.uninterruptible(
         Effect.gen(function* () {
-          if (kind !== "open") {
-            if (!room(lease.id, now, client)) return false;
-            files.add(lease);
-          }
           yield* Effect.addFinalizer(() => finish);
           if (yield* locked(reserve(expected ?? 0))) return true;
           yield* finish;
@@ -229,6 +287,17 @@ export function makeStreamGate(budget = 5 * 1024 ** 3) {
         );
       return { valid, wrap };
     });
-  return { register, invalidate, transfer, available };
+  return {
+    register,
+    invalidate,
+    transfer,
+    available,
+    get waiting() {
+      return queue.size;
+    },
+    get occupied() {
+      return files.size;
+    },
+  };
 }
 export type StreamGate = ReturnType<typeof makeStreamGate>;
