@@ -186,8 +186,13 @@ export const routes = Layer.unwrap(
         if (!(yield* live) || ticket.stopped || (yield* Clock.currentTimeMillis) >= deadline)
           return unavailable();
         if (response.status === 403) return yield* refused();
-        if (response.body._tag !== "Stream") return response;
         const length = response.headers["content-length"];
+        const emptyFile =
+          route === "entry" &&
+          request.method === "GET" &&
+          response.status === 200 &&
+          length === "0";
+        if (response.body._tag !== "Stream" && !emptyFile) return response;
         const transfer = yield* links.gate.transfer(
           ticket,
           grant,
@@ -200,6 +205,12 @@ export const routes = Layer.unwrap(
         );
         if (!transfer) return unavailable(429);
         if (!(yield* transfer.valid)) return unavailable();
+        if (response.body._tag !== "Stream") {
+          // A successful empty file has no first chunk to record its access.
+          const at = yield* Clock.currentTimeMillis;
+          yield* events.recordAccess(target, keyAt(at), at, "file");
+          return response;
+        }
         return Response.stream(transfer.wrap(response.body.stream), {
           status: response.status,
           headers: response.headers,

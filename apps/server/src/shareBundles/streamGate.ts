@@ -53,7 +53,7 @@ export function makeStreamGate(budget = 5 * 1024 ** 3) {
           Effect.gen(function* () {
             const used = yield* events.dailyBytes(grant.grantId, now);
             const pending = reservations.get(key) ?? 0;
-            if (used + pending + count > budget || used >= budget) return false;
+            if (used + pending + count > budget || used + pending >= budget) return false;
             reservations.set(key, pending + count);
             held += count;
             return true;

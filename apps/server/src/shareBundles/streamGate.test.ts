@@ -54,6 +54,7 @@ it.effect(
           const first = yield* start(7);
           expect(yield* start(4)).toBeNull();
           expect(yield* start(3)).not.toBeNull();
+          expect(yield* start(0)).toBeNull();
           yield* first!
             .wrap(Stream.concat(Stream.succeed(chunk), Stream.fail("read")))
             .pipe(Stream.runDrain, Effect.flip);

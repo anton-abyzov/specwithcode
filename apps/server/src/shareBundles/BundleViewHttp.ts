@@ -203,6 +203,27 @@ export const makeLayer = (now: Effect.Effect<number>) =>
 
 export const layer = makeLayer(Clock.currentTimeMillis);
 
+// Pull one bounded UTF-8 buffer per gate check. encodeInto leaves a code
+// point intact when there is too little room at the end of the buffer.
+function* linkWrapperChunks(html: Iterable<string>) {
+  const encoder = new TextEncoder();
+  const size = 24 * 1024;
+  let buffer = new Uint8Array(size);
+  let used = 0;
+  for (let piece of html) {
+    while (piece.length) {
+      const { read, written } = encoder.encodeInto(piece, buffer.subarray(used));
+      used += written;
+      if (read === piece.length) break;
+      yield buffer.subarray(0, used);
+      buffer = new Uint8Array(size);
+      used = 0;
+      piece = piece.slice(read);
+    }
+  }
+  if (used) yield buffer.subarray(0, used);
+}
+
 /** Shared after the caller has checked its own capability and local provenance. */
 export const serveBundle = (
   request: HttpServerRequest.HttpServerRequest,
@@ -260,6 +281,10 @@ export const serveBundle = (
         let length = 0;
         for (const piece of render()) length += Buffer.byteLength(piece);
         headers["content-length"] = String(length);
+        return HttpServerResponse.stream(
+          Stream.fromIterable(linkWrapperChunks(render()), { chunkSize: 1 }),
+          { headers },
+        );
       }
       const html = render();
       return HttpServerResponse.stream(

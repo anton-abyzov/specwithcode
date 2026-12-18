@@ -5,13 +5,14 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeZlib from "node:zlib";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { expect, it } from "@effect/vitest";
+import { expect, it, vi } from "@effect/vitest";
 import * as NodeHttpPlatform from "@effect/platform-node/NodeHttpPlatform";
 import {
   ProjectId,
   ShareBundleId,
   ShareBundleError,
   type ShareBundleManifest,
+  type ShareBundleEntry,
   shareEntryTypeOf,
 } from "@specweave-studio/contracts";
 import * as Effect from "effect/Effect";
@@ -25,6 +26,7 @@ import * as ServerConfig from "../config.ts";
 import { layerBrowserApiCors, layerHttpCompression, layerUnloggedSignedRequests } from "../http.ts";
 import { BundleStore, shareBundleRootHash } from "./BundleStore.ts";
 import { canonicalJson, signedBytes } from "./BundleSigning.ts";
+import { byFolder, wrapperDocument } from "./bundlePolicy.ts";
 import { routes } from "./ShareLinkHttp.ts";
 import * as NodeSqliteClient from "@specweave-studio/shared/nodeSqliteClient";
 import * as Context from "effect/Context";
@@ -38,8 +40,8 @@ import { ServerSecretStore } from "../auth/ServerSecretStore.ts";
 import { zipLayout } from "./zipLayout.ts";
 import { canonicalBlobStore, zipRange, readBlobs } from "./ZipWriter.ts";
 const site = "https://prod-0123456789abcdef.spec-weave.com";
-const files = ["index.html", "a.bin"];
-async function fixture() {
+const files = ["index.html", "a.bin", "empty.pdf"];
+async function fixture(extra: number) {
   const temp = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "bundle-http-"));
   const actual = NodePath.join(temp, "actual");
   const dir = NodePath.join(temp, "linked");
@@ -48,11 +50,11 @@ async function fixture() {
   const id = ShareBundleId.make("a".repeat(32));
   const folder = NodePath.join(dir, "userdata", "share-bundles", "bundles", id);
   await NodeFSP.mkdir(folder, { recursive: true });
-  const entries = [];
+  const entries: ShareBundleEntry[] = [];
   const blobPath = (hash: string) =>
     NodePath.join(dir, "userdata", "share-bundles", "blobs", hash.slice(0, 2), hash);
   for (const path of files) {
-    const bytes = Buffer.from(path.repeat(300));
+    const bytes = Buffer.from(path === "empty.pdf" ? "" : path.repeat(300));
     const sha256 = NodeCrypto.createHash("sha256").update(bytes).digest("hex");
     await NodeFSP.mkdir(NodePath.dirname(blobPath(sha256)), { recursive: true });
     await NodeFSP.writeFile(blobPath(sha256), bytes);
@@ -65,6 +67,9 @@ async function fixture() {
       role: "original" as const,
     });
   }
+  // The extra rows share one empty blob and exercise the full wrapper route.
+  for (let i = 0; i < extra; i++)
+    entries.push({ ...entries[2]!, path: `資料 ${i % 8}/café & 🌍 ${i}.pdf` });
   const manifest: ShareBundleManifest = {
     id,
     entries,
@@ -147,83 +152,93 @@ async function fixture() {
   );
   return { manifest, store, dir, temp, archive, replacement, pause };
 }
-const setup = Effect.gen(function* () {
-  yield* TestClock.setTime(yield* TestClock.withLive(Clock.currentTimeMillis));
-  const { manifest, store, dir, archive, replacement, pause } = yield* Effect.acquireRelease(
-    Effect.promise(fixture),
-    ({ temp }) => Effect.promise(() => NodeFSP.rm(temp, { recursive: true, force: true })),
-  );
-  const db = yield* Layer.build(NodeSqliteClient.layer({ filename: ":memory:" }));
-  const sql = Context.get(db, SqlClient.SqlClient);
-  yield* migrate.pipe(Effect.provide(db));
-  const state = { origin: site as string | null };
-  const signer = linkSigner(Buffer.alloc(32, 3));
-  const sharing = makeGrants(sql, store, {
-    gate: makeStreamGate(),
-    origin: Effect.sync(() => state.origin),
-    signer: Effect.succeed(signer),
-  });
-  const app = Layer.mergeAll(
-    routes,
-    HttpRouter.add("GET", "*", HttpServerResponse.text("SPA")),
-    layerBrowserApiCors,
-    layerHttpCompression,
-    layerUnloggedSignedRequests,
-  ).pipe(
-    Layer.provide(
-      Layer.mergeAll(
-        Layer.succeed(BundleStore, store),
-        Layer.mock(BundleService)({ sharing }),
-        Layer.succeed(SqlClient.SqlClient, sql),
-        Layer.mock(ServerSecretStore)({
-          getOrCreateRandom: () => Effect.succeed(Buffer.alloc(32, 5)),
-        }),
-        ServerConfig.layerTest(dir, dir),
+const setupWith = (extra: number) =>
+  Effect.gen(function* () {
+    yield* TestClock.setTime(yield* TestClock.withLive(Clock.currentTimeMillis));
+    const { manifest, store, dir, archive, replacement, pause } = yield* Effect.acquireRelease(
+      Effect.promise(() => fixture(extra)),
+      ({ temp }) => Effect.promise(() => NodeFSP.rm(temp, { recursive: true, force: true })),
+    );
+    const db = yield* Layer.build(NodeSqliteClient.layer({ filename: ":memory:" }));
+    const sql = Context.get(db, SqlClient.SqlClient);
+    yield* migrate.pipe(Effect.provide(db));
+    const state = { origin: site as string | null, checks: 0 };
+    const signer = linkSigner(Buffer.alloc(32, 3));
+    const sharing = makeGrants(sql, store, {
+      gate: makeStreamGate(),
+      origin: Effect.sync(() => {
+        state.checks++;
+        return state.origin;
+      }),
+      signer: Effect.succeed(signer),
+    });
+    const app = Layer.mergeAll(
+      routes,
+      HttpRouter.add("GET", "*", HttpServerResponse.text("SPA")),
+      layerBrowserApiCors,
+      layerHttpCompression,
+      layerUnloggedSignedRequests,
+    ).pipe(
+      Layer.provide(
+        Layer.mergeAll(
+          Layer.succeed(BundleStore, store),
+          Layer.mock(BundleService)({ sharing }),
+          Layer.succeed(SqlClient.SqlClient, sql),
+          Layer.mock(ServerSecretStore)({
+            getOrCreateRandom: () => Effect.succeed(Buffer.alloc(32, 5)),
+          }),
+          ServerConfig.layerTest(dir, dir),
+        ),
       ),
-    ),
-    Layer.provideMerge(NodeHttpPlatform.layer),
-    Layer.provide(NodeServices.layer),
-  );
-  const { handler, dispose } = HttpRouter.toWebHandler(app, { disableLogger: true });
-  yield* Effect.addFinalizer(() => Effect.promise(dispose));
-  const request = (
-    url: string,
-    headers: Record<string, string> = {},
-    method = "GET",
-    body?: string,
-  ) =>
-    Effect.promise(async () => {
-      const response = await handler(
-        new Request(url, {
-          method,
-          headers: {
-            host: new URL(site).host,
-            origin: "studio://app",
-            "accept-encoding": "gzip",
-            "x-forwarded-proto": "https",
-            ...headers,
-          },
-          ...(body === undefined ? {} : { body }),
-        }),
-      );
-      expect(response.headers.get("cache-control")).toBe("private, no-store, no-transform");
-      expect(response.headers.has("content-encoding")).toBe(false);
-      const bytes = Buffer.from(await response.arrayBuffer());
-      return { status: response.status, headers: response.headers, bytes, text: bytes.toString() };
-    });
-  const grant = (
-    permission: "view" | "copy",
-    channel: "private-link" | "public-link" = "public-link",
-  ) =>
-    sharing.grant({
-      channel,
-      permission,
-      bundleId: manifest.id,
-      confirmedTitle: manifest.title,
-      rootHash: manifest.rootHash,
-    });
-  return { request, grant, state, archive, sharing, sql, signer, replacement, pause };
-});
+      Layer.provideMerge(NodeHttpPlatform.layer),
+      Layer.provide(NodeServices.layer),
+    );
+    const { handler, dispose } = HttpRouter.toWebHandler(app, { disableLogger: true });
+    yield* Effect.addFinalizer(() => Effect.promise(dispose));
+    const request = (
+      url: string,
+      headers: Record<string, string> = {},
+      method = "GET",
+      body?: string,
+    ) =>
+      Effect.promise(async () => {
+        const response = await handler(
+          new Request(url, {
+            method,
+            headers: {
+              host: new URL(site).host,
+              origin: "studio://app",
+              "accept-encoding": "gzip",
+              "x-forwarded-proto": "https",
+              ...headers,
+            },
+            ...(body === undefined ? {} : { body }),
+          }),
+        );
+        expect(response.headers.get("cache-control")).toBe("private, no-store, no-transform");
+        expect(response.headers.has("content-encoding")).toBe(false);
+        const bytes = Buffer.from(await response.arrayBuffer());
+        return {
+          status: response.status,
+          headers: response.headers,
+          bytes,
+          text: bytes.toString(),
+        };
+      });
+    const grant = (
+      permission: "view" | "copy",
+      channel: "private-link" | "public-link" = "public-link",
+    ) =>
+      sharing.grant({
+        channel,
+        permission,
+        bundleId: manifest.id,
+        confirmedTitle: manifest.title,
+        rootHash: manifest.rootHash,
+      });
+    return { request, grant, state, archive, sharing, sql, signer, replacement, pause, manifest };
+  });
+const setup = setupWith(0);
 const frame = { "sec-fetch-dest": "iframe" };
 it.effect("shares inline entries through the sandbox only and hides disabled or stale links", () =>
   Effect.gen(function* () {
@@ -361,4 +376,59 @@ it.effect(
       expect(old.bytes.length).toBe(0);
       expect((yield* request(link.url!)).text).toContain("Updated");
     }),
+);
+
+it.effect(
+  "checks eligibility per bounded UTF-8 wrapper chunk and preserves every escaped row",
+  () =>
+    Effect.gen(function* () {
+      const { request, grant, state, manifest } = yield* setupWith(2000);
+      const link = yield* grant("view");
+      const wrapper = link.url!.slice(0, -1);
+      const expected = Buffer.from(
+        Array.from(
+          wrapperDocument(
+            { wrapper, files: wrapper, origin: "own", runScripts: true, permission: "view" },
+            manifest.title,
+            [...manifest.entries].sort(byFolder),
+            "index.html",
+          ),
+        ).join(""),
+      );
+      state.checks = 0;
+      const response = yield* request(link.url!);
+      expect(response.status).toBe(200);
+      expect(response.headers.get("content-length")).toBe(String(expected.length));
+      expect(response.bytes.equals(expected)).toBe(true);
+      expect(response.text).toContain("café &amp; 🌍 1999.pdf");
+      // Four fixed checks cover request, grant, response and transfer admission.
+      expect(state.checks).toBeGreaterThanOrEqual(4 + Math.ceil(expected.length / 32768));
+      expect(state.checks).toBeLessThanOrEqual(4 + Math.ceil(expected.length / 16384));
+    }),
+);
+it.effect("accounts only successful empty file GETs and enforces the daily budget", () =>
+  Effect.gen(function* () {
+    const { request, grant, sql, sharing } = yield* setup;
+    const transfers = vi.spyOn(sharing.links.gate, "transfer");
+    const link = yield* grant("view");
+    const file = link.url! + "f/empty.pdf";
+    const counts = sql`SELECT sum(files) AS files,sum(bytes_sent) AS bytes FROM share_access_rollup`;
+    expect((yield* request(file, frame, "HEAD")).status).toBe(200);
+    expect((yield* request(file, { "sec-fetch-dest": "document" })).status).toBe(302);
+    expect((yield* request(file, { ...frame, range: "bytes=0-" })).status).toBe(416);
+    expect((yield* request(file)).status).toBe(403);
+    expect(yield* counts).toEqual([{ files: null, bytes: null }]);
+    expect(transfers).not.toHaveBeenCalled();
+    const empty = yield* request(file, frame);
+    expect(empty.status).toBe(200);
+    expect(empty.headers.get("content-length")).toBe("0");
+    expect(empty.bytes.length).toBe(0);
+    expect(yield* counts).toEqual([{ files: 1, bytes: 0 }]);
+    const budget = 5 * 1024 ** 3;
+    yield* sql`UPDATE share_access_rollup SET bytes_sent=${budget}`;
+    expect((yield* request(file, frame)).status).toBe(429);
+    expect((yield* request(file, frame, "HEAD")).status).toBe(200);
+    expect(yield* counts).toEqual([{ files: 1, bytes: budget }]);
+    expect(transfers).toHaveBeenCalledTimes(2);
+  }),
 );
