@@ -473,7 +473,10 @@ export interface LoopDeps {
 interface TargetChoice {
   readonly request: string;
   readonly options: readonly FollowUpTarget[];
+  /** When the question was asked: it may be answered only for a short while. */
   readonly at: number;
+  /** When the recent option was confirmed: a follow-up there is dated from then. */
+  readonly recentAt: number;
 }
 
 interface DispatchOffsets {
@@ -2332,6 +2335,22 @@ export class LiveAgentLoop {
           apps: () => index ?? this.#appIndex(gen),
         });
         if (this.#stale(gen) || task.finished) return;
+        // Without the quick open, or after a takeover, the follow-up rule still decides. The look
+        // above may have looked past a protected app and has no controls: it is never acted on.
+        const miss =
+          single?.kind === "app" && this.#mode === "act" && this.#deps.followUp
+            ? this.#followUpMiss(plan, single.name, await (index ?? this.#appIndex(gen)), task.text)
+            : null;
+        if (this.#stale(gen) || task.finished) return;
+        if (miss) {
+          const yieldedFrom = first.yieldedFrom;
+          let look = await this.#observe(task, gen, "persi", true);
+          if (!look || this.#stale(gen)) return;
+          // The window the first look brought forward is still one the person never chose.
+          if (yieldedFrom !== undefined && look.yieldedFrom === undefined)
+            look = { ...look, yieldedFrom };
+          return this.#followUp(task, miss, look, gen);
+        }
         if (plan.kind !== "pass") return this.#openPlan(task, plan, first, gen);
         task.resolved = plan.resolved;
         task.note = plan.missing;
@@ -2435,12 +2454,13 @@ export class LiveAgentLoop {
       window: obs.window,
       chosen: obs.yieldedFrom === undefined,
       ...(obs.visibleWindows ? { windows: obs.visibleWindows.length } : {}),
+      ...(obs.focusOnOtherDisplay ? { focusOnOtherDisplay: true } : {}),
     });
     switch (found.kind) {
       case "none":
         return this.#openPlan(task, plan, obs, gen);
       case "ask":
-        return this.#askTarget(task, found.text, found.options, gen);
+        return this.#askTarget(task, found.text, found.options, gen, found.recentAt);
       default:
         return this.#followUpRun(task, obs, found.target, found.kind, found.at, gen);
     }
@@ -2452,6 +2472,7 @@ export class LiveAgentLoop {
     text: string,
     options: readonly FollowUpTarget[],
     gen: number,
+    recentAt: number = this.#deps.now(),
   ): Promise<void> {
     task.committed = true;
     task.local = true;
@@ -2460,7 +2481,7 @@ export class LiveAgentLoop {
     await this.#say(text, gen).catch(() => null);
     if (this.#stale(gen) || task.finished) return;
     if (options.length === 2)
-      this.#targetChoice = { request: task.text, options, at: this.#deps.now() };
+      this.#targetChoice = { request: task.text, options, at: this.#deps.now(), recentAt };
     this.#finish(task, "asked");
   }
 
@@ -2475,19 +2496,24 @@ export class LiveAgentLoop {
     const obs = await this.#observe(task, gen, "persi", true);
     if (!obs || this.#stale(gen) || task.finished) return;
     const source = picked === choice.options[0] ? "focus" : "recent";
+    // A recent window is dated from when it was confirmed; the front one from now.
+    const at = source === "recent" ? choice.recentAt : this.#deps.now();
     if (this.#fits(picked, obs))
-      return this.#followUpRun(task, obs, this.#merged(picked, obs), source, choice.at, gen);
+      return this.#followUpRun(task, obs, this.#merged(picked, obs), source, at, gen);
     if (picked.bundleId.toLowerCase() !== obs.app.bundleId.toLowerCase())
-      return this.#bringForward(task, picked, choice.at, obs, gen);
+      return this.#bringForward(task, picked, source, at, obs, gen);
     // The same app shows another window: Persi cannot raise one window by itself.
     return this.#askTarget(task, windowText(picked), [], gen);
   }
 
-  /** The front window is the target's, or the helper said the app has one window here. */
+  /**
+   * The front window is in the picture and is the target's, or the helper said it is the app's
+   * one window here. No window here, or focus on another display, never fits.
+   */
   #fits(target: FollowUpTarget, obs: ObserveFrame): boolean {
+    if (obs.window === null || obs.focusOnOtherDisplay) return false;
     const same = sameWindow(target, obs.app, obs.window);
-    const windows = obs.visibleWindows?.length;
-    return same === true || (same === null && windows !== undefined && windows <= 1);
+    return same === true || (same === null && obs.visibleWindows?.length === 1);
   }
 
   /** The front window as a target, keeping the workspace the record knew when it is that window. */
@@ -2509,6 +2535,7 @@ export class LiveAgentLoop {
   async #bringForward(
     task: Task,
     target: FollowUpTarget,
+    source: "focus" | "recent",
     at: number,
     obs: ObserveFrame,
     gen: number,
@@ -2533,7 +2560,7 @@ export class LiveAgentLoop {
     const look = await this.#observe(task, gen);
     if (!look || this.#stale(gen) || task.finished) return;
     if (!this.#fits(target, look)) return this.#askTarget(task, windowText(target), [], gen);
-    return this.#followUpRun(task, look, this.#merged(target, look), "recent", at, gen);
+    return this.#followUpRun(task, look, this.#merged(target, look), source, at, gen);
   }
 
   /** The planner takes the request in that window, told only that it is a follow-up there. */

@@ -26,6 +26,7 @@ import {
   spokenName,
 } from "@specweave-studio/shared/liveAgent/appNames";
 import { parseOpenRequest } from "@specweave-studio/shared/liveAgent/openRequests";
+import { isDeniedApp, isTerminalApp } from "@specweave-studio/shared/liveAgent/safetyRules";
 import {
   LIVE_AGENT_FOLLOW_UP_MAX,
   LIVE_AGENT_FOLLOW_UP_TTL_MS,
@@ -57,6 +58,8 @@ export interface FollowUpFront {
   readonly chosen: boolean;
   /** Same-owner windows on this display, when the helper said. */
   readonly windows?: number;
+  /** The app's focused window is on another display: the picture shows none of it. */
+  readonly focusOnOtherDisplay?: boolean;
 }
 
 export type FollowUpResolution =
@@ -69,6 +72,8 @@ export type FollowUpResolution =
       readonly text: string;
       /** The front window first, then the recent target; empty when they cannot be told apart. */
       readonly options: readonly FollowUpTarget[];
+      /** When the recent target was confirmed. */
+      readonly recentAt: number;
     };
 
 /** Editors whose window title reads "file - workspace - app" (VS Code and its forks). */
@@ -83,8 +88,17 @@ const FINDER = "com.apple.finder";
 const APP_SUFFIX =
   /\s+[\u2014\u2013-]\s+(?:visual studio code(?:\s+-\s+insiders)?|vscodium|cursor|windsurf)\s*$/i;
 
+// A cut that ends on the first half of a character pair drops that half.
 const oneLine = (text: string) =>
-  text.replace(/\s+/g, " ").trim().slice(0, LIVE_AGENT_MAX_FOLLOW_UP_TEXT).trim();
+  text
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, LIVE_AGENT_MAX_FOLLOW_UP_TEXT)
+    .replace(/[\ud800-\udbff]$/, "")
+    .trim();
+
+/** Persi never acts in a terminal or a denied app, so neither is ever a follow-up window. */
+const offLimits = (bundleId: string) => isDeniedApp(bundleId) || isTerminalApp(bundleId);
 
 /** An app whose window shows a workspace or folder, where "open X" can mean an item inside. */
 export function isWorkspaceApp(bundleId: string): boolean {
@@ -94,7 +108,8 @@ export function isWorkspaceApp(bundleId: string): boolean {
 /**
  * The workspace a window shows, read from its title: the folder name for Finder, the root name
  * for VS Code and its forks ("main.py - Python Test - Visual Studio Code" is "Python Test").
- * Null for any other app or a title it cannot read.
+ * Null for any other app or a title it cannot read. One name before the app ("Welcome - Visual
+ * Studio Code") may be a file with no folder open, so it counts only when marked "(Workspace)".
  */
 export function workspaceLabel(bundleId: string, title: string | null | undefined): string | null {
   const id = bundleId.toLowerCase();
@@ -108,6 +123,8 @@ export function workspaceLabel(bundleId: string, title: string | null | undefine
     .split(/\s+[\u2014\u2013]\s+|\s+-\s+/)
     .map((part) => part.trim())
     .filter((part) => part !== "");
+  const marked = /\s+\(workspace\)$/i.test(parts.at(-1) ?? "");
+  if (parts.length < 2 && !marked) return null;
   const last = parts.at(-1)?.replace(/\s+\(workspace\)$/i, "");
   if (!last || /^(?:visual studio code|vscodium|cursor|windsurf)$/i.test(last)) return null;
   return last;
@@ -191,9 +208,9 @@ export class RecentTargets {
       entries.splice(0, entries.length - LIVE_AGENT_FOLLOW_UP_MAX);
   }
 
-  /** A request ended with this window proven in front. */
+  /** A request ended with this window proven in front. A terminal or denied app is no target. */
   confirm(target: FollowUpTarget): void {
-    this.#push({ at: this.#now(), target });
+    this.#push({ at: this.#now(), target: offLimits(target.bundleId) ? null : target });
   }
 
   /**
@@ -229,14 +246,25 @@ export class RecentTargets {
    * recent target last; when both exist and differ the answer is a question, never a pick.
    */
   resolve(front: FollowUpFront): FollowUpResolution {
+    // A terminal or a denied app in front is never a target, never an option, and nothing is
+    // switched away from it on a guess.
+    if (offLimits(front.app.bundleId)) return { kind: "none" };
     const recent = this.latest();
     const shown = targetOf(front.app, front.window);
+    // The picture shows a window of the front app: not when it has none here, or its focus is on
+    // another display.
+    const here = front.window !== null && front.focusOnOtherDisplay !== true;
     if (!recent) {
       // Nothing kept: only a window the person chose, in an app that shows a workspace.
-      return front.chosen && isWorkspaceApp(front.app.bundleId)
+      return here && front.chosen && isWorkspaceApp(front.app.bundleId)
         ? { kind: "focus", target: shown, at: this.#now() }
         : { kind: "none" };
     }
+    const sameApp = recent.target.bundleId.toLowerCase() === front.app.bundleId.toLowerCase();
+    if (!here)
+      return sameApp
+        ? { kind: "ask", text: windowText(recent.target), options: [], recentAt: recent.at }
+        : ask(shown, recent.target, recent.at);
     const same = sameWindow(recent.target, front.app, front.window);
     const merged: FollowUpTarget = {
       ...shown,
@@ -245,22 +273,26 @@ export class RecentTargets {
     if (front.chosen) {
       // The person's window, in the same app as the record and not shown to differ, is the target.
       if (same !== false) return { kind: "focus", target: merged, at: this.#now() };
-      return ask(shown, recent.target);
+      // Two windows of one app no name tells apart: a question could not be answered, and the
+      // person put this one in front.
+      if (sameApp && question(shown, recent.target) === null)
+        return { kind: "focus", target: shown, at: this.#now() };
+      return ask(shown, recent.target, recent.at);
     }
     // The helper brought forward the app the person used last, from behind Persi. Only the
     // record can name its window; any other app or window is the person's to pick. A window that
     // cannot be told apart counts only when the helper said it is the app's one window here.
-    if (same === true || (same === null && front.windows !== undefined && front.windows <= 1))
+    if (same === true || (same === null && front.windows === 1))
       return { kind: "recent", target: merged, at: recent.at };
-    return ask(shown, recent.target);
+    return ask(shown, recent.target, recent.at);
   }
 }
 
-function ask(front: FollowUpTarget, recent: FollowUpTarget): FollowUpResolution {
+function ask(front: FollowUpTarget, recent: FollowUpTarget, recentAt: number): FollowUpResolution {
   const text = question(front, recent);
   return text === null
-    ? { kind: "ask", text: windowText(recent), options: [] }
-    : { kind: "ask", text, options: [front, recent] };
+    ? { kind: "ask", text: windowText(recent), options: [], recentAt }
+    : { kind: "ask", text, options: [front, recent], recentAt };
 }
 
 /** Said when the right window is open but not in front: Persi cannot raise one window by itself. */

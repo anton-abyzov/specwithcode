@@ -559,13 +559,18 @@ Chapter 3 inside that window instead of looking for an app called Chapter 3.
 - An app you name always wins: "Open Slack" opens Slack.
 - Otherwise the window you have in front comes first, then the window a recent
   request opened. When you type in the Persi Jarvis panel, the app you used
-  last counts as the one in front.
+  last is not your pick: Persi Jarvis continues there only when it shows the
+  window a recent request opened, and asks when it shows another one.
 - When those two differ, Persi Jarvis asks one short question, such as "In
   Safari or in Python Test?". Answer with either name. It never acts in a
   window you did not pick, and it brings an app back to the front only after
   you named it. If the window you pick is another window of the
   same app, it asks you to bring that window to the front, because it cannot
-  raise one window of an app by itself.
+  raise one window of an app by itself. When two windows of one app show no
+  name that tells them apart, the one you put in front is used.
+- A window on another display, an app with no window on this display, a
+  terminal and an app Persi Jarvis never works in are never used for a
+  follow-up.
 - Turning the microphone off and on keeps this memory, and so does a session
   that ended because it sat idle. Esc twice, **Stop**, locking the Mac during a
   session, a permission taken away, a settings change and quitting Persi forget

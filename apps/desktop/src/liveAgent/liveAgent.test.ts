@@ -8301,27 +8301,42 @@ describe("opening by name and the progress rule (t80)", () => {
 
     /** A Mac whose front window follows each open; `screen` is what the person has in front. */
     function followRig(
-      options: { proveOpen?: boolean; apps?: readonly (typeof INDEX)[number][] } = {},
+      options: {
+        proveOpen?: boolean;
+        apps?: readonly (typeof INDEX)[number][];
+        capabilities?: readonly LiveAgentCapability[];
+      } = {},
     ) {
       let now = () => 0;
       const record = new RecentTargets(() => now());
       let t = 40;
-      const state: { screen: Screen; persiFront?: boolean } = {
+      const state: {
+        screen: Screen;
+        persiFront?: boolean;
+        /** The window the editor shows when it comes forward. */
+        editorWindow?: Screen["window"];
+        /** Same-owner windows on this display, when the helper says. */
+        visibleWindows?: readonly number[];
+      } = {
         screen: { app: SAFARI, window: { id: 5, title: "Start Page" } },
       };
+      const observes: HelperRequestBody[] = [];
       // With Persi's panel in front, a look that may yield brings the app used last forward.
-      const look = (body?: HelperRequestBody) =>
-        frameBody({
+      const look = (body?: HelperRequestBody) => {
+        if (body?.op === "observe") observes.push(body);
+        return frameBody({
           t: ++t,
           obs: `obs-${t}`,
           app: state.screen.app,
           window: state.screen.window,
+          ...(state.visibleWindows ? { visibleWindows: state.visibleWindows } : {}),
           ...(state.persiFront && body?.op === "observe" && body.yield
             ? { yieldedFrom: "Persi" }
             : {}),
         });
+      };
       const r = openRig({
-        capabilities: quickOpen,
+        capabilities: options.capabilities ?? quickOpen,
         followUp: record,
         answers: {
           ...(options.apps ? { apps: () => ({ generation: 1, apps: options.apps }) } : {}),
@@ -8334,7 +8349,15 @@ describe("opening by name and the progress rule (t80)", () => {
             if (body.op !== "act" || body.command.verb !== "open")
               return { outcome: "done", t: 20 };
             const app = body.command.name === VSCODE.bundleId ? VSCODE : SLACK;
-            state.screen = { app, window: app === VSCODE ? PYTHON : null };
+            state.screen = {
+              app,
+              window:
+                app === VSCODE
+                  ? state.editorWindow === undefined
+                    ? PYTHON
+                    : state.editorWindow
+                  : null,
+            };
             return {
               outcome: "done",
               t: 20,
@@ -8353,8 +8376,72 @@ describe("opening by name and the progress rule (t80)", () => {
         r.advance(7_000);
         await vi.waitFor(() => expect(r.rows).toHaveLength(1));
       };
-      return { ...r, record, state, openEditor };
+      return { ...r, record, state, observes, openEditor };
     }
+
+    it.each(["no quick open", "a takeover"])(
+      "continues a follow-up with %s, from a look with the controls",
+      async (kind) => {
+        const r = followRig(kind === "no quick open" ? { capabilities: ALL } : {});
+        await r.openEditor();
+        expect(r.record.latest()?.target).toMatchObject({ workspace: "Python Test" });
+        r.observes.splice(0);
+        r.typed("Open Chapter 3");
+        if (kind === "a takeover") {
+          // The person takes the mouse before the first look; the request resumes when idle.
+          r.loop.handle({ event: "takeover" });
+          await flush();
+          r.loop.handle({ event: "idle" });
+        }
+        await vi.waitFor(() => expect(r.turnRequests).toHaveLength(1));
+        expect(r.turnRequests[0]).toMatchObject({
+          task: "Open Chapter 3",
+          followUp: { app: "Visual Studio Code", workspace: "Python Test", source: "focus" },
+        });
+        expect(r.says().join(" ")).not.toMatch(/couldn't find/);
+        // The look the follow-up acts on has the controls and never looks past a protected app.
+        const acted = r.observes.at(-1);
+        expect(acted).toMatchObject({ op: "observe", elements: true });
+        expect(r.observes.some((body) => body.op === "observe" && body.yield === "any")).toBe(
+          kind === "no quick open",
+        );
+        expect(acted?.op === "observe" ? acted.yield : undefined).not.toBe("any");
+        r.loop.close();
+      },
+    );
+
+    it("never runs in the editor when it has no window on this display", async () => {
+      const r = followRig();
+      // A cold launch proved the editor before its window showed: app only.
+      r.record.confirm(followUpTarget(VSCODE, null));
+      r.typed("Open Chapter 3");
+      await vi.waitFor(() => expect(r.says()).toEqual(["In Safari or in Visual Studio Code?"]));
+      // The editor comes forward with no window here: its windows are on another display.
+      r.state.editorWindow = null;
+      r.state.visibleWindows = [];
+      r.typed("Visual Studio Code");
+      await vi.waitFor(() =>
+        expect(r.says().at(-1)).toBe(
+          "Which Visual Studio Code window? Bring it to the front, then say it again.",
+        ),
+      );
+      expect(r.turnRequests).toHaveLength(0);
+      r.loop.close();
+    });
+
+    it("dates a recent window from when it opened, not from the question", async () => {
+      const r = followRig();
+      await r.openEditor();
+      r.advance(60_000);
+      r.state.screen = { app: SAFARI, window: { id: 5, title: "Start Page" } };
+      r.typed("Open Chapter 3");
+      await vi.waitFor(() => expect(r.says()).toEqual(["In Safari or in Python Test?"]));
+      r.advance(30_000);
+      r.typed("Python Test");
+      await vi.waitFor(() => expect(r.turnRequests).toHaveLength(1));
+      expect(r.turnRequests[0]?.followUp?.agoS).toBeGreaterThanOrEqual(85);
+      r.loop.close();
+    });
 
     it.each(["typed", "voice"])(
       "continues a %s follow-up in the editor that opened, across a microphone stop",
