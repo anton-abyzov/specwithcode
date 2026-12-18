@@ -401,8 +401,6 @@ function recordRateLimit(
   );
 }
 
-const DEFAULT_MAX_RELEASE_PAGES = 5;
-
 function nextReleasesPageUrl(linkHeader: string | null, base: string): string | null {
   if (!linkHeader) return null;
   let expectedOrigin: string;
@@ -418,7 +416,7 @@ function nextReleasesPageUrl(linkHeader: string | null, base: string): string | 
       const parsed = new URL(match[1]);
       if (parsed.origin === expectedOrigin) return parsed.toString();
     } catch {
-      return null;
+      continue;
     }
   }
   return null;
@@ -447,18 +445,13 @@ export async function fetchReleases(
       ...(cached ? { "If-None-Match": cached.etag } : {}),
     },
   });
-  let releases: ReadonlyArray<GitHubRelease>;
-  let etag: string | null;
+  let pageOne: ReadonlyArray<GitHubRelease>;
   let nextUrl: string | null;
   if (response.status === 304 && cached) {
     cache.blockedUntil.delete(key);
     cache.consecutiveLimits.delete(key);
-    releases = cached.releases;
-    etag = cached.etag;
+    pageOne = cached.releases;
     nextUrl = cached.nextUrl ?? null;
-    if (!options.stopWhen || options.stopWhen(releases) || nextUrl === null) {
-      return releases;
-    }
   } else {
     if (isRateLimitResponse(response.status, response.headers)) {
       throw recordRateLimit(feed, cache, key, now, response);
@@ -471,32 +464,72 @@ export async function fetchReleases(
     }
     cache.blockedUntil.delete(key);
     cache.consecutiveLimits.delete(key);
-    releases = parseGitHubReleases(await response.json());
-    etag = response.headers.get("etag");
+    pageOne = parseGitHubReleases(await response.json());
+    const etag = response.headers.get("etag");
     nextUrl = nextReleasesPageUrl(response.headers.get("link"), base);
+    // Store only page one under `key` so a page-one 304 still revalidates subsequent pages.
+    if (etag) cache.answers.set(key, { etag, releases: pageOne, nextUrl });
+    else cache.answers.delete(key);
   }
-  const maxPages = Math.max(1, options.maxPages ?? DEFAULT_MAX_RELEASE_PAGES);
-  if (options.stopWhen && !options.stopWhen(releases) && nextUrl !== null && maxPages > 1) {
-    const collected = [...releases];
-    for (let page = 1; page < maxPages && nextUrl !== null; page += 1) {
-      const nextResponse = await fetchImpl(nextUrl, {
-        headers: apiHeaders(feed, "application/vnd.github+json"),
-      }).catch(() => null);
-      if (nextResponse === null) break;
+  const maxPages =
+    options.maxPages !== undefined ? Math.max(1, options.maxPages) : Number.POSITIVE_INFINITY;
+  if (
+    !options.stopWhen ||
+    options.stopWhen(pageOne) ||
+    nextUrl === null ||
+    maxPages <= 1 ||
+    pageOne.length === 0
+  ) {
+    return pageOne;
+  }
+  const visited = new Set<string>([url]);
+  const collected = [...pageOne];
+  for (let page = 1; page < maxPages && nextUrl !== null && !visited.has(nextUrl); page += 1) {
+    const pageUrl = nextUrl;
+    visited.add(pageUrl);
+    const pageKey = `${key}@${pageUrl}`;
+    const cachedPage = cache.answers.get(pageKey);
+    const nextResponse = await fetchImpl(pageUrl, {
+      headers: {
+        ...apiHeaders(feed, "application/vnd.github+json"),
+        ...(cachedPage ? { "If-None-Match": cachedPage.etag } : {}),
+      },
+    }).catch(() => null);
+    if (nextResponse === null) break;
+    let pageReleases: ReadonlyArray<GitHubRelease>;
+    if (nextResponse.status === 304 && cachedPage) {
+      pageReleases = cachedPage.releases;
+      nextUrl = cachedPage.nextUrl ?? null;
+    } else {
       if (isRateLimitResponse(nextResponse.status, nextResponse.headers)) {
         recordRateLimit(feed, cache, key, now, nextResponse);
         break;
       }
       if (!nextResponse.ok) break;
-      collected.push(...parseGitHubReleases(await nextResponse.json()));
-      nextUrl = nextReleasesPageUrl(nextResponse.headers.get("link"), base);
-      if (options.stopWhen(collected)) break;
+      let rawPage: unknown;
+      try {
+        rawPage = await nextResponse.json();
+      } catch {
+        break;
+      }
+      pageReleases = parseGitHubReleases(rawPage);
+      const pageEtag = nextResponse.headers.get("etag");
+      const pageNextUrl = nextReleasesPageUrl(nextResponse.headers.get("link"), base);
+      if (pageEtag) {
+        cache.answers.set(pageKey, {
+          etag: pageEtag,
+          releases: pageReleases,
+          nextUrl: pageNextUrl,
+        });
+      } else {
+        cache.answers.delete(pageKey);
+      }
+      nextUrl = pageNextUrl;
     }
-    releases = collected;
+    collected.push(...pageReleases);
+    if (options.stopWhen(collected) || pageReleases.length === 0) break;
   }
-  if (etag) cache.answers.set(key, { etag, releases, nextUrl });
-  else cache.answers.delete(key);
-  return releases;
+  return collected;
 }
 
 /**
