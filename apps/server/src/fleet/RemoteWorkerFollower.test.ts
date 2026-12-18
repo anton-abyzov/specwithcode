@@ -510,6 +510,70 @@ describe("RemoteWorkerFollower", () => {
     },
   );
 
+  it.live(
+    "preserves paused_auth rows when studio-fleet.json is absent or has invalidEntries",
+    () => {
+      let configOverride: {
+        version: 1;
+        machines: [];
+        invalidEntries?: ReadonlyArray<string>;
+      } | null = null;
+      const { layer } = setup(
+        { studio_thread_wait: () => stillRunning("b-run-1") },
+        {},
+        { fleetConfig: () => configOverride },
+      );
+      return Effect.gen(function* () {
+        const store = yield* RemoteWorkerStore.RemoteWorkerStore;
+        const follower = yield* RemoteWorkerFollower.RemoteWorkerFollower;
+        const nowIso = DateTime.formatIso(DateTime.makeUnsafe(yield* Clock.currentTimeMillis));
+        yield* store.modify("rwt:paused-missing-config", () => ({
+          id: "rwt:paused-missing-config",
+          callerThreadId: "coordinator",
+          projectId: "project-1",
+          machineId: "m1",
+          environmentId: "env-m1",
+          remoteProjectId: "remote-project",
+          remoteThreadId: "b-thread-1",
+          title: "Watch battery fix",
+          launchStartedAt: nowIso,
+          followedRunId: "b-run-1",
+          reportBack: true,
+          state: "paused_auth" as const,
+          lastStatus: null,
+          deliveredRunIds: [],
+          lostContactNotified: false,
+          lastError: "revoked",
+          updatedAt: nowIso,
+        }));
+
+        // Absent studio-fleet.json (null) must not settle paused_auth rows to stopped.
+        configOverride = null;
+        yield* follower.recheckAuth;
+        expect(
+          (yield* store.list).find((row) => row.id === "rwt:paused-missing-config")?.state,
+        ).toBe("paused_auth");
+
+        // Tolerant parse with invalidEntries must not settle paused_auth rows either.
+        configOverride = { version: 1, machines: [], invalidEntries: ["corrupt machine line"] };
+        yield* follower.recheckAuth;
+        expect(
+          (yield* store.list).find((row) => row.id === "rwt:paused-missing-config")?.state,
+        ).toBe("paused_auth");
+
+        // Clean empty config (all machines removed) settles the row to stopped.
+        configOverride = { version: 1, machines: [] };
+        yield* follower.recheckAuth;
+        expect(
+          (yield* store.list).find((row) => row.id === "rwt:paused-missing-config"),
+        ).toMatchObject({
+          state: "stopped",
+          lastError: "This machine is no longer configured.",
+        });
+      }).pipe(Effect.provide(layer));
+    },
+  );
+
   it.live("tells the caller once per outage that its worker's machine is gone", () => {
     let down = true;
     const { world, layer } = setup(

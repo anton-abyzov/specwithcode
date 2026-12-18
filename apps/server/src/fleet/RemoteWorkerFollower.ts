@@ -1399,9 +1399,9 @@ const make = Effect.gen(function* () {
     if (paused.length === 0) return;
     const knownMachines = yield* targets.load.pipe(
       Effect.map((config) =>
-        config?.invalidEntries?.length
+        config === null || config.invalidEntries?.length
           ? undefined
-          : new Set((config?.machines ?? []).map((machine) => machine.id)),
+          : new Set(config.machines.map((machine) => machine.id)),
       ),
       Effect.orElseSucceed(() => undefined),
     );
