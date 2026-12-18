@@ -51,7 +51,7 @@ enum AgentWire {
   static let states = ["idle", "listening", "thinking", "working", "waiting", "paused", "error", "done"]
   static let capabilities = ["capture", "elements", "ink", "input", "speech", "voice", "takeover", "companion",
                              "handoff", "apps", "folders", "openContext", "focusFrame", "facts", "waitTarget",
-                             "micWatch", "quiet", "recordable", "listen", "textWindow", "cloudSpeech"]
+                             "micWatch", "quiet", "recordable", "listen", "textWindow", "cloudSpeech", "files"]
   static let withheld = ["secure_input", "locked", "persi_front", "denied_app", "no_permission", "no_display",
                          "no_frame", "stopped"]
   static let actOutcomes = ["done", "refused", "stale_target", "unknown_effect", "stopped"]
@@ -529,6 +529,10 @@ enum AgentCommand: Equatable {
   /// A plain folder (`AgentFolderPath.allowed`) in the app with this bundle id, or Finder when nil.
   /// Only the desktop writes the path; this helper checks the disk again before opening it.
   case openFolder(path: String, app: String?)
+  /// One source file (`AgentFilePath.allowed`) in the code editor with this bundle id, or in the
+  /// file's default app when nil and that app is a code editor. Only the desktop writes the path;
+  /// this helper checks the disk and the app again and never runs the file.
+  case openFile(path: String, app: String?)
   /// A public https page (`AgentVisit.isURL`) in the default browser, or in the named app.
   case visit(url: String, app: String?)
   case arrange(AgentLayout, [String])
@@ -552,6 +556,7 @@ enum AgentCommand: Equatable {
     case .wait: return "wait"
     case .open: return "open"
     case .openFolder: return "openFolder"
+    case .openFile: return "openFile"
     case .visit: return "visit"
     case .arrange: return "arrange"
     case .window: return "window"
@@ -598,6 +603,7 @@ enum AgentCommand: Equatable {
     case .wait(let ms): return ["verb": verb, "ms": ms]
     case .open(let name): return ["verb": verb, "name": name]
     case .openFolder(let path, let app): return ["verb": verb, "path": path, "app": app ?? NSNull()]
+    case .openFile(let path, let app): return ["verb": verb, "path": path, "app": app ?? NSNull()]
     case .visit(let url, let app): return ["verb": verb, "url": url, "app": app ?? NSNull()]
     case .arrange(let layout, let apps): return ["verb": verb, "layout": layout.rawValue, "apps": apps]
     case .window(let action): return ["verb": verb, "action": action.rawValue]
@@ -687,6 +693,12 @@ enum AgentCommand: Equatable {
       if c["app"] is NSNull { return .openFolder(path: path, app: nil) }
       guard let app = J.label(c["app"], 255), AgentAppIndex.validBundleID(app) else { return nil }
       return .openFolder(path: path, app: app)
+    case "openFile":
+      guard J.keys(c, ["verb", "path", "app"]), let path = c["path"] as? String, AgentFilePath.allowed(path)
+      else { return nil }
+      if c["app"] is NSNull { return .openFile(path: path, app: nil) }
+      guard let app = J.label(c["app"], 255), AgentAppIndex.validBundleID(app) else { return nil }
+      return .openFile(path: path, app: app)
     case "visit":
       guard J.keys(c, ["verb", "url", "app"]), let url = c["url"] as? String, AgentVisit.isURL(url) else { return nil }
       if c["app"] is NSNull { return .visit(url: url, app: nil) }
@@ -1520,9 +1532,12 @@ enum AgentMessages {
 
   static func window(_ value: Any?) -> Bool {
     if value is NSNull { return true }
-    guard let window = value as? AgentJSONObject, J.keys(window, ["id", "title"], ["frame"]) else { return false }
+    guard let window = value as? AgentJSONObject, J.keys(window, ["id", "title"], ["frame", "document"]) else {
+      return false
+    }
     return J.int(window["id"], 0, 4_294_967_295) != nil && J.label(window["title"], 200, allowEmpty: true) != nil
       && J.optional(window["frame"], { windowFrame($0) })
+      && J.optional(window["document"], { ($0 as? String).map(AgentFolderPath.allowed) ?? false })
   }
 
   /// Capability `windowFrame`: the window in frame pixels, wholly inside the largest frame.
@@ -2343,7 +2358,8 @@ enum AgentRules {
     if outcome == "refused" || outcome == "stale_target" { return .keep }
     switch command {
     case .typeElement(let n, _), .focusElement(let n): return outcome == "done" ? .element(n) : .unknown
-    case .click, .pressElement, .open, .openFolder, .visit, .arrange, .window, .drag, .draw, .place: return .unknown
+    case .click, .pressElement, .open, .openFolder, .openFile, .visit, .arrange, .window, .drag, .draw, .place:
+      return .unknown
     case .press(let keys):
       guard outcome == "done" else { return .unknown }
       // A caret move or Select All still targets the same editor. For Find,
@@ -2541,6 +2557,9 @@ enum AgentRules {
     case .openFolder(let path, _):
       // Only the folder's own name: never the rest of the path.
       return "Open the folder \(AgentText.line((path as NSString).lastPathComponent, max: 60))"
+    case .openFile(let path, _):
+      // Only the file's own name: never the rest of the path.
+      return "Open the file \(AgentText.line((path as NSString).lastPathComponent, max: 60))"
     case .visit(let url, let app):
       let host = AgentVisit.host(url) ?? url
       return "Open \(AgentText.line(host, max: 60))" + (app.map { " in \(AgentText.line($0, max: 40))" } ?? "")
@@ -4194,7 +4213,8 @@ final class AgentController {
     let cursor = map.frame(fromAppKit: mouse, primaryHeight: AgentDisplays.primaryHeight)
     DispatchQueue.global(qos: .userInitiated).async { [weak self] in
       let snapshot = LiveElements.snapshot(pid: pid, map: map, elements: read, budget: 0.45,
-                                           keepWindowFrame: elements == .focus)
+                                           keepWindowFrame: elements == .focus,
+                                           document: AgentFiles.isEditor(bundle))
       let jpeg = LiveCapture.encode(frame.image, budget: AgentWire.maxFrameBase64 - 16 * 1024)
       DispatchQueue.main.async {
         guard let self, self.pending[id] != nil else { return }
@@ -4246,6 +4266,8 @@ final class AgentController {
         if let ids = frame.view?.windows, ids.count <= 64 { body["visibleWindows"] = ids.map(Int.init) }
         body["window"] = snapshot.window.map { window -> AgentJSONObject in
           var item: AgentJSONObject = ["id": Int(window.id), "title": window.title]
+          // Only a code editor's document, only on this pipe: the desktop never sends it to a model.
+          if let document = snapshot.document { item["document"] = document }
           if let pixels = snapshot.windowFrame.flatMap({ AgentRules.windowPixels($0, map: map) }) {
             item["frame"] = ["x": pixels.x, "y": pixels.y, "w": pixels.w, "h": pixels.h]
           }
