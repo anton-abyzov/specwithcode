@@ -353,6 +353,21 @@ export const routeWorkerTask = Effect.fn("project.routeWorkerTask")(function* (i
   // Auto kept the baseline: on Tracks that is still nobody's spending choice.
   if (!tiered.moved && heldBaseline) return yield* refuseHeldBaseline();
   if (!tiered.moved && freeBaseline) return yield* refuseFreeBaseline();
+  // Auto may not do what the Daily pass refused: move complex work that
+  // missed Complex onto a free model or a held source.
+  if (complexMiss && tiered.moved) {
+    const to = input.providers.find((p) => p.instanceId === tiered.selection.instanceId);
+    if (
+      isFreeTrackModel({ slug: tiered.selection.model }) ||
+      (to !== undefined && isHeldSource(to, tiered.selection.model))
+    )
+      return yield* refusingComplexWork(
+        new OrchestratorMcpFailure({
+          code: "model_unavailable",
+          message: complexFreeBaselineMessage(tiered.selection.model),
+        }),
+      );
+  }
   yield* logDecision(input.project, tiered);
   return tiered;
 });
