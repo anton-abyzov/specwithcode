@@ -60,6 +60,7 @@ import {
   removeFile,
   confirmedPreview,
 } from "./sharePreviewModel";
+import { LinkActions } from "./LinkGrantDialog";
 import { type DrawingCache, whiteboardExports } from "./whiteboardExports";
 
 type Target = { environmentId: EnvironmentId; projectId: ProjectId; workspaceRoot: string };
@@ -604,7 +605,7 @@ function ShareSession({
     input: typeof input;
     code: ShareBundleErrorCode;
   } | null>(null);
-  const frozen = useRef<{ receipt: Receipt; id: ShareBundleId } | null>(null);
+  const frozen = useRef<{ receipt: Receipt; id: ShareBundleId; rootHash: string } | null>(null);
   const [readyDownload, setReadyDownload] = useState<{
     receipt: Receipt;
     url: string;
@@ -613,7 +614,8 @@ function ShareSession({
   const current = read && result?.input === input && !result.drawing ? result.receipt : null;
   const drawings = useRef<{ selection: typeof selection; cache: DrawingCache } | null>(null);
   const titleField = useRef<HTMLInputElement>(null);
-  const connected = usePreparedConnection(environmentId)._tag === "Some";
+  const prepared = usePreparedConnection(environmentId);
+  const connected = prepared._tag === "Some";
   const desktop = !!window.desktopBridge || window.location.protocol === "studio:";
   const native =
     desktop &&
@@ -708,6 +710,34 @@ function ShareSession({
     workspaceRoot,
   ]);
   const browserDownload = !desktop && readyDownload?.receipt === current ? readyDownload : null;
+  async function freezeCurrent(receipt: Receipt) {
+    if (frozen.current?.receipt === receipt) return frozen.current;
+    const { manifest } = unwrap(
+      await freeze({ environmentId, input: confirmedPreview(receipt.input, receipt.preview) }),
+    );
+    return (frozen.current = { receipt, id: manifest.id, rootHash: manifest.rootHash });
+  }
+  async function prepareLink() {
+    if (
+      !current ||
+      !write ||
+      !readPreparedConnection(environmentId) ||
+      savePending.current ||
+      !current.preview.count ||
+      current.preview.conflict
+    )
+      throw new Error();
+    try {
+      const { id, rootHash } = await freezeCurrent(current);
+      return { bundleId: id, rootHash };
+    } catch (error) {
+      if (codeOf(error) === "preview_mismatch") {
+        setChanged(true);
+        setRetry((r) => r + 1);
+      }
+      throw error;
+    }
+  }
   async function save() {
     if (
       !current ||
@@ -733,7 +763,6 @@ function ShareSession({
         return;
       }
       setReadyDownload(null);
-      const prior = frozen.current?.receipt === current ? frozen.current : null;
       const path = native
         ? await ensureLocalApi().dialogs.pickSaveFile?.(current.input.title)
         : null;
@@ -742,16 +771,8 @@ function ShareSession({
         setSaveError({ input, code: "invalid" });
         return;
       }
-      const id =
-        prior?.id ??
-        unwrap(
-          await freeze({
-            environmentId,
-            input: confirmedPreview(current.input, current.preview),
-          }),
-        ).manifest.id;
+      const { id } = await freezeCurrent(current);
       if (!mounted.current) return;
-      frozen.current = { receipt: current, id };
       if (path) unwrap(await exportZip({ environmentId, input: { id, path } }));
       else {
         const view = unwrap(await open({ environmentId, input: { id } }));
@@ -905,7 +926,22 @@ function ShareSession({
           >
             {browserDownload ? tx("Download zip") : tx("Save as zip")}
           </Button>
-          {channels.map((label) => (
+          {prepared._tag === "Some" && prepared.value && current ? (
+            <LinkActions
+              environmentId={environmentId}
+              title={current.input.title}
+              prepare={prepareLink}
+              disabled={saving || !write || !current.preview.count || !!current.preview.conflict}
+              onCreated={() => {}}
+            />
+          ) : (
+            channels.slice(0, 2).map((label) => (
+              <Button key={label} variant="outline" size="sm" disabled>
+                {tx(label)}
+              </Button>
+            ))
+          )}
+          {channels.slice(2).map((label) => (
             <Button size="sm" variant="outline" key={label} disabled>
               {tx(label)}
             </Button>

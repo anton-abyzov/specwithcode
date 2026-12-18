@@ -143,3 +143,21 @@ describe("bufferEarlyOpenFiles", () => {
     expect(listeners.has("open-url")).toBe(false);
   });
 });
+it("queues only a plain share wrapper for this build and rejects extra credentials", () => {
+  const link = "https://sender.example.test/s/" + "a".repeat(32) + "." + "b".repeat(64) + "/";
+  const wrap = (value: string) => "studio://app/share?link=" + encodeURIComponent(value);
+  const request = wrap(link);
+  expect(artifactLinkInValue(request, "studio")).toBe(request);
+  expect(artifactLinkInValue(request, "studio-dev")).toBeNull();
+  for (const bad of [
+    request + "&passcode=test",
+    request + "&link=x",
+    request + "#test",
+    wrap(link + "zip"),
+    wrap(link + "u/unlock/f/"),
+    wrap(link.replace("https", "http")),
+    wrap(link.replace("sender", "x@sender")),
+    request.replace("//app", "//user@app"),
+  ])
+    expect(artifactLinkInValue(bad, "studio")).toBeNull();
+});

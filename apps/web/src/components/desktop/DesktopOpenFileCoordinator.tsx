@@ -13,6 +13,7 @@
  */
 import { squashAtomCommandFailure } from "@specweave-studio/client-runtime/state/runtime";
 import type { DesktopOpenRequest, EnvironmentId } from "@specweave-studio/contracts";
+import { incomingShare } from "../shareBundles/sharingModel";
 import { parseArtifactLink } from "@specweave-studio/shared/artifactLink";
 import { NEW_FILE_REVISION } from "@specweave-studio/shared/officeSheet";
 import { WHITEBOARD_LIMITS, parseWhiteboard } from "@specweave-studio/shared/officeWhiteboard";
@@ -48,6 +49,10 @@ import { Button } from "../ui/button";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { toastManager } from "../ui/toast";
 
+const ReceiveLinkDialog = lazyFeature(() =>
+  import("../shareBundles/ReceiveLinkDialog").then((module) => module.ReceiveLinkDialog),
+);
+
 const LibraryFileViewer = lazyFeature(() =>
   import("../studio/shell/LibraryFileViewer").then((module) => module.LibraryFileViewer),
 );
@@ -72,6 +77,11 @@ export function DesktopOpenFileCoordinator() {
     /** Only for a file the desktop app's own process got a grant for; never stored anywhere. */
     grantId: string | null;
   } | null>(null);
+  // A later OS event must not replace the host awaiting confirmation.
+  const [incoming, setIncoming] = useState<
+    readonly { machine: EnvironmentId; link: string; id: number }[]
+  >([]);
+  const nextId = useRef(0);
   const queueRef = useRef(Promise.resolve());
   const bridge = typeof window === "undefined" ? undefined : window.desktopBridge;
   const take = bridge?.takeOpenRequests;
@@ -137,6 +147,12 @@ export function DesktopOpenFileCoordinator() {
   };
 
   const openLink = (machine: EnvironmentId, url: string) => {
+    const linkToReceive = incomingShare(url);
+    if (linkToReceive) {
+      const item = { machine, link: linkToReceive, id: ++nextId.current };
+      setIncoming((queue) => (queue.length < 32 ? [...queue, item] : queue));
+      return;
+    }
     const parsed = parseArtifactLink(url);
     if (!parsed.ok) return refused("Could not open the link", parsed.reason);
     const { link } = parsed;
@@ -186,6 +202,26 @@ export function DesktopOpenFileCoordinator() {
     };
   }, [environmentId, subscribe, take]);
 
+  const next = incoming[0];
+  if (next && next.machine === environmentId)
+    return (
+      <FeatureSlot
+        feature={ReceiveLinkDialog}
+        placement="overlay"
+        onDismiss={() => setIncoming((queue) => queue.slice(1))}
+      >
+        <ReceiveLinkDialog
+          key={next.id}
+          environmentId={next.machine}
+          initialLink={next.link}
+          onClose={() => setIncoming((queue) => queue.slice(1))}
+          onImported={() => {}}
+          onView={(bundle) =>
+            void navigate({ to: "/shared", search: { machine: next.machine, bundle } })
+          }
+        />
+      </FeatureSlot>
+    );
   if (loose === null) return null;
   return (
     <LooseFile

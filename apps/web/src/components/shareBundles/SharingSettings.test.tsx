@@ -4,8 +4,11 @@ import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 import { EnvironmentId } from "@specweave-studio/contracts";
 const environmentId = EnvironmentId.make("local");
+vi.mock("../../state/server", () => ({ serverEnvironment: { updateSettings: calls.update } }));
 vi.mock("../../studio/shareBundles", () => ({ shareBundles: calls }));
-vi.mock("../../state/use-atom-command", () => ({ useAtomCommand: (c: unknown) => c }));
+vi.mock("../../state/use-atom-command", () => ({
+  useAtomCommand: (c: { label?: string }) => (c.label === "share:revoke" ? calls.revoke : c),
+}));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const host = document.createElement("div");
 let root = createRoot(host);
@@ -34,9 +37,13 @@ vi.mock("../ui/dialog", () => {
     DialogFooter: part,
   };
 });
-import { BundleList } from "./SharingSettings";
+import { WebLinksSetting, BundleList } from "./SharingSettings";
 const calls = vi.hoisted(() => ({
-  list: vi.fn(),
+  list: vi.fn(() => "list"),
+  update: vi.fn(),
+  revoke: vi.fn(),
+  grantsRefresh: vi.fn(),
+  grants: [] as unknown[],
   delete: vi.fn(),
   refresh: vi.fn(),
   navigate: vi.fn(),
@@ -50,6 +57,7 @@ vi.mock("../../state/entities", () => ({
   useProjects: () => [{ environmentId: "local", id: "p", title: "Workshop" }],
 }));
 vi.mock("../../state/environments", () => ({
+  usePrimaryEnvironmentId: () => environmentId,
   useEnvironment: () => ({ connection: { phase: "connected" } }),
 }));
 vi.mock("../../state/session", () => ({
@@ -57,9 +65,11 @@ vi.mock("../../state/session", () => ({
   useEnvironmentScope: (_: unknown, s: string) => !s.includes("write") || calls.write,
 }));
 vi.mock("../../state/query", () => ({
-  useEnvironmentQuery: () => ({
-    refresh: calls.refresh,
+  useEnvironmentQuery: (atom: unknown) => ({
+    refresh: atom === "list" ? calls.refresh : calls.grantsRefresh,
     data: {
+      grants: calls.grants,
+      events: [{ id: 1, kind: "revoked", at: 1 }],
       bundles: [
         {
           id: "one",
@@ -106,7 +116,7 @@ it("groups by origin, navigates to the right machine and confirms deletion", asy
   await click("Delete");
   await act(async () => Array.from(host.querySelectorAll("button")).at(-1)!.click());
   expect(calls.delete).toHaveBeenCalledWith({ environmentId, input: { id: "one" } });
-  expect(calls.refresh).toHaveBeenCalledOnce();
+  expect(calls.refresh).toHaveBeenCalledTimes(1);
 });
 it("keeps read-only access free of mutations", async () => {
   calls.write = false;
@@ -139,5 +149,49 @@ it("clears stale deletion failures and accepts only one same-tick retry", async 
   expect(calls.delete).toHaveBeenCalledTimes(2);
   expect(host.querySelector('[role="alert"]')).toBeNull();
   await act(async () => finish());
-  expect(calls.refresh).toHaveBeenCalledOnce();
+  expect(calls.refresh).toHaveBeenCalledTimes(1);
+});
+it("only explicitly enables Web links on the selected machine and reflects the saved value", async () => {
+  calls.update.mockResolvedValueOnce({ _tag: "Success", value: { shareWebLinks: false } });
+  await render(<WebLinksSetting environmentId={environmentId} enabled={false} disabled={false} />);
+  const toggle = host.querySelector<HTMLElement>('[role="switch"]')!;
+  expect(calls.update).not.toHaveBeenCalled();
+  await act(async () => toggle.click());
+  expect(calls.update.mock.calls).toEqual([
+    [{ environmentId, input: { patch: { shareWebLinks: true } } }],
+  ]);
+  expect(toggle.getAttribute("aria-checked")).toBe("false");
+  expect(host.textContent).toContain("Could not save");
+});
+it("shows activity and access, cancels or confirms revocation of the selected grant", async () => {
+  calls.grants = [
+    {
+      grantId: "g",
+      bundleId: "one",
+      channel: "private-link",
+      permission: "view",
+      expiresAt: Date.now() + 10000,
+      expiredAt: null,
+      revokedAt: null,
+      opens: 3,
+      bytesSent: 45,
+      lastOpenedAt: 100,
+    },
+  ];
+  await render(<BundleList environmentId={environmentId} />);
+  expect(host.textContent).toContain("Opens: 3");
+  expect(host.textContent).toContain("Last opened");
+  await click("Activity");
+  expect(host.textContent).toContain("Access revoked");
+  await click("Close");
+  await click("Revoke");
+  await click("Cancel");
+  expect(calls.revoke).not.toHaveBeenCalled();
+  calls.revoke.mockResolvedValueOnce({ _tag: "Success", value: {} });
+  await click("Revoke");
+  expect(calls.revoke).not.toHaveBeenCalled();
+  await act(async () => Array.from(host.querySelectorAll("button")).at(-1)!.click());
+  expect(calls.revoke.mock.calls).toEqual([[{ environmentId, input: { grantId: "g" } }]]);
+  expect(calls.grantsRefresh).toHaveBeenCalledOnce();
+  calls.grants = [];
 });

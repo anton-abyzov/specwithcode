@@ -13,6 +13,7 @@ import * as NodeFs from "node:fs";
 import * as NodePath from "node:path";
 import * as NodeUrl from "node:url";
 
+import { parseShareLink } from "@specweave-studio/shared/shareLink";
 import { HostProcessArguments } from "@specweave-studio/shared/hostProcess";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -94,6 +95,21 @@ export function artifactLinkInValue(value: unknown, scheme: string): string | nu
   }
   // `/artifact` exactly: `/artifact-app/...` belongs to another handler.
   if (url.protocol !== `${scheme.toLowerCase()}:` || url.host.toLowerCase() !== "app") return null;
+  if (url.pathname === "/share") {
+    const link = url.searchParams.get("link");
+    if (
+      !link ||
+      link.length > 512 ||
+      !parseShareLink(link) ||
+      url.searchParams.size !== 1 ||
+      url.hash ||
+      url.username ||
+      url.password
+    )
+      return null;
+    // Retain only the plain wrapper. Never forward a frame, cookie or passcode.
+    return `${scheme}://app/share?link=${encodeURIComponent(link)}`;
+  }
   return url.pathname === "/artifact" ? value : null;
 }
 
