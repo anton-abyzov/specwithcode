@@ -25,7 +25,7 @@ import { BundleStore, shareBundleRootHash } from "./BundleStore.ts";
 import { canonicalJson, signedBytes } from "./BundleSigning.ts";
 import { makeLayer, mintView } from "./BundleViewHttp.ts";
 import { zipLayout } from "./zipLayout.ts";
-import { zipRange, readBlobs } from "./ZipWriter.ts";
+import { canonicalBlobStore, zipRange, readBlobs } from "./ZipWriter.ts";
 const commonHeaders = {
   "cache-control": "private, no-store, no-transform",
   "x-robots-tag": "noindex, nofollow",
@@ -207,6 +207,8 @@ async function fixture(now: number) {
     now,
     signed,
     blobPath,
+    folder,
+    directory: NodePath.join(dir, "userdata", "share-bundles"),
     close: async () => {
       await dispose();
       await NodeFSP.rm(temp, { recursive: true, force: true });
@@ -349,9 +351,12 @@ it.live(
 );
 it.live(
   "sends exact whole and partial zip bytes under gzip and touches only intersecting blobs",
-  check(async ({ manifest, request, base, signed, state, blobPath }) => {
+  check(async ({ manifest, request, base, signed, state, blobPath, directory }) => {
     const layout = zipLayout(manifest, signed);
-    const expected = Buffer.concat(await Array.fromAsync(zipRange(layout, readBlobs(blobPath))));
+    const canonical = await canonicalBlobStore(directory, blobPath);
+    const expected = Buffer.concat(
+      await Array.fromAsync(zipRange(layout, readBlobs(canonical.blobPath))),
+    );
     const member = layout.members[1]!;
     const start = member.dataOffset;
     const headers = {
@@ -431,7 +436,7 @@ it.live(
 
 it.live(
   "accepts a linked app home but refuses a linked blob shard for entries and zip",
-  check(async ({ manifest, blobPath, request, base }) => {
+  check(async ({ manifest, blobPath, request, base, folder }) => {
     const path = blobPath(manifest.entries[1]!.sha256);
     const shard = NodePath.dirname(path);
     const original = shard + "-old";
@@ -440,6 +445,13 @@ it.live(
     expect(await entry.text()).toBe(payload);
     const zip = await request(base + "zip", {}, "HEAD");
     expect(zip.status).toBe(200);
+    await NodeFSP.rename(folder, folder + "-old");
+    await NodeFSP.symlink(folder + "-old", folder, "junction");
+    for (const suffix of ["", "f/a.pdf", "zip"])
+      await empty(await request(base + suffix, dest), 404);
+    await NodeFSP.unlink(folder);
+    await NodeFSP.rename(folder + "-old", folder);
+    expect(await (await request(base + "f/a.pdf", dest)).text()).toBe(payload);
     await NodeFSP.rename(path, path + ".original");
     await NodeFSP.symlink(path + ".original", path);
     await empty(await request(base + "f/a.pdf", dest), 404);
@@ -492,7 +504,7 @@ it.live(
     }
     const wrapper = await request(own);
     expect(Object.fromEntries(wrapper.headers)).toEqual(wrapperFields(own));
-    expect(await wrapper.text()).not.toContain("sandbox=");
+    expect(await wrapper.text()).toContain(' sandbox="allow-scripts allow-downloads"');
   }),
 );
 it.live(
@@ -513,5 +525,23 @@ it.live(
     state.now = now + 721 * 60_000;
     await empty(await seek(), 404);
     expect(state.lookups).toBe(1);
+  }),
+);
+
+it.live(
+  "redirects only document requests to the wrapper",
+  check(async ({ request, base }) => {
+    const entry = base + "f/a.mp4?ignored";
+    await empty(await request(entry, { "sec-fetch-dest": "document" }), 302, {
+      ...refused,
+      location: site + base + "?open=a.mp4",
+    });
+    for (const destination of ["iframe", "video", "empty"]) {
+      const response = await request(entry, { "sec-fetch-dest": destination });
+      expect(response.status).toBe(200);
+      expect(response.headers.has("location")).toBe(false);
+      expect(await response.text()).toBe("a.mp4" + payload);
+    }
+    await empty(await request(entry), 403);
   }),
 );

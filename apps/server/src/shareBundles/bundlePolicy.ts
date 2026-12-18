@@ -139,6 +139,14 @@ export function* wrapperDocument(
       : `<li>${name} (${type.disposition === "attachment" ? "not shown on a view link" : "scripts off"})</li>`;
   }
   if (previous !== undefined) yield "</ul>";
-  // Each response carries CSP sandbox. An iframe sandbox would also block the browser PDF viewer and attachment downloads.
-  yield `</nav><iframe title="${label(open)}" referrerpolicy="no-referrer" src="${escapeHtml(view.files + "/f/" + encodePath(open))}"></iframe></body></html>`;
+  // Every entry retains its response CSP sandbox. Only PDFs omit the iframe
+  // sandbox so the browser viewer can start. Other frames allow downloads
+  // for wrapper-initiated attachments, with scripts limited to this viewing.
+  const sandbox =
+    bundleType(open, scripts, view.permission).contentType === "application/pdf"
+      ? ""
+      : scripts
+        ? ' sandbox="allow-scripts allow-downloads"'
+        : ' sandbox="allow-downloads"';
+  yield `</nav><iframe title="${label(open)}"${sandbox} referrerpolicy="no-referrer" src="${escapeHtml(view.files + "/f/" + encodePath(open))}"></iframe></body></html>`;
 }

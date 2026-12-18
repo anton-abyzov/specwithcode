@@ -41,7 +41,7 @@ async function whole() {
 async function fixture(check: (path: string) => Promise<void>) {
   const dir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "ziptest-"));
   try {
-    const path = NodePath.join(dir, "out.zip");
+    const path = NodePath.join(await NodeFSP.realpath(dir), "out.zip");
     await NodeFSP.writeFile(path, await whole());
     await check(path);
   } finally {
@@ -247,5 +247,23 @@ it("checks the full size of a touched disk blob even for a partial range", async
         ),
       ).rejects.toThrow(difference < 0 ? "Incomplete bundle file." : "Oversized bundle file.");
     }
+  });
+});
+
+it("rejects a linked shard swapped in after the zip member header", async () => {
+  await fixture(async (file) => {
+    const root = await NodeFSP.realpath(NodePath.dirname(file));
+    const shard = NodePath.join(root, "00");
+    const blob = NodePath.join(shard, manifest.entries[0]!.sha256);
+    await NodeFSP.mkdir(shard);
+    await NodeFSP.writeFile(blob, files[0]!);
+    const iterator = zipRange(
+      zip,
+      readBlobs(() => blob),
+    );
+    expect((await iterator.next()).value).toEqual(zip.members[0]!.local);
+    await NodeFSP.rename(shard, shard + "-old");
+    await NodeFSP.symlink(shard + "-old", shard, "junction");
+    await expect(iterator.next()).rejects.toThrow("Bundle file changed.");
   });
 });

@@ -39,7 +39,7 @@ import {
 } from "./bundlePolicy.ts";
 import { bundleType } from "./bundleTypes.ts";
 import { byteRange, rangeResponse } from "./rangeStream.ts";
-import { readBlobs } from "./ZipWriter.ts";
+import { canonicalBlobStore, readBlobs } from "./ZipWriter.ts";
 import { topFolder, zipLayout, type ZipLayout } from "./zipLayout.ts";
 
 const prefix = "/api/share-bundles/view";
@@ -155,21 +155,9 @@ export const makeLayer = (now: Effect.Effect<number>) =>
     Effect.gen(function* () {
       const store = yield* BundleStore;
       const config = yield* ServerConfig.ServerConfig;
-      // BundleStore has created the directory. Resolve the trusted root once,
-      // leaving every descendant subject to the no-follow checks.
-      const root = yield* Effect.promise(() => realPath(config.shareBundlesDir));
-      const blobPath = (hash: string) => {
-        const path = store.blobPath(hash);
-        if (!path) return null;
-        const relative = NodePath.relative(config.shareBundlesDir, path);
-        if (
-          NodePath.isAbsolute(relative) ||
-          relative === ".." ||
-          relative.startsWith(".." + NodePath.sep)
-        )
-          return null;
-        return NodePath.join(root, relative);
-      };
+      const { root, blobPath } = yield* Effect.promise(() =>
+        canonicalBlobStore(config.shareBundlesDir, store.blobPath),
+      );
       const ancestors = appAncestors(
         config.devUrl ? [config.devUrl.origin, ...config.devAllowedOrigins] : [],
       );
