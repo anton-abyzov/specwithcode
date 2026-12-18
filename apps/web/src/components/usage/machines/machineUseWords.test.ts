@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import type { MachineReadState } from "./machineReadState";
-import { noUseWords, unpricedNote, unpricedOnly, useUnknown } from "./machineUseWords";
+import {
+  noUseWords,
+  unpricedNote,
+  unpricedOnly,
+  unpricedUseWords,
+  useUnknown,
+} from "./machineUseWords";
 
 const state = (over: Partial<MachineReadState>): MachineReadState => ({
   kind: "reporting",
@@ -28,6 +34,18 @@ describe("machine use words", () => {
     expect(unpricedOnly("cost", { costUsd: 0, tokens: 10, requests: 1 })).toBe(true);
     expect(unpricedOnly("cost", { costUsd: 0, tokens: 0, requests: 0 })).toBe(false);
     expect(unpricedOnly("tokens", { costUsd: 0, tokens: 10, requests: 1 })).toBe(false);
+  });
+
+  it("names use with no price in tokens, else in requests", () => {
+    expect(unpricedUseWords({ costUsd: 0, tokens: 1200, requests: 3 })).toMatch(
+      /tokens, no price known$/,
+    );
+    expect(unpricedUseWords({ costUsd: 0, tokens: 0, requests: 1 })).toBe(
+      "1 request, no price known",
+    );
+    expect(unpricedUseWords({ costUsd: 0, tokens: 0, requests: 4 })).toBe(
+      "4 requests, no price known",
+    );
   });
 
   it("rounds a scaled count of requests with no price, never to zero, and agrees in number", () => {

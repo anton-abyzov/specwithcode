@@ -321,6 +321,13 @@ for (const scene of SCENES) {
             path: NodePath.join(output, `${scene}-table-${theme}-${width}-${size}.png`),
             fullPage: true,
           });
+          // Back to the charts, so the scene's own screenshot shows them.
+          await page
+            .getByRole("radio", { name: "Charts" })
+            .or(page.getByRole("button", { name: "Charts" }))
+            .first()
+            .click();
+          await page.waitForTimeout(200);
         }
         if (errors.length) problems.push(`${tag}: ${errors.join("; ")}`);
         await page.screenshot({

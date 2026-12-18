@@ -41,6 +41,7 @@ import {
   noUseWords,
   unpricedNote,
   unpricedOnly,
+  unpricedUseWords,
   useFromLastReport,
   useUnknown,
 } from "./machineUseWords";
@@ -131,8 +132,7 @@ function machineDetail(
   if (parts.length === 0) {
     // Nothing recorded means no use only when a report stands for the machine.
     if (state && useUnknown(state)) return `Use not known: ${state.words.toLowerCase()}`;
-    if (unpricedOnly(measure, machine.total))
-      return `${formatMeasure(machine.total.tokens, "tokens")} tokens with no price`;
+    if (unpricedOnly(measure, machine.total)) return unpricedUseWords(machine.total);
     return noUseWords(state, machine.holds);
   }
   return parts.join(" · ");
@@ -247,7 +247,9 @@ function SubscriptionCard({
                       : formatMeasure(measureOf(machine.total, measure), measure)}
                 </span>
                 <span className="min-w-9 text-right text-muted-foreground">
-                  {unknown ? "" : formatPercent(shareOf(machine), 0)}
+                  {unknown || unpricedOnly(measure, machine.total)
+                    ? ""
+                    : formatPercent(shareOf(machine), 0)}
                 </span>
               </span>
               <span className="usage-share-machine-detail text-muted-foreground">
@@ -435,7 +437,7 @@ function ShareTable({
                       : formatMeasure(measureOf(machine.total, measure), measure)}
                 </TableCell>
                 <TableCell className="text-right tabular-nums">
-                  {unknown
+                  {unknown || unpricedOnly(measure, machine.total)
                     ? ""
                     : formatPercent(
                         view.segments
@@ -627,8 +629,15 @@ export function UsageMachines({
     keepsProviderKey(drivers, providerKeyOf(view.accountKey, view.provider)),
   );
   const used = kept.filter((view) => view.segments.length > 0);
+  // Idle only when every holder reported for the whole period and nothing at all was used:
+  // a holder seen only in an old or summary report, or requests with no price, rule it out.
   const idle = kept.filter(
-    (view) => view.segments.length === 0 && !waitingKeys.has(view.accountKey),
+    (view) =>
+      view.segments.length === 0 &&
+      !waitingKeys.has(view.accountKey) &&
+      view.subscription.silentHolders.length === 0 &&
+      view.subscription.total.tokens <= 0 &&
+      view.subscription.total.requests <= 0,
   );
   const rangeLabel = period.kind === "reset" ? "the reset window" : pageRangeLabel;
   // The most used subscription starts open; after that the reader decides.

@@ -29,6 +29,13 @@ export function unpricedOnly(measure: ShareMeasure, use: UseTotals): boolean {
   return measure === "cost" && use.costUsd <= 0 && (use.tokens > 0 || use.requests > 0);
 }
 
+/** Use with no price, in the unit it has: tokens, else requests. */
+export function unpricedUseWords(use: UseTotals): string {
+  if (use.tokens > 0) return `${formatCount(use.tokens)} tokens, no price known`;
+  const requests = Math.max(1, Math.round(use.requests));
+  return `${formatCount(requests)} ${requests === 1 ? "request" : "requests"}, no price known`;
+}
+
 /** What a zero means, in words, once a report stands for the machine. */
 export function noUseWords(state: MachineReadState | undefined, holds: boolean): string {
   if (useFromLastReport(state)) return "No use in its last report";

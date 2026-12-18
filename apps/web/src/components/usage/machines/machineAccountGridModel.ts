@@ -19,6 +19,7 @@ import {
 } from "@specweave-studio/shared/usageAccountKey";
 import type { ShareReport } from "@specweave-studio/shared/usageMachineShare";
 import { isPerTokenProvider } from "@specweave-studio/shared/providerFallback";
+import { openModelPresetById } from "@specweave-studio/shared/openModelPresets";
 
 import {
   isOpenModelGroup,
@@ -150,7 +151,8 @@ function entryOfProvider(provider: ServerProvider): GridEntry {
       instance: maskedAccountText(instanceName),
       // An open model on its own key bills per token; a local runtime (Ollama, LM Studio) does not.
       perToken:
-        (isOpenModelGroup(group) && auth.type !== "local") ||
+        (isOpenModelGroup(group) &&
+          openModelPresetById(provider.openModelPreset)?.kind !== "local") ||
         isPerTokenProvider({ ...provider, auth }),
     },
     // Keyed by the sign-in shown, so a machine's last known account still finds its use.

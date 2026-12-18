@@ -253,7 +253,8 @@ describe("buildAccountGrid", () => {
               instanceId: "claudeAgent_ollama",
               displayName: "Ollama",
               openModelPreset: "ollama",
-              auth: { status: "authenticated", type: "local", label: "Local" },
+              // A failed status check leaves no "local" auth type; the preset still says local.
+              auth: { status: "unknown", type: "status-check-failed" },
             } as never),
           ],
           report: {

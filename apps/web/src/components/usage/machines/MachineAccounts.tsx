@@ -5,7 +5,7 @@ import type { ShareMeasure } from "@specweave-studio/shared/usageMachineShare";
 import { ProviderInstanceIcon } from "../../chat/ProviderInstanceIcon";
 import { Skeleton } from "../../ui/skeleton";
 import { type ShareIdentityOf, ShareSwatch, formatMeasure } from "./UsageMachinesCharts";
-import { noUseWords, unpricedNote, unpricedOnly } from "./machineUseWords";
+import { noUseWords, unpricedNote, unpricedOnly, unpricedUseWords } from "./machineUseWords";
 import type {
   AccountGrid,
   GridAccount,
@@ -173,7 +173,7 @@ function UseCell({
         {value > 0
           ? formatMeasure(value, measure)
           : noPrice
-            ? `${formatMeasure(cell.usage.tokens, "tokens")} tokens, no price known`
+            ? unpricedUseWords(cell.usage)
             : noUseWords(state, false)}
       </span>
       <span aria-hidden className="usage-accounts-track" data-empty={value > 0 ? undefined : ""}>
