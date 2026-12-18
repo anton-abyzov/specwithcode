@@ -1,0 +1,282 @@
+// @effect-diagnostics nodeBuiltinImport:off -- independent 128-bit grant identifiers.
+import * as NodeCrypto from "node:crypto";
+import {
+  ShareBundleError,
+  type ShareBundleId,
+  type ShareGrant,
+  type ShareGrantInput,
+  type ShareChannel,
+  type ShareMoveGrantInput,
+  type ShareEventsInput,
+} from "@specweave-studio/contracts";
+import * as Clock from "effect/Clock";
+import * as Effect from "effect/Effect";
+import * as Semaphore from "effect/Semaphore";
+import type * as SqlClient from "effect/sql/SqlClient";
+import type { BundleStore } from "./BundleStore.ts";
+import * as Schema from "effect/Schema";
+import { shareEvents } from "./ShareEvents.ts";
+import { generatePasscode } from "./passcode.ts";
+
+const sharingAllowed = (_channel: ShareChannel) => true;
+const refuse = (message: string, code: ShareBundleError["code"] = "invalid") =>
+  new ShareBundleError({ code, message });
+const isBundleError = Schema.is(ShareBundleError);
+// Bind each set as one SQLite parameter even for large access histories.
+const encodeRowIds = Schema.encodeSync(Schema.fromJsonString(Schema.Array(Schema.Number)));
+const failure = (cause: unknown) =>
+  isBundleError(cause) ? cause : refuse("Persi could not update sharing history.", "failed");
+type Target = Pick<ShareGrantInput, "bundleId" | "rootHash" | "confirmedTitle">;
+
+export function makeGrants(
+  sql: SqlClient.SqlClient,
+  store: Pick<BundleStore["Service"], "get">,
+  linksEnabled: Effect.Effect<boolean>,
+  allowed = sharingAllowed,
+  bundleFolders?: Effect.Effect<ReadonlySet<string>, ShareBundleError>,
+) {
+  const events = shareEvents(sql);
+  // Lock order: import/reconcile, grant changes, then the store writer. Imports
+  // never acquire the grant permit, and revocation only needs the grant permit.
+  const withImportPermit = Semaphore.makeUnsafe(1).withPermits(1);
+  const exclusive = Semaphore.makeUnsafe(1).withPermits(1);
+  const withBothPermits = <A, E, R>(work: Effect.Effect<A, E, R>) =>
+    withImportPermit(exclusive(work));
+  const rows = (bundleId?: ShareBundleId, grantId?: string) => sql<ShareGrant>`
+ SELECT g.grant_id AS grantId,g.bundle_id AS bundleId,g.root_hash AS rootHash,g.channel,g.permission,
+ g.created_at AS createdAt,g.expires_at AS expiresAt,g.revoked_at AS revokedAt,g.expired_at AS expiredAt,
+ max(r.last_opened_at) AS lastOpenedAt,coalesce(sum(r.opens),0) AS opens,coalesce(sum(r.bytes_sent),0) AS bytesSent
+ FROM share_grants g LEFT JOIN share_access_rollup r ON g.grant_id=r.grant_id
+ WHERE ${bundleId ? sql`g.bundle_id=${bundleId}` : sql`1`} AND ${grantId ? sql`g.grant_id=${grantId}` : sql`1`}
+ GROUP BY g.grant_id ORDER BY g.created_at DESC`;
+  const get = (grantId: string) =>
+    Effect.gen(function* () {
+      const [row] = yield* rows(undefined, grantId);
+      if (!row) return yield* refuse("That grant does not exist.", "not_found");
+      return row;
+    }).pipe(Effect.mapError(failure));
+  const validate = (input: Target, channel: ShareChannel) =>
+    Effect.gen(function* () {
+      if (!allowed(channel)) return yield* refuse("Sharing is unavailable.", "not-available");
+      if ((channel === "public-link" || channel === "private-link") && !(yield* linksEnabled))
+        return yield* refuse(
+          "Enable Web links and link this machine to Connect first.",
+          "not-available",
+        );
+      const { manifest, local } = yield* store.get(input.bundleId);
+      if (local.origin !== "own")
+        return yield* refuse("A received bundle cannot be shared onward.");
+      if (manifest.rootHash !== input.rootHash)
+        return yield* refuse("Preview this bundle again.", "preview_mismatch");
+      if (channel === "public-link" && input.confirmedTitle !== manifest.title)
+        return yield* refuse("Type the exact bundle title to confirm a public link.");
+      return manifest;
+    });
+  const create = (input: ShareGrantInput, principal: string | null) =>
+    exclusive(
+      Effect.gen(function* () {
+        const seconds = input.expiresInSeconds === undefined ? 604800 : input.expiresInSeconds;
+        if (!Number.isSafeInteger(seconds) || seconds < 3600 || seconds > 90 * 86400)
+          return yield* refuse("Choose an expiry between one hour and 90 days.");
+        yield* validate(input, input.channel);
+        const verifier =
+          input.channel === "private-link"
+            ? yield* Effect.tryPromise({ try: generatePasscode, catch: failure })
+            : undefined;
+        const grantId = NodeCrypto.randomBytes(16).toString("hex");
+        return yield* sql.withTransaction(
+          Effect.gen(function* () {
+            const now = yield* Clock.currentTimeMillis;
+            yield* sql`INSERT INTO share_grants(grant_id,bundle_id,root_hash,channel,permission,principal_ref,created_at,expires_at,passcode_hash)
+ VALUES(${grantId},${input.bundleId},${input.rootHash},${input.channel},${input.permission},${principal},${now},${now + seconds * 1000},${verifier?.hash ?? null})`;
+            yield* events.insertInTransaction(
+              { kind: "granted", grantId, bundleId: input.bundleId },
+              now,
+            );
+            return {
+              grant: yield* get(grantId),
+              ...(verifier ? { passcode: verifier.passcode } : {}),
+            };
+          }),
+        );
+      }).pipe(Effect.mapError(failure)),
+    );
+  const grant = (input: ShareGrantInput) =>
+    input.channel === "account"
+      ? Effect.fail(refuse("Sharing with a person is not available yet.", "not-available"))
+      : create(input, null);
+  const recordAccountGrant = (
+    bundle: Target,
+    principalRef: string,
+    permission: ShareGrant["permission"],
+    expiresInSeconds: number,
+  ) => {
+    if (!principalRef.trim()) return Effect.fail(refuse("A recipient is required."));
+    return create({ ...bundle, channel: "account", permission, expiresInSeconds }, principalRef);
+  };
+  const moveGrant = (input: ShareMoveGrantInput) =>
+    exclusive(
+      Effect.gen(function* () {
+        const old = yield* get(input.grantId);
+        const manifest = yield* validate(input, old.channel);
+        if (manifest.replaces !== old.bundleId)
+          return yield* refuse("Choose a replacement for the shared bundle.");
+        return yield* sql.withTransaction(
+          Effect.gen(function* () {
+            const now = yield* Clock.currentTimeMillis;
+            const changed =
+              yield* sql`UPDATE share_grants SET bundle_id=${input.bundleId},root_hash=${input.rootHash}
+ WHERE grant_id=${input.grantId} AND bundle_id=${old.bundleId} AND revoked_at IS NULL AND expired_at IS NULL AND expires_at>${now} RETURNING grant_id`;
+            if (!changed.length) return yield* refuse("This grant is no longer active.");
+            yield* events.insertInTransaction(
+              {
+                kind: "grant_moved",
+                grantId: input.grantId,
+                bundleId: input.bundleId,
+              },
+              now,
+            );
+            return yield* get(input.grantId);
+          }),
+        );
+      }).pipe(Effect.mapError(failure)),
+    );
+  const finish = (grantId?: string, bundleId?: ShareBundleId) =>
+    sql
+      .withTransaction(
+        Effect.gen(function* () {
+          const now = yield* Clock.currentTimeMillis;
+          // Retain exactly the rows changed by this attempt. Re-imported bundles
+          // can share both an id and a deletion timestamp with an older copy.
+          const stamped =
+            bundleId === undefined
+              ? undefined
+              : {
+                  grants: yield* sql<{ key: number }>`UPDATE share_grants SET deleted_at=${now}
+              WHERE bundle_id=${bundleId} AND deleted_at IS NULL RETURNING rowid AS key`,
+                  rollups: yield* sql<{
+                    key: number;
+                  }>`UPDATE share_access_rollup SET deleted_at=${now}
+              WHERE bundle_id=${bundleId} AND deleted_at IS NULL RETURNING rowid AS key`,
+                };
+          const expiring = !grantId && !bundleId;
+          const targets = yield* sql<{
+            grant_id: string;
+            bundle_id: ShareBundleId;
+            expires_at: number;
+          }>`
+ UPDATE share_grants SET expired_at=CASE WHEN expires_at<=${now} THEN ${now} END,
+ revoked_at=CASE WHEN expires_at>${now} THEN ${now} END,passcode_hash=NULL
+ WHERE revoked_at IS NULL AND expired_at IS NULL
+ AND ${expiring ? sql`expires_at<=${now}` : grantId ? sql`grant_id=${grantId}` : sql`bundle_id=${bundleId!}`}
+ RETURNING grant_id,bundle_id,expires_at`;
+          for (const row of targets) {
+            yield* sql`DELETE FROM share_link_misses WHERE grant_id=${row.grant_id}`;
+            yield* events.insertInTransaction(
+              {
+                kind: row.expires_at <= now ? "expired" : "revoked",
+                grantId: row.grant_id,
+                bundleId: row.bundle_id,
+              },
+              now,
+            );
+          }
+          return stamped;
+        }),
+      )
+      .pipe(Effect.mapError(failure));
+  const audit = (
+    kind: "made" | "exported" | "imported" | "added_to_project" | "deleted",
+    bundleId: ShareBundleId,
+  ) => events.afterCommit({ kind, bundleId });
+  // The filesystem rename cannot share a transaction with SQLite. Recover
+  // deletion receipts after a crash, counting damaged folders as present too.
+  const reconcile = Effect.gen(function* () {
+    if (!bundleFolders) return;
+    const candidates = yield* sql<{ bundle_id: ShareBundleId }>`
+      SELECT bundle_id FROM share_grants WHERE deleted_at IS NULL
+      UNION SELECT bundle_id FROM share_access_rollup WHERE deleted_at IS NULL
+      UNION SELECT bundle_id FROM share_events WHERE kind IN ('made','imported','deleted')
+        GROUP BY bundle_id HAVING max(id) = max(CASE WHEN kind!='deleted' THEN id END)`;
+    if (!candidates.length) return;
+    const folders = yield* bundleFolders;
+    for (const { bundle_id } of candidates) {
+      if (!folders.has(bundle_id)) {
+        yield* finish(undefined, bundle_id);
+        yield* audit("deleted", bundle_id);
+      }
+    }
+  });
+  return {
+    grant,
+    get,
+    // History reads retain expired rows. A link lookup must recheck the local
+    // record because an imported archive can reuse a deleted bundle id.
+    resolveLink: (grantId: string) =>
+      Effect.gen(function* () {
+        const grant = yield* get(grantId);
+        if (
+          (grant.channel !== "private-link" && grant.channel !== "public-link") ||
+          grant.revokedAt !== null ||
+          grant.expiredAt !== null ||
+          grant.expiresAt <= (yield* Clock.currentTimeMillis) ||
+          !(yield* linksEnabled)
+        )
+          return null;
+        const bundle = yield* store.get(grant.bundleId);
+        return bundle.local.origin === "own" && bundle.manifest.rootHash === grant.rootHash
+          ? { grant, bundle }
+          : null;
+      }).pipe(Effect.orElseSucceed(() => null)),
+    moveGrant,
+    // Keep publication and its import receipt together relative to reconciliation.
+    withImportPermit,
+    recordAccountGrant,
+    audit,
+    revoke: (grantId: string) => exclusive(finish(grantId).pipe(Effect.andThen(get(grantId)))),
+    remove: (id: ShareBundleId, remove: BundleStore["Service"]["remove"]) =>
+      withBothPermits(
+        finish(undefined, id).pipe(
+          Effect.flatMap((stamped) =>
+            remove(id).pipe(
+              Effect.tapError((error) =>
+                error.code === "not_found" || !stamped
+                  ? Effect.void
+                  : sql
+                      .withTransaction(
+                        Effect.gen(function* () {
+                          yield* sql`UPDATE share_grants SET deleted_at=NULL WHERE bundle_id=${id}
+                            AND rowid IN (SELECT value FROM json_each(${encodeRowIds(stamped.grants.map((row) => row.key))}))`;
+                          yield* sql`UPDATE share_access_rollup SET deleted_at=NULL WHERE bundle_id=${id}
+                            AND rowid IN (SELECT value FROM json_each(${encodeRowIds(stamped.rollups.map((row) => row.key))}))`;
+                        }),
+                      )
+                      .pipe(Effect.mapError(failure)),
+              ),
+            ),
+          ),
+          Effect.tap(() => audit("deleted", id)),
+          Effect.uninterruptible,
+        ),
+      ),
+    sweep: withBothPermits(
+      finish().pipe(
+        Effect.andThen(reconcile),
+        Effect.andThen(Clock.currentTimeMillis),
+        Effect.flatMap(events.prune),
+        Effect.mapError(failure),
+      ),
+    ),
+    grants: (bundleId?: ShareBundleId) =>
+      rows(bundleId).pipe(
+        Effect.map((grants) => ({ grants })),
+        Effect.mapError(failure),
+      ),
+    events: (input: ShareEventsInput) =>
+      events.list(input).pipe(
+        Effect.map((events) => ({ events })),
+        Effect.mapError(failure),
+      ),
+  };
+}
+export type Grants = ReturnType<typeof makeGrants>;

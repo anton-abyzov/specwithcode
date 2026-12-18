@@ -86,6 +86,7 @@ export const errors = {
   path_conflict: "Resolve conflicting file names.",
   quota: "Bundle storage is full.",
   "not-yet-supported": "This item cannot be shared yet.",
+  "not-available": "Sharing is unavailable.",
   integrity: "The zip could not be verified.",
   person_only: "Open Persi on this computer to save the zip.",
   failed: "Could not share these files. Try again.",

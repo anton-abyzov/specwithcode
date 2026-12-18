@@ -775,9 +775,10 @@ final class LiveAgentSpeech {
     return "Speech is unavailable. Try again or type."
   }
 
-  /// Local vocabulary hints, never substitutions. "Lincoln" can be a real request.
+  /// Spelling hints for both recognizers. Never substitute text or expand a command in dictation.
   static let vocabulary = ["Persi", "Jarvis", "Persi Jarvis", "LinkedIn", "Google Chrome", "Safari", "TextEdit", "Finder",
-                           "GitHub", "Gmail", "Slack", "YouTube", "Zoom", "Keynote", "Numbers"]
+                           "GitHub", "Gmail", "Slack", "YouTube", "Zoom", "Keynote", "Numbers",
+                           "Cloudflare", "Kubernetes", "SpecWeave", "Higgsfield", "OpenAI", "VS Code"]
 
   private static func recognizers() -> [SFSpeechRecognizer] {
     [SFSpeechRecognizer(locale: .current), SFSpeechRecognizer(locale: Locale(identifier: "en-US"))].compactMap { $0 }

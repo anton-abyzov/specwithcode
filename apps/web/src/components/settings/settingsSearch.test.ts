@@ -257,23 +257,44 @@ describe("searchSettings", () => {
     ).toContain("slack-project-access");
   });
 
-  it("finds the Persi Jarvis section by name, its old name and what it does", () => {
-    for (const query of [
-      "persi jarvis",
-      "jarvis",
-      "ask persi",
-      "voice screen agent",
-      "spend cap",
-      "record",
-      "screen recording",
-      "demo",
-      "text window",
-      "font size",
-    ]) {
-      expect(
-        searchSettings(query, SETTINGS_SEARCH_ITEMS).map((i) => i.id),
-        query,
-      ).toContain("live-agent");
+  it("finds Jarvis and speech settings by old and new names on the Mac desktop", async () => {
+    vi.stubGlobal("navigator", { platform: "MacIntel" });
+    vi.resetModules();
+    vi.doMock("~/env", () => ({ isElectron: true }));
+    try {
+      expect(searchSettings("GPT Live Transcribe").map((item) => item.id)).not.toContain(
+        "live-agent-speech",
+      );
+      const desktop = await import("./settingsSearch");
+      for (const query of [
+        "persi jarvis",
+        "jarvis",
+        "ask persi",
+        "voice screen agent",
+        "spend cap",
+        "record",
+        "screen recording",
+        "demo",
+        "text window",
+        "font size",
+      ]) {
+        expect(
+          desktop.searchSettings(query, SETTINGS_SEARCH_ITEMS).map((i) => i.id),
+          query,
+        ).toContain("live-agent");
+      }
+      expect(desktop.searchSettings("GPT Live Transcribe")[0]).toMatchObject({
+        id: "live-agent-speech",
+        to: "/settings/jarvis",
+      });
+      vi.stubGlobal("navigator", { platform: "Win32" });
+      expect(desktop.searchSettings("GPT Live Transcribe").map((item) => item.id)).not.toContain(
+        "live-agent-speech",
+      );
+    } finally {
+      vi.doUnmock("~/env");
+      vi.unstubAllGlobals();
+      vi.resetModules();
     }
   });
 

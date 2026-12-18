@@ -363,7 +363,7 @@ it("opens the model and safety check from the button's own menu, without startin
       .props.onClick(),
   );
   expect(navigate).toHaveBeenCalledExactlyOnceWith({
-    to: "/settings/models",
+    to: "/settings/jarvis",
     // This Mac by name, with no project: Settings never opens on another scope.
     search: { machine: "this-mac", project: undefined, checkout: undefined },
     hash: "live-agent-decider",

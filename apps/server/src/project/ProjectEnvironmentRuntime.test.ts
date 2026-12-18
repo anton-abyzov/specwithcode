@@ -80,11 +80,13 @@ it.layer(NodeServices.layer)("project folder runtime boundary", (it) => {
         ]) {
           const error = yield* operation.pipe(Effect.flip);
           assert.equal(error._tag, "ProviderAdapterTurnStartError");
+          const failureMessage = makeProviderFailure({ cause: error }).message;
           assert.include(
-            makeProviderFailure({ cause: error }).message,
-            "additional project folders under the current permissions",
+            failureMessage,
+            "needs Full access to use additional project folders, but this thread is set to Auto",
           );
-          assert.include(makeProviderFailure({ cause: error }).message, "Full access");
+          assert.include(failureMessage, "Full access");
+          assert.notInclude(failureMessage, "ACP");
         }
         assert.equal(providerCalls, 0);
       }),
@@ -336,6 +338,125 @@ it.layer(NodeServices.layer)("project folder runtime boundary", (it) => {
         assert.deepEqual(skips, [
           [{ kind: "folder", path: second, reason: "moved", resolvedPath: first }],
         ]);
+      }),
+  );
+  it.effect(
+    "allows Antigravity under full access and explains exact missing permissions when restricted",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* fs
+          .makeTempDirectoryScoped({ prefix: "persi-antigravity-folders-" })
+          .pipe(Effect.flatMap((folder) => fs.realPath(folder)));
+        const main = path.join(root, "persi");
+        const extra = path.join(root, "approved");
+        yield* fs.makeDirectory(main);
+        yield* fs.makeDirectory(extra);
+        const project = {
+          id: ProjectId.make("p"),
+          workspaceRoot: main,
+          workspaceSettings: {
+            ...DEFAULT_PROJECT_WORKSPACE_SETTINGS,
+            environment: { additionalFolders: [extra], repositories: [] },
+          },
+        } as unknown as Project;
+        const received: ProviderAdapterV2TurnInput[] = [];
+        const bound: (readonly string[])[] = [];
+        const wrap = yield* makeEnvironmentRuntime;
+        const runtime = wrap(
+          {
+            driver: ProviderDriverKind.make("antigravity"),
+            bindProjectFolders: (value: ProviderAdapterV2TurnInput) =>
+              Effect.sync(() => {
+                bound.push(value.projectAdditionalDirectories ?? []);
+                return value.providerThread;
+              }),
+            startTurn: (value: ProviderAdapterV2TurnInput) =>
+              Effect.sync(() => {
+                received.push(value);
+              }),
+          } as unknown as ProviderAdapterV2SessionRuntime,
+          () => Effect.succeed(Option.some(project)),
+        );
+        const input = {
+          ...turn(),
+          runtimePolicy: {
+            ...turn().runtimePolicy,
+            cwd: main,
+            runtimeMode: "full-access" as const,
+            interactionMode: "default" as const,
+          },
+        };
+        yield* runtime.bindProjectFolders!({ ...input, projectAdditionalDirectories: [root] });
+        const refused = yield* runtime.bindProjectFolders!({
+          ...input,
+          runtimePolicy: { ...input.runtimePolicy, runtimeMode: "approval-required" },
+        }).pipe(Effect.exit);
+        assert.isTrue(Exit.isFailure(refused));
+        assert.deepEqual(bound, [[extra]]);
+        yield* runtime.startTurn(input);
+        yield* runtime.startTurn({
+          ...input,
+          runtimePolicy: {
+            ...input.runtimePolicy,
+            approvalPolicy: "never",
+            sandboxPolicy: { type: "dangerFullAccess" },
+          },
+        });
+        assert.equal(received.length, 2);
+        assert.deepEqual(received[0]?.projectAdditionalDirectories, [extra]);
+        assert.include(received[0]!.message.text, JSON.stringify([extra]));
+        assert.isTrue(received[0]!.message.text.endsWith("\n\nuser"));
+
+        const supervisedError = yield* runtime
+          .startTurn({
+            ...input,
+            runtimePolicy: { ...input.runtimePolicy, runtimeMode: "approval-required" },
+          })
+          .pipe(Effect.flip);
+        assert.equal(supervisedError._tag, "ProviderAdapterTurnStartError");
+        assert.equal((supervisedError.cause as { code: string }).code, "unsupported_provider");
+        assert.include(
+          (supervisedError.cause as { detail?: string }).detail ?? "",
+          "Antigravity needs Full access",
+        );
+        assert.include(
+          (supervisedError.cause as { detail?: string }).detail ?? "",
+          "set to Supervised",
+        );
+        assert.notInclude((supervisedError.cause as { detail?: string }).detail ?? "", "ACP");
+
+        const planError = yield* runtime
+          .startTurn({
+            ...input,
+            runtimePolicy: { ...input.runtimePolicy, interactionMode: "plan" },
+          })
+          .pipe(Effect.flip);
+        assert.include(
+          (planError.cause as { detail?: string }).detail ?? "",
+          "while Plan mode is on",
+        );
+
+        const overrideError = yield* runtime
+          .startTurn({
+            ...input,
+            runtimePolicy: {
+              ...input.runtimePolicy,
+              approvalPolicy: "on-request",
+              sandboxPolicy: { type: "readOnly" },
+            },
+          })
+          .pipe(Effect.flip);
+        assert.include(
+          (overrideError.cause as { detail?: string }).detail ?? "",
+          "approval override is set to Ask on request",
+        );
+        assert.include(
+          (overrideError.cause as { detail?: string }).detail ?? "",
+          "sandbox override is set to Read only",
+        );
+        assert.equal(received.length, 2);
       }),
   );
   it.effect(

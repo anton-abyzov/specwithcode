@@ -99,8 +99,9 @@ export function FirstCallHint({
 }
 
 /**
- * Three things to say that work today, and how to stop. Shown once, after the first start. The
- * card lives in Persi's window. "Show the bar" sends its bounds so the two stay readable.
+ * A release-page walkthrough, a separate example on an already visible inbox, and a window
+ * change. Shown once, after the first start. The card lives in Persi's window. "Show the bar"
+ * sends its bounds so the two stay readable.
  */
 export function FirstCallCoach({
   anchor,
@@ -133,8 +134,23 @@ export function FirstCallCoach({
   const how = useHowToAsk(shortcut);
   const steps = [
     {
-      heading: tx("Open an app by name"),
-      say: tx("“Open Calendar.”"),
+      heading: tx("Open the release notes"),
+      say: tx("“Open Persi releases on GitHub in a new tab.”"),
+      note: null,
+    },
+    {
+      heading: tx("Scroll if you need to see the release"),
+      say: tx("“Scroll down.”"),
+      note: null,
+    },
+    {
+      heading: tx("Point without clicking"),
+      say: tx("“Point to the latest release.”"),
+      note: tx("It points in the window in front."),
+    },
+    {
+      heading: tx("In an inbox with the message in view"),
+      say: tx("“Point to Maya’s message about the launch.”"),
       note: null,
     },
     {
@@ -144,11 +160,6 @@ export function FirstCallCoach({
         "If several windows fit, {name} suggests one. Answer “yes”, name an app or choose “the reply”.",
         { name: LIVE_AGENT_NAME },
       ),
-    },
-    {
-      heading: tx("Point something out"),
-      say: tx("“Highlight the search box.”"),
-      note: tx("It points in the window in front."),
     },
   ];
   const current = steps[Math.min(Math.max(step, 0), steps.length - 1)]!;

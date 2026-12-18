@@ -129,24 +129,26 @@ function ProviderIcon({ row, size }: { row: HostProviderRow; size: "sm" | "md" }
 
 function ProviderRow({ row, now, dim }: { row: HostProviderRow; now: number; dim: boolean }) {
   const binding = bindingWindowId(row.windows);
+  const identity = maskedAccountText(row.identity, row.maskNumber);
   return (
     <li className="sws-hl-provider" data-dim={dim || undefined}>
       <div className="sws-hl-provider-name">
         <ProviderIcon row={row} size="md" />
         <div>
           <strong>{maskedAccountText(row.label)}</strong>
-          <span className="sws-hl-identity">
-            {[maskedAccountText(row.identity, row.maskNumber), row.plan]
-              .filter(Boolean)
-              .join(" · ") || null}
-          </span>
+          {identity || row.plan ? (
+            <span className="sws-hl-identity">
+              {identity ? <span>{identity}</span> : null}
+              {row.plan ? <span>{row.plan}</span> : null}
+            </span>
+          ) : null}
           {row.sharedWith.length > 0 ? (
             <span
               className="sws-hl-shared"
               title="The same account is signed in on these hosts; they share one quota."
             >
               <LinkIcon aria-hidden />
-              <span className="truncate">Same account on {row.sharedWith.join(", ")}</span>
+              <span>Same account on {row.sharedWith.join(", ")}</span>
             </span>
           ) : null}
         </div>
@@ -293,8 +295,12 @@ export function HostLimits({
             if (value !== null) setView(value as View);
           }}
         >
-          <SelectTrigger size="xs" className="w-52" aria-label="Show limits for">
-            <SelectValue />
+          <SelectTrigger
+            size="xs"
+            className="h-auto min-h-7 w-52 max-w-full sm:h-auto"
+            aria-label="Show limits for"
+          >
+            <SelectValue className="whitespace-normal wrap-anywhere" />
           </SelectTrigger>
           <SelectPopup align="start" alignItemWithTrigger={false}>
             <SelectGroup>
@@ -316,9 +322,16 @@ export function HostLimits({
             ) : null}
           </SelectPopup>
         </Select>
-        <Button variant="outline" size="xs" onClick={() => setNow(Date.now())}>
-          Update reset countdowns
-        </Button>
+        {view !== "pooled" ? (
+          <Button
+            variant="outline"
+            size="sm-multiline"
+            className="max-w-full"
+            onClick={() => setNow(Date.now())}
+          >
+            Update reset countdowns
+          </Button>
+        ) : null}
       </div>
       {view === "pooled" ? (
         pooled

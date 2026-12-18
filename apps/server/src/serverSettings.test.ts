@@ -41,6 +41,9 @@ import { resolveAntigravityInstanceDirectories } from "./provider/antigravityAut
 import * as ServerConfig from "./config.ts";
 import * as SqlitePersistence from "./persistence/Sqlite.ts";
 import { writeFileStringAtomically } from "./atomicWrite.ts";
+import * as ProjectRuntimeAccess from "./project/ProjectRuntimeAccess.ts";
+import { ProjectStoreV2 } from "./orchestration-v2/ProjectStore.ts";
+import { OrchestratorV2 } from "./orchestration-v2/Orchestrator.ts";
 import * as ServerSettingsModule from "./serverSettings.ts";
 import { resolveProviderInstanceTerminalEnvironment } from "./terminal/Manager.ts";
 
@@ -211,7 +214,277 @@ const recordProviderUsage = (provider: string, instanceId: string | null = provi
     `;
   });
 
+const personSettings = ProjectRuntimeAccess.make.pipe(
+  Effect.provide(
+    Layer.merge(
+      Layer.mock(ProjectStoreV2)({ list: () => Effect.succeed([]) }),
+      Layer.mock(OrchestratorV2)({ withProjectPermissionUpdate: (effect) => effect }),
+    ),
+  ),
+  Effect.map(
+    (service) => (shareWebLinks: boolean) =>
+      service.updateSettings(
+        { shareWebLinks },
+        Effect.succeed({ presence: "person" as const, route: "own-app" as const }),
+      ),
+  ),
+);
+
 it.layer(NodeServices.layer)("server settings", (it) => {
+  it.effect("persists Web links off by default and records only transitions", () =>
+    Effect.gen(function* () {
+      const settings = yield* ServerSettingsModule.ServerSettingsService;
+      const sql = yield* SqlClient.SqlClient;
+      assert.isFalse((yield* settings.getSettings).shareWebLinks);
+      const toggle = yield* personSettings;
+      yield* settings.updateSettings({ shareWebLinks: true }).pipe(Effect.flip);
+      for (const shareWebLinks of [true, true, false]) {
+        yield* toggle(shareWebLinks);
+        const fs = yield* FileSystem.FileSystem;
+        const config = yield* ServerConfig.ServerConfig;
+        assert.equal(
+          (yield* decodeServerSettingsJson(yield* fs.readFileString(config.settingsPath)))
+            .shareWebLinks,
+          shareWebLinks,
+        );
+      }
+      assert.deepEqual(
+        yield* sql`SELECT outcome,grant_id,bundle_id FROM share_events WHERE kind='web_links_toggled' ORDER BY id`,
+        ["on", "off"].map((outcome) => ({ outcome, grant_id: null, bundle_id: null })),
+      );
+    }).pipe(Effect.provide(layerServerSettings())),
+  );
+  it.effect(
+    "requires an on receipt after file edits and preserves a person toggle on restart",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const { settingsPath } = yield* ServerConfig.ServerConfig;
+          const fs = yield* FileSystem.FileSystem;
+          const sql = yield* SqlClient.SqlClient;
+          yield* fs.writeFileString(settingsPath, '{"shareWebLinks":true}');
+          const settings = yield* ServerSettingsModule.ServerSettingsService;
+          assert.isFalse((yield* settings.getSettings).shareWebLinks);
+          assert.isFalse(yield* ServerSettingsModule.webLinksEnabled(settings, sql));
+          const toggle = yield* personSettings;
+          yield* toggle(true);
+          // An unrelated app save renews the file binding without a second toggle.
+          yield* settings.updateSettings({ enableAgentBrowserAccess: false });
+          assert.deepEqual(
+            yield* sql`SELECT outcome FROM share_events WHERE kind='web_links_toggled'`,
+            [{ outcome: "on" }],
+          );
+          const restarted = yield* ServerSettingsModule.ServerSettingsService.pipe(
+            Effect.provide(
+              Layer.fresh(ServerSettingsModule.layer.pipe(Layer.provide(ServerSecretStore.layer))),
+            ),
+          );
+          assert.isTrue(yield* ServerSettingsModule.webLinksEnabled(restarted, sql));
+          yield* settings.start;
+          const changes = yield* settings.subscribeChanges;
+          const change = yield* writeUntilChanged(
+            changes.pipe(Stream.filter((s) => !s.shareWebLinks)),
+            settingsPath,
+            '{"shareWebLinks":false}',
+          );
+          assert.isFalse(Option.getOrThrow(change).shareWebLinks);
+          assert.deepEqual(
+            yield* sql`SELECT outcome,toggle_source FROM share_events WHERE kind='web_links_toggled' ORDER BY id DESC LIMIT 1`,
+            [{ outcome: "off", toggle_source: "file" }],
+          );
+          const rewritten = yield* writeUntilChanged(
+            yield* settings.subscribeChanges,
+            settingsPath,
+            '{"shareWebLinks":true}',
+          );
+          assert.isFalse(Option.getOrThrow(rewritten).shareWebLinks);
+          assert.isFalse(yield* ServerSettingsModule.webLinksEnabled(settings, sql));
+          yield* toggle(true);
+          assert.isTrue(yield* ServerSettingsModule.webLinksEnabled(settings, sql));
+          yield* toggle(false);
+          assert.isFalse(yield* ServerSettingsModule.webLinksEnabled(settings, sql));
+        }),
+      ).pipe(TestClock.withLive, Effect.provide(layerServerSettings())),
+  );
+
+  it.effect(
+    "refuses unaudited activation but saves deactivation and records Team rules changes",
+    () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const settings = yield* ServerSettingsModule.ServerSettingsService;
+        const toggle = yield* personSettings;
+        const reject = sql`CREATE TRIGGER reject_toggle BEFORE INSERT ON share_events WHEN NEW.kind='web_links_toggled'
+      BEGIN SELECT RAISE(ABORT,'fixture'); END`;
+        yield* reject;
+        yield* toggle(true).pipe(Effect.flip);
+        assert.isFalse((yield* settings.getSettings).shareWebLinks);
+        yield* sql`DROP TRIGGER reject_toggle`;
+        yield* toggle(true);
+        yield* reject;
+        const parsed = parseTeamRulesText(
+          '{"version":1,"owner":"Acme","agents":{"ceiling":"auto-accept-edits"}}',
+        );
+        if (!parsed.ok) throw new Error(parsed.issues.join());
+        const saved = yield* toggle(false).pipe(
+          Effect.provideService(
+            TeamRules,
+            teamRulesOf({
+              status: "active",
+              rules: parsed.rules,
+              fingerprint: "3a9f",
+              warnings: [],
+            }),
+          ),
+        );
+        assert.isFalse(saved.shareWebLinks);
+        assert.isFalse(yield* ServerSettingsModule.webLinksEnabled(settings, sql));
+        assert.lengthOf(
+          yield* sql`SELECT * FROM team_rules_settings_changes WHERE paths_json LIKE '%shareWebLinks%'`,
+          1,
+        );
+      }).pipe(Effect.provide(layerServerSettings())),
+  );
+  it.effect(
+    "rejects an offline replay of the approved file and accepts a fresh person decision",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const { settingsPath } = yield* ServerConfig.ServerConfig;
+        const sql = yield* SqlClient.SqlClient;
+        const toggle = yield* personSettings;
+        yield* toggle(true);
+        const original = yield* fs.readFileString(settingsPath);
+        yield* fs.writeFileString(settingsPath, '{"shareWebLinks":false}');
+        yield* fs.writeFileString(settingsPath, original);
+        yield* Effect.gen(function* () {
+          const restarted = yield* ServerSettingsModule.ServerSettingsService;
+          assert.isFalse(yield* ServerSettingsModule.webLinksEnabled(restarted, sql));
+          assert.isFalse((yield* restarted.getSettings).shareWebLinks);
+          yield* (yield* personSettings)(true);
+          assert.isTrue(yield* ServerSettingsModule.webLinksEnabled(restarted, sql));
+        }).pipe(
+          Effect.provide(
+            Layer.fresh(ServerSettingsModule.layer.pipe(Layer.provide(ServerSecretStore.layer))),
+          ),
+        );
+      }).pipe(Effect.provide(layerServerSettings())),
+  );
+  it.effect.each(["retry", "restart", "rewrite"] as const)(
+    "repairs an unrecorded off decision on %s",
+    (action) =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const { settingsPath } = yield* ServerConfig.ServerConfig;
+        const sql = yield* SqlClient.SqlClient;
+        const toggle = yield* personSettings;
+        yield* toggle(true);
+        yield* sql`CREATE TRIGGER reject_off BEFORE INSERT ON share_events WHEN NEW.outcome='off' BEGIN SELECT RAISE(ABORT,'fixture'); END`;
+        yield* toggle(false);
+        yield* sql`DROP TRIGGER reject_off`;
+        assert.deepEqual(
+          yield* sql`SELECT outcome FROM share_events WHERE kind='web_links_toggled'`,
+          [{ outcome: "on" }],
+        );
+        if (action === "retry") yield* toggle(false);
+        if (action === "rewrite") yield* fs.writeFileString(settingsPath, '{"shareWebLinks":true}');
+        yield* Effect.gen(function* () {
+          const restarted = yield* ServerSettingsModule.ServerSettingsService;
+          assert.isFalse(yield* ServerSettingsModule.webLinksEnabled(restarted, sql));
+          assert.deepEqual(
+            yield* sql`SELECT outcome,toggle_source FROM share_events WHERE kind='web_links_toggled' ORDER BY id DESC LIMIT 1`,
+            [{ outcome: "off", toggle_source: action === "retry" ? "person" : "file" }],
+          );
+          yield* (yield* personSettings)(true);
+          assert.isTrue(yield* ServerSettingsModule.webLinksEnabled(restarted, sql));
+        }).pipe(
+          Effect.provide(
+            Layer.fresh(ServerSettingsModule.layer.pipe(Layer.provide(ServerSecretStore.layer))),
+          ),
+        );
+      }).pipe(Effect.provide(layerServerSettings())),
+  );
+  it.effect("restores the previous settings after a deferred SQLite COMMIT failure", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const { settingsPath } = yield* ServerConfig.ServerConfig;
+      const sql = yield* SqlClient.SqlClient;
+      const settings = yield* ServerSettingsModule.ServerSettingsService;
+      const toggle = yield* personSettings;
+      yield* toggle(false);
+      yield* sql`PRAGMA foreign_keys=ON`;
+      yield* sql`CREATE TABLE commit_parent(id INTEGER PRIMARY KEY)`;
+      yield* sql`CREATE TABLE commit_child(id INTEGER REFERENCES commit_parent(id) DEFERRABLE INITIALLY DEFERRED)`;
+      yield* sql`CREATE TRIGGER reject_commit AFTER INSERT ON share_events WHEN NEW.outcome='on' BEGIN INSERT INTO commit_child VALUES(1); END`;
+      yield* toggle(true).pipe(Effect.flip);
+      assert.isFalse(
+        (yield* decodeServerSettingsJson(yield* fs.readFileString(settingsPath))).shareWebLinks,
+      );
+      assert.isFalse((yield* settings.getSettings).shareWebLinks);
+      assert.deepEqual(yield* sql`SELECT outcome FROM share_events`, []);
+      yield* sql`DROP TRIGGER reject_commit`;
+      yield* toggle(true);
+      assert.isTrue(yield* ServerSettingsModule.webLinksEnabled(settings, sql));
+    }).pipe(Effect.provide(layerServerSettings())),
+  );
+  it.effect("preserves the missing approval refusal when the on event is ignored", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const toggle = yield* personSettings;
+      yield* sql`CREATE TRIGGER ignore_on BEFORE INSERT ON share_events WHEN NEW.outcome='on'
+        BEGIN SELECT RAISE(IGNORE); END`;
+      const error = yield* toggle(true).pipe(Effect.flip);
+      assert.equal(error.message, "Missing Web links approval.");
+      assert.equal(error.refusal, "Missing Web links approval.");
+    }).pipe(Effect.provide(layerServerSettings())),
+  );
+  it.effect("rolls back the on event when the settings rename fails", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      let blocked = "";
+      const failing = FileSystem.FileSystem.of({
+        ...fs,
+        rename: (from, to) =>
+          to === blocked
+            ? Effect.fail(
+                PlatformError.systemError({
+                  _tag: "PermissionDenied",
+                  module: "FileSystem",
+                  method: "rename",
+                  description: "fixture",
+                }),
+              )
+            : fs.rename(from, to),
+      });
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const toggle = yield* personSettings;
+        yield* toggle(false);
+        blocked = (yield* ServerConfig.ServerConfig).settingsPath;
+        yield* toggle(true).pipe(Effect.flip);
+        assert.deepEqual(yield* sql`SELECT outcome FROM share_events`, []);
+      }).pipe(
+        Effect.provide(
+          layerServerSettings().pipe(
+            Layer.provideMerge(Layer.succeed(FileSystem.FileSystem, failing)),
+          ),
+        ),
+      );
+    }),
+  );
+  it.effect("saves ordinary settings without the sharing table and refuses activation", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`DROP TABLE share_events`;
+      const settings = yield* ServerSettingsModule.ServerSettingsService;
+      assert.isFalse(
+        (yield* settings.updateSettings({ enableAgentBrowserAccess: false }))
+          .enableAgentBrowserAccess,
+      );
+      yield* (yield* personSettings)(true).pipe(Effect.flip);
+      assert.isFalse(yield* ServerSettingsModule.webLinksEnabled(settings, sql));
+    }).pipe(Effect.provide(layerServerSettings())),
+  );
   it.effect("migrates saved token delivery to paragraph buffering without resetting settings", () =>
     Effect.gen(function* () {
       const config = yield* ServerConfig.ServerConfig;

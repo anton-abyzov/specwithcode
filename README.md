@@ -16,12 +16,13 @@
 <table align="center">
 <tr>
 <td width="112" align="center" valign="middle">
-<a href="docs/user/computer-use.md"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/persi-jarvis-mark-dark.png" /><img src="assets/readme/persi-jarvis-mark-light.png" width="96" alt="Persi Jarvis mark: a speech bubble holding a pointer" /></picture></a>
+<a href="https://persi.dev/jarvis/"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/persi-jarvis-mark-dark.png" /><img src="assets/readme/persi-jarvis-mark-light.png" width="96" alt="Persi Jarvis mark: a speech bubble holding a pointer" /></picture></a>
 </td>
 <td valign="middle">
-<b>New on Mac: Persi Jarvis. Talk to your Mac. Jarvis does it.</b><br/>
-Say what you want, or type it. Persi Jarvis opens apps, switches between them, makes a window bigger and puts it back, and points at what you ask about. Move the mouse and it waits for you. Steps that send, pay or delete wait for your click on the pill. Screen pictures go only to the AI provider you chose. macOS 14 or later, spoken requests in English, off until you turn it on.<br/>
-<a href="docs/user/computer-use.md">See how Persi Jarvis works</a>
+<b>Persi Jarvis for Mac. Talk to your Mac or type a request.</b><br/>
+Say “Bring up Notes” or “Make this window bigger.” Ask “Where is Export?” and Jarvis points to the button without clicking it. Move the mouse to pause. Click to confirm before Jarvis sends, pays or deletes.<br/>
+Apple silicon, macOS 14 or later. Spoken requests are in English. Off until you turn it on.<br/>
+<a href="https://persi.dev/jarvis/">See how Persi Jarvis works</a>
 </td>
 </tr>
 </table>
@@ -65,10 +66,15 @@ In a project's Threads pane, **Resolve** can close a failed thread even when a u
 <table>
 <tr>
 <td colspan="2">
-<h3>Persi Jarvis: talk to your Mac</h3>
-<p>Try the talk shortcut (Control+Option+H) in setup. The keys light up and the microphone stays off. After setup, press the shortcut and say what you want, or type it. Persi Jarvis looks at the screen, opens and switches apps, makes a window bigger and puts it back, and points at the control you ask about with a label. Opening and switching apps runs on the Mac with no model call.</p>
-<p>You stay in control: move the mouse, click or type and it pauses; press Esc twice or say "stop" to end it. It never types in a terminal and never acts in Persi itself. Your voice is recognized on the Mac. Each request sends a picture of the display under the pointer, your words as text and the names of the controls on screen to the model you chose. Setup offers your ChatGPT plan through Codex, an OpenAI API key, OpenRouter, Ollama on this Mac and custom OpenAI-compatible servers. For the last three, you can check the connection and have the model read a test picture before sharing your screen. As an optional safety check, Jev on OpenRouter gets each click, typing or key press step and your request. Clicks, typing and scrolling are not yet reliable in testing, so check the result.</p>
-<p><a href="docs/user/computer-use.md">Docs</a></p>
+<h3>Persi Jarvis for Mac</h3>
+<p>Click the speech bubble beside your account or choose <b>File → Persi Jarvis…</b>. In setup, try the mic to see your words without running a command. Testing the shortcut leaves the mic off. After setup, press Control+Option+H or your chosen shortcut for one request. Click the microphone beside Stop to keep listening between requests. Click Stop or press Esc twice to end the session.</p>
+<p><b>Your Mac recognizes speech locally.</b> If it misses part of a request, Jarvis drops the whole request. Say it again or type it. Direct commands like opening Notes run without a model call and send no screen image. When a model plans a step, it receives a picture of the display under the pointer, your request as text, the app in front, control names and positions, the pointer location and recent steps. It can also see up to four earlier requests and their results from this session. Local commands stay out of this history. On follow-ups, it may receive the workspace name from the window title. For drawing requests, it may receive the names of installed drawing apps.</p>
+<p><b>For follow-ups,</b> your Mac remembers what the last five requests opened for up to ten minutes, even after a session times out. Say “Start over” to clear that memory.</p>
+<p><b>Choose a model in setup.</b> Use your ChatGPT plan through Codex, an OpenAI API key, OpenRouter, Ollama on your Mac or a custom OpenAI-compatible server. With OpenRouter, both OpenRouter and the model provider receive the picture and your words. A separate safety check, such as Jev on OpenRouter, receives your request, action, target and app as text only.</p>
+<p>If you turn on spoken replies, your Mac reads them aloud with its built-in voice. In setup, <b>Try ElevenLabs</b> under <b>Voice options</b> sends one fixed sample sentence to ElevenLabs and uses your credits. This check is optional.</p>
+<p><b>Drag and drop, drawing, handwriting and window layouts</b> need support from the Mac’s native helper. Moving a file or dragging an item into another app requires confirmation. Jarvis can press keys but cannot hold keys down. It never types in a terminal or acts in Persi itself.</p>
+<p>Dragging and drawing have only been tested on sample pages in a browser. Clicks, typing and scrolling were unreliable in testing. Check the result.</p>
+<p><a href="docs/user/computer-use.md#persi-jarvis-on-mac">Setup, permissions and limits</a></p>
 </td>
 </tr>
 <tr>

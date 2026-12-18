@@ -219,6 +219,8 @@ describe("the newest copy of an increment", () => {
       done: 0,
       parked: 0,
       needsFix: 0,
+      scheduled: 0,
+      readyToPost: 0,
     });
     expect(board.notDone).toBe(1);
     expect(board.behind).toMatchObject({ ref: "origin/main", count: 1 });
@@ -258,6 +260,8 @@ describe("the newest copy of an increment", () => {
       done: 1,
       parked: 0,
       needsFix: 0,
+      scheduled: 0,
+      readyToPost: 0,
     });
     expect(board.notDone).toBe(0);
     expect(board.cards[0]).toMatchObject({

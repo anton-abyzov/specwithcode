@@ -16,6 +16,7 @@ import {
   ORCHESTRATION_V2_WORKSPACE_BRANCH_MISSING_FAILURE_CODE,
   ORCHESTRATION_V2_WORKSPACE_MISSING_FAILURE_CODE,
   ProjectEnvironmentError,
+  projectFolderAccessErrorMessage,
 } from "@specweave-studio/contracts";
 import {
   BACKGROUND_WORK_BLOCKS_CHANGE_FAILURE_CODE,
@@ -275,7 +276,9 @@ function causeMessage(cause: unknown): string | undefined {
             // Only the server's own error carries a trusted detail naming the folder and the fix.
             const detail = isProjectEnvironmentError(cause) ? cause.detail : undefined;
             return projectCode === "unsupported_provider"
-              ? "This provider cannot use additional project folders under the current permissions. For ACP, select Full access without a restrictive sandbox or approval override, use a provider that supports folder grants, or remove the extra folders in Project settings."
+              ? detail !== undefined && detail.length > 0
+                ? detail
+                : projectFolderAccessErrorMessage()
               : new ProjectEnvironmentError({
                   projectId: "diagnostic-project" as ProjectEnvironmentError["projectId"],
                   code: projectCode,

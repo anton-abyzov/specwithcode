@@ -1,0 +1,39 @@
+.project-settings-dialog {
+  overflow: clip;
+}
+
+/* Keep absolutely positioned accessibility text (including table captions) inside
+   the pane's scroll range. Otherwise it makes the popup itself scroll on focus. */
+.project-settings-body {
+  position: relative;
+}
+
+.project-settings-layout > nav {
+  overscroll-behavior: contain;
+}
+.project-settings-layout .project-settings-nav-item {
+  overflow-wrap: anywhere;
+}
+@media (width > 760px) {
+  .project-settings-layout {
+    grid-template-columns: clamp(170px, 11rem, 34%) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+  }
+}
+@media (max-width: 760px) {
+  .project-settings-heading [data-slot="dialog-title"] {
+    line-height: 1.2;
+  }
+  .project-settings-layout .project-settings-search {
+    flex: 0 0 8rem;
+    margin: 0 6px 0 0;
+  }
+}
+@media (max-height: 500px) {
+  .project-settings-heading {
+    padding-block: 8px;
+  }
+  .project-settings-identity {
+    margin: 0;
+  }
+}
