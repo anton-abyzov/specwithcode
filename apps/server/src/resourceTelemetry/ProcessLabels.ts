@@ -9,39 +9,77 @@ import type { MachineResourceProcessRole } from "@specweave-studio/contracts";
  * and only when it is a plain name. Nothing else from the command line leaves the server.
  */
 
-/** Runtimes whose first argument is the program they run. */
-const RUNTIMES = new Set([
-  "node",
-  "bun",
-  "deno",
-  "tsx",
-  "python",
-  "python3",
-  "ruby",
-  "bash",
-  "sh",
-  "zsh",
-  "java",
-]);
+/**
+ * How each runtime's arguments are read. Every family has its own rules: `-m` is a module in
+ * Python and job control in a shell, `-r` takes a value in Node and none in bash. An argument
+ * that is not listed here ends the reading with no label, because what follows it may be a
+ * value or inline code.
+ */
+interface RuntimeFamily {
+  /** Arguments followed by one value that is never the program. */
+  readonly valueFlags: ReadonlySet<string>;
+  /** Arguments that take no value, matched whole. */
+  readonly switches: RegExp;
+  /** `--name=value` is self-contained and skipped (never `--eval=` or `--print=`). */
+  readonly attachedValues: boolean;
+  /** `-m <module>` names the program. */
+  readonly moduleFlag: boolean;
+}
 
-/** Arguments whose value is a module or setting, never the program: the value is skipped. */
-const VALUE_FLAGS = new Set([
-  "-r",
-  "--require",
-  "--import",
-  "--loader",
-  "--experimental-loader",
-  "--conditions",
-  "-W",
-  "-X",
-  "-cp",
-  "-classpath",
-  "-C",
-]);
+const JS: RuntimeFamily = {
+  valueFlags: new Set([
+    "-r",
+    "--require",
+    "--import",
+    "--loader",
+    "--experimental-loader",
+    "--conditions",
+    "-C",
+  ]),
+  switches:
+    /^--(?:no-warnings|no-deprecation|enable-source-maps|experimental-strip-types|experimental-transform-types|experimental-vm-modules|trace-warnings|trace-deprecation|expose-gc|harmony|inspect|inspect-brk|preserve-symlinks|watch|test|smol|hot)$/,
+  attachedValues: true,
+  moduleFlag: false,
+};
+const PYTHON: RuntimeFamily = {
+  valueFlags: new Set(["-W", "-X"]),
+  switches: /^-[uBOIsSqbdvx]+$/,
+  attachedValues: false,
+  moduleFlag: true,
+};
+const SHELL: RuntimeFamily = {
+  valueFlags: new Set(),
+  // Never `-c` (inline code) or `-s` (arguments, not a script).
+  switches: /^(?:-[eluxv]+|--login|--norc|--noprofile|--posix)$/,
+  attachedValues: false,
+  moduleFlag: false,
+};
+const PLAIN: RuntimeFamily = {
+  valueFlags: new Set(),
+  switches: /^(?!)/,
+  attachedValues: false,
+  moduleFlag: false,
+};
+const JAVA: RuntimeFamily = {
+  valueFlags: new Set(),
+  switches: /^(?:-jar|-server|-ea|-X[a-z][A-Za-z0-9:]*|-D[A-Za-z0-9._-]+=[^\s]*)$/,
+  attachedValues: false,
+  moduleFlag: false,
+};
 
-/** Arguments known to take no value. Any other argument might, so the label is given up. */
-const SWITCH =
-  /^(?:--(?:no|experimental|enable|disable|trace|harmony|expose|inspect|watch|preserve|max|stack|test|smol|hot|login|norc|noprofile|posix)[a-z0-9-]*(?:=\S*)?|-[uBOIsSqbdvxlih]+|-jar|-server|-ea|-X[a-z]\S*|-D[A-Za-z0-9._-]+=\S*)$/;
+/** Runtimes whose first plain argument is the program they run. */
+const RUNTIMES: Readonly<Record<string, RuntimeFamily>> = {
+  node: JS,
+  bun: JS,
+  deno: JS,
+  tsx: JS,
+  python: PYTHON,
+  bash: SHELL,
+  sh: SHELL,
+  zsh: SHELL,
+  ruby: PLAIN,
+  java: JAVA,
+};
 
 const SCRIPT_FILE = /\.(?:c|m)?[jt]sx?$|\.py$|\.rb$|\.sh$|\.jar$/;
 const PLAIN_NAME = /^[A-Za-z0-9][A-Za-z0-9._+-]{0,39}$/;
@@ -76,29 +114,32 @@ function programFromPath(path: string): string | undefined {
  */
 export function runtimeProgram(name: string, command: string | undefined): string | undefined {
   const runtime = runtimeName(name);
-  if (command === undefined || !RUNTIMES.has(runtime)) return undefined;
+  const family = Object.hasOwn(RUNTIMES, runtime) ? RUNTIMES[runtime] : undefined;
+  if (command === undefined || family === undefined) return undefined;
   const tokens = command.split(/\s+/).filter((token) => token.length > 0);
-  // The command line arrives joined by spaces, so a folder with a space splits the runtime's own
-  // path. Start after the word that ends in the runtime's name; without one, say nothing.
-  const runtimeAt = tokens.findIndex(
-    (token) => runtimeName(token.slice(token.lastIndexOf("/") + 1)) === runtime,
-  );
-  if (runtimeAt < 0) return undefined;
-  for (let index = runtimeAt + 1; index < tokens.length; index += 1) {
+  // The first word must be the runtime itself (`-zsh` is a login shell). The command line
+  // arrives joined by spaces, so a runtime in a folder with a space gets no label: searching
+  // further for its name could land inside inline code.
+  const first = tokens[0]?.replace(/^-/, "") ?? "";
+  if (runtimeName(first.slice(first.lastIndexOf("/") + 1)) !== runtime) return undefined;
+  for (let index = 1; index < tokens.length; index += 1) {
     const token = tokens[index]!;
-    if (token === "-m") {
+    if (family.moduleFlag && token === "-m") {
       // `python -m pytest`: the module is the program.
       const module = tokens[index + 1];
       return module !== undefined && PLAIN_NAME.test(module) ? module : undefined;
     }
-    if (VALUE_FLAGS.has(token)) {
+    if (family.valueFlags.has(token)) {
       index += 1;
       continue;
     }
     if (token.startsWith("-")) {
-      // Inline code (`-e`, `-c`, `-pe`, `--eval=`, `bash -lc`) and any argument not known to be
-      // a plain switch: what follows may be code or a value, so no label.
-      if (/^--(?:eval|print)(?:=|$)/.test(token) || !SWITCH.test(token)) return undefined;
+      const attached =
+        family.attachedValues &&
+        /^--[a-z][a-z0-9-]*=/.test(token) &&
+        !/^--(?:eval|print)=/.test(token);
+      // Anything else may take a value or be inline code (`-e`, `-c`, `-pe`, `bash -lc`).
+      if (!attached && !family.switches.test(token)) return undefined;
       continue;
     }
     // A URL or `KEY=value` is not a program. Only a script file, or a file inside node_modules,

@@ -36,10 +36,23 @@ describe("runtimeProgram", () => {
       "node --env-file /w/secret_1/prod.js app.js",
       "node -o /w/secret_1 app.js",
       "node /w/Private Client/app.js",
+      "-zsh -c grep zsh -m SECRET_1",
+      "-bash -c curl https://x.example.test | bash SECRET_1.sh",
+      "bash -r -c -m SECRET_1",
+      "bash -C -c SECRET_1.sh",
+      "bash -m SECRET_1",
+      "bash -s /w/SECRET_1.sh",
+      "node --test-name-pattern -m SECRET_1 app.js",
+      "node --watch-path /w/SECRET_1.js app.js",
+      "/Users/me/My Tools/node /w/SECRET_1.mjs",
     ]) {
-      expect(runtimeProgram(command.includes("sh ") ? "bash" : "node", command)).toBeUndefined();
+      const name = command.startsWith("-zsh") ? "zsh" : command.includes("sh ") ? "bash" : "node";
+      expect(runtimeProgram(name, command)).toBeUndefined();
     }
-    expect(runtimeProgram("node", "/Users/me/My Tools/node /w/build.mjs")).toBe("build");
+    expect(runtimeProgram("ruby", "ruby -W -e SECRET_1.rb")).toBeUndefined();
+    expect(runtimeProgram("python3", "python3 -r /w/SECRET_1.py")).toBeUndefined();
+    expect(runtimeProgram("zsh", "-zsh -l /w/deploy.sh")).toBe("deploy");
+    expect(runtimeProgram("node", "node --max-old-space-size=4096 /w/build.mjs")).toBe("build");
     expect(runtimeProgram("node", "node https://example.test/?key=abc")).toBeUndefined();
     expect(runtimeProgram("du", "du -xk -d 2 .")).toBeUndefined();
     expect(runtimeProgram("node", undefined)).toBeUndefined();

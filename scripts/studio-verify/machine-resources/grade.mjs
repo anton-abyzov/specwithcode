@@ -354,7 +354,9 @@ const threadsUnder = new Map();
 for (const [pid, ownerId] of ownerOfPid) {
   const anc = markerAncestor(pid),
     t = threadOf.get(ownerId);
-  if (anc !== undefined && t)
+  // Only a process the app itself calls an agent can be a shared one: a plain shell whose
+  // children land under two threads is a wrong attribution, not a shared agent.
+  if (anc !== undefined && t && appRole.get(anc) === "agent")
     (threadsUnder.get(anc) ?? threadsUnder.set(anc, new Set()).get(anc)).add(t);
 }
 // The app's row and the ps row must be the same process, not a later one with the same pid.
@@ -396,7 +398,10 @@ for (const [pid, ownerId] of ownerOfPid) {
   if (t === m) continue;
   // The app's own server and monitor are Persi's by role, whoever's shell started them
   // (a private check server started from an agent thread's terminal).
-  if (!t && ["server", "monitor", "window", "helper"].includes(appRole.get(pid))) {
+  if (
+    kindOf.get(ownerId) === "persi" &&
+    ["server", "monitor", "window", "helper"].includes(appRole.get(pid))
+  ) {
     persiOwn += 1;
     continue;
   }
@@ -530,7 +535,8 @@ const checks = [
   },
   {
     id: "thread-owner-cpu",
-    pass: owners.every(ownerPass),
+    // At least one owner must really be graded: a run where every thread is set aside proves nothing.
+    pass: owners.every(ownerPass) && (owners.length === 0 || owners.some((o) => !o.sharedAgent)),
     value: `${owners.filter((o) => !o.sharedAgent && ownerPass(o)).length} of ${owners.filter((o) => !o.sharedAgent).length} thread owners within tolerance; ${owners.filter((o) => o.churn > 0).length} had processes start or exit; ${owners.filter((o) => o.sharedAgent).length} not graded (its agent process serves several threads)`,
     tolerance: `${TOL.ownerCpuRel * 100}% or ${TOL.ownerCpuSeconds} CPU-s`,
   },
