@@ -48,14 +48,17 @@ const files = [
   "empty.pdf",
 ];
 async function fixture(now: number) {
-  const dir = await NodeFSP.realpath(
-    await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "bundle-http-")),
-  );
+  const temp = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "bundle-http-"));
+  const actual = NodePath.join(temp, "actual");
+  const dir = NodePath.join(temp, "linked");
+  await NodeFSP.mkdir(actual);
+  await NodeFSP.symlink(actual, dir, "junction");
   const id = ShareBundleId.make("a".repeat(32));
   const folder = NodePath.join(dir, "userdata", "share-bundles", "bundles", id);
   await NodeFSP.mkdir(folder, { recursive: true });
   const entries = [];
-  const blobPath = (hash: string) => NodePath.join(dir, hash);
+  const blobPath = (hash: string) =>
+    NodePath.join(dir, "userdata", "share-bundles", "blobs", hash.slice(0, 2), hash);
   for (const path of files) {
     const bytes = Buffer.from(
       path === "large.mp4"
@@ -67,6 +70,7 @@ async function fixture(now: number) {
             : path + payload,
     );
     const sha256 = NodeCrypto.createHash("sha256").update(bytes).digest("hex");
+    await NodeFSP.mkdir(NodePath.dirname(blobPath(sha256)), { recursive: true });
     await NodeFSP.writeFile(blobPath(sha256), bytes);
     entries.push({
       path,
@@ -160,7 +164,7 @@ async function fixture(now: number) {
     blobPath,
     close: async () => {
       await dispose();
-      await NodeFSP.rm(dir, { recursive: true, force: true });
+      await NodeFSP.rm(temp, { recursive: true, force: true });
     },
   };
 }
@@ -355,5 +359,31 @@ it.live(
     await missing(base + "zip");
     state.deleted = true;
     for (const suffix of ["", "f/a.pdf", "zip"]) await missing(base + suffix);
+  }),
+);
+
+it.live(
+  "accepts a linked app home but refuses a linked blob shard for entries and zip",
+  check(async ({ manifest, blobPath, request, base }) => {
+    const path = blobPath(manifest.entries[1]!.sha256);
+    const shard = NodePath.dirname(path);
+    const original = shard + "-old";
+    const entry = await request(base + "f/a.pdf", dest);
+    expect(entry.status).toBe(200);
+    expect(await entry.text()).toBe(payload);
+    const zip = await request(base + "zip", {}, "HEAD");
+    expect(zip.status).toBe(200);
+    if (process.platform !== "win32") {
+      await NodeFSP.rename(path, path + ".original");
+      await NodeFSP.symlink(path + ".original", path);
+      expect((await request(base + "f/a.pdf", dest)).status).toBe(404);
+      expect((await request(base + "zip")).status).toBe(404);
+      await NodeFSP.unlink(path);
+      await NodeFSP.rename(path + ".original", path);
+    }
+    await NodeFSP.rename(shard, original);
+    await NodeFSP.symlink(original, shard, "junction");
+    expect((await request(base + "f/a.pdf", dest)).status).toBe(404);
+    expect((await request(base + "zip")).status).toBe(404);
   }),
 );

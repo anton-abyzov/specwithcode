@@ -1,5 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off -- process-local HMACs and the stored signed manifest.
 import * as NodeCrypto from "node:crypto";
+import * as NodeFS from "node:fs";
+import * as NodeUtil from "node:util";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import {
@@ -111,6 +113,18 @@ const unavailable = (status = 404) =>
     headers: { ...commonHeaders, ...(status === 405 ? { allow: "GET, HEAD" } : {}) },
   });
 
+// Match openMediaFile's JS realpath (the native binding expands Windows
+// short names differently). Resolve only the configured root, never a member.
+const realPath = NodeUtil.promisify(NodeFS.realpath);
+const readSignature = (path: string) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const signature = yield* openMediaFile(path);
+      if (!signature || signature.info.size > 64n * 1024n * 1024n) return null;
+      return yield* Effect.tryPromise(() => signature.handle.readFile());
+    }),
+  );
+
 // A lazy zip reader cannot turn a missing member into a 404 after headers
 // have gone out. Check metadata only for members whose bytes will be sent.
 // ZipWriter rechecks the size on the descriptor it actually streams.
@@ -127,7 +141,7 @@ async function intactRange(
     if (!member.sha256 || member.dataOffset + member.size <= start) continue;
     signal.throwIfAborted();
     const path = blobPath(member.sha256);
-    if (!path) return false;
+    if (!path || (await realPath(path)) !== path) return false;
     const info = await NodeFSP.lstat(path);
     if (!info.isFile() || info.size !== member.size) return false;
   }
@@ -155,6 +169,17 @@ export const layer = Layer.unwrap(
           !/^[a-z0-9.\-[\]:]+$/i.test(url.value.host)
         )
           return unavailable();
+        const root = yield* Effect.tryPromise(() => realPath(config.shareBundlesDir));
+        const folder = NodePath.join(root, "bundles", parsed.id);
+        if ((yield* Effect.tryPromise(() => realPath(folder))) !== folder) return unavailable();
+        const blobPath = (hash: string) => {
+          const path = store.blobPath(hash);
+          if (!path) return null;
+          const relative = NodePath.relative(config.shareBundlesDir, path);
+          if (NodePath.isAbsolute(relative) || relative.startsWith(".." + NodePath.sep))
+            return null;
+          return NodePath.join(root, relative);
+        };
         const { manifest, local } = yield* store.get(parsed.id);
         if (
           local.origin !== parsed.origin ||
@@ -177,18 +202,15 @@ export const layer = Layer.unwrap(
           permission: "copy",
         };
         if (parsed.route === "zip") {
-          const signature = yield* openMediaFile(
-            NodePath.join(config.shareBundlesDir, "bundles", manifest.id, "persi-share.json"),
-          );
-          if (!signature || signature.info.size > 64n * 1024n * 1024n) return unavailable();
-          const signed = yield* Effect.tryPromise(() => signature.handle.readFile());
+          const signed = yield* readSignature(NodePath.join(folder, "persi-share.json"));
+          if (!signed) return unavailable();
           const verified = verifyManifest(signed);
           if (!verified || canonicalJson(verified) !== canonicalJson(manifest))
             return unavailable();
           const layout = zipLayout(manifest, signed);
           if (
             !(yield* Effect.tryPromise((signal) =>
-              intactRange(layout, store.blobPath, request.headers, manifest.rootHash, signal),
+              intactRange(layout, blobPath, request.headers, manifest.rootHash, signal),
             ))
           )
             return unavailable();
@@ -200,7 +222,7 @@ export const layer = Layer.unwrap(
               "content-disposition": "attachment",
             },
             manifest.rootHash,
-            { layout, read: readBlobs(store.blobPath) },
+            { layout, read: readBlobs(blobPath) },
           );
         }
         const path = parsed.selected ?? manifest.startPage ?? manifest.entries[0]?.path;
@@ -227,7 +249,7 @@ export const layer = Layer.unwrap(
           });
         const type = bundleType(entry.path, parsed.scripts, view.permission);
         if (destination === 403 || !type.allowed) return unavailable(403);
-        const blob = store.blobPath(entry.sha256);
+        const blob = blobPath(entry.sha256);
         if (!blob) return unavailable();
         const file = yield* openMediaFile(blob);
         if (!file || file.info.size !== BigInt(entry.size)) return unavailable();
