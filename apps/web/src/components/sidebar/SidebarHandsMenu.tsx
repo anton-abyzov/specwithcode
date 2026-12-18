@@ -8,6 +8,7 @@ import { usePrimaryEnvironment } from "../../state/environments";
 import {
   MODEL_ROLE_SHORT,
   SAFETY_CHECK_ROLE_SHORT,
+  claudeModelLabel,
   deciderTitle,
   friendlyModel,
 } from "../settings/liveAgentDeciderText";
@@ -24,6 +25,7 @@ export function liveAgentSettingsTarget(
 ): string {
   if (what === "check") return "live-agent-decider";
   if (what === "all" || config === null) return "live-agent";
+  if (config.provider === "anthropic") return "live-agent-claude";
   if (config.provider === "codex-plan")
     return planChecked ? "live-agent-plan" : "live-agent-provider";
   return config.provider === "openai" ? "live-agent-model" : "live-agent-provider";
@@ -80,7 +82,9 @@ export function SidebarHandsMenu({
       ? tx("Not chosen yet")
       : saved.provider === "codex-plan"
         ? tx("{model} on your ChatGPT plan", { model: friendlyModel(saved.model) })
-        : friendlyModel(saved.model)
+        : saved.provider === "anthropic"
+          ? claudeModelLabel(saved, tx)
+          : friendlyModel(saved.model)
     : null;
   // OpenAI Decisions with no OpenAI key anywhere: nothing can start until one is added.
   const noKey =

@@ -477,6 +477,73 @@ describe("LiveAgentSettings", () => {
     expect(permissionAction).toHaveBeenCalledWith("inputMonitoring", "reveal");
   });
 
+  it("keeps the active route until a Claude model is saved and never reuses another provider’s key", async () => {
+    const bridge = fakeBridge({ ...configured, model: "gpt-6.1-terra" });
+    const routeCheck = vi.fn<NonNullable<HandsBridge["routeCheck"]>>();
+    setBridge({ ...bridge, routeCheck });
+    await render();
+    const providers = renderer.root.findByProps({
+      "aria-label": "Where the model runs",
+      role: "radiogroup",
+    });
+    await act(async () => providers.props["data-change"]("anthropic"));
+    expect(glanceText("model")).toContain("Terra with your OpenAI key");
+    expect(button("List Claude models").props.disabled).toBe(true);
+    const field = hosts((node) => node.type === "input" && node.props.type === "password")[0]!;
+    const apiKey = "sk-ant-api03-synthetic-example";
+    await act(async () => field.props.onChange({ target: { value: apiKey } }));
+    const prices = { inputPerM: 2, outputPerM: 10 };
+    const model = "claude-sonnet-5-5";
+    routeCheck
+      .mockResolvedValueOnce({
+        ok: true,
+        value: { check: "connection", code: "key_rejected", models: [] },
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        value: {
+          check: "connection",
+          code: "listed",
+          models: [{ id: model, vision: true, prices }],
+        },
+      });
+    await click("List Claude models");
+    expect(button("Save Claude model").props.disabled).toBe(true);
+    await click("List Claude models");
+    const choice = hosts(
+      (node) => node.type === "button" && textIn(node).includes("Claude Sonnet"),
+    )[0]!;
+    await act(async () => choice.props.onClick());
+    expect(bridge.saveConfig).not.toHaveBeenCalled();
+    expect(glanceText("model")).toContain("Terra with your OpenAI key");
+    await click("Save Claude model");
+    expect(bridge.saveConfig).toHaveBeenCalledExactlyOnceWith({
+      provider: "anthropic",
+      baseUrl: "",
+      model,
+      prices,
+      apiKey,
+      expectedVersion: 3,
+    });
+    expect(text()).not.toContain(apiKey);
+    act(() => renderer.unmount());
+    await render();
+    expect(glanceText("model")).toContain("Claude Sonnet 5.5 with your Anthropic key");
+    expect(routeCheck).toHaveBeenCalledTimes(2);
+    await click("List Claude models");
+    expect(routeCheck).toHaveBeenLastCalledWith({
+      provider: "anthropic",
+      baseUrl: "",
+      model: "",
+      check: "connection",
+      expectedVersion: 4,
+    });
+    await click("Remove Anthropic key");
+    expect(glanceText("model")).toContain("no Anthropic key saved");
+    expect(button("List Claude models").props.disabled).toBe(true);
+    expect(bridge.start).not.toHaveBeenCalled();
+  });
+
   it("submits the chosen vision model and both rates together without consent or a key", async () => {
     const bridge = fakeBridge({ ...configured, model: "", prices: null });
     setBridge(bridge);

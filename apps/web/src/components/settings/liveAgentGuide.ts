@@ -50,7 +50,7 @@ export function writeGuideStage(stage: GuideStage): void {
 export const LIVE_AGENT_STARTED = "persi-live-agent-started";
 
 /**
- * Nothing that can decide a step is connected: no OpenAI key, no server address, and no ChatGPT
+ * Nothing that can decide a step is connected: no API key, no server address, and no ChatGPT
  * plan that answered. The setup then opens on the plan and shows each option's steps.
  */
 export function nothingConnected(
@@ -58,6 +58,7 @@ export function nothingConnected(
   planReady: boolean,
 ): boolean {
   switch (config.provider) {
+    case "anthropic":
     case "openai":
       return !config.hasKey;
     case "openai-compatible":

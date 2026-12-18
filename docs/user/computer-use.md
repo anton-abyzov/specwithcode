@@ -222,6 +222,27 @@ model, access, voice and the summary. Nothing opens Settings.
      Astra** is the most capable, slower and about 8 times the price. Paste
      your OpenAI API key if none is saved. One key is enough: the safety check
      uses it too.
+   - **Claude** connects directly to Anthropic. Paste a developer API key
+     from [Anthropic Console](https://platform.claude.com/keys/api-keys) and
+     select **List Claude models**. A Claude subscription or Claude Code
+     sign-in does not cover API use. Listing sends no screen image or prompt.
+     Choose an available model that accepts images and review its prices.
+     Haiku 5.5 costs more above 100,000 input tokens in a request. Select
+     **Continue** to save. In Settings, use **Save Claude model** instead.
+     The saved choice stays active until you save another one.
+
+     During a session Anthropic receives the screen image, app details,
+     your request and earlier steps. Anthropic bills your API account,
+     including extra requests if Claude checks its own steps. A separate
+     safety check gets text about the request and step. Its provider bills
+     separately. OpenAI Decisions needs its own OpenAI key.
+
+     If the key fails or a model disappears, check the key’s access in
+     Console and list models again. Choose a replacement yourself. For a
+     rate limit or overload, wait and try again. For a billing issue, check
+     credits and spending limits in Console. The session spending limit
+     also applies to model and safety checks.
+
    - **OpenRouter** uses your OpenRouter API key. OpenRouter and the model
      provider receive your screen pictures and words. OpenRouter bills each
      use. Pick a model with input and output prices so the app can estimate
@@ -389,6 +410,10 @@ the next start.
 1. Turn on **Use Persi Jarvis**.
 2. Choose **Where the model runs**. The model sees the screen and decides each step:
    - **OpenAI key**: your own OpenAI API key. OpenAI bills your API account.
+   - **Claude** uses your Anthropic API key. Enter it and select **List Claude
+     models**. Choose a model, review its rates and select **Save Claude model**.
+     To replace the key, enter a new one and repeat those steps. **Remove
+     Anthropic key** disables use of the saved key on this Mac.
    - **OpenAI-compatible server**: a server you choose. Use `https`, or
      `http` only for a server on this Mac. A server on the internet must
      resolve only to public addresses; a name that leads to a private,
@@ -399,10 +424,10 @@ the next start.
      with **Check again**, and the same model and speed choice, saved at
      once. A model change ends any session and asks you to agree again. On a Persi build that cannot check the plan, it is
      listed only when it is already the saved choice.
-3. Choose a model your OpenAI API account supports. Persi fills in
+3. For OpenAI, choose a model your API account supports. Persi fills in
    its standard prices. Choose **Custom model or prices** for another model
    or a different rate. For compatible servers, enter the ID of a model that accepts images.
-4. Add the API key. It stays in this Mac's secret store. Settings shows
+4. For OpenAI or a remote compatible server, add the API key. It stays in this Mac’s secret store. Settings shows
    **Saved** and never shows the key again. **Replace** sets a new one.
    For OpenAI, **Check availability** filters the presets to models listed
    for that key and allowed by team rules. This sends no screen or prompt,
