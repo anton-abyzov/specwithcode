@@ -6,29 +6,38 @@ import type { ZipLayout } from "./zipLayout.ts";
 
 type Headers = Readonly<Record<string, string>>;
 
-/** Exclusive end throughout, except in the HTTP fields. Reject multiple ranges. */
+/** Exclusive end throughout, except in the HTTP fields. Ignore unsupported or malformed ranges. */
 export function byteRange(size: number, headers: Headers, etag: string, ranged = true) {
   if (!Number.isSafeInteger(size) || size < 0) throw new RangeError("Invalid resource length.");
+  const whole = { status: 200, start: 0, end: size };
   const range = headers.range;
   if (
     !ranged ||
     range === undefined ||
     (headers["if-range"] !== undefined && headers["if-range"] !== etag)
   )
-    return { status: 200, start: 0, end: size };
-  const invalid = { status: 416, start: 0, end: 0 };
-  // Cap decimal conversion even for callers outside the HTTP parser.
-  const match = range.length <= 128 && /^bytes=(\d*)-(\d*)$/i.exec(range);
-  if (!match || (!match[1] && !match[2]) || size === 0) return invalid;
-  const total = BigInt(size);
-  const start = match[1] ? BigInt(match[1]) : total - BigInt(match[2]!);
-  const end = match[1] && match[2] ? BigInt(match[2]) + 1n : total;
-  if (start >= total || end <= start) return invalid;
-  return {
-    status: 206,
-    start: Number(start < 0n ? 0n : start),
-    end: Number(end > total ? total : end),
-  };
+    return whole;
+  const match = /^bytes=(\d*)-(\d*)$/i.exec(range);
+  if (!match || (!match[1] && !match[2])) return whole;
+  const unsatisfiable = { status: 416, start: 0, end: 0 };
+  // Compare decimal positions before conversion. Even a field wider than
+  // MAX_SAFE_INTEGER can describe a valid (clipped) end or suffix.
+  const first = match[1]?.replace(/^0+(?=\d)/, "");
+  const last = match[2]?.replace(/^0+(?=\d)/, "");
+  if (
+    first &&
+    last &&
+    (first.length > last.length || (first.length === last.length && first > last))
+  )
+    return whole;
+  if (!size) return unsatisfiable;
+  if (!first) {
+    const suffix = Math.min(size, Number(last));
+    return suffix === 0 ? unsatisfiable : { status: 206, start: size - suffix, end: size };
+  }
+  const start = Number(first);
+  if (start >= size) return unsatisfiable;
+  return { status: 206, start, end: last ? Math.min(size - 1, Number(last)) + 1 : size };
 }
 
 type Source = { file: OpenMediaFile; ranged: boolean } | { layout: ZipLayout; read: BlobReader };
