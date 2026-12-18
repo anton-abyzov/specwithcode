@@ -20,6 +20,7 @@ import * as ModelLanes from "@specweave-studio/shared/modelLanes";
 import { vi } from "vite-plus/test";
 import {
   autoRoutingApplies,
+  COMPLEX_FREE_BASELINE_PREFIX,
   COMPLEX_UNAVAILABLE_PREFIX,
   routedTarget,
   routeWorkerTask,
@@ -598,11 +599,12 @@ const routeHard = (
   over: {
     readonly providers?: ReadonlyArray<ServerProvider>;
     readonly lane?: "complex" | "routine";
+    readonly baseline?: { readonly instanceId: ProviderInstanceId; readonly model: string };
   } = {},
 ) =>
   routeWorkerTask({
     project: projectFixture(projectId),
-    baseline: solHere,
+    baseline: over.baseline ?? solHere,
     providers: over.providers ?? fullProviders,
     task: { title: "Design the sync protocol", text: "Design the sync protocol" },
     laneHint: over.lane ?? "complex",
@@ -689,10 +691,16 @@ it.effect("leaves routine work on Daily whatever Complex holds and the switch sa
 it.effect("ends after one Daily pass when Daily cannot run either, with today's outcome", () =>
   Effect.gen(function* () {
     const allOut = [signedOut(planClaude), signedOut(planCodex), perTokenClaude];
-    // An emptied Complex: as before, the lanes have nothing to say and the caller keeps its model.
+    // An emptied Complex stands where its list stood: the baseline cannot run
+    // either, so the launch is refused as it is for a Complex list, not left
+    // to fail on a signed-out model.
     const before = resolverCalls();
-    assert.isNull(yield* routeHard(settingsWith({ complexEmpty: true }), { providers: allOut }));
+    const emptied = yield* routeHard(settingsWith({ complexEmpty: true }), {
+      providers: allOut,
+    }).pipe(Effect.flip);
     assert.strictEqual(resolverCalls() - before, 2);
+    assert.strictEqual(emptied.code, "model_unavailable");
+    assert.include(emptied.message, "No permitted complex model can run now");
     // A Complex track with entries: the baseline cannot run either, so the launch is refused.
     const again = resolverCalls();
     const failure = yield* routeHard(settingsWith({ complex: [fableHere] }), {
@@ -713,6 +721,81 @@ it.effect("ends after one Daily pass when Daily cannot run either, with today's 
       ),
     );
     assert.strictEqual(resolverCalls() - onlyHeld, 1);
+  }),
+);
+
+const lunaHere = { instanceId: codexSub, model: "gpt-6-luna" };
+
+it.effect("refuses complex work rather than keep a free baseline when Daily has nothing", () =>
+  Effect.gen(function* () {
+    // Complex emptied, the switch on, and Daily holds only the free model.
+    const emptied = yield* routeHard(settingsWith({ complexEmpty: true, routine: [lunaHere] }), {
+      baseline: lunaHere,
+    }).pipe(Effect.flip);
+    assert.strictEqual(emptied.code, "model_unavailable");
+    assert.isTrue(emptied.message.startsWith(COMPLEX_FREE_BASELINE_PREFIX));
+    assert.include(emptied.message, "gpt-6-luna is a free model, which never takes complex work");
+    // Complex has a list, but its only entry is at its limit.
+    const listed = yield* routeHard(settingsWith({ complex: [fableHere], routine: [lunaHere] }), {
+      baseline: lunaHere,
+    }).pipe(
+      Effect.provideService(LimitSourceHoldsShared, {
+        get: Effect.succeed(new Map([[fallbackSelectionKey(fableHere), Number.MAX_SAFE_INTEGER]])),
+        set: () => Effect.void,
+      }),
+      Effect.flip,
+    );
+    assert.isTrue(listed.message.startsWith(COMPLEX_FREE_BASELINE_PREFIX));
+    // A non-free baseline the plan runs keeps today's outcome: the caller's model.
+    assert.isNull(
+      yield* routeHard(settingsWith({ complexEmpty: true, routine: [lunaHere] }), {
+        baseline: solHere,
+      }),
+    );
+    // Routine work on the free model is Daily's own choice, untouched.
+    const routine = yield* routeHard(settingsWith({ complexEmpty: true, routine: [lunaHere] }), {
+      baseline: lunaHere,
+      lane: "routine",
+    });
+    assert.strictEqual(routine?.selection.model, "gpt-6-luna");
+  }),
+);
+
+it.effect("refuses complex work with the switch off when the built-in orders fit to nothing", () =>
+  Effect.gen(function* () {
+    const custom = { instanceId: claudeMax, model: "my-local-model" };
+    const customOnly = [
+      instance(
+        claudeMax,
+        { status: "authenticated", type: "max" },
+        {
+          models: [
+            { slug: custom.model, name: "My local model", isCustom: true, capabilities: null },
+          ],
+        },
+      ),
+    ];
+    const off = settingsWith({ complexFallsBackToDaily: false, routine: [] });
+    const failure = yield* routeHard(off, { providers: customOnly, baseline: custom }).pipe(
+      Effect.flip,
+    );
+    assert.isTrue(failure.message.startsWith(COMPLEX_UNAVAILABLE_PREFIX));
+    assert.include(failure.message, "no Complex model is installed here");
+    // Routine work keeps the caller's model, as before.
+    assert.isNull(
+      yield* routeHard(off, { providers: customOnly, baseline: custom, lane: "routine" }),
+    );
+    // A project that is not on Tracks is untouched by the switch.
+    assert.isNull(
+      yield* routeHard(settingsWith({ complexFallsBackToDaily: false, routine: [] }, {}, "model"), {
+        providers: customOnly,
+        baseline: custom,
+      }),
+    );
+    // With the switch on, nothing fits and the caller keeps its model, as before.
+    assert.isNull(
+      yield* routeHard(settingsWith({ routine: [] }), { providers: customOnly, baseline: custom }),
+    );
   }),
 );
 

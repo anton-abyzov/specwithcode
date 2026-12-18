@@ -232,7 +232,8 @@ export function scopedSettingFieldMixed(
 /**
  * The change that drops one field from a project's override of `key`: the
  * remaining fields are written back as the whole value (a set replaces the
- * key), and the key is cleared when that field was the last one. Null when
+ * key), and the key is cleared when that field was the last one. The
+ * field's companions are dropped with it. Null when
  * the override does not hold the field, so nothing is written.
  */
 export function projectOverrideFieldClearChange(
@@ -242,8 +243,10 @@ export function projectOverrideFieldClearChange(
 ): ProjectSettingsOverrideChange | null {
   const own: unknown = entry?.[key];
   if (!isPlainObject(own) || !ownsField(own, field)) return null;
+  // A field's companions (Complex's `complexEmpty`) go with it.
+  const dropped = withCompanionFields(key, field);
   const rest = Object.fromEntries(
-    Object.entries(own).filter(([name, value]) => name !== field && value !== undefined),
+    Object.entries(own).filter(([name, value]) => !dropped.includes(name) && value !== undefined),
   );
   return Object.keys(rest).length === 0
     ? { clear: [key] }

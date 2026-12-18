@@ -543,6 +543,15 @@ describe("a project's empty Complex track and Daily fallback switch", () => {
     ).toBe(false);
   });
 
+  it("never emits complexEmpty beside a Complex list, from either side", () => {
+    expect(
+      lanesOf({ complex: [fable], routine: [], complexEmpty: true }, { routine: [sol] }),
+    ).toEqual({ complex: [fable], routine: [sol] });
+    expect(lanesOf({ complex: [], routine: [] }, { complex: [fable], complexEmpty: true })).toEqual(
+      { complex: [fable], routine: [] },
+    );
+  });
+
   it("ignores a stray complexEmpty beside a Complex list the project does not set", () => {
     expect(
       lanesOf({ complex: [fable], routine: [] }, { routine: [sol], complexEmpty: true }),

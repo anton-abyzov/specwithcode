@@ -215,6 +215,7 @@ describe("a Complex routine and the Daily fallback switch (1934)", () => {
     action?: "switch" | "wait" | "ask";
     pinned?: boolean;
     heldSources?: Set<string>;
+    mode?: "tracks" | "model";
   }) =>
     routineRoute({
       providers: input.providers,
@@ -231,6 +232,7 @@ describe("a Complex routine and the Daily fallback switch (1934)", () => {
       ...(input.heldSources ? { heldSources: input.heldSources } : {}),
       rule: {
         ...DEFAULT_SERVER_SETTINGS,
+        ...(input.mode === undefined ? {} : { threadModelMode: input.mode }),
         providerLimitAction: input.action ?? "switch",
         providerLimitWaitUnderMinutes: 15,
         providerLimitSwitchAtPercent: 90,
@@ -269,12 +271,19 @@ describe("a Complex routine and the Daily fallback switch (1934)", () => {
       providers: [plan("a", "claude-sonnet-4-5", 100, 10), plan("b", "claude-haiku-4-5", 100)],
       lanes: empty,
     });
-    expect(route).toMatchObject({ type: "defer", untilMs: now + 600_000 });
+    expect(route).toMatchObject({
+      type: "defer",
+      untilMs: now + 600_000,
+      reason: "It is at its usage limit.",
+    });
   });
   it("respects wait and ask on a limited Daily entry and skips a held one", () => {
     const limited = plan("a", "claude-sonnet-4-5", 100);
     for (const action of ["wait", "ask"] as const)
-      expect(complex({ providers: [limited, b], lanes: empty, action }).type).toBe("defer");
+      expect(complex({ providers: [limited, b], lanes: empty, action })).toMatchObject({
+        type: "defer",
+        reason: "It is at its usage limit.",
+      });
     const held = new Set([fallbackSelectionKey(entry(a))]);
     expect(complex({ providers: [a, b], lanes: empty, heldSources: held })).toMatchObject({
       type: "fire",
@@ -292,10 +301,44 @@ describe("a Complex routine and the Daily fallback switch (1934)", () => {
       type: "fire",
       modelSelection: { instanceId: "a" },
     });
+    // Switch off, Complex at its limit with a known reset: waits for that reset.
     expect(
-      complex({ providers: [a, out], lanes: { ...lanes, complexFallsBackToDaily: false } }).type,
-    ).toBe("defer");
+      complex({ providers: [a, out], lanes: { ...lanes, complexFallsBackToDaily: false } }),
+    ).toMatchObject({
+      type: "defer",
+      reason: "No eligible complex route is ready. Models billed per use are skipped.",
+    });
   });
+  it.each(["tracks", "model"] as const)(
+    "never falls back off Complex with the switch off, in a %s project",
+    (mode) => {
+      const lanes = { routine: [entry(a)], complex: [entry(b)], complexFallsBackToDaily: false };
+      // Complex is signed out: no reset to wait for, so the reason names the switch.
+      const signedOut = { ...b, auth: { status: "unauthenticated" as const } };
+      const out = complex({ providers: [a, signedOut], lanes, mode });
+      expect(out.type).toBe("defer");
+      expect(out).toMatchObject({
+        reason: expect.stringContaining('"Use Daily when Complex has no model" is off'),
+      });
+      expect(out).toMatchObject({
+        reason: expect.stringContaining("no Complex model a routine can use is ready"),
+      });
+      // Complex at its limit with a known reset: waits for it, never fires the Daily model.
+      const limited = complex({ providers: [a, plan("b", "claude-haiku-4-5", 100)], lanes, mode });
+      expect(limited).toMatchObject({
+        type: "defer",
+        reason: "No eligible complex route is ready. Models billed per use are skipped.",
+      });
+      // With the switch on, complex work may take Daily.
+      expect(
+        complex({
+          providers: [a, signedOut],
+          lanes: { routine: [entry(a)], complex: [entry(b)] },
+          mode,
+        }),
+      ).toMatchObject({ type: "fire", modelSelection: { instanceId: "a" } });
+    },
+  );
   it("skips a Daily entry billed per use and keeps a pinned routine on its model", () => {
     const key = { ...a, auth: { status: "authenticated" as const, type: "apiKey" } };
     expect(complex({ providers: [key, b], lanes: empty })).toMatchObject({

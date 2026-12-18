@@ -150,14 +150,14 @@ export function sectionValues(
   switch (section) {
     case "tracks":
       return {
-        // Only non-default flags, so a copy shared before they existed still reads as equal.
+        // Both flags, so a peer that receives them can tell a reset to the
+        // default from an older build that leaves them out. `sameSetupValues`
+        // reads an absent flag as its default, so a copy shared before them still matches.
         modelLanes: {
           routine: settings.modelLanes.routine,
           complex: settings.modelLanes.complex,
-          ...(isComplexTrackEmpty(settings.modelLanes) ? { complexEmpty: true } : {}),
-          ...(complexFallsBackToDaily(settings.modelLanes)
-            ? {}
-            : { complexFallsBackToDaily: false }),
+          complexEmpty: isComplexTrackEmpty(settings.modelLanes),
+          complexFallsBackToDaily: complexFallsBackToDaily(settings.modelLanes),
         },
         defaultModelProviders: settings.defaultModelProviders,
       };
@@ -181,21 +181,45 @@ export function machineSetupValues(settings: SetupSettings): MachineSetupValues 
   ) as MachineSetupValues;
 }
 
-/** JSON with object keys sorted, so two equal values read alike whatever order they were built in. */
-export function canonicalJson(value: unknown): string {
-  return JSON.stringify(value, (_key, inner: unknown) =>
-    inner !== null && typeof inner === "object" && !Array.isArray(inner)
-      ? Object.fromEntries(
-          Object.entries(inner as Record<string, unknown>)
-            .filter(([, v]) => v !== undefined)
-            .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
-        )
-      : inner,
-  );
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
+/** `inner` with its keys sorted and undefined keys dropped, when it is a plain object. */
+function sortedKeys(inner: unknown): unknown {
+  return isPlainObject(inner)
+    ? Object.fromEntries(
+        Object.entries(inner)
+          .filter(([, v]) => v !== undefined)
+          .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
+      )
+    : inner;
+}
+
+/** JSON with object keys sorted, so two equal values read alike whatever order they were built in. */
+export function canonicalJson(value: unknown): string {
+  return JSON.stringify(value, (_key, inner: unknown) => sortedKeys(inner));
+}
+
+/**
+ * Whether two setup values are the same. Both Complex flags of a `modelLanes`
+ * read as their meaning, so an absent flag (a copy from a build before 1934)
+ * equals the default and a stray `complexEmpty` beside a list counts as false.
+ */
 export function sameSetupValues(a: unknown, b: unknown): boolean {
-  return canonicalJson(a ?? null) === canonicalJson(b ?? null);
+  const comparable = (value: unknown) =>
+    JSON.stringify(value ?? null, (key, inner: unknown) =>
+      sortedKeys(
+        key === "modelLanes" && isPlainObject(inner)
+          ? {
+              ...inner,
+              complexEmpty: isComplexTrackEmpty(inner),
+              complexFallsBackToDaily: complexFallsBackToDaily(inner),
+            }
+          : inner,
+      ),
+    );
+  return comparable(a) === comparable(b);
 }
 
 /** A stamp for now, at least 1 ms past `after`, so it always wins over the stamp it replaces. */

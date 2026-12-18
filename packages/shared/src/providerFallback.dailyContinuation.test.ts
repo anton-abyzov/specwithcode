@@ -215,6 +215,24 @@ describe("a Fable limit on the Complex track (1579)", () => {
     ).toBeNull();
   });
 
+  it("never crosses onto a Daily agent with unknown billing, though the person named it", () => {
+    // An ACP agent that reports no usage: its billing is unknown (1934 D-01).
+    const agent = provider({ id: "acpRegistry_acme", driver: "acpRegistry", models: ["acme-1"] });
+    const onAgent = { instanceId: id("acpRegistry_acme"), model: "acme-1" };
+    expect(resolve({ providers: [claudeSpent, agent], rule: rule([onAgent]) })).toBeNull();
+    // Routine work on Daily still runs on it: the person saved it there.
+    expect(
+      pick(
+        resolve({
+          providers: [claudeSpent, agent],
+          rule: rule([onAgent]),
+          current: opus,
+          lane: "routine",
+        }),
+      ),
+    ).toEqual(onAgent);
+  });
+
   it("leaves Daily and review work on their own tracks", () => {
     // Daily never moves up to Fable, even with Fable's room verified.
     const fableRoom = provider({

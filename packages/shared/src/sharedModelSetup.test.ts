@@ -89,6 +89,27 @@ const LegacyExchange = Schema.Struct({
 });
 const decodeLegacyExchange = Schema.decodeUnknownOption(LegacyExchange);
 
+/** Section values as a build before 1934 decodes them: the two lane flags dropped. */
+function withoutFlags<V extends { readonly modelLanes?: object | undefined }>(values: V): V {
+  if (values.modelLanes === undefined) return values;
+  const {
+    complexEmpty: _empty,
+    complexFallsBackToDaily: _fallback,
+    ...lists
+  } = values.modelLanes as Record<string, unknown>;
+  return { ...values, modelLanes: lists };
+}
+
+/** An exchange as a build before 1934 sends it: tracks without the lane flags. */
+function asOlderPeer<E extends ReturnType<typeof exchangeOf>>(exchange: E): E {
+  const tracks = exchange.sections.tracks;
+  if (tracks === undefined) return exchange;
+  return {
+    ...exchange,
+    sections: { ...exchange.sections, tracks: { ...tracks, values: withoutFlags(tracks.values) } },
+  };
+}
+
 describe("sharedModelSetup", () => {
   it("turns sharing on with the chosen machine's setup in every section (AC-05)", () => {
     const m5 = settings([fable, astra], [sonnet]);
@@ -739,13 +760,26 @@ describe("sharedModelSetup with an empty Complex track", () => {
       },
     });
 
-  it("adds no flag keys for the defaults, so a copy shared before them still matches", () => {
+  it("publishes both flags, and a copy shared before them still matches", () => {
     expect(sectionValues(settings([fable], [sonnet]), "tracks").modelLanes).toEqual({
       routine: [sonnet],
       complex: [fable],
+      complexEmpty: false,
+      complexFallsBackToDaily: true,
     });
+    // The copy every machine holds was shared by an older build, without flags.
     const m4 = sharedFrom([fable]);
-    expect(publishLocalEdits(m4, M4, T1)).toBeNull();
+    const stored = m4.sharedModelSetup.sections.tracks!;
+    const legacy = apply(m4, {
+      sharedModelSetup: {
+        sections: { tracks: { ...stored, values: withoutFlags(stored.values) } },
+      },
+    });
+    expect(legacy.sharedModelSetup.sections.tracks?.values.modelLanes).toEqual({
+      complex: [fable],
+      routine: [],
+    });
+    expect(publishLocalEdits(legacy, M4, T1)).toBeNull();
   });
 
   it("carries an empty Complex and the switch off to a peer, and a reset back", () => {
@@ -791,19 +825,60 @@ describe("sharedModelSetup with an empty Complex track", () => {
     expect(mergeSharedModelSetup(back, exchangeOf(reset.sharedModelSetup), M4, T4)).toBeNull();
   });
 
-  it("takes an older peer's section, which has no flags, as the defaults", () => {
+  it("keeps both flags when an older peer's section leaves them out (AC-02)", () => {
     const base = enableSharing(machineSetupValues(settings([fable])), M5, T0);
     const m4 = published(emptyOff(apply(settings([]), base)), M4, T1);
-    // An older M5 publishes its tracks with only the two lists.
-    const older = apply(apply(settings([]), base), {
-      modelLanes: { complex: [astra], routine: [] },
-    });
-    const olderShared = published(older, M5, T2);
+    // An older M5 changes its Daily list and publishes only the two lists.
+    const older = published(
+      apply(apply(settings([]), base), { modelLanes: { complex: [], routine: [neon] } }),
+      M5,
+      T2,
+    );
     const next = apply(
       m4,
-      mergeSharedModelSetup(m4, exchangeOf(olderShared.sharedModelSetup), M4, T3)!,
+      mergeSharedModelSetup(m4, asOlderPeer(exchangeOf(older.sharedModelSetup)), M4, T3)!,
     );
-    expect(next.modelLanes).toEqual({ complex: [astra], routine: [] });
-    expect(publishLocalEdits(next, M4, T4)).toBeNull();
+    expect(next.modelLanes).toEqual({
+      complex: [],
+      routine: [neon],
+      complexEmpty: true,
+      complexFallsBackToDaily: false,
+    });
+  });
+
+  it("clears only complexEmpty when an older peer saves a Complex list, and converges in one round", () => {
+    const base = enableSharing(machineSetupValues(settings([fable])), M5, T0);
+    const m4 = published(emptyOff(apply(settings([]), base)), M4, T1);
+    const older = published(
+      apply(apply(settings([]), base), { modelLanes: { complex: [astra], routine: [] } }),
+      M5,
+      T2,
+    );
+    const next = apply(
+      m4,
+      mergeSharedModelSetup(m4, asOlderPeer(exchangeOf(older.sharedModelSetup)), M4, T3)!,
+    );
+    expect(next.modelLanes).toEqual({
+      complex: [astra],
+      routine: [],
+      complexFallsBackToDaily: false,
+    });
+    // m4 publishes its switch once. The older peer drops the flag it cannot
+    // read, has nothing to change or publish, and m4 then has nothing to send.
+    const m4Again = published(next, M4, T4);
+    expect(m4Again).not.toBe(next);
+    expect(publishLocalEdits(m4Again, M4, T4)).toBeNull();
+    const olderMerge = mergeSharedModelSetup(
+      older,
+      asOlderPeer(exchangeOf(m4Again.sharedModelSetup)),
+      M5,
+      T4,
+    );
+    const olderAfter = olderMerge === null ? older : apply(older, olderMerge);
+    expect(olderAfter.modelLanes).toEqual(older.modelLanes);
+    expect(publishLocalEdits(olderAfter, M5, T4)).toBeNull();
+    expect(
+      mergeSharedModelSetup(m4Again, asOlderPeer(exchangeOf(olderAfter.sharedModelSetup)), M4, T4),
+    ).toBeNull();
   });
 });

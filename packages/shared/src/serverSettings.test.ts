@@ -969,6 +969,17 @@ describe("modelLanes writes at machine scope", () => {
     });
   });
 
+  it("reads a stray complexEmpty beside a Complex list as false on the next write", () => {
+    const stray = {
+      ...DEFAULT_SERVER_SETTINGS,
+      modelLanes: { complex: [fable], routine: [], complexEmpty: true },
+    };
+    // An older client resets Complex to the built-in order.
+    expect(
+      applyServerSettingsPatch(stray, { modelLanes: { complex: [], routine: [sol] } }).modelLanes,
+    ).toEqual({ complex: [], routine: [sol] });
+  });
+
   it("does not touch the flags when the patch has no modelLanes", () => {
     expect(applyServerSettingsPatch(emptyOff, { defaultAutoPull: true }).modelLanes).toEqual(
       emptyOff.modelLanes,

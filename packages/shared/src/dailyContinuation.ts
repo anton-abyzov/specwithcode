@@ -65,13 +65,20 @@ export function crossesToDaily(input: {
   );
 }
 
-/** Whether a Daily entry may take Complex work by itself: never free, never an open-model route. */
+/**
+ * Whether a Daily entry may take Complex work by itself: never free, never an
+ * open-model route, never a held source (billed per use, unknown billing,
+ * Gemini spend), even one the person saved on Daily (1934 D-01). Launch and
+ * limit crossing read the same rule.
+ */
 export function dailyEntryTakesComplexWork(
   selection: ModelSelection,
-  providers: ReadonlyArray<Pick<ServerProvider, "instanceId" | "openModelPreset">>,
+  providers: ReadonlyArray<ServerProvider>,
 ): boolean {
   if (isFreeTrackModel({ slug: selection.model })) return false;
-  return !isOpenModelRoute(providers.find((entry) => entry.instanceId === selection.instanceId));
+  const provider = providers.find((entry) => entry.instanceId === selection.instanceId);
+  if (isOpenModelRoute(provider)) return false;
+  return provider === undefined || !isHeldSource(provider, selection.model);
 }
 
 const entryKey = (selection: Pick<ModelSelection, "instanceId" | "model">) =>
@@ -90,12 +97,10 @@ export function dailyForComplexWork(
   providers: ReadonlyArray<ServerProvider>,
 ): ReadonlyArray<ModelSelection> {
   const complex = new Set(lanes.complex.map(entryKey));
-  return lanes.routine.filter((selection) => {
-    if (complex.has(entryKey(selection))) return false;
-    if (!dailyEntryTakesComplexWork(selection, providers)) return false;
-    const provider = providers.find((entry) => entry.instanceId === selection.instanceId);
-    return provider === undefined || !isHeldSource(provider, selection.model);
-  });
+  return lanes.routine.filter(
+    (selection) =>
+      !complex.has(entryKey(selection)) && dailyEntryTakesComplexWork(selection, providers),
+  );
 }
 
 /**

@@ -1026,6 +1026,14 @@ describe("partial object patches at project scope", () => {
     expect(untouched.serverWrites).toEqual([]);
     expect(untouched.unavailableReason).toBeNull();
     expect(projectOverrideFieldClearChange(undefined, "advisor", "enabled")).toBeNull();
+    // Dropping Complex drops its empty-by-choice flag with it (1934).
+    expect(
+      projectOverrideFieldClearChange(
+        { modelLanes: { complex: [], complexEmpty: true, routine: [] } } as never,
+        "modelLanes",
+        "complex",
+      ),
+    ).toEqual({ set: { modelLanes: { routine: [] } } });
 
     // Two machines, one overriding the field: the row reads mixed.
     const split = [

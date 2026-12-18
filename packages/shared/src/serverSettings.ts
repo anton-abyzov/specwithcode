@@ -1,4 +1,5 @@
 import {
+  isComplexTrackEmpty,
   isProviderDriverKind,
   isProviderAvailable,
   resolveProviderInstanceEnabled,
@@ -420,7 +421,8 @@ export function mergeModelLanesPatch(
   current: ServerSettings["modelLanes"],
   patch: NonNullable<ServerSettingsPatch["modelLanes"]>,
 ): ServerSettings["modelLanes"] {
-  const complexEmpty = patch.complexEmpty ?? current.complexEmpty;
+  // The saved state, not a raw flag: a stray `complexEmpty` beside a list is false.
+  const complexEmpty = patch.complexEmpty ?? isComplexTrackEmpty(current);
   const fallsBack = patch.complexFallsBackToDaily ?? current.complexFallsBackToDaily;
   // A caller that skipped decoding may leave a list out: it is empty, as decoding reads it.
   const complex = patch.complex ?? [];

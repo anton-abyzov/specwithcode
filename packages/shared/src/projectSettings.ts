@@ -1,4 +1,5 @@
 import {
+  isComplexTrackEmpty,
   type ModelSelection,
   PROJECT_FILE_BACKED_SETTINGS,
   PROJECT_SCOPED_SERVER_SETTING_KEYS,
@@ -209,11 +210,13 @@ function resolveProjectOverrides(
   if (sources.modelLanes === "project") {
     const own = overrides.modelLanes ?? {};
     const machine = settings.modelLanes;
+    const complex = own.complex ?? machine.complex;
     const complexEmpty =
-      own.complex !== undefined ? own.complexEmpty === true : machine.complexEmpty === true;
+      complex.length === 0 &&
+      (own.complex !== undefined ? own.complexEmpty === true : isComplexTrackEmpty(machine));
     const fallsBack = own.complexFallsBackToDaily ?? machine.complexFallsBackToDaily;
     effective.modelLanes = {
-      complex: own.complex ?? machine.complex,
+      complex,
       routine: own.routine ?? machine.routine,
       ...(complexEmpty ? { complexEmpty: true } : {}),
       ...(fallsBack === undefined ? {} : { complexFallsBackToDaily: fallsBack }),

@@ -5,8 +5,6 @@
  * @module sharedModelSetupPatch
  */
 import {
-  complexFallsBackToDaily,
-  isComplexTrackEmpty,
   MACHINE_SETUP_KEYS,
   MACHINE_SETUP_SECTION_KEYS,
   MACHINE_SETUP_SECTIONS,
@@ -114,10 +112,15 @@ export function setupValuesPatch(values: MachineSetupValues): Record<string, unk
         ? {
             routine: values.modelLanes?.routine ?? [],
             complex: values.modelLanes?.complex ?? [],
-            // Both flags are written, absent meaning the default, so a reset on
-            // one machine reaches the others.
-            complexEmpty: isComplexTrackEmpty(values.modelLanes),
-            complexFallsBackToDaily: complexFallsBackToDaily(values.modelLanes),
+            // A flag the section names is written, so a reset on one machine
+            // reaches the others. A flag it leaves out (an older peer) keeps
+            // this machine's value; a Complex list still clears `complexEmpty`.
+            ...(typeof values.modelLanes?.complexEmpty === "boolean"
+              ? { complexEmpty: values.modelLanes.complexEmpty }
+              : {}),
+            ...(typeof values.modelLanes?.complexFallsBackToDaily === "boolean"
+              ? { complexFallsBackToDaily: values.modelLanes.complexFallsBackToDaily }
+              : {}),
           }
         : value;
   }

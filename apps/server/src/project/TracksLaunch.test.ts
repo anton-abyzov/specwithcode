@@ -307,3 +307,64 @@ it.effect("keeps a model the person picked, though the switch is off (D-05)", ()
     });
   }),
 );
+
+// 1934: an emptied Complex track with the Daily fallback switch on (the default).
+const emptiedOn = (routine: ReadonlyArray<{ instanceId: ProviderInstanceId; model: string }>) =>
+  Option.some({
+    getSettings: Effect.succeed({
+      ...DEFAULT_SERVER_SETTINGS,
+      modelLanes: { complex: [], routine, complexEmpty: true },
+      projectSettingsOverrides: { [projectId]: { threadModelMode: "tracks" } },
+    }),
+  } as unknown as ServerSettings.ServerSettingsService["Service"]);
+const opusHere = { instanceId: claude, model: "claude-opus-5-5" };
+const luna = { instanceId: codex, model: "gpt-6-luna" };
+const withLuna = [
+  providers[0]!,
+  source(codex, "codex", "chatgpt", "gpt-6.1-sol", {
+    models: [
+      { slug: "gpt-6.1-sol", name: "gpt-6.1-sol", isCustom: false, capabilities: null },
+      { slug: "gpt-6-luna", name: "gpt-6-luna", isCustom: false, capabilities: null },
+    ],
+  }),
+];
+const launchEmptied = (
+  routine: ReadonlyArray<{ instanceId: ProviderInstanceId; model: string }>,
+  modelSelection: { instanceId: ProviderInstanceId; model: string },
+) =>
+  routeUnnamedLaunch({
+    project: { projectId },
+    providers: withLuna,
+    modelSelection,
+    title: "New thread",
+    text: "Design the sync protocol",
+    laneHint: "complex",
+    settings: emptiedOn(routine),
+    seededFromTrack: true,
+  });
+
+it.effect("starts a draft's complex work on Daily when Complex was emptied, switch on", () =>
+  Effect.gen(function* () {
+    const result = yield* launchEmptied([luna, opusHere, shown], luna);
+    // The free model comes first on Daily and is passed over for complex work.
+    assert.deepEqual(
+      {
+        instanceId: result.modelSelection.instanceId,
+        model: result.modelSelection.model,
+      },
+      opusHere,
+    );
+    assert.strictEqual(result.routing?.lane, "complex");
+    assert.isNull(result.refused);
+  }),
+);
+
+it.effect("refuses a draft seeded with a free model when only it is left for complex work", () =>
+  Effect.gen(function* () {
+    const result = yield* launchEmptied([luna], luna);
+    assert.deepEqual(result.modelSelection, luna);
+    assert.isNull(result.routing);
+    assert.isTrue(result.refused?.startsWith("No model that may take complex work can run now"));
+    assert.include(result.refused, "never takes complex work");
+  }),
+);

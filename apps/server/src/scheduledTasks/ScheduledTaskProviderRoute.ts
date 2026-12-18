@@ -435,7 +435,11 @@ export function routineRoute(raw: RouteInput): RoutineRoute {
       )
         return wait(stop.detail, reset);
     }
-    if (first) {
+    // With the Daily fallback switch off a Complex routine stays on Complex in
+    // any thread model mode: the limit fallback, which can reach any model
+    // (One model reads no tracks), is never asked (1934).
+    const complexOnly = input.track === "complex" && !complexFallsBackToDaily(rule.modelLanes);
+    if (first && !complexOnly) {
       const target = fallback(first.instanceId, first.model, first.options);
       if (target)
         return choose(
@@ -443,6 +447,9 @@ export function routineRoute(raw: RouteInput): RoutineRoute {
           `Routine ${input.track} used fallback ${target.instanceId} · ${target.model}.`,
         );
     }
+    // No reset to wait for: the switch is the setting to change.
+    if (complexOnly && reset === null)
+      return wait(complexUnavailableMessage("no Complex model a routine can use is ready"));
     return wait(
       `No eligible ${input.track} route is ready. Models billed per use are skipped.`,
       reset,
