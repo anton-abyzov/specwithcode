@@ -729,7 +729,9 @@ export function chordLeavesSharedApp(keys: readonly string[]): boolean {
     (has("ctrl") && ["1", "2", "3", "4", "5", "6", "7", "8", "9"].some(has)) ||
     (has("cmd") && ["v", "space", "tab", "h", "q", "f3", "f5"].some(has)) ||
     (has("cmd") && has("alt") && (has("escape") || has("d"))) ||
-    (has("cmd") && has("shift") && ["3", "4", "5", "6"].some(has))
+    (has("cmd") && has("shift") && ["3", "4", "5", "6"].some(has)) ||
+    // A US layout types these with shift: cmd+shift+3, 4, 5 or 6.
+    (has("cmd") && ["#", "$", "%", "^"].some(has))
   );
 }
 

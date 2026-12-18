@@ -171,7 +171,26 @@ struct AgentShare: Equatable {
     guard set.contains("cmd") else { return false }
     if !set.isDisjoint(with: ["v", "tab", "space", "q", "h", "f3", "f5"]) { return true }
     if set.contains("alt") && !set.isDisjoint(with: ["escape", "d"]) { return true }
+    // A US layout types these with shift: cmd+shift+3, 4, 5 or 6.
+    if !set.isDisjoint(with: ["#", "$", "%", "^"]) { return true }
     return set.contains("shift") && !set.isDisjoint(with: ["3", "4", "5", "6"])
+  }
+
+  /// The same rule on the stroke a chord resolves to on the current layout. System shortcuts sit
+  /// on key positions, so this holds on any layout: a shifted symbol on the digit row with cmd and
+  /// shift is a screenshot, a digit position with ctrl a Space switch. Letter shortcuts (paste,
+  /// hide, quit) follow the typed character, which `leavesApp` checks by name.
+  static func leaves(_ stroke: AgentKeys.Stroke) -> Bool {
+    let flags = stroke.flags, code = stroke.code
+    if flags.contains(.maskSecondaryFn) || code == 103 { return true }
+    // Arrows, space, f2, f3, f4, f8, and the digit row 1 to 9.
+    let ctrlCodes: Set<CGKeyCode> = [123, 124, 125, 126, 49, 120, 99, 118, 100, 18, 19, 20, 21, 23, 22, 26, 28, 25]
+    if flags.contains(.maskControl) && ctrlCodes.contains(code) { return true }
+    guard flags.contains(.maskCommand) else { return false }
+    // Tab, space, f3, f5; with alt Esc (Force Quit) and d (Dock); with shift 3, 4, 5, 6.
+    if [48, 49, 99, 96].contains(code) { return true }
+    if flags.contains(.maskAlternate) && [53, 2].contains(code) { return true }
+    return flags.contains(.maskShift) && [20, 21, 23, 22].contains(code)
   }
 
   /// No Launch Services, cross-app placement, paste or system switching in a restricted session.

@@ -151,7 +151,27 @@ struct AgentTests {
       expect(AgentShare.leavesApp(keys) == (row["leaves"] as? Bool), "one-app chord " + keys.joined(separator: "+"))
       expect(AgentShare.permits(.press(keys, then: nil)) == (row["leaves"] as? Bool == false),
              "a one-app session refuses " + keys.joined(separator: "+"))
+      // An allowed chord stays allowed as the stroke it posts on US positions.
+      if row["leaves"] as? Bool == false {
+        expect(AgentKeys.chord(keys, layout: [:]).map(AgentShare.leaves) == false,
+               "the stroke of " + keys.joined(separator: "+") + " stays allowed")
+      }
     }
+    // The stroke decides whatever the layout: US types # $ % ^ with shift on the 3 to 6 keys, and
+    // AZERTY types " on the 3 key and 3 with shift.
+    let usShifted: AgentKeys.Layout = ["#": (20, true), "$": (21, true), "%": (23, true), "^": (22, true)]
+    for keys in [["cmd", "#"], ["cmd", "$"], ["cmd", "%"], ["cmd", "^"], ["cmd", "shift", "#"], ["cmd", "ctrl", "#"]] {
+      expect(AgentKeys.chord(keys, layout: usShifted).map(AgentShare.leaves) == true,
+             "the stroke of " + keys.joined(separator: "+") + " is a screenshot shortcut")
+    }
+    let azerty: AgentKeys.Layout = ["\"": (20, false), "3": (20, true), "&": (18, false), "a": (12, false)]
+    expect(AgentKeys.chord(["ctrl", "\""], layout: azerty).map(AgentShare.leaves) == true
+      && !AgentShare.leavesApp(["ctrl", "\""]), "AZERTY ctrl+\" is the Desktop 3 shortcut by its stroke alone")
+    expect(AgentKeys.chord(["cmd", "3"], layout: azerty).map(AgentShare.leaves) == true,
+           "AZERTY cmd+3 posts cmd+shift on the 3 key")
+    expect(AgentKeys.chord(["cmd", "a"], layout: azerty).map(AgentShare.leaves) == false
+      && AgentKeys.chord(["cmd", "&"], layout: azerty).map(AgentShare.leaves) == false,
+           "AZERTY cmd+a and cmd+& stay in the app")
     // protocol.ts possibleModes reads the same rows: both sides allow the same modes.
     let readiness = (fixtures["modeReadiness"] as? AgentJSONObject)?["rows"] as? [AgentJSONObject] ?? []
     expect(readiness.count >= 5, "fixtures.json has modeReadiness rows")

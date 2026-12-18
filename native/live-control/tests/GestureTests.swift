@@ -479,7 +479,8 @@ extension AgentTests {
     expect(inside.text.contains("keyDown:53") && inside.ups == [start] && insideLedger.holding.isEmpty,
            "a stop while the shared app is in front still backs out to the start")
 
-    // A refused drop whose start another app now covers: no move back there, only the release.
+    // A refused drop whose start another app now covers, with the shared app still in front: Esc
+    // goes to that app first, then only the release where the pointer is, no move back.
     let covered = Recorder()
     let coveredLedger = covered.ledger()
     let refusedUp = run(true, plan, coveredLedger, configure: { hooks in
@@ -487,9 +488,37 @@ extension AgentTests {
       hooks.outside = { false }
       hooks.owns = { x, y in !(x == 100 && y == 100) }
     })
+    let coveredEsc = covered.text.firstIndex(of: "keyDown:53") ?? Int.max
+    let coveredUp = covered.text.lastIndex(where: { $0.hasPrefix("up@") }) ?? -1
     expect(refusedUp.result == ("unknown_effect", "drop_target_changed") && covered.ups.count == 1
-      && !covered.ups.contains(start) && !covered.text.contains("keyDown:53") && coveredLedger.holding.isEmpty,
-           "a refused drop over a covered start lets go where the pointer is")
+      && !covered.ups.contains(start) && covered.text.contains("keyUp:53") && coveredEsc < coveredUp
+      && coveredLedger.holding.isEmpty,
+           "a refused drop over a covered start sends Esc, then lets go where the pointer is")
+
+    // Any other stop in front of the shared app whose start another app now covers ends the same way.
+    let coveredStop = Recorder()
+    let coveredStopLedger = coveredStop.ledger()
+    var coveredChecks = 0
+    let coveredAbort = run(true, plan, coveredStopLedger, configure: { hooks in
+      hooks.steady = {
+        coveredChecks += 1
+        return coveredChecks < 3
+      }
+      hooks.outside = { false }
+      hooks.owns = { x, y in !(x == 100 && y == 100) }
+    })
+    let stopEsc = coveredStop.text.firstIndex(of: "keyDown:53") ?? Int.max
+    let stopUp = coveredStop.text.lastIndex(where: { $0.hasPrefix("up@") }) ?? -1
+    expect(coveredAbort.result == ("unknown_effect", "released_mid_drag") && coveredStop.ups.count == 1
+      && !coveredStop.ups.contains(start) && coveredStop.text.contains("keyUp:53") && stopEsc < stopUp
+      && coveredStopLedger.holding.isEmpty,
+           "a stop over a covered start sends Esc, then lets go where the pointer is")
+    expect(LiveInput.stopReason(tripped: false, paused: false, current: true, inSharedApp: false) == "other_app"
+      && LiveInput.stopReason(tripped: false, paused: false, current: false, inSharedApp: false) == "cancelled"
+      && LiveInput.stopReason(tripped: false, paused: false, current: true, inSharedApp: true) == "cancelled"
+      && LiveInput.stopReason(tripped: false, paused: true, current: true, inSharedApp: false) == "user_input"
+      && LiveInput.stopReason(tripped: true, paused: true, current: true, inSharedApp: false) == nil,
+           "an act stopped because the shared app left the front says other_app")
     expect(LiveInput.gestureStop(current: false, paused: true, latched: true, secure: true, inSharedApp: false) == "cancelled"
       && LiveInput.gestureStop(current: true, paused: false, latched: false, secure: false, inSharedApp: true) == nil,
            "a new request is named first, and nothing stops a gesture in the shared app")
