@@ -18,7 +18,7 @@ import {
 } from "@specweave-studio/contracts";
 import { isPersonalAssistantProject } from "@specweave-studio/shared/personalAssistant";
 import { WHITEBOARD_LIMITS } from "@specweave-studio/shared/officeWhiteboard";
-import { useRef, type ReactNode, useEffect, useState, useMemo } from "react";
+import { useLayoutEffect, useRef, type ReactNode, useEffect, useState, useMemo } from "react";
 import { useLocale, useTx } from "../../i18n";
 import { isLocalEnvironmentDisabled } from "../../localEnvironment";
 import { ensureLocalApi } from "../../localApi";
@@ -321,12 +321,16 @@ export function PreviewDetails({
   remove,
   restore,
   leavePage,
+  includeFlagged,
+  revoke,
   pageTitles,
   name,
 }: {
   preview: SharePreview;
   remove: (path: string) => void;
   restore: (row: SharePreviewExcluded, name: string) => void;
+  includeFlagged?: readonly string[];
+  revoke?: (path: string) => void;
   leavePage?: (attachment: string) => void;
   pageTitles?: ReadonlyMap<string, string> | undefined;
   name?: string;
@@ -459,12 +463,16 @@ export function PreviewDetails({
               <span className="text-muted-foreground">
                 {file.type === "file" ? tx("Bundle file") : tx(file.type)} · {size(file.size)}
               </span>
-              {file.source || file.attachment ? (
+              {file.source || file.attachment || includeFlagged?.includes(file.path) ? (
                 <Button
                   size="sm"
                   variant="ghost"
                   onClick={() =>
-                    file.attachment ? leavePage?.(file.attachment) : remove(file.source!)
+                    file.attachment
+                      ? leavePage?.(file.attachment)
+                      : file.source
+                        ? remove(file.source)
+                        : revoke?.(file.path)
                   }
                 >
                   {tx("Leave out")}
@@ -508,7 +516,16 @@ function codeOf(error: unknown): ShareBundleErrorCode {
     return error.code as ShareBundleErrorCode;
   return "failed";
 }
-export function ShareDialog({
+export function ShareDialog(props: Request) {
+  return (
+    <ShareSession
+      key={JSON.stringify([props.environmentId, props.projectId, props.workspaceRoot])}
+      {...props}
+    />
+  );
+}
+
+function ShareSession({
   environmentId,
   projectId,
   items: originalItems,
@@ -521,6 +538,14 @@ export function ShareDialog({
   const [items, setItems] = useState(originalItems);
   const [title, setTitle] = useState(name.slice(0, 200));
   const [choices, setChoices] = useState(initialChoices);
+  const mounted = useRef(false);
+  const savePending = useRef(false);
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const [saving, setSaving] = useState(false);
   const [retry, setRetry] = useState(0);
   const [changed, setChanged] = useState(false);
@@ -640,7 +665,15 @@ export function ShareDialog({
     workspaceRoot,
   ]);
   async function save() {
-    if (!current || !write || saving || !current.preview.count || current.preview.conflict) return;
+    if (
+      !current ||
+      !write ||
+      savePending.current ||
+      !current.preview.count ||
+      current.preview.conflict
+    )
+      return;
+    savePending.current = true;
     setSaving(true);
     setSaveError(null);
     setChanged(false);
@@ -652,6 +685,11 @@ export function ShareDialog({
       const path = native
         ? await ensureLocalApi().dialogs.pickSaveFile?.(current.input.title)
         : null;
+      if (!mounted.current) return;
+      if (path && !/\.zip$/i.test(path)) {
+        setSaveError({ input, code: "invalid" });
+        return;
+      }
       if (native && !path && !isLocalEnvironmentDisabled()) return;
       const id =
         frozen.current?.receipt === current
@@ -662,10 +700,12 @@ export function ShareDialog({
                 input: confirmedPreview(current.input, current.preview),
               }),
             ).manifest.id;
+      if (!mounted.current) return;
       frozen.current = { receipt: current, id };
       if (path) unwrap(await exportZip({ environmentId, input: { id, path } }));
       else {
         const view = unwrap(await open({ environmentId, input: { id } }));
+        if (!mounted.current) return;
         const connection = readPreparedConnection(environmentId);
         const url = connection && resolveAssetUrl(connection.httpBaseUrl, view.relativeUrl + "zip");
         if (!url || !connection || new URL(url).origin !== new URL(connection.httpBaseUrl).origin)
@@ -681,8 +721,9 @@ export function ShareDialog({
           link.remove();
         }
       }
-      onClose();
+      if (mounted.current) onClose();
     } catch (error) {
+      if (!mounted.current) return;
       const code = codeOf(error);
       if (code === "preview_mismatch") {
         setResult(null);
@@ -690,7 +731,8 @@ export function ShareDialog({
         setRetry((r) => r + 1);
       } else setSaveError({ input, code });
     } finally {
-      setSaving(false);
+      savePending.current = false;
+      if (mounted.current) setSaving(false);
     }
   }
   return (
@@ -713,7 +755,12 @@ export function ShareDialog({
                 value={title}
                 maxLength={200}
                 aria-invalid={!input.title}
-                onChange={(e) => setTitle(e.target.value)}
+                onChange={(e) => {
+                  setTitle(e.target.value);
+                  setSaveError(null);
+                  setPreviewError(null);
+                  if (!e.target.value.trim()) setChanged(false);
+                }}
               />
             </label>
             {!input.title && <p role="alert">{tx("A title is required")}</p>}
@@ -738,6 +785,13 @@ export function ShareDialog({
                   preview={result.receipt.preview}
                   pageTitles={pageTitles}
                   name={name}
+                  includeFlagged={choices.includeFlagged}
+                  revoke={(path) =>
+                    setChoices((previous) => ({
+                      ...previous,
+                      includeFlagged: previous.includeFlagged.filter((p) => p !== path),
+                    }))
+                  }
                   leavePage={(attachment) => {
                     setItems(
                       items.filter(
@@ -745,10 +799,12 @@ export function ShareDialog({
                       ),
                     );
                     // Removing a page may renumber the other generated paths.
-                    setChoices({ ...choices, includeFlagged: [] });
+                    setChoices((previous) => ({ ...previous, includeFlagged: [] }));
                   }}
-                  remove={(path) => setChoices(removeFile(choices, path))}
-                  restore={(row, typed) => setChoices(restoreFile(choices, row, typed))}
+                  remove={(path) => setChoices((previous) => removeFile(previous, path))}
+                  restore={(row, typed) =>
+                    setChoices((previous) => restoreFile(previous, row, typed))
+                  }
                 />
               </div>
             )}

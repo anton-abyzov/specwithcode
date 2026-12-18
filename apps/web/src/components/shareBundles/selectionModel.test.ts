@@ -29,3 +29,17 @@ it.each([
   expect(selectedItems(run, list)).toEqual(list.slice(1, 4).map((row) => row.item));
   expect(selectedItems(toggleSelection(run, list, list[b]!.id, true), list)).toEqual([]);
 });
+
+it.each([
+  "/etc/file",
+  "\\\\host\\file",
+  "C:/doc",
+  "d:doc",
+  "..",
+  "../doc",
+  "folder/../doc",
+  "folder\\..\\file",
+  "a/b/..",
+])("refuses unsafe paths %s", (path) => {
+  expect(pathRow("id", "doc", path)).toEqual([]);
+});

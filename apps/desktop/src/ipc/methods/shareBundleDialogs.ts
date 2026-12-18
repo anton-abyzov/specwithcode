@@ -12,12 +12,11 @@ export function zipSuggestion(title: string) {
     title
       .normalize("NFC")
       .replace(/[<>:"/\\|?*\p{Cc}]/gu, "-")
-      .trim()
-      .replace(/^\.+|[. ]+$/g, ""),
+      .trim(),
   )
     .slice(0, 60)
     .join("");
-  const safe = name.trimEnd().replace(/[. ]+$/g, "") || "bundle";
+  const safe = name.replace(/^\.+|[.\s]+$/g, "") || "bundle";
   const device = /^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³]) *(?=\.|$)/i;
   return safe.replace(device, (base) => base.trimEnd() + "-bundle") + ".zip";
 }
@@ -29,7 +28,9 @@ export const pickSaveFile = makeIpcMethod({
     const settings = yield* DesktopAppSettings;
     if (!event || !(yield* settings.get).localEnvironmentEnabled) return null;
     const windows = yield* ElectronWindow;
-    const owner = yield* windows.appWindowForWebContents(event.sender.id);
+    const owner = Option.fromNullishOr(
+      (yield* windows.appWindows).find((window) => window.webContents.id === event.sender.id),
+    );
     if (Option.isNone(owner)) return null;
     const dialog = yield* ElectronDialog;
     return Option.getOrNull(

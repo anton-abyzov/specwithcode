@@ -13,6 +13,7 @@ it.each([
   ["a:b*c?", "a-b-c-.zip"],
   ["a\u0001b", "a-b.zip"],
   ["a".repeat(100), "a".repeat(60) + ".zip"],
+  ["a".repeat(59) + " b", "a".repeat(59) + ".zip"],
   ["name. ", "name.zip"],
   ["nUl", "nUl-bundle.zip"],
   ["COM1", "COM1-bundle.zip"],
@@ -30,10 +31,10 @@ it.effect.each([false, true])(
           get: Effect.succeed({ localEnvironmentEnabled }),
         } as DesktopAppSettings["Service"]),
         Effect.provideService(ElectronWindow, {
-          appWindowForWebContents: () => {
+          appWindows: Effect.sync(() => {
             checked = true;
-            return Effect.succeedNone;
-          },
+            return [];
+          }),
         } as unknown as ElectronWindow["Service"]),
         Effect.provideService(ElectronDialog, {
           pickSaveFile: () => Effect.die("unexpected save dialog"),
@@ -42,4 +43,23 @@ it.effect.each([false, true])(
       expect(result).toBeNull();
       expect(checked).toBe(localEnvironmentEnabled);
     }),
+);
+
+it.effect("refuses a registered page window even when the general lookup finds it", () =>
+  Effect.gen(function* () {
+    const page = { webContents: { id: 42 } };
+    const result = yield* pickSaveFile.handler("Example", { sender: { id: 42 } }).pipe(
+      Effect.provideService(DesktopAppSettings, {
+        get: Effect.succeed({ localEnvironmentEnabled: true }),
+      } as DesktopAppSettings["Service"]),
+      Effect.provideService(ElectronWindow, {
+        appWindows: Effect.succeed([{ webContents: { id: 1 } }]),
+        appWindowForWebContents: () => Effect.succeedSome(page),
+      } as unknown as ElectronWindow["Service"]),
+      Effect.provideService(ElectronDialog, {
+        pickSaveFile: () => Effect.die("unexpected save dialog"),
+      } as unknown as ElectronDialog["Service"]),
+    );
+    expect(result).toBeNull();
+  }),
 );

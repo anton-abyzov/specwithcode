@@ -25,7 +25,9 @@ export function selectedItems(state: Selection, rows: readonly PickRow[]) {
   return rows.filter((row) => state.ids.has(row.id)).map((row) => row.item);
 }
 export function pathRow(id: string, name: string, relativePath: string | null): PickRow[] {
-  return relativePath && !/^(?:[/\\]|[a-z]:|\.\.(?:[/\\]|$))/i.test(relativePath)
+  return relativePath &&
+    !/^(?:[/\\]|[a-z]:)/i.test(relativePath) &&
+    !relativePath.split(/[/\\]/).includes("..")
     ? [{ id, name, item: { kind: "path", relativePath } }]
     : [];
 }

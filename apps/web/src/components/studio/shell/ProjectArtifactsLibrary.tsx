@@ -790,27 +790,26 @@ export function ProjectArtifactsLibrary(props: {
       ) : props.view === "grid" ? (
         <ul className="sws-artifact-grid" aria-label="Artifacts">
           {visible.map((artifact) => (
-            <li key={artifact.id} className="relative min-w-0">
-              <span className="absolute top-2 left-2 z-10">{share.checkbox(artifact.id)}</span>
-              <ul>
-                <ArtifactCard
-                  artifact={artifact}
-                  environmentId={props.environmentId}
-                  workspaceRoot={props.workspaceRoot}
-                  now={now}
-                  onOpen={() => open(artifact, visible)}
-                  onPin={(on) => props.onPin(artifact.id, on)}
-                  onOpenThread={props.onOpenThread}
-                  extraItems={
-                    <>
-                      {share.menu(artifact.id)}
-                      {props.extraItems?.(artifact)}
-                    </>
-                  }
-                  windowed
-                />
-              </ul>
-            </li>
+            <ArtifactCard
+              key={artifact.id}
+              selection={
+                <span className="absolute top-2 left-2 z-10">{share.checkbox(artifact.id)}</span>
+              }
+              artifact={artifact}
+              environmentId={props.environmentId}
+              workspaceRoot={props.workspaceRoot}
+              now={now}
+              onOpen={() => open(artifact, visible)}
+              onPin={(on) => props.onPin(artifact.id, on)}
+              onOpenThread={props.onOpenThread}
+              extraItems={
+                <>
+                  {share.menu(artifact.id)}
+                  {props.extraItems?.(artifact)}
+                </>
+              }
+              windowed
+            />
           ))}
         </ul>
       ) : (

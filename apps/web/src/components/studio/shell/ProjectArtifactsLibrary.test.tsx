@@ -85,7 +85,9 @@ vi.mock("../../ui/menu", () => {
 });
 const rowRenders = vi.hoisted(() => ({ count: 0 }));
 vi.mock("./ProjectArtifactShelf", () => ({
-  ArtifactCard: () => <li>card</li>,
+  ArtifactCard: ({ selection }: { selection: React.ReactNode }) => (
+    <li className="sws-artifact-card">{selection}card</li>
+  ),
   ArtifactMenu: ({ extraItems }: { extraItems: ReactNode }) => <span data-menu>{extraItems}</span>,
   // Counts row renders: a resize in progress must not re-render the list.
   ArtifactPinButton: () => {
@@ -227,6 +229,7 @@ it("keeps selection in the header when switching between list and grid", async (
   await act(async () => checkbox().click());
   expect(container.textContent).toContain("Share… (1)");
   await render("grid");
+  expect(container.querySelector(".sws-artifact-grid > .sws-artifact-card")).toBeTruthy();
   expect(checkbox().getAttribute("aria-checked")).toBe("true");
   await act(async () => checkbox().click());
   expect(container.textContent).not.toContain("Share… (1)");

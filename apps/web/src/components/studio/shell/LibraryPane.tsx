@@ -392,8 +392,9 @@ export function LibraryPane({
       </span>
     ) : null;
   };
-  const designMenu = (summary: DesignSummary) => (
+  const designMenu = (summary: DesignSummary, id: string) => (
     <LibraryDesignMenu
+      extraItems={share.menu(id)}
       title={summary.title || "Untitled"}
       canCopy={canWrite}
       onOpen={() => openDesign(summary)}
@@ -646,10 +647,12 @@ export function LibraryPane({
               <li key={row.id} className="relative">
                 <span className="absolute top-1 left-1 z-10 flex items-center gap-1">
                   {share.checkbox(row.id)}
-                  {shareMenu(row)}
+                  {!row.design && shareMenu(row)}
                 </span>
                 {row.design ? (
-                  <span className="absolute top-1 right-1 z-10">{designMenu(row.design)}</span>
+                  <span className="absolute top-1 right-1 z-10">
+                    {designMenu(row.design, row.id)}
+                  </span>
                 ) : null}
                 <button
                   type="button"
@@ -727,10 +730,10 @@ export function LibraryPane({
                       <ExternalLinkIcon aria-hidden className="sws-library-external" />
                     ) : null}
                   </button>
-                  {shareMenu(row)}
+                  {!row.design && shareMenu(row)}
                   {row.design ? (
                     <span className="flex-none [&>button]:size-6! [&>button]:w-6!">
-                      {designMenu(row.design)}
+                      {designMenu(row.design, row.id)}
                     </span>
                   ) : null}
                 </span>

@@ -401,3 +401,92 @@ it("retries preview separately and never displays raw exceptions", async () => {
   expect(calls.freeze).not.toHaveBeenCalled();
   expect(button("Save as zip").disabled).toBe(false);
 });
+
+it("locks the picker synchronously even before a second click can render", async () => {
+  await render();
+  const save = button("Save as zip");
+  calls.pick.mockImplementationOnce(() => {
+    save.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    return Promise.resolve("/tmp/a.zip");
+  });
+  await click("Save as zip");
+  expect(calls.pick).toHaveBeenCalledTimes(1);
+  expect(calls.freeze).toHaveBeenCalledTimes(1);
+  expect(calls.exportZip).toHaveBeenCalledTimes(1);
+});
+it.each(["unmount", "environment", "project"])("ignores the picker after %s", async (change) => {
+  let finish!: (path: string) => void;
+  calls.pick.mockReturnValueOnce(
+    new Promise<string>((resolve) => {
+      finish = resolve;
+    }),
+  );
+  await render();
+  await click("Save as zip");
+  expect(calls.pick).toHaveBeenCalledTimes(1);
+  await render(
+    change === "unmount" ? null : (
+      <ShareDialog
+        {...target}
+        {...(change === "environment"
+          ? { environmentId: EnvironmentId.make("other") }
+          : { projectId: ProjectId.make("other") })}
+      />
+    ),
+  );
+  await act(async () => finish("/tmp/stale.zip"));
+  expect(calls.freeze).not.toHaveBeenCalled();
+  expect(target.onClose).not.toHaveBeenCalled();
+});
+it("refuses a non-zip picker result before freeze", async () => {
+  calls.pick.mockResolvedValueOnce("/tmp/other.txt");
+  await render();
+  await click("Save as zip");
+  expect(calls.freeze).not.toHaveBeenCalled();
+  expect(host.textContent).toContain("Check the selection and zip destination.");
+});
+it("clears a failed preview retry when the title is erased", async () => {
+  calls.preview.mockRejectedValueOnce(new Error());
+  await render();
+  expect(button("Retry")).toBeTruthy();
+  await type(host.querySelector("input")!, "");
+  expect(button("Retry")).toBeUndefined();
+  expect(host.textContent).toContain("A title is required");
+});
+it("preserves a partially typed name and closed list during and after refresh", async () => {
+  await render();
+  const name = host.querySelector("details input")!;
+  await type(name as HTMLInputElement, "priv");
+  host.querySelector("details")!.open = false;
+  await type(host.querySelector("input")!, "New title");
+  expect(host.querySelector("details input")).toBe(name);
+  await next();
+  expect(host.querySelector("details")!.open).toBe(false);
+  expect(host.querySelector<HTMLInputElement>("details input")!.value).toBe("priv");
+});
+it("revokes consent for a flagged generated view without removing the source", async () => {
+  const path = "notes.md.html";
+  calls.preview
+    .mockResolvedValueOnce(
+      success({ ...data, excluded: [{ path, reason: "token", override: "type-name" }] }),
+    )
+    .mockResolvedValueOnce(
+      success({ ...data, generated: [{ path, role: "view", size: 10 }], excluded: [] }),
+    );
+  await render();
+  await type(host.querySelector<HTMLInputElement>("details input")!, path);
+  await click("Include");
+  await next();
+  expect(calls.preview.mock.calls[1]![0].input.choices.includeFlagged).toEqual([path]);
+  await act(async () =>
+    buttons()
+      .filter((b) => b.textContent === "Leave out")[1]!
+      .click(),
+  );
+  await next();
+  expect(calls.preview.mock.calls[2]![0].input.choices).toEqual({
+    remove: [],
+    addBack: [],
+    includeFlagged: [],
+  });
+});

@@ -1,3 +1,4 @@
+import * as NodePath from "node:path";
 import { assert, describe, it } from "@effect/vitest";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
@@ -13,6 +14,7 @@ const { showMessageBoxMock, showOpenDialogMock, showErrorBoxMock } = vi.hoisted(
 }));
 
 vi.mock("electron", () => ({
+  app: { getPath: (key: string) => key },
   dialog: {
     showMessageBox: showMessageBoxMock,
     showSaveDialog: showOpenDialogMock,
@@ -22,6 +24,15 @@ vi.mock("electron", () => ({
 }));
 
 describe("ElectronDialog", () => {
+  it.effect("treats an empty path as cancellation", () =>
+    Effect.gen(function* () {
+      showOpenDialogMock.mockResolvedValueOnce({ canceled: false, filePath: "" });
+      assert.deepStrictEqual(
+        yield* ElectronDialog.make.pickSaveFile({ owner: Option.none(), defaultPath: "notes.zip" }),
+        Option.none(),
+      );
+    }),
+  );
   it.effect("offers a zip destination and respects cancellation", () =>
     Effect.gen(function* () {
       const input = { owner: Option.none(), defaultPath: "notes.zip" };
@@ -34,7 +45,10 @@ describe("ElectronDialog", () => {
         Option.some("/tmp/notes.zip"),
       );
       assert.deepStrictEqual(showOpenDialogMock.mock.calls[0], [
-        { defaultPath: "notes.zip", filters: [{ name: "ZIP", extensions: ["zip"] }] },
+        {
+          defaultPath: NodePath.join("downloads", "notes.zip"),
+          filters: [{ name: "ZIP", extensions: ["zip"] }],
+        },
       ]);
     }),
   );
