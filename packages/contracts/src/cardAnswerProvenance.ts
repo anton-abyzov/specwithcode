@@ -211,6 +211,25 @@ export const isPersonOnlyQuestionCard = (requestId: string): boolean =>
   isCloudDeleteCard(requestId) ||
   isProjectRouteCard(requestId);
 
+/** Secret-request cards stand in as `user_input` pending requests on thread shells. */
+export const isSecretRequestCard = (requestId: string): boolean =>
+  baseCardRequestId(requestId).startsWith("turn-item:secret-request:");
+
+/**
+ * Whether a pending `user_input` request is strictly person-only (never delegated
+ * to a parent agent on a nested subagent): secret requests and real person-only
+ * confirmation cards, excluding `Page unavailable` unreadable-page cards.
+ */
+export const isPersonOnlyPendingUserInput = (pending: {
+  readonly id: string;
+  readonly unreadablePage?: boolean | undefined;
+  readonly secretRequest?: boolean | undefined;
+}): boolean =>
+  pending.unreadablePage !== true &&
+  (pending.secretRequest === true ||
+    isSecretRequestCard(pending.id) ||
+    isPersonOnlyQuestionCard(pending.id));
+
 /** Whether one answer value is a person-only question card's decline. */
 export const isPersonOnlyQuestionDecline = (requestId: string, value: unknown): boolean =>
   isPaymentCard(requestId)

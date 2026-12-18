@@ -92,12 +92,33 @@ enum ThreadAttention {
     return Attention(needsReply: reply, dependencyWait: dependencyWait(thread, needsReply: reply, &reasons))
   }
 
-  /// A child's report is read by an agent, not the person: a provider's
+  private static let personOnlyQuestionPrefixes = [
+    "turn-item:secret-request:",
+    "project-action:",
+    "gmail-send:",
+    "slack-send:",
+    "payment:",
+    "cloud-delete:",
+    "project-route:",
+  ]
+
+  /// Same person-only question card prefixes as `isPersonOnlyQuestionCard` in contracts.
+  static func isPersonOnlyQuestionCard(_ requestId: String) -> Bool {
+    var base = requestId
+    while base.hasPrefix("update-reopen:") {
+      base.removeFirst("update-reopen:".count)
+    }
+    return personOnlyQuestionPrefixes.contains { base.hasPrefix($0) }
+  }
+
+  /// A child's report is read by an agent, not the person: an advisor, a provider's
   /// subagent, or a delegated child of anything but a coordinator.
-  static func reportsToParentAgent(_ thread: ThreadShell) -> Bool {
+  static func reportsToParentAgent(_ thread: ThreadShell, coordinatorIds: Set<String> = []) -> Bool {
+    if thread.isAdvisorThread { return true }
     guard thread.isSubagent else { return false }
     if thread.creationSource == .provider { return true }
-    return thread.lineage.parentThreadId.map { !$0.hasPrefix("project-coordinator:") } ?? false
+    guard let parent = thread.lineage.parentThreadId else { return false }
+    return !parent.hasPrefix("project-coordinator:") && !coordinatorIds.contains(parent)
   }
 
   private static func isActive(_ thread: ThreadShell) -> Bool {
@@ -105,7 +126,7 @@ enum ThreadAttention {
   }
 
   /// The same requests the desktop's threadAwaitingPerson leaves to the reader.
-  static func personRequest(_ thread: ThreadShell) -> PendingRuntimeRequestSummary? {
+  static func personRequest(_ thread: ThreadShell, coordinatorIds: Set<String> = []) -> PendingRuntimeRequestSummary? {
     guard let request = thread.pendingRuntimeRequest else { return nil }
     if thread.isSettled {
       // Restoring a question after an update does not make it a new one.
@@ -113,7 +134,12 @@ enum ThreadAttention {
       guard let settled = thread.settledAt, let asked, asked > settled else { return nil }
     }
     switch request.kind.known {
-    case .command, .fileRead, .fileChange, .permission, .mcpElicitation, .userInput, .authRefresh:
+    case .userInput:
+      if reportsToParentAgent(thread, coordinatorIds: coordinatorIds) {
+        guard request.unreadablePage != true, (request.secretRequest == true || isPersonOnlyQuestionCard(request.id)) else { return nil }
+      }
+      return request
+    case .command, .fileRead, .fileChange, .permission, .mcpElicitation, .authRefresh:
       return request
     case .dynamicToolCall, nil:
       return nil

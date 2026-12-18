@@ -1,3 +1,4 @@
+import { isPersonOnlyPendingUserInput } from "@specweave-studio/contracts";
 import { reportWaitReason } from "@specweave-studio/shared/reportDocument";
 import * as DateTime from "effect/DateTime";
 import {
@@ -39,14 +40,27 @@ const COORDINATOR_THREAD_PREFIX = "project-coordinator:";
  * report to the person (the coordinator never repeats their results), so their
  * blockers still count.
  */
-export const reportsToParentAgent = (thread: {
-  readonly lineage?: EnvironmentThreadShell["lineage"] | undefined;
-  readonly source?: Pick<EnvironmentThreadShell["source"], "creationSource"> | undefined;
-}): boolean => {
+export const reportsToParentAgent = (
+  thread: {
+    readonly lineage?: EnvironmentThreadShell["lineage"] | undefined;
+    readonly source?:
+      | {
+          readonly creationSource?: EnvironmentThreadShell["source"]["creationSource"] | undefined;
+          readonly purpose?: EnvironmentThreadShell["source"]["purpose"] | undefined;
+        }
+      | undefined;
+  },
+  coordinatorThreadId: string | null = null,
+): boolean => {
+  if (thread.source?.purpose === "advisor") return true;
   if (thread.lineage?.relationshipToParent !== "subagent") return false;
   if (thread.source?.creationSource === "provider") return true;
   const parent = thread.lineage.parentThreadId;
-  return typeof parent === "string" && !parent.startsWith(COORDINATOR_THREAD_PREFIX);
+  return (
+    typeof parent === "string" &&
+    !parent.startsWith(COORDINATOR_THREAD_PREFIX) &&
+    (coordinatorThreadId === null || parent !== coordinatorThreadId)
+  );
 };
 /** Accepts a presented thread or a wire shell, whose dates are not yet strings. */
 type BackgroundWaitInput = {
@@ -127,8 +141,28 @@ export function threadDependencyWait(thread: EnvironmentThreadShell): string | n
   return thread.reportedWait ?? reportWaitReason(thread.reportedBlocker ?? "");
 }
 
-/** How the app names a question card asked through its own ask_user tool. */
-const ASK_USER_REQUEST = /(^|:)ask-user:/u;
+/**
+ * Whether a pending runtime request on a nested subagent belongs to its lead
+ * rather than the person: any ordinary `user_input` question (not a
+ * person-only approval card) or an unreadable-page `Page unavailable` card
+ * (which carries no checkout approval option). Real person-only cards
+ * (`Payment review`, cloud-delete, Gmail/Slack send, project-action,
+ * project-route) and non-`user_input` approvals (permission, command,
+ * file-change, file-read, mcp-elicitation, secret, access, sign-in) always
+ * stay with the person.
+ */
+export function isLeadHandledPendingRequest(
+  pending:
+    | Pick<
+        NonNullable<EnvironmentThreadShell["source"]["pendingRuntimeRequest"]>,
+        "id" | "kind" | "unreadablePage" | "secretRequest"
+      >
+    | null
+    | undefined,
+): boolean {
+  if (!pending || pending.kind !== "user_input") return false;
+  return !isPersonOnlyPendingUserInput(pending);
+}
 
 /**
  * Who an open question card on a worker's own subagent waits on. Such a
@@ -139,10 +173,12 @@ const ASK_USER_REQUEST = /(^|:)ask-user:/u;
  * its lead still works; "settled" once the lead has completed a turn that
  * started after the asker's last run ended (the turn the asker's result woke),
  * and the card no longer counts. Null when the person must answer: the thread
- * asks the person directly, the request is not an ask_user question (a
- * secret, a sign-in or an approval), the lead is the project's coordinator
- * (under any id: its workers ask the person), the lead is gone or archived, or
- * its turn since the asker ended failed or was stopped, or it has not run since.
+ * asks the person directly, the request is a person-only approval (a checkout
+ * payment review, cloud delete, send, secret, sign-in, permission or command),
+ * the lead is the project's coordinator (under any id: its workers ask the
+ * person), or for a normal subagent question the lead is gone/archived, failed
+ * or stopped, or has not run since. Unreadable-page cards and advisor consults
+ * on a nested subagent never escalate to the person.
  */
 export function subagentQuestionWait(
   asker: EnvironmentThreadShell,
@@ -150,9 +186,21 @@ export function subagentQuestionWait(
   coordinatorThreadId: string | null = null,
 ): "lead" | "settled" | null {
   const pending = asker.source?.pendingRuntimeRequest;
-  if (!pending || !ASK_USER_REQUEST.test(pending.id) || !reportsToParentAgent(asker)) return null;
+  if (
+    !pending ||
+    !isLeadHandledPendingRequest(pending) ||
+    !reportsToParentAgent(asker, coordinatorThreadId)
+  )
+    return null;
   if (threadAwaitingPerson(asker)?.kind !== "answer") return null;
-  if (lead === undefined || lead.archivedAt != null || lead.deletedAt != null) return null;
+  const leadAlive = lead !== undefined && lead.archivedAt == null && lead.deletedAt == null;
+  if (pending.unreadablePage === true || asker.source?.purpose === "advisor") {
+    return threadRuntimeIsActive(asker.runtime) ||
+      (leadAlive && threadRuntimeIsActive(lead.runtime))
+      ? "lead"
+      : "settled";
+  }
+  if (!leadAlive) return null;
   if (coordinatorThreadId !== null && lead.id === coordinatorThreadId) return null;
   if (threadRuntimeIsActive(asker.runtime) || threadRuntimeIsActive(lead.runtime)) return "lead";
   const askerEnded = millis(asker.latestRun?.completedAt);
@@ -185,6 +233,7 @@ export const SUBAGENT_QUESTION_WAIT = "Waiting for subagents";
  */
 function usageLimitStop(
   thread: EnvironmentThreadShell,
+  coordinatorThreadId: string | null = null,
 ): { reason: "limit"; id: string; createdAt: number | null } | null {
   const runtime = thread.runtime;
   if (runtime?.status !== "failed" || runtime.lastErrorClass !== "usage_limit") return null;
@@ -193,7 +242,7 @@ function usageLimitStop(
     (thread.executionMachineId !== undefined && thread.executionMachineId !== thread.environmentId)
   )
     return null;
-  if (reportsToParentAgent(thread)) return null;
+  if (reportsToParentAgent(thread, coordinatorThreadId)) return null;
   return {
     reason: "limit",
     id: `limit:${thread.latestRun?.runId ?? runtime.activeRunId ?? "legacy"}`,
@@ -206,9 +255,20 @@ export function observeProjectThread(
   freshness: AttentionFreshness = "live",
   /** The verdict of subagentQuestionWait: a question its lead settles is not the person's. */
   questionGoesToLead = false,
+  coordinatorThreadId: string | null = null,
 ): AttentionObservation {
+  const reportsToAgent = reportsToParentAgent(thread, coordinatorThreadId);
   const pending = thread.source?.pendingRuntimeRequest;
-  const person = pending === null || questionGoesToLead ? null : threadAwaitingPerson(thread);
+  const suppressedPending =
+    pending !== null &&
+    pending !== undefined &&
+    reportsToAgent &&
+    (pending.unreadablePage === true ||
+      (thread.source?.purpose === "advisor" && isLeadHandledPendingRequest(pending)));
+  const person =
+    pending === null || questionGoesToLead || suppressedPending
+      ? null
+      : threadAwaitingPerson(thread);
   const generation = thread.runtime?.activeRunId ?? thread.latestRun?.runId ?? "legacy";
   const requests: AttentionObservation["requests"][number][] = [];
   if (person)
@@ -224,7 +284,7 @@ export function observeProjectThread(
           ? DateTime.toEpochMillis(pending.createdAt)
           : null,
     });
-  if (thread.hasActionableProposedPlan)
+  if (thread.hasActionableProposedPlan && !reportsToAgent)
     requests.push({ reason: "plan", id: `plan:${thread.updatedAt}`, createdAt: null });
   // Final reports can ask for a decision after the native request has closed.
   // Use the same quiet-thread blocker that rows display, so those rows, project
@@ -234,7 +294,7 @@ export function observeProjectThread(
   // never gets a user message, so its blocker would never clear.
   if (
     thread.reportedBlocker?.trim() &&
-    !reportsToParentAgent(thread) &&
+    !reportsToAgent &&
     reportWaitReason(thread.reportedBlocker) === null &&
     !threadRuntimeIsActive(thread.runtime) &&
     !person
@@ -244,7 +304,7 @@ export function observeProjectThread(
       id: `blocker:${thread.reportedBlocker}`,
       createdAt: null,
     });
-  const limitStop = usageLimitStop(thread);
+  const limitStop = usageLimitStop(thread, coordinatorThreadId);
   if (limitStop !== null && !person) requests.push(limitStop);
   // A held queue is not a request to the person (owner, December 1, 2026): an
   // agent or the person resumes it, and the row says "Queue held". Only an open
@@ -539,7 +599,7 @@ export function aggregateProjectAttention(input: {
     const lead = leadKey ? (uniqueByEnvironmentThread.get(leadKey) ?? undefined) : undefined;
     const question = subagentQuestionWait(thread, lead, member.coordinatorThreadId);
     const observation = inheritRootSettlement(
-      observeProjectThread(thread, member.freshness, question !== null),
+      observeProjectThread(thread, member.freshness, question !== null, member.coordinatorThreadId),
       root.thread,
     );
     const actions = classifyProjectActions(observation);

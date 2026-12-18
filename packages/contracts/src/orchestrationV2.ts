@@ -2431,6 +2431,8 @@ export const OrchestrationV2PendingRuntimeRequestSummary = Schema.Struct({
    * with no `Allow once` option). Real `Payment review` checkout cards never set this.
    */
   unreadablePage: Schema.optional(Schema.Boolean),
+  /** True when this summary stands in for a pending `secret_request` turn item. */
+  secretRequest: Schema.optional(Schema.Boolean),
 });
 export type OrchestrationV2PendingRuntimeRequestSummary =
   typeof OrchestrationV2PendingRuntimeRequestSummary.Type;

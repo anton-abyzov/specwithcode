@@ -1,4 +1,5 @@
 import {
+  isPersonOnlyPendingUserInput,
   isProviderNativeSubagentThread,
   type EnvironmentId,
   type OrchestrationV2ThreadShell,
@@ -38,9 +39,12 @@ function buildAgentAwarenessDeepLink(input: {
   return `/threads/${encodeURIComponent(input.environmentId)}/${encodeURIComponent(input.threadId)}`;
 }
 
+const COORDINATOR_THREAD_PREFIX = "project-coordinator:";
+
 export interface ProjectThreadAwarenessV2Input {
   readonly environmentId: EnvironmentId;
-  readonly project: Pick<Project, "title">;
+  readonly project: Pick<Project, "title"> & Partial<Pick<Project, "workspaceSettings">>;
+  readonly coordinatorThreadId?: string | null | undefined;
   readonly thread: Pick<
     OrchestrationV2ThreadShell,
     | "activityRunStatus"
@@ -53,7 +57,8 @@ export interface ProjectThreadAwarenessV2Input {
     | "status"
     | "title"
     | "updatedAt"
-  >;
+  > &
+    Partial<Pick<OrchestrationV2ThreadShell, "purpose">>;
 }
 
 /**
@@ -72,15 +77,25 @@ const PERSON_ANSWERED_REQUEST_KINDS: ReadonlySet<
  * thread's. A provider's own subagents ask through their parent thread.
  */
 export function delegatedThreadAwaitsPerson(
-  thread: Pick<OrchestrationV2ThreadShell, "creationSource" | "lineage" | "pendingRuntimeRequest">,
+  thread: Pick<OrchestrationV2ThreadShell, "creationSource" | "lineage" | "pendingRuntimeRequest"> &
+    Partial<Pick<OrchestrationV2ThreadShell, "purpose">>,
+  coordinatorThreadId: string | null = null,
 ): boolean {
-  const kind = thread.pendingRuntimeRequest?.kind;
-  return (
-    thread.lineage.relationshipToParent === "subagent" &&
-    !isProviderNativeSubagentThread(thread) &&
-    kind !== undefined &&
-    PERSON_ANSWERED_REQUEST_KINDS.has(kind)
-  );
+  if (thread.purpose === "advisor") return false;
+  if (thread.lineage.relationshipToParent !== "subagent") return false;
+  if (isProviderNativeSubagentThread(thread)) return false;
+  const pending = thread.pendingRuntimeRequest;
+  if (!pending || !PERSON_ANSWERED_REQUEST_KINDS.has(pending.kind)) return false;
+  if (pending.kind === "user_input") {
+    if (pending.unreadablePage === true) return false;
+    const parent = thread.lineage.parentThreadId;
+    const isDirectCoordinatorWorker =
+      typeof parent === "string" &&
+      (parent.startsWith(COORDINATOR_THREAD_PREFIX) ||
+        (coordinatorThreadId !== null && parent === coordinatorThreadId));
+    return isDirectCoordinatorWorker || isPersonOnlyPendingUserInput(pending);
+  }
+  return true;
 }
 
 /** Build relay activity directly from the V2 shell projection. */
@@ -88,8 +103,14 @@ export function projectThreadAwarenessV2(
   input: ProjectThreadAwarenessV2Input,
 ): AgentAwarenessState | null {
   const { environmentId, project, thread } = input;
+  if (thread.purpose === "advisor") return null;
+  const coordinatorThreadId =
+    input.coordinatorThreadId ?? project.workspaceSettings?.coordinatorThreadId ?? null;
   // A delegated worker that is merely working or done stays off the phone.
-  if (thread.lineage.relationshipToParent === "subagent" && !delegatedThreadAwaitsPerson(thread))
+  if (
+    thread.lineage.relationshipToParent === "subagent" &&
+    !delegatedThreadAwaitsPerson(thread, coordinatorThreadId)
+  )
     return null;
   const phase = resolveThreadAwarenessPhaseV2(thread);
   if (phase === null) {

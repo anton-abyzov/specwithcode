@@ -1683,9 +1683,11 @@ function buildVisibleTurnItems(input: {
  * runtime request of their own; this stands one in for the shell summary
  * only, keyed by the card's turn item.
  */
-function secretRequestAsPendingInput(
-  item: OrchestrationV2TurnItem | null,
-): OrchestrationV2ThreadProjection["runtimeRequests"][number] | null {
+function secretRequestAsPendingInput(item: OrchestrationV2TurnItem | null):
+  | (OrchestrationV2ThreadProjection["runtimeRequests"][number] & {
+      readonly secretRequest?: true;
+    })
+  | null {
   if (
     (item?.type !== "secret_request" && item?.type !== "access_request") ||
     item.nodeId === null
@@ -1703,6 +1705,7 @@ function secretRequestAsPendingInput(
     responseCapability: { type: "message" },
     createdAt: item.startedAt ?? item.updatedAt,
     resolvedAt: null,
+    ...(item.type === "secret_request" ? { secretRequest: true as const } : {}),
     ...(item.type === "access_request"
       ? {
           access: {
@@ -1942,6 +1945,10 @@ export function threadShellFromProjection(
             ...(pendingRuntimeRequest.access === undefined
               ? {}
               : { access: pendingRuntimeRequest.access }),
+            ...("secretRequest" in pendingRuntimeRequest &&
+            pendingRuntimeRequest.secretRequest === true
+              ? { secretRequest: true }
+              : {}),
             ...(() => {
               const source = projection.turnItems.find(
                 (item) =>
@@ -2115,7 +2122,11 @@ type ShellThreadState = {
   readonly lastError: string | null;
   readonly lastErrorClass: OrchestrationV2ThreadShell["lastErrorClass"];
   readonly usageLimitResetAt: OrchestrationV2ThreadShell["usageLimitResetAt"];
-  readonly pendingRuntimeRequest: OrchestrationV2ThreadProjection["runtimeRequests"][number] | null;
+  readonly pendingRuntimeRequest:
+    | (OrchestrationV2ThreadProjection["runtimeRequests"][number] & {
+        readonly secretRequest?: true;
+      })
+    | null;
   /** The open question card in a row's words; see pendingRequestPrompt. */
   readonly pendingQuestionPrompt?: string | undefined;
   /** True when a payment probe only reports an unreadable page; see pendingRequestUnreadablePage. */
@@ -2419,6 +2430,9 @@ function shellFromState(input: {
               ? {}
               : { prompt: input.state.pendingQuestionPrompt }),
             ...(input.state.pendingUnreadablePage === true ? { unreadablePage: true } : {}),
+            ...(input.state.pendingRuntimeRequest.secretRequest === true
+              ? { secretRequest: true }
+              : {}),
           },
     latestVisibleMessage: null,
     latestUserMessageAt: input.state.latestUserMessageAt,

@@ -1150,4 +1150,85 @@ describe("a worker's subagent question goes to its lead", () => {
     expect(result.count).toBe(1);
     expect(result.roots[0]?.actions).toMatchObject([{ threadId: "review", reason: "approval" }]);
   });
+
+  it("sends non-ask-user provider questions and unreadable-page cards on nested subagents to their lead", () => {
+    const skills = worker("skills", ran("13:47:29", "13:47:34"));
+    const laneB = child("lane-b", "skills", ran("09:28:58", "09:37:50"));
+    const providerQuestion = child("provider-q", "lane-b", {
+      ...ran("09:19:22", "09:28:53"),
+      hasPendingUserInput: true,
+      source: {
+        creationSource: "mcp",
+        pendingRuntimeRequest: {
+          id: "provider-native-q:1",
+          kind: "user_input",
+          createdAt: null,
+        },
+      },
+    } as unknown as Partial<EnvironmentThreadShell>);
+    const unreadable = child("unreadable", "lane-b", {
+      ...ran("09:38:00", "09:39:00"),
+      hasPendingUserInput: true,
+      source: {
+        creationSource: "mcp",
+        pendingRuntimeRequest: {
+          id: "payment:v1:" + "a".repeat(64) + ":1",
+          kind: "user_input",
+          unreadablePage: true,
+          createdAt: null,
+        },
+      },
+    } as unknown as Partial<EnvironmentThreadShell>);
+    const result = aggregate(skills, laneB, providerQuestion, unreadable);
+    expect(result.count).toBe(0);
+    expect(result.roots[0]?.actions).toEqual([]);
+  });
+
+  it("keeps real checkout payment, cloud-delete, and secret cards on nested subagents with the person", () => {
+    const skills = worker("skills", ran("13:47:29", "13:47:34"));
+    const laneB = child("lane-b", "skills", ran("09:28:58", "09:37:50"));
+    for (const id of [
+      "payment:v1:" + "b".repeat(64) + ":1",
+      "cloud-delete:v1:1",
+      "turn-item:secret-request:worker:key",
+    ]) {
+      const sub = child(`sub-${id.slice(0, 8)}`, "lane-b", {
+        ...ran("09:19:22", "09:28:53"),
+        hasPendingUserInput: true,
+        source: {
+          creationSource: "mcp",
+          pendingRuntimeRequest: { id, kind: "user_input", createdAt: null },
+        },
+      } as unknown as Partial<EnvironmentThreadShell>);
+      const result = aggregate(skills, laneB, sub);
+      expect(result.count).toBe(1);
+      expect(result.roots[0]?.actions).toMatchObject([{ threadId: sub.id, reason: "input" }]);
+    }
+  });
+
+  it("suppresses proposed plans and advisor asks on nested subagents", () => {
+    const skills = worker("skills", ran("13:47:29", "13:47:34"));
+    const planner = child("planner", "skills", {
+      ...ran("09:19:22", "09:28:53"),
+      hasActionableProposedPlan: true,
+    } as unknown as Partial<EnvironmentThreadShell>);
+    const advisor = child("advisor-1", "project-coordinator:project", {
+      ...ran("09:19:22", "09:28:53"),
+      hasPendingUserInput: true,
+      hasActionableProposedPlan: true,
+      reportedBlocker: "Need your approval on this option",
+      source: {
+        creationSource: "mcp",
+        purpose: "advisor",
+        pendingRuntimeRequest: {
+          id: "ask-user:advisor:1",
+          kind: "user_input",
+          createdAt: null,
+        },
+      },
+    } as unknown as Partial<EnvironmentThreadShell>);
+    const result = aggregate(skills, planner, advisor);
+    expect(result.count).toBe(0);
+    expect(result.roots[0]?.actions).toEqual([]);
+  });
 });

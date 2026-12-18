@@ -642,7 +642,7 @@ public enum ShellSummaries {
   // MARK: - Threads
 
   public static func activity(_ thread: ThreadShell) -> ThreadActivity {
-    if ThreadAttention.personRequest(thread) != nil || (!thread.isSettled && thread.hasActionableProposedPlan) { return .needsYou }
+    if ThreadAttention.personRequest(thread) != nil || (!thread.isSettled && thread.hasActionableProposedPlan && !ThreadAttention.reportsToParentAgent(thread)) { return .needsYou }
     if thread.status.isWorking || thread.activityRunStatus?.isWorking == true { return .working }
     if thread.status == .failed { return .failed }
     return .idle
