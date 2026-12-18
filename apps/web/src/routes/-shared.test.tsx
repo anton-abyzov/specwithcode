@@ -26,9 +26,9 @@ async function visit(address: string) {
   const shared = createRoute({
     getParentRoute: () => root,
     path: "shared",
-    validateSearch: Route.options.validateSearch,
-    beforeLoad: Route.options.beforeLoad as never,
-    component: Route.options.component,
+    validateSearch: Route.options.validateSearch!,
+    beforeLoad: Route.options.beforeLoad as unknown as (context: { search: object }) => void,
+    component: Route.options.component!,
   });
   const settings = createRoute({
     getParentRoute: () => root,
