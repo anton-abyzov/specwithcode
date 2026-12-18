@@ -1535,6 +1535,11 @@ struct AgentTests {
     for chord in ["cmd f", "cmd c", "cmd left", "return", "escape", "tab", "alt left"] {
       expect(AgentShare.permits(.press(chord.components(separatedBy: " "))), "in-app shortcut " + chord)
     }
+    let pending = "Waiting for second key of chord"
+    expect(!AgentShare.permits(.press(["cmd", ";"], then: AgentChord(keys: ["cmd", "tab"], pending: pending))),
+           "a chord whose second key switches apps")
+    expect(AgentShare.permits(.press(["cmd", ";"], then: AgentChord(keys: ["c"], pending: pending))),
+           "an in-app chord")
   }
 
   static func capture() {

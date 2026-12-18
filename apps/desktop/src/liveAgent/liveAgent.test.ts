@@ -10714,6 +10714,16 @@ describe("running tests in VS Code (1939)", () => {
     expect(other.sent.filter((body) => body.op === "labels")).toEqual([]);
     expect(other.server.turn).not.toHaveBeenCalled();
     other.loop.close();
+    // Safari is shared and in front: test words are no app to launch, so the planner gets them.
+    const safari = pinned(safariShare, () =>
+      frameBody({ app: { name: "Safari", bundleId: "com.apple.Safari", pid: 7 } }),
+    );
+    safari.typed("launch the tests");
+    await vi.waitFor(() => expect(safari.rows).toHaveLength(1));
+    expect(said(safari)).not.toContain("I'm only using Safari.");
+    expect(safari.turnRequests[0]?.task).toBe("launch the tests");
+    expect(safari.sent.filter((body) => body.op === "labels" && !("end" in body))).toEqual([]);
+    safari.loop.close();
   });
 
   it("never reports a run that was on screen before the keys", async () => {
