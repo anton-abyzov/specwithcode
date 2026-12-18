@@ -3,6 +3,19 @@ import * as NodePath from "node:path";
 import * as NodeAssert from "node:assert/strict";
 import { JSDOM } from "jsdom";
 
+// URL resolution silently clamps excess parent segments at the origin root.
+export function staysInside(name, raw) {
+  const path = decodeURIComponent(raw.trim().split(/[?#]/, 1)[0]).replaceAll("\\", "/");
+  let depth = path.startsWith("/") ? 0 : name.split("/").length - 1;
+  for (const part of path.split("/")) {
+    if (!part || part === ".") continue;
+    if (part === "..") {
+      if (--depth < 0) return false;
+    } else depth++;
+  }
+  return true;
+}
+
 // No scripts or subresource loads. Resolve against a synthetic origin so that
 // URL queries and fragments never accidentally become part of a disk path.
 export async function checkLinks(root, entries) {
@@ -24,6 +37,7 @@ export async function checkLinks(root, entries) {
   for (const [name, page] of pages) {
     for (const node of page.querySelectorAll("[href],[src]")) {
       const raw = node.getAttribute("href") ?? node.getAttribute("src");
+      NodeAssert.ok(staysInside(name, raw), name + " goes above the course root: " + raw);
       const url = new URL(raw, page.URL);
       if (url.protocol === "data:") continue;
       links++;

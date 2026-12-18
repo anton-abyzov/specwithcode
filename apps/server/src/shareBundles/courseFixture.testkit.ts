@@ -65,7 +65,7 @@ export const home = (dir: string, project: string) =>
     );
     const { handler, dispose } = HttpRouter.toWebHandler(layer, { disableLogger: true });
     yield* Effect.addFinalizer(() => Effect.promise(dispose));
-    return { service, handler, mintView };
+    return { service, handler, mintView, storage: config.shareBundlesDir };
   }).pipe(
     Effect.provide(Config.layerTest(project, dir).pipe(Layer.provideMerge(NodeServices.layer))),
   );
@@ -90,9 +90,10 @@ function pdf(n: number) {
     "latin1",
   );
 }
-// The runner supplies the system tools. Filesystem operations stay scoped to the synthetic root.
+// The runner owns and removes the disposable parent. Create a fresh source
+// directory and keep the outside link target beside it until verification ends.
 export function generate(
-  root: string,
+  parent: string,
   large: boolean,
   exec: (tool: string, args: string[], options?: { cwd: string }) => Buffer,
   seed = 1930,
@@ -102,6 +103,8 @@ export function generate(
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
 
+      const root = path.join(parent, "source");
+      yield* fs.makeDirectory(root);
       const originals: string[] = [];
       const put = Effect.fn(function* (name: string, data: string | Buffer) {
         yield* fs.writeFile(
@@ -135,7 +138,9 @@ export function generate(
       );
       yield* put(
         "data.sheet.json",
-        '{"title":"Distances","tabs":[{"name":"Trails","cells":{"A1":"North"}}]}',
+        large
+          ? '{"title":"Distances","tabs":[{"name":"Trails","cells":{"A1":"/Users/fixture/Documents"}}]}'
+          : '{"title":"Distances","tabs":[{"name":"Trails","cells":{"A1":"North"}}]}',
       );
       yield* put(
         "poll.form.json",
@@ -147,9 +152,11 @@ export function generate(
       );
       yield* put(
         "board.excalidraw",
-        '{"type":"excalidraw","version":2,"elements":[],"appState":{},"files":{}}',
+        large
+          ? '{"type":"excalidraw","version":2,"elements":[{"id":"trail","type":"rectangle","x":0,"y":0,"width":240,"height":100,"strokeColor":"#334455","backgroundColor":"#99ccff","fillStyle":"solid","link":"https://fixture.invalid"}],"appState":{},"files":{}}'
+          : '{"type":"excalidraw","version":2,"elements":[],"appState":{},"files":{}}',
       );
-      const doc = yield* fs.makeTempDirectory({ directory: path.dirname(root), prefix: "doc-" });
+      const doc = yield* fs.makeTempDirectoryScoped({ directory: parent, prefix: "doc-" });
       yield* fs.makeDirectory(path.join(doc, "word"));
       yield* fs.makeDirectory(path.join(doc, "_rels"));
       yield* fs.writeFileString(
@@ -193,12 +200,12 @@ export function generate(
           path.join(root, "late.txt"),
           " ".repeat(270000) + "\ntoken = " + token,
         );
-        const outside = path.join(root, "../outside.txt");
-        yield* fs.writeFileString(outside, "private");
+        const outside = path.join(parent, "outside.txt");
+        yield* fs.writeFileString(outside, "private", { flag: "wx" });
         yield* fs.symlink(outside, path.join(root, "outside"));
         yield* fs.symlink(".env", path.join(root, "alias"));
         yield* fs.link(outside, path.join(root, "hard"));
-        yield* put("home.txt", "/Users/fixture/Documents");
+        yield* put("AGENTS.md", "Synthetic settings");
         for (let i = 0; i < 33; i++)
           yield* put("zz" + String(i).padStart(2, "0") + ".txt", " ".repeat(2097153) + i);
       }
@@ -240,6 +247,6 @@ export function generate(
         }
       }
       return originals;
-    }).pipe(Effect.provide(NodeServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 }

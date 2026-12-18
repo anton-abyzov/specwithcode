@@ -9,6 +9,7 @@ import { ShareBundleId, type ShareBundleManifest } from "@specweave-studio/contr
 import * as Effect from "effect/Effect";
 import { openZipArchive } from "../zipArchive.ts";
 import { zipLayout } from "./zipLayout.ts";
+import { canonicalJson } from "./BundleSigning.ts";
 import { canonicalBlobStore, readBlobs, writeZip, zipRange, type BlobReader } from "./ZipWriter.ts";
 
 const files = [Buffer.from("hello"), Buffer.alloc(127, 42)];
@@ -131,22 +132,59 @@ it("keeps peak resident growth under 64 MiB over 300 MiB with backpressure", asy
     { ...manifest, entries: [{ ...manifest.entries[0]!, size }] },
     Buffer.from("{}"),
   );
-  const baseline = process.memoryUsage.rss();
-  let peak = baseline,
-    bytes = 0;
-  await writeZip(
-    layout,
-    async function* () {
-      for (let i = 0; i < 300; i++) {
-        expect(bytes).toBe(layout.members[0]!.dataOffset + i * 1024 ** 2);
-        yield Buffer.alloc(1024 ** 2, 42);
+  // Measure retention by the writer and delayed sink, independent of the test
+  // pool and V8's timing for reclaiming the synthetic source's 300 fresh buffers.
+  // Sample before collection. The real disk export and download in the course
+  // verifier have no collections forced during either transfer.
+  const probe = `
+    import assert from "node:assert/strict";
+    import { setImmediate as delay } from "node:timers/promises";
+    const {writeZip}=await import(process.argv[2]);
+    const {zipLayout}=await import(process.argv[3]);
+    const layout=zipLayout(JSON.parse(process.argv[1]), Buffer.from("{}"));
+    const baseline=process.memoryUsage.rss();
+    let peak=baseline, bytes=0, pending=0, maxPending=0, completed=0;
+    const sample=()=>{peak=Math.max(peak, process.memoryUsage.rss())};
+    await writeZip(layout,async function*(){
+      for(let i=0;i<300;i++){
+        assert.equal(pending,0);
+        assert.equal(completed,i);
+        assert.equal(bytes,layout.members[0].dataOffset+i*1024**2);
+        yield Buffer.alloc(1024**2,42);
+        assert.equal(completed,i+1);
+        sample();
+        if((i+1)%8===0)global.gc();
       }
-    },
-    async (chunk) => {
-      bytes += chunk.length;
-      peak = Math.max(peak, process.memoryUsage.rss());
-    },
-  );
+    },async chunk=>{
+      maxPending=Math.max(maxPending,++pending);
+      sample();
+      await delay();
+      bytes+=chunk.length;
+      if(chunk.length===1024**2)completed++;
+      sample();
+      pending--;
+    });
+    console.log(peak,baseline,bytes,maxPending,pending,completed);
+  `;
+  const [peak = NaN, baseline = NaN, bytes, maxPending, pending, completed] =
+    NodeChildProcess.execFileSync(
+      process.execPath,
+      [
+        "--experimental-strip-types",
+        "--expose-gc",
+        "--input-type=module",
+        "-e",
+        probe,
+        canonicalJson({ ...manifest, entries: [{ ...manifest.entries[0]!, size }] }),
+        new URL("./ZipWriter.ts", import.meta.url).href,
+        new URL("./zipLayout.ts", import.meta.url).href,
+      ],
+      { encoding: "utf8", timeout: 20000 },
+    )
+      .trim()
+      .split(" ")
+      .map(Number);
+  expect({ maxPending, pending, completed }).toEqual({ maxPending: 1, pending: 0, completed: 300 });
   expect(bytes).toBe(layout.length);
   expect(peak - baseline).toBeLessThan(64 * 1024 ** 2);
 });
