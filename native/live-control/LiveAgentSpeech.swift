@@ -38,6 +38,7 @@ struct SpeechEndpoint {
   private(set) var spokeUntil: Double?
   private var startedAt: Double?
   private var above: Double?
+  private var softOnset = false
   private var startupPeak: Float = -100
   private var startupFall: Float = 0
   private var below: Double?
@@ -56,13 +57,7 @@ struct SpeechEndpoint {
   /// Why the last utterance ended: `silence`, `noise` or `cap`.
   private(set) var lastEnd = "silence"
 
-  var threshold: Float {
-    let normal = max(floor + 12, -52)
-    // The floor catches up with a fan within a few buffers. Keep the 8 dB margin over its
-    // measured peak for the next start, only while the room has not grown louder.
-    guard !speaking, lastEnd == "noise", floor <= steadyHigh else { return normal }
-    return min(normal, max(steadyHigh + Self.overNoise, -52))
-  }
+  var threshold: Float { max(floor + 12, -52) }
   // A mic can start digitally silent, then leave room noise above -58 dBFS.
   // A sustained 24 dB drop can count as quiet, but never raise the threshold
   // above -44 dBFS on the strength of speech alone. Ignore isolated peaks.
@@ -94,13 +89,19 @@ struct SpeechEndpoint {
       return nil
     }
     guard speaking else {
-      guard level > threshold else {
+      // Once the floor catches up with a fan, a softer voice may clear its measured peak
+      // by 8 dB but miss the usual 12 dB margin. Require a syllable, never just a louder fan.
+      let soft = lastEnd == "noise" && floor <= steadyHigh && level <= threshold
+        && level > max(steadyHigh + Self.overNoise, -52)
+      guard level > threshold || soft else {
         if level > -90 { floor += (level - floor) * 0.1 }
         above = nil
         return nil
       }
+      // A weak rise cannot count toward the sustained attack of a louder sound.
+      if soft != softOnset { above = nil; softOnset = soft }
       let first = above ?? t
-      if first - start < Self.calibration {
+      if first - start < Self.calibration || soft {
         // A mic warming up can rise from silence to room noise. Wait for
         // a dip after a peak, not just a rise. Preroll keeps the first word.
         if above == nil { startupPeak = -100; startupFall = 0 }

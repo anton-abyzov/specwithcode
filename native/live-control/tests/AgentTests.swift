@@ -2167,9 +2167,19 @@ struct AgentTests {
     for i in 0..<50 { _ = louderRoom.feed(-33, at: at + Double(i) * 0.02) }
     expect(!louderRoom.speaking && louderRoom.threshold > -22,
            "a louder room restores the normal start margin without starting speech")
-    blow(-28, 0.3)
+    var fasterFan = fan
+    for i in 0..<30 {
+      let level: Float = i % 2 == 0 ? -28 : -28.5
+      _ = fasterFan.feed(level, at: at + Double(i) * 0.02) { [level, level] }
+    }
+    expect(!fasterFan.speaking, "a sudden rise above the fan margin without a syllable stays quiet")
+    for i in 0..<15 {
+      if let event = fan.feed(-28, at: at + Double(i) * 0.02, slices: { [-25.6, -33.6] }) {
+        fanEvents.append(event)
+      }
+    }
     expect(fanEvents.count == 3 && fan.speaking,
-           "a voice 9 dB above the fan peak still starts after the noise floor settles")
+           "a voice with a syllable 9 dB above the fan peak starts after the floor settles")
     var wobble = SpeechEndpoint()
     var w = 0.0
     var wobbleEnds = 0
