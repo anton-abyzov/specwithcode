@@ -50,6 +50,7 @@
 import * as NodeCrypto from "node:crypto";
 
 import {
+  compactName,
   genericKind,
   matchApp,
   spokenName,
@@ -81,6 +82,8 @@ import {
   matchInstant,
   matchNamedControl,
   matchSite,
+  namesAppIn,
+  windowRequest,
   onlyLaunches,
   scrollRepeat,
   type InstantMatch,
@@ -176,6 +179,7 @@ import {
   type LabelsReply,
   type ScreenElement,
   type WindowAction,
+  type WindowTarget,
   type WithheldReason,
   SECURE_INPUT_HELD_REASON,
 } from "@specweave-studio/shared/liveAgent/protocol";
@@ -230,6 +234,17 @@ import {
   type FileReader,
 } from "./liveAgentFiles.ts";
 import type { HelperRequestBody, ReplyFor } from "./LiveAgentPipe.ts";
+import {
+  answerWindow,
+  askWindow,
+  NO_WINDOW,
+  proposeWindow,
+  replyResize,
+  sameTarget,
+  showBar,
+  WINDOW_CHANGED,
+  type WindowQuestion,
+} from "./liveAgentWindows.ts";
 import { parallelRequest, pendingWatch, watchPhotoBooth } from "./liveRequests.ts";
 import {
   FORGET_WORDS,
@@ -582,6 +597,23 @@ export interface LoopDeps {
   readonly followUp?: RecentTargets;
 }
 
+// A late application name is an answer, never a planner request. Keep only one-use
+// equality checks until the next request. No names, ticket, process or window survives.
+type ExpiredWindow = { readonly expiredName: (name: string) => boolean };
+function retiredWindow(choice: WindowQuestion): ExpiredWindow {
+  const key = NodeCrypto.randomBytes(32);
+  const digest = (name: string) => NodeCrypto.createHmac("sha256", key).update(name).digest("hex");
+  const names = new Set(
+    choice.options.flatMap((o) => (o === "reply" ? [] : [digest(compactName(o.app.name))])),
+  );
+  return { expiredName: (name) => names.has(digest(name)) };
+}
+function windowAnswer(text: string, choice: WindowQuestion | ExpiredWindow) {
+  return "expiredName" in choice
+    ? answerWindow(text, [], choice.expiredName)
+    : answerWindow(text, choice.options);
+}
+
 /** The question asked when two windows fit a follow-up; only the next request may answer it. */
 interface TargetChoice {
   readonly request: string;
@@ -727,6 +759,11 @@ interface Task {
    * person took over or went back to Persi: their choice of window stands from then on.
    */
   yieldSpent: boolean;
+  /**
+   * The app a look brought forward from behind Persi, as the helper named it (untrusted). The
+   * person never chose its window, so each step names the app of the look it is bound to.
+   */
+  yieldedTo?: string;
   /** Turns of this request that drew in an app; the planner checks the drawing once (t83). */
   drawTurns: number;
   /** Drawing apps on this Mac for a drawing request, read once; undefined until then. */
@@ -741,6 +778,8 @@ interface Task {
   opened?: FollowUpTarget;
   /** The question about two windows this request may answer, taken when it started. */
   targetChoice?: TargetChoice | null | undefined;
+  windowChoice?: WindowQuestion | ExpiredWindow | null | undefined;
+  windowDeadline?: number;
   /** The test routine's last read of its VS Code window, to name the workspace in what it says. */
   tests?: TestsSpeech;
 }
@@ -878,7 +917,7 @@ export const WITHHELD_TEXT: Readonly<Record<WithheldReason, string>> = {
   secure_input: "A password field is active, so I can't look. Click elsewhere and ask again.",
   locked: "This Mac is locked. Unlock it and ask again.",
   persi_front:
-    "Persi is in front, and I couldn't bring the app behind it forward. Click the app you mean, then ask again.",
+    "Persi Jarvis doesn't act in Persi itself, and no other app could come forward. Name the app you mean and ask again.",
   denied_app:
     "That app is protected, so I don't look at it or act in it. Ask me about another app.",
   no_permission: "Persi isn't allowed to record the screen yet.",
@@ -1250,8 +1289,14 @@ const FINAL_REFUSALS: ReadonlySet<string> = new Set([
   "event_failed",
 ]);
 
-/** What the person hears when the helper's refusal ends the request. */
-function finalRefusalText(reason: string): string {
+/**
+ * What the person hears when the helper's refusal ends the request. `app` is the front app of the
+ * look the step was bound to: a window line names it, so "this window" is never a guess.
+ */
+export function finalRefusalText(reason: string, app?: string): string {
+  const name = app === undefined ? "" : spokenName(app);
+  const window = name ? `the ${name} window` : "this window";
+  const Window = name ? `The ${name} window` : "This window";
   switch (reason) {
     case "key_tap_blind":
       return notDoneText("key_tap_blind");
@@ -1260,20 +1305,22 @@ function finalRefusalText(reason: string): string {
     case "layout_not_running":
       return "One of those apps is not running any more, so I moved nothing.";
     case "no_window":
-      return "I couldn't find a window in front to resize. Click it and ask again.";
+      return name
+        ? `I couldn't find a ${name} window in front to resize. Try opening the app by name.`
+        : "I couldn't find a window in front to resize. Try opening the app by name.";
     case "not_resizable":
-      return "This window cannot change size.";
+      return `${Window} cannot change size.`;
     case "in_full_screen":
-      return "It is in full screen. Say exit full screen first.";
+      return `${Window} is in full screen. Say exit full screen first.`;
     case "at_largest":
       // The one question for a request that is truly unclear; nothing changed.
       return "Full screen, or fill the screen and keep the menu bar?";
     case "at_smallest":
-      return "It is as small as I can make it.";
+      return `${Window} is as small as I can make it.`;
     case "nothing_to_restore":
-      return "I haven't resized this window, so there is nothing to put back.";
+      return `I haven't resized ${window}, so there is nothing to put back.`;
     case "restore_changed":
-      return "The window changed since I resized it, so I left it as it is.";
+      return `${Window} changed since I resized it, so I left it as it is.`;
     case "credential_field":
     case "credential_paste":
       return "That is a password or card field, so I stopped. Type it yourself.";
@@ -1320,6 +1367,27 @@ function windowDoneText(reason: string, action: WindowAction): string | null {
     default:
       return null;
   }
+}
+
+const WINDOW_DONE_IN: Readonly<Record<WindowAction, string>> = {
+  full: "put the {app} window in full screen",
+  fill: "made the {app} window fill the screen",
+  bigger: "made the {app} window bigger",
+  smaller: "made the {app} window smaller",
+  restore: "put the {app} window back",
+  exit: "took the {app} window out of full screen",
+};
+
+/** What the person hears for a window step on the app brought forward from behind Persi. */
+export function yieldedWindowText(
+  app: string,
+  action: WindowAction,
+  rule: "refuse" | "act" = "refuse",
+) {
+  const name = spokenName(app) || "Another app";
+  return rule === "refuse"
+    ? `Persi Jarvis doesn't change Persi's own window. ${name} is in front now. Ask again to change its window.`
+    : `Persi was in front, so I ${WINDOW_DONE_IN[action].replace("{app}", name)}.`;
 }
 
 const WINDOW_PREVIEW: Readonly<Record<WindowAction, string>> = {
@@ -1665,6 +1733,8 @@ export class LiveAgentLoop {
   #testsRuns = 0;
   /** The question last asked about two windows for a follow-up; only the next request answers. */
   #targetChoice: TargetChoice | null = null;
+  #windowChoice: WindowQuestion | ExpiredWindow | null = null;
+  #cancelWindowExpiry: (() => void) | null = null;
   /** The helper said the microphone sends no sound (fix 11). */
   #micSilent = false;
   /** The state this loop last showed on the pill. */
@@ -1742,6 +1812,7 @@ export class LiveAgentLoop {
     // A task planned in one mode never runs its queued lines under another (C-02): a Guide or
     // Dry-run plan that became Act mid-turn would post real input its risk check never scored.
     if (this.#task) this.#stopTask();
+    this.#expireWindow();
     this.#mode = mode;
   }
 
@@ -1749,6 +1820,8 @@ export class LiveAgentLoop {
   close(): void {
     if (this.#closed) return;
     this.#closed = true;
+    this.#expireWindow();
+    this.#windowChoice = null;
     this.#cancelTick?.();
     for (const cancel of this.#handoffs) cancel();
     this.#handoffs.clear();
@@ -1779,7 +1852,8 @@ export class LiveAgentLoop {
         const open = this.#voice.utterance;
         if (open !== null && open !== before) {
           this.#opened = { utterance: open, at: now };
-          this.#warmPlan();
+          if (!this.#windowChoice && !showBar(event.text) && !windowRequest(event.text))
+            this.#warmPlan();
         }
         this.#voiceActions(actions);
         this.#scheduleTick();
@@ -1968,6 +2042,9 @@ export class LiveAgentLoop {
           // on this Mac; it never starts a plan on partial speech.
           // Wait for final words before spending a faster tier or interrupting a live task.
           if (
+            this.#windowChoice !== null ||
+            (this.#can("windowTargets") && windowRequest(action.text) !== null) ||
+            showBar(action.text) ||
             isSpeedCue(action.text) ||
             speedInstruction(action.text) !== null ||
             parallelRequest(action.text) ||
@@ -2021,6 +2098,8 @@ export class LiveAgentLoop {
             (this.#finalCapped ||
               parallelRequest(action.text) ||
               watchPhotoBooth(action.text) ||
+              (this.#can("windowTargets") && windowRequest(action.text) !== null) ||
+              showBar(action.text) ||
               (task.choice !== null && answerChoice(action.text, task.choice) !== null) ||
               (task.testsAsk !== null &&
                 answerRunTests(action.text, task.testsAsk.options) !== null) ||
@@ -2211,6 +2290,7 @@ export class LiveAgentLoop {
   }
 
   #stopTask(): void {
+    this.#expireWindow();
     const task = this.#task;
     this.#retry = null;
     this.#parked = null;
@@ -2222,6 +2302,7 @@ export class LiveAgentLoop {
   }
 
   #takeover(): void {
+    this.#expireWindow();
     const task = this.#task;
     if (!task || task.finished) return;
     // Input on its way when the person took over may still land (a cancel can release a held
@@ -2310,13 +2391,20 @@ export class LiveAgentLoop {
     const taken = this.#takeChoice();
     const takenTests = this.#takeTestsAsk();
     const targetTaken = this.#takeTargetChoice();
+    const windowChoice = this.#windowChoice;
+    this.#cancelWindowExpiry?.();
+    this.#cancelWindowExpiry = null;
+    this.#windowChoice = null;
     const carried = utterance !== null && this.#spent?.utterance === utterance ? this.#spent : null;
     // What came before: the plan this one replaces, else the request it finishes.
     const base = inherit ?? carry?.source ?? null;
     const prefix = carry?.prefix ?? "";
     const final = !bound && !carry && !this.#finalCapped;
     const fast = final ? speedInstruction(text) : null;
-    const split = final && this.#mode === "act" ? parallelRequest(fast ?? text) : null;
+    const split =
+      final && this.#mode === "act" && !(windowChoice && windowAnswer(text, windowChoice))
+        ? parallelRequest(fast ?? text)
+        : null;
     if (split) text = split.foreground;
     const instruction = `${prefix} ${text.trim()}`.trim();
     const task: Task = {
@@ -2365,6 +2453,7 @@ export class LiveAgentLoop {
         : previous?.speculative && utterance !== null && previous.utterance === utterance
           ? (previous.choice ?? taken)
           : taken,
+      windowChoice,
       testsAsk: inherit
         ? inherit.testsAsk
         : previous?.speculative && utterance !== null && previous.utterance === utterance
@@ -2471,6 +2560,48 @@ export class LiveAgentLoop {
     let first: ObserveFrame | null = null;
     if (!task.speculative) {
       if (FORGET_WORDS.test(task.text.trim())) return this.#forget(task, gen);
+      if (showBar(task.text)) return this.#showBar(task, gen);
+      // A request to run tests always reaches the test routine: an open question about windows
+      // never takes "run the test" as its answer.
+      const testsRequest = parseRunTests(task.text);
+      const question = task.windowChoice;
+      if (
+        question &&
+        testsRequest === null &&
+        (replyResize(task.text) || !windowRequest(task.text))
+      ) {
+        const answer = windowAnswer(task.text, question);
+        if (
+          answer &&
+          ("expiredName" in question ||
+            this.#deps.now() - question.at >= CHOICE_TTL_MS ||
+            this.#mode !== "act" ||
+            !this.#can("windowTargets"))
+        )
+          return this.#windowMessage(task, WINDOW_CHANGED, gen);
+        if (answer === "bar") return this.#showBar(task, gen);
+        if (answer === "cancel")
+          return this.#windowMessage(task, "I left the windows as they were.", gen);
+        if (answer === "ambiguous")
+          return this.#windowMessage(
+            task,
+            "I couldn’t tell which one you meant. Nothing changed.",
+            gen,
+          );
+        if (answer && !("expiredName" in question)) {
+          const direction = answer === "reply" ? replyResize(task.text) : null;
+          return this.#selectWindow(
+            task,
+            direction ? { ...question, action: direction } : question,
+            answer,
+            gen,
+          );
+        }
+      }
+      if (this.#mode === "act" && this.#can("windowTargets")) {
+        const request = windowRequest(task.text);
+        if (request) return this.#proposeWindow(task, request, gen);
+      }
       // The answer to the question about two windows runs the request it was asked about.
       const picked =
         this.#mode === "act" && task.targetChoice
@@ -2489,7 +2620,7 @@ export class LiveAgentLoop {
       // test commands with no model, before any open grammar reads the words.
       let testsYield: string | undefined;
       let testsLooked = false;
-      const request = parseRunTests(task.text);
+      const request = testsRequest;
       if (this.#mode === "act" && this.#can("labels") && this.#can("chords")) {
         const testsAnswer =
           request === null && task.testsAsk
@@ -2878,6 +3009,135 @@ export class LiveAgentLoop {
     if (options.length === 2)
       this.#targetChoice = { request: task.text, options, at: this.#deps.now(), recentAt };
     this.#finish(task, "asked");
+  }
+
+  /** The question, its names and its answer stay outside planner history. */
+  /** Forget all names and identifiers at expiry. A late "yes" is still an answer, never a plan. */
+  #expireWindow(): void {
+    this.#cancelWindowExpiry?.();
+    this.#cancelWindowExpiry = null;
+    if (this.#windowChoice && !("expiredName" in this.#windowChoice))
+      this.#windowChoice = retiredWindow(this.#windowChoice);
+  }
+
+  async #windowMessage(
+    task: Task,
+    text: string,
+    gen: number,
+    choice?: WindowQuestion,
+  ): Promise<void> {
+    task.local = true;
+    task.committed = true;
+    if (!task.clocks) this.#clocks(task, "instant");
+    if (choice) {
+      task.ended = "ambiguous";
+      // Never accept an answer before the helper acknowledges the question.
+      this.#windowChoice = retiredWindow(choice);
+    }
+    const said = await this.#say(text, gen, !!choice).catch(() => null);
+    if (this.#stale(gen) || task.finished) return;
+    if (choice && said !== null) {
+      this.#windowChoice = choice;
+      this.#cancelWindowExpiry = this.#deps.after(CHOICE_TTL_MS, () => this.#expireWindow());
+    }
+    this.#finish(task, choice && said !== null ? "asked" : "refused");
+  }
+
+  async #showBar(task: Task, gen: number): Promise<void> {
+    task.local = true;
+    task.committed = true;
+    this.#clocks(task, "instant");
+    if (!(await this.#grantOk(task, gen))) return;
+    const shown =
+      this.#can("showInput") &&
+      (await this.#deps.helper.request({ op: "showInput", hold: true }).catch(() => null));
+    if (this.#stale(gen) || task.finished) return;
+    if (!shown || "error" in shown || !shown.shown)
+      return this.#windowMessage(
+        task,
+        "I couldn’t focus the bar. Use the Persi Jarvis mark to open it.",
+        gen,
+      );
+    task.talked = true;
+    this.#finish(task, "done");
+  }
+
+  async #proposeWindow(
+    task: Task,
+    request: NonNullable<ReturnType<typeof windowRequest>>,
+    gen: number,
+  ): Promise<void> {
+    task.local = true;
+    this.#clocks(task, "instant");
+    await this.#awaitSpeech(task, gen);
+    if (this.#stale(gen) || task.finished || !(await this.#grantOk(task, gen))) return;
+    task.committed = true;
+    const listed = await this.#deps.helper.request({ op: "windowTargets" }).catch(() => null);
+    if (this.#stale(gen) || task.finished) return;
+    if (!listed || "error" in listed) return this.#windowMessage(task, NO_WINDOW, gen);
+    if ("withheld" in listed) {
+      task.withheld = listed.withheld;
+      return this.#windowMessage(task, WITHHELD_TEXT[listed.withheld], gen);
+    }
+    const { options, ask } = proposeWindow(
+      request,
+      listed,
+      this.#deps.followUp?.latestWindow() ?? null,
+    );
+    const first = options[0];
+    if (!first) return this.#windowMessage(task, NO_WINDOW, gen);
+    const question: WindowQuestion = {
+      at: this.#deps.now(),
+      ticket: listed.id,
+      action: request.action,
+      options,
+    };
+    if (ask) return this.#windowMessage(task, askWindow(options), gen, question);
+    return this.#selectWindow(task, question, first, gen);
+  }
+
+  async #selectWindow(
+    task: Task,
+    choice: WindowQuestion,
+    pick: WindowTarget | "reply",
+    gen: number,
+  ): Promise<void> {
+    task.local = true;
+    if (!task.clocks) this.#clocks(task, "instant");
+    await this.#awaitSpeech(task, gen);
+    if (this.#stale(gen) || task.finished || !(await this.#grantOk(task, gen))) return;
+    task.committed = true;
+    const age = this.#deps.now() - choice.at;
+    const target = pick === "reply" ? choice.action : pick.windowId;
+    if (
+      age < 0 ||
+      age >= CHOICE_TTL_MS ||
+      (typeof target !== "number" && target !== "bigger" && target !== "smaller")
+    )
+      return this.#windowMessage(task, WINDOW_CHANGED, gen);
+    const result = await this.#deps.helper
+      .request({ op: "selectWindow", ticket: choice.ticket, target })
+      .catch(() => null);
+    if (this.#stale(gen) || task.finished) return;
+    if (!result || "error" in result || !result.selected)
+      return this.#windowMessage(task, WINDOW_CHANGED, gen);
+    if (pick === "reply") {
+      task.talked = true;
+      return this.#finish(task, "done");
+    }
+    // No yield and no retry on another window. Native input independently checks the bound
+    // observation again, including its AX window id and frame, immediately before the change.
+    task.windowDeadline = choice.at + CHOICE_TTL_MS;
+    task.yieldSpent = true;
+    const obs = await this.#observe(task, gen, undefined, this.#can("focusFrame") ? "focus" : true);
+    if (!obs || this.#stale(gen) || task.finished) return;
+    if (!sameTarget(pick, obs) || this.#deps.now() - choice.at >= CHOICE_TTL_MS)
+      return this.#windowMessage(task, WINDOW_CHANGED, gen);
+    const name = spokenName(pick.app.name);
+    task.yieldedTo = name;
+    task.note = "I " + WINDOW_DONE_IN[choice.action].replace("{app}", () => name) + ".";
+    task.opened = followUpTarget(obs.app, obs.window);
+    return this.#instant(task, { lines: ["window " + choice.action] }, obs, gen);
   }
 
   /** The person picked one of two windows: the request asked about runs there, and only there. */
@@ -4053,6 +4313,7 @@ export class LiveAgentLoop {
       await this.#outside(task, gen);
       return null;
     }
+    if (reply.yieldedFrom !== undefined) task.yieldedTo ??= reply.app.name;
     return reply;
   }
 
@@ -4298,7 +4559,7 @@ export class LiveAgentLoop {
   async #instant(task: Task, match: InstantMatch, obs: ObserveFrame, gen: number): Promise<void> {
     task.committed = true;
     task.local = true;
-    this.#clocks(task, "instant");
+    if (!task.clocks) this.#clocks(task, "instant");
     const results = match.lines.map((line): ParsedLine =>
       match.layout
         ? { kind: "command", command: match.layout, canonical: line, written: line, line }
@@ -4324,6 +4585,38 @@ export class LiveAgentLoop {
       if (!this.#stale(gen) && !task.finished) this.#finish(task, "refused");
       return;
     }
+    const window = results[0];
+    if (
+      match.deicticWindow &&
+      obs.yieldedFrom !== undefined &&
+      window?.kind === "command" &&
+      window.command.verb === "window" &&
+      // "Put it back" means Persi's own last change: the helper restores only a window it
+      // resized itself and left as it set it, so no window the person never chose is changed.
+      window.command.action !== "restore"
+    ) {
+      // "This window" was Persi's: nothing is resized in a window the person never chose. The
+      // look already brought that app forward, so asking again acts on the window they now see.
+      // New speech may still finish the sentence, as for any step: nothing is said on half of it.
+      await this.#awaitSpeech(task, gen);
+      if (this.#stale(gen) || task.finished) return;
+      this.#parsed(task, window);
+      this.#history(task, window, "refused", "persi_front");
+      task.steps.push("refused");
+      await this.#say(yieldedWindowText(obs.app.name, window.command.action), gen).catch(
+        () => null,
+      );
+      if (!this.#stale(gen) && !task.finished) this.#finish(task, "refused");
+      return;
+    }
+    if (
+      match.deicticWindow &&
+      obs.yieldedFrom !== undefined &&
+      window?.kind === "command" &&
+      window.command.verb === "window"
+    )
+      // A proven restore names the window. The helper can restore only a window it changed.
+      task.note = yieldedWindowText(obs.app.name, window.command.action, "act");
     return this.#runLocal(task, results, obs, gen, match.layout ? "layout" : "instant");
   }
 
@@ -5531,13 +5824,14 @@ export class LiveAgentLoop {
   }
 
   /** Says one line; the helper's time when it was said, or null. */
-  async #say(text: string, gen?: number): Promise<number | null> {
+  async #say(text: string, gen?: number, windowQuestion = false): Promise<number | null> {
     const line = toSayText(text);
     if (!line || this.#closed || (gen !== undefined && this.#stale(gen))) return null;
     this.#task?.said.push(line);
     // Only the native synthesizer knows whether this line actually plays.
     const reply = await this.#deps.helper.request({
       op: "say",
+      ...(windowQuestion ? { windowQuestion: true as const } : {}),
       text: line,
       speak: this.#deps.speak,
     });
@@ -6278,6 +6572,25 @@ export class LiveAgentLoop {
     const target = targetOf(command, obs);
     const keyed = command.verb === "type" || command.verb === "press";
     const real = !simulated;
+    if (
+      real &&
+      !task.local &&
+      command.verb === "window" &&
+      command.action !== "restore" &&
+      !turn.acted &&
+      obs.op === "observe" &&
+      obs.yieldedFrom !== undefined &&
+      !namesAppIn(task.text, obs.app)
+    ) {
+      // The planner's window step for words the instant grammar does not know ("make this window
+      // wider"), on the window a look brought forward from behind Persi: the same rule as the
+      // instant "this window" step, so the person never chose it and nothing is resized.
+      this.#history(task, line, "refused", "persi_front");
+      task.steps.push("refused");
+      await this.#say(yieldedWindowText(obs.app.name, command.action), gen).catch(() => null);
+      if (!this.#stale(gen) && !task.finished) this.#finish(task, "refused");
+      return;
+    }
     if (real && keyed && obs.focusOnOtherDisplay) {
       // Keys go to the focused window, which this screenshot does not show.
       this.#history(task, line, "refused", "keyboard focus is on another display");
@@ -6561,7 +6874,24 @@ export class LiveAgentLoop {
       command.verb === "type" || command.verb === "typeElement"
         ? "Enter text"
         : (turn.activity ?? describeAction(command, context));
-    this.#state("working", undefined, simulated ? "Preview step" : activity);
+    // A step in the app brought forward from behind Persi names that app before it runs: the
+    // person was looking at Persi and never chose that window. A routine's own words already
+    // name where it works.
+    const yielded =
+      task.yieldedTo !== undefined &&
+      turn.activity === undefined &&
+      command.verb !== "open" &&
+      command.verb !== "visit" &&
+      command.verb !== "openFolder" &&
+      command.verb !== "arrange" &&
+      command.verb !== "place"
+        ? spokenName(obs.app.name)
+        : "";
+    this.#state(
+      "working",
+      undefined,
+      simulated ? "Preview step" : yielded ? `${activity} in ${yielded}` : activity,
+    );
     // After a pill the app and window are always read again (H-13), however fast the approval
     // came: a dialog or another window may now be where the step would land (round 5 L-02).
     // Opening an app, a folder or a page puts nothing into the front window: after an earlier
@@ -6615,6 +6945,11 @@ export class LiveAgentLoop {
     }
     if (real && !(await this.#grantOk(task, gen))) return;
     if (!enoughTime()) return tooLate();
+    if (task.windowDeadline !== undefined && this.#deps.now() >= task.windowDeadline) {
+      this.#history(task, line, "stale_target", "window choice expired");
+      this.#halt(task, turn, WINDOW_CHANGED);
+      return;
+    }
     task.verbs.push(command.verb);
     // "Put it back" means the window only while a window change is the last real step.
     if (real && command.verb !== "window") this.#lastWindowAt = undefined;
@@ -6672,7 +7007,11 @@ export class LiveAgentLoop {
         // A window step that needed no change, or changed in another way, says so at the end.
         if (command.verb === "window" && reply.reason !== undefined) {
           const note = windowDoneText(reply.reason, command.action);
-          if (note) turn.held.push(note);
+          if (note) {
+            // A no-op or a fallback is never followed by a claim that the requested change ran.
+            task.note = undefined;
+            turn.held.push(task.yieldedTo ? spokenName(obs.app.name) + ". " + note : note);
+          }
         }
         if (command.verb === "place" && reply.reason === "layout_clamped")
           turn.held.push("One app keeps a minimum size, so its window is as close as it allows.");
@@ -6890,7 +7229,7 @@ export class LiveAgentLoop {
         }
         if (reply.reason !== undefined && FINAL_REFUSALS.has(reply.reason)) {
           task.steps.push("refused");
-          await this.#say(finalRefusalText(reply.reason), gen).catch(() => null);
+          await this.#say(finalRefusalText(reply.reason, obs.app.name), gen).catch(() => null);
           if (!this.#stale(gen)) this.#finish(task, "refused");
           return;
         }

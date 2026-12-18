@@ -29,7 +29,10 @@ const host = vi.hoisted(() => ({
 vi.mock("../../state/environments", () => ({
   usePrimaryEnvironment: () => ({ environmentId: "this-mac", entry: { target: host } }),
 }));
-vi.mock("../../i18n", () => ({ useTx: () => (s: string) => s }));
+vi.mock("../../i18n", () => ({
+  useTx: () => (s: string, values?: Record<string, string>) =>
+    s.replace(/\{(\w+)\}/g, (all, key: string) => values?.[key] ?? all),
+}));
 vi.mock("../ui/popover", () => ({
   Popover: ({
     open,
@@ -82,7 +85,10 @@ afterEach(() => {
 
 async function mount(storage?: Map<string, string>, shared = false) {
   const bridge = {
-    getConfig: vi.fn(),
+    getConfig: vi.fn().mockResolvedValue({
+      ok: true,
+      value: { enabled: true, shortcut: "CommandOrControl+Shift+Space" },
+    }),
     status: vi.fn(),
     permissions: vi.fn(),
     saveConfig: vi.fn(),
@@ -250,6 +256,84 @@ it("coaches once after the first start that runs, and not after a refused one", 
   again.start.mockResolvedValue({ ok: true, value: { state: "started" } });
   await act(async () => tree.root.findAllByType("button")[0]!.props.onClick());
   expect(guide("coach")).toHaveLength(0);
+});
+
+const text = () => JSON.stringify(tree.toJSON());
+const coachWords = () =>
+  guide("coach")
+    .flatMap((el) => el.findAll((c) => typeof c.children[0] === "string"))
+    .map((c) => c.children.join(""))
+    .join(" ");
+
+it("tells him where to type in each step and never points at Persi's own chat", async () => {
+  const storage = new Map<string, string>();
+  const bridge = await mount(storage);
+  bridge.start.mockResolvedValue({ ok: true, value: { state: "started" } });
+  await act(async () => tree.root.findAllByType("button")[0]!.props.onClick());
+  expect(guide("coach")).toHaveLength(1);
+  const seen: string[] = [];
+  for (let step = 0; step < 5; step++) {
+    const words = coachWords();
+    seen.push(words);
+    // Where to type, and the talk shortcut, are named in every step.
+    expect(words).toContain("Click in the Persi Jarvis bar, type it and press Return.");
+    expect(words).toContain("Or press Command + Shift + Space and say it.");
+    expect(words).not.toMatch(/\bchat\b|composer|Type “/i);
+    if (step < 4) await press("Next");
+  }
+  expect(seen[1]).toContain("Show the bar");
+  // The window step: Persi Jarvis suggests a window, never asks him to pick one first.
+  expect(seen[4]).toContain("Make this window bigger.");
+  expect(seen[4]).toContain("Persi Jarvis suggests one");
+  expect(seen[4]).not.toMatch(/Click a Calendar window first|(?:click|select) (?:a|the) window/i);
+  expect(seen[0]).toContain("Show the bar");
+  expect(text()).not.toContain("Studio");
+});
+
+it("Show the bar asks the Mac to put the keyboard in the bar, and says so when it cannot", async () => {
+  const storage = new Map<string, string>();
+  const bridge = await mount(storage);
+  bridge.start.mockResolvedValue({ ok: true, value: { state: "started" } });
+  await act(async () => tree.root.findAllByType("button")[0]!.props.onClick());
+  bridge.start.mockClear();
+  bridge.start.mockResolvedValue({ ok: true, value: { state: "focused", input: true } });
+  await press("Show the bar");
+  expect(bridge.start).toHaveBeenCalledTimes(1);
+  expect(bridge.start).toHaveBeenCalledWith({ input: true });
+  // Never a listen: the microphone stays as he left it.
+  expect(bridge.start.mock.calls[0]![0]).not.toHaveProperty("listen");
+  expect(text()).not.toMatch(/could not (?:show|take)/);
+  // An older helper answers input false: the bar runs, only the keyboard did not reach it.
+  bridge.start.mockResolvedValue({ ok: true, value: { state: "focused", input: false } });
+  await press("Show the bar");
+  expect(text()).toContain(
+    "The bar is open, but it could not take the keyboard. Click in it to type.",
+  );
+  // A refused start: the bar may not be on screen, so the card never says it is.
+  bridge.start.mockResolvedValue({ ok: false, error: "unavailable" });
+  await press("Show the bar");
+  expect(text()).toContain(
+    "Persi Jarvis could not show the bar. If you don't see it, click the Persi Jarvis button.",
+  );
+  expect(text()).not.toContain("The bar is open");
+  // The line belongs to the step it was pressed on.
+  await press("Next");
+  await press("Next");
+  expect(text()).not.toMatch(/could not (?:show|take)/);
+  // The coach is still open: pressing it never ends the steps.
+  expect(guide("coach")).toHaveLength(1);
+});
+
+it("the hint names the bar and the shortcut once known, and asks the Mac nothing itself", async () => {
+  const bridge = await mount(new Map());
+  expect(guide("hint")).toHaveLength(1);
+  const words = guide("hint")[0]!
+    .findAll((c) => typeof c.children[0] === "string")
+    .map((c) => c.children.join(""))
+    .join(" ");
+  expect(words).toContain("the Persi Jarvis bar appears. Click in it to type");
+  expect(words).toContain("never on Persi");
+  expect(bridge.getConfig).not.toHaveBeenCalled();
 });
 
 it("opens setup for missing macOS access instead of a dead-end notice", async () => {

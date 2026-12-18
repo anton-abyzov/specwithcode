@@ -695,6 +695,56 @@
       "valid": false
     },
     {
+      "name": "local window list",
+      "line": "{\"id\":128,\"op\":\"windowTargets\"}",
+      "valid": true
+    },
+    {
+      "name": "window list rejects owner hints",
+      "line": "{\"id\":128,\"op\":\"windowTargets\",\"pid\":5}",
+      "valid": false
+    },
+    {
+      "name": "window pick",
+      "line": "{\"id\":128,\"op\":\"selectWindow\",\"ticket\":9,\"target\":123}",
+      "valid": true
+    },
+    {
+      "name": "reply pick",
+      "line": "{\"id\":128,\"op\":\"selectWindow\",\"ticket\":9,\"target\":\"smaller\"}",
+      "valid": true
+    },
+    {
+      "name": "no pick without a ticket",
+      "line": "{\"id\":128,\"op\":\"selectWindow\",\"target\":123}",
+      "valid": false
+    },
+    {
+      "name": "tutorial card bounds",
+      "line": "{\"id\":128,\"op\":\"showInput\",\"hold\":true,\"card\":{\"x\":-500,\"y\":120,\"w\":370,\"h\":360}}",
+      "valid": true
+    },
+    {
+      "name": "invalid card",
+      "line": "{\"id\":128,\"op\":\"showInput\",\"hold\":true,\"card\":{\"x\":-500,\"y\":120,\"w\":0,\"h\":360}}",
+      "valid": false
+    },
+    {
+      "name": "show the bar for typing",
+      "line": "{\"id\":128,\"op\":\"showInput\",\"hold\":true}",
+      "valid": true
+    },
+    {
+      "name": "show the bar without hold",
+      "line": "{\"id\":128,\"op\":\"showInput\"}",
+      "valid": false
+    },
+    {
+      "name": "show the bar never carries a microphone choice",
+      "line": "{\"id\":128,\"op\":\"showInput\",\"hold\":false,\"on\":true}",
+      "valid": false
+    },
+    {
       "name": "recordable on",
       "line": "{\"id\":120,\"op\":\"recordable\",\"on\":true}",
       "valid": true
@@ -1295,6 +1345,36 @@
       "name": "listening reply",
       "line": "{\"id\":125,\"op\":\"listen\",\"listening\":true}",
       "type": "reply"
+    },
+    {
+      "name": "one reachable app",
+      "line": "{\"id\":128,\"op\":\"windowTargets\",\"windows\":[{\"app\":{\"pid\":12,\"name\":\"Notes\",\"bundleId\":\"com.apple.Notes\"},\"windowId\":134,\"more\":false}],\"persi\":true,\"reply\":true}",
+      "type": "reply"
+    },
+    {
+      "name": "no private titles",
+      "line": "{\"id\":128,\"op\":\"windowTargets\",\"windows\":[{\"app\":{\"pid\":12,\"name\":\"Notes\",\"bundleId\":\"com.apple.Notes\"},\"windowId\":134,\"more\":false,\"title\":\"Title\"}],\"persi\":true,\"reply\":true}",
+      "type": null
+    },
+    {
+      "name": "protected before listing",
+      "line": "{\"id\":128,\"op\":\"windowTargets\",\"withheld\":\"denied_app\"}",
+      "type": "reply"
+    },
+    {
+      "name": "window not selected",
+      "line": "{\"id\":128,\"op\":\"selectWindow\",\"selected\":false}",
+      "type": "reply"
+    },
+    {
+      "name": "show the bar reply",
+      "line": "{\"id\":128,\"op\":\"showInput\",\"shown\":true}",
+      "type": "reply"
+    },
+    {
+      "name": "show the bar reply as text",
+      "line": "{\"id\":128,\"op\":\"showInput\",\"shown\":\"yes\"}",
+      "type": null
     },
     {
       "name": "timed final",

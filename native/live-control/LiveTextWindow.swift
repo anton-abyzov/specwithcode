@@ -559,6 +559,14 @@ final class LiveTextWindow {
     if finished { remember() }
   }
 
+  /// An explicit answer to a window question changes the reply alone, never the input bar.
+  func resizeAnswer(_ larger: Bool, answer: String) {
+    guard panel.isVisible else { return }
+    setReply(answer)
+    let factor: CGFloat = larger ? 1.15 : 0.85
+    resize(to: CGSize(width: panel.frame.width * factor, height: panel.frame.height * factor), finished: false)
+  }
+
   private func resize(to size: CGSize, finished: Bool) {
     let current = panel.frame
     let area = TextWindowFrame.home(of: current, visible: visibleAreas) ?? pointerArea

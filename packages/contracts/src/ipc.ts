@@ -1309,10 +1309,19 @@ export interface DesktopLiveAgentBridge {
     },
   ) => Promise<DesktopLiveAgentResult>;
   readonly cancelVoiceCheck?: (id: string) => Promise<DesktopLiveAgentResult>;
-  readonly start: (options?: {
-    readonly listen?: boolean;
-    readonly reviewedVersion?: number;
-  }) => Promise<DesktopLiveAgentResult>;
+  readonly start: (
+    options?:
+      | { readonly listen?: boolean; readonly reviewedVersion?: number }
+      | {
+          readonly input: true;
+          readonly card?: {
+            readonly x: number;
+            readonly y: number;
+            readonly w: number;
+            readonly h: number;
+          };
+        },
+  ) => Promise<DesktopLiveAgentResult>;
   /**
    * The sidebar button: the same activation as the File menu and the talk shortcut, without
    * listening. Absent on desktop builds before it.

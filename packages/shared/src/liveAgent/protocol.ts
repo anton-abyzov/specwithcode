@@ -607,6 +607,15 @@ export const LIVE_AGENT_CAPABILITIES = [
    * script runner. Without it the desktop says this Mac can't open files by name yet.
    */
   "files",
+  /**
+   * Answers `showInput`: the pill opens its text field and takes the keyboard, on the display
+   * under the pointer, without activating the helper or changing the front app.
+   */
+  "showInput",
+  /** Lists and selects ordinary windows locally. Also accepts tutorial bounds on `showInput`. */
+  "windowTargets",
+  /** Match the registered talk chord to the desktop callback without exempting other input. */
+  "talkShortcut",
 ] as const;
 /**
  * Capabilities of the t83 gestures, kept in their own list until the helper lane joins the two:
@@ -714,6 +723,21 @@ export interface FrontApp {
   readonly name: string;
   readonly bundleId: string;
   readonly pid: number;
+}
+
+/** A tutorial card in desktop points, top left relative to the primary display. */
+export interface InputCard {
+  readonly x: number;
+  readonly y: number;
+  readonly w: number;
+  readonly h: number;
+}
+
+/** One ordinary app's foremost visible window. No titles, paths, screen text or credentials. */
+export interface WindowTarget {
+  readonly app: FrontApp;
+  readonly windowId: number;
+  readonly more: boolean;
 }
 
 export interface FrontWindow {
@@ -854,6 +878,7 @@ export type HelperRequest =
         readonly speak: boolean;
         readonly recipients: readonly string[];
         readonly share: LiveAgentShare;
+        readonly talkShortcut?: string;
       }
     >
   | Req<
@@ -938,7 +963,7 @@ export type HelperRequest =
       }
     >
   | Req<"handoff", { readonly text: string; readonly destination: string }>
-  | Req<"say", { readonly text: string; readonly speak: boolean }>
+  | Req<"say", { readonly text: string; readonly speak: boolean; readonly windowQuestion?: true }>
   | Req<
       "state",
       {
@@ -986,7 +1011,7 @@ export type HelperRequest =
    */
   | Req<"recordable", { readonly on: boolean }>
   /** Open the input bar. Only an explicit true requests a single microphone turn. */
-  | Req<"listen", { readonly on: boolean }>
+  | Req<"listen", { readonly on: boolean; readonly shortcut?: true }>
   /**
    * Capability `textWindow`: the separate text window's settings, display only. It shows during a
    * session when `visible`. A `reset` different from the helper's saved one puts its frame back to
@@ -1006,6 +1031,15 @@ export type HelperRequest =
    * the session runs. Never logged, echoed in a reply, or sent in an event.
    */
   | Req<"speechKey", { readonly secret: string; readonly model: string }>
+  /**
+   * Capability `showInput`: an explicit "Show the bar" request. The pill opens its field on the
+   * tutorial card’s display (or under the pointer when there is no card), takes the keyboard and rings
+   * briefly. The microphone is left as it is. With `hold`, replies stay until the next request.
+   */
+  | Req<"showInput", { readonly hold: boolean; readonly card?: InputCard }>
+  /** Local only. The list request's id is a single-use ticket. A pick never launches a new app. */
+  | Req<"windowTargets", Record<never, never>>
+  | Req<"selectWindow", { readonly ticket: number; readonly target: number | "bigger" | "smaller" }>
   /**
    * Capability `labels`: the named, visible nodes of the front window under a node whose DOM id
    * or class is one of `marks`, each with the indexes of the `flags` (class names) it carries.
@@ -1051,6 +1085,9 @@ export const LIVE_AGENT_HELPER_OPS = [
   "textWindow",
   "speechKey",
   "labels",
+  "showInput",
+  "windowTargets",
+  "selectWindow",
 ] as const satisfies readonly HelperOp[];
 /** Ops behind the t83 capabilities; the helper lane joins them to `LIVE_AGENT_HELPER_OPS`. */
 export const LIVE_AGENT_GESTURE_OPS = ["hitTest"] as const satisfies readonly HelperOp[];
@@ -1173,6 +1210,17 @@ export type HelperReply =
   | Req<"permissions", { readonly permissions: LiveAgentPermissions }>
   | Req<"start", { readonly started: boolean }>
   | Req<"listen", { readonly listening: boolean }>
+  | Req<"showInput", { readonly shown: boolean }>
+  | Req<
+      "windowTargets",
+      {
+        readonly windows: readonly WindowTarget[];
+        readonly persi: boolean;
+        readonly reply: boolean;
+      }
+    >
+  | Req<"windowTargets", { readonly withheld: WithheldReason }>
+  | Req<"selectWindow", { readonly selected: boolean }>
   | ObserveFrame
   | Req<"observe", { readonly withheld: WithheldReason }>
   | Req<
@@ -2064,8 +2112,12 @@ function readRequest(v: Rec): HelperRequest | null {
       case "start":
         // The panel shows the active recipient while sharing, so there is always one.
         return (
-          keys(v, ["id", "op", "mode", "speak", "recipients", "share"]) &&
+          keys(v, ["id", "op", "mode", "speak", "recipients", "share"], ["talkShortcut"]) &&
           isLiveAgentShare(v.share) &&
+          optional(
+            v.talkShortcut,
+            (x) => typeof x === "string" && x.length <= 64 && SHORTCUT.test(x),
+          ) &&
           oneOf(LIVE_AGENT_MODES, v.mode) &&
           bool(v.speak) &&
           recipientList(v.recipients) &&
@@ -2085,8 +2137,25 @@ function readRequest(v: Rec): HelperRequest | null {
           (v.frontOnly === undefined || (v.frontOnly === true && v.openBundle === undefined))
         );
       case "listen":
+        return (
+          keys(v, ["id", "op", "on"], ["shortcut"]) &&
+          bool(v.on) &&
+          (v.shortcut === undefined || (v.on === true && v.shortcut === true))
+        );
       case "recordable":
         return keys(v, ["id", "op", "on"]) && bool(v.on);
+      case "showInput":
+        return (
+          keys(v, ["id", "op", "hold"], ["card"]) && bool(v.hold) && optional(v.card, isInputCard)
+        );
+      case "windowTargets":
+        return keys(v, ["id", "op"]);
+      case "selectWindow":
+        return (
+          keys(v, ["id", "op", "ticket", "target"]) &&
+          int(v.ticket, 1, MAX_ID) &&
+          (int(v.target, 1, 2 ** 32 - 1) || v.target === "bigger" || v.target === "smaller")
+        );
       case "textWindow":
         return (
           keys(v, ["id", "op", "visible", "font", "size", "reset"]) &&
@@ -2155,7 +2224,8 @@ function readRequest(v: Rec): HelperRequest | null {
         );
       case "say":
         return (
-          keys(v, ["id", "op", "text", "speak"]) &&
+          keys(v, ["id", "op", "text", "speak"], ["windowQuestion"]) &&
+          (v.windowQuestion === undefined || v.windowQuestion === true) &&
           label(v.text, LIVE_AGENT_MAX_SAY_TEXT) &&
           bool(v.speak)
         );
@@ -2230,6 +2300,17 @@ const readFocused = (focused: unknown) =>
 /** A bundle identifier, never a path, display name or search query. */
 export const isLaunchBundle = (x: unknown): x is string =>
   label(x, 255) && /^[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+$/.test(x);
+
+export function isInputCard(value: unknown): value is InputCard {
+  return (
+    isRecord(value) &&
+    keys(value, ["x", "y", "w", "h"]) &&
+    int(value.x, -100_000, 100_000) &&
+    int(value.y, -100_000, 100_000) &&
+    int(value.w, 1, 100_000) &&
+    int(value.h, 1, 100_000)
+  );
+}
 
 const readFrontApp = (app: unknown) =>
   isRecord(app) &&
@@ -2416,6 +2497,28 @@ function readReply(v: Rec): HelperReply | null {
         return keys(v, ["id", "op", "permissions"]) && readPermissions(v.permissions) !== null;
       case "listen":
         return keys(v, ["id", "op", "listening"]) && bool(v.listening);
+      case "showInput":
+        return keys(v, ["id", "op", "shown"]) && bool(v.shown);
+      case "selectWindow":
+        return keys(v, ["id", "op", "selected"]) && bool(v.selected);
+      case "windowTargets":
+        if (Object.hasOwn(v, "withheld"))
+          return keys(v, ["id", "op", "withheld"]) && oneOf(LIVE_AGENT_WITHHELD, v.withheld);
+        return (
+          keys(v, ["id", "op", "windows", "persi", "reply"]) &&
+          bool(v.persi) &&
+          bool(v.reply) &&
+          Array.isArray(v.windows) &&
+          v.windows.length <= 12 &&
+          v.windows.every(
+            (entry: unknown) =>
+              isRecord(entry) &&
+              keys(entry, ["app", "windowId", "more"]) &&
+              readFrontApp(entry.app) &&
+              int(entry.windowId, 1, 2 ** 32 - 1) &&
+              bool(entry.more),
+          )
+        );
       case "start":
         return keys(v, ["id", "op", "started"]) && bool(v.started);
       case "observe":
@@ -4216,6 +4319,8 @@ export interface LiveAgentPermissionReport {
 
 export interface LiveAgentStartResult {
   readonly state: "started" | "focused";
+  /** Only for `start({ input: true })`: whether the bar's text field now has the keyboard. */
+  readonly input?: boolean;
 }
 
 /** What the desktop preload exposes to the settings UI. Only the desktop app on this Mac has it. */
@@ -4231,11 +4336,18 @@ export interface LiveAgentBridge {
   saveConfig(patch: LiveAgentConfigPatch): Promise<LiveAgentBridgeResult<LiveAgentConfig>>;
   status(): Promise<LiveAgentBridgeResult<LiveAgentStatus>>;
   permissions(): Promise<LiveAgentBridgeResult<LiveAgentPermissionReport>>;
-  start(options?: {
-    readonly listen?: boolean;
-    /** The setup or Settings page must start the same screen choice the person reviewed. */
-    readonly reviewedVersion?: number;
-  }): Promise<
+  /**
+   * Starts or focuses a session. `listen` opens the bar and, when true, one microphone turn.
+   * `input` (a "Show the bar" click) opens the bar's text field and gives it the keyboard; it
+   * answers `{ state, input }` with whether the helper could, and holds replies until the next
+   * request. Older desktops refuse it as `bad_request`. `reviewedVersion`: the setup or Settings
+   * page must start the same screen choice the person reviewed.
+   */
+  start(
+    options?:
+      | { readonly listen?: boolean; readonly reviewedVersion?: number }
+      | { readonly input: true; readonly card?: InputCard },
+  ): Promise<
     LiveAgentBridgeResult<LiveAgentStartResult, LiveAgentStartRefusal | LiveAgentBridgeError>
   >;
 }

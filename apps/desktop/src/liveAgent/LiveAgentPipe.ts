@@ -106,7 +106,12 @@ export function replyTimeoutMs(request: HelperRequestBody): number {
       return 300_000;
     case "say":
       return 60_000;
+    case "selectWindow":
+      // The helper can wait out the 1.5 s quiet interval, then up to 1.2 s for activation.
+      return 4_000;
     case "listen":
+    case "windowTargets":
+    case "showInput":
     case "recordable":
     case "textWindow":
     case "speechKey":

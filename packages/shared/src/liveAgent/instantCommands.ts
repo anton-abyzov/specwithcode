@@ -66,6 +66,11 @@ export interface InstantMatch {
   readonly lines: readonly string[];
   /** Kept typed so that model output can never invoke a layout by writing a command line. */
   readonly layout?: Extract<AgentCommand, { verb: "arrange" }>;
+  /**
+   * A window step for "this window" ("make it bigger", "put it back"), not one that names the
+   * app in front ("maximize Chrome"). With Persi in front, "this window" was Persi's.
+   */
+  readonly deicticWindow?: true;
 }
 
 function arrange(layout: NonNullable<InstantMatch["layout"]>): InstantMatch {
@@ -681,7 +686,11 @@ export function matchInstant(text: string, ctx: InstantContext): InstantMatch | 
   if (half && !isQuestion && /\b(?:window|half|snap|tile)\b/.test(lower))
     return arrange({ verb: "arrange", layout: half[1] === "left" ? "left" : "right", apps: [] });
   const resize = isQuestion ? null : windowAction(lower, ctx);
-  if (resize) return { lines: [`window ${resize}`] };
+  if (resize)
+    return {
+      lines: [`window ${resize.action}`],
+      ...(resize.named ? {} : { deicticWindow: true as const }),
+    };
 
   const scrolled = scrollLines(lower, ctx);
   if (scrolled) return { lines: scrolled };
@@ -926,8 +935,46 @@ function heardWindowWords(lower: string): string {
     .replace(/\bhole screen\b/g, "whole screen");
 }
 
+/** Only whole window requests. Never turn a model line or a compound instruction into a pick. */
+export function windowRequest(
+  text: string,
+): { action: WindowAction; name?: string; front: boolean } | null {
+  if (text.length > 300 || /[,;"\r\n]/.test(text) || question(text)) return null;
+  const said = heardWindowWords(
+    withoutEnding(
+      withoutCourtesy(text)
+        .replace(/\s+/g, " ")
+        .replace(/[.!?]+$/, "")
+        .trim(),
+    ).toLowerCase(),
+  );
+  for (const [pattern, action] of WINDOW_PHRASES) {
+    if (pattern.test(said)) return { action, front: /\b(?:window|app)\b/.test(said) };
+  }
+  const named =
+    /^(?:maximize|max) (.+)$/.exec(said) ??
+    /^(?:make|put|turn) (.+?) (?:in |into |to )?full screen$/.exec(said);
+  const size = /^make (.+?) (bigger|larger|smaller|wider)$/.exec(said);
+  const target = (named ?? size)?.[1];
+  if (!target || /\b(?:and|then|or|but)\b/.test(target)) return null;
+  const action = named ? "full" : size?.[2] === "smaller" ? "smaller" : "bigger";
+  if (FRONT_WINDOW.test(target)) return { action, front: EXPLICIT_FRONT_WINDOW.test(target) };
+  const name = target.replace(/^(?:the |my )?(.+) (?:window|app)$/, "$1");
+  // A bare size request usually concerns the current document ("make column A wider").
+  // Only route known app names here. Other named windows must say "window" or "app".
+  if (
+    size &&
+    name === target &&
+    !Object.hasOwn(APP_ALIASES, compactName(name)) &&
+    !/^(?:notes|safari|finder|preview|pages|numbers|keynote|photos|music|xcode|cursor)$/.test(name)
+  )
+    return null;
+  if (!name || /^(?:it|this|that|the|my|your)(?: |$)/.test(name)) return null;
+  return { action, name, front: false };
+}
+
 /** Whether a spoken app name is the app in front, by its own name or a known alias. */
-function namesFrontApp(slot: string, app: InstantContext["app"]): boolean {
+export function namesFrontApp(slot: string, app: InstantContext["app"]): boolean {
   const name = appName(slot);
   if (!name || !app) return false;
   const key = compactName(name);
@@ -938,22 +985,46 @@ function namesFrontApp(slot: string, app: InstantContext["app"]): boolean {
 }
 
 /**
+ * Whether a request names the app in front anywhere in its words, by its own name or a known
+ * alias ("make the Chrome window wider"). A planned window step past Persi acts only then.
+ */
+export function namesAppIn(text: string, app: InstantContext["app"]): boolean {
+  if (!app || text.length > 300) return false;
+  const list = words(
+    text
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N} .'&+-]+/gu, " ")
+      .replace(/[.]+(?=\s|$)/g, " ")
+      .replace(/\s+/g, " ")
+      .trim(),
+  );
+  for (let start = 0; start < list.length; start++)
+    for (let end = start + 1; end <= Math.min(list.length, start + 4); end++)
+      if (namesFrontApp(list.slice(start, end).join(" "), app)) return true;
+  return false;
+}
+
+/**
  * A size change for the front window, or null. A named app counts only when it is in front: the
  * planner opens any other app first, and a window is never picked by its title.
  */
-function windowAction(lower: string, ctx: InstantContext): WindowAction | null {
+function windowAction(
+  lower: string,
+  ctx: InstantContext,
+): { readonly action: WindowAction; readonly named: boolean } | null {
   const said = heardWindowWords(lower);
-  for (const [pattern, action] of WINDOW_PHRASES) if (pattern.test(said)) return action;
-  if (PUT_BACK.test(said)) return "restore";
+  for (const [pattern, action] of WINDOW_PHRASES)
+    if (pattern.test(said)) return { action, named: false };
+  if (PUT_BACK.test(said)) return { action: "restore", named: false };
   if (WINDOW_UNDO.test(said)) {
     const at = ctx.lastWindowAtMs;
     const age = at === undefined ? -1 : ctx.nowMs - at;
-    return age >= 0 && age <= INSTANT_WINDOW_UNDO_MS ? "restore" : null;
+    return age >= 0 && age <= INSTANT_WINDOW_UNDO_MS ? { action: "restore", named: false } : null;
   }
   const named =
     /^(?:maximize|max) (.+)$/.exec(said) ??
     /^(?:make|put|turn) (.+?) (?:in |into |to )?full screen$/.exec(said);
-  return named && namesFrontApp(named[1]!, ctx.app) ? "full" : null;
+  return named && namesFrontApp(named[1]!, ctx.app) ? { action: "full", named: true } : null;
 }
 
 /** Scroll up or down by notches, or as far as one scroll goes ("scroll to the top"). */
