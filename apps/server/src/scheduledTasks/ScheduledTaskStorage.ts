@@ -184,7 +184,7 @@ const ScheduledTaskRunPolicy = Schema.Struct({
   grantedBy: Schema.optional(ScheduledTaskGrantedBy),
 });
 const decodeRunPolicy = Schema.decodeUnknownEffect(Schema.fromJsonString(ScheduledTaskRunPolicy));
-const decodeRunPolicyJson = (json: string | null) =>
+export const decodeRunPolicyJson = (json: string | null) =>
   json === null ? Effect.succeed({} as typeof ScheduledTaskRunPolicy.Type) : decodeRunPolicy(json);
 
 /** The run policy column: null when the task sets none of it. */

@@ -16,6 +16,8 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as TestClock from "effect/testing/TestClock";
 import { describe, expect, it } from "vite-plus/test";
+import * as Sqlite from "../persistence/Sqlite.ts";
+import { seedRoutineMessage } from "../scheduledTasks/ScheduledTaskRecovery.testkit.ts";
 import * as Projects from "../project/ProjectService.ts";
 import * as Instances from "../provider/ProviderInstanceRegistry.ts";
 import * as Providers from "../provider/ProviderRegistry.ts";
@@ -157,90 +159,122 @@ describe("automatic fallback continuation authorization", () => {
     });
   });
 
-  for (const firstRequest of [false, true]) {
-    itEffect.effect(
-      `preserves authorization through the sweep (${firstRequest ? "first-request replay" : "native history"})`,
-      () =>
-        Effect.gen(function* () {
-          yield* TestClock.setTime(at + 1_000);
-          const dispatched: OrchestrationV2ServerCommand[] = [];
-          const deps = Layer.mergeAll(
-            Layer.mock(Projects.ProjectService)({
-              getById: () =>
-                Effect.succeed(
-                  Option.some({
-                    id: projectId,
-                    title: "Fixture",
-                    workspaceRoot: "/fixture",
-                    defaultModelSelection: null,
-                    workspaceSettings: DEFAULT_PROJECT_WORKSPACE_SETTINGS,
-                    scripts: [],
-                    createdAt: "2026-10-01T00:00:00Z",
-                    updatedAt: "2026-10-01T00:00:00Z",
-                    deletedAt: null,
-                  }),
-                ),
-            }),
-            fallbackPolicyTestLayer({ ...DEFAULT_SERVER_SETTINGS, ...rule }),
-            Layer.mock(Providers.ProviderRegistry)({
-              getProviders: Effect.succeed(providers),
-              refreshInstance: () => Effect.succeed(providers),
-            }),
-            Layer.mock(Instances.ProviderInstanceRegistry)({
-              getInstance: () => Effect.succeed(undefined),
-            }),
-            Layer.mock(ProjectionStore.ProjectionStoreV2)({
-              getShellSnapshot: () => Effect.succeed({ threads: [thread] } as never),
-              getThreadShell: () => Effect.succeed(thread as never),
-              getThreadRecords: (_id, _fields, filter) =>
-                Effect.succeed({
-                  thread,
-                  runs: [],
-                  providerThreads: firstRequest
-                    ? []
-                    : [
-                        {
-                          appThreadId: thread.id,
-                          nativeThreadRef: { nativeId: "existing-session" },
-                        },
-                      ],
-                  turnItems: filter?.turnItemTypes?.includes("run_interrupt_request")
-                    ? []
-                    : [
-                        {
-                          type: "user_message",
-                          runId: thread.latestRunId,
-                          ordinal: 0,
-                          text: staleRequest,
-                          attachments,
-                        },
-                      ],
-                  messages: [],
-                } as never),
-            }),
-            Layer.mock(ThreadManagement.ThreadManagementService)({
-              dispatch: (command) =>
-                Effect.sync(() => {
-                  dispatched.push(command);
-                  return { sequence: 1, storedEvents: [] };
-                }),
-            }),
+  for (const kind of [
+    "native history",
+    "first-request replay",
+    "routine",
+    "pinned routine",
+    "unreadable start",
+  ] as const) {
+    const firstRequest = kind === "first-request replay";
+    const scheduled = kind === "routine" || kind === "pinned routine";
+    itEffect.effect(`preserves authorization through the sweep (${kind})`, () =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(at + 1_000);
+        const dispatched: OrchestrationV2ServerCommand[] = [];
+        const message = MessageId.make("scheduled-task-message:watch");
+        if (scheduled)
+          yield* seedRoutineMessage(
+            thread.id,
+            projectId,
+            message,
+            { modelPinned: kind === "pinned routine" },
+            thread.modelSelection,
           );
-          yield* Effect.gen(function* () {
-            const sweep = yield* makeSweep;
-            yield* sweep();
-          }).pipe(Effect.provide(deps), Effect.provideService(ProviderFallbackEnv, {}));
-          expect(dispatched).toHaveLength(1);
-          const command = expectAuthorization(dispatched[0]!);
-          if (firstRequest) {
-            expect(
-              command.text.startsWith(`${staleRequest}\n\n[Automatic fallback continuation]`),
-            ).toBe(true);
-            expect(command.attachments).toEqual(attachments);
-          } else {
-            expect(command.text.startsWith("Continue where you left off.")).toBe(true);
-          }
-        }),
+        const deps = Layer.mergeAll(
+          Layer.mock(Projects.ProjectService)({
+            getById: () =>
+              Effect.succeed(
+                Option.some({
+                  id: projectId,
+                  title: "Fixture",
+                  workspaceRoot: "/fixture",
+                  defaultModelSelection: null,
+                  workspaceSettings: DEFAULT_PROJECT_WORKSPACE_SETTINGS,
+                  scripts: [],
+                  createdAt: "2026-10-01T00:00:00Z",
+                  updatedAt: "2026-10-01T00:00:00Z",
+                  deletedAt: null,
+                }),
+              ),
+          }),
+          fallbackPolicyTestLayer({ ...DEFAULT_SERVER_SETTINGS, ...rule }),
+          Layer.mock(Providers.ProviderRegistry)({
+            getProviders: Effect.succeed(providers),
+            refreshInstance: () => Effect.succeed(providers),
+          }),
+          Layer.mock(Instances.ProviderInstanceRegistry)({
+            getInstance: () => Effect.succeed(undefined),
+          }),
+          Layer.mock(ProjectionStore.ProjectionStoreV2)({
+            getShellSnapshot: () => Effect.succeed({ threads: [thread] } as never),
+            getThreadShell: () => Effect.succeed(thread as never),
+            getThreadRecords: (_id, _fields, filter) =>
+              kind === "unreadable start" && filter?.runIds
+                ? Effect.die("missing projection")
+                : Effect.succeed({
+                    thread,
+                    runs: scheduled
+                      ? [
+                          {
+                            id: thread.latestRunId,
+                            status: "failed",
+                            userMessageId: message,
+                            modelSelection: thread.modelSelection,
+                            providerInstanceId: claudeId,
+                            completedAt: thread.latestRunCompletedAt,
+                          },
+                        ]
+                      : [],
+                    providerThreads: firstRequest
+                      ? []
+                      : [
+                          {
+                            appThreadId: thread.id,
+                            nativeThreadRef: { nativeId: "existing-session" },
+                          },
+                        ],
+                    turnItems: filter?.turnItemTypes?.includes("run_interrupt_request")
+                      ? []
+                      : [
+                          {
+                            type: "user_message",
+                            runId: thread.latestRunId,
+                            ordinal: 0,
+                            text: staleRequest,
+                            attachments,
+                          },
+                        ],
+                    messages: [],
+                  } as never),
+          }),
+          Layer.mock(ThreadManagement.ThreadManagementService)({
+            dispatch: (command) =>
+              Effect.sync(() => {
+                dispatched.push(command);
+                return { sequence: 1, storedEvents: [] };
+              }),
+          }),
+        );
+        yield* Effect.gen(function* () {
+          const sweep = yield* makeSweep;
+          yield* sweep();
+        }).pipe(Effect.provide(deps), Effect.provideService(ProviderFallbackEnv, {}));
+        if (kind === "pinned routine" || kind === "unreadable start") {
+          expect(dispatched).toHaveLength(0);
+          return;
+        }
+        expect(dispatched).toHaveLength(1);
+        const command = expectAuthorization(dispatched[0]!);
+        if (firstRequest) {
+          expect(
+            command.text.startsWith(`${staleRequest}\n\n[Automatic fallback continuation]`),
+          ).toBe(true);
+          expect(command.attachments).toEqual(attachments);
+        } else {
+          expect(command.text.startsWith("Continue where you left off.")).toBe(true);
+        }
+      }).pipe(Effect.provide(Sqlite.layerMemory)),
     );
   }
 });
@@ -270,3 +304,41 @@ it("keeps a routine on subscriptions after a linked fallback stops, without affe
     command: { modelSelection: target },
   });
 });
+
+it.each(["context-retry:", "context-compact:", "limit-return:"])(
+  "keeps unattended billing through %s and nested retries",
+  (prefix) => {
+    const scheduled = {
+      id: RunId.make("run:watch:1"),
+      userMessageId: MessageId.make("scheduled-task-message:guard"),
+    };
+    const retried = {
+      id: RunId.make("run:watch:2"),
+      userMessageId: MessageId.make(`${prefix}${thread.id}:${scheduled.id}`),
+    };
+    const last = {
+      id: thread.latestRunId,
+      userMessageId: MessageId.make(`provider-retry:${thread.id}:${retried.id}`),
+    };
+    const routine = routineRecovery(thread.id, last.id, [scheduled, retried, last]);
+    expect(routine).toBe(true);
+    const api = {
+      ...providers[0]!,
+      auth: { status: "authenticated" as const, type: "apiKey", apiKeyBilling: true },
+    };
+    expect(
+      providerLimitStep(
+        thread,
+        [api],
+        {
+          ...rule,
+          providerLimitUseApiCredits: true,
+          providerLimitSpendCredits: true,
+          providerLimitRedeemResets: true,
+        },
+        at,
+        { routine, resetAttempted: false, planLimitOutlived: true },
+      ),
+    ).toBeNull();
+  },
+);

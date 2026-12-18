@@ -23,6 +23,8 @@ import {
 import { unprovenBillingHold } from "@specweave-studio/shared/modelTrackRules";
 import { compareModelVersions, modelFamily } from "@specweave-studio/shared/modelTiers";
 import { billingOf } from "@specweave-studio/shared/taskRouting";
+import * as Effect from "effect/Effect";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as DateTime from "effect/DateTime";
 
 type Routine = Pick<ScheduledTask, "schedule" | "modelPinned" | "modelTrack" | "ownThread">;
@@ -182,3 +184,61 @@ export function routineCooldowns(rows: readonly RoutineOutcome[], nowMs: number)
   }
   return holds;
 }
+
+/** Recent outcomes shared by scheduled dispatch and post-limit continuations. */
+export const readRoutineOutcomes = Effect.fn("readRoutineOutcomes")(function* (nowMs: number) {
+  const sql = yield* SqlClient.SqlClient;
+  const epoch = (value: string | null) => {
+    const ms = Date.parse(value ?? "");
+    return Number.isFinite(ms) ? ms : null;
+  };
+  // A thread can be replaced, or run successfully on another account.
+  // Read real stops first. Only look for successes if a source stopped.
+  const historySince = DateTime.formatIso(DateTime.makeUnsafe(nowMs - STOP_HISTORY_MS));
+  const stops = yield* sql<{
+    instance_id: string;
+    model: string;
+    completed_at: string;
+    reset_at: string | null;
+  }>`
+    SELECT run.provider_instance_id AS instance_id,json_extract(run.payload_json,'$.modelSelection.model') AS model,
+      run.completed_at, MAX(json_extract(item.payload_json,'$.failure.resetAt')) AS reset_at
+    FROM orchestration_v2_projection_runs run
+    CROSS JOIN orchestration_v2_projection_turn_items item ON item.run_id=run.run_id AND item.type='error'
+    WHERE run.status='failed' AND run.completed_at>=${historySince}
+      AND json_extract(item.payload_json,'$.failure.class')='usage_limit'
+    GROUP BY run.run_id
+  `;
+  const successes =
+    stops.length === 0
+      ? []
+      : yield* sql<{ instance_id: string; model: string; completed_at: string }>`
+    SELECT provider_instance_id AS instance_id,json_extract(payload_json,'$.modelSelection.model') AS model,
+      MAX(json_extract(payload_json,'$.startedAt')) AS completed_at
+    FROM orchestration_v2_projection_runs
+    WHERE status='completed' AND completed_at>=${historySince}
+      AND provider_instance_id IN ${sql.in([...new Set(stops.map((row) => row.instance_id))])}
+    GROUP BY provider_instance_id,json_extract(payload_json,'$.modelSelection.model')
+  `;
+  return [
+    ...stops.map((row) => ({
+      ...row,
+      status: "failed",
+      limitStop: true,
+      limitResetAtMs: epoch(row.reset_at),
+    })),
+    ...successes.map((row) => ({
+      ...row,
+      status: "completed",
+      limitStop: false,
+      limitResetAtMs: null,
+    })),
+  ]
+    .map((row) => ({
+      ...row,
+      instanceId: row.instance_id,
+      model: row.model,
+      completedAtMs: epoch(row.completed_at),
+    }))
+    .sort((a, b) => (b.completedAtMs ?? 0) - (a.completedAtMs ?? 0));
+});

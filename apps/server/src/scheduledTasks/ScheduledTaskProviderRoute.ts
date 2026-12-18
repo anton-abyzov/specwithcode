@@ -35,6 +35,7 @@ import {
 import { projectCompatibleProviders } from "../project/ProjectProviderCompatibility.ts";
 import { heldInstances, heldLimitSources } from "../orchestration-v2/UnopenableHolds.ts";
 import {
+  readRoutineOutcomes,
   routineCooldowns,
   routineOrder,
   routineTrack,
@@ -617,55 +618,7 @@ export const readRouteState = Effect.fn("ScheduledTaskService.readRouteState")(f
     const at = epoch(row.failed_at);
     if (at !== null) openFailures.set(row.instance_id, at);
   }
-  // A thread can be replaced, or run successfully on another account.
-  // Read real stops first. Only look for successes if a source stopped.
-  const historySince = DateTime.formatIso(DateTime.makeUnsafe(nowMs - STOP_HISTORY_MS));
-  const stops = yield* sql<{
-    instance_id: string;
-    model: string;
-    completed_at: string;
-    reset_at: string | null;
-  }>`
-    SELECT run.provider_instance_id AS instance_id,json_extract(run.payload_json,'$.modelSelection.model') AS model,
-      run.completed_at, MAX(json_extract(item.payload_json,'$.failure.resetAt')) AS reset_at
-    FROM orchestration_v2_projection_runs run
-    CROSS JOIN orchestration_v2_projection_turn_items item ON item.run_id=run.run_id AND item.type='error'
-    WHERE run.status='failed' AND run.completed_at>=${historySince}
-      AND json_extract(item.payload_json,'$.failure.class')='usage_limit'
-    GROUP BY run.run_id
-  `.pipe(Effect.mapError(fail));
-  const successes =
-    stops.length === 0
-      ? []
-      : yield* sql<{ instance_id: string; model: string; completed_at: string }>`
-    SELECT provider_instance_id AS instance_id,json_extract(payload_json,'$.modelSelection.model') AS model,
-      MAX(json_extract(payload_json,'$.startedAt')) AS completed_at
-    FROM orchestration_v2_projection_runs
-    WHERE status='completed' AND completed_at>=${historySince}
-      AND provider_instance_id IN ${sql.in([...new Set(stops.map((row) => row.instance_id))])}
-    GROUP BY provider_instance_id,json_extract(payload_json,'$.modelSelection.model')
-  `.pipe(Effect.mapError(fail));
-  const outcomes = [
-    ...stops.map((row) => ({
-      ...row,
-      status: "failed",
-      limitStop: true,
-      limitResetAtMs: epoch(row.reset_at),
-    })),
-    ...successes.map((row) => ({
-      ...row,
-      status: "completed",
-      limitStop: false,
-      limitResetAtMs: null,
-    })),
-  ]
-    .map((row) => ({
-      ...row,
-      instanceId: row.instance_id,
-      model: row.model,
-      completedAtMs: epoch(row.completed_at),
-    }))
-    .sort((a, b) => (b.completedAtMs ?? 0) - (a.completedAtMs ?? 0));
+  const outcomes = yield* readRoutineOutcomes(nowMs).pipe(Effect.mapError(fail));
   return {
     thread:
       threads[0] === undefined
