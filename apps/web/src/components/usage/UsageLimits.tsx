@@ -46,7 +46,15 @@ const PACE: Record<LimitPace, { readonly label: string; readonly icon: typeof Ga
 };
 
 /** The series colour the cost chart uses for this driver, so the two views read as one. */
-export function barColor(driver: ServerProvider["driver"]): string {
+export function barColor(
+  driver: ServerProvider["driver"],
+  openModelPreset?: string | null,
+): string {
+  // An open model on Claude Code is not Claude: DeepSeek keeps its blue, the rest stay neutral.
+  if (driver === "claudeAgent" && openModelPreset)
+    return openModelPreset === "deepseek"
+      ? PROVIDER_PRESENTATION.deepseek.color
+      : "var(--foreground)";
   const kind: UsageProviderKind | undefined =
     driver === "codex" ? "codex" : driver === "claudeAgent" ? "claude" : undefined;
   return kind ? PROVIDER_PRESENTATION[kind].color : "var(--foreground)";

@@ -10,6 +10,7 @@ import {
   type LimitPresentations,
   NO_READING_API_BILLING,
   collectLimitAccounts,
+  collectProviderUsageLimits,
   collectUnreportedLimitAccounts,
 } from "./usageLimits.ts";
 
@@ -190,6 +191,72 @@ describe("collectUnreportedLimitAccounts for the Subscriptions board", () => {
         message: "Usage not reported by opencode",
         offline: true,
       },
+    ]);
+  });
+});
+
+describe("an open model run through Claude Code", () => {
+  const env = EnvironmentId.make("env-a");
+  const claudeSignIn = provider({
+    instanceId: ProviderInstanceId.make("claudeAgent"),
+    driver: claude,
+    auth: { status: "authenticated", email: "robin@example.test", label: "Claude Ultra" },
+    usageLimits: { checkedAt, windows: [{ ...window, id: "seven_day", kind: "weekly" }] },
+  });
+  // Same home, so it may report the same email; it bills DeepSeek, not the Claude plan.
+  const deepseek = provider({
+    instanceId: ProviderInstanceId.make("claudeAgent_deepseek"),
+    driver: claude,
+    displayName: "DeepSeek",
+    openModelPreset: "deepseek",
+    auth: { status: "authenticated", email: "robin@example.test" },
+    usageLimits: { checkedAt, windows: [{ ...window, id: "balance", kind: "other" }] },
+  });
+
+  it("is never listed as a Claude subscription, and names its vendor on the board", () => {
+    const withoutReading = { ...deepseek, usageLimits: undefined };
+    const presentations: LimitPresentations = new Map([
+      [env, machine("Studio Mac", [claudeSignIn, withoutReading])],
+    ]);
+    const pooledView = collectUnreportedLimitAccounts(
+      presentations,
+      collectLimitAccounts(presentations),
+    );
+    expect(pooledView).toEqual([]);
+    expect(board(presentations)).toEqual([
+      expect.objectContaining({
+        instanceId: "claudeAgent_deepseek",
+        openModelPreset: "deepseek",
+        displayName: "DeepSeek",
+      }),
+    ]);
+  });
+
+  it("gets its own pooled account and its own /usage-limits report", () => {
+    const presentations: LimitPresentations = new Map([
+      [env, machine("Studio Mac", [claudeSignIn, deepseek])],
+    ]);
+    const accounts = collectLimitAccounts(presentations);
+    expect(accounts.map((account) => account.openModelPreset ?? null).sort()).toEqual([
+      "deepseek",
+      null,
+    ]);
+    const now = Date.parse(checkedAt);
+    const forClaude = collectProviderUsageLimits(
+      claudeSignIn.instanceId,
+      [claudeSignIn, deepseek],
+      [],
+      now,
+    );
+    expect(forClaude?.accounts.map((account) => account.id)).toEqual(["claudeAgent"]);
+    const forDeepSeek = collectProviderUsageLimits(
+      deepseek.instanceId,
+      [claudeSignIn, deepseek],
+      [],
+      now,
+    );
+    expect(forDeepSeek?.accounts).toEqual([
+      expect.objectContaining({ id: "claudeAgent_deepseek", openModelPreset: "deepseek" }),
     ]);
   });
 });

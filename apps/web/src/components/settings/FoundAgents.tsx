@@ -304,6 +304,7 @@ export function FoundAgentsList({
           {view.rows.map((row) => (
             <li key={row.agent} className="flex items-center gap-2 px-3 py-2">
               <ProviderInstanceIcon
+                openModelPreset={null}
                 driverKind={ProviderDriverKind.make(
                   row.kind === "registry" ? "acpRegistry" : row.agent,
                 )}

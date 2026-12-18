@@ -84,6 +84,8 @@ export interface SubscriptionRow {
    */
   readonly renewalKey: string | null;
   readonly driver: ServerProvider["driver"];
+  /** The open-model preset of a Claude Code instance, drawn and named as its vendor. */
+  readonly openModelPreset?: string | undefined;
   readonly displayName: string | null;
   /** The instance's registry icon URL, naming an ACP Registry agent; null otherwise. */
   readonly iconUrl: string | null;
@@ -116,6 +118,8 @@ export interface SubscriptionRow {
 export interface NoReadingRow {
   readonly key: string;
   readonly driver: ServerProvider["driver"];
+  /** The open-model preset of a Claude Code instance, drawn and named as its vendor. */
+  readonly openModelPreset?: string | undefined;
   readonly name: string;
   readonly plan: string | null;
   readonly email: string | null;
@@ -310,6 +314,7 @@ export function subscriptionRows(
       accountKey,
       renewalKey,
       driver: account.driver,
+      ...(account.openModelPreset ? { openModelPreset: account.openModelPreset } : {}),
       displayName: account.displayName,
       iconUrl: account.iconUrl ?? null,
       plan: account.limits.planLabel?.trim() || account.plan?.trim() || null,
@@ -368,7 +373,11 @@ export function noReadingRows(
   accounts: readonly UnreportedLimitAccount[],
   driverLabel: (
     driver: ServerProvider["driver"],
-    provider?: { readonly displayName?: string | undefined; readonly iconUrl?: string | undefined },
+    provider?: {
+      readonly displayName?: string | undefined;
+      readonly iconUrl?: string | undefined;
+      readonly openModelPreset?: string | undefined;
+    },
   ) => string,
 ): NoReadingRow[] {
   return accounts.map((account) => {
@@ -376,13 +385,15 @@ export function noReadingRows(
     return {
       key: account.key,
       driver: account.driver,
+      ...(account.openModelPreset ? { openModelPreset: account.openModelPreset } : {}),
       name,
       plan: account.plan?.trim() || null,
       email: account.email?.trim() || null,
       machine: account.environmentLabel,
       offline: account.offline,
       message: account.message,
-      subscription: account.reason !== "apiBilling",
+      // An open model bills its own key: no plan page.
+      subscription: account.reason !== "apiBilling" && !account.openModelPreset,
     };
   });
 }

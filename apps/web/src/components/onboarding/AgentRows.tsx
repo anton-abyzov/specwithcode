@@ -45,13 +45,17 @@ function AgentIcon({
   agent,
   name,
   registryAgentId,
+  openModelPreset = null,
 }: {
   readonly agent: string;
   readonly name: string;
   readonly registryAgentId?: string | undefined;
+  /** Set for an open model run through Claude Code, so the row shows its vendor. */
+  readonly openModelPreset?: string | null | undefined;
 }) {
   return (
     <ProviderInstanceIcon
+      openModelPreset={openModelPreset}
       driverKind={ProviderDriverKind.make(registryAgentId ? "acpRegistry" : agent)}
       displayName={name}
       acpRegistryAgentId={registryAgentId}
@@ -217,7 +221,14 @@ export function ProviderAgentRow({
     <AgentRow
       agent={registryAgentId ?? provider.driver}
       state={checking ? "checking" : state}
-      icon={<AgentIcon agent={provider.driver} name={name} registryAgentId={registryAgentId} />}
+      icon={
+        <AgentIcon
+          agent={provider.driver}
+          name={name}
+          registryAgentId={registryAgentId}
+          openModelPreset={provider.openModelPreset}
+        />
+      }
       name={name}
       uses={tx(onboardingAgentUses(registryAgentId ?? provider.driver))}
       detail={detail}

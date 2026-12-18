@@ -24,6 +24,7 @@ export function accountLabel(account: UsageLimitsReport["accounts"][number]): st
   const product = providerDisplayLabel({
     driver: account.driver,
     displayName: account.displayName ?? account.label,
+    openModelPreset: account.openModelPreset ?? null,
   });
   const instance =
     account.displayName?.trim() ||
@@ -40,6 +41,7 @@ function AccountLogo({ account }: { readonly account: UsageLimitsReport["account
   return (
     <ProviderInstanceIcon
       driverKind={account.driver}
+      openModelPreset={account.openModelPreset ?? null}
       displayName={account.displayName ?? account.label}
       accentColor={account.accentColor}
       showBadge={false}
@@ -115,13 +117,15 @@ function UsageLimitsBannerBody({
             (account.instanceId ? { instanceId: account.instanceId } : undefined);
           const notice = limitsNotice(account.limits);
           const externalUsage = account.limits.externalUsage;
-          const link = externalUsage
-            ? null
-            : providerUsageLink({
-                driver: account.driver,
-                label: account.displayName ?? account.label,
-                subscription: account.plan !== undefined || account.email !== undefined,
-              });
+          // An open model bills its own key; the Claude usage page says nothing about it.
+          const link =
+            externalUsage || account.openModelPreset
+              ? null
+              : providerUsageLink({
+                  driver: account.driver,
+                  label: account.displayName ?? account.label,
+                  subscription: account.plan !== undefined || account.email !== undefined,
+                });
           return (
             <div key={account.id} className="flex min-w-0 flex-col gap-1">
               {report.accounts.length > 1 || link ? (

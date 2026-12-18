@@ -6,33 +6,57 @@ import { isProviderBrand, providerBrandFor } from "./ProviderLogo";
 describe("providerBrandFor", () => {
   it("names ACP Registry agents by registry identity, never by display name", () => {
     expect(
-      providerBrandFor({ driverKind: "acpRegistry", acpRegistryAgentId: "github-copilot-cli" }),
+      providerBrandFor({
+        openModelPreset: null,
+        driverKind: "acpRegistry",
+        acpRegistryAgentId: "github-copilot-cli",
+      }),
     ).toBe("copilot");
-    expect(providerBrandFor({ driverKind: "acpRegistry", acpRegistryAgentId: "gemini" })).toBe(
-      "gemini",
-    );
     expect(
       providerBrandFor({
+        openModelPreset: null,
+        driverKind: "acpRegistry",
+        acpRegistryAgentId: "gemini",
+      }),
+    ).toBe("gemini");
+    expect(
+      providerBrandFor({
+        openModelPreset: null,
         driverKind: "acpRegistry",
         acpRegistryIconUrl: "https://cdn.agentclientprotocol.com/registry/v1/latest/qwen-code.svg",
       }),
     ).toBe("qwen");
-    expect(providerBrandFor({ driverKind: "acpRegistry", acpRegistryAgentId: "opencode-v2" })).toBe(
-      "opencode",
-    );
     expect(
-      providerBrandFor({ driverKind: "acpRegistry", acpRegistryAgentId: "deepseek-harness" }),
+      providerBrandFor({
+        openModelPreset: null,
+        driverKind: "acpRegistry",
+        acpRegistryAgentId: "opencode-v2",
+      }),
+    ).toBe("opencode");
+    expect(
+      providerBrandFor({
+        openModelPreset: null,
+        driverKind: "acpRegistry",
+        acpRegistryAgentId: "deepseek-harness",
+      }),
     ).toBe("deepseek");
     // A local command whose agent id was cleared keeps the generic mark.
-    expect(providerBrandFor({ driverKind: "acpRegistry" })).toBeNull();
+    expect(providerBrandFor({ openModelPreset: null, driverKind: "acpRegistry" })).toBeNull();
     // Icon URLs off the official CDN are ignored.
     expect(
       providerBrandFor({
+        openModelPreset: null,
         driverKind: "acpRegistry",
         acpRegistryIconUrl: "https://example.com/registry/v1/latest/gemini.svg",
       }),
     ).toBeNull();
-    expect(providerBrandFor({ driverKind: "acpRegistry", acpRegistryAgentId: "kilo" })).toBeNull();
+    expect(
+      providerBrandFor({
+        openModelPreset: null,
+        driverKind: "acpRegistry",
+        acpRegistryAgentId: "kilo",
+      }),
+    ).toBeNull();
   });
 });
 
@@ -48,7 +72,7 @@ describe("open-model marks", () => {
 
   it("keeps every other instance's mark as before", () => {
     // No marker (an instance built by hand with its own base URL), or an unknown one.
-    expect(providerBrandFor({ driverKind: "claudeAgent" })).toBe("claude");
+    expect(providerBrandFor({ openModelPreset: null, driverKind: "claudeAgent" })).toBe("claude");
     expect(providerBrandFor({ driverKind: "claudeAgent", openModelPreset: "mistral" })).toBe(
       "claude",
     );

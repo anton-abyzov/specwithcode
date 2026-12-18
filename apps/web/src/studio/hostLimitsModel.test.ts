@@ -69,6 +69,39 @@ function host(name: string, phase: string, providers: ServerProvider[] | null) {
 }
 
 describe("host limit blocks", () => {
+  it("keeps an open model on Claude Code apart from the Claude sign-in it shares a home with", () => {
+    const blocks = collectHostLimitBlocks(
+      new Map([
+        [
+          m3,
+          host("M3", "connected", [
+            provider({
+              driver: "claudeAgent",
+              auth: { status: "authenticated", email: "robin@example.test" },
+              usageLimits: limits(30, 2),
+            }),
+            provider({
+              driver: "claudeAgent",
+              instanceId: ProviderInstanceId.make("claudeAgent_deepseek"),
+              displayName: "DeepSeek",
+              openModelPreset: "deepseek",
+              auth: { status: "authenticated", email: "robin@example.test" },
+            }),
+          ]),
+        ],
+      ]),
+      { projectEnvironmentId: m3, saved: new Map(), driverLabel: label, now },
+    );
+    const deepseek = blocks[0]!.providers.find((row) => row.instanceId === "claudeAgent_deepseek");
+    expect(deepseek).toMatchObject({
+      openModelPreset: "deepseek",
+      key: "deepseek:instance:claudeAgent_deepseek",
+      sharedWith: [],
+    });
+    expect(
+      blocks[0]!.providers.find((row) => row.instanceId === "claudeAgent")?.openModelPreset,
+    ).toBe(undefined);
+  });
   it("keeps an absent registry name separate from the displayed fallback", () => {
     const blocks = collectHostLimitBlocks(
       new Map([

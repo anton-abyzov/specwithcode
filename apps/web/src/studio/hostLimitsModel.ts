@@ -62,6 +62,11 @@ export interface HostProviderRow {
   /** Raw instance name. Older saved readings only have the presentation label. */
   readonly displayName?: string | null;
   readonly driver: ServerProvider["driver"];
+  /**
+   * The open-model preset (`deepseek`) a Claude Code instance was made from, so
+   * the row draws and names the vendor. Absent on readings saved before it was kept.
+   */
+  readonly openModelPreset?: string | undefined;
   readonly label: string;
   readonly iconUrl: string | undefined;
   /** Who is signed in: the email when reported, otherwise the instance name. */
@@ -286,12 +291,17 @@ function providerRows(
       // A failed probe keeps its last good bars, as the Limits page does.
       const windows = limits && notice === null ? windowsOf(limits, now) : [];
       const email = provider.auth.email;
+      const preset = provider.openModelPreset;
       return {
-        key:
-          limitAccountKey(provider.driver, email, limits) ??
-          `instance:${provider.driver}:${provider.instanceId}`,
+        // An open-model instance is its own account: it never shares a quota with a
+        // Claude sign-in that happens to report the same email.
+        key: preset
+          ? `${preset}:instance:${provider.instanceId}`
+          : (limitAccountKey(provider.driver, email, limits) ??
+            `instance:${provider.driver}:${provider.instanceId}`),
         instanceId: provider.instanceId,
         driver: provider.driver,
+        ...(preset ? { openModelPreset: preset } : {}),
         displayName: provider.displayName?.trim() || null,
         label,
         iconUrl: provider.iconUrl,

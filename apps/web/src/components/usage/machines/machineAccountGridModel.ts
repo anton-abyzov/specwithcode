@@ -20,6 +20,7 @@ import {
 import type { ShareReport } from "@specweave-studio/shared/usageMachineShare";
 
 import {
+  isOpenModelGroup,
   type ProviderGroupSource,
   REGISTRY_DRIVER,
   providerGroupOf,
@@ -100,7 +101,7 @@ function labelOfDriver(driver: string): string {
  */
 function columnOf(source: ProviderGroupSource): GridColumn {
   const group = providerGroupOf(source);
-  if (group.key === "deepseek") return { key: "deepseek", label: "DeepSeek" };
+  if (isOpenModelGroup(group)) return { key: group.key, label: group.label };
   return {
     key: group.key,
     label:
@@ -118,8 +119,9 @@ function entryOfProvider(provider: ServerProvider): GridEntry {
   const signIn: GridSignIn =
     auth.status === "authenticated" ? "in" : auth.status === "unauthenticated" ? "out" : "unknown";
   const name = auth.email ?? auth.login ?? null;
-  const driver =
-    providerGroupOf(provider).key === "deepseek" ? "deepseek" : String(provider.driver);
+  const group = providerGroupOf(provider);
+  // An open-model instance is its vendor's own account, never a Claude sign-in.
+  const driver = isOpenModelGroup(group) ? group.key : String(provider.driver);
   const instanceName = provider.displayName?.trim() || String(provider.instanceId);
   return {
     column: columnOf(provider),
@@ -132,8 +134,8 @@ function entryOfProvider(provider: ServerProvider): GridEntry {
     },
     // Keyed by the sign-in shown, so a machine's last known account still finds its use.
     accountKey:
-      driver === "deepseek"
-        ? `deepseek:instance:${provider.instanceId}`
+      driver !== String(provider.driver)
+        ? `${driver}:instance:${provider.instanceId}`
         : usageAccountKey({ ...provider, auth }),
   };
 }

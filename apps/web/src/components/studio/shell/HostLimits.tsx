@@ -60,12 +60,17 @@ import "./host-limits.css";
 // A registry agent reads as itself (GitHub Copilot, Gemini CLI), never "ACP Registry" (1571).
 const driverLabel = (
   driver: HostProviderRow["driver"],
-  provider?: { readonly displayName?: string | undefined; readonly iconUrl?: string | undefined },
+  provider?: {
+    readonly displayName?: string | undefined;
+    readonly iconUrl?: string | undefined;
+    readonly openModelPreset?: string | undefined;
+  },
 ) =>
   providerDisplayLabel({
     driver,
     displayName: provider?.displayName ?? null,
     iconUrl: provider?.iconUrl ?? null,
+    openModelPreset: provider?.openModelPreset ?? null,
   });
 
 /**
@@ -114,6 +119,7 @@ function ProviderIcon({ row, size }: { row: HostProviderRow; size: "sm" | "md" }
       driverKind={row.driver}
       displayName={row.label}
       acpRegistryIconUrl={row.iconUrl}
+      openModelPreset={row.openModelPreset ?? null}
       showBadge={false}
       className={cls}
       iconClassName={`${cls} text-foreground/80`}
@@ -510,6 +516,7 @@ function CompactProviderEntry({
       <div className="sws-hl-compact-row">
         <AccountHeader
           driver={row.driver}
+          openModelPreset={row.openModelPreset ?? null}
           label={row.label}
           iconUrl={row.iconUrl}
           plan={row.plan}

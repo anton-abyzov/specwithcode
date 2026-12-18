@@ -6,9 +6,11 @@
  * stands for several agents. Every tab maps its rows onto the same keys.
  */
 import type { ServerProvider, UsageSummary } from "@specweave-studio/contracts";
+import { openModelPresetById } from "@specweave-studio/shared/openModelPresets";
 import { usageAccountKey, usageAccountKeyDriver } from "@specweave-studio/shared/usageAccountKey";
 
 import {
+  isOpenModelGroup,
   type ProviderGroupSource,
   REGISTRY_DRIVER,
   providerGroupOf,
@@ -25,7 +27,14 @@ export interface ProviderFilterOption {
   readonly driver: string;
   /** A registry icon URL naming the agent, for its mark; null for built-in drivers. */
   readonly iconUrl: string | null;
+  /** The open-model preset when the key is a vendor run through Claude Code (`deepseek`). */
+  readonly openModelPreset: string | null;
   readonly mark: ProviderAvailabilityMark | null;
+}
+
+/** The preset a provider key names, when it is an open model run through Claude Code. */
+function presetOfKey(key: string): string | null {
+  return openModelPresetById(key) ? key : null;
 }
 
 /** A provider instance as a machine reports it, enough to group, name and mark it. */
@@ -42,7 +51,7 @@ export function providerFilterKeyOf(source: ProviderGroupSource): string {
 /** A provider's name as the Usage page reads it: Cost's label, or the registry agent's. */
 export function providerSourceLabel(source: ProviderGroupSource): string {
   const group = providerGroupOf(source);
-  return group.key === "deepseek" || group.driver === REGISTRY_DRIVER
+  return isOpenModelGroup(group) || group.driver === REGISTRY_DRIVER
     ? group.label
     : driverLabel(String(source.driver));
 }
@@ -87,6 +96,8 @@ export function providerAvailabilityMark(
 /** What a key reads as when no instance names it: the driver's label, or the agent's. */
 export function providerKeyLabel(key: string): string {
   if (!key.startsWith(`${REGISTRY_DRIVER}:`)) {
+    const preset = openModelPresetById(key);
+    if (preset) return preset.label;
     return key === REGISTRY_DRIVER ? "Other registry agents" : driverLabel(key);
   }
   if (key === OTHER_REGISTRY) return "Other registry agents";
@@ -154,6 +165,7 @@ export function providerFilterCatalog(
         label: entry.label,
         driver: entry.driver,
         iconUrl: entry.iconUrl,
+        openModelPreset: entry.driver === "claudeAgent" ? presetOfKey(key) : null,
         mark: providerAvailabilityMark(entry.members),
       },
     ]),
@@ -182,8 +194,10 @@ export function providerFilterOptions(input: {
     input.catalog.get(key) ?? {
       key,
       label: key === REGISTRY_DRIVER ? "All registry agents" : providerKeyLabel(key),
-      driver: driverOfProviderKey(key),
+      // A vendor key with no instance left (`deepseek`) is still drawn as the vendor.
+      driver: presetOfKey(key) ? "claudeAgent" : driverOfProviderKey(key),
       iconUrl: null,
+      openModelPreset: presetOfKey(key),
       mark: null,
     };
   return sortProviderKeys(keys, (key) => optionOf(key).label).map(optionOf);

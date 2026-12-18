@@ -162,7 +162,7 @@ export function providerBrandFor(input: {
   readonly acpRegistryAgentId?: string | null | undefined;
   readonly acpRegistryIconUrl?: string | null | undefined;
   /** The open-model preset id a Claude Code instance was made from. */
-  readonly openModelPreset?: string | null | undefined;
+  readonly openModelPreset: string | null | undefined;
 }): ProviderBrand | null {
   const openModelBrand = openModelBrandFor(input.driverKind, input.openModelPreset);
   if (openModelBrand) return openModelBrand;

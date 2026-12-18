@@ -71,6 +71,7 @@ export function UsageModelTable({
             const key = `${model.provider}:${model.model}`;
             const share = modelShare(model, metric);
             const brand = providerBrandFor({
+              openModelPreset: null,
               driverKind: PROVIDER_PRESENTATION[model.provider].driverKind,
             });
             const shareLabel =
