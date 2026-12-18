@@ -160,13 +160,8 @@ export function useProjectCoordinatorModelControls(input: {
       fallbackOrder: input.fallbackOrder ?? [],
       requiresFolderGrants,
       folderPolicy,
-      disabled:
-        input.retrying ||
-        !input.canOperate ||
-        !input.connected ||
-        input.revision === null ||
-        input.loading,
-      saving: input.saving,
+      disabled: !input.canOperate || !input.connected || input.revision === null || input.loading,
+      saving: input.saving || input.retrying,
       onChange: input.onChange,
       onOpenSettings: input.onOpenSettings,
       ...(input.onOpenProjectUsage ? { onOpenProjectUsage: input.onOpenProjectUsage } : {}),

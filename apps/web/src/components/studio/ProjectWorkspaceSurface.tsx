@@ -943,6 +943,9 @@ export function ProjectWorkspaceSurface({
     reportFailure: false,
   });
   const [switchingBack, setSwitchingBack] = useState(false);
+  const modelSavedNotice = machinePrivate
+    ? "Persi's model saved."
+    : "Coordinator model saved for this project.";
   const switchCoordinatorBack = async () => {
     if (!coordinator || !savedCoordinatorModel || switchingBack) return;
     setSwitchingBack(true);
@@ -994,10 +997,7 @@ export function ProjectWorkspaceSurface({
       });
     },
     onError: setError,
-    onSaved: () =>
-      setNotice(
-        machinePrivate ? "Persi's model saved." : "Coordinator model saved for this project.",
-      ),
+    onSaved: () => setNotice(modelSavedNotice),
     onSettled: refreshSnapshot,
   });
   // The model new threads start on, saved on the project like Project settings > General.
@@ -2160,7 +2160,6 @@ export function ProjectWorkspaceSurface({
                   view={coordinatorReviewView}
                   runId={coordinatorReviewView === "activity" ? coordinatorActivityRunId : null}
                   routing={{
-                    coordinatorModelControls: controls,
                     saveCoordinatorModel,
                     continueCoordinator: (operation) =>
                       runAfterSave(() => operation(continuationSelection.selection())),
@@ -2233,15 +2232,9 @@ export function ProjectWorkspaceSurface({
                   onOpenCoordinatorActivity={openCoordinatorActivity}
                   failure={coordinatorFailure}
                   onRetry={retryCoordinator}
-                  onSwitchModel={
-                    blocked ||
-                    coordinatorWorking ||
-                    sending ||
-                    preparing ||
-                    savingModel ||
-                    retryingCoordinator
-                      ? undefined
-                      : switchModel
+                  onSwitchModel={blocked ? undefined : switchModel}
+                  switchDisabled={
+                    coordinatorWorking || sending || preparing || savingModel || switchingBack
                   }
                   retrying={retryingCoordinator}
                   fix={providerFix}
@@ -2393,7 +2386,7 @@ export function ProjectWorkspaceSurface({
                   <>
                     {/* A "Queued" notice must not stand beside a turn that failed. */}
                     {notice &&
-                      !coordinatorFailure &&
+                      (!coordinatorFailure || notice === modelSavedNotice) &&
                       !(coordinatorWorking && SEND_NOTICES.has(notice)) && (
                         <p className="project-muted" role="status">
                           {say(notice)}

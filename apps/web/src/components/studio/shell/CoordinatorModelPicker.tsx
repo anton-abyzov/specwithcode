@@ -276,6 +276,11 @@ export function CoordinatorModelPicker(props: {
       entry?.snapshot?.supportedRuntimeModes,
     );
     if (compatibility) return compatibility;
+    // Use the host catalog. Picker display options omit tool support.
+    const reported = entry?.models.find(
+      (candidate) => candidate.slug === model || candidate.aliases?.includes(model),
+    );
+    if (reported?.toolCalls === false) return "This model cannot use coordinator tools.";
     return entry &&
       isProviderInstancePickerSelectable(entry) &&
       options.get(id)?.some((option) => option.slug === model && !option.isUnavailable)
@@ -289,7 +294,7 @@ export function CoordinatorModelPicker(props: {
     if (!running.onSwitchBack) return "Switching back isn't available here";
     return running.switching ? "Switching models…" : null;
   };
-  const [recovering, setRecovering] = useState(false);
+  const [menu, setMenu] = useState<"closed" | "chip" | "recovery">("closed");
   const shownSlug = shown
     ? (resolveModelPickerSelectedModel({
         driverKind: shownEntry?.driverKind,
@@ -297,36 +302,46 @@ export function CoordinatorModelPicker(props: {
         options: options.get(shown.instanceId) ?? [],
       })?.slug ?? shown.model)
     : null;
-  const canSwitch =
+  const hasAlternative =
     Boolean(props.recoveryRef) &&
     !props.disabled &&
-    !props.saving &&
     (shown !== null || !modelsLoading) &&
     available.some((entry) =>
       options.get(entry.instanceId)?.some(
         (option) =>
           (entry.instanceId !== shown?.instanceId || option.slug !== shownSlug) &&
+          (!isSaved(entry.instanceId, option.slug) || running?.offPick === true) &&
           shouldIncludeModelPickerOption({
             entry,
             option,
             activeInstanceId: shown?.instanceId ?? entry.instanceId,
-            activeModel: shown?.model ?? "",
+            activeModel: shownSlug ?? "",
           }) &&
           getModelDisabledReason(entry.instanceId, option.slug) === null,
       ),
     );
+  const canSwitch = hasAlternative && !props.saving;
   useImperativeHandle(
-    canSwitch ? props.recoveryRef : null,
-    () => ({ open: () => setRecovering(true) }),
-    [],
+    hasAlternative ? props.recoveryRef : null,
+    () => ({
+      open: () => {
+        if (canSwitch) setMenu("recovery");
+      },
+    }),
+    [canSwitch],
   );
+  const recovering = menu === "recovery";
+  const availableMenu = recovering ? canSwitch : !props.disabled && !props.saving;
   useEffect(() => {
-    if (!canSwitch) setRecovering(false);
-  }, [canSwitch]);
-  // A normal chip click still opens the project's Models panel. Recovery goes
-  // directly to the coordinator list, without changing the new-thread model.
-  const recoveryMenu =
-    recovering && canSwitch ? { open: true, openOnAll: true, onOpenChange: setRecovering } : {};
+    if (!availableMenu) setMenu("closed");
+  }, [availableMenu]);
+  // Own both openings so closing recovery never reveals a previous chip popover.
+  const recoveryMenu = {
+    open: menu !== "closed" && availableMenu,
+    openOnAll: recovering,
+    onOpenChange: (open: boolean) =>
+      setMenu((current) => (!open ? "closed" : current === "closed" ? "chip" : current)),
+  };
   // Options a model along the way could not run, kept so going back restores them.
   const heldOptions = useRef<HeldProjectModelOptions | null>(null);
   const changeModel = (id: ProviderInstanceId, model: string) => {

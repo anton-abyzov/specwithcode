@@ -243,6 +243,7 @@ export function CoordinatorConversation({
   failure,
   onRetry,
   onSwitchModel,
+  switchDisabled = false,
   retrying,
   retryDisabled,
   fix,
@@ -274,6 +275,7 @@ export function CoordinatorConversation({
   failure: CoordinatorTurnFailure | null;
   onRetry: () => void;
   onSwitchModel?: (() => void) | undefined;
+  switchDisabled?: boolean;
   retrying: boolean;
   retryDisabled: boolean;
   /** The one-click fix for the coordinator's provider, when it cannot run on its machine. */
@@ -1040,6 +1042,7 @@ export function CoordinatorConversation({
             profileLabel={failedRunLabel}
             onRetry={onRetry}
             onSwitchModel={onSwitchModel}
+            switchDisabled={switchDisabled}
             retrying={retrying}
             retryDisabled={retryDisabled}
             fix={fix ?? null}

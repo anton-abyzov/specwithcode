@@ -113,7 +113,14 @@ export function coordinatorFailureText(input: {
   const { failure } = input;
   const machine = namedMachine(input.machineLabel);
   const named = nameMachineInText(failure.message, machine);
-  if (failure.errorClass !== "usage_limit") return { body: named, detail: null, usageLimit: false };
+  if (failure.errorClass !== "usage_limit") {
+    // Keep the host's complete setup guidance in details if there is no model to switch to.
+    const body =
+      input.canSwitchModel === false
+        ? named.replace(/, or choose another coordinator model\.$/, ".")
+        : named;
+    return { body, detail: body === named ? null : named, usageLimit: false };
+  }
   const who = input.profileLabel?.trim() || "This model";
   const where = machine ? ` on ${machine}` : "";
   const resetAt = coordinatorFailureResetAt(failure);

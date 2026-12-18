@@ -76,6 +76,7 @@ export function CoordinatorFailureCard({
   profileLabel,
   onRetry,
   onSwitchModel,
+  switchDisabled,
   retrying,
   retryDisabled,
   fix,
@@ -86,6 +87,7 @@ export function CoordinatorFailureCard({
   readonly profileLabel: string | null;
   readonly onRetry: () => void;
   readonly onSwitchModel?: (() => void) | undefined;
+  readonly switchDisabled?: boolean;
   readonly retrying: boolean;
   readonly retryDisabled: boolean;
   readonly fix?: CoordinatorFix | null;
@@ -143,7 +145,7 @@ export function CoordinatorFailureCard({
                 variant="outline"
                 size="sm"
                 data-switch-coordinator-model=""
-                disabled={retrying || fix?.pending === true}
+                disabled={switchDisabled || retrying || fix?.pending === true}
                 onClick={onSwitchModel}
               >
                 Switch model

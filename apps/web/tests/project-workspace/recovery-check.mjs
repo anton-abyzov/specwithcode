@@ -21,9 +21,11 @@ try {
     { width: 390, height: 844 },
   ]) {
     const context = await browser.newContext({ viewport });
-    for (const scenario of [
+    for (const fixture of [
       "limit",
+      "personal-limit",
       "alone",
+      "personal-alone",
       "saved",
       "missing",
       "upload-failure",
@@ -33,8 +35,9 @@ try {
       const page = await context.newPage();
       const errors = [];
       page.on("pageerror", (error) => errors.push(error.message));
-      const personal = scenario === "limit" && viewport.width === 1440;
-      const failure = `run-${scenario}`;
+      const personal = fixture.startsWith("personal-");
+      const scenario = fixture.replace(/^personal-/, "");
+      const failure = `run-${fixture}`;
       await page.goto(
         `http://127.0.0.1:${port}/?recovery=${scenario}&recovery-failure=${failure}${personal ? "&personal" : ""}`,
       );
@@ -45,6 +48,12 @@ try {
       const guidance = page.locator("[data-coordinator-folder-guidance]");
       assert.equal(await guidance.isVisible(), scenario === "incompatible");
       const change = page.getByRole("button", { name: "Switch model", exact: true });
+      if (scenario === "limit" || scenario === "alone") {
+        assert.match(
+          await page.locator("[data-coordinator-failure-body]").innerText(),
+          /Opus 5\.5/,
+        );
+      }
       if (scenario === "alone") {
         assert.equal(await change.count(), 0);
         assert.equal(await page.getByText(/pick another model/i).count(), 0);
@@ -63,6 +72,16 @@ try {
         await page
           .getByRole("button", { name: /Coordinator model:.*GPT-6.*Change model/ })
           .waitFor();
+        await page
+          .getByText(
+            personal ? "Persi's model saved." : "Coordinator model saved for this project.",
+            { exact: true },
+          )
+          .waitFor();
+        assert.match(
+          await page.locator("[data-coordinator-failure-body]").innerText(),
+          /Opus 5\.5/,
+        );
         assert.equal(await draft.inputValue(), "Keep my separate unsent draft");
         assert(await page.getByText("Have you resolved this?", { exact: true }).isVisible());
       }
@@ -179,7 +198,7 @@ try {
       assert.equal(await copyRun.getAttribute("title"), failure);
       assert.equal(await page.getByText(failure, { exact: true }).count(), 0);
       await page.screenshot({
-        path: path.join(output, `${viewport.width}-${scenario}.png`),
+        path: path.join(output, `${viewport.width}-${fixture}.png`),
         fullPage: true,
         animations: "disabled",
       });
@@ -191,7 +210,7 @@ try {
       assert.deepEqual(errors, []);
       results.push({
         viewport,
-        scenario,
+        scenario: fixture,
         passed: true,
         boundary:
           "Production UI and recovery helper; mocked host/assets/uploads. No provider turn or live settings change.",

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act } from "react";
+import { act, type ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { EnvironmentThreadShell } from "@specweave-studio/client-runtime/state/shell";
 import {
@@ -14,6 +14,17 @@ import {
 } from "./ProjectWorkspace.test-fixtures";
 import { ProjectWorkspace } from "./ProjectWorkspace";
 import { resetRestoredStartForTest, restoreLastLocation } from "../../lib/lastSessionLocation";
+
+// jsdom cannot measure a virtual viewport. Render the real picker rows at once.
+vi.mock("@legendapp/list/react", () => ({
+  LegendList: ({
+    data,
+    renderItem,
+  }: {
+    data: string[];
+    renderItem: (input: { item: string; index: number }) => ReactNode;
+  }) => data.map((item, index) => <div key={item}>{renderItem({ item, index })}</div>),
+}));
 
 /** Enter in the coordinator's composer, as a person sends a message. */
 async function enter() {
@@ -124,6 +135,7 @@ describe("a coordinator turn that failed", () => {
     state.messages = [{ ...state.messages[0]!, id: "switch-message", runId: "switch-run" }];
     state.shells = [
       shell("coord", {
+        hasPendingApprovals: true,
         latestRun: { runId: "switch-run", status: "failed" },
         runtime: { lastError: "Usage limit", lastErrorClass: "usage_limit" },
       } as unknown as Partial<EnvironmentThreadShell>),
@@ -131,16 +143,66 @@ describe("a coordinator turn that failed", () => {
     await render();
     await prompt("Unsent draft");
     const card = container.querySelector("[data-coordinator-failure]")!;
-    const change = card.querySelector<HTMLButtonElement>("[data-switch-coordinator-model]");
-    expect(change?.textContent).toContain("Switch model");
-    expect(state.send).not.toHaveBeenCalled();
+    const change = () => card.querySelector<HTMLButtonElement>("[data-switch-coordinator-model]");
+    expect(change()?.textContent).toContain("Switch model");
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>("[data-coordinator-ask]")!.click(),
+    );
+    const dialog = document.querySelector('[role="dialog"]')!;
+    expect(dialog.textContent).toContain("Coordinator requests");
+    expect(document.querySelectorAll("[data-coordinator-model-controls]")).toHaveLength(1);
+    await act(async () =>
+      dialog.querySelector<HTMLButtonElement>('button[aria-label="Close"]')!.click(),
+    );
+    expect(change()?.disabled).toBe(false);
+    await act(async () => change()!.click());
+    const second = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((o) =>
+      o.textContent?.includes("second"),
+    );
+    expect(second).toBeDefined();
+    let saved!: () => void;
+    const saving = new Promise<void>((resolve) => {
+      saved = resolve;
+    });
+    state.send.mockImplementation(async (arg) => {
+      if (arg?.input?.workspaceSettings) await saving;
+      return { _tag: "Success", value: { threadId: "coord", created: false } };
+    });
+    await act(async () => second!.click());
+    expect(change()?.disabled).toBe(true);
+    expect(card.textContent).toContain("pick another model");
+    await act(async () => saved());
+    // This fixture routes every atom command through the same spy.
+    const commands = state.send.mock.calls.map(([arg]) => arg?.input);
+    expect(
+      commands
+        .filter((cmd) => cmd?.workspaceSettings)
+        .map((cmd) => cmd.workspaceSettings.coordinatorModelSelection.model),
+    ).toEqual(["second"]);
+    expect(commands.some((cmd) => cmd?.prompt)).toBe(false);
+    expect(container.textContent).toContain("Coordinator model saved for this project.");
+    expect(container.querySelector<HTMLTextAreaElement>("#project-prompt")!.value).toBe(
+      "Unsent draft",
+    );
+    expect(container.contains(card)).toBe(true);
+    state.send.mockClear();
     const retry = Array.from(card.querySelectorAll("button")).find(
       (b) => b.textContent === "Retry last message",
     )!;
+    let sent!: () => void;
+    state.send.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          sent = () => resolve({ _tag: "Success", value: { threadId: "coord", created: false } });
+        }),
+    );
     await act(async () => {
       retry.click();
       retry.click();
     });
+    expect(change()?.disabled).toBe(true);
+    expect(card.textContent).toContain("pick another model");
+    await act(async () => sent());
     expect(state.send).toHaveBeenCalledOnce();
     expect(state.send.mock.calls[0]![0].input.prompt).toBe("Reply with OK");
     expect(container.querySelector<HTMLTextAreaElement>("#project-prompt")!.value).toBe(

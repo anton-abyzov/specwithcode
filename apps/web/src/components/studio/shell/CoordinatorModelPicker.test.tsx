@@ -188,9 +188,12 @@ describe("CoordinatorModelPicker provider recovery", () => {
     await mount(true, base);
     expect(recoveryRef.current).toBeNull();
     await mount(false, { ...base, saving: true });
-    expect(recoveryRef.current).toBeNull();
+    await act(async () => recoveryRef.current!.open());
+    expect(state.pickerProps?.open).toBe(false);
     const { onChange } = await mount(false, base);
     expect(state.pickerProps?.frontView).toBeDefined();
+    await act(async () => (state.pickerProps?.onOpenChange as (next: boolean) => void)(true));
+    expect(state.pickerProps?.open).toBe(true);
     expect(recoveryRef.current).not.toBeNull();
     await act(async () => recoveryRef.current!.open());
     expect(state.pickerProps?.open).toBe(true);
@@ -199,6 +202,7 @@ describe("CoordinatorModelPicker provider recovery", () => {
     expect(onChange).not.toHaveBeenCalled();
     await act(async () => (state.pickerProps?.onOpenChange as (next: boolean) => void)(false));
     expect(state.pickerProps?.frontView).toBeDefined();
+    expect(state.pickerProps?.open).toBe(false);
     expect(onChange).not.toHaveBeenCalled();
     state.options.set("copilot", [{ slug: "another", name: "Another", isUnavailable: true }]);
     await mount(false, base);
@@ -207,6 +211,42 @@ describe("CoordinatorModelPicker provider recovery", () => {
     state.options.set("agent", [{ slug: "antigravity-default", name: "Default" }]);
     await mount(false, base);
     expect(recoveryRef.current).toBeNull();
+  });
+
+  it("does not count an unchanged preference as a switch after a different model ran", async () => {
+    const recoveryRef = { current: null };
+    state.entries = [entry("codex", true), entry("claudeAgent", true)];
+    state.options.set("claudeAgent", [{ slug: "other", name: "Other" }]);
+    await mount(false, {
+      recoveryRef,
+      value: saved,
+      running: {
+        value: { instanceId: "claudeAgent", model: "other" } as never,
+        returnsTo: null,
+        offPick: false,
+      },
+    });
+    expect(recoveryRef.current).toBeNull();
+  });
+
+  it("excludes a model whose host reports no tool calls, including aliases", async () => {
+    const recoveryRef = { current: null };
+    state.entries = [
+      {
+        ...entry("codex", true),
+        models: [{ slug: "plain", aliases: ["old-name"], toolCalls: false }],
+      },
+    ];
+    state.options.get("codex")!.push({ slug: "old-name", name: "Plain" });
+    const { onChange } = await mount(false, { value: saved, recoveryRef });
+    expect(recoveryRef.current).toBeNull();
+    await act(async () =>
+      (state.pickerProps?.onInstanceModelChange as (id: string, model: string) => void)(
+        "codex",
+        "old-name",
+      ),
+    );
+    expect(onChange).not.toHaveBeenCalled();
   });
 
   it("checks only the selected instance on its machine without changing the model or sending", async () => {

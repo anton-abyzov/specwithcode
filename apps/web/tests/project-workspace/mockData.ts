@@ -881,7 +881,19 @@ export const baseThreadProjection = () => ({
             ],
           },
         ],
-        runs: [],
+        runs:
+          recovery === "limit" || recovery === "alone"
+            ? [
+                {
+                  id: recoveryFailureId,
+                  status: "failed",
+                  ordinal: 1,
+                  requestedAt: minutesAgo(1),
+                  providerInstanceId: "claudeAgent",
+                  modelSelection: { instanceId: "claudeAgent", model: "claude-opus-5-5" },
+                },
+              ]
+            : [],
         turnItems: [],
       }
     : reportFixture
