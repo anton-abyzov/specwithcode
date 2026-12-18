@@ -11,6 +11,7 @@ import {
   friendlyModel,
 } from "../settings/liveAgentDeciderText";
 import type { HandsBridge } from "../settings/liveAgentBridge";
+import { rememberSettingsOpener } from "../settings/settingsReturnFocus";
 import { Menu, MenuGroup, MenuGroupLabel, MenuItem, MenuPopup, MenuSeparator } from "../ui/menu";
 
 /** Where each entry lands in Settings > Models > Tracks: the row that changes it. */
@@ -31,7 +32,7 @@ export function liveAgentSettingsTarget(
  * the model that picks each step and the check that rates each step, each with what is chosen now
  * and a way to change it in Settings. The settings are read when the menu opens, never to draw
  * the button; nothing here starts a session, checks the ChatGPT plan or changes a setting.
- * Closing Settings returns focus to the button.
+ * The button is recorded as the Settings opener, so closing Settings returns focus to it.
  */
 export function SidebarHandsMenu({
   bridge,
@@ -88,7 +89,9 @@ export function SidebarHandsMenu({
     : null;
   const go = (what: "model" | "check" | "all") => {
     const hash = liveAgentSettingsTarget(what, saved, typeof bridge.planStatus === "function");
-    // Settings returns focus to what had it when it opened: the button, not a menu row.
+    // Settings returns focus to its opener: record the button, not a menu row, even when the
+    // menu was opened by right-click and the button never had focus.
+    rememberSettingsOpener(anchor.current);
     anchor.current?.focus({ preventScroll: true });
     onOpenChange(false);
     void navigate({ to: "/settings/models", hash, state: { settingsTargetHighlight: true } });

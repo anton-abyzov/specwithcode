@@ -1694,6 +1694,22 @@ it("picks the plan's model and speed on the model page, Terra first, and saves t
     tier: "ultrafast",
   });
   expect(text()).toContain("All set on this Mac");
+  await click("Continue");
+  await click("Continue");
+  expect(text()).toContain("Ready when you are");
+  // From the summary's Change: Back on the model page goes to the summary, but inside Model and
+  // speed it only closes that view, so it does not say it goes to the summary.
+  const back = () =>
+    tree.root
+      .findAll((el) => el.props["data-slot"] === "hands-footer")[0]!
+      .findAllByType("button")
+      .find((el) => textOf(el) === "Back")!;
+  await act(async () => opener("change-model").props.onClick());
+  expect(back().props["aria-label"]).toBe("Back to the summary");
+  await act(async () => reopen().props.onClick());
+  expect(back().props["aria-label"]).toBeUndefined();
+  await click("Back");
+  expect(back().props["aria-label"]).toBe("Back to the summary");
 });
 
 /** A plan check answering a ready plan with Terra (Faster, no Ultrafast) and Astra (Standard only). */
@@ -1754,6 +1770,12 @@ it("starts a first plan setup on the recommended Faster speed and saves it on Co
       .find((el) => textOf(el).startsWith(label))!;
   expect(card("Faster").props["aria-checked"]).toBe(true);
   expect(textOf(card("Faster"))).toContain("Recommended");
+  // Back here only closes Model and speed, so it does not claim to go to the summary.
+  const back = tree.root
+    .findAll((el) => el.props["data-slot"] === "hands-footer")[0]!
+    .findAllByType("button")
+    .find((el) => textOf(el) === "Back")!;
+  expect(back.props["aria-label"]).toBeUndefined();
   // What the chosen speed costs, in one line.
   expect(textOf(panel())).toContain(
     "Terra runs at Faster, which uses your plan about 2.5 times as fast as Standard.",

@@ -5,8 +5,13 @@ import { afterEach, expect, it, vi } from "vite-plus/test";
 import { deferredPromise } from "../../../test/deferredPromise";
 import { SidebarHands } from "./SidebarHands";
 
-const { navigate, notify } = vi.hoisted(() => ({ navigate: vi.fn(), notify: vi.fn() }));
+const { navigate, notify, rememberOpener } = vi.hoisted(() => ({
+  navigate: vi.fn(),
+  notify: vi.fn(),
+  rememberOpener: vi.fn(),
+}));
 vi.mock("@tanstack/react-router", () => ({ useNavigate: () => navigate }));
+vi.mock("../settings/settingsReturnFocus", () => ({ rememberSettingsOpener: rememberOpener }));
 vi.mock("../ui/sidebar", () => ({
   SidebarMenuItem: "li",
   useSidebar: () => ({ isMobile: false }),
@@ -278,6 +283,11 @@ it("opens the model and safety check from the button's own menu, without startin
     hash: "live-agent-decider",
     state: { settingsTargetHighlight: true },
   });
+  // The button, not the menu row, is what closing Settings returns to: recorded before leaving.
+  expect(rememberOpener).toHaveBeenCalledOnce();
+  expect(rememberOpener.mock.invocationCallOrder[0]).toBeLessThan(
+    navigate.mock.invocationCallOrder[0]!,
+  );
   expect(tree.root.findAll((node) => node.props.role === "menu")).toHaveLength(0);
   // The keyboard opens it too; the model row goes to the plan's own row.
   await act(async () =>
