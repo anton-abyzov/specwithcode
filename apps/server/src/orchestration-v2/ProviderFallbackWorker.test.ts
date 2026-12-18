@@ -44,6 +44,7 @@ import {
 import { resolveUsageLimitsAfterProbe } from "../provider/providerUsageLimits.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as Orchestrator from "./Orchestrator.ts";
+import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
 import { STOPPED_THREAD_REFUSAL } from "./usageLimitRecovery.ts";
 
@@ -1207,6 +1208,9 @@ describe("sweep redeem path", () => {
     cached: ServerProvider;
     fresh: ServerProvider;
     env?: Record<string, string>;
+    resolutionHold?: boolean;
+    /** The hold lands after admission, just before the claim obtains the thread lock. */
+    parkedAtClaim?: boolean;
     /** What changed on the thread between the sweep's snapshot and the claim. */
     now?: Record<string, unknown>;
     /** Stop requests recorded on the stopped run, and the thread's recovery choice. */
@@ -1226,6 +1230,7 @@ describe("sweep redeem path", () => {
       dispatched: [] as OrchestrationV2ServerCommand[],
     };
     const listed = { ...limited, ...input.thread };
+    let locked: Effect.Effect<ReadonlyArray<ThreadId>> = Effect.succeed([]);
     const deps = Layer.mergeAll(
       Layer.mock(Projects.ProjectService)({
         getById: () => Effect.succeed(Option.some(legacyProject)),
@@ -1247,12 +1252,23 @@ describe("sweep redeem path", () => {
           Effect.succeed({
             threads: [{ ...listed, latestRunId: RunId.make(`r${state.run}`) }],
           } as never),
+        getHeldQueuedRuns: () =>
+          Effect.succeed([
+            { status: "queued", queueHeld: true, queueHeldForResolution: input.resolutionHold },
+          ] as never),
         getThreadShell: () =>
-          Effect.succeed({
-            ...listed,
-            latestRunId: RunId.make(`r${state.run}`),
-            ...input.now,
-          } as never),
+          Effect.map(
+            locked,
+            (keys) =>
+              ({
+                ...listed,
+                latestRunId: RunId.make(`r${state.run}`),
+                ...input.now,
+                ...(input.parkedAtClaim && keys.includes(listed.id)
+                  ? { heldQueuedCount: 1, settledOverride: "active" }
+                  : {}),
+              }) as never,
+          ),
         getThreadRecords: (threadId, _fields, filter) =>
           filter?.turnItemTypes?.includes("run_interrupt_request")
             ? Effect.sync(() => {
@@ -1272,10 +1288,16 @@ describe("sweep redeem path", () => {
       }),
       Layer.mock(ThreadManagement.ThreadManagementService)({
         dispatch: (command) =>
-          Effect.sync(() => (state.dispatched.push(command), { sequence: 1, storedEvents: [] })),
+          Effect.map(locked, (keys) => {
+            // The orchestrator takes the same non-reentrant lock during dispatch.
+            expect(keys).not.toContain(listed.id);
+            state.dispatched.push(command);
+            return { sequence: 1, storedEvents: [] };
+          }),
       }),
     );
     const sweeps = Effect.gen(function* () {
+      locked = (yield* ThreadCommandExecutor.ThreadCommandExecutor).activeKeys;
       const sweep = yield* makeSweep;
       return { state, sweep };
     }).pipe(Effect.provide(deps), Effect.provideService(ProviderFallbackEnv, input.env ?? {}));
@@ -1364,6 +1386,58 @@ describe("sweep redeem path", () => {
       yield* sweep();
       expect(state.consumed).toBe(0);
       expect(state.dispatched).toEqual([]);
+    }),
+  );
+
+  itEffect.effect.each([false, true])(
+    "a reopened Resolve hold prevents redemption even when it appears during a read (%s)",
+    (raced) =>
+      Effect.gen(function* () {
+        yield* TestClock.adjust("1 minute");
+        const reopened = { heldQueuedCount: 1, settledOverride: "active" };
+        const { state, sweep } = yield* harness({
+          cached: banked(100),
+          fresh: banked(100),
+          resolutionHold: true,
+          thread: raced ? {} : reopened,
+          now: reopened,
+        });
+        yield* sweep();
+        expect(state.consumed).toBe(0);
+        expect(state.dispatched).toEqual([]);
+        expect(state.refreshed).toBe(raced ? 1 : 0);
+      }),
+  );
+
+  itEffect.effect(
+    "checks the queue again inside the lock that serializes Resolve and redemption",
+    () =>
+      Effect.gen(function* () {
+        yield* TestClock.adjust("1 minute");
+        const { state, sweep } = yield* harness({
+          cached: banked(100),
+          fresh: banked(100),
+          resolutionHold: true,
+          parkedAtClaim: true,
+        });
+        yield* sweep();
+        expect(state.refreshed).toBe(1);
+        expect(state.consumed).toBe(0);
+        expect(state.dispatched).toEqual([]);
+      }),
+  );
+
+  itEffect.effect("normal failure holds still permit configured recovery", () =>
+    Effect.gen(function* () {
+      yield* TestClock.adjust("1 minute");
+      const { state, sweep } = yield* harness({
+        cached: banked(100),
+        fresh: banked(100),
+        thread: { heldQueuedCount: 1 },
+      });
+      yield* sweep();
+      expect(state.consumed).toBe(1);
+      expect(state.dispatched).toHaveLength(1);
     }),
   );
 

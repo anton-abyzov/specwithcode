@@ -2863,7 +2863,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     completedRunId: RunId,
   ) {
     const held = yield* projectionStore.getHeldQueuedRuns(threadId);
-    if (held.length === 0) return;
+    // Maintenance and notification turns can finish without anyone continuing
+    // the parked work. Only a deliberate send or queue resume releases it.
+    if (held.length === 0 || held.some((run) => run.queueHeldForResolution)) return;
     const projection = yield* projectionStore.getThreadRecords(
       threadId,
       ["runs", "messages", "turnItems"],
@@ -6161,6 +6163,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       if (
         (command.scheduledTaskId !== undefined ||
           isServerContinuation(command) ||
+          isFallbackContinuation(command) ||
+          command.usageLimitContinuationOfRunId !== undefined ||
+          command.limitBlockedReportRunId !== undefined ||
           isRestartDelivery(command)) &&
         projection.runs.some(
           (run) => run.status === "queued" && run.queueHeldForResolution === true,

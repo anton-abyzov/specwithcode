@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 // Resolve on a thread that runs on another machine: it follows that machine's connection,
 // grant and version, never the viewed project's.
+import * as Cause from "effect/Cause";
+import { AsyncResult } from "effect/reactivity";
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 import { alertText, state, container, render, shell } from "./ProjectWorkspace.test-fixtures";
@@ -112,6 +114,20 @@ describe("Resolve on a thread that runs on another machine", () => {
     expect(headerResolve()).toBeNull();
     expect(state.shellRefresh).toHaveBeenCalledWith("laptop");
     expect(state.send).not.toHaveBeenCalled();
+  });
+
+  it("keeps the thread open without an alert when Stop and resolve is cancelled", async () => {
+    await render();
+    await openLaptopThread();
+    state.settle.mockResolvedValueOnce(AsyncResult.failure(Cause.interrupt()));
+    await act(async () => headerResolve().click());
+    expect(state.settle).toHaveBeenCalledWith(REMOTE);
+    expect(inline()).toBeUndefined();
+    expect(headerResolve().getAttribute("aria-busy")).not.toBe("true");
+    expect(warnings()).toEqual([]);
+    state.settle.mockResolvedValueOnce({ _tag: "Success" });
+    await act(async () => headerResolve().click());
+    expect(headerResolve()).toBeNull();
   });
 
   it("explains active work without interrupting it even when an older message is held", async () => {

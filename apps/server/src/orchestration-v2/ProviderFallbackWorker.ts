@@ -64,6 +64,7 @@ import { limitHandoffTrigger, MachineLimitHandoff } from "./MachineLimitHandoff.
 import * as EventSink from "./EventSink.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import { SWEEP_SHELL_SNAPSHOT_MAX_AGE_MS } from "./ShellSnapshotCache.ts";
+import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
 import {
   accountChangeShowsRoom,
@@ -863,6 +864,14 @@ function anyLimitRule(settings: ServerSettingsValue): boolean {
 export const makeSweep = Effect.gen(function* () {
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const threads = yield* ThreadManagement.ThreadManagementService;
+  const threadDispatch = yield* ThreadCommandExecutor.ThreadCommandExecutor;
+  // Reopening changes the thread status but does not resume a queue held by
+  // Resolve. Read only held rows and fail closed if the hold cannot be identified.
+  const resolutionHolds = (shell: OrchestrationV2ThreadShell) =>
+    projections.getHeldQueuedRuns(shell.id).pipe(
+      Effect.map((runs) => runs.some((run) => run.queueHeldForResolution === true)),
+      Effect.orElseSucceed(() => true),
+    );
   const settings = yield* ServerSettings.ServerSettingsService;
   const registry = yield* ProviderRegistry.ProviderRegistry;
   const instances = yield* ProviderInstances.ProviderInstanceRegistry;
@@ -1104,7 +1113,8 @@ export const makeSweep = Effect.gen(function* () {
             current === null ||
             current.projectId !== thread.projectId ||
             current.archivedAt != null ||
-            current.deletedAt != null
+            current.deletedAt != null ||
+            ((current.heldQueuedCount ?? 0) > 0 && (yield* resolutionHolds(current)))
           )
             return;
           return yield* use(
@@ -2028,6 +2038,12 @@ export const makeSweep = Effect.gen(function* () {
       });
     for (const listed of workers) {
       const thread = yield* withRequestDetail(listed);
+      if (
+        thread.status === "failed" &&
+        (thread.heldQueuedCount ?? 0) > 0 &&
+        (yield* resolutionHolds(thread))
+      )
+        continue;
       let found = projectsById.get(thread.projectId);
       if (found === undefined) {
         found = yield* projects
@@ -2400,18 +2416,34 @@ export const makeSweep = Effect.gen(function* () {
         if (typeof prepared === "object") {
           const redemption = yield* admitStep(
             step,
-            Effect.gen(function* () {
-              if ((yield* Ref.get(sent)).has(prepared.windowKey)) return;
-              // A person's Stop is final: its thread never spends a banked
-              // reset, and the orchestrator would refuse the continuation.
-              // Unread, nothing is spent either; the next sweep reads again.
-              if (yield* stopHoldsThread(thread, true)) return;
-              yield* markSent(prepared.windowKey);
-              reads.delete(step.instanceId);
-              // The current-policy claim is the authorization boundary. Start the
-              // structured child now, release the locks, then await network work.
-              return yield* Effect.forkChild(prepared.redeem, { startImmediately: true });
-            }),
+            // Redemption spends before dispatch. Serialize just the claim with
+            // Resolve, never the network wait or the follow-up dispatch itself.
+            threadDispatch.withLock(
+              thread.id,
+              Effect.gen(function* () {
+                if ((yield* Ref.get(sent)).has(prepared.windowKey)) return;
+                const latest = yield* projections
+                  .getThreadShell(thread.id)
+                  .pipe(Effect.orElseSucceed(() => null));
+                if (
+                  latest === null ||
+                  !stoppedOnLimit(latest) ||
+                  latest.latestRunId !== thread.latestRunId ||
+                  latest.providerInstanceId !== thread.providerInstanceId ||
+                  ((latest.heldQueuedCount ?? 0) > 0 && (yield* resolutionHolds(latest)))
+                )
+                  return;
+                // A person's Stop is final: its thread never spends a banked
+                // reset, and the orchestrator would refuse the continuation.
+                // Unread, nothing is spent either; the next sweep reads again.
+                if (yield* stopHoldsThread(thread, true)) return;
+                yield* markSent(prepared.windowKey);
+                reads.delete(step.instanceId);
+                // The current-policy claim is the authorization boundary. Start the
+                // structured child now, release the locks, then await network work.
+                return yield* Effect.forkChild(prepared.redeem, { startImmediately: true });
+              }),
+            ),
           );
           if (redemption === undefined) continue;
           redeemed = yield* Fiber.join(redemption);
@@ -2603,6 +2635,7 @@ export const layer = Layer.effectDiscard(
   }),
 ).pipe(
   Layer.provide(ProjectAdmission.layer),
+  Layer.provide(ThreadCommandExecutor.layer),
   // Auto routing's escalation sweep needs the same services. It is wired here, not in
   // runtimeLayer.ts: one more import there trips TS2589 in ws.ts's handler layer.
   Layer.merge(TaskRoutingEscalationWorker.layer),

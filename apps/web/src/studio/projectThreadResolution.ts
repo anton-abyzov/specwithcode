@@ -1,6 +1,9 @@
 import type { EnvironmentThreadShell } from "@specweave-studio/client-runtime/state/shell";
 import { scopedThreadKey, scopeThreadRef } from "@specweave-studio/client-runtime/environment";
-import { squashAtomCommandFailure } from "@specweave-studio/client-runtime/state/runtime";
+import {
+  isAtomCommandInterrupted,
+  squashAtomCommandFailure,
+} from "@specweave-studio/client-runtime/state/runtime";
 import { useRef, useState } from "react";
 import type * as Cause from "effect/Cause";
 import type { useThreadActions } from "../hooks/useThreadActions";
@@ -68,7 +71,10 @@ export function useResolutionFeedback() {
     try {
       const result = await send();
       if (result?._tag === "Success") return true;
-      if (result?._tag === "Failure") throw squashAtomCommandFailure(result);
+      if (result?._tag === "Failure") {
+        if (result.cause !== undefined && isAtomCommandInterrupted(result)) return false;
+        throw squashAtomCommandFailure(result);
+      }
       error = failed;
     } catch (cause) {
       const reason =
