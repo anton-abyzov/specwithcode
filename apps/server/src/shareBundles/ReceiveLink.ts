@@ -94,18 +94,16 @@ async function download(
   if (passcode !== undefined) {
     if (!passcode || passcode.length > 512) throw refusal("Check the passcode.", "invalid");
     const form = new URLSearchParams({ passcode }).toString();
-    let retriedBusyPost = false;
     await retry(
       () =>
         client(wrapper, { form }, signal, (status, headers) => {
+          // Only the explicit pre-hash refusal is safe to replay. A generic
+          // gateway failure may have happened after a miss was recorded.
+          if (status === 503 && headers["retry-after"] === "1") busy(1);
           if (status === 429) {
-            const seconds = retrySeconds(clock, headers["retry-after"]);
-            if (seconds !== undefined) busy(seconds);
-            if (!retriedBusyPost) {
-              retriedBusyPost = true;
-              throw new Busy(1);
-            }
-            throw refusal("This share is busy or locked. Try again later.");
+            if (headers["retry-after"] !== undefined)
+              busy(retrySeconds(clock, headers["retry-after"]) ?? 15);
+            throw refusal("Too many attempts. Try again later.");
           }
           if (status === 403) throw refusal("Check the passcode.", "invalid");
           const cookies = headers["set-cookie"]?.filter((value) => /^persi-share\s*=/.test(value));

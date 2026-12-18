@@ -157,7 +157,10 @@ const fixture = (mode: string) =>
               }
               if ((mode === "bareFirst" || mode === "bareSecond") && requests.length <= 2) {
                 const bare = (mode === "bareFirst") === (requests.length === 1);
-                res.writeHead(429, bare ? {} : { "retry-after": "4" });
+                res.writeHead(
+                  bare ? 503 : 429,
+                  bare ? { "retry-after": "1" } : { "retry-after": "4" },
+                );
                 res.end();
                 return;
               }
@@ -167,7 +170,14 @@ const fixture = (mode: string) =>
                   requests.length >= 2 &&
                   (requests.length === 2 || mode === "gatewayDown"))
               ) {
-                res.writeHead(mode === "gatewayDown" ? 503 : Number(mode.slice(-3)));
+                res.writeHead(
+                  mode === "gatewayDown" ? 503 : Number(mode.slice(-3)),
+                  mode.includes("Short")
+                    ? { "retry-after": "7" }
+                    : mode.includes("Long")
+                      ? { "retry-after": "61" }
+                      : {},
+                );
                 res.end();
                 return;
               }
@@ -183,7 +193,12 @@ const fixture = (mode: string) =>
                 lateDate: "Thu, 01 Jan 1970 00:01:01 GMT",
               };
               if (requests.length === 1 && (mode === "postBusy" || retryAfter[mode])) {
-                res.writeHead(429, mode === "postBusy" ? {} : { "retry-after": retryAfter[mode] });
+                res.writeHead(
+                  mode === "postBusy" ? 503 : 429,
+                  mode === "postBusy"
+                    ? { "retry-after": "1" }
+                    : { "retry-after": retryAfter[mode] },
+                );
                 res.end();
                 return;
               }
@@ -431,7 +446,7 @@ it.effect.each([
   }).pipe(Effect.provide(config)),
 );
 it.effect.each(["bareFirst", "bareSecond"])(
-  "keeps the short POST retry separate from Retry-After for %s",
+  "honours explicit 503 and rate-limit delays for %s",
   (mode) =>
     Effect.gen(function* () {
       const { fetch, requests, pause, clean } = yield* fixture(mode);
@@ -465,12 +480,12 @@ it.effect.each(["negative", "decimal", "badDate", "loose", "wrongDay"])(
       yield* clean;
     }).pipe(Effect.provide(config)),
 );
-it.effect("uses the short POST retry for a malformed date and refuses an excessive date", () =>
+it.effect("uses rate-limit backoff for a malformed date and refuses an excessive date", () =>
   Effect.gen(function* () {
     yield* TestClock.setTime(0);
     const first = yield* fixture("negative");
     yield* first.fetch(passcode);
-    expect(first.pause.mock.calls.map(([seconds]) => seconds)).toEqual([1]);
+    expect(first.pause.mock.calls.map(([seconds]) => seconds)).toEqual([15]);
     yield* first.clean;
     const last = yield* fixture("lateDate");
     yield* last.fetch().pipe(Effect.flip);
@@ -592,17 +607,35 @@ it.effect.each(["locked", "alwaysBusy", "later"])("bounds 429 waits on %s", (mod
     const { requests, fetch, clean, pause } = yield* fixture(mode);
     const error = yield* fetch(mode === "locked" ? passcode : undefined).pipe(Effect.flip);
     expect(error.message).toMatch(/Try again later/);
-    expect(requests).toHaveLength(mode === "alwaysBusy" ? 3 : mode === "locked" ? 2 : 1);
+    expect(requests).toHaveLength(mode === "alwaysBusy" ? 3 : 1);
     if (mode === "locked") {
-      expect(pause.mock.calls[0]?.[0]).toBe(1);
-      expect(error.message).toBe("This share is busy or locked. Try again later.");
+      expect(error.message).toBe("Too many attempts. Try again later.");
     }
-    expect(pause).toHaveBeenCalledTimes(mode === "alwaysBusy" ? 2 : mode === "locked" ? 1 : 0);
+    expect(pause).toHaveBeenCalledTimes(mode === "alwaysBusy" ? 2 : 0);
     yield* clean;
   }).pipe(Effect.provide(config)),
 );
 
-it.live.each(["private", "public", "move", "wrong", "resume"])(
+it.effect.each(["502", "503", "504"])("honours bounded Retry-After on a %s range", (status) =>
+  Effect.gen(function* () {
+    for (const delay of ["Short", "Long"]) {
+      const { fetch, requests, pause, clean } = yield* fixture("gateway" + delay + status);
+      if (delay === "Long") {
+        expect((yield* fetch().pipe(Effect.flip)).message).toBe(
+          "This share is busy. Try again later.",
+        );
+        expect(pause).not.toHaveBeenCalled();
+        expect(requests).toHaveLength(2);
+      } else {
+        yield* fetch();
+        expect(pause.mock.calls.map(([seconds]) => seconds)).toEqual([7]);
+        expect(requests[2]?.headers.range).toBe(requests[1]?.headers.range);
+      }
+      yield* clean;
+    }
+  }).pipe(Effect.provide(config)),
+);
+it.live.each(["private", "public", "move", "wrong", "resume", "busy", "locked"])(
   "receives two ranges from the real share router with the guarded importer: %s",
   (mode) =>
     Effect.gen(function* () {
@@ -676,7 +709,19 @@ it.live.each(["private", "public", "move", "wrong", "resume"])(
         bundleId: manifest.id,
         rootHash: manifest.rootHash,
       });
-      const routes = makeRoutes().pipe(
+      const ready = Promise.withResolvers<void>(),
+        release = Promise.withResolvers<boolean>();
+      let comparisons = 0;
+      const routes = makeRoutes(
+        mode === "busy"
+          ? async () => {
+              if (++comparisons === 2) ready.resolve();
+              return release.promise;
+            }
+          : mode === "locked"
+            ? async () => false
+            : undefined,
+      ).pipe(
         Layer.provide(
           Layer.mergeAll(
             Layer.succeed(ServerConfig.ServerConfig, sender.config),
@@ -741,7 +786,31 @@ it.live.each(["private", "public", "move", "wrong", "resume"])(
         ({ path }) => importZip(path, policy, received),
         { client, pause, ...(mode === "private" ? {} : { temp }) },
       );
-      if (mode === "move" || mode === "wrong") {
+      if (mode === "busy") {
+        const a = yield* Effect.forkChild(Effect.flip(receive)),
+          b = yield* Effect.forkChild(Effect.flip(receive));
+        yield* Effect.promise(() => ready.promise);
+        try {
+          expect((yield* Effect.flip(receive)).message).toBe(
+            "This share is busy. Try again later.",
+          );
+          expect(pause.mock.calls.map(([seconds]) => seconds)).toEqual([1, 1]);
+          expect(comparisons).toBe(2);
+          expect(yield* sql`SELECT * FROM share_link_misses`).toEqual([]);
+        } finally {
+          release.resolve(false);
+        }
+        yield* Fiber.join(a);
+        yield* Fiber.join(b);
+        expect(methods).toEqual(Array(5).fill("POST"));
+      } else if (mode === "locked") {
+        for (let i = 0; i < 6; i++)
+          expect((yield* Effect.flip(receive)).message).toBe(
+            i < 4 ? "Check the passcode." : "Too many attempts. Try again later.",
+          );
+        expect(methods).toEqual(Array(6).fill("POST"));
+        expect(pause).not.toHaveBeenCalled();
+      } else if (mode === "move" || mode === "wrong") {
         const fiber = yield* Effect.forkChild(receive.pipe(Effect.flip));
         if (replacement) {
           yield* Effect.gen(function* () {
