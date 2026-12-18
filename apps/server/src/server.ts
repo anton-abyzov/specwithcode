@@ -1359,7 +1359,7 @@ const layerMakeRoutes = Layer.mergeAll(
     ),
     ServerHttp.layerOtlpTracesProxyRoute,
     ServerHttp.layerAssetRoute,
-    BundleViewHttp.layer.pipe(Layer.provide(BundleStore.layer)),
+    BundleViewHttp.layer,
     SnapshotViewHttp.layer.pipe(Layer.provide(SnapshotStore.layer)),
     ServerHttp.layerAttachmentUploadRoute,
     FolderTransferRoute.layer,
@@ -1433,7 +1433,7 @@ const layerMakeRoutes = Layer.mergeAll(
       SnapshotService.layer.pipe(Layer.provide(HtmlRender.layer)),
       // Share bundles (1930): one store and one service for every connection.
       BundleService.layer.pipe(
-        Layer.provide(
+        Layer.provideMerge(
           Layer.mergeAll(
             BundleStore.layer,
             ProjectStore.layer,

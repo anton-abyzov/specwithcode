@@ -7,6 +7,7 @@ import {
   EnvironmentId,
   ProjectId,
   ShareBundleError,
+  type ShareBundleDetail,
   ShareBundleId,
   ShareSelectionChoices,
   SHARE_BUNDLE_LIMITS,
@@ -43,6 +44,7 @@ const clientFor = (
   by: Effect.Effect<CardAnswerProvenance | undefined>,
   calls: string[],
   key?: typeof principal,
+  detail?: ShareBundleDetail,
 ) => {
   // A typed service error distinguishes a dispatched call from a refusal at either gate.
   const record = (name: string) =>
@@ -64,7 +66,7 @@ const clientFor = (
               exportZip: () => record("exportZip"),
               delete: () => record("delete"),
               list: record("list"),
-              get: () => record("get"),
+              get: () => (detail ? Effect.succeed(detail) : record("get")),
             }),
           ),
         ),
@@ -167,3 +169,46 @@ describe("Share bundle RPCs (AC-18)", () => {
     }).pipe(Effect.scoped),
   );
 });
+
+it.effect("gates only received script opt-in and never remembers it (AC-18)", () =>
+  Effect.gen(function* () {
+    const manifest = {
+      version: 1 as const,
+      id,
+      title: "Synthetic",
+      createdAt: "2026-12-18T00:00:00.000Z",
+      rootHash: "0".repeat(64),
+      entries: [],
+    };
+    const received: ShareBundleDetail = {
+      manifest,
+      local: { origin: "received", signerFingerprint: "fixture", importedAt: manifest.createdAt },
+    };
+    const open = WS_METHODS.shareBundlesOpen;
+    const code = session({ subject: "mcp-client" });
+    const reader = yield* clientFor(code, [], undefined, received);
+    expect(yield* reader[open]({ id, runScripts: true }).pipe(Effect.flip)).toMatchObject({
+      code: "person_only",
+    });
+    expect((yield* reader[open]({ id })).scripts).toBe(false);
+    const person = yield* clientFor(session({}), [], undefined, received);
+    expect((yield* person[open]({ id, runScripts: true })).scripts).toBe(true);
+    expect((yield* person[open]({ id })).scripts).toBe(false);
+    const own = yield* clientFor(code, [], undefined, {
+      manifest,
+      local: {
+        origin: "own",
+        source: {
+          projectId: input.projectId,
+          items: [],
+          choices: { addBack: [], remove: [], includeFlagged: [] },
+        },
+        exclusions: {},
+        findings: {},
+        scan: { checked: 0, partlyChecked: 0, notCheckedBinary: 0, notCheckedBudget: 0 },
+      },
+    });
+    expect((yield* own[open]({ id, runScripts: true })).scripts).toBe(true);
+    expect((yield* own[open]({ id })).scripts).toBe(true);
+  }).pipe(Effect.scoped),
+);
