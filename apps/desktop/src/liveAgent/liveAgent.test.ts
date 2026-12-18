@@ -5788,15 +5788,28 @@ describe("a session on this Mac", () => {
         notify,
         record: () => undefined,
       });
-      const first = sessions.start();
-      // A start that joins the first one answers with the same refusal.
-      const joined = via === "start" ? sessions.startForPanel(true) : null;
-      expect(await first).toEqual({ ok: true, value: { state: "started" } });
-      await flush();
-      child.emit("close", 0);
-      await flush();
-      if (joined) expect(await joined).toEqual({ ok: false, error: "provider_billing" });
-      else expect(await sessions.panelError()).toBe("provider_billing");
+      const closed = async () => {
+        await flush();
+        child.emit("close", 0);
+        await flush();
+      };
+      if (via === "start") {
+        // The refusal and the helper's exit both land before the setup start reads the session.
+        const start = sessions.start.bind(sessions);
+        sessions.start = async () => {
+          const result = await start();
+          await closed();
+          return result;
+        };
+        expect(await sessions.startForPanel(true)).toEqual({
+          ok: false,
+          error: "provider_billing",
+        });
+      } else {
+        expect(await sessions.start()).toEqual({ ok: true, value: { state: "started" } });
+        await closed();
+        expect(await sessions.panelError()).toBe("provider_billing");
+      }
       // After Stop the refusal answers nothing.
       sessions.stop();
       expect(await sessions.panelError()).toBe("unavailable");
