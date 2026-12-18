@@ -335,7 +335,8 @@ export class LiveAgentSessions {
    */
   configSaved(config: LiveAgentConfig | null = null): void {
     const live = this.#live;
-    if (!live) return;
+    // A save between sessions (a consent withdrawn after an idle stop) forgets the follow-ups.
+    if (!live) return this.#followUp.clear();
     live.grants.recheckSoon();
     if (config === null) return;
     // Open overlays follow the recordings setting at once, in a session or a probe.
@@ -629,6 +630,8 @@ export class LiveAgentSessions {
 
   stop(): void {
     this.#stops++;
+    // Stop in Persi forgets the follow-ups, also when the helper already stopped for being idle.
+    this.#followUp.clear();
     this.#starting = null;
     if (this.#live) this.#stop(this.#live);
   }

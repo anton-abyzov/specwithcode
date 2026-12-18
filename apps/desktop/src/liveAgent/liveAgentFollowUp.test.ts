@@ -44,7 +44,13 @@ describe("the follow-up record", () => {
     ["another app, nothing kept", false, front(SAFARI, null), "none", null],
     ["the same editor window as kept", true, front(VSCODE, PYTHON), "focus", "Python Test"],
     ["the kept editor behind Persi", true, front(VSCODE, PYTHON, false), "recent", "Python Test"],
-    ["another app behind Persi", true, front(SAFARI, null, false), "bring", "Python Test"],
+    [
+      "another app behind Persi",
+      true,
+      front(SAFARI, null, false),
+      "ask",
+      "In Safari or in Python Test?",
+    ],
     [
       "another app the person chose",
       true,
@@ -110,6 +116,7 @@ describe("the follow-up record", () => {
     expect(record.size).toBe(0);
 
     record.confirm(targetOf(VSCODE, PYTHON));
+    // Four more requests that proved nothing keep it; the fifth pushes it out.
     for (let i = 0; i < 4; i++) record.fail();
     expect(record.latest()).not.toBeNull();
     record.fail();

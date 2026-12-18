@@ -5384,6 +5384,8 @@ describe("a session on this Mac", () => {
     ["a permission taken away", "permission_revoked", 0],
     ["the screen locking", "lock", 0],
     ["Stop in Persi or a settings change", null, 0],
+    ["Stop in Persi after an idle stop", "then stop", 0],
+    ["a settings save after an idle stop", "then save", 0],
   ] as const)("keeps follow-ups past %s only when it is a pause", async (_, reason, kept) => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const followUp = new RecentTargets(() => 0);
@@ -5402,12 +5404,26 @@ describe("a session on this Mac", () => {
     });
     expect(await sessions.start()).toEqual({ ok: true, value: { state: "started" } });
     await flush();
+    const idleFirst = reason === "then stop" || reason === "then save";
     if (reason === null) sessions.stop();
-    else wire.socket.push(encodeHelperMessage({ event: "stop", reason, released: true })!);
+    else
+      wire.socket.push(
+        encodeHelperMessage({
+          event: "stop",
+          reason: idleFirst ? "idle_timeout" : reason,
+          released: true,
+        })!,
+      );
     await flush();
-    expect(followUp.size).toBe(kept);
     child.emit("close", null);
     await flush();
+    if (idleFirst) {
+      expect(followUp.size).toBe(1);
+      expect(sessions.running).toBe(false);
+      if (reason === "then stop") sessions.stop();
+      else sessions.configSaved(config);
+    }
+    expect(followUp.size).toBe(kept);
   });
 
   const pendingScroll = async () => {
@@ -8218,19 +8234,31 @@ describe("opening by name and the progress rule (t80)", () => {
     type Screen = { app: typeof VSCODE; window: { id: number; title: string } | null };
 
     /** A Mac whose front window follows each open; `screen` is what the person has in front. */
-    function followRig(options: { proveOpen?: boolean } = {}) {
+    function followRig(
+      options: { proveOpen?: boolean; apps?: readonly (typeof INDEX)[number][] } = {},
+    ) {
       let now = () => 0;
       const record = new RecentTargets(() => now());
       let t = 40;
-      const state: { screen: Screen } = {
+      const state: { screen: Screen; persiFront?: boolean } = {
         screen: { app: SAFARI, window: { id: 5, title: "Start Page" } },
       };
-      const look = () =>
-        frameBody({ t: ++t, obs: `obs-${t}`, app: state.screen.app, window: state.screen.window });
+      // With Persi's panel in front, a look that may yield brings the app used last forward.
+      const look = (body?: HelperRequestBody) =>
+        frameBody({
+          t: ++t,
+          obs: `obs-${t}`,
+          app: state.screen.app,
+          window: state.screen.window,
+          ...(state.persiFront && body?.op === "observe" && body.yield
+            ? { yieldedFrom: "Persi" }
+            : {}),
+        });
       const r = openRig({
         capabilities: quickOpen,
         followUp: record,
         answers: {
+          ...(options.apps ? { apps: () => ({ generation: 1, apps: options.apps }) } : {}),
           observe: look,
           facts: () => {
             const { frame: _f, elements: _e, controlsComplete: _c, ...facts } = look();
@@ -8345,6 +8373,41 @@ describe("opening by name and the progress rule (t80)", () => {
       await vi.waitFor(() => expect(r.rows).toHaveLength(2));
       expect(r.acts().at(-1)).toEqual({ verb: "open", name: SLACK.bundleId });
       expect(r.says()).toEqual([]);
+      r.loop.close();
+    });
+
+    it("remembers the editor Anton's words open on a loose name match", async () => {
+      const r = followRig({
+        apps: INDEX.filter((app) => app.bundleId !== "com.microsoft.VSCodeInsiders"),
+      });
+      r.typed("Open Visual Studio");
+      await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+      expect(r.acts()).toEqual([{ verb: "open", name: VSCODE.bundleId }]);
+      expect(r.record.latest()?.target).toMatchObject({ windowId: 11, workspace: "Python Test" });
+      r.loop.close();
+    });
+
+    it.each([
+      ["the editor", VSCODE, PYTHON, null],
+      ["another app", SAFARI, { id: 5, title: "Start Page" }, "In Safari or in Python Test?"],
+    ] as const)("typed in Persi's panel with %s used last", async (_, app, window, question) => {
+      const r = followRig();
+      await r.openEditor();
+      r.state.screen = { app, window };
+      r.state.persiFront = true;
+      r.typed("Open Chapter 3");
+      if (question === null) {
+        await vi.waitFor(() => expect(r.turnRequests).toHaveLength(1));
+        expect(r.turnRequests[0]).toMatchObject({
+          yielded: true,
+          followUp: { workspace: "Python Test", source: "recent" },
+        });
+      } else {
+        // The app used last counts as the person's: nothing is switched without an answer.
+        await vi.waitFor(() => expect(r.says()).toEqual([question]));
+        expect(r.turnRequests).toHaveLength(0);
+        expect(r.acts()).toHaveLength(1);
+      }
       r.loop.close();
     });
 

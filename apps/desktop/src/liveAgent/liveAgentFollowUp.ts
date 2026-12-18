@@ -10,6 +10,9 @@
  * - Where a follow-up goes: a target the request names wins (the caller never asks then), then
  *   the window the person has in front, then the confirmed recent target. When the person's front
  *   window and the recent target differ, one short question names both; nothing acts on a guess.
+ *   Behind Persi's own panel the helper brings forward the app the person used last: it counts as
+ *   the person's window, so a recent target in another app is asked about, never switched to.
+ *   Every request that proved no target takes a place too, so the record is the last few requests.
  * - Five requests cover a chain such as open the editor, open a chapter, open a file, a correction
  *   and one question. Ten minutes outlasts the helper's two-minute idle stop and a normal pause,
  *   and is short enough that the windows have rarely moved; every target is checked on screen
@@ -60,8 +63,6 @@ export type FollowUpResolution =
   | { readonly kind: "none" }
   /** The window in front: the person's, or one the record names. */
   | { readonly kind: "focus" | "recent"; readonly target: FollowUpTarget; readonly at: number }
-  /** The recent target's app is not in front: bring it forward, then look again. */
-  | { readonly kind: "bring"; readonly target: FollowUpTarget; readonly at: number }
   /** Two windows fit and the words do not choose: ask, naming both. */
   | {
       readonly kind: "ask";
@@ -195,7 +196,10 @@ export class RecentTargets {
     this.#push({ at: this.#now(), target });
   }
 
-  /** A request that tried to open or use a window failed: kept, never a target. */
+  /**
+   * A request that proved no window: it failed, asked, answered or did something else. It takes a
+   * place in the record and is never a target.
+   */
   fail(): void {
     this.#push({ at: this.#now(), target: null });
   }
@@ -243,11 +247,10 @@ export class RecentTargets {
       if (same !== false) return { kind: "focus", target: merged, at: this.#now() };
       return ask(shown, recent.target);
     }
-    // The helper brought the app behind Persi forward: no window of the person's choosing.
+    // The helper brought forward the app the person used last, from behind Persi. Only the
+    // record can name its window; any other app or window is the person's to pick.
     if (same === true || (same === null && (front.windows ?? 1) <= 1))
       return { kind: "recent", target: merged, at: recent.at };
-    if (same === false && recent.target.bundleId.toLowerCase() !== front.app.bundleId.toLowerCase())
-      return { kind: "bring", target: recent.target, at: recent.at };
     return ask(shown, recent.target);
   }
 }

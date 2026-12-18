@@ -550,24 +550,26 @@ request sends these to the model you chose:
 
 ### Follow-ups
 
-Persi Jarvis remembers what your last five requests in a session opened, for
-ten minutes: the app, its window and the workspace or folder it shows. A
-request that failed is remembered as failed and is never used. Say "Open
+Persi Jarvis remembers your last five requests in a session, for ten minutes,
+and what each one opened: the app, its window and the workspace or folder it
+shows. A request that failed is remembered as failed and is never used. Say "Open
 Visual Studio Code", then "Open Chapter 3", and the second request looks for
 Chapter 3 inside that window instead of looking for an app called Chapter 3.
 
 - An app you name always wins: "Open Slack" opens Slack.
 - Otherwise the window you have in front comes first, then the window a recent
-  request opened.
+  request opened. When you type in the Persi Jarvis panel, the app you used
+  last counts as the one in front.
 - When those two differ, Persi Jarvis asks one short question, such as "In
   Safari or in Python Test?". Answer with either name. It never acts in a
-  window you did not pick. If the window you pick is another window of the
+  window you did not pick, and it brings an app back to the front only after
+  you named it. If the window you pick is another window of the
   same app, it asks you to bring that window to the front, because it cannot
   raise one window of an app by itself.
 - Turning the microphone off and on keeps this memory, and so does a session
-  that ended because it sat idle. Esc twice, **Stop**, locking the Mac, a
-  permission taken away, a settings change that ends the session and quitting
-  Persi forget it. So does saying "Start over".
+  that ended because it sat idle. Esc twice, **Stop**, locking the Mac during a
+  session, a permission taken away, a settings change and quitting Persi forget
+  it. So does saying "Start over".
 
 It stays in memory only. It is never saved to disk or written to the log.
 

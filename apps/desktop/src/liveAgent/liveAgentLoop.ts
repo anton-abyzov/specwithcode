@@ -2441,8 +2441,6 @@ export class LiveAgentLoop {
         return this.#openPlan(task, plan, obs, gen);
       case "ask":
         return this.#askTarget(task, found.text, found.options, gen);
-      case "bring":
-        return this.#bringForward(task, found.target, found.at, obs, gen);
       default:
         return this.#followUpRun(task, obs, found.target, found.kind, found.at, gen);
     }
@@ -2565,11 +2563,14 @@ export class LiveAgentLoop {
     if (!this.#stale(gen) && !task.finished) this.#finish(task, "done");
   }
 
-  /** The follow-up record keeps what this request proved in front, or that it failed. */
+  /**
+   * The follow-up record keeps what this request proved in front. Any other ended request, a
+   * failed open among them, takes a place with no target, so the record holds the last requests.
+   */
   #rememberTarget(task: Task, outcome: ActionOutcome): void {
     const record = this.#deps.followUp;
-    if (!record || this.#closed || task.withheld) return;
-    if (outcome === "done") {
+    if (!record || this.#closed) return;
+    if (outcome === "done" && !task.withheld && (task.followUp || task.opened)) {
       if (task.followUp) record.confirm(task.followUp.target);
       if (
         task.opened &&
@@ -2579,10 +2580,7 @@ export class LiveAgentLoop {
         record.confirm(task.opened);
       return;
     }
-    const tried =
-      task.followUp !== undefined ||
-      task.tried.some((verb) => verb === "open" || verb === "openFolder");
-    if (tried && ["failed", "unverified", "refused", "budget"].includes(outcome)) record.fail();
+    record.fail();
   }
 
   /** Says a quick answer and ends the request; the front app's name comes from a look with no elements. */
