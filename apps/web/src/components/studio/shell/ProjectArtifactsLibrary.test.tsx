@@ -69,7 +69,9 @@ vi.mock("../../ui/menu", () => {
   const part = ({ children }: { children: ReactNode }) => <span>{children}</span>;
   return {
     Menu: part,
-    MenuTrigger: part,
+    MenuTrigger: (props: { children: ReactNode; "aria-label"?: string }) => (
+      <span aria-label={props["aria-label"]}>{props.children}</span>
+    ),
     MenuPopup: part,
     MenuGroup: part,
     MenuGroupLabel: part,
@@ -495,4 +497,9 @@ describe.each(["Artifacts", "Library"])("%s share selection", (which) => {
     expect(boxes()).toHaveLength(0);
     expect(container.textContent).not.toContain("Share…");
   });
+});
+
+it("names the folder share menu action and its target", async () => {
+  await pane("Artifacts");
+  expect(container.querySelector('[aria-label="Share… Folder"]')).toBeTruthy();
 });

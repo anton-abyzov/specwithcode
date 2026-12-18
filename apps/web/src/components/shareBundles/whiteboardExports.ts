@@ -88,7 +88,6 @@ async function draw(text: string, signal: AbortSignal) {
         onEdit: () => {},
         onError: cancel,
         onReady(api) {
-          api.load(scene);
           void Promise.all([api.exportPng(), api.exportSvg()]).then(
             ([png, svg]) =>
               resolve({

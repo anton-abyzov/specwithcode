@@ -28,6 +28,7 @@ const calls = vi.hoisted(() => ({
   open: vi.fn(),
   readBoard: vi.fn(),
   pick: vi.fn(),
+  download: vi.fn(),
   write: true,
   connected: true,
   personal: false,
@@ -47,7 +48,9 @@ vi.mock("../../state/session", () => ({
 }));
 vi.mock("../../state/environments", () => ({ usePrimaryEnvironmentId: () => "primary" }));
 vi.mock("../../localApi", () => ({
-  ensureLocalApi: () => ({ dialogs: { pickSaveFile: calls.pick } }),
+  ensureLocalApi: () => ({
+    dialogs: { pickSaveFile: calls.pick, downloadShareZip: calls.download },
+  }),
 }));
 vi.mock("../ui/dialog", () => {
   const part = ({ children }: { children: ReactNode }) => <div>{children}</div>;
@@ -270,6 +273,34 @@ it.each(["primary", "remote"])("opens a separate browser download for %s", async
   expect(download).toHaveBeenCalledTimes(1);
   expect(target.onClose).toHaveBeenCalledTimes(1);
 });
+it.each(["remote", "local-off"])(
+  "starts a native download without touching an anchor on desktop %s",
+  async (mode) => {
+    const anchor = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    vi.stubGlobal("desktopBridge", {
+      pickSaveFile: calls.pick,
+      downloadShareZip: calls.download,
+      getLocalEnvironmentEnabled: () => mode !== "local-off",
+    });
+    calls.download.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    await render(
+      <ShareDialog
+        {...target}
+        environmentId={EnvironmentId.make(mode === "remote" ? "remote" : "primary")}
+      />,
+    );
+    await click("Save as zip");
+    expect(target.onClose).not.toHaveBeenCalled();
+    await click("Retry");
+    expect(anchor).not.toHaveBeenCalled();
+    expect(calls.pick).not.toHaveBeenCalled();
+    expect(calls.exportZip).not.toHaveBeenCalled();
+    expect(calls.freeze).toHaveBeenCalledTimes(1);
+    expect(calls.download).toHaveBeenCalledTimes(2);
+    expect(calls.download).toHaveBeenCalledWith("https://files.example.test/view/abc/zip");
+    expect(target.onClose).toHaveBeenCalledTimes(1);
+  },
+);
 it.each(["remote", "local-off", "no-picker"])(
   "keeps signed URLs out of the system browser on desktop %s",
   async (mode) => {
@@ -342,17 +373,20 @@ it("shares the owning thread's page and hides personal projects", async () => {
 const board = { ...data.files[0]!, type: "whiteboard" as const, path: "a.excalidraw" };
 function drawing(size = 16) {
   vi.stubGlobal("Blob", NodeBuffer.Blob);
-  const load = vi.fn();
+  const loaded = vi.fn();
   vi.spyOn(document.body, "append").mockImplementation((node) => {
     const frame = node as WhiteboardFrameElement;
+    loaded(frame[WHITEBOARD_HOST_PROPERTY]!.text);
     frame[WHITEBOARD_HOST_PROPERTY]!.onReady({
-      load,
+      load: () => {
+        throw new Error("initial scene already loaded");
+      },
       exportPng: async () =>
         new NodeBuffer.Blob([new Uint8Array([137, 80, 78, 71]), new Uint8Array(size - 4)]),
       exportSvg: async () => "<svg/>",
     } as unknown as WhiteboardFrameApi);
   });
-  return load;
+  return loaded;
 }
 it("encodes paired drawings and enforces the total byte budget", async () => {
   drawing(4 * 1024 * 1024);

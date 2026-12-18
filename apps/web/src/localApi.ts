@@ -18,6 +18,7 @@ function resolveAgainstPage(url: string): string | null {
 function createBrowserLocalApi(): LocalApi {
   return {
     dialogs: {
+      downloadShareZip: async (url) => window.desktopBridge?.downloadShareZip?.(url) ?? false,
       pickSaveFile: async (title) => window.desktopBridge?.pickSaveFile?.(title) ?? null,
       pickFolder: async (options) => {
         if (!window.desktopBridge) return null;

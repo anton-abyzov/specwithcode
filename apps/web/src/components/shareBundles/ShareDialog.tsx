@@ -604,7 +604,7 @@ function ShareSession({
     ? tx("Write access is required to save a zip.")
     : !connected
       ? tx("Connect to the environment to save a zip.")
-      : desktop && !native
+      : desktop && !native && !window.desktopBridge?.downloadShareZip
         ? tx("Open this project in a browser to download the zip.")
         : null;
   useEffect(() => {
@@ -706,7 +706,7 @@ function ShareSession({
       const path = native
         ? (prior?.path ?? (await ensureLocalApi().dialogs.pickSaveFile?.(current.input.title)))
         : null;
-      if (!mounted.current || (desktop && !path)) return;
+      if (!mounted.current || (native && !path)) return;
       if ((path && !path.endsWith(".zip")) || !readPreparedConnection(environmentId)) {
         setSaveError({ input, code: "invalid" });
         return;
@@ -729,17 +729,21 @@ function ShareSession({
         const url = connection && resolveAssetUrl(connection.httpBaseUrl, view.relativeUrl + "zip");
         if (!url || !connection || new URL(url).origin !== new URL(connection.httpBaseUrl).origin)
           throw new Error();
-        const link = document.createElement("a");
-        link.href = url;
-        link.target = "_blank";
-        link.rel = "noopener";
-        link.download = current.input.title + ".zip";
-        link.referrerPolicy = "no-referrer";
-        document.body.append(link);
-        try {
-          link.click();
-        } finally {
-          link.remove();
+        if (desktop) {
+          if (!(await ensureLocalApi().dialogs.downloadShareZip?.(url))) throw new Error();
+        } else {
+          const link = document.createElement("a");
+          link.href = url;
+          link.target = "_blank";
+          link.rel = "noopener";
+          link.download = current.input.title + ".zip";
+          link.referrerPolicy = "no-referrer";
+          document.body.append(link);
+          try {
+            link.click();
+          } finally {
+            link.remove();
+          }
         }
       }
       if (mounted.current) onClose();
@@ -831,8 +835,8 @@ function ShareSession({
                     }))
                   }
                   leavePage={(attachment) => {
-                    setItems(
-                      items.filter(
+                    setItems((previous) =>
+                      previous.filter(
                         (i) => i.kind !== "html-render" || i.attachmentId !== attachment,
                       ),
                     );

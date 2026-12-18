@@ -5,6 +5,7 @@
  * count narrow it; the list's headers sort it, or a grid shows the cards.
  */
 import { Menu, MenuTrigger, MenuPopup } from "../../ui/menu";
+import { useTx } from "../../../i18n";
 import { FolderIcon } from "lucide-react";
 import { useShareSelection } from "../../shareBundles/ShareDialog";
 import { pathRow, type PickRow } from "../../shareBundles/selectionModel";
@@ -615,6 +616,7 @@ export function ProjectArtifactsLibrary(props: {
   /** Menu items only some artifacts have, such as a design's Copy to Playground. */
   readonly extraItems?: ((artifact: ProjectArtifact) => ReactNode) | undefined;
 }) {
+  const tx = useTx();
   const { open, otherProjects } = props;
   const [sort, setSort] = useState(DEFAULT_ARTIFACT_SORT);
   const columns = useArtifactColumnWidths();
@@ -774,7 +776,7 @@ export function ProjectArtifactsLibrary(props: {
             <FolderIcon aria-hidden className="size-4" />
             <span className="flex-1 truncate">{folder.name}</span>
             <Menu>
-              <MenuTrigger aria-label={folder.name}>⋯</MenuTrigger>
+              <MenuTrigger aria-label={tx("Share…") + " " + folder.name}>⋯</MenuTrigger>
               <MenuPopup>{share.menu(folder.id)}</MenuPopup>
             </Menu>
           </div>
