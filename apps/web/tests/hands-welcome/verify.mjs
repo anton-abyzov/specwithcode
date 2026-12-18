@@ -993,7 +993,7 @@ for (const pass of ["light", "dark", "reduced"].filter((p) => !only[0] || only.i
       "21a-review-plan-decisions-no-key",
       [
         "OpenAI Decisions (GPT-6 Luna)",
-        "Needs an OpenAI API key. Use Same model",
+        "Needs an API key, not your plan. Use Same model",
         "Model: shared ChatGPT plan allowance",
         "Safety check: billed to your OpenAI API account.",
       ],

@@ -45,7 +45,7 @@ export function setupSummary(
         : config.provider === "openai" && config.hasKey
           ? tx("Uses the same OpenAI key.")
           : config.provider === "codex-plan"
-            ? tx("Needs an OpenAI API key.")
+            ? tx("Needs an API key, not your plan.")
             : tx("Add an OpenAI key for safety checks.")
       : decider === "jev"
         ? jev
