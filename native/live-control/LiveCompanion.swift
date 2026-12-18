@@ -870,6 +870,12 @@ enum ReplyAdjustment: Equatable {
       guard let prefix = prefixes.first(where: { phrase.hasPrefix($0) }) else { break }
       phrase.removeFirst(prefix.count)
     }
+    // A trailing “please” keeps the instruction, as in “make the reply smaller, please”.
+    for suffix in [", please", " please"] where phrase.hasSuffix(suffix) {
+      phrase.removeLast(suffix.count)
+      phrase = phrase.trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))
+      break
+    }
     return phrase
   }
 
@@ -957,7 +963,8 @@ enum ReplyAdjustment: Equatable {
     let subject = String(phrase.dropFirst(5).dropLast(size.count + 1))
     guard ["the reply", "my reply", "your reply", "the text reply", "my text reply", "your text reply",
            "the response", "your response", "the answer", "your answer", "the jarvis reply",
-           "the reply window", "the response window", "the answer window", "the text window"].contains(subject)
+           "the reply window", "the response window", "the answer window", "the text window",
+           "your window"].contains(subject)
     else { return nil }
     return "make the reply " + (size == "smaller" ? "smaller" : "bigger")
   }

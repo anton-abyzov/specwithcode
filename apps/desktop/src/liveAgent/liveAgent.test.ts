@@ -4549,6 +4549,26 @@ describe("the owner's first real test, replayed offline", () => {
       expect(r.count("selectWindow")).toBe(1);
     }
   });
+  it("keeps the spoken reply direction when the answer ends with please", async () => {
+    for (const words of [
+      "Make the reply smaller, please.",
+      "Please make the reply smaller please",
+    ]) {
+      const r = windows();
+      r.typed("Make this window bigger.");
+      await vi.waitFor(() => expect(r.rows[0]?.outcome).toBe("asked"));
+      r.typed(words);
+      await vi.waitFor(() => expect(r.rows).toHaveLength(2));
+      expect(
+        r.sent.find((req) => req.op === "selectWindow"),
+        words,
+      ).toMatchObject({
+        target: "smaller",
+      });
+      expect(r.server.turn).not.toHaveBeenCalled();
+      r.loop.close();
+    }
+  });
   it("changes a sole ordinary window on the first request and names it, without guessing from a title", async () => {
     const r = windows({
       windowTargets: () => ({ persi: true, reply: false, windows: [calendar] }),

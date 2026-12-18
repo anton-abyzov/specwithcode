@@ -1,5 +1,5 @@
 // The Persi Jarvis first-call hint and steps beside a stand-in launcher. Query:
-//   ?view=hint|coach&step=1|2|3&theme=light|dark&shortcut=0|1&bar=shown|open|failed
+//   ?view=hint|coach&step=1|2|3|4|5&theme=light|dark&shortcut=0|1&bar=shown|open|failed
 // verify.mjs checks the words and shoots each view cropped to the popup. "Show the bar" only
 // records its call in window.showBar: nothing reaches a helper.
 import { useRef } from "react";

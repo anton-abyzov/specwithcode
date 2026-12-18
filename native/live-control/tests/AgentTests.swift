@@ -1298,6 +1298,13 @@ struct AgentTests {
            ReplyAdjustment.answerResize("Please make the reply smaller.") == "make the reply smaller" &&
            ReplyAdjustment.answerResize("make the bar bigger") == nil &&
            ReplyAdjustment.answerResize("make this window bigger") == nil, "an explicit reply resize uses its original answer only")
+    expect(ReplyAdjustment.answerResize("Make the reply smaller, please.") == "make the reply smaller" &&
+           ReplyAdjustment.answerResize("make the reply smaller please") == "make the reply smaller" &&
+           ReplyAdjustment.parse("make the reply smaller, please", hasReply: true) == .scale(false),
+           "a trailing please keeps the asked direction")
+    expect(ReplyAdjustment.answerResize("Make your window bigger") == "make the reply bigger" &&
+           ReplyAdjustment.answerResize("make your window smaller.") == "make the reply smaller",
+           "Persi's own window during a window question goes to the original answer and closes the question")
     var machine = TakeoverMachine()
     _ = machine.feed(.panelClick, at: 1)
     _ = machine.feed(.key(20), at: 2, panelKey: true)

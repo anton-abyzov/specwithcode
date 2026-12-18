@@ -53,21 +53,42 @@ const VIEWS = [
   {
     name: "coach-1",
     query: "view=coach&step=1",
-    expect: ["Try it, 1 of 3", "Open Calendar.", HOW, "Command + Shift + Space", "Show the bar"],
+    expect: [
+      "Try it, 1 of 5",
+      "Open Persi releases on GitHub in a new tab.",
+      HOW,
+      "Command + Shift + Space",
+      "Show the bar",
+    ],
+  },
+  { name: "coach-2", query: "view=coach&step=2", expect: ["Try it, 2 of 5", "Scroll down.", HOW] },
+  {
+    name: "coach-3",
+    query: "view=coach&step=3",
+    expect: [
+      "Try it, 3 of 5",
+      "Point to the latest release.",
+      "It points in the window in front.",
+      HOW,
+    ],
   },
   {
-    name: "coach-2",
-    query: "view=coach&step=2",
+    name: "coach-4",
+    query: "view=coach&step=4",
+    expect: ["Try it, 4 of 5", "Point to Maya’s message about the launch.", HOW],
+  },
+  {
+    name: "coach-5",
+    query: "view=coach&step=5",
     expect: [
-      "Try it, 2 of 3",
+      "Try it, 5 of 5",
       "Make this window bigger.",
       "Persi Jarvis suggests one",
       "Show the bar",
       HOW,
     ],
-    reject: ["Click a Calendar window first"],
+    reject: ["Click a Calendar window first", "select a window", "click a window"],
   },
-  { name: "coach-3", query: "view=coach&step=3", expect: ["Try it, 3 of 3", "Highlight", HOW] },
   {
     name: "coach-1-open",
     query: "view=coach&step=1&bar=open",
@@ -82,8 +103,8 @@ const VIEWS = [
       "Persi Jarvis could not show the bar. If you don't see it, click the Persi Jarvis button.",
   },
   {
-    name: "coach-2-no-shortcut",
-    query: "view=coach&step=2&shortcut=0",
+    name: "coach-5-no-shortcut",
+    query: "view=coach&step=5&shortcut=0",
     expect: ["Or click the microphone in the bar and say it."],
     reject: ["Command +"],
   },
@@ -123,7 +144,7 @@ for (const theme of ["light", "dark"]) {
       for (const rejected of [...NEVER, ...(view.reject ?? [])])
         if (text.includes(rejected))
           problems.push(`${theme} ${view.name}: unexpected "${rejected}"`);
-      if (view.name === "coach-1" || view.name === "coach-2") {
+      if (view.name === "coach-1" || view.name === "coach-5") {
         await page.getByRole("button", { name: "Show the bar" }).click();
         const calls = await page.evaluate(() => window.showBar);
         const rect = await popup.boundingBox();

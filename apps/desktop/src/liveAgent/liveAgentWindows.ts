@@ -151,7 +151,7 @@ export function askWindow(options: readonly Pick[]): string {
  * selectWindow can restore the answer that preceded the question. */
 export function replyResize(text: string): "bigger" | "smaller" | null {
   const result =
-    /^make (?:the |my |your )?(?:text )?(?:reply|answer|response)(?: window)? (larger|bigger|smaller)[.!]*$/i.exec(
+    /^(?:please,? )?make (?:the |my |your )?(?:text )?(?:reply|answer|response)(?: window)? (larger|bigger|smaller)(?:,? please)?[.!]*$/i.exec(
       text.trim(),
     );
   return result ? (result[1]!.toLowerCase() === "smaller" ? "smaller" : "bigger") : null;

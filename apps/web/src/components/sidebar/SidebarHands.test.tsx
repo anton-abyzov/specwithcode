@@ -259,17 +259,20 @@ it("tells him where to type in each step and never points at Persi's own chat", 
   await act(async () => tree.root.findAllByType("button")[0]!.props.onClick());
   expect(guide("coach")).toHaveLength(1);
   const seen: string[] = [];
-  for (let step = 0; step < 3; step++) {
+  for (let step = 0; step < 5; step++) {
     const words = coachWords();
     seen.push(words);
     // Where to type, and the talk shortcut, are named in every step.
     expect(words).toContain("Click in the Persi Jarvis bar, type it and press Return.");
     expect(words).toContain("Or press Command + Shift + Space and say it.");
     expect(words).not.toMatch(/\bchat\b|composer|Type “/i);
-    if (step < 2) await press("Next");
+    if (step < 4) await press("Next");
   }
   expect(seen[1]).toContain("Show the bar");
-  expect(seen[1]).not.toContain("Click a Calendar window first");
+  // The window step: Persi Jarvis suggests a window, never asks him to pick one first.
+  expect(seen[4]).toContain("Make this window bigger.");
+  expect(seen[4]).toContain("Persi Jarvis suggests one");
+  expect(seen[4]).not.toMatch(/Click a Calendar window first|(?:click|select) (?:a|the) window/i);
   expect(seen[0]).toContain("Show the bar");
   expect(text()).not.toContain("Studio");
 });
