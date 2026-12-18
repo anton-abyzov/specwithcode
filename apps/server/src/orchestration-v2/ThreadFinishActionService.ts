@@ -149,12 +149,18 @@ export const FAILURE_RETRY_AFTER_MS = 60 * 60 * 1000;
 
 /**
  * The checkout state a finish step saw. A failure is not retried after every
- * turn: only once it changes (another branch, a push, a new commit) or after
+ * turn: only once it changes (another branch, a push, a new commit, a pull
+ * request opened by hand) or after
  * FAILURE_RETRY_AFTER_MS, and the same failure is reported once.
  */
 export function checkoutSignature(
   cwd: string,
-  status: Pick<VcsStatusResult, "refName" | "hasUpstream" | "aheadCount" | "aheadOfDefaultCount">,
+  status: Pick<
+    VcsStatusResult,
+    "refName" | "hasUpstream" | "aheadCount" | "aheadOfDefaultCount"
+  > & {
+    readonly pr?: VcsStatusResult["pr"];
+  },
 ): string {
   return [
     cwd,
@@ -162,6 +168,8 @@ export function checkoutSignature(
     String(status.hasUpstream),
     String(status.aheadCount),
     String(status.aheadOfDefaultCount ?? ""),
+    // A pull request opened or closed by hand is a new state: retry at once.
+    status.pr ? `${status.pr.number}:${status.pr.state}` : "",
   ].join("\0");
 }
 

@@ -206,6 +206,19 @@ describe("checkoutSignature", () => {
       checkoutSignature("/w", { ...state, aheadCount: 1 }),
     );
   });
+
+  it("changes when a pull request is opened by hand", () => {
+    const pr = {
+      number: 1782,
+      title: "Jarvis speed",
+      url: "https://github.com/anton-abyzov/persi/pull/1782",
+      baseRef: "main",
+      headRef: "feat/x",
+      state: "open" as const,
+    };
+    expect(checkoutSignature("/w", { ...state, pr: null })).toBe(checkoutSignature("/w", state));
+    expect(checkoutSignature("/w", { ...state, pr })).not.toBe(checkoutSignature("/w", state));
+  });
 });
 
 describe("set failure reporting", () => {
