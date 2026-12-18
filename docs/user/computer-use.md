@@ -333,9 +333,13 @@ model, access, voice and the summary. Nothing opens Settings.
    named System Settings link. If macOS needs a restart of the app, choose
    **Quit and reopen**. Agreement to share data is a separate step.
 
-6. Choose **Agree and start listening**. When the bar says **Listening**, say or type
+6. Choose **Agree and listen once**. When the bar says **Listening**, say or type
    one request. The microphone turns off when the Mac recognizes it, when you start
-   typing or after eight seconds without speech. Without voice access, choose
+   typing or after eight seconds without speech. **Mic off** means the bar is
+   ready for another request. Press your shortcut to speak once more, or click
+   the mic to keep listening between requests. Press Esc once to turn it off.
+   If access changes while setup is open, restore it in System Settings and
+   return to setup, or choose to type instead. Without voice access, choose
    **Agree and start with typing**. Press **Return** to send a typed request.
    Move the pointer to pause. **Stop** or **Esc** twice ends the action and session.
 
