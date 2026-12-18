@@ -234,6 +234,8 @@ describe("readProjectBoard", () => {
       done: 1,
       parked: 1,
       needsFix: 0,
+      scheduled: 0,
+      readyToPost: 0,
     });
     expect(board.cards.map((entry) => entry.incrementId).toSorted()).toEqual([
       "0001-planned",
@@ -305,6 +307,8 @@ describe("readProjectBoard", () => {
       done: 0,
       parked: 0,
       needsFix: 0,
+      scheduled: 0,
+      readyToPost: 0,
     });
     expect((await readProjectBoard(root, { now: NOW, query: "billing form" })).cards).toEqual([]);
   });
@@ -339,7 +343,16 @@ describe("readProjectBoard", () => {
     roots.push(root);
     expect(await readProjectBoard(root, { now: NOW })).toEqual({
       cards: [],
-      counts: { planned: 0, active: 0, review: 0, done: 0, parked: 0, needsFix: 0 },
+      counts: {
+        planned: 0,
+        active: 0,
+        review: 0,
+        done: 0,
+        parked: 0,
+        needsFix: 0,
+        scheduled: 0,
+        readyToPost: 0,
+      },
       detail: true,
       notDone: 0,
     });
@@ -376,6 +389,8 @@ describe("readProjectBoard", () => {
       done: 1_350,
       parked: 0,
       needsFix: 0,
+      scheduled: 0,
+      readyToPost: 0,
     });
     expect(cold.cards).toHaveLength(180);
     expect(warm).toEqual(cold);
@@ -431,6 +446,8 @@ describe("readProjectBoard", () => {
       done: 1_350,
       parked: 0,
       needsFix: 0,
+      scheduled: 0,
+      readyToPost: 0,
     });
     expect(cold.notDone).toBe(150);
     expect(cold.cards).toHaveLength(180);
@@ -558,6 +575,8 @@ describe("readProjectBoard", () => {
       done: 1,
       parked: 3,
       needsFix: 2,
+      scheduled: 0,
+      readyToPost: 0,
     });
     // Blocked is a blocked task on work that is not parked, and nothing else.
     expect(board.cards.filter((entry) => entry.blocked).map((entry) => entry.incrementId)).toEqual([
@@ -1223,4 +1242,126 @@ it("projects the explicit work kind even when the title names a different workst
   const id = "0001-instagram";
   await increment(root, id, { title: "Fix Instagram OAuth callback", metadata: { kind: "fix" } });
   expect(await cardAt(root, id, NOW)).toMatchObject({ kind: "engineering", workKind: "fix" });
+});
+
+describe("wait states, scheduled shelf, readyToPost gate and staleActive", () => {
+  it("classifies planned wait states, shelves future-scheduled cards, flags readyToPost and staleActive", async () => {
+    const root = await project();
+    await increment(root, "0010-ready-user", {
+      status: "planned",
+      tasks: 2,
+      metadata: { authorized: true, origin: "user-request" },
+    });
+    await increment(root, "0011-legacy-unconfirmed", {
+      status: "planned",
+      tasks: 2,
+    });
+    await increment(root, "0012-proposal", {
+      status: "planned",
+      tasks: 2,
+      metadata: { origin: "agent-proposal", proposalReason: "Suggested cleanup" },
+    });
+    await increment(root, "0013-plan-only", {
+      status: "planned",
+      tasks: 2,
+      metadata: { authorized: true, planOnly: true },
+    });
+    await increment(root, "0014-stopped", {
+      status: "planned",
+      tasks: 2,
+      metadata: { authorized: true, stopped: true, stopReason: "Stopped by owner" },
+    });
+    await increment(root, "0015-future-scheduled", {
+      status: "planned",
+      tasks: 2,
+      metadata: { authorized: true, scheduledFor: "2026-11-20T09:00:00.000Z" },
+    });
+    await increment(root, "0016-approval", {
+      status: "planned",
+      tasks: 2,
+      metadata: { authorized: true, approvalRequired: true, approvalReason: "Approve pricing" },
+    });
+    await increment(root, "0017-queued", {
+      status: "planned",
+      tasks: 2,
+      metadata: { authorized: true },
+    });
+    await increment(root, "0018-stale-active", {
+      status: "active",
+      tasks: 2,
+    });
+    await increment(root, "0019-social-draft", {
+      status: "active",
+      title: "LinkedIn launch post",
+      tasks: 1,
+      ledger: [event("T-01", "done", { evidence: "draft-ready" })],
+      metadata: { kind: "social-post" },
+    });
+
+    const board = await readProjectBoard(root, {
+      now: NOW,
+      queuedReasons: new Map([["0017-queued", "Project worker limit (2/2)"]]),
+    });
+    const byId = (id: string) => board.cards.find((entry) => entry.incrementId === id);
+
+    expect(byId("0010-ready-user")).toMatchObject({ waitState: "ready", authorized: true });
+    expect(byId("0011-legacy-unconfirmed")).toMatchObject({ waitState: "unconfirmed" });
+    expect(byId("0012-proposal")).toMatchObject({
+      waitState: "proposal",
+      waitReason: "Suggested cleanup",
+    });
+    expect(byId("0013-plan-only")).toMatchObject({ waitState: "plan-only" });
+    expect(byId("0014-stopped")).toMatchObject({
+      waitState: "stopped",
+      waitReason: "Stopped by owner",
+    });
+    expect(byId("0015-future-scheduled")).toMatchObject({
+      shelf: "scheduled",
+      waitState: "scheduled",
+      scheduledFor: "2026-11-20T09:00:00.000Z",
+    });
+    expect(byId("0016-approval")).toMatchObject({
+      waitState: "approval",
+      waitReason: "Approve pricing",
+    });
+    expect(byId("0017-queued")).toMatchObject({
+      waitState: "queued",
+      waitReason: "Project worker limit (2/2)",
+    });
+    expect(byId("0018-stale-active")).toMatchObject({ staleActive: true });
+    expect(byId("0019-social-draft")).toMatchObject({
+      column: "review",
+      readyToPost: true,
+    });
+    expect(board.counts).toMatchObject({
+      scheduled: 1,
+      readyToPost: 1,
+    });
+  });
+
+  it("refuses closing a Ready to post draft directly into Done without approval/publishing", async () => {
+    const root = await project();
+    await increment(root, "0020-social-draft", {
+      status: "active",
+      title: "LinkedIn announcement",
+      tasks: 1,
+      ledger: [event("T-01", "done", { evidence: "draft" })],
+      metadata: { kind: "social-post" },
+    });
+    const calls: Array<{ args: ReadonlyArray<string>; cwd: string }> = [];
+    const refused = await moveProjectBoardCard(root, {
+      incrementId: "0020-social-draft",
+      target: "done",
+      now: NOW,
+      runSpecweaveCli: async (args, cwd) => {
+        calls.push({ args, cwd });
+        return { exitCode: 0, stdout: "", stderr: "" };
+      },
+    });
+    expect(refused.ok).toBe(false);
+    if (!refused.ok) {
+      expect(refused.detail).toContain("Ready to post");
+    }
+    expect(calls).toHaveLength(0);
+  });
 });
