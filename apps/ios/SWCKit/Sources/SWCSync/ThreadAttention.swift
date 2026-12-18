@@ -86,10 +86,13 @@ enum ThreadAttention {
   }
 
   /// `needsReply` and `dependencyWait` together, reading each text once.
-  static func attention(_ thread: ThreadShell) -> Attention {
+  static func attention(_ thread: ThreadShell, coordinatorIds: Set<String> = []) -> Attention {
     var reasons = Reasons()
-    let reply = needsReply(thread, &reasons)
-    return Attention(needsReply: reply, dependencyWait: dependencyWait(thread, needsReply: reply, &reasons))
+    let reply = needsReply(thread, coordinatorIds: coordinatorIds, &reasons)
+    return Attention(
+      needsReply: reply,
+      dependencyWait: dependencyWait(thread, needsReply: reply, coordinatorIds: coordinatorIds, &reasons)
+    )
   }
 
   private static let personOnlyQuestionPrefixes = [
@@ -148,27 +151,27 @@ enum ThreadAttention {
 
   /// Only the executing copy can raise a usage stop. A newer stop can reopen
   /// a resolved thread, just as in the desktop's classifyProjectActions.
-  static func usageLimitStop(_ thread: ThreadShell, environmentId: String) -> Bool {
+  static func usageLimitStop(_ thread: ThreadShell, environmentId: String, coordinatorIds: Set<String> = []) -> Bool {
     guard thread.status == .failed, thread.lastErrorClass == .usageLimit,
           thread.executionState != .fenced,
           thread.executionMachineId == nil || thread.executionMachineId == environmentId,
-          !reportsToParentAgent(thread) else { return false }
+          !reportsToParentAgent(thread, coordinatorIds: coordinatorIds) else { return false }
     guard thread.isSettled else { return true }
     guard let settled = thread.settledAt, let stopped = thread.latestRunCompletedAt else { return false }
     return stopped > settled
   }
 
   /// A carried decision counts while the thread is quiet.
-  static func needsReply(_ thread: ThreadShell) -> Bool {
+  static func needsReply(_ thread: ThreadShell, coordinatorIds: Set<String> = []) -> Bool {
     var reasons = Reasons()
-    return needsReply(thread, &reasons)
+    return needsReply(thread, coordinatorIds: coordinatorIds, &reasons)
   }
 
-  private static func needsReply(_ thread: ThreadShell, _ reasons: inout Reasons) -> Bool {
-    guard !thread.isSettled, personRequest(thread) == nil, !isActive(thread),
+  private static func needsReply(_ thread: ThreadShell, coordinatorIds: Set<String>, _ reasons: inout Reasons) -> Bool {
+    guard !thread.isSettled, personRequest(thread, coordinatorIds: coordinatorIds) == nil, !isActive(thread),
           let blocker = thread.reportedBlocker?.trimmingCharacters(in: .whitespacesAndNewlines), !blocker.isEmpty
     else { return false }
-    return !reportsToParentAgent(thread) && reasons(blocker) == nil
+    return !reportsToParentAgent(thread, coordinatorIds: coordinatorIds) && reasons(blocker) == nil
   }
 
   private static func backgroundWait(_ thread: ThreadShell, needsReply: Bool) -> String? {
@@ -183,23 +186,23 @@ enum ThreadAttention {
 
   /// What a thread is waiting on other than the person. Words for its row; the
   /// thread itself counts as working.
-  static func dependencyWait(_ thread: ThreadShell) -> String? {
+  static func dependencyWait(_ thread: ThreadShell, coordinatorIds: Set<String> = []) -> String? {
     var reasons = Reasons()
-    return dependencyWait(thread, needsReply: nil, &reasons)
+    return dependencyWait(thread, needsReply: nil, coordinatorIds: coordinatorIds, &reasons)
   }
 
   /// - Parameter needsReply: `needsReply(thread)` when the caller has it;
   ///   nil reads it here, only when the thread has background work.
-  private static func dependencyWait(_ thread: ThreadShell, needsReply known: Bool?, _ reasons: inout Reasons) -> String? {
+  private static func dependencyWait(_ thread: ThreadShell, needsReply known: Bool?, coordinatorIds: Set<String>, _ reasons: inout Reasons) -> String? {
     // A failed run no longer waits on a dependency.
     if thread.isSettled || thread.archivedAt != nil || thread.status == .failed { return nil }
-    if !thread.pendingBackgroundTasks.isEmpty, let background = backgroundWait(thread, needsReply: known ?? needsReply(thread, &reasons)) { return background }
+    if !thread.pendingBackgroundTasks.isEmpty, let background = backgroundWait(thread, needsReply: known ?? needsReply(thread, coordinatorIds: coordinatorIds, &reasons)) { return background }
     if thread.isSubagent, [ThreadStatus.completed, .cancelled, .failed, .interrupted].contains(thread.status) { return nil }
     if thread.status == .waiting {
       if thread.activeWork?.waitThreadId != nil { return "Waiting for subagents" }
       return reasons(thread.activeWork?.label ?? "") ?? "Waiting for background work"
     }
-    if isActive(thread) || reportsToParentAgent(thread) { return nil }
+    if isActive(thread) || reportsToParentAgent(thread, coordinatorIds: coordinatorIds) { return nil }
     if let blocker = thread.reportedBlocker, !blocker.isEmpty, reasons(blocker) == nil { return nil }
     return thread.reportedWait ?? reasons(thread.reportedBlocker ?? "")
   }

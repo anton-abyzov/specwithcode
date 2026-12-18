@@ -21,6 +21,7 @@ import type {
   ProjectId,
 } from "@specweave-studio/contracts";
 import { PROJECT_BOARD_DONE_DEFAULT, PROJECT_BOARD_DONE_MAX } from "@specweave-studio/contracts";
+import { attentionLeadThreadId } from "@specweave-studio/client-runtime/state/projectAttention";
 import { squashAtomCommandFailure } from "@specweave-studio/client-runtime/state/runtime";
 import type { EnvironmentThreadShell } from "@specweave-studio/client-runtime/state/shell";
 import * as Schema from "effect/Schema";
@@ -184,6 +185,7 @@ export interface BoardPaneProps {
   threads: ReadonlyArray<EnvironmentThreadShell>;
   /** Includes archived, system and nested review threads that are not workers. */
   reviewCandidates?: ReadonlyArray<EnvironmentThreadShell>;
+  coordinatorIds?: ReadonlySet<string> | undefined;
   machineLabels?: ReadonlyMap<string, string> | undefined;
   onOpenThread: (thread: EnvironmentThreadShell) => void;
   /** Puts a request in the coordinator's composer; absent when the person cannot send. */
@@ -252,6 +254,7 @@ function BoardCards({
   bar,
   threads,
   reviewCandidates,
+  coordinatorIds,
   machineLabels,
   onOpenThread,
   onAsk,
@@ -335,7 +338,7 @@ function BoardCards({
   // reply on screen until it lands, so the board does not blank.
   const [data, setData] = useState(query.data);
   if (query.data && query.data !== data) setData(query.data);
-  const working = useBoardThreads({ environmentId, threads, machineLabels });
+  const working = useBoardThreads({ environmentId, threads, machineLabels, coordinatorIds });
 
   // Planned cards a thread is at work on show in Active. Within one board
   // refresh a card only moves in; each refresh settles on the threads' state
@@ -444,15 +447,29 @@ function BoardCards({
     runnerEnvironmentId,
     runnerProjectId,
   ]);
+  const threadShellsById = useMemo(() => {
+    const map = new Map<string, EnvironmentThreadShell>();
+    for (const thread of threads) {
+      if (thread.deletedAt != null) continue;
+      map.set(`${thread.environmentId}\u0000${thread.id}`, thread);
+    }
+    return map;
+  }, [threads]);
   const threadsById = useMemo(() => {
     const map = new Map<string, { tone: string; status: string; needsYou: boolean }>();
     for (const thread of threads) {
       if (thread.deletedAt != null) continue;
       const tone = threadTone(thread);
+      const leadId = attentionLeadThreadId(thread);
+      const lead =
+        leadId === null
+          ? undefined
+          : threadShellsById.get(`${thread.environmentId}\u0000${leadId}`);
+      const coordinatorThreadId = leadId !== null && coordinatorIds?.has(leadId) ? leadId : null;
       map.set(`${thread.environmentId}\u0000${thread.id}`, {
         tone,
         status: threadStatusWord(thread) ?? "",
-        needsYou: projectThreadGroup(thread) === "Needs you",
+        needsYou: projectThreadGroup(thread, false, { lead, coordinatorThreadId }) === "Needs you",
       });
     }
     // A thread an increment links reads as the board reads it: a host that
@@ -465,15 +482,7 @@ function BoardCards({
           needsYou: entry.needsYou === true,
         });
     return map;
-  }, [threads, working.byIncrement]);
-  const threadShellsById = useMemo(() => {
-    const map = new Map<string, EnvironmentThreadShell>();
-    for (const thread of threads) {
-      if (thread.deletedAt != null) continue;
-      map.set(`${thread.environmentId}\u0000${thread.id}`, thread);
-    }
-    return map;
-  }, [threads]);
+  }, [coordinatorIds, threadShellsById, threads, working.byIncrement]);
   const reviewThreadIdsFor = useCallback(
     (cards: ReadonlyArray<ProjectBoardCard>) => {
       const ids = new Set<string>();

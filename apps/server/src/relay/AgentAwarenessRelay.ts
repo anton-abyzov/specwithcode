@@ -585,12 +585,13 @@ export const make = Effect.gen(function* () {
     const subagentMayAwaitPerson =
       threadShell !== null &&
       threadShell.archivedAt === null &&
-      threadShell.purpose !== "advisor" &&
       !isProviderNativeSubagentThread(threadShell) &&
       threadShell.pendingRuntimeRequest !== null &&
       threadShell.pendingRuntimeRequest.unreadablePage !== true &&
-      (threadShell.pendingRuntimeRequest.kind === "user_input" ||
-        delegatedThreadAwaitsPerson(threadShell));
+      (threadShell.purpose === "advisor"
+        ? delegatedThreadAwaitsPerson(threadShell)
+        : threadShell.pendingRuntimeRequest.kind === "user_input" ||
+          delegatedThreadAwaitsPerson(threadShell));
     if (
       isSubagentOrAdvisor &&
       !subagentMayAwaitPerson &&

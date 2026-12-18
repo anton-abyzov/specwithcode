@@ -29,6 +29,7 @@ describe("projectThreadAwarenessV2", () => {
         | "pendingRuntimeRequest"
         | "lineage"
         | "creationSource"
+        | "purpose"
       >
     > = {},
   ) => ({
@@ -303,5 +304,74 @@ describe("projectThreadAwarenessV2", () => {
         }),
       }),
     ).toBeNull();
+  });
+
+  it("keeps an advisor thread quiet for ordinary questions and run lifecycle while surfacing genuine person-only approvals", () => {
+    const advisorBase = {
+      creationSource: "mcp" as const,
+      purpose: "advisor" as const,
+      lineage: {
+        parentThreadId: "project-coordinator:proj-1" as ThreadId,
+        rootThreadId: "project-coordinator:proj-1" as ThreadId,
+        relationshipToParent: "subagent" as const,
+      },
+    };
+    expect(
+      projectThreadAwarenessV2({
+        environmentId: "env-1" as EnvironmentId,
+        project,
+        thread: v2Thread({
+          ...advisorBase,
+          pendingRuntimeRequest: {
+            id: RuntimeRequestId.make("ask-user:advisor:ordinary"),
+            kind: "user_input",
+            createdAt: updatedAt,
+          },
+        }),
+      }),
+    ).toBeNull();
+    expect(
+      projectThreadAwarenessV2({
+        environmentId: "env-1" as EnvironmentId,
+        project,
+        thread: v2Thread({
+          ...advisorBase,
+          pendingRuntimeRequest: {
+            id: RuntimeRequestId.make(`payment:v1:${"a".repeat(64)}:1`),
+            kind: "user_input",
+            unreadablePage: true,
+            createdAt: updatedAt,
+          },
+        }),
+      }),
+    ).toBeNull();
+    expect(
+      projectThreadAwarenessV2({
+        environmentId: "env-1" as EnvironmentId,
+        project,
+        thread: v2Thread({
+          ...advisorBase,
+          pendingRuntimeRequest: {
+            id: RuntimeRequestId.make("cmd:advisor:1"),
+            kind: "command",
+            createdAt: updatedAt,
+          },
+        }),
+      }),
+    ).toMatchObject({ phase: "waiting_for_approval", threadId: "thread-2" });
+    expect(
+      projectThreadAwarenessV2({
+        environmentId: "env-1" as EnvironmentId,
+        project,
+        thread: v2Thread({
+          ...advisorBase,
+          pendingRuntimeRequest: {
+            id: RuntimeRequestId.make(`payment:v1:${"b".repeat(64)}:1`),
+            kind: "user_input",
+            createdAt: updatedAt,
+          },
+        }),
+      }),
+    ).toMatchObject({ phase: "waiting_for_input", threadId: "thread-2" });
   });
 });

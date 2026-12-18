@@ -223,4 +223,55 @@ describe("supersededMessageUserInputRequest", () => {
       }),
     ).toBe(true);
   });
+
+  it("does not supersede when a later completed run is a usage-limit continuation by message id prefix", () => {
+    const request = {
+      id: "ask-user:before-limit",
+      kind: "user_input",
+      nodeId: "node-1",
+      responseCapability: { type: "message" },
+    };
+    for (const prefix of [
+      "limit-resume:",
+      "limit-fallback:",
+      "limit-reset:",
+      "limit-credits:",
+      "limit-billing:",
+      "limit-api:",
+      "limit-return:",
+    ]) {
+      expect(
+        supersededMessageUserInputRequest(request, {
+          runs: [
+            { id: "run-1", status: "completed", ordinal: 1, rootNodeId: "root-1" },
+            {
+              id: "run-2",
+              status: "completed",
+              ordinal: 2,
+              rootNodeId: "root-2",
+              userMessageId: `${prefix}run-1:1`,
+            },
+          ],
+          nodes: [{ id: "node-1", runId: "run-1" }],
+          runtimeRequests: [request],
+        }),
+      ).toBe(false);
+      expect(
+        supersededMessageUserInputRequest(request, {
+          runs: [
+            { id: "run-1", status: "completed", ordinal: 1, rootNodeId: "root-1" },
+            {
+              id: "run-2",
+              status: "completed",
+              ordinal: 2,
+              rootNodeId: "root-2",
+              startMessageId: `${prefix}run-1:2`,
+            },
+          ],
+          nodes: [{ id: "node-1", runId: "run-1" }],
+          runtimeRequests: [request],
+        }),
+      ).toBe(false);
+    }
+  });
 });

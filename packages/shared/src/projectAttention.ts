@@ -119,17 +119,33 @@ const ENDED_RUN_STATUSES: ReadonlySet<string> = new Set([
   "rolled_back",
 ]);
 
+export const USAGE_LIMIT_CONTINUATION_MESSAGE_PREFIXES = [
+  "limit-resume:",
+  "limit-fallback:",
+  "limit-reset:",
+  "limit-credits:",
+  "limit-billing:",
+  "limit-api:",
+  "limit-return:",
+] as const;
+
 export interface SupersedeRunSlice {
   readonly id: string;
   readonly status: string;
   readonly ordinal: number;
   readonly rootNodeId?: string | null | undefined;
+  readonly userMessageId?: string | null | undefined;
+  readonly startMessageId?: string | null | undefined;
   readonly startedAt?: unknown;
   readonly completedAt?: unknown;
   readonly restartContinuationOfRunId?: string | null | undefined;
   readonly usageLimitContinuationOfRunId?: string | null | undefined;
   readonly delegatedCompletion?: unknown;
 }
+
+const isUsageLimitContinuationMessageId = (messageId: string | null | undefined): boolean =>
+  typeof messageId === "string" &&
+  USAGE_LIMIT_CONTINUATION_MESSAGE_PREFIXES.some((prefix) => messageId.startsWith(prefix));
 
 export interface SupersedeNodeSlice {
   readonly id: string;
@@ -180,24 +196,27 @@ const toEpochMs = (value: unknown): number | null => {
 export function supersededMessageUserInputRequest(
   request: SupersedeRequestSlice,
   context: {
-    readonly runs: readonly SupersedeRunSlice[];
-    readonly nodes: readonly SupersedeNodeSlice[];
-    readonly runtimeRequests: readonly SupersedeRequestSlice[];
+    readonly runs?: readonly SupersedeRunSlice[] | undefined;
+    readonly nodes?: readonly SupersedeNodeSlice[] | undefined;
+    readonly runtimeRequests?: readonly SupersedeRequestSlice[] | undefined;
   },
 ): boolean {
   if (request.kind !== "user_input" || request.responseCapability?.type !== "message") {
     return false;
   }
+  const runs = context.runs ?? [];
+  const nodes = context.nodes ?? [];
+  const runtimeRequests = context.runtimeRequests ?? [];
   const runById = new Map<string, SupersedeRunSlice>();
   const runByRootNodeId = new Map<string, SupersedeRunSlice>();
-  for (const run of context.runs) {
+  for (const run of runs) {
     runById.set(run.id, run);
     if (typeof run.rootNodeId === "string" && run.rootNodeId.length > 0) {
       runByRootNodeId.set(run.rootNodeId, run);
     }
   }
   const nodeRunIdByNodeId = new Map<string, string>();
-  for (const node of context.nodes) {
+  for (const node of nodes) {
     if (typeof node.runId === "string" && node.runId.length > 0) {
       nodeRunIdByNodeId.set(node.id, node.runId);
     }
@@ -211,11 +230,13 @@ export function supersededMessageUserInputRequest(
     run.status === "completed" &&
     (run.restartContinuationOfRunId ?? null) === null &&
     (run.usageLimitContinuationOfRunId ?? null) === null &&
+    !isUsageLimitContinuationMessageId(run.startMessageId) &&
+    !isUsageLimitContinuationMessageId(run.userMessageId) &&
     (run.delegatedCompletion ?? null) === null;
 
   const family = runtimeRequestFamilyId(request.id);
   const runReaskedFamily = (runId: string): boolean =>
-    context.runtimeRequests.some(
+    runtimeRequests.some(
       (other) =>
         other.id !== request.id &&
         !other.id.startsWith("update-reopen") &&
@@ -225,7 +246,7 @@ export function supersededMessageUserInputRequest(
 
   const origins: SupersedeRequestSlice[] = [request];
   if (request.id.startsWith("update-reopen")) {
-    const original = context.runtimeRequests.find((candidate) => candidate.id === family);
+    const original = runtimeRequests.find((candidate) => candidate.id === family);
     if (original !== undefined && original.id !== request.id) {
       origins.push(original);
     }
@@ -236,7 +257,7 @@ export function supersededMessageUserInputRequest(
     const askingRun = askingRunId === null ? undefined : runById.get(askingRunId);
     if (askingRun !== undefined) {
       if (!ENDED_RUN_STATUSES.has(askingRun.status)) continue;
-      const superseded = context.runs.some(
+      const superseded = runs.some(
         (later) =>
           isNormalCompletedRun(later) &&
           later.ordinal > askingRun.ordinal &&
@@ -247,7 +268,7 @@ export function supersededMessageUserInputRequest(
     }
     const askedMs = toEpochMs(origin.createdAt);
     if (askedMs === null) continue;
-    const superseded = context.runs.some((later) => {
+    const superseded = runs.some((later) => {
       if (!isNormalCompletedRun(later)) return false;
       const laterAt = toEpochMs(later.startedAt) ?? toEpochMs(later.completedAt);
       return laterAt !== null && laterAt > askedMs && !runReaskedFamily(later.id);

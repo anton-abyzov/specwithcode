@@ -76,10 +76,16 @@ export function SubagentPeek(props: {
   const tone = status ? subagentStatusTone(status) : "idle";
   const hasActionablePendingRequest = useMemo(() => {
     const pending = thread?.source?.pendingRuntimeRequest ?? null;
-    if (pending !== null && !isLeadHandledPendingRequest(pending)) return true;
+    if (
+      pending !== null &&
+      pending.kind !== "dynamic_tool_call" &&
+      !isLeadHandledPendingRequest(pending)
+    ) {
+      return true;
+    }
     if (projection === null) return false;
     if (
-      projection.turnItems.some(
+      (projection.turnItems ?? []).some(
         (item) =>
           (item.type === "access_request" && item.accessStatus === "pending") ||
           (item.type === "secret_request" && item.secretStatus === "pending"),

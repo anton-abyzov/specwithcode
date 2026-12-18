@@ -141,6 +141,8 @@ describe("startup agent activity", () => {
     const nestedQuestion = ThreadId.make("nested-question");
     const nestedUnreadable = ThreadId.make("nested-unreadable");
     const advisorThread = ThreadId.make("advisor-thread");
+    const advisorCommand = ThreadId.make("advisor-command");
+    const advisorCheckout = ThreadId.make("advisor-checkout");
     const nestedCheckout = ThreadId.make("nested-checkout");
     const nestedCommand = ThreadId.make("nested-command");
     const customCoordinatorWorker = ThreadId.make("custom-coord-worker");
@@ -200,6 +202,36 @@ describe("startup agent activity", () => {
           },
         }),
         shell({
+          id: advisorCommand,
+          creationSource: "mcp",
+          purpose: "advisor",
+          lineage: {
+            rootThreadId: ThreadId.make("custom-coord"),
+            parentThreadId: ThreadId.make("custom-coord"),
+            relationshipToParent: "subagent",
+          },
+          pendingRuntimeRequest: {
+            id: RuntimeRequestId.make("cmd:advisor:1"),
+            kind: "command",
+            createdAt: DateTime.makeUnsafe(NOW),
+          },
+        }),
+        shell({
+          id: advisorCheckout,
+          creationSource: "mcp",
+          purpose: "advisor",
+          lineage: {
+            rootThreadId: ThreadId.make("custom-coord"),
+            parentThreadId: ThreadId.make("custom-coord"),
+            relationshipToParent: "subagent",
+          },
+          pendingRuntimeRequest: {
+            id: RuntimeRequestId.make("payment:v1:" + "c".repeat(64) + ":1"),
+            kind: "user_input",
+            createdAt: DateTime.makeUnsafe(NOW),
+          },
+        }),
+        shell({
           id: nestedCheckout,
           creationSource: "mcp",
           lineage: {
@@ -243,7 +275,13 @@ describe("startup agent activity", () => {
         }),
       ],
     });
-    assert.deepStrictEqual(ids, [nestedCheckout, nestedCommand, customCoordinatorWorker]);
+    assert.deepStrictEqual(ids, [
+      advisorCommand,
+      advisorCheckout,
+      nestedCheckout,
+      nestedCommand,
+      customCoordinatorWorker,
+    ]);
   });
 });
 
@@ -966,6 +1004,56 @@ describe("AgentAwarenessRelay", () => {
         ["waiting_for_approval"],
       );
     }),
+  );
+
+  it.effect(
+    "suppresses ordinary advisor questions on live publish but publishes genuine advisor approvals",
+    () =>
+      Effect.gen(function* () {
+        const { relay, currentShell, publications } = yield* makeTestRelay();
+        yield* Ref.set(
+          currentShell,
+          shell({
+            creationSource: "mcp",
+            purpose: "advisor",
+            lineage: {
+              rootThreadId: SECOND_THREAD_ID,
+              parentThreadId: SECOND_THREAD_ID,
+              relationshipToParent: "subagent",
+            },
+            pendingRuntimeRequest: {
+              id: RuntimeRequestId.make("ask-user:advisor:live"),
+              kind: "user_input",
+              createdAt: yield* DateTime.now,
+            },
+          }),
+        );
+        yield* relay.publishThread(THREAD_ID);
+        assert.deepEqual(publications, []);
+
+        yield* Ref.set(
+          currentShell,
+          shell({
+            creationSource: "mcp",
+            purpose: "advisor",
+            lineage: {
+              rootThreadId: SECOND_THREAD_ID,
+              parentThreadId: SECOND_THREAD_ID,
+              relationshipToParent: "subagent",
+            },
+            pendingRuntimeRequest: {
+              id: RuntimeRequestId.make("cmd:advisor:live"),
+              kind: "command",
+              createdAt: yield* DateTime.now,
+            },
+          }),
+        );
+        yield* relay.publishThread(THREAD_ID);
+        assert.deepEqual(
+          publications.map((publication) => publication.state?.phase),
+          ["waiting_for_approval"],
+        );
+      }),
   );
 
   it.effect("publishes a held completion when its background item ends, not on tool output", () =>

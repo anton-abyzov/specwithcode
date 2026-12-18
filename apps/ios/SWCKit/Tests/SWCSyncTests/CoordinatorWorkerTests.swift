@@ -86,4 +86,64 @@ struct CoordinatorWorkerTests {
     #expect(ThreadAttention.personRequest(coordinatorWorker)?.id == "ask-user:worker:1")
     #expect(ShellSummaries.activity(coordinatorWorker) == .needsYou)
   }
+
+  @Test func customCoordinatorWorkerKeepsNeedsYouAndWaitsOnUser() throws {
+    let now = try TestData.thread().updatedAt
+    let customCoordinators: Set<String> = ["coord-custom-1"]
+
+    var questionWorker = try child("custom-q", parent: "coord-custom-1")
+    questionWorker.pendingRuntimeRequest = PendingRuntimeRequestSummary(
+      id: "ask-user:custom:1",
+      kind: .userInput,
+      createdAt: now
+    )
+    let questionSummary = ShellSummaries.threadSummary(
+      questionWorker,
+      environmentId: "env",
+      projectTitle: "Persi",
+      machineLabel: "M5",
+      machineOnline: true,
+      coordinatorIds: customCoordinators
+    )
+    #expect(questionSummary.activity == .needsYou)
+    #expect(questionSummary.preview == "Answer needed")
+
+    var planWorker = try child("custom-plan", parent: "coord-custom-1")
+    planWorker.hasActionableProposedPlan = true
+    let planSummary = ShellSummaries.threadSummary(
+      planWorker,
+      environmentId: "env",
+      projectTitle: "Persi",
+      machineLabel: "M5",
+      machineOnline: true,
+      coordinatorIds: customCoordinators
+    )
+    #expect(planSummary.activity == .needsYou)
+    #expect(planSummary.preview == "Plan ready")
+
+    var blockerWorker = try child("custom-blocker", parent: "coord-custom-1")
+    blockerWorker.reportedBlocker = "Pick which database host to target."
+    let blockerSummary = ShellSummaries.threadSummary(
+      blockerWorker,
+      environmentId: "env",
+      projectTitle: "Persi",
+      machineLabel: "M5",
+      machineOnline: true,
+      coordinatorIds: customCoordinators
+    )
+    #expect(blockerSummary.waitsOnUser)
+
+    var limitWorker = try child("custom-limit", parent: "coord-custom-1")
+    limitWorker.status = .failed
+    limitWorker.lastErrorClass = .usageLimit
+    let limitSummary = ShellSummaries.threadSummary(
+      limitWorker,
+      environmentId: "env",
+      projectTitle: "Persi",
+      machineLabel: "M5",
+      machineOnline: true,
+      coordinatorIds: customCoordinators
+    )
+    #expect(limitSummary.waitsOnUser)
+  }
 }

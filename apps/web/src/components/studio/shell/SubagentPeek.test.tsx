@@ -155,6 +155,18 @@ describe("SubagentPeek", () => {
       expect.objectContaining({ transcriptOnly: true, allowPendingRequestActions: false }),
     );
     expect(container.querySelector("footer")?.textContent).toContain("Read-only.");
+
+    await renderPeek(
+      makeShell({
+        id: RuntimeRequestId.make("tool-call:1"),
+        kind: "dynamic_tool_call",
+        createdAt: DateTime.makeUnsafe("2026-12-17T10:00:00.000Z"),
+      }),
+    );
+    expect(chatViewPropsSpy).toHaveBeenLastCalledWith(
+      expect.objectContaining({ transcriptOnly: true, allowPendingRequestActions: false }),
+    );
+    expect(container.querySelector("footer")?.textContent).toContain("Read-only.");
   });
 
   it("enables pending request actions inside SubagentPeek for genuine person-only approvals", async () => {

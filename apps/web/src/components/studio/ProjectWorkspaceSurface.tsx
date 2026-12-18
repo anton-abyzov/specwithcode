@@ -1652,9 +1652,9 @@ export function ProjectWorkspaceSurface({
         request.status === "pending" &&
         !answeredRuntimeRequestCopy(request, coordinatorThread!.projection.runtimeRequests) &&
         !supersededMessageUserInputRequest(request, {
-          runs: coordinatorThread!.projection.runs,
-          nodes: coordinatorThread!.projection.nodes,
-          runtimeRequests: coordinatorThread!.projection.runtimeRequests,
+          runs: coordinatorThread!.projection.runs ?? [],
+          nodes: coordinatorThread!.projection.nodes ?? [],
+          runtimeRequests: coordinatorThread!.projection.runtimeRequests ?? [],
         }),
     );
   // The shell owns every project badge. Refresh that shared read model when
@@ -2693,6 +2693,7 @@ export function ProjectWorkspaceSurface({
                     }
                     threads={workers}
                     reviewCandidates={projectShells}
+                    coordinatorIds={coordinatorIds}
                     machineLabels={machineLabels}
                     onOpenThread={(thread) => openThread(thread.id, thread.environmentId)}
                     filterRoute={boardIncrement}

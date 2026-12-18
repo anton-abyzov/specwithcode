@@ -129,17 +129,19 @@ function pendingFileChange(
 
 /** A legacy bounded cache may have kept the pending entity but lost its card. */
 export function pendingQuestionsNeedHydration(projection: RequestProjection): boolean {
-  return projection.runtimeRequests.some(
+  const runtimeRequests = projection.runtimeRequests ?? [];
+  const turnItems = projection.turnItems ?? [];
+  return runtimeRequests.some(
     (request) =>
       request.kind === "user_input" &&
       request.status === "pending" &&
-      !answeredRuntimeRequestCopy(request, projection.runtimeRequests) &&
+      !answeredRuntimeRequestCopy(request, runtimeRequests) &&
       !supersededMessageUserInputRequest(request, {
         runs: projection.runs ?? [],
         nodes: projection.nodes ?? [],
-        runtimeRequests: projection.runtimeRequests,
+        runtimeRequests,
       }) &&
-      !projection.turnItems.some(
+      !turnItems.some(
         (item) =>
           item.type === "user_input_request" &&
           item.threadId === projection.thread.id &&
@@ -152,21 +154,23 @@ export function pendingQuestionsNeedHydration(projection: RequestProjection): bo
 export function derivePendingThreadRequests(projection: RequestProjection): PendingThreadRequests {
   const approvals: ThreadPendingApproval[] = [];
   const userInputs: ThreadPendingUserInput[] = [];
+  const runtimeRequests = projection.runtimeRequests ?? [];
+  const turnItems = projection.turnItems ?? [];
 
-  for (const request of projection.runtimeRequests) {
+  for (const request of runtimeRequests) {
     if (
       request.status !== "pending" ||
-      answeredRuntimeRequestCopy(request, projection.runtimeRequests) ||
+      answeredRuntimeRequestCopy(request, runtimeRequests) ||
       supersededMessageUserInputRequest(request, {
         runs: projection.runs ?? [],
         nodes: projection.nodes ?? [],
-        runtimeRequests: projection.runtimeRequests,
+        runtimeRequests,
       })
     )
       continue;
     const responseCapability = request.responseCapability.type;
     if (request.kind === "user_input") {
-      const item = projection.turnItems.findLast(
+      const item = turnItems.findLast(
         (candidate) =>
           candidate.type === "user_input_request" &&
           candidate.requestId === request.id &&
@@ -190,7 +194,7 @@ export function derivePendingThreadRequests(projection: RequestProjection): Pend
     }
 
     if (request.kind === "auth_refresh" || request.kind === "dynamic_tool_call") continue;
-    const item = projection.turnItems.findLast(
+    const item = turnItems.findLast(
       (candidate) =>
         candidate.type === "approval_request" &&
         candidate.requestId === request.id &&

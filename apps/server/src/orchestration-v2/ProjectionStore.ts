@@ -4340,7 +4340,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
               WHERE request.thread_id = t.thread_id AND request.status = 'pending'
                   AND NOT (
                     request.kind = 'user_input'
-                    AND json_extract(request.payload_json, '$.responseCapability.type') = 'message'
+                    AND json_extract(request.payload_json, '$.responseCapability.type') IS 'message'
                     AND EXISTS (
                       SELECT 1
                       FROM orchestration_v2_projection_runtime_requests origin
@@ -4372,6 +4372,20 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
                                 AND later.ordinal > asking_run.ordinal
                                 AND json_extract(later.payload_json, '$.restartContinuationOfRunId') IS NULL
                                 AND json_extract(later.payload_json, '$.usageLimitContinuationOfRunId') IS NULL
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-resume:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-fallback:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-reset:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-credits:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-billing:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-api:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-return:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-resume:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-fallback:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-reset:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-credits:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-billing:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-api:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-return:%'
                                 AND json_extract(later.payload_json, '$.delegatedCompletion') IS NULL
                                 AND NOT EXISTS (
                                   SELECT 1
@@ -4399,6 +4413,20 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
                                 AND julianday(COALESCE(json_extract(later.payload_json, '$.startedAt'), later.completed_at)) > julianday(origin.created_at)
                                 AND json_extract(later.payload_json, '$.restartContinuationOfRunId') IS NULL
                                 AND json_extract(later.payload_json, '$.usageLimitContinuationOfRunId') IS NULL
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-resume:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-fallback:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-reset:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-credits:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-billing:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-api:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-return:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-resume:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-fallback:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-reset:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-credits:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-billing:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-api:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-return:%'
                                 AND json_extract(later.payload_json, '$.delegatedCompletion') IS NULL
                                 AND NOT EXISTS (
                                   SELECT 1
@@ -4432,7 +4460,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
               WHERE request.thread_id = t.thread_id AND request.status = 'pending'
                   AND NOT (
                     request.kind = 'user_input'
-                    AND json_extract(request.payload_json, '$.responseCapability.type') = 'message'
+                    AND json_extract(request.payload_json, '$.responseCapability.type') IS 'message'
                     AND EXISTS (
                       SELECT 1
                       FROM orchestration_v2_projection_runtime_requests origin
@@ -4464,6 +4492,20 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
                                 AND later.ordinal > asking_run.ordinal
                                 AND json_extract(later.payload_json, '$.restartContinuationOfRunId') IS NULL
                                 AND json_extract(later.payload_json, '$.usageLimitContinuationOfRunId') IS NULL
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-resume:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-fallback:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-reset:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-credits:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-billing:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-api:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-return:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-resume:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-fallback:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-reset:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-credits:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-billing:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-api:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-return:%'
                                 AND json_extract(later.payload_json, '$.delegatedCompletion') IS NULL
                                 AND NOT EXISTS (
                                   SELECT 1
@@ -4491,6 +4533,20 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
                                 AND julianday(COALESCE(json_extract(later.payload_json, '$.startedAt'), later.completed_at)) > julianday(origin.created_at)
                                 AND json_extract(later.payload_json, '$.restartContinuationOfRunId') IS NULL
                                 AND json_extract(later.payload_json, '$.usageLimitContinuationOfRunId') IS NULL
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-resume:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-fallback:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-reset:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-credits:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-billing:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-api:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-return:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-resume:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-fallback:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-reset:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-credits:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-billing:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-api:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-return:%'
                                 AND json_extract(later.payload_json, '$.delegatedCompletion') IS NULL
                                 AND NOT EXISTS (
                                   SELECT 1
@@ -6674,7 +6730,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
                   ))
                   AND NOT (
                     request.kind = 'user_input'
-                    AND json_extract(request.payload_json, '$.responseCapability.type') = 'message'
+                    AND json_extract(request.payload_json, '$.responseCapability.type') IS 'message'
                     AND EXISTS (
                       SELECT 1
                       FROM orchestration_v2_projection_runtime_requests origin
@@ -6706,6 +6762,20 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
                                 AND later.ordinal > asking_run.ordinal
                                 AND json_extract(later.payload_json, '$.restartContinuationOfRunId') IS NULL
                                 AND json_extract(later.payload_json, '$.usageLimitContinuationOfRunId') IS NULL
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-resume:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-fallback:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-reset:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-credits:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-billing:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-api:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-return:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-resume:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-fallback:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-reset:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-credits:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-billing:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-api:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-return:%'
                                 AND json_extract(later.payload_json, '$.delegatedCompletion') IS NULL
                                 AND NOT EXISTS (
                                   SELECT 1
@@ -6733,6 +6803,20 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
                                 AND julianday(COALESCE(json_extract(later.payload_json, '$.startedAt'), later.completed_at)) > julianday(origin.created_at)
                                 AND json_extract(later.payload_json, '$.restartContinuationOfRunId') IS NULL
                                 AND json_extract(later.payload_json, '$.usageLimitContinuationOfRunId') IS NULL
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-resume:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-fallback:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-reset:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-credits:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-billing:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-api:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-return:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-resume:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-fallback:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-reset:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-credits:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-billing:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-api:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-return:%'
                                 AND json_extract(later.payload_json, '$.delegatedCompletion') IS NULL
                                 AND NOT EXISTS (
                                   SELECT 1
@@ -6775,9 +6859,16 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
                   AND (request.runtime_request_id LIKE 'ask-user:%'
                     OR request.runtime_request_id LIKE 'update-reopen%'
                     OR request.runtime_request_id LIKE 'payment:%')
+                  AND (request.runtime_request_id NOT LIKE 'update-reopen%' OR NOT EXISTS (
+                    SELECT 1 FROM orchestration_v2_projection_runtime_requests answered
+                    WHERE answered.thread_id = request.thread_id AND answered.status = 'resolved'
+                      AND REPLACE(REPLACE(answered.runtime_request_id, 'update-reopen:', ''), 'update-reopen-approval:', '') = REPLACE(REPLACE(request.runtime_request_id, 'update-reopen:', ''), 'update-reopen-approval:', '')
+                      AND (json_extract(answered.payload_json, '$.decision') IS NOT NULL AND json_extract(answered.payload_json, '$.decision') <> 'cancel'
+                        OR json_extract(answered.payload_json, '$.answers') NOT IN ('{}', 'null') AND json_extract(answered.payload_json, '$.answers') IS NOT NULL)
+                  ))
                   AND NOT (
                     request.kind = 'user_input'
-                    AND json_extract(request.payload_json, '$.responseCapability.type') = 'message'
+                    AND json_extract(request.payload_json, '$.responseCapability.type') IS 'message'
                     AND EXISTS (
                       SELECT 1
                       FROM orchestration_v2_projection_runtime_requests origin
@@ -6809,6 +6900,20 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
                                 AND later.ordinal > asking_run.ordinal
                                 AND json_extract(later.payload_json, '$.restartContinuationOfRunId') IS NULL
                                 AND json_extract(later.payload_json, '$.usageLimitContinuationOfRunId') IS NULL
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-resume:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-fallback:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-reset:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-credits:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-billing:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-api:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-return:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-resume:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-fallback:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-reset:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-credits:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-billing:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-api:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-return:%'
                                 AND json_extract(later.payload_json, '$.delegatedCompletion') IS NULL
                                 AND NOT EXISTS (
                                   SELECT 1
@@ -6836,6 +6941,20 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
                                 AND julianday(COALESCE(json_extract(later.payload_json, '$.startedAt'), later.completed_at)) > julianday(origin.created_at)
                                 AND json_extract(later.payload_json, '$.restartContinuationOfRunId') IS NULL
                                 AND json_extract(later.payload_json, '$.usageLimitContinuationOfRunId') IS NULL
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-resume:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-fallback:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-reset:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-credits:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-billing:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-api:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-return:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-resume:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-fallback:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-reset:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-credits:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-billing:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-api:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-return:%'
                                 AND json_extract(later.payload_json, '$.delegatedCompletion') IS NULL
                                 AND NOT EXISTS (
                                   SELECT 1
@@ -7308,7 +7427,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
                 WHERE request.thread_id = t.thread_id AND request.status = 'pending'
                   AND NOT (
                     request.kind = 'user_input'
-                    AND json_extract(request.payload_json, '$.responseCapability.type') = 'message'
+                    AND json_extract(request.payload_json, '$.responseCapability.type') IS 'message'
                     AND EXISTS (
                       SELECT 1
                       FROM orchestration_v2_projection_runtime_requests origin
@@ -7340,6 +7459,20 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
                                 AND later.ordinal > asking_run.ordinal
                                 AND json_extract(later.payload_json, '$.restartContinuationOfRunId') IS NULL
                                 AND json_extract(later.payload_json, '$.usageLimitContinuationOfRunId') IS NULL
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-resume:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-fallback:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-reset:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-credits:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-billing:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-api:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-return:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-resume:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-fallback:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-reset:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-credits:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-billing:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-api:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-return:%'
                                 AND json_extract(later.payload_json, '$.delegatedCompletion') IS NULL
                                 AND NOT EXISTS (
                                   SELECT 1
@@ -7367,6 +7500,20 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
                                 AND julianday(COALESCE(json_extract(later.payload_json, '$.startedAt'), later.completed_at)) > julianday(origin.created_at)
                                 AND json_extract(later.payload_json, '$.restartContinuationOfRunId') IS NULL
                                 AND json_extract(later.payload_json, '$.usageLimitContinuationOfRunId') IS NULL
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-resume:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-fallback:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-reset:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-credits:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-billing:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-api:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-return:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-resume:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-fallback:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-reset:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-credits:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-billing:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-api:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-return:%'
                                 AND json_extract(later.payload_json, '$.delegatedCompletion') IS NULL
                                 AND NOT EXISTS (
                                   SELECT 1

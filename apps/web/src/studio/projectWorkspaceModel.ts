@@ -149,8 +149,12 @@ export function projectThreads(
     )
     .sort(
       (a, b) =>
-        PROJECT_THREAD_GROUPS.indexOf(projectThreadGroup(a)) -
-          PROJECT_THREAD_GROUPS.indexOf(projectThreadGroup(b)) ||
+        PROJECT_THREAD_GROUPS.indexOf(
+          projectThreadGroup(a, false, { coordinatorThreadId: coordinatorId }),
+        ) -
+          PROJECT_THREAD_GROUPS.indexOf(
+            projectThreadGroup(b, false, { coordinatorThreadId: coordinatorId }),
+          ) ||
         threadActivityMs(b) - threadActivityMs(a) ||
         a.id.localeCompare(b.id),
     );

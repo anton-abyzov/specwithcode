@@ -80,19 +80,22 @@ const PERSON_ANSWERED_REQUEST_KINDS: ReadonlySet<
  * approval, a question, a secret or an access card. Only the person can
  * answer those, so the worker's own row reaches the owner like a top-level
  * thread's. A provider's own subagents ask through their parent thread.
+ * An advisor thread suppresses ordinary questions and run lifecycle noise,
+ * while genuine person-only approvals still reach the owner.
  */
 export function delegatedThreadAwaitsPerson(
   thread: Pick<OrchestrationV2ThreadShell, "creationSource" | "lineage" | "pendingRuntimeRequest"> &
     Partial<Pick<OrchestrationV2ThreadShell, "purpose">>,
   coordinatorThreadId: string | null = null,
 ): boolean {
-  if (thread.purpose === "advisor") return false;
-  if (thread.lineage.relationshipToParent !== "subagent") return false;
+  const isAdvisor = thread.purpose === "advisor";
+  if (!isAdvisor && thread.lineage.relationshipToParent !== "subagent") return false;
   if (isProviderNativeSubagentThread(thread)) return false;
   const pending = thread.pendingRuntimeRequest;
   if (!pending || !PERSON_ANSWERED_REQUEST_KINDS.has(pending.kind)) return false;
   if (pending.kind === "user_input") {
     if (pending.unreadablePage === true) return false;
+    if (isAdvisor) return isPersonOnlyPendingUserInput(pending);
     const parent = thread.lineage.parentThreadId;
     const isDirectCoordinatorWorker =
       typeof parent === "string" &&
@@ -108,12 +111,12 @@ export function projectThreadAwarenessV2(
   input: ProjectThreadAwarenessV2Input,
 ): AgentAwarenessState | null {
   const { environmentId, project, thread } = input;
-  if (thread.purpose === "advisor") return null;
   const coordinatorThreadId =
     input.coordinatorThreadId ?? project.workspaceSettings?.coordinatorThreadId ?? null;
-  // A delegated worker that is merely working or done stays off the phone.
+  // A delegated worker or advisor that is merely working, asking an ordinary
+  // question, or done stays off the phone; genuine person-only approvals still reach it.
   if (
-    thread.lineage.relationshipToParent === "subagent" &&
+    (thread.lineage.relationshipToParent === "subagent" || thread.purpose === "advisor") &&
     !delegatedThreadAwaitsPerson(thread, coordinatorThreadId)
   )
     return null;
