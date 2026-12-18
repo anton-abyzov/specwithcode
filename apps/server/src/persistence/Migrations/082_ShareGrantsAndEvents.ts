@@ -8,7 +8,7 @@ export default Effect.gen(function* () {
     grant_id TEXT PRIMARY KEY NOT NULL, bundle_id TEXT NOT NULL, root_hash TEXT NOT NULL,
     channel TEXT NOT NULL, permission TEXT NOT NULL, principal_ref TEXT,
     created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, revoked_at INTEGER,
-    expired_at INTEGER, passcode_hash TEXT
+    expired_at INTEGER, passcode_hash TEXT, deleted_at INTEGER
   )`;
   yield* sql`CREATE INDEX IF NOT EXISTS share_grants_bundle ON share_grants(bundle_id)`;
   yield* sql`CREATE TABLE IF NOT EXISTS share_events (
@@ -24,7 +24,7 @@ export default Effect.gen(function* () {
   yield* sql`CREATE TABLE IF NOT EXISTS share_access_rollup (
     grant_id TEXT NOT NULL, client_key TEXT NOT NULL, hour INTEGER NOT NULL,
     bundle_id TEXT NOT NULL, opens INTEGER NOT NULL, files INTEGER NOT NULL,
-    zip_starts INTEGER NOT NULL, bytes_sent INTEGER NOT NULL, last_opened_at INTEGER,
+    zip_starts INTEGER NOT NULL, bytes_sent INTEGER NOT NULL, last_opened_at INTEGER, deleted_at INTEGER,
     PRIMARY KEY (grant_id, client_key, hour, bundle_id)
   )`;
   yield* sql`CREATE INDEX IF NOT EXISTS share_rollup_bundle ON share_access_rollup(bundle_id, hour)`;

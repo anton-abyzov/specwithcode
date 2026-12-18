@@ -12,8 +12,8 @@ import { openZipArchive } from "../zipArchive.ts";
 import { zipLayout } from "./zipLayout.ts";
 import { canonicalBlobStore, readBlobs, writeZip, zipRange, type BlobReader } from "./ZipWriter.ts";
 
-vi.mock(import("node:fs/promises"), async (original) => {
-  const fs = await original();
+vi.mock("node:fs/promises", async (original) => {
+  const fs = await original<typeof NodeFSP>();
   return { ...fs, lstat: vi.fn(fs.lstat) };
 });
 const files = [Buffer.from("hello"), Buffer.alloc(127, 42)];

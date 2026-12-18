@@ -190,7 +190,7 @@ DECLARED = {
          "CREATE TABLE share_grants ( grant_id TEXT PRIMARY KEY NOT NULL, bundle_id TEXT NOT NULL, root_hash "
          "TEXT NOT NULL, channel TEXT NOT NULL, permission TEXT NOT NULL, principal_ref TEXT, created_at "
          "INTEGER NOT NULL, expires_at INTEGER NOT NULL, revoked_at INTEGER, expired_at INTEGER, "
-         "passcode_hash TEXT )"),
+         "passcode_hash TEXT, deleted_at INTEGER )"),
         ('index', 'sqlite_autoindex_share_grants_1', 'share_grants', None),
         ('index', 'share_grants_bundle', 'share_grants',
          "CREATE INDEX share_grants_bundle ON share_grants(bundle_id)"),
@@ -209,7 +209,7 @@ DECLARED = {
         ('table', 'share_access_rollup', 'share_access_rollup',
          "CREATE TABLE share_access_rollup ( grant_id TEXT NOT NULL, client_key TEXT NOT NULL, hour INTEGER "
          "NOT NULL, bundle_id TEXT NOT NULL, opens INTEGER NOT NULL, files INTEGER NOT NULL, zip_starts "
-         "INTEGER NOT NULL, bytes_sent INTEGER NOT NULL, last_opened_at INTEGER, PRIMARY KEY (grant_id, "
+         "INTEGER NOT NULL, bytes_sent INTEGER NOT NULL, last_opened_at INTEGER, deleted_at INTEGER, PRIMARY KEY (grant_id, "
          "client_key, hour, bundle_id) )"),
         ('index', 'sqlite_autoindex_share_access_rollup_1', 'share_access_rollup', None),
         ('index', 'share_rollup_bundle', 'share_access_rollup',

@@ -44,6 +44,12 @@ export function shareEvents(sql: SqlClient.SqlClient) {
         return yield* Effect.die("Invalid client key");
       yield* sql`INSERT INTO share_events(bundle_id,grant_id,kind,at,client_key,outcome)
  VALUES(${"bundleId" in entry ? entry.bundleId : null},${"grantId" in entry ? entry.grantId : null},${entry.kind},${at},${key},${"outcome" in entry ? entry.outcome : null})`;
+      // The event limit can evict even the deletion marker. Keep the retention
+      // deadline independently on grant and counter rows, including moved grants.
+      if (entry.kind === "deleted") {
+        yield* sql`UPDATE share_grants SET deleted_at=${at} WHERE bundle_id=${entry.bundleId} AND deleted_at IS NULL`;
+        yield* sql`UPDATE share_access_rollup SET deleted_at=${at} WHERE bundle_id=${entry.bundleId} AND deleted_at IS NULL`;
+      }
       yield* sql`DELETE FROM share_events WHERE id IN (
  SELECT id FROM share_events ORDER BY (kind NOT IN ('first_opened','refused','passcode_failed','passcode_locked')), at, id
  LIMIT (SELECT max(0,count(*)-100000) FROM share_events))`;
@@ -97,15 +103,13 @@ export function shareEvents(sql: SqlClient.SqlClient) {
   const prune = (at: number) =>
     sql.withTransaction(
       Effect.gen(function* () {
-        const deleted = yield* sql<{
-          id: number;
-          bundle_id: string;
-          at: number;
-        }>`SELECT id,bundle_id,at FROM share_events WHERE kind='deleted' AND at<=${at - 90 * dayMs}`;
+        const cutoff = at - 90 * dayMs;
+        yield* sql`DELETE FROM share_access_rollup WHERE deleted_at<=${cutoff}`;
+        yield* sql`DELETE FROM share_grants WHERE deleted_at<=${cutoff}`;
+        const deleted = yield* sql<{ id: number; bundle_id: string }>`
+          SELECT id,bundle_id FROM share_events WHERE kind='deleted' AND at<=${cutoff}`;
         for (const row of deleted) {
-          yield* sql`DELETE FROM share_access_rollup WHERE bundle_id=${row.bundle_id} AND hour<=${row.at}`;
           yield* sql`DELETE FROM share_events WHERE bundle_id=${row.bundle_id} AND id<=${row.id}`;
-          yield* sql`DELETE FROM share_grants WHERE bundle_id=${row.bundle_id} AND created_at<=${row.at} AND (revoked_at IS NOT NULL OR expired_at IS NOT NULL)`;
         }
       }),
     );

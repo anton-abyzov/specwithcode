@@ -1,5 +1,17 @@
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
+import * as Layer from "effect/Layer";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as BundleService from "./BundleService.ts";
+import * as BundleStore from "./BundleStore.ts";
+import * as ServerConfig from "../config.ts";
+import * as ServerSettings from "../serverSettings.ts";
+import { ServerEnvironment } from "../environment/ServerEnvironment.ts";
+import { SensitivePathsHomeDirectory } from "../workspace/WorkspaceSensitivePaths.ts";
+import { ProjectStoreV2 } from "../orchestration-v2/ProjectStore.ts";
+import { ProjectionStoreV2 } from "../orchestration-v2/ProjectionStore.ts";
 import { expect, it } from "@effect/vitest";
-import { ShareBundleId } from "@specweave-studio/contracts";
+import { ProjectId, ShareBundleId } from "@specweave-studio/contracts";
 import * as NodeSqliteClient from "@specweave-studio/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
 import * as TestClock from "effect/testing/TestClock";
@@ -77,4 +89,78 @@ it.effect("evicts the oldest access event before owner actions at 100000 rows", 
     expect(yield* sql`SELECT count(*) AS n FROM share_events`).toEqual([{ n: 100000 }]);
     expect(yield* sql`SELECT id FROM share_events WHERE kind='refused'`).toEqual([{ id: 10 }]);
   }).pipe(Effect.provide(memory)),
+);
+
+it.effect("audits successful service calls, skips previews and refuses unlinked machines", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const project = yield* fs.makeTempDirectoryScoped().pipe(Effect.flatMap(fs.realPath));
+    const projectId = ProjectId.make("fixture");
+    yield* fs.writeFileString(path.join(project, "index.html"), "example");
+    const sql = yield* SqlClient.SqlClient;
+    yield* migrate;
+    const service = yield* BundleService.BundleService.pipe(
+      Effect.provide(
+        BundleService.layer.pipe(
+          Layer.provide(
+            Layer.mergeAll(
+              BundleStore.layer,
+              ServerSettings.layerTest({ shareWebLinks: true }),
+              Layer.mock(ServerEnvironment)({}),
+              Layer.succeed(SensitivePathsHomeDirectory, project),
+              Layer.mock(ProjectStoreV2)({
+                get: () =>
+                  Effect.succeedSome({
+                    workspaceRoot: project,
+                    deletedAt: null,
+                    workspaceSettings: { kind: "code" },
+                  } as never),
+              }),
+              Layer.mock(ProjectionStoreV2)({}),
+            ),
+          ),
+        ),
+      ),
+    );
+    const selection = {
+      projectId,
+      title: "Book",
+      items: [{ kind: "path", relativePath: "index.html" }],
+    } as const;
+    const { digest } = yield* service.preview(selection);
+    const {
+      manifest: { id, rootHash },
+    } = yield* service.freeze({ ...selection, digest });
+    const input = { bundleId: id, rootHash, channel: "private-link", permission: "view" } as const;
+    expect(yield* service.sharing!.grant(input).pipe(Effect.flip)).toMatchObject({
+      code: "not-available",
+    });
+    const { grant } = yield* service.sharing!.grant({ ...input, channel: "file" });
+    const output = path.join(project, "book.zip");
+    yield* service.exportZip({ id, path: output });
+    yield* service.delete({ id });
+    expect((yield* service.sharing!.get(grant.grantId)).revokedAt).not.toBeNull();
+    yield* service.importZip({ path: output });
+    yield* service.sharing!.grant({ ...input, channel: "file" }).pipe(Effect.flip);
+    const copy = { projectId, id, folder: "copy", settings: [] };
+    yield* service.addToProject({ ...copy, dryRun: true });
+    yield* service.addToProject({ ...copy, dryRun: false });
+    expect(
+      (yield* shareEvents(sql).list({ bundleId: id })).map((e) => e.kind).toReversed(),
+    ).toEqual([
+      "made",
+      "granted",
+      "exported",
+      "revoked",
+      "deleted",
+      "imported",
+      "added_to_project",
+    ]);
+  }).pipe(
+    Effect.provide(
+      Layer.merge(memory, ServerConfig.layerTest(process.cwd(), { prefix: "bundle-audit-" })),
+    ),
+    Effect.provide(NodeServices.layer),
+  ),
 );
