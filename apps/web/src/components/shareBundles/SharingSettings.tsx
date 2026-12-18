@@ -5,7 +5,7 @@ import {
 import { connectionAtomRuntime } from "../../connection/runtime";
 import { serverEnvironment } from "../../state/server";
 import { Switch } from "../ui/switch";
-import { LinkActions } from "./LinkGrantDialog";
+import { LinkReceipts, LinkActions } from "./LinkGrantDialog";
 import { ReceiveLinkDialog } from "./ReceiveLinkDialog";
 import { isLocalEnvironmentDisabled } from "../../localEnvironment";
 import { usePrimaryEnvironmentId, useEnvironment } from "../../state/environments";
@@ -68,9 +68,11 @@ export function SharingSettings() {
   const machine = useSettingsScope().environment?.environmentId;
   return (
     <IntegrationsTabPanel tab="sharing">
-      <IntegrationsMachineState changeScope={AuthFilesystemWriteScope} disableRows={false}>
-        {machine && <BundleList key={machine} environmentId={machine} />}
-      </IntegrationsMachineState>
+      <LinkReceipts key={machine}>
+        <IntegrationsMachineState changeScope={AuthFilesystemWriteScope} disableRows={false}>
+          {machine && <BundleList key={machine} environmentId={machine} />}
+        </IntegrationsMachineState>
+      </LinkReceipts>
     </IntegrationsTabPanel>
   );
 }
@@ -305,7 +307,7 @@ export function BundleList({ environmentId }: { environmentId: EnvironmentId }) 
                         row.origin === "own" &&
                         canManage &&
                         environment?.serverConfig?.settings.shareWebLinks && (
-                          <div className="flex w-full gap-2">
+                          <div className="flex w-full flex-wrap gap-2">
                             <LinkActions
                               environmentId={environmentId}
                               title={row.title}

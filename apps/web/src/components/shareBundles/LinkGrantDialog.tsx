@@ -9,7 +9,14 @@ import {
   type ShareGrantInput,
   type ShareBundleId,
 } from "@specweave-studio/contracts";
-import { useLayoutEffect, useRef, useState } from "react";
+import {
+  createContext,
+  useContext,
+  type ReactNode,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { connectionAtomRuntime } from "../../connection/runtime";
 import { useTx } from "../../i18n";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -39,6 +46,79 @@ type Props = {
   onClose: () => void;
   onCreated: () => void;
 };
+type Receipt = { title: string; url: string; passcode?: string };
+const ReceiptContext = createContext<((receipt: Receipt) => void) | null>(null);
+
+// The one-time result must survive the machine panel or preview unmounting
+// during reconnect. Keep it in memory only until the owner closes it.
+export function LinkReceipts({ children }: { children: ReactNode }) {
+  const [result, setResult] = useState<Receipt | null>(null);
+  return (
+    <ReceiptContext.Provider value={setResult}>
+      {children}
+      {result && <CopyReceipt result={result} onClose={() => setResult(null)} />}
+    </ReceiptContext.Provider>
+  );
+}
+function CopyReceipt({ result, onClose }: { result: Receipt; onClose: () => void }) {
+  const tx = useTx();
+  const [copied, setCopied] = useState("");
+  const [error, setError] = useState("");
+  async function copy(value: string, label: string) {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopied(label);
+      setError("");
+    } catch {
+      setCopied("");
+      setError(tx("Could not copy. Try again."));
+    }
+  }
+
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+    >
+      <DialogPopup>
+        <DialogHeader>
+          <DialogTitle>{tx("Link created")}</DialogTitle>
+        </DialogHeader>
+        <DialogPanel>
+          <div className="space-y-4 text-sm">
+            <bdi className="block font-medium [overflow-wrap:anywhere]">{result.title}</bdi>
+            <p>
+              {result.passcode
+                ? tx("Copy the passcode before closing. Send it separately from the link.")
+                : tx("Anyone with the link can open it without a passcode.")}
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <Button onClick={() => void copy(result.url, tx("Link copied"))}>
+                {tx("Copy link")}
+              </Button>
+              {result.passcode && (
+                <Button
+                  variant="outline"
+                  onClick={() => void copy(result.passcode!, tx("Passcode copied"))}
+                >
+                  {tx("Copy passcode")}
+                </Button>
+              )}
+            </div>
+            <p role="status">{copied}</p>
+
+            {error && <p role="alert">{error}</p>}
+          </div>
+        </DialogPanel>
+        <DialogFooter>
+          <Button onClick={onClose}>{tx("Close")}</Button>
+        </DialogFooter>
+      </DialogPopup>
+    </Dialog>
+  );
+}
 export function LinkGrantDialog({
   environmentId,
   channel,
@@ -55,8 +135,7 @@ export function LinkGrantDialog({
   const [pending, setPending] = useState(false),
     busy = useRef(false);
   const [error, setError] = useState("");
-  const [result, setResult] = useState<{ url: string; passcode?: string } | null>(null);
-  const [copied, setCopied] = useState("");
+  const showReceipt = useContext(ReceiptContext);
   const active = useRef(enabled);
   useLayoutEffect(() => {
     active.current = enabled;
@@ -70,7 +149,7 @@ export function LinkGrantDialog({
   // separately checks that confirmedTitle exactly matches the frozen title.
   const allowed = enabled && (!isPublic || (!!title && typed === title));
   async function create() {
-    if (!allowed || busy.current || result) return;
+    if (!allowed || busy.current || !showReceipt) return;
     busy.current = true;
     setPending(true);
     setError("");
@@ -90,7 +169,12 @@ export function LinkGrantDialog({
         }),
       );
       if (!value.url || (!isPublic && !value.passcode)) throw new Error();
-      setResult({ url: value.url, ...(value.passcode ? { passcode: value.passcode } : {}) });
+      showReceipt({
+        title,
+        url: value.url,
+        ...(value.passcode ? { passcode: value.passcode } : {}),
+      });
+      onClose();
       onCreated();
     } catch (e) {
       const code = e && typeof e === "object" && "code" in e ? e.code : null;
@@ -106,16 +190,6 @@ export function LinkGrantDialog({
       setPending(false);
     }
   }
-  async function copy(value: string, label: string) {
-    try {
-      await navigator.clipboard.writeText(value);
-      setCopied(label);
-      setError("");
-    } catch {
-      setCopied("");
-      setError(tx("Could not copy. Try again."));
-    }
-  }
   return (
     <Dialog
       open
@@ -125,97 +199,69 @@ export function LinkGrantDialog({
     >
       <DialogPopup showCloseButton={!pending}>
         <DialogHeader>
-          <DialogTitle>
-            {result ? tx("Link created") : isPublic ? tx("Public link") : tx("Private link")}
-          </DialogTitle>
+          <DialogTitle>{isPublic ? tx("Public link") : tx("Private link")}</DialogTitle>
         </DialogHeader>
         <DialogPanel>
           <div className="space-y-4 text-sm">
             <bdi className="block font-medium [overflow-wrap:anywhere]">{title}</bdi>
-            {result ? (
-              <>
-                <p>
-                  {result.passcode
-                    ? tx("Copy the passcode before closing. Send it separately from the link.")
-                    : tx("Anyone with the link can open it without a passcode.")}
+            <p className="rounded-lg border bg-muted/40 p-3">
+              {isPublic
+                ? tx("Anyone with the link can open it without a passcode.")
+                : tx("Only people with the link and passcode can open it.")}
+            </p>
+            <fieldset disabled={pending} className="space-y-4">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <label className="font-medium">
+                  {tx("Access")}
+                  <select
+                    className="mt-2 block w-full rounded-md border bg-background p-2"
+                    value={permission}
+                    onChange={(e) => setPermission(e.target.value === "copy" ? "copy" : "view")}
+                  >
+                    <option value="view">{tx("View only")}</option>
+                    <option value="copy">{tx("Allow copies")}</option>
+                  </select>
+                </label>
+                <label className="font-medium">
+                  {tx("Expires in")}
+                  <select
+                    className="mt-2 block w-full rounded-md border bg-background p-2"
+                    value={expires}
+                    onChange={(e) => setExpires(Number(e.target.value))}
+                  >
+                    {[
+                      [3600, tx("1 hour")],
+                      [86400, tx("1 day")],
+                      [604800, tx("7 days")],
+                      [2592000, tx("30 days")],
+                      [7776000, tx("90 days")],
+                    ].map(([n, label]) => (
+                      <option key={n} value={n}>
+                        {label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+              {permission === "copy" && (
+                <p className="text-muted-foreground">
+                  {tx("Recipients can download the zip or open a copy in Persi.")}
                 </p>
-                <div className="flex flex-wrap gap-2">
-                  <Button onClick={() => void copy(result.url, tx("Link copied"))}>
-                    {tx("Copy link")}
-                  </Button>
-                  {result.passcode && (
-                    <Button
-                      variant="outline"
-                      onClick={() => void copy(result.passcode!, tx("Passcode copied"))}
-                    >
-                      {tx("Copy passcode")}
-                    </Button>
-                  )}
-                </div>
-                <p role="status">{copied}</p>
-              </>
-            ) : (
-              <>
-                <p className="rounded-lg border bg-muted/40 p-3">
-                  {isPublic
-                    ? tx("Anyone with the link can open it without a passcode.")
-                    : tx("Only people with the link and passcode can open it.")}
-                </p>
-                <fieldset disabled={pending} className="space-y-4">
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    <label className="font-medium">
-                      {tx("Access")}
-                      <select
-                        className="mt-2 block w-full rounded-md border bg-background p-2"
-                        value={permission}
-                        onChange={(e) => setPermission(e.target.value === "copy" ? "copy" : "view")}
-                      >
-                        <option value="view">{tx("View only")}</option>
-                        <option value="copy">{tx("Allow copies")}</option>
-                      </select>
-                    </label>
-                    <label className="font-medium">
-                      {tx("Expires in")}
-                      <select
-                        className="mt-2 block w-full rounded-md border bg-background p-2"
-                        value={expires}
-                        onChange={(e) => setExpires(Number(e.target.value))}
-                      >
-                        {[
-                          [3600, tx("1 hour")],
-                          [86400, tx("1 day")],
-                          [604800, tx("7 days")],
-                          [2592000, tx("30 days")],
-                          [7776000, tx("90 days")],
-                        ].map(([n, label]) => (
-                          <option key={n} value={n}>
-                            {label}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                  </div>
-                  {permission === "copy" && (
-                    <p className="text-muted-foreground">
-                      {tx("Recipients can download the zip or open a copy in Persi.")}
-                    </p>
-                  )}
-                  {isPublic && (
-                    <label className="block font-medium">
-                      {tx("Type the exact title to confirm")}
-                      <input
-                        autoComplete="off"
-                        className="mt-2 block w-full rounded-md border bg-background px-3 py-2"
-                        value={typed}
-                        onChange={(e) => setTyped(e.target.value)}
-                      />
-                    </label>
-                  )}
-                </fieldset>
-                {!enabled && (
-                  <p role="alert">{tx("Turn on Web links and connect this machine to Connect.")}</p>
-                )}
-              </>
+              )}
+              {isPublic && (
+                <label className="block font-medium">
+                  {tx("Type the exact title to confirm")}
+                  <input
+                    autoComplete="off"
+                    className="mt-2 block w-full rounded-md border bg-background px-3 py-2"
+                    value={typed}
+                    onChange={(e) => setTyped(e.target.value)}
+                  />
+                </label>
+              )}
+            </fieldset>
+            {!enabled && (
+              <p role="alert">{tx("Turn on Web links and connect this machine to Connect.")}</p>
             )}
             {error && (
               <p role="alert" className="text-destructive-foreground">
@@ -226,13 +272,12 @@ export function LinkGrantDialog({
         </DialogPanel>
         <DialogFooter>
           <Button disabled={pending} variant="outline" onClick={onClose}>
-            {result ? tx("Close") : tx("Cancel")}
+            {tx("Cancel")}
           </Button>
-          {!result && (
-            <Button disabled={!allowed || pending} onClick={() => void create()}>
-              {pending ? tx("Loading…") : tx("Create link")}
-            </Button>
-          )}
+
+          <Button disabled={!allowed || pending} onClick={() => void create()}>
+            {pending ? tx("Loading…") : tx("Create link")}
+          </Button>
         </DialogFooter>
       </DialogPopup>
     </Dialog>
@@ -281,6 +326,11 @@ export function LinkActions({
       >
         {tx("Public link")}
       </Button>
+      {!disabled && canGrant && (!setting || !linked) && (
+        <span className="w-full text-start text-xs text-muted-foreground">
+          {tx("Turn on Web links and connect this machine to Connect.")}
+        </span>
+      )}
       {channel && (
         <LinkGrantDialog
           {...{ environmentId, title, channel, prepare, enabled, onCreated }}

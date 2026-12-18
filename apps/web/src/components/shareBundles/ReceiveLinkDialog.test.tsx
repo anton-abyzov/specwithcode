@@ -33,7 +33,19 @@ vi.mock("../ui/dialog", () => {
   };
 });
 const run = vi.hoisted(() => vi.fn());
-vi.mock("../../state/use-atom-command", () => ({ useAtomCommand: () => run }));
+const signal = vi.hoisted(() => vi.fn());
+vi.mock("@specweave-studio/client-runtime/state/runtime", async (original) => ({
+  ...(await original<typeof import("@specweave-studio/client-runtime/state/runtime")>()),
+  runAtomCommand: (
+    _registry: unknown,
+    _command: unknown,
+    input: unknown,
+    options: { signal: AbortSignal },
+  ) => {
+    signal(options.signal);
+    return run(input);
+  },
+}));
 vi.mock("../../state/session", () => ({ useEnvironmentScope: () => true }));
 import { ReceiveLinkDialog } from "./ReceiveLinkDialog";
 vi.mock("./ImportBundleDialog", () => ({ SenderNotice: () => null }));
@@ -79,4 +91,26 @@ it.each([
   await click("Download bundle");
   expect(host.textContent).toContain(text);
   expect(host.innerHTML).not.toContain(link);
+});
+
+it("cancels an ongoing download without importing a late result", async () => {
+  let finish!: (result: unknown) => void;
+  run
+    .mockResolvedValueOnce({ _tag: "Success", value: { host: "sender.example.test" } })
+    .mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+  await render(<ReceiveLinkDialog {...props} initialLink={link} />);
+  await click("Download bundle");
+  const request = signal.mock.lastCall![0] as AbortSignal;
+  expect(request.aborted).toBe(false);
+  await click("Cancel");
+  expect(request.aborted).toBe(true);
+  await act(async () =>
+    finish({ _tag: "Success", value: { manifest: { id: "one", title: "Workshop" } } }),
+  );
+  expect(props.onImported).not.toHaveBeenCalled();
 });

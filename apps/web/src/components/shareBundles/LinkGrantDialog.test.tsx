@@ -8,7 +8,7 @@ const environmentId = EnvironmentId.make("local");
 const host = document.createElement("div");
 let root = createRoot(host);
 async function render(node: ReactNode) {
-  await act(async () => root.render(node));
+  await act(async () => root.render(<LinkReceipts>{node}</LinkReceipts>));
 }
 async function click(text: string) {
   const button = Array.from(host.querySelectorAll("button")).find((b) => b.textContent === text);
@@ -35,7 +35,7 @@ vi.mock("../ui/dialog", () => {
 const run = vi.hoisted(() => vi.fn());
 vi.mock("../../state/use-atom-command", () => ({ useAtomCommand: () => run }));
 vi.mock("../../state/session", () => ({ useEnvironmentScope: () => true }));
-import { LinkActions } from "./LinkGrantDialog";
+import { LinkReceipts, LinkActions } from "./LinkGrantDialog";
 const state = vi.hoisted(() => ({ enabled: true, linked: true }));
 vi.mock("../../state/environments", () => ({
   useEnvironment: () => ({
@@ -102,7 +102,7 @@ it("requires the exact public title and sends the reviewed hash, access and life
   });
   expect(host.textContent).not.toContain("hidden-token");
 });
-it("defaults to view and copies private credentials separately with retry", async () => {
+it("defaults to view and keeps private copy actions through a disconnect and retries", async () => {
   const copy = vi.fn().mockRejectedValueOnce(new Error("hidden-token"));
   vi.stubGlobal("navigator", { clipboard: { writeText: copy } });
   run.mockResolvedValueOnce({
@@ -113,6 +113,7 @@ it("defaults to view and copies private credentials separately with retry", asyn
   await click("Private link");
   await click("Create link");
   expect(run.mock.calls[0]?.[0].input.permission).toBe("view");
+  await render(<p>Reconnecting</p>);
   await click("Copy link");
   expect(host.textContent).toContain("Could not copy");
   await click("Copy link");

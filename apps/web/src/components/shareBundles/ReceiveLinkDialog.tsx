@@ -1,4 +1,8 @@
-import { createEnvironmentRpcCommand } from "@specweave-studio/client-runtime/state/runtime";
+import { RegistryContext } from "@effect/atom-react";
+import {
+  runAtomCommand,
+  createEnvironmentRpcCommand,
+} from "@specweave-studio/client-runtime/state/runtime";
 import {
   AuthFilesystemWriteScope,
   WS_METHODS,
@@ -6,10 +10,10 @@ import {
   type ShareBundleId,
   type ShareBundleDetail,
 } from "@specweave-studio/contracts";
-import { useState, useRef, useEffect, useEffectEvent } from "react";
+import { useContext, useState, useRef, useEffect, useEffectEvent } from "react";
 import { connectionAtomRuntime } from "../../connection/runtime";
 import { useTx } from "../../i18n";
-import { useAtomCommand } from "../../state/use-atom-command";
+
 import { useEnvironmentScope } from "../../state/session";
 import { Button } from "../ui/button";
 import {
@@ -42,7 +46,20 @@ export function ReceiveLinkDialog({
 }) {
   const tx = useTx();
   const write = useEnvironmentScope(environmentId, AuthFilesystemWriteScope);
-  const run = useAtomCommand(receive, { reportFailure: false, reportDefect: false });
+  const registry = useContext(RegistryContext);
+  const pendingCall = useRef<AbortController | null>(null);
+  useEffect(
+    () => () => {
+      pendingCall.current?.abort();
+      pendingCall.current = null;
+    },
+    [],
+  );
+  function close() {
+    pendingCall.current?.abort();
+    link.current = "";
+    onClose();
+  }
   const [host, setHost] = useState("");
   const [detail, setDetail] = useState<ShareBundleDetail | null>(null);
   const [error, setError] = useState("");
@@ -58,24 +75,32 @@ export function ReceiveLinkDialog({
       link.current = field.current.value.trim();
     const passcode = code.current?.value ?? "";
     if (code.current) code.current.value = "";
+    const controller = new AbortController();
+    if (step === "fetch") pendingCall.current = controller;
     busy.current = true;
     setPending(true);
     setError("");
     try {
       const result = unwrap(
-        await run({
-          environmentId,
-          input:
-            step === "look"
-              ? { step, link: link.current }
-              : {
-                  step,
-                  link: link.current,
-                  confirmedHost: host,
-                  ...(passcode ? { passcode } : {}),
-                },
-        }),
+        await runAtomCommand(
+          registry,
+          receive,
+          {
+            environmentId,
+            input:
+              step === "look"
+                ? { step, link: link.current }
+                : {
+                    step,
+                    link: link.current,
+                    confirmedHost: host,
+                    ...(passcode ? { passcode } : {}),
+                  },
+          },
+          { signal: controller.signal, reportFailure: false, reportDefect: false },
+        ),
       );
+      if (controller.signal.aborted) return;
       if (step === "look" && "host" in result) setHost(result.host);
       else if (step === "fetch" && "manifest" in result) {
         link.current = "";
@@ -83,8 +108,9 @@ export function ReceiveLinkDialog({
         onImported();
       } else throw new Error();
     } catch (e) {
-      setError(receiveFailure(e, tx));
+      if (!controller.signal.aborted) setError(receiveFailure(e, tx));
     } finally {
+      pendingCall.current = null;
       busy.current = false;
       setPending(false);
     }
@@ -100,10 +126,10 @@ export function ReceiveLinkDialog({
     <Dialog
       open
       onOpenChange={(v) => {
-        if (!v && !pending) onClose();
+        if (!v) close();
       }}
     >
-      <DialogPopup showCloseButton={!pending}>
+      <DialogPopup>
         <DialogHeader>
           <DialogTitle>{detail ? tx("Bundle imported") : tx("Receive from a link")}</DialogTitle>
         </DialogHeader>
@@ -160,7 +186,7 @@ export function ReceiveLinkDialog({
           </div>
         </DialogPanel>
         <DialogFooter>
-          <Button variant="outline" disabled={pending} onClick={onClose}>
+          <Button variant="outline" onClick={close}>
             {detail ? tx("Close") : tx("Cancel")}
           </Button>
           {detail ? (

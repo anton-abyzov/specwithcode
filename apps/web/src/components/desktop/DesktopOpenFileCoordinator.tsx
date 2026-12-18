@@ -202,19 +202,19 @@ export function DesktopOpenFileCoordinator() {
     };
   }, [environmentId, subscribe, take]);
 
-  const next = incoming[0];
-  if (next && next.machine === environmentId)
+  const next = incoming.find((item) => item.machine === primaryEnvironment?.environmentId);
+  if (next)
     return (
       <FeatureSlot
         feature={ReceiveLinkDialog}
         placement="overlay"
-        onDismiss={() => setIncoming((queue) => queue.slice(1))}
+        onDismiss={() => setIncoming((queue) => queue.filter((item) => item.id !== next.id))}
       >
         <ReceiveLinkDialog
           key={next.id}
           environmentId={next.machine}
           initialLink={next.link}
-          onClose={() => setIncoming((queue) => queue.slice(1))}
+          onClose={() => setIncoming((queue) => queue.filter((item) => item.id !== next.id))}
           onImported={() => {}}
           onView={(bundle) =>
             void navigate({ to: "/shared", search: { machine: next.machine, bundle } })

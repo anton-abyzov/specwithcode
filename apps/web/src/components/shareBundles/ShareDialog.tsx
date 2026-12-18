@@ -60,7 +60,7 @@ import {
   removeFile,
   confirmedPreview,
 } from "./sharePreviewModel";
-import { LinkActions } from "./LinkGrantDialog";
+import { LinkReceipts, LinkActions } from "./LinkGrantDialog";
 import { type DrawingCache, whiteboardExports } from "./whiteboardExports";
 
 type Target = { environmentId: EnvironmentId; projectId: ProjectId; workspaceRoot: string };
@@ -917,36 +917,38 @@ function ShareSession({
             </Button>
           </p>
         )}
-        <DialogFooter className="flex-wrap sm:justify-start">
-          <Button
-            disabled={
-              !!unavailable || saving || !current?.preview.count || !!current.preview.conflict
-            }
-            onClick={() => void save()}
-          >
-            {browserDownload ? tx("Download zip") : tx("Save as zip")}
-          </Button>
-          {prepared._tag === "Some" && prepared.value && current ? (
-            <LinkActions
-              environmentId={environmentId}
-              title={current.input.title}
-              prepare={prepareLink}
-              disabled={saving || !write || !current.preview.count || !!current.preview.conflict}
-              onCreated={() => {}}
-            />
-          ) : (
-            channels.slice(0, 2).map((label) => (
-              <Button key={label} variant="outline" size="sm" disabled>
+        <LinkReceipts key={environmentId}>
+          <DialogFooter className="flex-wrap sm:justify-start">
+            <Button
+              disabled={
+                !!unavailable || saving || !current?.preview.count || !!current.preview.conflict
+              }
+              onClick={() => void save()}
+            >
+              {browserDownload ? tx("Download zip") : tx("Save as zip")}
+            </Button>
+            {prepared._tag === "Some" && prepared.value && current ? (
+              <LinkActions
+                environmentId={environmentId}
+                title={current.input.title}
+                prepare={prepareLink}
+                disabled={saving || !write || !current.preview.count || !!current.preview.conflict}
+                onCreated={() => {}}
+              />
+            ) : (
+              channels.slice(0, 2).map((label) => (
+                <Button key={label} variant="outline" size="sm" disabled>
+                  {tx(label)}
+                </Button>
+              ))
+            )}
+            {channels.slice(2).map((label) => (
+              <Button size="sm" variant="outline" key={label} disabled>
                 {tx(label)}
               </Button>
-            ))
-          )}
-          {channels.slice(2).map((label) => (
-            <Button size="sm" variant="outline" key={label} disabled>
-              {tx(label)}
-            </Button>
-          ))}
-        </DialogFooter>
+            ))}
+          </DialogFooter>
+        </LinkReceipts>
       </DialogPopup>
     </Dialog>
   );
