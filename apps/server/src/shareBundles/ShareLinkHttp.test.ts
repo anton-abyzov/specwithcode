@@ -16,9 +16,10 @@ import {
 } from "@specweave-studio/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Fiber from "effect/Fiber";
 import * as Clock from "effect/Clock";
 import * as TestClock from "effect/testing/TestClock";
-import { HttpRouter } from "effect/http";
+import { HttpRouter, HttpServerResponse } from "effect/http";
 
 import * as ServerConfig from "../config.ts";
 import { layerBrowserApiCors, layerHttpCompression, layerUnloggedSignedRequests } from "../http.ts";
@@ -82,23 +83,54 @@ async function fixture() {
     }),
   );
   await NodeFSP.writeFile(NodePath.join(folder, "persi-share.json"), signed);
+  const replacement = {
+    ...manifest,
+    id: ShareBundleId.make("b".repeat(32)),
+    title: "Updated",
+    replaces: id,
+    entries: entries.slice(0, 1),
+    rootHash: shareBundleRootHash(entries.slice(0, 1)),
+  };
+  const nextFolder = NodePath.join(NodePath.dirname(folder), replacement.id);
+  await NodeFSP.mkdir(nextFolder);
+  await NodeFSP.writeFile(
+    NodePath.join(nextFolder, "persi-share.json"),
+    canonicalJson({
+      ...replacement,
+      publicKey: pair.publicKey.export({ type: "spki", format: "der" }).toString("base64"),
+      signature: NodeCrypto.sign(null, signedBytes(replacement), pair.privateKey).toString(
+        "base64",
+      ),
+    }),
+  );
+  const pause = {
+    enabled: false,
+    waiting: Promise.withResolvers<void>(),
+    release: Promise.withResolvers<void>(),
+  };
   const store = BundleStore.of({
     get: (requested) =>
-      requested !== id
+      requested !== id && requested !== replacement.id
         ? Effect.fail(new ShareBundleError({ code: "not_found", message: "missing" }))
-        : Effect.succeed({
-            manifest,
-            local: {
-              origin: "own" as const,
-              source: {
-                projectId: ProjectId.make("synthetic"),
-                items: [],
-                choices: { addBack: [], remove: [], includeFlagged: [] },
+        : Effect.gen(function* () {
+            if (pause.enabled && requested === id) {
+              pause.waiting.resolve();
+              yield* Effect.promise(() => pause.release.promise);
+            }
+            return {
+              manifest: structuredClone(requested === id ? manifest : replacement),
+              local: {
+                origin: "own" as const,
+                source: {
+                  projectId: ProjectId.make("synthetic"),
+                  items: [],
+                  choices: { addBack: [], remove: [], includeFlagged: [] },
+                },
+                exclusions: {},
+                findings: {},
+                scan: { checked: 0, partlyChecked: 0, notCheckedBinary: 0, notCheckedBudget: 0 },
               },
-              exclusions: {},
-              findings: {},
-              scan: { checked: 0, partlyChecked: 0, notCheckedBinary: 0, notCheckedBudget: 0 },
-            },
+            };
           }),
     put: () => Effect.die("write"),
     remove: () => Effect.die("remove"),
@@ -113,11 +145,11 @@ async function fixture() {
   const archive = Buffer.concat(
     await Array.fromAsync(zipRange(layout, readBlobs(canonical.blobPath))),
   );
-  return { manifest, store, dir, temp, archive };
+  return { manifest, store, dir, temp, archive, replacement, pause };
 }
 const setup = Effect.gen(function* () {
   yield* TestClock.setTime(yield* TestClock.withLive(Clock.currentTimeMillis));
-  const { manifest, store, dir, archive } = yield* Effect.acquireRelease(
+  const { manifest, store, dir, archive, replacement, pause } = yield* Effect.acquireRelease(
     Effect.promise(fixture),
     ({ temp }) => Effect.promise(() => NodeFSP.rm(temp, { recursive: true, force: true })),
   );
@@ -133,6 +165,7 @@ const setup = Effect.gen(function* () {
   });
   const app = Layer.mergeAll(
     routes,
+    HttpRouter.add("GET", "*", HttpServerResponse.text("SPA")),
     layerBrowserApiCors,
     layerHttpCompression,
     layerUnloggedSignedRequests,
@@ -189,7 +222,7 @@ const setup = Effect.gen(function* () {
       confirmedTitle: manifest.title,
       rootHash: manifest.rootHash,
     });
-  return { request, grant, state, archive, sharing, sql, signer };
+  return { request, grant, state, archive, sharing, sql, signer, replacement, pause };
 });
 const frame = { "sec-fetch-dest": "iframe" };
 it.effect("shares inline entries through the sandbox only and hides disabled or stale links", () =>
@@ -304,4 +337,28 @@ it.effect("limits wrong tokens separately and refuses exhausted grants before re
     expect((yield* request(link.url! + "zip")).status).toBe(429);
     expect((yield* request(link.url!)).status).toBe(429);
   }),
+);
+
+it.effect(
+  "a move during validation stops the old response and preserves the URL for the replacement",
+  () =>
+    Effect.gen(function* () {
+      const { request, grant, sharing, replacement, pause } = yield* setup;
+      const link = yield* grant("copy");
+      pause.enabled = true;
+      const pending = yield* Effect.forkChild(request(link.url!));
+      yield* Effect.promise(() => pause.waiting.promise);
+      yield* sharing
+        .moveGrant({
+          grantId: link.grant.grantId,
+          bundleId: replacement.id,
+          rootHash: replacement.rootHash,
+          confirmedTitle: replacement.title,
+        })
+        .pipe(Effect.ensuring(Effect.sync(() => pause.release.resolve())));
+      const old = yield* Fiber.join(pending);
+      expect(old.status).toBe(404);
+      expect(old.bytes.length).toBe(0);
+      expect((yield* request(link.url!)).text).toContain("Updated");
+    }),
 );

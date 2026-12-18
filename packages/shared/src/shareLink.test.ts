@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { expect, it } from "@effect/vitest";
 import { parseShareLink, shareLink } from "./shareLink.ts";
 it("accepts only a canonical HTTPS wrapper, never an unlock or nested resource", () => {
   const token = "a".repeat(32) + "." + "b".repeat(64);

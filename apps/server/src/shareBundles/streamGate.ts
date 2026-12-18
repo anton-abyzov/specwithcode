@@ -42,10 +42,10 @@ export function makeStreamGate(budget = 5 * 1024 ** 3) {
     deadline = grant.expiresAt,
   ) =>
     Effect.gen(function* () {
-      const now = yield* Clock.currentTimeMillis;
-      const key = grant.grantId + ":" + day(now);
+      let now = yield* Clock.currentTimeMillis;
+      let key = grant.grantId + ":" + day(now);
       const target = { bundleId: grant.bundleId, grantId: grant.grantId };
-      const clientKey = client(now);
+      let clientKey = client(now);
       let held = 0;
       let sent = 0;
       const reserve = (count: number) =>
@@ -59,19 +59,32 @@ export function makeStreamGate(budget = 5 * 1024 ** 3) {
             return true;
           }),
         );
-      const finish = locked(
+      // Move delivered bytes from reservations to the durable hourly rollup
+      // under the admission lock. A failed write cannot free already sent bytes.
+      const settle = locked(
         Effect.gen(function* () {
-          if (sent) yield* events.recordAccess(target, clientKey, now, "bytes", sent);
+          if (sent) {
+            yield* events.recordAccess(target, clientKey, now, "bytes", sent);
+            sent = 0;
+          }
         }).pipe(
           Effect.ensuring(
             Effect.sync(() => {
-              const remaining = (reservations.get(key) ?? 0) - held;
+              const remaining = (reservations.get(key) ?? 0) - held + sent;
               if (remaining > 0) reservations.set(key, remaining);
               else reservations.delete(key);
-              if (kind !== "open") files--;
+              held = 0;
+              sent = 0;
             }),
           ),
-          Effect.catch(() => Effect.logWarning("shareBundles.accounting.failed")),
+        ),
+      );
+      const finish = settle.pipe(
+        Effect.catch(() => Effect.logWarning("shareBundles.accounting.failed")),
+        Effect.ensuring(
+          Effect.sync(() => {
+            if (kind !== "open") files--;
+          }),
         ),
       );
       const admitted = yield* Effect.uninterruptible(
@@ -91,7 +104,17 @@ export function makeStreamGate(budget = 5 * 1024 ** 3) {
           return false;
         }
         const at = yield* Clock.currentTimeMillis;
-        return !ticket.stopped && at < deadline && day(at) === day(now);
+        if (ticket.stopped || at >= deadline) return false;
+        if (Math.floor(at / 3600000) !== Math.floor(now / 3600000)) {
+          // Long transfers can cross an hour or a UTC budget boundary.
+          const remaining = held - sent;
+          yield* Effect.uninterruptible(settle);
+          now = at;
+          key = grant.grantId + ":" + day(now);
+          clientKey = client(now);
+          if (!(yield* reserve(remaining))) return false;
+        }
+        return !ticket.stopped;
       });
       let started = false;
       const wrap = <E>(body: Stream.Stream<Uint8Array, E>) =>

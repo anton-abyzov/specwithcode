@@ -292,6 +292,7 @@ it.layer(NodeServices.layer)("server settings", (it) => {
             ),
           );
           assert.isTrue(yield* ServerSettingsModule.webLinksEnabled(restarted, sql));
+          const pending = yield* settings.shareStreamGate!.register("before-file-edit");
           yield* settings.start;
           const changes = yield* settings.subscribeChanges;
           const change = yield* writeUntilChanged(
@@ -300,6 +301,7 @@ it.layer(NodeServices.layer)("server settings", (it) => {
             '{"shareWebLinks":false}',
           );
           assert.isFalse(Option.getOrThrow(change).shareWebLinks);
+          assert.isTrue(pending.stopped);
           assert.deepEqual(
             yield* sql`SELECT outcome,toggle_source FROM share_events WHERE kind='web_links_toggled' ORDER BY id DESC LIMIT 1`,
             [{ outcome: "off", toggle_source: "file" }],

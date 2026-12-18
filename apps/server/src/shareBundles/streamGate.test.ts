@@ -72,7 +72,7 @@ it.effect("holds eight permits until the response scope ends, including interrup
       Effect.gen(function* () {
         for (let i = 0; i < 8; i++) expect(yield* start(0)).not.toBeNull();
         expect(yield* start(0)).toBeNull();
-        yield* Effect.interrupt;
+        return yield* Effect.interrupt;
       }),
     ).pipe(Effect.exit);
     expect(yield* start(10)).not.toBeNull();
@@ -98,26 +98,56 @@ it.effect(
       expect(yield* bytes).toBe(0);
     }),
 );
-for (const reason of ["expiry", "unlink", "revoke"])
-  it.effect("stops on the next chunk after " + reason, () =>
-    Effect.gen(function* () {
-      const { start, gate, unlink, bytes } = yield* fixture;
-      yield* Effect.scoped(
-        Effect.gen(function* () {
-          const tx = yield* start(6);
-          const stop =
-            reason === "expiry"
-              ? TestClock.setTime(100)
-              : Effect.sync(() =>
-                  reason === "unlink" ? unlink() : gate.invalidate(grant.grantId),
-                );
-          const body = Stream.concat(
-            Stream.succeed(chunk),
-            Stream.fromEffect(stop.pipe(Effect.as(chunk))),
-          );
-          expect(yield* tx!.wrap(body).pipe(Stream.runDrain, Effect.flip)).toBe("Share ended");
-        }),
-      );
-      expect(yield* bytes).toBe(3);
-    }),
-  );
+it.effect.each(["expiry", "unlink", "revoke"])("stops on the next chunk after %s", (reason) =>
+  Effect.gen(function* () {
+    const { start, gate, unlink, bytes } = yield* fixture;
+    yield* Effect.scoped(
+      Effect.gen(function* () {
+        const tx = yield* start(6);
+        const stop =
+          reason === "expiry"
+            ? TestClock.setTime(100)
+            : Effect.sync(() => (reason === "unlink" ? unlink() : gate.invalidate(grant.grantId)));
+        const body = Stream.concat(
+          Stream.succeed(chunk),
+          Stream.fromEffect(stop.pipe(Effect.as(chunk))),
+        );
+        expect(yield* tx!.wrap(body).pipe(Stream.runDrain, Effect.flip)).toBe("Share ended");
+      }),
+    );
+    expect(yield* bytes).toBe(3);
+  }),
+);
+it.effect("moves the remaining reservation to the new UTC day and rotates the client key", () =>
+  Effect.gen(function* () {
+    const db = yield* Layer.build(NodeSqliteClient.layer({ filename: ":memory:" }));
+    yield* migrate.pipe(Effect.provide(db));
+    const sql = Context.get(db, SqlClient.SqlClient);
+    const events = shareEvents(sql);
+    const gate = makeStreamGate(6);
+    const midnight = 86400000;
+    yield* TestClock.setTime(midnight - 1);
+    yield* Effect.scoped(
+      Effect.gen(function* () {
+        const ticket = yield* gate.register(grant.grantId);
+        const tx = yield* gate.transfer(
+          ticket,
+          { ...grant, expiresAt: midnight + 1 },
+          events,
+          (t) => (t < midnight ? "a" : "b").repeat(16),
+          "zip",
+          6,
+          Effect.succeed(true),
+        );
+        const body = Stream.concat(
+          Stream.succeed(chunk),
+          Stream.fromEffect(TestClock.setTime(midnight).pipe(Effect.as(chunk))),
+        );
+        yield* tx!.wrap(body).pipe(Stream.runDrain);
+      }),
+    );
+    expect(yield* sql`SELECT client_key,bytes_sent FROM share_access_rollup ORDER BY hour`).toEqual(
+      ["a", "b"].map((c) => ({ client_key: c.repeat(16), bytes_sent: 3 })),
+    );
+  }),
+);

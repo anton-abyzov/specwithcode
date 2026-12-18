@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { expect, it } from "@effect/vitest";
 import { linkSigner } from "./linkSigning.ts";
 it("separates purposes, keys and grants and checks the signed expiry", () => {
   const id = "a".repeat(32),
