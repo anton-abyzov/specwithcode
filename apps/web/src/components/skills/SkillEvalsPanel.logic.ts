@@ -103,12 +103,13 @@ const VERDICT_WORDS = /\b(helps|hurts|saturated|cannot tell)\b/i;
 /**
  * Reasons shown under "Dev result". The line above already points to the
  * holdout, so the dev reason, any reason that names a verdict and any that
- * asks for a holdout run are left out.
+ * asks for a holdout run are left out. Case IDs can contain those words.
  */
 export function devResultReasons(reasons: ReadonlyArray<string>): ReadonlyArray<string> {
   return reasons.filter(
     (reason) =>
-      reason !== DEV_RUN_REASON && !VERDICT_WORDS.test(reason) && !/holdout/i.test(reason),
+      reason.startsWith("The skill fails must-pass cases: ") ||
+      (reason !== DEV_RUN_REASON && !VERDICT_WORDS.test(reason) && !/holdout/i.test(reason)),
   );
 }
 
@@ -337,27 +338,28 @@ export function unverifiedCount(cases: ReadonlyArray<Pick<SkillEvalCase, "verifi
  */
 export function nextCaseId(cases: ReadonlyArray<Pick<SkillEvalCase, "id">>): string {
   const taken = new Set(cases.map((c) => c.id));
-  const patterns = new Map<string, { count: number; width: number; max: number }>();
+  // A valid case ID can contain more digits than a Number can increment exactly.
+  type Pattern = { count: number; width: number; max: bigint };
+  const patterns = new Map<string, Pattern>();
   for (const c of cases) {
     const match = /^(.*?)(\d+)$/.exec(c.id);
     if (!match) continue;
     const prefix = match[1] ?? "";
     const digits = match[2] ?? "";
-    const entry = patterns.get(prefix) ?? { count: 0, width: 0, max: 0 };
+    const value = BigInt(digits);
+    const entry = patterns.get(prefix) ?? { count: 0, width: 0, max: 0n };
     patterns.set(prefix, {
       count: entry.count + 1,
       width: Math.max(entry.width, digits.startsWith("0") ? digits.length : 0),
-      max: Math.max(entry.max, Number(digits)),
+      max: value > entry.max ? value : entry.max,
     });
   }
-  let best: [string, { count: number; width: number; max: number }] | undefined;
+  let best: [string, Pattern] | undefined;
   for (const entry of patterns) if (!best || entry[1].count > best[1].count) best = entry;
   if (best && best[0].length > 0) {
     const [prefix, { width, max }] = best;
-    let index = max + 1;
-    const make = (n: number) => `${prefix}${String(n).padStart(width, "0")}`;
-    while (taken.has(make(index))) index += 1;
-    return make(index);
+    const id = prefix + String(max + 1n).padStart(width, "0");
+    if (CASE_ID_PATTERN.test(id)) return id;
   }
   let index = cases.length + 1;
   while (taken.has(`case-${index}`)) index += 1;

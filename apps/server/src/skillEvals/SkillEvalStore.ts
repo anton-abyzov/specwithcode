@@ -764,7 +764,9 @@ export const makeSkillEvalStore = Effect.fn("SkillEvalStore.make")(function* (st
               ? ""
               : `\n${local.length} production-derived ${local.length === 1 ? "case stays" : "cases stay"} in app data and ${local.length === 1 ? "is" : "are"} not written to the skill folder.\n`;
           if (!options.confirm) {
-            const diff = createTwoFilesPatch(target, target, oldText ?? "", newText, "", "");
+            // The save preview reveals the absolute destination only on request.
+            const label = "evals/evals.json";
+            const diff = createTwoFilesPatch(label, label, oldText ?? "", newText, "", "");
             return {
               saved: false,
               diff: `${diff}${note}`,
@@ -780,7 +782,7 @@ export const makeSkillEvalStore = Effect.fn("SkillEvalStore.make")(function* (st
 
         const next: AppDataCases = { ...record, ...frozen, cases: [...settled] };
         if (!options.confirm) {
-          const file = appDataFile(location);
+          const file = "cases.json";
           const oldText = oldAppText === null ? "" : yield* renderAppData(record);
           const diff = createTwoFilesPatch(file, file, oldText, yield* renderAppData(next), "", "");
           return { saved: false, diff, targetPath: null, caseSet: current.caseSet };

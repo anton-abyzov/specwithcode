@@ -82,7 +82,9 @@ const actions = (): SkillEvalsActions & {
   ({
     save: vi.fn(async (_cases, confirm: boolean) => ({
       saved: confirm,
-      diff: confirm ? null : "--- a\n+++ b\n-old line\n+new line\n",
+      diff: confirm
+        ? null
+        : "--- /work/project/evals.json\n+++ /work/project/evals.json\n-old line\n+new line\n",
       targetPath: "/work/project/skills/fixture-skill/evals/evals.json",
       caseSet: caseSet([]),
     })),
@@ -207,6 +209,21 @@ describe("skill evals view", () => {
       stage: "dev",
       acknowledgedCases: true,
     });
+  });
+
+  it("blocks an open large-run confirmation when the cases change", async () => {
+    const fake = actions();
+    await render(
+      { caseSet: caseSet(Array.from({ length: 12 }, (_, i) => makeCase(`c${i}`))), runs: [] },
+      { actions: fake },
+    );
+    await tick();
+    await click(button("Start"));
+    expect(button("Start 108 calls")?.disabled).toBe(false);
+    await click(host.querySelector('[aria-label="Remove c0"]'));
+    expect(button("Start 108 calls")?.disabled).toBe(true);
+    await click(button("Start 108 calls"));
+    expect(fake.start).not.toHaveBeenCalled();
   });
 
   it("shows a refusal reason verbatim", async () => {

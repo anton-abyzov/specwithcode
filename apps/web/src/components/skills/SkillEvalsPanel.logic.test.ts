@@ -418,6 +418,8 @@ describe("dev result", () => {
     expect(isDevResult(dev, { reasons: ["Only 10 cases."] })).toBe(false);
   });
   it("leaves verdict words and holdout requests out of the dev reasons", () => {
+    const warning = "The skill fails must-pass cases: helps-1, holdout-check.";
+    expect(devResultReasons([warning])).toEqual([warning]);
     expect(
       devResultReasons([
         "Dev runs guide your edits. Run the holdout for the verdict.",
@@ -532,6 +534,11 @@ describe("case ids and paths", () => {
       "Another case already has the id bcl-30.",
     );
     expect(caseIdProblem("has space", [])).toMatch(/letters, digits/);
+  });
+  it("increments long numeric IDs exactly and stays within the case ID limit", () => {
+    expect(nextCaseId([makeCase("t-9007199254740993")])).toBe("t-9007199254740994");
+    expect(nextCaseId([makeCase("t-10000000000000000")])).toBe("t-10000000000000001");
+    expect(nextCaseId([makeCase("a".repeat(99) + "9")])).toBe("case-2");
   });
   it("shows the evals file inside the project, never the home path", () => {
     const target = "/home/someone/demo-project/.claude/skills/iso-date/evals/evals.json";

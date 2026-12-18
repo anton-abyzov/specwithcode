@@ -202,6 +202,7 @@ describe("SkillEvalStore", () => {
       const preview = yield* store.saveCases(location(true), cases, { confirm: false });
       expect(preview.saved).toBe(false);
       expect(preview.targetPath).toBe(target);
+      expect(preview.diff).not.toContain(skillFolder);
       expect(preview.diff).toContain('+      "verified": true');
       expect(preview.diff).toContain("1 production-derived case stays in app data");
       expect(NodeFS.readFileSync(target, "utf8")).not.toContain("verified");
@@ -233,6 +234,7 @@ describe("SkillEvalStore", () => {
       const store = yield* makeSkillEvalStore(stateDir);
       const preview = yield* store.saveCases(location(false), [evalCase("a")], { confirm: false });
       expect(preview).toMatchObject({ saved: false, targetPath: null });
+      expect(preview.diff).not.toContain(stateDir);
       expect(preview.diff).toContain("Convert a inches");
       const saved = yield* store.saveCases(location(false), [evalCase("a")], { confirm: true });
       expect(saved.caseSet).toMatchObject({

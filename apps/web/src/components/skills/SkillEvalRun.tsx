@@ -105,6 +105,7 @@ export function SkillEvalRunSection({
     settings.repeats === 3 &&
     Math.abs(settings.minGainPoints - latestFloor) <= 3;
   const start = () => {
+    if (blocker !== null || starting) return;
     if (budget.calls > SKILL_EVAL_SECOND_CONFIRM_CALLS && !confirmLarge) {
       setConfirmLarge(true);
       return;
@@ -244,7 +245,7 @@ export function SkillEvalRunSection({
             usage limit.
           </p>
           <div className="flex gap-2">
-            <Button size="sm" disabled={starting} onClick={start}>
+            <Button size="sm" disabled={starting || blocker !== null} onClick={start}>
               Start {callsText}
             </Button>
             <Button size="sm" variant="outline" onClick={() => setConfirmLarge(false)}>

@@ -412,23 +412,26 @@ function SkillEvalSaveBar({
 /** Lines of a unified diff, tagged for colour. */
 function diffLines(diff: string) {
   const occurrences = new Map<string, number>();
-  return diff
-    .split(/\r?\n/)
-    .filter((line) => !line.startsWith("===") && !line.startsWith("Index:"))
-    .map((text) => {
-      const occurrence = occurrences.get(text) ?? 0;
-      occurrences.set(text, occurrence + 1);
-      return {
-        key: `${occurrence}:${text}`,
-        kind:
-          text.startsWith("+") && !text.startsWith("+++")
-            ? ("added" as const)
-            : text.startsWith("-") && !text.startsWith("---")
-              ? ("removed" as const)
-              : ("same" as const),
-        text,
-      };
-    });
+  return (
+    diff
+      .split(/\r?\n/)
+      // Older servers sent absolute filenames in all three patch headers.
+      .filter((line) => !/^(?:===|Index:|--- |\+\+\+ )/.test(line))
+      .map((text) => {
+        const occurrence = occurrences.get(text) ?? 0;
+        occurrences.set(text, occurrence + 1);
+        return {
+          key: `${occurrence}:${text}`,
+          kind:
+            text.startsWith("+") && !text.startsWith("+++")
+              ? ("added" as const)
+              : text.startsWith("-") && !text.startsWith("---")
+                ? ("removed" as const)
+                : ("same" as const),
+          text,
+        };
+      })
+  );
 }
 
 function SkillEvalCaseForm({
