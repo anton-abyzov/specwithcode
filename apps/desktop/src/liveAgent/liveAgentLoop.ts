@@ -187,6 +187,7 @@ import {
   within,
 } from "./liveAgentGestures.ts";
 import type { HelperRequestBody, ReplyFor } from "./LiveAgentPipe.ts";
+import { parallelRequest, pendingWatch, watchPhotoBooth } from "./liveRequests.ts";
 import type { TurnResult } from "./LiveAgentServer.ts";
 import {
   CHOICE_TTL_MS,
@@ -453,6 +454,8 @@ interface DispatchOffsets {
 }
 
 interface Task {
+  awaitingBackground?: boolean;
+  watch?: { target?: string; samples: number; lastSpeech?: string };
   boost?: boolean;
   readonly dispatchMs: DispatchOffsets;
   hadAppIndex?: boolean;
@@ -1577,7 +1580,12 @@ export class LiveAgentLoop {
           // An answer to the last question ("the second one") is settled on the final words,
           // on this Mac; it never starts a plan on partial speech.
           // Wait for final words before spending a faster tier or interrupting a live task.
-          if (isSpeedCue(action.text) || speedInstruction(action.text) !== null) {
+          if (
+            isSpeedCue(action.text) ||
+            speedInstruction(action.text) !== null ||
+            parallelRequest(action.text) ||
+            pendingWatch(action.text)
+          ) {
             this.#parked = { utterance: action.utterance, revision: action.revision };
             break;
           }
@@ -1616,6 +1624,8 @@ export class LiveAgentLoop {
             task?.speculative &&
             this.#boundTo(task, action.utterance, action.revision) &&
             (this.#finalCapped ||
+              parallelRequest(action.text) ||
+              watchPhotoBooth(action.text) ||
               (task.choice !== null && answerChoice(action.text, task.choice) !== null))
           ) {
             // The final words answer the question about a tie, or were cut off at the cap: the
@@ -1831,6 +1841,7 @@ export class LiveAgentLoop {
     const task = this.#task;
     if (!task || task.finished) return;
     // An instant command never calls a model: the person took over, so its effect is unknown.
+    if (task.awaitingBackground || task.watch) return this.#finish(task, "stopped");
     if (task.clocks?.kind === "instant") return this.#finish(task, "unverified");
     void this.#resumeReleased(task, this.#generation);
   }
@@ -1899,9 +1910,17 @@ export class LiveAgentLoop {
     // What came before: the plan this one replaces, else the request it finishes.
     const base = inherit ?? carry?.source ?? null;
     const prefix = carry?.prefix ?? "";
+    const final = !bound && !carry && !this.#finalCapped;
+    const fast = final ? speedInstruction(text) : null;
+    const split = final && this.#mode === "act" ? parallelRequest(fast ?? text) : null;
+    if (split) text = split.foreground;
     const instruction = `${prefix} ${text.trim()}`.trim();
     const task: Task = {
-      boost: bound === null && speedInstruction(instruction) !== null,
+      boost: fast !== null || (bound === null && speedInstruction(instruction) !== null),
+      ...(split ? { awaitingBackground: true } : {}),
+      ...(final && this.#mode === "guide" && watchPhotoBooth(fast ?? text)
+        ? { watch: { samples: 0 } }
+        : {}),
       dispatchMs: {},
       text: instruction,
       utterance,
@@ -1979,6 +1998,17 @@ export class LiveAgentLoop {
       if (this.#stale(gen) || task.finished) return;
       if (!released) return this.#finish(task, "unverified");
     }
+    if (split) {
+      await this.#awaitSpeech(task, gen);
+      if (this.#stale(gen) || task.finished) return;
+      task.committed = true;
+      const accepted = await this.#reviewSend(task, gen, split.background);
+      if (this.#stale(gen) || task.finished) return;
+      if (!accepted) return this.#finish(task, "asked");
+      if (!(await this.#grantOk(task, gen))) return;
+      task.awaitingBackground = false;
+      this.#state("thinking", task.text);
+    }
     await this.#begin(task, gen);
   }
 
@@ -1998,6 +2028,16 @@ export class LiveAgentLoop {
       await this.#say(CAPPED_TEXT, gen).catch(() => null);
       if (!this.#stale(gen) && !task.finished) this.#finish(task, "asked");
       return;
+    }
+    if (task.watch) {
+      this.#clocks(task, "guide");
+      if (this.#deps.grants.grant?.provider !== "codex-plan") {
+        await this.#say("Watching a preview needs a ChatGPT plan session.", gen).catch(() => null);
+        if (!this.#stale(gen)) this.#finish(task, "asked");
+        return;
+      }
+      task.committed = true;
+      return this.#run(task, gen, null);
     }
     const lesson = this.#mode === "guide" ? lessonCommand(task.text) : null;
     if (lesson && !task.speculative) return this.#lessonStep(task, lesson, gen);
@@ -2877,6 +2917,26 @@ export class LiveAgentLoop {
       this.#finish(task, "stopped");
       return "end";
     }
+    if (task.watch) {
+      const key = frontKey(obs) + ":" + obs.app.pid;
+      if (
+        obs.app.bundleId.toLowerCase() !== "com.apple.photobooth" ||
+        obs.window?.id == null ||
+        (task.watch.target && task.watch.target !== key)
+      ) {
+        await this.#say(
+          "Keep the same Photo Booth window in front to watch its preview.",
+          gen,
+        ).catch(() => null);
+        if (!this.#stale(gen)) this.#finish(task, "asked");
+        return "end";
+      }
+      task.watch.target = key;
+      this.#feedback(
+        task,
+        "Guide from this screen sample only. Say one short observation or direction only when something relevant changes. Use done alone if there is no update. Never request actions or a handoff.",
+      );
+    }
     task.turns++;
     task.turnOutcomes = [];
     task.front = frontKey(obs);
@@ -2946,6 +3006,10 @@ export class LiveAgentLoop {
     };
     const enqueue = (lines: readonly ParsedLine[]) => {
       for (const line of lines) {
+        if (task.watch) {
+          if (line.kind !== "say" || line.text === task.watch.lastSpeech) continue;
+          task.watch.lastSpeech = line.text;
+        }
         this.#parsed(task, line);
         if (line.kind === "command" && line.command.verb === "scroll") {
           const joined = heldScroll === null ? null : joinScrolls(heldScroll, line);
@@ -3031,6 +3095,24 @@ export class LiveAgentLoop {
       // rejected line is not a success, and the rejection stays in the ledger (H10). The turn
       // and time budget bound the corrections.
       return this.#stale(gen) || task.finished ? "end" : "next";
+    }
+    if (task.watch) {
+      // Pull only after inference and speech drain. Never buffer a backlog of screens.
+      while (++task.watch.samples <= 30 && task.turns < 6) {
+        await new Promise<void>((resolve) => this.#deps.after(1000, resolve));
+        if (this.#stale(gen) || task.finished) return "end";
+        const next = await this.#observe(task, gen);
+        if (!next || this.#stale(gen) || task.finished) return "end";
+        if (
+          next.app.pid !== obs.app.pid ||
+          frontKey(next) !== frontKey(obs) ||
+          (next.t > obs.t && next.frame.jpeg !== obs.frame.jpeg)
+        )
+          return next;
+      }
+      await this.#say("I’ve stopped watching the preview.", gen).catch(() => null);
+      if (!this.#stale(gen)) this.#finish(task, "done");
+      return "end";
     }
     if (this.#mode === "guide" && (turn.drew || turn.said)) {
       // A step that was only shown or said is not done: `done` in Guide still waits for the
@@ -3631,7 +3713,8 @@ export class LiveAgentLoop {
           this.#history(task, line, "simulated");
           return;
         }
-        return this.#handoff(task, turn, line, gen);
+        await this.#reviewSend(task, gen, task.text, line);
+        return;
       case "command":
         task.committed = true;
         return this.#command(task, turn, line, item.decision, admission.simulated, gen);
@@ -3962,19 +4045,19 @@ export class LiveAgentLoop {
     return sameView || line.ink.shape === "clear" ? line.ink : null;
   }
 
-  async #handoff(
+  async #reviewSend(
     task: Task,
-    turn: Turn,
-    line: Extract<ParsedLine, { kind: "handoff" }>,
     gen: number,
-  ): Promise<void> {
+    seed: string,
+    line?: Extract<ParsedLine, { kind: "handoff" }>,
+  ) {
     // The pill shows the person's words and sends them on: only on a grant that still holds.
     if (!(await this.#grantOk(task, gen))) return;
     const grant = this.#deps.grants.grant;
     if (!grant) return;
-    // The person reads and edits the pill for as long as it allows; the request's own 120 s
-    // budget is for the agent's steps, and none run once the pill is up (H-08).
-    task.cancelDeadline();
+    // A parallel request keeps its deadline because the foreground work is still pending.
+    if (line) task.cancelDeadline();
+    if (!line && seed.length > LIVE_AGENT_MAX_HANDOFF_TEXT) return false;
     // Waiting, not working: moving to the panel and editing it is not a takeover.
     this.#state("waiting");
     const reply = await this.#deps.helper
@@ -3982,17 +4065,23 @@ export class LiveAgentLoop {
       // screen text the panel promises is not sent (finding 20).
       .request({
         op: "handoff",
-        text: handoffSeed(task.text),
+        text: handoffSeed(seed),
         destination: HANDOFF_DESTINATION,
       })
       .catch(() => null);
-    if (this.#stale(gen)) return;
+    if (this.#stale(gen) || task.finished) return;
     // Only a physical Send click on the pill sends it, with the text as the person left it.
     if (!reply || "error" in reply || reply.answer !== "send" || !reply.text.trim()) {
-      this.#history(task, line, "cancelled");
+      if (line) this.#history(task, line, "cancelled");
       return;
     }
-    this.#history(task, line, "ok");
+    if (
+      !(await this.#grantOk(task, gen)) ||
+      task.finished ||
+      this.#deps.grants.grant?.session !== grant.session
+    )
+      return;
+    if (line) this.#history(task, line, "ok");
     const request: LiveAgentHandoffRequest = {
       session: grant.session,
       requestId: this.#deps.requestId(),
@@ -4018,6 +4107,7 @@ export class LiveAgentLoop {
       return;
     }
     this.#follow(grant.session, request.requestId, sent.value);
+    return sent.value.state !== "failed";
   }
 
   /** Waits for the assistant's answer and says it once. The answer is never a command. */

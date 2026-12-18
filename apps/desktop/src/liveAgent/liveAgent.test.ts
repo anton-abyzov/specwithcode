@@ -7387,3 +7387,126 @@ describe("opening by name and the progress rule (t80)", () => {
     expect(r.count("apps")).toBe(0);
   });
 });
+
+describe("concurrent requests and sampled Guide", () => {
+  it.each(["typed", "voice"])(
+    "starts Chess while the reviewed presentation is still working (%s)",
+    async (source) => {
+      const pill = Promise.withResolvers<object>();
+      const r = loopRig("act", {
+        answers: { handoff: () => pill.promise },
+        turns: [stream('say "Which side?"\ndone\n')],
+        server: (base) => ({
+          ...base,
+          handoff: vi.fn(async () => ({ ok: true, value: { state: "working" } }) as const),
+        }),
+      });
+      const text = "Swarm it, play chess while you create a slide about gravity";
+      if (source === "typed") r.typed(text);
+      else r.loop.handle({ event: "final", utterance: 1, revision: 2, text });
+      await flush();
+      expect(r.sent.find((x) => x.op === "handoff")).toMatchObject({
+        text: "create a slide about gravity",
+      });
+      expect(r.turnRequests).toHaveLength(0);
+      pill.resolve({ answer: "send", text: "Draft a slide about gravity as a file" });
+      await flush();
+      expect(r.server.handoff).toHaveBeenCalledWith(
+        expect.objectContaining({ text: "Draft a slide about gravity as a file" }),
+      );
+      expect(r.turnRequests[0]).toMatchObject({
+        task: "play chess",
+        transcripts: ["play chess"],
+        boost: true,
+      });
+      expect(r.server.handoffStatus).not.toHaveBeenCalled();
+    },
+  );
+  it.each(["cancel", "takeover"])("does not launch either half after %s", async (action) => {
+    const pill = Promise.withResolvers<object>();
+    const r = loopRig("act", { answers: { handoff: () => pill.promise } });
+    r.typed("Prepare a presentation while you play chess");
+    await flush();
+    expect(r.count("handoff")).toBe(1);
+    if (action === "takeover") r.loop.handle({ event: "takeover" });
+    pill.resolve({
+      answer: action === "cancel" ? "cancel" : "send",
+      text: "create a presentation",
+    });
+    await flush();
+    expect(r.server.handoff).not.toHaveBeenCalled();
+    expect(r.turnRequests).toHaveLength(0);
+  });
+  const planGrants = () => ({
+    grant: { ...grant, mode: "guide" as const, provider: "codex-plan" as const },
+    check: async () => true,
+  });
+  it("does not start repeated paid calls", async () => {
+    const r = loopRig("guide");
+    r.typed("Watch Photo Booth");
+    await flush();
+    expect(r.count("observe")).toBe(0);
+    expect(r.turnRequests).toHaveLength(0);
+  });
+  const booth = (n: number) =>
+    frameBody({
+      app: { name: "Photo Booth", bundleId: "com.apple.PhotoBooth", pid: 8 },
+      window: { id: 31, title: "Preview" },
+      t: 10 + n,
+      frame: { width: 1280, height: 800, jpeg: n < 3 ? "AAAA" : "BBBB" },
+    });
+  it("skips duplicate screens, filters actions and stops before sending another app", async () => {
+    let n = 0;
+    const r = loopRig("guide", {
+      grants: planGrants,
+      answers: { observe: () => (++n < 4 ? booth(n) : frameBody()) },
+      turns: [
+        stream('say "Move left."\nclick 10 20\ndone\n'),
+        stream('ask persi "Send it"\nsay "Move left."\ndone\n'),
+      ],
+    });
+    r.typed("Watch Photo Boost and guide me");
+    await flush();
+    expect(r.turnRequests).toHaveLength(1);
+    for (const count of [1, 2, 2]) {
+      r.advance(1000);
+      await flush();
+      expect(r.turnRequests).toHaveLength(count);
+    }
+    expect(r.turnRequests.map((t) => t.frame.jpeg)).toEqual(["AAAA", "BBBB"]);
+    expect(r.count("act") + r.count("handoff")).toBe(0);
+    expect(r.sent.filter((x) => x.op === "say" && x.text === "Move left.")).toHaveLength(1);
+    expect(r.rows[0]?.outcome).toBe("asked");
+  });
+  it("never sends a mismatched first screen", async () => {
+    const r = loopRig("guide", { grants: planGrants });
+    r.typed("Monitor Photo Booth");
+    await flush();
+    expect(r.turnRequests).toHaveLength(0);
+    expect(r.rows[0]?.outcome).toBe("asked");
+  });
+
+  it("does not collect another frame after closing", async () => {
+    const r = loopRig("guide", {
+      grants: planGrants,
+      answers: { observe: () => booth(1) },
+      turns: [stream("done\n")],
+    });
+    r.typed("Watch Photo Booth");
+    await flush();
+    r.loop.close();
+    r.advance(1000);
+    await flush();
+    expect(r.count("observe")).toBe(1);
+    expect(r.turnRequests).toHaveLength(1);
+  });
+  it("accepts a trailing concurrency cue and stops on a failed submission", async () => {
+    const r = loopRig("act", {
+      answers: { handoff: () => ({ answer: "send", text: "create slides" }) },
+    });
+    r.typed("Play chess and create slides simultaneously.");
+    await flush();
+    expect(r.server.handoff).toHaveBeenCalledTimes(1);
+    expect(r.turnRequests).toHaveLength(0);
+  });
+});
