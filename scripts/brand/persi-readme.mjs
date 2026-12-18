@@ -6,13 +6,26 @@ import { fileURLToPath } from "node:url";
 
 const sharp = createRequire(import.meta.url)("sharp");
 const assets = new URL("../../assets/", import.meta.url);
-const checking = process.argv.includes("--check");
-const kit = process.argv.slice(2).find((arg) => !arg.startsWith("-"));
+const args = process.argv.slice(2);
+const unknown = args.filter((arg) => arg.startsWith("-") && arg !== "--check");
+if (unknown.length) {
+  console.error("Unknown option: " + unknown.join(" ") + "\nUsage: persi-readme.mjs [--check] [wordmark-kit]");
+  process.exit(2);
+}
+const checking = args.includes("--check");
+const kit = args.find((arg) => !arg.startsWith("-"));
 
 async function output(name, bytes) {
   const target = new URL("readme/" + name, assets);
   if (!checking) return writeFile(target, bytes);
-  if (!(await readFile(target)).equals(bytes)) {
+  const current = await readFile(target).catch((error) => {
+    if (error.code === "ENOENT") return null;
+    throw error;
+  });
+  if (current === null) {
+    console.error("Missing GitHub image: " + fileURLToPath(target));
+    process.exitCode = 1;
+  } else if (!current.equals(bytes)) {
     console.error("Stale GitHub image: " + fileURLToPath(target));
     process.exitCode = 1;
   }
