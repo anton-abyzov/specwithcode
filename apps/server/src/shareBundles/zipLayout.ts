@@ -1,5 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off -- the signed manifest is the only member without a stored CRC.
-import { crc32 } from "node:zlib";
+import * as NodeZlib from "node:zlib";
+import * as DateTime from "effect/DateTime";
 import type { ShareBundleManifest } from "@specweave-studio/contracts";
 import {
   shareBundlePath,
@@ -59,12 +60,14 @@ function endRecords(count: number, offset: number, size: number, wide: boolean) 
 /** All offsets are absolute. STORE needs neither data descriptors nor a first pass over blobs. */
 export function zipLayout(manifest: ShareBundleManifest, signed: Uint8Array) {
   const folder = topFolder(manifest.title);
-  const date = new Date(manifest.createdAt);
+  const date = DateTime.toDateUtc(DateTime.makeUnsafe(manifest.createdAt));
   // DOS dates have two-second resolution and no zone. Use UTC on every machine.
   const time =
     (date.getUTCHours() << 11) | (date.getUTCMinutes() << 5) | (date.getUTCSeconds() >> 1);
   const day =
-    ((date.getUTCFullYear() - 1980) << 9) | ((date.getUTCMonth() + 1) << 5) | date.getUTCDate();
+    ((Math.max(1980, Math.min(2107, date.getUTCFullYear())) - 1980) << 9) |
+    ((date.getUTCMonth() + 1) << 5) |
+    date.getUTCDate();
   let offset = 0;
   let wide = false;
   const central: Buffer[] = [];
@@ -74,7 +77,7 @@ export function zipLayout(manifest: ShareBundleManifest, signed: Uint8Array) {
       path: SHARE_BUNDLE_MANIFEST_NAME,
       size: signed.byteLength,
       sha256: null,
-      crc32: crc32(signed).toString(16),
+      crc32: NodeZlib.crc32(signed).toString(16),
     },
   ].map((entry) => {
     const name = folder + "/" + entry.path;

@@ -1,5 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off -- hash preview bytes without creating a store or temporary file.
-import { createHash } from "node:crypto";
+import * as NodeCrypto from "node:crypto";
 import {
   SHARE_BUNDLE_LIMITS as limits,
   shareEntryTypeOf,
@@ -122,7 +122,7 @@ export function generator(
     account(data.length);
     if (!writer) {
       metadata(path, role, {
-        sha256: createHash("sha256").update(data).digest("hex"),
+        sha256: NodeCrypto.createHash("sha256").update(data).digest("hex"),
         size: data.length,
         crc32: "",
       });
@@ -167,7 +167,7 @@ export function generator(
         const omit = responses.has(shareBundlePathKey(path));
         if (omit) excluded.set(file.sourcePath, "form-responses");
         const sink = omit ? undefined : await writer?.openBlob();
-        const hash = sink ? null : createHash("sha256");
+        const hash = sink ? null : NodeCrypto.createHash("sha256");
         const view = omit ? undefined : viewOf(path);
         const chunks: Buffer[] = [];
         return {
@@ -220,7 +220,7 @@ export function generator(
       readings: readings.filter((r) => !excluded.has(r.file.sourcePath)),
       pages,
     });
-    const digest = createHash("sha256").update(base.digest);
+    const digest = NodeCrypto.createHash("sha256").update(base.digest);
     for (const entry of entries)
       if (entry.role === "view") digest.update(JSON.stringify([entry.path, entry.sha256]));
     if (entries.length) {

@@ -1,6 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off -- positional reads with no-follow.
-import { constants } from "node:fs";
-import { open } from "node:fs/promises";
+import * as NodeFS from "node:fs";
+import * as NodeFSP from "node:fs/promises";
 import type { ZipLayout } from "./zipLayout.ts";
 
 export type BlobReader = (hash: string, start: number, end: number) => AsyncIterable<Uint8Array>;
@@ -10,7 +10,10 @@ export const readBlobs = (blobPath: (hash: string) => string | null): BlobReader
   async function* (hash, start, end) {
     const path = blobPath(hash);
     if (!path) throw new Error("Invalid blob name.");
-    const file = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+    const file = await NodeFSP.open(
+      path,
+      NodeFS.constants.O_RDONLY | (NodeFS.constants.O_NOFOLLOW ?? 0),
+    );
     try {
       yield* file.createReadStream({ start, end: end - 1, autoClose: false });
     } finally {

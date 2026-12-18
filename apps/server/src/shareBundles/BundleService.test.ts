@@ -84,6 +84,53 @@ const fixture = Effect.gen(function* () {
 });
 
 describe("BundleService", () => {
+  it.effect("scrubs only generated text and exports the exact freeze-time signature twice", () =>
+    Effect.gen(function* () {
+      const { service, store, fs, path, file, project, state } = yield* fixture;
+      yield* fs.remove(file);
+      const source =
+        '{"title":"/Users/synthetic/Sheet","tabs":[{"name":"Tab","cells":{"A1":"<script>"}}]}';
+      yield* fs.writeFileString(path.join(project, "a.sheet.json"), source);
+      yield* fs.writeFileString(path.join(project, "b.excalidraw"), "{}");
+      const request = {
+        ...input,
+        title: "/Users/synthetic/Title",
+        whiteboards: [
+          {
+            path: "b.excalidraw",
+            pngBase64: "iVBORw0KGgo=",
+            svgBase64: Buffer.from(
+              "<svg><text>/Users/synthetic/art</text><script>bad</script></svg>",
+            ).toString("base64"),
+          },
+        ],
+      };
+      const seen = yield* service.preview(request);
+      const { manifest } = yield* service.freeze({ ...request, digest: seen.digest });
+      expect(manifest.startPage).toBe("index.html");
+      expect(manifest.entries).toHaveLength(6);
+      expect(manifest.entries.reduce((sum, e) => sum + e.size, 0)).toBe(seen.totalBytes);
+      for (const entry of manifest.entries) {
+        const content = yield* fs.readFileString(store.blobPath(entry.sha256)!);
+        if (entry.type === "sheet") expect(content).toBe(source);
+        if (entry.role === "view" || entry.role === "index" || entry.path.endsWith(".svg")) {
+          expect(content).not.toMatch(/<script|Users\/synthetic/);
+          expect(content).toContain("~/");
+        }
+      }
+      const signed = yield* fs.readFile(
+        path.join(state.shareBundlesDir, "bundles", manifest.id, "persi-share.json"),
+      );
+      const output = path.join(project, "output.zip");
+      const save = service.exportZip({ id: manifest.id, path: output });
+      yield* save;
+      const first = yield* fs.readFile(output);
+      expect(Buffer.from(first).includes(signed)).toBe(true);
+      yield* save;
+      expect(yield* fs.readFile(output)).toEqual(first);
+    }).pipe(Effect.provide(config)),
+  );
+
   it.effect(
     "previews without storing, freezes one stream per file, lists, reads and revokes before delete",
     () =>

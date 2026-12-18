@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- a rendered page is measured with lstat; the machine's home and user come from node:os.
+// @effect-diagnostics nodeBuiltinImport:off -- read frozen signature bytes and identify this machine’s home folder.
 /**
  * Share bundles (1930 AC-01 to AC-04): the preview of a selection, and the
  * freeze of a confirmed preview into the store. Both run the same walk, read
@@ -78,12 +78,12 @@ export interface BundleServiceOptions {
    * manifest.
    */
   readonly sign?: (manifest: ShareBundleManifest) => Promise<Uint8Array>;
+  /** T-08 records the exported event after the atomic rename. */
+  readonly onExported?: (id: ShareBundleId) => Effect.Effect<void, ShareBundleError>;
   /**
    * Grants seam (T-08): ends every grant of a bundle before its folder is
    * removed. Grants do not exist yet, so there is nothing to end.
    */
-  /** T-08 records the exported event after the atomic rename. */
-  readonly onExported?: (id: ShareBundleId) => Effect.Effect<void, ShareBundleError>;
   readonly revokeGrants?: (id: ShareBundleId) => Effect.Effect<void, ShareBundleError>;
 }
 
@@ -151,7 +151,7 @@ export const make = (options: BundleServiceOptions) =>
             .pipe(Effect.mapError(() => refuse("failed", "The thread could not be read.")));
           if (shell === null || shell.deletedAt !== null || shell.projectId !== input.projectId)
             return yield* refuse("not_found", "That page is not in a thread of this project.");
-          const key = JSON.stringify([item.threadId, item.attachmentId]);
+          const key = item.threadId + "\0" + item.attachmentId;
           if (seen.has(key)) continue;
           seen.add(key);
           const { page } = yield* readHtmlRender(

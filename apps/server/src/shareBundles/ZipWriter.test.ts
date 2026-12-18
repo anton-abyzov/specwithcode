@@ -1,0 +1,143 @@
+// @effect-diagnostics nodeBuiltinImport:off -- synthetic archive, process memory and system unzip interoperability.
+import * as NodeChildProcess from "node:child_process";
+import * as NodeFSP from "node:fs/promises";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+import * as NodeZlib from "node:zlib";
+import { expect, it } from "@effect/vitest";
+import { ShareBundleId, type ShareBundleManifest } from "@specweave-studio/contracts";
+import * as Effect from "effect/Effect";
+import { openZipArchive } from "../zipArchive.ts";
+import { zipLayout } from "./zipLayout.ts";
+import { writeZip, zipRange, type BlobReader } from "./ZipWriter.ts";
+
+const files = [Buffer.from("hello"), Buffer.alloc(127, 42)];
+const manifest: ShareBundleManifest = {
+  version: 1,
+  id: ShareBundleId.make("b".repeat(32)),
+  title: "Bundle",
+  createdAt: "2026-12-18T03:04:06.000Z",
+  rootHash: "a".repeat(64),
+  entries: files.map((file, i) => ({
+    path: i ? "folder/é.txt" : "a.txt",
+    size: file.length,
+    crc32: NodeZlib.crc32(file).toString(16).padStart(8, "0"),
+    sha256: String(i).repeat(64),
+    role: "original",
+    type: "text",
+  })),
+};
+const zip = zipLayout(manifest, Buffer.from("{}"));
+const read: BlobReader = async function* (hash, start, end) {
+  yield files[Number(hash[0])]!.subarray(start, end);
+};
+async function whole() {
+  const chunks: Uint8Array[] = [];
+  await writeZip(zip, read, async (chunk) => {
+    chunks.push(chunk);
+  });
+  return Buffer.concat(chunks);
+}
+async function fixture(check: (path: string) => Promise<void>) {
+  const dir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "ziptest-"));
+  try {
+    const path = NodePath.join(dir, "out.zip");
+    await NodeFSP.writeFile(path, await whole());
+    await check(path);
+  } finally {
+    await NodeFSP.rm(dir, { recursive: true, force: true });
+  }
+}
+it.effect("writes identical STORE archives with UTC timestamps, UTF-8 and the manifest last", () =>
+  Effect.gen(function* () {
+    const output = yield* Effect.promise(whole);
+    expect(yield* Effect.promise(whole)).toEqual(output);
+    expect(output.length).toBe(zip.length);
+    const dir = yield* Effect.acquireRelease(
+      Effect.promise(() => NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "ziptest-"))),
+      (dir) => Effect.promise(() => NodeFSP.rm(dir, { recursive: true, force: true })),
+    );
+    const path = NodePath.join(dir, "out.zip");
+    yield* Effect.promise(() => NodeFSP.writeFile(path, output));
+    const archive = yield* openZipArchive(path, (message) => new Error(message));
+    expect(archive.entryCount).toBe(3);
+    for (const name of ["Bundle/a.txt", "Bundle/folder/é.txt", "Bundle/persi-share.json"]) {
+      const entry = yield* archive.next;
+      expect(entry?.fileName).toBe(name);
+      expect(entry?.compressionMethod).toBe(0);
+      expect(entry!.generalPurposeBitFlag & 2048).toBe(2048);
+      expect(entry!.lastModFileTime).toBe((3 << 11) + (4 << 5) + 3);
+      expect(entry!.lastModFileDate).toBe((46 << 9) + (12 << 5) + 18);
+    }
+  }).pipe(Effect.scoped),
+);
+it("passes system unzip -t", async (ctx) => {
+  if (NodeChildProcess.spawnSync("unzip", ["-v"]).error)
+    return ctx.skip("System unzip is not installed.");
+  await fixture(async (path) => {
+    const result = NodeChildProcess.spawnSync("unzip", ["-t", path]);
+    expect(result.status, result.stdout.toString()).toBe(0);
+  });
+});
+it("matches seeded arbitrary slices and opens only the requested blob spans", async () => {
+  const output = await whole();
+  let seed = 1930;
+  const random = () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed % (zip.length + 1);
+  };
+  const ranges = [
+    [0, 0],
+    [0, zip.length],
+    [zip.directoryOffset - 1, zip.directoryOffset + 5],
+    [zip.length - 19, zip.length - 1],
+    [4, 16],
+  ];
+  for (let i = 0; i < 512; i++) {
+    const a = random(),
+      b = random();
+    ranges.push([Math.min(a, b), Math.max(a, b)]);
+  }
+  for (const [start = 0, end = 0] of ranges) {
+    const calls: unknown[] = [];
+    const source: BlobReader = (...args) => {
+      calls.push(args);
+      return read(...args);
+    };
+    const chunks: Uint8Array[] = [];
+    for await (const bytes of zipRange(zip, source, start, end)) chunks.push(bytes);
+    expect(Buffer.concat(chunks).equals(output.subarray(start, end))).toBe(true);
+    expect(calls).toEqual(
+      zip.members.flatMap((m) => {
+        const from = Math.max(0, start - m.dataOffset),
+          to = Math.min(m.size, end - m.dataOffset);
+        return m.sha256 && from < to ? [[m.sha256, from, to]] : [];
+      }),
+    );
+  }
+});
+it("keeps peak resident growth under 64 MiB over 300 MiB with backpressure", async () => {
+  const size = 300 * 1024 ** 2;
+  const layout = zipLayout(
+    { ...manifest, entries: [{ ...manifest.entries[0]!, size }] },
+    Buffer.from("{}"),
+  );
+  const baseline = process.memoryUsage.rss();
+  let peak = baseline,
+    bytes = 0;
+  await writeZip(
+    layout,
+    async function* () {
+      for (let i = 0; i < 300; i++) {
+        expect(bytes).toBe(layout.members[0]!.dataOffset + i * 1024 ** 2);
+        yield Buffer.alloc(1024 ** 2, 42);
+      }
+    },
+    async (chunk) => {
+      bytes += chunk.length;
+      peak = Math.max(peak, process.memoryUsage.rss());
+    },
+  );
+  expect(bytes).toBe(layout.length);
+  expect(peak - baseline).toBeLessThan(64 * 1024 ** 2);
+});

@@ -33,6 +33,7 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 
 import { resolveAttachmentRelativePath } from "../attachmentPaths.ts";
 import {
@@ -232,6 +233,7 @@ const writeNewFile = async (folder: string, slug: string, bytes: Uint8Array): Pr
   throw Object.assign(new Error("Every candidate name is taken."), { code: "EEXIST" });
 };
 
+const isSnapshotError = Schema.is(ArtifactSnapshotError);
 export const readHtmlRender = (attachmentsDir: string, threadId: string, attachmentId: string) =>
   Effect.gen(function* () {
     const segment = toSafeThreadAttachmentSegment(threadId);
@@ -281,9 +283,7 @@ export const readHtmlRender = (attachmentsDir: string, threadId: string, attachm
         }
       },
       catch: (cause) =>
-        cause instanceof ArtifactSnapshotError
-          ? cause
-          : refuse("not_found", "That page is no longer kept."),
+        isSnapshotError(cause) ? cause : refuse("not_found", "That page is no longer kept."),
     });
   });
 

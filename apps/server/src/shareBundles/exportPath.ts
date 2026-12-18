@@ -1,10 +1,11 @@
 // @effect-diagnostics nodeBuiltinImport:off -- exclusive no-follow sibling, atomic rename and real paths.
-import { randomUUID } from "node:crypto";
-import { constants } from "node:fs";
-import * as fs from "node:fs/promises";
-import * as path from "node:path";
+import * as NodeCrypto from "node:crypto";
+import * as NodeFS from "node:fs";
+import * as NodeFSP from "node:fs/promises";
+import * as NodePath from "node:path";
 import { ShareBundleError, type ShareBundleManifest } from "@specweave-studio/contracts";
 import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 import {
   isHomeSecretPathRefused,
   type SensitivePathGuard,
@@ -31,29 +32,33 @@ const damaged = () =>
     message: "The exported archive did not match the bundle.",
   });
 const inside = (root: string, file: string) => {
-  const rel = path.relative(root, file);
-  return rel !== ".." && !rel.startsWith(".." + path.sep) && !path.isAbsolute(rel);
+  const rel = NodePath.relative(root, file);
+  return rel !== ".." && !rel.startsWith(".." + NodePath.sep) && !NodePath.isAbsolute(rel);
 };
 export async function exportPath(raw: string, { stateDir, home, guard }: Policy) {
-  if (!path.isAbsolute(raw) || !raw.endsWith(".zip") || raw.includes("\0")) throw refused();
-  const target = path.join(await realpathNative(path.dirname(raw)), path.basename(raw));
+  if (!NodePath.isAbsolute(raw) || !raw.endsWith(".zip") || raw.includes("\0")) throw refused();
+  const target = NodePath.join(await realpathNative(NodePath.dirname(raw)), NodePath.basename(raw));
   const state = await realpathNative(stateDir);
-  for (const file of [path.resolve(raw), target]) {
+  for (const file of [NodePath.resolve(raw), target]) {
     if (inside(stateDir, file) || inside(state, file) || guard.isDenied(file, "write"))
       throw refused();
     if (
       inside(home, file) &&
-      isHomeSecretPathRefused(path.relative(home, file).split(path.sep).join("/"))
+      isHomeSecretPathRefused(NodePath.relative(home, file).split(NodePath.sep).join("/"))
     )
       throw refused();
   }
-  const stat = await fs.lstat(target).catch((e: NodeJS.ErrnoException) => {
+  const stat = await NodeFSP.lstat(target).catch((e: NodeJS.ErrnoException) => {
     if (e.code === "ENOENT") return null;
     throw e;
   });
   if (
     (stat && !stat.isFile()) ||
-    (await guard.matchesProtectedIdentity(stat ? target : path.dirname(target), new Map(), "write"))
+    (await guard.matchesProtectedIdentity(
+      stat ? target : NodePath.dirname(target),
+      new Map(),
+      "write",
+    ))
   )
     throw refused();
   return target;
@@ -91,8 +96,9 @@ export const readBack = (file: string, layout: ZipLayout, manifest: ShareBundleM
     if ((yield* archive.next) !== null) return yield* damaged();
   }).pipe(Effect.scoped);
 
+const isBundleError = Schema.is(ShareBundleError);
 const failed = (cause: unknown) =>
-  cause instanceof ShareBundleError
+  isBundleError(cause)
     ? cause
     : new ShareBundleError({ code: "failed", message: "Persi could not save the zip." });
 
@@ -108,12 +114,15 @@ export const exportZip = (
     if (canonicalJson(verifyManifest(signed)) !== canonicalJson(manifest)) return yield* damaged();
     const layout = zipLayout(manifest, signed);
     const target = yield* Effect.tryPromise({ try: () => exportPath(raw, policy), catch: failed });
-    const temp = path.join(path.dirname(target), "." + randomUUID() + ".tmp");
+    const temp = NodePath.join(NodePath.dirname(target), "." + NodeCrypto.randomUUID() + ".tmp");
     const handle = yield* Effect.tryPromise({
       try: () =>
-        fs.open(
+        NodeFSP.open(
           temp,
-          constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY | (constants.O_NOFOLLOW ?? 0),
+          NodeFS.constants.O_CREAT |
+            NodeFS.constants.O_EXCL |
+            NodeFS.constants.O_WRONLY |
+            (NodeFS.constants.O_NOFOLLOW ?? 0),
           0o600,
         ),
       catch: failed,
@@ -141,9 +150,11 @@ export const exportZip = (
       yield* Effect.tryPromise({
         try: async () => {
           if ((await exportPath(raw, policy)) !== target) throw refused();
-          await fs.rename(temp, target);
+          await NodeFSP.rename(temp, target);
         },
         catch: failed,
       });
-    }).pipe(Effect.onError(() => Effect.promise(() => fs.unlink(temp).catch(() => undefined))));
+    }).pipe(
+      Effect.onError(() => Effect.promise(() => NodeFSP.unlink(temp).catch(() => undefined))),
+    );
   }).pipe(Effect.uninterruptible);
