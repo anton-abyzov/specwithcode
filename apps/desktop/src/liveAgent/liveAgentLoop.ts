@@ -4112,7 +4112,7 @@ export class LiveAgentLoop {
         return this.#finish(task, "stopped");
       await this.#say(
         reason
-          ? withheldText(reason, this.#share)
+          ? withheldText(this.#outsideReason(reason) ?? reason, this.#share)
           : "I couldn't check whether it was safe to open that app. Try again.",
         gen,
       ).catch(() => null);
