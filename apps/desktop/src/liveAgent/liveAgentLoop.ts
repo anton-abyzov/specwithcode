@@ -2336,22 +2336,21 @@ export class LiveAgentLoop {
         });
         if (this.#stale(gen) || task.finished) return;
         // Without the quick open, or after a takeover, the follow-up rule still decides. The look
-        // above may have looked past a protected app and has no controls: it is never acted on.
+        // above has no controls: it is never acted on. When it brought an app forward, it may have
+        // looked past a protected app the person is in, so no follow-up runs and the answer stays
+        // the one it was.
         const miss =
           single?.kind === "app" &&
           !genericKind(single.name) &&
           this.#mode === "act" &&
-          this.#deps.followUp
+          this.#deps.followUp &&
+          first.yieldedFrom === undefined
             ? this.#followUpMiss(plan, single.name, await (index ?? this.#appIndex(gen)), task.text)
             : null;
         if (this.#stale(gen) || task.finished) return;
         if (miss) {
-          const yieldedFrom = first.yieldedFrom;
-          let look = await this.#observe(task, gen, "persi", true);
+          const look = await this.#observe(task, gen, "persi", true);
           if (!look || this.#stale(gen)) return;
-          // The window the first look brought forward is still one the person never chose.
-          if (yieldedFrom !== undefined && look.yieldedFrom === undefined)
-            look = { ...look, yieldedFrom };
           return this.#followUp(task, miss, look, gen);
         }
         if (plan.kind !== "pass") return this.#openPlan(task, plan, first, gen);

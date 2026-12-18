@@ -159,6 +159,22 @@ describe("the follow-up record", () => {
     });
   });
 
+  it("takes the front one of two editor windows that show the same workspace name", () => {
+    const { record } = rig();
+    record.confirm(targetOf(VSCODE, PYTHON));
+    // A second worktree whose folder has the same name.
+    const twin = { id: 12, title: "notes.md \u2014 Python Test \u2014 Visual Studio Code" };
+    expect(record.resolve(front(VSCODE, twin))).toMatchObject({
+      kind: "focus",
+      target: { windowId: 12, workspace: "Python Test" },
+    });
+    // Two names that differ still get the question.
+    expect(record.resolve(front(VSCODE, OTHER))).toMatchObject({
+      kind: "ask",
+      text: "In Other Project or in Python Test?",
+    });
+  });
+
   it("dates a question's recent option from when it was confirmed", () => {
     const { clock, record } = rig();
     record.confirm(targetOf(VSCODE, PYTHON));

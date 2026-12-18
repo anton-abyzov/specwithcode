@@ -649,6 +649,15 @@ describe("LiveAgentSettings", () => {
     expect(button("Start").props.disabled).toBe(false);
   });
 
+  it("names the checks only when a check runs", async () => {
+    setBridge(fakeBridge({ ...configured, consent: null, speechBackend: "apple", decider: "off" }));
+    await render(true, true);
+    expect(text()).toContain(
+      `${SENT} Audio, Persi's own windows and password fields are never sent.`,
+    );
+    expect(text()).not.toContain(CHECKS);
+  });
+
   it("says audio is never sent while speech runs on this Mac", async () => {
     setBridge(fakeBridge({ ...configured, consent: null, speechBackend: "apple" }));
     await render(true, true);

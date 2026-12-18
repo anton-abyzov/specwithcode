@@ -8319,6 +8319,8 @@ describe("opening by name and the progress rule (t80)", () => {
         visibleWindows?: readonly number[];
         /** The front app's focused window is on another display. */
         otherDisplay?: boolean;
+        /** A protected app is in front: only a look that may yield past it brings `screen` forward. */
+        protectedFront?: string;
       } = {
         screen: { app: SAFARI, window: { id: 5, title: "Start Page" } },
       };
@@ -8343,7 +8345,13 @@ describe("opening by name and the progress rule (t80)", () => {
         followUp: record,
         answers: {
           ...(options.apps ? { apps: () => ({ generation: 1, apps: options.apps }) } : {}),
-          observe: look,
+          observe: (body) => {
+            const past = state.protectedFront;
+            if (past === undefined || body.op !== "observe") return look(body);
+            if (body.yield !== "any") return { withheld: "denied_app" };
+            delete state.protectedFront;
+            return { ...look(body), yieldedFrom: past };
+          },
           facts: () => {
             const { frame: _f, elements: _e, controlsComplete: _c, ...facts } = look();
             return facts;
@@ -8464,19 +8472,16 @@ describe("opening by name and the progress rule (t80)", () => {
       r.loop.close();
     });
 
-    it("keeps a window the helper brought from behind Persi as not the person's pick", async () => {
+    it("never follows up on a window the first look brought from behind Persi without the quick open", async () => {
       const r = followRig({ capabilities: ALL });
-      // A cold launch proved the editor before its window showed: app only.
-      r.record.confirm(followUpTarget(VSCODE, null));
-      r.state.screen = { app: VSCODE, window: OTHER };
-      r.state.visibleWindows = [11, 12];
+      await r.openEditor();
+      // The helper brings the editor window that opened forward from behind Persi's panel. That
+      // look may also look past a protected app, so it never leads to a follow-up.
+      r.state.screen = { app: VSCODE, window: PYTHON };
       r.state.persiFront = true;
       r.typed("Open Chapter 3");
-      await vi.waitFor(() =>
-        expect(r.says().at(-1)).toBe(
-          "Which Visual Studio Code window? Bring it to the front, then say it again.",
-        ),
-      );
+      await vi.waitFor(() => expect(r.says()).toHaveLength(1));
+      expect(r.says()[0]).toMatch(/couldn't find/);
       expect(r.turnRequests).toHaveLength(0);
       r.loop.close();
     });
@@ -8494,6 +8499,24 @@ describe("opening by name and the progress rule (t80)", () => {
       expect(r.turnRequests[0]?.followUp?.agoS).toBeGreaterThanOrEqual(85);
       r.loop.close();
     });
+
+    it.each([
+      ["the quick open", quickOpen],
+      ["no quick open", ALL],
+    ] as const)(
+      "never follows up past a protected app in front, with %s",
+      async (_, capabilities) => {
+        const r = followRig({ capabilities });
+        await r.openEditor();
+        // The editor window that opened is behind the protected app the person is in.
+        r.state.protectedFront = "1Password";
+        r.typed("Open Chapter 3");
+        await vi.waitFor(() => expect(r.says()).toHaveLength(1));
+        expect(r.turnRequests).toHaveLength(0);
+        expect(r.acts()).toHaveLength(1);
+        r.loop.close();
+      },
+    );
 
     it.each([true, false])(
       "never offers or uses a terminal in front (the person's pick: %s)",
