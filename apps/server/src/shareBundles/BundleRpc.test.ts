@@ -1,0 +1,123 @@
+import { describe, expect, it } from "@effect/vitest";
+import {
+  AuthAccessWriteScope,
+  AuthFilesystemReadScope,
+  AuthFilesystemWriteScope,
+  type CardAnswerProvenance,
+  EnvironmentId,
+  ProjectId,
+  ShareBundleError,
+  ShareBundleId,
+  WS_METHODS,
+  WsShareBundlesRpcGroup,
+} from "@specweave-studio/contracts";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as RpcTest from "effect/rpc/RpcTest";
+import {
+  type AnswerSession,
+  classifyAnswerSession,
+  systemAnswerProvenance,
+} from "../auth/answerProvenance.ts";
+import * as RpcAuthorization from "../auth/RpcAuthorization.ts";
+import { rpcInstrumentationLayer } from "../observability/RpcInstrumentation.ts";
+import { layerRpcHandlers } from "./BundleRpc.ts";
+import { BundleService } from "./BundleService.ts";
+
+const scopes = [AuthAccessWriteScope, AuthFilesystemReadScope, AuthFilesystemWriteScope];
+const principal = { kind: "coordinator", environmentId: EnvironmentId.make("another") } as const;
+const session = (overrides: Partial<AnswerSession>) =>
+  classifyAnswerSession(
+    { subject: "desktop-bootstrap", scopes, arrivedFromThisMachine: true, ...overrides },
+    { approvedDevice: () => Effect.succeed(null), devMode: false },
+  );
+const id = ShareBundleId.make("a".repeat(32));
+const input = {
+  projectId: ProjectId.make("synthetic"),
+  items: [{ kind: "path", relativePath: "example" }],
+} as const;
+const clientFor = (
+  by: Effect.Effect<CardAnswerProvenance | undefined>,
+  calls: string[],
+  key?: typeof principal,
+) => {
+  // A typed service error distinguishes a dispatched call from a refusal at either gate.
+  const record = (name: string) =>
+    Effect.sync(() => calls.push(name)).pipe(
+      Effect.andThen(Effect.fail(new ShareBundleError({ code: "not_found", message: "fixture" }))),
+    );
+  return RpcTest.makeClient(WsShareBundlesRpcGroup).pipe(
+    Effect.provide(
+      Layer.mergeAll(layerRpcHandlers(by), RpcAuthorization.layer(scopes, key)).pipe(
+        Layer.provide(rpcInstrumentationLayer),
+        Layer.provide(
+          Layer.succeed(
+            BundleService,
+            BundleService.of({
+              preview: () => record("preview"),
+              freeze: () => record("freeze"),
+              delete: () => record("delete"),
+              list: record("list"),
+              get: () => record("get"),
+            }),
+          ),
+        ),
+      ),
+    ),
+  );
+};
+const restricted = (client: Effect.Success<ReturnType<typeof clientFor>>) => [
+  client[WS_METHODS.shareBundlesPreview](input).pipe(Effect.asVoid),
+  client[WS_METHODS.shareBundlesFreeze]({
+    ...input,
+    title: "Example",
+    digest: "0".repeat(64),
+  }).pipe(Effect.asVoid),
+  client[WS_METHODS.shareBundlesDelete]({ id }).pipe(Effect.asVoid),
+];
+describe("Share bundle RPCs (AC-18)", () => {
+  it.effect.each([
+    { name: "agent", by: session({ subject: "mcp-client" }) },
+    { name: "command line", by: session({ subject: "local-cli-owner" }) },
+    { name: "another machine's key", by: session({ principal }) },
+    { name: "system", by: Effect.succeed(systemAnswerProvenance()) },
+    { name: "missing provenance", by: Effect.sync(() => undefined) },
+  ])("refuses $name for preview, freeze and delete and allows list and get", ({ by }) =>
+    Effect.gen(function* () {
+      const calls: string[] = [];
+      const client = yield* clientFor(by, calls);
+      for (const action of restricted(client))
+        expect(yield* action.pipe(Effect.flip)).toMatchObject({ code: "person_only" });
+      expect(calls).toEqual([]);
+      yield* client[WS_METHODS.shareBundlesList]({}).pipe(Effect.flip);
+      yield* client[WS_METHODS.shareBundlesGet]({ id }).pipe(Effect.flip);
+      expect(calls).toEqual(["list", "get"]);
+    }).pipe(Effect.scoped),
+  );
+  it.effect("checks provenance again for every call on one connection", () =>
+    Effect.gen(function* () {
+      const calls: string[] = [];
+      let person = true;
+      const client = yield* clientFor(
+        Effect.suspend(() => (person ? session({}) : Effect.succeed(systemAnswerProvenance()))),
+        calls,
+      );
+      for (const action of restricted(client)) yield* action.pipe(Effect.flip);
+      person = false;
+      for (const action of restricted(client))
+        expect(yield* action.pipe(Effect.flip)).toMatchObject({ code: "person_only" });
+      expect(calls).toEqual(["preview", "freeze", "delete"]);
+    }).pipe(Effect.scoped),
+  );
+  it.effect("enforces the coordinator scope gate before dispatch even with person provenance", () =>
+    Effect.gen(function* () {
+      const calls: string[] = [];
+      const client = yield* clientFor(session({}), calls, principal);
+      for (const action of restricted(client))
+        expect(yield* action.pipe(Effect.flip)).toMatchObject({
+          _tag: "EnvironmentAuthorizationError",
+        });
+      expect(calls).toEqual([]);
+    }).pipe(Effect.scoped),
+  );
+});

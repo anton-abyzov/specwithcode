@@ -517,6 +517,17 @@ const ARTIFACT_SNAPSHOT_PERSON_RPC_METHODS: ReadonlyArray<string> = [
   WS_METHODS.artifactSnapshotsCopyToProject,
 ];
 
+/**
+ * The share bundle calls only a person makes (1930 AC-18): a preview reads the picked
+ * files, a freeze keeps a copy of them, a delete removes one. The list and one
+ * bundle's record stay open to any reader of this machine.
+ */
+const SHARE_BUNDLE_PERSON_RPC_METHODS: ReadonlyArray<string> = [
+  WS_METHODS.shareBundlesPreview,
+  WS_METHODS.shareBundlesFreeze,
+  WS_METHODS.shareBundlesDelete,
+];
+
 const OWNER_ONLY_RPC_METHODS: ReadonlySet<string> = new Set([
   WS_METHODS.clearCopilotSignInFailure,
   WS_METHODS.awayDecideAccess,
@@ -547,6 +558,8 @@ const OWNER_ONLY_RPC_METHODS: ReadonlySet<string> = new Set([
   // A snapshot is made, removed or written into a project only by a person here (1747 AC-03);
   // the handlers also check that this connection is a person.
   ...ARTIFACT_SNAPSHOT_PERSON_RPC_METHODS,
+  // The handlers check again that this connection is a person.
+  ...SHARE_BUNDLE_PERSON_RPC_METHODS,
   ...SIGN_IN_VIEW_RPC_METHODS,
   ...PERSONAL_DATA_RPC_METHODS,
   ...TEAM_USAGE_OWNER_RPC_METHODS,
@@ -560,6 +573,9 @@ const ownerOnlyRpcMessage = (method: string) => {
     method === WS_METHODS.personalLinkSendContinuation
   ) {
     return "Open both machines through Persi on an approved device. A machine pairing alone cannot copy a personal chat.";
+  }
+  if (SHARE_BUNDLE_PERSON_RPC_METHODS.includes(method)) {
+    return "Only a person using this machine can preview, make or delete a share bundle.";
   }
   if (method === WS_METHODS.serverRunMachineResourceAction) {
     return "Only a person using this machine can close, pause or stop its work from the leaderboard.";

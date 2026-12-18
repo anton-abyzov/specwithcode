@@ -71,6 +71,8 @@ export interface ServerDerivedPaths {
   readonly browserArtifactsDir: string;
   /** Artifact snapshots, one folder per snapshot, outside every project (1747). */
   readonly artifactSnapshotsDir: string;
+  /** Share bundles: files by hash and one folder per bundle, outside every project (1930). */
+  readonly shareBundlesDir: string;
   readonly logsDir: string;
   readonly serverTracePath: string;
   readonly providerLogsDir: string;
@@ -187,6 +189,7 @@ export const deriveServerPaths = Effect.fn(function* (
     attachmentsDir,
     browserArtifactsDir: join(stateDir, "browser-artifacts"),
     artifactSnapshotsDir: join(stateDir, "artifact-snapshots"),
+    shareBundlesDir: join(stateDir, "share-bundles"),
     logsDir,
     serverTracePath: join(logsDir, "server.trace.ndjson"),
     providerLogsDir,

@@ -1,0 +1,108 @@
+/**
+ * The one check for a path inside a share bundle (1930 AC-05). It refuses and
+ * never repairs: a path either passes exactly as written or the bundle, zip or
+ * import that carries it is refused. Runs in the server and in the web app, so
+ * it uses no Node API.
+ */
+
+/** The longest entry path, in UTF-8 bytes. */
+export const SHARE_BUNDLE_MAX_PATH_BYTES = 512;
+/** The longest single name, in UTF-8 bytes: the bound of byte-limited file systems. */
+export const SHARE_BUNDLE_MAX_SEGMENT_BYTES = 255;
+/** The manifest's own name; no selection may hold a file by this name at its top. */
+export const SHARE_BUNDLE_MANIFEST_NAME = "persi-share.json";
+
+export type ShareBundlePathRefusal =
+  | "empty"
+  | "too-long"
+  | "malformed"
+  | "control-character"
+  | "backslash"
+  | "leading-slash"
+  | "drive-letter"
+  | "reserved-character"
+  | "empty-segment"
+  | "dot-segment"
+  | "segment-too-long"
+  | "trailing-dot-or-space"
+  | "device-name";
+
+export type ShareBundlePathResult =
+  | { readonly ok: true; readonly path: string }
+  | { readonly ok: false; readonly reason: ShareBundlePathRefusal };
+
+const encoder = new TextEncoder();
+const byteLength = (value: string) => encoder.encode(value).length;
+
+/** Names Windows gives to devices, with or without an extension; a port's digit may be superscript. */
+const WINDOWS_DEVICE_NAME = /^(?:con|prn|aux|nul|(?:com|lpt)[1-9¹²³])(?:\..*)?$/i;
+// eslint-disable-next-line no-control-regex -- Control characters are what this refuses.
+const CONTROL_CHARACTER = /[\u0000-\u001f\u007f-\u009f]/;
+const LONE_SURROGATE = /\p{Cs}/u;
+const RESERVED_CHARACTER = /[<>:"|?*]/;
+
+const refuse = (reason: ShareBundlePathRefusal): ShareBundlePathResult => ({ ok: false, reason });
+
+/**
+ * Checks one entry path: forward slashes only, relative, every segment a name
+ * every common file system keeps as written. Returns the same string on
+ * success, never a cleaned-up one.
+ */
+export function shareBundlePath(path: string): ShareBundlePathResult {
+  if (typeof path !== "string" || path.length === 0) return refuse("empty");
+  if (LONE_SURROGATE.test(path)) return refuse("malformed");
+  if (CONTROL_CHARACTER.test(path)) return refuse("control-character");
+  if (path.includes("\\")) return refuse("backslash");
+  if (path.startsWith("/")) return refuse("leading-slash");
+  if (/^[A-Za-z]:/.test(path)) return refuse("drive-letter");
+  if (RESERVED_CHARACTER.test(path)) return refuse("reserved-character");
+  if (byteLength(path) > SHARE_BUNDLE_MAX_PATH_BYTES) return refuse("too-long");
+  for (const segment of path.split("/")) {
+    if (segment === "") return refuse("empty-segment");
+    if (segment === "." || segment === "..") return refuse("dot-segment");
+    if (byteLength(segment) > SHARE_BUNDLE_MAX_SEGMENT_BYTES) return refuse("segment-too-long");
+    if (/[. ]$/.test(segment)) return refuse("trailing-dot-or-space");
+    if (WINDOWS_DEVICE_NAME.test(segment)) return refuse("device-name");
+  }
+  return { ok: true, path };
+}
+
+export const isShareBundlePath = (path: string): boolean => shareBundlePath(path).ok;
+
+/**
+ * The key two paths share on a disk that ignores case and normalization:
+ * `Notes/Café.md` and `notes/café.MD` are one file there.
+ */
+export const shareBundlePathKey = (path: string): string => path.normalize("NFC").toLowerCase();
+
+export interface ShareBundlePathConflict {
+  /** `same-name`: equal after folding. `folder-and-file`: one path is a folder of the other. */
+  readonly kind: "same-name" | "folder-and-file";
+  readonly first: string;
+  readonly second: string;
+}
+
+/**
+ * The first pair of entry paths that cannot both be written on every disk: two
+ * that are equal after NFC and lower-case folding, or one that is a folder
+ * prefix of another (`a/b` beside `a/b/c`). Null when the list is safe.
+ */
+export function shareBundlePathConflict(
+  paths: ReadonlyArray<string>,
+): ShareBundlePathConflict | null {
+  const byKey = new Map<string, string>();
+  for (const path of paths) {
+    const key = shareBundlePathKey(path);
+    const taken = byKey.get(key);
+    if (taken !== undefined) return { kind: "same-name", first: taken, second: path };
+    byKey.set(key, path);
+  }
+  for (const path of paths) {
+    const parts = shareBundlePathKey(path).split("/");
+    for (let end = 1; end < parts.length; end += 1) {
+      const folder = byKey.get(parts.slice(0, end).join("/"));
+      if (folder !== undefined) return { kind: "folder-and-file", first: folder, second: path };
+    }
+  }
+  return null;
+}

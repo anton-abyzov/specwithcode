@@ -192,6 +192,36 @@ describe("RPC authorization scopes", () => {
     }
   });
 
+  it("previews and reads share bundles with file read, and makes or deletes them only with file write", () => {
+    for (const method of [
+      WS_METHODS.shareBundlesPreview,
+      WS_METHODS.shareBundlesList,
+      WS_METHODS.shareBundlesGet,
+    ]) {
+      expect(requiredScopeForRpcMethod(method)).toBe(AuthFilesystemReadScope);
+    }
+    for (const method of [WS_METHODS.shareBundlesFreeze, WS_METHODS.shareBundlesDelete]) {
+      expect(requiredScopeForRpcMethod(method)).toBe(AuthFilesystemWriteScope);
+    }
+  });
+
+  it("keeps share bundle changes from another machine's coordinator key, and lets it list them", () => {
+    const coordinator = {
+      kind: "coordinator",
+      environmentId: EnvironmentId.make("env-m4"),
+    } as const;
+    for (const method of [
+      WS_METHODS.shareBundlesPreview,
+      WS_METHODS.shareBundlesFreeze,
+      WS_METHODS.shareBundlesDelete,
+    ]) {
+      expect(RpcAuthorization.refusesOwnerOnlyRpc(method, coordinator), method).toBe(true);
+    }
+    for (const method of [WS_METHODS.shareBundlesList, WS_METHODS.shareBundlesGet]) {
+      expect(RpcAuthorization.refusesOwnerOnlyRpc(method, coordinator), method).toBe(false);
+    }
+  });
+
   it("requires write access to import agent session history", () => {
     expect(requiredScopeForRpcMethod(WS_METHODS.agentSessionsScan)).toBe(
       AuthOrchestrationReadScope,
