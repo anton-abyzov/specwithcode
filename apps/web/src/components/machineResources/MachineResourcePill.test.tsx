@@ -101,9 +101,9 @@ describe("MachineResourcePill (AC-09)", () => {
   it("is a quiet meter with cores and the memory metric in its accessible name", async () => {
     const button = pill(await render(quietSummary));
     expect(button.props["data-tone"]).toBe("quiet");
-    expect(text(button)).toBe("8% CPU · 31% memory");
+    expect(text(button)).toBe("8% CPU · 31% RAM");
     expect(button.props["aria-label"]).toBe(
-      "Machine resources: 1.4 of 18 cores busy, 39.7 of 128 GB memory in use (physical footprint)",
+      "Machine resources: 1.4 of 18 cores busy, 39.7 of 128 GB system RAM in use (physical footprint)",
     );
   });
 
@@ -117,7 +117,7 @@ describe("MachineResourcePill (AC-09)", () => {
     );
     const dialog = tree.root.find((node) => node.props.role === "dialog");
     expect(dialog.props["aria-label"]).toBe("Machine resources");
-    expect(text(dialog)).toContain("Work Mac · 18 cores · 128 GB");
+    expect(text(dialog)).toContain("Work Mac · 18 cores · 128 GB RAM");
     expect(text(dialog)).toContain("Hidden preview tab still drawing");
     // Read-only: navigation only, no stop or pause controls.
     const labels = tree.root

@@ -36,16 +36,17 @@ const browser = await chromium.launch({
 });
 
 const POPOVER_TEXT = [
-  "Work Mac · 18 cores · 128 GB",
+  "Work Mac · 18 cores · 128 GB RAM",
+  "System RAM 29.8 of 128 GB",
   "16.5 of 18 cores",
   "physical footprint",
   "Hidden preview tab still drawing",
   "Open thread",
   "Open leaderboard",
-  "Disk 373 GB free of 1.81 TB",
+  "Disk space 373 GB free of 1.81 TB",
   "By project",
   "3 threads · 2 working · 31 processes",
-  "Persi itself: 0.20 cores · 4.0 GB",
+  "Persi itself: 0.20 cores · 4.0 GB RAM",
 ];
 const failures = [];
 try {
@@ -74,6 +75,10 @@ try {
         if (!text.includes(expected)) failures.push(`${theme}-${width}: missing "${expected}"`);
       }
       if (/spec\s*with\s*code/i.test(text)) failures.push(`${theme}-${width}: old product name`);
+      // The text check cannot see clipping: the footer link must sit inside the window.
+      const link = await popup.getByRole("button", { name: "Open leaderboard" }).boundingBox();
+      if (!link || link.y + link.height > 620 || link.x + link.width > width)
+        failures.push(`${theme}-${width}: "Open leaderboard" is outside the window`);
       await page.screenshot({ path: NodePath.join(output, `pill-${theme}-${width}.png`) });
       await page.close();
     }

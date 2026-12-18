@@ -81,7 +81,7 @@ describe("projects and Persi's own cost", () => {
           persi: { cpuCores: 0.54, memoryBytes: 3.2 * GIB },
         },
       }),
-    ).toBe("Persi itself: 0.54 cores · 3.2 GB");
+    ).toBe("Persi itself: 0.54 cores · 3.2 GB RAM");
   });
 });
 

@@ -172,7 +172,7 @@ export function LiveProcessesByWorkView(props: LiveProcessesByWorkViewProps): Re
                   CPU, cores
                 </th>
                 <th scope="col" className="mr-lb-r">
-                  Memory, GB
+                  RAM, GB
                 </th>
               </tr>
             </thead>

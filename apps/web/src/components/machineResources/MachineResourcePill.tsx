@@ -136,9 +136,14 @@ export function MachineResourcePopoverBody(props: {
   readonly onOpenLeaderboard: () => void;
 }): ReactNode {
   const { state, summary } = props;
-  const owners = summary.topOwners.slice(0, 5);
   const disk = diskState(summary.totals);
   const projects = projectRows(summary);
+  // With the project rollup above, three owners keep the popover on a small screen; the hot
+  // owner always stays.
+  const limit = projects.length > 0 ? 3 : 5;
+  const owners = summary.topOwners.filter(
+    (owner, index) => index < limit || owner.id === summary.hotOwnerId,
+  );
   return (
     <div className="mr-popover">
       <header className="mr-popover-head">

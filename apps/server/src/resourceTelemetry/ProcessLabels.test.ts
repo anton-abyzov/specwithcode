@@ -12,7 +12,6 @@ describe("runtimeProgram", () => {
     ],
     ["node", "node --require /w/hook.cjs /w/node_modules/vitest/dist/cli.js run", "vitest"],
     ["node", "node /w/node_modules/@scope/tool/bin/index.mjs", "tool"],
-    ["node", "node /w/apps/server/dist/index.js", "server"],
     ["python3.12", "python3.12 -m pytest tests", "pytest"],
     ["python3", "python3 -I /w/scripts/measure.py /private/out", "measure"],
     ["bash", "bash scripts/release/release.sh status", "release"],
@@ -23,10 +22,33 @@ describe("runtimeProgram", () => {
   it("gives nothing for inline code, odd names and other programs", () => {
     expect(runtimeProgram("node", "node -e console.log(process.env.TOKEN)")).toBeUndefined();
     expect(runtimeProgram("python3", "python3 -c import\u00a0os")).toBeUndefined();
-    expect(runtimeProgram("node", "node /w/my secret plan.js")).toBe("my");
+    expect(runtimeProgram("node", "node /w/my secret plan.js")).toBeUndefined();
+    for (const command of [
+      "node --print console.log( SECRET_1 )",
+      "node -pe SECRET_1",
+      "node --eval=SECRET_1 /w/x.js",
+      "bash -lc SECRET_1",
+      "sh -ec SECRET_1",
+      "node https://hooks.example.test/services/T0/B0/SECRET_1",
+      "node https://internal.example.test/index.js",
+      "node API_TOKEN=/tmp/secret_1 app.js",
+      "/Users/me/Private Client Work/node -e console.log(1)",
+      "node --env-file /w/secret_1/prod.js app.js",
+      "node -o /w/secret_1 app.js",
+      "node /w/Private Client/app.js",
+    ]) {
+      expect(runtimeProgram(command.includes("sh ") ? "bash" : "node", command)).toBeUndefined();
+    }
+    expect(runtimeProgram("node", "/Users/me/My Tools/node /w/build.mjs")).toBe("build");
     expect(runtimeProgram("node", "node https://example.test/?key=abc")).toBeUndefined();
     expect(runtimeProgram("du", "du -xk -d 2 .")).toBeUndefined();
     expect(runtimeProgram("node", undefined)).toBeUndefined();
+    // An inline shell command, a bare word and a private folder name are not program names.
+    expect(runtimeProgram("bash", "bash -lc git status --short")).toBeUndefined();
+    expect(runtimeProgram("zsh", "zsh -c source ~/.zshrc && secret-tool")).toBeUndefined();
+    expect(runtimeProgram("node", "node --inspect-port 9229 app")).toBeUndefined();
+    expect(runtimeProgram("node", "node /w/client-acme/dist/index.js")).toBeUndefined();
+    expect(runtimeProgram("node", "node TOKEN=abc /w/x.js")).toBeUndefined();
   });
 });
 

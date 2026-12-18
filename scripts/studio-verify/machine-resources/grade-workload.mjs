@@ -24,14 +24,21 @@ const integrate = (from, to) => {
 };
 const idle = work.phases.filter((p) => p.name.startsWith("idle"));
 // Baseline: what the thread's other processes (the agent, this recorder) use while the workload sleeps.
-const idleSeconds = idle.reduce((s, p) => s + (p.endMs - p.startMs - TOL.settleMs) / 1000, 0);
-const baseline =
-  idle.reduce((s, p) => s + integrate(p.startMs + TOL.settleMs, p.endMs), 0) / idleSeconds;
+// The median, not the mean: the recorder's own start and end commands (top, the marker scan)
+// run inside the idle phases and would otherwise be charged to the workload.
+const idleCores = frames
+  .filter((f) => idle.some((p) => f.t >= p.startMs + TOL.settleMs && f.t <= p.endMs))
+  .map((f) => ownerAt(f)?.cpuCores ?? 0)
+  .toSorted((x, y) => x - y);
+const baseline = idleCores[Math.floor(idleCores.length / 2)] ?? 0;
 const round = (x, d = 2) => +x.toFixed(d);
 const rows = [];
 for (const p of work.phases.filter((p) => p.name === "steady" || p.name === "churn")) {
-  const to = p.endMs + TOL.settleMs,
-    app = integrate(p.startMs, to) - (baseline * (to - p.startMs)) / 1000;
+  // The frame that straddles the start holds the phase's first CPU averaged over its whole
+  // interval: start at that frame's beginning and take the baseline off the same span.
+  const from = frames.findLast((f) => f.t <= p.startMs)?.t ?? p.startMs,
+    to = p.endMs + TOL.settleMs,
+    app = integrate(from, to) - (baseline * (to - from)) / 1000;
   const peak = Math.max(
     ...frames.filter((f) => f.t >= p.startMs && f.t <= to).map((f) => ownerAt(f)?.cpuCores ?? 0),
   );

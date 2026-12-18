@@ -206,12 +206,17 @@ export const make = Effect.gen(function* () {
     if (!diskRunning && nowMs - diskReading.atMs >= MACHINE_RESOURCES_DISK_INTERVAL_MS) {
       diskRunning = true;
       diskReading = { ...diskReading, atMs: nowMs };
-      yield* Effect.promise(() => readDiskSpace(diskPath)).pipe(
+      // The next reading waits for this call itself to settle, not for the timeout: a stalled
+      // volume then holds one worker thread, never one more every 30 s.
+      yield* Effect.promise(() =>
+        readDiskSpace(diskPath).finally(() => {
+          diskRunning = false;
+        }),
+      ).pipe(
         Effect.timeoutOption(DISK_READ_TIMEOUT),
         Effect.map((disk) => {
           diskReading = { atMs: nowMs, disk: Option.getOrUndefined(disk) };
         }),
-        Effect.ensuring(Effect.sync(() => (diskRunning = false))),
         Effect.forkIn(serviceScope),
       );
     }

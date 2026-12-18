@@ -114,7 +114,7 @@ export function MachineResourceLeaderboardView(props: MachineResourceLeaderboard
               aria-pressed={sort === "memory"}
               onClick={() => setSort("memory")}
             >
-              Memory
+              RAM
             </button>
           </div>
         ) : null}
@@ -156,7 +156,7 @@ export function MachineResourceLeaderboardView(props: MachineResourceLeaderboard
                   CPU, cores
                 </th>
                 <th scope="col" className="mr-lb-r">
-                  Memory, GB
+                  RAM, GB
                 </th>
               </tr>
             </thead>
@@ -291,7 +291,7 @@ function MinutePeaks({
   if (!history || !latest || history.length < 2) return null;
   const capacity = sort === "cpu" ? snapshot.totals.cpuCount : snapshot.totals.memoryTotalBytes;
   if (!capacity) return null;
-  const metric = sort === "cpu" ? "CPU" : "Memory";
+  const metric = sort === "cpu" ? "CPU" : "RAM";
   const format = (n: number) =>
     sort === "cpu" ? formatCoreValue(n) + " cores" : formatGigabyteValue(n) + " GB";
   return (

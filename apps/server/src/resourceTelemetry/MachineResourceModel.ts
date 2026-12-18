@@ -301,14 +301,9 @@ export function advanceMachineResources(
     }
   }
 
-  // CPU a process used before the window began is outside every interval: count it as
-  // already counted, so it is not credited again when the process exits and is reaped. A process
-  // born since the last sample starts at 0, so its CPU before first sight is credited.
+  // CPU a process used before the window began is outside every interval. A process born
+  // since the last sample has its CPU before first sight credited, up to what the interval holds.
   const windowStartMs = state.sampledAtMs;
-  const firstSightMs = (row: MachineProcessRow) =>
-    windowStartMs === undefined || row.startTimeMs < windowStartMs
-      ? row.cpuTimeMs + row.childCpuTimeMs
-      : 0;
 
   const tracked = new Map<number, TrackedProcess>();
   const owners = new Map<string, OwnerAccumulator>();
@@ -369,7 +364,12 @@ export function advanceMachineResources(
       cpuTimeMs: row.cpuTimeMs,
       childCpuTimeMs: row.childCpuTimeMs,
       // Only actual rises belong to this process when it, too, is reaped.
-      countedMs: (previous?.countedMs ?? firstSightMs(row)) + ownMs + childRiseMs,
+      // At first sight everything the process has used is settled, counted or not: a capped
+      // remainder must not come back as its parent's CPU when the process is reaped.
+      countedMs:
+        previous === undefined
+          ? row.cpuTimeMs + row.childCpuTimeMs
+          : previous.countedMs + ownMs + childRiseMs,
       pendingChildMs: Math.max(0, exitedMs - remainingRise),
     });
 

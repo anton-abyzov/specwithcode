@@ -24,27 +24,26 @@ const RUNTIMES = new Set([
   "java",
 ]);
 
-/** Arguments of these runtimes that take a value, so the value is not the program. */
+/** Arguments whose value is a module or setting, never the program: the value is skipped. */
 const VALUE_FLAGS = new Set([
   "-r",
   "--require",
   "--import",
   "--loader",
   "--experimental-loader",
-  "-m",
-  "-c",
-  "-e",
-  "--eval",
-  "-p",
-  "--print",
+  "--conditions",
   "-W",
   "-X",
   "-cp",
   "-classpath",
-  "--conditions",
   "-C",
 ]);
 
+/** Arguments known to take no value. Any other argument might, so the label is given up. */
+const SWITCH =
+  /^(?:--(?:no|experimental|enable|disable|trace|harmony|expose|inspect|watch|preserve|max|stack|test|smol|hot|login|norc|noprofile|posix)[a-z0-9-]*(?:=\S*)?|-[uBOIsSqbdvxlih]+|-jar|-server|-ea|-X[a-z]\S*|-D[A-Za-z0-9._-]+=\S*)$/;
+
+const SCRIPT_FILE = /\.(?:c|m)?[jt]sx?$|\.py$|\.rb$|\.sh$|\.jar$/;
 const PLAIN_NAME = /^[A-Za-z0-9][A-Za-z0-9._+-]{0,39}$/;
 const PROGRAM_MAX = 40;
 
@@ -55,19 +54,17 @@ function programFromPath(path: string): string | undefined {
   const parts = path.split("/").filter((part) => part.length > 0);
   const file = parts.at(-1);
   if (file === undefined) return undefined;
-  const stem = file.replace(/\.(?:c|m)?[jt]sx?$|\.py$|\.rb$|\.sh$|\.jar$/, "");
+  const stem = file.replace(SCRIPT_FILE, "");
   if (/^(?:index|main|cli|bin|server|start|run|__main__)$/.test(stem)) {
-    // Too generic to help: name the package or folder that holds it instead.
+    // Too generic to help: name the package that holds it instead.
+    // A folder outside node_modules can be a private project name, so it is not used.
     const modules = parts.lastIndexOf("node_modules");
     const holder =
       modules >= 0 && modules + 1 < parts.length - 1
         ? parts[modules + 1]?.startsWith("@")
           ? parts[modules + 2]
           : parts[modules + 1]
-        : parts.findLast(
-            (part, index) =>
-              index < parts.length - 1 && !/^(?:bin|dist|build|lib|src|out|scripts)$/.test(part),
-          );
+        : undefined;
     return holder !== undefined && PLAIN_NAME.test(holder) ? holder : undefined;
   }
   return PLAIN_NAME.test(stem) ? stem.slice(0, PROGRAM_MAX) : undefined;
@@ -78,24 +75,38 @@ function programFromPath(path: string): string | undefined {
  * `command` is the collector's command line, cut to 512 characters.
  */
 export function runtimeProgram(name: string, command: string | undefined): string | undefined {
-  if (command === undefined || !RUNTIMES.has(runtimeName(name))) return undefined;
+  const runtime = runtimeName(name);
+  if (command === undefined || !RUNTIMES.has(runtime)) return undefined;
   const tokens = command.split(/\s+/).filter((token) => token.length > 0);
-  for (let index = 1; index < tokens.length; index += 1) {
+  // The command line arrives joined by spaces, so a folder with a space splits the runtime's own
+  // path. Start after the word that ends in the runtime's name; without one, say nothing.
+  const runtimeAt = tokens.findIndex(
+    (token) => runtimeName(token.slice(token.lastIndexOf("/") + 1)) === runtime,
+  );
+  if (runtimeAt < 0) return undefined;
+  for (let index = runtimeAt + 1; index < tokens.length; index += 1) {
     const token = tokens[index]!;
+    if (token === "-m") {
+      // `python -m pytest`: the module is the program.
+      const module = tokens[index + 1];
+      return module !== undefined && PLAIN_NAME.test(module) ? module : undefined;
+    }
     if (VALUE_FLAGS.has(token)) {
-      // `python -m pytest` and `node -r x app.js`: a module name is the program; other values are skipped.
-      if (token === "-m") {
-        const module = tokens[index + 1];
-        return module !== undefined && PLAIN_NAME.test(module) ? module : undefined;
-      }
-      // Inline code is not a program name.
-      if (token === "-c" || token === "-e" || token === "--eval" || token === "-p")
-        return undefined;
       index += 1;
       continue;
     }
-    if (token.startsWith("-")) continue;
-    return programFromPath(token);
+    if (token.startsWith("-")) {
+      // Inline code (`-e`, `-c`, `-pe`, `--eval=`, `bash -lc`) and any argument not known to be
+      // a plain switch: what follows may be code or a value, so no label.
+      if (/^--(?:eval|print)(?:=|$)/.test(token) || !SWITCH.test(token)) return undefined;
+      continue;
+    }
+    // A URL or `KEY=value` is not a program. Only a script file, or a file inside node_modules,
+    // names one: any other word may be a value, or the first half of a path with a space in it.
+    if (token.includes("://") || token.includes("=")) return undefined;
+    return SCRIPT_FILE.test(token) || token.includes("/node_modules/")
+      ? programFromPath(token)
+      : undefined;
   }
   return undefined;
 }

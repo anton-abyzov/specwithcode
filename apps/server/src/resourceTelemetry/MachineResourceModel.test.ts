@@ -197,6 +197,23 @@ describe("child CPU credit (AC-05)", () => {
     expect(ownerCpuMs(models, "thread:t-1")).toBeLessThanOrEqual(2 * INTERVAL);
   });
 
+  it("does not hand a newborn's capped CPU to its parent when it is reaped", () => {
+    const models = replay([
+      sample(T0, [row(SERVER, 1, 0), row(PARENT, SERVER, 0)], { cpuCount: 2 }),
+      sample(
+        T0 + INTERVAL,
+        [row(SERVER, 1, 0), row(PARENT, SERVER, 0), row(CHILD, PARENT, 900_000, { start: T0 + 1 })],
+        { cpuCount: 2 },
+      ),
+      sample(
+        T0 + 2 * INTERVAL,
+        [row(SERVER, 1, 0), row(PARENT, SERVER, 0, { childCpuTimeMs: 900_000 })],
+        { cpuCount: 2 },
+      ),
+    ]);
+    expect(ownerCpuMs(models, "thread:t-1")).toBeLessThanOrEqual(2 * INTERVAL);
+  });
+
   it("expires a grandchild reaped by init without suppressing later children or ancestors", () => {
     const models = replay(
       [

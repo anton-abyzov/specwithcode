@@ -44,9 +44,9 @@ export function DiskMeter(props: { readonly disk: DiskState }): ReactNode {
     <div className="mr-meter" data-disk={disk.level}>
       <div className="mr-meter-cap">
         <span>
-          <strong>Disk</strong> <span className="mr-num">{disk.caption}</span>
+          <strong>Disk space</strong> <span className="mr-num">{disk.caption}</span>
           {disk.warning === null ? null : (
-            <span className="mr-warn" role="status">
+            <span className="mr-warn" role="status" aria-label={`Disk space: ${disk.warning}`}>
               {" "}
               · {disk.warning}
             </span>

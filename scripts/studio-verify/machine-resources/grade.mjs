@@ -103,7 +103,11 @@ const ps = lines("ps.jsonl").map((s) => {
     row.reaped = Math.max(0, (total.get(row.pid) ?? row.cpu) - row.cpu);
   return { t: (s.before + s.after) / 2, tookMs: s.after - s.before, rows };
 });
+// Kernel tick counters are 32-bit and wrap (about every 27 days per core at 100 Hz): unwrap them.
 const ticks = lines("hostticks.jsonl");
+for (let i = 1; i < ticks.length; i++)
+  for (const k of ["user", "system", "nice", "idle"])
+    while (ticks[i][k] < ticks[i - 1][k]) ticks[i][k] += 2 ** 32;
 const a = 1,
   b = frames.findLastIndex((f) => f.t <= ps.at(-1).t);
 const tA = frames[a].t,
@@ -207,6 +211,7 @@ const appProcess = new Map(),
   listedIn = new Map(),
   appStart = new Map(),
   appParent = new Map(),
+  appRole = new Map(),
   finishedOwner = new Map();
 let reportsFinished = false;
 let appBusy = 0,
@@ -231,6 +236,7 @@ for (let i = a + 1; i <= b; i++) {
     ownerOfPid.set(p.pid, p.ownerId);
     appStart.set(p.pid, p.startTimeMs);
     appParent.set(p.pid, p.ppid);
+    appRole.set(p.pid, p.role);
   }
 }
 const steps = b - a;
@@ -321,6 +327,7 @@ const owners = [...appOwner]
     const os = windowCpu(markerKeys.get(threadOf.get(id)) ?? []);
     return {
       owner: `thread-${index + 1}`,
+      thread: threadOf.get(id),
       appSeconds,
       // What the app says came from children that had already finished (builds from 1922 on).
       finishedSeconds: finishedOwner.get(id) ?? 0,
@@ -334,10 +341,12 @@ const owners = [...appOwner]
 // match once the CPU of its finished children is set aside; a build that does not report
 // that part, or an owner whose processes came and went, can only be checked from below.
 const ownerPass = (o) =>
-  o.churn === 0 && reportsFinished
-    ? Math.abs(o.appSeconds - o.finishedSeconds - o.psSeconds) <=
-      Math.max(TOL.ownerCpuSeconds, TOL.ownerCpuRel * o.psSeconds)
-    : o.appSeconds >= o.psSeconds * (1 - TOL.ownerCpuRel) - TOL.ownerCpuSeconds;
+  o.sharedAgent
+    ? true
+    : o.churn === 0 && o.processes > 0 && reportsFinished
+      ? Math.abs(o.appSeconds - o.finishedSeconds - o.psSeconds) <=
+        Math.max(TOL.ownerCpuSeconds, TOL.ownerCpuRel * o.psSeconds)
+      : o.appSeconds >= o.psSeconds * (1 - TOL.ownerCpuRel) - TOL.ownerCpuSeconds;
 // One agent process can serve several threads (a shared app-server). It carries the marker of
 // the thread that started it, and the app places its children by their working folder instead.
 // Such an ancestor shows up as one marked process whose descendants sit under several threads.
@@ -355,7 +364,15 @@ const sameProcess = (pid) => {
     key !== null && Math.abs(Date.parse(pidStart.get(key).startIso) - appStart.get(pid)) <= 2000
   );
 };
+// A thread that started an agent process several threads share: ps counts all that process's
+// descendants under its marker, while the app places them with the threads they work for.
+// The two sets differ by design, so this owner's CPU is reported and not graded.
+const sharedAgentThreads = new Set(
+  [...threadsUnder].filter(([, threads]) => threads.size > 1).map(([pid]) => markers[pid]),
+);
+for (const o of owners) o.sharedAgent = sharedAgentThreads.has(o.thread);
 let wrongThread = 0,
+  persiOwn = 0,
   sharedAgentChildren = 0,
   markerListed = 0,
   unmarkedInThread = 0,
@@ -377,6 +394,12 @@ for (const [pid, ownerId] of ownerOfPid) {
   if (!m) continue;
   markerListed += 1;
   if (t === m) continue;
+  // The app's own server and monitor are Persi's by role, whoever's shell started them
+  // (a private check server started from an agent thread's terminal).
+  if (!t && ["server", "monitor", "window", "helper"].includes(appRole.get(pid))) {
+    persiOwn += 1;
+    continue;
+  }
   if (t && (threadsUnder.get(markerAncestor(pid))?.size ?? 0) > 1) sharedAgentChildren += 1;
   // Its parent exited before the app's first sample of it, and its own environment has no
   // marker: nothing ties it to the thread any more. A known limit, bounded by its CPU.
@@ -423,10 +446,13 @@ const vmFrame = frames.reduce((best, f) =>
 );
 
 // G8 disk space against df, when this build reports it.
+// A build from 1922 on must send one: it is recognised by its finished-children figures, or
+// named with --require-disk. An older build is skipped, never passed on a broken reading.
+const requireDisk = reportsFinished || process.argv.includes("--require-disk");
 let diskCheck = {
   id: "disk-space",
-  pass: true,
-  skipped: true,
+  pass: !requireDisk,
+  skipped: !requireDisk,
   value: "this build sends no disk reading",
   tolerance: `${TOL.diskRel * 100}%`,
 };
@@ -448,8 +474,15 @@ try {
       value: `app ${round(disk.availableBytes / 2 ** 30, 1)} free of ${round(disk.totalBytes / 2 ** 30, 1)} GiB vs df ${round(dfAvailable / 2 ** 30, 1)} of ${round(dfTotal / 2 ** 30, 1)} GiB`,
       tolerance: `${TOL.diskRel * 100}% of the disk (the app rereads every 30 s)`,
     };
-} catch {
-  /* a run recorded before df was added */
+} catch (error) {
+  // A run recorded before df was added has no file; anything else is a broken comparison.
+  if (NodeFS.existsSync(`${dir}/df-end.json`))
+    diskCheck = {
+      ...diskCheck,
+      pass: false,
+      skipped: false,
+      value: `df not readable: ${error.message}`,
+    };
 }
 
 const threadSeconds = [...appOwner]
@@ -487,6 +520,7 @@ const checks = [
   {
     id: "process-cpu",
     pass:
+      graded.length > 0 &&
       quantile(processRel, 0.5) <= TOL.processCpuMedianRel &&
       quantile(processRel, 0.95) <= TOL.processCpuP95Rel &&
       Math.abs(rel(sum(graded, "appSeconds"), sum(graded, "psSeconds"))) <=
@@ -497,7 +531,7 @@ const checks = [
   {
     id: "thread-owner-cpu",
     pass: owners.every(ownerPass),
-    value: `${owners.filter(ownerPass).length} of ${owners.length} thread owners within tolerance; ${owners.filter((o) => o.churn > 0).length} had processes start or exit`,
+    value: `${owners.filter((o) => !o.sharedAgent && ownerPass(o)).length} of ${owners.filter((o) => !o.sharedAgent).length} thread owners within tolerance; ${owners.filter((o) => o.churn > 0).length} had processes start or exit; ${owners.filter((o) => o.sharedAgent).length} not graded (its agent process serves several threads)`,
     tolerance: `${TOL.ownerCpuRel * 100}% or ${TOL.ownerCpuSeconds} CPU-s`,
   },
   {
@@ -511,12 +545,13 @@ const checks = [
   {
     id: "thread-attribution",
     pass: wrongThread === 0 && orphanSeconds <= TOL.orphanCpuShare * threadSeconds,
-    value: `${wrongThread} of ${markerListed} listed marked processes under another owner; ${orphans} orphaned before first sight (${round(orphanSeconds, 2)} of ${round(threadSeconds, 0)} thread CPU-s); ${sharedAgentChildren} children of an agent process shared by several threads, placed by working folder`,
+    value: `${wrongThread} of ${markerListed} listed marked processes under another owner; ${orphans} orphaned before first sight (${round(orphanSeconds, 2)} of ${round(threadSeconds, 0)} thread CPU-s); ${sharedAgentChildren} children of an agent process shared by several threads, placed by working folder; ${persiOwn} of Persi's own processes started from a thread's shell`,
     tolerance: `0 wrong; orphans under ${TOL.orphanCpuShare * 100}% of thread CPU`,
   },
   {
     id: "process-memory",
     pass:
+      memGraded.length > 0 &&
       quantile(memRel, 0.5) <= TOL.memoryMedianRel &&
       quantile(memRel, 0.95) <= TOL.memoryP95Rel &&
       Math.abs(rel(sum(memGraded, "app"), sum(memGraded, "top"))) <= TOL.memoryAggregateRel,
@@ -583,18 +618,19 @@ const report = {
       ),
     ]),
   ),
-  threadOwners: owners.map((o) => ({
+  threadOwners: owners.map(({ thread: _thread, ...o }) => ({
     ...o,
     appSeconds: round(o.appSeconds, 2),
     psSeconds: round(o.psSeconds, 2),
     diffPercent: o.psSeconds ? round(100 * rel(o.appSeconds, o.psSeconds), 1) : null,
-    pass: ownerPass(o),
+    pass: ownerPass({ ...o, thread: _thread }),
   })),
   attribution: {
     listedProcesses: ownerOfPid.size,
     listedUnderThreads: threadListed,
     listedWithMarker: markerListed,
     underAnotherOwner: wrongThread,
+    persiOwnStartedFromThread: persiOwn,
     sharedAgentChildren,
     orphanedBeforeFirstSight: orphans,
     notSeenByPs: notMatched,

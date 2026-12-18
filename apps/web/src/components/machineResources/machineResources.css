@@ -143,6 +143,10 @@
 .mr-meter-cap strong {
   font-weight: 600;
 }
+.mr-meter-cap > span:last-child {
+  flex: none;
+  white-space: nowrap;
+}
 .mr-bar {
   height: 12px;
   display: flex;
@@ -608,7 +612,7 @@
   background: var(--warning);
 }
 .mr-meter[data-disk="critical"] .mr-meter-cap strong {
-  color: var(--warning);
+  color: var(--warning-foreground);
 }
 .mr-section-title {
   margin: 10px 0 2px;
@@ -667,14 +671,31 @@
   font-style: italic;
 }
 @media (max-width: 560px) {
+  /* Narrow: the name and its CPU on one line, the project and thread on the next. */
   .mr-top-list li {
-    grid-template-columns: minmax(0, 1fr) 76px;
+    grid-template-columns: minmax(0, 1fr) auto;
+    row-gap: 0;
   }
-  .mr-top-list li > .mr-top-owner,
+  .mr-top-list li > .mr-top-owner {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
   .mr-top-list li > .mr-num.mr-muted {
     display: none;
   }
 }
 .mr-top-name {
   min-width: 0;
+}
+.mr-popover {
+  display: flex;
+  flex-direction: column;
+  max-height: min(640px, calc(100dvh - 88px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.mr-popover-foot {
+  position: sticky;
+  bottom: 0;
+  background: var(--popover, var(--background));
 }

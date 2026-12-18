@@ -69,7 +69,7 @@ export function diskState(totals: Pick<MachineResourceTotals, "disk">): DiskStat
     usedShare: 1 - freeShare,
     percentUsed: Math.round((1 - freeShare) * 100),
     warning,
-    description: `Disk: ${caption}, ${Math.round((1 - freeShare) * 100)}% used${warning === null ? "" : `. ${warning}`}`,
+    description: `Disk space: ${caption}, ${Math.round((1 - freeShare) * 100)}% used${warning === null ? "" : `. ${warning}`}`,
   };
 }
 
@@ -110,10 +110,10 @@ export function projectRows(
     }));
 }
 
-/** "Persi itself: 0.54 cores · 3.2 GB": the app, its server, windows and monitor. */
+/** "Persi itself: 0.54 cores · 3.2 GB RAM": the app, its server, windows and monitor. */
 export function persiOverhead(totals: Pick<MachineResourceTotals, "byKind">): string {
   const { cpuCores, memoryBytes } = totals.byKind.persi;
-  return `Persi itself: ${formatCores(cpuCores)} · ${formatGigabytes(memoryBytes)}`;
+  return `Persi itself: ${formatCores(cpuCores)} · ${formatGigabytes(memoryBytes)} RAM`;
 }
 
 // ---------------------------------------------------------------------------
