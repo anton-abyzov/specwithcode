@@ -151,6 +151,71 @@ describe("appSubject", () => {
     }),
   );
 
+  const appNamed = (application: { name: string; displayName?: string }) =>
+    withBroker(() =>
+      Effect.succeed({
+        platform: "darwin",
+        permissions: { screenRecording: true, accessibility: true },
+        application,
+      }),
+    );
+
+  it.effect("labels a running app by its full name and the running name the grant covers", () =>
+    Effect.gen(function* () {
+      const subject = yield* AccessGate.appSubject("Visual Studio Code").pipe(
+        appNamed({ name: "Code", displayName: "Visual Studio Code" }),
+      );
+      assert.strictEqual(subject.key, accessGrantKey("app", "Code"));
+      assert.strictEqual(subject.key, AccessGate.appGrantKey("Code"));
+      assert.strictEqual(subject.label, "Visual Studio Code (Code)");
+      assert.strictEqual(AccessGate.accessTitle([subject]), "Use Visual Studio Code (Code)");
+    }),
+  );
+
+  it.effect("labels the app once when its full name is its running name", () =>
+    Effect.gen(function* () {
+      const subject = yield* AccessGate.appSubject("notes").pipe(
+        appNamed({ name: "Notes", displayName: " notes " }),
+      );
+      assert.strictEqual(subject.key, accessGrantKey("app", "Notes"));
+      assert.strictEqual(subject.label, "Notes");
+      assert.strictEqual(AccessGate.accessTitle([subject]), "Use Notes");
+    }),
+  );
+
+  it.effect("names the running app a crafted full name would hide", () =>
+    Effect.gen(function* () {
+      const subject = yield* AccessGate.appSubject("Notes Terminal Helper").pipe(
+        appNamed({ name: "Terminal", displayName: "Notes Terminal Helper" }),
+      );
+      assert.strictEqual(subject.key, accessGrantKey("app", "Terminal"));
+      assert.include(subject.label, "(Terminal)");
+      assert.strictEqual(subject.label, "Notes Terminal Helper (Terminal)");
+    }),
+  );
+
+  it.effect("labels the app by its running name when the desktop app sends no full name", () =>
+    Effect.gen(function* () {
+      const subject = yield* AccessGate.appSubject("Visual Studio Code").pipe(
+        appNamed({ name: "Code" }),
+      );
+      assert.strictEqual(subject.key, accessGrantKey("app", "Code"));
+      assert.strictEqual(subject.label, "Code");
+      assert.strictEqual(AccessGate.accessTitle([subject]), "Use Code");
+    }),
+  );
+
+  it.effect("keeps the app's own running name as the label, so it is still refused", () =>
+    Effect.gen(function* () {
+      const subject = yield* AccessGate.appSubject("Persi Helper Tools").pipe(
+        appNamed({ name: "Persi", displayName: "Persi Helper Tools" }),
+      );
+      assert.strictEqual(subject.key, accessGrantKey("app", "Persi"));
+      assert.strictEqual(subject.label, "Persi");
+      assert.isTrue(AccessGate.isSpecWithCodeApp(subject.label));
+    }),
+  );
+
   it.effect("falls back to the name as given when the desktop app cannot say", () =>
     Effect.gen(function* () {
       const subject = yield* AccessGate.appSubject("  Notes ").pipe(

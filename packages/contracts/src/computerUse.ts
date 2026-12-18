@@ -263,6 +263,8 @@ export const ComputerUseActionResult = Schema.Struct({
   application: Schema.optional(
     Schema.Struct({
       name: TrimmedNonEmptyString,
+      /** The app's full name when it differs from `name` ("Visual Studio Code" for "Code"). */
+      displayName: Schema.optional(TrimmedNonEmptyString),
       bundleId: Schema.optional(Schema.String),
       icon: Schema.optional(AccessRequestIcon),
     }),

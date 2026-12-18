@@ -814,6 +814,49 @@ export function applicationName(input: {
   return input.requested.trim() || input.requested;
 }
 
+/**
+ * The app's full name for the access card, when the name it runs under is a
+ * short form of it: "Visual Studio Code" (the bundle's file name) for "Code".
+ * The longest of the bundle's display name and file name that includes the
+ * running name, so a localized running name keeps its own.
+ */
+export function applicationDisplayName(input: {
+  readonly name: string;
+  readonly displayName?: string | undefined;
+  readonly fileName?: string | undefined;
+}): string | undefined {
+  const name = input.name.trim().toLowerCase();
+  if (name === "") return undefined;
+  let best: string | undefined;
+  for (const candidate of [input.displayName, input.fileName]) {
+    const full = candidate?.trim();
+    if (full === undefined || full.toLowerCase() === name) continue;
+    if (!full.toLowerCase().includes(name) || full.length <= (best?.length ?? 0)) continue;
+    best = full;
+  }
+  return best;
+}
+
+/**
+ * The names an app lookup reports: `name`, the running name grants are keyed
+ * by, and `displayName`, the full name the access card adds when it differs.
+ */
+export function applicationNames(input: {
+  readonly requested: string;
+  readonly runningName?: string | undefined;
+  readonly displayName?: string | undefined;
+  readonly bundleName?: string | undefined;
+  readonly fileName?: string | undefined;
+}): { readonly name: string; readonly displayName?: string } {
+  const name = applicationName(input);
+  const displayName = applicationDisplayName({
+    name,
+    displayName: input.displayName,
+    fileName: input.fileName,
+  });
+  return displayName === undefined ? { name } : { name, displayName };
+}
+
 // iPhone Mirroring ------------------------------------------------------------
 
 /**

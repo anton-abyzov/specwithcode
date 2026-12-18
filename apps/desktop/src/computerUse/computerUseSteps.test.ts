@@ -5,7 +5,9 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   actionSteps,
   applicationAtPoint,
+  applicationDisplayName,
   applicationName,
+  applicationNames,
   canAttemptBackgroundAxClick,
   canSafelyFallbackHidClick,
   canSafelyFallbackHidType,
@@ -234,6 +236,59 @@ describe("applicationName", () => {
     );
     expect(applicationName({ ...bundle, displayName: " ", bundleName: "Code" })).toBe("Code");
     expect(applicationName(bundle)).toBe("Visual Studio Code");
+  });
+});
+
+describe("applicationDisplayName", () => {
+  it("names the app by its full name when the running name is a short form of it", () => {
+    expect(
+      applicationDisplayName({
+        name: "Code",
+        displayName: "Code",
+        fileName: "Visual Studio Code",
+      }),
+    ).toBe("Visual Studio Code");
+    expect(applicationDisplayName({ name: "Code", displayName: "Visual Studio Code" })).toBe(
+      "Visual Studio Code",
+    );
+  });
+
+  it("returns nothing when the full name is the running name", () => {
+    expect(
+      applicationDisplayName({
+        name: "Google Chrome",
+        displayName: "Google Chrome",
+        fileName: "Google Chrome",
+      }),
+    ).toBeUndefined();
+    expect(applicationDisplayName({ name: "Notes", fileName: " notes " })).toBeUndefined();
+    expect(applicationDisplayName({ name: "Notes" })).toBeUndefined();
+  });
+
+  it("ignores a name that does not include the running name", () => {
+    // A localized running name next to the English bundle file name.
+    expect(applicationDisplayName({ name: "Rechner", fileName: "Calculator" })).toBeUndefined();
+  });
+
+  it("takes the longest name that includes the running name", () => {
+    for (const fileName of ["VS Insiders Build", "Visual Studio Insiders Build"]) {
+      expect(
+        applicationDisplayName({ name: "Code", displayName: "Visual Studio Code", fileName }),
+      ).toBe("Visual Studio Code");
+    }
+  });
+});
+
+describe("applicationNames", () => {
+  it("keys the app by its running name and adds its full name only when it differs", () => {
+    const bundle = { requested: "Visual Studio Code", displayName: "Code", bundleName: "Code" };
+    expect(
+      applicationNames({ ...bundle, runningName: "Code", fileName: "Visual Studio Code" }),
+    ).toEqual({ name: "Code", displayName: "Visual Studio Code" });
+    expect(applicationNames({ ...bundle, runningName: "Code", fileName: "Code" })).toEqual({
+      name: "Code",
+    });
+    expect(applicationNames({ requested: " Notes " })).toEqual({ name: "Notes" });
   });
 });
 

@@ -50,12 +50,27 @@ export function isSpecWithCodeApp(name: string): boolean {
   );
 }
 
+/**
+ * What the card calls an app. A full name that differs from the running name
+ * shows both, "Visual Studio Code (Code)", so the card always names the app
+ * the grant covers and a bundle's own name cannot hide it. Persi under any
+ * name keeps the name that marks it, so the self-control check still refuses it.
+ */
+function appLabel(name: string, displayName: string | undefined): string {
+  const full = displayName?.trim();
+  if (full === undefined || full === "" || isSpecWithCodeApp(name)) return name;
+  return full.toLowerCase() === name.trim().toLowerCase() ? name : `${full} (${name})`;
+}
+
 /** The grant key an app name maps to, before any lookup. */
 export const appGrantKey = (name: string) => accessGrantKey("app", name);
 
 const APP_SUBJECT_TTL_MS = 10 * 60 * 1000;
 const APP_SUBJECT_CACHE_MAX = 100;
-const appSubjectCache = new Map<string, { readonly at: number; readonly subject: AppSubject }>();
+const appSubjectCache = new Map<
+  string,
+  { readonly at: number; readonly subject: AppSubject; readonly name: string }
+>();
 
 type AppSubject = AccessRequestSubject & { readonly kind: "app" };
 
@@ -70,7 +85,11 @@ export function clearAppSubjectCache(): void {
  * the name is used as given and the card draws a generic app glyph. Looked-up
  * apps are remembered for ten minutes, so repeated asks skip the lookup.
  */
-export const appSubject = (name: string) =>
+/**
+ * An app's card subject and its running name, the name the grant covers and
+ * the one an agent passes to the computer tools.
+ */
+export const appTarget = (name: string) =>
   Effect.gen(function* () {
     const cacheKey = name.trim().toLowerCase();
     const now = yield* Clock.currentTimeMillis;
@@ -80,17 +99,18 @@ export const appSubject = (name: string) =>
     const onThisMachine = (subject: AppSubject): AppSubject =>
       hostLabel === undefined ? subject : { ...subject, hostLabel };
     if (cached !== undefined && now - cached.at < APP_SUBJECT_TTL_MS)
-      return onThisMachine(cached.subject);
+      return { subject: onThisMachine(cached.subject), name: cached.name };
     const broker = yield* ComputerUseBroker.ComputerUseBroker;
     const info = yield* broker.invoke({ kind: "appInfo", application: name }).pipe(
       Effect.map((result) => ({ found: true as const, application: result.application })),
       Effect.orElseSucceed(() => ({ found: false as const, application: undefined })),
     );
-    const label = info.application?.name ?? name.trim();
+    // The grant is keyed by the running name, the one the gate later sees.
+    const keyName = info.application?.name ?? name.trim();
     const subject: AppSubject = {
       kind: "app",
-      key: accessGrantKey("app", label),
-      label,
+      key: accessGrantKey("app", keyName),
+      label: appLabel(keyName, info.application?.displayName),
       detail: APP_ACCESS_DETAIL,
       ...(info.application?.icon === undefined ? {} : { icon: info.application.icon }),
     };
@@ -101,10 +121,13 @@ export const appSubject = (name: string) =>
         const oldest = appSubjectCache.keys().next();
         if (oldest.done !== true) appSubjectCache.delete(oldest.value);
       }
-      appSubjectCache.set(cacheKey, { at: now, subject });
+      appSubjectCache.set(cacheKey, { at: now, subject, name: keyName });
     }
-    return onThisMachine(subject);
+    return { subject: onThisMachine(subject), name: keyName };
   });
+
+export const appSubject = (name: string) =>
+  appTarget(name).pipe(Effect.map((target) => target.subject));
 
 /** This machine as the person knows it; its own module, so AccessRequests reads it without a cycle. */
 export { thisMachineLabel };

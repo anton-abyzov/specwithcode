@@ -22,7 +22,7 @@ import { MAC_PERMISSION_SETTINGS_URLS, type MacPermission } from "../permissions
 import {
   actionSteps,
   applicationAtPoint,
-  applicationName,
+  applicationNames,
   canAttemptBackgroundAxClick,
   canSafelyFallbackHidClick,
   canSafelyFallbackHidType,
@@ -719,7 +719,7 @@ async function lookUpApplication(name: string): Promise<ApplicationInfo> {
   // frontmost app or a window's owner: the running app's own name first.
   const runningName = await runningApplicationName(info.bundleId, bundle);
   return {
-    name: applicationName({
+    ...applicationNames({
       requested: name,
       runningName,
       displayName: info.displayName,
