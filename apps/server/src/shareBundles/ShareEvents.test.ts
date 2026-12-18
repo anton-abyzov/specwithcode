@@ -178,8 +178,9 @@ it.effect("audits successful service calls, skips previews and refuses unlinked 
     ]);
   }).pipe(
     Effect.provide(
-      Layer.merge(memory, ServerConfig.layerTest(process.cwd(), { prefix: "bundle-audit-" })),
+      Layer.merge(memory, ServerConfig.layerTest(process.cwd(), { prefix: "bundle-audit-" })).pipe(
+        Layer.provideMerge(NodeServices.layer),
+      ),
     ),
-    Effect.provide(NodeServices.layer),
   ),
 );
