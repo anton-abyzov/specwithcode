@@ -853,3 +853,8 @@ describe("workspace lifecycle settings", () => {
     },
   );
 });
+
+it("keeps Web links off until explicitly enabled", () => {
+  expect(decodeServerSettings({}).shareWebLinks).toBe(false);
+  expect(decodeServerSettingsPatch({ shareWebLinks: true })).toEqual({ shareWebLinks: true });
+});

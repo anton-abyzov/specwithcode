@@ -488,6 +488,7 @@ export const ShareBundleErrorCode = Schema.Literals([
   "quota",
   /** The call exists; this kind of item is frozen by a later release. */
   "not-yet-supported",
+  "not-available",
   "integrity",
   "person_only",
   "failed",
@@ -536,3 +537,78 @@ export const ShareAddToProjectResult = Schema.Struct({
   written: Schema.Array(RelativePath),
 });
 export type ShareAddToProjectResult = typeof ShareAddToProjectResult.Type;
+
+export const ShareChannel = Schema.Literals(["file", "private-link", "public-link", "account"]);
+export type ShareChannel = typeof ShareChannel.Type;
+const GrantId = Schema.String.check(Schema.isPattern(/^[a-f0-9]{32}$/));
+const Permission = Schema.Literals(["view", "copy"]);
+const target = {
+  bundleId: ShareBundleId,
+  rootHash: ShareBundleSha256,
+  confirmedTitle: Schema.optionalKey(Schema.String),
+};
+export const ShareGrantInput = Schema.Struct({
+  ...target,
+  channel: ShareChannel,
+  permission: Permission,
+  expiresInSeconds: Schema.optionalKey(NonNegativeInt),
+});
+export type ShareGrantInput = typeof ShareGrantInput.Type;
+export const ShareRevokeInput = Schema.Struct({ grantId: GrantId });
+export const ShareMoveGrantInput = Schema.Struct({ ...target, grantId: GrantId });
+export type ShareMoveGrantInput = typeof ShareMoveGrantInput.Type;
+export const ShareGrantsInput = Schema.Struct({ bundleId: Schema.optionalKey(ShareBundleId) });
+export const ShareGrant = Schema.Struct({
+  grantId: GrantId,
+  bundleId: ShareBundleId,
+  rootHash: ShareBundleSha256,
+  channel: ShareChannel,
+  permission: Permission,
+  createdAt: NonNegativeInt,
+  expiresAt: NonNegativeInt,
+  revokedAt: Schema.NullOr(NonNegativeInt),
+  expiredAt: Schema.NullOr(NonNegativeInt),
+  lastOpenedAt: Schema.NullOr(NonNegativeInt),
+  opens: NonNegativeInt,
+  bytesSent: NonNegativeInt,
+});
+export type ShareGrant = typeof ShareGrant.Type;
+export const ShareGrantResult = Schema.Struct({
+  grant: ShareGrant,
+  passcode: Schema.optionalKey(Schema.String),
+});
+export const ShareRevokeResult = ShareGrant;
+export const ShareMoveGrantResult = ShareGrant;
+export const ShareGrantsResult = Schema.Struct({ grants: Schema.Array(ShareGrant) });
+export const ShareEventsInput = Schema.Struct({
+  ...ShareGrantsInput.fields,
+  grantId: Schema.optionalKey(GrantId),
+  beforeId: Schema.optionalKey(NonNegativeInt),
+});
+export type ShareEventsInput = typeof ShareEventsInput.Type;
+export const ShareEvent = Schema.Struct({
+  id: NonNegativeInt,
+  bundleId: Schema.NullOr(ShareBundleId),
+  grantId: Schema.NullOr(GrantId),
+  kind: Schema.Literals([
+    "made",
+    "granted",
+    "grant_moved",
+    "revoked",
+    "expired",
+    "deleted",
+    "exported",
+    "imported",
+    "added_to_project",
+    "first_opened",
+    "refused",
+    "passcode_failed",
+    "passcode_locked",
+    "web_links_toggled",
+  ]),
+  at: NonNegativeInt,
+  clientKey: Schema.NullOr(Schema.String),
+  outcome: Schema.NullOr(Schema.String),
+});
+export type ShareEvent = typeof ShareEvent.Type;
+export const ShareEventsResult = Schema.Struct({ events: Schema.Array(ShareEvent) });

@@ -99,6 +99,8 @@ const STATUS_MEANINGS: Readonly<Record<string, BoardStatus>> = {
   "ready-for-review": "review",
   "in-review": "review",
   review: "review",
+  "ready-to-post": "review",
+  "ready-for-post": "review",
   completed: "completed",
   complete: "completed",
   done: "completed",
@@ -137,6 +139,21 @@ export interface CopyMeta {
   readonly category: string | null;
   readonly type: string | null;
   readonly tags: ReadonlyArray<string>;
+  /** Optional explicit execution authorization, wait-state, schedule, and publish metadata. */
+  readonly authorized: boolean | null;
+  readonly origin: string | null;
+  readonly executionMode: string | null;
+  readonly planOnly: boolean;
+  readonly proposal: boolean;
+  readonly proposalReason: string | null;
+  readonly stopped: boolean | null;
+  readonly stopReason: string | null;
+  readonly scheduledFor: string | null;
+  readonly approvalRequired: boolean;
+  readonly approvalReason: string | null;
+  readonly publishState: string | null;
+  readonly blockedBy: ReadonlyArray<string>;
+  readonly waitReason: string | null;
 }
 
 const isoOrNull = (value: unknown): string | null => {
@@ -188,6 +205,46 @@ export function copyMetaOf(metadata: Record<string, unknown>): CopyMeta {
           .slice(0, 20)
           .map((entry) => entry.trim().slice(0, 40))
       : [],
+    authorized: typeof metadata.authorized === "boolean" ? metadata.authorized : null,
+    origin:
+      typeof metadata.origin === "string" && metadata.origin.trim()
+        ? metadata.origin.trim().slice(0, 40)
+        : null,
+    executionMode:
+      typeof metadata.executionMode === "string" && metadata.executionMode.trim()
+        ? metadata.executionMode.trim().slice(0, 40)
+        : null,
+    planOnly: metadata.planOnly === true,
+    proposal: metadata.proposal === true,
+    proposalReason:
+      typeof metadata.proposalReason === "string" && metadata.proposalReason.trim()
+        ? metadata.proposalReason.trim().slice(0, PAUSED_REASON_CHARS)
+        : null,
+    stopped: typeof metadata.stopped === "boolean" ? metadata.stopped : null,
+    stopReason:
+      typeof metadata.stopReason === "string" && metadata.stopReason.trim()
+        ? metadata.stopReason.trim().slice(0, PAUSED_REASON_CHARS)
+        : null,
+    scheduledFor: isoOrNull(metadata.scheduledFor) ?? isoOrNull(metadata.notBefore),
+    approvalRequired: metadata.approvalRequired === true,
+    approvalReason:
+      typeof metadata.approvalReason === "string" && metadata.approvalReason.trim()
+        ? metadata.approvalReason.trim().slice(0, PAUSED_REASON_CHARS)
+        : null,
+    publishState:
+      typeof metadata.publishState === "string" && metadata.publishState.trim()
+        ? metadata.publishState.trim().slice(0, 40)
+        : null,
+    blockedBy: Array.isArray(metadata.blockedBy)
+      ? metadata.blockedBy
+          .filter((entry): entry is string => typeof entry === "string" && entry.trim() !== "")
+          .slice(0, 20)
+          .map((entry) => entry.trim().slice(0, 80))
+      : [],
+    waitReason:
+      typeof metadata.waitReason === "string" && metadata.waitReason.trim()
+        ? metadata.waitReason.trim().slice(0, PAUSED_REASON_CHARS)
+        : null,
   };
 }
 

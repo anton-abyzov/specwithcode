@@ -4428,6 +4428,12 @@ it.effect(
       expect(h.provider.calls).toHaveLength(0);
 
       yield* json("PUT", LIVE_AGENT_ROUTES.config, { speechApiKey: SPEECH_KEY });
+      expect((yield* mint()).text).toBe('{"error":"consent_required"}');
+      expect(h.provider.calls).toHaveLength(0);
+      yield* json("PUT", LIVE_AGENT_ROUTES.config, { consent: SPEECH_READY.consent });
+      expect((yield* mint()).text).toBe('{"error":"grant_revoked"}');
+      expect(h.provider.calls).toHaveLength(0);
+      const session = yield* startGrant(json);
       h.provider.onCall((upstream) => {
         upstream.push(
           JSON.stringify({ value: SPEECH_SECRET, expires_at: 1_900_000_000, session: {} }),
@@ -4474,6 +4480,11 @@ it.effect(
         upstream.close();
       });
       expect((yield* mint()).text).toBe('{"error":"speech_unavailable"}');
+      // Leaving Jarvis on in Settings cannot renew credentials after Stop.
+      yield* json("POST", LIVE_AGENT_ROUTES.session, { action: "end", session });
+      const previousCalls = h.provider.calls.length;
+      expect((yield* mint()).text).toBe('{"error":"grant_revoked"}');
+      expect(h.provider.calls).toHaveLength(previousCalls);
       // Neither the key nor the secret reached a log line.
       expect(h.logs.join("\n")).not.toContain(CANARY);
     }).pipe(Effect.provide(h.socket));
@@ -4610,6 +4621,7 @@ it.effect(
       });
       expect((yield* json("GET", LIVE_AGENT_ROUTES.config)).body.consent).toEqual(named);
       expect((yield* json("GET", LIVE_AGENT_ROUTES.status)).body).toMatchObject({ ready: true });
+      expect(yield* startSession(json)).toBe("ok");
       h.provider.onCall((upstream) => {
         upstream.push(
           JSON.stringify({ value: SPEECH_SECRET, expires_at: 1_900_000_000, session: {} }),
@@ -4627,6 +4639,7 @@ it.effect("returns no speech secret when the rules changed while OpenAI answered
   return Effect.gen(function* () {
     const { call, json, main } = yield* h.client;
     yield* json("PUT", LIVE_AGENT_ROUTES.config, { ...SPEECH_READY, speechApiKey: SPEECH_KEY });
+    expect(yield* startSession(json)).toBe("ok");
     h.provider.onCall((upstream) => {
       // A team rules hold arrives while the secret is being minted.
       h.rules.state = { status: "hold", issues: ["broken"] } as unknown as TeamRulesState;

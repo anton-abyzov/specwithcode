@@ -1,6 +1,11 @@
 import { liveAgentRoute } from "@specweave-studio/shared/liveAgent/modelRoutes";
 import { LIVE_AGENT_NAME } from "@specweave-studio/shared/liveAgent/names";
-import type { LiveAgentConfig } from "@specweave-studio/shared/liveAgent/protocol";
+import {
+  speechAudioRecipients,
+  type LiveAgentConfig,
+} from "@specweave-studio/shared/liveAgent/protocol";
+
+import { hasSpeechKey, speechBilling, speechKeySource } from "./jarvisSpeech";
 
 type Tx = (phrase: string, values?: Record<string, string>) => string;
 
@@ -34,7 +39,11 @@ export function setupSummary(
   const { decider, prices } = config;
   const check = decider === "openai-decisions" ? "OpenAI" : decider === "jev" ? jev : null;
   const separate = check && check !== route.recipient ? check : null;
-  const destinations = [route.recipient, separate].filter((name): name is string => !!name);
+  const audio = speechAudioRecipients(config);
+  const cloud = audio.length > 0;
+  const destinations = [
+    ...new Set([route.recipient, separate, ...audio].filter((name): name is string => !!name)),
+  ];
   const model =
     route.id === "codex-plan"
       ? tx("{model} through Codex.", { model: label })
@@ -70,40 +79,46 @@ export function setupSummary(
           : tx("No risk rating. Built-in rules still ask first.");
 
   // Only the first hop is known. A loopback service may forward data, even if its price is zero.
-  const leaves =
-    (decider === "jev" && !jev) || (!route.local && !route.recipient)
-      ? tx("Nothing is sent until setup is finished.")
-      : config.share?.kind === "app"
-        ? tx(
-            "{name} gets a picture of {app}’s windows on this screen, even parts behind other apps, plus control names, your request and prior steps. Everything else is black. {agent} acts only in {app}.",
-            {
-              name:
-                route.recipient && route.recipient.length <= 75
-                  ? route.recipient
-                  : tx("Your server"),
-              app: config.share.name,
-              agent: LIVE_AGENT_NAME,
-            },
-          ) +
+  const incomplete = (decider === "jev" && !jev) || (!route.local && !route.recipient);
+  const screen = incomplete
+    ? tx("Nothing is sent until setup is finished.")
+    : config.share?.kind === "app"
+      ? tx(
+          "{name} gets a picture of {app}’s windows on this screen, even parts behind other apps, plus control names, your request and prior steps. Everything else is black. {agent} acts only in {app}.",
+          {
+            name:
+              route.recipient && route.recipient.length <= 75 ? route.recipient : tx("Your server"),
+            app: config.share.name,
+            agent: LIVE_AGENT_NAME,
+          },
+        ) +
+        (separate
+          ? " " + tx("{name} gets your request and each step as text.", { name: separate })
+          : "") +
+        (route.local ? " " + tx("Your local server may forward requests.") : "")
+      : route.recipient
+        ? (route.recipient.length > 75
+            ? tx("Your server gets screen images, app details, your request and prior steps.")
+            : tx("{name} gets screen images, app details, your request and prior steps.", {
+                name: route.recipient,
+              })) +
           (separate
             ? " " + tx("{name} gets your request and each step as text.", { name: separate })
-            : "") +
-          (route.local ? " " + tx("Your local server may forward requests.") : "")
-        : route.recipient
-          ? (route.recipient.length > 75
-              ? tx("Your server gets screen images, app details, your request and prior steps.")
-              : tx("{name} gets screen images, app details, your request and prior steps.", {
-                  name: route.recipient,
-                })) +
-            (separate
-              ? " " + tx("{name} gets your request and each step as text.", { name: separate })
-              : "")
-          : separate
-            ? tx(
-                "{name} gets your request and each step as text only. Screen images go to your local server.",
-                { name: separate },
-              )
+            : "")
+        : separate
+          ? tx(
+              "{name} gets your request and each step as text only. Screen images go to your local server.",
+              { name: separate },
+            )
+          : cloud
+            ? tx("Screen images go to your local server, which may forward requests.")
             : tx("Persi sends nothing off this Mac. Your local server may forward requests.");
+  const leaves =
+    cloud && !incomplete
+      ? screen +
+        " " +
+        tx("OpenAI receives microphone audio for each spoken request when a key is available.")
+      : screen;
 
   const priced = prices && (prices.inputPerM > 0 || prices.outputPerM > 0);
   const metered =
@@ -141,22 +156,37 @@ export function setupSummary(
           ? tx("{provider} bills Jev checks.", { provider: jev })
           : tx("Jev uses a separate key.")
         : "";
+  // A typing-only start can still save consent for later microphone use. Keep the
+  // price and recipient in the agreement, without suggesting that typing uses a speech key.
   const cost = [
     modelCost,
     checkCost,
     metered || decider === "jev" || decider === "openai-decisions"
       ? tx("Limit {cap} per session.", { cap })
       : "",
+    cloud
+      ? (hearAllowed
+          ? ""
+          : tx("If you enable the microphone later, OpenAI can transcribe your speech.") + " ") +
+        speechBilling(tx) +
+        " " +
+        tx("Your ChatGPT subscription does not cover transcription.")
+      : "",
   ]
     .filter(Boolean)
     .join(" ");
 
-  // LiveAgentSpeech requires on-device recognition. The ElevenLabs sample is separate from live replies.
-  const input = hearAllowed ? tx("Speech to text on this Mac.") : tx("Type your request.");
+  const input = !hearAllowed
+    ? tx("Type your request.")
+    : cloud && hasSpeechKey(config)
+      ? tx("GPT-Live Transcribe, with this Mac as backup.")
+      : tx("Speech to text on this Mac.");
   const replies = config.speak
     ? tx("Replies spoken with your Mac voice.")
     : tx("Text replies only.");
-  const voice = input + " " + replies;
+  const voice = [input, hearAllowed && cloud ? speechKeySource(config, tx) : "", replies]
+    .filter(Boolean)
+    .join(" ");
 
   return { model, safety, destinations, leaves, cost, voice, local: route.local };
 }

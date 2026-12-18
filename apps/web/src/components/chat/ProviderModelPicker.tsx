@@ -60,6 +60,8 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
    * icon, label and the default-highlighted combobox row.
    */
   activeInstanceId: ProviderInstanceId;
+  /** Recovery should show other providers even when the active one has only one model. */
+  openOnAll?: boolean;
   model: string;
   selectedModels?: ReadonlyArray<{ instanceId: ProviderInstanceId; model: string }>;
   onToggleModel?: (instanceId: ProviderInstanceId, model: string) => void;
@@ -782,6 +784,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
             {...(props.titleContext ? { titleContext: props.titleContext } : {})}
             {...(props.frontView ? { onBack: () => setShowingPicker(false) } : {})}
             activeInstanceId={activeInstanceId}
+            openOnAll={props.openOnAll === true}
             model={props.model}
             {...(props.selectedModels !== undefined
               ? { selectedModels: props.selectedModels }

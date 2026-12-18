@@ -2,12 +2,6 @@ import {
   needsYouLabel,
   type ProjectAttention,
 } from "@specweave-studio/client-runtime/state/projectAttention";
-/**
- * The project's Threads pane: what is waiting on the person first, then what
- * is idle or done. Each row names who runs the thread and on which model. In
- * a SpecWeave project, threads that changed code without an increment carry
- * a muted No increment glyph, and the header can narrow the list to them.
- */
 import type { DesignSummary, EnvironmentId, ThreadId } from "@specweave-studio/contracts";
 import type { StudioFleetRemoteWorker } from "@specweave-studio/contracts/studioFleet";
 import type { EnvironmentThreadShell } from "@specweave-studio/client-runtime/state/shell";
@@ -204,15 +198,12 @@ export function ThreadsPane({
   onUnpin?: (thread: EnvironmentThreadShell) => void;
   /** Whether the thread's own machine lets this window unpin it; without it, `canChange`. */
   canUnpinThread?: (thread: EnvironmentThreadShell) => boolean;
-  /**
-   * Anything the project has to say above the list, such as a failed archive load. It
-   * receives the machine filter, so per-machine notices such as remote workers follow it.
-   */
+  /** Above the groups, including remote worker cards that follow the filters. */
   renderNotice?: (scope: {
     readonly machineFilter: string | null;
     readonly hasMenuFilter: boolean;
   }) => ReactNode;
-  /** The project's artifacts shelf, above the threads. */
+  /** Project artifacts stay visible across thread filters. */
   shelf?: ReactNode;
   /** Workers this project runs on other machines; they are not threads here. */
   remoteWorkerCount?: number;
@@ -880,6 +871,10 @@ export function ThreadsPane({
             onOpen={props.onOpen}
             onOpenAction={props.onOpenAction ?? props.onOpen}
           />
+        </header>
+        {props.shelf}
+        <SignedOutBanner />
+        <div className="px-2 pb-3.5 empty:hidden">
           {unplannedCount > 0 && !offerStarters ? (
             <UnplannedThreadsFilter
               count={unplannedCount}
@@ -1050,9 +1045,7 @@ export function ThreadsPane({
               ) : null}
             </div>
           ) : null}
-        </header>
-        {props.shelf}
-        <SignedOutBanner />
+        </div>
         {props.renderNotice?.({ machineFilter, hasMenuFilter: activeMenuFilters > 0 })}
         <div id="sws-threads-find">
           {findShown ? (

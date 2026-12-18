@@ -1,6 +1,12 @@
 import { AuthSettingsWriteScope, type AuthEnvironmentScope } from "@specweave-studio/contracts";
 import { useNavigate } from "@tanstack/react-router";
-import { CircleDotIcon, LayoutGridIcon, MonitorIcon, SmartphoneIcon } from "lucide-react";
+import {
+  Share2Icon,
+  CircleDotIcon,
+  LayoutGridIcon,
+  MonitorIcon,
+  SmartphoneIcon,
+} from "lucide-react";
 import { useRef, type ComponentType, type KeyboardEvent, type ReactNode } from "react";
 
 import { useTx } from "../../../i18n";
@@ -25,6 +31,7 @@ const TAB_ICONS: Readonly<
   devices: SmartphoneIcon,
   preview: CircleDotIcon,
   slack: SlackIcon,
+  sharing: Share2Icon,
 };
 
 const tabElementId = (id: IntegrationsTabId) => `integrations-tab-${id}`;

@@ -221,10 +221,23 @@ describe("settings entry scope", () => {
       const target = handsSettingsLocation(mac);
       await go(router, { ...target, search: target.search as never });
       expect(router.state.location).toMatchObject({
-        pathname: "/settings/models",
+        pathname: "/settings/jarvis",
         hash: "live-agent",
       });
       expect(router.state.location.search).toEqual({ machine: mac });
+    }
+  });
+
+  it("moves legacy Jarvis anchors with their scope and leaves other model links alone", async () => {
+    const router = createAppRouter("/");
+    await router.load();
+    for (const hash of ["live-agent", "live-agent-decider", "model-tracks"]) {
+      await go(router, { to: "/settings/models", hash, search: { machine: server } as never });
+      expect(router.state.location).toMatchObject({
+        pathname: hash === "model-tracks" ? "/settings/models" : "/settings/jarvis",
+        hash,
+        search: { machine: server },
+      });
     }
   });
 

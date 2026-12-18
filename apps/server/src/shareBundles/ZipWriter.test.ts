@@ -4,13 +4,19 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeZlib from "node:zlib";
-import { expect, it, vi } from "@effect/vitest";
+import { expect, it } from "@effect/vitest";
+import { vi } from "vite-plus/test";
 import { ShareBundleId, type ShareBundleManifest } from "@specweave-studio/contracts";
 import * as Effect from "effect/Effect";
 import { openZipArchive } from "../zipArchive.ts";
 import { zipLayout } from "./zipLayout.ts";
+import { canonicalJson } from "./BundleSigning.ts";
 import { canonicalBlobStore, readBlobs, writeZip, zipRange, type BlobReader } from "./ZipWriter.ts";
 
+vi.mock("node:fs/promises", async (original) => {
+  const fs = await original<typeof NodeFSP>();
+  return { ...fs, lstat: vi.fn(fs.lstat) };
+});
 const files = [Buffer.from("hello"), Buffer.alloc(127, 42)];
 const manifest: ShareBundleManifest = {
   version: 1,
@@ -131,22 +137,59 @@ it("keeps peak resident growth under 64 MiB over 300 MiB with backpressure", asy
     { ...manifest, entries: [{ ...manifest.entries[0]!, size }] },
     Buffer.from("{}"),
   );
-  const baseline = process.memoryUsage.rss();
-  let peak = baseline,
-    bytes = 0;
-  await writeZip(
-    layout,
-    async function* () {
-      for (let i = 0; i < 300; i++) {
-        expect(bytes).toBe(layout.members[0]!.dataOffset + i * 1024 ** 2);
-        yield Buffer.alloc(1024 ** 2, 42);
+  // Measure retention by the writer and delayed sink, independent of the test
+  // pool and V8's timing for reclaiming the synthetic source's 300 fresh buffers.
+  // Sample before collection. The real disk export and download in the course
+  // verifier have no collections forced during either transfer.
+  const probe = `
+    import assert from "node:assert/strict";
+    import { setImmediate as delay } from "node:timers/promises";
+    const {writeZip}=await import(process.argv[2]);
+    const {zipLayout}=await import(process.argv[3]);
+    const layout=zipLayout(JSON.parse(process.argv[1]), Buffer.from("{}"));
+    const baseline=process.memoryUsage.rss();
+    let peak=baseline, bytes=0, pending=0, maxPending=0, completed=0;
+    const sample=()=>{peak=Math.max(peak, process.memoryUsage.rss())};
+    await writeZip(layout,async function*(){
+      for(let i=0;i<300;i++){
+        assert.equal(pending,0);
+        assert.equal(completed,i);
+        assert.equal(bytes,layout.members[0].dataOffset+i*1024**2);
+        yield Buffer.alloc(1024**2,42);
+        assert.equal(completed,i+1);
+        sample();
+        if((i+1)%8===0)global.gc();
       }
-    },
-    async (chunk) => {
-      bytes += chunk.length;
-      peak = Math.max(peak, process.memoryUsage.rss());
-    },
-  );
+    },async chunk=>{
+      maxPending=Math.max(maxPending,++pending);
+      sample();
+      await delay();
+      bytes+=chunk.length;
+      if(chunk.length===1024**2)completed++;
+      sample();
+      pending--;
+    });
+    console.log(peak,baseline,bytes,maxPending,pending,completed);
+  `;
+  const [peak = NaN, baseline = NaN, bytes, maxPending, pending, completed] =
+    NodeChildProcess.execFileSync(
+      process.execPath,
+      [
+        "--experimental-strip-types",
+        "--expose-gc",
+        "--input-type=module",
+        "-e",
+        probe,
+        canonicalJson({ ...manifest, entries: [{ ...manifest.entries[0]!, size }] }),
+        new URL("./ZipWriter.ts", import.meta.url).href,
+        new URL("./zipLayout.ts", import.meta.url).href,
+      ],
+      { encoding: "utf8", timeout: 20000 },
+    )
+      .trim()
+      .split(" ")
+      .map(Number);
+  expect({ maxPending, pending, completed }).toEqual({ maxPending: 1, pending: 0, completed: 300 });
   expect(bytes).toBe(layout.length);
   expect(peak - baseline).toBeLessThan(64 * 1024 ** 2);
 });
@@ -287,20 +330,35 @@ it("re-roots linked store lookups and refuses paths outside the store", async ()
   });
 });
 
-it("reads a regular blob when its volume reports inode zero", async () => {
-  await fixture(async (file) => {
-    await NodeFSP.writeFile(file, files[0]!);
-    const handle = await NodeFSP.open(file, "r");
-    const prototype: NodeFSP.FileHandle = Object.getPrototypeOf(handle);
-    const info = await handle.stat({ bigint: true }).finally(() => handle.close());
-    info.ino = 0n;
-    const stat = vi.spyOn(prototype, "stat").mockResolvedValueOnce(info);
-    try {
-      const chunks = await Array.fromAsync(readBlobs(() => file)("blob", 0, 5, 5));
-      expect(Buffer.concat(chunks)).toEqual(files[0]);
-      expect(stat).toHaveBeenCalledWith({ bigint: true });
-    } finally {
-      stat.mockRestore();
-    }
-  });
-});
+it.each([true, false])(
+  "accepts a zero handle inode only when the path agrees (%s)",
+  async (same) => {
+    await fixture(async (file) => {
+      await NodeFSP.writeFile(file, files[0]!);
+      const handle = await NodeFSP.open(file, "r");
+      const prototype: NodeFSP.FileHandle = Object.getPrototypeOf(handle);
+      const info = await handle.stat({ bigint: true }).finally(() => handle.close());
+      const pathInfo = await NodeFSP.lstat(file, { bigint: true });
+      pathInfo.ino = same ? 0n : 1n;
+      const lstat = vi.mocked(NodeFSP.lstat);
+      const original = lstat.getMockImplementation()!;
+      lstat.mockClear().mockResolvedValueOnce(pathInfo);
+      info.ino = 0n;
+      const stat = vi.spyOn(prototype, "stat").mockResolvedValueOnce(info);
+      try {
+        const read = Array.fromAsync(readBlobs(() => file)("blob", 0, 5, 5));
+        if (!same) {
+          await expect(read).rejects.toThrow("Bundle file changed.");
+        } else {
+          const chunks = await read;
+          expect(Buffer.concat(chunks)).toEqual(files[0]);
+        }
+        expect(lstat).toHaveBeenCalledWith(file, { bigint: true });
+        expect(stat).toHaveBeenCalledWith({ bigint: true });
+      } finally {
+        lstat.mockReset().mockImplementation(original);
+        stat.mockRestore();
+      }
+    });
+  },
+);

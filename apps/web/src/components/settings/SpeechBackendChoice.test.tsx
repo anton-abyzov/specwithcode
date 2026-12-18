@@ -60,16 +60,15 @@ vi.mock("../ui/radio-group", () => ({
 import { SpeechBackendChoice } from "./SpeechBackendChoice";
 
 const SECRET = "sk-test-SYNTHETIC-0000";
-const PLANNER_KEY_LINE =
-  "Uses the OpenAI API key saved above. Add a separate key here to use a different one.";
+const PLANNER_KEY_LINE = "Uses the OpenAI API key saved for the model.";
 const NO_KEY_LINE =
-  "Add an OpenAI API key to use this. Until then Persi Jarvis uses speech recognition on this Mac.";
+  "Add an OpenAI API key for speech. Until then, speech recognition runs on this Mac.";
 
 // The fallback and price lines name what really happens and the setting the cap really has.
 const FALLBACK_LINE =
   "When OpenAI cannot transcribe a request, Persi Jarvis uses speech recognition on this Mac for that request and shows a note.";
 const PRICE_LINE =
-  "OpenAI lists $0.017 per minute of audio. It does not count toward the spend cap per session.";
+  "An OpenAI API key is required. Audio costs $0.017 per minute, outside the session cap.";
 
 let renderer: ReactTestRenderer;
 
@@ -128,6 +127,10 @@ describe("SpeechBackendChoice", () => {
     const save = await render({}, true);
     expect(group().props["data-value"]).toBe("apple");
     expect(text()).not.toContain("OpenAI API key for speech");
+    expect(text()).toContain(PRICE_LINE);
+    expect(text()).toContain("A ChatGPT subscription does not cover it.");
+    expect(text()).toContain("OpenAI receives audio");
+    expect(save).not.toHaveBeenCalled();
     await choose("openai-realtime");
     expect(save).toHaveBeenCalledExactlyOnceWith({ speechBackend: "openai-realtime" });
     expect(group().props["data-value"]).toBe("openai-realtime");
@@ -152,7 +155,7 @@ describe("SpeechBackendChoice", () => {
       { speechBackend: "openai-realtime", provider: "openai", hasKey: true, hasSpeechKey: true },
       true,
     );
-    expect(text()).toContain("Speech uses this key.");
+    expect(text()).toContain("Removing it switches speech to the model’s OpenAI API key.");
     expect(text()).not.toContain(PLANNER_KEY_LINE);
   });
 
@@ -161,7 +164,7 @@ describe("SpeechBackendChoice", () => {
     expect(group().props["data-value"]).toBe("apple");
     expect(text()).toContain("OpenAI API key for speech");
     expect(text()).toContain("Not used now: speech runs on this Mac.");
-    expect(text()).not.toContain("per minute of audio");
+    expect(text()).toContain(PRICE_LINE);
     await click("Remove");
     expect(save).toHaveBeenCalledExactlyOnceWith({ speechApiKey: "" });
     expect(text()).not.toContain("OpenAI API key for speech");

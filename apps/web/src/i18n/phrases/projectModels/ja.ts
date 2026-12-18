@@ -24,8 +24,6 @@ export const projectModelsJa: PhraseCatalog = {
   "Make global the same on all machines": "すべてのマシンでグローバルを揃える",
   "Not connected, so not shown or changed here: {machines}.":
     "未接続のため、ここでは表示も変更もされません: {machines}。",
-  "Not the same on every machine: Tracks on {tracks}; One model on {model}.":
-    "マシンによって異なります: {tracks} ではトラック、{model} では単一モデル。",
   "Not the same on every machine: this project's own on {owners}; following global on {followers}.":
     "マシンによって異なります: {owners} ではこのプロジェクト独自、{followers} ではグローバルに従います。",
   "Not the same on every machine: {owners} hold different values.":
@@ -45,8 +43,6 @@ export const projectModelsJa: PhraseCatalog = {
     "このプロジェクトはマシンによって異なります: {onNames} ではオン、{offNames} ではオフ。切り替えると、すべてのマシンでオンになります。",
   "This project follows Settings > Models. Changes there apply here.":
     "このプロジェクトは 設定 > モデル に従います。そこでの変更がここにも適用されます。",
-  "Threads the coordinator starts, including the ones a routine needs, start on the top model of their track and move down the list when it runs out.":
-    "コーディネーターが開始するスレッド（ルーティンに必要なものを含む）は、トラックの最上位のモデルで始まり、使い切るとリストの下へ移ります。",
   "Use this on all {count} machines": "{count} 台すべてのマシンで使う",
   "Use this on the machine": "このマシンで使う",
   "Using your global setup": "グローバル設定を使用中",
@@ -55,4 +51,56 @@ export const projectModelsJa: PhraseCatalog = {
     "{parts}: このプロジェクト独自。それ以外は 設定 > モデル に従います。",
   "Still following Settings > Models. A part becomes this project's own when you change it.":
     "引き続き 設定 > モデル に従います。変更した部分だけがこのプロジェクト独自の設定になります。",
+  "Applies on machines using One model ({machines}). Machines on Tracks ({tracks}) use the Daily and Complex tracks below.":
+    "単一モデルを使うマシン（{machines}）に適用されます。トラックを使うマシン（{tracks}）は下の日常トラックと複雑トラックを使います。",
+  "Applies to new threads without a named model and unpinned routines once a machine reconnects. The coordinator's model, explicit model picks, and pinned routines do not change.":
+    "マシンが再接続すると、モデル未指定の新しいスレッドと未固定ルーチンに適用されます。コーディネーターのモデル、明示的なモデル指定、固定ルーチンは変わりません。",
+  "Applies to new topics without a named model and unpinned routines once a machine reconnects. Persi's model, explicit model picks, and pinned routines do not change.":
+    "マシンが再接続すると、モデル未指定の新しいトピックと未固定ルーチンに適用されます。Persi のモデル、明示的なモデル指定、固定ルーチンは変わりません。",
+  "Choosing Tracks or One model applies it to all connected machines.":
+    "トラックまたは単一モデルを選ぶと、接続中のすべてのマシンに適用されます。",
+  "Connected machines use different defaults for new threads without a named model. Pick a mode to apply it to connected machines. Explicit model picks and pinned routines do not change.":
+    "接続中のマシンでは、モデル未指定の新しいスレッドの既定モードが異なります。モードを選ぶと接続中のマシンに適用されます。明示的なモデル指定と固定ルーチンは変わりません。",
+  "Connected machines use different modes for new threads without a named model and unpinned routines. Pick a mode to apply it to connected machines. The coordinator's model, explicit model picks, and pinned routines do not change.":
+    "接続中のマシンでは、モデル未指定の新しいスレッドと未固定ルーチンのモードが異なります。モードを選ぶと接続中のマシンに適用されます。コーディネーターのモデル、明示的なモデル指定、固定ルーチンは変わりません。",
+  "Connected machines use different modes for new topics without a named model and unpinned routines. Pick a mode to apply it to connected machines. Persi's model, explicit model picks, and pinned routines do not change.":
+    "接続中のマシンでは、モデル未指定の新しいトピックと未固定ルーチンのモードが異なります。モードを選ぶと接続中のマシンに適用されます。Persi のモデル、明示的なモデル指定、固定ルーチンは変わりません。",
+  "Default mode for new threads without a named model once a machine reconnects. Explicit model picks and pinned routines do not change.":
+    "マシンが再接続したときの、モデル未指定の新しいスレッドの既定モードです。明示的なモデル指定と固定ルーチンは変わりません。",
+  "Follows global": "グローバルに従う",
+  "Machine details": "マシン別の詳細",
+  "Machine details for all {count} machines": "全 {count} 台のマシンの詳細",
+  "Mode by machine": "マシン別のモード",
+  "Needs app update (not changed here): {machines}.":
+    "アプリの更新が必要（ここでは変更されません）: {machines}。",
+  "Needs app update, not changed here": "アプリの更新が必要（ここでは変更されません）",
+  "New threads use": "新しいスレッドで使用",
+  "New threads use saved": "新しいスレッドのモデル設定を保存しました",
+  "New threads without a named model and unpinned routines start on the Complex track for hard work, else the Daily track, and fall back when a limit hits. The coordinator's model, explicit model picks, and pinned routines do not change.":
+    "モデル未指定の新しいスレッドと未固定ルーチンは、難しい作業では複雑トラック、それ以外では日常トラックで開始し、上限時はフォールバックします。コーディネーターのモデル、明示的なモデル指定、固定ルーチンは変わりません。",
+  "New threads without a named model start on the Complex track for hard work, else the Daily track. Explicit model picks and pinned routines do not change.":
+    "モデル未指定の新しいスレッドは、難しい作業では複雑トラック、それ以外では日常トラックで開始します。明示的なモデル指定と固定ルーチンは変わりません。",
+  "New threads without a named model take the model below, or the machine default if unset. The coordinator's model, explicit model picks, and pinned routines do not change.":
+    "モデル未指定の新しいスレッドは下のモデル、未設定ならマシンの既定モデルを使います。コーディネーターのモデル、明示的なモデル指定、固定ルーチンは変わりません。",
+  "New threads without a named model use the machine's default model. Explicit model picks and pinned routines do not change.":
+    "モデル未指定の新しいスレッドはマシンの既定モデルを使います。明示的なモデル指定と固定ルーチンは変わりません。",
+  "New topics use": "新しいトピックで使用",
+  "New topics use saved": "新しいトピックのモデル設定を保存しました",
+  "New topics without a named model and unpinned routines start on the Complex track for hard work, else the Daily track, and fall back when a limit hits. Persi's model, explicit model picks, and pinned routines do not change.":
+    "モデル未指定の新しいトピックと未固定ルーチンは、難しい作業では複雑トラック、それ以外では日常トラックで開始し、上限時はフォールバックします。Persi のモデル、明示的なモデル指定、固定ルーチンは変わりません。",
+  "New topics without a named model take the model below, or the machine default if unset. Persi's model, explicit model picks, and pinned routines do not change.":
+    "モデル未指定の新しいトピックは下のモデル、未設定ならマシンの既定モデルを使います。Persi のモデル、明示的なモデル指定、固定ルーチンは変わりません。",
+  "Not connected (not changed here): {machines}.": "未接続（ここでは変更されません）: {machines}。",
+  "Not connected, not changed here": "未接続（ここでは変更されません）",
+  "Not saved on {machines}. Reconnect or update the app and try again.":
+    "{machines} には保存されませんでした。再接続またはアプリ更新後にもう一度お試しください。",
+  "One model": "単一モデル",
+  "Project override": "プロジェクトの上書き",
+  "Tracks (Recommended)": "トラック（推奨）",
+  "Tracks on {tracks}; One model on {model}.": "{tracks} ではトラック、{model} では単一モデル。",
+  "Unavailable machines keep their current setting until reconnected or updated.":
+    "利用できないマシンは、再接続または更新されるまで現在の設定を維持します。",
+  "Varies by machine": "マシンによって異なります",
+  "new thread model choice": "新しいスレッドのモデル選択",
+  "new topic model choice": "新しいトピックのモデル選択",
 };

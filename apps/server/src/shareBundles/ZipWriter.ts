@@ -53,13 +53,9 @@ export const readBlobs = (blobPath: (hash: string) => string | null): BlobReader
       const info = await file.stat({ bigint: true });
       if (!info.isFile() || (await realPath(path)) !== path)
         throw new Error("Bundle file changed.");
-      // Some volumes report inode zero when file identity is unavailable.
-      // Keep export and Add to project usable there after the path and file checks.
-      if (info.ino !== 0n) {
-        const current = await NodeFSP.lstat(path, { bigint: true });
-        if (!current.isFile() || current.dev !== info.dev || current.ino !== info.ino)
-          throw new Error("Bundle file changed.");
-      }
+      const current = await NodeFSP.lstat(path, { bigint: true });
+      if (!current.isFile() || current.dev !== info.dev || current.ino !== info.ino)
+        throw new Error("Bundle file changed.");
       // The range cap would otherwise hide extra bytes at the end of a blob.
       if (expectedSize !== undefined) {
         const { size } = info;

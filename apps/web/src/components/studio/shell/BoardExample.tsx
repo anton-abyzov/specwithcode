@@ -117,8 +117,10 @@ export function BoardExample(props: {
   const groups = useMemo(() => boardGroups(sample.cards), [sample]);
   // The example shows the four columns; its sample holds nothing shelved.
   const order = columns
-    ? BOARD_GROUPS_WIDE
-    : BOARD_GROUPS.filter((group) => !boardGroupIsShelf(group) && group !== "needsYou");
+    ? BOARD_GROUPS_WIDE.filter((group) => group !== "readyToPost")
+    : BOARD_GROUPS.filter(
+        (group) => !boardGroupIsShelf(group) && group !== "needsYou" && group !== "readyToPost",
+      );
   const viewId = useId();
   return (
     <div

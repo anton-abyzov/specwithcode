@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as WelcomeRouteImport } from './routes/welcome'
 import { Route as UsageRouteImport } from './routes/usage'
 import { Route as StatusRouteImport } from './routes/status'
+import { Route as SharedRouteImport } from './routes/shared'
 import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as ReleasesRouteImport } from './routes/releases'
 import { Route as QuickRouteImport } from './routes/quick'
@@ -44,6 +45,7 @@ import { Route as SettingsModelDefaultsRouteImport } from './routes/settings.mod
 import { Route as SettingsMessagingRouteImport } from './routes/settings.messaging'
 import { Route as SettingsMachinesRouteImport } from './routes/settings.machines'
 import { Route as SettingsKeybindingsRouteImport } from './routes/settings.keybindings'
+import { Route as SettingsJarvisRouteImport } from './routes/settings.jarvis'
 import { Route as SettingsIntegrationsRouteImport } from './routes/settings.integrations'
 import { Route as SettingsGoogleRouteImport } from './routes/settings.google'
 import { Route as SettingsGeneralRouteImport } from './routes/settings.general'
@@ -62,6 +64,7 @@ import { Route as ArtifactAppInstallIdRouteImport } from './routes/artifact-app.
 import { Route as ChatPullRequestsRouteImport } from './routes/_chat.pull-requests'
 import { Route as SettingsIntegrationsIndexRouteImport } from './routes/settings.integrations.index'
 import { Route as SettingsIntegrationsSlackRouteImport } from './routes/settings.integrations.slack'
+import { Route as SettingsIntegrationsSharingRouteImport } from './routes/settings.integrations.sharing'
 import { Route as SettingsIntegrationsPreviewRouteImport } from './routes/settings.integrations.preview'
 import { Route as SettingsIntegrationsMcpRouteImport } from './routes/settings.integrations.mcp'
 import { Route as SettingsIntegrationsDevicesRouteImport } from './routes/settings.integrations.devices'
@@ -83,6 +86,11 @@ const UsageRoute = UsageRouteImport.update({
 const StatusRoute = StatusRouteImport.update({
   id: '/status',
   path: '/status',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SharedRoute = SharedRouteImport.update({
+  id: '/shared',
+  path: '/shared',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SettingsRoute = SettingsRouteImport.update({
@@ -245,6 +253,11 @@ const SettingsKeybindingsRoute = SettingsKeybindingsRouteImport.update({
   path: '/keybindings',
   getParentRoute: () => SettingsRoute,
 } as any)
+const SettingsJarvisRoute = SettingsJarvisRouteImport.update({
+  id: '/jarvis',
+  path: '/jarvis',
+  getParentRoute: () => SettingsRoute,
+} as any)
 const SettingsIntegrationsRoute = SettingsIntegrationsRouteImport.update({
   id: '/integrations',
   path: '/integrations',
@@ -337,6 +350,12 @@ const SettingsIntegrationsSlackRoute =
     path: '/slack',
     getParentRoute: () => SettingsIntegrationsRoute,
   } as any)
+const SettingsIntegrationsSharingRoute =
+  SettingsIntegrationsSharingRouteImport.update({
+    id: '/sharing',
+    path: '/sharing',
+    getParentRoute: () => SettingsIntegrationsRoute,
+  } as any)
 const SettingsIntegrationsPreviewRoute =
   SettingsIntegrationsPreviewRouteImport.update({
     id: '/preview',
@@ -387,6 +406,7 @@ export interface FileRoutesByFullPath {
   '/quick': typeof QuickRoute
   '/releases': typeof ReleasesRoute
   '/settings': typeof SettingsRouteWithChildren
+  '/shared': typeof SharedRoute
   '/status': typeof StatusRoute
   '/usage': typeof UsageRoute
   '/welcome': typeof WelcomeRoute
@@ -406,6 +426,7 @@ export interface FileRoutesByFullPath {
   '/settings/general': typeof SettingsGeneralRoute
   '/settings/google': typeof SettingsGoogleRoute
   '/settings/integrations': typeof SettingsIntegrationsRouteWithChildren
+  '/settings/jarvis': typeof SettingsJarvisRoute
   '/settings/keybindings': typeof SettingsKeybindingsRoute
   '/settings/machines': typeof SettingsMachinesRoute
   '/settings/messaging': typeof SettingsMessagingRoute
@@ -435,6 +456,7 @@ export interface FileRoutesByFullPath {
   '/settings/integrations/devices': typeof SettingsIntegrationsDevicesRoute
   '/settings/integrations/mcp': typeof SettingsIntegrationsMcpRoute
   '/settings/integrations/preview': typeof SettingsIntegrationsPreviewRoute
+  '/settings/integrations/sharing': typeof SettingsIntegrationsSharingRoute
   '/settings/integrations/slack': typeof SettingsIntegrationsSlackRoute
   '/settings/integrations/': typeof SettingsIntegrationsIndexRoute
 }
@@ -447,6 +469,7 @@ export interface FileRoutesByTo {
   '/quick': typeof QuickRoute
   '/releases': typeof ReleasesRoute
   '/settings': typeof SettingsRouteWithChildren
+  '/shared': typeof SharedRoute
   '/status': typeof StatusRoute
   '/usage': typeof UsageRoute
   '/welcome': typeof WelcomeRoute
@@ -465,6 +488,7 @@ export interface FileRoutesByTo {
   '/settings/diagnostics': typeof SettingsDiagnosticsRoute
   '/settings/general': typeof SettingsGeneralRoute
   '/settings/google': typeof SettingsGoogleRoute
+  '/settings/jarvis': typeof SettingsJarvisRoute
   '/settings/keybindings': typeof SettingsKeybindingsRoute
   '/settings/machines': typeof SettingsMachinesRoute
   '/settings/messaging': typeof SettingsMessagingRoute
@@ -495,6 +519,7 @@ export interface FileRoutesByTo {
   '/settings/integrations/devices': typeof SettingsIntegrationsDevicesRoute
   '/settings/integrations/mcp': typeof SettingsIntegrationsMcpRoute
   '/settings/integrations/preview': typeof SettingsIntegrationsPreviewRoute
+  '/settings/integrations/sharing': typeof SettingsIntegrationsSharingRoute
   '/settings/integrations/slack': typeof SettingsIntegrationsSlackRoute
   '/settings/integrations': typeof SettingsIntegrationsIndexRoute
 }
@@ -509,6 +534,7 @@ export interface FileRoutesById {
   '/quick': typeof QuickRoute
   '/releases': typeof ReleasesRoute
   '/settings': typeof SettingsRouteWithChildren
+  '/shared': typeof SharedRoute
   '/status': typeof StatusRoute
   '/usage': typeof UsageRoute
   '/welcome': typeof WelcomeRoute
@@ -528,6 +554,7 @@ export interface FileRoutesById {
   '/settings/general': typeof SettingsGeneralRoute
   '/settings/google': typeof SettingsGoogleRoute
   '/settings/integrations': typeof SettingsIntegrationsRouteWithChildren
+  '/settings/jarvis': typeof SettingsJarvisRoute
   '/settings/keybindings': typeof SettingsKeybindingsRoute
   '/settings/machines': typeof SettingsMachinesRoute
   '/settings/messaging': typeof SettingsMessagingRoute
@@ -558,6 +585,7 @@ export interface FileRoutesById {
   '/settings/integrations/devices': typeof SettingsIntegrationsDevicesRoute
   '/settings/integrations/mcp': typeof SettingsIntegrationsMcpRoute
   '/settings/integrations/preview': typeof SettingsIntegrationsPreviewRoute
+  '/settings/integrations/sharing': typeof SettingsIntegrationsSharingRoute
   '/settings/integrations/slack': typeof SettingsIntegrationsSlackRoute
   '/settings/integrations/': typeof SettingsIntegrationsIndexRoute
 }
@@ -573,6 +601,7 @@ export interface FileRouteTypes {
     | '/quick'
     | '/releases'
     | '/settings'
+    | '/shared'
     | '/status'
     | '/usage'
     | '/welcome'
@@ -592,6 +621,7 @@ export interface FileRouteTypes {
     | '/settings/general'
     | '/settings/google'
     | '/settings/integrations'
+    | '/settings/jarvis'
     | '/settings/keybindings'
     | '/settings/machines'
     | '/settings/messaging'
@@ -621,6 +651,7 @@ export interface FileRouteTypes {
     | '/settings/integrations/devices'
     | '/settings/integrations/mcp'
     | '/settings/integrations/preview'
+    | '/settings/integrations/sharing'
     | '/settings/integrations/slack'
     | '/settings/integrations/'
   fileRoutesByTo: FileRoutesByTo
@@ -633,6 +664,7 @@ export interface FileRouteTypes {
     | '/quick'
     | '/releases'
     | '/settings'
+    | '/shared'
     | '/status'
     | '/usage'
     | '/welcome'
@@ -651,6 +683,7 @@ export interface FileRouteTypes {
     | '/settings/diagnostics'
     | '/settings/general'
     | '/settings/google'
+    | '/settings/jarvis'
     | '/settings/keybindings'
     | '/settings/machines'
     | '/settings/messaging'
@@ -681,6 +714,7 @@ export interface FileRouteTypes {
     | '/settings/integrations/devices'
     | '/settings/integrations/mcp'
     | '/settings/integrations/preview'
+    | '/settings/integrations/sharing'
     | '/settings/integrations/slack'
     | '/settings/integrations'
   id:
@@ -694,6 +728,7 @@ export interface FileRouteTypes {
     | '/quick'
     | '/releases'
     | '/settings'
+    | '/shared'
     | '/status'
     | '/usage'
     | '/welcome'
@@ -713,6 +748,7 @@ export interface FileRouteTypes {
     | '/settings/general'
     | '/settings/google'
     | '/settings/integrations'
+    | '/settings/jarvis'
     | '/settings/keybindings'
     | '/settings/machines'
     | '/settings/messaging'
@@ -743,6 +779,7 @@ export interface FileRouteTypes {
     | '/settings/integrations/devices'
     | '/settings/integrations/mcp'
     | '/settings/integrations/preview'
+    | '/settings/integrations/sharing'
     | '/settings/integrations/slack'
     | '/settings/integrations/'
   fileRoutesById: FileRoutesById
@@ -757,6 +794,7 @@ export interface RootRouteChildren {
   QuickRoute: typeof QuickRoute
   ReleasesRoute: typeof ReleasesRoute
   SettingsRoute: typeof SettingsRouteWithChildren
+  SharedRoute: typeof SharedRoute
   StatusRoute: typeof StatusRoute
   UsageRoute: typeof UsageRoute
   WelcomeRoute: typeof WelcomeRoute
@@ -786,6 +824,13 @@ declare module '@tanstack/react-router' {
       path: '/status'
       fullPath: '/status'
       preLoaderRoute: typeof StatusRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/shared': {
+      id: '/shared'
+      path: '/shared'
+      fullPath: '/shared'
+      preLoaderRoute: typeof SharedRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/settings': {
@@ -1012,6 +1057,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SettingsKeybindingsRouteImport
       parentRoute: typeof SettingsRoute
     }
+    '/settings/jarvis': {
+      id: '/settings/jarvis'
+      path: '/jarvis'
+      fullPath: '/settings/jarvis'
+      preLoaderRoute: typeof SettingsJarvisRouteImport
+      parentRoute: typeof SettingsRoute
+    }
     '/settings/integrations': {
       id: '/settings/integrations'
       path: '/integrations'
@@ -1138,6 +1190,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SettingsIntegrationsSlackRouteImport
       parentRoute: typeof SettingsIntegrationsRoute
     }
+    '/settings/integrations/sharing': {
+      id: '/settings/integrations/sharing'
+      path: '/sharing'
+      fullPath: '/settings/integrations/sharing'
+      preLoaderRoute: typeof SettingsIntegrationsSharingRouteImport
+      parentRoute: typeof SettingsIntegrationsRoute
+    }
     '/settings/integrations/preview': {
       id: '/settings/integrations/preview'
       path: '/preview'
@@ -1224,6 +1283,7 @@ interface SettingsIntegrationsRouteChildren {
   SettingsIntegrationsDevicesRoute: typeof SettingsIntegrationsDevicesRoute
   SettingsIntegrationsMcpRoute: typeof SettingsIntegrationsMcpRoute
   SettingsIntegrationsPreviewRoute: typeof SettingsIntegrationsPreviewRoute
+  SettingsIntegrationsSharingRoute: typeof SettingsIntegrationsSharingRoute
   SettingsIntegrationsSlackRoute: typeof SettingsIntegrationsSlackRoute
   SettingsIntegrationsIndexRoute: typeof SettingsIntegrationsIndexRoute
 }
@@ -1233,6 +1293,7 @@ const SettingsIntegrationsRouteChildren: SettingsIntegrationsRouteChildren = {
   SettingsIntegrationsDevicesRoute: SettingsIntegrationsDevicesRoute,
   SettingsIntegrationsMcpRoute: SettingsIntegrationsMcpRoute,
   SettingsIntegrationsPreviewRoute: SettingsIntegrationsPreviewRoute,
+  SettingsIntegrationsSharingRoute: SettingsIntegrationsSharingRoute,
   SettingsIntegrationsSlackRoute: SettingsIntegrationsSlackRoute,
   SettingsIntegrationsIndexRoute: SettingsIntegrationsIndexRoute,
 }
@@ -1252,6 +1313,7 @@ interface SettingsRouteChildren {
   SettingsGeneralRoute: typeof SettingsGeneralRoute
   SettingsGoogleRoute: typeof SettingsGoogleRoute
   SettingsIntegrationsRoute: typeof SettingsIntegrationsRouteWithChildren
+  SettingsJarvisRoute: typeof SettingsJarvisRoute
   SettingsKeybindingsRoute: typeof SettingsKeybindingsRoute
   SettingsMachinesRoute: typeof SettingsMachinesRoute
   SettingsMessagingRoute: typeof SettingsMessagingRoute
@@ -1288,6 +1350,7 @@ const SettingsRouteChildren: SettingsRouteChildren = {
   SettingsGeneralRoute: SettingsGeneralRoute,
   SettingsGoogleRoute: SettingsGoogleRoute,
   SettingsIntegrationsRoute: SettingsIntegrationsRouteWithChildren,
+  SettingsJarvisRoute: SettingsJarvisRoute,
   SettingsKeybindingsRoute: SettingsKeybindingsRoute,
   SettingsMachinesRoute: SettingsMachinesRoute,
   SettingsMessagingRoute: SettingsMessagingRoute,
@@ -1326,6 +1389,7 @@ const rootRouteChildren: RootRouteChildren = {
   QuickRoute: QuickRoute,
   ReleasesRoute: ReleasesRoute,
   SettingsRoute: SettingsRouteWithChildren,
+  SharedRoute: SharedRoute,
   StatusRoute: StatusRoute,
   UsageRoute: UsageRoute,
   WelcomeRoute: WelcomeRoute,

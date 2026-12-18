@@ -78,6 +78,8 @@ import {
   suggestsJev,
 } from "./liveAgentDeciderText";
 import { LiveAgentTextWindowRows } from "./LiveAgentTextWindowRows";
+import { JarvisSpeechWave } from "./JarvisSpeechWave";
+import { speechBilling, speechKeySource } from "./jarvisSpeech";
 import { SpeechBackendChoice } from "./SpeechBackendChoice";
 import { localSpeechOption, WithLocalSpeech } from "./LocalSpeechModel";
 import { voiceGrantMet } from "./speechAccess";
@@ -167,7 +169,7 @@ export function statusReasonText(
         ? tx("Choose where Jev runs and add its key, or pick another safety check.")
         : tx("Add an OpenAI API key for OpenAI Decisions, or pick another safety check.");
     case "consent_required":
-      return tx("Review who receives your screen, then agree.");
+      return tx("Review what Jarvis shares, then agree.");
     case "rules_hold":
       return tx("Your team's rules hold {name} on this Mac.", { name });
     case "codex_unavailable":
@@ -613,6 +615,21 @@ function LiveAgentControls({
   const consented =
     recipients.length > 0 &&
     consentCovers(config, recipients, speechAudioRecipients(config, cloud));
+  // Replacing the model key can change the API account that pays for transcription.
+  const saveSpeechChoice = async (patch: LiveAgentConfigPatch) => {
+    const saved = await save(patch);
+    if (
+      saved &&
+      consented &&
+      (patch.speechBackend !== undefined ||
+        (speech === "openai-realtime" &&
+          (patch.speechApiKey !== undefined || patch.apiKey !== undefined)))
+    ) {
+      setSpeechChanged(true);
+      setModelChanged(false);
+    }
+    return saved;
+  };
   const blockingReason =
     status !== null && !status.ready && status.reason !== "consent_required"
       ? status.reason
@@ -645,7 +662,12 @@ function LiveAgentControls({
                   : blockingReason
                     ? null
                     : !consented
-                      ? (["consent", tx("Review screen sharing")] as const)
+                      ? ([
+                          "consent",
+                          speech === "openai-realtime"
+                            ? tx("Review screen and audio sharing")
+                            : tx("Review screen sharing"),
+                        ] as const)
                       : !permissions?.ready
                         ? (["permissions", tx("Review Mac permissions")] as const)
                         : (["start", tx("Go to Start")] as const);
@@ -762,6 +784,32 @@ function LiveAgentControls({
           ]}
         />
       ) : null}
+      <WithLocalSpeech>
+        {(local) => (
+          <SpeechBackendChoice
+            config={config}
+            busy={busy}
+            cloud={cloud}
+            save={saveSpeechChoice}
+            extra={local ? [localSpeechOption(local, config, tx)] : []}
+          />
+        )}
+      </WithLocalSpeech>
+      <SettingsRow
+        id="live-agent-speak"
+        title={tx("Speak replies")}
+        description={tx(
+          "Off by default. Reads short replies aloud with your Mac voice. Listening pauses while it speaks.",
+        )}
+        control={
+          <Switch
+            checked={config.speak}
+            disabled={busy}
+            aria-label={tx("Speak replies")}
+            onCheckedChange={(speak) => void save({ speak })}
+          />
+        }
+      />
       <details open={config.enabled || undefined}>
         <summary className="cursor-pointer px-4 py-3 text-sm font-medium">
           {tx("Model and spending")}
@@ -949,7 +997,9 @@ function LiveAgentControls({
             )}
             hasKey={config.hasKey}
             disabled={busy}
-            onSave={(apiKey) => save({ apiKey })}
+            onSave={(apiKey) =>
+              config.provider === "openai" ? saveSpeechChoice({ apiKey }) : save({ apiKey })
+            }
           />
         )}
 
@@ -1040,7 +1090,7 @@ function LiveAgentControls({
           id="live-agent-cap"
           title={tx("Spend cap per session")}
           description={
-            status === null
+            (status === null
               ? tx("In US dollars, from {min} to {max}. A session stops when it is reached.", {
                   min: usd.format(LIVE_AGENT_CAP_USD.min),
                   max: usd.format(LIVE_AGENT_CAP_USD.max),
@@ -1048,7 +1098,10 @@ function LiveAgentControls({
               : tx("{spent} of {cap} spent. A session stops when it reaches the cap.", {
                   spent: usd.format(status.spentUsd),
                   cap: usd.format(status.capUsd),
-                })
+                })) +
+            (speech === "openai-realtime"
+              ? " " + tx("OpenAI transcription is billed separately.")
+              : "")
           }
           key={String(config.capUsd)}
           saved={String(config.capUsd)}
@@ -1099,41 +1152,6 @@ function LiveAgentControls({
         <summary className="cursor-pointer px-4 py-3 text-sm font-medium">
           {tx("More options")}
         </summary>
-        <WithLocalSpeech>
-          {(local) => (
-            <SpeechBackendChoice
-              config={config}
-              busy={busy}
-              cloud={cloud}
-              save={async (patch) => {
-                const agreed = config.consent !== null;
-                const saved = await save(patch);
-                // The server clears consent when speech moves: the consent row says why it asks again.
-                if (saved && agreed && patch.speechBackend !== undefined) {
-                  setSpeechChanged(true);
-                  setModelChanged(false);
-                }
-                return saved;
-              }}
-              extra={local ? [localSpeechOption(local, config, tx)] : []}
-            />
-          )}
-        </WithLocalSpeech>
-        <SettingsRow
-          id="live-agent-speak"
-          title={tx("Speak replies")}
-          description={tx(
-            "Off by default. Reads short replies aloud with your Mac voice. Listening pauses while it speaks.",
-          )}
-          control={
-            <Switch
-              checked={config.speak}
-              disabled={busy}
-              aria-label={tx("Speak replies")}
-              onCheckedChange={(speak) => void save({ speak })}
-            />
-          }
-        />
         <SettingsRow
           id="live-agent-recordings"
           title={tx("Show {name} in screen recordings", { name: LIVE_AGENT_NAME })}
@@ -1180,6 +1198,7 @@ function LiveAgentControls({
             modelChanged={modelChanged && !consented}
             speechChanged={speechChanged && !consented}
             speech={speech}
+            speechKeyNote={speechKeySource(config, tx)}
             statusRead={status !== null}
             disabled={busy}
             onRetry={() => void refreshStatus()}
@@ -1254,50 +1273,11 @@ function LiveAgentControls({
 
 /** The illustration never reads the microphone. Only the native panel has an input meter. */
 function VoiceIllustration() {
-  const bars = [
-    2, 4, 6, 4, 8, 16, 10, 7, 22, 32, 20, 9, 5, 11, 24, 50, 38, 28, 12, 9, 14, 23, 12, 5, 3,
-  ];
   return (
-    <svg
-      aria-hidden="true"
-      viewBox="0 0 360 84"
-      width="360"
-      height="84"
-      className="mx-auto h-auto w-full max-w-sm text-primary"
-    >
-      {[false, true].map((mirror) => (
-        <g
-          key={String(mirror)}
-          transform={mirror ? "translate(360 0) scale(-1 1)" : undefined}
-          fill="currentColor"
-        >
-          {bars.map((h, i) => (
-            <rect
-              key={i}
-              x={i * 5.5 + 2}
-              y={42 - h / 2}
-              width="3"
-              height={h}
-              rx="1.5"
-              opacity={0.16 + i / 32}
-            />
-          ))}
-        </g>
-      ))}
-      <circle cx="180" cy="42" r="40" fill="currentColor" opacity=".07" />
-      <circle cx="180" cy="42" r="33" fill="none" stroke="currentColor" opacity=".22" />
-      <circle cx="180" cy="42" r="26" fill="currentColor" />
-      <g
-        className="text-primary-foreground"
-        stroke="currentColor"
-        strokeWidth="2.2"
-        fill="none"
-        strokeLinecap="round"
-      >
-        <rect x="175" y="28" width="10" height="19" rx="5" />
-        <path d="M170 42a10 10 0 0 0 20 0M180 52v5M175 57h10" />
-      </g>
-    </svg>
+    <span className="inline-flex items-center gap-3 rounded-full border border-border/60 bg-card px-4 py-2 shadow-sm">
+      <AskPersiMark small className="size-7" />
+      <JarvisSpeechWave />
+    </span>
   );
 }
 
@@ -1333,7 +1313,7 @@ function VoiceIntroduction(props: {
     props.practice === "access" && props.report
       ? VOICE_ACCESS.filter((name) => !voiceGrantMet(props.report?.permissions[name]))
       : [];
-  const sample = tx("Open a new tab in Safari.");
+  const sample = tx("Open Persi releases on GitHub in a new tab.");
   return (
     <div className="rounded-t-xl bg-linear-to-b from-primary/5 to-transparent px-4 py-5 text-center">
       {opened ? (
@@ -1413,7 +1393,7 @@ function VoiceIntroduction(props: {
               "Click the mic on the floating bar and say the phrase. Click the square to finish. You can change settings below while you practice.",
             )
           : tx(
-              "Practice uses the Mac voice and sample answers. It cannot see your screen or control apps.",
+              "Practice runs on this Mac with sample answers. It cannot see your screen, control apps or test an OpenAI key.",
             )}
       </p>
       {props.enabled ? (
@@ -1632,6 +1612,7 @@ export function KeyRow(props: {
   readonly title: string;
   readonly description: string;
   readonly hasKey: boolean;
+  readonly emptyLabel?: string | undefined;
   readonly disabled: boolean;
   readonly onSave: (apiKey: string) => Promise<boolean>;
 }) {
@@ -1686,7 +1667,7 @@ export function KeyRow(props: {
       ) : (
         <div className="flex flex-wrap items-center gap-2 pb-2">
           <span role="status" className="text-sm font-medium">
-            {props.hasKey ? tx("Saved") : tx("No key saved")}
+            {props.hasKey ? tx("Saved") : (props.emptyLabel ?? tx("No key saved"))}
           </span>
           <Button
             size="xs"
@@ -1983,6 +1964,7 @@ export function ConsentRow(props: {
   readonly speechChanged?: boolean;
   /** Where speech becomes text: OpenAI speech adds microphone audio to what is sent. */
   readonly speech: LiveAgentSpeechBackend;
+  readonly speechKeyNote?: string;
   readonly statusRead: boolean;
   readonly disabled: boolean;
   readonly onRetry: () => void;
@@ -1993,7 +1975,11 @@ export function ConsentRow(props: {
   return (
     <SettingsRow
       id="live-agent-consent"
-      title={tx("Who receives your screen")}
+      title={
+        props.speech === "openai-realtime"
+          ? tx("Who receives your screen and audio")
+          : tx("Who receives your screen")
+      }
       literal
       description={
         // The same list the setup summary shows (`HandsWelcome.tsx`): consent covers all of it.
@@ -2003,9 +1989,16 @@ export function ConsentRow(props: {
           : "") +
         " " +
         (props.speech === "openai-realtime"
-          ? tx(
-              "The microphone audio of each spoken request goes to OpenAI for speech to text. Persi's own windows and password fields are never sent.",
-            )
+          ? [
+              tx(
+                "The microphone audio of each spoken request goes to OpenAI for speech to text. Persi's own windows and password fields are never sent.",
+              ),
+              speechBilling(tx),
+              tx("Your ChatGPT subscription does not cover transcription."),
+              props.speechKeyNote,
+            ]
+              .filter(Boolean)
+              .join(" ")
           : tx("Audio, Persi's own windows and password fields are never sent."))
       }
     >
@@ -2032,7 +2025,7 @@ export function ConsentRow(props: {
               <div className="flex flex-wrap items-center gap-2">
                 <p className="text-xs text-warning-foreground">
                   {props.speechChanged
-                    ? tx("You changed where speech becomes text. Agree again.")
+                    ? tx("Your speech settings changed. Review them and agree again.")
                     : props.modelChanged
                       ? tx("You chose another model. Agree again before the next start.")
                       : props.outdated

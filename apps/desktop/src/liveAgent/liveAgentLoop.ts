@@ -1137,6 +1137,7 @@ const NOT_POSTED_OUTCOMES: ReadonlySet<ActOutcome> = new Set(["refused", "stale_
  * still needs a new frame and 1.5 s of quiet before any act.
  */
 const FINAL_REFUSALS: ReadonlySet<string> = new Set([
+  "key_tap_blind",
   "layout_windows",
   "layout_not_running",
   "no_window",
@@ -1159,6 +1160,8 @@ const FINAL_REFUSALS: ReadonlySet<string> = new Set([
 /** What the person hears when the helper's refusal ends the request. */
 function finalRefusalText(reason: string): string {
   switch (reason) {
+    case "key_tap_blind":
+      return notDoneText("key_tap_blind");
     case "layout_windows":
       return "Keep one resizable window per app fully on this display. Bring one of them to the front and try again.";
     case "layout_not_running":
@@ -4090,7 +4093,9 @@ export class LiveAgentLoop {
     if (this.#stale(gen) || !reply || "error" in reply) return null;
     turn.lostFrames = reply.lost === true;
     turn.clickedTarget = reply.clickedTarget;
-    turn.atTarget = reply.atTarget === true;
+    turn.atTarget =
+      reply.atTarget === true &&
+      (reply.by !== "element" || (aim.obs !== undefined && aim.element !== undefined));
     return !turn.lostFrames && reply.changed && reply.t > turn.lastT ? reply.t : null;
   }
 
@@ -4216,8 +4221,10 @@ export class LiveAgentLoop {
         ? null
         : await this.#settle(task, turn, gen, CHANGE_WAIT_MS, this.#aim(command, turn.obs));
     if (this.#stale(gen) || task.finished) return;
-    if ((command.verb === "type" || command.verb === "typeElement") && !turn.atTarget) at = null;
-    if (launched || command.verb === "move" || turn.lostFrames) {
+    // Once typing loses the comparison, a later screen or focus change cannot prove the write.
+    const typing = command.verb === "type" || command.verb === "typeElement";
+    if (typing && !turn.atTarget) at = null;
+    if (launched || command.verb === "move" || (turn.lostFrames && !typing)) {
       let look = await this.#peek(task, gen);
       // t93: a cold launch shows a change (the old app stepping back) before the new app is in
       // front, so the first look can be too early. Look again, briefly, until it is or time is up.
@@ -5121,27 +5128,59 @@ export class LiveAgentLoop {
       command.verb === "pressElement" ||
       command.verb === "focusElement" ||
       (command.verb === "click" && command.button === "left");
+    // A stale scroll may retry once at the same point only while the same window and
+    // any control at that point still match. The retry runs every helper check again.
+    const scroll = command.verb === "scroll";
     const name = element?.name.trim();
-    if (task.staleRetried || task.inputClosed || !pointer || !element || !name) return false;
+    if (task.staleRetried || task.inputClosed || !(pointer || scroll)) return false;
+    // A local app launch has no original screen coordinates to compare.
+    const was = turn.obs;
+    if (was.op === "facts") return false;
+    if (!scroll && (!element || !name)) return false;
     task.staleRetried = true;
     const fresh = await this.#observe(task, gen);
     if (!fresh) return this.#stale(gen) || task.finished;
-    const was = turn.obs;
     if (
       fresh.app.pid !== was.app.pid ||
       fresh.app.bundleId !== was.app.bundleId ||
       (fresh.window?.id ?? null) !== (was.window?.id ?? null)
     )
       return false;
-    const twin = (item: ScreenElement) => item.role === element.role && item.name.trim() === name;
-    // One such control on both looks: when the old look had two, the one left may be the other.
-    const same = fresh.elements.filter(twin);
-    if (same.length !== 1 || was.elements.filter(twin).length !== 1) return false;
-    const found = same[0]!;
-    const again: AgentCommand =
-      command.verb === "click"
-        ? { ...command, ...centre(found, fresh.frame) }
-        : { ...command, n: found.n };
+    let again: AgentCommand;
+    let found: ScreenElement | null = null;
+    if (scroll) {
+      // The scroll's point is in the window: both looks must show the same window at the same
+      // frame, on a display image of the same size. No window, or no frame, is no retry.
+      const before = was.window?.frame;
+      const after = fresh.window?.frame;
+      if (
+        fresh.frame.width !== was.frame.width ||
+        fresh.frame.height !== was.frame.height ||
+        !before ||
+        !after ||
+        was.window?.title !== fresh.window?.title ||
+        !within(command, before) ||
+        before.x !== after.x ||
+        before.y !== after.y ||
+        before.w !== after.w ||
+        before.h !== after.h
+      )
+        return false;
+      found = targetOf(command, fresh)?.element ?? null;
+      if (found?.role !== element?.role || found?.name.trim() !== name) return false;
+      again = command;
+    } else {
+      const twin = (item: ScreenElement) =>
+        item.role === element!.role && item.name.trim() === name;
+      // One such control on both looks: when the old look had two, the one left may be the other.
+      const same = fresh.elements.filter(twin);
+      if (same.length !== 1 || was.elements.filter(twin).length !== 1) return false;
+      found = same[0]!;
+      again =
+        command.verb === "click"
+          ? { ...command, ...centre(found, fresh.frame) }
+          : { ...command, n: found.n };
+    }
     const canonical = formatCommand(again);
     const retry: Turn = { ...this.#newTurn(fresh), planned: turn.planned, acted: turn.acted };
     const retried: Extract<ParsedLine, { kind: "command" }> = {
@@ -5153,7 +5192,7 @@ export class LiveAgentLoop {
     // The retry is scored on the new look as a first attempt is (H1): the first look's score,
     // like its approval, never carries over.
     const decision = retry.planned
-      ? this.#decide(task, retry, retried, { role: found.role, name: found.name })
+      ? this.#decide(task, retry, retried, found && { role: found.role, name: found.name })
       : null;
     await this.#process(task, retry, { line: retried, decision }, gen);
     if (this.#stale(gen) || task.finished) return true;

@@ -36,6 +36,7 @@ import * as ProjectStarterSuggestions from "../project/ProjectStarterSuggestions
 import * as ProjectCoordinatorService from "../project/ProjectCoordinatorService.ts";
 import * as OfficeArtifactService from "../project/OfficeArtifactService.ts";
 import * as ThreadReportService from "../project/ThreadReportService.ts";
+import * as BoardAutoStartService from "../project/BoardAutoStartService.ts";
 import * as ThreadIncrementProgressService from "../project/ThreadIncrementProgressService.ts";
 import * as AdversarialReviewService from "../review/AdversarialReviewService.ts";
 import * as UsageLimitAvailability from "./UsageLimitAvailability.ts";
@@ -684,6 +685,16 @@ export const layerProduction = Layer.mergeAll(
   layerProjectService,
   layerManagedProjectFoldersProvided,
   layerThreadLaunchProvided,
+  BoardAutoStartService.layerStart.pipe(
+    Layer.provide(
+      Layer.mergeAll(
+        ProjectStore.layer,
+        CoordinatorWakeGate.layer,
+        layerCoordinatorRoleProvided,
+        layerThreadLaunchProvided,
+      ),
+    ),
+  ),
   layerAdversarialReviewProvided,
   layerThreadMoveProvided,
   ThreadWorkspaceRestore.layer.pipe(

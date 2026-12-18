@@ -43,6 +43,8 @@ import {
   type OrchestrationV2ThreadShell,
   type OrchestrationV2TurnItem,
   type ProviderTurnId,
+  ProjectEnvironmentError,
+  ProjectWorkspaceError,
   RunId,
   ThreadId,
 } from "@specweave-studio/contracts";
@@ -148,6 +150,9 @@ function startFailureMessage(error: Error): string | undefined {
   return providerSetupFailureDetail(error) ?? innermostCauseMessage(error);
 }
 
+const isFolderBindingRefusal = Schema.is(
+  Schema.Union([ProjectEnvironmentError, ProjectWorkspaceError]),
+);
 const isWorkspaceMissingError = Schema.is(ProviderWorkspaceMissingError);
 /** The session manager's missing-folder refusal, directly or as a wrapped cause. */
 function workspaceMissingCause(error: unknown): ProviderWorkspaceMissingError | undefined {
@@ -1096,7 +1101,11 @@ export const layer: Layer.Layer<
         Effect.gen(function* () {
           const loaded = yield* Effect.result(load);
           if (loaded._tag === "Success") return loaded.success;
-          if (input.willRetry === true) return yield* loaded.failure;
+          // A rejected project folder binding needs a policy or workspace change.
+          const refusedBinding =
+            loaded.failure._tag === "ProviderAdapterTurnStartError" &&
+            isFolderBindingRefusal(loaded.failure.cause);
+          if (input.willRetry === true && !refusedBinding) return yield* loaded.failure;
           yield* settleStartFailure({
             signal: "provider-thread-load-failure",
             title: "Provider turn failed to start",
@@ -1105,7 +1114,7 @@ export const layer: Layer.Layer<
           return undefined;
         });
       let effectiveHandoffs = handoffs;
-      const loadedProviderThread = yield* Effect.gen(function* () {
+      const openedProviderThread = yield* Effect.gen(function* () {
         if (nativeForkTransfer !== undefined) {
           const sourceProjection = yield* projectionStore.getThreadRecords(
             nativeForkTransfer.sourceThreadId,
@@ -1354,6 +1363,31 @@ export const layer: Layer.Layer<
         return replacement;
       });
       // The last attempt already failed the run.
+      if (openedProviderThread === undefined) return;
+      // Inside the environment runtime: a fenced project or a moved folder is refused before
+      // anything here touches a repository.
+      const environmentSession = environmentRuntime(
+        repositorySyncRuntime(session, projects.getById, run.providerInstanceId),
+        projects.getById,
+        environmentSkipNotice(run.providerInstanceId),
+      );
+      // A handoff and its attempt must name the same native session as the prompt.
+      const loadedProviderThread =
+        environmentSession.bindProjectFolders === undefined
+          ? openedProviderThread
+          : yield* loadFromProvider(
+              environmentSession.bindProjectFolders({
+                threadId: projection.thread.id,
+                appThread: projection.thread,
+                runId,
+                providerThread: openedProviderThread,
+                runtimePolicy: resolvedRuntimePolicy,
+                nativeThreadHasTurns: nativeSessionHasAcceptedTurn(
+                  projection,
+                  openedProviderThread,
+                ),
+              }),
+            );
       if (loadedProviderThread === undefined) return;
       if (!(yield* isCurrentAttemptInStatus("starting"))) {
         return;
@@ -1622,13 +1656,6 @@ export const layer: Layer.Layer<
         sentByPerson: typedByPerson,
         settledTopics,
       });
-      // Inside the environment runtime: a fenced project or a moved folder is refused before
-      // anything here touches a repository.
-      const environmentSession = environmentRuntime(
-        repositorySyncRuntime(session, projects.getById, run.providerInstanceId),
-        projects.getById,
-        environmentSkipNotice(run.providerInstanceId),
-      );
       const contextSession = Option.isSome(projectContextService)
         ? withProjectContext(environmentSession, projectContextService.value)
         : environmentSession;
