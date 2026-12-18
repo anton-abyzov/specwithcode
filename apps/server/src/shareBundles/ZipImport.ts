@@ -84,6 +84,7 @@ async function openChecked(path: string, policy: Policy) {
   try {
     const opened = await NodeUtil.promisify(NodeFS.fstat)(fd, { bigint: true });
     if (
+      !opened.isFile() ||
       !same(before, opened) ||
       !same(opened, await check()) ||
       opened.nlink !== 1n ||
@@ -251,14 +252,19 @@ export const importZip = (path: string, policy: Policy, store: BundleStore["Serv
     if (NodeZlib.crc32(signed) !== member.crc32)
       return yield* refuse("The manifest CRC-32 does not match.");
     const names = manifest.entries.map((e) => e.path);
+    for (const name of names) {
+      if (!shareBundlePath(name).ok)
+        return yield* refuse("A manifest path is unsafe.", "path_conflict");
+      if (shareBundlePathKey(name).split("/").includes(".git"))
+        return yield* refuse("A manifest path contains .git.");
+    }
     if (shareBundlePathConflict(names))
       return yield* refuse("The manifest lists conflicting paths.", "path_conflict");
     const expected = new Set(names);
     if (manifest.startPage !== undefined && !expected.has(manifest.startPage))
       return yield* refuse("The manifest start page is missing.");
     for (const name of expected)
-      if (!shareBundlePath(name).ok || !files.has(name))
-        return yield* refuse("A manifest file is missing from the archive.");
+      if (!files.has(name)) return yield* refuse("A manifest file is missing from the archive.");
     for (const name of files.keys())
       if (!expected.has(name))
         return yield* refuse("The archive contains a file outside the manifest.");

@@ -127,7 +127,9 @@ const fixture = Effect.gen(function* () {
   const policy = { home, stateDir, guard };
   const store = yield* make({ maxStoreBytes: 100, maxBundles: 5 });
   const load = (members: Member[]) =>
-    fs.writeFile(path, archive(members)).pipe(Effect.andThen(importZip(path, policy, store)));
+    fs
+      .writeFile(path, archive(members))
+      .pipe(Effect.orDie, Effect.andThen(importZip(path, policy, store)));
   const empty = Effect.gen(function* () {
     expect(yield* fs.readDirectory(NodePath.join(shareBundlesDir, "bundles"))).toEqual([]);
     const blobs = NodePath.join(shareBundlesDir, "blobs");

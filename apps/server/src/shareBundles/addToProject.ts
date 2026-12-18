@@ -74,12 +74,13 @@ async function copy(
     settingsFolders.has(shareBundlePathKey(folder))
   )
     throw refuse("Choose a new folder name outside .git and tool settings.");
+  if (manifest.entries.some((entry) => !safe(entry.path)))
+    throw refuse("A bundle path is unsafe or contains .git.");
   if (shareBundlePathConflict(manifest.entries.map((e) => e.path)))
     throw refuse("The bundle has conflicting paths.");
   const risks: Array<ShareAddToProjectResult["risks"][number]> = [];
   const consent = new Set(input.settings);
   const files = manifest.entries.filter((entry) => {
-    if (!safe(entry.path)) throw refuse("A bundle path is unsafe or contains .git.");
     if (
       occupiesShareManifestPath(entry.path) ||
       (entry.role !== "original" && entry.role !== "export")
@@ -222,7 +223,7 @@ export const addToProject = (
     Effect.callback<ShareAddToProjectResult, ShareBundleError>((resume, signal) => {
       const pending = copy(platform, input, root, bundle, read, guard, signal).then(
         (value) => resume(Effect.succeed(value)),
-        (cause) =>
+        (cause: unknown) =>
           resume(
             Effect.fail(
               isBundleError(cause)
