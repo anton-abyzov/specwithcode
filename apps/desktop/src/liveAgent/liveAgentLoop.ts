@@ -71,6 +71,8 @@ import {
   type PlaceAsk,
 } from "@specweave-studio/shared/liveAgent/commandLines";
 import {
+  isSpeedCue,
+  speedInstruction,
   launchTarget,
   matchInstant,
   matchNamedControl,
@@ -185,6 +187,7 @@ import {
   within,
 } from "./liveAgentGestures.ts";
 import type { HelperRequestBody, ReplyFor } from "./LiveAgentPipe.ts";
+import { parallelRequest, pendingWatch, watchPhotoBooth } from "./liveRequests.ts";
 import type { TurnResult } from "./LiveAgentServer.ts";
 import {
   CHOICE_TTL_MS,
@@ -216,6 +219,7 @@ export const CHANGE_WAIT_MS = 1_500;
 /** How long after an open its app may take to come to the front, and the time between looks. */
 export const OPEN_PROOF_MS = 6_000;
 export const OPEN_PEEK_MS = 300;
+const FAST_OPEN_PEEK_MS = 100;
 export const HANDOFF_POLL_MS = 2_000;
 export const HANDOFF_MAX_MS = 10 * 60_000;
 /**
@@ -450,6 +454,9 @@ interface DispatchOffsets {
 }
 
 interface Task {
+  awaitingBackground?: boolean;
+  watch?: { target?: string; samples: number; lastSpeech?: string };
+  boost?: boolean;
   readonly dispatchMs: DispatchOffsets;
   hadAppIndex?: boolean;
   /** The request; a repeated lesson step takes the request it answered. */
@@ -1572,6 +1579,16 @@ export class LiveAgentLoop {
         case "plan":
           // An answer to the last question ("the second one") is settled on the final words,
           // on this Mac; it never starts a plan on partial speech.
+          // Wait for final words before spending a faster tier or interrupting a live task.
+          if (
+            isSpeedCue(action.text) ||
+            speedInstruction(action.text) !== null ||
+            parallelRequest(action.text) ||
+            pendingWatch(action.text)
+          ) {
+            this.#parked = { utterance: action.utterance, revision: action.revision };
+            break;
+          }
           if (this.#choice && answerChoice(action.text, this.#choice) !== null) {
             // Its final then runs from the start, as after a plan dropped quietly.
             this.#retry = { utterance: action.utterance, revision: action.revision };
@@ -1607,6 +1624,8 @@ export class LiveAgentLoop {
             task?.speculative &&
             this.#boundTo(task, action.utterance, action.revision) &&
             (this.#finalCapped ||
+              parallelRequest(action.text) ||
+              watchPhotoBooth(action.text) ||
               (task.choice !== null && answerChoice(action.text, task.choice) !== null))
           ) {
             // The final words answer the question about a tie, or were cut off at the cap: the
@@ -1822,6 +1841,7 @@ export class LiveAgentLoop {
     const task = this.#task;
     if (!task || task.finished) return;
     // An instant command never calls a model: the person took over, so its effect is unknown.
+    if (task.awaitingBackground || task.watch) return this.#finish(task, "stopped");
     if (task.clocks?.kind === "instant") return this.#finish(task, "unverified");
     void this.#resumeReleased(task, this.#generation);
   }
@@ -1859,6 +1879,21 @@ export class LiveAgentLoop {
     carry: Carry | null = null,
   ): Promise<void> {
     const previous = this.#task;
+    if (
+      !bound &&
+      !carry &&
+      !this.#finalCapped &&
+      isSpeedCue(text) &&
+      previous &&
+      !previous.speculative &&
+      !previous.finished
+    ) {
+      // Keep the current generation, any held confirmation and the existing input ledger.
+      // In-flight calls finish normally. Subsequent turns can use the higher tier.
+      previous.boost = true;
+      this.#parked = null;
+      return;
+    }
     const gen = this.#invalidate(previous !== null || this.#deps.helper.actOpen === true);
     this.#paused = false;
     this.#retry = null;
@@ -1875,9 +1910,19 @@ export class LiveAgentLoop {
     // What came before: the plan this one replaces, else the request it finishes.
     const base = inherit ?? carry?.source ?? null;
     const prefix = carry?.prefix ?? "";
+    const final = !bound && !carry && !this.#finalCapped;
+    const fast = final ? speedInstruction(text) : null;
+    const split = final && this.#mode === "act" ? parallelRequest(fast ?? text) : null;
+    if (split) text = split.foreground;
+    const instruction = `${prefix} ${text.trim()}`.trim();
     const task: Task = {
+      boost: fast !== null || (bound === null && speedInstruction(instruction) !== null),
+      ...(split ? { awaitingBackground: true } : {}),
+      ...(final && this.#mode === "guide" && watchPhotoBooth(fast ?? text)
+        ? { watch: { samples: 0 } }
+        : {}),
       dispatchMs: {},
-      text: `${prefix} ${text.trim()}`.trim(),
+      text: instruction,
       utterance,
       prefix,
       committed: false,
@@ -1953,6 +1998,17 @@ export class LiveAgentLoop {
       if (this.#stale(gen) || task.finished) return;
       if (!released) return this.#finish(task, "unverified");
     }
+    if (split) {
+      await this.#awaitSpeech(task, gen);
+      if (this.#stale(gen) || task.finished) return;
+      task.committed = true;
+      const accepted = await this.#reviewSend(task, gen, split.background);
+      if (this.#stale(gen) || task.finished) return;
+      if (!accepted) return this.#finish(task, "asked");
+      if (!(await this.#grantOk(task, gen))) return;
+      task.awaitingBackground = false;
+      this.#state("thinking", task.text);
+    }
     await this.#begin(task, gen);
   }
 
@@ -1973,12 +2029,26 @@ export class LiveAgentLoop {
       if (!this.#stale(gen) && !task.finished) this.#finish(task, "asked");
       return;
     }
+    if (task.watch) {
+      this.#clocks(task, "guide");
+      if (this.#deps.grants.grant?.provider !== "codex-plan") {
+        await this.#say("Watching a preview needs a ChatGPT plan session.", gen).catch(() => null);
+        if (!this.#stale(gen)) this.#finish(task, "asked");
+        return;
+      }
+      task.committed = true;
+      const preview = await this.#observe(task, gen, "persi");
+      if (!preview || this.#stale(gen) || task.finished) return;
+      return this.#run(task, gen, preview);
+    }
     const lesson = this.#mode === "guide" ? lessonCommand(task.text) : null;
     if (lesson && !task.speculative) return this.#lessonStep(task, lesson, gen);
     let first: ObserveFrame | null = null;
     if (!task.speculative) {
       // t98: a question this Mac answers alone (the time, the date, arithmetic, a unit, the app
       // in front) is answered at once: no model, and no screenshot unless it names the front app.
+      if (isSpeedCue(task.text))
+        return this.#quickAnswer(task, "speed", "What should I speed up?", gen);
       // @effect-diagnostics-next-line globalDate:off -- A spoken time reads the local wall clock.
       const quick = quickAnswer(task.text, new Date((this.#deps.wallClock ?? Date.now)()));
       if (quick) return this.#quickAnswer(task, quick.kind, quick.text, gen);
@@ -2152,7 +2222,7 @@ export class LiveAgentLoop {
   /** Says a quick answer and ends the request; the front app's name comes from a look with no elements. */
   async #quickAnswer(
     task: Task,
-    kind: "clock" | "date" | "math" | "convert" | "frontApp",
+    kind: "clock" | "date" | "math" | "convert" | "frontApp" | "speed",
     text: string,
     gen: number,
   ): Promise<void> {
@@ -2849,6 +2919,27 @@ export class LiveAgentLoop {
       this.#finish(task, "stopped");
       return "end";
     }
+    if (task.watch) {
+      const key = frontKey(obs) + ":" + obs.app.pid;
+      if (
+        obs.focusOnOtherDisplay ||
+        obs.app.bundleId.toLowerCase() !== "com.apple.photobooth" ||
+        obs.window?.id == null ||
+        (task.watch.target && task.watch.target !== key)
+      ) {
+        await this.#say(
+          "Keep the same Photo Booth window in front on the shared display.",
+          gen,
+        ).catch(() => null);
+        if (!this.#stale(gen)) this.#finish(task, "asked");
+        return "end";
+      }
+      task.watch.target = key;
+      this.#feedback(
+        task,
+        "Guide from this screen sample only. Say one short observation or direction only when something relevant changes. Use done alone if there is no update. Never request actions or a handoff.",
+      );
+    }
     task.turns++;
     task.turnOutcomes = [];
     task.front = frontKey(obs);
@@ -2886,6 +2977,7 @@ export class LiveAgentLoop {
       of: LIVE_AGENT_HARD_TURNS,
       mode: this.#mode,
       task: task.text,
+      ...(task.boost ? { boost: true as const } : {}),
       transcripts: task.transcripts,
       speculative: task.speculative,
       frame: {
@@ -2917,6 +3009,10 @@ export class LiveAgentLoop {
     };
     const enqueue = (lines: readonly ParsedLine[]) => {
       for (const line of lines) {
+        if (task.watch) {
+          if (line.kind !== "say" || line.text === task.watch.lastSpeech) continue;
+          task.watch.lastSpeech = line.text;
+        }
         this.#parsed(task, line);
         if (line.kind === "command" && line.command.verb === "scroll") {
           const joined = heldScroll === null ? null : joinScrolls(heldScroll, line);
@@ -3002,6 +3098,25 @@ export class LiveAgentLoop {
       // rejected line is not a success, and the rejection stays in the ledger (H10). The turn
       // and time budget bound the corrections.
       return this.#stale(gen) || task.finished ? "end" : "next";
+    }
+    if (task.watch) {
+      // Pull only after inference and speech drain. Never buffer a backlog of screens.
+      while (++task.watch.samples <= 30 && task.turns < 6) {
+        await new Promise<void>((resolve) => this.#deps.after(1000, resolve));
+        if (this.#stale(gen) || task.finished) return "end";
+        const next = await this.#observe(task, gen);
+        if (!next || this.#stale(gen) || task.finished) return "end";
+        if (
+          next.focusOnOtherDisplay ||
+          next.app.pid !== obs.app.pid ||
+          frontKey(next) !== frontKey(obs) ||
+          (next.t > obs.t && next.frame.jpeg !== obs.frame.jpeg)
+        )
+          return next;
+      }
+      await this.#say("I’ve stopped watching the preview.", gen).catch(() => null);
+      if (!this.#stale(gen)) this.#finish(task, "done");
+      return "end";
     }
     if (this.#mode === "guide" && (turn.drew || turn.said)) {
       // A step that was only shown or said is not done: `done` in Guide still waits for the
@@ -3269,7 +3384,9 @@ export class LiveAgentLoop {
             return;
           }
           if (this.#deps.now() >= postedAt + OPEN_PROOF_MS) break;
-          await new Promise<void>((resolve) => this.#deps.after(OPEN_PEEK_MS, resolve));
+          await new Promise<void>((resolve) =>
+            this.#deps.after(task.boost ? FAST_OPEN_PEEK_MS : OPEN_PEEK_MS, resolve),
+          );
           if (this.#stale(gen) || task.finished) return;
         }
       }
@@ -3298,7 +3415,9 @@ export class LiveAgentLoop {
         !isOpened(look) &&
         this.#deps.now() < postedAt + OPEN_PROOF_MS
       ) {
-        await new Promise<void>((resolve) => this.#deps.after(OPEN_PEEK_MS, resolve));
+        await new Promise<void>((resolve) =>
+          this.#deps.after(task.boost ? FAST_OPEN_PEEK_MS : OPEN_PEEK_MS, resolve),
+        );
         if (this.#stale(gen) || task.finished) return;
         look = await this.#peek(task, gen);
       }
@@ -3598,7 +3717,8 @@ export class LiveAgentLoop {
           this.#history(task, line, "simulated");
           return;
         }
-        return this.#handoff(task, turn, line, gen);
+        await this.#reviewSend(task, gen, task.text, line);
+        return;
       case "command":
         task.committed = true;
         return this.#command(task, turn, line, item.decision, admission.simulated, gen);
@@ -3929,19 +4049,19 @@ export class LiveAgentLoop {
     return sameView || line.ink.shape === "clear" ? line.ink : null;
   }
 
-  async #handoff(
+  async #reviewSend(
     task: Task,
-    turn: Turn,
-    line: Extract<ParsedLine, { kind: "handoff" }>,
     gen: number,
-  ): Promise<void> {
+    seed: string,
+    line?: Extract<ParsedLine, { kind: "handoff" }>,
+  ) {
     // The pill shows the person's words and sends them on: only on a grant that still holds.
     if (!(await this.#grantOk(task, gen))) return;
     const grant = this.#deps.grants.grant;
     if (!grant) return;
-    // The person reads and edits the pill for as long as it allows; the request's own 120 s
-    // budget is for the agent's steps, and none run once the pill is up (H-08).
-    task.cancelDeadline();
+    // A parallel request keeps its deadline because the foreground work is still pending.
+    if (line) task.cancelDeadline();
+    if (!line && seed.length > LIVE_AGENT_MAX_HANDOFF_TEXT) return false;
     // Waiting, not working: moving to the panel and editing it is not a takeover.
     this.#state("waiting");
     const reply = await this.#deps.helper
@@ -3949,17 +4069,23 @@ export class LiveAgentLoop {
       // screen text the panel promises is not sent (finding 20).
       .request({
         op: "handoff",
-        text: handoffSeed(task.text),
+        text: handoffSeed(seed),
         destination: HANDOFF_DESTINATION,
       })
       .catch(() => null);
-    if (this.#stale(gen)) return;
+    if (this.#stale(gen) || task.finished) return;
     // Only a physical Send click on the pill sends it, with the text as the person left it.
     if (!reply || "error" in reply || reply.answer !== "send" || !reply.text.trim()) {
-      this.#history(task, line, "cancelled");
+      if (line) this.#history(task, line, "cancelled");
       return;
     }
-    this.#history(task, line, "ok");
+    if (
+      !(await this.#grantOk(task, gen)) ||
+      task.finished ||
+      this.#deps.grants.grant?.session !== grant.session
+    )
+      return;
+    if (line) this.#history(task, line, "ok");
     const request: LiveAgentHandoffRequest = {
       session: grant.session,
       requestId: this.#deps.requestId(),
@@ -3985,6 +4111,7 @@ export class LiveAgentLoop {
       return;
     }
     this.#follow(grant.session, request.requestId, sent.value);
+    return sent.value.state !== "failed";
   }
 
   /** Waits for the assistant's answer and says it once. The answer is never a command. */

@@ -9,7 +9,7 @@
  * ("open Zoom and call Anna") is not a plain open and goes to the planner.
  */
 import { APP_ALIASES, compactName } from "./appNames.ts";
-import { withoutFillers } from "./instantCommands.ts";
+import { speedInstruction, withoutFillers } from "./instantCommands.ts";
 
 export type OpenStep =
   | { readonly kind: "app"; readonly name: string }
@@ -116,14 +116,15 @@ function plain(text: string): string | null {
     .replace(/^[\s,]+/, "")
     .replace(/^(?:(?:ok|okay|so|alright|all right|right|well|hey)[,]?\s+)+(?=\S)/i, "");
   const opened = withoutFillers(spoken);
-  let s = opened.text
+  let s = (speedInstruction(spoken) ?? opened.text)
     .replace(/\s+/g, " ")
     .trim()
     .replace(new RegExp(`^(${VERB}),\\s*`, "i"), "$1 ");
   // Only the comma after a wake name goes with the fillers; any other comma is not plain.
   if (s.includes(",")) return null;
   // "Can you open Zoom?" is a request; any other question is not.
-  if (s.includes("?") && !(opened.asked && /^[^?]*\?+[.!]*$/.test(s))) return null;
+  if (opened.text.includes("?") && !(opened.asked && /^[^?]*\?+[.!]*$/.test(opened.text)))
+    return null;
   for (;;) {
     const next = s
       .replace(/[.!?]+$/, "")

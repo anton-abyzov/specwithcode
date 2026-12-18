@@ -25,7 +25,11 @@ import {
   type NameTier,
 } from "@specweave-studio/shared/liveAgent/appNames";
 import { quoteText, type PlaceAsk } from "@specweave-studio/shared/liveAgent/commandLines";
-import { matchSite, withoutFillers } from "@specweave-studio/shared/liveAgent/instantCommands";
+import {
+  matchSite,
+  speedInstruction,
+  withoutFillers,
+} from "@specweave-studio/shared/liveAgent/instantCommands";
 import {
   parseOpenRequest,
   type OpenRequest,
@@ -243,7 +247,16 @@ export async function resolveOpen(
   lookup: OpenLookup,
   choices: Choices = {},
 ): Promise<OpenPlan> {
-  const apps = await lookup.apps();
+  // Only overlap independent reads for an explicit project/folder. Keep disk search lazy
+  // and never race two foreground launches or skip the choice and denial checks below.
+  const parallel =
+    lookup.folderOpen &&
+    speedInstruction(text) !== null &&
+    request.steps.some((step, i) => step.kind === "folder" && step.noun && !choices[i]?.folder);
+  const [apps, prefetched] = await Promise.all([
+    lookup.apps(),
+    parallel ? lookup.projects() : null,
+  ]);
   if (apps === null) return { kind: "pass" };
   const steps: OpenStepPlan[] = [];
   let kind: OpenResolved["kind"] = "app";
@@ -312,7 +325,7 @@ export async function resolveOpen(
     }
     let folder = chosen.folder;
     if (!folder) {
-      projects ??= projectEntries(await lookup.projects());
+      projects ??= projectEntries(prefetched ?? (await lookup.projects()));
       let match = matchFolder(step.name, projects);
       if (match.kind === "none") {
         const query = folderQuery(step.name);

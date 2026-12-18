@@ -3020,6 +3020,8 @@ export interface LiveAgentRecentRequest {
 
 /** No observation id: the server never needs one. Frame, elements and history are untrusted. */
 export interface LiveAgentTurnRequest {
+  /** User requested the fastest available plan speed during this task. Never persisted. */
+  readonly boost?: true;
   readonly session: string;
   readonly turn: number;
   readonly of: number;
@@ -3114,11 +3116,12 @@ export function parseTurnRequest(value: unknown): LiveAgentTurnRequest | null {
         "elements",
         "history",
       ],
-      ["feedback", "yielded", "recent", "gestures", "drawingApps"],
+      ["feedback", "yielded", "recent", "gestures", "drawingApps", "boost"],
     )
   )
     return null;
   const { session, turn, of, task, transcripts, speculative, frame, cursor, app, feedback } = value;
+  if (value.boost !== undefined && value.boost !== true) return null;
   if (value.recent !== undefined && !readRecent(value.recent)) return null;
   if (value.yielded !== undefined && value.yielded !== true) return null;
   if (

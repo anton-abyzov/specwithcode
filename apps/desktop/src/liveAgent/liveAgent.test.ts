@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off -- The helper's fd 3 is a Node duplex socket.
+import { parallelRequest, pendingWatch, watchPhotoBooth } from "./liveRequests.ts";
 import * as NodeEvents from "node:events";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
@@ -558,6 +559,46 @@ function loopRig(
 }
 
 describe("the turn loop", () => {
+  it.each(["typed", "voice"])(
+    "boosts an active request by %s without restarting it",
+    async (source) => {
+      const look = Promise.withResolvers<ReturnType<typeof frameBody>>();
+      const r = loopRig("act", {
+        answers: { observe: () => look.promise },
+        turns: [stream('say "OK"\ndone\n')],
+      });
+      r.typed("describe the current document");
+      await flush();
+      if (source === "typed") r.typed("Do it faster!");
+      else {
+        r.loop.handle({ event: "partial", utterance: 1, revision: 1, text: "swarm it" });
+        r.advance(360);
+        r.loop.handle({ event: "final", utterance: 1, revision: 2, text: "swarm it" });
+      }
+      look.resolve(frameBody());
+      await flush();
+      expect(r.turnRequests).toMatchObject([
+        { task: "describe the current document", boost: true },
+      ]);
+      expect(r.count("act")).toBe(0);
+      r.typed("describe another document");
+      await flush();
+      expect(r.turnRequests.at(-1)?.task).toBe("describe another document");
+      expect(r.turnRequests.at(-1)?.boost).toBeUndefined();
+      r.loop.close();
+    },
+  );
+
+  it("does not replay a task on a bare speed cue when idle", async () => {
+    const r = loopRig("act");
+    r.typed("speed it up");
+    await flush();
+    expect(r.turnRequests).toHaveLength(0);
+    expect(r.count("act")).toBe(0);
+    expect(r.count("say")).toBe(1);
+    r.loop.close();
+  });
+
   it.each([
     ["codex-plan", 2],
     ["openai", 0],
@@ -6525,7 +6566,10 @@ describe("opening by name and the progress rule (t80)", () => {
     r.loop.close();
   });
 
-  it("counts the wait for the index, then verifies a cold open after Persi loses focus", async () => {
+  it.each([
+    ["Open Calendar", OPEN_PEEK_MS],
+    ["Quickly open Calendar", 100],
+  ] as const)("verifies a cold launch at the requested pace: %s", async (instruction, interval) => {
     const apps = Promise.withResolvers<object>();
     let reads = 0;
     const r = openRig({
@@ -6546,19 +6590,22 @@ describe("opening by name and the progress rule (t80)", () => {
         },
       },
     });
-    r.typed("Open Calendar");
+    r.typed(instruction);
     await flush();
     r.advance(140);
     apps.resolve(calendarApps());
     await flush();
     expect(r.acts()).toHaveLength(1);
     expect(r.rows).toHaveLength(0);
-    r.advance(OPEN_PEEK_MS);
+    r.advance(interval - 1);
+    await flush();
+    expect(r.rows).toHaveLength(0);
+    r.advance(1);
     await flush();
     expect(r.rows[0]?.dispatchMs).toMatchObject({
       indexReady: 140,
       actSent: 140,
-      verified: 140 + OPEN_PEEK_MS,
+      verified: 140 + interval,
     });
     expect(r.rows[0]?.outcome).toBe("done");
     expect(r.acts()).toHaveLength(1);
@@ -7339,5 +7386,167 @@ describe("opening by name and the progress rule (t80)", () => {
       command: { verb: "open", name: "Notes" },
     });
     expect(r.count("apps")).toBe(0);
+  });
+});
+
+describe("concurrent requests and sampled Guide", () => {
+  it.each(["typed", "voice"])(
+    "starts Chess while the reviewed presentation is still working (%s)",
+    async (source) => {
+      const pill = Promise.withResolvers<object>();
+      const r = loopRig("act", {
+        answers: { handoff: () => pill.promise },
+        turns: [stream('say "Which side?"\ndone\n')],
+        server: (base) => ({
+          ...base,
+          handoff: vi.fn(async () => ({ ok: true, value: { state: "working" } }) as const),
+        }),
+      });
+      const text = "Swarm it, play chess while you create a slide about gravity";
+      if (source === "typed") r.typed(text);
+      else r.loop.handle({ event: "final", utterance: 1, revision: 2, text });
+      await flush();
+      expect(r.sent.find((x) => x.op === "handoff")).toMatchObject({
+        text: "create a slide about gravity",
+      });
+      expect(r.turnRequests).toHaveLength(0);
+      pill.resolve({ answer: "send", text: "Draft a slide about gravity as a file" });
+      await flush();
+      expect(r.server.handoff).toHaveBeenCalledWith(
+        expect.objectContaining({ text: "Draft a slide about gravity as a file" }),
+      );
+      expect(r.turnRequests[0]).toMatchObject({
+        task: "play chess",
+        transcripts: ["play chess"],
+        boost: true,
+      });
+      expect(r.server.handoffStatus).not.toHaveBeenCalled();
+    },
+  );
+  it.each(["cancel", "takeover"])("does not launch either half after %s", async (action) => {
+    const pill = Promise.withResolvers<object>();
+    const r = loopRig("act", { answers: { handoff: () => pill.promise } });
+    r.typed("Prepare a presentation while you play chess");
+    await flush();
+    expect(r.count("handoff")).toBe(1);
+    if (action === "takeover") r.loop.handle({ event: "takeover" });
+    pill.resolve({
+      answer: action === "cancel" ? "cancel" : "send",
+      text: "create a presentation",
+    });
+    await flush();
+    expect(r.server.handoff).not.toHaveBeenCalled();
+    expect(r.turnRequests).toHaveLength(0);
+  });
+  const planGrants = () => ({
+    grant: { ...grant, mode: "guide" as const, provider: "codex-plan" as const },
+    check: async () => true,
+  });
+  it("does not start repeated paid calls", async () => {
+    const r = loopRig("guide");
+    r.typed("Watch Photo Booth");
+    await flush();
+    expect(r.count("observe")).toBe(0);
+    expect(r.turnRequests).toHaveLength(0);
+  });
+  const booth = (n: number) =>
+    frameBody({
+      app: { name: "Photo Booth", bundleId: "com.apple.PhotoBooth", pid: 8 },
+      window: { id: 31, title: "Preview" },
+      t: 10 + n,
+      frame: { width: 1280, height: 800, jpeg: n < 3 ? "AAAA" : "BBBB" },
+    });
+  it.each([1, 2])(
+    "stops before sending off-display sample %i even if pixels match",
+    async (offDisplay) => {
+      let samples = 0;
+      const r = loopRig("guide", {
+        grants: planGrants,
+        answers: {
+          observe: () => ({ ...booth(1), focusOnOtherDisplay: ++samples === offDisplay }),
+        },
+        turns: [stream("done\n")],
+      });
+      r.typed("Hey Persi, watch Photo Booth");
+      await flush();
+      r.advance(1000);
+      await flush();
+      expect(r.sent.filter((body) => body.op === "observe").map((body) => body.yield)).toEqual(
+        offDisplay === 1 ? ["persi"] : ["persi", undefined],
+      );
+      expect(r.turnRequests).toHaveLength(offDisplay - 1);
+      expect(r.rows[0]?.outcome).toBe("asked");
+    },
+  );
+  it("handles wake words without adding them to a reviewed message", () => {
+    expect(parallelRequest("Hey Jarvis, please play chess while you draft a report")).toEqual({
+      foreground: "play chess",
+      background: "draft a report",
+    });
+    expect(pendingWatch("Hey Persi, monitor")).toBe(true);
+    expect(watchPhotoBooth("Hey Jarvis, please watch Photo Boost")).toBe(true);
+  });
+  it.each(["dont start", "dont", "start?"])(
+    "does not dispatch ambiguous speech ending in %s",
+    (tail) => {
+      expect(parallelRequest("Play chess while you draft a report and " + tail)).toBeNull();
+      const words = "Watch Photo Booth and " + tail;
+      expect(watchPhotoBooth(words)).toBe(false);
+      expect(pendingWatch(words)).toBe(false);
+    },
+  );
+  it("skips duplicate screens, filters actions and stops before sending another app", async () => {
+    let n = 0;
+    const r = loopRig("guide", {
+      grants: planGrants,
+      answers: { observe: () => (++n < 4 ? booth(n) : frameBody()) },
+      turns: [
+        stream('say "Move left."\nclick 10 20\ndone\n'),
+        stream('ask persi "Send it"\nsay "Move left."\ndone\n'),
+      ],
+    });
+    r.typed("Watch Photo Boost and guide me");
+    await flush();
+    expect(r.turnRequests).toHaveLength(1);
+    for (const count of [1, 2, 2]) {
+      r.advance(1000);
+      await flush();
+      expect(r.turnRequests).toHaveLength(count);
+    }
+    expect(r.turnRequests.map((t) => t.frame.jpeg)).toEqual(["AAAA", "BBBB"]);
+    expect(r.count("act") + r.count("handoff")).toBe(0);
+    expect(r.sent.filter((x) => x.op === "say" && x.text === "Move left.")).toHaveLength(1);
+    expect(r.rows[0]?.outcome).toBe("asked");
+  });
+  it("never sends a mismatched first screen", async () => {
+    const r = loopRig("guide", { grants: planGrants });
+    r.typed("Monitor Photo Booth");
+    await flush();
+    expect(r.turnRequests).toHaveLength(0);
+    expect(r.rows[0]?.outcome).toBe("asked");
+  });
+
+  it("does not collect another frame after closing", async () => {
+    const r = loopRig("guide", {
+      grants: planGrants,
+      answers: { observe: () => booth(1) },
+      turns: [stream("done\n")],
+    });
+    r.typed("Watch Photo Booth");
+    await flush();
+    r.loop.close();
+    r.advance(1000);
+    await flush();
+    expect(r.count("observe")).toBe(1);
+    expect(r.turnRequests).toHaveLength(1);
+  });
+  it("accepts a trailing concurrency cue and stops on a failed submission", async () => {
+    const r = loopRig("act", {
+      answers: { handoff: () => ({ answer: "send", text: "create slides" }) },
+    });
+    r.typed("Play chess and create slides simultaneously.");
+    await flush();
+    expect(r.server.handoff).toHaveBeenCalledTimes(1);
+    expect(r.turnRequests).toHaveLength(0);
   });
 });
