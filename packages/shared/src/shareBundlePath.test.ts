@@ -109,6 +109,9 @@ it("folds compatibility forms and default ignorables for duplicates and prefixes
   for (const mark of ["\u200b", "\u200c", "\u200d", "\ufeff", "\u00ad", "\ufe0f"]) {
     expect(shareBundlePathKey("AGENT" + mark + "ſ.md")).toBe("agents.md");
   }
+  expect(shareBundlePathKey("e\u200b\u0301")).toBe("é");
+  for (const part of ["\u200b", ".\u200b", "..\u200b"])
+    expect(shareBundlePath("a/" + part + "/file").ok).toBe(false);
   expect(shareBundlePathConflict(["K/ſ", "k/S"])?.kind).toBe("same-name");
   expect(shareBundlePathConflict([".vſcode", ".VSCode/settings.json"])?.kind).toBe(
     "folder-and-file",

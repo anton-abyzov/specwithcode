@@ -58,8 +58,9 @@ export function shareBundlePath(path: string): ShareBundlePathResult {
   if (RESERVED_CHARACTER.test(path)) return refuse("reserved-character");
   if (byteLength(path) > SHARE_BUNDLE_MAX_PATH_BYTES) return refuse("too-long");
   for (const segment of path.split("/")) {
-    if (segment === "") return refuse("empty-segment");
-    if (segment === "." || segment === "..") return refuse("dot-segment");
+    const folded = shareBundlePathKey(segment);
+    if (!folded) return refuse("empty-segment");
+    if (folded === "." || folded === "..") return refuse("dot-segment");
     if (byteLength(segment) > SHARE_BUNDLE_MAX_SEGMENT_BYTES) return refuse("segment-too-long");
     if (/[. ]$/.test(segment)) return refuse("trailing-dot-or-space");
     if (WINDOWS_DEVICE_NAME.test(segment)) return refuse("device-name");
@@ -81,8 +82,8 @@ export const shareBundlePathKey = (path: string): string =>
     .split("ı")
     .map((part) => part.toUpperCase().toLowerCase())
     .join("ı")
-    .normalize("NFC")
-    .replace(/\p{Default_Ignorable_Code_Point}/gu, "");
+    .replace(/\p{Default_Ignorable_Code_Point}/gu, "")
+    .normalize("NFC");
 
 const settingsFolders = new Set([".claude", ".codex", ".cursor", ".agents", ".vscode"]);
 const settingsFiles = new Set([".mcp.json", "agents.md", "claude.md"]);
@@ -96,13 +97,13 @@ export function sharePathPolicy(path: string) {
   const settings = settingsFiles.has(leaf) || segments.some((part) => settingsFolders.has(part));
   const imitates =
     ((git || settings) && key !== path.normalize("NFC").toLowerCase()) ||
-    key.split("/").includes(".gıt");
+    key.split("/").some((part) => part === ".gıt" || part === ".gi\u0307t");
   return { key, git, settings, imitates };
 }
 
 /** The exported manifest occupies this path, so it cannot also be a folder. */
 export const occupiesShareManifestPath = (path: string): boolean =>
-  shareBundlePathKey(path.split("/", 1)[0]!) === SHARE_BUNDLE_MANIFEST_NAME;
+  shareBundlePathKey(path).split("/", 1)[0] === SHARE_BUNDLE_MANIFEST_NAME;
 
 export interface ShareBundlePathConflict {
   /** `same-name`: equal after folding. `folder-and-file`: one path is a folder of the other. */

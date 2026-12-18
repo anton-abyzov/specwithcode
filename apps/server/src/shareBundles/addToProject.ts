@@ -38,7 +38,7 @@ function risk(name: string) {
 
 type Identity = NodeFS.BigIntStats;
 const stat = (file: string) => NodeFSP.lstat(file, { bigint: true });
-const same = (a: Identity, b: Identity) => a.dev === b.dev && a.ino === b.ino;
+const same = (a: Identity, b: Identity) => a.ino !== 0n && a.dev === b.dev && a.ino === b.ino;
 const noFollow = NodeFS.constants.O_NOFOLLOW ?? 0;
 const pin = async (platform: NodeJS.Platform, folder: string, expected: Identity) => {
   if (platform !== "linux") return { path: folder, close: async () => {} };
@@ -56,7 +56,11 @@ const pin = async (platform: NodeJS.Platform, folder: string, expected: Identity
 };
 
 type BeforeCreate = (path: string) => Promise<void>;
-const identityKey = (stat: Identity) => stat.dev.toString() + ":" + stat.ino.toString();
+interface CreatedEntry {
+  readonly path: string;
+  readonly identity: Identity;
+  readonly parent: Identity;
+}
 const inspect = (path: string) =>
   stat(path).catch((error: NodeJS.ErrnoException) => {
     if (error.code === "ENOENT" || error.code === "ENOTDIR") return null;
@@ -72,42 +76,57 @@ async function removeEmpty(path: string, identity: Identity) {
   else if (current.isFile() && current.size === 0n) await NodeFSP.unlink(path);
 }
 
-// Walk only directories we created, including renamed siblings. Never unlink
-// a replacement, follow a symlink or recursively delete unrelated contents.
+// Remove children first and preserve unrelated entries. A renamed directory
+// can still be identified among siblings under its original parent.
 async function rollback(
   platform: NodeJS.Platform,
   project: string,
   root: Identity,
-  created: Map<string, Identity>,
+  created: CreatedEntry[],
 ) {
+  const children = new Map<Identity, CreatedEntry[]>();
+  for (const entry of created) {
+    const list = children.get(entry.parent) ?? [];
+    list.push(entry);
+    children.set(entry.parent, list);
+  }
   let incomplete = false;
-  const clean = async (parent: string, expected: Identity, top: boolean): Promise<void> => {
-    if (!same(expected, await NodeFSP.stat(parent, { bigint: true }))) throw changed();
-    for (const name of await NodeFSP.readdir(parent)) {
-      const path = NodePath.join(parent, name);
-      const current = await inspect(path);
-      if (!current || !created.has(identityKey(current))) continue;
-      if (current.isDirectory()) {
-        const dir = await pin(platform, path, current);
-        try {
-          await clean(dir.path, current, false);
-        } finally {
-          await dir.close();
+  const clean = async (parent: string, expected: Identity): Promise<void> => {
+    for (const { path, identity } of (children.get(expected) ?? []).toReversed()) {
+      try {
+        if (!same(expected, await NodeFSP.stat(parent, { bigint: true }))) throw changed();
+        let candidate = NodePath.join(parent, NodePath.basename(path));
+        const original = await inspect(candidate);
+        if (!original || !same(identity, original)) {
+          if (!identity.isDirectory()) throw changed();
+          for (const sibling of await NodeFSP.readdir(parent)) {
+            const alternative = NodePath.join(parent, sibling);
+            const other = await inspect(alternative);
+            if (other && same(identity, other)) {
+              candidate = alternative;
+              break;
+            }
+          }
         }
-        const after = await inspect(path);
-        if (after && same(current, after))
-          await NodeFSP.rmdir(path).catch((error: NodeJS.ErrnoException) => {
-            if (error.code !== "ENOTEMPTY" && error.code !== "EEXIST") throw error;
-            // A foreign entry must survive, but still clean the other siblings.
-            incomplete = true;
-          });
-      } else if (!top && current.isFile()) {
-        const after = await inspect(path);
-        if (after && same(current, after)) await NodeFSP.unlink(path);
+        const current = await inspect(candidate);
+        if (!current || !same(identity, current)) throw changed();
+        if (identity.isDirectory()) {
+          const dir = await pin(platform, candidate, identity);
+          try {
+            await clean(dir.path, identity);
+          } finally {
+            await dir.close();
+          }
+          if (!same(identity, await stat(candidate))) throw changed();
+          await NodeFSP.rmdir(candidate);
+        } else if (current.isFile()) await NodeFSP.unlink(candidate);
+      } catch {
+        // Keep cleaning siblings even when a replacement prevents rmdir.
+        incomplete = true;
       }
     }
   };
-  await clean(project, root, true);
+  await clean(project, root);
   if (incomplete) throw changed();
 }
 
@@ -154,7 +173,7 @@ async function copy(
   const written: string[] = [];
   const result = { folder, title: manifest.title, origin: local.origin, risks, written };
   const identities = new Map<string, Identity>();
-  const createdEntries = new Map<string, Identity>();
+  const createdEntries: CreatedEntry[] = [];
   const root = await realpathNative(projectPath);
   const destination = NodePath.join(root, folder);
   const ancestors = (path: string) => {
@@ -212,7 +231,7 @@ async function copy(
         await removeEmpty(name, created);
         throw error;
       }
-      createdEntries.set(identityKey(created), created);
+      createdEntries.push({ path, identity: created, parent: identities.get(parent)! });
     } finally {
       await dir.close();
     }
@@ -248,7 +267,7 @@ async function copy(
             await removeEmpty(name, identity);
             throw error;
           }
-          createdEntries.set(identityKey(identity), identity);
+          createdEntries.push({ path: target, identity, parent: identities.get(parent)! });
           const hash = NodeCrypto.createHash("sha256");
           let size = 0;
           for await (const chunk of read(entry.sha256, 0, entry.size, entry.size)) {
@@ -283,7 +302,7 @@ async function copy(
   } catch (error) {
     // Never recursively remove a replacement at the requested name.
     try {
-      if (createdEntries.size)
+      if (createdEntries.length)
         await rollback(platform, project.path, identities.get(root)!, createdEntries);
     } catch {
       const reason = isBundleError(error) ? error.message : "Persi could not copy the bundle.";

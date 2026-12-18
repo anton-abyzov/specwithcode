@@ -270,9 +270,14 @@ it.effect("rolls back a same-length blob whose SHA-256 differs", () =>
     expect(yield* fs.exists(folder)).toBe(false);
   }).pipe(Effect.provide(NodeServices.layer)),
 );
-it.effect.each(["file", "directory"])(
-  "undoes a %s created through a swapped parent and keeps unrelated entries",
-  (kind) =>
+it.effect.each(
+  ["file", "directory"].flatMap((kind) => [
+    { kind, mode: "native" },
+    { kind, mode: "unpinned" },
+  ]),
+)(
+  "undoes a $kind created through a swapped parent and keeps unrelated entries ($mode)",
+  ({ kind, mode }) =>
     Effect.gen(function* () {
       const { fs, root, folder } = yield* fixture;
       const outside = yield* fs.makeTempDirectoryScoped().pipe(Effect.flatMap(fs.realPath));
@@ -288,10 +293,13 @@ it.effect.each(["file", "directory"])(
         swapped = true;
       };
       // Exercise the non-procfs branch even when this test runs on Linux.
-      yield* addToProject(input, root, detail, read, guard, swap).pipe(
-        Effect.provideService(HostProcessPlatform, "darwin"),
-        Effect.flip,
-      );
+      const action = addToProject(input, root, detail, read, guard, swap);
+      const failure = yield* (
+        mode === "native"
+          ? action
+          : action.pipe(Effect.provideService(HostProcessPlatform, "darwin"))
+      ).pipe(Effect.flip);
+      expect(failure.message).toContain("may still contain files");
       expect(swapped).toBe(true);
       expect(yield* fs.readDirectory(outside)).toEqual(["keep"]);
       expect(yield* fs.readFileString(sentinel)).toBe("unrelated");
