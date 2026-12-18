@@ -993,7 +993,7 @@ for (const pass of ["light", "dark", "reduced"].filter((p) => !only[0] || only.i
       "21a-review-plan-decisions-no-key",
       [
         "OpenAI Decisions (GPT-6 Luna)",
-        "Your plan does not cover this API. Use Same model",
+        "Needs an OpenAI API key. Use Same model",
         "Model: shared ChatGPT plan allowance",
         "Safety check: billed to your OpenAI API account.",
       ],
@@ -1014,7 +1014,7 @@ for (const pass of ["light", "dark", "reduced"].filter((p) => !only[0] || only.i
       failures.push(`plan check ${pass} ${width}: the saved OpenAI Decisions choice is not kept`);
     await shot("21b-plan-check-picker", [
       "GPT-6.1 Terra checks its own steps on your ChatGPT plan. Nothing extra is sent. No key needed.",
-      "Needs its own OpenAI API key, billed apart from your ChatGPT plan.",
+      "Needs its own OpenAI API key and bills that API account, not your ChatGPT plan.",
     ]);
     await button("Done").click();
     await button("Use Same model").click();

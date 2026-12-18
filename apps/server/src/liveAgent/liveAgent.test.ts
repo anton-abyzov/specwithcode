@@ -2066,7 +2066,7 @@ it.effect("OpenAI Decisions beside the ChatGPT plan with no key for checks start
     });
     // The OpenAI key saved for the earlier planner is not a key for checks beside the plan.
     expect(moved.body).toMatchObject({ decider: "openai-decisions", hasDecisionsKey: false });
-    // The plan cannot pay for the Decisions API: the check is unavailable and nothing starts.
+    // The plan sign-in is not a Decisions API key: the check is unavailable and nothing starts.
     expect((yield* json("GET", LIVE_AGENT_ROUTES.status)).body).toMatchObject({
       ready: false,
       reason: "no_decision_key",

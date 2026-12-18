@@ -191,7 +191,9 @@ function deciderLine(
         (config.provider !== "openai" && decisionsNeedsOwnKey(config)
           ? " " +
             (config.provider === PLAN
-              ? tx("Needs its own OpenAI API key, billed apart from your ChatGPT plan.")
+              ? tx(
+                  "Needs its own OpenAI API key and bills that API account, not your ChatGPT plan.",
+                )
               : tx("Needs its own OpenAI API key."))
           : "")
       );
@@ -1711,7 +1713,7 @@ export function HandsSteps({
   const sharedKey = config?.provider === "openai" && config.hasKey;
   const needsCheckKey =
     config?.decider === "openai-decisions" && !sharedKey && config.hasDecisionsKey !== true;
-  // The ChatGPT plan cannot pay for OpenAI Decisions; Same model runs on the plan with no key.
+  // OpenAI Decisions takes only an OpenAI API key, never the plan sign-in; Same model needs no key.
   const planNoKey = needsCheckKey && config?.provider === PLAN;
   // The plan's own label for the Same model card, never the raw id.
   const plannerLabel = config

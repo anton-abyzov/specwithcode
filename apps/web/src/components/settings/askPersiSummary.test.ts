@@ -126,7 +126,7 @@ it("names the plan and the OpenAI Decisions bill apart, and says the check needs
   const row = summary({ ...plan, decider: "openai-decisions" });
   expect(row.cost).toContain("Model: shared ChatGPT plan allowance");
   expect(row.cost).toContain("Safety check: billed to your OpenAI API account.");
-  expect(row.safety).toBe("Your plan does not cover this API.");
+  expect(row.safety).toBe("Needs an OpenAI API key.");
   // Same model on the plan: one bill, no key.
   const same = summary({ ...plan, decider: "planner" });
   expect(same.cost).not.toContain("API account");
