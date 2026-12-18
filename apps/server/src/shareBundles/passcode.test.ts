@@ -15,70 +15,71 @@ axle bachelor back backup badger bagel baker bald ball band bandana banister ban
 barber bare bark barrel barrier base basement basil bass batch bath bawl bayonet bazaar beach
 bead beagle beak beam bean beans bear beard beat beaver beech been beer beet beetle behavior
 behaviour bell bellows below berry beryl best better bill birch bird birth bite bitter bizarre
-blank blazing blessed blew bliss blizzard block blond bloody bloom blow blue blues bluish boar
-board body boil bold bolt bomb bone boot boots border bored born borrow boss bottle boulder
-boulevard bowl bowling bracket brake branch brand brass bread break breath breathe breeze briar
-brick bright broad broccoli bronze brook broom brown buckle build bunny buoy burden burger burn
-burner burrow bush business bustle busy buyer cable cache calendar call calm camera camp candle
-candy canvas canyon caper capital captain carbon care carrot carry case cash casino castle
-catalog catalogue catch caught cause cedar ceiling cell cellar center centre cereal chain chalk
-chance channel charity chase check cheetah chef cheque cherry chess chestnut chews chili chilly
-chin choice choose chop chord cider cite city clam clap class clay clean clear clerk clever
-click cliff climb clip clock close clothes club coal coarse coast coat cocoa code coffee coin
-collar college collie colonel color colorful colour column comb come company condor conduct
-cone conflict congress content contract cook cool copper copy coral corn corner cost costly
-cotton cough council counselor courier course court cozy crab crack craft crane crawl crazy
-cream creamy creek crew crime crisp cross crow crown cruel cruise cruiser crystal cube curl
-curly currant current curry curtain cymbal cypress dagger daily dairy daisy dance dancer daring
-dark dash data dawn dead deal dear death debt deck deep deer defence defense denim desert
-dessert device dialogue diamond dice dill direct director discuss disease dish division divorce
-doctor doll dollar donut door doubt dough doughnut down dozen draft drain draught drive drum
-dual duck dull eager early earn earnest echo effect eight either email empty encore ensure
-entrance envelope estimate except excuse exercise expect export express extra eyes fail faint
-fair fairly fairy fall fantastic fare farther fast fasten father favorite favour favourite fear
-february federal feed feel fennel fern ferry field fifty fight fighting file fill find fine
-finish firm first fish fishing flag flame flat flavor flavour flock floor flour flower flurry
-flute folk foot footwear force foreign forest formal formerly forth forty forward fossil foul
-four fourth fowl frame free freeze friday frog fulfil further garage garlic gate gecko giant
-glass glasses glue goal gold good goodbye gorilla grab grain grammar grand granite graph grass
-grate gravel gray great greater green grey greyhound grill group grow guard guest gull gunshot
-gust hail hair hairy half hamburger hammer handle hangar harbor harbour hare harmony harp hart
-hate have hawk hazel heal hear heart heater heel height heir helmet herb herd here hero heron
-hide high higher highway hill hilly hire hobby hold hole holiday hollow holly home homophone
-honor honour horn horror horse hose hostel hour house human humor humour hurry hurt husky
-hyacinth icon increase industry island isle jackal jacket january jasmine jeans jelly jewel
-jewellery jewelry journey judgement judgment june just justice kale kernel ketchup kettle
-keyboards kill king kite knead knee knew knife knight knit knock knot know krill label labour
-lamb lamp land lane laser last late laugh lawn lawyer lead leader leaf leak lean leash leave
-leek leisure lemon lemur lens leopard less lessen lesson licence license licorice light like
-lily lime limited line linen link lion list listen lite litre little live llama load lock loose
-lose lotus loyal luck lucky lynx maggot magic magnet mail main major makeup male mallet mane
-manoeuvre mark marlin marry marsh martial mask mast mastiff match matches matter mayo mayor
-meal mean meat medal meet melon mend merry metal meteor meter metre middle might military milk
-mind minnow minute miss missed mist mitten mobile modern mold monday money moon moor moose more
-morning moss mould mourning moustache much mule murder muscle music mussel mustard muzzle nail
-national near neck need needle neighbor neighbour neither nest news next nice nickel night
-noise noon northeast nose notice nuts object offence offense often omelet online opal orange
-organise organize other pack page painter pair pajamas palace pale palm parcel park parrot part
-party passed password past paste path pause paws peace peach pear pearl pedal peel penny pepper
-perfect permit person phone photo piano pick pickle pickup piece pilot pine pitch pitcher plain
-plane plant plate please plough plow plum plumber point pointer polar polish poor port potato
-pound pour practice practise praise present press pressure price princess principal principle
-privacy prize produce professor profit program programme progress project protest purse pyjamas
-quack quail quartz quay queue quick rabbit race racket rain rainy raise rare rather raven razor
-reach read reader reading ready real realise realize recognize record reed reef reel refer
-refuse reign rein rest rice rich riddle rider right ring ripple rise risk road roar robin rock
-rocky rode role roll roller roof room root roots rose rosy rough round route router royal ruby
-rule rush saffron sail sailing sailor sale sales salmon salt same sand sandy sauce saucer
-savings savour scarf scene scent schedule score seagull seal seam seed seek seem seen sell
-seller senate sense separate serial series serve service sewing shade shake shallow shampoo
-share sharp shelf shield shin ship shoe shoes shop shore short shorts show shower side sight
-sign silly similar sing single sink sister site size skilful skip skull skylight sled slow
-smart smoke snow soap soar soccer sock socks solar sole some soon sore sorry sour source
-spaniel spare spark sparrow speak speaker spicy sports spring sprinkle staff stair stairs star
-stare station steak steal steel stem step stew steward still stir stitch store stores storey
-stork story straight street subtle subway such suit suite sulfur sulphur summer summit sundae
-sunday sunlight sunny sunrise sure surface survey suspect swan sweet sword symbol taco tail
+blank blazing blessed blew bliss blizzard block blond blood bloody bloom blow blue blues bluish
+boar board body boil bold bolt bomb bone boot boots border bored born borrow boss bottle
+boulder boulevard bowl bowling bracket brake branch brand brass bread break breath breathe
+breeze briar brick bright broad broccoli bronze brook broom brown buckle build bunny buoy
+burden burger burn burner burrow bush business bustle busy buyer cable cache calendar call calm
+camera camp candle candy canvas canyon caper capital captain carbon care carrot carry case cash
+casino castle catalog catalogue catch caught cause cedar ceiling cell cellar center centre
+cereal chain chalk chance channel charity chase check cheetah chef cheque cherry chess chestnut
+chews chili chilly chin choice choose chop chord chubby cider cite city clam clap class clay
+clean clear clerk clever click cliff climb clip clock close clothes club coal coarse coast coat
+cocoa code coffee coin collar college collie colonel color colorful colour column comb come
+company condor conduct cone conflict congress content contract cook cool copper copy coral corn
+corner cost costly cotton cough council counselor courier course court cozy crab crack craft
+crane crawl crazy cream creamy creek crew crime crisp cross crow crown cruel cruise cruiser
+crystal cube curl curly currant current curry curtain cymbal cypress dagger daily dairy daisy
+dance dancer daring dark dash data dawn dead deal dear death debt deck deep deer defence
+defense denim depressed desert dessert device dialogue diamond dice dill direct director
+discuss disease dish division divorce doctor doll dollar donut door doubt dough doughnut dove
+down dozen draft drain draught drive drum dual duck dull eager early earn earnest echo effect
+eight either email empty encore ensure entrance envelope estimate except excuse exercise expect
+export express extra eyes fail faint fair fairly fairy fall fantastic fare farther fast fasten
+father favorite favour favourite fear february federal feed feel fennel fern ferry field fifty
+fight fighting file fill find fine finish firm first fish fishing flag flame flat flavor
+flavour flock floor flour flower flurry flute folk foot footwear force foreign forest formal
+formerly forth forty forward fossil foul four fourth fowl frame free freeze friday frog fulfil
+further garage garlic gate gecko giant glass glasses glue goal gold good goodbye gorilla grab
+grain grammar grand granite graph grass grate gravel gray great greater green grey greyhound
+grill group grow guard guest gull gunshot gust hail hair hairy half hamburger hammer handle
+hangar harbor harbour hare harmony harp hart hate have hawk hazel heal hear heart heater heel
+height heir helmet herb herd here hero heron hide high higher highway hill hilly hire hobby
+hold hole holiday hollow holly home homophone honor honour horn horror horse hose hostel hour
+house human humor humour hurry hurt husky hyacinth icon increase industry island isle jackal
+jacket january jasmine jeans jelly jewel jewellery jewelry journey judgement judgment june just
+justice kale kernel ketchup kettle keyboards kill king kite knead knee knew knife knight knit
+knock knot know krill label labour lamb lamp land lane lasagna lasagne laser last late laugh
+lawn lawyer lead leader leaf leak lean leash leave leek leisure lemon lemur lens leopard less
+lessen lesson licence license licorice light like lily lime limited line linen link lion list
+listen lite litre little live llama load lock loose lose lotus loyal luck lucky lynx maggot
+magic magnet mail main major makeup male mallet mane manoeuvre manure mark marlin marry marsh
+martial mask mast mastiff match matches matter mayo mayor meal mean meat medal meet melon mend
+merry metal meteor meter metre middle might military milk mind minnow minute miss missed mist
+mitten mobile modern mold monday money moon moor moose more morning moss mould mourning
+moustache much mule murder muscle music mussel mustard muzzle nail national near neck need
+needle neighbor neighbour neither nest news next nice nickel night noise noon northeast nose
+notice nuts object offence offense often omelet online opal orange organise organize other pack
+page painter pair pajamas palace pale palm parcel park parrot part party passed password past
+paste path pause paws peace peach pear pearl pedal peel penny pepper perfect permit person
+phone photo piano pick pickle pickup piece pilot pine pitch pitcher plain plane plant plate
+please plough plow plum plumber point pointer polar polish poor port potato pound pour practice
+practise praise present press pressure price princess principal principle privacy prize produce
+professor profit program programme progress project protest purse pyjamas quack quail quartz
+quay queue quick rabbit race racket rain rainy raise rare rather raven razor reach read reader
+reading ready real realise realize recognize record reed reef reel refer refuse reign rein rest
+rice rich riddle rider right ring ripple rise risk road roar robin rock rocky rode role roll
+roller roof room root roots rose rosy rough round route router royal ruby rule rush saffron
+sail sailing sailor sale sales salmon salt same sand sandy sauce saucer savings savour scarf
+scene scent schedule score screw screws seagull seal seam seed seek seem seen sell seller
+senate sense separate serial series serve service sewing shade shake shallow shampoo share
+sharp shelf shield shin ship shoe shoes shop shore short shorts show shower side sight sign
+silly similar sing single sink sister site size skilful skip skull skylight sled slow smart
+smoke snow soap soar soccer sock socks solar sole some soon sore sorry sour source spaniel
+spare spark sparrow speak speaker spicy sports spring sprinkle staff stair stairs star stare
+station steak steal steel stem step stew steward still stir stitch store stores storey stork
+story straight street subtle subway such suit suite sulfur sulphur summer summit sundae sunday
+sunlight sunny sunrise sure surface survey suspect swan sweet sword symbol taco tadpoles tail
 tailor tale talk tall tare tart teak teal team tear teddy tell temple tenor terrible thanks
 theater theatre their theory there these theyre this thorn threw through thumb thyme tick tide
 tied tiger timber tire toad toast today toilet tomato tonight tool touch tough toward towel
