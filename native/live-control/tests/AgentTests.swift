@@ -143,6 +143,15 @@ struct AgentTests {
         }
       }
     }
+    // protocol.ts chordLeavesSharedApp reads the same rows: both sides keep one app's keys in it.
+    let chords = (fixtures["oneAppChords"] as? AgentJSONObject)?["rows"] as? [AgentJSONObject] ?? []
+    expect(chords.count >= 30, "fixtures.json has oneAppChords rows")
+    for row in chords {
+      let keys = row["keys"] as? [String] ?? []
+      expect(AgentShare.leavesApp(keys) == (row["leaves"] as? Bool), "one-app chord " + keys.joined(separator: "+"))
+      expect(AgentShare.permits(.press(keys, then: nil)) == (row["leaves"] as? Bool == false),
+             "a one-app session refuses " + keys.joined(separator: "+"))
+    }
     // protocol.ts possibleModes reads the same rows: both sides allow the same modes.
     let readiness = (fixtures["modeReadiness"] as? AgentJSONObject)?["rows"] as? [AgentJSONObject] ?? []
     expect(readiness.count >= 5, "fixtures.json has modeReadiness rows")

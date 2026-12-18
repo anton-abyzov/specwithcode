@@ -3699,5 +3699,51 @@
         "downs": 4
       }
     ]
+  },
+  "oneAppChords": {
+    "$comment": "Key chords a one-app session refuses: they leave the shared app or reach system UI (another Space, the Dock, the menu bar, Show Desktop, VoiceOver). AgentShare.leavesApp in Swift and chordLeavesSharedApp in TypeScript read the same rows.",
+    "rows": [
+      { "keys": ["fn", "f"], "leaves": true },
+      { "keys": ["ctrl", "left"], "leaves": true },
+      { "keys": ["ctrl", "space"], "leaves": true },
+      { "keys": ["cmd", "v"], "leaves": true },
+      { "keys": ["cmd", "tab"], "leaves": true },
+      { "keys": ["cmd", "space"], "leaves": true },
+      { "keys": ["cmd", "q"], "leaves": true },
+      { "keys": ["cmd", "h"], "leaves": true },
+      { "keys": ["cmd", "alt", "escape"], "leaves": true },
+      { "keys": ["cmd", "alt", "d"], "leaves": true },
+      { "keys": ["cmd", "shift", "3"], "leaves": true },
+      { "keys": ["cmd", "shift", "5"], "leaves": true },
+      { "keys": ["ctrl", "f2"], "leaves": true },
+      { "keys": ["ctrl", "f3"], "leaves": true },
+      { "keys": ["ctrl", "f4"], "leaves": true },
+      { "keys": ["ctrl", "f8"], "leaves": true },
+      { "keys": ["ctrl", "shift", "f2"], "leaves": true },
+      { "keys": ["ctrl", "1"], "leaves": true },
+      { "keys": ["ctrl", "2"], "leaves": true },
+      { "keys": ["ctrl", "3"], "leaves": true },
+      { "keys": ["ctrl", "4"], "leaves": true },
+      { "keys": ["ctrl", "5"], "leaves": true },
+      { "keys": ["ctrl", "6"], "leaves": true },
+      { "keys": ["ctrl", "7"], "leaves": true },
+      { "keys": ["ctrl", "8"], "leaves": true },
+      { "keys": ["ctrl", "9"], "leaves": true },
+      { "keys": ["cmd", "f3"], "leaves": true },
+      { "keys": ["f11"], "leaves": true },
+      { "keys": ["cmd", "f11"], "leaves": true },
+      { "keys": ["cmd", "f5"], "leaves": true },
+      { "keys": ["cmd", "alt", "f5"], "leaves": true },
+      { "keys": ["cmd", "c"], "leaves": false },
+      { "keys": ["cmd", "shift", "t"], "leaves": false },
+      { "keys": ["cmd", "1"], "leaves": false },
+      { "keys": ["ctrl", "0"], "leaves": false },
+      { "keys": ["ctrl", "a"], "leaves": false },
+      { "keys": ["ctrl", "f5"], "leaves": false },
+      { "keys": ["f3"], "leaves": false },
+      { "keys": ["f5"], "leaves": false },
+      { "keys": ["f12"], "leaves": false },
+      { "keys": ["alt", "f5"], "leaves": false }
+    ]
   }
 }

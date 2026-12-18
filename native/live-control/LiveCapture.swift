@@ -160,12 +160,16 @@ struct AgentShare: Equatable {
     return result
   }
 
+  /// A chord that leaves the shared app or reaches system UI: another app, Spotlight, Paste, hide
+  /// or quit, another Space, the Dock, the menu bar or status menus, another app's window, Show
+  /// Desktop, VoiceOver or a screenshot. The `oneAppChords` rows in fixtures.json hold both sides.
   static func leavesApp(_ keys: [String]) -> Bool {
     let set = Set(keys)
-    if set.contains("fn") { return true }
-    if set.contains("ctrl") && !set.isDisjoint(with: ["left", "right", "up", "down", "space"]) { return true }
+    if set.contains("fn") || set.contains("f11") { return true }
+    if set.contains("ctrl") && !set.isDisjoint(with: ["left", "right", "up", "down", "space", "f2", "f3", "f4", "f8",
+                                                      "1", "2", "3", "4", "5", "6", "7", "8", "9"]) { return true }
     guard set.contains("cmd") else { return false }
-    if !set.isDisjoint(with: ["v", "tab", "space", "q", "h"]) { return true }
+    if !set.isDisjoint(with: ["v", "tab", "space", "q", "h", "f3", "f5"]) { return true }
     if set.contains("alt") && !set.isDisjoint(with: ["escape", "d"]) { return true }
     return set.contains("shift") && !set.isDisjoint(with: ["3", "4", "5", "6"])
   }

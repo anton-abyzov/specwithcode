@@ -31,6 +31,7 @@ import {
   LIVE_AGENT_MAX_TURN_LINES,
   LIVE_AGENT_PROTOCOL_VERSION,
   isLiveAgentShare,
+  chordLeavesSharedApp,
   LIVE_AGENT_WITHHELD,
   consentCovers,
   decisionScore,
@@ -1837,6 +1838,12 @@ describe("round 3 review fixes in the shared rules", () => {
       Object.defineProperty(Intl, "Segmenter", real);
       vi.resetModules();
     }
+  });
+
+  it("refuses the same chords as the helper in one shared app, row for row from fixtures.json", () => {
+    expect(fixtures.oneAppChords.rows.length).toBeGreaterThanOrEqual(30);
+    for (const row of fixtures.oneAppChords.rows)
+      expect(chordLeavesSharedApp(row.keys), row.keys.join("+")).toBe(row.leaves);
   });
 
   it("costs typing as the helper does, row for row from fixtures.json (R3-3)", () => {

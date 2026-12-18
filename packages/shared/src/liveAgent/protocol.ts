@@ -714,6 +714,25 @@ export function sharedAppLabel(share: Extract<LiveAgentShare, { kind: "app" }>):
   return share.name.includes("/") ? "the selected app" : share.name;
 }
 
+/**
+ * Whether a key chord leaves the one shared app or reaches system UI: another app, Spotlight,
+ * Paste, hiding or quitting, another Space, the Dock, the menu bar or status menus, a window of
+ * another app, Show Desktop, VoiceOver or a screenshot. Mirrors `AgentShare.leavesApp` in the
+ * helper; both read the `oneAppChords` rows in fixtures.json.
+ */
+export function chordLeavesSharedApp(keys: readonly string[]): boolean {
+  const has = (key: string) => keys.includes(key);
+  return (
+    has("fn") ||
+    has("f11") ||
+    (has("ctrl") && ["space", "up", "down", "left", "right", "f2", "f3", "f4", "f8"].some(has)) ||
+    (has("ctrl") && ["1", "2", "3", "4", "5", "6", "7", "8", "9"].some(has)) ||
+    (has("cmd") && ["v", "space", "tab", "h", "q", "f3", "f5"].some(has)) ||
+    (has("cmd") && has("alt") && (has("escape") || has("d"))) ||
+    (has("cmd") && has("shift") && ["3", "4", "5", "6"].some(has))
+  );
+}
+
 /** A re-grant may never widen or change the helper's original capture filter. */
 export function sameLiveAgentShare(a: LiveAgentShare, b: LiveAgentShare): boolean {
   if (!isLiveAgentShare(a) || !isLiveAgentShare(b)) return false;

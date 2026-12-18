@@ -158,6 +158,7 @@ import {
   type LiveAgentGrant,
   type LiveAgentShare,
   sameLiveAgentShare,
+  chordLeavesSharedApp,
   sharedAppLabel,
   type LiveAgentHandoffQuery,
   type LiveAgentHandoffRequest,
@@ -947,20 +948,12 @@ function leavesApp(command: AgentCommand): boolean {
       return command.layout === "pair";
     case "place":
       return true;
-    case "press": {
-      const leaves = (keys: readonly string[]) => {
-        const has = (key: string) => keys.includes(key);
-        return (
-          has("fn") ||
-          (has("cmd") && ["v", "space", "tab", "h", "q"].some(has)) ||
-          (has("ctrl") && ["space", "up", "down", "left", "right"].some(has)) ||
-          (has("cmd") && has("alt") && (has("escape") || has("d"))) ||
-          (has("cmd") && has("shift") && ["3", "4", "5", "6"].some(has))
-        );
-      };
+    case "press":
       // A chord's second key can leave the app too.
-      return leaves(command.keys) || (command.then !== undefined && leaves(command.then.keys));
-    }
+      return (
+        chordLeavesSharedApp(command.keys) ||
+        (command.then !== undefined && chordLeavesSharedApp(command.then.keys))
+      );
     default:
       return false;
   }
