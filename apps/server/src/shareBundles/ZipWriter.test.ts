@@ -4,12 +4,12 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeZlib from "node:zlib";
-import { expect, it } from "@effect/vitest";
+import { expect, it, vi } from "@effect/vitest";
 import { ShareBundleId, type ShareBundleManifest } from "@specweave-studio/contracts";
 import * as Effect from "effect/Effect";
 import { openZipArchive } from "../zipArchive.ts";
 import { zipLayout } from "./zipLayout.ts";
-import { readBlobs, writeZip, zipRange, type BlobReader } from "./ZipWriter.ts";
+import { canonicalBlobStore, readBlobs, writeZip, zipRange, type BlobReader } from "./ZipWriter.ts";
 
 const files = [Buffer.from("hello"), Buffer.alloc(127, 42)];
 const manifest: ShareBundleManifest = {
@@ -265,5 +265,42 @@ it("rejects a linked shard swapped in after the zip member header", async () => 
     await NodeFSP.rename(shard, shard + "-old");
     await NodeFSP.symlink(shard + "-old", shard, "junction");
     await expect(iterator.next()).rejects.toThrow("Bundle file changed.");
+  });
+});
+
+it("re-roots linked store lookups and refuses paths outside the store", async () => {
+  await fixture(async (file) => {
+    const parent = NodePath.dirname(file);
+    const directory = NodePath.join(parent, "linked");
+    const actual = NodePath.join(parent, "store");
+    await NodeFSP.mkdir(actual);
+    await NodeFSP.symlink(actual, directory, "junction");
+    await NodeFSP.writeFile(NodePath.join(actual, "inside"), files[0]!);
+    const { root, blobPath } = await canonicalBlobStore(directory, (name) =>
+      NodePath.join(directory, name),
+    );
+    expect(root).toBe(actual);
+    expect(blobPath("inside")).toBe(NodePath.join(actual, "inside"));
+    expect(blobPath("../out.zip")).toBeNull();
+    const chunks = await Array.fromAsync(readBlobs(blobPath)("inside", 0, 5, 5));
+    expect(Buffer.concat(chunks)).toEqual(files[0]);
+  });
+});
+
+it("reads a regular blob when its volume reports inode zero", async () => {
+  await fixture(async (file) => {
+    await NodeFSP.writeFile(file, files[0]!);
+    const handle = await NodeFSP.open(file, "r");
+    const prototype: NodeFSP.FileHandle = Object.getPrototypeOf(handle);
+    const info = await handle.stat({ bigint: true }).finally(() => handle.close());
+    info.ino = 0n;
+    const stat = vi.spyOn(prototype, "stat").mockResolvedValueOnce(info);
+    try {
+      const chunks = await Array.fromAsync(readBlobs(() => file)("blob", 0, 5, 5));
+      expect(Buffer.concat(chunks)).toEqual(files[0]);
+      expect(stat).toHaveBeenCalledWith({ bigint: true });
+    } finally {
+      stat.mockRestore();
+    }
   });
 });

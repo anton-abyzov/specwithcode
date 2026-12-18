@@ -77,7 +77,7 @@ it("isolates bidi titles, folders and both linked and unavailable names", () => 
   const html = [
     ...wrapperDocument(
       view,
-      "title\u202e",
+      "title\u202e\u061c",
       [{ path }, { path: "dir\u202e/invoice\u202efdp.bin" }],
       path,
     ),
@@ -85,7 +85,7 @@ it("isolates bidi titles, folders and both linked and unavailable names", () => 
   expect(html).not.toContain("\u202e");
   expect(html).toContain("dir%E2%80%AE/summary%E2%80%AE.html");
   for (const label of [
-    "title[U+202E]",
+    "title[U+202E][U+061C]",
     "dir[U+202E]/",
     "summary[U+202E].html",
     "invoice[U+202E]fdp.bin",

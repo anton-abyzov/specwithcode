@@ -111,7 +111,7 @@ const label = (value: string) =>
   escapeHtml(
     value.replace(
       /\p{Bidi_Control}/gu,
-      (c) => "[U+" + c.charCodeAt(0).toString(16).toUpperCase() + "]",
+      (c) => "[U+" + c.charCodeAt(0).toString(16).toUpperCase().padStart(4, "0") + "]",
     ),
   );
 

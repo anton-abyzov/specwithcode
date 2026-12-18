@@ -361,6 +361,7 @@ it.live(
     const start = member.dataOffset;
     const headers = {
       ...commonHeaders,
+      "content-security-policy": "sandbox; default-src 'none'",
       "content-type": "application/zip",
       "content-disposition": `attachment; filename="Report.zip"; filename*=UTF-8''Report.zip`,
       "accept-ranges": "bytes",

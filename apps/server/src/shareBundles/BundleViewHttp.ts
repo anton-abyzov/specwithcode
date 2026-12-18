@@ -29,7 +29,6 @@ import {
   attachment,
   refusalHeaders,
   byFolder,
-  commonHeaders,
   entryDestination,
   entryHeaders,
   openAddress,
@@ -214,7 +213,7 @@ export const makeLayer = (now: Effect.Effect<number>) =>
             return rangeResponse(
               request,
               {
-                ...commonHeaders,
+                ...refusalHeaders,
                 "content-type": "application/zip",
                 "content-disposition": attachment(topFolder(manifest.title) + ".zip"),
               },
