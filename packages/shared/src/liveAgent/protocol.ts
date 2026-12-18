@@ -558,6 +558,11 @@ export const LIVE_AGENT_CAPABILITIES = [
    * streams each utterance to OpenAI. Without it the desktop sends no secret.
    */
   "cloudSpeech",
+  /**
+   * Answers `showInput`: the pill opens its text field and takes the keyboard, on the display
+   * under the pointer, without activating the helper or changing the front app.
+   */
+  "showInput",
 ] as const;
 /**
  * Capabilities of the t83 gestures, kept in their own list until the helper lane joins the two:
@@ -891,7 +896,13 @@ export type HelperRequest =
    * Capability `cloudSpeech`: a short-lived OpenAI client secret, before `start` and again while
    * the session runs. Never logged, echoed in a reply, or sent in an event.
    */
-  | Req<"speechKey", { readonly secret: string; readonly model: string }>;
+  | Req<"speechKey", { readonly secret: string; readonly model: string }>
+  /**
+   * Capability `showInput`: only after a click on a Persi Jarvis control ("Show the bar"). The
+   * pill opens its text field on the display under the pointer, takes the keyboard and rings
+   * briefly. The microphone is left as it is. With `hold`, replies stay until the next request.
+   */
+  | Req<"showInput", { readonly hold: boolean }>;
 
 export const LIVE_AGENT_OBSERVE_YIELDS = ["persi", "any"] as const;
 export type LiveAgentObserveYield = (typeof LIVE_AGENT_OBSERVE_YIELDS)[number];
@@ -919,6 +930,7 @@ export const LIVE_AGENT_HELPER_OPS = [
   "listen",
   "textWindow",
   "speechKey",
+  "showInput",
 ] as const satisfies readonly HelperOp[];
 /** Ops behind the t83 capabilities; the helper lane joins them to `LIVE_AGENT_HELPER_OPS`. */
 export const LIVE_AGENT_GESTURE_OPS = ["hitTest"] as const satisfies readonly HelperOp[];
@@ -996,6 +1008,7 @@ export type HelperReply =
   | Req<"permissions", { readonly permissions: LiveAgentPermissions }>
   | Req<"start", { readonly started: boolean }>
   | Req<"listen", { readonly listening: boolean }>
+  | Req<"showInput", { readonly shown: boolean }>
   | ObserveFrame
   | Req<"observe", { readonly withheld: WithheldReason }>
   | Req<
@@ -1818,6 +1831,8 @@ function readRequest(v: Rec): HelperRequest | null {
       case "listen":
       case "recordable":
         return keys(v, ["id", "op", "on"]) && bool(v.on);
+      case "showInput":
+        return keys(v, ["id", "op", "hold"]) && bool(v.hold);
       case "textWindow":
         return (
           keys(v, ["id", "op", "visible", "font", "size", "reset"]) &&
@@ -2078,6 +2093,8 @@ function readReply(v: Rec): HelperReply | null {
         return keys(v, ["id", "op", "permissions"]) && readPermissions(v.permissions) !== null;
       case "listen":
         return keys(v, ["id", "op", "listening"]) && bool(v.listening);
+      case "showInput":
+        return keys(v, ["id", "op", "shown"]) && bool(v.shown);
       case "start":
         return keys(v, ["id", "op", "started"]) && bool(v.started);
       case "observe":
@@ -3791,6 +3808,8 @@ export interface LiveAgentPermissionReport {
 
 export interface LiveAgentStartResult {
   readonly state: "started" | "focused";
+  /** Only for `start({ input: true })`: whether the bar's text field now has the keyboard. */
+  readonly input?: boolean;
 }
 
 /** What the desktop preload exposes to the settings UI. Only the desktop app on this Mac has it. */
@@ -3805,9 +3824,15 @@ export interface LiveAgentBridge {
   saveConfig(patch: LiveAgentConfigPatch): Promise<LiveAgentBridgeResult<LiveAgentConfig>>;
   status(): Promise<LiveAgentBridgeResult<LiveAgentStatus>>;
   permissions(): Promise<LiveAgentBridgeResult<LiveAgentPermissionReport>>;
-  start(options?: {
-    readonly listen: boolean;
-  }): Promise<
+  /**
+   * Starts or focuses a session. `listen` opens the bar and, when true, one microphone turn.
+   * `input` (a "Show the bar" click) opens the bar's text field and gives it the keyboard; it
+   * answers `{ state, input }` with whether the helper could, and holds replies until the next
+   * request. Older desktops refuse it as `bad_request`.
+   */
+  start(
+    options?: { readonly listen: boolean } | { readonly input: true },
+  ): Promise<
     LiveAgentBridgeResult<LiveAgentStartResult, LiveAgentStartRefusal | LiveAgentBridgeError>
   >;
 }

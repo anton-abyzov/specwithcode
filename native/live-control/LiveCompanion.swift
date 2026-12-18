@@ -1012,6 +1012,34 @@ struct CompanionPlacement {
   }
 }
 
+/// What a click on the pill's mark, status or the menu's typing item does to the text field. A
+/// field that shows but does not have the keyboard takes it: keys typed after such a click must
+/// reach the pill, never the app in front. Only a click on a focused, empty field closes it, and a
+/// draft is never hidden by a click.
+enum CompanionInputClick: Equatable {
+  case open, focus, close
+
+  static func decide(expanded: Bool, key: Bool, empty: Bool) -> CompanionInputClick {
+    if !expanded { return .open }
+    return key && empty ? .close : .focus
+  }
+
+  /// The menu item names what a click would do.
+  static func menuTitle(expanded: Bool, key: Bool, empty: Bool) -> String {
+    decide(expanded: expanded, key: key, empty: empty) == .close ? "Hide input" : "Type a request"
+  }
+}
+
+/// How long a reply stays beside the pill. A reply after "Show the bar" stays until the next
+/// request, up to two minutes, so someone following the steps in Persi can still read it.
+enum CompanionReply {
+  static let heldSeconds: TimeInterval = 120
+
+  static func seconds(characters: Int, held: Bool) -> TimeInterval {
+    held ? heldSeconds : min(35, max(6, Double(characters) / 15))
+  }
+}
+
 /// Drag the official Persi mark. A click opens the single input, a secondary
 /// click opens local controls. The rest of the desktop keeps its focus.
 private final class CompanionBadge: NSView {
@@ -1553,6 +1581,10 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     return surface
   }()
   private var bubbleHide: DispatchWorkItem?
+  /// Set by "Show the bar" for the rest of the session: replies stay until the next request.
+  private var holdReplies = false
+  /// The gold ring after "Show the bar", so the person sees where to type.
+  private var ringing: DispatchWorkItem?
   private var replySide: TextLayout.Side?
   private var replyContext = ReplyContext()
   private var replyNotice: DispatchWorkItem?
@@ -1754,6 +1786,9 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
   func windowDidResignKey(_ notification: Notification) { onPanelKey?(false) }
 
   func hide() {
+    holdReplies = false
+    ringing?.cancel()
+    ringing = nil
     replyContext = ReplyContext()
     replyNotice?.cancel()
     replyNotice = nil
@@ -1831,15 +1866,51 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     }
   }
 
+  /// A click on the mark, the status or the menu's typing item (`CompanionInputClick`).
   private func toggleInput() {
     guard !practicing, !confirming, !handingOff else { return }
-    expanded.toggle()
-    if !expanded { panel.makeFirstResponder(nil); panel.resignKey() }
-    render()
-    if expanded {
-      panel.makeKeyAndOrderFront(nil)
-      panel.makeFirstResponder(field)
+    switch CompanionInputClick.decide(expanded: expanded, key: panel.isKeyWindow, empty: field.stringValue.isEmpty) {
+    case .close: closeInput()
+    case .open, .focus: focusInput()
     }
+  }
+
+  private func closeInput() {
+    expanded = false
+    panel.makeFirstResponder(nil)
+    panel.resignKey()
+    render()
+  }
+
+  /// The panel is non-activating: it takes the keyboard without activating this helper, so the
+  /// front app stays the app in front and keeps its own focused field for the step.
+  private func focusInput() {
+    expanded = true
+    render()
+    panel.makeKeyAndOrderFront(nil)
+    panel.makeFirstResponder(field)
+  }
+
+  /// "Show the bar", only after a click on a Persi Jarvis control in Persi. The pill comes to the
+  /// display under the pointer, where that click was, for this session only (nothing is saved),
+  /// takes the keyboard and rings gold for four seconds with a line saying what to do. The microphone is left as it is.
+  func showInput(hold: Bool) -> Bool {
+    guard panel.isVisible, !stopped, !practicing, !confirming, !handingOff else { return false }
+    if hold { holdReplies = true }
+    if let here = AgentDisplays.pointerScreen(), here != display {
+      display = here
+      candidate = nil
+    }
+    focusInput()
+    ringing?.cancel()
+    let quiet = DispatchWorkItem { [weak self] in
+      self?.ringing = nil
+      self?.render()
+    }
+    ringing = quiet
+    showFlash("Type your request, then press Return.", seconds: 4)
+    DispatchQueue.main.asyncAfter(deadline: .now() + 4, execute: quiet)
+    return panel.isKeyWindow
   }
 
   private func menu() -> NSMenu {
@@ -1859,7 +1930,8 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
       item.submenu = submenu
       return submenu
     }
-    _ = add(menu, expanded ? "Hide input" : "Type a request", "input")
+    _ = add(menu, CompanionInputClick.menuTitle(expanded: expanded, key: panel.isKeyWindow,
+                                                empty: field.stringValue.isEmpty), "input")
     _ = add(menu, mute.toolTip ?? "Microphone", "microphone")
     if let textWindowShown {
       _ = add(menu, "Show text window", "textWindow", checked: textWindowShown())
@@ -2022,6 +2094,8 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     let hasReply = replyContext.submit(visible: bubble.isVisible)
     field.stringValue = ""
     guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+    // A held reply belongs to the last request; the next one starts clean.
+    if holdReplies { bubbleHide?.cancel(); bubble.orderOut(nil) }
     if dictation == nil { transcript = "" }
     voiceNotice = nil
     expanded = false
@@ -2053,7 +2127,7 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     detail.toolTip = line.detail
     keys.trailing = line.detail
     keys.lit = line.keys > 0 ? 1 : 0
-    glass.warn = line.tone == .warn
+    glass.warn = line.tone == .warn || ringing != nil
     status.setAccessibilityLabel(line.title + ". " + line.detail)
     if !stopped && (shown == .idle || shown == .listening || shown == .done || shown == .error) { foldHome() }
     updatePulse(shown)
@@ -2090,6 +2164,7 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     // A little air between the title and the line under it, so neither reads as one block.
     let lead = expanded ? 0 : round(2 * ui * max(1, type * 0.85))
     let guidance = expanded && !stopped && (line.keys > 0 || line.tone == .warn || override != nil || micSilent
+      || ringing != nil
       || (voiceNotice != nil && (practicing || micStatus.live || micStatus == .paused))
       || (!practicing && (micStatus.warning || state == .error)))
     let twoLines = guidance && line.detail.contains("\n")
@@ -2642,7 +2717,7 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     bubbleHide?.cancel()
     let hide = DispatchWorkItem { [weak self] in self?.bubble.orderOut(nil) }
     bubbleHide = hide
-    let readingTime = min(35, max(6, Double(text.count) / 15))
+    let readingTime = CompanionReply.seconds(characters: text.count, held: holdReplies)
     DispatchQueue.main.asyncAfter(deadline: .now() + readingTime, execute: hide)
   }
 
@@ -2854,7 +2929,7 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
 
   /// Esc once: cancel the open pill and stop the voice.
   func escape() {
-    if expanded && !confirming && !handingOff { toggleInput() }
+    if expanded && !confirming && !handingOff { closeInput() }
     bubble.orderOut(nil)
     dismissConfirm()
     dismissHandoff()

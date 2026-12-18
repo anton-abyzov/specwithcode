@@ -465,6 +465,7 @@ const defaults: Record<HelperReplyOp, Answer> = {
   facts: () => ({ error: "unsupported" }),
   hitTest: () => ({ error: "unsupported" }),
   listen: () => ({ error: "unsupported" }),
+  showInput: () => ({ shown: true }),
   recordable: (body) => ({ on: body.op === "recordable" && body.on }),
   textWindow: (body) => ({ visible: body.op === "textWindow" && body.visible }),
   speechKey: () => ({ error: "unsupported" }),
@@ -5184,6 +5185,7 @@ function helperWire(
         if (request.op === "textWindow")
           reply({ id: request.id, op: "textWindow", visible: request.visible });
         if (request.op === "speechKey") reply({ id: request.id, op: "speechKey", ok: true });
+        if (request.op === "showInput") reply({ id: request.id, op: "showInput", shown: true });
         // A request the person makes as the panel appears can share a read with the reply.
         if (request.op === "start")
           reply(
@@ -5436,6 +5438,35 @@ describe("a session on this Mac", () => {
         result === "timeout" ? /didn't respond/ : /permission/i,
       );
       expect(wire.ops()).not.toContain("start");
+      cancel.resolve();
+    },
+  );
+
+  it.each([true, false])(
+    "Show the bar gives the text field the keyboard and leaves the microphone alone (helper can: %s)",
+    async (can) => {
+      wire = helperWire(cancel.promise, undefined, granted, {
+        capabilities: can ? ["showInput"] : [],
+      });
+      child.stdio[3] = wire.socket;
+      const sessions = new LiveAgentSessions({
+        host: mac,
+        server: server as never,
+        notify,
+        record: () => undefined,
+      });
+      // The coach shows after a start, so the session already runs when the button is pressed.
+      expect(await sessions.startForPanel()).toEqual({ ok: true, value: { state: "started" } });
+      expect(await sessions.startForPanel(undefined, true)).toEqual({
+        ok: true,
+        value: { state: "focused", input: can },
+      });
+      await flush();
+      const shows = wire.received.filter((request) => request.op === "showInput");
+      expect(shows).toEqual(can ? [expect.objectContaining({ hold: true })] : []);
+      // Never a listen: a microphone the person left on stays on, and one left off stays off.
+      expect(wire.ops()).not.toContain("listen");
+      sessions.stop();
       cancel.resolve();
     },
   );

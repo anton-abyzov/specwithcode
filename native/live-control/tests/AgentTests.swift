@@ -1312,6 +1312,7 @@ struct AgentTests {
     for speech in [false, true] {
       let offered = AgentController.helloCapabilities(speech: speech)
       expect(offered.contains("textWindow") && offered.contains("recordable"), "hello offers the text window")
+      expect(offered.contains("showInput"), "hello offers Show the bar")
       expect(offered.allSatisfy { AgentWire.capabilities.contains($0) || AgentWire.gestureCapabilities.contains($0) },
              "hello offers only capabilities the contract lists")
     }
@@ -2558,6 +2559,33 @@ struct AgentTests {
         }
       }
     }
+    // 1884 input visibility: a click on the mark or status never hides a field that shows but
+    // lacks the keyboard; it gives the field the keyboard, so typed words never reach the app in
+    // front. Only a click on a focused, empty field closes it, and a draft is never hidden.
+    expect(CompanionInputClick.decide(expanded: false, key: false, empty: true) == .open, "a click opens the field")
+    expect(CompanionInputClick.decide(expanded: true, key: false, empty: true) == .focus,
+           "a field opened by the shortcut takes the keyboard on a click instead of closing")
+    expect(CompanionInputClick.decide(expanded: true, key: false, empty: false) == .focus, "a draft is focused")
+    expect(CompanionInputClick.decide(expanded: true, key: true, empty: false) == .focus, "a focused draft stays")
+    expect(CompanionInputClick.decide(expanded: true, key: true, empty: true) == .close, "a focused empty field closes")
+    expect(CompanionInputClick.menuTitle(expanded: true, key: false, empty: true) == "Type a request"
+           && CompanionInputClick.menuTitle(expanded: true, key: true, empty: true) == "Hide input",
+           "the menu names what a click would do")
+    // A reply after "Show the bar" stays until the next request; otherwise 6 to 35 s as before.
+    expect(CompanionReply.seconds(characters: 10, held: false) == 6
+           && CompanionReply.seconds(characters: 300, held: false) == 20
+           && CompanionReply.seconds(characters: 5_000, held: false) == 35, "reading time unchanged")
+    expect(CompanionReply.seconds(characters: 10, held: true) == CompanionReply.heldSeconds
+           && CompanionReply.heldSeconds >= 60, "a held reply waits for the next request")
+    // Show the bar never carries a microphone choice and is never a listen.
+    if let request = AgentWire.parseRequest(#"{"id":9,"op":"showInput","hold":true}"#),
+       case .showInput(let hold) = request.body {
+      expect(hold && request.op == "showInput", "showInput parses")
+    } else {
+      expect(false, "showInput parses")
+    }
+    expect(AgentWire.parseRequest(#"{"id":9,"op":"showInput","hold":true,"on":true}"#) == nil,
+           "showInput refuses a microphone key")
     let canvas = CGRect(x: 0, y: 0, width: 600, height: 400)
     let button = CGRect(x: 180, y: 182, width: 240, height: 36)
     let pixels = CGRect(x: button.minX * sx, y: (982 - button.maxY) * sy,

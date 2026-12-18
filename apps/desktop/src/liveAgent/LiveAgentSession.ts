@@ -367,8 +367,21 @@ export class LiveAgentSessions {
     return starting;
   }
 
+  /**
+   * A "Show the bar" click in Persi: the bar's text field takes the keyboard on the display under
+   * the pointer, and replies stay until the next request. The microphone is left as it is, and
+   * the front app does not change. False when the helper cannot (an older helper, no session).
+   */
+  async showInput(): Promise<boolean> {
+    const live = this.#live;
+    if (!live || live.probe || live.halted || !live.pipe || !live.loop) return false;
+    if (!live.capabilities.includes("showInput")) return false;
+    const reply = await live.pipe.request({ op: "showInput", hold: true }).catch(() => null);
+    return !!reply && !("error" in reply) && reply.shown;
+  }
+
   /** Shortcuts may queue a turn after hello. Setup must also wait for the grant and native panel. */
-  async startForPanel(listen?: boolean): Promise<StartResult> {
+  async startForPanel(listen?: boolean, input = false): Promise<StartResult> {
     const stops = this.#stops;
     const result = await this.start();
     if (!result.ok) return result;
@@ -376,9 +389,10 @@ export class LiveAgentSessions {
     if (!live || live.probe || live.halted || this.#stops !== stops)
       return { ok: false, error: "unavailable" };
     if (listen !== undefined) void this.listen(listen);
-    return (await live.running.promise) && this.#live === live && !live.halted
-      ? result
-      : { ok: false, error: "unavailable" };
+    if (!((await live.running.promise) && this.#live === live && !live.halted))
+      return { ok: false, error: "unavailable" };
+    if (!input) return result;
+    return { ok: true, value: { ...result.value, input: await this.showInput() } };
   }
 
   async #start(): Promise<StartResult> {

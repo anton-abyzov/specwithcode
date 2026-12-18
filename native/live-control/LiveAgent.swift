@@ -51,7 +51,7 @@ enum AgentWire {
   static let states = ["idle", "listening", "thinking", "working", "waiting", "paused", "error", "done"]
   static let capabilities = ["capture", "elements", "ink", "input", "speech", "voice", "takeover", "companion",
                              "handoff", "apps", "folders", "openContext", "focusFrame", "facts", "waitTarget",
-                             "micWatch", "quiet", "recordable", "listen", "textWindow", "cloudSpeech"]
+                             "micWatch", "quiet", "recordable", "listen", "textWindow", "cloudSpeech", "showInput"]
   static let withheld = ["secure_input", "locked", "persi_front", "denied_app", "no_permission", "no_display",
                          "no_frame", "stopped"]
   static let actOutcomes = ["done", "refused", "stale_target", "unknown_effect", "stopped"]
@@ -63,7 +63,8 @@ enum AgentWire {
   static let stopReasons = ["escape", "stop_button", "lock", "sleep", "user_switch", "quit", "tap_lost",
                             "pipe_closed", "permission_revoked", "idle_timeout", "error"]
   static let ops = ["hello", "permissions", "start", "observe", "act", "waitChange", "fly", "ink", "confirm",
-                    "handoff", "say", "state", "cancel", "apps", "folders", "facts", "recordable", "listen", "textWindow", "speechKey"]
+                    "handoff", "say", "state", "cancel", "apps", "folders", "facts", "recordable", "listen", "textWindow", "speechKey",
+                    "showInput"]
   // t83 gestures: kept in their own lists, as protocol.ts keeps them, and joined where read.
   static let gestureCapabilities = ["drag", "draw", "inkText", "inkPath", "inkStay", "place", "hitTest", "windowFrame"]
   static let gestureOps = ["hitTest"]
@@ -1044,6 +1045,8 @@ struct AgentRequest {
     case textWindow(visible: Bool, font: String, size: Int, reset: Int)
     /// A short-lived OpenAI client secret. Held in memory only; never logged or echoed.
     case speechKey(secret: String, model: String)
+    /// A "Show the bar" click in Persi: the field takes the keyboard; `hold` keeps replies up.
+    case showInput(hold: Bool)
   }
 
   let id: Int
@@ -1072,6 +1075,7 @@ struct AgentRequest {
     case .listen: return "listen"
     case .textWindow: return "textWindow"
     case .speechKey: return "speechKey"
+    case .showInput: return "showInput"
     }
   }
 
@@ -1163,6 +1167,7 @@ struct AgentRequest {
     case .speechKey(let secret, let model):
       result["secret"] = secret
       result["model"] = model
+    case .showInput(let hold): result["hold"] = hold
     }
     return result
   }
@@ -1316,6 +1321,9 @@ struct AgentRequest {
     case "recordable", "listen":
       guard J.keys(v, ["id", "op", "on"]), let on = J.bool(v["on"]) else { return nil }
       return make(v["op"] as? String == "listen" ? .listen(on: on) : .recordable(on: on))
+    case "showInput":
+      guard J.keys(v, ["id", "op", "hold"]), let hold = J.bool(v["hold"]) else { return nil }
+      return make(.showInput(hold: hold))
     case "textWindow":
       guard J.keys(v, ["id", "op", "visible", "font", "size", "reset"]), let visible = J.bool(v["visible"]),
             let font = J.label(v["font"], AgentWire.maxTextFont), TextWindowFont.valid(font),
@@ -1468,6 +1476,7 @@ enum AgentMessages {
         : J.text(v["text"], AgentWire.maxHandoffText, allowEmpty: true) != nil
     case "say": return J.keys(v, ["id", "op", "spoken", "t"]) && J.bool(v["spoken"]) != nil && J.num(v["t"], 0, AgentWire.maxT) != nil
     case "listen": return J.keys(v, ["id", "op", "listening"]) && J.bool(v["listening"]) != nil
+    case "showInput": return J.keys(v, ["id", "op", "shown"]) && J.bool(v["shown"]) != nil
     case "recordable": return J.keys(v, ["id", "op", "on"]) && J.bool(v["on"]) != nil
     case "textWindow": return J.keys(v, ["id", "op", "visible"]) && J.bool(v["visible"]) != nil
     case "speechKey": return J.keys(v, ["id", "op", "ok"]) && J.bool(v["ok"]) == true
@@ -3329,6 +3338,11 @@ final class AgentController {
         }
       }
       reply(id, "listen", ["listening": turn.status.live])
+    case .showInput(let hold):
+      // Only after a click on a Persi Jarvis control. The panel takes the keyboard without
+      // activating this helper, so the front app and its focused field stay as they were.
+      guard phase == .running else { fail(id, "showInput", "stopped"); return }
+      reply(id, "showInput", ["shown": companion.showInput(hold: hold)])
     case .observe(let elements, let scope): observe(id, elements: elements, yield: scope)
     case .act(let obs, let command, let dryRun, let actId, let focusObs):
       act(id, obs: obs, command: command, dryRun: dryRun, actId: actId, focusObs: focusObs)
@@ -3700,7 +3714,7 @@ final class AgentController {
     capabilities += ["voice", "takeover", "companion", "handoff", "apps", "folders", "openContext", "focusFrame", "facts", "waitTarget"]
     if speech { capabilities += ["micWatch", "quiet"] }
     // cloudSpeech: the desktop may choose OpenAI; every turn still has the recognizer here to fall back on.
-    capabilities += ["recordable", "listen", "textWindow", "cloudSpeech"]
+    capabilities += ["recordable", "listen", "textWindow", "cloudSpeech", "showInput"]
     // t83: drag, draw, text and path ink that can stay, window places, the drop hit test and the
     // window frame. Held keys, insert and zoom are not in this helper.
     return capabilities + AgentWire.gestureCapabilities

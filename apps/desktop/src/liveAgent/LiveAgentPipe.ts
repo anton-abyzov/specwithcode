@@ -104,6 +104,7 @@ export function replyTimeoutMs(request: HelperRequestBody): number {
     case "say":
       return 60_000;
     case "listen":
+    case "showInput":
     case "recordable":
     case "textWindow":
     case "speechKey":

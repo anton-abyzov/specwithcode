@@ -624,6 +624,21 @@
       "valid": false
     },
     {
+      "name": "show the bar for typing",
+      "line": "{\"id\":128,\"op\":\"showInput\",\"hold\":true}",
+      "valid": true
+    },
+    {
+      "name": "show the bar without hold",
+      "line": "{\"id\":128,\"op\":\"showInput\"}",
+      "valid": false
+    },
+    {
+      "name": "show the bar never carries a microphone choice",
+      "line": "{\"id\":128,\"op\":\"showInput\",\"hold\":false,\"on\":true}",
+      "valid": false
+    },
+    {
       "name": "recordable on",
       "line": "{\"id\":120,\"op\":\"recordable\",\"on\":true}",
       "valid": true
@@ -1194,6 +1209,16 @@
       "name": "listening reply",
       "line": "{\"id\":125,\"op\":\"listen\",\"listening\":true}",
       "type": "reply"
+    },
+    {
+      "name": "show the bar reply",
+      "line": "{\"id\":128,\"op\":\"showInput\",\"shown\":true}",
+      "type": "reply"
+    },
+    {
+      "name": "show the bar reply as text",
+      "line": "{\"id\":128,\"op\":\"showInput\",\"shown\":\"yes\"}",
+      "type": null
     },
     {
       "name": "timed final",

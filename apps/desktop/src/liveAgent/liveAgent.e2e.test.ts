@@ -269,6 +269,8 @@ function fakeHelper(socket: NodeNet.Socket) {
         return { id, op: "start", started: true };
       case "listen":
         return { id, op: "listen", listening: request.on };
+      case "showInput":
+        return { id, op: "showInput", shown: false };
       case "observe":
         return {
           id,

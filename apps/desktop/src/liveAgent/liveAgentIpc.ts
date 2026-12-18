@@ -377,6 +377,16 @@ export const make = Effect.gen(function* () {
     yield* method(LIVE_AGENT_START_CHANNEL, async (input) => {
       if (settings.saving()) return { ok: false, error: "unavailable" };
       if (input === undefined) return sessions.startForPanel();
+      // "Show the bar": the text field takes the keyboard; no microphone choice rides on it.
+      if (
+        typeof input === "object" &&
+        input !== null &&
+        !Array.isArray(input) &&
+        Object.keys(input).length === 1 &&
+        Object.hasOwn(input, "input") &&
+        (input as { input?: unknown }).input === true
+      )
+        return sessions.startForPanel(undefined, true);
       if (
         typeof input !== "object" ||
         !input ||
