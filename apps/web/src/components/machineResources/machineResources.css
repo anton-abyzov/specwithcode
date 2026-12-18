@@ -616,7 +616,7 @@
 }
 .mr-section-title {
   margin: 10px 0 2px;
-  font-size: 11px;
+  font-size: var(--text-2xs);
   font-weight: 600;
   letter-spacing: 0.02em;
   color: var(--muted-foreground);
@@ -637,7 +637,7 @@
 }
 .mr-overhead {
   margin: 6px 0 0;
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 .mr-top {
   margin: 4px 0 12px;
@@ -655,8 +655,8 @@
   gap: 12px;
   align-items: baseline;
   padding: 4px 8px;
-  border-radius: 6px;
-  font-size: 12.5px;
+  border-radius: var(--radius-sm);
+  font-size: var(--text-compact);
   background: color-mix(in oklab, var(--muted-foreground) 6%, transparent);
 }
 .mr-top-list li > span {
