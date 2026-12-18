@@ -11,6 +11,7 @@ import {
   type ProviderInstanceId,
   type ProviderModelTier,
   type ServerProvider,
+  type TaskClass,
   type ThreadEnvMode,
 } from "@specweave-studio/contracts";
 import { launchTier, launchTierModel } from "../../launchTier.ts";
@@ -35,6 +36,7 @@ import * as Option from "effect/Option";
 import { lastingThreadTitle } from "../../../orchestration-v2/LastingThreadTitle.ts";
 import * as ThreadLaunch from "../../../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadMessageIntake from "../../../orchestration-v2/ThreadMessageIntake.ts";
+import type * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as Claims from "../../../orchestration-v2/AttachmentClaims.ts";
 import * as ProjectActionRequests from "../../../project/ProjectActionRequests.ts";
 import { type ProjectModelRole } from "../../../project/projectModelChange.ts";
@@ -125,7 +127,10 @@ import {
 import { routeReachPropose, routeTargets, routeToProject } from "./route.ts";
 import {
   holdsSeparateClones,
+  launchPlacement,
   launchWorkspaceDefault,
+  readIncrementKind,
+  rootPlacementNotice,
   NO_BRANCH_WORKTREE_NOTICE,
   projectUsesWorktrees,
   EMPTY_THREAD_FOLDER_NOTICE,
@@ -292,15 +297,63 @@ const projectWantsWorktrees = Effect.fn("mcp.projectWantsWorktrees")(function* (
   return projectUsesWorktrees(resolveProjectSettings(settings, project.id, project));
 });
 
-/** A worker in a worktree set learns where its planning stays (the launch notice). */
+/**
+ * A worker in a worktree set learns where its planning stays, and one the
+ * selector put in the project folder learns why (the launch notice).
+ */
 function withWorktreeSetBrief(
   prompt: string,
   strategy: ThreadLaunch.ThreadLaunchWorkspaceStrategy,
   notice: string | undefined,
+  /** A project-folder placement the selector chose: the thread reads why, too. */
+  briefThread = false,
 ): string {
-  if (strategy.type !== "worktree" || (strategy.repositories?.length ?? 0) === 0) return prompt;
+  const worktreeSet = strategy.type === "worktree" && (strategy.repositories?.length ?? 0) > 0;
+  if (!worktreeSet && !(briefThread && strategy.type === "root")) return prompt;
   if (notice === undefined) return prompt;
   return prompt.trim() === "" ? notice : `${prompt}\n\n${notice}`;
+}
+
+/** Run states that hold a checkout: started, starting or waiting to start. */
+const LIVE_RUN_STATUSES: ReadonlySet<string> = new Set([
+  "preparing",
+  "queued",
+  "starting",
+  "running",
+  "waiting",
+] as const);
+
+/**
+ * Whether a thread of the project other than its coordinator has a run going
+ * or queued in the project folder (no worktree of its own) on this machine.
+ * The coordinator runs there and only routes work; any other thread there,
+ * the caller included, may be editing. A thread that runs on another machine
+ * works in that machine's copy, and a fenced one has moved away from here.
+ * An unreadable thread list reads as not busy.
+ */
+function projectFolderBusy(
+  threads: Pick<ThreadManagement.ThreadManagementServiceShape, "listProjectThreads">,
+  projectId: ProjectId,
+  coordinatorId: string | null | undefined,
+  thisMachine: string,
+): Effect.Effect<boolean> {
+  return threads.listProjectThreads({ projectId, includeSubagents: true }).pipe(
+    Effect.map((shells) =>
+      shells.some(
+        (shell) =>
+          shell.id !== coordinatorId &&
+          shell.worktreePath === null &&
+          shell.deletedAt === null &&
+          shell.archivedAt === null &&
+          shell.executionState !== "fenced" &&
+          (shell.executionMachineId === undefined || shell.executionMachineId === thisMachine) &&
+          (shell.activeRunId !== null ||
+            // A provider's own subagent has no app run; its work shows in activityRunStatus.
+            LIVE_RUN_STATUSES.has(shell.activityRunStatus ?? shell.status)),
+      ),
+    ),
+    Effect.orElseSucceed(() => false),
+  );
 }
 
 /**
@@ -314,7 +367,16 @@ const projectLaunchWorkspace = Effect.fn("mcp.projectLaunchWorkspace")(function*
     readonly id: ProjectId;
     readonly defaultThreadEnvMode?: ThreadEnvMode | null | undefined;
   },
-  increment?: { readonly root: string; readonly incrementId: string } | undefined,
+  increment?:
+    | { readonly root: string; readonly incrementId: string; readonly title?: string | null }
+    | undefined,
+  task: {
+    /** The `increment` the launch passed, as written. */
+    readonly incrementRef: string | undefined;
+    readonly taskClass: TaskClass | undefined;
+    /** Whether another thread of the project runs in the project folder now. */
+    readonly projectFolderBusy: Effect.Effect<boolean>;
+  } = { incrementRef: undefined, taskClass: undefined, projectFolderBusy: Effect.succeed(false) },
 ) {
   const root = { strategy: { type: "root" as const } };
   const settingsService = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
@@ -323,11 +385,24 @@ const projectLaunchWorkspace = Effect.fn("mcp.projectLaunchWorkspace")(function*
   if (settings === null) return root;
   const resolved = resolveProjectSettings(settings, project.id, project);
   if (!projectUsesWorktrees(resolved)) return root;
+  const separateClones = yield* Effect.promise(() => holdsSeparateClones(project.workspaceRoot));
+  // Worktrees are for building work; everything else starts in the project folder.
+  const incrementKind =
+    increment === undefined ? undefined : yield* Effect.promise(() => readIncrementKind(increment));
+  const placement = launchPlacement({
+    incrementRef: task.incrementRef,
+    incrementKind,
+    taskClass: task.taskClass,
+    projectFolderBusy: yield* task.projectFolderBusy,
+  });
+  if (placement.placement === "root") {
+    const notice = rootPlacementNotice(placement.reason, { separateClones });
+    return notice === undefined ? root : { ...root, notice, briefThread: true as const };
+  }
   const git = yield* GitVcsDriver.GitVcsDriver;
   const readStatus = Effect.suspend(() =>
     git.statusDetailsLocal(project.workspaceRoot, { includeDivergence: false }),
   ).pipe(Effect.orElseSucceed(() => null));
-  const separateClones = yield* Effect.promise(() => holdsSeparateClones(project.workspaceRoot));
   const repositories =
     increment === undefined
       ? null
@@ -1188,7 +1263,16 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
             ? { strategy: launchStrategy }
             : planProject === undefined || scratchProjectId !== undefined
               ? { strategy: { type: "root" as const } }
-              : yield* projectLaunchWorkspace(planProject, increment.increment);
+              : yield* projectLaunchWorkspace(planProject, increment.increment, {
+                  incrementRef: input.increment,
+                  taskClass: input.taskClass,
+                  projectFolderBusy: projectFolderBusy(
+                    context.threads,
+                    planProject.id,
+                    planProject.workspaceSettings?.coordinatorThreadId,
+                    context.scope.environmentId,
+                  ),
+                });
         const workspaceStrategy = workspace.strategy;
         const result = yield* guardTopicLaunch(
           {
@@ -1231,6 +1315,7 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
                         withIncrementBrief(input.message ?? "", increment),
                         workspaceStrategy,
                         "notice" in workspace ? workspace.notice : undefined,
+                        "briefThread" in workspace && workspace.briefThread === true,
                       ),
                       routing ?? null,
                     ),

@@ -190,11 +190,6 @@ import {
   resolveProjectSettings,
   type ResolvedProjectSettings,
 } from "@specweave-studio/shared/projectSettings";
-import {
-  holdsSeparateClones,
-  launchWorkspaceDefault,
-  projectUsesWorktrees,
-} from "./toolkits/project/launchWorkspace.ts";
 import { checkAllowedFor, isModelPinned } from "../scheduledTasks/ScheduledTaskCheck.ts";
 import { providerUsageSummary } from "../usage/providerUsageSummary.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
@@ -492,24 +487,15 @@ function callerIsCoordinator(
 }
 
 /**
- * Workspace strategy for a scheduled task created/updated over MCP: bound runs
- * post into the existing thread (the strategy is unused, keep root); unbound
- * runs follow the project's "Use worktrees" switch, as a launch naming no
- * workspace does: the project folder unless it is on, then a fresh worktree
- * per run. A routine runs later, so it starts from `main` rather than
- * whichever branch is checked out when it is made. `resolved` is null when the
- * server settings cannot be read, which keeps the project folder.
+ * Workspace strategy for a scheduled task created/updated over MCP: always the
+ * project folder. A bound routine posts into its thread, so the strategy is
+ * unused there. An unbound one is recurring upkeep (checks, reports, posts),
+ * not building work, so it gets no worktree per run even with Use worktrees on
+ * (Anton, December 17, 2026; increment 1731). A routine saved earlier keeps
+ * the strategy it was saved with.
  */
-export function scheduledTaskWorkspaceStrategy(input: {
-  readonly boundToThread: boolean;
-  readonly resolved: Pick<ResolvedProjectSettings, "settings" | "sources"> | null;
-  /** The project folder holds separate clones a worktree of it would leave out. */
-  readonly separateClones: boolean;
-}): ScheduledTask["workspaceStrategy"] {
-  if (input.boundToThread || input.resolved === null || input.separateClones) {
-    return { type: "root" };
-  }
-  return launchWorkspaceDefault({ resolved: input.resolved, currentBranch: "main" });
+export function scheduledTaskWorkspaceStrategy(): ScheduledTask["workspaceStrategy"] {
+  return { type: "root" };
 }
 
 /**
@@ -1440,25 +1426,7 @@ const make = Effect.gen(function* () {
     );
 
   /** Where an MCP-made routine's runs start; see scheduledTaskWorkspaceStrategy. */
-  const routineWorkspaceStrategy = (
-    boundToThread: boolean,
-    project: Effect.Success<ReturnType<typeof requireProject>>,
-  ) =>
-    Effect.gen(function* () {
-      if (boundToThread || Option.isNone(serverSettings)) return { type: "root" as const };
-      const settings = yield* serverSettings.value.getSettings.pipe(
-        Effect.orElseSucceed(() => null),
-      );
-      const resolved =
-        settings === null ? null : resolveProjectSettings(settings, project.id, project);
-      const separateClones =
-        resolved !== null && projectUsesWorktrees(resolved)
-          ? project.workspaceRoot === null
-            ? false
-            : yield* Effect.promise(() => holdsSeparateClones(project.workspaceRoot!))
-          : false;
-      return scheduledTaskWorkspaceStrategy({ boundToThread, resolved, separateClones });
-    });
+  const routineWorkspaceStrategy = () => Effect.succeed(scheduledTaskWorkspaceStrategy());
 
   /** The project's tier models, for a worker whose caller names a provider but no model. */
   const projectLaunchOptions = (
@@ -3395,7 +3363,7 @@ const make = Effect.gen(function* () {
           schedule: input.schedule,
           projectId,
           threadId: bindToCurrentThread && parent !== undefined ? parent.thread.id : null,
-          workspaceStrategy: yield* routineWorkspaceStrategy(bindToCurrentThread, project),
+          workspaceStrategy: yield* routineWorkspaceStrategy(),
           modelSelection,
           runtimeMode: limits.runtimeMode,
           interactionMode: limits.interactionMode,
@@ -3529,14 +3497,11 @@ const make = Effect.gen(function* () {
           }
         }
         // Rebinding changes where runs execute, so the workspace strategy must
-        // follow: an unbound routine takes the project's "Use worktrees" choice.
+        // follow: a rebound routine starts in the project folder.
         const workspaceStrategy =
           bindToCurrentThread === undefined
             ? existing.workspaceStrategy
-            : yield* routineWorkspaceStrategy(
-                bindToCurrentThread,
-                yield* requireProject(existing.projectId),
-              );
+            : yield* routineWorkspaceStrategy();
         const upsertInput: ScheduledTaskUpsertInput = {
           id: existing.id,
           title: input.title ?? existing.title,
