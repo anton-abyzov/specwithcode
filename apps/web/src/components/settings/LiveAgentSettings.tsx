@@ -60,7 +60,18 @@ import {
 } from "./liveAgentBridge";
 import { InfoTip } from "./AskPersiInfoTip";
 import { usePrimarySettings } from "../../hooks/useSettings";
-import { DECIDER_MEASURED, JEV_SUGGESTED, suggestsJev } from "./liveAgentDeciderText";
+import {
+  DECIDER_MEASURED,
+  DECIDER_ORDER,
+  JEV_SUGGESTED,
+  MISSING_DECISIONS_KEY,
+  MODEL_ROLE,
+  SAFETY_CHECK_ROLE,
+  deciderNote,
+  deciderTitle,
+  friendlyModel,
+  suggestsJev,
+} from "./liveAgentDeciderText";
 import { LiveAgentTextWindowRows } from "./LiveAgentTextWindowRows";
 import { SpeechBackendChoice } from "./SpeechBackendChoice";
 import { localSpeechOption, WithLocalSpeech } from "./LocalSpeechModel";
@@ -103,33 +114,6 @@ function providerOptions(saved: LiveAgentProvider, planChecked: boolean) {
     option.value === "codex-plan" && !planChecked ? { ...option, disabled: true } : option,
   );
 }
-
-const DECIDERS: ReadonlyArray<{
-  readonly value: LiveAgentDecider;
-  readonly label: string;
-  readonly hint: string;
-}> = [
-  {
-    value: "openai-decisions",
-    label: "OpenAI Decisions",
-    hint: "GPT-6 Luna takes a quick second look. OpenAI gets the step, its target and your request.",
-  },
-  {
-    value: "jev",
-    label: "Jev",
-    hint: "A very fast, low-cost check. OpenRouter or TypeSafe, as set for Jev, gets the step, its target and your request.",
-  },
-  {
-    value: "planner",
-    label: "Same model",
-    hint: "The model checks its own steps. Nothing extra is sent.",
-  },
-  {
-    value: "off",
-    label: "Built-in rules only",
-    hint: "No second look. It still asks before it sends, pays, deletes, types a password or submits a sign-in.",
-  },
-];
 
 const PERMISSION_LABELS: Readonly<Record<LiveAgentPermissionName, string>> = {
   microphone: "Microphone",
@@ -550,6 +534,8 @@ function LiveAgentControls({
         )
       : undefined;
   const manual = config.provider !== "openai" || customModel || (!preset && config.model !== "");
+  // The planner's name, for the Same model check: it rates the steps it picks.
+  const plannerName = config.model ? friendlyModel(config.model) : tx("Your model");
   const checkModels = async () => {
     if (!bridge.visionModels || !config.hasKey || busy) return;
     setBusy(true);
@@ -922,16 +908,16 @@ function LiveAgentControls({
           title={tx("Safety check")}
           titleInfo={
             <InfoTip label={tx("About {topic}", { topic: tx("Safety check") })}>
-              {tx(
-                "Before each click, typing or key press, a second look checks that the step matches what you asked. A risky step always asks you first.",
-              )}
+              {tx(SAFETY_CHECK_ROLE)}
             </InfoTip>
           }
-          description={`${tx(
-            "A quick second look before each click, typing or key press. A risky step asks you first.",
-          )} ${tx(DECIDER_MEASURED)}`}
+          description={`${tx(SAFETY_CHECK_ROLE)} ${tx(DECIDER_MEASURED)}`}
           value={config.decider}
-          options={DECIDERS}
+          options={DECIDER_ORDER.map((value) => ({
+            value,
+            label: deciderTitle(value, tx),
+            hint: deciderNote(value, { provider: config.provider, model: plannerName }, tx),
+          }))}
           disabled={busy}
           onChange={(decider) => void save({ decider })}
         />
