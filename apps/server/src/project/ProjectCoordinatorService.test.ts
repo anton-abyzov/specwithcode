@@ -331,6 +331,55 @@ it.effect("keeps coordinator usage fallback inside the project's approved folder
   }),
 );
 
+it.effect(
+  "accepts an explicit switch to Antigravity on a full-access personal coordinator only",
+  () =>
+    Effect.gen(function* () {
+      const f = fixture();
+      const threadId = ThreadId.make("existing-coordinator");
+      const codex = readyWithUsage("codex", "codex", 10);
+      const target = readyWithUsage("antigravity", "antigravity", 10);
+      const saved = { instanceId: target.instanceId, model: "antigravity-model" };
+      const shell = {
+        ...liveThreadShell(threadId),
+        projectId: id,
+        modelSelection: { instanceId: codex.instanceId, model: "codex-model" },
+        interactionMode: "default" as const,
+      };
+      f.setProviders([codex, target]);
+      f.setProject({
+        workspaceSettings: {
+          ...DEFAULT_PROJECT_WORKSPACE_SETTINGS,
+          kind: "personal",
+          narrowConversations: true,
+          reach: "all",
+          coordinatorThreadId: threadId,
+          coordinatorModelSelection: saved,
+          environment: { additionalFolders: ["/approved"], repositories: [] },
+        },
+      });
+      yield* Effect.gen(function* () {
+        const service = yield* Coordinator.ProjectCoordinatorService;
+        f.shells.set(threadId, { ...shell, runtimeMode: "full-access" });
+        yield* service.send({ projectId: id, commandId, prompt: "Next" });
+        expect(f.sends.at(-1)?.modelSelection).toEqual(saved);
+        f.shells.set(threadId, { ...shell, runtimeMode: "approval-required" });
+        const error = yield* service
+          .send({
+            projectId: id,
+            commandId: CommandId.make("request:restricted"),
+            prompt: "Next",
+          })
+          .pipe(Effect.flip);
+        expect(error.code).toBe("unsupported_provider");
+        expect(error.message).toContain("Supervised");
+        expect(f.sends).toHaveLength(1);
+        expect(f.project.workspaceSettings?.coordinatorModelSelection).toEqual(saved);
+        expect(f.updates).toHaveLength(0);
+      }).pipe(Effect.provide(Coordinator.layer), Effect.provide(f.dependencies));
+    }),
+);
+
 it.effect("rejects incompatible saved or active ACP after coordinator selection recovery", () =>
   Effect.gen(function* () {
     for (const saved of [{ instanceId: ProviderInstanceId.make("copilot"), model: "opus" }, null]) {

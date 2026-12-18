@@ -12,6 +12,7 @@ const providers = [
   provider("codex", "codex"),
   provider("claude", "claudeAgent"),
   provider("muse", "muse"),
+  provider("antigravity", "antigravity"),
 ];
 const project = {
   workspaceRoot: "/project",
@@ -31,7 +32,6 @@ describe("project provider folder compatibility", () => {
       { ...full, runtimeMode: "approval-required" },
       { ...full, interactionMode: "plan" },
       { ...full, approvalPolicy: "on-request" },
-      { ...full, sandboxPolicy: { type: "externalSandbox" } },
       { ...full, sandboxPolicy: { type: "readOnly" } },
     ])
       expect(projectCompatibleProviders({ project, providers, runtimePolicy })).toEqual([
@@ -39,12 +39,21 @@ describe("project provider folder compatibility", () => {
         providers[2],
         providers[3],
       ]);
+    // The dispatch boundary refuses Codex under an external sandbox as well.
+    expect(
+      projectCompatibleProviders({
+        project,
+        providers,
+        runtimePolicy: { ...full, sandboxPolicy: { type: "externalSandbox" } },
+      }),
+    ).toEqual([providers[2], providers[3]]);
     expect(
       projectCompatibleProviders({
         project,
         runtimePolicy: full,
         providers: [
           { ...providers[0]!, supportedRuntimeModes: ["approval-required"] },
+          { ...providers[4]!, supportedRuntimeModes: ["approval-required"] },
           providers[1]!,
         ],
       }),
@@ -98,6 +107,32 @@ describe("project provider folder compatibility", () => {
     expect(
       projectCompatibleProviders({ project: configured, cwd: "/worktree", providers }),
     ).toEqual([providers[1], providers[2], providers[3]]);
+  });
+
+  it("allows an explicit full-access Antigravity choice without relaxing narrow personal fallback", () => {
+    const personal = {
+      ...project,
+      workspaceSettings: {
+        ...project.workspaceSettings,
+        kind: "personal" as const,
+        narrowConversations: true,
+      },
+    };
+    const selection = { instanceId: providers[4]!.instanceId, model: "gemini-4-neon" };
+    const full = { runtimeMode: "full-access", interactionMode: "default" };
+    const input = { project: personal, providers, selection, runtimePolicy: full };
+    expect(isProjectModelSelectionCompatible(input)).toBe(true);
+    expect(projectCompatibleProviders(input)).toEqual([providers[2]]);
+    expect(projectCompatibleProviders({ ...input, worker: true })).toContain(providers[4]);
+    for (const runtimePolicy of [
+      { ...full, interactionMode: "plan" },
+      { ...full, runtimeMode: "auto" },
+    ]) {
+      expect(isProjectModelSelectionCompatible({ ...input, runtimePolicy })).toBe(false);
+      expect(projectCompatibleProviders({ ...input, runtimePolicy, worker: true })).not.toContain(
+        providers[4],
+      );
+    }
   });
 
   // In a narrow personal project, automatic picks for conversations stay on

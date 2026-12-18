@@ -1,7 +1,7 @@
 import {
-  fullAccessAcpProjectFolders,
+  type ProjectFolderRuntimePolicy,
   providerEnforcesNoShell,
-  providerEnforcesProjectFolders,
+  providerCanUseProjectFolders,
   type ModelSelection,
   type Project,
   type ServerProvider,
@@ -36,7 +36,7 @@ export function projectCompatibleProviders(input: {
   readonly project: ProjectProviderContext | null | undefined;
   readonly cwd?: string | null;
   readonly providers: ReadonlyArray<ServerProvider>;
-  readonly runtimePolicy?: Parameters<typeof fullAccessAcpProjectFolders>[0];
+  readonly runtimePolicy?: ProjectFolderRuntimePolicy;
   readonly worker?: boolean;
 }): ReadonlyArray<ServerProvider> {
   const providers =
@@ -44,15 +44,12 @@ export function projectCompatibleProviders(input: {
       ? input.providers
       : input.providers.filter((provider) => providerEnforcesNoShell(provider.driver));
   if (!projectNeedsAdditionalDirectoryGrants(input.project, input.cwd)) return providers;
-  return providers.filter(
-    (provider) =>
-      providerEnforcesProjectFolders(provider.driver) ||
-      (provider.driver === "acpRegistry" &&
-        input.runtimePolicy !== undefined &&
-        fullAccessAcpProjectFolders(input.runtimePolicy) &&
-        (provider.supportedRuntimeModes === undefined ||
-          provider.supportedRuntimeModes.length === 0 ||
-          provider.supportedRuntimeModes.includes("full-access"))),
+  return providers.filter((provider) =>
+    providerCanUseProjectFolders(
+      provider.driver,
+      input.runtimePolicy,
+      provider.supportedRuntimeModes,
+    ),
   );
 }
 
@@ -62,7 +59,7 @@ export function isProjectModelSelectionCompatible(input: {
   readonly cwd?: string | null;
   readonly providers: ReadonlyArray<ServerProvider>;
   readonly selection: ModelSelection;
-  readonly runtimePolicy?: Parameters<typeof fullAccessAcpProjectFolders>[0];
+  readonly runtimePolicy?: ProjectFolderRuntimePolicy;
 }): boolean {
   if (!projectNeedsAdditionalDirectoryGrants(input.project, input.cwd)) return true;
   // A saved selection is the person's choice: the narrow mode constrains only

@@ -7,8 +7,9 @@ import {
   ProjectWorkspaceError,
   type Project,
   ProjectEnvironmentError,
-  fullAccessAcpProjectFolders,
-  providerEnforcesProjectFolders,
+  providerCanUseProjectFolders,
+  projectFolderAccessErrorMessage,
+  providerSupportsFullAccessProjectFolders,
   type ProjectId,
   projectRepositoryIdentity,
 } from "@specweave-studio/contracts";
@@ -189,16 +190,7 @@ export const makeEnvironmentRuntime = Effect.gen(function* () {
               .exists(worktreeSetManifestPath(cwd, path))
               .pipe(Effect.orElseSucceed(() => false)))) &&
           // Only where the provider can take a folder; otherwise the turn runs as it did.
-          (providerEnforcesProjectFolders(session.driver) ||
-            (session.driver === "acpRegistry" &&
-              fullAccessAcpProjectFolders(input.runtimePolicy))) &&
-          !(
-            session.driver === "codex" &&
-            typeof input.runtimePolicy.sandboxPolicy === "object" &&
-            input.runtimePolicy.sandboxPolicy !== null &&
-            "type" in input.runtimePolicy.sandboxPolicy &&
-            input.runtimePolicy.sandboxPolicy.type === "externalSandbox"
-          );
+          providerCanUseProjectFolders(session.driver, input.runtimePolicy);
         // Empty legacy environments retain existing provider behavior and need no filesystem probe.
         if (emptyEnvironment && !ownFolder)
           return yield* prepare
@@ -265,27 +257,24 @@ export const makeEnvironmentRuntime = Effect.gen(function* () {
           // A worktree of a clone the app keeps for the project commits into that clone.
           ...managedClones,
         ];
-        const unrestrictedAcp =
-          session.driver === "acpRegistry" && fullAccessAcpProjectFolders(input.runtimePolicy);
         if (
           directories.length > 0 &&
-          ((!providerEnforcesProjectFolders(session.driver) && !unrestrictedAcp) ||
-            (session.driver === "codex" &&
-              typeof input.runtimePolicy.sandboxPolicy === "object" &&
-              input.runtimePolicy.sandboxPolicy !== null &&
-              "type" in input.runtimePolicy.sandboxPolicy &&
-              input.runtimePolicy.sandboxPolicy.type === "externalSandbox"))
+          !providerCanUseProjectFolders(session.driver, input.runtimePolicy)
         )
           return yield* new ProjectEnvironmentError({
             projectId: project.id,
             code: "unsupported_provider",
+            detail: projectFolderAccessErrorMessage({
+              driver: session.driver,
+              runtimePolicy: input.runtimePolicy,
+            }),
           });
         if (resolved.problems.length > 0 && !prepare) yield* skipped(input, resolved.problems);
         const next = {
           ...input,
           projectAdditionalDirectories: directories,
           message:
-            unrestrictedAcp && directories.length > 0
+            providerSupportsFullAccessProjectFolders(session.driver) && directories.length > 0
               ? {
                   ...input.message,
                   text: `Approved project folders (paths only; existing permissions apply): ${stringifyJson(directories)}\n\n${input.message.text}`,
