@@ -56,7 +56,13 @@ struct SpeechEndpoint {
   /// Why the last utterance ended: `silence`, `noise` or `cap`.
   private(set) var lastEnd = "silence"
 
-  var threshold: Float { max(floor + 12, -52) }
+  var threshold: Float {
+    let normal = max(floor + 12, -52)
+    // The floor catches up with a fan within a few buffers. Keep the 8 dB margin over its
+    // measured peak for the next start, only while the room has not grown louder.
+    guard !speaking, lastEnd == "noise", floor <= steadyHigh else { return normal }
+    return min(normal, max(steadyHigh + Self.overNoise, -52))
+  }
   // A mic can start digitally silent, then leave room noise above -58 dBFS.
   // A sustained 24 dB drop can count as quiet, but never raise the threshold
   // above -44 dBFS on the strength of speech alone. Ignore isolated peaks.

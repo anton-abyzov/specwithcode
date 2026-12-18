@@ -532,6 +532,8 @@ export const LIVE_AGENT_CAPABILITIES = [
   "folders",
   /** A one-use observation for one named bundle, plus foreground identity for proof. */
   "openContext",
+  /** A new framed observation that pins focus without walking every control. */
+  "focusFrame",
   /** Reads focus, window and pointer without a frame. */
   "facts",
   /** Reads `waitChange` `obs`, `region` and `element` (fix 1). */
@@ -728,7 +730,8 @@ export type HelperRequest =
   | Req<
       "observe",
       {
-        readonly elements: boolean;
+        /** With focusFrame, "focus" starts a new plan like true, but omits the control list. */
+        readonly elements: boolean | "focus";
         /**
          * Optional. `persi`: when Persi itself is frontmost, the helper first brings forward the most
          * recently used ordinary app (not Persi, not a denied app, with a window on screen; else
@@ -1710,7 +1713,7 @@ function readRequest(v: Rec): HelperRequest | null {
       case "observe":
         return (
           keys(v, ["id", "op", "elements"], ["yield"]) &&
-          bool(v.elements) &&
+          (bool(v.elements) || v.elements === "focus") &&
           optional(v.yield, (x) => oneOf(LIVE_AGENT_OBSERVE_YIELDS, x))
         );
       case "facts":

@@ -1456,8 +1456,20 @@ struct AgentTests {
     expect(still.newest?.t == 100, "nor under another front view")
     still.confirm(t: 900, lastComplete: 7, view: CaptureView(pid: 10, windows: [81]), epoch: 1)
     expect(still.newest?.t == 100, "nor from another epoch")
+    let refresh = LiveCapture.Refresh(epoch: still.epoch, previous: still.newest?.t)
+    expect(!refresh.accepts(still.newest!, nowMs: 200, current: { _ in true }),
+           "a rejected frame cannot win a refresh just because its window returned")
     still.confirm(t: 900, lastComplete: 7, view: CaptureView(pid: 10, windows: [81]), epoch: 0)
     expect(still.newest?.t == 900, "a static screen keeps a fresh frame without a new stream")
+    expect(refresh.accepts(still.newest!, nowMs: 1700, current: { _ in true })
+      && !refresh.accepts(still.newest!, nowMs: 1700, current: { _ in false })
+      && !refresh.accepts(still.newest!, nowMs: 2400, current: { _ in true }),
+      "only a confirmed, current and still fresh frame can cancel the rebuild")
+    still.invalidate()
+    still.add(AgentFrame(image: lit, t: 1800, map: tiny, view: sampled.view, epoch: still.epoch),
+              grid: grid(20), admitted: true, epoch: still.epoch)
+    expect(!refresh.accepts(still.newest!, nowMs: 1900, current: { _ in true }),
+           "a late frame after withholding cannot settle the earlier refresh")
     expect(!LiveCapture.reusable(nil, nowMs: 300, current: { _ in true })
       && !LiveCapture.reusable(sampled, nowMs: 1600, current: { _ in true })
       && !LiveCapture.reusable(sampled, nowMs: 300, current: { _ in false })
@@ -1602,7 +1614,7 @@ struct AgentTests {
     // observe "yield": Persi or, with "any", a protected app in front.
     let plain = AgentWire.parseRequest(#"{"id":1,"op":"observe","elements":true}"#)
     let yielding = AgentWire.parseRequest(#"{"id":2,"op":"observe","elements":false,"yield":"persi"}"#)
-    if case .observe(let elements, let scope)? = plain?.body { expect(elements && scope == nil, "observe without yield") }
+    if case .observe(let elements, let scope)? = plain?.body { expect(elements == .controls && scope == nil, "observe without yield") }
     else { expect(false, "observe without yield parses") }
     if case .observe(_, let scope)? = yielding?.body { expect(scope == .persi, "observe with yield") }
     else { expect(false, "observe with yield parses") }
@@ -2151,8 +2163,13 @@ struct AgentTests {
     expect(fanEvents.count == 2 && !fan.speaking && fan.lastEnd == "noise", "a steady fan ends the utterance as noise")
     blow(-38, 1)
     expect(fanEvents.count == 2, "the fan alone never starts a request")
-    blow(-24, 0.3)
-    expect(fanEvents.count == 3 && fan.speaking, "a softer voice still starts the next request")
+    var louderRoom = fan
+    for i in 0..<50 { _ = louderRoom.feed(-33, at: at + Double(i) * 0.02) }
+    expect(!louderRoom.speaking && louderRoom.threshold > -22,
+           "a louder room restores the normal start margin without starting speech")
+    blow(-28, 0.3)
+    expect(fanEvents.count == 3 && fan.speaking,
+           "a voice 9 dB above the fan peak still starts after the noise floor settles")
     var wobble = SpeechEndpoint()
     var w = 0.0
     var wobbleEnds = 0
@@ -3123,11 +3140,12 @@ struct AgentTests {
     expect(!AgentRules.sameFacts(now: composer, assessed: ("AXComboBox", "Search"), exact: false),
            "a nested composer does not inherit a Search assessment")
     expect(!AgentRules.sameFacts(now: field, assessed: ("AXTextField", "PIN"), exact: true), "a renamed field is not")
-    expect(AgentRules.renewFocus(elements: true, observedActs: 1, posted: 1),
-           "a full turn can pin the newly focused editor after an act")
-    expect(!AgentRules.renewFocus(elements: false, observedActs: 1, posted: 1)
-           && !AgentRules.renewFocus(elements: true, observedActs: -1, posted: 1)
-           && !AgentRules.renewFocus(elements: true, observedActs: 1, posted: 2),
+    expect(AgentRules.renewFocus(elements: .controls, observedActs: 1, posted: 1)
+           && AgentRules.renewFocus(elements: .focus, observedActs: 1, posted: 1),
+           "an initial observation pins the editor even without a control walk")
+    expect(!AgentRules.renewFocus(elements: .recheck, observedActs: 1, posted: 1)
+           && !AgentRules.renewFocus(elements: .controls, observedActs: -1, posted: 1)
+           && !AgentRules.renewFocus(elements: .focus, observedActs: 1, posted: 2),
            "neither a short recheck nor a concurrent act can replace the pin")
     let editor = { (nested: Bool, window: UInt32?, actual: UInt32?) in
       AgentRules.matchesFocus(now: field, role: "AXComboBox", name: "Search", exact: false,
@@ -3333,8 +3351,9 @@ struct AgentTests {
     expect(AgentRules.admitInput(click, obs: "o1", actId: nil, uncertain: false, posted: [], approval: nil, now: 10,
                                  baseline: 5, inputs: 5) == nil, "nothing since the frame")
     // Integration: the desktop rechecks focus (no elements) after the pill; that keeps the approval.
-    expect(!AgentRules.observeEndsApproval(elements: false), "a recheck before input keeps the approval")
-    expect(AgentRules.observeEndsApproval(elements: true), "a new look ends the approval")
+    expect(!AgentRules.observeEndsApproval(elements: .recheck), "a recheck before input keeps the approval")
+    expect(AgentRules.observeEndsApproval(elements: .controls) && AgentRules.observeEndsApproval(elements: .focus),
+           "a new look ends the approval")
 
     // Finding 26: a final says when speech ended, on the uptime clock, never a made-up zero.
     expect(AgentRules.audioEndMsAgo(spokeUntil: 100, now: 100.52) == 520, "end of speech in ms")

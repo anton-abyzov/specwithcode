@@ -6,9 +6,8 @@
  * through one connection pool that keeps idle connections for `KEEP_ALIVE_MS`.
  *
  * Node's fetch is undici, but undici is not a dependency of this package: the pool is made with
- * the constructor of Node's own global dispatcher, which exists once Node's fetch has run once.
- * Until then, and on any Node without it, calls go through the plain fetch unchanged. Nothing is
- * sent ahead of a request: no warm-up call, no other host.
+ * the constructor of Node's own global dispatcher. Without it calls go through the plain fetch
+ * unchanged. Nothing is sent ahead of a request: no warm-up call, no other host.
  */
 
 /** How long an idle provider connection stays open. Below the usual 60 s proxy idle limit. */
@@ -26,6 +25,9 @@ type DispatcherClass = new (options: {
 
 /** The pool's class, read from Node's own fetch dispatcher once it exists. */
 function nodeDispatcherClass(): DispatcherClass | null {
+  // Node 22 loads undici lazily. Reading the Request constructor loads it without opening a
+  // socket, so even the first request can use the same pool as the next one.
+  if (!(GLOBAL_DISPATCHER in globalThis)) void globalThis.Request;
   const current = (globalThis as Record<symbol, unknown>)[GLOBAL_DISPATCHER];
   if (typeof current !== "object" || current === null) return null;
   const made = (current as { constructor?: unknown }).constructor;
@@ -41,22 +43,22 @@ export function keptAlive(
   let pool: Dispatcher | null = null;
   let failed = false;
   const send = (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
-    if (pool === null && !failed) {
-      const Made = dispatcherClass();
-      if (Made !== null) {
-        try {
-          pool = new Made({
-            keepAliveTimeout: KEEP_ALIVE_MS,
-            keepAliveMaxTimeout: KEEP_ALIVE_MAX_MS,
-          });
-        } catch {
-          failed = true;
-        }
+    // A caller's dispatcher or a proxy installed after the first call still takes precedence.
+    if (failed || (init as { dispatcher?: unknown } | undefined)?.dispatcher !== undefined)
+      return base(input, init);
+    const Made = dispatcherClass();
+    if (Made === null) return base(input, init);
+    if (pool === null) {
+      try {
+        pool = new Made({
+          keepAliveTimeout: KEEP_ALIVE_MS,
+          keepAliveMaxTimeout: KEEP_ALIVE_MAX_MS,
+        });
+      } catch {
+        failed = true;
+        return base(input, init);
       }
     }
-    // `dispatcher` is Node's own fetch option; a caller's own choice is kept.
-    if (pool === null || (init as { dispatcher?: unknown } | undefined)?.dispatcher !== undefined)
-      return base(input, init);
     return base(input, { ...init, dispatcher: pool } as RequestInit);
   };
   return send as typeof fetch;

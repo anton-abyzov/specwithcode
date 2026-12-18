@@ -47,7 +47,8 @@ enum AgentWire {
   static let inkShapes = ["point", "highlight", "circle", "arrow", "clear"]
   static let states = ["idle", "listening", "thinking", "working", "waiting", "paused", "error", "done"]
   static let capabilities = ["capture", "elements", "ink", "input", "speech", "voice", "takeover", "companion",
-                             "handoff", "apps", "folders", "openContext", "facts", "waitTarget", "micWatch", "quiet", "recordable", "listen"]
+                             "handoff", "apps", "folders", "openContext", "focusFrame", "facts", "waitTarget",
+                             "micWatch", "quiet", "recordable", "listen"]
   static let withheld = ["secure_input", "locked", "persi_front", "denied_app", "no_permission", "no_display",
                          "no_frame", "stopped"]
   static let actOutcomes = ["done", "refused", "stale_target", "unknown_effect", "stopped"]
@@ -981,13 +982,30 @@ enum AgentInk: Equatable {
   }
 }
 
+/// An initial focus read still pins the actual AX object and clears prior approvals.
+/// Only a recheck is allowed to keep the previous binding.
+enum AgentLookDetail {
+  case controls, focus, recheck
+
+  init?(_ value: Any?) {
+    if let flag = AgentJSON.bool(value) { self = flag ? .controls : .recheck }
+    else if value as? String == "focus" { self = .focus }
+    else { return nil }
+  }
+
+  var json: Any {
+    if self == .focus { return "focus" }
+    return self == .controls
+  }
+}
+
 struct AgentRequest {
   enum Body {
     case hello(version: Int, mode: AgentMode)
     case permissions(action: String, name: AgentPermission?, sample: Data? = nil, inline: String? = nil)
     case start(mode: AgentMode, speak: Bool, recipients: [String])
     /// `yield`: when Persi (or with `any` a protected app) is in front, bring the app used last forward.
-    case observe(elements: Bool, yield: AgentYield? = nil)
+    case observe(elements: AgentLookDetail, yield: AgentYield? = nil)
     /// `focusObs`: a newer look (often a focus recheck) whose focus keys and text must go to.
     case act(obs: String, command: AgentCommand, dryRun: Bool, actId: String?, focusObs: String? = nil)
     /// `obs` with `region` (frame pixels of that look) or `element`: the acted place (fix 1).
@@ -1053,7 +1071,7 @@ struct AgentRequest {
       result["speak"] = speak
       result["recipients"] = recipients
     case .observe(let elements, let scope):
-      result["elements"] = elements
+      result["elements"] = elements.json
       if let scope { result["yield"] = scope.rawValue }
     case .act(let obs, let command, let dryRun, let actId, let focusObs):
       result["obs"] = obs
@@ -1170,7 +1188,7 @@ struct AgentRequest {
       else { return nil }
       return make(.start(mode: mode, speak: speak, recipients: recipients))
     case "observe":
-      guard J.keys(v, ["id", "op", "elements"], ["yield"]), let elements = J.bool(v["elements"]),
+      guard J.keys(v, ["id", "op", "elements"], ["yield"]), let elements = AgentLookDetail(v["elements"]),
             J.optional(v["yield"], { J.oneOf(AgentYield.allCases.map(\.rawValue), $0) != nil }) else { return nil }
       return make(.observe(elements: elements, yield: (v["yield"] as? String).flatMap(AgentYield.init(rawValue:))))
     case "act":
@@ -2031,10 +2049,10 @@ enum AgentRules {
     return assessed.role == "AXComboBox" && now.role == "AXTextField" && now.editable && !now.name.isEmpty
   }
 
-  /// Only a completed full observation with no intervening input starts a
+  /// Only a completed initial observation with no intervening input starts a
   /// new plan. A short recheck must not replace the plan's focus identity.
-  static func renewFocus(elements: Bool, observedActs: Int, posted: Int) -> Bool {
-    elements && observedActs >= 0 && observedActs == posted
+  static func renewFocus(elements: AgentLookDetail, observedActs: Int, posted: Int) -> Bool {
+    elements != .recheck && observedActs >= 0 && observedActs == posted
   }
 
   static func matchesFocus(now: AgentFocusFacts, role: String, name: String, exact: Bool,
@@ -2321,8 +2339,8 @@ enum AgentRules {
     return raw.utf16.count <= AgentWire.maxHandoffText ? nil : "too_long"
   }
 
-  /// A full look starts a new plan and ends an approval; a recheck without elements does not.
-  static func observeEndsApproval(elements: Bool) -> Bool { elements }
+  /// A new plan ends an approval, even if it only needs focus. A recheck keeps it.
+  static func observeEndsApproval(elements: AgentLookDetail) -> Bool { elements != .recheck }
 
   /// Every mode needs the global tap: it is the only Esc that works while another app has the keys.
   static func admitStart(mode: AgentMode, tapped: Bool) -> Bool { tapped }
@@ -3562,7 +3580,7 @@ final class AgentController {
     lastPermissions = map
     var capabilities = ["capture", "elements", "ink", "input"]
     if LiveAgentSpeech.available { capabilities.append("speech") }
-    capabilities += ["voice", "takeover", "companion", "handoff", "apps", "folders", "openContext", "facts", "waitTarget"]
+    capabilities += ["voice", "takeover", "companion", "handoff", "apps", "folders", "openContext", "focusFrame", "facts", "waitTarget"]
     if LiveAgentSpeech.available { capabilities += ["micWatch", "quiet"] }
     capabilities += ["recordable", "listen"]
     // t83: drag, draw, text and path ink that can stay, window places, the drop hit test and the
@@ -3835,7 +3853,7 @@ final class AgentController {
                                deniedFront: front.map(AgentExclusions.isProtected) ?? AgentPolicy.isDenied(bundle))
   }
 
-  private func observe(_ id: Int, elements: Bool, yield scope: AgentYield? = nil) {
+  private func observe(_ id: Int, elements: AgentLookDetail, yield scope: AgentYield? = nil) {
     // An approval is for the step on the frame it was shown on; a new look ends it. The desktop's
     // recheck just before input (no elements) is not a new look, so the approved step survives it.
     if AgentRules.observeEndsApproval(elements: elements) {
@@ -3934,7 +3952,7 @@ final class AgentController {
 
   /// One try for a frame. A transient miss tries again with a fresh stream until `deadline`, and
   /// only then answers `no_frame`.
-  private func look(_ id: Int, elements: Bool, yieldedFrom: String?, deadline: TimeInterval,
+  private func look(_ id: Int, elements: AgentLookDetail, yieldedFrom: String?, deadline: TimeInterval,
                     baseline: UInt64? = nil, acts known: Int? = nil) {
     guard phase == .running, pending[id] != nil else { return }
     if let reason = withheldReason() {
@@ -3988,7 +4006,7 @@ final class AgentController {
     }
   }
 
-  private func observed(_ id: Int, elements: Bool, frame: AgentFrame?, inputs: UInt64, acts: Int,
+  private func observed(_ id: Int, elements: AgentLookDetail, frame: AgentFrame?, inputs: UInt64, acts: Int,
                         yieldedFrom: String?, retry: @escaping (String) -> Void) {
     guard pending[id] != nil else { return }
     if let reason = withheldReason() {
@@ -4017,12 +4035,13 @@ final class AgentController {
     let bundle = front.bundleIdentifier ?? ""
     let name = AgentText.line(front.localizedName, max: 200)
     let map = frame.map
-    let read = elements && AXIsProcessTrusted()
+    let read = elements == .controls && AXIsProcessTrusted()
     let mouse = NSEvent.mouseLocation
     // Null when the pointer is on another display than the one observed.
     let cursor = map.frame(fromAppKit: mouse, primaryHeight: AgentDisplays.primaryHeight)
     DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-      let snapshot = LiveElements.snapshot(pid: pid, map: map, elements: read, budget: 0.45)
+      let snapshot = LiveElements.snapshot(pid: pid, map: map, elements: read, budget: 0.45,
+                                           keepWindowFrame: elements == .focus)
       let jpeg = LiveCapture.encode(frame.image, budget: AgentWire.maxFrameBase64 - 16 * 1024)
       DispatchQueue.main.async {
         guard let self, self.pending[id] != nil else { return }
