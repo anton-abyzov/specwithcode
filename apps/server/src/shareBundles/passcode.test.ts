@@ -1,8 +1,14 @@
 // @effect-diagnostics nodeBuiltinImport:off -- independent verifier for the stored scrypt format.
 import * as NodeCrypto from "node:crypto";
+import { vi } from "vite-plus/test";
 import { expect, it } from "@effect/vitest";
 import { generatePasscode, matchesPasscode } from "./passcode.ts";
 import { passcodeWords } from "./passcodeWords.ts";
+vi.mock("node:crypto", async (original) => {
+  const crypto = await original<typeof NodeCrypto>();
+  return { ...crypto, scrypt: vi.fn(crypto.scrypt) };
+});
+
 // Excluded pronunciations, spelling variants and confusing dictation candidates.
 const blocked = new Set(
   `
@@ -62,33 +68,34 @@ needle neighbor neighbour neither nest news next nice nickel night noise noon no
 notice nuts object offence offense often omelet online opal orange organise organize other pack
 page painter pair pajamas palace pale palm parcel park parrot part party passed password past
 paste path pause paws peace peach pear pearl pedal peel penny pepper perfect permit person
-phone photo piano pick pickle pickup piece pilot pine pitch pitcher plain plane plant plate
-please plough plow plum plumber point pointer polar polish poor port potato pound pour practice
-practise praise present press pressure price princess principal principle privacy prize produce
-professor profit program programme progress project protest purse pyjamas quack quail quartz
-quay queue quick rabbit race racket rain rainy raise rare rather raven razor reach read reader
-reading ready real realise realize recognize record reed reef reel refer refuse reign rein rest
-rice rich riddle rider right ring ripple rise risk road roar robin rock rocky rode role roll
-roller roof room root roots rose rosy rough round route router royal ruby rule rush saffron
-sail sailing sailor sale sales salmon salt same sand sandy sauce saucer savings savour scarf
-scene scent schedule score screw screws seagull seal seam seed seek seem seen sell seller
-senate sense separate serial series serve service sewing shade shake shallow shampoo share
-sharp shelf shield shin ship shoe shoes shop shore short shorts show shower side sight sign
-silly similar sing single sink sister site size skilful skip skull skylight sled slow smart
-smoke snow soap soar soccer sock socks solar sole some soon sore sorry sour source spaniel
-spare spark sparrow speak speaker spicy sports spring sprinkle staff stair stairs star stare
-station steak steal steel stem step stew steward still stir stitch store stores storey stork
-story straight street subtle subway such suit suite sulfur sulphur summer summit sundae sunday
-sunlight sunny sunrise sure surface survey suspect swan sweet sword symbol taco tadpoles tail
-tailor tale talk tall tare tart teak teal team tear teddy tell temple tenor terrible thanks
-theater theatre their theory there these theyre this thorn threw through thumb thyme tick tide
-tied tiger timber tire toad toast today toilet tomato tonight tool touch tough toward towel
-tower town trailer train travel traveler traveller tray tricky trim trip triple trout true tune
-tunnel twig tyre tyres ugly valley value vase very vessel view violence vote waist wait walk
-wall waltz warehouse warm waste watch wave weak weapon wear weather weave week weekly weevil
-weigh weight welcome well whale wheel when where which while whistle white whole wide wild will
-wind winter wire wise wish with wolf wonder wood work world worm worn worst would wound wrap
-wrench wrist write writer wrong yacht yawn yell yoghurt yogurt yolk young zebra zigzag
+petal phone photo piano pick pickle pickup piece pilot pine pitch pitcher plain plane plant
+plate please plough plow plum plumber point pointer polar polish poor port potato pound pour
+practice practise praise present press pressure price princess principal principle privacy
+prize produce professor profit program programme progress project protest purse pyjamas quack
+quail quartz quay queue quick rabbit race racket rain rainy raise rare rather raven razor reach
+read reader reading ready real realise realize receipt receive recognize record reed reef reel
+refer refuse reign rein rest rhythm rice rich riddle rider right ring ripple rise risk road
+roar robin rock rocky rode role roll roller roof room root roots rose rosy rough round route
+router royal ruby rule rush saffron sail sailing sailor sale sales salmon salt same sand sandy
+sauce saucer savings savour scarf scene scent schedule score screw screws seagull seal seam
+seed seek seem seen sell seller senate sense separate serial series serve service sewing shade
+shake shallow shampoo share sharp shearing shelf shield shin ship shoe shoes shop shore short
+shorts show shower side sight sign silly similar sing single sink sister site size skilful skip
+skull skylight sled slow smart smoke snow soap soar soccer sock socks solar sole some soon sore
+sorry sour source spaniel spare spark sparrow speak speaker spicy sports spring sprinkle staff
+stair stairs star stare station steak steal steel stem step stew steward still stir stitch
+store stores storey stork story straight street subtle subway such suit suite sulfur sulphur
+summer summit sundae sunday sunlight sunny sunrise sure surface survey suspect swan sweet sword
+symbol taco tadpoles tail tailor tale talk tall tare tart teak teal team tear teddy tell temple
+tenor terrible thanks theater theatre their theory there these theyre this thorn threw through
+thumb thyme tick tide tied tiger timber tire toad toast today toilet tomato tonight tool touch
+tough toward towel tower town trailer train travel traveler traveller tray tricky trim trip
+triple trout true tune tunnel twig tyre tyres ugly valley value vase very vessel view violence
+vote waist wait walk wall waltz warehouse warm waste watch wave weak weapon wear weather weave
+week weekly weevil weigh weight welcome well whale wheel when where which while whistle white
+whole wide wild will wind winter wire wise wish with wolf wonder wood work world worm worn
+worst would wound wrap wrench wrestling wrist write writer writing wrong yacht yawn yell
+yoghurt yogurt yolk young zebra zigzag zucchini
 `
     .trim()
     .split(/\s+/),
@@ -150,5 +157,25 @@ it("accepts dictated separators and invisible formatting only within the input l
     await matchesPasscode(passcode.split("").join("\u200b") + "\u200c\u200d\ufeff\u2060", hash),
   ).toBe(true);
   expect(await matchesPasscode(passcode.padEnd(256), hash)).toBe(true);
-  expect(await matchesPasscode(passcode.padEnd(257), hash)).toBe(false);
+  expect(await matchesPasscode(passcode.padEnd(512, "\u200b"), hash)).toBe(true);
+});
+it("rejects empty and oversized input before normalization or scrypt as appropriate", async () => {
+  const hash = Buffer.alloc(48).toString("base64");
+  const scrypt = vi.mocked(NodeCrypto.scrypt);
+  scrypt.mockClear();
+  const normalize = vi.spyOn(String.prototype, "normalize");
+  try {
+    for (const raw of ["", "a".repeat(513), "\ufdfa".repeat(1365)]) {
+      expect(await matchesPasscode(raw, hash)).toBe(false);
+    }
+    expect(normalize).not.toHaveBeenCalled();
+    for (const raw of ["_.,", "\u200b", "a".repeat(257), "a".padEnd(257), "\ufdfa".repeat(16)]) {
+      expect(await matchesPasscode(raw, hash)).toBe(false);
+    }
+    expect(scrypt).not.toHaveBeenCalled();
+  } finally {
+    normalize.mockRestore();
+  }
+  expect(await matchesPasscode("a".repeat(256), hash)).toBe(false);
+  expect(scrypt).toHaveBeenCalledOnce();
 });

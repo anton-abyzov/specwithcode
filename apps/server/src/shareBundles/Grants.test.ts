@@ -97,16 +97,23 @@ describe("grant history", () => {
           pub,
           { ...pub, confirmedTitle: "book" },
           { ...input, bundleId: received },
-          { ...input, rootHash: target.rootHash },
+
           ...[0, 3599, 86400 * 90 + 1, Infinity].map((expiresInSeconds) => ({
             ...confirmed,
             expiresInSeconds,
           })),
         ])
-          yield* sharing.grant(invalid).pipe(Effect.flip);
-        yield* makeGrants(sql, store, Effect.succeed(true), () => false)
-          .grant(confirmed)
-          .pipe(Effect.flip);
+          expect(yield* sharing.grant(invalid).pipe(Effect.flip)).toMatchObject({
+            code: "invalid",
+          });
+        expect(
+          yield* sharing.grant({ ...input, rootHash: target.rootHash }).pipe(Effect.flip),
+        ).toMatchObject({ code: "preview_mismatch" });
+        expect(
+          yield* makeGrants(sql, store, Effect.succeed(true), () => false)
+            .grant(confirmed)
+            .pipe(Effect.flip),
+        ).toMatchObject({ code: "not-available" });
         const { grant } = yield* sharing.grant({ ...confirmed, expiresInSeconds: 90 * 86400 });
         const grantId = grant.grantId;
         expect(grant.expiresAt - grant.createdAt).toBe(90 * dayMs);
@@ -229,6 +236,23 @@ describe("grant history", () => {
       expect(yield* sql`SELECT * FROM share_link_misses`).toEqual([]);
     }),
   );
+  it.effect("refuses moves after revocation and at expiry before the sweep", () =>
+    Effect.gen(function* () {
+      const { sharing } = yield* fixture;
+      for (const revoked of [true, false]) {
+        const {
+          grant: { grantId },
+        } = yield* sharing.grant({ ...input, expiresInSeconds: 3600 });
+        if (revoked) yield* sharing.revoke(grantId);
+        else yield* TestClock.adjust("1 hour");
+        expect(yield* sharing.moveGrant({ ...target, grantId }).pipe(Effect.flip)).toMatchObject({
+          code: "invalid",
+          message: "This grant is no longer active.",
+        });
+        expect(yield* sharing.get(grantId)).toMatchObject({ bundleId: id, expiredAt: null });
+      }
+    }),
+  );
   it.effect("expires once and revokes before removing a bundle", () =>
     Effect.gen(function* () {
       const { sharing } = yield* fixture;
@@ -240,7 +264,9 @@ describe("grant history", () => {
         ["expired", "granted"],
       );
       yield* TestClock.setTime(0);
-      yield* sharing.moveGrant({ ...target, grantId: grant.grantId }).pipe(Effect.flip);
+      expect(
+        yield* sharing.moveGrant({ ...target, grantId: grant.grantId }).pipe(Effect.flip),
+      ).toMatchObject({ code: "invalid", message: "This grant is no longer active." });
       expect((yield* sharing.get(grant.grantId)).expiredAt).toBe(3600000);
       const active = yield* sharing.grant({ ...input, channel: "file" });
       yield* sharing.remove(id, () =>
@@ -256,6 +282,12 @@ describe("grant history", () => {
     () =>
       Effect.gen(function* () {
         const { sharing, sql } = yield* fixture;
+        const enabled = yield* clientFor(sharing, person);
+        expect(
+          yield* enabled[WS_METHODS.shareBundlesGrant]({ ...input, channel: "account" }).pipe(
+            Effect.flip,
+          ),
+        ).toMatchObject({ code: "not-available" });
         const client = yield* clientFor(makeGrants(sql, store, Effect.succeed(false)), person);
         for (const channel of ["account", "private-link", "public-link"] as const) {
           expect(

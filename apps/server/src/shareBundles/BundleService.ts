@@ -159,7 +159,6 @@ export interface BundleServiceOptions {
    */
   readonly sign?: (manifest: ShareBundleManifest) => Promise<Uint8Array>;
   readonly sharing?: Grants;
-  /** T-08 records the exported event after the atomic rename. */
   readonly onExported?: (id: ShareBundleId) => Effect.Effect<void, ShareBundleError>;
   /**
    * Test hook for stores without a database.

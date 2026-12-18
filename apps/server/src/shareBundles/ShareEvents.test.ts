@@ -17,7 +17,12 @@ import * as Effect from "effect/Effect";
 import * as TestClock from "effect/testing/TestClock";
 import * as SqlClient from "effect/sql/SqlClient";
 import migrate from "../persistence/Migrations/082_ShareGrantsAndEvents.ts";
-import { ServerSecretStore } from "../auth/ServerSecretStore.ts";
+import {
+  CLOUD_ENDPOINT_RUNTIME_CONFIG,
+  CLOUD_LINKED_USER_ID,
+  persistConnectOrigin,
+} from "../cloud/config.ts";
+import { ServerSecretStore, layer as secretsLayer } from "../auth/ServerSecretStore.ts";
 import { clientKey, dayMs, shareEvents, storedClientKey } from "./ShareEvents.ts";
 
 const secret = Buffer.alloc(32, 23);
@@ -113,7 +118,7 @@ it.effect("evicts the oldest access event before owner actions at 100000 rows", 
 );
 
 it.effect.each([false, true])(
-  "returns each committed bundle action with failing audit writes: %s",
+  "checks Connect and Web links and preserves committed actions with failing audit writes: %s",
   (failAudit) =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -129,7 +134,6 @@ it.effect.each([false, true])(
             Layer.provide(
               Layer.mergeAll(
                 BundleStore.layer,
-                ServerSettings.layerTest({ shareWebLinks: true }),
                 Layer.mock(ServerEnvironment)({}),
                 Layer.succeed(SensitivePathsHomeDirectory, project),
                 Layer.mock(ProjectStoreV2)({
@@ -168,7 +172,33 @@ it.effect.each([false, true])(
       expect(yield* service.sharing!.grant(input).pipe(Effect.flip)).toMatchObject({
         code: "not-available",
       });
-      const { grant } = yield* service.sharing!.grant({ ...input, channel: "file" });
+      yield* shareEvents(sql).append({ kind: "web_links_toggled", outcome: "on" });
+      // A person's approval alone cannot enable an unlinked machine.
+      expect(yield* service.sharing!.grant(input).pipe(Effect.flip)).toMatchObject({
+        code: "not-available",
+      });
+      const secrets = yield* ServerSecretStore;
+      yield* secrets.set(CLOUD_LINKED_USER_ID, Buffer.from("fixture"));
+      yield* secrets.set(
+        CLOUD_ENDPOINT_RUNTIME_CONFIG,
+        Buffer.from(
+          JSON.stringify({
+            providerKind: "cloudflare_tunnel",
+            connectorToken: "fixture",
+          }),
+        ),
+      );
+      expect(
+        yield* persistConnectOrigin("https://prod-0123456789abcdef.spec-weave.com", "link"),
+      ).toBe(true);
+      const settings = yield* ServerSettings.ServerSettingsService;
+      yield* settings.updateSettings({ shareWebLinks: false });
+      expect(yield* service.sharing!.grant(input).pipe(Effect.flip)).toMatchObject({
+        code: "not-available",
+      });
+      yield* settings.updateSettings({ shareWebLinks: true });
+      const { grant } = yield* service.sharing!.grant(input);
+      expect(grant.channel).toBe("private-link");
       const output = path.join(project, "book.zip");
       yield* service.exportZip({ id, path: output });
       yield* service.delete({ id });
@@ -190,10 +220,14 @@ it.effect.each([false, true])(
       );
     }).pipe(
       Effect.provide(
-        Layer.merge(
+        Layer.mergeAll(
           memory,
-          ServerConfig.layerTest(process.cwd(), { prefix: "bundle-audit-" }),
-        ).pipe(Layer.provideMerge(NodeServices.layer)),
+          secretsLayer,
+          ServerSettings.layerTest({ shareWebLinks: true }),
+        ).pipe(
+          Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "bundle-audit-" })),
+          Layer.provideMerge(NodeServices.layer),
+        ),
       ),
     ),
 );

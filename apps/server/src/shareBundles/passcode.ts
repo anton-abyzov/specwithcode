@@ -2,13 +2,16 @@
 import * as NodeCrypto from "node:crypto";
 import { passcodeWords } from "./passcodeWords.ts";
 
-function derive(text: string, salt: Buffer) {
-  const normalized = text
-    .replace(/\p{Default_Ignorable_Code_Point}/gu, "")
-    .normalize("NFKC")
+function normalize(text: string) {
+  const nfkc = text.replace(/\p{Default_Ignorable_Code_Point}/gu, "").normalize("NFKC");
+  if (nfkc.length > 256) return "";
+  return nfkc
     .toLowerCase()
     .replace(/[\s\p{Dash_Punctuation}_.,\u2212]+/gu, " ")
     .trim();
+}
+
+function derive(normalized: string, salt: Buffer) {
   return new Promise<Buffer>((resolve, reject) =>
     NodeCrypto.scrypt(
       normalized,
@@ -25,15 +28,17 @@ export async function generatePasscode() {
     "-",
   );
   const salt = NodeCrypto.randomBytes(16);
-  const hash = Buffer.concat([salt, await derive(passcode, salt)]).toString("base64");
+  const hash = Buffer.concat([salt, await derive(normalize(passcode), salt)]).toString("base64");
   return { passcode, hash };
 }
 
 export async function matchesPasscode(text: string, hash: string) {
-  if (text.length > 256) return false;
+  if (!text || text.length > 512) return false;
+  const normalized = normalize(text);
+  if (!normalized || normalized.length > 256) return false;
   const bytes = Buffer.from(hash, "base64");
   return (
     bytes.length === 48 &&
-    NodeCrypto.timingSafeEqual(bytes.subarray(16), await derive(text, bytes.subarray(0, 16)))
+    NodeCrypto.timingSafeEqual(bytes.subarray(16), await derive(normalized, bytes.subarray(0, 16)))
   );
 }
