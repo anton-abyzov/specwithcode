@@ -514,11 +514,15 @@ export function mergeSharedModelSetup(
         ...(sent.seen === undefined ? {} : { seen: sent.seen }),
       };
       const mine = joining ? undefined : current.sections[section];
-      // The same edit is taken again only when it names a flag this copy had to assume.
+      // The same edit is taken again only when it names a flag this copy had to
+      // assume, and never over an edit made here that has not been sent yet.
       if (
         !joining &&
         !isNewerStamp(received.stamp, mine?.stamp) &&
-        !namesAssumedFlag(mine, received)
+        !(
+          namesAssumedFlag(mine, received) &&
+          sameSetupValues(sectionValues(settings, section), mine!.values)
+        )
       )
         continue;
       const followed = joining ? true : !current.localOnly.includes(section);

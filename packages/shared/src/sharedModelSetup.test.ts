@@ -963,6 +963,20 @@ describe("sharedModelSetup with an older peer relaying the Complex flags", () =>
     });
   });
 
+  it("keeps an unsent local edit when the same edit arrives again with its flags", () => {
+    let m5 = published(apply(start(), lanes(true)), M5, T1);
+    let m6 = merged(start(), sent(m5), M6, T1);
+    m5 = published(apply(m5, lanes(false)), M5, T2);
+    m6 = merged(m6, relayed(m5), M6, T3);
+    // A person changes Daily on m6; M5's own copy of the old edit arrives before m6 publishes.
+    m6 = apply(m6, { modelLanes: { complex: [], routine: [neon], complexEmpty: true } });
+    expect(mergeSharedModelSetup(m6, sent(m5), M6, T4)).toBeNull();
+    m6 = published(m6, M6, T4);
+    expect(m6.modelLanes.routine).toEqual([neon]);
+    m5 = merged(m5, sent(m6), M5, T5);
+    expect(m5.modelLanes.routine).toEqual([neon]);
+  });
+
   it("takes a relayed edit's flags once the machine that made it is heard (two new machines)", () => {
     const m5 = published(apply(start(), lanes(true, false)), M5, T1);
     const m4 = merged(start(), relayed(m5), M4, T2);
