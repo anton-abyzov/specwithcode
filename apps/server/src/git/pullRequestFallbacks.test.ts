@@ -55,7 +55,8 @@ describe("textFallbackModels", () => {
     },
   }))(provider("codex", "codex", now));
   const chosen = model("claudeAgent", "claude-fable-5-2");
-  const saved = [model("codex", "gpt-fallback"), model("codex", "gpt-removed")];
+  const usable = model("codex", "gpt-fallback");
+  const saved = [usable, model("codex", "gpt-removed")];
   const rule = (threadModelMode: "tracks" | "model") =>
     ({
       threadModelMode,
@@ -70,7 +71,7 @@ describe("textFallbackModels", () => {
     const general = model("cursor", "general");
     assert.deepStrictEqual(
       textFallbackModels({ rule: rule("model"), providers: [codex], chosen, general, nowMs: now }),
-      [general, saved[0]],
+      [general, usable],
     );
   });
 
