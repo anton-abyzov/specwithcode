@@ -22,3 +22,8 @@ body {
   margin: 0 auto;
   padding: 16px;
 }
+.fixture-scroll {
+  height: 100dvh;
+  box-sizing: border-box;
+  overflow: auto;
+}

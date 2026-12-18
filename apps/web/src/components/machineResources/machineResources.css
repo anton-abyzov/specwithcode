@@ -396,6 +396,9 @@
   margin-top: 8px;
   border-collapse: collapse;
   table-layout: auto;
+  /* Each sample re-sorts the rows. Scroll anchoring would follow the row it picked to its new
+     place and throw the page there, so a reader near the end lands back at the top. */
+  overflow-anchor: none;
 }
 .mr-lb-table th {
   padding: 6px;
