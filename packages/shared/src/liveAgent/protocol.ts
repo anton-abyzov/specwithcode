@@ -584,6 +584,8 @@ export const LIVE_AGENT_CAPABILITIES = [
    * under the pointer, without activating the helper or changing the front app.
    */
   "showInput",
+  /** Lists and selects ordinary windows locally. Also accepts tutorial bounds on `showInput`. */
+  "windowTargets",
 ] as const;
 /**
  * Capabilities of the t83 gestures, kept in their own list until the helper lane joins the two:
@@ -646,6 +648,21 @@ export interface FrontApp {
   readonly name: string;
   readonly bundleId: string;
   readonly pid: number;
+}
+
+/** A tutorial card in desktop points, top left relative to the primary display. */
+export interface InputCard {
+  readonly x: number;
+  readonly y: number;
+  readonly w: number;
+  readonly h: number;
+}
+
+/** One ordinary app's foremost visible window. No titles, paths, screen text or credentials. */
+export interface WindowTarget {
+  readonly app: FrontApp;
+  readonly windowId: number;
+  readonly more: boolean;
 }
 
 export interface FrontWindow {
@@ -936,11 +953,17 @@ export type HelperRequest =
    */
   | Req<"speechKey", { readonly secret: string; readonly model: string }>
   /**
-   * Capability `showInput`: only after a click on a Persi Jarvis control ("Show the bar"). The
-   * pill opens its text field on the display under the pointer, takes the keyboard and rings
+   * Capability `showInput`: an explicit "Show the bar" request. The pill opens its field on the
+   * tutorial card’s display (or under the pointer when there is no card), takes the keyboard and rings
    * briefly. The microphone is left as it is. With `hold`, replies stay until the next request.
    */
-  | Req<"showInput", { readonly hold: boolean }>;
+  | Req<"showInput", { readonly hold: boolean; readonly card?: InputCard }>
+  /** Local only. The list request's id is a single-use ticket. A pick never launches a new app. */
+  | Req<"windowTargets", Record<never, never>>
+  | Req<
+      "selectWindow",
+      { readonly ticket: number; readonly target: number | "bigger" | "smaller" }
+    >;
 
 export const LIVE_AGENT_OBSERVE_YIELDS = ["persi", "any"] as const;
 export type LiveAgentObserveYield = (typeof LIVE_AGENT_OBSERVE_YIELDS)[number];
@@ -969,6 +992,8 @@ export const LIVE_AGENT_HELPER_OPS = [
   "textWindow",
   "speechKey",
   "showInput",
+  "windowTargets",
+  "selectWindow",
 ] as const satisfies readonly HelperOp[];
 /** Ops behind the t83 capabilities; the helper lane joins them to `LIVE_AGENT_HELPER_OPS`. */
 export const LIVE_AGENT_GESTURE_OPS = ["hitTest"] as const satisfies readonly HelperOp[];
@@ -1047,6 +1072,16 @@ export type HelperReply =
   | Req<"start", { readonly started: boolean }>
   | Req<"listen", { readonly listening: boolean }>
   | Req<"showInput", { readonly shown: boolean }>
+  | Req<
+      "windowTargets",
+      {
+        readonly windows: readonly WindowTarget[];
+        readonly persi: boolean;
+        readonly reply: boolean;
+      }
+    >
+  | Req<"windowTargets", { readonly withheld: WithheldReason }>
+  | Req<"selectWindow", { readonly selected: boolean }>
   | ObserveFrame
   | Req<"observe", { readonly withheld: WithheldReason }>
   | Req<
@@ -1944,7 +1979,17 @@ function readRequest(v: Rec): HelperRequest | null {
       case "recordable":
         return keys(v, ["id", "op", "on"]) && bool(v.on);
       case "showInput":
-        return keys(v, ["id", "op", "hold"]) && bool(v.hold);
+        return (
+          keys(v, ["id", "op", "hold"], ["card"]) && bool(v.hold) && optional(v.card, isInputCard)
+        );
+      case "windowTargets":
+        return keys(v, ["id", "op"]);
+      case "selectWindow":
+        return (
+          keys(v, ["id", "op", "ticket", "target"]) &&
+          int(v.ticket, 1, MAX_ID) &&
+          (int(v.target, 1, 2 ** 32 - 1) || v.target === "bigger" || v.target === "smaller")
+        );
       case "textWindow":
         return (
           keys(v, ["id", "op", "visible", "font", "size", "reset"]) &&
@@ -2071,6 +2116,17 @@ const readFocused = (focused: unknown) =>
 /** A bundle identifier, never a path, display name or search query. */
 export const isLaunchBundle = (x: unknown): x is string =>
   label(x, 255) && /^[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+$/.test(x);
+
+export function isInputCard(value: unknown): value is InputCard {
+  return (
+    isRecord(value) &&
+    keys(value, ["x", "y", "w", "h"]) &&
+    int(value.x, -100_000, 100_000) &&
+    int(value.y, -100_000, 100_000) &&
+    int(value.w, 1, 100_000) &&
+    int(value.h, 1, 100_000)
+  );
+}
 
 const readFrontApp = (app: unknown) =>
   isRecord(app) &&
@@ -2208,6 +2264,26 @@ function readReply(v: Rec): HelperReply | null {
         return keys(v, ["id", "op", "listening"]) && bool(v.listening);
       case "showInput":
         return keys(v, ["id", "op", "shown"]) && bool(v.shown);
+      case "selectWindow":
+        return keys(v, ["id", "op", "selected"]) && bool(v.selected);
+      case "windowTargets":
+        if (Object.hasOwn(v, "withheld"))
+          return keys(v, ["id", "op", "withheld"]) && oneOf(LIVE_AGENT_WITHHELD, v.withheld);
+        return (
+          keys(v, ["id", "op", "windows", "persi", "reply"]) &&
+          bool(v.persi) &&
+          bool(v.reply) &&
+          Array.isArray(v.windows) &&
+          v.windows.length <= 12 &&
+          v.windows.every(
+            (entry: unknown) =>
+              isRecord(entry) &&
+              keys(entry, ["app", "windowId", "more"]) &&
+              readFrontApp(entry.app) &&
+              int(entry.windowId, 1, 2 ** 32 - 1) &&
+              bool(entry.more),
+          )
+        );
       case "start":
         return keys(v, ["id", "op", "started"]) && bool(v.started);
       case "observe":
@@ -4007,7 +4083,7 @@ export interface LiveAgentBridge {
    * request. Older desktops refuse it as `bad_request`.
    */
   start(
-    options?: { readonly listen: boolean } | { readonly input: true },
+    options?: { readonly listen: boolean } | { readonly input: true; readonly card?: InputCard },
   ): Promise<
     LiveAgentBridgeResult<LiveAgentStartResult, LiveAgentStartRefusal | LiveAgentBridgeError>
   >;

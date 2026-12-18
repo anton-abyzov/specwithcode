@@ -52,7 +52,7 @@ enum AgentWire {
   static let capabilities = ["capture", "elements", "ink", "input", "speech", "voice", "takeover", "companion",
                              "handoff", "apps", "folders", "openContext", "focusFrame", "facts", "waitTarget",
                              "micWatch", "quiet", "recordable", "listen", "textWindow", "cloudSpeech",
-                             "localSpeech", "files", "showInput"]
+                             "localSpeech", "files", "showInput", "windowTargets"]
   static let withheld = ["secure_input", "locked", "persi_front", "denied_app", "no_permission", "no_display",
                          "no_frame", "stopped"]
   static let actOutcomes = ["done", "refused", "stale_target", "unknown_effect", "stopped"]
@@ -65,7 +65,7 @@ enum AgentWire {
                             "pipe_closed", "permission_revoked", "idle_timeout", "error"]
   static let ops = ["hello", "permissions", "start", "observe", "act", "waitChange", "fly", "ink", "confirm",
                     "handoff", "say", "state", "cancel", "apps", "folders", "facts", "recordable", "listen", "textWindow", "speechKey",
-                    "showInput"]
+                    "showInput", "windowTargets", "selectWindow"]
   // t83 gestures: kept in their own lists, as protocol.ts keeps them, and joined where read.
   static let gestureCapabilities = ["drag", "draw", "inkText", "inkPath", "inkStay", "place", "hitTest", "windowFrame"]
   static let gestureOps = ["hitTest"]
@@ -1070,7 +1070,9 @@ struct AgentRequest {
     /// Capability `cloudSpeech`: a short-lived secret for a cloud speech backend. Never logged.
     case speechKey(secret: String, model: String)
     /// A "Show the bar" click in Persi: the field takes the keyboard; `hold` keeps replies up.
-    case showInput(hold: Bool)
+    case showInput(hold: Bool, card: CGRect? = nil)
+    case windowTargets
+    case selectWindow(ticket: Int, target: UInt32?, larger: Bool)
   }
 
   let id: Int
@@ -1100,6 +1102,8 @@ struct AgentRequest {
     case .textWindow: return "textWindow"
     case .speechKey: return "speechKey"
     case .showInput: return "showInput"
+    case .windowTargets: return "windowTargets"
+    case .selectWindow: return "selectWindow"
     }
   }
 
@@ -1193,7 +1197,13 @@ struct AgentRequest {
     case .speechKey(let secret, let model):
       result["secret"] = secret
       result["model"] = model
-    case .showInput(let hold): result["hold"] = hold
+    case .showInput(let hold, let card):
+      result["hold"] = hold
+      if let card { result["card"] = ["x": Int(card.minX), "y": Int(card.minY), "w": Int(card.width), "h": Int(card.height)] }
+    case .windowTargets: break
+    case .selectWindow(let ticket, let target, let larger):
+      result["ticket"] = ticket
+      if let target { result["target"] = Int(target) } else { result["target"] = larger ? "bigger" : "smaller" }
     }
     return result
   }
@@ -1352,8 +1362,21 @@ struct AgentRequest {
       guard J.keys(v, ["id", "op", "on"]), let on = J.bool(v["on"]) else { return nil }
       return make(v["op"] as? String == "listen" ? .listen(on: on) : .recordable(on: on))
     case "showInput":
-      guard J.keys(v, ["id", "op", "hold"]), let hold = J.bool(v["hold"]) else { return nil }
-      return make(.showInput(hold: hold))
+      guard J.keys(v, ["id", "op", "hold"], ["card"]), let hold = J.bool(v["hold"]) else { return nil }
+      guard let card = v["card"] else { return make(.showInput(hold: hold)) }
+      guard let box = J.object(card), J.keys(box, ["x", "y", "w", "h"]),
+            let x = J.int(box["x"], -100_000, 100_000), let y = J.int(box["y"], -100_000, 100_000),
+            let w = J.int(box["w"], 1, 100_000), let h = J.int(box["h"], 1, 100_000) else { return nil }
+      return make(.showInput(hold: hold, card: CGRect(x: x, y: y, width: w, height: h)))
+    case "windowTargets": return J.keys(v, ["id", "op"]) ? make(.windowTargets) : nil
+    case "selectWindow":
+      guard J.keys(v, ["id", "op", "ticket", "target"]), let ticket = J.int(v["ticket"], 1, AgentWire.maxID)
+      else { return nil }
+      if let id = J.int(v["target"], 1, Int(UInt32.max)) {
+        return make(.selectWindow(ticket: ticket, target: UInt32(id), larger: false))
+      }
+      guard let change = J.oneOf(["bigger", "smaller"], v["target"]) else { return nil }
+      return make(.selectWindow(ticket: ticket, target: nil, larger: change == "bigger"))
     case "textWindow":
       guard J.keys(v, ["id", "op", "visible", "font", "size", "reset"]), let visible = J.bool(v["visible"]),
             let font = J.label(v["font"], AgentWire.maxTextFont), TextWindowFont.valid(font),
@@ -1506,6 +1529,18 @@ enum AgentMessages {
         : J.text(v["text"], AgentWire.maxHandoffText, allowEmpty: true) != nil
     case "say": return J.keys(v, ["id", "op", "spoken", "t"]) && J.bool(v["spoken"]) != nil && J.num(v["t"], 0, AgentWire.maxT) != nil
     case "listen": return J.keys(v, ["id", "op", "listening"]) && J.bool(v["listening"]) != nil
+    case "selectWindow": return J.keys(v, ["id", "op", "selected"]) && J.bool(v["selected"]) != nil
+    case "windowTargets":
+      if v["withheld"] != nil {
+        return J.keys(v, ["id", "op", "withheld"]) && J.oneOf(AgentWire.withheld, v["withheld"]) != nil
+      }
+      guard J.keys(v, ["id", "op", "windows", "persi", "reply"]), J.bool(v["persi"]) != nil,
+            J.bool(v["reply"]) != nil, let windows = v["windows"] as? [AgentJSONObject], windows.count <= 12
+      else { return false }
+      return windows.allSatisfy { item in
+        J.keys(item, ["app", "windowId", "more"]) && frontApp(item["app"]) && J.bool(item["more"]) != nil
+          && J.int(item["windowId"], 1, Int(UInt32.max)) != nil
+      }
     case "showInput": return J.keys(v, ["id", "op", "shown"]) && J.bool(v["shown"]) != nil
     case "recordable": return J.keys(v, ["id", "op", "on"]) && J.bool(v["on"]) != nil
     case "textWindow": return J.keys(v, ["id", "op", "visible"]) && J.bool(v["visible"]) != nil
@@ -3050,6 +3085,20 @@ final class AgentController {
   private var utteranceEnds: [Int: String] = [:]
   /// Apps the person brought forward, newest first: where `observe` yields to when Persi is in front.
   private var recentApps = AgentRecentApps()
+  /// One question, local to this helper. A change of foreground process invalidates it,
+  /// even if the person later returns to that process. No screen text leaves with the ticket.
+  private struct WindowOffer {
+    let ticket: Int
+    let expires: TimeInterval
+    let epoch: Int
+    let front: pid_t
+    let outsidePresses: UInt64
+    let window: UInt32?
+    let choices: [AgentYieldRules.Window]
+    let answer: String?
+    let separate: Bool
+  }
+  private var windowOffer: WindowOffer?
   private let access = LiveAccess()
   private let permissions = LivePermissions()
   private let capture = LiveCapture()
@@ -3410,11 +3459,14 @@ final class AgentController {
       case .off: endVoice()
       }
       reply(id, "listen", ["listening": turn.status.live])
-    case .showInput(let hold):
-      // Only after a click on a Persi Jarvis control. The panel takes the keyboard without
+    case .windowTargets: windowTargets(id)
+    case .selectWindow(let ticket, let target, let larger):
+      selectWindow(id, ticket: ticket, target: target, larger: larger)
+    case .showInput(let hold, let card):
+      // Only after an explicit request. The panel takes the keyboard without
       // activating this helper, so the front app and its focused field stay as they were.
       guard phase == .running else { fail(id, "showInput", "stopped"); return }
-      reply(id, "showInput", ["shown": companion.showInput(hold: hold)])
+      reply(id, "showInput", ["shown": companion.showInput(hold: hold, card: card)])
     case .observe(let elements, let scope, let document): observe(id, elements: elements, yield: scope, document: document)
     case .act(let obs, let command, let dryRun, let actId, let focusObs):
       act(id, obs: obs, command: command, dryRun: dryRun, actId: actId, focusObs: focusObs)
@@ -3827,7 +3879,7 @@ final class AgentController {
     if AgentController.localSpeechBuilt { capabilities.append("localSpeech") }
     // files: `openFile` in a code editor, and a code editor's document in the observe window.
     capabilities.append("files")
-    capabilities.append("showInput")
+    capabilities += ["showInput", "windowTargets"]
     // t83: drag, draw, text and path ink that can stay, window places, the drop hit test and the
     // window frame. Held keys, insert and zoom are not in this helper.
     return capabilities + AgentWire.gestureCapabilities
@@ -4152,6 +4204,98 @@ final class AgentController {
                                secureInput: SecureInputHold.now().blocksLook, unlocked: unlocked,
                                hostFront: host ?? false,
                                deniedFront: front.map(AgentExclusions.isProtected) ?? AgentPolicy.isDenied(bundle))
+  }
+
+  /// No screenshot, app launch or switch while considering a window. A protected foreground
+  /// withholds the entire list. Filter background secure-input holders before reading any names.
+  private func windowTargets(_ id: Int) {
+    windowOffer = nil
+    guard mode == .act else { fail(id, "windowTargets", "guide_mode"); return }
+    let withheld = withheldReason()
+    if let reason = withheld, reason != "persi_front" {
+      reply(id, "windowTargets", ["withheld": reason])
+      return
+    }
+    guard let front = NSWorkspace.shared.frontmostApplication, !front.isTerminated,
+          !AgentPolicy.isTerminal(front.bundleIdentifier ?? "") else {
+      reply(id, "windowTargets", ["withheld": "denied_app"])
+      return
+    }
+    let pid = front.processIdentifier
+    let outsidePresses = takeover.outsidePresses
+    let rows = AgentYieldRules.ordinaryWindows()
+    let persi = withheld == "persi_front"
+    let choices = AgentYieldRules.choices(front: pid, persi: persi, recent: recentApps.pids, rows: rows,
+      candidates: AgentYieldRules.candidates(), excluded: AgentExclusions.current().pids,
+      name: { NSRunningApplication(processIdentifier: $0)?.localizedName })
+    guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid, withheldReason() == withheld
+    else { reply(id, "windowTargets", ["withheld": "no_frame"]); return }
+    let separate = textWindow.isShown
+    let answer = separate ? textWindow.reply : companion.requestReply
+    let offer = WindowOffer(ticket: id, expires: now + 60, epoch: requestEpoch, front: pid,
+                            outsidePresses: outsidePresses, window: rows.first { $0.0 == pid }?.1, choices: choices,
+                            answer: answer?.isEmpty == false ? answer : nil, separate: separate)
+    windowOffer = offer
+    DispatchQueue.main.asyncAfter(deadline: .now() + 60) { [weak self] in
+      if self?.windowOffer?.ticket == id { self?.windowOffer = nil }
+    }
+    reply(id, "windowTargets", ["persi": persi, "windows": choices.map(\.json), "reply": offer.answer != nil])
+  }
+
+  /// A pick can only move an already visible app to the front. It never reopens an app or
+  /// sends an input event. The desktop takes another bound look before the usual act gate.
+  private func selectWindow(_ id: Int, ticket: Int, target: UInt32?, larger: Bool) {
+    func finish(_ selected: Bool) { reply(id, "selectWindow", ["selected": selected]) }
+    let saved = windowOffer
+    windowOffer = nil
+    guard let offer = saved, offer.ticket == ticket, now < offer.expires, mode == .act,
+          takeover.outsidePresses == offer.outsidePresses,
+          requestEpoch == offer.epoch || requestEpoch == offer.epoch + 1,
+          !uncertain, input.inFlight == 0, !takeover.paused, !companion.confirming, !companion.handingOff,
+          NSWorkspace.shared.frontmostApplication?.processIdentifier == offer.front else { finish(false); return }
+    let hold = withheldReason()
+    guard hold == nil || hold == "persi_front" else { finish(false); return }
+    let rows = AgentYieldRules.ordinaryWindows()
+    guard takeover.outsidePresses == offer.outsidePresses,
+          rows.first(where: { $0.0 == offer.front })?.1 == offer.window else { finish(false); return }
+    if target == nil {
+      guard let answer = offer.answer, textWindow.isShown == offer.separate else { finish(false); return }
+      if offer.separate { textWindow.resizeAnswer(larger, answer: answer) }
+      else { companion.resizeAnswer(larger, answer: answer) }
+      companion.notice("Text reply size")
+      finish(true)
+      return
+    }
+    let baseline = takeover.inputs.all
+    guard let chosen = offer.choices.first(where: { $0.id == target }),
+          rows.first(where: { $0.0 == chosen.pid })?.1 == chosen.id,
+          let app = NSRunningApplication(processIdentifier: chosen.pid), !app.isTerminated,
+          app.bundleIdentifier == chosen.bundle, app.activationPolicy == .regular,
+          !AgentExclusions.current().pids.contains(chosen.pid), !AgentExclusions.isProtected(app),
+          !AgentPolicy.isTerminal(chosen.bundle), !AgentExclusions.isHost(pid: chosen.pid, bundle: chosen.bundle, url: app.bundleURL),
+          takeover.inputs.all == baseline, takeover.outsidePresses == offer.outsidePresses,
+          takeover.quiet, withheldReason() == hold,
+          NSWorkspace.shared.frontmostApplication?.processIdentifier == offer.front else { finish(false); return }
+    if chosen.pid == offer.front { finish(true); return }
+    pending[id] = Pending(op: "selectWindow") { [weak self] in self?.fail(id, "selectWindow", "cancelled") }
+    if NSApp.isActive { NSApp.yieldActivation(to: app) }
+    app.activate()
+    let until = now + 1.2
+    func check() {
+      guard pending[id] != nil else { return }
+      let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
+      let reason = withheldReason()
+      guard phase == .running, mode == .act, !app.isTerminated, takeover.inputs.all == baseline,
+            takeover.quiet, now < until, now < offer.expires,
+            front == chosen.pid || front == offer.front, reason == nil || reason == "persi_front"
+      else { finish(false); return }
+      if front == chosen.pid {
+        finish(reason == nil && AgentYieldRules.ordinaryWindows().first { $0.0 == chosen.pid }?.1 == chosen.id)
+      } else {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) { check() }
+      }
+    }
+    check()
   }
 
   private func observe(_ id: Int, elements: AgentLookDetail, yield scope: AgentYield? = nil, document: Bool = false) {
@@ -4666,6 +4810,7 @@ final class AgentController {
   }
 
   private func cancel(_ id: Int) {
+    windowOffer = nil
     approval = nil
     forgetLaunch()
     // Stop the queue first, so an act read as not yet posting cannot post after the answer.
@@ -4765,6 +4910,7 @@ final class AgentController {
     case .escape: escapeOnce()
     case .takeover:
       guard phase == .running else { return }
+      windowOffer = nil
       input.cancelAll()
       // Round 2, C4: the act in flight settles as uncertain on the input queue when it had
       // posted anything; this holds input meanwhile.
@@ -4788,6 +4934,7 @@ final class AgentController {
   /// Another app came forward while a confirmation pill was up: the step it shows may now land
   /// in a different window, so the pill is cancelled.
   private func activated(_ pid: pid_t?) {
+    if pid != windowOffer?.front { windowOffer = nil }
     guard let observed = confirmPid, companion.confirming else { return }
     if let pid, AgentRules.confirmSurvives(activated: pid, observed: observed) { return }
     approval = nil
@@ -4795,6 +4942,7 @@ final class AgentController {
   }
 
   private func escapeOnce() {
+    windowOffer = nil
     // Esc ends listening at once, a mic kept on included, and cancels a click still waiting on a
     // permission grant. A second Esc still stops the session.
     if phase == .running, practice == nil {
@@ -4817,6 +4965,18 @@ final class AgentController {
     }
   }
 
+  private func adjustReply(_ change: ReplyAdjustment, words: String) {
+    windowOffer = nil
+    if case .scale(let larger) = change, !words.lowercased().contains("bar"),
+       !companion.confirming, !companion.handingOff {
+      if textWindow.isShown { textWindow.resizeAnswer(larger, answer: textWindow.reply); return }
+      if let answer = companion.requestReply, !answer.isEmpty { companion.resizeAnswer(larger, answer: answer) }
+      else { companion.notice("There’s no reply to resize yet.") }
+      return
+    }
+    companion.adjustReply(change)
+  }
+
   private func speechEvent(_ kind: String, _ utterance: Int, _ revision: Int, _ text: String,
                            spokeUntil: Double?) {
     guard phase == .running, listeningEnabled else { return }
@@ -4837,7 +4997,7 @@ final class AgentController {
     if kind == "partial" { companion.setPartial(words, utterance: utterance) } else {
       companion.endDictation(utterance, empty: words.isEmpty)
       if !words.isEmpty { lastRequest = now }
-      if let change { companion.adjustReply(change) }
+      if let change { adjustReply(change, words: words) }
       if !clean.isEmpty { newRequest() }
     }
     var event: AgentJSONObject = ["event": kind, "utterance": utterance, "revision": revision, "text": clean]
@@ -4914,8 +5074,9 @@ final class AgentController {
     guard !text.isEmpty else { return }
     typing()
     lastRequest = now
-    if let change = ReplyAdjustment.parse(text, hasReply: hasReply) {
-      companion.adjustReply(change)
+    if let change = ReplyAdjustment.parse(text, hasReply: hasReply),
+       mode != .act || ReplyAdjustment.parse(text, hasReply: false) != nil || !change.scales {
+      adjustReply(change, words: text)
       return
     }
     newRequest()
@@ -4938,6 +5099,7 @@ final class AgentController {
   }
 
   private func choose(_ chosen: AgentMode) {
+    windowOffer = nil
     guard phase != .stopped, chosen != chosenMode else { return }
     chosenMode = chosen
     // Less acting applies now; more acting waits for the desktop's new start.

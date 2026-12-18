@@ -12,6 +12,7 @@
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Optional local audio, only in a development home.
 import { open as openFile, constants } from "node:fs/promises";
 import {
+  isInputCard,
   LIVE_AGENT_SAMPLE_LIMIT,
   parseVoiceSample,
 } from "@specweave-studio/shared/liveAgent/protocol";
@@ -398,7 +399,7 @@ export const make = Effect.gen(function* () {
       if (!result.ok) return result;
       return (await sessions.panelUp()) ? result : { ok: false, error: "unavailable" };
     });
-    yield* method(LIVE_AGENT_START_CHANNEL, async (input) => {
+    yield* method(LIVE_AGENT_START_CHANNEL, async (input, owner) => {
       if (settings.saving()) return { ok: false, error: "unavailable" };
       if (input === undefined) return sessions.startForPanel();
       // "Show the bar": the text field takes the keyboard; no microphone choice rides on it.
@@ -406,11 +407,37 @@ export const make = Effect.gen(function* () {
         typeof input === "object" &&
         input !== null &&
         !Array.isArray(input) &&
-        Object.keys(input).length === 1 &&
         Object.hasOwn(input, "input") &&
         (input as { input?: unknown }).input === true
-      )
-        return sessions.startForPanel(undefined, true);
+      ) {
+        if (Object.keys(input).length === 1) return sessions.startForPanel(undefined, true);
+        if (
+          Object.keys(input).length !== 2 ||
+          !("card" in input) ||
+          !Object.hasOwn(input, "card") ||
+          !isInputCard(input.card)
+        )
+          return { ok: false, error: "bad_request" };
+        // The renderer knows the card in CSS pixels. Only its owning window knows the global
+        // desktop coordinates and zoom. Snapshot both before the helper starts.
+        const { x, y, width, height } = owner.getContentBounds();
+        const zoom = owner.webContents.getZoomFactor();
+        const card = {
+          x: x + Math.round(input.card.x * zoom),
+          y: y + Math.round(input.card.y * zoom),
+          w: Math.ceil(input.card.w * zoom),
+          h: Math.ceil(input.card.h * zoom),
+        };
+        if (
+          !isInputCard(card) ||
+          card.x < x - 1 ||
+          card.y < y - 1 ||
+          card.x + card.w > x + width + 2 ||
+          card.y + card.h > y + height + 2
+        )
+          return { ok: false, error: "bad_request" };
+        return sessions.startForPanel(undefined, card);
+      }
       if (
         typeof input !== "object" ||
         !input ||

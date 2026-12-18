@@ -70,7 +70,6 @@ const {
   CAPPED_TEXT,
   PERSI_CHOSEN_TEXT,
   WITHHELD_TEXT,
-  YIELDED_WINDOW_STEP,
   finalRefusalText,
   heldInputText,
   yieldedWindowText,
@@ -469,6 +468,8 @@ const defaults: Record<HelperReplyOp, Answer> = {
   facts: () => ({ error: "unsupported" }),
   hitTest: () => ({ error: "unsupported" }),
   listen: () => ({ error: "unsupported" }),
+  windowTargets: () => ({ error: "unsupported" }),
+  selectWindow: () => ({ error: "unsupported" }),
   showInput: () => ({ shown: true }),
   recordable: (body) => ({ on: body.op === "recordable" && body.on }),
   textWindow: (body) => ({ visible: body.op === "textWindow" && body.visible }),
@@ -4359,8 +4360,217 @@ describe("the owner's first real test, replayed offline", () => {
     };
   };
 
-  it("never resizes the window behind Persi for “this window”, and names the app now in front", async () => {
-    expect(YIELDED_WINDOW_STEP).toBe("refuse");
+  const calendar = {
+    app: { name: "Calendar", bundleId: "com.apple.iCal", pid: 31 },
+    windowId: 8,
+    more: false,
+  };
+  const notes = {
+    app: { name: "Notes", bundleId: "com.apple.Notes", pid: 42 },
+    windowId: 17,
+    more: false,
+  };
+  function windows(answers: Partial<Record<HelperReplyOp, Answer>> = {}) {
+    const followUp = new RecentTargets(() => 1_000);
+    followUp.confirm({
+      app: calendar.app.name,
+      bundleId: calendar.app.bundleId,
+      pid: calendar.app.pid,
+      windowId: calendar.windowId,
+      workspace: null,
+    });
+    return loopRig("act", {
+      capabilities: ["focusFrame", "windowTargets", "showInput"],
+      followUp,
+      answers: {
+        windowTargets: () => ({ persi: true, reply: true, windows: [notes, calendar] }),
+        selectWindow: () => ({ selected: true }),
+        observe: () =>
+          frameBody({
+            app: calendar.app,
+            window: { id: calendar.windowId, title: "Private title" },
+          }),
+        ...answers,
+      },
+    });
+  }
+  it("changes a sole ordinary window on the first request and names it, without guessing from a title", async () => {
+    const r = windows({
+      windowTargets: () => ({ persi: true, reply: false, windows: [calendar] }),
+    });
+    r.typed("Make this window bigger.");
+    await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+    expect(r.ops()).toContain("selectWindow");
+    expect(r.count("act")).toBe(1);
+    expect(said(r)).toEqual(["I made the Calendar window bigger."]);
+    expect(r.server.turn).not.toHaveBeenCalled();
+    expect(JSON.stringify(r.rows)).not.toContain("Private title");
+  });
+  it("asks about the last confirmed window before alternatives and waits for the final spoken answer", async () => {
+    const r = windows();
+    r.typed("Make this window bigger.");
+    await vi.waitFor(() => expect(r.rows[0]?.outcome).toBe("asked"));
+    expect(said(r)[0]).toMatch(/Calendar.*Notes.*text reply/);
+    expect(r.count("selectWindow")).toBe(0);
+    r.loop.handle({ event: "partial", utterance: 1, revision: 1, text: "the second one" });
+    r.advance(12_000);
+    expect(r.count("selectWindow")).toBe(0);
+    r.loop.handle({ event: "final", utterance: 1, revision: 2, text: "yes" });
+    await vi.waitFor(() => expect(r.rows).toHaveLength(2));
+    expect(r.sent.find((req) => req.op === "selectWindow")).toMatchObject({ target: 8 });
+    expect(r.count("act")).toBe(1);
+    expect(r.server.turn).not.toHaveBeenCalled();
+  });
+  it("respects a named target and the ordinary window the person put in front", async () => {
+    for (const [persi, words] of [
+      [true, "Make the Notes window bigger"],
+      [false, "Make this window bigger"],
+    ] as const) {
+      const r = windows({
+        windowTargets: () => ({ persi, reply: true, windows: [notes, calendar] }),
+        observe: () => frameBody({ app: notes.app, window: { id: notes.windowId, title: "" } }),
+      });
+      r.typed(words);
+      await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+      expect(r.sent.find((req) => req.op === "selectWindow")).toMatchObject({ target: 17 });
+      expect(r.count("act")).toBe(1);
+    }
+  });
+  it("resolves a typed alternative, the reply, or the bar locally and rejects mixed or expired answers", async () => {
+    for (const [words, target, delay] of [
+      ["the second one", 17, 5_000],
+      ["the reply", "bigger", 22_000],
+      ["the bar", null, 0],
+      ["Calendar or Notes", null, 0],
+      ["yes", null, 61_000],
+      ["yes and click", null, 0],
+    ] as const) {
+      const r = windows({
+        observe: () => frameBody({ app: notes.app, window: { id: notes.windowId, title: "" } }),
+      });
+      r.typed("Make it bigger");
+      await vi.waitFor(() => expect(r.rows[0]?.outcome).toBe("asked"));
+      r.advance(delay);
+      r.typed(words);
+      await vi.waitFor(() => expect(r.rows, words).toHaveLength(2));
+      const selection = r.sent.find((req) => req.op === "selectWindow");
+      expect(selection?.target ?? null, words).toBe(target);
+      expect(r.count("act"), words).toBe(target === 17 ? 1 : 0);
+      expect(r.count("showInput"), words).toBe(words === "the bar" ? 1 : 0);
+      expect(r.server.turn, words).not.toHaveBeenCalled();
+    }
+  });
+  it("does not turn a late answer into input or a plan after takeover or a helper refusal", async () => {
+    for (const takeover of [true, false]) {
+      const r = windows({ selectWindow: () => ({ selected: false }) });
+      r.typed("Make it bigger");
+      await vi.waitFor(() => expect(r.rows[0]?.outcome).toBe("asked"));
+      if (takeover) {
+        r.loop.handle({ event: "takeover" });
+        r.loop.handle({ event: "idle" });
+      }
+      r.typed("yes");
+      await vi.waitFor(() => expect(r.rows).toHaveLength(2));
+      expect(r.count("selectWindow")).toBe(takeover ? 0 : 1);
+      expect(r.count("act")).toBe(0);
+      expect(r.server.turn).not.toHaveBeenCalled();
+      expect(said(r).at(-1)).toContain("question expired");
+    }
+  });
+  it("drops an expired question before handling a new request on its own merits", async () => {
+    const r = windows();
+    r.typed("Make it bigger");
+    await vi.waitFor(() => expect(r.rows[0]?.outcome).toBe("asked"));
+    r.advance(61_000);
+    r.typed("Maximize Calendar");
+    await vi.waitFor(() => expect(r.rows).toHaveLength(2));
+    expect(r.count("windowTargets")).toBe(2);
+    expect(r.count("act")).toBe(1);
+    expect(r.server.turn).not.toHaveBeenCalled();
+  });
+  it("refuses a changed process, window, display or protected screen after a pick", async () => {
+    for (const look of [
+      frameBody({ app: { ...calendar.app, pid: 32 }, window: { id: 8, title: "Calendar" } }),
+      frameBody({ app: calendar.app, window: { id: 9, title: "Calendar" } }),
+      frameBody({
+        app: calendar.app,
+        window: { id: 8, title: "Calendar" },
+        focusOnOtherDisplay: true,
+      }),
+      { withheld: "denied_app" },
+    ]) {
+      const r = windows({ observe: () => look });
+      r.typed("Make it bigger");
+      await vi.waitFor(() => expect(r.rows[0]?.outcome).toBe("asked"));
+      r.typed("Calendar");
+      await vi.waitFor(() => expect(r.rows).toHaveLength(2));
+      expect(r.count("act")).toBe(0);
+      expect(r.server.turn).not.toHaveBeenCalled();
+    }
+  });
+  it("clarifies a named app with several windows and accepts its front window only", async () => {
+    const r = windows({
+      windowTargets: () => ({
+        persi: true,
+        reply: false,
+        windows: [{ ...notes, more: true }, calendar],
+      }),
+      observe: () => frameBody({ app: notes.app, window: { id: notes.windowId, title: "" } }),
+    });
+    r.typed("Maximize Notes");
+    await vi.waitFor(() => expect(r.rows[0]?.outcome).toBe("asked"));
+    expect(said(r)[0]).toContain("the front Notes window");
+    expect(r.count("selectWindow")).toBe(0);
+    r.typed("I meant the front Notes window");
+    await vi.waitFor(() => expect(r.rows).toHaveLength(2));
+    expect(r.count("act")).toBe(1);
+    expect(r.server.turn).not.toHaveBeenCalled();
+  });
+  it("never guesses when there is no window or the front app is protected", async () => {
+    for (const listing of [
+      { persi: true, windows: [], reply: false },
+      { withheld: "denied_app" },
+      {
+        persi: true,
+        windows: [calendar, { ...notes, app: { ...notes.app, name: "Calendar" } }],
+        reply: false,
+      },
+      {
+        persi: true,
+        windows: [
+          {
+            ...calendar,
+            app: { ...calendar.app, name: "Terminal", bundleId: "com.apple.Terminal" },
+          },
+        ],
+        reply: false,
+      },
+    ]) {
+      const r = windows({ windowTargets: () => listing });
+      r.typed("maximize");
+      await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+      expect(said(r).join(" ")).not.toContain("Terminal");
+      expect(r.count("selectWindow")).toBe(0);
+      expect(r.count("observe")).toBe(0);
+      expect(r.server.turn).not.toHaveBeenCalled();
+    }
+  });
+  it("a takeover during selection ends the step even if activation reports success later", async () => {
+    const pending = Promise.withResolvers<object>();
+    const r = windows({ selectWindow: () => pending.promise });
+    r.typed("Make it bigger");
+    await vi.waitFor(() => expect(r.rows[0]?.outcome).toBe("asked"));
+    r.typed("yes");
+    await vi.waitFor(() => expect(r.count("selectWindow")).toBe(1));
+    r.loop.handle({ event: "takeover" });
+    pending.resolve({ selected: true });
+    r.loop.handle({ event: "idle" });
+    await vi.waitFor(() => expect(r.rows).toHaveLength(2));
+    expect(r.count("observe")).toBe(0);
+    expect(r.count("act")).toBe(0);
+  });
+
+  it("with an older helper never resizes the window behind Persi for “this window”", async () => {
     for (const text of ["Make this window bigger.", "make it smaller", "maximize"]) {
       const r = loopRig("act", { answers: { observe: calendarBehindPersi() } });
       r.typed(text);
@@ -4481,7 +4691,7 @@ describe("the owner's first real test, replayed offline", () => {
       "The Calendar window is as small as I can make it.",
     );
     expect(finalRefusalText("no_window", "Calendar")).toBe(
-      "I couldn't find a Calendar window in front to resize. Click it and ask again.",
+      "I couldn't find a Calendar window in front to resize. Try opening the app by name.",
     );
     expect(finalRefusalText("not_resizable")).toBe("This window cannot change size.");
     // An app name is untrusted: quotes and line breaks never reach the spoken line.

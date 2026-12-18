@@ -1,6 +1,9 @@
 import { LIVE_AGENT_NAME } from "@specweave-studio/shared/liveAgent/names";
-import { LIVE_AGENT_SETUP_REFUSALS } from "@specweave-studio/shared/liveAgent/protocol";
-import { useEffect, useId, useRef, useState, type PointerEvent } from "react";
+import {
+  type InputCard,
+  LIVE_AGENT_SETUP_REFUSALS,
+} from "@specweave-studio/shared/liveAgent/protocol";
+import { useCallback, useEffect, useId, useRef, useState, type PointerEvent } from "react";
 
 import { isThisMachineTarget } from "../../connection/desktopLocal";
 import { useTx } from "../../i18n";
@@ -124,21 +127,35 @@ export function SidebarHands() {
     setMenuAsked(true);
     setMenuOpen(true);
   }
-  function moveGuide(stage: "hinted" | "done") {
+  const moveGuide = useCallback((stage: "hinted" | "done") => {
     writeGuideStage(stage);
     setGuide(readGuideStage());
-  }
+  }, []);
   function dismissHint() {
     setHint(false);
     moveGuide("hinted");
   }
-  function started() {
-    if (readGuideStage() !== "done") setCoaching(true);
-  }
+  const learnShortcut = useCallback(() => {
+    if (!bridge) return;
+    const known = knownLiveAgentShortcut();
+    if (known !== undefined) return setShortcut(known);
+    if (shortcutAsked.current) return;
+    shortcutAsked.current = true;
+    void bridge.getConfig().then(
+      (result) => {
+        if (!result.ok) return;
+        rememberLiveAgentShortcut(result.value);
+        setShortcut(knownLiveAgentShortcut());
+      },
+      () => undefined,
+    );
+  }, [bridge]);
   // The steps name the talk shortcut: read it once if setup or Settings have not.
-  useEffect(() => {
-    if (coaching) learnShortcut();
-  }, [coaching]);
+  const started = useCallback(() => {
+    if (readGuideStage() === "done") return;
+    learnShortcut();
+    setCoaching(true);
+  }, [learnShortcut]);
   // A session started from the setup window also gets the first-call steps, once. Setup opened
   // another way (the menu, Settings) answers the hint, which would otherwise sit above it.
   useEffect(() => {
@@ -153,7 +170,7 @@ export function SidebarHands() {
       window.removeEventListener(LIVE_AGENT_STARTED, started);
       window.removeEventListener(HANDS_WELCOME, welcomed);
     };
-  }, []);
+  }, [started, moveGuide]);
   const hintShown = hint && !!bridge && here && !isMobile;
   useEffect(() => {
     if (hintShown) writeGuideStage("hinted");
@@ -196,22 +213,6 @@ export function SidebarHands() {
   function tooltipOpened(open: boolean) {
     if (open) learnShortcut();
   }
-  function learnShortcut() {
-    if (!bridge) return;
-    const known = knownLiveAgentShortcut();
-    if (known !== undefined) return setShortcut(known);
-    if (shortcutAsked.current) return;
-    shortcutAsked.current = true;
-    void bridge.getConfig().then(
-      (result) => {
-        if (!result.ok) return;
-        rememberLiveAgentShortcut(result.value);
-        setShortcut(knownLiveAgentShortcut());
-      },
-      () => undefined,
-    );
-  }
-
   function report(error: string) {
     toastManager.add(
       stackedThreadToast({
@@ -267,8 +268,8 @@ export function SidebarHands() {
    * "Show the bar" in the steps: the bar's text field takes the keyboard, so the words go to
    * Persi Jarvis and never to Persi's own chat. The microphone is left as it is.
    */
-  const showBar = async (): Promise<ShowBarResult> => {
-    const result = await bridge.start({ input: true }).catch(() => null);
+  const showBar = async (card?: InputCard): Promise<ShowBarResult> => {
+    const result = await bridge.start({ input: true, ...(card ? { card } : {}) }).catch(() => null);
     if (!result?.ok) return "failed";
     return result.value.input === true ? "shown" : "open";
   };

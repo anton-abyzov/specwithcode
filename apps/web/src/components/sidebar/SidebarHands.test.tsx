@@ -85,10 +85,10 @@ afterEach(() => {
 
 async function mount(storage?: Map<string, string>, shared = false) {
   const bridge = {
-    getConfig: vi.fn(async () => ({
+    getConfig: vi.fn().mockResolvedValue({
       ok: true,
       value: { enabled: true, shortcut: "CommandOrControl+Shift+Space" },
-    })),
+    }),
     status: vi.fn(),
     permissions: vi.fn(),
     saveConfig: vi.fn(),
@@ -268,11 +268,8 @@ it("tells him where to type in each step and never points at Persi's own chat", 
     expect(words).not.toMatch(/\bchat\b|composer|Type “/i);
     if (step < 2) await press("Next");
   }
-  // The window step says Persi is never the window it changes, and what to click first.
-  expect(seen[1]).toContain("Persi Jarvis never changes Persi itself.");
-  expect(seen[1]).toContain("Click a Calendar window first");
-  // No button in Persi on that step: pressing it would put Persi in front again.
-  expect(seen[1]).not.toContain("Show the bar");
+  expect(seen[1]).toContain("Show the bar");
+  expect(seen[1]).not.toContain("Click a Calendar window first");
   expect(seen[0]).toContain("Show the bar");
   expect(text()).not.toContain("Studio");
 });

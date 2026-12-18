@@ -26,6 +26,7 @@ import {
   LIVE_AGENT_SETTINGS_LABEL,
 } from "@specweave-studio/shared/liveAgent/names";
 import {
+  type InputCard,
   LIVE_AGENT_CLOUD_SPEECH,
   LIVE_AGENT_LOCAL_SPEECH,
   LIVE_AGENT_PERMISSION_NAMES,
@@ -396,20 +397,26 @@ export class LiveAgentSessions {
   }
 
   /**
-   * A "Show the bar" click in Persi: the bar's text field takes the keyboard on the display under
-   * the pointer, and replies stay until the next request. The microphone is left as it is, and
+   * A "Show the bar" click in Persi: the bar takes the keyboard beside the tutorial card,
+   * or on the pointer’s display without a card, and replies stay until the next request. The microphone is left as it is, and
    * the front app does not change. False when the helper cannot (an older helper, no session).
    */
-  async showInput(): Promise<boolean> {
+  async showInput(card?: InputCard): Promise<boolean> {
     const live = this.#live;
     if (!live || live.probe || live.halted || !live.pipe || !live.loop) return false;
     if (!live.capabilities.includes("showInput")) return false;
-    const reply = await live.pipe.request({ op: "showInput", hold: true }).catch(() => null);
+    const reply = await live.pipe
+      .request({
+        op: "showInput",
+        hold: true,
+        ...(card && live.capabilities.includes("windowTargets") ? { card } : {}),
+      })
+      .catch(() => null);
     return !!reply && !("error" in reply) && reply.shown;
   }
 
   /** Shortcuts may queue a turn after hello. Setup must also wait for the grant and native panel. */
-  async startForPanel(listen?: boolean, input = false): Promise<StartResult> {
+  async startForPanel(listen?: boolean, input: boolean | InputCard = false): Promise<StartResult> {
     const stops = this.#stops;
     const result = await this.start();
     if (!result.ok) return result;
@@ -420,7 +427,10 @@ export class LiveAgentSessions {
     if (!((await live.running.promise) && this.#live === live && !live.halted))
       return { ok: false, error: "unavailable" };
     if (!input) return result;
-    return { ok: true, value: { ...result.value, input: await this.showInput() } };
+    return {
+      ok: true,
+      value: { ...result.value, input: await this.showInput(input === true ? undefined : input) },
+    };
   }
 
   /**

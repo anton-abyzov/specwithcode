@@ -1,6 +1,7 @@
 import { LIVE_AGENT_NAME } from "@specweave-studio/shared/liveAgent/names";
+import type { InputCard } from "@specweave-studio/shared/liveAgent/protocol";
 import { XIcon } from "lucide-react";
-import { useId, useState, type RefObject } from "react";
+import { useId, useRef, useState, type RefObject } from "react";
 
 import { useTx } from "../../i18n";
 import { macShortcut } from "../settings/HandsArtwork";
@@ -81,7 +82,10 @@ export function FirstCallHint({
             {tx("Talk to your Mac")}
           </p>
           <p className="text-sm text-muted-foreground">
-            {how} {tx("It acts on the window in front, never on Persi.")}
+            {how}{" "}
+            {tx(
+              "It works in other apps, never on Persi. If several windows fit, it asks which one.",
+            )}
           </p>
           <div className="mt-1 flex justify-end">
             <Button size="sm" variant="outline" onClick={onDismiss}>
@@ -96,8 +100,7 @@ export function FirstCallHint({
 
 /**
  * Three things to say that work today, and how to stop. Shown once, after the first start. The
- * card lives in Persi's window, so while it is read Persi is in front: the window step says to
- * click the other app's window first, and "Show the bar" puts the keyboard in the bar itself.
+ * card lives in Persi's window. "Show the bar" sends its bounds so the two stay readable.
  */
 export function FirstCallCoach({
   anchor,
@@ -117,11 +120,13 @@ export function FirstCallCoach({
    * keyboard, "open" when the bar runs but the field could not take it (an older helper), and
    * "failed" when the Mac could not say, so the bar may not be on screen.
    */
-  onShowBar?: (() => Promise<ShowBarResult>) | undefined;
+  onShowBar?: ((card?: InputCard) => Promise<ShowBarResult>) | undefined;
   initialStep?: number;
 }) {
   const tx = useTx();
   const title = useId();
+  const popup = useRef<HTMLDivElement>(null);
+  const press = useRef(0);
   const [step, setStep] = useState(initialStep);
   // Only the latest press speaks, and only when the keyboard did not reach the bar.
   const [shown, setShown] = useState<"idle" | "busy" | "open" | "failed">("idle");
@@ -131,43 +136,50 @@ export function FirstCallCoach({
       heading: tx("Open an app by name"),
       say: tx("“Open Calendar.”"),
       note: null,
-      showBar: true,
     },
     {
       heading: tx("Change a window"),
       say: tx("“Make this window bigger.”"),
-      // A click here in Persi would put Persi in front again, so this step has no button: the
-      // last click before typing is the Calendar window, then the bar, which keeps it in front.
       note: tx(
-        "{name} never changes Persi itself. Click a Calendar window first, so it is in front, then click in the bar.",
+        "If several windows fit, {name} suggests one. Answer “yes”, name an app or choose “the reply”.",
         { name: LIVE_AGENT_NAME },
       ),
-      showBar: false,
     },
     {
       heading: tx("Point something out"),
       say: tx("“Highlight the search box.”"),
       note: tx("It points in the window in front."),
-      showBar: true,
     },
   ];
   const current = steps[Math.min(Math.max(step, 0), steps.length - 1)]!;
   // A line about an earlier press belongs to the step it was pressed on.
   const go = (next: number) => {
+    press.current++;
     setShown("idle");
     setStep(next);
   };
   const last = step >= steps.length - 1;
-  const showBar = onShowBar
-    ? async () => {
-        setShown("busy");
-        const result = await onShowBar().catch((): ShowBarResult => "failed");
-        setShown(result === "shown" ? "idle" : result);
-      }
-    : undefined;
+  const showBar = async () => {
+    if (!onShowBar || shown === "busy") return;
+    const request = ++press.current;
+    const rect = popup.current?.getBoundingClientRect();
+    const card =
+      rect && rect.width > 0 && rect.height > 0
+        ? {
+            x: Math.round(rect.x),
+            y: Math.round(rect.y),
+            w: Math.ceil(rect.width),
+            h: Math.ceil(rect.height),
+          }
+        : undefined;
+    setShown("busy");
+    const result = await onShowBar(card).catch((): ShowBarResult => "failed");
+    if (request === press.current) setShown(result === "shown" ? "idle" : result);
+  };
   return (
     <Popover open={open} onOpenChange={closeOnEscape(onDone)}>
       <PopoverPopup
+        ref={popup}
         data-first-call="coach"
         anchor={anchor}
         side="top"
@@ -202,7 +214,7 @@ export function FirstCallCoach({
             <p className="text-muted-foreground">{how}</p>
           </div>
           {current.note && <p className="text-sm">{current.note}</p>}
-          {showBar && current.showBar && (
+          {onShowBar && (
             <div className="grid gap-1">
               <div>
                 <Button

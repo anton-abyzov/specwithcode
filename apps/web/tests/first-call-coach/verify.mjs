@@ -61,12 +61,11 @@ const VIEWS = [
     expect: [
       "Try it, 2 of 3",
       "Make this window bigger.",
-      "Persi Jarvis never changes Persi itself.",
-      "Click a Calendar window first",
+      "Persi Jarvis suggests one",
+      "Show the bar",
       HOW,
     ],
-    // A click in Persi would put Persi in front again: no button on this step.
-    reject: ["Show the bar"],
+    reject: ["Click a Calendar window first"],
   },
   { name: "coach-3", query: "view=coach&step=3", expect: ["Try it, 3 of 3", "Highlight", HOW] },
   {
@@ -86,7 +85,7 @@ const VIEWS = [
     name: "coach-2-no-shortcut",
     query: "view=coach&step=2&shortcut=0",
     expect: ["Or click the microphone in the bar and say it."],
-    reject: ["Command +", "Show the bar"],
+    reject: ["Command +"],
   },
 ];
 
@@ -107,7 +106,15 @@ for (const theme of ["light", "dark"]) {
     if (label === "before" && view.name.startsWith("coach")) {
       for (let i = 1; i < want; i++) await page.getByRole("button", { name: "Next" }).click();
     }
-    await page.waitForTimeout(300);
+    await page.evaluate(async () => {
+      await document.fonts.ready;
+      await Promise.all(
+        document
+          .getAnimations()
+          .filter((a) => a.effect?.getTiming().iterations !== Infinity)
+          .map((a) => a.finished.catch(() => {})),
+      );
+    });
     const text = await popup.innerText();
     console.log(theme, view.name, JSON.stringify(text.split("\n").filter(Boolean)));
     if (label !== "before") {
@@ -116,10 +123,20 @@ for (const theme of ["light", "dark"]) {
       for (const rejected of [...NEVER, ...(view.reject ?? [])])
         if (text.includes(rejected))
           problems.push(`${theme} ${view.name}: unexpected "${rejected}"`);
-      if (view.name === "coach-1" && theme === "light") {
+      if (view.name === "coach-1" || view.name === "coach-2") {
         await page.getByRole("button", { name: "Show the bar" }).click();
-        const calls = await page.evaluate(() => window.showBar.length);
-        if (calls !== 1) problems.push(`Show the bar sent ${calls} requests`);
+        const calls = await page.evaluate(() => window.showBar);
+        const rect = await popup.boundingBox();
+        if (
+          calls.length !== 1 ||
+          !rect ||
+          !calls[0] ||
+          Math.abs(calls[0].x - rect.x) > 1 ||
+          Math.abs(calls[0].y - rect.y) > 1 ||
+          Math.abs(calls[0].w - rect.width) > 1 ||
+          Math.abs(calls[0].h - rect.height) > 1
+        )
+          problems.push("Show the bar missed the coach bounds");
       }
       if (view.press) {
         // The line after a press that did not reach the bar, shot with the card.

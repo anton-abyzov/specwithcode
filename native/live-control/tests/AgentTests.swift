@@ -1237,6 +1237,17 @@ struct AgentTests {
     guide.key(at: 508)
     expect(guide.hit(through: 509) == nil && guide.actionTime == nil, "only an armed lesson watches actions")
     var machine = TakeoverMachine()
+    _ = machine.feed(.panelClick, at: 1)
+    _ = machine.feed(.key(20), at: 2, panelOrShortcut: true)
+    _ = machine.feed(.move(.zero), at: 3)
+    expect(machine.outsidePresses == 0 && machine.presses == 2, "answering in the bar leaves the offer alive but counts for input")
+    _ = machine.feed(.click, at: 4)
+    _ = machine.feed(.scroll, at: 5)
+    _ = machine.feed(.key(20), at: 6)
+    _ = machine.gap(at: 7)
+    machine.forgive()
+    expect(machine.outsidePresses == 4 && !machine.paused, "outside input and tap gaps revoke an idle offer even after typing")
+    machine = TakeoverMachine()
     let escape = Int64(53)
     expect(machine.feed(.key(escape), at: 10) == [.escape], "first Esc while idle")
     expect(TakeoverMachine.doubleEscape == 1.5 && CompanionEscape.window == TakeoverMachine.doubleEscape,
@@ -1728,6 +1739,22 @@ struct AgentTests {
     else { expect(false, "observe with yield parses") }
     expect(AgentWire.parseRequest(#"{"id":3,"op":"observe","elements":true,"yield":"never"}"#) == nil,
            "an unknown yield is refused")
+    let offers: [pid_t: AgentYieldRules.Candidate] = [
+      1: .init(bundle: "dev.persi", host: true, regular: true),
+      2: .init(bundle: "com.example.helper", host: false, regular: true, protected: true),
+      3: .init(bundle: "com.apple.Terminal", host: false, regular: true),
+      4: .init(bundle: "com.apple.Notes", host: false, regular: true),
+      5: .init(bundle: "com.apple.iCal", host: false, regular: true),
+      6: .init(bundle: "com.example.holder", host: false, regular: true)
+    ]
+    var namesRead: [pid_t] = []
+    let ordinary = AgentYieldRules.choices(front: 1, persi: true, recent: [3, 5],
+      rows: [(1, 11), (2, 22), (3, 33), (4, 44), (5, 55), (5, 56), (6, 66)], candidates: offers, excluded: [6],
+      name: { namesRead.append($0); return $0 == 4 ? "Notes" : "Calendar" })
+    expect(namesRead == [5, 4] && ordinary.map(\.id) == [55, 44] && ordinary[0].more,
+           "only eligible names are read, most recent first, one front window per process")
+    expect(AgentYieldRules.choices(front: 2, persi: false, recent: [4], rows: [(4, 44)], candidates: offers,
+            excluded: [], name: { _ in "Notes" }).isEmpty, "no window behind an unavailable front")
     expect(AgentYieldRules.yields(reason: "persi_front", scope: .persi)
       && !AgentYieldRules.yields(reason: "persi_front", scope: nil)
       && !AgentYieldRules.yields(reason: "denied_app", scope: .persi)
@@ -2679,9 +2706,19 @@ struct AgentTests {
            && ReplyAdjustment.parse("Make this window bigger.", hasReply: false) == nil
            && ReplyAdjustment.parse("Make this window bigger.", hasReply: true) == nil,
            "the tutorial's window step never resizes the reply")
+    let monitors = [CGRect(x: 0, y: 0, width: 1440, height: 900), CGRect(x: -1280, y: 100, width: 1280, height: 800)]
+    let card = CGRect(x: -900, y: 20, width: 420, height: 390)
+    if let (index, box) = CompanionPlacement.tutorial(card, primaryHeight: 900, screens: monitors) {
+      expect(index == 1 && box.maxY == 880, "the card stays on the upper left monitor in AppKit coordinates")
+      let bar = CompanionPlacement.fit(CGRect(x: -970, y: 770, width: 620, height: 100),
+                                       inside: monitors[index], avoiding: [box])
+      expect(monitors[index].contains(bar) && !bar.intersects(box), "the input opens clear of the tutorial")
+    } else { expect(false, "card has a display") }
+    expect(CompanionPlacement.tutorial(card, primaryHeight: 900, screens: [monitors[0]]) == nil,
+           "the unplugged monitor gives way to the available one")
     // Show the bar never carries a microphone choice and is never a listen.
     if let request = AgentWire.parseRequest(#"{"id":9,"op":"showInput","hold":true}"#),
-       case .showInput(let hold) = request.body {
+       case .showInput(let hold, nil) = request.body {
       expect(hold && request.op == "showInput", "showInput parses")
     } else {
       expect(false, "showInput parses")

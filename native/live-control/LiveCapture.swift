@@ -884,18 +884,59 @@ enum AgentYieldRules {
     return recent.first(where: eligible) ?? windowOrder.first(where: eligible) ?? finder
   }
 
-  /// Owners of normal on-screen windows, front to back, each once.
-  static func windowOrder() -> [pid_t] {
+  /// The foremost ordinary window of each app. Titles and document paths never enter a proposal.
+  struct Window: Equatable {
+    let pid: pid_t
+    let id: UInt32
+    let bundle: String
+    let name: String
+    let more: Bool
+
+    var json: AgentJSONObject {
+      ["app": ["name": name, "bundleId": bundle, "pid": Int(pid)] as AgentJSONObject,
+       "windowId": Int(id), "more": more]
+    }
+  }
+
+  /// Do not offer a second window of the same process. Activating a running app can only
+  /// reliably bring its foremost window forward. The question labels this distinction.
+  static func choices(front: pid_t, persi: Bool, recent: [pid_t], rows: [(pid_t, UInt32)],
+                      candidates: [pid_t: Candidate], excluded: Set<pid_t>,
+                      name: (pid_t) -> String?) -> [Window] {
+    let grouped = Dictionary(grouping: rows, by: { $0.0 })
+    var seen = Set<pid_t>()
+    let order = [front] + recent + rows.map { $0.0 }
+    let picks = order.compactMap { pid -> Window? in
+      guard seen.insert(pid).inserted, !excluded.contains(pid), let list = grouped[pid],
+            let id = list.first?.1, id != 0, let app = candidates[pid], app.regular,
+            !app.host, !app.protected, !AgentPolicy.isDenied(app.bundle), !AgentPolicy.isTerminal(app.bundle),
+            !app.bundle.isEmpty, app.bundle.utf16.count <= 255, let raw = name(pid) else { return nil }
+      let label = AgentText.line(raw, max: 60)
+      guard !label.isEmpty, !AgentPolicy.isDeniedName(label) else { return nil }
+      return Window(pid: pid, id: id, bundle: app.bundle, name: label, more: list.count > 1)
+    }
+    // No focus information on a non-host app means no suggestion, never an app behind it.
+    return persi || picks.first?.pid == front ? Array(picks.prefix(12)) : []
+  }
+
+  /// CG supplies the z-order across displays. Read only the number and owner of a normal window.
+  static func ordinaryWindows() -> [(pid_t, UInt32)] {
     guard let rows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
       as? [[String: Any]] else { return [] }
-    var seen = Set<pid_t>()
-    return rows.compactMap { row -> pid_t? in
+    return rows.compactMap { row -> (pid_t, UInt32)? in
       guard row[kCGWindowLayer as String] as? Int == 0, (row[kCGWindowAlpha as String] as? Double ?? 1) > 0,
             let bounds = row[kCGWindowBounds as String] as? NSDictionary,
             let rect = CGRect(dictionaryRepresentation: bounds), rect.width >= 64, rect.height >= 64,
-            let pid = row[kCGWindowOwnerPID as String] as? pid_t, seen.insert(pid).inserted else { return nil }
-      return pid
+            let pid = row[kCGWindowOwnerPID as String] as? pid_t,
+            let id = row[kCGWindowNumber as String] as? UInt32, id != 0 else { return nil }
+      return (pid, id)
     }
+  }
+
+  /// Owners of normal on-screen windows, front to back, each once.
+  static func windowOrder() -> [pid_t] {
+    var seen = Set<pid_t>()
+    return ordinaryWindows().compactMap { seen.insert($0.0).inserted ? $0.0 : nil }
   }
 
   static func candidates() -> [pid_t: Candidate] {

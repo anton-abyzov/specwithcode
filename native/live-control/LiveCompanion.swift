@@ -849,6 +849,11 @@ enum ReplyAdjustment: Equatable {
   /// `text`: the size of Persi's own words, by `steps` sizes ("much bigger" is two).
   case scale(Bool), text(Bool, steps: Int = 1), move(CGFloat, CGFloat), reset
 
+  var scales: Bool {
+    if case .scale = self { return true }
+    return false
+  }
+
   static let sizes = [85, 100, 115, 130, 150]
   /// The largest sizes read from a normal distance; the reply widens with them.
   static let fonts = [90, 100, 115, 130, 150, 175]
@@ -868,7 +873,8 @@ enum ReplyAdjustment: Equatable {
 
   private static func subjects(_ hasReply: Bool) -> [String] {
     ["the reply", "the response", "the reply window", "the response window",
-     "your window", "your reply", "your response", "the persi bar"]
+     "your window", "your reply", "your response", "the persi bar", "the bar", "the input bar", "the command bar",
+     "the text window", "the answer", "the answer window", "the jarvis reply", "the jarvis bar"]
       + (hasReply ? ["it", "this"] : [])
   }
 
@@ -979,7 +985,7 @@ enum ReplyAdjustment: Equatable {
     switch self {
     case .scale(let up):
       placement.scale = step(placement.scale, Self.sizes, up)
-      return "Reply size is now \(Int((placement.scale * 100).rounded())) percent."
+      return "Overlay size is now \(Int((placement.scale * 100).rounded())) percent."
     case .text(let up, let steps):
       for _ in 0..<max(1, steps) { placement.font = step(placement.font, Self.fonts, up) }
       return "Text size is now \(Int((placement.font * 100).rounded())) percent."
@@ -1022,6 +1028,18 @@ struct CompanionPlacement {
   func destination<Screen>(current: Screen?, pointer: Screen?, fallback: Screen?, busy: Bool) -> Screen? {
     if let current, busy || !followPointer { return current }
     return pointer ?? current ?? fallback
+  }
+
+  /// The renderer sends desktop points measured down from the primary display's top left.
+  /// Choose the display with most of the card, even if the pointer moved during startup.
+  static func tutorial(_ card: CGRect, primaryHeight: CGFloat, screens: [CGRect]) -> (Int, CGRect)? {
+    let box = CGRect(x: card.minX, y: primaryHeight - card.maxY, width: card.width, height: card.height)
+    let areas = screens.map { screen -> CGFloat in
+      let hit = screen.intersection(box)
+      return hit.isNull ? 0 : hit.width * hit.height
+    }
+    guard let i = areas.indices.max(by: { areas[$0] < areas[$1] }), areas[i] > 0 else { return nil }
+    return (i, box)
   }
 
   /// The pill's width while words arrive: it grows to a comfortable width once and holds there,
@@ -1079,9 +1097,8 @@ enum CompanionReply {
     held ? heldSeconds : min(35, max(6, Double(characters) / 15))
   }
 
-  /// Whether "it" or "this" in the next request may mean the reply ("make it bigger"). Only for
-  /// the usual reading time: a reply held longer stays readable, but a later "make it bigger" is
-  /// about the window in front, as the reply itself may have just said to ask again.
+  /// A caption that fades during typing or speech can remain a candidate. A held caption is
+  /// also considered while it is visible, without being mistaken for the foreground app.
   static func referable(visible: Bool, shownAgo: TimeInterval, characters: Int) -> Bool {
     visible && shownAgo >= 0 && shownAgo < seconds(characters: characters, held: false)
   }
@@ -1642,6 +1659,12 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
   private var bubbleHide: DispatchWorkItem?
   /// Set by "Show the bar" for the rest of the session: replies stay until the next request.
   private var holdReplies = false
+  private var tutorialCard: CGRect?
+  private var answerScale: CGFloat = 1
+  private(set) var requestReply: String?
+  private var pinnedForTutorial: Bool {
+    tutorialCard != nil && (expanded || bubble.isVisible || state == .thinking || state == .working)
+  }
   /// When the reply showed, on the uptime clock, and how long it was.
   private var replyShown: (at: TimeInterval, characters: Int)?
   private var replyReferable: Bool {
@@ -1815,7 +1838,7 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
   private func followDisplay(pointer: NSScreen? = AgentDisplays.pointerScreen()) {
     let id = display.flatMap(AgentDisplays.id)
     let current = connectedDisplay
-    let busy = confirming || handingOff || NSEvent.pressedMouseButtons != 0 || flight != nil
+    let busy = pinnedForTutorial || confirming || handingOff || NSEvent.pressedMouseButtons != 0 || flight != nil
       || (expanded && panel.isKeyWindow && !field.stringValue.isEmpty)
     guard let next = placement.destination(current: current, pointer: pointer,
                                             fallback: NSScreen.main, busy: busy),
@@ -1854,6 +1877,9 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
 
   func hide() {
     holdReplies = false
+    tutorialCard = nil
+    requestReply = nil
+    answerScale = 1
     ringing?.cancel()
     ringing = nil
     replyContext = ReplyContext()
@@ -1959,13 +1985,18 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     panel.makeFirstResponder(field)
   }
 
-  /// "Show the bar", only after a click on a Persi Jarvis control in Persi. The pill comes to the
-  /// display under the pointer, where that click was, for this session only (nothing is saved),
+  /// Explicit "Show the bar". The pill comes to the card's display (otherwise the pointer),
+  /// for this session only (nothing is saved),
   /// takes the keyboard and rings gold for four seconds with a line saying what to do. The microphone is left as it is.
-  func showInput(hold: Bool) -> Bool {
+  func showInput(hold: Bool, card: CGRect? = nil) -> Bool {
     guard panel.isVisible, !stopped, !practicing, !confirming, !handingOff else { return false }
     if hold { holdReplies = true }
-    if let here = AgentDisplays.pointerScreen(), here != display {
+    let screens = NSScreen.screens
+    let location = card.flatMap { CompanionPlacement.tutorial($0, primaryHeight: AgentDisplays.primaryHeight,
+                                                            screens: screens.map(\.frame)) }
+    let keep = card == nil && tutorialCard != nil && screens.contains(where: { $0 == display })
+    if !keep { tutorialCard = location?.1 }
+    if let here = location.map({ screens[$0.0] }) ?? (keep ? display : AgentDisplays.pointerScreen()) {
       display = here
       candidate = nil
     }
@@ -2038,8 +2069,8 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     case "input": toggleInput(); return
     case "microphone": toggleMicrophone(); return
     case "textWindow": onTextWindow?(!(textWindowShown?() ?? false)); return
-    case "follow": placement.followPointer.toggle()
-    case "reset": placement = CompanionPlacement()
+    case "follow": tutorialCard = nil; placement.followPointer.toggle()
+    case "reset": tutorialCard = nil; placement = CompanionPlacement(); answerScale = 1
     case "left", "right", "top", "bottom":
       placement.x = pick == "left" ? 0 : (pick == "right" ? 1 : 0.5)
       placement.y = pick == "bottom" ? 0 : 1
@@ -2055,7 +2086,18 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
   }
 
   func routeSpeech(_ words: String, utterance: Int, final: Bool) -> (text: String, change: ReplyAdjustment?) {
-    replyContext.speech(words, number: utterance, visible: replyReferable, final: final)
+    let routed = replyContext.speech(words, number: utterance, visible: replyReferable, final: final)
+    if final {
+      requestReply = bubble.isVisible ? bubbleText.stringValue : nil
+      if holdReplies && !words.isEmpty && routed.change == nil { bubbleHide?.cancel(); bubble.orderOut(nil) }
+      if mode == .act, case .scale = routed.change, ReplyAdjustment.parse(words, hasReply: false) == nil {
+        // "Make it bigger" can also mean the app window. Preserve the answer that was
+        // visible when the utterance began, even when recognition finishes after the fade.
+        requestReply = bubbleText.stringValue
+        return (words, nil)
+      }
+    }
+    return routed
   }
 
   @discardableResult
@@ -2073,6 +2115,7 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
       DispatchQueue.main.asyncAfter(deadline: .now() + 3, execute: clear)
       return "Finish the current step first."
     }
+    if change == .reset { answerScale = 1; tutorialCard = nil }
     let feedback = change.apply(to: &placement)
     if !practicing { savePosition() }
     render()
@@ -2102,6 +2145,7 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
 
   private func drag(to point: CGPoint, finished: Bool) {
     guard let screen = AgentDisplays.pointerScreen(at: point) else { return }
+    tutorialCard = nil
     display = screen
     let area = screen.visibleFrame.insetBy(dx: 8, dy: 8)
     placement.x = min(1, max(0, (point.x - area.minX) / max(1, area.width)))
@@ -2161,6 +2205,7 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
   private func submitTyped() {
     let text = field.stringValue
     let hasReply = replyContext.submit(visible: replyReferable)
+    requestReply = hasReply || bubble.isVisible ? bubbleText.stringValue : nil
     field.stringValue = ""
     let ended = endNotice(on: .draftGone)
     guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
@@ -2171,7 +2216,9 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     if holdReplies { bubbleHide?.cancel(); bubble.orderOut(nil) }
     if dictation == nil { transcript = "" }
     voiceNotice = nil
-    expanded = false
+    // Keep the tutorial field visible, but give the foreground app back the keyboard before
+    // any action. The next typed answer only needs a click in this field.
+    expanded = holdReplies
     releaseInput()
     render()
     onTyped?(text, hasReply)
@@ -2278,7 +2325,7 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     let requested = CGRect(x: area.minX + area.width * placement.x - width / 2,
                            y: area.minY + area.height * placement.y - height / 2,
                            width: width, height: height)
-    let obstacles = [target, gestureBox, confirmSurface?.frame, handoffSurface?.frame].compactMap { $0 }
+    let obstacles = [target, gestureBox, confirmSurface?.frame, handoffSurface?.frame, tutorialCard].compactMap { $0 }
     let frame = CompanionPlacement.fit(requested, inside: area, avoiding: obstacles)
     if panel.frame != frame { panel.setFrame(frame, display: true) }
     root.frame = CGRect(origin: .zero, size: frame.size)
@@ -2764,7 +2811,7 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
   private func layoutReply(_ text: String) {
     let pill = panel.convertToScreen(glass.frame).insetBy(dx: CompanionLayout.halo, dy: CompanionLayout.halo)
     let placed = replyPlacement(text, pill: pill, area: usable,
-                                avoid: [target, parked, confirmSurface?.frame, handoffSurface?.frame].compactMap { $0 },
+                                avoid: [target, parked, confirmSurface?.frame, handoffSurface?.frame, tutorialCard].compactMap { $0 },
                                 keep: bubble.isVisible ? replySide : nil)
     replySide = placed.side
     bubble.setFrame(placed.frame, display: false)
@@ -2777,7 +2824,7 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
   private func replyPlacement(_ text: String, pill: CGRect, area: CGRect, avoid: [CGRect],
                               keep: TextLayout.Side?) -> TextLayout.Placement {
     bubbleText.stringValue = text
-    let font = min(30, 16 * calloutScale)
+    let font = min(30, 16 * calloutScale * answerScale)
     bubbleText.font = .systemFont(ofSize: font, weight: .medium)
     // Close to the pill's own width, so the reply reads as part of it and not a separate slab.
     let width = min(TextLayout.readableWidth(font: font, padding: 16, area: area.width),
@@ -2787,6 +2834,13 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     return TextLayout.place(TextLayout.Request(
       size: CGSize(width: width, height: max(44, ceil(measured.height) + 24)), anchor: pill, area: area, avoid: avoid,
       prefer: high ? [.below, .above, .right, .left] : [.above, .below, .right, .left], keep: keep, gap: 8, align: .start))
+  }
+
+  /// A reply choice preserves the original answer, not the intervening question.
+  /// Only this answer changes size. The bar and the saved appearance stay where they were.
+  func resizeAnswer(_ larger: Bool, answer: String) {
+    answerScale = min(1.75, max(0.85, answerScale * (larger ? 1.15 : 0.85)))
+    showReply(answer)
   }
 
   private func showReply(_ text: String) {

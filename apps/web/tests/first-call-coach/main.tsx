@@ -5,7 +5,11 @@
 import { useRef } from "react";
 import { createRoot } from "react-dom/client";
 
-import { FirstCallCoach, FirstCallHint } from "../../src/components/sidebar/SidebarHandsGuide";
+import {
+  FirstCallCoach,
+  FirstCallHint,
+  type ShowBarResult,
+} from "../../src/components/sidebar/SidebarHandsGuide";
 import "./fixture.css";
 
 const params = new URLSearchParams(location.search);
@@ -13,9 +17,10 @@ document.documentElement.classList.toggle("dark", params.get("theme") === "dark"
 const view = params.get("view") ?? "coach";
 const step = Math.max(0, Number(params.get("step") ?? "1") - 1);
 const shortcut = params.get("shortcut") === "0" ? undefined : "CommandOrControl+Shift+Space";
-const bar =
+const bar: ShowBarResult =
   params.get("bar") === "open" ? "open" : params.get("bar") === "failed" ? "failed" : "shown";
-const calls = ((window as unknown as { showBar: number[] }).showBar = []);
+const calls: unknown[] = [];
+Object.assign(window, { showBar: calls });
 
 function Page() {
   const anchor = useRef<HTMLButtonElement>(null);
@@ -24,8 +29,8 @@ function Page() {
     open: true,
     shortcut,
     initialStep: step,
-    onShowBar: async () => {
-      calls.push(Date.now());
+    onShowBar: async (card: unknown) => {
+      calls.push(card);
       return bar;
     },
   };
@@ -40,7 +45,7 @@ function Page() {
       {view === "hint" ? (
         <FirstCallHint {...props} onDismiss={() => undefined} />
       ) : (
-        <FirstCallCoach {...(props as never)} onDone={() => undefined} />
+        <FirstCallCoach {...props} onDone={() => undefined} />
       )}
     </div>
   );

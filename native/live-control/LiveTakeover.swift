@@ -36,6 +36,10 @@ struct TakeoverMachine {
   /// The same without pointer moves: keys, clicks, scrolls and gaps. An approved step compares
   /// this, since the person moves the pointer to the pill and away again.
   private(set) var presses: UInt64 = 0
+  /// During a question the person may move to the bar and type, or use the talk shortcut.
+  /// An outside click, scroll, ordinary keystroke or tap gap retires the window proposal
+  /// even while idle. This counter never weakens the input and quiet gates for an act.
+  private(set) var outsidePresses: UInt64 = 0
 
   mutating func setWorking(_ on: Bool, pointer: CGPoint?) {
     working = on
@@ -46,7 +50,10 @@ struct TakeoverMachine {
 
   /// The tap missed events (a timeout): whatever happened then counts as the person's input, and
   /// it pauses work in flight at once, like a key would (round 2, H2).
-  mutating func gap(at t: Double) -> [Output] { person(at: t) }
+  mutating func gap(at t: Double) -> [Output] {
+    outsidePresses &+= 1
+    return person(at: t)
+  }
 
   /// Round 2, H2: 1.5 s without the person's input, working or not, before a new act may post.
   func quiet(at t: Double) -> Bool { !paused && t - lastInput >= Self.idleAfter }
@@ -75,12 +82,13 @@ struct TakeoverMachine {
     return [.takeover]
   }
 
-  mutating func feed(_ input: Input, at t: Double) -> [Output] {
+  mutating func feed(_ input: Input, at t: Double, panelOrShortcut: Bool = false) -> [Output] {
     switch input {
     case .tagged(let point):
       anchor = point
       return []
     case .key(let code):
+      if !panelOrShortcut && code >= 0 { outsidePresses &+= 1 }
       if code == Int64(kVK_Escape) {
         if let escapeAt, t - escapeAt <= Self.doubleEscape {
           self.escapeAt = nil
@@ -102,6 +110,7 @@ struct TakeoverMachine {
       if continuous { panelClickInput = inputs }
       return output
     case .click, .scroll:
+      outsidePresses &+= 1
       return person(at: t)
     case .move(let point):
       guard let anchor else {
@@ -219,6 +228,7 @@ final class LiveTakeover {
 
   var running: Bool { locked { tap != nil } }
   var paused: Bool { locked { machine.paused } }
+  var outsidePresses: UInt64 { locked { machine.outsidePresses } }
   /// 1.5 s since the person's last input, and not paused.
   var quiet: Bool { locked { machine.quiet(at: ProcessInfo.processInfo.systemUptime) } }
   func forgive() { locked { machine.forgive() } }
@@ -384,7 +394,8 @@ final class LiveTakeover {
       } else if case .key(let code) = input, code >= 0, code != 53 {
         guide.key(at: stamp)
       }
-      return machine.feed(input, at: now)
+      let shortcut = !event.flags.intersection([.maskCommand, .maskControl, .maskSecondaryFn]).isEmpty
+      return machine.feed(input, at: now, panelOrShortcut: guide.panelIsKey || shortcut)
     })
   }
 }

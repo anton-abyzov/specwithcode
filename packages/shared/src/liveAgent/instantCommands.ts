@@ -929,8 +929,37 @@ function heardWindowWords(lower: string): string {
     .replace(/\bhole screen\b/g, "whole screen");
 }
 
+/** Only whole window requests. Never turn a model line or a compound instruction into a pick. */
+export function windowRequest(
+  text: string,
+): { action: WindowAction; name?: string; front: boolean } | null {
+  if (text.length > 300 || /[,;"\r\n]/.test(text) || question(text)) return null;
+  const said = heardWindowWords(
+    withoutEnding(
+      withoutCourtesy(text)
+        .replace(/\s+/g, " ")
+        .replace(/[.!?]+$/, "")
+        .trim(),
+    ).toLowerCase(),
+  );
+  for (const [pattern, action] of WINDOW_PHRASES) {
+    if (pattern.test(said)) return { action, front: /\b(?:window|app)\b/.test(said) };
+  }
+  const named =
+    /^(?:maximize|max) (.+)$/.exec(said) ??
+    /^(?:make|put|turn) (.+?) (?:in |into |to )?full screen$/.exec(said);
+  const size = /^make (.+?) (bigger|larger|smaller|wider)$/.exec(said);
+  const target = (named ?? size)?.[1];
+  if (!target || /\b(?:and|then|or|but)\b/.test(target)) return null;
+  const action = named ? "full" : size?.[2] === "smaller" ? "smaller" : "bigger";
+  if (FRONT_WINDOW.test(target)) return { action, front: EXPLICIT_FRONT_WINDOW.test(target) };
+  const name = target.replace(/^(?:the |my )?(.+) (?:window|app)$/, "$1");
+  if (!name || /^(?:it|this|that|the|my|your)(?: |$)/.test(name)) return null;
+  return { action, name, front: false };
+}
+
 /** Whether a spoken app name is the app in front, by its own name or a known alias. */
-function namesFrontApp(slot: string, app: InstantContext["app"]): boolean {
+export function namesFrontApp(slot: string, app: InstantContext["app"]): boolean {
   const name = appName(slot);
   if (!name || !app) return false;
   const key = compactName(name);
