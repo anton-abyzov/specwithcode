@@ -734,6 +734,38 @@ describe("the turn loop", () => {
     });
   });
 
+  it("passes the plan's saved-speed mark through to the setup window, and reads it as saved when absent", async () => {
+    const reading = {
+      state: "ready",
+      sentence: "s",
+      next: "n",
+      action: "none",
+      model: "gpt-6.1-terra",
+      effort: "low",
+      version: "0.177.3",
+      resetsAtMs: null,
+      checkedAtMs: 1,
+      tier: "standard",
+      models: [],
+    };
+    const plan = (body: unknown) =>
+      new LiveAgentServer({
+        place: async () => ({ httpBaseUrl: new URL("http://127.0.0.1:3773"), proof: "test-proof" }),
+        token: async () => "test-token",
+        fetch: async () =>
+          new Response(JSON.stringify(body), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          }),
+      }).planStatus(false);
+    // A speed never saved stays unsaved across the hop, so a first setup can suggest Faster.
+    const fresh = await plan({ ...reading, tierSaved: false });
+    expect(fresh.ok && fresh.value.tierSaved).toBe(false);
+    // An older service sends no mark: counted as saved, so nothing is preselected over it.
+    const older = await plan(reading);
+    expect(older.ok && older.value.tierSaved).toBe(true);
+  });
+
   it("runs an instant command with no model call, asking only this Mac's service about the grant", async () => {
     // Every real act asks the local service about the grant first (H5); nothing else is fetched.
     const fetch = vi.fn(
