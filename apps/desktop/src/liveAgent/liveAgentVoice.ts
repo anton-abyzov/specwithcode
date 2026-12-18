@@ -8,8 +8,10 @@
  *   is held here until GPT-Live's settled transcript of the same speech comes, which then gives
  *   the turn its words. Past `VOICE_FINAL_WAIT_MS`, or once GPT-Live fell back, the turn uses
  *   the words from this Mac. A GPT-Live transcript with no final from the helper starts nothing.
- * - Reply audio is forwarded only shortly after a released line was sent (`say`): anything
- *   GPT-Live says on its own, or keeps saying after an interrupt, is dropped and never played.
+ * - The server forwards only reply audio a released line (`say`) asked for. After a talk press,
+ *   what GPT-Live still sends of that reply is dropped here until the next released line.
+ * - GPT-Live's words from before the helper's current utterance opened, or that a released final
+ *   already used or passed over, never give a later turn its words.
  * - Half duplex: the helper sends no frames while reply audio plays, and its `voicePlaying`
  *   becomes `mute` and `unmute` here, so GPT-Live hears nothing while it talks.
  * - Any refusal, a stream that drops, or no answer in time falls back to this Mac for the rest of
@@ -55,12 +57,6 @@ export const VOICE_BACKLOG_BYTES = 5 * SECOND_BYTES;
 
 /** Kept while no session is open, so a reopen still hears the first word. */
 export const VOICE_PREROLL_BYTES = SECOND_BYTES;
-
-/**
- * Reply audio plays only within this long of the last released line or the last reply chunk.
- * First reply audio came 1.2 s (median) after a line, 1.6 s at worst, in the measurement.
- */
-export const VOICE_REPLY_GAP_MS = 4_000;
 
 /** Reply chunks waiting for the helper, at most: older ones are dropped first. */
 const MAX_PLAY_QUEUE = 64;
@@ -189,12 +185,15 @@ export class VoiceRelay {
   #audioSeq = 0;
   /** GPT-Live utterances heard but not settled yet, and settled ones no turn has used. */
   readonly #unsettled = new Set<number>();
+  /** The newest GPT-Live utterance seen, and the last one no later turn may take words from. */
+  #seenItem = 0;
+  #floorItem = 0;
   #settled: { readonly item: number; readonly text: string }[] = [];
   /** The GPT-Live utterance the newest turn's words came from; null for words from this Mac. */
   #turnItem: number | null = null;
   #held: Held | null = null;
-  /** Reply audio is wanted until this time; null drops every chunk. */
-  #replyUntil: number | null = null;
+  /** After a talk press: reply audio is dropped until the next released line. */
+  #squelched = false;
   #play: string[] = [];
   #playing = false;
   #playSeq = 0;
@@ -226,6 +225,8 @@ export class VoiceRelay {
     this.#audioSeq = 0;
     this.#unsettled.clear();
     this.#settled = [];
+    this.#seenItem = 0;
+    this.#floorItem = 0;
     // What was heard just before is the start of what the person says now.
     for (const pcm of this.#preroll) this.#queueAudio(pcm);
     this.#preroll = [];
@@ -264,7 +265,9 @@ export class VoiceRelay {
    * it belong to no turn; a closed session reopens, since the person is talking.
    */
   utteranceOpened(): void {
-    this.#settled = [];
+    // A final still waiting would take the new utterance's words with its own: it uses this Mac's.
+    this.#release(false, true);
+    this.#passOver();
     this.open();
   }
 
@@ -299,7 +302,7 @@ export class VoiceRelay {
     const line = toSayText(text).slice(0, LIVE_AGENT_MAX_SAY_TEXT);
     if (this.#state !== "open" || this.#voice === null || this.#turnItem === null || line === "")
       return false;
-    this.#replyUntil = this.#deps.now() + VOICE_REPLY_GAP_MS;
+    this.#squelched = false;
     this.#out.push({ kind: "control", m: "say", item: this.#turnItem, text: line });
     this.#pump();
     return true;
@@ -317,7 +320,7 @@ export class VoiceRelay {
 
   /** The talk shortcut: the reply stops now, and what GPT-Live still sends of it is dropped. */
   interrupt(): void {
-    this.#replyUntil = null;
+    this.#squelched = true;
     this.#play = [];
     if (this.#state === "over") return;
     void this.#deps.helper({ op: "voiceStop" }).catch(() => undefined);
@@ -339,7 +342,7 @@ export class VoiceRelay {
     this.#preroll = [];
     this.#prerollBytes = 0;
     this.#play = [];
-    this.#replyUntil = null;
+    this.#squelched = true;
     const abort = this.#abort;
     this.#abort = null;
     if (wasServing && voice !== null && session !== null) {
@@ -366,6 +369,8 @@ export class VoiceRelay {
         this.#pump();
         return;
       case "transcript": {
+        if (chunk.item <= this.#floorItem) return;
+        this.#seenItem = Math.max(this.#seenItem, chunk.item);
         if (chunk.final) {
           this.#unsettled.delete(chunk.item);
           const text = chunk.text.trim();
@@ -376,12 +381,7 @@ export class VoiceRelay {
         return;
       }
       case "audio": {
-        const now = this.#deps.now();
-        if (this.#state !== "open" || this.#replyUntil === null || now > this.#replyUntil) {
-          this.#replyUntil = null;
-          return;
-        }
-        this.#replyUntil = now + VOICE_REPLY_GAP_MS;
+        if (this.#state !== "open" || this.#squelched) return;
         this.#play.push(chunk.pcm);
         if (this.#play.length > MAX_PLAY_QUEUE) this.#play.shift();
         void this.#playNext();
@@ -438,7 +438,7 @@ export class VoiceRelay {
     this.#preroll = [];
     this.#prerollBytes = 0;
     this.#play = [];
-    this.#replyUntil = null;
+    this.#squelched = true;
     this.#turnItem = null;
     // A stream still open (no answer in time) is dropped; after a `fallback` line it ends anyway.
     this.#abort?.abort();
@@ -478,6 +478,7 @@ export class VoiceRelay {
     if (live && this.#settled.length > 0) {
       const words = this.#settled.map((entry) => entry.text).join(" ");
       this.#turnItem = Math.max(...this.#settled.map((entry) => entry.item));
+      this.#floorItem = Math.max(this.#floorItem, this.#turnItem);
       this.#settled = [];
       held.deliver({
         ...held.event,
@@ -488,8 +489,17 @@ export class VoiceRelay {
       return;
     }
     this.#turnItem = null;
+    // What GPT-Live heard so far belonged to this final: no later turn takes it.
+    this.#passOver();
     if (slow) this.#deps.note(VOICE_SLOW_TEXT);
     held.deliver({ ...held.event, ...timing });
+  }
+
+  /** Every GPT-Live utterance seen so far is spent: its late words are dropped. */
+  #passOver(): void {
+    this.#floorItem = Math.max(this.#floorItem, this.#seenItem);
+    this.#unsettled.clear();
+    this.#settled = [];
   }
 
   #queueAudio(pcm: Buffer): void {

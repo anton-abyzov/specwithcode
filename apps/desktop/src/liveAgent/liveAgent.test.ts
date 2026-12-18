@@ -101,14 +101,8 @@ const {
   speechUnavailableText,
 } = await import("./LiveAgentSession.ts");
 const { RecentTargets, targetOf: followUpTarget } = await import("./liveAgentFollowUp.ts");
-const {
-  VoiceRelay,
-  VOICE_FINAL_WAIT_MS,
-  VOICE_OPEN_WAIT_MS,
-  VOICE_REPLY_GAP_MS,
-  VOICE_SLOW_TEXT,
-  voiceFallbackText,
-} = await import("./liveAgentVoice.ts");
+const { VoiceRelay, VOICE_FINAL_WAIT_MS, VOICE_OPEN_WAIT_MS, VOICE_SLOW_TEXT, voiceFallbackText } =
+  await import("./liveAgentVoice.ts");
 const { LIVE_VOICE_HELPER_TEXT } = await import("./LiveAgentSession.ts");
 type HelperRequestBody = import("./LiveAgentPipe.ts").HelperRequestBody;
 type LoopGrants = import("./liveAgentLoop.ts").LoopGrants;
@@ -12646,19 +12640,15 @@ describe("GPT-Live voice on the desktop (1953)", () => {
     expect(r.relay.say("Scrolled.")).toBe(false);
   });
 
-  it("plays reply audio only after a released line, and drops the rest after a talk press", async () => {
+  it("plays reply audio in order, and drops it after a talk press until the next line", async () => {
     const r = rig();
     await r.opened();
     r.relay.utteranceOpened();
     r.take(final(1, "what is two plus two"));
     r.streams[0]!.emit({ t: "transcript", item: 1, text: "What is two plus two?", final: true });
-    // GPT-Live talking on its own is never played.
-    r.streams[0]!.emit({ t: "audio", seq: 1, pcm: pcm(4_800) });
-    await flush();
-    expect(r.played()).toEqual([]);
     expect(r.relay.say("Four.")).toBe(true);
+    r.streams[0]!.emit({ t: "audio", seq: 1, pcm: pcm(4_800) });
     r.streams[0]!.emit({ t: "audio", seq: 2, pcm: pcm(4_800) });
-    r.streams[0]!.emit({ t: "audio", seq: 3, pcm: pcm(4_800) });
     await flush();
     expect(r.played().map(([request]) => (request as { seq: number }).seq)).toEqual([1, 2]);
     // Half duplex: GPT-Live hears nothing while its reply plays.
@@ -12668,17 +12658,52 @@ describe("GPT-Live voice on the desktop (1953)", () => {
     expect(
       r.sent.filter((body) => body.m === "mute" || body.m === "unmute").map((body) => body.m),
     ).toEqual(["mute", "unmute"]);
+    // A talk press stops playback, and the rest of that reply is dropped.
     r.relay.interrupt();
-    r.streams[0]!.emit({ t: "audio", seq: 4, pcm: pcm(4_800) });
+    r.streams[0]!.emit({ t: "audio", seq: 3, pcm: pcm(4_800) });
     await flush();
     expect(r.played()).toHaveLength(2);
     expect(r.helper).toHaveBeenCalledWith({ op: "voiceStop" });
-    // A line long ago does not let a much later chunk through either.
+    // The next released line plays again; the helper sees its own play order.
     expect(r.relay.say("Still four.")).toBe(true);
-    await r.advance(VOICE_REPLY_GAP_MS + 1);
-    r.streams[0]!.emit({ t: "audio", seq: 5, pcm: pcm(4_800) });
+    r.streams[0]!.emit({ t: "audio", seq: 4, pcm: pcm(1_200) });
     await flush();
-    expect(r.played()).toHaveLength(2);
+    expect(r.played().map(([request]) => (request as { seq: number }).seq)).toEqual([1, 2, 3]);
+    expect(Buffer.from((r.played()[2]![0] as { pcm: string }).pcm, "base64")).toHaveLength(1_200);
+  });
+
+  it("never gives a turn the late words of an earlier utterance", async () => {
+    const r = rig();
+    await r.opened();
+    r.relay.utteranceOpened();
+    r.streams[0]!.emit({ t: "transcript", item: 1, text: "Scroll", final: false });
+    r.take(final(1, "scroll down"));
+    await r.advance(VOICE_FINAL_WAIT_MS);
+    expect(r.delivered).toEqual([expect.objectContaining({ utterance: 1, text: "scroll down" })]);
+    // The next utterance opens before GPT-Live settles the first one.
+    r.relay.utteranceOpened();
+    r.streams[0]!.emit({ t: "transcript", item: 1, text: "Scroll down.", final: true });
+    r.take(final(2, "open safari"));
+    expect(r.delivered).toHaveLength(1);
+    r.streams[0]!.emit({ t: "transcript", item: 2, text: "Open Safari.", final: true });
+    expect(r.delivered[1]).toEqual(
+      expect.objectContaining({ utterance: 2, text: "Open Safari.", speech: "openai-live" }),
+    );
+    expect(r.relay.turnItem).toBe(2);
+  });
+
+  it("does not let an utterance that never settles hold up a later turn", async () => {
+    const r = rig();
+    await r.opened();
+    r.relay.utteranceOpened();
+    r.streams[0]!.emit({ t: "transcript", item: 1, text: "Um", final: false });
+    // The helper never ends that one; the next utterance opens.
+    r.relay.utteranceOpened();
+    r.take(final(2, "close the tab"));
+    r.streams[0]!.emit({ t: "transcript", item: 2, text: "Close the tab.", final: true });
+    expect(r.delivered).toEqual([
+      expect.objectContaining({ utterance: 2, text: "Close the tab.", speech: "openai-live" }),
+    ]);
   });
 
   it("falls back to this Mac for the session on a refusal, and never reopens", async () => {
