@@ -12,6 +12,7 @@
  * Logs and spans carry counts, stages and fixed codes only, never text, coordinates, labels,
  * keys or provider bodies.
  */
+import { speedInstruction } from "@specweave-studio/shared/liveAgent/instantCommands";
 import { ProviderInstanceId } from "@specweave-studio/contracts";
 import {
   LIVE_AGENT_GRID,
@@ -1185,7 +1186,13 @@ const make = Effect.gen(function* () {
       const state = grants.get(request.session)!;
       // On the plan: the session's warm thread, the saved tier and the frame lines parse on.
       const onPlan = checked.config.provider === "codex-plan";
-      const tier = onPlan ? yield* planTier : undefined;
+      // Ask for the highest supported tier only on this final request. The plan adapter
+      // checks actual model entitlement and steps down without changing the saved choice.
+      const tier = !onPlan
+        ? undefined
+        : !request.speculative && (request.boost || speedInstruction(request.task) !== null)
+          ? "ultrafast"
+          : yield* planTier;
       const setup = yield* planner(
         checked.config,
         onPlan

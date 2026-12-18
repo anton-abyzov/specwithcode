@@ -218,3 +218,30 @@ describe("resolveOpen", () => {
     expect(await plan("open Google Earth", { apps })).toMatchObject({ kind: "ask" });
   });
 });
+
+it("overlaps index reads on a fast launch and keeps disk search lazy", async () => {
+  let release!: (apps: typeof APPS) => void;
+  const pending = new Promise<typeof APPS>((done) => {
+    release = done;
+  });
+  const started: string[] = [];
+  const result = plan("quickly open the website project in VS Code", {
+    apps: () => {
+      started.push("apps");
+      return pending;
+    },
+    projects: async () => {
+      started.push("projects");
+      return PROJECTS;
+    },
+    folders: async () => {
+      throw new Error("unexpected folder scan");
+    },
+  });
+  expect(started).toEqual(["apps", "projects"]);
+  release(APPS);
+  expect(await result).toMatchObject({
+    kind: "run",
+    steps: [{ command: { verb: "openFolder", path: "/Users/someone/code/website" } }],
+  });
+});
