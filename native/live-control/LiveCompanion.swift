@@ -345,6 +345,11 @@ struct CompanionLine: Equatable {
         [.thinking, .working, .waiting, .paused].contains(input.state) ||
         ([.done, .error].contains(input.state) && mic == .off) {
       line.title += " · " + mic.title
+      if mic == .off && input.override == nil && input.notice == nil && !input.escapeHint && !input.paused
+          && [.done, .error].contains(input.state) {
+        // After a request the mic is off: say how to speak again, never "Talk".
+        line.detail = mic.detail
+      }
       if mic.warning && !input.escapeHint && input.notice == nil && input.state != .waiting {
         // Keep a question or action label above recovery instructions, even while paused.
         line.detail = input.override.map { $0 + "\n" + mic.detail } ?? mic.detail
@@ -1281,6 +1286,8 @@ private final class CompanionDisc: NSView {
   var live = false
   var hearing = false
   var pinned = false
+  /// The mic is off after a turn or a warning: the control that speaks again stands out.
+  var inviting = false { didSet { if inviting != oldValue { needsDisplay = true } } }
   var reduced = false
   var level: CGFloat = 0
   private var energy: CGFloat = 0
@@ -1309,6 +1316,16 @@ private final class CompanionDisc: NSView {
       }
       let disc = bounds.insetBy(dx: 5, dy: 5)
       guard live else {
+        if inviting {
+          // A still ring, so Reduce Motion sees the same: a tint and a full iris edge.
+          fill.withAlphaComponent(0.14).setFill()
+          NSBezierPath(ovalIn: disc).fill()
+          let ring = NSBezierPath(ovalIn: disc.insetBy(dx: -2, dy: -2))
+          ring.lineWidth = 2
+          fill.withAlphaComponent(0.9).setStroke()
+          ring.stroke()
+          return
+        }
         let outline = NSBezierPath(ovalIn: disc.insetBy(dx: 0.75, dy: 0.75))
         outline.lineWidth = 1.5
         fill.withAlphaComponent(0.48).setStroke()
@@ -2205,6 +2222,8 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     micDisc.live = live
     micDisc.hearing = micStatus == .hearing || micStatus == .words
     micDisc.pinned = continuous
+    let shown: CompanionState = confirming ? .waiting : (paused ? .paused : state)
+    micDisc.inviting = !live && !stopped && !practicing && micStatus.invites(shown)
     micDisc.reduced = reduceMotion
     micDisc.fill = PersiPalette.iris
     finishDisc.fill = PersiPalette.iris.withAlphaComponent(0.14)
@@ -2215,12 +2234,12 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     mute.toolTip = practicing ? (off ? "Turn microphone off" : "Start microphone")
       : off ? "Turn the microphone off. Persi Jarvis stays open and you can type."
       : retry ? "Try listening again or type your request."
-      : "Turn the microphone on. It stays on until you turn it off."
-    mute.setAccessibilityLabel(off ? "Turn microphone off" : retry ? "Try listening again" : "Turn microphone on")
+      : "Keep the microphone on between requests, until you turn it off or the session ends."
+    mute.setAccessibilityLabel(off ? "Turn microphone off" : retry ? "Try listening again" : "Keep microphone on")
     mute.setAccessibilityHelp(mute.toolTip)
     if !live { micDisc.level = 0 }
     let prompt = practicing ? (live ? "Say “Can you hear me?”" : "Click the mic to try your voice")
-                            : (micStatus.warning ? "Type a request" : micStatus.detail)
+                            : (micStatus.warning ? "Type a request" : micStatus == .off ? "Type a request, or click the mic to speak" : micStatus.detail)
     field.placeholderAttributedString = NSAttributedString(
       string: transcript.isEmpty ? prompt : transcript,
       attributes: [.font: field.font ?? NSFont.systemFont(ofSize: 17),
@@ -2674,6 +2693,22 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     if turns.current != nil { voice.stop() }
   }
 
+  /// A spoken line is current: listening waits for it and its quiet tail.
+  var speakingLine: Bool { turns.current != nil }
+
+  /// The person asked to speak: Persi's line ends now. It is answered at once, so a line whose
+  /// end is never reported cannot hold the microphone off; its late callback changes nothing.
+  func yieldVoice() {
+    guard let current = turns.current else { return }
+    voice.stop()
+    voiceFinished(current, false)
+  }
+
+  /// A short line in the pill that a change to the mic or a refused press owes the person.
+  func notice(_ text: String) {
+    showFlash(text, seconds: 5)
+  }
+
   // MARK: Confirmation
 
   private func position(_ surface: NSPanel, near point: CGPoint?, around box: CGRect? = nil) {
@@ -2875,7 +2910,7 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
 extension LiveCompanion {
   enum Look: String, CaseIterable {
     case startMic, firstTurn, reduced, hearing, words, persistent, timeout, denied, speechDenied, noMic, micFailed, recognitionFailed
-    case pausedMic, timeoutWithQuestion
+    case pausedMic, timeoutWithQuestion, nextTurnReply, keepOn
     case ready, listeningQuiet, listening, listeningLoud, thinking, acting, done, pointing, pointingRight, needsClick,
          escape, stopped, typing, choosing, micError, answerTopLeft, answerTopRight, answerBottomLeft, answerBottomRight, calloutCorner
 
@@ -2979,6 +3014,16 @@ extension LiveCompanion {
       state = .working
     case .done:
       state = .done
+    case .nextTurnReply:
+      state = .done
+      override = "Calendar is open."
+    case .keepOn:
+      state = .done
+      micStatus = .continuous
+      continuous = true
+      speechAvailable = true
+      listening = true
+      flash = (ListenTurn.keepOnNotice, DispatchWorkItem {})
     case .answerTopLeft, .answerTopRight, .answerBottomLeft, .answerBottomRight, .calloutCorner:
       state = .done
     case .thinking:
@@ -3001,6 +3046,7 @@ extension LiveCompanion {
     if flying { pointing = "Search is here" }
     var input = CompanionLine.Inputs()
     input.state = state
+    input.notice = flash?.text
     input.override = override
     input.voiceNotice = voiceNotice
     input.listening = listening

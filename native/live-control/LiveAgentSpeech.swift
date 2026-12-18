@@ -826,10 +826,13 @@ final class LiveAgentSpeech {
     return copy
   }
 
-  func start() {
+  /// `playing` says whether a spoken line is current. A hold that no line and no tail explains
+  /// was left by a line whose end never arrived; it must not keep the engine off.
+  func start(playing: Bool = false) {
     guard !running else { return }
     running = true
     recovery = MicRecovery()
+    if Self.staleHold(speaking: speaking, tailPending: resumeWork != nil, playing: playing) { speaking = false }
     // Only a chosen backend is set here: with none, whatever the helper installed stays.
     let chosen = Self.chosen
     let backend: SpeechBackend = Self.usesApple ? apple : chosen ?? apple
@@ -910,13 +913,21 @@ final class LiveAgentSpeech {
   func suspend() {
     speaking = true
     resumeWork?.cancel()
+    resumeWork = nil
     silenceEngine()
+  }
+
+  /// Only a hold with no line playing and no tail pending is stale. Clearing any other would
+  /// open the engine while Persi's own voice, or its echo, can still be heard.
+  static func staleHold(speaking: Bool, tailPending: Bool, playing: Bool) -> Bool {
+    speaking && !tailPending && !playing
   }
 
   /// Back on after the voice stops plus a short tail, so its echo is never heard as a request.
   func resume(after tail: TimeInterval) {
     resumeWork?.cancel()
     let work = DispatchWorkItem { [weak self] in
+      self?.resumeWork = nil
       self?.speaking = false
       self?.listen()
     }

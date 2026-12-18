@@ -26,7 +26,31 @@ struct ListenTurn {
   /// A gated or virtual mic that has sounded sends zeros through every pause, so a pause alone
   /// never warns. Only silence far longer than a pause between sentences says it stopped.
   static let stoppedAfter = 30.0
+  /// How long a turn may wait for its engine, or listen without hearing speech.
+  static let startLimit = 8.0
+  /// Persi's own spoken line holds the engine off. A turn waiting on it is not failing to start,
+  /// but a line that never reports its end must not hold a turn in "Starting mic" for good.
+  static let heldLimit = 60.0
+  /// Playback holds the engine off. It belongs to Persi's voice, not to a turn: ending or
+  /// beginning a turn leaves it as it is.
+  private(set) var held = false
   var clickMode: Mode { status.warning ? .once : .continuous }
+
+  /// What a `listen` request from the desktop does. Typed words in the bar win over a shortcut
+  /// press, and a mic that already listens is left as it is.
+  enum Request: Equatable { case keep, enable, missing(MicStatus), draft, off }
+
+  static func request(on: Bool, listening: Bool, missing: MicStatus?, draft: Bool) -> Request {
+    if on && listening { return .keep }
+    if let missing { return .missing(missing) }
+    if !on { return .off }
+    return draft ? .draft : .enable
+  }
+
+  /// Said when a shortcut press finds unsent words in the bar.
+  static let draftNotice = "Send or clear your typed words to speak."
+  /// Said once, as a click keeps the mic on: what was just turned on, and how it ends.
+  static let keepOnNotice = "Between requests, until you turn it off or the session ends."
 
   @discardableResult
   mutating func begin(_ requested: Mode, at now: Double, access: AgentPermissionMap) -> Bool {
@@ -35,9 +59,17 @@ struct ListenTurn {
     mode = requested
     started = now
     status = .starting
-    deadline = now + 8
+    deadline = now + (held ? Self.heldLimit : Self.startLimit)
     quiet()
     return true
+  }
+
+  /// Persi starts or stops speaking. A turn that waits for its engine waits for the line, then
+  /// gets the usual start-up bound once the line ends.
+  mutating func hold(_ on: Bool, at now: Double) {
+    held = on
+    guard mode != nil, deadline != nil, status == .starting || status == .paused else { return }
+    deadline = now + (on ? Self.heldLimit : Self.startLimit)
   }
 
   mutating func engine(_ running: Bool, at now: Double) {
@@ -45,12 +77,12 @@ struct ListenTurn {
     rest()
     if running {
       status = mode == .once ? .listening : .continuous
-      deadline = mode == .once ? now + 8 : nil
+      deadline = mode == .once ? now + Self.startLimit : nil
     } else {
       // The engine also stops during a spoken reply or an input device change.
       status = .paused
       firstSound = nil
-      deadline = mode == .once ? now + 8 : nil
+      deadline = mode == .once ? now + (held ? Self.heldLimit : Self.startLimit) : nil
     }
   }
 
@@ -185,6 +217,11 @@ enum MicStatus: Equatable {
   }
 
   var live: Bool { self == .listening || self == .continuous || self == .hearing || self == .words }
+
+  /// The mic control asks for the next turn: the mic is off, or failed, while nothing runs.
+  func invites(_ state: CompanionState) -> Bool {
+    (self == .off || warning) && [.idle, .listening, .done, .error].contains(state)
+  }
   var warning: Bool {
     switch self {
     case .timeout, .microphone, .speech, .noInput, .noSound, .failed, .recognition, .diagnostic: return true
@@ -214,10 +251,10 @@ enum MicStatus: Equatable {
 
   var detail: String {
     switch self {
-    case .off: return "Type or press your shortcut to speak"
+    case .off: return "Press your shortcut to speak once, or click the mic to keep it on."
     case .starting: return "One moment, or type a request"
     case .listening: return "Say or type one request"
-    case .continuous: return "Click the mic to turn it off"
+    case .continuous: return "Listening between requests. Click the mic or press Esc to stop."
     case .hearing, .words: return "Listening for your words"
     case .paused: return "You can still type"
     case .timeout: return "Mic off. Retry with the mic or your shortcut, or type."

@@ -188,6 +188,119 @@ extension AgentTests {
     replyPause(dead, access: access)
     sentencePause(dead, access: access)
     routeChange(dead, access: access)
+    nextTurn(access: access)
+  }
+
+  /// Speaking again after a turn: one action re-arms the mic, Persi's own voice never fails or
+  /// opens it, and the bar says how. Simulated clock and callbacks: no device is opened.
+  @available(macOS 14, *)
+  static func nextTurn(access: AgentPermissionMap) {
+    var turn = ListenTurn()
+    // One-shot: every shortcut press gives exactly one more request.
+    for request in 0..<3 {
+      let t = Double(request) * 10
+      expect(turn.begin(.once, at: t, access: access), "press \(request + 1) re-arms the mic")
+      turn.engine(true, at: t + 0.3)
+      turn.heard(at: t + 1, words: true)
+      turn.final(empty: false)
+      expect(turn.status == .off && turn.mode == nil && turn.clickMode == .continuous,
+             "request \(request + 1) ends with the mic off and no warning")
+    }
+    // Kept on: requests follow each other, and Persi's reply pauses the engine without a deadline.
+    turn.begin(.continuous, at: 40, access: access)
+    turn.engine(true, at: 40.2)
+    for request in 0..<3 {
+      let t = 41 + Double(request) * 30
+      turn.heard(at: t, words: true)
+      turn.final(empty: false)
+      turn.hold(true, at: t + 1)
+      turn.engine(false, at: t + 1)
+      turn.expire(at: t + 21)
+      expect(turn.status == .paused && turn.mode == .continuous, "a 20 s reply never closes a kept-on mic")
+      turn.hold(false, at: t + 21)
+      turn.engine(true, at: t + 21.6)
+      expect(turn.status == .continuous, "request \(request + 1) leaves the mic on after the reply")
+    }
+    // The session ends: kept-on listening is gone, and a late engine cannot reopen it.
+    turn.end()
+    turn.engine(true, at: 140)
+    expect(turn.mode == nil && turn.status == .off, "session end clears kept-on listening")
+
+    // A press during a long spoken reply waits for it: it is not "Mic failed".
+    turn.hold(true, at: 200)
+    expect(turn.held, "playback holds the engine across turns")
+    turn.begin(.once, at: 201, access: access)
+    turn.expire(at: 215)
+    expect(turn.status == .starting, "a turn held by playback is not failing to start")
+    turn.hold(false, at: 216)
+    turn.expire(at: 223.9)
+    expect(turn.status == .starting, "it gets the usual start-up bound after the line")
+    turn.engine(true, at: 223.95)
+    expect(turn.status == .listening, "and then listens")
+    turn.end()
+    // In either order, a once-turn paused by the reply waits past eight seconds.
+    turn.begin(.once, at: 230, access: access)
+    turn.engine(true, at: 230.2)
+    turn.engine(false, at: 231)
+    turn.hold(true, at: 231)
+    turn.expire(at: 245)
+    expect(turn.status == .paused && turn.mode == .once, "a paused once-turn waits for the reply")
+    turn.hold(false, at: 246)
+    turn.expire(at: 254)
+    expect(turn.status == .failed, "an engine that never returns after the line still fails")
+    // A line that never reports its end cannot hold a turn in "Starting mic" for good.
+    turn.hold(true, at: 300)
+    turn.begin(.once, at: 300, access: access)
+    turn.expire(at: 300 + ListenTurn.heldLimit)
+    expect(turn.status == .failed && turn.mode == nil, "the hold has a hard bound")
+    expect(turn.held, "ending a turn leaves the playback hold to the voice")
+    turn.hold(false, at: 361)
+
+    // After a failure, the click or the shortcut retries one request, which listens.
+    expect(turn.clickMode == .once, "a retry after a failure listens once")
+    turn.begin(turn.clickMode, at: 370, access: access)
+    turn.engine(true, at: 370.3)
+    expect(turn.status == .listening, "the retry listens")
+    turn.final(empty: false)
+    expect(turn.status == .off && turn.clickMode == .continuous, "and ends clean")
+
+    // The listen request: a press while listening keeps it, typed words win, a grant is named.
+    let decisions: [(Bool, Bool, MicStatus?, Bool, ListenTurn.Request)] = [
+      (true, false, nil, false, .enable), (true, true, nil, true, .keep), (true, false, nil, true, .draft),
+      (true, false, .microphone, false, .missing(.microphone)), (false, true, nil, false, .off),
+      (false, false, .speech, false, .missing(.speech)),
+    ]
+    for (on, listening, missing, draft, want) in decisions {
+      expect(ListenTurn.request(on: on, listening: listening, missing: missing, draft: draft) == want,
+             "listen on=\(on) listening=\(listening) draft=\(draft) -> \(want)")
+    }
+    expect(ListenTurn.draftNotice.contains("Send or clear"), "a refused press says what to do")
+
+    // The bar after a request: the mic is off, and it says how to speak again.
+    for state in [CompanionState.done, .error, .idle] {
+      let line = CompanionLine.make(.init(state: state, mic: .off))
+      expect(line.title.hasSuffix("Mic off") && line.detail == MicStatus.off.detail && !line.detail.contains("Talk"),
+             "\(state) with the mic off names the next step, never \"Talk\"")
+    }
+    expect(MicStatus.off.detail.contains("shortcut") && MicStatus.off.detail.contains("click the mic"),
+           "the off hint names the shortcut and the mic")
+    let reply = CompanionLine.make(.init(state: .done, override: "Calendar is open.", mic: .off))
+    expect(reply.title == "Done · Mic off" && reply.detail == "Calendar is open.", "a reply keeps its line")
+    let kept = CompanionLine.make(.init(state: .done, notice: ListenTurn.keepOnNotice, mic: .continuous))
+    expect(kept.title == "Done · Mic stays on" && kept.detail.contains("session ends"),
+           "keeping the mic on says until when")
+    let listening = CompanionLine.make(.init(state: .working, mic: .continuous))
+    expect(listening.title.hasSuffix("Mic stays on"), "a kept-on mic stays named while Persi works")
+    expect(MicStatus.continuous.detail.contains("Esc"), "and says how to end it")
+    expect(MicStatus.off.invites(.done) && MicStatus.timeout.invites(.idle) && MicStatus.noSound.invites(.error),
+           "the mic control stands out when it is the way to speak again")
+    expect(!MicStatus.continuous.invites(.done) && !MicStatus.off.invites(.working) && !MicStatus.off.invites(.waiting),
+           "and not while it listens or Persi works")
+
+    // Persi's own voice: only a hold that no line and no tail explains is cleared.
+    expect(LiveAgentSpeech.staleHold(speaking: true, tailPending: false, playing: false), "a lost line end is cleared")
+    expect(!LiveAgentSpeech.staleHold(speaking: true, tailPending: true, playing: false), "the echo tail is kept")
+    expect(!LiveAgentSpeech.staleHold(speaking: true, tailPending: false, playing: true), "a playing line is kept")
   }
 
   /// The endpoint and the recognizer read every buffer, the meter one in five: either is sound.
