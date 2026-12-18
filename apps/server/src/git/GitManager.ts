@@ -79,6 +79,14 @@ import {
 } from "./gitHubPushAccount.ts";
 import { extractBranchNameFromRemoteRef } from "./remoteRefs.ts";
 import { detachStackFrame } from "./detachStackFrame.ts";
+import {
+  firstGenerated,
+  isPullRequestAlreadyExists,
+  plainCommitMessage,
+  plainPullRequestContent,
+  textModelChain,
+} from "./pullRequestFallbacks.ts";
+import { fallbackModelOrder } from "@specweave-studio/shared/modelTiers";
 import * as ServerSettings from "../serverSettings.ts";
 import type { GitManagerServiceError } from "@specweave-studio/contracts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
@@ -111,6 +119,8 @@ export type GitBranchPullRequest = NonNullable<VcsStatusResult["pr"]> & {
 
 interface SourceControlTextGenerationSettings {
   readonly modelSelection: ModelSelection;
+  /** Tried in order when `modelSelection` is refused or fails, before plain text (1926). */
+  readonly fallbackModelSelections?: ReadonlyArray<ModelSelection>;
   readonly style: SourceControlWritingStyleSettings;
 }
 
@@ -1938,17 +1948,34 @@ export const make = Effect.gen(function* () {
 
       const policy = yield* resolveStylePolicy(input.cwd, input.settings);
 
-      const generated = yield* textGeneration
-        .generateCommitMessage({
-          cwd: input.cwd,
-          branch: input.branch,
-          stagedSummary: limitContext(context.stagedSummary, 8_000),
-          stagedPatch: limitContext(context.stagedPatch, 50_000),
-          ...(input.includeBranch ? { includeBranch: true } : {}),
-          ...(policy ? { policy } : {}),
-          modelSelection: input.settings.modelSelection,
-        })
-        .pipe(Effect.map((result) => sanitizeCommitMessage(result)));
+      const generated = yield* firstGenerated(
+        textModelChain(input.settings.modelSelection, input.settings.fallbackModelSelections),
+        (modelSelection) =>
+          textGeneration.generateCommitMessage({
+            cwd: input.cwd,
+            branch: input.branch,
+            stagedSummary: limitContext(context.stagedSummary, 8_000),
+            stagedPatch: limitContext(context.stagedPatch, 50_000),
+            ...(input.includeBranch ? { includeBranch: true } : {}),
+            ...(policy ? { policy } : {}),
+            modelSelection,
+          }),
+      ).pipe(
+        Effect.map((result) => sanitizeCommitMessage(result)),
+        // No model could write it: a plain message, so committing never fails on text.
+        Effect.catch((error) =>
+          Effect.logWarning("Commit message written without a model", {
+            detail: error.message,
+          }).pipe(
+            Effect.as(
+              ((plain) =>
+                input.includeBranch
+                  ? { ...plain, branch: sanitizeFeatureBranchName(plain.subject) }
+                  : plain)(plainCommitMessage(context.stagedSummary)),
+            ),
+          ),
+        ),
+      );
 
       return {
         subject: generated.subject,
@@ -2232,17 +2259,42 @@ export const make = Effect.gen(function* () {
         ? Option.getOrUndefined(yield* detectPrTemplate(cwd, baseRangeRef, gitCore.execute))
         : undefined;
 
-    const generated = yield* textGeneration.generatePrContent({
-      cwd,
-      baseBranch,
-      headBranch: headContext.headBranch,
-      commitSummary: limitContext(rangeContext.commitSummary, 20_000),
-      diffSummary: limitContext(rangeContext.diffSummary, 20_000),
-      diffPatch: limitContext(rangeContext.diffPatch, 60_000),
-      ...(changeRequestTemplate ? { changeRequestTemplate } : {}),
-      ...(policy ? { policy } : {}),
-      modelSelection: settings.modelSelection,
-    });
+    const generated = yield* firstGenerated(
+      textModelChain(settings.modelSelection, settings.fallbackModelSelections),
+      (modelSelection) =>
+        textGeneration.generatePrContent({
+          cwd,
+          baseBranch,
+          headBranch: headContext.headBranch,
+          commitSummary: limitContext(rangeContext.commitSummary, 20_000),
+          diffSummary: limitContext(rangeContext.diffSummary, 20_000),
+          diffPatch: limitContext(rangeContext.diffPatch, 60_000),
+          ...(changeRequestTemplate ? { changeRequestTemplate } : {}),
+          ...(policy ? { policy } : {}),
+          modelSelection,
+        }),
+    ).pipe(
+      // No model could write it (a usage limit, a removed provider): plain text from the
+      // commits, so the pull request still opens.
+      Effect.catch((error) =>
+        Effect.gen(function* () {
+          yield* Effect.logWarning("Pull request text written without a model", {
+            detail: error.message,
+          });
+          yield* emit({
+            kind: "phase_started",
+            phase: "pr",
+            label: `Writing ${terms.shortLabel} text from the commits...`,
+          });
+          return plainPullRequestContent({
+            headBranch: headContext.headBranch,
+            baseBranch,
+            commitSummary: rangeContext.commitSummary,
+            diffSummary: rangeContext.diffSummary,
+          });
+        }),
+      ),
+    );
 
     const bodyFile = path.join(
       tempDir,
@@ -2265,7 +2317,8 @@ export const make = Effect.gen(function* () {
       phase: "pr",
       label: `Creating ${terms.singular}...`,
     });
-    yield* provider
+    // Opened meanwhile (by hand, by another thread): GitHub refuses a second one for the head.
+    const refusedAsExisting = yield* provider
       .createChangeRequest({
         cwd,
         baseRefName: baseBranch,
@@ -2273,9 +2326,26 @@ export const make = Effect.gen(function* () {
         title: generated.title,
         bodyFile,
       })
-      .pipe(Effect.ensuring(fileSystem.remove(bodyFile).pipe(Effect.ignore)));
+      .pipe(
+        Effect.as(null),
+        Effect.catch((error) =>
+          isPullRequestAlreadyExists(error) ? Effect.succeed(error) : Effect.fail(error),
+        ),
+        Effect.ensuring(fileSystem.remove(bodyFile).pipe(Effect.ignore)),
+      );
 
     const created = yield* findOpenPr(cwd, headContext);
+    if (refusedAsExisting !== null) {
+      if (!created) return yield* Effect.fail(refusedAsExisting);
+      return {
+        status: "opened_existing" as const,
+        url: created.url,
+        number: created.number,
+        baseBranch: created.baseRefName,
+        headBranch: created.headRefName,
+        title: created.title,
+      };
+    }
     if (!created) {
       return {
         status: "created" as const,
@@ -2903,6 +2973,7 @@ export const make = Effect.gen(function* () {
             settings.sourceControlWriterModelSelection === null
               ? Effect.succeed({
                   modelSelection: settings.textGenerationModelSelection,
+                  fallbackModelSelections: fallbackModelOrder(settings),
                   style: settings.sourceControlWritingStyle,
                 })
               : providerRegistry.getProviders.pipe(
@@ -2911,6 +2982,11 @@ export const make = Effect.gen(function* () {
                       settings,
                       providers,
                     ),
+                    // The general text model first, then the user's fallback order.
+                    fallbackModelSelections: [
+                      settings.textGenerationModelSelection,
+                      ...fallbackModelOrder(settings),
+                    ],
                     style: settings.sourceControlWritingStyle,
                   })),
                 ),

@@ -121,7 +121,7 @@ export const SHOWCASE_PROJECTS = [
     id: "studio",
     title: "Persi",
     directory: "studio",
-    repositoryUrl: "https://github.com/anton-abyzov/specwithcode.git",
+    repositoryUrl: "https://github.com/anton-abyzov/persi.git",
     favicon: PROJECT_FAVICONS.studio,
   },
   {
@@ -309,7 +309,7 @@ async function seedSpecWeaveStudioWorkspace(workspaceRoot: string): Promise<void
   );
   await initializeRepository({
     workspaceRoot,
-    repositoryUrl: "https://github.com/anton-abyzov/specwithcode.git",
+    repositoryUrl: "https://github.com/anton-abyzov/persi.git",
     commitMessage: "Show connected environments",
   });
   await runGit(workspaceRoot, ["checkout", "-b", "feat/remote-command-center"]);
@@ -427,7 +427,7 @@ function insertThread(
 // V1 tables this seed owns. `projection_projects` is not listed: V2 still
 // stores projects there, so the seed upserts its own rows instead. V2 clients
 // do not read the V1 thread rows; moving the seed to V2 is tracked in
-// https://github.com/anton-abyzov/specwithcode/issues/15013.
+// https://github.com/anton-abyzov/persi/issues/15013.
 const SEEDED_V1_TABLES = [
   "projection_pending_approvals",
   "projection_thread_proposed_plans",

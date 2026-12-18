@@ -29,6 +29,7 @@ import * as GitHubApi from "./GitHubApi.ts";
 import * as GitHubCredentials from "./GitHubCredentials.ts";
 import * as GitHubGraphQlBudget from "./githubGraphQlBudget.ts";
 import * as SourceControlRateLimit from "./SourceControlRateLimit.ts";
+import { reportUnderQueriedName, repositoryCurrentName } from "./gitHubRenamedRepository.ts";
 import {
   decodeGitHubPullRequestEntries,
   type NormalizedGitHubPullRequestRecord,
@@ -409,13 +410,15 @@ function buildPullRequestsByHeadQuery(
     );
   }
   return {
-    document: `query PullRequestsByHead(${declarations.join(", ")}) {\n  repository(owner: $owner, name: $name) {\n${selections.join("\n")}\n  }\n}`,
+    // The repository's own current name: a renamed one still answers under its old name.
+    document: `query PullRequestsByHead(${declarations.join(", ")}) {\n  repository(owner: $owner, name: $name) {\n    nameWithOwner\n${selections.join("\n")}\n  }\n}`,
     variables,
   };
 }
 
 const PULL_REQUEST_BY_NUMBER_QUERY = `query PullRequestByNumber($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) {
+    nameWithOwner
     pullRequest(number: $number) { ${PULL_REQUEST_NODE_SELECTION} }
   }
 }`;
@@ -426,7 +429,10 @@ const decodePullRequestsByHead = decodeJsonResult(
       repository: Schema.NullOr(
         Schema.Record(
           Schema.String,
-          Schema.NullOr(Schema.Struct({ nodes: Schema.Array(Schema.Unknown) })),
+          // Each alias's connection, and the repository's `nameWithOwner`.
+          Schema.NullOr(
+            Schema.Union([Schema.String, Schema.Struct({ nodes: Schema.Array(Schema.Unknown) })]),
+          ),
         ),
       ),
     }),
@@ -436,7 +442,12 @@ const decodePullRequestsByHead = decodeJsonResult(
 const decodePullRequestByNumber = decodeJsonResult(
   Schema.Struct({
     data: Schema.Struct({
-      repository: Schema.NullOr(Schema.Struct({ pullRequest: Schema.NullOr(Schema.Unknown) })),
+      repository: Schema.NullOr(
+        Schema.Struct({
+          nameWithOwner: Schema.optional(Schema.String),
+          pullRequest: Schema.NullOr(Schema.Unknown),
+        }),
+      ),
     }),
   }),
 );
@@ -707,10 +718,19 @@ export const make = Effect.gen(function* () {
           new GitHubChangeRequestListDecodeError({ command: "gh", cwd, cause }),
       }).pipe(
         Effect.map((aliases) => {
+          const current = repositoryCurrentName(aliases);
           for (const [index, entry] of entries.entries()) {
             const alias = aliases[`h${index}`];
             entry.completeUnsafe(
-              Exit.succeed(alias == null ? [] : decodeGitHubPullRequestEntries(alias.nodes)),
+              Exit.succeed(
+                alias == null || typeof alias === "string"
+                  ? []
+                  : reportUnderQueriedName(
+                      decodeGitHubPullRequestEntries(alias.nodes),
+                      { owner, name },
+                      current,
+                    ),
+              ),
             );
           }
         }),
@@ -822,7 +842,11 @@ export const make = Effect.gen(function* () {
         cause: new Error("The pull request does not exist."),
       });
     }
-    const [record] = decodeGitHubPullRequestEntries([node]);
+    const [record] = reportUnderQueriedName(
+      decodeGitHubPullRequestEntries([node]),
+      locator,
+      decoded.data.repository?.nameWithOwner,
+    );
     if (record === undefined) return yield* decodeFailure(new Error("Malformed pull request."));
     return record;
   });

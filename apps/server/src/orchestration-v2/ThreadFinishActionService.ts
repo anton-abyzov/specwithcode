@@ -18,6 +18,7 @@ import {
   CommandId,
   type OrchestrationV2DomainEvent,
   type OrchestrationV2Run,
+  type OrchestrationV2TurnItem,
   type ProjectId,
   type PullRequestRef,
   type PullRequestSummary,
@@ -435,13 +436,104 @@ export function failureNotice(
   return scrubLogSecrets(lines.join("\n"));
 }
 
+/** A worktree set's pull request that opened (`created`) or was already open. */
+export interface WorktreeSetOutcome {
+  readonly label: string;
+  readonly number: number;
+  readonly created: boolean;
+}
+
+/** "Opened a #1; found b #2 already open", or null when none is open. */
+export function worktreeSetOpenedSummary(opened: ReadonlyArray<WorktreeSetOutcome>): string | null {
+  const name = (pr: WorktreeSetOutcome) => `${pr.label} #${pr.number}`;
+  const created = opened.filter((pr) => pr.created).map(name);
+  const found = opened.filter((pr) => !pr.created).map(name);
+  const parts = [
+    ...(created.length > 0 ? [`Opened ${created.join(", ")}`] : []),
+    ...(found.length > 0
+      ? [`${created.length > 0 ? "found" : "Found"} ${found.join(", ")} already open`]
+      : []),
+  ];
+  return parts.length === 0 ? null : parts.join("; ");
+}
+
 /**
- * A worktree set's failure notice: each repository's one-line cause on the first line, then
- * each repository's own block, so one block's details never run into the next one's cause.
+ * A worktree set's failure notice. Its first paragraph, the timeline row, holds each blocked
+ * repository's cause and fix once, the pull requests that did open or were found, and links
+ * that could not be added. Then each blocked repository's Git context and the provider's own
+ * words, without repeating its cause line.
  */
-export function worktreeSetFailureNotice(problems: ReadonlyArray<string>): string {
-  const heads = problems.map((problem) => problem.split("\n", 1)[0] ?? problem);
-  return [`Could not open every pull request: ${heads.join("; ")}`, ...problems].join("\n\n");
+export function worktreeSetFailureNotice(
+  problems: ReadonlyArray<string>,
+  opened: ReadonlyArray<WorktreeSetOutcome> = [],
+  linkProblems: ReadonlyArray<string> = [],
+): string {
+  const parsed = problems.map((problem) => {
+    const [head = problem, ...rest] = problem.split("\n");
+    const fix = rest[0]?.startsWith("Fix: ") === true ? rest.shift() : undefined;
+    while (rest[0]?.trim() === "") rest.shift();
+    const separator = head.indexOf(": ");
+    const label = separator === -1 ? head : head.slice(0, separator);
+    return { head, fix, label, rest };
+  });
+  const fixes = parsed.flatMap((entry) =>
+    entry.fix === undefined
+      ? []
+      : [parsed.length === 1 ? entry.fix : `Fix for ${entry.label}: ${entry.fix.slice(5)}`],
+  );
+  const summary = worktreeSetOpenedSummary(opened);
+  const first = [
+    `Could not open every pull request: ${parsed.map((entry) => entry.head).join("; ")}`,
+    ...fixes,
+    ...(summary === null ? [] : [`${summary}.`]),
+    ...(linkProblems.length > 0
+      ? [`Could not link them to each other: ${linkProblems.join("; ")}`]
+      : []),
+  ].join("\n");
+  const blocks = parsed
+    .filter((entry) => entry.rest.length > 0)
+    .map((entry) => [`Repository: ${entry.label}`, ...entry.rest].join("\n"));
+  return [first, ...blocks].join("\n\n");
+}
+
+/** How a blocked notice starts once its pull requests are open; the web shows it calm. */
+export const RESOLVED_NOTICE_PREFIX = "Resolved: ";
+
+/** A blocked notice rewritten once its pull requests are open: the outcome, then what it said. */
+export function resolvedNoticeMessage(outcome: string, previous: string): string {
+  return `${RESOLVED_NOTICE_PREFIX}${outcome}\n\nEarlier: ${previous}`;
+}
+
+/** A blocked notice's title once its pull requests are open. */
+export const RESOLVED_NOTICE_TITLE = "Pull request open";
+
+/**
+ * The thread's blocked finish notices not yet resolved, each with its run, rewritten with
+ * `outcome`. A notice whose run is gone is left as it is.
+ */
+export function resolvedBlockedNotices(
+  runs: ReadonlyArray<OrchestrationV2Run>,
+  turnItems: ReadonlyArray<OrchestrationV2TurnItem>,
+  outcome: string,
+  now: DateTime.Utc,
+): ReadonlyArray<{ readonly run: OrchestrationV2Run; readonly item: OrchestrationV2TurnItem }> {
+  return turnItems.flatMap((item) => {
+    if (item.type !== "system_notice" || !item.id.endsWith(":signal:finish-blocked")) return [];
+    if (item.message.startsWith(RESOLVED_NOTICE_PREFIX)) return [];
+    const run = runs.find((entry) => entry.id === item.runId);
+    if (run === undefined) return [];
+    return [
+      {
+        run,
+        item: {
+          ...item,
+          title: RESOLVED_NOTICE_TITLE,
+          updatedAt: now,
+          message: resolvedNoticeMessage(outcome, item.message),
+        },
+      },
+    ];
+  });
 }
 
 interface PendingMerge {
@@ -533,6 +625,48 @@ export const make = Effect.gen(function* () {
       commandType: "thread.finish-action.notice",
       acceptedAt: now,
       events: [event],
+      effects: [],
+    });
+  });
+
+  /**
+   * The thread's earlier blocked notices, rewritten as resolved once its pull requests are
+   * open (1926): a notice is per run, so a later success never replaced it, and the warning
+   * stayed in the timeline after the pull request existed.
+   */
+  const resolveBlocked = Effect.fn("ThreadFinishActionService.resolveBlocked")(function* (
+    threadId: ThreadId,
+    outcome: string,
+  ) {
+    const { runs, turnItems } = yield* projections.getThreadRecords(
+      threadId,
+      ["runs", "turnItems"],
+      { turnItemTypes: ["system_notice"] },
+    );
+    const now = yield* DateTime.now;
+    const commandId = CommandId.make(
+      `command:thread-finish:resolved:${threadId}:${DateTime.toEpochMillis(now)}`,
+    );
+    const events: Array<OrchestrationV2DomainEvent> = [];
+    for (const { run, item } of resolvedBlockedNotices(runs, turnItems, outcome, now)) {
+      events.push({
+        id: yield* ids.allocate.event({ threadId, commandId }),
+        type: "turn-item.updated",
+        threadId,
+        runId: run.id,
+        providerInstanceId: run.providerInstanceId,
+        occurredAt: now,
+        ...(run.rootNodeId === null ? {} : { nodeId: run.rootNodeId }),
+        payload: item,
+      });
+    }
+    if (events.length === 0) return;
+    yield* eventSink.commitCommand({
+      commandId,
+      threadId,
+      commandType: "thread.finish-action.notice",
+      acceptedAt: now,
+      events,
       effects: [],
     });
   });
@@ -687,7 +821,7 @@ export const make = Effect.gen(function* () {
           ),
           Effect.orElseSucceed(() => null),
         );
-    const { opened, problems } = yield* openWorktreeSetPullRequests({
+    const { opened, problems, linkProblems } = yield* openWorktreeSetPullRequests({
       branch: thread.branch,
       incrementId,
       ready,
@@ -749,18 +883,31 @@ export const make = Effect.gen(function* () {
           Effect.mapError((error) => errorDetail(error)),
         ),
     });
+    const summary = worktreeSetOpenedSummary(opened);
     if (opened.some((pr) => pr.created))
       yield* notice(
         thread.id,
         "opened",
-        `Opened ${opened.map((pr) => `${pr.label} #${pr.number}`).join(", ")}; each merges on its own checks`,
+        [
+          `${summary}; each merges on its own checks`,
+          ...(linkProblems.length > 0
+            ? [`Could not link them to each other: ${linkProblems.join("; ")}`]
+            : []),
+        ].join("\n"),
       );
     if (problems.length > 0) {
       const detail = problems.join("; ");
       reported.set(thread.id, { checkout, detail, at: startedAt });
       if (failureNoticeDue(previous, checkout, detail))
-        yield* notice(thread.id, "blocked", worktreeSetFailureNotice(problems));
-    } else reported.delete(thread.id);
+        yield* notice(
+          thread.id,
+          "blocked",
+          worktreeSetFailureNotice(problems, opened, linkProblems),
+        );
+    } else {
+      reported.delete(thread.id);
+      if (summary !== null) yield* resolveBlocked(thread.id, `${summary}.`);
+    }
   });
 
   const finish = Effect.fn("ThreadFinishActionService.finish")(function* (threadId: ThreadId) {
@@ -842,6 +989,10 @@ export const make = Effect.gen(function* () {
     reported.delete(threadId);
     const key = createdPullRequestKey(result.success, project);
     if (key === null) return;
+    yield* resolveBlocked(
+      threadId,
+      `#${key.number} is open${result.success.pr.status === "created" ? "" : " (it already was)"}.`,
+    );
     if (createEffect !== null)
       yield* journal(createEffect, `${key.host}/${key.repository}#${key.number}`);
     yield* orchestrator

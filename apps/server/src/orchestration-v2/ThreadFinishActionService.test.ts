@@ -4,6 +4,7 @@ import {
   GitCommandError,
   GitManagerError,
   type OrchestrationV2Run,
+  type OrchestrationV2TurnItem,
   type ThreadPullRequestLink,
 } from "@specweave-studio/contracts";
 
@@ -17,6 +18,8 @@ import {
   failureNoticeDue,
   latestStartedRun,
   mergeStep,
+  RESOLVED_NOTICE_TITLE,
+  resolvedBlockedNotices,
   threadFinished,
 } from "./ThreadFinishActionService.ts";
 
@@ -316,5 +319,45 @@ describe("failureNotice", () => {
     );
     expect(leaked).toContain("fatal:");
     expect(leaked).not.toContain(FAKE_GITHUB_TOKEN_1);
+  });
+});
+
+describe("resolved blocked notices (1926)", () => {
+  const notice = (runId: string, signal: string, message: string) =>
+    ({
+      id: `turn-item:run:${runId}:signal:${signal}`,
+      runId,
+      type: "system_notice",
+      title: "Pull request blocked",
+      message,
+    }) as unknown as OrchestrationV2TurnItem;
+  const now = at("2026-12-18T03:10:00Z");
+
+  it("rewrites each unresolved blocked notice of a run that still exists, once", () => {
+    const blocked = notice(
+      "run-19",
+      "finish-blocked",
+      "Could not open every pull request: repositories/anton-abyzov/specwithcode: Text generation failed",
+    );
+    const resolved = resolvedBlockedNotices(
+      [run(18, "completed"), run(19, "completed")],
+      [
+        blocked,
+        notice("run-18", "finish-opened", "Opened specweave-umb #523"),
+        notice("run-18", "finish-blocked", "Resolved: #1 is open.\n\nEarlier: x"),
+        notice("run-7", "finish-blocked", "Could not open a pull request: gone"),
+      ],
+      "Found repositories/anton-abyzov/specwithcode #1782 already open.",
+      now,
+    );
+    expect(resolved).toHaveLength(1);
+    const [entry] = resolved;
+    expect(entry!.run.id).toBe("run-19");
+    expect(entry!.item.id).toBe(blocked.id);
+    expect(entry!.item.title).toBe(RESOLVED_NOTICE_TITLE);
+    expect(entry!.item.updatedAt).toBe(now);
+    expect(entry!.item.type === "system_notice" && entry!.item.message).toBe(
+      "Resolved: Found repositories/anton-abyzov/specwithcode #1782 already open.\n\nEarlier: Could not open every pull request: repositories/anton-abyzov/specwithcode: Text generation failed",
+    );
   });
 });
