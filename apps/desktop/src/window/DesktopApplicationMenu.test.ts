@@ -140,7 +140,10 @@ const configureMenu = (
           Layer.succeed(
             DesktopLiveAgent,
             DesktopLiveAgent.of({
-              open: (setup) => setup?.(),
+              open: async (setup) => {
+                setup?.();
+                return { ok: false as const, error: "disabled" as const };
+              },
               start: async () => ({ ok: false as const, error: "disabled" as const }),
             }),
           ),
