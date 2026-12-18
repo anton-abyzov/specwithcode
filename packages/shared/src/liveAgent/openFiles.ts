@@ -211,11 +211,19 @@ function growingFileWords(words: string): boolean {
 export function mayBeFileRequest(text: string): boolean {
   if (typeof text !== "string" || text.length > 300) return false;
   const go = new RegExp(
-    `^(?:(?:please|can|could|would|will|you|hey|ok|okay)\\s+)*${VERB}\\s+(.+)$`,
+    `^(?:(?:please|can|could|would|will|you|hey|ok|okay)\\s+)*${VERB}(?:\\s+(.+))?$`,
     "i",
   ).exec(text.trim().replace(/[\s,.!?]+$/, ""));
   if (!go) return false;
-  const rest = go[1]!
+  // "Please show me", "show me tsconfig", "show me the README": a verb alone, or one word after
+  // it, may still get its file name or its extension. "Open Safari" is the open grammar's.
+  if (go[1] === undefined) return true;
+  if (
+    !/^(?:(?:please|can|could|would|will|you|hey|ok|okay)\s+)*open\b/i.test(text.trim()) &&
+    /^(?:the\s+)?[a-z0-9_][a-z0-9_-]*$/i.test(go[1].trim())
+  )
+    return true;
+  const rest = go[1]
     .toLowerCase()
     .replace(/\s+/g, " ")
     // "this project's main file", "the project's", as it is said.

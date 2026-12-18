@@ -179,6 +179,12 @@ describe("parseFileRequest", () => {
       "Show me this project's main",
       "open the main.py file in",
       "open main dot py in my code",
+      // A name before its extension: "show me tsconfig" may become "show me tsconfig dot json".
+      "show me tsconfig",
+      "show me the README",
+      "please pull up package",
+      "please show me",
+      "can you show me",
     ])
       expect(mayBeFileRequest(text), text).toBe(true);
   });
