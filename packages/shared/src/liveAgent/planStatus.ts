@@ -177,6 +177,40 @@ export interface LiveAgentPlanWarm {
   readonly warm: "ready" | "warming" | "off";
 }
 
+/**
+ * The Codex CLI releases the plan route was measured on, oldest first: the t63 tool-call and disk
+ * checks, the handshake and a real plan step, each on that exact release. Only these plan. A
+ * release is added only after those checks are rerun on it.
+ */
+export const LIVE_AGENT_PLAN_TESTED_CODEX: readonly string[] = [
+  "0.177.3",
+  "0.177.4",
+  "0.178.0",
+  "0.179.0",
+];
+
+/** Whether a plain Codex release ("0.177.3") is one the plan route was measured on. */
+export function planCodexTested(version: string): boolean {
+  return LIVE_AGENT_PLAN_TESTED_CODEX.includes(version);
+}
+
+/** Whether a Codex release is older than every tested one, so updating Codex is the way out. */
+export function planCodexOlderThanTested(version: string): boolean {
+  const parts = (text: string) => text.split(/[.-]/u).slice(0, 3).map(Number);
+  const seen = parts(version);
+  const oldest = parts(LIVE_AGENT_PLAN_TESTED_CODEX[0]!);
+  if (seen.some((part) => !Number.isSafeInteger(part))) return false;
+  for (let index = 0; index < 3; index++)
+    if (seen[index] !== oldest[index]) return seen[index]! < oldest[index]!;
+  return false;
+}
+
+/** The tested releases as a phrase: "0.177.3, 0.177.4, 0.178.0 and 0.179.0". */
+export function planCodexTestedPhrase(): string {
+  const all = LIVE_AGENT_PLAN_TESTED_CODEX;
+  return all.length < 2 ? (all[0] ?? "") : `${all.slice(0, -1).join(", ")} and ${all.at(-1)}`;
+}
+
 export const LIVE_AGENT_PLAN_STATES = [
   "ready",
   "codex_missing",
@@ -263,7 +297,7 @@ const TEXT: Record<
   },
   untested_version: {
     sentence: `This Codex CLI version has not been tested with ${LIVE_AGENT_NAME}.`,
-    next: "Update Persi, or install the Codex version it was tested with, then press Recheck.",
+    next: `It was tested with Codex ${planCodexTestedPhrase()}. Choose another model, or press Recheck after a Persi update.`,
     action: "update",
   },
   no_model: {
@@ -285,13 +319,23 @@ const TEXT: Record<
 
 /**
  * The sentence and next action for a state. `resetLabel` is the reset time as the reader's clock
- * shows it; the server, which does not know the reader's time zone, leaves it out.
+ * shows it; the server, which does not know the reader's time zone, leaves it out. `version` is
+ * the Codex release seen, named for an untested one.
  */
 export function describePlanState(
   state: LiveAgentPlanState,
   resetLabel?: string,
+  version?: string | null,
 ): { readonly sentence: string; readonly next: string; readonly action: LiveAgentPlanAction } {
   const text = TEXT[state];
+  if (state === "untested_version" && typeof version === "string" && version !== "")
+    return {
+      ...text,
+      sentence: `Codex ${version} has not been tested with ${LIVE_AGENT_NAME}.`,
+      next: planCodexOlderThanTested(version)
+        ? `It was tested with Codex ${planCodexTestedPhrase()}. Update Codex, or choose another model, then press Recheck.`
+        : text.next,
+    };
   if (state === "limit_reached" && resetLabel !== undefined && resetLabel !== "")
     return {
       ...text,

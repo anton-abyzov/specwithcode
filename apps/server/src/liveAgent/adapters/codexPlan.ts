@@ -60,8 +60,11 @@
  * use and is refused, and no paid key is ever used in its place.
  *
  * The client's tool set comes from OpenAI's model catalog, not from these flags, and a new client
- * version can change it without Persi seeing the outgoing tool list. So only a tested version
- * (`TESTED_CODEX_VERSIONS`, read from the `initialize` user agent) may plan; any other is refused.
+ * version can change it without Persi seeing the outgoing tool list. So only a tested release
+ * (`TESTED_CODEX_VERSIONS`, read from the `initialize` user agent) may plan; any other is refused,
+ * and the check names the release it saw. A feature-list check cannot stand in for the measured
+ * list: a tool the catalog adds needs no flag, and `experimentalFeature/list` reports
+ * `unified_exec` on while `config/read` reports it off under the same arguments (0.177.3 to 0.179.0).
  *
  * A cancel or the deadline rejects every pending request at once and is checked after each await,
  * before anything is sent: a turn cancelled while its thread starts never sends the screen, and a
@@ -72,6 +75,8 @@ import * as NodeReadline from "node:readline";
 
 import { parseCommandLine } from "@specweave-studio/shared/liveAgent/commandLines";
 import {
+  LIVE_AGENT_PLAN_TESTED_CODEX,
+  planCodexTested,
   planModelLeftOut,
   planTierRuns,
   type LiveAgentPlanState,
@@ -133,10 +138,11 @@ const STRICT_SETTINGS = [
   "skills.bundled.enabled=false",
 ];
 /**
- * Client versions whose tool set and refusals were measured offline. A version is added only
- * after the tool-call and disk checks are rerun on it.
+ * Exact client releases whose tool set and refusals were measured offline. A release is added
+ * only after the tool-call and disk checks are rerun on it; a patch of a tested release is not
+ * tested by itself.
  */
-export const TESTED_CODEX_VERSIONS: readonly string[] = ["0.177."];
+export const TESTED_CODEX_VERSIONS: readonly string[] = LIVE_AGENT_PLAN_TESTED_CODEX;
 const GUARDED_FEATURES = [
   ...DISABLED_FEATURES,
   ...STRICT_FEATURES,
@@ -362,6 +368,12 @@ export class CodexPlanClient {
   private readonly ended = new Set<string>();
   /** The client version from the last handshake. */
   private version: string | null = null;
+  /**
+   * The release the latest handshake read, kept after its process closes: a handshake that refuses
+   * closes the process (which clears `version`) before the check reports, and the check still
+   * names the release it refused.
+   */
+  private seenVersion: string | null = null;
   /** The last limit the app-server reported, by a read or an update. Null: not known. */
   private limit: CodexPlanLimit | null = null;
   /**
@@ -738,7 +750,7 @@ export class CodexPlanClient {
     } catch (cause) {
       return {
         state: cause instanceof CodexRefused ? cause.plan : "check_failed",
-        version: this.version,
+        version: this.version ?? this.seenVersion,
         effort: null,
         models,
       };
@@ -950,6 +962,7 @@ export class CodexPlanClient {
   };
 
   private handshake(): Promise<void> {
+    this.seenVersion = null;
     this.transport = this.open({ line: this.onLine, closed: this.onClosed });
     this.stats.processes += 1;
     const steps = (async () => {
@@ -958,6 +971,7 @@ export class CodexPlanClient {
         capabilities: null,
       });
       this.version = codexVersion(hello.userAgent);
+      this.seenVersion = this.version;
       if (!testedCodexVersion(hello.userAgent))
         throw new CodexRefused("provider_unavailable", "untested_version");
       this.notifyServer("initialized", null);
@@ -1579,7 +1593,7 @@ export function testedCodexVersion(userAgent: unknown): boolean {
 
 /** Whether a plain Codex version ("0.177.3") is one the plan route was tested on. */
 export function testedCodexRelease(version: string): boolean {
-  return TESTED_CODEX_VERSIONS.some((line) => version.startsWith(line));
+  return planCodexTested(version);
 }
 
 /**

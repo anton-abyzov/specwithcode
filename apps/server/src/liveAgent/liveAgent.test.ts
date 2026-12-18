@@ -913,11 +913,18 @@ function stubAppServer(
 ) {
   const seen: Rpc[] = [];
   let threads = 0;
-  const open: CodexOpen = ({ line }) => {
+  const open: CodexOpen = ({ line, closed }) => {
     const emit = (message: unknown) => line(JSON.stringify(message));
+    let open = true;
     return {
-      close: () => undefined,
+      // Like the real app-server: closing reports the close at once, exactly once.
+      close: () => {
+        if (!open) return;
+        open = false;
+        closed();
+      },
       write: (text) => {
+        if (!open) return;
         const rpc = JSON.parse(text) as Rpc;
         seen.push(rpc);
         if (rpc.id === undefined) return;
@@ -1157,13 +1164,21 @@ it("plans only on a tested Codex client version, read from the initialize user a
     );
     return { events, started: stub.seen.some((rpc) => rpc.method === "thread/start") };
   };
-  const passed = await runWith({ userAgent: "persi_live_agent/0.177.9 (Linux; x86_64) unknown" });
-  expect(passed.events.at(-1)).toEqual({ type: "end", reason: "stop" });
+  // Each release the tool-call and disk checks ran on plans, and only those.
+  for (const version of ["0.177.3", "0.177.4", "0.178.0", "0.179.0"]) {
+    const passed = await runWith({
+      userAgent: `persi_live_agent/${version} (Linux; x86_64) unknown`,
+    });
+    expect(passed.events.at(-1), version).toEqual({ type: "end", reason: "stop" });
+  }
   for (const initialize of [
     {},
     { userAgent: 177 },
-    { userAgent: "persi_live_agent/0.178.0 (Mac OS 27.2.1; arm64)" },
+    { userAgent: "persi_live_agent/0.177.9 (Mac OS 27.2.1; arm64)" },
+    { userAgent: "persi_live_agent/0.179.1 (Mac OS 27.2.1; arm64)" },
+    { userAgent: "persi_live_agent/0.180.0 (Mac OS 27.2.1; arm64)" },
     { userAgent: "persi_live_agent/0.176.9 (Mac OS 27.2.1; arm64)" },
+    { userAgent: "persi_live_agent/0.179.0-alpha.1 (Mac OS 27.2.1; arm64)" },
     { userAgent: "persi_live_agent/0.177.3-alpha.1 (Mac OS 27.2.1; arm64)" },
     { userAgent: "persi_live_agent/0.1770.1 (Mac OS 27.2.1; arm64)" },
     { userAgent: "persi_live_agent (0.177.3)" },
@@ -2990,14 +3005,35 @@ it("checks the plan and reports exactly one state for each outcome", async () =>
     planStub({ "account/read": { account: { type: "amazonBedrock" } } }),
   );
   expect(cloud.checked.state).toBe("api_key");
+  // The stub closes like the real app-server, which clears the process's version before the
+  // check reports: the refused release is still named.
   const newer = await checkPlan(
-    planStub({ initialize: { userAgent: "persi_live_agent/0.178.0 (Mac OS 27.2.1; arm64)" } }),
+    planStub({ initialize: { userAgent: "persi_live_agent/0.180.0 (Mac OS 27.2.1; arm64)" } }),
   );
   expect(newer.checked).toMatchObject({
     state: "untested_version",
-    version: "0.178.0",
+    version: "0.180.0",
     effort: null,
   });
+  const newerText = planStatusOf({
+    ...newer.checked,
+    model: LIVE_AGENT_PLAN_DEFAULT_MODEL,
+    resetsAtMs: null,
+    checkedAtMs: 1,
+    tier: "standard",
+    models: [],
+  });
+  expect(newerText.sentence).toBe("Codex 0.180.0 has not been tested with Persi Jarvis.");
+  expect(newerText.next).toBe(
+    "It was tested with Codex 0.177.3, 0.177.4, 0.178.0 and 0.179.0. Choose another model, or press Recheck after a Persi update.",
+  );
+  const older = await checkPlan(
+    planStub({ initialize: { userAgent: "persi_live_agent/0.172.0 (Mac OS 27.2.1; arm64)" } }),
+  );
+  expect(older.checked).toMatchObject({ state: "untested_version", version: "0.172.0" });
+  expect(describePlanState("untested_version", undefined, "0.172.0").next).toMatch(
+    /^It was tested with Codex 0\.177\.3, .*Update Codex/,
+  );
   const missing = await checkPlan(planStub(), "gpt-not-on-plan");
   expect(missing.checked.state).toBe("no_model");
   const blind = await checkPlan(
