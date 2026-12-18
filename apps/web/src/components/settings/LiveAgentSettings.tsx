@@ -45,6 +45,7 @@ import {
   PlanChoicePanel,
   PlanStatusPanel,
   planChoosable,
+  planSummary,
   savePlanChoice,
   usePlanStatus,
 } from "./AskPersiPlan";
@@ -65,8 +66,9 @@ import {
   DECIDER_ORDER,
   JEV_SUGGESTED,
   MISSING_DECISIONS_KEY,
-  MODEL_ROLE,
+  MODEL_ROLE_SHORT,
   SAFETY_CHECK_ROLE,
+  SAFETY_CHECK_ROLE_SHORT,
   deciderNote,
   deciderTitle,
   friendlyModel,
@@ -633,6 +635,32 @@ function LiveAgentControls({
                       : !permissions?.ready
                         ? (["permissions", tx("Review Mac permissions")] as const)
                         : (["start", tx("Go to Start")] as const);
+  // The model now, as the run will use it: a plan speed the model lacks says what runs instead.
+  const planRead = plan.check.kind === "read" ? plan.check.status : null;
+  const modelNow =
+    config.provider === "codex-plan"
+      ? tx("{model} on your ChatGPT plan", {
+          model:
+            planRead && planRead.model === config.model
+              ? planSummary(
+                  planRead.models.find((entry) => entry.id === planRead.model),
+                  plannerName,
+                  planRead.tier,
+                  tx,
+                )
+              : plannerName,
+        })
+      : config.provider === "openai"
+        ? tx("{model} with your OpenAI key", { model: plannerName })
+        : tx("{model} on your own server", { model: plannerName });
+  const modelStep =
+    config.provider === "codex-plan"
+      ? plan.supported
+        ? "plan"
+        : "provider"
+      : manual
+        ? "custom-model"
+        : "model";
   function goToStep(id: string) {
     if (id === "setup") return showHandsWelcome();
     const row = document.getElementById("live-agent-" + id);
@@ -704,6 +732,30 @@ function LiveAgentControls({
           </Button>
         </div>
       ) : null}
+      {config.enabled ? (
+        <AtAGlance
+          busy={busy}
+          rows={[
+            {
+              id: "model",
+              label: tx("Model"),
+              role: tx(MODEL_ROLE_SHORT),
+              value: modelNow,
+              onChange: () => goToStep(modelStep),
+            },
+            {
+              id: "check",
+              label: tx("Safety check"),
+              role: tx(SAFETY_CHECK_ROLE_SHORT),
+              value: deciderTitle(config.decider, tx),
+              ...(blockingReason === "no_decision_key"
+                ? { alert: statusReasonText(blockingReason, config.decider, tx) }
+                : {}),
+              onChange: () => goToStep("decider"),
+            },
+          ]}
+        />
+      ) : null}
       <details open={config.enabled || undefined}>
         <summary className="cursor-pointer px-4 py-3 text-sm font-medium">
           {tx("Model and spending")}
@@ -711,7 +763,7 @@ function LiveAgentControls({
         <ChoiceRow
           id="live-agent-provider"
           title={tx("Where the model runs")}
-          description={tx("The model sees your screen and decides each step.")}
+          description={tx("The model sees your screen and picks each step.")}
           value={config.provider}
           options={providerOptions(config.provider, plan.supported)}
           disabled={busy}
@@ -849,7 +901,8 @@ function LiveAgentControls({
             </div>
           </SettingsRow>
         ) : null}
-        {manual ? (
+        {/* The plan's own model list above is how a plan model is chosen. */}
+        {manual && !(config.provider === "codex-plan" && plan.supported) ? (
           <TextRow
             id="live-agent-custom-model"
             title={tx("Custom model")}
@@ -947,7 +1000,11 @@ function LiveAgentControls({
           <KeyRow
             id="live-agent-decisions-key"
             title={tx("OpenAI key for checks")}
-            description={`${tx(
+            description={`${
+              blockingReason === "no_decision_key" && config.decider === "openai-decisions"
+                ? `${tx(MISSING_DECISIONS_KEY)} `
+                : ""
+            }${tx(
               "OpenAI Decisions needs an OpenAI API key. Kept in this Mac's secret store and sent only to OpenAI for checks. It is never shown again.",
             )} ${decisionsKeySource(config, tx)}`}
             hasKey={config.hasDecisionsKey === true}
@@ -1333,6 +1390,58 @@ function VoiceIntroduction(props: {
         </p>
       ) : null}
     </div>
+  );
+}
+
+/**
+ * The model and the safety check side by side at the top of Persi Jarvis settings: what each one
+ * does, what is chosen now, and a Change that goes to its row. Quick to reach from the sidebar.
+ */
+function AtAGlance(props: {
+  readonly busy: boolean;
+  readonly rows: ReadonlyArray<{
+    readonly id: string;
+    readonly label: string;
+    readonly role: string;
+    readonly value: string;
+    readonly alert?: string;
+    readonly onChange: () => void;
+  }>;
+}) {
+  const tx = useTx();
+  return (
+    <dl
+      id="live-agent-glance"
+      data-live-agent-glance
+      className="grid gap-3 border-b border-border/60 px-4 py-3"
+    >
+      {props.rows.map((row) => (
+        <div
+          key={row.id}
+          data-glance={row.id}
+          className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1"
+        >
+          <div className="grid min-w-0 flex-1 gap-0.5">
+            <dt className="text-xs text-muted-foreground">{`${row.label} · ${row.role}`}</dt>
+            <dd className="text-sm font-medium">{row.value}</dd>
+            {row.alert ? (
+              <dd role="alert" className="text-xs text-warning-foreground">
+                {row.alert}
+              </dd>
+            ) : null}
+          </div>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={props.busy}
+            aria-label={tx("Change {topic}", { topic: row.label })}
+            onClick={row.onChange}
+          >
+            {tx("Change")}
+          </Button>
+        </div>
+      ))}
+    </dl>
   );
 }
 

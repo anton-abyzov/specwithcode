@@ -202,6 +202,11 @@ const button = (label: string) => {
   return found[0]!;
 };
 const click = (label: string) => act(async () => button(label).props.onClick());
+const textIn = (node: ReactTestInstance): string =>
+  node.children.map((child) => (typeof child === "string" ? child : textIn(child))).join(" ");
+/** One row of the glance at the top: the model or the safety check. */
+const glanceText = (id: string) =>
+  textIn(renderer.root.find((node) => node.props["data-glance"] === id && node.type === "div"));
 
 describe("LiveAgentSettings", () => {
   beforeEach(() => setBridge(undefined));
@@ -779,6 +784,60 @@ describe("LiveAgentSettings", () => {
     expect(text()).not.toContain(SECRET);
   });
 
+  it("shows the model and the safety check at a glance and changes each one alone", async () => {
+    const bridge = fakeBridge({
+      ...configured,
+      model: "gpt-6.1-terra",
+      prices: { inputPerM: 1, outputPerM: 5 },
+      decider: "openai-decisions",
+    });
+    setBridge(bridge);
+    await render();
+    expect(glanceText("model")).toContain("Model · Picks each step");
+    expect(glanceText("model")).toContain("GPT-6.1 Terra with your OpenAI key");
+    expect(glanceText("check")).toContain("Safety check · Rates each step for risk");
+    expect(glanceText("check")).toContain("OpenAI Decisions (GPT-6 Luna)");
+    // The check alone: only the decider is sent, and the model stays as it was.
+    const checks = hosts(
+      (node) => node.props.role === "radiogroup" && node.props["aria-label"] === "Safety check",
+    )[0]!;
+    await act(async () => checks.props["data-change"]("planner"));
+    expect(bridge.saveConfig).toHaveBeenCalledExactlyOnceWith({ decider: "planner" });
+    expect(glanceText("check")).toContain("Same model");
+    expect(glanceText("model")).toContain("GPT-6.1 Terra with your OpenAI key");
+    // The check's note says what it does with the steps, not that it matches them to the request.
+    expect(text()).toContain("GPT-6.1 Terra also rates its own steps.");
+    expect(text()).toContain("Rates each click, typing or key press for risk before it runs.");
+    expect(text()).not.toContain("matches what you asked");
+  });
+
+  it("blocks OpenAI Decisions without a key on the plan, says nothing is sent and never switches by itself", async () => {
+    const bridge = fakeBridge({
+      ...configured,
+      provider: "codex-plan",
+      model: "gpt-6.1-terra",
+      prices: null,
+      hasKey: false,
+      decider: "openai-decisions",
+      hasDecisionsKey: false,
+    });
+    bridge.status.mockImplementation(async () => ({
+      ok: true as const,
+      value: { ...readyStatus(["OpenAI"]), ready: false, reason: "no_decision_key" as const },
+    }));
+    setBridge(bridge);
+    await render();
+    expect(glanceText("check")).toContain("Add an OpenAI API key for OpenAI Decisions");
+    expect(text()).toContain(
+      "OpenAI Decisions needs an OpenAI API key. Nothing is sent or charged until you add one or pick another check.",
+    );
+    expect(text()).toContain("Your ChatGPT plan does not cover it.");
+    expect(text()).toContain("Each checked step uses one more turn of your plan.");
+    expect(button("Start").props.disabled).toBe(true);
+    expect(bridge.saveConfig).not.toHaveBeenCalled();
+    expect(bridge.start).not.toHaveBeenCalled();
+  });
+
   it("round 3 M6: keeps a saved check key visible, says which key checks use, and lets it go", async () => {
     // An OpenAI planner with its own key, and an older separate key in the checks slot.
     const bridge = fakeBridge({
@@ -1203,7 +1262,8 @@ describe("LiveAgentSettings", () => {
     // Three speeds; only the model that offers Ultrafast is marked with it.
     const tags = () =>
       hosts((node) => node.props["data-plan-tag"] === true).map((node) => textOf(node));
-    expect(tags()).toEqual(["Ultrafast"]);
+    // The speed cards: Terra has no Ultrafast, so that card says what its steps run at.
+    expect(tags()).toEqual(["Ultrafast", "Runs at Faster"]);
     expect(radios().find((radio) => radio.includes("Sol"))).toContain("Ultrafast");
     expect(
       radios()
@@ -1223,6 +1283,14 @@ describe("LiveAgentSettings", () => {
     expect(base.getConfig).toHaveBeenCalledTimes(1);
     await pick("Fastest answers");
     expect(planChoose).toHaveBeenLastCalledWith({ tier: "ultrafast" });
+    // The glance says what really runs, and the speed alone was sent.
+    expect(glanceText("model")).toContain("Terra, Ultrafast (runs at Faster) on your ChatGPT plan");
+    expect(planChoose.mock.calls.every(([choice]) => choice.model === undefined)).toBe(true);
+    expect(text()).toContain(
+      "Terra runs at Faster, which uses your plan about 2.5 times as fast as Standard.",
+    );
+    // Settings marks the recommended speed but never picks it.
+    expect(radios().find((radio) => radio.trim().startsWith("Faster"))).toContain("Recommended");
     // Terra lists Faster but not Ultrafast: the copy names what its steps run at.
     expect(text()).toContain(
       "Terra has no Ultrafast tier on your plan, so its steps run at Faster.",

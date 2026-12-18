@@ -23,6 +23,10 @@ export const MODEL_ROLE = "Sees your screen and picks each step.";
 export const SAFETY_CHECK_ROLE =
   "Rates each click, typing or key press for risk before it runs. A risky one asks you first. The model still picks each step.";
 
+/** The same two roles in a few words, beside each current value. */
+export const MODEL_ROLE_SHORT = "Picks each step";
+export const SAFETY_CHECK_ROLE_SHORT = "Rates each step for risk";
+
 export const DECIDER_LABELS: Readonly<Record<LiveAgentDecider, string>> = {
   "openai-decisions": "OpenAI Decisions",
   jev: "Jev",
