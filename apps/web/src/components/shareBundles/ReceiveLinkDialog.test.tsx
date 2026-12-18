@@ -75,6 +75,7 @@ it.each([true, false])("waits for exact host confirmation, desktop launch %s", a
     input: { step: "fetch", link, confirmedHost: "sender.example.test", passcode: "hidden-words" },
   });
   expect(props.refreshList).toHaveBeenCalledOnce();
+  expect(field.value).toBe("");
   expect(host.innerHTML).not.toContain("hidden-");
 });
 it.each([
@@ -88,7 +89,7 @@ it.each([
   ["person_only", link, "desktop app"],
   ["too_many_entries", link, "too large"],
   ["invalid", link, "must allow copies"],
-  ["failed", "This share is busy. Try again later.", "This share is busy. Try again in a moment."],
+  ["failed", "This share is busy. Try again later.", "This share is busy. Try again later."],
   ["failed", "Socket is not connected", "Connection lost. Check your bundle list"],
   ["failed", link, "Could not receive"],
 ])("renders only safe feedback for %s", async (code, message, text) => {
@@ -99,11 +100,33 @@ it.each([
   const codeField = host.querySelector("input")!;
   codeField.value = "secret";
   await click("Download bundle");
-  expect(codeField.value).toBe("");
+  const rejected =
+    message === "Check the passcode." || message === "Too many attempts. Try again later.";
+  expect(codeField.value).toBe(rejected ? "" : "secret");
   expect(host.textContent).toContain(text);
   expect(host.innerHTML).not.toContain(link);
 });
 
+it.each(["This share is busy. Try again later.", "Socket is not connected"])(
+  "keeps the masked passcode for a retry after %s and clears on close",
+  async (message) => {
+    run
+      .mockResolvedValueOnce({ _tag: "Success", value: { host: "sender.example.test" } })
+      .mockRejectedValueOnce({ code: "failed", message })
+      .mockRejectedValueOnce({ code: "failed", message });
+    await render(<ReceiveLinkDialog {...props} initialLink={link} />);
+    const field = host.querySelector("input")!;
+    field.value = "retry-code";
+    await click("Download bundle");
+    await click("Download bundle");
+    expect(run.mock.lastCall?.[0]).toMatchObject({
+      input: { step: "fetch", passcode: "retry-code" },
+    });
+    await click("Cancel");
+    expect(field.value).toBe("");
+    expect(props.onClose).toHaveBeenCalledOnce();
+  },
+);
 it.each([true, false])(
   "waits for cancellation and honours a committed import %s",
   async (committed) => {
@@ -117,6 +140,8 @@ it.each([true, false])(
           }),
       );
     await render(<ReceiveLinkDialog {...props} initialLink={link} />);
+    const field = host.querySelector("input")!;
+    field.value = "retry-code";
     await click("Download bundle");
     const request = signal.mock.lastCall![0] as AbortSignal;
     expect(request.aborted).toBe(false);
@@ -133,6 +158,7 @@ it.each([true, false])(
       ),
     );
     expect(props.refreshList).toHaveBeenCalledOnce();
+    expect(field.value).toBe(committed ? "" : "retry-code");
     expect(host.textContent).toContain(
       committed
         ? "Bundle imported"

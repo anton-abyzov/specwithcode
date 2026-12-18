@@ -26,7 +26,7 @@ import {
   DialogFooter,
 } from "../ui/dialog";
 import { SenderNotice } from "./ImportBundleDialog";
-import { unwrap, receiveFailure } from "./sharingModel";
+import { unwrap, isPasscodeRefusal, receiveFailure } from "./sharingModel";
 
 const receive = createEnvironmentRpcCommand(connectionAtomRuntime, {
   label: "share:receiveLink",
@@ -63,6 +63,7 @@ export function ReceiveLinkDialog({
       return;
     }
     link.current = "";
+    if (code.current) code.current.value = "";
     onClose();
   }
   const [cancelling, setCancelling] = useState(false);
@@ -80,7 +81,6 @@ export function ReceiveLinkDialog({
     if (step === "look" && field.current && (!initialLink || field.current.value))
       link.current = field.current.value.trim();
     const passcode = code.current?.value ?? "";
-    if (code.current) code.current.value = "";
     const controller = new AbortController();
     if (step === "fetch") pendingCall.current = controller;
     busy.current = true;
@@ -112,9 +112,12 @@ export function ReceiveLinkDialog({
       if (step === "look" && "host" in result) setHost(result.host);
       else if (step === "fetch" && "manifest" in result) {
         link.current = "";
+        if (code.current) code.current.value = "";
         setDetail(result);
       } else throw new Error();
     } catch (e) {
+      // Keep retryable input only in the masked field, never in component state.
+      if (code.current && isPasscodeRefusal(e)) code.current.value = "";
       setError(receiveFailure(e, tx));
     } finally {
       // A cancelled request may have committed before the interrupt arrived.

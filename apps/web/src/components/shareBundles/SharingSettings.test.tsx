@@ -7,7 +7,8 @@ const environmentId = EnvironmentId.make("local");
 vi.mock("../../state/server", () => ({ serverEnvironment: { updateSettings: calls.update } }));
 vi.mock("../../studio/shareBundles", () => ({ shareBundles: calls }));
 vi.mock("../../state/use-atom-command", () => ({
-  useAtomCommand: (c: { label?: string }) => (c.label === "share:revoke" ? calls.revoke : c),
+  useAtomCommand: (c: { label?: string }) =>
+    c.label === "share:revoke" ? calls.revoke : c.label === "share:grant" ? calls.grant : c,
 }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const host = document.createElement("div");
@@ -28,7 +29,14 @@ afterEach(() => {
   calls.loading = false;
   calls.noConfig = false;
   calls.listFailed = false;
-  Object.assign(calls, { enabled: true, access: "granted", failure: false, write: true });
+  Object.assign(calls, {
+    linked: true,
+    tunnel: true,
+    enabled: true,
+    access: "granted",
+    failure: false,
+    write: true,
+  });
   vi.clearAllMocks();
   vi.unstubAllGlobals();
 });
@@ -43,12 +51,16 @@ vi.mock("../ui/dialog", () => {
     DialogFooter: part,
   };
 });
+import { LinkReceipts } from "./LinkGrantDialog";
 import { WebLinksSetting, BundleList } from "./SharingSettings";
 const calls = vi.hoisted(() => ({
   eventsFor: vi.fn((_request: unknown) => "events"),
   list: vi.fn(() => "list"),
   update: vi.fn(),
   revoke: vi.fn(),
+  grant: vi.fn(),
+  linked: true,
+  tunnel: true,
   grantsRefresh: vi.fn(),
   grants: [] as unknown[],
   eventBundle: "one",
@@ -236,7 +248,10 @@ it("shows activity and access, cancels or confirms revocation of the selected gr
 });
 
 vi.mock("../../cloud/primaryCloudLinkState", () => ({
-  usePrimaryCloudLinkState: () => ({ target: { environmentId }, data: { linked: true } }),
+  usePrimaryCloudLinkState: () => ({
+    target: { environmentId },
+    data: { linked: calls.linked, managedTunnelActive: calls.tunnel },
+  }),
 }));
 it("shows link actions on own bundles only when Web links and Connect are on", async () => {
   await render(<BundleList environmentId={environmentId} />);
@@ -295,6 +310,7 @@ it("folds past links, dates each state and refreshes after a failed revoke", asy
   const rows = Array.from(group.children, (r) => r.textContent);
   expect(rows[0]).toMatch(/Expires .*2099/);
   expect(rows[1]).toMatch(/Revoked .*1970/);
+  expect(rows[2]).toContain("Link expired");
   expect(rows[2]).toMatch(/Expired .*1970/);
   expect(group.querySelector('[aria-label^="Revoke"]')?.getAttribute("aria-label")).toContain(
     "1970",
@@ -336,24 +352,56 @@ it("only labels a missing bundle deleted after a successful list read", async ()
     expect(host.textContent).not.toContain("Deleted bundle");
   }
 });
-it("does not label a link paused or active while config loads", async () => {
-  calls.noConfig = true;
-  calls.grants = [
-    {
-      grantId: "g",
-      bundleId: "one",
-      permission: "copy",
-      channel: "private-link",
-      createdAt: Date.UTC(1970, 5, 1),
-      expiresAt: Date.UTC(2099, 5, 1),
-      revokedAt: null,
-      expiredAt: null,
-      lastOpenedAt: null,
-      opens: 1,
-      bytesSent: 0,
-    },
-  ];
-  await render(<BundleList environmentId={environmentId} />);
-  expect(host.textContent).toContain("Copies allowed");
-  expect(host.textContent).not.toMatch(/Paused|Access active/);
+it("refreshes both lists when the selected bundle no longer exists", async () => {
+  calls.grant.mockRejectedValueOnce({ code: "not_found" });
+  await render(
+    <LinkReceipts>
+      <BundleList environmentId={environmentId} />
+    </LinkReceipts>,
+  );
+  await click("Private link");
+  await click("Create link");
+  expect(host.textContent).toContain("This bundle no longer exists.");
+  expect(calls.refresh).toHaveBeenCalledOnce();
+  expect(calls.grantsRefresh).toHaveBeenCalledOnce();
 });
+it.each([
+  { noConfig: true, linked: true, tunnel: true, status: "Loading…" },
+  {
+    noConfig: false,
+    linked: false,
+    tunnel: true,
+    status: "Paused. This machine is not connected.",
+  },
+  {
+    noConfig: false,
+    linked: true,
+    tunnel: false,
+    status: "Paused. This machine is not connected.",
+  },
+  { noConfig: false, linked: true, tunnel: true, status: "Access active" },
+])(
+  "shows $status with config missing=$noConfig, linked=$linked, tunnel=$tunnel",
+  async ({ noConfig, linked, tunnel, status }) => {
+    Object.assign(calls, { noConfig, linked, tunnel });
+    calls.grants = [
+      {
+        grantId: "g",
+        bundleId: "one",
+        permission: "copy",
+        channel: "private-link",
+        createdAt: Date.UTC(1970, 5, 1),
+        expiresAt: Date.UTC(2099, 5, 1),
+        revokedAt: null,
+        expiredAt: null,
+        lastOpenedAt: null,
+        opens: 1,
+        bytesSent: 0,
+      },
+    ];
+    await render(<BundleList environmentId={environmentId} />);
+    expect(host.textContent).toContain("Copies allowed");
+    expect(host.textContent).toContain("Copies allowed · " + status);
+    if (noConfig) expect(host.textContent).not.toMatch(/Paused|Access active/);
+  },
+);

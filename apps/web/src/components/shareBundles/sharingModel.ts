@@ -111,6 +111,16 @@ export function incomingShare(value: string) {
   }
 }
 
+export function isPasscodeRefusal(error: unknown) {
+  return (
+    !!error &&
+    typeof error === "object" &&
+    "message" in error &&
+    (error.message === "Check the passcode." ||
+      error.message === "Too many attempts. Try again later.")
+  );
+}
+
 export function receiveFailure(error: unknown, tx: TranslatePhrase) {
   const { code, message } = (error && typeof error === "object" ? error : {}) as {
     code?: string;
@@ -126,7 +136,7 @@ export function receiveFailure(error: unknown, tx: TranslatePhrase) {
   if (code === "person_only") return tx("Open this link in the Persi desktop app.");
   if (message === "Check the passcode.") return tx("Check the passcode.");
   if (message === "This share is busy. Try again later.")
-    return tx("This share is busy. Try again in a moment.");
+    return tx("This share is busy. Try again later.");
   if (message === "Too many attempts. Try again later.")
     return tx("Too many attempts. Try again later.");
   if (code === "invalid") return tx("Check the link and passcode. The sender must allow copies.");

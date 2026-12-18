@@ -60,7 +60,7 @@ it("retains every sharing translation in the merged catalogs", () => {
   ] as const) {
     expect(sharing).not.toHaveProperty("Link");
     expect(catalog).toMatchObject(sharing);
-    const busy = sharing["This share is busy. Try again in a moment."];
+    const busy = sharing["This share is busy. Try again later."];
     const locked = sharing["Too many attempts. Try again later."];
     expect(busy.trim()).not.toBe("");
     expect(locked.trim()).not.toBe("");

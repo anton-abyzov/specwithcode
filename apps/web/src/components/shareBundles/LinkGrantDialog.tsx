@@ -365,6 +365,16 @@ export function LinkGrantDialog({
   );
 }
 
+export function useLinkEnvironment(environmentId: EnvironmentId) {
+  const environment = useEnvironment(environmentId);
+  const cloud = usePrimaryCloudLinkState();
+  const linked =
+    cloud.target?.environmentId === environmentId
+      ? cloud.data?.linked && cloud.data.managedTunnelActive !== false
+      : environment?.relayManaged;
+  return { environment, linked };
+}
+
 export function LinkActions({
   environmentId,
   title,
@@ -377,13 +387,8 @@ export function LinkActions({
 }) {
   const tx = useTx();
   const [channel, setChannel] = useState<LinkChannel | null>(null);
-  const environment = useEnvironment(environmentId);
-  const cloud = usePrimaryCloudLinkState();
+  const { environment, linked } = useLinkEnvironment(environmentId);
   const canGrant = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
-  const linked =
-    cloud.target?.environmentId === environmentId
-      ? cloud.data?.linked && cloud.data.managedTunnelActive !== false
-      : environment?.relayManaged;
   const setting = environment?.serverConfig?.settings.shareWebLinks === true;
   const enabled = !!(
     setting &&

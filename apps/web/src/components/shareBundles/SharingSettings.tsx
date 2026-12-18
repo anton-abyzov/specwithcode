@@ -5,10 +5,10 @@ import {
 import { connectionAtomRuntime } from "../../connection/runtime";
 import { serverEnvironment } from "../../state/server";
 import { Switch } from "../ui/switch";
-import { LinkReceipts, LinkActions } from "./LinkGrantDialog";
+import { LinkReceipts, LinkActions, useLinkEnvironment } from "./LinkGrantDialog";
 import { ReceiveLinkDialog } from "./ReceiveLinkDialog";
 import { isLocalEnvironmentDisabled } from "../../localEnvironment";
-import { usePrimaryEnvironmentId, useEnvironment } from "../../state/environments";
+import { usePrimaryEnvironmentId } from "../../state/environments";
 import {
   AuthSettingsWriteScope,
   WS_METHODS,
@@ -82,7 +82,7 @@ export function BundleList({ environmentId }: { environmentId: EnvironmentId }) 
     locale = useLocale(),
     navigate = useNavigate();
   const projects = useProjects();
-  const environment = useEnvironment(environmentId);
+  const { environment, linked } = useLinkEnvironment(environmentId);
   const connection = environment?.connection;
   const primary = usePrimaryEnvironmentId();
   const canManage = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
@@ -343,6 +343,10 @@ export function BundleList({ environmentId }: { environmentId: EnvironmentId }) 
                               title={row.title}
                               prepare={async () => ({ bundleId: row.id, rootHash: row.rootHash })}
                               onCreated={grants.refresh}
+                              onStale={() => {
+                                query.refresh();
+                                grants.refresh();
+                              }}
                             />
                           </div>
                         )}
@@ -350,7 +354,11 @@ export function BundleList({ environmentId }: { environmentId: EnvironmentId }) 
                         {links
                           .filter((g) => grantState(g, now) === "active" || showPast)
                           .map((grant) => {
-                            const state = grantState(grant, now, enabled);
+                            const state = grantState(
+                              grant,
+                              now,
+                              enabled === undefined ? undefined : enabled && !!linked,
+                            );
                             const name = channel(grant);
                             const context =
                               label(row) + " · " + name + " · " + stamp.format(grant.createdAt);
@@ -371,9 +379,11 @@ export function BundleList({ environmentId }: { environmentId: EnvironmentId }) 
                                         ? tx("Loading…")
                                         : tx("Access active")
                                       : state === "paused"
-                                        ? tx("Paused. Web links are off.")
+                                        ? enabled
+                                          ? tx("Paused. This machine is not connected.")
+                                          : tx("Paused. Web links are off.")
                                         : state === "expired"
-                                          ? tx("Expired")
+                                          ? tx("Link expired")
                                           : tx("Revoked")}
                                   </p>
                                   <p className="text-xs text-muted-foreground">
@@ -681,12 +691,12 @@ function Activity({
         <DialogFooter>
           {!!pages.length && (
             <Button variant="outline" onClick={() => setPages((p) => p.slice(0, -1))}>
-              {tx("Newer")}
+              {tx("Newer activity")}
             </Button>
           )}
           {rows?.length === 200 && (
             <Button variant="outline" onClick={() => setPages((p) => [...p, rows.at(-1)!.id])}>
-              {tx("Older")}
+              {tx("Older activity")}
             </Button>
           )}
           <Button onClick={onClose}>{tx("Close")}</Button>

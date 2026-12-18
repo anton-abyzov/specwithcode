@@ -16,7 +16,7 @@ export const shareBundlesRu = {
   "Paste a link that allows copies": "Вставьте ссылку, разрешающую копирование",
   "Check the link and passcode. The sender must allow copies.":
     "Проверьте ссылку и код доступа. Отправитель должен разрешить копирование.",
-  "Paused. Web links are off.": "Приостановлена. Веб-ссылки отключены.",
+  "Paused. Web links are off.": "Приостановлено. Веб-ссылки отключены.",
   "Show past links": "Показать прежние ссылки",
   "Hide past links": "Скрыть прежние ссылки",
   "Could not load this list.": "Не удалось загрузить список.",
@@ -63,13 +63,16 @@ export const shareBundlesRu = {
     "Делитесь пакетами через Connect. При отключении все ссылки этого компьютера перестанут работать.",
   "Could not save Web links.": "Не удалось сохранить настройки веб-ссылок.",
   "No activity yet.": "Действий пока нет.",
-  Newer: "Новее",
+  "Newer activity": "Более новые события",
+  "Older activity": "Более ранние события",
+  "Link expired": "Истекло",
+  "Paused. This machine is not connected.": "Приостановлено. Этот компьютер не подключён.",
   "The share changed. Start again.": "Содержимое изменилось. Начните заново.",
   "This bundle is too large to receive.": "Пакет слишком большой для получения.",
   "Open this link in the Persi desktop app.": "Откройте ссылку в настольном приложении Persi.",
   "Check the passcode.": "Проверьте код.",
-  "This share is busy. Try again in a moment.":
-    "Сейчас много запросов к этому пакету. Повторите попытку через несколько секунд.",
+  "This share is busy. Try again later.":
+    "Сейчас много запросов к этому пакету. Повторите попытку позже.",
   "Too many attempts. Try again later.": "Слишком много попыток. Повторите попытку позже.",
   "Could not receive this bundle.": "Не удалось получить пакет.",
   "Bundle created": "Пакет создан",

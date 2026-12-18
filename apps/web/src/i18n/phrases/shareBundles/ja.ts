@@ -64,14 +64,17 @@ export const shareBundlesJa = {
     "Connect でバンドルを共有します。オフにするとこのマシンのすべてのリンクが停止します。",
   "Could not save Web links.": "ウェブリンクの設定を保存できませんでした。",
   "No activity yet.": "まだ履歴がありません。",
-  Newer: "新しい履歴",
+  "Newer activity": "新しいアクティビティ",
+  "Older activity": "古いアクティビティ",
+  "Link expired": "有効期限切れ",
+  "Paused. This machine is not connected.": "一時停止中。このマシンは接続されていません。",
   "The share changed. Start again.": "共有内容が変更されました。最初からやり直してください。",
   "This bundle is too large to receive.": "このバンドルは大きすぎて受け取れません。",
   "Open this link in the Persi desktop app.":
     "Persi デスクトップアプリでこのリンクを開いてください。",
   "Check the passcode.": "パスコードを確認してください。",
-  "This share is busy. Try again in a moment.":
-    "現在、この共有は混み合っています。少し待ってからもう一度お試しください。",
+  "This share is busy. Try again later.":
+    "現在、この共有は混み合っています。時間をおいてからもう一度お試しください。",
   "Too many attempts. Try again later.":
     "試行回数が多すぎます。時間をおいてからもう一度お試しください。",
   "Could not receive this bundle.": "バンドルを受け取れませんでした。",

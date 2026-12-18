@@ -64,14 +64,17 @@ export const shareBundlesEs = {
     "Comparte paquetes por Connect. Si desactivas esta opción, todos los enlaces de este equipo dejarán de funcionar.",
   "Could not save Web links.": "No se pudieron guardar los enlaces web.",
   "No activity yet.": "Aún no hay actividad.",
-  Newer: "Más recientes",
+  "Newer activity": "Actividad más reciente",
+  "Older activity": "Actividad anterior",
+  "Link expired": "Caducado",
+  "Paused. This machine is not connected.": "En pausa. Este equipo no está conectado.",
   "The share changed. Start again.": "El contenido compartido cambió. Vuelve a empezar.",
   "This bundle is too large to receive.": "Este paquete es demasiado grande para recibirlo.",
   "Open this link in the Persi desktop app.":
     "Abre este enlace en la aplicación de escritorio de Persi.",
   "Check the passcode.": "Comprueba el código.",
-  "This share is busy. Try again in a moment.":
-    "Este recurso compartido está ocupado. Vuelve a intentarlo en un momento.",
+  "This share is busy. Try again later.":
+    "Este recurso compartido está ocupado. Vuelve a intentarlo más tarde.",
   "Too many attempts. Try again later.": "Demasiados intentos. Vuelve a intentarlo más tarde.",
   "Could not receive this bundle.": "No se pudo recibir este paquete.",
   "Bundle created": "Paquete creado",
