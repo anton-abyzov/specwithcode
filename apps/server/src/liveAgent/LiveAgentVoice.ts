@@ -594,7 +594,15 @@ const make = Effect.gen(function* () {
             delegation_id: s.delegation,
             content: request.text,
           });
-          s.speaking = { since: at, lastAudioAt: null };
+          // A second line of the same turn while the reply to the first still plays keeps that
+          // window open: the reply runs on into the next line with no quiet the burst rule needs.
+          const window = s.speaking;
+          if (
+            window === null ||
+            window.lastAudioAt === null ||
+            at - window.lastAudioAt > VOICE_SAY_GAP_MS
+          )
+            s.speaking = { since: at, lastAudioAt: null };
           return "ok" as const;
         }
         case "close":

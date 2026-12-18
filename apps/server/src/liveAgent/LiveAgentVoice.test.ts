@@ -299,6 +299,33 @@ it.effect(
     ),
 );
 
+it.effect("a second line while the first reply plays keeps the reply window open", () =>
+  withVoice({}, ({ voice, fake }) =>
+    Effect.gen(function* () {
+      const { lines, send } = yield* read(voice);
+      const [session] = fake.sessions;
+      yield* session!.emit({ type: "session.input_transcript.delta", event_id: "i1", delta: "Hi" });
+      yield* TestClock.adjust("500 millis");
+      yield* settle;
+      yield* send({ m: "say", item: 1, text: "Checking." });
+      yield* session!.emit({ type: "session.output_audio.delta", delta: VOICED });
+      yield* settle;
+      // The next line comes while the first reply still plays, and its reply runs straight on.
+      yield* TestClock.adjust("100 millis");
+      yield* send({ m: "say", item: 1, text: "Opened main.py." });
+      for (let i = 0; i < 3; i += 1) {
+        yield* TestClock.adjust("100 millis");
+        yield* session!.emit({ type: "session.output_audio.delta", delta: VOICED });
+        yield* settle;
+      }
+      expect(
+        session!.sent.filter((event) => event.type === "session.commentary.append"),
+      ).toHaveLength(2);
+      expect(lines.filter((line) => line.t === "audio")).toHaveLength(4);
+    }),
+  ),
+);
+
 it.effect("mutes input while the reply plays and drops frames out of order", () =>
   withVoice({}, ({ voice, fake }) =>
     Effect.gen(function* () {
