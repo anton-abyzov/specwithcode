@@ -382,16 +382,29 @@ it.effect("a coordinator's launch follows the project's Use worktrees switch", (
     peers = [
       {
         ...running,
+        // Here, so only the fence keeps it from holding the folder.
         ownerMachineId: "other",
-        executionMachineId: "other",
+        executionMachineId: "environment",
         executionState: "fenced",
       },
     ] as never;
     yield* handle(base);
     expect(launched.pop()?.workspaceStrategy).toEqual({ type: "root" });
+    // A provider's own subagent working in the folder holds it, though it has no app run.
+    peers = [
+      { ...running, activeRunId: null, status: "idle", activityRunStatus: "running" },
+    ] as never;
+    yield* handle(base);
+    expect(launched.pop()?.workspaceStrategy).toMatchObject({ type: "worktree" });
     // A finished run holds nothing, whatever its completion time says.
     peers = [
-      { ...peers[0]!, activeRunId: null, status: "completed", executionState: undefined },
+      {
+        ...peers[0]!,
+        activeRunId: null,
+        status: "completed",
+        activityRunStatus: undefined,
+        executionState: undefined,
+      },
     ] as never;
     yield* handle(base);
     expect(launched.pop()?.workspaceStrategy).toEqual({ type: "root" });

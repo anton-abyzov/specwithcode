@@ -123,8 +123,7 @@ export function launchPlacement(input: {
   if (readOnly) return { placement: "root", reason: "non-building-task" };
   if (input.incrementKind !== undefined && BUILDING_INCREMENT_KINDS.has(input.incrementKind))
     return { placement: "worktree", reason: "building-increment" };
-  if (input.projectFolderBusy && !readOnly)
-    return { placement: "worktree", reason: "project-folder-busy" };
+  if (input.projectFolderBusy) return { placement: "worktree", reason: "project-folder-busy" };
   if (input.incrementKind !== undefined)
     return { placement: "root", reason: "non-building-increment" };
   if (input.taskClass !== undefined && NON_BUILDING_TASK_CLASSES.has(input.taskClass))

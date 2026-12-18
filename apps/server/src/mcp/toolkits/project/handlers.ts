@@ -315,7 +315,7 @@ function withWorktreeSetBrief(
 }
 
 /** Run states that hold a checkout: started, starting or waiting to start. */
-const LIVE_RUN_STATUSES: ReadonlySet<OrchestrationV2ThreadShell["status"]> = new Set([
+const LIVE_RUN_STATUSES: ReadonlySet<string> = new Set([
   "preparing",
   "queued",
   "starting",
@@ -347,7 +347,9 @@ function projectFolderBusy(
           shell.archivedAt === null &&
           shell.executionState !== "fenced" &&
           (shell.executionMachineId === undefined || shell.executionMachineId === thisMachine) &&
-          (shell.activeRunId !== null || LIVE_RUN_STATUSES.has(shell.status)),
+          (shell.activeRunId !== null ||
+            // A provider's own subagent has no app run; its work shows in activityRunStatus.
+            LIVE_RUN_STATUSES.has(shell.activityRunStatus ?? shell.status)),
       ),
     ),
     Effect.orElseSucceed(() => false),
