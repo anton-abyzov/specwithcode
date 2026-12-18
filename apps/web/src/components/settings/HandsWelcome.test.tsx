@@ -2044,6 +2044,17 @@ it("opens a finished setup whose consent was cleared on the last page with one l
   const why = tree.root.findAllByProps({ "data-resume-reason": "consent_required" });
   expect(why).toHaveLength(1);
   expect(textOf(why[0]!)).toBe("One step before Persi Jarvis opens. check setup");
+  // A resumed setup starts here. Entering and leaving a nested choice must not put
+  // the skipped Welcome or microphone practice on the way back to consent.
+  await click("More options");
+  await click("Voice options");
+  await click("Back");
+  expect(text()).toContain("More options");
+  await click("Back");
+  expect(text()).toContain("Ready when you are");
+  expect(
+    tree.root.findByProps({ "data-slot": "hands-footer" }).findAllByType("button").map(textOf),
+  ).toEqual(["Agree and start listening"]);
   // Nothing was agreed or started for the person: only the button does that.
   expect(bridge.saveConfig).not.toHaveBeenCalled();
   expect(bridge.start).not.toHaveBeenCalled();

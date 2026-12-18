@@ -546,6 +546,8 @@ export function HandsSteps({
    * loops between two screens.
    */
   function record(next: Spot, opener?: string) {
+    // While resuming, the person saw only the progress message. Welcome was never shown.
+    if (resuming) return;
     const here = spot.current;
     if (here.page === next.page && here.view === next.view) return;
     const last = trail.current.at(-1);
@@ -1337,6 +1339,7 @@ export function HandsSteps({
       setListed(null);
       // Everything is read again from the first page, so nothing earlier is offered as Back.
       trail.current = [];
+      shortened.current = false;
       go("welcome", { back: true });
       if (await read()) setError(tx("Setup changed. Review the new choices before starting."));
       return;
@@ -2539,7 +2542,7 @@ export function HandsSteps({
           className={cn(
             "flex flex-col gap-2 px-6 sm:px-10",
             // On a phone the title starts below the star and close buttons, never under them.
-            leftAligned ? "items-start pt-6 max-sm:pt-16" : "items-center pt-5 text-center",
+            leftAligned ? "items-start pt-5 max-sm:pt-16" : "items-center pt-5 text-center",
           )}
           aria-live="polite"
         >
@@ -2664,31 +2667,10 @@ export function HandsSteps({
         data-slot="hands-footer"
         className="flex shrink-0 flex-wrap items-center justify-between gap-2 px-5 pt-3 pb-5"
       >
-        {page === "welcome" ? (
+        {!backTo && !showPlanOptions ? (
           <span />
         ) : (
-          <Button
-            disabled={busy}
-            variant="ghost"
-            aria-label={backLabel}
-            onClick={() => {
-              if (goBack() || back()) return;
-              // Nothing on record: the step before this one in the setup's order.
-              const earlier: Partial<Record<Page, Page>> = {
-                model: "welcome",
-                access: "model",
-                voice: "access",
-                review: "voice",
-                sample: "review",
-              };
-              void leavePractice(() => {
-                const to = earlier[page] ?? "welcome";
-                // Access is shown from a fresh reading, as when it was first reached.
-                if (to === "access") void run(() => openAccess(false, true));
-                else go(to, { back: true });
-              });
-            }}
-          >
+          <Button disabled={busy} variant="ghost" aria-label={backLabel} onClick={() => goBack()}>
             <ChevronLeftIcon />
             {tx("Back")}
           </Button>
