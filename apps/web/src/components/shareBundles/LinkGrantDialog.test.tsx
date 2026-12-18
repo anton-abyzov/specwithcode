@@ -3,12 +3,28 @@ import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 import { EnvironmentId } from "@specweave-studio/contracts";
+import { AppAtomRegistryProvider } from "../../rpc/atomRegistry";
+import { setConnectAccountState } from "../../cloud/connectAccountState";
+const access = vi.hoisted(() => ({
+  authenticated: true as boolean | undefined,
+  blocked: false,
+  removed: false,
+  ready: true,
+  relay: false,
+  hosted: false,
+}));
 const environmentId = EnvironmentId.make("local");
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const host = document.createElement("div");
 let root = createRoot(host);
 async function render(node: ReactNode) {
-  await act(async () => root.render(<LinkReceipts>{node}</LinkReceipts>));
+  await act(async () =>
+    root.render(
+      <AppAtomRegistryProvider>
+        <LinkReceipts hostedStatic={access.hosted}>{node}</LinkReceipts>
+      </AppAtomRegistryProvider>,
+    ),
+  );
 }
 async function click(text: string) {
   const button = Array.from(host.querySelectorAll("button")).find((b) => b.textContent === text);
@@ -18,6 +34,15 @@ async function click(text: string) {
 afterEach(() => {
   Object.assign(state, { phase: "connected", enabled: true, linked: true });
   act(() => root.unmount());
+  setConnectAccountState("unknown");
+  Object.assign(access, {
+    authenticated: true,
+    blocked: false,
+    removed: false,
+    ready: true,
+    relay: false,
+    hosted: false,
+  });
   root = createRoot(host);
   vi.clearAllMocks();
   vi.unstubAllGlobals();
@@ -52,16 +77,36 @@ vi.mock("../../state/use-atom-command", async (load) => ({
 vi.mock("../../state/session", async (load) => ({
   ...(await load<typeof import("../../state/session")>()),
   useEnvironmentScope: () => true,
+  useEnvironmentSessionState: (id: string) => ({
+    data:
+      id !== environmentId
+        ? { authenticated: true }
+        : access.authenticated === undefined
+          ? null
+          : { authenticated: access.authenticated },
+  }),
 }));
 import { QuickAskWindowLayout } from "../../routes/__root";
 import { LinkReceipts, LinkActions } from "./LinkGrantDialog";
 const state = vi.hoisted(() => ({ phase: "connected", enabled: true, linked: true }));
+vi.mock("../../state/presentation", async (load) => ({
+  ...(await load<typeof import("../../state/presentation")>()),
+  useEnvironmentPresentation: () => ({ isReady: access.ready }),
+}));
 vi.mock("../../state/environments", async (load) => ({
   ...(await load<typeof import("../../state/environments")>()),
-  useEnvironment: () => ({
-    connection: { phase: state.phase },
-    serverConfig: { settings: { shareWebLinks: state.enabled } },
-  }),
+  useEnvironment: (id: string) =>
+    id === environmentId && access.removed
+      ? null
+      : {
+          label: id === environmentId ? "Workshop laptop" : "Office desktop",
+          relayManaged: access.relay && id === environmentId,
+          connection: {
+            phase: state.phase,
+            blockedReason: access.blocked ? "authentication" : undefined,
+          },
+          serverConfig: { settings: { shareWebLinks: state.enabled } },
+        },
 }));
 vi.mock("../../cloud/primaryCloudLinkState", () => ({
   usePrimaryCloudLinkState: () => ({
@@ -101,6 +146,15 @@ it("creates a private link and keeps its receipt in the authenticated Quick Ask 
     "fixture-link",
     "fixture-code",
   ]);
+  await act(async () =>
+    root.render(
+      <QuickAskWindowLayout authenticated={false}>
+        <LinkActions {...props} />
+      </QuickAskWindowLayout>,
+    ),
+  );
+  expect(host.querySelector("textarea")).toBeNull();
+  expect(host.textContent).toContain("Quick ask needs Persi");
 });
 it("disables creation when the window cannot display the receipt", async () => {
   await act(async () => root.render(<LinkActions {...props} />));
@@ -307,4 +361,78 @@ it("keeps the settings receipt at the shell when the machine panel unmounts", as
   ]);
   await click("Close");
   expect(host.querySelector("textarea")).toBeNull();
+});
+
+async function issue(id = environmentId) {
+  await render(<LinkActions {...props} environmentId={id} />);
+  run.mockResolvedValueOnce({
+    _tag: "Success",
+    value: { url: "fixture-link", passcode: "fixture-code" },
+  });
+  await click("Private link");
+  await click("Create link");
+}
+it.each(["session", "authentication block", "removed", "relay", "hosted"])(
+  "discards the receipt permanently on %s loss",
+  async (reason) => {
+    access.relay = reason === "relay";
+    access.hosted = reason === "hosted";
+    await issue();
+    expect(host.querySelector("textarea")?.value).toBe("fixture-link");
+    if (reason === "session") access.authenticated = false;
+    if (reason === "authentication block") access.blocked = true;
+    if (reason === "removed") access.removed = true;
+    if (access.relay || access.hosted) act(() => setConnectAccountState("signed-out"));
+    await render(null);
+    expect(host.querySelector("textarea")).toBeNull();
+    Object.assign(access, { authenticated: true, blocked: false, removed: false });
+    act(() => setConnectAccountState("signed-in"));
+    await render(null);
+    expect(host.querySelector("textarea")).toBeNull();
+  },
+);
+it("purges a hidden signed-out receipt without closing another machine's receipt", async () => {
+  await issue(EnvironmentId.make("other"));
+  await issue();
+  access.authenticated = false;
+  await render(null);
+  expect(host.textContent).toContain("Office desktop");
+  access.authenticated = true;
+  await render(null);
+  await click("Close");
+  expect(host.querySelector("textarea")).toBeNull();
+});
+it("names the issuing machine after a late result and keeps local access through reconnect", async () => {
+  let finish!: (value: unknown) => void;
+  run.mockReturnValueOnce(
+    new Promise((resolve) => {
+      finish = resolve;
+    }),
+  );
+  await render(<LinkActions {...props} />);
+  await click("Private link");
+  await click("Create link");
+  await render(<LinkActions key="other" {...props} environmentId={EnvironmentId.make("other")} />);
+  await act(async () =>
+    finish({ _tag: "Success", value: { url: "fixture-link", passcode: "fixture-code" } }),
+  );
+  expect(host.textContent).toContain("Workshop laptop");
+  state.phase = "disconnected";
+  access.authenticated = undefined;
+  act(() => setConnectAccountState("signed-out"));
+  await render(null);
+  expect(host.querySelector("textarea")?.value).toBe("fixture-link");
+  state.phase = "connected";
+  access.authenticated = true;
+  await render(null);
+  expect(host.textContent).toContain("Workshop laptop");
+  expect(host.querySelectorAll("textarea")[1]?.value).toBe("fixture-code");
+});
+it("waits for a ready catalog before deciding a machine was removed", async () => {
+  await issue();
+  Object.assign(access, { ready: false, removed: true });
+  await render(null);
+  Object.assign(access, { ready: true, removed: false });
+  await render(null);
+  expect(host.querySelector("textarea")?.value).toBe("fixture-link");
 });

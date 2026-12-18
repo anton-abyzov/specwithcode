@@ -436,7 +436,11 @@ function RootRouteView() {
     </ToastProvider>
   );
   // Page switches can unmount the dialog before a one-time passcode is copied.
-  return <LinkReceipts>{authenticatedShell}</LinkReceipts>;
+  return (
+    <LinkReceipts hostedStatic={authGateState.status === "hosted-static"}>
+      {authenticatedShell}
+    </LinkReceipts>
+  );
 }
 
 /**

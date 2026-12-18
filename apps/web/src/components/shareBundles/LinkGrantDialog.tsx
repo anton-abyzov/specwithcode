@@ -4,7 +4,10 @@ import {
 } from "@specweave-studio/client-runtime/errors";
 import { AuthSettingsWriteScope } from "@specweave-studio/contracts";
 import { useEnvironment } from "../../state/environments";
-import { useEnvironmentScope } from "../../state/session";
+import { useEnvironmentPresentation } from "../../state/presentation";
+import { useAtomValue } from "@effect/atom-react";
+import { connectAccountStateAtom } from "../../cloud/connectAccountState";
+import { useEnvironmentSessionState, useEnvironmentScope } from "../../state/session";
 import { usePrimaryCloudLinkState } from "../../cloud/primaryCloudLinkState";
 import { createEnvironmentRpcCommand } from "@specweave-studio/client-runtime/state/runtime";
 import {
@@ -53,56 +56,106 @@ type Props = {
   onCreated: () => void;
   onStale?: ((code: "not_found" | "preview_mismatch") => void) | undefined;
 };
-type Receipt = { title: string; url: string; passcode?: string };
-type GrantNotice = Receipt | { warning: string };
+type Origin = { environmentId: EnvironmentId; machine: string; relayManaged: boolean };
+type Receipt = Origin & { title: string; url: string; passcode?: string };
+type GrantNotice = Receipt | (Origin & { warning: string });
 const ReceiptContext = createContext<((receipt: GrantNotice) => void) | null>(null);
 // The one-time result must survive the machine panel or preview unmounting
-// during reconnect. Keep it in memory only until the owner closes it.
-export function LinkReceipts({ children }: { children: ReactNode }) {
+// during reconnect. Keep it in memory only until close or loss of access.
+export function LinkReceipts({
+  children,
+  hostedStatic = false,
+}: {
+  children: ReactNode;
+  hostedStatic?: boolean;
+}) {
   // A standalone Sharing panel owns its queue only outside the authenticated shell.
   const parent = useContext(ReceiptContext);
-  return parent ? <>{children}</> : <ReceiptQueue>{children}</ReceiptQueue>;
+  return parent ? (
+    <>{children}</>
+  ) : (
+    <ReceiptQueue hostedStatic={hostedStatic}>{children}</ReceiptQueue>
+  );
 }
-function ReceiptQueue({ children }: { children: ReactNode }) {
-  const tx = useTx();
+function ReceiptQueue({ children, hostedStatic }: { children: ReactNode; hostedStatic: boolean }) {
   const [queue, setQueue] = useState<{ id: number; notice: GrantNotice }[]>([]);
   const next = useRef(0);
   const enqueue = useCallback((notice: GrantNotice) => {
     const item = { id: next.current++, notice };
     setQueue((q) => [...q, item]);
   }, []);
-  const first = queue[0];
-  const result = first?.notice;
-  function dismiss() {
-    setQueue((q) => q.filter((item) => item.id !== first?.id));
-  }
+  const remove = useCallback((id: number) => {
+    setQueue((q) => q.filter((item) => item.id !== id));
+  }, []);
   return (
     <ReceiptContext.Provider value={enqueue}>
       {children}
-      {result &&
-        ("warning" in result ? (
-          <Dialog
-            open
-            onOpenChange={(v) => {
-              if (!v) dismiss();
-            }}
-          >
-            <DialogPopup showCloseButton={false}>
-              <DialogHeader>
-                <DialogTitle>{tx("Sharing")}</DialogTitle>
-              </DialogHeader>
-              <DialogPanel>
-                <p role="alert">{result.warning}</p>
-              </DialogPanel>
-              <DialogFooter>
-                <Button onClick={dismiss}>{tx("Close")}</Button>
-              </DialogFooter>
-            </DialogPopup>
-          </Dialog>
-        ) : (
-          <CopyReceipt key={first?.id} result={result} onClose={dismiss} />
-        ))}
+      {queue.map(({ id, notice }, index) => (
+        <QueuedNotice
+          key={id}
+          id={id}
+          result={notice}
+          first={index === 0}
+          hostedStatic={hostedStatic}
+          remove={remove}
+        />
+      ))}
     </ReceiptContext.Provider>
+  );
+}
+
+// Observe hidden notices too. A later sign-in must not bring an old receipt back.
+function QueuedNotice({
+  id,
+  result,
+  first,
+  hostedStatic,
+  remove,
+}: {
+  id: number;
+  result: GrantNotice;
+  first: boolean;
+  hostedStatic: boolean;
+  remove: (id: number) => void;
+}) {
+  const tx = useTx();
+  const environment = useEnvironment(result.environmentId);
+  const { isReady } = useEnvironmentPresentation(result.environmentId);
+  const session = useEnvironmentSessionState(result.environmentId);
+  const account = useAtomValue(connectAccountStateAtom);
+  const ended =
+    (isReady && !environment) ||
+    environment?.connection.blockedReason === "authentication" ||
+    session.data?.authenticated === false ||
+    (account === "signed-out" &&
+      (hostedStatic || result.relayManaged || environment?.relayManaged));
+  useLayoutEffect(() => {
+    if (ended) remove(id);
+  }, [ended, id, remove]);
+  if (ended || !first || !environment) return null;
+  const dismiss = () => remove(id);
+  return "warning" in result ? (
+    <Dialog
+      open
+      onOpenChange={(v) => {
+        if (!v) dismiss();
+      }}
+    >
+      <DialogPopup showCloseButton={false}>
+        <DialogHeader>
+          <DialogTitle>{tx("Sharing")}</DialogTitle>
+        </DialogHeader>
+        <DialogPanel>
+          <bdi>{result.machine}</bdi>
+          <p role="alert">{result.warning}</p>
+        </DialogPanel>
+        <DialogFooter>
+          <Button onClick={dismiss}>{tx("Close")}</Button>
+        </DialogFooter>
+      </DialogPopup>
+    </Dialog>
+  ) : (
+    <CopyReceipt result={result} onClose={dismiss} />
   );
 }
 function CopyReceipt({ result, onClose }: { result: Receipt; onClose: () => void }) {
@@ -128,6 +181,7 @@ function CopyReceipt({ result, onClose }: { result: Receipt; onClose: () => void
         </DialogHeader>
         <DialogPanel>
           <div className="space-y-4 text-sm">
+            <bdi className="block [overflow-wrap:anywhere]">{result.machine}</bdi>
             <bdi className="block font-medium [overflow-wrap:anywhere]">{result.title}</bdi>
             <p>
               {result.passcode
@@ -193,6 +247,7 @@ export function LinkGrantDialog({
   const [pending, setPending] = useState(false),
     busy = useRef(false);
   const [error, setError] = useState("");
+  const source = useEnvironment(environmentId);
   const showReceipt = useContext(ReceiptContext);
   const active = useRef(enabled);
   useLayoutEffect(() => {
@@ -207,7 +262,8 @@ export function LinkGrantDialog({
   // separately checks that confirmedTitle exactly matches the frozen title.
   const allowed = !!showReceipt && enabled && (!isPublic || (!!title && typed === title));
   async function create() {
-    if (!allowed || busy.current || !showReceipt) return;
+    if (!allowed || busy.current || !showReceipt || !source) return;
+    const origin = { environmentId, machine: source.label, relayManaged: source.relayManaged };
     busy.current = true;
     setPending(true);
     setError("");
@@ -230,6 +286,7 @@ export function LinkGrantDialog({
       );
       if (!value.url || (!isPublic && !value.passcode)) throw new Error();
       showReceipt({
+        ...origin,
         title,
         url: value.url,
         ...(value.passcode ? { passcode: value.passcode } : {}),
@@ -248,6 +305,7 @@ export function LinkGrantDialog({
         }
         onCreated();
         showReceipt({
+          ...origin,
           warning: tx(
             "Connection lost. Check Sharing before trying again. The link may already exist.",
           ),

@@ -46,6 +46,7 @@ vi.mock("../../state/entities", () => ({
   useProject: () => ({ workspaceSettings: { kind: calls.personal ? "personal" : "code" } }),
 }));
 vi.mock("../../state/session", () => ({
+  useEnvironmentSessionState: () => ({ data: { authenticated: true } }),
   useEnvironmentScope: (_: unknown, scope: string) =>
     scope !== AuthFilesystemWriteScope || calls.write,
   usePreparedConnection: () => ({
@@ -54,6 +55,9 @@ vi.mock("../../state/session", () => ({
   }),
   readPreparedConnection: () =>
     calls.connected ? { httpBaseUrl: "https://files.example.test/base" } : null,
+}));
+vi.mock("../../state/presentation", () => ({
+  useEnvironmentPresentation: () => ({ isReady: true }),
 }));
 vi.mock("../../state/environments", () => ({
   usePrimaryEnvironmentId: () => "primary",

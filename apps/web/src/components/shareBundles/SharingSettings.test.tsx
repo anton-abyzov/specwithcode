@@ -82,6 +82,9 @@ vi.mock("./ImportBundleDialog", () => ({ ImportBundleDialog: () => <span>Import 
 vi.mock("../../state/entities", () => ({
   useProjects: () => [{ environmentId: "local", id: "p", title: "Workshop" }],
 }));
+vi.mock("../../state/presentation", () => ({
+  useEnvironmentPresentation: () => ({ isReady: true }),
+}));
 vi.mock("../../state/environments", () => ({
   usePrimaryEnvironmentId: () => environmentId,
   useEnvironment: () => ({
@@ -91,6 +94,7 @@ vi.mock("../../state/environments", () => ({
   }),
 }));
 vi.mock("../../state/session", () => ({
+  useEnvironmentSessionState: () => ({ data: { authenticated: true } }),
   useEnvironmentScopeAccess: () => calls.access,
   useEnvironmentScope: (_: unknown, s: string) => !s.includes("write") || calls.write,
 }));
