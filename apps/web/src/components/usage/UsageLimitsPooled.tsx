@@ -79,9 +79,8 @@ function AccountAvatar({
     return (
       <ProviderInstanceIcon
         driverKind={account.driver}
-        displayName={
-          account.displayName ?? getDriverOption(account.driver)?.label ?? String(account.driver)
-        }
+        openModelPreset={account.openModelPreset ?? null}
+        displayName={account.displayName ?? providerGroupOf(account).label}
         accentColor={account.accentColor}
         // The shared rule (1798). The account's name sits beside the mark, so only an
         // accent badges it; the default instance and hub-redeemed accounts never do.
@@ -495,6 +494,7 @@ function accountsWorth(pool: LimitPoolWindow): string {
 
 function PoolSection({
   driver,
+  openModelPreset,
   label,
   iconUrl,
   pool,
@@ -504,6 +504,8 @@ function PoolSection({
   now,
 }: {
   readonly driver: LimitAccount["driver"];
+  /** Set when the pool is an open model run through Claude Code; drawn as its vendor. */
+  readonly openModelPreset: string | null;
   /** The provider's name: the driver's, or the registry agent's (1571). */
   readonly label: string;
   readonly iconUrl: string | null;
@@ -513,7 +515,7 @@ function PoolSection({
   readonly history: LimitHistoryIndex | null;
   readonly now: number;
 }) {
-  const color = barColor(driver);
+  const color = barColor(driver, openModelPreset);
   const census = accountCensus(pool, unreported);
   const windows = pool ? displayLimitWindows(pool) : [];
   // A pooled window is spent once every account in it is; it then caps the rest.
@@ -542,6 +544,7 @@ function PoolSection({
       <h2 className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm font-medium text-foreground">
         <ProviderInstanceIcon
           driverKind={driver}
+          openModelPreset={openModelPreset}
           displayName={label}
           {...(iconUrl ? { acpRegistryIconUrl: iconUrl } : {})}
           indicatorBackground="var(--background)"
@@ -618,6 +621,7 @@ export function UsageLimitsPooled({
           ? providerGroupOf(members[0]).label
           : String(pool.driver),
       iconUrl: members.find((member) => member.iconUrl)?.iconUrl ?? null,
+      openModelPreset: members.find((member) => member.openModelPreset)?.openModelPreset ?? null,
     })),
   );
   const unreported = collectUnreportedLimitAccounts(presentations, accounts, {
@@ -675,6 +679,7 @@ export function UsageLimitsPooled({
           ? (catalog.get(key)?.label ?? providerKeyLabel(key))
           : (getDriverOption(driver)?.label ?? String(driver))),
       iconUrl: pool?.iconUrl ?? catalog.get(key)?.iconUrl ?? null,
+      openModelPreset: pool?.openModelPreset ?? null,
       pool,
       unreported: unreported.filter((entry) => keyOfEntry(entry) === key),
       recent: recent.filter((entry) => keyOfEntry(entry) === key),

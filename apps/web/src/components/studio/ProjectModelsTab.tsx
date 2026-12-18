@@ -31,6 +31,7 @@ import { Switch } from "../ui/switch";
 import { ProjectAutoReviewChoice, type ProjectAutoReviewValue } from "./ProjectAutoReviewChoice";
 import { ProjectModelPart } from "./ProjectModelPart";
 import {
+  complexPartFields,
   describeProjectModelParts,
   machineNameWords,
   ownedProjectModelParts,
@@ -136,13 +137,21 @@ export function ProjectModelsTab(props: {
       // A server that stores the key whole resets its other parts too: name them per machine.
       const also = whole
         .map((entry) => {
-          const others = entry.alsoReset.map((field) => {
+          const named = entry.alsoReset.map((field) => {
             const id = PROJECT_MODEL_PART_IDS.find((candidate) => {
               const storage = PROJECT_MODEL_PART_STORAGE[candidate];
-              return !("keys" in storage) && storage.key === entry.key && storage.field === field;
+              return (
+                !("keys" in storage) &&
+                storage.key === entry.key &&
+                (storage.field === field ||
+                  storage.also?.includes(field) === true ||
+                  // An empty-by-choice mark goes with the Complex list.
+                  (storage.field === "complex" && field === "complexEmpty"))
+              );
             });
             return id === undefined ? field : PROJECT_MODEL_PART_LABELS[id];
           });
+          const others = [...new Set(named)];
           return ` On ${entry.label} the server stores these together, so ${others.join(", ")} there ${others.length === 1 ? "follows" : "follow"} global again too.`;
         })
         .join("");
@@ -186,10 +195,15 @@ export function ProjectModelsTab(props: {
             ) as ScopedSettingsPatch,
             { explicit: true },
           )
-        : planProjectPartSet(scope, environments, storage.key, {
+        : planProjectPartSet(
+            scope,
+            environments,
+            storage.key,
             // What the page shows for the machine in view, never another machine's hidden value.
-            [storage.field]: state.resolved,
-          });
+            state.id === "complex"
+              ? complexPartFields(state.resolved)
+              : { [storage.field]: state.resolved },
+          );
     void run(plan, {
       title: `${PROJECT_MODEL_PART_LABELS[state.id]} saved for this project`,
       ...projectPartNotice(unreachable, locale),

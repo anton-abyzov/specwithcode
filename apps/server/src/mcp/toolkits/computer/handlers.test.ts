@@ -70,6 +70,7 @@ const harness = (input: {
   readonly answer: "allowed" | "denied";
   readonly frontmost?: ReadonlyArray<string>;
   readonly resolvedName?: string;
+  readonly resolvedDisplayName?: string;
   readonly appAt?: (x: number, y: number, frontmost: string) => string | undefined | "fail";
   readonly onAppAt?: () => Effect.Effect<void>;
   readonly onScreenshot?: () => Effect.Effect<void>;
@@ -104,7 +105,12 @@ const harness = (input: {
             if (action.kind === "appInfo") {
               return Effect.succeed({
                 ...front,
-                application: { name: input.resolvedName ?? action.application },
+                application: {
+                  name: input.resolvedName ?? action.application,
+                  ...(input.resolvedDisplayName === undefined
+                    ? {}
+                    : { displayName: input.resolvedDisplayName }),
+                },
               });
             }
             if (action.kind === "appAt") {
@@ -276,6 +282,30 @@ it.effect("refuses when Persi is in front after the user answered there", () => 
     expect(actions.some((action) => action.kind === "key")).toBe(false);
   }).pipe(Effect.scoped, Effect.provide(layer));
 });
+
+it.effect("tells the agent to bring the app back by its running name, not the card label", () =>
+  Effect.forEach(
+    [
+      ["Notes", "Mail"],
+      ["Notes", "Persi"],
+    ],
+    (frontmost) => {
+      const { layer, call, asked } = harness({
+        allowed: [],
+        answer: "allowed",
+        frontmost,
+        resolvedDisplayName: "Notes Studio",
+      });
+      return Effect.gen(function* () {
+        const result = yield* call("computer_key", { keys: "return" });
+        expect(result.isError).toBe(true);
+        expect(text(result)).toContain("Bring Notes forward with computer_open");
+        expect(asked[0]?.accessTitle).toBe("Use Notes (Notes Studio)");
+      }).pipe(Effect.scoped, Effect.provide(layer));
+    },
+    { discard: true },
+  ),
+);
 
 it.effect("goes ahead when the app in front changed to another allowed app", () => {
   const { layer, call, actions } = harness({

@@ -10,6 +10,7 @@ import {
   type OrchestrationV2ThreadProjection,
 } from "@specweave-studio/contracts";
 import {
+  askPersiTip,
   belongsToProject,
   projectAgentKey,
   projectTurn,
@@ -26,6 +27,11 @@ const scope = { projectId, environmentId, coordinator: ThreadId.make("coordinato
 const shell = { id: threadId, projectId, environmentId } as EnvironmentThreadShell;
 
 describe("Project conversations", () => {
+  it("names the project in the Ask Persi tooltip, or says this project", () => {
+    expect(askPersiTip("Notes app")).toBe("Ask Persi about Notes app");
+    expect(askPersiTip("  ")).toBe("Ask Persi about this project");
+    expect(askPersiTip(null)).toBe("Ask Persi about this project");
+  });
   it("separates machines, moved threads, coordinators and projects with the same title", () => {
     const other = EnvironmentId.make("other");
     expect(projectAgentKey(scope)).not.toBe(projectAgentKey({ ...scope, environmentId: other }));

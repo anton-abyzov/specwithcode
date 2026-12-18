@@ -70,6 +70,29 @@ describe("groupProjectSettingOverrides", () => {
     expect(groups[2]!.lines[0]).toMatchObject({ value: "On", appValue: "Off", rawValue: true });
   });
 
+  it("reads a Complex track emptied by choice as No models, and lists the Daily switch (1934)", () => {
+    const groups = groupProjectSettingOverrides(
+      [checkout(m4)],
+      [
+        environment(m4, "M4", {
+          [project]: {
+            modelLanes: { complex: [], complexEmpty: true, complexFallsBackToDaily: false },
+          } as never,
+        }),
+      ],
+    );
+    expect(groups.map((group) => [group.id, group.label])).toEqual([
+      ["modelLanes.complex", "Complex track"],
+      ["modelLanes.complexFallsBackToDaily", "Use Daily when Complex has no model"],
+    ]);
+    expect(groups[0]!.lines[0]).toMatchObject({
+      value: "No models",
+      appValue: "Built-in order",
+      sameAsApp: false,
+    });
+    expect(groups[1]!.lines[0]).toMatchObject({ value: "Off", appValue: "On", sameAsApp: false });
+  });
+
   it("shows one row per setting, grouping machines with the same values", () => {
     const providers = ["acpRegistry_devin", "acpRegistry_copilot", "copilot-0889"].map((id) =>
       ProviderInstanceId.make(id),

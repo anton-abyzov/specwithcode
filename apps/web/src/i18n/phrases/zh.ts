@@ -2418,9 +2418,25 @@ export const zh: PhraseCatalog = {
   Prompt: "提示词",
   "What should the agent do each time this runs?": "每次运行时智能体应该做什么？",
   "Use a specific model": "使用指定模型",
-  "Every run uses this model.": "每次运行都使用此模型。",
-  "The routine's thread starts on this model, then each run uses what its next turn would, switching to a provider with room when one runs out.":
-    "例行任务的会话先使用此模型，之后每次运行使用其下一轮会用的模型，额度用尽时切换到仍有余量的提供方。",
+  "Runs wait if this model is already at its limit.": "如果此模型已达到用量上限，例行任务会等待。",
+  "Persi checks availability before each run, including in an existing thread.":
+    "每次运行前，Persi 都会检查模型是否可用，即使在已有会话中也是如此。",
+  "Routine track": "例行任务轨道",
+  "Project default": "项目默认设置",
+  Lightweight: "轻量",
+  "This reminder follows the conversation’s next model.": "此提醒使用会话下一轮的模型。",
+  "This project uses One model. Choose a track to override it for this routine.":
+    "此项目使用单一模型。你可以为此例行任务单独选择轨道。",
+  "This project uses Daily. The routine follows changes to the project default.":
+    "此项目使用日常轨道。项目默认设置变更后，例行任务也会随之调整。",
+  "Projects on Tracks use Daily. Projects on One model keep their selection.":
+    "使用轨道的项目默认使用日常轨道。使用单一模型的项目保留原有选择。",
+  "Checks the Daily track for an available model on every run.":
+    "每次运行时都会在日常轨道中查找可用模型。",
+  "Tries Haiku, then Sonnet on a subscription. If switching is allowed, Daily is next.":
+    "先尝试订阅中的 Haiku，再尝试 Sonnet。如果允许切换，接下来会尝试日常轨道。",
+  "Checks the Complex track for an available model on every run.":
+    "每次运行时都会在复杂轨道中查找可用模型。",
   "This routine uses a legacy interval below one minute. Saving updates it to at least one minute.":
     "此例行任务使用了低于一分钟的旧版间隔。保存后会更新为至少一分钟。",
   Schedule: "计划",

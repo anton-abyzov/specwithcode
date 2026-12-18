@@ -688,7 +688,11 @@ export function SharedModelSetupCard(props: { readonly environmentId: Environmen
           serverWrites.push({
             environmentId: candidate.environmentId,
             label: candidate.label,
-            patch: joinSharedSetup(currentShared, nextTarget),
+            patch: joinSharedSetup(
+              currentShared,
+              nextTarget,
+              candidate.serverConfig!.settings.modelLanes,
+            ),
           });
         } else if (memberNow && wasMember && alreadyEnabled) {
           serverWrites.push({
@@ -761,12 +765,20 @@ export function SharedModelSetupCard(props: { readonly environmentId: Environmen
             {
               environmentId: environment.environmentId,
               label: environment.label,
-              patch: joinSharedSetup(activeShared, nextTarget),
+              patch: joinSharedSetup(
+                activeShared,
+                nextTarget,
+                environment.serverConfig.settings.modelLanes,
+              ),
             },
             ...unsyncedMembers.map((member) => ({
               environmentId: member.environmentId,
               label: member.label,
-              patch: joinSharedSetup(activeShared, nextTarget),
+              patch: joinSharedSetup(
+                activeShared,
+                nextTarget,
+                member.serverConfig!.settings.modelLanes,
+              ),
             })),
             ...enabledMembers.map((member) => ({
               environmentId: member.environmentId,

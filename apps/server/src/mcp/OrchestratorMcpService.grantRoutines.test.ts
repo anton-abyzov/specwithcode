@@ -108,6 +108,7 @@ const world = (
   grants: Record<string, ScheduledTaskGrantedBy | undefined>,
   /** Routines this machine only keeps a copy of, by the hash of what its list shows. */
   shown: Record<string, string> = {},
+  stale = false,
 ) => {
   const saved: Array<{
     readonly input: ScheduledTaskUpsertInput;
@@ -118,6 +119,7 @@ const world = (
   const deletes: Array<Record<string, unknown>> = [];
   const tasks = ["owner-made", "m4-made", "m1-made"].map((id) => ({
     ...task(id),
+    ...(stale ? { modelSelection: { instanceId: claude, model: "opus" } } : {}),
     ...(shown[id] === undefined ? {} : { definitionHash: shown[id] }),
   }));
   const layer = OrchestratorMcpService.layer.pipe(
@@ -198,6 +200,18 @@ describe("routines under a grant that allows them", () => {
     expect(saved[0]?.grantedBy).toEqual(m4Grant);
     // Another machine's work saves as code, named after that machine (1550 AC-10).
     expect(saved[0]?.savedBy).toEqual({ presence: "code", route: "worker-grant", machineId: M4 });
+  });
+
+  it("accepts a track edit after the grant no longer lists the saved snapshot", async () => {
+    const { run, saved } = world({ "m4-made": m4Grant }, {}, true);
+    await run((service) =>
+      service.updateScheduledTask(fromM4, {
+        scheduledTaskId: ScheduledTaskId.make("m4-made"),
+        modelTrack: "lightweight",
+      }),
+    );
+    expect(saved[0]?.grantedBy).toEqual(m4Grant);
+    expect(saved[0]?.input.modelTrack).toBe("lightweight");
   });
 
   it("refuses a model on a sign-in the grant does not allow", async () => {

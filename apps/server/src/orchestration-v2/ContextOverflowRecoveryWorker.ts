@@ -202,17 +202,22 @@ export function isContextRecoveryCandidate(thread: RecoveryThread, nowMs: number
  * queued after, means someone is about to start a turn. Before the resend
  * (`heldAnyTime`) every held run is the hold: the orchestrator holds the
  * queue when the server's /compact ends, and only automatic deliveries join
- * a hold, since a send releases it.
+ * a hold, since a send releases it. Resolve is a separate decision. Reopening
+ * the thread does not authorize either step to retry the parked work.
  */
 export function queueAllowsRecovery(
-  runs: ReadonlyArray<Pick<OrchestrationV2Run, "status" | "queueHeld" | "requestedAt">>,
+  runs: ReadonlyArray<
+    Pick<OrchestrationV2Run, "status" | "queueHeld" | "queueHeldForResolution" | "requestedAt">
+  >,
   latestRunEndedMs: number,
   heldAnyTime = false,
 ): boolean {
   return runs.every(
     (run) =>
       run.status !== "queued" ||
-      (run.queueHeld === true && (heldAnyTime || epochMs(run.requestedAt) <= latestRunEndedMs)),
+      (run.queueHeld === true &&
+        run.queueHeldForResolution !== true &&
+        (heldAnyTime || epochMs(run.requestedAt) <= latestRunEndedMs)),
   );
 }
 
@@ -293,7 +298,7 @@ export function contextRecoveryStep(
 const LIMIT_RESUME_MESSAGE_PREFIX = "limit-resume:";
 
 /** The run a server continuation (provider retry, fallback move, limit resume) carries on. */
-function continuedRunId(
+export function continuedRunId(
   threadId: string,
   messageId: string,
   runs: ReadonlyArray<Pick<OrchestrationV2Run, "id">>,

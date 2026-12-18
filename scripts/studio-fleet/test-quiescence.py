@@ -665,6 +665,242 @@ class ManagedTunnelQuiescence(unittest.TestCase):
         self.assertEqual(table.values, with_tunnel())
 
 
+RELEASE = '/private/owned/install/releases/0123456789abcdef0123'
+MONITOR = RELEASE + '/resource-monitor/darwin-arm64/studio-resource-monitor'
+SERVICE_ARGV = [NODE, RELEASE + '/bin.mjs', 'start', '--no-browser']
+
+
+def with_monitor(values=None, pid=500, started=START):
+    """The helper a service archive carries beside its bin.mjs: a direct child the service starts
+    at boot and restarts when it exits, so an agent that does not know it never finds quiet."""
+    values = values if values is not None else fixture()
+    values[pid] = process(pid, 100, MONITOR, started=started)
+    return values
+
+
+class ResourceMonitorQuiescence(unittest.TestCase):
+    def setUp(self):
+        self.terminal = {}  # pid: what the kernel says of it; a monitor has no terminal.
+        saved = quiescence.KERNEL_PROCESS
+        quiescence.KERNEL_PROCESS = lambda pid: self.terminal.get(pid, (0.0, False))
+        self.addCleanup(setattr, quiescence, 'KERNEL_PROCESS', saved)
+
+    def argv(self, service_argv=None, monitor_argv=None):
+        def read(pid):
+            if pid == 100:
+                return SERVICE_ARGV if service_argv is None else service_argv
+            if pid in (300, 301, 302):
+                return BROWSER_ARGV
+            if pid in (500, 501) and monitor_argv is not None:
+                return monitor_argv
+            return ARGS if pid == 101 else TUNNEL_ARGV if pid == 400 else [MONITOR]
+        return read
+
+    def capture(self, values, service_argv=None, kernel=None, passing=None, monitor_argv=None):
+        return quiescence.capture_quiescence(100, 501, NODE, ARGS, process_reader=lambda: copy.deepcopy(values),
+                                             argv_reader=self.argv(service_argv, monitor_argv), passing=passing,
+                                             executable_reader=lambda pid: (kernel or {}).get(pid, values[pid]['executable']))
+
+    # What the kernel can show that ps cannot: each must refuse in a capture, a reap and the idle read.
+    KERNEL_LOOKALIKES = {
+        'ps lists the helper, the kernel runs something else': dict(kernel={500: '/bin/sleep'}),
+        'the service runs another release': dict(service_argv=[NODE, '/private/owned/install/releases/' + 'f' * 20 + '/bin.mjs', 'start']),
+        'started with arguments': dict(monitor_argv=[MONITOR, '--serve']),
+        'started under another name': dict(monitor_argv=['studio-resource-monitor']),
+        'on a terminal': dict(terminal={500: (0.0, True)}),
+        'the kernel cannot show it': dict(terminal={500: None}),
+    }
+
+    def guard(self, table, expected):
+        return quiescence.assert_quiescence(expected, NODE, ARGS, process_reader=table.read, argv_reader=self.argv(),
+                                            signaler=table.signal, clock=lambda: table.now, sleeper=table.sleep,
+                                            executable_reader=table.executable)
+
+    def test_the_service_s_own_monitor_is_quiet_and_leaves_the_proof_unchanged(self):
+        plain = self.capture(fixture())
+        for values in (with_monitor(), with_monitor(with_tunnel())):
+            proof = self.capture(values)
+            self.assertEqual(proof, plain)
+            self.assertNotIn('resource-monitor', json.dumps(proof))
+        for arch in ('arm64', 'x64'):
+            values = with_monitor()
+            values[500]['executable'] = MONITOR.replace('darwin-arm64', 'darwin-' + arch)
+            self.assertEqual(self.capture(values, monitor_argv=[values[500]['executable']]), plain)
+
+    def test_the_monitor_is_never_a_passing_child_the_page_proof_waits_for(self):
+        values = with_monitor(); values[102] = process(102, 100, '/usr/bin/git')
+        passing = []
+        self.capture(values, passing=passing)
+        self.assertEqual([item['pid'] for item in passing], [102])
+
+    def test_the_monitor_beside_the_server_browser_is_never_signalled(self):
+        expected = self.capture(with_monitor(with_browser()))
+        table = Table(with_monitor(with_browser()), stop_tree_on(quiescence.signal.SIGTERM))
+        record = self.guard(table, expected)
+        self.assertEqual(table.signals, [(300, quiescence.signal.SIGTERM)])
+        self.assertEqual(record['serverBrowser'], 'stopped')
+        self.assertEqual(table.values, with_monitor())
+
+    def test_a_monitor_that_restarted_or_stopped_after_the_snapshot_does_not_refuse_the_restart(self):
+        expected = self.capture(with_monitor())
+        for later in (with_monitor(pid=501, started='Thu Oct 8 14:00:00 2026'), fixture()):
+            table = Table(later)
+            with self.subTest(monitor=sorted(later)):
+                self.assertEqual(self.guard(table, expected), {'serverBrowser': 'not-running'})
+                self.assertEqual(table.signals, [])
+
+    def test_anything_else_named_like_the_monitor_still_keeps_the_update_waiting(self):
+        other_release = MONITOR.replace('0123456789abcdef0123', 'f' * 20)
+        cases = {
+            'another store': lambda v: v[500].update(executable='/private/other/install' + MONITOR[len('/private/owned/install'):]),
+            'same name elsewhere': lambda v: v[500].update(executable='/tmp/studio-resource-monitor'),
+            'the store itself, no release': lambda v: v[500].update(
+                executable='/private/owned/install/resource-monitor/darwin-arm64/studio-resource-monitor'),
+            'a release name that is not a digest': lambda v: v[500].update(
+                executable=MONITOR.replace('0123456789abcdef0123', 'current')),
+            'a Linux helper': lambda v: v[500].update(executable=MONITOR.replace('darwin-arm64', 'linux-arm64')),
+            'path traversal': lambda v: v[500].update(
+                executable=RELEASE + '/resource-monitor/darwin-arm64/../../../../evil/studio-resource-monitor'),
+            'another owner': lambda v: v[500].update(uid=502),
+            'two monitors': lambda v: v.update({501: process(501, 100, MONITOR)}),
+        }
+        for name, change in cases.items():
+            with self.subTest(case=name):
+                values = with_monitor()
+                change(values)
+                with self.assertRaises(quiescence.UnexpectedDescendants) as caught:
+                    self.capture(values)
+                self.assertIn(500, [item['pid'] for item in caught.exception.offenders])
+        # Another release of the same store matches by structure; the service's own argv refuses it.
+        values = with_monitor(); values[500]['executable'] = other_release
+        with self.assertRaises(quiescence.UnexpectedDescendants) as caught:
+            self.capture(values, monitor_argv=[other_release])
+        self.assertEqual([item['pid'] for item in caught.exception.offenders], [500])
+        for service_argv in ([NODE, RELEASE + '/other.mjs', 'start'], [NODE], [NODE, 'bin.mjs']):
+            with self.subTest(service=service_argv), self.assertRaises(quiescence.UnexpectedDescendants) as caught:
+                self.capture(with_monitor(), service_argv)
+            self.assertEqual([item['pid'] for item in caught.exception.offenders], [500])
+
+    def test_a_monitor_in_a_terminal_or_with_a_child_is_not_set_apart_anywhere(self):
+        """Read through the ps-only pids, so the structure checks themselves are what refuses."""
+        terminal = with_monitor(); terminal[110] = process(110, 100, '/bin/zsh'); terminal[500]['parent'] = 110
+        parent = with_monitor(); parent[501] = process(501, 500, '/bin/sh')
+        for name, values in (('started in a terminal', terminal), ('a process beneath it', parent)):
+            with self.subTest(case=name):
+                tree = [item for pid, item in values.items() if pid not in (1, 100, 101, 200)]
+                self.assertEqual(quiescence.resource_monitor_pids(values, 100, HOME, tree), set())
+                with self.assertRaises(quiescence.UnexpectedDescendants) as caught:
+                    self.capture(values)
+                self.assertIn(500, [item['pid'] for item in caught.exception.offenders])
+        self.assertEqual(quiescence.resource_monitor_pids(with_monitor(), 100, HOME, [with_monitor()[500]]), {500})
+
+    def test_what_only_the_kernel_can_tell_refuses_in_a_capture_a_reap_and_the_idle_read(self):
+        for name, case in self.KERNEL_LOOKALIKES.items():
+            case = dict(case)
+            self.terminal = case.pop('terminal', {})
+            kernel = case.pop('kernel', {})
+            argv = self.argv(case.get('service_argv'), case.get('monitor_argv'))
+            values = with_monitor()
+
+            def executable(pid, kernel=kernel, values=values):
+                return kernel.get(pid, values[pid]['executable'])
+            table = Table(with_monitor())
+            readers = dict(process_reader=table.read, argv_reader=argv, executable_reader=executable)
+            calls = {
+                'capture': lambda: self.capture(values, kernel=kernel, **case),
+                'reap': lambda: quiescence.reap_descendants(100, 501, NODE, ARGS, signaler=table.signal,
+                                                            clock=lambda: table.now, sleeper=table.sleep, **readers),
+                'idle read': lambda: quiescence.idle_providers(100, 501, NODE, ARGS, **readers),
+            }
+            for reader, call in calls.items():
+                with self.subTest(case=name, reader=reader):
+                    with self.assertRaises(quiescence.UnexpectedDescendants) as caught:
+                        call()
+                    self.assertEqual([item['pid'] for item in caught.exception.offenders], [500])
+                    self.assertEqual(table.signals, [])
+
+    def test_a_monitor_that_exits_before_its_kernel_read_refuses_a_reap_by_name(self):
+        def gone(pid):
+            raise AssertionError('Process executable unavailable')
+        table = Table(with_monitor())
+        with self.assertRaises(quiescence.UnexpectedDescendants) as caught:
+            quiescence.reap_descendants(100, 501, NODE, ARGS, process_reader=table.read, argv_reader=self.argv(),
+                                        executable_reader=gone, signaler=table.signal, clock=lambda: table.now,
+                                        sleeper=table.sleep)
+        self.assertEqual([item['pid'] for item in caught.exception.offenders], [500])
+
+    def test_a_store_reached_through_a_link_matches_as_the_file_system_resolves_it(self):
+        """The launcher names the path as installed; node starts the helper by the resolved path of
+        its own bin.mjs, and ps and the kernel report that one (a home beneath a linked folder)."""
+        import tempfile
+        with tempfile.TemporaryDirectory() as scratch:
+            real = pathlib.Path(os.path.realpath(scratch)) / 'disk'
+            release = real / 'person/.specwithcode/install/releases/0123456789abcdef0123'
+            (release / 'resource-monitor/darwin-arm64').mkdir(parents=True)
+            (real / 'person/.specwithcode/m4').mkdir()
+            link = pathlib.Path(os.path.realpath(scratch)) / 'link'
+            link.symlink_to(real)
+            linked = str(link / 'person/.specwithcode')
+            monitor = str(release / 'resource-monitor/darwin-arm64/studio-resource-monitor')
+            launcher = ['/usr/bin/caffeinate', '-s', linked + '/m4/launch.sh']
+            values = fixture(); values[500] = process(500, 100, monitor)
+            argv = {100: [NODE, linked + '/install/releases/0123456789abcdef0123/bin.mjs', 'start'], 101: launcher, 500: [monitor]}
+            proof = quiescence.capture_quiescence(100, 501, NODE, launcher, process_reader=lambda: copy.deepcopy(values),
+                                                  argv_reader=lambda pid: argv[pid],
+                                                  executable_reader=lambda pid: values[pid]['executable'])
+            self.assertEqual(proof['descendantCount'], 1)
+            # The same tree with the service on another release of that store still refuses.
+            argv[100] = [NODE, linked + '/install/releases/' + 'f' * 20 + '/bin.mjs', 'start']
+            with self.assertRaises(quiescence.UnexpectedDescendants):
+                quiescence.capture_quiescence(100, 501, NODE, launcher, process_reader=lambda: copy.deepcopy(values),
+                                              argv_reader=lambda pid: argv[pid],
+                                              executable_reader=lambda pid: values[pid]['executable'])
+
+    def test_the_legacy_store_and_the_branded_store_of_a_legacy_home_are_known(self):
+        legacy = ['/usr/bin/caffeinate', '-s', '/private/person/.specweave-studio/m4/launch.sh']
+        for store in ('/private/person/.specwithcode/install', '/private/person/.local/share/specweave-studio'):
+            monitor = store + MONITOR[len('/private/owned/install'):]
+            values = fixture(); values[500] = process(500, 100, monitor)
+            argv = {100: [NODE, monitor.split('/resource-monitor')[0] + '/bin.mjs', 'start'], 101: legacy, 500: [monitor]}
+            with self.subTest(store=store):
+                proof = quiescence.capture_quiescence(100, 501, NODE, legacy, process_reader=lambda: copy.deepcopy(values),
+                                                      argv_reader=lambda pid: argv[pid],
+                                                      executable_reader=lambda pid: values[pid]['executable'])
+                self.assertEqual(proof['descendantCount'], 1)
+
+    def reap(self, table, service_argv=None, **extra):
+        return quiescence.reap_descendants(100, 501, NODE, ARGS, process_reader=table.read,
+                                           argv_reader=self.argv(service_argv), executable_reader=table.executable,
+                                           signaler=table.signal, clock=lambda: table.now, sleeper=table.sleep, **extra)
+
+    def test_a_reap_spares_the_monitor_and_stops_the_stray_process(self):
+        values = with_monitor()
+        values[110] = process(110, 100, '/bin/zsh')
+
+        def exit_on(table, pid, number):
+            table.values.pop(pid, None)
+        table = Table(values, exit_on)
+        record = self.reap(table)
+        self.assertEqual(table.signals, [(110, quiescence.signal.SIGTERM)])
+        self.assertEqual(record['processCount'], 1)
+        self.assertEqual(table.values, with_monitor())
+
+    def test_idle_providers_do_not_see_the_real_monitor(self):
+        read = []
+        self.assertEqual(quiescence.idle_providers(100, 501, NODE, ARGS, process_reader=lambda: with_monitor(),
+                                                   argv_reader=self.argv(),
+                                                   executable_reader=lambda pid: read.append(pid) or MONITOR), {})
+        self.assertEqual(read, [500])
+
+    def test_refusal_names_leave_the_monitor_out_while_something_else_is_there(self):
+        import update_service
+        values = with_monitor(); values[110] = process(110, 100, '/bin/zsh')
+        self.assertEqual(update_service.descendant_names(100, values, HOME), 'zsh=1')
+        self.assertEqual(update_service.descendant_names(100, with_monitor(), HOME), 'studio-resource-monitor=1')
+        values[500]['executable'] = '/tmp/studio-resource-monitor'
+        self.assertEqual(update_service.descendant_names(100, values, HOME), 'studio-resource-monitor=1 zsh=1')
+
+
 class PassingChildren(unittest.TestCase):
     """After a restart the page proof sets the service's own short-lived children aside (update_apply
     PageMode._children_exit waits for each); every refusal names the processes that caused it."""

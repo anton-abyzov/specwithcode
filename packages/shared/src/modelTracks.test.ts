@@ -15,6 +15,7 @@ import {
 } from "./modelTiers.ts";
 import { resolveReviewer, reviewerChain } from "./adversarialReview.ts";
 import {
+  complexTrackFlags,
   defaultTrackSelections,
   effectiveModelLanes,
   isHeldSource,
@@ -1012,5 +1013,46 @@ describe("track Ultracode", () => {
     });
     const off = { ...opus, options: [{ id: "ultracode", value: false }] };
     expect(withoutTrackUltracode(off)).toBe(off);
+  });
+});
+
+describe("an empty Complex track", () => {
+  const sources = [claude, codexPaid, muse];
+  const empty = { complex: [], routine: [], complexEmpty: true, complexFallsBackToDaily: false };
+
+  it("fits to no models and is not the built-in order", () => {
+    const effective = effectiveModelLanes(empty, sources);
+    expect(effective.lanes.complex).toEqual([]);
+    expect(effective.builtIn).toEqual({ routine: true, complex: false });
+    expect(effective.lanes.routine.length).toBeGreaterThan(0);
+    expect(effective.lanes).toMatchObject({ complexEmpty: true, complexFallsBackToDaily: false });
+    // Fitting the fitted lanes again keeps it empty.
+    expect(effectiveModelLanes(effective.lanes, sources).lanes.complex).toEqual([]);
+    expect(effectiveModelLanes(effective.lanes, sources).builtIn.complex).toBe(false);
+  });
+
+  it("stays empty at launch and keeps the flags for routing", () => {
+    const lanes = launchTrackLanes(empty, sources);
+    expect(lanes.complex).toEqual([]);
+    expect(lanes.routine.length).toBeGreaterThan(0);
+    expect(complexTrackFlags(lanes)).toEqual({
+      complexEmpty: true,
+      complexFallsBackToDaily: false,
+    });
+    expect(launchTrackLanes(lanes, sources)).toEqual(lanes);
+  });
+
+  it("reads [] without the mark as the built-in order, and no flags as the defaults", () => {
+    expect(effectiveModelLanes({ complex: [], routine: [] }, sources).lanes.complex.length).toBe(
+      effectiveModelLanes(null, sources).lanes.complex.length,
+    );
+    expect(launchTrackLanes(null, sources)).not.toHaveProperty("complexEmpty");
+    expect(launchTrackLanes(null, sources)).not.toHaveProperty("complexFallsBackToDaily");
+    // A stale mark beside a saved list changes nothing.
+    const fable = sel("claudeAgent", "claude-fable-5-2");
+    expect(
+      effectiveModelLanes({ complex: [fable], routine: [], complexEmpty: true }, sources),
+    ).toMatchObject({ builtIn: { complex: false }, lanes: { complex: [fable] } });
+    expect(complexTrackFlags({ complex: [fable], routine: [], complexEmpty: true })).toEqual({});
   });
 });

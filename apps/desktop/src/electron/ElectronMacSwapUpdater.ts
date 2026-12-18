@@ -15,6 +15,7 @@ import { pipeline } from "node:stream/promises";
 import {
   fetchReleases,
   GitHubFeedError,
+  hasReleaseAtOrBelow,
   isPlainAssetName,
   macUpdateManifestName,
   openReleaseAsset,
@@ -310,7 +311,7 @@ export function makeMacSwapUpdater(
           allowPrerelease,
           includePrereleases,
           manifestName,
-        }).length > 0,
+        }).length > 0 || hasReleaseAtOrBelow(list, currentVersion),
     });
     const candidates = selectReleaseCandidates({
       releases,

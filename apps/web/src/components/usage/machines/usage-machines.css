@@ -208,3 +208,142 @@
   border-radius: 2px;
   background: var(--machine, var(--muted-foreground));
 }
+
+/* Accounts on each machine: providers one under another (two side by side when wide),
+   each a list of machine rows that stack into one column in a narrow container. */
+.usage-accounts-providers {
+  display: grid;
+  gap: 0.75rem;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 34rem), 1fr));
+  align-items: start;
+}
+.usage-accounts-provider {
+  min-width: 0;
+  container-type: inline-size;
+}
+.usage-accounts-rows {
+  display: flex;
+  flex-direction: column;
+}
+.usage-accounts-row {
+  display: grid;
+  grid-template-columns: minmax(7rem, 0.9fr) minmax(9rem, 1.3fr) minmax(7.5rem, 1fr);
+  gap: 0.375rem 1rem;
+  padding: 0.5rem 0.75rem;
+  font-size: var(--text-xs);
+  line-height: 1.35;
+}
+.usage-accounts-row + .usage-accounts-row {
+  border-top: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+}
+@container (max-width: 30rem) {
+  .usage-accounts-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .usage-accounts-row > :not(:first-child) {
+    padding-inline-start: 1.125rem;
+  }
+}
+.usage-accounts-track {
+  display: block;
+  height: 6px;
+  border-radius: 9999px;
+  background: color-mix(in srgb, var(--foreground) 9%, transparent);
+  overflow: hidden;
+}
+.usage-accounts-track[data-empty] {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--foreground) 14%, transparent);
+}
+.usage-accounts-fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--machine, var(--muted-foreground));
+}
+
+/* The machines and where each one's usage stands. */
+.usage-machines-status {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem 1rem;
+  font-size: var(--text-xs);
+}
+.usage-machines-status > li {
+  display: flex;
+  min-width: 0;
+  max-width: 100%;
+  align-items: baseline;
+  gap: 0.375rem;
+}
+.usage-machines-status .usage-machines-pulse {
+  margin-inline-end: 0.25rem;
+  vertical-align: middle;
+}
+.usage-machines-pulse {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  background: var(--muted-foreground);
+  align-self: center;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .usage-machines-pulse {
+    animation: usage-machines-pulse 1.6s ease-in-out infinite;
+  }
+}
+@keyframes usage-machines-pulse {
+  50% {
+    opacity: 0.3;
+  }
+}
+
+/* A subscription card's machines: as many columns as fit whole names, and in each row the
+   name, then its amount and share, then what it is made of on the next line. */
+.usage-share-machines {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr));
+  gap: 0.375rem 1.5rem;
+}
+.usage-share-machine {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 0.5rem;
+  align-items: baseline;
+  min-width: 0;
+  padding-inline-start: 1rem;
+  text-indent: 0;
+}
+.usage-share-machine > :first-child {
+  margin-inline-start: -1rem;
+  width: 0.5rem;
+}
+.usage-share-machine-name {
+  flex: 1 1 8rem;
+  min-width: 0;
+}
+.usage-share-machine-value {
+  display: flex;
+  gap: 0.5rem;
+  margin-inline-start: auto;
+  white-space: nowrap;
+}
+.usage-share-machine-detail {
+  flex-basis: 100%;
+}
+.usage-share-breakdown {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr));
+  gap: 1.5rem;
+}
+
+/* A ranked list too narrow for a label and its amount side by side puts the amount below. */
+.usage-machines-rank-wrap {
+  container-type: inline-size;
+}
+@container (max-width: 16rem) {
+  .usage-machines-rank {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

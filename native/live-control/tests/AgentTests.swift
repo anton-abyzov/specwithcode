@@ -97,6 +97,7 @@ struct AgentTests {
       takeover()
       speech()
       listenTurn()
+      micNotices()
       capture()
       recordings()
       secureNames()
@@ -3578,6 +3579,9 @@ struct AgentTests {
            "a field that does not show its text cannot prove it")
     expect(!AgentRules.mayContinueTyping(acked: false, sameFocus: true, before: 0, now: 16, typed: 16),
            "events the tap never saw")
+    expect(AgentRules.typingStop(ackMissed: true) == "ack_timeout"
+      && AgentRules.typingStop(ackMissed: false) == "focus_changed",
+           "typing that stops on a missing ack says so, not that focus moved (1884 review)")
     expect(!AgentRules.mayContinueTyping(acked: true, sameFocus: false, before: 0, now: 16, typed: 16),
            "focus moved")
     // Round 3 "the live check and the mark are one step": a cancel that wins the claim stops the

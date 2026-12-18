@@ -366,6 +366,23 @@ describe("remote thread lifecycle commands", () => {
     }),
   );
 
+  it.effect("waits for the destination before hiding a failed thread with a held queue", () =>
+    Effect.gen(function* () {
+      const h = yield* makeHarness();
+      const shell = { ...SNAPSHOT.threads[0]!, status: "failed" as const, heldQueuedCount: 1 };
+      h.registry.set(h.snapshotAtom(ENVIRONMENT_ID), { ...SNAPSHOT, threads: [shell] });
+      const result = h.commands.settle.run(h.registry, {
+        environmentId: ENVIRONMENT_ID,
+        input: { threadId: THREAD_ID },
+      });
+      const request = yield* Queue.take(h.requests);
+      expect(h.registry.get(h.visibleAtom)?.threads[0]).toBe(shell);
+      yield* Deferred.fail(request.reply, new Error("Denied"));
+      yield* Effect.promise(() => result);
+      expect(h.registry.get(h.visibleAtom)?.threads[0]).toBe(shell);
+    }),
+  );
+
   const undoableActions = ["settle", "snooze"] as const;
 
   it.effect.each(undoableActions)("restores a confirmed %s when a queued undo fails", (action) =>

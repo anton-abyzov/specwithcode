@@ -109,6 +109,7 @@ export function routineCopyOf(
     runtimeMode: task.runtimeMode,
     interactionMode: task.interactionMode,
     createdBy: task.createdBy,
+    ...(task.modelTrack === undefined ? {} : { modelTrack: task.modelTrack }),
     ...(task.modelPinned === undefined ? {} : { modelPinned: task.modelPinned }),
     ...(task.check ? { check: task.check } : {}),
     ...(task.brief ? { brief: task.brief } : {}),
@@ -328,6 +329,7 @@ export const makeRoutineCopies = (deps: RoutineCopiesDeps) =>
           interactionMode: copy.interactionMode,
           createdBy: copy.createdBy,
           creationSource: "server",
+          modelTrack: copy.modelTrack,
           modelPinned: copy.modelPinned ?? false,
           // A copy matches the coordinator's: what it left out is cleared here.
           check: copy.check ?? null,

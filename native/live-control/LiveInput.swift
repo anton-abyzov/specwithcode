@@ -1178,7 +1178,7 @@ final class LiveInput {
     if let holder = hold.holder, SecureInputHold.holderOwns(point, holder: holder) {
       return ("refused", AgentRules.heldInput)
     }
-    guard let hit = LiveElements.hit(at: point, ax), let pid = AgentAX.pid(hit) else { return ("stale_target", nil) }
+    guard let hit = LiveElements.hit(at: point, ax), let pid = AgentAX.pid(hit) else { return ("stale_target", "no_hit") }
     if host(pid) { return ("refused", "persi_target") }
     if hold.holder != nil && hold.blocks(pid) { return ("refused", AgentRules.heldInput) }
     var isClick = false
@@ -1205,20 +1205,24 @@ final class LiveInput {
     if let under {
       guard LiveElements.covers(hit, target: under.element, ax), let reading = LiveElements.read(under.element, ax),
             LiveElements.matches(reading, role: under.role, name: under.name, frame: under.frame, pid: under.pid)
-      else { return ("stale_target", nil) }
+      else { return ("stale_target", "element_changed") }
     } else {
       // No listed element: bound to the observed window.
       let sameWindow = observation.window.map { LiveElements.windowID(of: hit, ax) == $0 } ?? false
       if let refusal = AgentRules.unlistedHit(samePid: pid == observation.pid, sameWindow: sameWindow,
                                               insideControl: false, click: isClick) {
-        return (refusal, nil)
+        return (refusal, refusal == "stale_target" ? "outside_window" : nil)
       }
     }
     // The whole path to the window: the control that handles the click, and no secure field.
     let chain = LiveElements.hitChain(hit, target: under?.element, AgentAX(budget: 0.5))
     if let reason = AgentRules.pointerHit(chain, click: isClick, scroll: isScroll, listed: under != nil,
                                           targetName: under?.name ?? "") {
-      return Self.refusal(reason)
+      // Which of the rule's stale cases fired, for the timing log only; the rule is unchanged.
+      guard reason == "stale_target" else { return Self.refusal(reason) }
+      let which = under == nil ? "unlisted_control"
+        : (chain ?? []).contains(where: \.isTarget) ? "target_renamed" : "target_not_hit"
+      return ("stale_target", which)
     }
     if isClick, let reason = pasteRefusal(names: (chain ?? []).map(\.name) + [under?.name ?? ""]) {
       return ("refused", reason)
@@ -1345,7 +1349,8 @@ final class LiveInput {
         // Only an editable field gets here: the click focuses it, then the text goes only if it did.
         let clicked = click(centre, .left, 1, token) { clickCheck() == nil }
         guard clicked == .ok else { return outcome(clicked, token, changed: "target_changed") }
-        guard confirmed().0 == "done" else { return ("unknown_effect", nil) }
+        let ack = confirmed()
+        guard ack.0 == "done" else { return ack }
         let after = AgentAX(budget: 0.3)
         let expected = AgentExpectedFocus(element: element.element, role: reading.role, name: element.name,
                                           window: observation.window)
@@ -2267,6 +2272,7 @@ final class LiveInput {
   }
 
   /// The takeover tap saw the last tagged event pass, so the system delivered the sequence.
+  /// `ack_timeout` names the one path where the events posted and the tap never saw the last one.
   private func confirmed() -> (String, String?) {
     let deadline = ProcessInfo.processInfo.systemUptime + 0.4
     while ProcessInfo.processInfo.systemUptime < deadline {
@@ -2276,7 +2282,7 @@ final class LiveInput {
       }
       usleep(4000)
     }
-    return ("unknown_effect", nil)
+    return ("unknown_effect", "ack_timeout")
   }
 
   /// How long the app gets to handle one run of typed text before focus and the field are read.
@@ -2420,10 +2426,12 @@ final class LiveInput {
     let overdue = { AgentTyping.overdue(elapsed: ProcessInfo.processInfo.systemUptime - began, plan: plan) }
     // A control key can submit a form. Require proof that the preceding text landed.
     let plainText = !text.contains("\n") && !text.contains("\r") && !text.contains("\t")
+    // Why the last `ready` said no: the tap never saw the text already sent, or focus moved.
+    var ackMissed = false
     let ready = { [self] () -> Bool in
       guard live(token) else { return false }
       if !sent { return stillFocused(focused, pid: pid, role: role, name: name) }
-      guard confirmed().0 == "done" else { return false }
+      guard confirmed().0 == "done" else { ackMissed = true; return false }
       usleep(Self.typingSettleMicros)
       let length = fieldLength(focused)
       return AgentRules.mayContinueTyping(acked: true, sameFocus: stillFocused(focused, pid: pid, role: role, name: name),
@@ -2454,15 +2462,21 @@ final class LiveInput {
       case .run(let piece):
         let flushed = flush(piece)
         if flushed == .late { return late() }
-        guard flushed == .ok else { return outcome(flushed, token, changed: "focus_changed") }
+        guard flushed == .ok else {
+          return outcome(flushed, token, changed: AgentRules.typingStop(ackMissed: ackMissed))
+        }
       case .returnKey:
-        guard ready() else { return (sent ? "unknown_effect" : "stale_target", "focus_changed") }
+        guard ready() else {
+          return (sent ? "unknown_effect" : "stale_target", AgentRules.typingStop(ackMissed: ackMissed))
+        }
         if overdue() { return late() }
         let pressed = press(AgentKeys.Stroke(code: 36, flags: [], modifiers: []), token)
         guard pressed == .ok else { return outcome(pressed, token, changed: "focus_changed") }
         sent = true
         typedUnits += 1
-        guard confirmed().0 == "done", stillFocused(focused, pid: pid, role: role, name: name) else { return ("unknown_effect", "focus_changed") }
+        let ack = confirmed()
+        guard ack.0 == "done" else { return ack }
+        guard stillFocused(focused, pid: pid, role: role, name: name) else { return ("unknown_effect", "focus_changed") }
       case .tabKey:
         // A Tab moves focus to a field nobody judged; `typedText` refuses it before this loop.
         return sent ? ("unknown_effect", "focus_key_in_text") : ("refused", "focus_key_in_text")

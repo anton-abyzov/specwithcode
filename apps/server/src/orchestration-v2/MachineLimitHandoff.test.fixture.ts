@@ -333,7 +333,7 @@ export function run(scenario: Scenario, sweeps = 1) {
                   : [],
               } as never;
             })
-          : scenario.localUnreported && filter?.runIds !== undefined
+          : filter?.runIds !== undefined
             ? // The run each thread stopped on: what a hold on an unreported sign-in is learned from.
               Effect.sync(() => {
                 const owner = threads().find((entry) => entry.id === threadId) ?? thread;
@@ -344,7 +344,8 @@ export function run(scenario: Scenario, sweeps = 1) {
                       id: owner.latestRunId,
                       providerInstanceId: owner.providerInstanceId,
                       modelSelection: owner.modelSelection,
-                      status: "failed",
+                      status: owner.status,
+                      userMessageId: "interactive-request",
                       startedAt: DateTime.makeUnsafe(stoppedAt - 60_000),
                       completedAt: DateTime.makeUnsafe(stoppedAt),
                     },

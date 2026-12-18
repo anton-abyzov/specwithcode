@@ -81,7 +81,12 @@ const PLAN_STATES = {
   codex_missing: ["Codex is not installed", "Settings > Providers > Codex"],
   signed_out: ["Not signed in", "codex login", "Sign in with ChatGPT"],
   api_key: ["Signed in with an API key", "bills per use", "codex login"],
-  untested_version: ["Untested Codex version", "0.177.3 has not been tested"],
+  untested_version: [
+    "Untested Codex version",
+    "Codex 0.180.0 has not been tested with Persi Jarvis",
+    "It was tested with 0.177.3, 0.177.4, 0.178.0 and 0.179.0",
+    "Choose another model, or check again after a Persi update",
+  ],
   no_model: ["Model not offered", "does not offer GPT-6.1 Terra"],
   limit_reached: ["Limit reached", "Steps are refused until it resets at"],
   check_failed: ["Couldn’t check", "Check again"],
@@ -958,11 +963,15 @@ for (const pass of ["light", "dark", "reduced"].filter((p) => !only[0] || only.i
     // Your own server, with OpenAI Decisions: the check needs its own OpenAI key.
     await open("custom");
     await toReview("Review your setup");
-    await shot("21-review-own-server-decisions", [
-      "llm.example.com",
-      "Add an OpenAI key for safety checks",
-      "OpenAI bills the check separately",
-    ]);
+    await shot(
+      "21-review-own-server-decisions",
+      [
+        "llm.example.com",
+        "Add an OpenAI key for safety checks",
+        "OpenAI bills the check separately",
+      ],
+      ["Use Same model"],
+    );
     await dialog.getByLabel("OpenAI API key for safety checks").fill("sk-fixture-not-real");
     await button("Save").click();
     await shot(
@@ -975,6 +984,50 @@ for (const pass of ["light", "dark", "reduced"].filter((p) => !only[0] || only.i
       "Server address",
       "Model saved. No picture check recorded.",
     ]);
+    // The ChatGPT plan with a saved OpenAI Decisions choice and no key: the setup says the check
+    // needs its own key, offers Same model, names the two bills apart and lists the no-key checks
+    // first. The saved choice stays until the person picks another.
+    await open("planDecisions");
+    await toReview("Review your setup");
+    await shot(
+      "21a-review-plan-decisions-no-key",
+      [
+        "OpenAI Decisions (GPT-6 Luna)",
+        "Needs an API key, not your plan. Use Same model",
+        "Model: shared ChatGPT plan allowance",
+        "Safety check: billed to your OpenAI API account.",
+      ],
+      ["OpenAI bills the check separately"],
+    );
+    await dialog.getByRole("button", { name: "Change" }).nth(1).click();
+    await dialog.getByRole("radiogroup", { name: "Safety check" }).waitFor();
+    const planChecks = await dialog.getByRole("radio").allInnerTexts();
+    if (
+      !planChecks[0]?.startsWith("Same model") ||
+      !planChecks[1]?.startsWith("Built-in rules only") ||
+      !planChecks[3]?.startsWith("OpenAI Decisions")
+    )
+      failures.push(
+        `plan check order ${pass} ${width}: ${planChecks.map((t) => t.split("\n")[0])}`,
+      );
+    if ((await radio("OpenAI Decisions").getAttribute("aria-checked")) !== "true")
+      failures.push(`plan check ${pass} ${width}: the saved OpenAI Decisions choice is not kept`);
+    await shot("21b-plan-check-picker", [
+      "GPT-6.1 Terra checks its own steps on your ChatGPT plan. Nothing extra is sent. No key needed.",
+      "Needs its own OpenAI API key and bills that API account, not your ChatGPT plan.",
+    ]);
+    await button("Done").click();
+    await button("Use Same model").click();
+    await dialog.getByText("Checks its own steps.").waitFor();
+    await shot("21c-review-plan-same-model", ["Same model"], ["Paste your OpenAI API key"]);
+    // A plan setup where nobody picked a check gets Same model and asks for no key.
+    await open("planFresh");
+    await toReview();
+    await shot(
+      "21d-review-plan-no-check-picked",
+      ["Same model", "Checks its own steps."],
+      ["Paste your OpenAI API key"],
+    );
     await open("local");
     await toReview();
     await shot("24-review-local-server", [
@@ -1094,6 +1147,12 @@ for (const pass of ["light", "dark", "reduced"].filter((p) => !only[0] || only.i
       const usable = state === "ready" || state === "limit_reached";
       if (disabled === usable)
         failures.push(`plan ${state} ${pass} ${width}: Continue is ${disabled ? "off" : "on"}`);
+      // A Continue that is off says why, next to it.
+      const why = dialog.getByText("Continue turns on when your ChatGPT plan is ready.", {
+        exact: false,
+      });
+      if (disabled && !(await why.isVisible()))
+        failures.push(`plan ${state} ${pass} ${width}: Continue is off with no reason`);
     }
     // The plan's model and speed: Terra first and recommended, the cost of Faster and Ultrafast
     // said plainly.

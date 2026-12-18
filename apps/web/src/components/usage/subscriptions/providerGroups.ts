@@ -9,6 +9,7 @@
  * is only the fallback, as it is for the icons elsewhere.
  */
 import type { ServerProvider } from "@specweave-studio/contracts";
+import { openModelPresetById } from "@specweave-studio/shared/openModelPresets";
 
 import {
   type ProviderBrand,
@@ -63,8 +64,9 @@ export function providerGroupOf(source: ProviderGroupSource): ProviderGroup {
   const driver = source.driver;
   const name = source.displayName?.trim() || null;
   const iconUrl = source.iconUrl?.trim() || null;
-  if (driver === "claudeAgent" && source.openModelPreset === "deepseek")
-    return { key: "deepseek", label: "DeepSeek", driver, iconUrl: null };
+  // An open model run through Claude Code is its vendor's provider, never Claude's.
+  const preset = driver === "claudeAgent" ? openModelPresetById(source.openModelPreset) : undefined;
+  if (preset) return { key: preset.id, label: preset.label, driver, iconUrl: null };
   if (driver !== REGISTRY_DRIVER) {
     return {
       key: String(driver),
@@ -76,7 +78,11 @@ export function providerGroupOf(source: ProviderGroupSource): ProviderGroup {
   // The registry's own identity first: its icon names a brand we draw, or at least an
   // agent id, and either outranks whatever an instance was called. Only an instance with
   // no registry icon is named by its display name.
-  const iconBrand = providerBrandFor({ driverKind: REGISTRY_DRIVER, acpRegistryIconUrl: iconUrl });
+  const iconBrand = providerBrandFor({
+    openModelPreset: null,
+    driverKind: REGISTRY_DRIVER,
+    acpRegistryIconUrl: iconUrl,
+  });
   const agentId = acpAgentIdFromIconUrl(iconUrl);
   const brand = iconBrand ?? (agentId === null ? providerBrandForName(name ?? undefined) : null);
   if (brand === "deepseek") return { key: "deepseek", label: "DeepSeek", driver, iconUrl };
@@ -99,6 +105,21 @@ export function providerGroupOf(source: ProviderGroupSource): ProviderGroup {
   return { key: REGISTRY_DRIVER, label: "Other registry agents", driver, iconUrl };
 }
 
+/**
+ * An open-model vendor's group (DeepSeek, Kimi, Ollama): a Claude Code instance
+ * made from a preset, or a registry agent drawn as DeepSeek.
+ */
+export function isOpenModelGroup(group: ProviderGroup): boolean {
+  return (
+    group.key === "deepseek" || (group.driver === "claudeAgent" && group.key !== "claudeAgent")
+  );
+}
+
+/** The open-model preset a group stands for (`deepseek`), or null; for its mark. */
+export function openModelPresetOfGroup(group: ProviderGroup): string | null {
+  return group.driver === "claudeAgent" && group.key !== "claudeAgent" ? group.key : null;
+}
+
 /** What one unidentified registry instance is called on its own row. */
 export const UNNAMED_REGISTRY_AGENT = "Registry agent";
 
@@ -109,7 +130,7 @@ export const UNNAMED_REGISTRY_AGENT = "Registry agent";
  */
 export function providerDisplayLabel(source: ProviderGroupSource): string {
   const group = providerGroupOf(source);
-  if (group.key === "deepseek") return "DeepSeek";
+  if (isOpenModelGroup(group)) return group.label;
   return group.key === REGISTRY_DRIVER ? UNNAMED_REGISTRY_AGENT : group.label;
 }
 

@@ -385,6 +385,45 @@ it.layer(layerTest)("queue and continuation recovery", (it) => {
     }),
   );
 
+  it.effect("a completed /compact cannot release a resolved guard after Reopen", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const threadId = ThreadId.make("held-resolve-compact");
+      const parked = yield* queueTestThread(threadId);
+      const witness = yield* queueTestThread(ThreadId.make("held-resolve-witness"));
+      yield* parked.send("active", "agent", true);
+      yield* parked.send("guard", "scheduled", false);
+      yield* parked.end("active", "failed");
+      yield* parked.awaitHeld("guard");
+      yield* orchestrator.dispatch({
+        type: "thread.settle",
+        threadId,
+        directResolve: true,
+        commandId: CommandId.make("resolve:compact"),
+      });
+      const saved = yield* parked.runFor("guard");
+      assert.isTrue(saved.queueHeldForResolution);
+      yield* orchestrator.dispatch({
+        type: "thread.unsettle",
+        threadId,
+        reason: "user",
+        commandId: CommandId.make("reopen:compact"),
+      });
+      yield* parked.send("/compact", "user", true);
+      assert.deepEqual(yield* parked.runFor("guard"), saved);
+      yield* witness.send("first", "agent", true);
+      yield* witness.send("next", "agent", false);
+      yield* parked.end("/compact", "completed");
+      // A later completion on the same event stream proves the first was processed.
+      yield* witness.end("first", "completed");
+      const nextId = (yield* witness.runFor("next")).id;
+      while ((yield* Queue.take(witness.startedRunIds)) !== nextId) {
+        // Skip the start of the witness's first run.
+      }
+      assert.deepEqual(yield* parked.runFor("guard"), saved);
+    }),
+  );
+
   it.effect("keeps held agent messages while the thread's worktree setup is unresolved", () =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;

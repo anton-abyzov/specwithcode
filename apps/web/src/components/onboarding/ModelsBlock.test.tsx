@@ -127,6 +127,21 @@ const button = (label: string) =>
   [...host.querySelectorAll("button")].find((node) => node.textContent === label);
 
 describe("ModelsBlock", () => {
+  it("says where hard work goes when Complex has no models by choice (1934)", () => {
+    show([claude, codex]);
+    mocks.config = {
+      providers: [claude, codex],
+      settings: {
+        ...settings,
+        modelLanes: { routine: [], complex: [], complexEmpty: true },
+      },
+    };
+    act(() => root.render(<ModelsBlock environmentId={environmentId} machineLabel="This Mac" />));
+    expect(named("complex")).toEqual([]);
+    expect(line("complex")?.getAttribute("data-model-line")).toBe("no-models");
+    expect(line("complex")?.textContent).toBe("No models. Hard work starts on the Daily track.");
+  });
+
   it("shows the three tracks by their Settings names, three models, then a count", () => {
     show([claude, codex, copilot, muse]);
     // 1339 built-in Daily order: Opus, Sonnet, Sol, then the free GPT-6 Luna; no Muse.

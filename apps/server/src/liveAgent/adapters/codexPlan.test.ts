@@ -12,10 +12,13 @@ import {
   MAX_UNUSED_WARMUPS,
   MAX_WARM_FAILURES,
   WARMUP_TEXT,
+  codexArgs,
+  codexVersion,
   limitOf,
   planCodexBinary,
   resolvePlanTier,
   testedCodexRelease,
+  testedCodexVersion,
   type CodexOpen,
 } from "./codexPlan.ts";
 import type { PlannerEvent } from "./stream.ts";
@@ -24,6 +27,23 @@ import { resolveCodexReleaseAsset } from "../../provider/CodexInstallation.ts";
 
 const USER_AGENT =
   "persi_live_agent/0.177.3 (Mac OS 27.2.1; arm64) unknown (persi_live_agent; 1.0.0)";
+/** A tested client's `config/read` under the plan's arguments: every strict setting read back. */
+const STRICT_CONFIG = {
+  model_provider: "openai",
+  forced_login_method: "chatgpt",
+  web_search: "disabled",
+  project_doc_max_bytes: 0,
+  check_for_update_on_startup: false,
+  analytics: { enabled: false },
+  skills: { include_instructions: false, bundled: { enabled: false } },
+  mcp_servers: {},
+  features: Object.fromEntries(
+    codexArgs().flatMap((arg) => {
+      const key = /^features\.(\w+)=false$/.exec(arg)?.[1];
+      return key === undefined ? [] : [[key, false]];
+    }),
+  ),
+};
 const MODEL = "gpt-6.1-terra";
 const SYSTEM = "fixed system text";
 
@@ -165,7 +185,7 @@ function appServer(
         }
         const results: Record<string, unknown> = {
           initialize: { userAgent: USER_AGENT },
-          "config/read": { config: {} },
+          "config/read": { config: STRICT_CONFIG },
           "account/read": options.account?.value ?? { account: { type: "chatgpt" } },
           "model/list": models,
           "account/rateLimits/read": options.limits?.value ?? {
@@ -963,11 +983,38 @@ describe("the Codex binary the plan route runs (t101)", () => {
   });
 
   it("runs Persi's own copy when the codex on PATH is an untested version", () => {
-    const brew = { executablePath: "/opt/brew/codex", source: "local", version: "0.178.0" };
+    const brew = { executablePath: "/opt/brew/codex", source: "local", version: "0.180.0" };
     const managed = { executablePath: "/persi/codex", version: "0.177.3" };
     expect(planCodexBinary(brew, managed)).toBe("/persi/codex");
     expect(planCodexBinary(brew, null)).toBe("/opt/brew/codex");
-    expect(planCodexBinary({ ...brew, version: "0.177.1" }, managed)).toBe("/opt/brew/codex");
-    expect(planCodexBinary(brew, { ...managed, version: "0.176.0" })).toBe("/opt/brew/codex");
+    expect(planCodexBinary(brew, { ...managed, version: "0.172.0" })).toBe("/opt/brew/codex");
+    // 0.179.0 passed the rerun tool-call and disk checks: used where it is.
+    expect(planCodexBinary({ ...brew, version: "0.179.0" }, managed)).toBe("/opt/brew/codex");
+    // Exact releases only: a patch nobody measured is not tested by its line.
+    expect(planCodexBinary({ ...brew, version: "0.177.1" }, managed)).toBe("/persi/codex");
+  });
+});
+
+describe("the Codex version in the initialize user agent", () => {
+  it("reads a release or pre-release, and nothing the plan status could not carry", () => {
+    expect(codexVersion(USER_AGENT)).toBe("0.177.3");
+    expect(codexVersion("codex_cli_rs/0.180.0-alpha.2 (Mac OS 27.2.1; arm64)")).toBe(
+      "0.180.0-alpha.2",
+    );
+    // The plan status carries a version of at most 100 characters.
+    // A bare separator is no pre-release.
+    expect(codexVersion("a/0.180.0-")).toBeNull();
+    expect(codexVersion("a/0.180.0. (Mac OS)")).toBeNull();
+    expect(codexVersion(`a/0.180.0-${"x".repeat(150)}`)).toBeNull();
+    expect(codexVersion(`a/0.180.0-${"x".repeat(150)} (Mac OS)`)).toBeNull();
+    expect(codexVersion(`a/${"1".repeat(150)}.0.0`)).toBeNull();
+    expect(codexVersion(`a/0.177.3 ${"x".repeat(5_000)}`)).toBeNull();
+    expect(testedCodexVersion(`a/0.177.3 ${"x".repeat(5_000)}`)).toBe(false);
+  });
+
+  it("refuses a long agent unread, and a long run of digits as a version", () => {
+    const hostile = `a/1.2.${"3".repeat(50_000)}!`;
+    expect(codexVersion(hostile)).toBeNull();
+    expect(codexVersion(hostile.slice(0, 1_000))).toBeNull();
   });
 });

@@ -115,6 +115,29 @@ describe("sharedAccountReading", () => {
     expect(sharedAccountReading(readable, self, machines([M5, "M5", [readable]]))).toBeNull();
   });
 
+  it("never lends a Claude subscription reading to a local open model on the same home", () => {
+    const claude = ProviderDriverKind.make("claudeAgent");
+    const ollama = provider({
+      instanceId: ProviderInstanceId.make("claudeAgent_ollama"),
+      driver: claude,
+      openModelPreset: "ollama",
+      auth: { status: "authenticated", type: "local", email: EMAIL },
+      checkedAt: iso(now - 2 * USAGE_FRESH_MS),
+    });
+    const subscription = provider({
+      instanceId: ProviderInstanceId.make("claudeAgent"),
+      driver: claude,
+      auth: { status: "authenticated", email: EMAIL },
+      usageLimits: reading(40),
+    });
+    const presentations = machines([M5, "M5", [ollama, subscription]]);
+    const local = { environmentId: M5, instanceId: ollama.instanceId };
+    expect(sharedAccountReading(ollama, local, presentations)).toBeNull();
+    expect(modelAvailability({ provider: ollama, model: "qwen", nowMs: now }).kind).toBe(
+      "unreported",
+    );
+  });
+
   it("reads a usage hub's account when no machine has it", () => {
     const presentations: LimitPresentations = new Map([
       [

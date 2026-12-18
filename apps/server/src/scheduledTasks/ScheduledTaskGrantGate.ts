@@ -1,9 +1,14 @@
 import {
   EnvironmentId,
+  type ProjectId,
+  type ScheduledTaskUpsertInput,
   type ScheduledTask,
   type ScheduledTaskGrantedBy,
 } from "@specweave-studio/contracts";
 import type { StudioWorkGrantAccounts } from "@specweave-studio/contracts/studioFleet";
+import { resolveProjectSettings } from "@specweave-studio/shared/projectSettings";
+import { ServerSettingsService } from "../serverSettings.ts";
+import { routineTrack } from "./ScheduledTaskRouting.ts";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -51,6 +56,40 @@ export const ROUTINE_GRANT_CHECK_FAILED_NOTE =
 
 type GrantProject = Parameters<typeof projectInGrant>[2];
 
+/** A track's saved model is only a snapshot. The fire filters the actual
+ * selection by the current grant. An empty account grant never starts a check. */
+export function routineAccountAllowed(
+  accounts: StudioWorkGrantAccounts,
+  selection: ScheduledTask["modelSelection"],
+  usesTrack: boolean,
+) {
+  return usesTrack
+    ? accounts.kind === "all" || (accounts.kind === "listed" && accounts.instanceIds.length > 0)
+    : accountInGrant(accounts, selection.instanceId);
+}
+
+/** Validate the definition with the destination's track mode. If the mode
+ * cannot be read, require the saved sign-in unless the track is explicit. */
+export const routineDefinitionAllowed = Effect.fn("routineDefinitionAllowed")(function* (
+  accounts: StudioWorkGrantAccounts,
+  projectId: ProjectId,
+  task: Pick<
+    ScheduledTaskUpsertInput,
+    "modelSelection" | "schedule" | "modelPinned" | "modelTrack" | "ownThread"
+  >,
+  settings?: Option.Option<ServerSettingsService["Service"]>,
+) {
+  if (accountInGrant(accounts, task.modelSelection.instanceId)) return true;
+  if (task.modelPinned || accounts.kind !== "listed" || !accounts.instanceIds.length) return false;
+  if (routineTrack(task, null) !== null) return true;
+  const service = settings ?? (yield* Effect.serviceOption(ServerSettingsService));
+  if (Option.isNone(service)) return false;
+  const saved = yield* service.value.getSettings.pipe(Effect.orElseSucceed(() => null));
+  return (
+    saved !== null && routineTrack(task, resolveProjectSettings(saved, projectId).settings) !== null
+  );
+});
+
 /** Why a routine recorded under `recorded`'s grant may no longer run, or null. */
 export function routineGrantRefusal(input: {
   readonly coordinatorEnvironmentId: string;
@@ -60,6 +99,7 @@ export function routineGrantRefusal(input: {
   readonly project: GrantProject | undefined;
   /** The routine as it would run; omitted, its sign-in and mode are not checked. */
   readonly task?: Pick<ScheduledTask, "runtimeMode" | "modelSelection"> | undefined;
+  readonly usesTrack?: boolean;
   /** What the routine recorded when it was saved: a fallback cap for a policy without one. */
   readonly recorded?: ScheduledTaskGrantedBy | undefined;
   /** Epoch milliseconds: a grant past its time limit is refused like a revoked one. */
@@ -81,7 +121,7 @@ export function routineGrantRefusal(input: {
   )
     return ROUTINE_GRANT_PROJECT_NOTE;
   if (input.task === undefined) return null;
-  if (!accountInGrant(grant.accounts, input.task.modelSelection.instanceId))
+  if (!routineAccountAllowed(grant.accounts, input.task.modelSelection, input.usesTrack === true))
     return ROUTINE_GRANT_ACCOUNT_NOTE;
   const cap = input.policy.runtimeCap ?? input.recorded?.runtimeCap ?? null;
   if (
@@ -150,6 +190,7 @@ export const makeRoutineGrantGate =
   (deps: RoutineGrantGateDeps) =>
   (
     task: Pick<ScheduledTask, "id" | "projectId" | "runtimeMode" | "modelSelection">,
+    usesTrack = false,
   ): Effect.Effect<RoutineGrantHold | null> =>
     Effect.gen(function* () {
       const recorded = yield* readRoutineGrant(task.id).pipe(
@@ -173,6 +214,7 @@ export const makeRoutineGrantGate =
         // This machine's own sessions, no network; unreadable skips the fire.
         const managers = yield* deps.grants.managers;
         const row = yield* deps.projects.get(task.projectId);
+        const at = yield* Clock.currentTimeMillis;
         const note = routineGrantRefusal({
           coordinatorEnvironmentId: coordinator,
           policy,
@@ -181,14 +223,15 @@ export const makeRoutineGrantGate =
             ? undefined
             : { id: row.value.projectId, workspaceSettings: row.value.workspaceSettings ?? null },
           task,
+          usesTrack,
           recorded,
-          now: yield* Clock.currentTimeMillis,
+          now: at,
         });
         if (note === null)
           return {
             kind: "run",
             coordinatorEnvironmentId: coordinator,
-            accounts: effectiveGrant(policy!, managers).accounts,
+            accounts: effectiveGrant(policy!, managers, at).accounts,
           } as const;
         const now = DateTime.formatIso(yield* DateTime.now);
         yield* deps.sql`

@@ -47,7 +47,8 @@ export const PROVIDER_PRESENTATION = {
   },
   deepseek: {
     label: "DeepSeek",
-    color: "#536dfe",
+    // DeepSeek's own blue, the colour of its mark.
+    color: "#4D6BFE",
     driverKind: ProviderDriverKind.make("deepseek"),
   },
   gemini: { label: "Gemini CLI", color: "#4285f4", driverKind: ProviderDriverKind.make("gemini") },

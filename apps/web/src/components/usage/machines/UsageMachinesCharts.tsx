@@ -122,6 +122,7 @@ export function ShareBar({
       role="group"
       aria-label={`Split by machine: ${view.segments.map(describe).join("; ")}`}
       className="usage-machines-bar"
+      data-share-bar
     >
       {view.segments.map((segment) => {
         const identity = segment.machineId === null ? null : identityOf(segment.machineId);
@@ -134,6 +135,7 @@ export function ShareBar({
                   className="usage-machines-part"
                   data-share-kind={segment.kind}
                   data-share-part={segment.key}
+                  data-share={segment.share}
                   {...machineColor(segment.machineId, identityOf)}
                   aria-label={describe(segment)}
                   aria-pressed={
@@ -316,7 +318,7 @@ export function ShareRank({
   ];
   const largest = rows.reduce((max, row) => Math.max(max, row.value), 0);
   return (
-    <div className="min-w-0" data-share-rank={title}>
+    <div className="usage-machines-rank-wrap min-w-0" data-share-rank={title}>
       <h4 className="mb-2 text-xs font-medium text-muted-foreground">{title}</h4>
       {rows.length === 0 ? (
         <p className="text-xs text-muted-foreground">Nothing in this period.</p>
@@ -327,7 +329,7 @@ export function ShareRank({
         >
           {rows.map((row) => (
             <div key={row.key} className="contents">
-              <span className="truncate text-foreground">{row.label}</span>
+              <span className="min-w-0 text-foreground [overflow-wrap:anywhere]">{row.label}</span>
               <span className="text-foreground tabular-nums">
                 {formatMeasure(row.value, measure)}
               </span>

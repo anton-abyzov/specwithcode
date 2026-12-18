@@ -925,3 +925,64 @@ it("retains explicitly used project custom roots when overrides are cleared", ()
   expect(next.previousWorktreesDirectories).toContain("/old-project-worktrees");
   expect(next.projectSettingsOverrides[project]).toBeUndefined();
 });
+
+describe("modelLanes writes at machine scope", () => {
+  const fable = createModelSelection(ProviderInstanceId.make("claudeAgent"), "claude-fable-5-2");
+  const sol = createModelSelection(ProviderInstanceId.make("codex"), "gpt-6.1-sol");
+  const emptyOff = applyServerSettingsPatch(DEFAULT_SERVER_SETTINGS, {
+    modelLanes: { complex: [], routine: [], complexEmpty: true, complexFallsBackToDaily: false },
+  });
+
+  it("stores only the non-default flags", () => {
+    expect(emptyOff.modelLanes).toEqual({
+      complex: [],
+      routine: [],
+      complexEmpty: true,
+      complexFallsBackToDaily: false,
+    });
+    const defaults = applyServerSettingsPatch(emptyOff, {
+      modelLanes: { complex: [], routine: [], complexEmpty: false, complexFallsBackToDaily: true },
+    });
+    expect(defaults.modelLanes).toEqual({ complex: [], routine: [] });
+  });
+
+  it("keeps the flags when an older client sends only the two lists", () => {
+    const next = applyServerSettingsPatch(emptyOff, {
+      modelLanes: { complex: [], routine: [sol] },
+    });
+    expect(next.modelLanes).toEqual({
+      complex: [],
+      routine: [sol],
+      complexEmpty: true,
+      complexFallsBackToDaily: false,
+    });
+  });
+
+  it("leaves the empty state when a Complex model is added, and keeps the switch", () => {
+    const next = applyServerSettingsPatch(emptyOff, {
+      modelLanes: { complex: [fable], routine: [] },
+    });
+    expect(next.modelLanes).toEqual({
+      complex: [fable],
+      routine: [],
+      complexFallsBackToDaily: false,
+    });
+  });
+
+  it("reads a stray complexEmpty beside a Complex list as false on the next write", () => {
+    const stray = {
+      ...DEFAULT_SERVER_SETTINGS,
+      modelLanes: { complex: [fable], routine: [], complexEmpty: true },
+    };
+    // An older client resets Complex to the built-in order.
+    expect(
+      applyServerSettingsPatch(stray, { modelLanes: { complex: [], routine: [sol] } }).modelLanes,
+    ).toEqual({ complex: [], routine: [sol] });
+  });
+
+  it("does not touch the flags when the patch has no modelLanes", () => {
+    expect(applyServerSettingsPatch(emptyOff, { defaultAutoPull: true }).modelLanes).toEqual(
+      emptyOff.modelLanes,
+    );
+  });
+});
