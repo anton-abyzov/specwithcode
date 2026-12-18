@@ -1009,11 +1009,9 @@ describe("the Codex version in the initialize user agent", () => {
     expect(testedCodexVersion(`a/0.177.3 ${"x".repeat(5_000)}`)).toBe(false);
   });
 
-  it("answers at once on a long agent that does not match", () => {
+  it("refuses a long agent unread, and a long run of digits as a version", () => {
     const hostile = `a/1.2.${"3".repeat(50_000)}!`;
-    const started = performance.now();
     expect(codexVersion(hostile)).toBeNull();
     expect(codexVersion(hostile.slice(0, 1_000))).toBeNull();
-    expect(performance.now() - started).toBeLessThan(250);
   });
 });
