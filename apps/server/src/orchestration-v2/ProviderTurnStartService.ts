@@ -150,6 +150,9 @@ function startFailureMessage(error: Error): string | undefined {
   return providerSetupFailureDetail(error) ?? innermostCauseMessage(error);
 }
 
+const isFolderBindingRefusal = Schema.is(
+  Schema.Union([ProjectEnvironmentError, ProjectWorkspaceError]),
+);
 const isWorkspaceMissingError = Schema.is(ProviderWorkspaceMissingError);
 /** The session manager's missing-folder refusal, directly or as a wrapped cause. */
 function workspaceMissingCause(error: unknown): ProviderWorkspaceMissingError | undefined {
@@ -1101,8 +1104,7 @@ export const layer: Layer.Layer<
           // A rejected project folder binding needs a policy or workspace change.
           const refusedBinding =
             loaded.failure._tag === "ProviderAdapterTurnStartError" &&
-            (loaded.failure.cause instanceof ProjectEnvironmentError ||
-              loaded.failure.cause instanceof ProjectWorkspaceError);
+            isFolderBindingRefusal(loaded.failure.cause);
           if (input.willRetry === true && !refusedBinding) return yield* loaded.failure;
           yield* settleStartFailure({
             signal: "provider-thread-load-failure",

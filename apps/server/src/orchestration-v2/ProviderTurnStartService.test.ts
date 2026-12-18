@@ -1103,7 +1103,14 @@ effectIt.effect("settles a folder policy refusal without retrying the provider l
     yield* harness.startWithRetry;
     expect(harness.startRootRun).not.toHaveBeenCalled();
     expect(harness.projection().turnItems).toMatchObject([
-      { type: "error", failure: { message: "Select a provider that supports these folders." } },
+      {
+        type: "error",
+        failure: {
+          class: "provider_error",
+          code: "unsupported_provider",
+          message: "Select a provider that supports these folders.",
+        },
+      },
     ]);
   }),
 );
