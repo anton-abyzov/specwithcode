@@ -102,20 +102,22 @@ export function shareDownloads() {
         )
       )
         return false;
-      return yield* Effect.promise(() => startDownload(owner.webContents, raw));
+      return yield* startDownload(owner.webContents, raw);
     }),
   });
   return { observe, download };
 }
 
 function startDownload(contents: Electron.WebContents, url: string) {
-  return new Promise<boolean>((resolve) => {
+  return Effect.callback<boolean>((resume) => {
     const session = contents.session;
-    function finish(ok: boolean) {
-      clearTimeout(timeout);
+    function cleanup() {
       session.removeListener("will-download", onDownload);
       contents.removeListener("destroyed", onDestroyed);
-      resolve(ok);
+    }
+    function finish(ok: boolean) {
+      cleanup();
+      resume(Effect.succeed(ok));
     }
     function onDestroyed() {
       finish(false);
@@ -137,7 +139,6 @@ function startDownload(contents: Electron.WebContents, url: string) {
       });
       finish(true);
     }
-    const timeout = setTimeout(() => finish(false), 30000);
     session.on("will-download", onDownload);
     contents.once("destroyed", onDestroyed);
     try {
@@ -145,7 +146,11 @@ function startDownload(contents: Electron.WebContents, url: string) {
     } catch {
       finish(false);
     }
-  });
+    return Effect.sync(cleanup);
+  }).pipe(
+    Effect.timeoutOption("30 seconds"),
+    Effect.map((result) => Option.getOrElse(result, () => false)),
+  );
 }
 
 export const installShareDownloads = Effect.fn("desktop.shareDownloads.install")(function* () {

@@ -146,13 +146,11 @@ function setupDownload() {
         ORCHESTRATION_PROTOCOL_VERSION,
     });
   const invoke = (url: string, app = true, frame = mainFrame) =>
-    download
-      .handler(url, { sender: { id: 42 }, senderFrame: frame })
-      .pipe(
-        Effect.provideService(ElectronWindow, {
-          appWindows: Effect.succeed(app ? [{ webContents: contents }] : []),
-        } as unknown as ElectronWindow["Service"]),
-      );
+    download.handler(url, { sender: { id: 42 }, senderFrame: frame }).pipe(
+      Effect.provideService(ElectronWindow, {
+        appWindows: Effect.succeed(app ? [{ webContents: contents }] : []),
+      } as unknown as ElectronWindow["Service"]),
+    );
   return { invoke, upgrade, contents, setSaveDialogOptions, preventDefault };
 }
 it.effect("only a connected app main frame can start the matching zip download", () =>
