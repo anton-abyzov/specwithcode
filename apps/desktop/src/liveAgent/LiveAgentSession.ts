@@ -1382,11 +1382,14 @@ export class LiveAgentSessions {
             return pipe.actOpen;
           },
           // A released line GPT-Live speaks is only shown here: one voice at a time. A line the
-          // server did not take is spoken on this Mac, so it is never lost.
+          // server did not take is spoken on this Mac, so it is never lost, unless Stop came
+          // meanwhile: nothing speaks after Stop.
           request: async (body) => {
             const voice = live.voice;
-            if (body.op === "say" && body.speak && voice && (await voice.say(body.text)))
-              return pipe.request({ ...body, speak: false });
+            if (body.op === "say" && body.speak && voice) {
+              const taken = await voice.say(body.text);
+              if (taken || live.halted) return pipe.request({ ...body, speak: false });
+            }
             return pipe.request(body);
           },
           notify: (body) => {

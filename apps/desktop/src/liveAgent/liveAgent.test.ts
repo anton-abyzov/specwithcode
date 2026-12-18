@@ -8047,6 +8047,31 @@ describe("a session on this Mac", () => {
       expect(r.voiceSend.mock.calls.at(-1)![0]).toMatchObject({ m: "close", voice: "voice-1" });
       cancel.resolve();
     });
+
+    it("speaks a released line on this Mac when the server did not take it", async () => {
+      const r = await begin(true, ["liveVoice"]);
+      await r.sessions.listen(true);
+      r.emit[0]!({ t: "open", voice: "voice-1", model: "gpt-live-1.2" });
+      // The server drops the line (a newer utterance made it stale).
+      r.voiceSend.mockImplementation(async (body: unknown) =>
+        (body as { m: string }).m === "say"
+          ? ({ ok: false, error: "not_found" } as never)
+          : ({ ok: true, value: { ok: true } } as const),
+      );
+      const push = (event: HelperEvent) => wire.socket.push(encodeHelperMessage(event)!);
+      push({ event: "partial", utterance: 1, revision: 1, text: "what is to" });
+      push({ event: "final", utterance: 1, revision: 2, text: "what is to plus to" });
+      await flush();
+      r.emit[0]!({ t: "transcript", item: 1, text: "What is 2 + 2?", final: true });
+      for (let i = 0; i < 6; i++) await flush();
+      expect(r.voiceSend.mock.calls.map(([body]) => body)).toContainEqual(
+        expect.objectContaining({ m: "say", text: "2 + 2 is 4." }),
+      );
+      const say = wire.received.find((request) => request.op === "say");
+      expect(say).toMatchObject({ op: "say", text: "2 + 2 is 4.", speak: true });
+      r.sessions.stop();
+      cancel.resolve();
+    });
   });
 
   describe("the local speech model at session start", () => {

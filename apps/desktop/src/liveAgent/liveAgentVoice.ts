@@ -637,7 +637,7 @@ export class VoiceRelay {
       .then((result) => {
         this.#sending = false;
         // Taken only when the server answered ok for a session still serving.
-        spoken?.(result?.ok === true && this.#generation === generation);
+        spoken?.(result?.ok === true && this.#generation === generation && this.#state === "open");
         if (this.#generation === generation) this.#pump();
       });
   }
