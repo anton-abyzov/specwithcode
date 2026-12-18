@@ -261,6 +261,9 @@ it.effect(
         yield* settle;
         expect(lines.at(-1)).toEqual({ t: "transcript", item: 1, text: "Open", final: true });
         yield* send({ m: "say", item: 2, text: "Done." });
+        // The model is still answering by itself when the line arrives.
+        yield* session!.emit({ type: "session.output_audio.delta", delta: VOICED });
+        yield* settle;
         yield* send({ m: "say", item: 1, text: "Opened main.py." });
         expect(session!.sent).toEqual([
           {
@@ -270,8 +273,14 @@ it.effect(
             content: "Opened main.py.",
           },
         ]);
-        // Its reply audio plays, cut into whole samples within the wire cap.
+        // That answer runs on with no quiet: it stays dropped.
         const reply = Buffer.alloc(12_000, 1).toString("base64");
+        yield* session!.emit({ type: "session.output_audio.delta", delta: reply });
+        yield* settle;
+        expect(lines.filter((line) => line.t === "audio")).toHaveLength(0);
+        // The reply to the line starts after a pause: it plays, cut into whole samples within
+        // the wire cap.
+        yield* TestClock.adjust("400 millis");
         yield* session!.emit({ type: "session.output_audio.delta", delta: reply });
         yield* settle;
         const audio = lines.filter((line) => line.t === "audio");
@@ -294,6 +303,14 @@ it.effect("mutes input while the reply plays and drops frames out of order", () 
   withVoice({}, ({ voice, fake }) =>
     Effect.gen(function* () {
       const { send } = yield* read(voice);
+      // One session per grant: a second press while it is open opens no second socket.
+      const second = yield* read(voice);
+      yield* Fiber.join(second.fiber);
+      expect(second.lines).toEqual([
+        { t: "fallback", reason: "busy" },
+        { t: "end", reason: "fallback" },
+      ]);
+      expect(fake.sessions).toHaveLength(1);
       const [session] = fake.sessions;
       const appended = () =>
         session!.sent.filter((event) => event.type === "session.input_audio.append").length;
@@ -322,6 +339,10 @@ it.effect("closes after a minute with no voiced frame and charges it per second"
     Effect.gen(function* () {
       const { lines, fiber, send } = yield* read(voice);
       yield* TestClock.adjust("30 seconds");
+      // OpenAI reports more than the wall clock: the report sets the charge.
+      yield* fake.sessions[0]!.emit({ type: "session.usage.updated", usage: { seconds: 100 } });
+      yield* settle;
+      expect(lines.at(-1)).toEqual({ t: "spend", seconds: 100, usd: 0.083333 });
       yield* send({ m: "audio", seq: 1, pcm: VOICED });
       // Quiet frames keep nothing open.
       yield* send({ m: "audio", seq: 2, pcm: QUIET });
@@ -330,12 +351,12 @@ it.effect("closes after a minute with no voiced frame and charges it per second"
       yield* TestClock.adjust("1 second");
       yield* Fiber.join(fiber);
       expect(tail(lines)).toEqual([
-        { t: "spend", seconds: 90, usd: 0.075 },
+        { t: "spend", seconds: 100, usd: 0.083333 },
         { t: "end", reason: "idle" },
       ]);
       expect(fake.sessions[0]!.sent.at(-1)?.type).toBe("session.close");
       expect(fake.sessions[0]!.closed()).toBe(true);
-      expect(yield* spend.spent(GRANT)).toBeCloseTo(voiceUsd(90), 9);
+      expect(yield* spend.spent(GRANT)).toBeCloseTo(voiceUsd(100), 9);
     }),
   ),
 );
@@ -362,26 +383,34 @@ it.effect("ends at the session cap before the next minute could bill, and never 
   ),
 );
 
-it.effect("ends when the grant ends, falls back when the team rule turns GPT-Live off", () =>
+it.effect("ends with the grant, falls back on the team rule or a dropped socket", () =>
   Effect.gen(function* () {
+    type Fake = Effect.Success<ReturnType<typeof makeFakeGptLive>>;
+    const fallback = (reason: string) => [
+      { t: "fallback", reason },
+      { t: "end", reason: "fallback" },
+    ];
     for (const [change, expected] of [
-      [(state: World) => void (state.grantOk = false), [{ t: "end", reason: "revoked" }]],
       [
-        (state: World) => void (state.rules = rulesWith({ providers: ["openai"] })),
-        [
-          { t: "fallback", reason: "team_rules" },
-          { t: "end", reason: "fallback" },
-        ],
+        (state: World) => Effect.sync(() => void (state.grantOk = false)),
+        [{ t: "end", reason: "revoked" }],
       ],
+      [
+        (state: World) =>
+          Effect.sync(() => void (state.rules = rulesWith({ providers: ["openai"] }))),
+        fallback("team_rules"),
+      ],
+      [(_: World, fake: Fake) => fake.sessions[0]!.end, fallback("unreachable")],
     ] as const)
-      yield* withVoice({}, ({ voice, fake, state }) =>
+      yield* withVoice({}, ({ voice, fake, state, spend }) =>
         Effect.gen(function* () {
           const { lines, fiber } = yield* read(voice);
-          change(state);
+          yield* change(state, fake);
           yield* TestClock.adjust("1 second");
           yield* Fiber.join(fiber);
           expect(lines.filter((line) => line.t !== "spend").slice(1)).toEqual(expected);
           expect(fake.sessions[0]!.closed()).toBe(true);
+          expect(yield* spend.spent(GRANT)).toBeCloseTo(voiceUsd(15), 9);
         }),
       );
   }),

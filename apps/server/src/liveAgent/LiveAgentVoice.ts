@@ -8,8 +8,10 @@
  * helper's own endpoint started. `session.delegation.created` starts nothing here: it is recorded
  * and nothing else. GPT-Live speaks only what the planner released (`say`, sent as
  * `session.commentary.append`): both models answered by themselves in the paid measurement, so
- * reply audio is forwarded only inside the window a released line opened, and every other piece of
- * the model's audio is dropped, so it can never claim a refused command was done.
+ * reply audio is forwarded only inside the window a released line opened, and only from a burst
+ * that began after it (an answer of its own still running when the line arrives stays dropped).
+ * Every other piece of the model's audio is dropped. What the model says inside the window is its
+ * paraphrase of the line; the instructions, not this server, keep it faithful.
  *
  * Before any socket opens: the build switch and the team rule `openaiLive` (`liveVoiceChoice`),
  * the rules and consent that name "OpenAI GPT-Live" for both the replies and the audio, a key,
@@ -61,6 +63,7 @@ import {
   downlinkPieces,
   fromBase64,
   initialUplink,
+  SQUELCH_QUIET_MS,
   stepUplinkAudio,
   toBase64,
   type UplinkState,
@@ -71,17 +74,17 @@ import * as LiveAgentModelsLayer from "./LiveAgentModels.ts";
 import * as LiveAgentSpend from "./LiveAgentSpend.ts";
 
 /** No new words for this long: the utterance settled and its transcript is final. */
-export const VOICE_SETTLE_MS = 500;
+const VOICE_SETTLE_MS = 500;
 /** How often an open session re-checks its grant, the rules, idle time and its reservation. */
-export const VOICE_TICK_MS = 1_000;
+const VOICE_TICK_MS = 1_000;
 /** Time reserved in the session cap at a time. */
-export const VOICE_SLICE_SECONDS = 60;
+const VOICE_SLICE_SECONDS = 60;
 /** The next slice is reserved once the billed time comes this close to the reserved time. */
-export const VOICE_MARGIN_SECONDS = 15;
+const VOICE_MARGIN_SECONDS = 15;
 /** A released line opens the reply window: its audio must start within this long. */
-export const VOICE_SAY_START_MS = 8_000;
+const VOICE_SAY_START_MS = 8_000;
 /** The reply window closes after this long with no reply audio. */
-export const VOICE_SAY_GAP_MS = 1_500;
+const VOICE_SAY_GAP_MS = 1_500;
 const SEEN_LIMIT = 512;
 
 const USD_PER_SECOND = LIVE_AGENT_LIVE_USD_PER_MINUTE / 60;
@@ -92,11 +95,7 @@ export const voiceUsd = (seconds: number) => seconds * USD_PER_SECOND;
  * What a session is charged once its socket was created: OpenAI's reported seconds or the wall
  * clock from the socket, whichever is more, and never less than the 15 s start charge.
  */
-export const billedSeconds = (
-  socketAt: number | null,
-  reportedSeconds: number,
-  at: number,
-): number =>
+const billedSeconds = (socketAt: number | null, reportedSeconds: number, at: number): number =>
   socketAt === null
     ? 0
     : Math.max(LIVE_AGENT_LIVE_MIN_SECONDS, reportedSeconds, Math.max(0, at - socketAt) / 1000);
@@ -105,7 +104,7 @@ export const billedSeconds = (
  * The voice model's instructions. It never answers, acts or approves: Persi's planner does the
  * work, and the person confirms on screen. It speaks only the commentary the server appends.
  */
-export const JARVIS_VOICE_INSTRUCTIONS = `You are the voice of Persi Jarvis on the person's Mac. Persi hears the person through you, does the work on screen, and gives you its results as commentary.
+const JARVIS_VOICE_INSTRUCTIONS = `You are the voice of Persi Jarvis on the person's Mac. Persi hears the person through you, does the work on screen, and gives you its results as commentary.
 You have no tools. You never answer a request, do anything, or decide anything yourself.
 Stay silent while the person speaks and after they finish. Do not greet, chat, guess or say that you will do something.
 Speak only when you receive commentary. Then say that commentary briefly in plain words, in one or two short sentences, and add nothing to it.
@@ -217,6 +216,8 @@ interface VoiceSession {
   audioSeq: number;
   /** Open from a released line until its reply audio stops. Audio outside it is dropped. */
   speaking: { readonly since: number; lastAudioAt: number | null } | null;
+  /** When the model last sent audio, played or dropped; null before any. */
+  modelAudioAt: number | null;
   reportedSeconds: number;
   socketAt: number | null;
   reservation: LiveAgentSpend.Reservation | null;
@@ -303,16 +304,25 @@ const make = Effect.gen(function* () {
     return `${kind}_${s.events}`;
   };
 
-  /** Reserves the next slice before the billed time can reach the reserved time. */
+  /**
+   * Reserves slices until the reservation is ahead of the billed time by the margin, so the charge
+   * at the end never passes it (a charge above its reservation stops the planner's meter too).
+   */
   const keepReserved = (s: VoiceSession, at: number) =>
     Effect.gen(function* () {
-      if (s.finished || s.reservation === null || s.socketAt === null) return;
+      let reservation = s.reservation;
+      if (s.finished || reservation === null || s.socketAt === null) return;
       const billed = billedSeconds(s.socketAt, s.reportedSeconds, at);
-      if (billed + VOICE_MARGIN_SECONDS <= s.reservedSeconds) return;
-      const grown = yield* spend.extend(s.reservation, voiceUsd(VOICE_SLICE_SECONDS));
-      if (grown === null) return yield* fail(s, "budget");
-      s.reservation = grown;
-      s.reservedSeconds += VOICE_SLICE_SECONDS;
+      while (billed + VOICE_MARGIN_SECONDS > s.reservedSeconds) {
+        const grown: LiveAgentSpend.Reservation | null = yield* spend.extend(
+          reservation,
+          voiceUsd(VOICE_SLICE_SECONDS),
+        );
+        if (grown === null) return yield* fail(s, "budget");
+        reservation = grown;
+        s.reservation = grown;
+        s.reservedSeconds += VOICE_SLICE_SECONDS;
+      }
     });
 
   const settle = (s: VoiceSession) =>
@@ -347,15 +357,22 @@ const make = Effect.gen(function* () {
           return;
         }
         case "session.output_audio.delta": {
+          if (typeof event.delta !== "string") return;
+          const previous = s.modelAudioAt;
+          s.modelAudioAt = at;
           const window = s.speaking;
-          if (window === null || typeof event.delta !== "string") return;
+          if (window === null) return;
+          // The reply starts with a burst of its own: audio that runs on from before the line came,
+          // with no quiet between, is the model's own answer still playing out.
           const open =
             window.lastAudioAt === null
-              ? at - window.since <= VOICE_SAY_START_MS
+              ? at - window.since <= VOICE_SAY_START_MS &&
+                (previous === null || at - previous >= SQUELCH_QUIET_MS)
               : at - window.lastAudioAt <= VOICE_SAY_GAP_MS;
           // Audio no released line asked for (the model answering by itself) is never played.
           if (!open) {
-            s.speaking = null;
+            if (window.lastAudioAt !== null || at - window.since > VOICE_SAY_START_MS)
+              s.speaking = null;
             return;
           }
           window.lastAudioAt = at;
@@ -483,6 +500,7 @@ const make = Effect.gen(function* () {
         delegation: null,
         audioSeq: 0,
         speaking: null,
+        modelAudioAt: null,
         reportedSeconds: 0,
         socketAt: null,
         reservation,
