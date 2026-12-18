@@ -139,6 +139,15 @@ describe("parseTeamRulesText", () => {
     expect(teamRulesProviderAllowed(rules, "openaiLive")).toBe(false);
   });
 
+  it("knows the Claude planner provider without granting the Claude agent", () => {
+    const ai = { providers: ["anthropic"] };
+    const parsed = parseTeamRulesText(JSON.stringify({ version: 1, owner: "A", ai }));
+    expect(parsed.ok && parsed.warnings).toEqual([]);
+    const rules = active({ ai });
+    expect(teamRulesProviderAllowed(rules, "anthropic")).toBe(true);
+    expect(teamRulesProviderAllowed(rules, "claudeAgent")).toBe(false);
+  });
+
   it("fingerprints ignore key order", () => {
     const left = active({ agents: { ceiling: "auto", routines: "auto" } });
     const right = active({ agents: { routines: "auto", ceiling: "auto" } });
