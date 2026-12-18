@@ -1190,7 +1190,7 @@ const make = Effect.gen(function* () {
       // checks actual model entitlement and steps down without changing the saved choice.
       const tier = !onPlan
         ? undefined
-        : !request.speculative && speedInstruction(request.task) !== null
+        : !request.speculative && (request.boost || speedInstruction(request.task) !== null)
           ? "ultrafast"
           : yield* planTier;
       const setup = yield* planner(

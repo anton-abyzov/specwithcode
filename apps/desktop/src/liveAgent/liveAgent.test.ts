@@ -558,6 +558,46 @@ function loopRig(
 }
 
 describe("the turn loop", () => {
+  it.each(["typed", "voice"])(
+    "boosts an active request by %s without restarting it",
+    async (source) => {
+      const look = Promise.withResolvers<ReturnType<typeof frameBody>>();
+      const r = loopRig("act", {
+        answers: { observe: () => look.promise },
+        turns: [stream('say "OK"\ndone\n')],
+      });
+      r.typed("describe the current document");
+      await flush();
+      if (source === "typed") r.typed("Do it faster!");
+      else {
+        r.loop.handle({ event: "partial", utterance: 1, revision: 1, text: "swarm it" });
+        r.advance(360);
+        r.loop.handle({ event: "final", utterance: 1, revision: 2, text: "swarm it" });
+      }
+      look.resolve(frameBody());
+      await flush();
+      expect(r.turnRequests).toMatchObject([
+        { task: "describe the current document", boost: true },
+      ]);
+      expect(r.count("act")).toBe(0);
+      r.typed("describe another document");
+      await flush();
+      expect(r.turnRequests.at(-1)?.task).toBe("describe another document");
+      expect(r.turnRequests.at(-1)?.boost).toBeUndefined();
+      r.loop.close();
+    },
+  );
+
+  it("does not replay a task on a bare speed cue when idle", async () => {
+    const r = loopRig("act");
+    r.typed("speed it up");
+    await flush();
+    expect(r.turnRequests).toHaveLength(0);
+    expect(r.count("act")).toBe(0);
+    expect(r.count("say")).toBe(1);
+    r.loop.close();
+  });
+
   it.each([
     ["codex-plan", 2],
     ["openai", 0],
@@ -6525,7 +6565,10 @@ describe("opening by name and the progress rule (t80)", () => {
     r.loop.close();
   });
 
-  it("counts the wait for the index, then verifies a cold open after Persi loses focus", async () => {
+  it.each([
+    ["Open Calendar", OPEN_PEEK_MS],
+    ["Quickly open Calendar", 100],
+  ] as const)("verifies a cold launch at the requested pace: %s", async (instruction, interval) => {
     const apps = Promise.withResolvers<object>();
     let reads = 0;
     const r = openRig({
@@ -6546,19 +6589,22 @@ describe("opening by name and the progress rule (t80)", () => {
         },
       },
     });
-    r.typed("Open Calendar");
+    r.typed(instruction);
     await flush();
     r.advance(140);
     apps.resolve(calendarApps());
     await flush();
     expect(r.acts()).toHaveLength(1);
     expect(r.rows).toHaveLength(0);
-    r.advance(OPEN_PEEK_MS);
+    r.advance(interval - 1);
+    await flush();
+    expect(r.rows).toHaveLength(0);
+    r.advance(1);
     await flush();
     expect(r.rows[0]?.dispatchMs).toMatchObject({
       indexReady: 140,
       actSent: 140,
-      verified: 140 + OPEN_PEEK_MS,
+      verified: 140 + interval,
     });
     expect(r.rows[0]?.outcome).toBe("done");
     expect(r.acts()).toHaveLength(1);

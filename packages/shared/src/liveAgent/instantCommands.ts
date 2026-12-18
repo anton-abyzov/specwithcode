@@ -304,6 +304,13 @@ export function withoutFillers(text: string): { readonly text: string; readonly 
   return { text: s, asked };
 }
 
+/** A follow-up changes the running task only. It never supplies an action of its own. */
+export function isSpeedCue(text: string): boolean {
+  return /^(?:speed (?:it|this) up|swarm (?:it|this)|do (?:it|this) faster|faster|quickly|ultra[ -]?fast|as fast as possible)(?: please)?[.!]*$/i.test(
+    withoutFillers(text).text,
+  );
+}
+
 // A speed cue belongs to the current instruction. Never scan history, screen text or a
 // dictated payload for a command. A bare cue must not turn into a replay of the last action.
 const SPEED_PREFIX =

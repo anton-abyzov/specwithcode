@@ -3694,12 +3694,14 @@ it.effect("a speed cue uses the fastest plan tier for just that task", () => {
       consent: { recipients: ["OpenAI"], version: LIVE_AGENT_CONSENT_VERSION },
     });
     const session = yield* startGrant(json, "guide");
-    for (const [task, tier] of [
-      ["quickly show the next move", "ultrafast"],
-      ["show the next move", "standard"],
+    for (const [task, tier, extra] of [
+      ["quickly show the next move", "ultrafast", {}],
+      ["show the next move", "ultrafast", { boost: true }],
+      ["quickly show the next move", "standard", { speculative: true }],
+      ["show the next move", "standard", {}],
     ] as const) {
       const response = yield* Effect.promise(() =>
-        call("POST", LIVE_AGENT_ROUTES.turn, turnBody(session, task), main),
+        call("POST", LIVE_AGENT_ROUTES.turn, { ...turnBody(session, task), ...extra }, main),
       );
       expect(parsePlanTurnHeader(response.headers.get(LIVE_AGENT_PLAN_TURN_HEADER))?.tier).toBe(
         tier,

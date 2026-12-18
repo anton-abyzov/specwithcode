@@ -71,6 +71,8 @@ import {
   type PlaceAsk,
 } from "@specweave-studio/shared/liveAgent/commandLines";
 import {
+  isSpeedCue,
+  speedInstruction,
   launchTarget,
   matchInstant,
   matchNamedControl,
@@ -216,6 +218,7 @@ export const CHANGE_WAIT_MS = 1_500;
 /** How long after an open its app may take to come to the front, and the time between looks. */
 export const OPEN_PROOF_MS = 6_000;
 export const OPEN_PEEK_MS = 300;
+const FAST_OPEN_PEEK_MS = 100;
 export const HANDOFF_POLL_MS = 2_000;
 export const HANDOFF_MAX_MS = 10 * 60_000;
 /**
@@ -450,6 +453,7 @@ interface DispatchOffsets {
 }
 
 interface Task {
+  boost?: boolean;
   readonly dispatchMs: DispatchOffsets;
   hadAppIndex?: boolean;
   /** The request; a repeated lesson step takes the request it answered. */
@@ -1572,6 +1576,11 @@ export class LiveAgentLoop {
         case "plan":
           // An answer to the last question ("the second one") is settled on the final words,
           // on this Mac; it never starts a plan on partial speech.
+          // Wait for final words before spending a faster tier or interrupting a live task.
+          if (isSpeedCue(action.text) || speedInstruction(action.text) !== null) {
+            this.#parked = { utterance: action.utterance, revision: action.revision };
+            break;
+          }
           if (this.#choice && answerChoice(action.text, this.#choice) !== null) {
             // Its final then runs from the start, as after a plan dropped quietly.
             this.#retry = { utterance: action.utterance, revision: action.revision };
@@ -1859,6 +1868,21 @@ export class LiveAgentLoop {
     carry: Carry | null = null,
   ): Promise<void> {
     const previous = this.#task;
+    if (
+      !bound &&
+      !carry &&
+      !this.#finalCapped &&
+      isSpeedCue(text) &&
+      previous &&
+      !previous.speculative &&
+      !previous.finished
+    ) {
+      // Keep the current generation, any held confirmation and the existing input ledger.
+      // In-flight calls finish normally. Subsequent turns can use the higher tier.
+      previous.boost = true;
+      this.#parked = null;
+      return;
+    }
     const gen = this.#invalidate(previous !== null || this.#deps.helper.actOpen === true);
     this.#paused = false;
     this.#retry = null;
@@ -1875,9 +1899,11 @@ export class LiveAgentLoop {
     // What came before: the plan this one replaces, else the request it finishes.
     const base = inherit ?? carry?.source ?? null;
     const prefix = carry?.prefix ?? "";
+    const instruction = `${prefix} ${text.trim()}`.trim();
     const task: Task = {
+      boost: bound === null && speedInstruction(instruction) !== null,
       dispatchMs: {},
-      text: `${prefix} ${text.trim()}`.trim(),
+      text: instruction,
       utterance,
       prefix,
       committed: false,
@@ -1979,6 +2005,8 @@ export class LiveAgentLoop {
     if (!task.speculative) {
       // t98: a question this Mac answers alone (the time, the date, arithmetic, a unit, the app
       // in front) is answered at once: no model, and no screenshot unless it names the front app.
+      if (isSpeedCue(task.text))
+        return this.#quickAnswer(task, "speed", "What should I speed up?", gen);
       // @effect-diagnostics-next-line globalDate:off -- A spoken time reads the local wall clock.
       const quick = quickAnswer(task.text, new Date((this.#deps.wallClock ?? Date.now)()));
       if (quick) return this.#quickAnswer(task, quick.kind, quick.text, gen);
@@ -2152,7 +2180,7 @@ export class LiveAgentLoop {
   /** Says a quick answer and ends the request; the front app's name comes from a look with no elements. */
   async #quickAnswer(
     task: Task,
-    kind: "clock" | "date" | "math" | "convert" | "frontApp",
+    kind: "clock" | "date" | "math" | "convert" | "frontApp" | "speed",
     text: string,
     gen: number,
   ): Promise<void> {
@@ -2886,6 +2914,7 @@ export class LiveAgentLoop {
       of: LIVE_AGENT_HARD_TURNS,
       mode: this.#mode,
       task: task.text,
+      ...(task.boost ? { boost: true as const } : {}),
       transcripts: task.transcripts,
       speculative: task.speculative,
       frame: {
@@ -3269,7 +3298,9 @@ export class LiveAgentLoop {
             return;
           }
           if (this.#deps.now() >= postedAt + OPEN_PROOF_MS) break;
-          await new Promise<void>((resolve) => this.#deps.after(OPEN_PEEK_MS, resolve));
+          await new Promise<void>((resolve) =>
+            this.#deps.after(task.boost ? FAST_OPEN_PEEK_MS : OPEN_PEEK_MS, resolve),
+          );
           if (this.#stale(gen) || task.finished) return;
         }
       }
@@ -3298,7 +3329,9 @@ export class LiveAgentLoop {
         !isOpened(look) &&
         this.#deps.now() < postedAt + OPEN_PROOF_MS
       ) {
-        await new Promise<void>((resolve) => this.#deps.after(OPEN_PEEK_MS, resolve));
+        await new Promise<void>((resolve) =>
+          this.#deps.after(task.boost ? FAST_OPEN_PEEK_MS : OPEN_PEEK_MS, resolve),
+        );
         if (this.#stale(gen) || task.finished) return;
         look = await this.#peek(task, gen);
       }
