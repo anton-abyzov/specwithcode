@@ -1356,6 +1356,7 @@ struct AgentTests {
     for speech in [false, true] {
       let offered = AgentController.helloCapabilities(speech: speech)
       expect(offered.contains("textWindow") && offered.contains("recordable"), "hello offers the text window")
+      expect(offered.contains("files"), "hello offers opening a file in a code editor")
       expect(offered.allSatisfy { AgentWire.capabilities.contains($0) || AgentWire.gestureCapabilities.contains($0) },
              "hello offers only capabilities the contract lists")
     }

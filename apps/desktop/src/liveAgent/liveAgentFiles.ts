@@ -11,7 +11,7 @@
  * no folder is listed, nothing is searched and no file is run. Every path is checked again with
  * `isFilePath` and opened only as a plain file, never through a link.
  */
-import { constants } from "node:fs";
+import * as NodeFS from "node:fs";
 
 import {
   isFolderEditor,
@@ -48,7 +48,7 @@ import {
 import type { FileChoice, OpenResolved } from "./liveAgentOpen.ts";
 
 /** How far up from the editor's document a project folder is looked for. */
-export const DOCUMENT_MAX_LEVELS = 8;
+const DOCUMENT_MAX_LEVELS = 8;
 
 /** One path as `lstat` sees it: a link is `other`, never followed. */
 export type FileKind = "file" | "directory" | "other";
@@ -77,7 +77,7 @@ export interface FileLookup {
   readonly fs: FileReader;
 }
 
-export interface FileStepPlan {
+interface FileStepPlan {
   readonly command: Extract<AgentCommand, { verb: "openFile" }>;
   readonly canonical: string;
   readonly denied: false;
@@ -96,9 +96,9 @@ export type FilePlan =
   /** Not a file after all ("open docs.rs" with a browser in front): the usual open and site grammar take it. */
   | { readonly kind: "pass" };
 
-export const FILES_UNAVAILABLE_TEXT = "This Mac can't open files by name yet.";
+const FILES_UNAVAILABLE_TEXT = "This Mac can't open files by name yet.";
 export const NO_PROJECT_TEXT = "I can't tell which project is in front.";
-export const EDITOR_ONLY_TEXT = "I open files only in a code editor.";
+const EDITOR_ONLY_TEXT = "I open files only in a code editor.";
 
 type ProjectInFront =
   | { readonly kind: "one"; readonly root: string; readonly name: string }
@@ -155,7 +155,7 @@ async function documentRoot(
  * counts only when it names exactly one of Persi's projects; a document and a title that point at
  * different projects are two projects, and nothing opens.
  */
-export async function projectInFront(lookup: FileLookup): Promise<ProjectInFront> {
+async function projectInFront(lookup: FileLookup): Promise<ProjectInFront> {
   const parts = new Set(titleParts(lookup.title ?? "").map((part) => part.toLowerCase()));
   const projects = parts.size === 0 ? [] : await lookup.projects();
   const named = new Map<string, string>();
@@ -186,16 +186,33 @@ export async function projectInFront(lookup: FileLookup): Promise<ProjectInFront
   return { kind: "none" };
 }
 
-/** The relative paths among `paths` that are plain files inside `root` (`isFilePath`). */
+/**
+ * The relative paths among `paths` that are plain files inside `root` (`isFilePath`). Every
+ * folder on the way must be a real folder, so a linked `src` never leads out of the project.
+ */
 async function existing(
   root: string,
   paths: readonly string[],
   fs: FileReader,
 ): Promise<ReadonlySet<string>> {
   const found = new Set<string>();
+  const folders = new Map<string, Promise<boolean>>();
+  const isFolder = (relative: string) => {
+    let known = folders.get(relative);
+    if (!known) {
+      known = fs.kind(join(root, relative)).then((kind) => kind === "directory");
+      folders.set(relative, known);
+    }
+    return known;
+  };
   for (const path of paths) {
     const full = join(root, path);
-    if (isFilePath(full) && (await fs.kind(full)) === "file") found.add(path);
+    if (!isFilePath(full)) continue;
+    const parts = path.split("/");
+    let inside = true;
+    for (let i = 1; i < parts.length && inside; i++)
+      inside = await isFolder(parts.slice(0, i).join("/"));
+    if (inside && (await fs.kind(full)) === "file") found.add(path);
   }
   return found;
 }
@@ -214,7 +231,7 @@ async function manifests(
   return read;
 }
 
-export function fileStep(root: string, relative: string, app: AppEntry): FileStepPlan {
+function fileStep(root: string, relative: string, app: AppEntry): FileStepPlan {
   const path = join(root, relative);
   const appName = spokenName(app.names[0] ?? app.bundleId);
   return {
@@ -347,7 +364,7 @@ export async function resolveFileAnswer(
 /** The disk through Node, for Electron main: `lstat` only, and a bounded read of plain files. */
 export function nodeFileReader(
   fs: typeof import("node:fs/promises"),
-  noFollow: number = constants.O_NOFOLLOW,
+  noFollow: number = NodeFS.constants.O_NOFOLLOW,
 ): FileReader {
   return {
     async kind(path) {
@@ -359,7 +376,7 @@ export function nodeFileReader(
       const stat = await fs.lstat(path).catch(() => null);
       if (!stat?.isFile() || stat.size > maxBytes) return null;
       // Opened without following a link, so a link swapped in after the check is refused.
-      const handle = await fs.open(path, constants.O_RDONLY | noFollow).catch(() => null);
+      const handle = await fs.open(path, NodeFS.constants.O_RDONLY | noFollow).catch(() => null);
       if (!handle) return null;
       try {
         const buffer = Buffer.alloc(maxBytes + 1);

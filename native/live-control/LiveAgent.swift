@@ -3720,6 +3720,8 @@ final class AgentController {
     if speech { capabilities += ["micWatch", "quiet"] }
     // cloudSpeech: the desktop may choose OpenAI; every turn still has the recognizer here to fall back on.
     capabilities += ["recordable", "listen", "textWindow", "cloudSpeech"]
+    // files: `openFile` in a code editor, and a code editor's document in the observe window.
+    capabilities.append("files")
     // t83: drag, draw, text and path ink that can stay, window places, the drop hit test and the
     // window frame. Held keys, insert and zoom are not in this helper.
     return capabilities + AgentWire.gestureCapabilities

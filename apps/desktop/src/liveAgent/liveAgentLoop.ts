@@ -210,7 +210,6 @@ import {
   withAnswer,
   type OpenLookup,
   type OpenPlan,
-  type FileChoice,
   type OpenResolved,
   type PendingChoice,
   type PlaceChoice,
@@ -2142,8 +2141,10 @@ export class LiveAgentLoop {
       const fileAsk = indexed && !answer ? parseFileRequest(task.text) : null;
       let fileLook: ObserveFrame | null = null;
       if (fileAsk || (answer && choice && "file" in choice)) {
-        // Past Persi only, with no control walk: the app, its window and its document are enough.
-        const look = await this.#observe(task, gen, "persi", false);
+        // No control walk: the app, its window and its document are enough. Like any open, it
+        // may look past Persi and a protected app: it only opens a file in an editor and types
+        // and clicks nothing, and "open docs.rs" keeps the look a site always had.
+        const look = await this.#observe(task, gen, "any", false);
         if (!look || this.#stale(gen) || task.finished) return;
         if (answer && choice && "file" in choice) {
           const plan = await resolveFileAnswer(

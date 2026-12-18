@@ -408,6 +408,21 @@ describe("safety rules", () => {
   const assess = (c: AgentCommand, over: Partial<SafetyContext> = {}): Assessment =>
     assessCommand(c, { ...base, ...over });
   const verdict = (c: AgentCommand, over: Partial<SafetyContext> = {}) => assess(c, over).verdict;
+  it("opens a file only in a code editor, never in a terminal or a launcher", () => {
+    const file = (app: string | null): AgentCommand => ({
+      verb: "openFile",
+      path: "/Users/someone/work/billing/main.py",
+      app,
+    });
+    for (const app of ["com.apple.Terminal", "com.googlecode.iterm2", "org.python.PythonLauncher"])
+      expect(assess(file(app)), app).toMatchObject({
+        verdict: "deny",
+        reason: "opens files only in a code editor",
+      });
+    expect(verdict(file("com.microsoft.VSCode"))).toBe("allow");
+    expect(verdict(file("com.jetbrains.pycharm"))).toBe("allow");
+  });
+
   it("checks both apps before arranging a pair", () => {
     for (const apps of [
       ["Safari", "Terminal"],

@@ -96,6 +96,7 @@ describe("resolveFileOpen", () => {
     // A manifest's hint names the entry: package.json "main" beats the conventional names.
     const { plan: hinted } = await plan("open the entry file of this project", {
       [`${B}/package.json`]: JSON.stringify({ main: "lib/start.js" }),
+      [`${B}/lib`]: "directory",
       [`${B}/lib/start.js`]: "file",
       [`${B}/index.js`]: "file",
     });
@@ -103,7 +104,10 @@ describe("resolveFileOpen", () => {
   });
 
   it("opens a named file that is there, and says plainly when it is not", async () => {
-    const { plan: found } = await plan("open main.py", { [`${B}/src/main.py`]: "file" });
+    const { plan: found } = await plan("open main.py", {
+      [`${B}/src`]: "directory",
+      [`${B}/src/main.py`]: "file",
+    });
     expect(found).toMatchObject({ kind: "run", step: { command: { path: `${B}/src/main.py` } } });
     const { plan: missing } = await plan("open main.py", { [`${B}/app.py`]: "file" });
     expect(missing).toMatchObject({
@@ -192,6 +196,20 @@ describe("resolveFileOpen", () => {
     });
     expect(linked).toMatchObject({ kind: "ask", text: "I didn't find an entry file in Billing." });
     expect(asked.every((path) => path.startsWith(`${B}/`))).toBe(true);
+    // A linked src folder may lead anywhere: a file under it is never offered.
+    const { plan: viaLink } = await plan("open main.py", {
+      [`${B}/src`]: "other",
+      [`${B}/src/main.py`]: "file",
+    });
+    expect(viaLink).toMatchObject({ kind: "ask", text: "I didn't find main.py in Billing." });
+    const { plan: viaFolder } = await plan("open main.py", {
+      [`${B}/src`]: "directory",
+      [`${B}/src/main.py`]: "file",
+    });
+    expect(viaFolder).toMatchObject({
+      kind: "run",
+      step: { command: { path: `${B}/src/main.py` } },
+    });
     expect(asked.length).toBeLessThanOrEqual(30);
   });
 

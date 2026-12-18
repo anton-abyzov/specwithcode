@@ -95,7 +95,7 @@ const NOT_AN_APP =
   /^(?:this|the|my|our)\b|\b(?:project|repo|repository|codebase|code base|workspace|file|folder)\b/i;
 
 /** The file name the words spell, or null when it is not one plain file name with a listed extension. */
-export function spokenFileName(raw: string): string | null {
+function spokenFileName(raw: string): string | null {
   const name = raw.replace(/ dot /gi, ".").trim();
   if (name.length > 80 || /^www\./i.test(name) || !/^[A-Za-z0-9_][A-Za-z0-9_.-]*$/.test(name))
     return null;
@@ -154,7 +154,7 @@ export function parseFileRequest(text: string): FileRequest | null {
 // Entry hints
 
 /** A relative path a manifest names, cleaned, or null: no hidden part, no "..", a listed extension. */
-export function manifestPath(raw: unknown): string | null {
+function manifestPath(raw: unknown): string | null {
   if (typeof raw !== "string" || raw.length > 200) return null;
   const path = raw.trim().replace(/^\.\//, "");
   const parts = path.split("/");

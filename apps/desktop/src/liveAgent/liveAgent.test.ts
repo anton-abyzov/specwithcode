@@ -8004,6 +8004,24 @@ describe("opening by name and the progress rule (t80)", () => {
       expect(r.rows[0]).toMatchObject({ outcome: "done", resolved: { kind: "file" } });
     });
 
+    it("settles a spoken file request on this Mac after partial words", async () => {
+      const r = fileRig([`${B}/main.py`]);
+      const words = { utterance: 1, text: "open main.py" };
+      r.loop.handle({ event: "partial", ...words, revision: 1 });
+      r.advance(400);
+      await flush();
+      r.loop.handle({ event: "final", ...words, revision: 2 });
+      await vi.waitFor(() => {
+        r.advance(100);
+        expect(r.rows).toHaveLength(1);
+      });
+      expect(r.acts()).toEqual([
+        { verb: "openFile", path: `${B}/main.py`, app: "com.microsoft.VSCode" },
+      ]);
+      onlyOpened(r);
+      expect(r.rows[0]).toMatchObject({ source: "voice", outcome: "done" });
+    });
+
     it("asks about a tie and opens the answer; says plainly what it cannot find", async () => {
       const r = fileRig([`${B}/main.py`, `${B}/app.py`]);
       r.typed("open the main file");

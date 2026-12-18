@@ -481,7 +481,10 @@ export function answerChoice(
   if (choice.slot === "file") {
     // "app.py", "app dot py", "the app one"
     const entries = choice.entries as readonly FolderEntry[];
-    const path = answerFile(text, [...entries.map((entry) => entry.id)]);
+    const path = answerFile(
+      text,
+      entries.map((entry) => entry.id),
+    );
     return entries.find((entry) => entry.id === path) ?? null;
   }
   // "VS Code", "open the insiders one", "the billing one"
