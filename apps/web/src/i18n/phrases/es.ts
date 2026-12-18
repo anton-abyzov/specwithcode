@@ -2522,9 +2522,27 @@ export const es: PhraseCatalog = {
   "What should the agent do each time this runs?":
     "¿Qué debe hacer el agente cada vez que se ejecute?",
   "Use a specific model": "Usar un modelo concreto",
-  "Every run uses this model.": "Cada ejecución usa este modelo.",
-  "The routine's thread starts on this model, then each run uses what its next turn would, switching to a provider with room when one runs out.":
-    "El hilo de la rutina empieza con este modelo y después cada ejecución usa lo que usaría su siguiente turno, cambiando a un proveedor con margen cuando uno se agota.",
+  "Runs wait if this model is already at its limit.":
+    "Si este modelo ya ha alcanzado su límite, la rutina espera.",
+  "Persi checks availability before each run, including in an existing thread.":
+    "Persi comprueba la disponibilidad antes de cada ejecución, incluso en hilos existentes.",
+  "Routine track": "Ruta de la rutina",
+  "Project default": "Predeterminada del proyecto",
+  Lightweight: "Ligera",
+  "This reminder follows the conversation’s next model.":
+    "Este recordatorio usa el próximo modelo de la conversación.",
+  "This project uses One model. Choose a track to override it for this routine.":
+    "Este proyecto usa un solo modelo. Elige una ruta para esta rutina si prefieres otra opción.",
+  "This project uses Daily. The routine follows changes to the project default.":
+    "Este proyecto usa la ruta diaria. La rutina adopta los cambios en la opción predeterminada del proyecto.",
+  "Projects on Tracks use Daily. Projects on One model keep their selection.":
+    "Los proyectos con rutas usan la ruta diaria. Los de modelo único mantienen su selección.",
+  "Checks the Daily track for an available model on every run.":
+    "Busca un modelo disponible en la ruta diaria en cada ejecución.",
+  "Tries Haiku, then Sonnet on a subscription. If switching is allowed, Daily is next.":
+    "Prueba primero Haiku y luego Sonnet con una suscripción. Si se permite cambiar, sigue la ruta diaria.",
+  "Checks the Complex track for an available model on every run.":
+    "Busca un modelo disponible en la ruta compleja en cada ejecución.",
   "This routine uses a legacy interval below one minute. Saving updates it to at least one minute.":
     "Esta rutina usa un intervalo heredado de menos de un minuto. Al guardar se actualiza a un minuto como mínimo.",
   Schedule: "Programación",

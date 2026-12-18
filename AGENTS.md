@@ -16,6 +16,8 @@ Independent, MIT-licensed workbench for native coding agents. SpecWeave owns por
 - Phone availability, restored native sessions and subscription capacity need real outcome evidence; a fixture does not prove them. Record what is unverified as a proof limit.
 - Releases: `main` is released by itself every 6 hours (05:07, 11:07, 17:07, 23:07 UTC), so do not request one after a merge. Only for an urgent fix: `bash scripts/release/request-release.sh --by "<thread>" --urgent "<reason>"`. Never choose a version or mark a release stable by hand (`docs/studio/release-train.md`).
 
+- Routine routing lives in `apps/server/src/scheduledTasks/ScheduledTaskProviderRoute.ts`. Keep pre-dispatch and automatic continuation billing checks aligned. Test a reused thread, a held queue and a quiet guard with synthetic providers.
+
 ## Architecture
 
 WebSocket request -> command -> pure orchestrator -> events -> atomic sink (events, projections, receipts, outbox) -> effect worker does I/O and feeds results back as commands.

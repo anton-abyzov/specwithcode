@@ -21,6 +21,7 @@ type Definition = Pick<
   | "runtimeMode"
   | "interactionMode"
   | "modelPinned"
+  | "modelTrack"
   | "check"
   | "brief"
 >;
@@ -56,6 +57,7 @@ export const definitionHashOf = (routine: Definition): string =>
         runtimeMode: routine.runtimeMode,
         interactionMode: routine.interactionMode,
         modelPinned: routine.modelPinned,
+        modelTrack: routine.modelTrack,
         check: routine.check,
         brief: routine.brief,
       }),

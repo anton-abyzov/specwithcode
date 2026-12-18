@@ -190,6 +190,7 @@ import {
   resolveProjectSettings,
   type ResolvedProjectSettings,
 } from "@specweave-studio/shared/projectSettings";
+import { routineDefinitionAllowed } from "../scheduledTasks/ScheduledTaskGrantGate.ts";
 import { checkAllowedFor, isModelPinned } from "../scheduledTasks/ScheduledTaskCheck.ts";
 import { providerUsageSummary } from "../usage/providerUsageSummary.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
@@ -522,6 +523,7 @@ function scheduledTaskSummary(task: ScheduledTask, mayRun: boolean): Orchestrato
     ...(task.check ? { check: task.check } : {}),
     ...(task.brief ? { brief: task.brief } : {}),
     ...(task.ownThread ? { ownThread: true } : {}),
+    ...(task.modelTrack === undefined ? {} : { modelTrack: task.modelTrack }),
     ...(isModelPinned(task) ? { pinnedModel: task.modelSelection } : {}),
     ...(task.definitionHash === undefined ? {} : { definitionHash: task.definitionHash }),
   };
@@ -1813,11 +1815,14 @@ const make = Effect.gen(function* () {
   const routineGrantOf = (
     work: WorkGrantContext | undefined,
     limits: { readonly runtimeMode: RuntimeMode },
-    modelSelection: ModelSelection,
+    task: ScheduledTaskUpsertInput,
   ) =>
     work === undefined
       ? Effect.succeed(undefined)
-      : assertAccountInGrant(work, modelSelection.instanceId).pipe(
+      : routineDefinitionAllowed(work.grant.accounts, task.projectId, task, serverSettings).pipe(
+          Effect.flatMap((allowed) =>
+            allowed ? Effect.void : assertAccountInGrant(work, task.modelSelection.instanceId),
+          ),
           Effect.as({
             grantedBy: {
               coordinatorEnvironmentId: work.grant.coordinatorEnvironmentId,
@@ -3369,6 +3374,7 @@ const make = Effect.gen(function* () {
           interactionMode: limits.interactionMode,
           createdBy: "agent",
           creationSource: "mcp",
+          ...(input.modelTrack === undefined ? {} : { modelTrack: input.modelTrack }),
           modelPinned: input.modelSelection !== undefined,
           ...(input.check === undefined ? {} : { check: input.check }),
           ...(input.brief === undefined ? {} : { brief: input.brief }),
@@ -3387,7 +3393,7 @@ const make = Effect.gen(function* () {
         };
         const { task } = yield* scheduledTasks
           .upsert(upsertInput, {
-            ...(yield* routineGrantOf(work, limits, modelSelection)),
+            ...(yield* routineGrantOf(work, limits, upsertInput)),
             // An agent's or outside client's save is code (1550 AC-10).
             savedBy: mcpCallerProvenance(parent?.thread.id, scope.client),
           })
@@ -3516,6 +3522,7 @@ const make = Effect.gen(function* () {
           interactionMode: existing.interactionMode,
           createdBy: existing.createdBy,
           creationSource: existing.creationSource,
+          ...(input.modelTrack === undefined ? {} : { modelTrack: input.modelTrack }),
           ...(input.modelSelection === undefined
             ? {}
             : { modelPinned: input.modelSelection !== null }),
@@ -3534,7 +3541,7 @@ const make = Effect.gen(function* () {
             ? {}
             : { expectedDefinition: input.definitionHash }),
         };
-        const grant = yield* routineGrantOf(work, limits, upsertInput.modelSelection);
+        const grant = yield* routineGrantOf(work, limits, { ...existing, ...upsertInput });
         // Own-machine work edits the owner's routine as the owner: it keeps whose it is.
         const { task } = yield* scheduledTasks
           .upsert(upsertInput, {

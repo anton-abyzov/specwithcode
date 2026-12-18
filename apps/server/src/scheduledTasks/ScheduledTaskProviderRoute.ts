@@ -6,6 +6,8 @@ import {
   type ModelSelection,
   type ProviderOptionSelection,
   type ScheduledTask,
+  type ScheduledTaskModelTrack,
+  type TaskRoutingDecision,
   type ServerProvider,
 } from "@specweave-studio/contracts";
 import { providersChecking } from "@specweave-studio/shared/coordinatorDefault";
@@ -13,7 +15,9 @@ import { withRunnableTrackOptions } from "@specweave-studio/shared/modelTracks";
 import {
   canTakeTurn,
   providerUsedPercent,
-  reportsNoUsage,
+  fallbackSelectionKey,
+  isPaidModelOn,
+  normalizeModelKey,
   resolveProviderFallback,
   usageDeniesTurn,
   usageResetAt,
@@ -29,6 +33,16 @@ import {
   UNOPENABLE_HOLD_MS,
 } from "../orchestration-v2/ProviderFallbackWorker.ts";
 import { projectCompatibleProviders } from "../project/ProjectProviderCompatibility.ts";
+import { heldInstances, heldLimitSources } from "../orchestration-v2/UnopenableHolds.ts";
+import {
+  readRoutineOutcomes,
+  routineCooldowns,
+  routineOrder,
+  routineTrack,
+  unattendedSource,
+  routineDecision,
+  STOP_HISTORY_MS,
+} from "./ScheduledTaskRouting.ts";
 import { taskError } from "./ScheduledTaskStorage.ts";
 
 /**
@@ -76,6 +90,12 @@ export interface RouteRun {
 }
 
 export interface RouteInput {
+  readonly track?: ScheduledTaskModelTrack | null;
+  readonly pinned?: boolean;
+  readonly cooldowns?: ReadonlyMap<string, number>;
+  readonly heldSources?: ReadonlySet<string>;
+  readonly heldAccounts?: ReadonlySet<string>;
+  readonly allowed?: (provider: ServerProvider, model: string) => boolean;
   /** Every provider this machine reports. */
   readonly providers: ReadonlyArray<ServerProvider>;
   /** The providers the routine's project can run on; fallback targets come from these. */
@@ -99,9 +119,15 @@ export type RoutineRoute =
       readonly type: "fire";
       readonly modelSelection: ModelSelection | undefined;
       readonly note: string | null;
+      readonly routing?: TaskRoutingDecision;
     }
   /** Nothing can take the run now: keep this occurrence and try again at `untilMs`. */
-  | { readonly type: "defer"; readonly untilMs: number; readonly reason: string };
+  | {
+      readonly type: "defer";
+      readonly stable?: boolean;
+      readonly untilMs: number;
+      readonly reason: string;
+    };
 
 const nameOf = (provider: ServerProvider) => provider.displayName ?? provider.instanceId;
 
@@ -211,20 +237,17 @@ function blockedOn(
       limit: true,
       endsAtMs: usageResetAt(provider, 100, input.nowMs, model),
     };
-  // A provider that reports no usage is limited only by the thread's own stop.
+  const key =
+    model === null
+      ? null
+      : fallbackSelectionKey({ instanceId: provider.instanceId, model: normalizeModelKey(model) });
+  const until = key === null ? undefined : input.cooldowns?.get(key);
   if (
-    latest?.instanceId === provider.instanceId &&
-    latest.status === "failed" &&
-    latest.limitStop
-  ) {
-    const reset = latest.limitResetAtMs;
-    const current =
-      reset !== null
-        ? reset > input.nowMs
-        : reportsNoUsage(provider) &&
-          input.nowMs - (latest.completedAtMs ?? 0) < LIMIT_STOP_MAX_AGE_MS;
-    if (current) return { detail: "It is at its usage limit.", limit: true, endsAtMs: reset };
-  }
+    until !== undefined ||
+    (key !== null && input.heldSources?.has(key)) ||
+    input.heldAccounts?.has(provider.instanceId)
+  )
+    return { detail: "It is waiting after a provider stop.", limit: true, endsAtMs: until ?? null };
   return null;
 }
 
@@ -278,7 +301,7 @@ export function fallbackOrigin(
 
 /**
  * Whether the limit fallback's origin can take this run now: its reset has
- * passed, or a read since the stop shows room.
+ * passed, or its cooldown ended. A usage snapshot alone cannot clear a stop.
  */
 function originReady(
   origin: FallbackOrigin,
@@ -288,11 +311,15 @@ function originReady(
   const provider = input.candidates.find(
     (entry) => entry.instanceId === origin.selection.instanceId,
   );
-  if (provider === undefined || !canTakeTurn(provider) || holds.has(provider.instanceId))
-    return false;
-  if (limitedNow(provider, input.nowMs, origin.selection.model)) return false;
-  if (origin.resetAtMs !== null) return origin.resetAtMs <= input.nowMs;
-  return Date.parse(provider.checkedAt) > origin.stoppedAtMs && !reportsNoUsage(provider);
+  const model = origin.selection.model;
+  return (
+    provider !== undefined &&
+    canTakeTurn(provider, model) &&
+    unattendedSource(provider, model) &&
+    input.allowed?.(provider, model) !== false &&
+    blockedOn(provider, model, input, holds) === null &&
+    (origin.resetAtMs === null || origin.resetAtMs <= input.nowMs)
+  );
 }
 
 /**
@@ -304,9 +331,112 @@ function originReady(
  * `wait`, or with nothing ready, the fire waits for the provider's reset or
  * a later read.
  */
-export function routineRoute(input: RouteInput): RoutineRoute {
+export function routineRoute(raw: RouteInput): RoutineRoute {
+  const heldSources = new Set<string>();
+  for (const key of raw.heldSources ?? []) {
+    const at = key.indexOf("\u0000");
+    if (at >= 0) heldSources.add(key.slice(0, at + 1) + normalizeModelKey(key.slice(at + 1)));
+  }
+  const input = {
+    ...raw,
+    heldSources,
+    cooldowns: raw.cooldowns ?? routineCooldowns(raw.runs, raw.nowMs),
+  };
   const fire: RoutineRoute = { type: "fire", modelSelection: input.modelSelection, note: null };
   const holds = activeHolds(input);
+  const wait = (reason: string, until: number | null = null): RoutineRoute => ({
+    type: "defer",
+    reason,
+    stable: true,
+    untilMs: deferUntil(input.nowMs, [until]),
+  });
+  const rule = input.rule;
+  const usable = (p: ServerProvider, slug: string) =>
+    unattendedSource(p, slug) &&
+    input.allowed?.(p, slug) !== false &&
+    blockedOn(p, slug, input, holds) === null &&
+    canTakeTurn(p, slug) &&
+    (providerUsedPercent(p, input.nowMs, slug) ?? 0) <
+      (rule?.providerLimitAction === "switch" ? (rule.providerLimitSwitchAtPercent ?? 100) : 100);
+  // Filter before resolution as well as after: a named paid route or a held
+  // source in the first slot must not hide an eligible subscription behind it.
+  const fallback = (
+    instance: ProviderInstanceId,
+    model: string | null,
+    options?: ModelSelection["options"],
+  ) => {
+    if (!rule || rule.providerLimitAction !== "switch" || input.pinned) return null;
+    const providers = input.candidates
+      .map((p) => ({ ...p, models: p.models.filter((m) => usable(p, m.slug)) }))
+      .filter((p) => p.instanceId === instance || p.models.length > 0);
+    const target = resolveProviderFallback({
+      providers,
+      currentInstanceId: instance,
+      ...(model === null ? {} : { currentModel: model }),
+      currentOptions: options,
+      ...(input.track
+        ? { lane: input.track === "complex" ? ("complex" as const) : ("routine" as const) }
+        : {}),
+      rule,
+      nowMs: input.nowMs,
+      belowPercent: rule.providerLimitSwitchAtPercent ?? 100,
+      anyReady: true,
+      limitedInstanceIds: new Set([...holds.keys(), ...(input.heldAccounts ?? [])]),
+    });
+    const to = providers.find((p) => p.instanceId === target?.instanceId);
+    return target && to && usable(to, target.model) ? target : null;
+  };
+  if (input.track && !input.pinned) {
+    if (!rule) return wait("Routine settings are unavailable.");
+    const order = routineOrder(input.track, input.candidates, rule, input.nowMs);
+    const first = order[0] ?? input.modelSelection;
+    const baseline = input.modelSelection ?? first;
+    const choose = (pick: ModelSelection, reason: string): RoutineRoute => ({
+      type: "fire",
+      modelSelection: pick,
+      note: reason,
+      routing: routineDecision(
+        input.track!,
+        baseline ?? pick,
+        pick,
+        input.providers,
+        input.nowMs,
+        reason,
+      ),
+    });
+    let reset: number | null = null;
+    for (const entry of order) {
+      const provider = input.candidates.find((p) => p.instanceId === entry.instanceId);
+      if (!provider || input.allowed?.(provider, entry.model) === false) continue;
+      if (usable(provider, entry.model)) {
+        return choose(
+          entry,
+          `Routine ${input.track} selected ${nameOf(provider)} · ${entry.model}.`,
+        );
+      }
+      const stop = blockedOn(provider, entry.model, input, holds);
+      if (!stop?.limit) continue;
+      if (stop.endsAtMs !== null) reset = Math.min(reset ?? Infinity, stop.endsAtMs);
+      if (
+        rule.providerLimitAction !== "switch" ||
+        (reset !== null &&
+          reset - input.nowMs <= (rule.providerLimitWaitUnderMinutes ?? 0) * 60_000)
+      )
+        return wait(stop.detail, reset);
+    }
+    if (first) {
+      const target = fallback(first.instanceId, first.model, first.options);
+      if (target)
+        return choose(
+          target,
+          `Routine ${input.track} used fallback ${target.instanceId} · ${target.model}.`,
+        );
+    }
+    return wait(
+      `No eligible ${input.track} route is ready. Models billed per use are skipped.`,
+      reset,
+    );
+  }
   const instanceId = input.modelSelection?.instanceId ?? input.thread?.instanceId ?? null;
   if (instanceId === null) return fire;
   const model = input.modelSelection?.model ?? input.thread?.model ?? null;
@@ -328,8 +458,17 @@ export function routineRoute(input: RouteInput): RoutineRoute {
     }
   }
   const provider = input.providers.find((entry) => entry.instanceId === instanceId);
-  // An unknown provider, or one still awaiting its first check, fires as before.
-  if (provider === undefined || providersChecking([provider])) return fire;
+  if (
+    provider &&
+    (isPaidModelOn(provider, model ?? undefined) ||
+      (model !== null && input.allowed?.(provider, model) === false))
+  )
+    return wait("This routine cannot use that account or a model billed per use.");
+  // A host without settings keeps legacy behavior during the first probe.
+  if (provider === undefined || providersChecking([provider]))
+    return input.rule !== null
+      ? wait("Waiting for the selected provider to report its status.")
+      : fire;
   const blocked = blockedOn(provider, model, input, holds);
   if (blocked === null) return fire;
   const name = nameOf(provider);
@@ -337,17 +476,7 @@ export function routineRoute(input: RouteInput): RoutineRoute {
     ? `${name} is at its usage limit.`
     : `${name} cannot start on this machine: ${blocked.detail}`;
   if (input.rule?.providerLimitAction === "switch") {
-    const target = resolveProviderFallback({
-      providers: input.candidates,
-      currentInstanceId: provider.instanceId,
-      ...(model === null ? {} : { currentModel: model }),
-      currentOptions: input.modelSelection?.options,
-      rule: input.rule,
-      nowMs: input.nowMs,
-      belowPercent: input.rule.providerLimitSwitchAtPercent ?? 100,
-      anyReady: true,
-      limitedInstanceIds: new Set([...holds.keys(), provider.instanceId]),
-    });
+    const target = fallback(provider.instanceId, model, input.modelSelection?.options);
     if (target !== null) {
       const to = input.providers.find((entry) => entry.instanceId === target.instanceId);
       return {
@@ -489,6 +618,19 @@ export const readRouteState = Effect.fn("ScheduledTaskService.readRouteState")(f
     const at = epoch(row.failed_at);
     if (at !== null) openFailures.set(row.instance_id, at);
   }
+  const older = rows.flatMap((row) => {
+    const stoppedAt = epoch(row.completed_at);
+    const reset = epoch(row.limit_reset_at);
+    return row.instance_id &&
+      Number(row.limit_stop) === 1 &&
+      stoppedAt !== null &&
+      stoppedAt < nowMs - STOP_HISTORY_MS &&
+      reset !== null &&
+      reset > nowMs
+      ? [{ instanceId: row.instance_id, stoppedAt }]
+      : [];
+  });
+  const outcomes = yield* readRoutineOutcomes(nowMs, older).pipe(Effect.mapError(fail));
   return {
     thread:
       threads[0] === undefined
@@ -508,6 +650,7 @@ export const readRouteState = Effect.fn("ScheduledTaskService.readRouteState")(f
       limitResetAtMs: epoch(row.limit_reset_at),
     })),
     openFailures,
+    outcomes,
   };
 });
 
@@ -518,7 +661,8 @@ export const readRouteState = Effect.fn("ScheduledTaskService.readRouteState")(f
  */
 export const routeRoutineFire = Effect.fn("ScheduledTaskService.routeRoutineFire")(
   function* (input: {
-    readonly task: Pick<ScheduledTask, "id" | "runtimeMode" | "interactionMode">;
+    readonly task: ScheduledTask;
+    readonly allowed: (provider: ServerProvider, model: string) => boolean;
     readonly providers: ReadonlyArray<ServerProvider>;
     readonly destination: {
       readonly threadId: string | null;
@@ -529,7 +673,23 @@ export const routeRoutineFire = Effect.fn("ScheduledTaskService.routeRoutineFire
     readonly nowMs: number;
   }) {
     const state = yield* readRouteState(input.task, input.destination.threadId, input.nowMs);
+    const older = state.runs.filter(
+      (r) => r.limitStop && (r.completedAtMs ?? 0) < input.nowMs - STOP_HISTORY_MS,
+    );
+    // Also accept local completions from older records without a start time.
+    const history =
+      older.length === 0
+        ? state.outcomes
+        : [...state.outcomes, ...older, ...state.runs.filter((r) => r.status === "completed")].sort(
+            (a, b) => (b.completedAtMs ?? 0) - (a.completedAtMs ?? 0),
+          );
     return routineRoute({
+      track: routineTrack(input.task, input.rule),
+      pinned: input.task.modelPinned === true,
+      allowed: input.allowed,
+      cooldowns: routineCooldowns(history, input.nowMs),
+      heldSources: yield* heldLimitSources(input.nowMs),
+      heldAccounts: yield* heldInstances(input.nowMs),
       providers: input.providers,
       candidates: projectCompatibleProviders({
         project: input.project,

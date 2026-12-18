@@ -293,7 +293,7 @@ export function contextRecoveryStep(
 const LIMIT_RESUME_MESSAGE_PREFIX = "limit-resume:";
 
 /** The run a server continuation (provider retry, fallback move, limit resume) carries on. */
-function continuedRunId(
+export function continuedRunId(
   threadId: string,
   messageId: string,
   runs: ReadonlyArray<Pick<OrchestrationV2Run, "id">>,

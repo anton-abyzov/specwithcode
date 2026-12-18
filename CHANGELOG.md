@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Choose a track for each routine.** In **Settings > Projects > Routines**, choose Daily, Lightweight or Complex, or follow the project default. Each run checks availability, even in an existing thread. A model that reports a limit without a reset stays out of automatic selection for one to five hours. [Routine routing](docs/user/routine-routing.md).
+
 - **Test the Persi Jarvis shortcut safely on Mac.** Press the keys in setup to see them light up without starting a session. Select **Change** if another app uses them. After setup, repeated presses share one session. If the screen is in use, Persi names the activity and tells you when to try again.
 
 - **See what is using your machine.** Hover over the CPU and memory meter beside Artifacts for the top five consumers. In **Overview > Machine resources**, sort by cores or memory, expand a task to see its processes, and open its thread. Pause keeps a preview in memory until you resume it or use the tab again. Persi asks before closing previews, stopping a thread or closing a terminal. Other apps and system processes are read-only.
