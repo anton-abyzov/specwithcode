@@ -231,6 +231,7 @@ import {
   type ProjectPaneTab,
 } from "../../studio/projectPaneModel";
 import { listedRunningSubagents, listedThreadDelegation } from "../../studio/threadSubagents";
+import { usePublishSubagentPeek } from "../../studio/subagentPeekStore";
 import { useThreadSubagents } from "./shell/SubagentsChip";
 import { useOpenLink } from "../../browser/useOpenLink";
 import { ProjectWorkerPane } from "./ProjectWorkerPane";
@@ -1882,6 +1883,8 @@ export function ProjectWorkspaceSurface({
         ) ?? null)
       : null;
   const closeSubagentPeek = useCallback(() => setSubagentPeek(null), []);
+  // Alerts treat the peeked subagent as on screen.
+  usePublishSubagentPeek(selectedThread, subagentPeek);
   // Working subagents keep their thread's row busy: "Working · 2 subagents".
   const runningSubagents = useMemo(
     () =>

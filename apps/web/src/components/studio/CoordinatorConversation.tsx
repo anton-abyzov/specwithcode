@@ -100,7 +100,7 @@ import { type CoordinatorAttention } from "../../studio/projectCoordinatorThread
 import { ProjectThreadCard, ProjectThreadChip } from "./ProjectThreadCards";
 import { RemoteWorkerCardList } from "./RemoteWorkerCards";
 import { CoordinatorAccessWaiting } from "./CoordinatorAccessWaiting";
-import { accessWaitingThreads } from "../../studio/accessWaiting";
+import { useAccessWaitingThreads } from "../../studio/accessWaiting";
 import { AuthOrchestrationOperateScope } from "@specweave-studio/contracts";
 import { useEnvironmentScope } from "../../state/session";
 import { dismissStudioRemoteWorker, useProjectRemoteWorkers } from "../../studio/fleet";
@@ -365,15 +365,11 @@ export function CoordinatorConversation({
   const machineNames = useMachineNicknames();
   const tx = useTx();
   // Threads waiting on an access card, said once at the end of the conversation.
-  const accessWaiting = useMemo(
-    () =>
-      accessWaitingThreads([...workers, ...remoteWorkerThreads], (worker) =>
-        machineNames(
-          worker.executionMachineId ?? worker.environmentId,
-          worker.executionMachineLabel,
-        ),
-      ),
-    [workers, remoteWorkerThreads, machineNames],
+  const accessWaiting = useAccessWaitingThreads(
+    workers,
+    remoteWorkerThreads,
+    coordinatorId,
+    machineNames,
   );
   const hasRoutineRuns = messages.some((message) => message.scheduledTaskId !== undefined);
   const routines = useKnownRoutines(project.environmentId, hasRoutineRuns);

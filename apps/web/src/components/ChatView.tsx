@@ -96,6 +96,7 @@ import {
 } from "./ChatView.logic";
 import * as DateTime from "effect/DateTime";
 import { internLimitNextTurn, restorePlanFollowUpComposer } from "./ChatView.logic";
+import { composerOverlayState, newestLivePendingAccessRequest } from "./ChatView.composerOverlay";
 import { assistantCitationsToPlainText } from "@specweave-studio/shared/assistantCitations";
 import { prepareQueuedEditAttachments, recoverQueuedMessageEdit } from "./chat/queuedMessageEdit";
 import {
@@ -4111,21 +4112,11 @@ function useChatViewState(props: ChatViewProps) {
   const conversationProviderStatus =
     providerStatuses.find((status) => status.instanceId === activeRuntime?.providerInstanceId) ??
     activeProviderStatus;
-  // The newest access request this thread waits on: its card sits above the
-  // composer, and the timeline keeps a one-line note of it.
-  const pendingAccessRequest = useMemo(() => {
-    for (let index = serverVisibleTurnItems.length - 1; index >= 0; index -= 1) {
-      const row = serverVisibleTurnItems[index];
-      if (
-        row?.visibility === "local" &&
-        row.item.type === "access_request" &&
-        row.item.accessStatus === "pending"
-      ) {
-        return row.item;
-      }
-    }
-    return null;
-  }, [serverVisibleTurnItems]);
+  // The newest access card this thread's live run waits on, above the composer.
+  const pendingAccessRequest = useMemo(
+    () => newestLivePendingAccessRequest(serverVisibleTurnItems, serverProjection?.runs ?? []),
+    [serverProjection?.runs, serverVisibleTurnItems],
+  );
   const pendingAccessRequestAgentLabel = useMemo(() => {
     if (pendingAccessRequest === null) return null;
     const runInstanceId =
@@ -5316,15 +5307,19 @@ function useChatViewState(props: ChatViewProps) {
   // When context is enabled, keep a hidden, off-flow strip mounted so the composer
   // can measure whether its relocated controls fit. The visible chrome remains
   // content-driven: Git/environment context or controls that actually fit.
-  // A provider-native subagent cannot take messages: a status bar replaces the
-  // composer and its strips. Its approvals and questions are asked on the
-  // top-level parent thread.
+  // A provider-native subagent takes no messages: a status bar replaces the composer and
+  // its strips. Its approvals and questions are asked on the top-level parent thread.
   const hasPendingRequestControls =
     activePendingApproval !== null || pendingUserInputs.length > 0 || pendingAccessRequest !== null;
-  const showPendingOnlyOverlay =
-    transcriptOnly && allowPendingRequestActions && hasPendingRequestControls;
+  const composerGate = composerOverlayState({
+    transcriptOnly,
+    allowPendingRequestActions,
+    hasPendingRequestControls,
+    isProviderSubagent,
+    isRevertingCheckpoint,
+  });
+  const { showPendingOnlyOverlay, composerMounted } = composerGate;
   const showProviderSubagentBar = isProviderSubagent;
-  const composerMounted = !showProviderSubagentBar || showPendingOnlyOverlay;
   const providerSubagentModels = selectedProviderEntry?.models ?? EMPTY_PROVIDER_MODELS;
   // Providers can report a dated id or alias (claude-haiku-4-5-20251001).
   const providerSubagentModelSlug = selectedProviderEntry
@@ -5769,7 +5764,7 @@ function useChatViewState(props: ChatViewProps) {
     showComposerModelStrip,
     showOpenInPicker,
     showPlanFollowUpPrompt,
-    showPendingOnlyOverlay,
+    composerGate,
     showProviderSubagentBar,
     showScrollToBottom,
     splitTerminalShortcutLabel,
@@ -10471,7 +10466,7 @@ export default function ChatView(props: ChatViewProps) {
     showComposerModelStrip,
     showOpenInPicker,
     showPlanFollowUpPrompt,
-    showPendingOnlyOverlay,
+    composerGate,
     showProviderSubagentBar,
     showScrollToBottom,
     splitTerminalShortcutLabel,
@@ -16702,8 +16697,8 @@ export default function ChatView(props: ChatViewProps) {
             {/* Input bar — centered for an empty draft, docked after sending. */}
             <div
               ref={setComposerOverlayElement}
-              inert={isRevertingCheckpoint || (transcriptOnly && !showPendingOnlyOverlay)}
-              hidden={transcriptOnly && !showPendingOnlyOverlay}
+              inert={composerGate.inert}
+              hidden={composerGate.hidden}
               data-chat-composer-overlay="true"
               className={
                 isDraftHeroState
@@ -16781,7 +16776,7 @@ export default function ChatView(props: ChatViewProps) {
                                   }
                                 />
                               ) : null}
-                              {showProviderSubagentBar && !showPendingOnlyOverlay ? (
+                              {showProviderSubagentBar && !composerGate.showPendingOnlyOverlay ? (
                                 <ProviderSubagentBar
                                   provider={selectedProviderEntry ?? null}
                                   showInstanceBadge={
@@ -16805,7 +16800,7 @@ export default function ChatView(props: ChatViewProps) {
                               <QuestionLiveStatus announcement={answerAnnouncement} />
                               {!composerMounted ? null : (
                                 <ChatComposer
-                                  pendingRequestOnly={showPendingOnlyOverlay}
+                                  pendingRequestOnly={composerGate.showPendingOnlyOverlay}
                                   dictationSuspended={suspendChatInput}
                                   allowManualCodexCredits={!routesViaCoordinator(projectRouting)}
                                   canOperateThread={canOperateThread}

@@ -79,6 +79,7 @@ import {
   attentionActionWord,
   hiddenWaiting,
   threadRowLead,
+  threadAttentionOpenTarget,
   threadsSummary,
   threadStatusWord,
   threadTone,
@@ -1229,7 +1230,13 @@ export function ThreadsPane({
                           <button
                             type="button"
                             className="sws-thread-open"
-                            onClick={() => props.onOpen(thread.id, thread.environmentId)}
+                            onClick={() =>
+                              props.onOpen(
+                                // Only a subagent asks: open it, where its card is.
+                                threadAttentionOpenTarget(thread, props.attention) ?? thread.id,
+                                thread.environmentId,
+                              )
+                            }
                           >
                             <span
                               className="sws-dot"
