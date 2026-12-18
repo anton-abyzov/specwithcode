@@ -135,17 +135,11 @@ export function generate(
       );
       yield* put(
         "data.sheet.json",
-        JSON.stringify({ title: "Distances", tabs: [{ name: "Trails", cells: { A1: "North" } }] }),
+        '{"title":"Distances","tabs":[{"name":"Trails","cells":{"A1":"North"}}]}',
       );
       yield* put(
         "poll.form.json",
-        JSON.stringify({
-          v: 1,
-          kind: "form",
-          title: "Poll",
-          items: [],
-          responses: { sheet: "poll-responses.sheet.json" },
-        }),
+        '{"v":1,"kind":"form","title":"Poll","items":[],"responses":{"sheet":"poll-responses.sheet.json"}}',
       );
       yield* fs.writeFileString(
         path.join(root, "poll-responses.sheet.json"),
@@ -153,7 +147,7 @@ export function generate(
       );
       yield* put(
         "board.excalidraw",
-        JSON.stringify({ type: "excalidraw", version: 2, elements: [], appState: {}, files: {} }),
+        '{"type":"excalidraw","version":2,"elements":[],"appState":{},"files":{}}',
       );
       const doc = yield* fs.makeTempDirectory({ directory: path.dirname(root), prefix: "doc-" });
       yield* fs.makeDirectory(path.join(doc, "word"));
