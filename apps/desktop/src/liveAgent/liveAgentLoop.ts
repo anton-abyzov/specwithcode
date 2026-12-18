@@ -577,7 +577,7 @@ interface Task {
   yieldSpent: boolean;
   /**
    * The app a look brought forward from behind Persi, as the helper named it (untrusted). The
-   * person never chose its window, so steps name it and "this window" never resizes it.
+   * person never chose its window, so each step names the app of the look it is bound to.
    */
   yieldedTo?: string;
   /** Turns of this request that drew in an app; the planner checks the drawing once (t83). */
@@ -676,7 +676,7 @@ export const WITHHELD_TEXT: Readonly<Record<WithheldReason, string>> = {
   secure_input: "A password field is active, so I can't look. Click elsewhere and ask again.",
   locked: "This Mac is locked. Unlock it and ask again.",
   persi_front:
-    "Persi Jarvis doesn't act in Persi itself, and no other app could come forward. Click the window you want to change, then ask again.",
+    "Persi Jarvis doesn't act in Persi itself, and no other app could come forward. Click the window you mean, then ask again.",
   denied_app:
     "That app is protected, so I don't look at it or act in it. Ask me about another app.",
   no_permission: "Persi isn't allowed to record the screen yet.",
@@ -2914,6 +2914,9 @@ export class LiveAgentLoop {
     ) {
       // "This window" was Persi's: nothing is resized in a window the person never chose. The
       // look already brought that app forward, so asking again acts on the window they now see.
+      // New speech may still finish the sentence, as for any step: nothing is said on half of it.
+      await this.#awaitSpeech(task, gen);
+      if (this.#stale(gen) || task.finished) return;
       this.#parsed(task, window);
       this.#history(task, window, "refused", "persi_front");
       task.steps.push("refused");
@@ -5015,7 +5018,7 @@ export class LiveAgentLoop {
       command.verb !== "openFolder" &&
       command.verb !== "arrange" &&
       command.verb !== "place"
-        ? spokenName(task.yieldedTo)
+        ? spokenName(obs.app.name)
         : "";
     this.#state(
       "working",

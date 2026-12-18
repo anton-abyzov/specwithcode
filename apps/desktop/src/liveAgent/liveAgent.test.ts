@@ -4199,6 +4199,20 @@ describe("the owner's first real test, replayed offline", () => {
     }
   });
 
+  it("says the same when the window step is spoken, once the words are final", async () => {
+    const r = loopRig("act", { answers: { observe: calendarBehindPersi() } });
+    r.loop.handle({ event: "partial", utterance: 1, revision: 1, text: "make this window" });
+    r.advance(360);
+    // Nothing is said, looked at or done on half a sentence.
+    expect(said(r)).toEqual([]);
+    expect(r.count("act")).toBe(0);
+    r.loop.handle({ event: "final", utterance: 1, revision: 2, text: "make this window bigger" });
+    await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+    expect(r.count("act")).toBe(0);
+    expect(r.rows[0]?.outcome).toBe("refused");
+    expect(said(r)).toEqual([yieldedWindowText("Calendar", "bigger")]);
+  });
+
   it("resizes Calendar on the follow-up, once Calendar is the window in front, and puts it back", async () => {
     const r = loopRig("act", { answers: { observe: calendarBehindPersi() } });
     r.typed("Make this window bigger.");
