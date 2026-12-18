@@ -77,6 +77,7 @@ import {
   matchInstant,
   matchNamedControl,
   matchSite,
+  namesAppIn,
   onlyLaunches,
   scrollRepeat,
   type InstantMatch,
@@ -2910,7 +2911,10 @@ export class LiveAgentLoop {
       obs.yieldedFrom !== undefined &&
       YIELDED_WINDOW_STEP === "refuse" &&
       window?.kind === "command" &&
-      window.command.verb === "window"
+      window.command.verb === "window" &&
+      // "Put it back" means Persi's own last change: the helper restores only a window it
+      // resized itself and left as it set it, so no window the person never chose is changed.
+      window.command.action !== "restore"
     ) {
       // "This window" was Persi's: nothing is resized in a window the person never chose. The
       // look already brought that app forward, so asking again acts on the window they now see.
@@ -2932,8 +2936,8 @@ export class LiveAgentLoop {
       window?.kind === "command" &&
       window.command.verb === "window"
     )
-      // The other rule: the step runs, and a proven change names the window it changed.
-      task.note = yieldedWindowText(obs.app.name, window.command.action);
+      // "Put it back", or the other rule: the step runs, and a proven change names the window.
+      task.note = yieldedWindowText(obs.app.name, window.command.action, "act");
     return this.#runLocal(task, results, obs, gen, match.layout ? "layout" : "instant");
   }
 
@@ -4726,6 +4730,26 @@ export class LiveAgentLoop {
     const target = targetOf(command, obs);
     const keyed = command.verb === "type" || command.verb === "press";
     const real = !simulated;
+    if (
+      real &&
+      !task.local &&
+      command.verb === "window" &&
+      command.action !== "restore" &&
+      !turn.acted &&
+      obs.op === "observe" &&
+      obs.yieldedFrom !== undefined &&
+      YIELDED_WINDOW_STEP === "refuse" &&
+      !namesAppIn(task.text, obs.app)
+    ) {
+      // The planner's window step for words the instant grammar does not know ("make this window
+      // wider"), on the window a look brought forward from behind Persi: the same rule as the
+      // instant "this window" step, so the person never chose it and nothing is resized.
+      this.#history(task, line, "refused", "persi_front");
+      task.steps.push("refused");
+      await this.#say(yieldedWindowText(obs.app.name, command.action), gen).catch(() => null);
+      if (!this.#stale(gen) && !task.finished) this.#finish(task, "refused");
+      return;
+    }
     if (real && keyed && obs.focusOnOtherDisplay) {
       // Keys go to the focused window, which this screenshot does not show.
       this.#history(task, line, "refused", "keyboard focus is on another display");

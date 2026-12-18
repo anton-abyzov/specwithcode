@@ -4241,6 +4241,41 @@ describe("the owner's first real test, replayed offline", () => {
     expect(said(r).join(" ")).not.toMatch(/Persi's own window/);
   });
 
+  it("puts back its own last change past Persi: the helper restores only a window it resized", async () => {
+    const r = loopRig("act", { answers: { observe: calendarBehindPersi() } });
+    r.typed("put it back");
+    await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+    expect(r.sent.filter((s) => s.op === "act").map((s) => s.op === "act" && s.command)).toEqual([
+      { verb: "window", action: "restore" },
+    ]);
+    expect(said(r)).toEqual(["Persi was in front, so I put the Calendar window back."]);
+  });
+
+  it("refuses the planner's window step past Persi too, unless the words name the app", async () => {
+    // "Wider" is not in the instant grammar, so the planner writes the window step.
+    const behind = loopRig("act", {
+      answers: { observe: calendarBehindPersi() },
+      turns: [stream("window bigger\n"), stream("done\n")],
+    });
+    behind.typed("make this window wider");
+    await vi.waitFor(() => expect(behind.rows).toHaveLength(1));
+    expect(behind.count("act")).toBe(0);
+    expect(behind.rows[0]?.outcome).toBe("refused");
+    expect(behind.rows[0]?.refusals).toEqual(["persi_front"]);
+    expect(said(behind)).toEqual([yieldedWindowText("Calendar", "bigger")]);
+
+    const named = loopRig("act", {
+      answers: { observe: calendarBehindPersi() },
+      turns: [stream("window bigger\n"), stream("done\n")],
+    });
+    named.typed("make the Calendar window wider");
+    await vi.waitFor(() => expect(named.rows).toHaveLength(1));
+    expect(
+      named.sent.filter((s) => s.op === "act").map((s) => s.op === "act" && s.command),
+    ).toEqual([{ verb: "window", action: "bigger" }]);
+    expect(said(named).join(" ")).not.toMatch(/Persi's own window/);
+  });
+
   it("names the window's app when a resize is refused, past Persi or not", async () => {
     expect(finalRefusalText("not_resizable", "Calendar")).toBe(
       "The Calendar window cannot change size.",

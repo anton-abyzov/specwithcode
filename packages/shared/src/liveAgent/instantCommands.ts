@@ -916,6 +916,26 @@ function namesFrontApp(slot: string, app: InstantContext["app"]): boolean {
 }
 
 /**
+ * Whether a request names the app in front anywhere in its words, by its own name or a known
+ * alias ("make the Chrome window wider"). A planned window step past Persi acts only then.
+ */
+export function namesAppIn(text: string, app: InstantContext["app"]): boolean {
+  if (!app || text.length > 300) return false;
+  const list = words(
+    text
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N} .'&+-]+/gu, " ")
+      .replace(/[.]+(?=\s|$)/g, " ")
+      .replace(/\s+/g, " ")
+      .trim(),
+  );
+  for (let start = 0; start < list.length; start++)
+    for (let end = start + 1; end <= Math.min(list.length, start + 4); end++)
+      if (namesFrontApp(list.slice(start, end).join(" "), app)) return true;
+  return false;
+}
+
+/**
  * A size change for the front window, or null. A named app counts only when it is in front: the
  * planner opens any other app first, and a window is never picked by its title.
  */
