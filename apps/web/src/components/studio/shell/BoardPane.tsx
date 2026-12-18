@@ -1,5 +1,5 @@
 import { boardWorkKind } from "@specweave-studio/shared/specweaveIncrement";
-import { BoardKindChip, workKindLabels } from "./BoardWorkKind";
+import { workKindLabels } from "./BoardWorkKind";
 import { STATUSES, WORK_KINDS } from "../../../studio/boardFilterSearch";
 import { useBoardFilters, type BoardFilterRoute } from "./useBoardFilter";
 /**
@@ -17,7 +17,6 @@ import type {
   EnvironmentId,
   ProjectBoardCard,
   ProjectBoardMoveTarget,
-  ProjectBoardResult,
   ProjectId,
 } from "@specweave-studio/contracts";
 import { PROJECT_BOARD_DONE_DEFAULT, PROJECT_BOARD_DONE_MAX } from "@specweave-studio/contracts";
@@ -50,7 +49,6 @@ import {
   BOARD_GROUPS,
   BOARD_GROUPS_WIDE,
   BOARD_NEEDS_YOU_NOTE,
-  BOARD_KIND_LABELS,
   BOARD_SHELF_NOTES,
   BOARD_SHELVES,
   BOARD_GROUP_LABELS,
@@ -67,11 +65,12 @@ import {
   boardGroupIsShelf,
   boardGroups,
   boardHealthOptions,
-  boardBehindLine,
   boardIsEmpty,
+  boardKindCounts,
   boardNotDone,
   boardMachineOptions,
   boardPullRequestStates,
+  boardRoutineGroup,
   boardRoutineMatchesKind,
   boardThreadEvidence,
   boardWaitingEvidence,
@@ -80,7 +79,6 @@ import {
   type BoardGroupId,
   type BoardHealthFilterId,
   type BoardKindFilterId,
-  type BoardRoutineException,
 } from "../../../studio/projectBoardModel";
 import { projectWorkspace } from "../../../studio/projectWorkspace";
 import { routineFollowsCoordinator, routineRunnerOf } from "../../../studio/routineRunner";
@@ -88,23 +86,18 @@ import { useProjects } from "../../../state/entities";
 import { useEnvironments } from "../../../state/environments";
 import { serverEnvironment } from "../../../state/server";
 import { projectThreadGroup } from "../../../studio/projectWorkspaceModel";
-import {
-  compactAge,
-  nowFromMinute,
-  threadStatusWord,
-  threadTone,
-} from "../../../studio/shellModel";
-import { useTx } from "../../../i18n";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "../../ui/tooltip";
+import { nowFromMinute, threadStatusWord, threadTone } from "../../../studio/shellModel";
 import { Button } from "../../ui/button";
 import { BOARD_EMPTY_ACTION, BOARD_EMPTY_PROMPT, BOARD_EMPTY_TEXT } from "../specweaveSetup.logic";
 import { BoardCard } from "./BoardCard";
 import { BoardGroupSection } from "./BoardGroupSection";
 import { BoardIncrementView, type BoardViewFile } from "./BoardIncrementView";
 import { BoardMachineLegend } from "./BoardMachineLegend";
+import { BoardHealthStrip, BoardKindStrip, BoardRoutineCard, BoardSummary } from "./BoardStrips";
 import { useBoardThreads } from "./BoardThreads";
 import { LibraryFileViewer } from "./LibraryFileViewer";
 import { ProjectPaneBar, type ProjectPaneBarProps } from "./ProjectPaneBar";
+import { useBoardScroll } from "./useBoardScroll";
 
 /** How often an open board asks again; the server re-reads only files that changed. */
 const BOARD_REFRESH_MS = 30_000;
@@ -215,20 +208,17 @@ const STATUS_LABELS = {
   "needs-you": "Needs you",
   done: "Done",
 };
-const groupStatus = {
+const groupStatus: Record<BoardGroupId, string> = {
   planned: "pending",
   active: "active",
+  readyToPost: "in-review",
   review: "in-review",
   done: "done",
   parked: "pending",
+  scheduled: "pending",
   needsFix: "active",
   needsYou: "needs-you",
 };
-
-function routineGroup(routine: BoardRoutineException) {
-  if (routine.exception !== "schedule") return "needsYou";
-  return routine.statusLabel === "Running" ? "active" : "planned";
-}
 
 export function BoardPane(props: BoardPaneProps) {
   if (props.specweave) return <BoardCards {...props} />;
@@ -337,7 +327,11 @@ function BoardCards({
   // A new search or a longer Done column starts a fresh query; keep the last
   // reply on screen until it lands, so the board does not blank.
   const [data, setData] = useState(query.data);
-  if (query.data && query.data !== data) setData(query.data);
+  const [dataRevision, setDataRevision] = useState(0);
+  if (query.data && query.data !== data) {
+    setData(query.data);
+    setDataRevision((n) => n + 1);
+  }
   const working = useBoardThreads({ environmentId, threads, machineLabels, coordinatorIds });
 
   // Planned cards a thread is at work on show in Active. Within one board
@@ -505,42 +499,33 @@ function BoardCards({
     () => reviewThreadIdsFor(openCards),
     [openCards, reviewThreadIdsFor],
   );
-  const exceptionRoutines = useMemo(
-    () => boardExceptionRoutines(routineTasks, null, threadsById, openThreadIds),
+  const allRoutines = useMemo(
+    () => boardExceptionRoutines(routineTasks, null, threadsById, openThreadIds, true),
     [openThreadIds, routineTasks, threadsById],
   );
-  const kindCounts = useMemo(() => {
-    function count(pick: BoardKindFilterId) {
-      const cards = openCards.filter((card) => boardCardMatchesKind(card, pick));
-      const routines = boardExceptionRoutines(
-        routineTasks,
-        null,
-        threadsById,
-        reviewThreadIdsFor(cards),
-        true,
-      );
-      return (
-        cards.length + routines.filter((routine) => boardRoutineMatchesKind(routine, pick)).length
-      );
-    }
-    return {
-      all: count("all"),
-      marketing: count("marketing"),
-      engineering: count("engineering"),
-      routines: count("routines"),
-    };
-  }, [openCards, routineTasks, threadsById, reviewThreadIdsFor]);
+  const kindCounts = useMemo(
+    () => boardKindCounts(openCards, allRoutines),
+    [openCards, allRoutines],
+  );
   const groups = useMemo(() => boardGroups(board?.cards ?? [], waitingIds), [board, waitingIds]);
   const counts = useMemo(
     () => (board ? boardGroupCounts(board.counts, board.cards, waitingIds) : null),
     [board, waitingIds],
   );
+  const routineHealthCounts = useMemo(() => {
+    let needsYou = 0;
+    let readyToPost = 0;
+    for (const routine of allRoutines) {
+      const target = boardRoutineGroup(routine);
+      if (target === "needsYou") needsYou += 1;
+      else if (target === "readyToPost") readyToPost += 1;
+    }
+    return { needsYou, readyToPost };
+  }, [allRoutines]);
   const healthOptions = useMemo(
     () =>
-      board
-        ? boardHealthOptions(board.cards, working.byIncrement, now, exceptionRoutines.length)
-        : [],
-    [board, exceptionRoutines.length, now, working.byIncrement],
+      board ? boardHealthOptions(board.cards, working.byIncrement, now, routineHealthCounts) : [],
+    [board, routineHealthCounts, now, working.byIncrement],
   );
   const moveCard = useCallback(
     async (incrementId: string, target: ProjectBoardMoveTarget) => {
@@ -720,43 +705,27 @@ function BoardCards({
         : held[group].slice(0, shown[group] ?? BOARD_COLUMN_PAGE);
     return result;
   }, [held, isFolded, shown]);
-  const visibleOpenIds = useMemo(
-    () =>
-      reviewThreadIdsFor(
-        BOARD_GROUPS.filter((group) => group !== "done").flatMap((group) => held[group]),
-      ),
-    [held, reviewThreadIdsFor],
-  );
   const visibleRoutines = useMemo(() => {
     if (machine !== null) return [];
-    if (healthChoice !== null && healthChoice !== "needsYou") return [];
+    if (healthChoice !== null && healthChoice !== "needsYou" && healthChoice !== "readyToPost") {
+      return [];
+    }
     const needle = searched.toLowerCase();
-    return boardExceptionRoutines(routineTasks, null, threadsById, visibleOpenIds, true).filter(
-      (routine) => {
-        if (status !== "all" && groupStatus[routineGroup(routine)] !== status) return false;
-        if (workKind !== "all" && boardWorkKind({ title: routine.title }) !== workKind)
-          return false;
-        if (healthChoice === "needsYou" && routine.exception === "schedule") return false;
-        if (!boardRoutineMatchesKind(routine, kindChoice)) return false;
-        if (needle === "") return true;
-        return (
-          routine.title.toLowerCase().includes(needle) ||
-          routine.reason.toLowerCase().includes(needle) ||
-          routine.statusLabel.toLowerCase().includes(needle)
-        );
-      },
-    );
-  }, [
-    healthChoice,
-    kindChoice,
-    visibleOpenIds,
-    workKind,
-    status,
-    machine,
-    routineTasks,
-    searched,
-    threadsById,
-  ]);
+    return allRoutines.filter((routine) => {
+      const target = boardRoutineGroup(routine);
+      if (status !== "all" && groupStatus[target] !== status) return false;
+      if (workKind !== "all" && boardWorkKind({ title: routine.title }) !== workKind) return false;
+      if (healthChoice === "needsYou" && target !== "needsYou") return false;
+      if (healthChoice === "readyToPost" && target !== "readyToPost") return false;
+      if (!boardRoutineMatchesKind(routine, kindChoice)) return false;
+      if (needle === "") return true;
+      return (
+        routine.title.toLowerCase().includes(needle) ||
+        routine.reason.toLowerCase().includes(needle) ||
+        routine.statusLabel.toLowerCase().includes(needle)
+      );
+    });
+  }, [allRoutines, healthChoice, kindChoice, workKind, status, machine, searched]);
   const pullRequestStates = useMemo(() => boardPullRequestStates(threads), [threads]);
 
   // The open increment: the page's navigation state when it gives one, else our own.
@@ -776,6 +745,27 @@ function BoardCards({
   const viewOpen = openId !== null && board !== null;
   // Beside the open view the board is a stacked list, whatever the panel's width.
   const sideBySide = measured.columns && !viewOpen;
+  const scroll = useBoardScroll({
+    environmentId,
+    projectId,
+    searchKey: searched,
+    revision: dataRevision + promotions.revision,
+    sideBySide,
+    viewOpen,
+  });
+  const bindBoardRoot = useCallback(
+    (el: HTMLDivElement | null) => {
+      setBody(el);
+      if (!sideBySide && !viewOpen) scroll.bindStackContainer(el);
+    },
+    [scroll, sideBySide, viewOpen],
+  );
+  const bindBoardList = useCallback(
+    (el: HTMLDivElement | null) => {
+      if (!sideBySide && viewOpen && layout === "split") scroll.bindStackContainer(el);
+    },
+    [layout, scroll, sideBySide, viewOpen],
+  );
   const viewId = useId();
   const heading = useRef<HTMLHeadingElement>(null);
   const openedCard = openId === null ? null : board?.cards.find((c) => c.incrementId === openId);
@@ -932,16 +922,20 @@ function BoardCards({
   // A drawer with nothing in it is not drawn: an empty bar would only add noise.
   // Under a machine or health filter that is what the filter keeps: "Parked 0"
   // over a filtered board says nothing.
-  const shelfShown = (group: BoardGroupId) =>
-    filtered ? held[group].length > 0 : (counts?.[group] ?? 0) > 0;
+  const shelfShown = (group: BoardGroupId) => {
+    const routineCount = visibleRoutines.filter((r) => boardRoutineGroup(r) === group).length;
+    return (filtered ? held[group].length : (counts?.[group] ?? 0)) + routineCount > 0;
+  };
   const renderGroup = (group: BoardGroupId) => {
     if (board === null) return null;
     if (status !== "all" && groupStatus[group] !== status) return null;
     const shelf = boardGroupIsShelf(group);
     if (shelf && !shelfShown(group)) return null;
-    const groupRoutines = visibleRoutines.filter((routine) => routineGroup(routine) === group);
-    // Needs you is drawn only while something waits on the person.
+    const groupRoutines = visibleRoutines.filter((routine) => boardRoutineGroup(routine) === group);
+    // Needs you and Ready to post appear only when they hold cards or surfaced routines.
     if (group === "needsYou" && held.needsYou.length === 0 && groupRoutines.length === 0)
+      return null;
+    if (group === "readyToPost" && held.readyToPost.length === 0 && groupRoutines.length === 0)
       return null;
 
     const total = counts?.[group] ?? 0;
@@ -987,6 +981,14 @@ function BoardCards({
         onDragOver={(event) => onGroupDragOver(group, event)}
         onDragLeave={(event) => onGroupDragLeave(group, event)}
         onDrop={(event) => onGroupDrop(group, event)}
+        bodyRef={
+          sideBySide && !shelf && group !== "needsYou" ? scroll.bindColumnBody(group) : undefined
+        }
+        onBodyScroll={
+          sideBySide && !shelf && group !== "needsYou"
+            ? (event) => scroll.onColumnScroll(group, event)
+            : undefined
+        }
         onToggle={() => toggleGroup(group, !folded)}
       >
         <div className="sws-board-cards">
@@ -1086,11 +1088,17 @@ function BoardCards({
         role="tabpanel"
         aria-labelledby="sws-pane-tab-board"
         data-view={viewOpen ? layout : undefined}
-        ref={setBody}
+        data-layout={sideBySide ? "columns" : "stack"}
+        ref={bindBoardRoot}
+        onScroll={!sideBySide && !viewOpen ? scroll.onStackScroll : undefined}
         onKeyDown={onKeyDown}
       >
         <div
           className="sws-board-list"
+          ref={bindBoardList}
+          onScroll={
+            !sideBySide && viewOpen && layout === "split" ? scroll.onStackScroll : undefined
+          }
           onFocus={(event) => {
             const card = (event.target as HTMLElement).closest<HTMLElement>(".sws-board-card");
             const group = card?.closest<HTMLElement>("[data-group]")?.dataset.group;
@@ -1153,13 +1161,18 @@ function BoardCards({
             </div>
           </div>
           {board !== null ? (
-            <BoardSummary notDone={boardNotDone(board)} behind={board.behind} now={now} />
+            <BoardSummary
+              notDone={boardNotDone(board)}
+              routines={allRoutines.length}
+              behind={board.behind}
+              now={now}
+            />
           ) : null}
           {board !== null ? (
             <BoardKindStrip counts={kindCounts} pick={kindChoice} onPick={setKindChoice} />
           ) : null}
           {board !== null &&
-          (!boardIsEmpty(board) || exceptionRoutines.length > 0 || healthChoice !== null) ? (
+          (!boardIsEmpty(board) || allRoutines.length > 0 || healthChoice !== null) ? (
             <BoardHealthStrip
               options={healthOptions}
               pick={healthChoice}
@@ -1210,7 +1223,12 @@ function BoardCards({
               {BOARD_SHELVES.some((group) => shelfShown(group)) ? (
                 <div className="sws-board-shelves">{BOARD_SHELVES.map(renderGroup)}</div>
               ) : null}
-              <div className="sws-board-columns" data-layout="columns">
+              <div
+                className="sws-board-columns"
+                data-layout="columns"
+                ref={scroll.bindColumnsTrack}
+                onScroll={scroll.onColumnsTrackScroll}
+              >
                 {BOARD_GROUPS_WIDE.map(renderGroup)}
               </div>
             </>
@@ -1267,184 +1285,3 @@ function BoardCards({
 }
 
 const NO_THREADS: ReadonlyArray<never> = [];
-
-/**
- * Top-level kind filter (`All | Engineering | Marketing | Routines`) with counts.
- */
-function BoardKindStrip(props: {
-  readonly counts: {
-    readonly all: number;
-    readonly engineering: number;
-    readonly marketing: number;
-    readonly routines: number;
-  };
-  readonly pick: BoardKindFilterId;
-  readonly onPick: (next: BoardKindFilterId) => void;
-}) {
-  const items: ReadonlyArray<{ readonly id: BoardKindFilterId; readonly count: number }> = [
-    { id: "all", count: props.counts.all },
-    { id: "engineering", count: props.counts.engineering },
-    { id: "marketing", count: props.counts.marketing },
-    { id: "routines", count: props.counts.routines },
-  ];
-  return (
-    <div className="sws-board-kind" role="group" aria-label="Filter board by kind">
-      {items.map((item) => {
-        const active = props.pick === item.id;
-        return (
-          <button
-            key={item.id}
-            type="button"
-            className="sws-board-kind-pill"
-            data-kind={item.id}
-            aria-pressed={active}
-            onClick={() => props.onPick(item.id)}
-          >
-            <span>{BOARD_KIND_LABELS[item.id]}</span>
-            <span className="sws-board-health-count">{item.count}</span>
-          </button>
-        );
-      })}
-    </div>
-  );
-}
-
-/**
- * Compact exception-only routine card rendered inside `Needs you`. Non-draggable,
- * outside increment totals, with no close actions.
- */
-function BoardRoutineCard(props: {
-  readonly routine: BoardRoutineException;
-  readonly now: number;
-  readonly thread: EnvironmentThreadShell | null;
-  readonly onOpenThread: (thread: EnvironmentThreadShell) => void;
-}) {
-  const { routine, now, thread, onOpenThread } = props;
-  const stamp = routine.lastRunAt ?? routine.updatedAt;
-  const body = (
-    <>
-      <span className="sws-board-card-top">
-        <strong className="sws-board-card-title">{routine.title}</strong>
-        <span className="sws-board-card-aside">
-          {stamp ? (
-            <time className="sws-thread-age" dateTime={stamp}>
-              {compactAge(stamp, now)}
-            </time>
-          ) : null}
-        </span>
-      </span>
-      <span className="sws-board-card-tags">
-        <span className="sws-board-card-tag">Routine</span>
-        <span className="sws-board-card-tag" data-routine-exception={routine.exception}>
-          {routine.statusLabel}
-        </span>
-        <BoardKindChip kind={boardWorkKind({ title: routine.title })} />
-      </span>
-      <Tooltip>
-        <TooltipTrigger render={<span className="sws-board-routine-reason" />}>
-          {routine.reason}
-        </TooltipTrigger>
-        <TooltipPopup side="bottom">{routine.reason}</TooltipPopup>
-      </Tooltip>
-    </>
-  );
-  return (
-    <article
-      className="sws-board-card sws-board-routine-card"
-      data-board-routine={routine.id}
-      data-exception={routine.exception}
-    >
-      {thread ? (
-        <button
-          type="button"
-          className="sws-board-routine-head"
-          aria-label={`Open routine ${routine.title}, ${routine.statusLabel}`}
-          onClick={() => onOpenThread(thread)}
-        >
-          {body}
-        </button>
-      ) : (
-        <div className="sws-board-routine-head">{body}</div>
-      )}
-    </article>
-  );
-}
-
-/**
- * The Board's health strip: clickable filter pills with live counts for
- * Live, Ready to close, Blocked, Stalled, and Not started open increments.
- */
-function BoardHealthStrip(props: {
-  readonly options: ReadonlyArray<{
-    readonly id: BoardHealthFilterId;
-    readonly label: string;
-    readonly count: number;
-  }>;
-  readonly pick: BoardHealthFilterId | null;
-  readonly onPick: (next: BoardHealthFilterId | null) => void;
-}) {
-  const visible = props.options.filter((option) => option.count > 0 || option.id === props.pick);
-  if (visible.length === 0) return null;
-  return (
-    <div className="sws-board-health" role="group" aria-label="Filter increments by health">
-      {props.pick !== null ? (
-        <button
-          type="button"
-          className="sws-board-health-pill"
-          aria-pressed={false}
-          onClick={() => props.onPick(null)}
-        >
-          All
-        </button>
-      ) : null}
-      {visible.map((option) => {
-        const active = props.pick === option.id;
-        return (
-          <button
-            key={option.id}
-            type="button"
-            className="sws-board-health-pill"
-            data-health={option.id}
-            aria-pressed={active}
-            onClick={() => props.onPick(active ? null : option.id)}
-          >
-            <span>{option.label}</span>
-            <span className="sws-board-health-count">{option.count}</span>
-          </button>
-        );
-      })}
-    </div>
-  );
-}
-
-/**
- * The Board's summary line: how many increments are not done, and, when the
- * project folder lags its default branch, by how much.
- */
-function BoardSummary(props: {
-  readonly notDone: number;
-  readonly behind: ProjectBoardResult["behind"];
-  readonly now: number;
-}) {
-  const tx = useTx();
-  const behind = boardBehindLine(
-    props.behind,
-    tx,
-    props.behind?.fetchedAt ? compactAge(props.behind.fetchedAt, props.now) : "",
-  );
-  return (
-    <p className="sws-board-summary" data-board-summary="">
-      <span className="sws-board-not-done" data-not-done={props.notDone}>
-        {tx("{count} not done", { count: props.notDone })}
-      </span>
-      {behind ? (
-        <Tooltip>
-          <TooltipTrigger render={<span className="sws-board-behind" />}>
-            {behind.text}
-          </TooltipTrigger>
-          <TooltipPopup side="bottom">{behind.title}</TooltipPopup>
-        </Tooltip>
-      ) : null}
-    </p>
-  );
-}

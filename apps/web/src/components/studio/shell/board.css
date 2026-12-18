@@ -3,11 +3,38 @@
 .sws-board {
   container: sws-board / inline-size;
 }
-/* Stacked: Active, Ready to close, Planned, Done, in the order of the document. */
+.sws-board[data-layout="columns"] {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding-bottom: 10px;
+}
+.sws-board[data-layout="columns"] > .sws-board-list {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.sws-board[data-layout="columns"] .sws-board-attention,
+.sws-board[data-layout="columns"] .sws-board-shelves {
+  flex: 0 0 auto;
+  max-height: 36%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+/* Stacked: Active, Ready to post, Ready to close, Planned, Scheduled, Parked, Done. */
 .sws-board-columns {
   display: flex;
   flex-direction: column;
   gap: 6px;
+}
+.sws-board-columns[data-layout="stack"] > .sws-board-group > .sws-board-group-heading {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--background);
+  padding-block: 2px;
 }
 .sws-board-group {
   min-width: 0;
@@ -98,6 +125,9 @@
 .sws-board-health-pill[data-health="needsFix"] .sws-board-health-count {
   color: var(--shell-waiting);
 }
+.sws-board-health-pill[data-health="readyToPost"] .sws-board-health-count {
+  color: var(--primary);
+}
 .sws-board-health-pill[data-health="ready"] .sws-board-health-count {
   color: var(--shell-done);
 }
@@ -180,6 +210,51 @@
   border-color: color-mix(in srgb, var(--shell-done) 40%, var(--border));
   background: color-mix(in srgb, var(--shell-done) 12%, transparent);
   color: var(--shell-done);
+}
+.sws-board-card-tag-ready-to-post {
+  border-color: color-mix(in srgb, var(--primary) 45%, var(--border));
+  background: color-mix(in srgb, var(--primary) 12%, transparent);
+  color: var(--primary);
+}
+.sws-board-card-tag-stale {
+  border-color: color-mix(in srgb, var(--shell-waiting) 45%, var(--border));
+  background: color-mix(in srgb, var(--shell-waiting) 12%, transparent);
+  color: var(--shell-waiting);
+}
+.sws-board-wait-chip[data-wait-tone="ready"] {
+  border-color: color-mix(in srgb, var(--shell-done) 40%, var(--border));
+  background: color-mix(in srgb, var(--shell-done) 12%, transparent);
+  color: var(--shell-done);
+}
+.sws-board-wait-chip[data-wait-tone="info"] {
+  border-color: color-mix(in srgb, var(--primary) 40%, var(--border));
+  background: color-mix(in srgb, var(--primary) 10%, transparent);
+  color: var(--primary);
+}
+.sws-board-wait-chip[data-wait-tone="warning"] {
+  border-color: color-mix(in srgb, var(--shell-waiting) 45%, var(--border));
+  background: color-mix(in srgb, var(--shell-waiting) 12%, transparent);
+  color: var(--shell-waiting);
+}
+.sws-board-wait-chip[data-wait-tone="stopped"] {
+  border-color: color-mix(in srgb, var(--destructive) 45%, var(--border));
+  background: color-mix(in srgb, var(--destructive) 12%, transparent);
+  color: var(--destructive);
+}
+.sws-board-wait-chip[data-wait-tone="muted"] {
+  border-color: var(--border);
+  background: var(--secondary);
+  color: var(--muted-foreground);
+}
+.sws-board-wait-reason {
+  margin: 0;
+  padding: 0 10px 0 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-xs);
+  line-height: 1.35;
+  color: var(--muted-foreground);
 }
 .sws-board-card-tag-marketing {
   border-color: color-mix(in srgb, var(--primary) 35%, var(--border));
@@ -852,15 +927,49 @@ button.sws-board-machine[aria-pressed="true"] {
    and Done as columns. A folded column is a rail. With the increment view open
    the board stays a stacked list beside it. */
 .sws-board-columns[data-layout="columns"] {
-  flex-flow: row wrap;
+  flex: 1;
+  min-height: 0;
+  flex-flow: row nowrap;
   align-items: stretch;
   gap: 10px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
 }
 .sws-board-columns[data-layout="columns"] > .sws-board-group {
-  flex: 1 1 0;
+  flex: 1 0 250px;
+  min-width: 240px;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
   padding: 4px 8px 8px;
   border-radius: var(--radius-lg);
   background: color-mix(in srgb, var(--muted) 55%, transparent);
+}
+.sws-board-columns[data-layout="columns"] > .sws-board-group > .sws-board-group-heading {
+  flex: none;
+}
+.sws-board-columns[data-layout="columns"] > .sws-board-group > .sws-board-group-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-right: 2px;
+}
+.sws-board-example .sws-board-columns[data-layout="columns"] {
+  overflow: visible;
+}
+.sws-board-example .sws-board-columns[data-layout="columns"] > .sws-board-group {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: visible;
+}
+.sws-board-example
+  .sws-board-columns[data-layout="columns"]
+  > .sws-board-group
+  > .sws-board-group-body {
+  overflow: visible;
 }
 .sws-board-columns[data-layout="columns"] .sws-board-group-bar {
   padding: 0 4px;
@@ -874,6 +983,7 @@ button.sws-board-machine[aria-pressed="true"] {
 }
 .sws-board-columns[data-layout="columns"] > .sws-board-group[data-folded] {
   flex: 0 0 36px;
+  min-width: 36px;
   padding: 4px 0;
 }
 .sws-board-columns[data-layout="columns"] > .sws-board-group[data-folded] .sws-board-group-bar {
@@ -930,6 +1040,16 @@ button.sws-board-machine[aria-pressed="true"] {
 }
 .sws-board-group[data-shelf][data-group="needsFix"] {
   border-color: color-mix(in srgb, var(--shell-waiting) 45%, var(--border));
+}
+.sws-board-group[data-shelf][data-group="scheduled"] .sws-board-group-bar {
+  color: var(--foreground);
+}
+.sws-board-group[data-shelf][data-group="scheduled"] .sws-group-count {
+  color: var(--primary);
+  font-weight: 600;
+}
+.sws-board-group[data-shelf][data-group="scheduled"] {
+  border-color: color-mix(in srgb, var(--primary) 35%, var(--border));
 }
 .sws-board-shelf-note {
   margin: 0 4px 6px;
