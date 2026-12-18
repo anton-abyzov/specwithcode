@@ -89,7 +89,7 @@ import { projectsForOpen, routeLayer } from "./LiveAgentHttp.ts";
 import { KEEP_ALIVE_MS, keptAlive } from "./adapters/keepAlive.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as LiveAgentModels from "./LiveAgentModels.ts";
-import { planStatusOf } from "./LiveAgentPlan.ts";
+import { LIVE_AGENT_PLAN_CHOICE_FILE, planStatusOf, readPlanTierChoice } from "./LiveAgentPlan.ts";
 import * as LiveAgentSpend from "./LiveAgentSpend.ts";
 import { LiveAgentLocalSpeech } from "./LiveAgentLocalSpeech.ts";
 import { LiveAgentCloudSpeech, OPENAI_CLIENT_SECRETS_URL } from "./LiveAgentSpeechSecret.ts";
@@ -3350,6 +3350,23 @@ it.effect("the plan check asks Codex nothing while the rules or an update hold i
     expect(ready?.state).toBe("ready");
   }).pipe(Effect.provide(h.socket));
 });
+
+it.effect("reads a missing speed file as never saved and a damaged one as saved", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const dir = yield* fs.makeTempDirectoryScoped();
+    expect(yield* readPlanTierChoice(fs, path, dir)).toEqual({ tier: "standard", saved: false });
+    // A damaged file still means someone chose: no setup may preselect a faster speed over it.
+    yield* fs.writeFileString(path.join(dir, LIVE_AGENT_PLAN_CHOICE_FILE), "{not json");
+    expect(yield* readPlanTierChoice(fs, path, dir)).toEqual({ tier: "standard", saved: true });
+    yield* fs.writeFileString(
+      path.join(dir, LIVE_AGENT_PLAN_CHOICE_FILE),
+      JSON.stringify({ tier: "faster" }),
+    );
+    expect(yield* readPlanTierChoice(fs, path, dir)).toEqual({ tier: "faster", saved: true });
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
 
 it.effect(
   "the plan routes save the tier and model, warm on speech start and name each turn",
