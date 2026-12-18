@@ -448,6 +448,7 @@ describe("a project's Threads pane", () => {
     ).toEqual([
       ["Needs you", ["ask"]],
       ["Working", ["busy"]],
+      ["Waiting", []],
       ["Offline", []],
       ["Idle", ["idle-new", "idle-old"]],
       ["Resolved", ["done", "stored"]],
@@ -532,7 +533,7 @@ describe("a project's Threads pane", () => {
       label: "",
     } as unknown as ProjectAttention;
     expect(threadsSummary([], 0, undefined, undefined, attention)).toBe(
-      "Nothing needs you · 3 working.",
+      "Nothing needs you · 2 working · 1 waiting.",
     );
   });
   it("keeps the project's count under a machine filter and says how many are on that machine", () => {
@@ -881,15 +882,21 @@ describe("threads on an unreachable host", () => {
 });
 
 describe("dependency waiting", () => {
-  it.each(["Waiting for CI"])("keeps %s separate from user attention", (reason) => {
-    const row = thread({ reportedBlocker: reason });
-    expect(
-      buildThreadPaneGroups([row], "activity").find((g) => g.group === "Working")?.threads,
-    ).toEqual([row]);
-    expect(waitingCount([row])).toBe(0);
-    expect(threadStatusWord(row)).toBe(reason);
-    expect(threadTone(row)).toBe("background");
-  });
+  it.each(["Waiting for CI"])(
+    "keeps %s separate from user attention and active working",
+    (reason) => {
+      const row = thread({ reportedBlocker: reason });
+      expect(
+        buildThreadPaneGroups([row], "activity").find((g) => g.group === "Waiting")?.threads,
+      ).toEqual([row]);
+      expect(
+        buildThreadPaneGroups([row], "activity").find((g) => g.group === "Working")?.threads,
+      ).toEqual([]);
+      expect(waitingCount([row])).toBe(0);
+      expect(threadStatusWord(row)).toBe(reason);
+      expect(threadTone(row)).toBe("background");
+    },
+  );
   it("a real pending permission outranks a dependency", () => {
     const row = thread({ reportedWait: "Waiting for CI", hasPendingApprovals: true });
     expect(buildThreadPaneGroups([row], "activity")[0]?.threads).toEqual([row]);
@@ -924,7 +931,7 @@ describe("a turn that ended with live background work", () => {
   it("never reads Idle or Done on any surface", () => {
     const row = worker();
     expect(
-      buildThreadPaneGroups([row], "activity").find((g) => g.group === "Working")?.threads,
+      buildThreadPaneGroups([row], "activity").find((g) => g.group === "Waiting")?.threads,
     ).toEqual([row]);
     expect(
       buildThreadPaneGroups([row], "activity").find((g) => g.group === "Idle")?.threads,
@@ -969,12 +976,15 @@ describe("a turn that ended with live background work", () => {
     expect(threadBackgroundWait(row)).toBeNull();
   });
 
-  it("keeps a turn waiting on subagents working, not background", () => {
+  it("classifies a turn waiting on another thread as Waiting (background tone), not actively working", () => {
     const row = thread({
       runtime: { ...running, status: "waiting" },
       source: { activeWork: { waitThreadId: "child" } },
     } as unknown as ThreadOverrides);
-    expect(threadTone(row)).toBe("working");
+    expect(threadTone(row)).toBe("background");
+    expect(
+      buildThreadPaneGroups([row], "activity").find((g) => g.group === "Waiting")?.threads,
+    ).toEqual([row]);
   });
 
   it("keeps a failed run failed", () => {
@@ -1231,30 +1241,41 @@ describe("the Threads header splits working from waiting on threads", () => {
       .threads.map((t) => t.id)
       .sort();
 
-  it("counts a root held by its own wait as working, one held by a child's wait as waiting", () => {
+  const waitingGroup = (
+    threads: EnvironmentThreadShell[],
+    attention?: ProjectAttention,
+    delegation?: ReadonlyMap<string, ThreadDelegationState>,
+  ) =>
+    buildThreadPaneGroups(threads, "activity", "", undefined, undefined, attention, delegation)
+      .find((g) => g.group === "Waiting")!
+      .threads.map((t) => t.id)
+      .sort();
+
+  it("places dependency-waiting roots in Waiting rather than Working", () => {
     const attention = attentionOf([
       root(ci, { waits: ["Waiting for CI"] }),
       root(asked, { waits: ["Waiting for the lead"] }),
     ]);
     const delegation = children({ ci: 0, asked: 0 });
-    expect(working([ci, asked], attention, delegation)).toEqual(["asked", "ci"]);
+    expect(working([ci, asked], attention, delegation)).toEqual([]);
+    expect(waitingGroup([ci, asked], attention, delegation)).toEqual(["asked", "ci"]);
     expect(
       threadsSummary([ci, asked], 0, undefined, undefined, attention, false, undefined, delegation),
-    ).toBe("Nothing needs you · 1 working · 1 waiting on threads.");
+    ).toBe("Nothing needs you · 2 waiting.");
   });
 
-  it("counts the thread's own wait as working even with children at work", () => {
+  it("keeps a CI-waiting thread with running children in Waiting and names the children", () => {
     const attention = attentionOf([root(ci, { waits: ["Waiting for CI"] })]);
     const delegation = children({ ci: 1 });
     expect(
       threadsSummary([ci], 0, undefined, undefined, attention, false, undefined, delegation),
-    ).toBe("Nothing needs you · 1 working.");
+    ).toBe("Nothing needs you · 1 waiting.");
     // Without the project's attention the count is the same.
     expect(
       threadsSummary([ci], 0, undefined, undefined, undefined, false, undefined, delegation),
-    ).toBe("Nothing needs you · 1 working.");
+    ).toBe("Nothing needs you · 1 waiting.");
     // The row still names the children it waits on.
-    expect(threadRowLead(ci, threadTone(ci), "Working", delegation, attention).word).toBe(
+    expect(threadRowLead(ci, threadTone(ci), "Waiting", delegation, attention).word).toBe(
       "Waiting on 1 thread",
     );
   });
@@ -1274,7 +1295,7 @@ describe("the Threads header splits working from waiting on threads", () => {
     ).toBe("Nothing needs you · 1 waiting on threads.");
   });
 
-  it("adds both figures up to the Working group's rows", () => {
+  it("separates actively Working rows from Waiting rows and matches the header counts", () => {
     const busy = thread({ id: "busy", runtime: running });
     const parent = thread({ id: "parent" });
     const attention = attentionOf([
@@ -1285,10 +1306,11 @@ describe("the Threads header splits working from waiting on threads", () => {
     ]);
     const delegation = children({ ci: 2, busy: 0, parent: 1, asked: 0 });
     const all = [ci, busy, parent, asked];
-    expect(working(all, attention, delegation)).toEqual(["asked", "busy", "ci", "parent"]);
+    expect(working(all, attention, delegation)).toEqual(["busy"]);
+    expect(waitingGroup(all, attention, delegation)).toEqual(["asked", "ci", "parent"]);
     expect(
       threadsSummary(all, 0, undefined, undefined, attention, false, undefined, delegation),
-    ).toBe("Nothing needs you · 2 working · 2 waiting on threads.");
+    ).toBe("Nothing needs you · 1 working · 3 waiting.");
   });
 
   it("counts a running thread on a machine still catching up as working", () => {
@@ -1318,22 +1340,23 @@ describe("the Threads header splits working from waiting on threads", () => {
         undefined,
         delegation,
       ),
-    ).toBe("Nothing needs you · 2 working · 1 waiting on threads.");
-    expect(working([busy, parent, ci], undefined, delegation)).toEqual(["busy", "ci", "parent"]);
+    ).toBe("Nothing needs you · 1 working · 2 waiting.");
+    expect(working([busy, parent, ci], undefined, delegation)).toEqual(["busy"]);
+    expect(waitingGroup([busy, parent, ci], undefined, delegation)).toEqual(["ci", "parent"]);
     // With no children read, a running subagent count still keeps an idle thread waiting.
     expect(
       threadsSummary([counted], 0, undefined, new Map([["host-1:counted", 1]]), undefined),
     ).toBe("Nothing needs you · 1 waiting on threads.");
   });
 
-  it("still lists a waiting-only parent under Working when no children were read", () => {
+  it("lists a waiting-only parent under Waiting when no children were read", () => {
     const attention = attentionOf([root(asked, { descendantWorking: true })]);
-    expect(working([asked], attention)).toEqual(["asked"]);
+    expect(waitingGroup([asked], attention)).toEqual(["asked"]);
     expect(threadsSummary([asked], 0, undefined, undefined, attention)).toBe(
       "Nothing needs you · 1 waiting on threads.",
     );
     // Read by the list's children instead, a quiet child no longer holds it there.
-    expect(working([asked], attention, children({ asked: 0 }))).toEqual([]);
+    expect(waitingGroup([asked], attention, children({ asked: 0 }))).toEqual([]);
   });
 
   it("counts waiting dependencies in the unattended header when no delegation map is passed", () => {
@@ -1342,6 +1365,28 @@ describe("the Threads header splits working from waiting on threads", () => {
     const attention = attentionOf([waiting, childOnly]);
     expect(
       threadsSummary([asked, childOnly.thread], 0, undefined, undefined, attention, true),
-    ).toBe("Automated project. Nothing here alerts you. 1 working, 1 waiting on threads.");
+    ).toBe("Automated project. Nothing here alerts you. 2 waiting.");
+  });
+
+  it("surfaces OOM crashes and stopped runs clearly in Idle", () => {
+    const oom = thread({
+      id: "oom",
+      runtime: {
+        ...running,
+        status: "failed",
+        activeRunId: null,
+        lastError: "JavaScript heap out of memory (exit code 137)",
+      },
+    } as unknown as ThreadOverrides);
+    const stopped = thread({
+      id: "stopped",
+      latestRun: { status: "cancelled" },
+      runtime: { ...running, status: "completed", activeRunId: null },
+    } as unknown as ThreadOverrides);
+    expect(threadStatusWord(oom)).toBe("Out of memory");
+    expect(threadTone(oom)).toBe("failed");
+    expect(runFailureReason(oom.runtime?.lastError)).toMatch(/Out of memory/i);
+    expect(threadStatusWord(stopped)).toBe("Stopped");
+    expect(threadTone(stopped)).toBe("idle");
   });
 });

@@ -443,6 +443,10 @@
     "./state/projectAttention": {
       "types": "./src/state/projectAttention.ts",
       "default": "./src/state/projectAttention.ts"
+    },
+    "./state/thread-status-engine": {
+      "types": "./src/state/threadStatusEngine.ts",
+      "default": "./src/state/threadStatusEngine.ts"
     }
   },
   "scripts": {

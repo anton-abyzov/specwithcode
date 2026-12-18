@@ -1,5 +1,11 @@
 import { resolveThreadWorkingStartedAt } from "@specweave-studio/client-runtime/state/models";
 import { threadBackgroundWait } from "@specweave-studio/client-runtime/state/projectAttention";
+import {
+  activeWatchedPullRequests,
+  hasReportedDependencyWait,
+  isThreadStopped,
+  threadWaitTargetId,
+} from "@specweave-studio/client-runtime/state/thread-status-engine";
 import { backgroundWorkHoldsCompletion } from "@specweave-studio/shared/orchestrationV2PendingBackgroundWork";
 import { threadPullRequestSearchTerms } from "@specweave-studio/shared/threadPullRequests";
 import * as React from "react";
@@ -682,6 +688,14 @@ type ThreadStatusInput = Pick<
   lastVisitedAt?: string | null | undefined;
   pendingBackgroundTasks?: SidebarThreadSummary["pendingBackgroundTasks"] | undefined;
   source?: SidebarThreadSummary["source"] | undefined;
+  activeWork?: SidebarThreadSummary["activeWork"] | undefined;
+  reportedWait?: SidebarThreadSummary["reportedWait"] | undefined;
+  reportedBlocker?: SidebarThreadSummary["reportedBlocker"] | undefined;
+  pullRequests?: SidebarThreadSummary["pullRequests"] | undefined;
+  archivedAt?: SidebarThreadSummary["archivedAt"] | undefined;
+  deletedAt?: SidebarThreadSummary["deletedAt"] | undefined;
+  settledOverride?: SidebarThreadSummary["settledOverride"] | undefined;
+  heldQueuedCount?: SidebarThreadSummary["heldQueuedCount"] | undefined;
 };
 
 export interface ThreadJumpHintVisibilityController {
@@ -1003,7 +1017,48 @@ type SidebarThreadStatusInput = Pick<
   SidebarThreadSummary,
   "hasPendingApprovals" | "hasPendingUserInput" | "runtime"
 > &
-  Parameters<typeof threadBackgroundWait>[0];
+  Parameters<typeof threadBackgroundWait>[0] & {
+    readonly activeWork?: SidebarThreadSummary["activeWork"] | undefined;
+    readonly source?: SidebarThreadSummary["source"] | undefined;
+    readonly pullRequests?: SidebarThreadSummary["pullRequests"] | undefined;
+    readonly archivedAt?: SidebarThreadSummary["archivedAt"] | undefined;
+    readonly deletedAt?: SidebarThreadSummary["deletedAt"] | undefined;
+    readonly latestRun?: SidebarThreadSummary["latestRun"] | undefined;
+    readonly reportedWait?: SidebarThreadSummary["reportedWait"] | undefined;
+  };
+
+function hasSidebarDependencyWait(thread: SidebarThreadStatusInput): boolean {
+  if (
+    thread.archivedAt != null ||
+    thread.deletedAt != null ||
+    thread.settledOverride === "settled" ||
+    (thread.heldQueuedCount ?? 0) > 0 ||
+    thread.hasActionableProposedPlan === true
+  ) {
+    return false;
+  }
+  if (isThreadStopped({ runtime: thread.runtime, latestRun: thread.latestRun ?? null })) {
+    return false;
+  }
+  if (
+    hasReportedDependencyWait({
+      reportedWait: thread.reportedWait,
+      reportedBlocker: thread.reportedBlocker,
+    })
+  ) {
+    return true;
+  }
+  return (
+    activeWatchedPullRequests({
+      pullRequests: thread.pullRequests ?? [],
+      archivedAt: thread.archivedAt ?? null,
+      deletedAt: thread.deletedAt ?? null,
+      settledOverride: thread.settledOverride ?? null,
+      runtime: thread.runtime,
+      latestRun: thread.latestRun ?? null,
+    }).length > 0
+  );
+}
 
 /**
  * The status completion alerts follow: a command left running, such as a dev
@@ -1029,6 +1084,17 @@ export function resolveSidebarThreadStatus(thread: SidebarThreadStatusInput): Si
     thread.runtime !== null &&
     ["preparing", "queued", "starting", "running", "waiting"].includes(thread.runtime.status)
   ) {
+    if (
+      thread.runtime.status === "waiting" &&
+      (threadWaitTargetId({
+        runtime: thread.runtime,
+        activeWork: thread.activeWork ?? null,
+        source: thread.source,
+      }) !== null ||
+        hasSidebarDependencyWait(thread))
+    ) {
+      return "waiting";
+    }
     return "working";
   }
   if (thread.runtime?.status === "idle") {
@@ -1037,7 +1103,7 @@ export function resolveSidebarThreadStatus(thread: SidebarThreadStatusInput): Si
   if (thread.runtime?.status === "failed") {
     return thread.runtime.lastErrorClass === "usage_limit" ? "limited" : "failed";
   }
-  return threadBackgroundWait(thread) ? "waiting" : "ready";
+  return threadBackgroundWait(thread) || hasSidebarDependencyWait(thread) ? "waiting" : "ready";
 }
 
 export type SidebarV2TopStatusKind =
@@ -1277,6 +1343,23 @@ export function resolveThreadStatusPill(input: {
     };
   }
 
+  if (
+    thread.runtime?.status === "waiting" &&
+    (threadWaitTargetId({
+      runtime: thread.runtime,
+      activeWork: thread.activeWork ?? null,
+      source: thread.source,
+    }) !== null ||
+      hasSidebarDependencyWait(thread))
+  ) {
+    return {
+      label: "Waiting",
+      colorClass: "text-sidebar-muted-foreground",
+      dotClass: "bg-sidebar-muted-foreground",
+      pulse: false,
+    };
+  }
+
   if (thread.runtime?.status === "running" || thread.runtime?.status === "waiting") {
     return {
       label: "Working",
@@ -1301,7 +1384,8 @@ export function resolveThreadStatusPill(input: {
 
   if (
     backgroundWorkHoldsCompletion(thread.pendingBackgroundTasks ?? []) ||
-    threadBackgroundWait(thread)
+    threadBackgroundWait(thread) ||
+    hasSidebarDependencyWait(thread)
   ) {
     return {
       label: "Waiting",

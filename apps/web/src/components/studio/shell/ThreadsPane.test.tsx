@@ -106,6 +106,7 @@ const render = (
       | "onUnpin"
       | "canUnpinThread"
       | "onOpen"
+      | "allShells"
     >
   > = {},
 ) =>
@@ -803,5 +804,98 @@ describe("a row's own menu and pin", () => {
     expect(row("taxes").querySelector<HTMLButtonElement>(".sws-thread-pin-action")?.disabled).toBe(
       true,
     );
+  });
+
+  it("groups waiting threads separately with clickable multi-hop dependency chips", () => {
+    const onOpen = vi.fn();
+    const rootA = {
+      ...thread("root-a", "Release Orchestrator"),
+      runtime: { status: "waiting", activeRunId: "r-a" },
+      source: { activeWork: { waitThreadId: "worker-b" } },
+    } as unknown as EnvironmentThreadShell;
+    const workerB = {
+      ...thread("worker-b", "Build Pipeline"),
+      runtime: { status: "completed", activeRunId: null },
+    } as unknown as EnvironmentThreadShell;
+    const subC = {
+      ...thread("sub-c", "Lint Subagent"),
+      lineage: {
+        parentThreadId: "worker-b",
+        relationshipToParent: "subagent",
+        rootThreadId: "worker-b",
+      },
+      runtime: { status: "running", activeRunId: "r-c" },
+      updatedAt: new Date().toISOString(),
+    } as unknown as EnvironmentThreadShell;
+
+    render(false, [rootA], false, { onOpen, allShells: [rootA, workerB, subC] });
+
+    const waitingSection = container.querySelector('[data-group="Waiting"]');
+    expect(waitingSection).not.toBeNull();
+    expect(waitingSection?.contains(row("root-a"))).toBe(true);
+    expect(container.querySelector('[data-group="Working"]')).toBeNull();
+
+    const depsBar = container.querySelector('[data-thread-deps="root-a"]');
+    expect(depsBar).not.toBeNull();
+    expect(depsBar?.textContent).toContain("Build Pipeline");
+    expect(depsBar?.textContent).toContain("Lint Subagent");
+
+    const subChip = [...(depsBar?.querySelectorAll("button.sws-dep-chip") ?? [])].find((btn) =>
+      btn.textContent?.includes("Lint Subagent"),
+    ) as HTMLButtonElement | undefined;
+    expect(subChip).toBeDefined();
+    act(() => subChip!.click());
+    expect(onOpen).toHaveBeenCalledWith("sub-c", "host");
+  });
+
+  it("shows OOM failure, ready-to-resolve cue, and non-intrusive Idle triage pills", () => {
+    const oom = {
+      ...thread("oom", "Heavy build"),
+      runtime: {
+        status: "failed",
+        activeRunId: null,
+        lastError: "FATAL ERROR: JavaScript heap out of memory (exit code 137)",
+      },
+    } as unknown as EnvironmentThreadShell;
+    const merged = {
+      ...thread("merged", "Ship fix"),
+      latestRun: { status: "completed" },
+      pullRequests: [
+        { number: 42, state: "merged", snapshot: { state: "merged", isDraft: false } },
+      ],
+    } as unknown as EnvironmentThreadShell;
+    const quiet = thread("quiet", "Notes");
+
+    render(false, [oom, merged, quiet]);
+
+    const idleSection = container.querySelector('[data-group="Idle"]')!;
+    expect(idleSection.textContent).toContain("Out of memory");
+    expect(idleSection.textContent).toContain("Ready to resolve · PR #42 merged");
+
+    const triage = idleSection.querySelector("[data-idle-triage]");
+    expect(triage).not.toBeNull();
+    const readyPill = triage!.querySelector<HTMLButtonElement>(
+      '[data-idle-triage-choice="ready"]',
+    )!;
+    act(() => readyPill.click());
+    expect(idleSection.querySelector('[data-thread-id="merged"]')).not.toBeNull();
+    expect(idleSection.querySelector('[data-thread-id="oom"]')).toBeNull();
+    expect(idleSection.querySelector('[data-thread-id="quiet"]')).toBeNull();
+  });
+
+  it("toggles opt-in Dependency Timeline view from the pane toolbar", () => {
+    const busy = {
+      ...thread("busy", "Active worker"),
+      runtime: { status: "running", activeRunId: "r-1" },
+    } as unknown as EnvironmentThreadShell;
+    render(false, [busy]);
+
+    expect(container.querySelector("[data-dependency-timeline]")).toBeNull();
+    const toggle = container.querySelector<HTMLButtonElement>("[data-threads-view-toggle]")!;
+    expect(toggle.getAttribute("aria-pressed")).toBe("false");
+    act(() => toggle.click());
+
+    expect(container.querySelector("[data-dependency-timeline]")).not.toBeNull();
+    expect(container.querySelector('[data-group="Working"]')).toBeNull();
   });
 });

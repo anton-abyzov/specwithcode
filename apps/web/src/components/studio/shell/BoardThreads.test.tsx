@@ -75,12 +75,19 @@ describe("useBoardThreads", () => {
   let seen: ReturnType<typeof useBoardThreads>;
   function Probe({
     threads,
+    allShells,
     coordinatorIds,
   }: {
     threads: EnvironmentThreadShell[];
+    allShells?: EnvironmentThreadShell[];
     coordinatorIds?: ReadonlySet<string>;
   }) {
-    seen = useBoardThreads({ environmentId: "host" as EnvironmentId, threads, coordinatorIds });
+    seen = useBoardThreads({
+      environmentId: "host" as EnvironmentId,
+      threads,
+      allShells,
+      coordinatorIds,
+    });
     return <>{seen.loaders}</>;
   }
   beforeEach(() => {
@@ -255,5 +262,49 @@ describe("useBoardThreads", () => {
     expect(workerLine?.wait?.reason).toBe("input");
     expect(nestedLine?.needsYou).toBe(false);
     expect(nestedLine?.wait).toBeNull();
+  });
+
+  it("classifies a thread waiting on a peer thread or watched PR as background waiting on Board", async () => {
+    runtime.links = new Map([
+      ["host:parent", "0004-deps"],
+      ["host:pr-watch", "0004-deps"],
+    ]);
+    const freshNow = new Date().toISOString();
+    const peer = thread("peer-1", "host", {
+      title: "Build pipeline",
+      updatedAt: freshNow,
+      runtime: { status: "running", activityStartedAt: freshNow, updatedAt: freshNow },
+    });
+    const waitingOnPeer = thread("parent", "host", {
+      runtime: { status: "waiting", updatedAt: new Date().toISOString() },
+      activeWork: {
+        kind: "wait",
+        label: "Waiting on peer",
+        startedAt: new Date().toISOString(),
+        waitThreadId: "peer-1",
+      },
+    });
+    const waitingOnPr = thread("pr-watch", "host", {
+      pullRequests: [
+        {
+          number: 42,
+          watch: { startedAt: new Date().toISOString(), nextCheckAt: new Date().toISOString() },
+          snapshot: { state: "open" },
+        },
+      ],
+    });
+    await act(async () =>
+      root.render(
+        <Probe
+          threads={[waitingOnPeer, waitingOnPr]}
+          allShells={[waitingOnPeer, waitingOnPr, peer]}
+        />,
+      ),
+    );
+    const lines = seen.byIncrement.get("0004-deps")!;
+    const peerLine = lines.find((line) => line.thread.id === "parent");
+    const prLine = lines.find((line) => line.thread.id === "pr-watch");
+    expect(peerLine).toMatchObject({ tone: "background", status: "Waiting on Build pipeline" });
+    expect(prLine).toMatchObject({ tone: "background", status: "Waiting on PR #42" });
   });
 });

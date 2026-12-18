@@ -1,7 +1,12 @@
 import {
-  SUBAGENT_QUESTION_WAIT,
   threadDependencyWait,
+  type AttentionRoot,
 } from "@specweave-studio/client-runtime/state/projectAttention";
+import {
+  classifyCanonicalThreadStatus,
+  formatRunFailureReason,
+  type ThreadDependencySummary,
+} from "@specweave-studio/client-runtime/state/thread-status-engine";
 import { openModelPresetById } from "@specweave-studio/shared/openModelPresets";
 import type { ProjectAttention } from "@specweave-studio/client-runtime/state/projectAttention";
 /**
@@ -385,13 +390,7 @@ export function threadGroupHeading(group: string): string {
   return group === "Offline" ? "Not reachable from here" : group;
 }
 
-const STATUS_GROUP_ORDER: readonly ProjectThreadGroup[] = [
-  "Needs you",
-  "Working",
-  "Offline",
-  "Idle",
-  "Resolved",
-];
+const STATUS_GROUP_ORDER: readonly ProjectThreadGroup[] = PROJECT_THREAD_GROUPS;
 
 /**
  * The sidebar's chats: live sessions that are not an orchestrator, narrowed by
@@ -501,7 +500,6 @@ export type ThreadPaneGroup = {
   readonly threads: readonly EnvironmentThreadShell[];
 };
 
-type AttentionRoot = ProjectAttention["roots"][number];
 const attentionRootIndexes = new WeakMap<ProjectAttention, Map<string, AttentionRoot>>();
 
 /** A thread's attention root, from an index built once per attention result. */
@@ -523,53 +521,32 @@ function attentionRootOf(
   return index.get(`${thread.environmentId}:${thread.id}`);
 }
 
-/**
- * How many direct children keep an idle thread at work, heartbeat included;
- * undefined when its own run is active or its children were not read.
- * `root.descendantWorking` counts any running descendant, however quiet, so the
- * list and its header both go by this instead.
- */
-function delegatedChildWork(
-  thread: EnvironmentThreadShell,
-  delegation: ReadonlyMap<string, ThreadDelegationState> | undefined,
-): number | undefined {
-  if (threadRuntimeIsActive(thread.runtime)) return undefined;
-  return delegation?.get(`${thread.environmentId}:${thread.id}`)?.working.length;
-}
-
 /** Keep the lifecycle discoverable, including empty resolved history. */
 export function buildThreadPaneGroups(
   threads: readonly EnvironmentThreadShell[],
   sortBy: ThreadSort,
   query = "",
-  /** Working subagents per `environmentId:threadId`: an idle thread with one is still working. */
+  /** Working subagents per `environmentId:threadId`: an idle thread with one waits on them. */
   runningSubagents?: ReadonlyMap<string, number>,
   /** Hosts that cannot be reached now; their threads are listed as offline. */
   unreachable?: ReadonlySet<string>,
   attention?: ProjectAttention,
   /** Each thread's direct children (listedThreadDelegation), by `environmentId:threadId`. */
   delegation?: ReadonlyMap<string, ThreadDelegationState>,
+  /** Multi-hop dependency graph per `environmentId:threadId`. */
+  dependencies?: ReadonlyMap<string, ThreadDependencySummary>,
 ): ThreadPaneGroup[] {
   const groupOf = (thread: EnvironmentThreadShell): ProjectThreadGroup => {
     const key = `${thread.environmentId}:${thread.id}`;
     const root = attentionRootOf(attention, thread);
-    if (root?.actions.length) return "Needs you";
-    if (thread.settledOverride === "settled")
-      return projectThreadGroup(thread, unreachable?.has(thread.environmentId) ?? false);
-    // Only a machine the app cannot reach lists its threads as offline. One that
-    // is reconnecting or still reading its list keeps them where they were.
-    if (root && (root.freshness === "offline" || root.freshness === "unauthorized"))
-      return "Offline";
-    const childWork = delegatedChildWork(thread, delegation);
-    if (
-      (childWork === undefined ? root?.working || root?.descendantWorking : childWork > 0) ||
-      root?.waits?.length
-    )
-      return "Working";
-    const group = projectThreadGroup(thread, unreachable?.has(thread.environmentId) ?? false);
-    return group === "Idle" && (childWork ?? runningSubagents?.get(key) ?? 0) > 0
-      ? "Working"
-      : group;
+    return classifyCanonicalThreadStatus({
+      thread,
+      hostOffline: unreachable?.has(thread.environmentId) ?? false,
+      attentionRoot: root,
+      delegation: delegation?.get(key),
+      runningSubagents: runningSubagents?.get(key),
+      dependencies: dependencies?.get(key),
+    }).group;
   };
   const needle = query.trim().toLowerCase();
   const compare =
@@ -584,6 +561,7 @@ export function buildThreadPaneGroups(
   const rows: Record<ProjectThreadGroup, EnvironmentThreadShell[]> = {
     "Needs you": [],
     Working: [],
+    Waiting: [],
     Offline: [],
     Idle: [],
     Resolved: [],
@@ -595,61 +573,37 @@ export function buildThreadPaneGroups(
   return PROJECT_THREAD_GROUPS.map((group) => ({ group, threads: rows[group].sort(compare) }));
 }
 
-/**
- * Why a listed root sits in the Working group (buildThreadPaneGroups): its own
- * run or background wait ("own"), only its children ("children"), or not at all.
- * Its own wait counts before children at work; a wait on subagents does not.
- */
-function workingShare(
-  root: ProjectAttention["roots"][number],
-  delegation: ReadonlyMap<string, ThreadDelegationState>,
-  unreachable: ReadonlySet<string> | undefined,
-  runningSubagents: ReadonlyMap<string, number> | undefined,
-): "own" | "children" | null {
-  const thread = root.thread;
-  if (
-    thread.settledOverride === "settled" ||
-    root.freshness === "offline" ||
-    root.freshness === "unauthorized"
-  )
-    return null;
-  const children = delegatedChildWork(thread, delegation);
-  if (children === undefined && root.working) return "own";
-  const ownWait = threadDependencyWait(thread);
-  if (ownWait !== null && ownWait !== SUBAGENT_QUESTION_WAIT && root.waits?.includes(ownWait))
-    return "own";
-  if (children !== undefined && children > 0) return "children";
-  if (ownWait !== null && root.waits?.includes(ownWait)) return "own";
-  if (children === undefined && root.descendantWorking) return "children";
-  if (root.waits?.length) return "children";
-  // Not held by attention: the thread's own group decides, as in the list.
-  return threadWorkingShare(thread, unreachable, runningSubagents, delegation);
-}
-
-/** workingShare for a thread the project's attention does not list. */
-function threadWorkingShare(
+function isThreadOnlyWait(
   thread: EnvironmentThreadShell,
-  unreachable: ReadonlySet<string> | undefined,
-  runningSubagents: ReadonlyMap<string, number> | undefined,
   delegation: ReadonlyMap<string, ThreadDelegationState> | undefined,
-): "own" | "children" | null {
-  if (thread.settledOverride === "settled") return null;
-  const offline = unreachable?.has(thread.environmentId) ?? false;
-  const group = projectThreadGroup(thread, offline);
+  runningSubagents: ReadonlyMap<string, number> | undefined,
+  dependencies: ReadonlyMap<string, ThreadDependencySummary> | undefined,
+  root?: AttentionRoot,
+): boolean {
+  const key = `${thread.environmentId}:${thread.id}`;
+  const dep = dependencies?.get(key);
+  if (dep && dep.activeNodes.length > 0) {
+    return dep.activeNodes.every((node) => node.kind === "subagent" || node.kind === "thread_wait");
+  }
+  const childWork = delegation?.get(key)?.working.length ?? runningSubagents?.get(key) ?? 0;
   const ownWait = threadDependencyWait(thread);
-  if (group === "Working" && ownWait !== null && ownWait !== SUBAGENT_QUESTION_WAIT) return "own";
-  const children = delegatedChildWork(thread, delegation);
-  if (!offline && children !== undefined && children > 0) return "children";
-  if (group === "Working") return "own";
-  // Idle means its own run is not active, so only its subagents keep it there.
-  const subagents = children ?? runningSubagents?.get(`${thread.environmentId}:${thread.id}`) ?? 0;
-  return group === "Idle" && subagents > 0 ? "children" : null;
+  if (childWork > 0 && (ownWait === null || ownWait === "Waiting for subagents")) return true;
+  if (thread.activeWork?.waitThreadId || thread.source?.activeWork?.waitThreadId) return true;
+  if (ownWait === "Waiting for subagents") return true;
+  if (ownWait === null && root?.descendantWorking) return true;
+  return false;
 }
 
-/** "2 working", "1 waiting on threads": what moves in the Working group. */
-const movingFigures = (working: number, waitingOnThreads: number): string[] => [
+/** "2 working", "1 waiting on threads" or "2 waiting": what moves in Working and Waiting. */
+const movingFigures = (
+  working: number,
+  waitingOnWork: number,
+  allWaitingOnThreads: boolean,
+): string[] => [
   ...(working > 0 ? [`${working} working`] : []),
-  ...(waitingOnThreads > 0 ? [`${waitingOnThreads} waiting on threads`] : []),
+  ...(waitingOnWork > 0
+    ? [`${waitingOnWork} ${allWaitingOnThreads ? "waiting on threads" : "waiting"}`]
+    : []),
 ];
 
 export function waitingCount(
@@ -674,29 +628,88 @@ export function threadsSummary(
   unattended = false,
   /** The machine the list is narrowed to, and how many of the waiting it still shows. */
   shown?: { readonly count: number; readonly label: string },
-  /** Each listed thread's direct children, so the count agrees with the Working group. */
+  /** Each listed thread's direct children, so the count agrees with the Working and Waiting groups. */
   delegation?: ReadonlyMap<string, ThreadDelegationState>,
+  /** Multi-hop dependency graph per `environmentId:threadId`. */
+  dependencies?: ReadonlyMap<string, ThreadDependencySummary>,
 ): string {
+  const summarizeThreads = (
+    list: readonly EnvironmentThreadShell[],
+    rootLookup: (t: EnvironmentThreadShell) => AttentionRoot | undefined,
+  ) => {
+    let working = 0;
+    let waiting = 0;
+    let threadOnlyWaits = 0;
+    for (const thread of list) {
+      const key = `${thread.environmentId}:${thread.id}`;
+      const root = rootLookup(thread);
+      const group = classifyCanonicalThreadStatus({
+        thread,
+        hostOffline: unreachable?.has(thread.environmentId) ?? false,
+        attentionRoot: root,
+        delegation: delegation?.get(key),
+        runningSubagents: runningSubagents?.get(key),
+        dependencies: dependencies?.get(key),
+      }).group;
+      if (group === "Working") working += 1;
+      else if (group === "Waiting") {
+        waiting += 1;
+        if (isThreadOnlyWait(thread, delegation, runningSubagents, dependencies, root)) {
+          threadOnlyWaits += 1;
+        }
+      }
+    }
+    return { working, waiting, allWaitingOnThreads: waiting > 0 && threadOnlyWaits === waiting };
+  };
+
   // The coordinator is not a row, so counting it would say more than the list shows.
-  const listedRoots = attention?.roots.filter((root) => !root.coordinator && !root.actions.length);
-  // A row counts as working for its own run or wait; one held in Working only by
-  // its children counts as waiting on threads. The two add up to the group.
-  const shares = delegation
-    ? listedRoots?.map((root) => workingShare(root, delegation, unreachable, runningSubagents))
-    : undefined;
-  const workingCount = shares
-    ? shares.filter((share) => share === "own").length
-    : (attention?.working ?? 0);
-  // Without children read, a root held by a wait still counts as working, as before.
-  const dependencyCount = shares
-    ? 0
-    : (listedRoots?.filter((root) => !root.working && root.waits?.length).length ?? 0);
-  const waitingOnThreads = shares
-    ? shares.filter((share) => share === "children").length
-    : (listedRoots?.filter((root) => !root.working && !root.waits?.length && root.descendantWorking)
-        .length ?? 0);
+  const attentionCounts = (() => {
+    if (!attention) return null;
+    let working = 0;
+    let waiting = 0;
+    let threadOnlyWaits = 0;
+    let sawWorkingRoot = false;
+    for (const root of attention.roots) {
+      if (root.coordinator || root.actions.length > 0) continue;
+      if (root.working) sawWorkingRoot = true;
+      const thread = root.thread as EnvironmentThreadShell | undefined;
+      if (thread) {
+        const key = `${thread.environmentId}:${thread.id}`;
+        const group = classifyCanonicalThreadStatus({
+          thread,
+          hostOffline: unreachable?.has(thread.environmentId) ?? false,
+          attentionRoot: root,
+          delegation: delegation?.get(key),
+          runningSubagents: runningSubagents?.get(key),
+          dependencies: dependencies?.get(key),
+        }).group;
+        if (group === "Working") working += 1;
+        else if (group === "Waiting") {
+          waiting += 1;
+          if (isThreadOnlyWait(thread, delegation, runningSubagents, dependencies, root)) {
+            threadOnlyWaits += 1;
+          }
+        }
+      } else if (root.working) {
+        working += 1;
+      } else if (root.waits?.length) {
+        waiting += 1;
+      } else if (root.descendantWorking) {
+        waiting += 1;
+        threadOnlyWaits += 1;
+      }
+    }
+    if (!sawWorkingRoot && attention.working > 0 && threads.length === 0) {
+      working += attention.working;
+    }
+    return { working, waiting, allWaitingOnThreads: waiting > 0 && threadOnlyWaits === waiting };
+  })();
+  const workingCount = attentionCounts?.working ?? 0;
+  const waitingCountWork = attentionCounts?.waiting ?? 0;
+  const allWaitingOnThreads = attentionCounts?.allWaitingOnThreads ?? false;
+
   if (unattended) {
-    const figures = movingFigures(workingCount + dependencyCount, waitingOnThreads);
+    const figures = movingFigures(workingCount, waitingCountWork, allWaitingOnThreads);
     return `Automated project. Nothing here alerts you.${figures.length ? ` ${figures.join(", ")}.` : ""}`;
   }
   const coordinatorCount =
@@ -716,17 +729,14 @@ export function threadsSummary(
   const elsewhereScope = elsewhere > 0 ? `, ${elsewhere} more alerting on another machine` : "";
   if (attention)
     return `${attention.complete && attention.count === 0 ? "Nothing needs you" : attention.label}${countedScope}${shownScope}${elsewhereScope}${movingFigures(
-      workingCount + dependencyCount,
-      waitingOnThreads,
+      workingCount,
+      waitingCountWork,
+      allWaitingOnThreads,
     )
       .map((figure) => ` · ${figure}`)
       .join("")}${attention.staleCount > 0 ? ` · ${attention.staleCount} last observed` : ""}.`;
   const waiting = waitingCount(threads, unreachable);
-  const listedShares = threads.map((thread) =>
-    threadWorkingShare(thread, unreachable, runningSubagents, delegation),
-  );
-  const working = listedShares.filter((share) => share === "own").length;
-  const waitingOnChildren = listedShares.filter((share) => share === "children").length;
+  const listedCounts = summarizeThreads(threads, () => undefined);
   if (threads.length === 0)
     return remoteWorkers > 0
       ? `${remoteWorkers === 1 ? "One worker runs" : `${remoteWorkers} workers run`} on another machine.`
@@ -739,7 +749,7 @@ export function threadsSummary(
       : waiting === 1
         ? "1 thread needs you"
         : `${waiting} threads need you`,
-    ...movingFigures(working, waitingOnChildren),
+    ...movingFigures(listedCounts.working, listedCounts.waiting, listedCounts.allWaitingOnThreads),
   ].filter((part): part is string => part !== null);
   return `${parts.join(" · ")}.`;
 }
@@ -850,18 +860,39 @@ export const threadToneShowsDot = (tone: ThreadTone): boolean =>
   tone !== "idle" && tone !== "resolved";
 
 /** What a row's status dot says; failed is called out so it is not read as a question. */
-export function threadTone(thread: EnvironmentThreadShell, hostOffline = false): ThreadTone {
-  const status = resolveSidebarThreadStatus(thread);
-  const group = projectThreadGroup(thread, hostOffline);
-  if (group === "Resolved") return "resolved";
-  if (hostOffline) return "unknown";
-  if (status === "failed") return "failed";
-  if (status === "limited" && group === "Needs you") return "limited";
-  if (group === "Needs you") return "waiting";
-  if (threadRuntimeIsActive(thread.runtime)) return "working";
-  if (threadHeldQueue(thread) !== null) return "held";
-  if (threadDependencyWait(thread)) return "background";
-  return group === "Working" ? "working" : "idle";
+export function threadTone(
+  thread: EnvironmentThreadShell,
+  hostOffline = false,
+  context: {
+    readonly lead?: EnvironmentThreadShell | undefined;
+    readonly coordinatorThreadId?: string | null;
+    readonly attentionRoot?: AttentionRoot | undefined;
+    readonly delegation?: ThreadDelegationState | undefined;
+    readonly runningSubagents?: number | undefined;
+    readonly dependencies?: ThreadDependencySummary | undefined;
+  } = {},
+): ThreadTone {
+  const canonical = classifyCanonicalThreadStatus({
+    thread,
+    hostOffline,
+    lead: context.lead,
+    coordinatorThreadId: context.coordinatorThreadId,
+    attentionRoot: context.attentionRoot,
+    delegation: context.delegation,
+    runningSubagents: context.runningSubagents,
+    dependencies: context.dependencies,
+  });
+  if (canonical.group === "Resolved") return "resolved";
+  if (canonical.group === "Offline" || hostOffline) return "unknown";
+  if (canonical.group === "Needs you") {
+    return resolveSidebarThreadStatus(thread) === "limited" ? "limited" : "waiting";
+  }
+  if (canonical.group === "Working") return "working";
+  if (canonical.group === "Waiting") return "background";
+  if (canonical.idleReason?.kind === "failed" || canonical.idleReason?.kind === "stalled")
+    return "failed";
+  if (canonical.idleReason?.kind === "held") return "held";
+  return "idle";
 }
 
 const DELEGATION_TONES: Record<ThreadDelegationKind, ThreadTone> = {
@@ -916,6 +947,7 @@ export function threadRowLead(
   delegation: ReadonlyMap<string, ThreadDelegationState> | undefined,
   attention?: ProjectAttention,
   say?: (text: string) => string,
+  dependencies?: ReadonlyMap<string, ThreadDependencySummary>,
 ): {
   readonly word: string | null;
   readonly tone: ThreadTone;
@@ -923,12 +955,31 @@ export function threadRowLead(
   /** What a screen reader says for the row's state when the tone's own label would mislead. */
   readonly spoken: string | null;
 } {
-  const state = delegation?.get(`${thread.environmentId}:${thread.id}`);
+  const key = `${thread.environmentId}:${thread.id}`;
+  const state = delegation?.get(key);
   const delegated = threadDelegationRow(thread, state, ownTone, attention, say);
   // "Stalled" takes the failed tone, whose label says "Run failed"; say the word.
   if (delegated) return { ...delegated, spoken: delegated.word };
+  const depSummary = dependencies?.get(key);
+  if (
+    group === "Waiting" &&
+    depSummary?.summaryLabel &&
+    ownTone !== "failed" &&
+    ownTone !== "held"
+  ) {
+    return {
+      word: depSummary.summaryLabel,
+      tone: "background",
+      tip: depSummary.activeNodes.map((node) => node.label).join(" → "),
+      spoken: depSummary.summaryLabel,
+    };
+  }
   const word = threadAttentionWord(thread, attention);
-  const tone = word ? (group === "Working" ? "background" : "waiting") : ownTone;
+  const tone = word
+    ? group === "Working" || group === "Waiting"
+      ? "background"
+      : "waiting"
+    : ownTone;
   return { word, tone, tip: null, spoken: null };
 }
 
@@ -949,42 +1000,59 @@ export function threadStatusWord(
   hostIdentityMismatch = false,
   /** Why the host is out of reach beyond its reach state ("Needs sign-in"). */
   hostNote: HostDownNote | null = null,
+  context: {
+    readonly lead?: EnvironmentThreadShell | undefined;
+    readonly coordinatorThreadId?: string | null;
+    readonly attentionRoot?: AttentionRoot | undefined;
+    readonly delegation?: ThreadDelegationState | undefined;
+    readonly runningSubagents?: number | undefined;
+    readonly dependencies?: ThreadDependencySummary | undefined;
+  } = {},
 ): string | null {
-  if (threadTone(thread, hostOffline) === "resolved") return null;
+  const canonical = classifyCanonicalThreadStatus({
+    thread,
+    hostOffline,
+    lead: context.lead,
+    coordinatorThreadId: context.coordinatorThreadId,
+    attentionRoot: context.attentionRoot,
+    delegation: context.delegation,
+    runningSubagents: context.runningSubagents,
+    dependencies: context.dependencies,
+  });
+  if (canonical.group === "Resolved") return null;
   // Its last known state is stale; "Blocked" or "Working" would be a guess.
-  if (hostOffline) return hostDownWord(hostReach, hostIdentityMismatch, hostNote);
+  if (canonical.group === "Offline" || hostOffline)
+    return hostDownWord(hostReach, hostIdentityMismatch, hostNote);
   const status = resolveSidebarThreadStatus(thread);
   if (status === "approval" && thread.source?.pendingRuntimeRequest !== null)
     return approvalWaitLabel(thread);
   if (status === "input" && thread.source?.pendingRuntimeRequest !== null)
     return withAsk("Answer needed", thread.source?.pendingRuntimeRequest?.prompt);
-  const dependency = threadDependencyWait(thread);
-  if (dependency) return dependency;
-  if (status === "limited") return "Usage limit reached";
-  // Failures are not attention (see projectAttention): say what happened, not
-  // ask the reader to act, so the word agrees with the Idle group it sits in.
-  if (status === "failed") return "Run failed";
-  if (threadHeldQueue(thread) !== null) return "Queue held";
-  // A report's Blockers part is a decision only the person can make: say so,
-  // and what it is, rather than "Blocked", which reads as broken work.
-  const blocker = threadBlocker(thread);
-  if (blocker !== null) return withAsk("Reply needed", blockerAsk(blocker));
-  const tone = threadTone(thread);
-  if (tone === "waiting") return thread.hasActionableProposedPlan ? "Plan ready" : "Needs you";
-  return tone === "working" ? "Working" : null;
+  if (canonical.group === "Needs you") {
+    if (status === "limited") return "Usage limit reached";
+    const blocker = threadBlocker(thread);
+    if (blocker !== null) return withAsk("Reply needed", blockerAsk(blocker));
+    return thread.hasActionableProposedPlan ? "Plan ready" : "Needs you";
+  }
+  if (canonical.group === "Waiting") {
+    return canonical.waitLabel ?? threadDependencyWait(thread) ?? "Waiting for background work";
+  }
+  if (canonical.group === "Working") return "Working";
+  // Idle sub-states: failures (including OOM), stalled, held, stopped.
+  if (canonical.idleReason?.kind === "failed") return canonical.idleReason.label;
+  if (canonical.idleReason?.kind === "stalled") return canonical.idleReason.label;
+  if (canonical.idleReason?.kind === "held") return "Queue held";
+  if (canonical.idleReason?.kind === "stopped") return canonical.idleReason.label;
+  return null;
 }
 
 /**
- * Why a failed run failed, short enough for a row's hover: an expired sign-in says
- * what to do, anything else is the host's first sentence. Null when it gave none.
+ * Why a failed run failed, short enough for a row's hover: expired sign-in and
+ * out-of-memory crashes say what happened and what to do, anything else is the
+ * host's first sentence. Null when it gave none.
  */
 export function runFailureReason(lastError: string | null | undefined): string | null {
-  const text = lastError?.replace(/\s+/gu, " ").trim();
-  if (!text) return null;
-  if (/token_expired|token is expired|401 Unauthorized/iu.test(text))
-    return "The provider's sign-in expired. Sign in again on that machine.";
-  const sentence = text.replace(/^Provider error after \d+\/\d+ retries:\s*/iu, "");
-  return sentence.length > 140 ? `${sentence.slice(0, 139).trimEnd()}…` : sentence;
+  return formatRunFailureReason(lastError);
 }
 
 export const THREAD_TONE_LABELS: Record<ThreadTone, string> = {

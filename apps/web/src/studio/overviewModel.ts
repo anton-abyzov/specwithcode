@@ -11,6 +11,7 @@ import type {
 } from "@specweave-studio/client-runtime/state/shell";
 import { threadRuntimeIsActive } from "@specweave-studio/client-runtime/state/shell";
 import { threadRunHealth } from "@specweave-studio/client-runtime/state/models";
+import { classifyCanonicalThreadStatus } from "@specweave-studio/client-runtime/state/thread-status-engine";
 import {
   activeWorkPhrase,
   type RunHealth,
@@ -182,13 +183,17 @@ export function deriveSessions(
       const stall = needsYouStall(health);
       // A subagent's question its lead settles is not the person's, as in Needs you.
       const leadId = attentionLeadThreadId(thread);
-      const questionGoesToLead =
-        subagentQuestionWait(
-          thread,
-          leadId === null ? undefined : threadByKey.get(`${thread.environmentId}:${leadId}`),
-          projectByKey.get(`${thread.environmentId}:${thread.projectId}`)?.workspaceSettings
-            ?.coordinatorThreadId ?? null,
-        ) !== null;
+      const lead =
+        leadId === null ? undefined : threadByKey.get(`${thread.environmentId}:${leadId}`);
+      const coordinatorThreadId =
+        projectByKey.get(`${thread.environmentId}:${thread.projectId}`)?.workspaceSettings
+          ?.coordinatorThreadId ?? null;
+      const questionGoesToLead = subagentQuestionWait(thread, lead, coordinatorThreadId) !== null;
+      const canonical = classifyCanonicalThreadStatus({
+        thread,
+        lead,
+        coordinatorThreadId,
+      });
       const observedReason =
         classifyProjectActions(observeProjectThread(thread, "live", questionGoesToLead))[0]
           ?.reason ?? null;
@@ -211,8 +216,8 @@ export function deriveSessions(
               [`${heldQueueCountLabel(thread.heldQueuedCount ?? 0)} · Resume or discard`, null]
             : observedAttention
               ? [sessionAttentionLabel(observedAttention, thread), null]
-              : status === "waiting"
-                ? ["Waiting for background work", null]
+              : canonical.group === "Waiting" || status === "waiting"
+                ? [canonical.waitLabel ?? "Waiting for background work", null]
                 : waitingOnStep !== null && stepPhrase !== null
                   ? [
                       `${stepPhrase} · ${formatMinutes(waitingOnStep.waitingMs)}`,
@@ -222,7 +227,10 @@ export function deriveSessions(
                     ? ["Working", null]
                     : settled
                       ? [THREAD_LIFECYCLE_LABELS.resolved, null]
-                      : ["Ready", null];
+                      : canonical.idleReason?.kind === "failed" ||
+                          canonical.idleReason?.kind === "stopped"
+                        ? [canonical.idleReason.label, canonical.idleReason.detail]
+                        : ["Ready", null];
       // Disconnected shells retain navigation and history, but cannot prove current activity.
       const connected = connectedEnvironmentIds.has(thread.environmentId);
       return {

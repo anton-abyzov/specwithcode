@@ -1383,6 +1383,68 @@ describe("resolveThreadStatusPill", () => {
       }),
     ).toMatchObject({ label: "Completed", pulse: false });
   });
+
+  it("shows Waiting instead of Working when runtime is waiting on a peer thread", () => {
+    expect(
+      resolveThreadStatusPill({
+        thread: {
+          ...baseThread,
+          activeWork: {
+            kind: "wait",
+            label: "Waiting on peer",
+            startedAt: "2026-03-09T10:00:00.000Z",
+            waitThreadId: ThreadId.make("peer-thread"),
+          } as never,
+          runtime: {
+            ...baseThread.runtime,
+            status: "waiting",
+            activeRunId: null,
+          } as never,
+        },
+      }),
+    ).toMatchObject({ label: "Waiting", pulse: false });
+  });
+
+  it("shows Waiting for an idle thread watching an open pull request", () => {
+    expect(
+      resolveThreadStatusPill({
+        thread: {
+          ...baseThread,
+          pullRequests: [
+            {
+              number: 77,
+              watch: {
+                startedAt: "2026-03-09T10:00:00.000Z",
+                nextCheckAt: "2026-03-09T10:05:00.000Z",
+              },
+              snapshot: { state: "open" },
+            },
+          ] as never,
+          runtime: {
+            ...baseThread.runtime,
+            status: "idle",
+            activeRunId: null,
+          },
+        },
+      }),
+    ).toMatchObject({ label: "Waiting", pulse: false });
+  });
+
+  it("does not show Waiting for a stopped run with no active background work", () => {
+    expect(
+      resolveThreadStatusPill({
+        thread: {
+          ...baseThread,
+          latestRun: { ...makeLatestRun(), status: "interrupted" },
+          runtime: {
+            ...baseThread.runtime,
+            status: "idle",
+            activeRunId: null,
+          },
+        },
+      }),
+    ).toBeNull();
+  });
 });
 
 describe("resolveProjectStatusIndicator", () => {

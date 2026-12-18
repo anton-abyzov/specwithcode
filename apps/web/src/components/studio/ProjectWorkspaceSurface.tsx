@@ -2714,6 +2714,8 @@ export function ProjectWorkspaceSurface({
                     threads={workers}
                     reviewCandidates={projectShells}
                     coordinatorIds={coordinatorIds}
+                    delegation={delegation}
+                    attention={projectAttention}
                     machineLabels={machineLabels}
                     onOpenThread={(thread) => openThread(thread.id, thread.environmentId)}
                     filterRoute={boardIncrement}
@@ -2806,6 +2808,8 @@ export function ProjectWorkspaceSurface({
                   // Remote workers' threads arrive with their list; a filter on them waits for it.
                   threadsLoaded={threadsLoaded && remoteWorkersLoaded}
                   threads={workers}
+                  allShells={projectShells}
+                  coordinatorIds={coordinatorIds}
                   attention={projectAttention}
                   unattended={unattended}
                   onOpenAction={(threadId, environmentId, reason) => {
