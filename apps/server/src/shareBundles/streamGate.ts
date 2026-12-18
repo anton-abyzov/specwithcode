@@ -41,10 +41,15 @@ export function makeStreamGate(budget = 5 * 1024 ** 3) {
   const files = new Map<Ticket, Client>();
   const smallFiles = new Map<Ticket, Client>();
   const queue = new Set<Waiter>();
-  const held = (pool: Map<Ticket, Client>, id: string, at: number, client: Client) => {
+  const visitorCount = (pool: Map<Ticket, Client>, id: string, at: number, client: Client) => {
     let count = 0;
     const key = client(at);
-    for (const [owner, keyAt] of pool) if (owner.id === id && keyAt(at) === key) count++;
+    let grantCount = 0;
+    for (const [owner, keyAt] of pool) {
+      if (owner.id !== id) continue;
+      if (++grantCount >= (pool === smallFiles ? 128 : 4)) return null;
+      if (keyAt(at) === key) count++;
+    }
     return count;
   };
   // Look at the visitor's own active transfers only. Recompute on wakeup,
@@ -72,8 +77,8 @@ export function makeStreamGate(budget = 5 * 1024 ** 3) {
         for (const [holder, keyAt] of pool) extend(w, at, holder, keyAt);
       }
       if (newcomer || w.ticket.stopped || at >= w.until) continue;
-      const count = held(pool, w.ticket.id, at, w.client);
-      if (count >= (w.small ? 64 : 3)) continue;
+      const count = visitorCount(pool, w.ticket.id, at, w.client);
+      if (count === null || count >= (w.small ? 64 : 3)) continue;
       // First give an idle visitor a turn. Preserve FIFO within each group.
       if (!next || count === 0) next = w;
       newcomer = count === 0;
@@ -91,19 +96,24 @@ export function makeStreamGate(budget = 5 * 1024 ** 3) {
       if (ticket.stopped) return false;
       const pool = small ? smallFiles : files;
       if (pool.has(ticket)) return true;
-      if (pool.size < (small ? 256 : 8) && held(pool, ticket.id, now, client) < (small ? 64 : 3)) {
+      const holders = visitorCount(pool, ticket.id, now, client);
+      if (pool.size < (small ? 256 : 8) && holders !== null && holders < (small ? 64 : 3)) {
         pool.set(ticket, client);
         return true;
       }
       const key = client(now);
       let count = 0,
+        grantWaiting = 0,
         waiting = 0;
       for (const w of queue)
         if (w.small === small) {
           waiting++;
-          if (w.ticket.id === ticket.id && w.client(now) === key) count++;
+          if (w.ticket.id === ticket.id) {
+            grantWaiting++;
+            if (w.client(now) === key) count++;
+          }
         }
-      if (waiting >= 64 || count >= 32) {
+      if (waiting >= 64 || grantWaiting >= 48 || count >= 32) {
         ticket.busy = true;
         return false;
       }
@@ -196,9 +206,9 @@ export function makeStreamGate(budget = 5 * 1024 ** 3) {
     Effect.gen(function* () {
       const clock = yield* Clock.Clock;
       // Unknown lengths cannot safely use the small pool.
-      const small =
-        kind !== "zip" && kind !== "resume" && expected !== undefined && expected <= 1048576;
-      if (!(yield* acquire(ticket, visitor, deadline, small))) return null;
+      const small = kind === "file" && expected !== undefined && expected <= 1048576;
+      if (kind !== "open" && !(yield* acquire(ticket, visitor, deadline, small))) return null;
+      let remaining = small ? expected : 0;
       let now = yield* clock.currentTimeMillis;
       let key = grant.grantId + ":" + day(now);
       const target = { bundleId: grant.bundleId, grantId: grant.grantId };
@@ -228,10 +238,11 @@ export function makeStreamGate(budget = 5 * 1024 ** 3) {
           first = 0;
         }
       };
-      // Probe known lengths without reserving them. At most the 8 large and
-      // 256 small in-flight responses can compete for the same remaining bytes.
-      // Charging each chunk under the lock keeps the actual total within budget.
-      const reserve = (count: number, required = count) =>
+      // Admission checks known lengths without reserving bytes. Only admitted
+      // small files can exceed the budget, by at most their remaining bytes
+      // (64 MiB per visitor, 128 MiB per grant). Large streams and slot-free
+      // wrappers stop before a chunk would take them past the limit.
+      const reserve = (count: number, admission?: number) =>
         Effect.gen(function* () {
           if (finished || ticket.stopped) return false;
           if (!account) {
@@ -250,7 +261,11 @@ export function makeStreamGate(budget = 5 * 1024 ** 3) {
             accounts.set(key, account);
             account.users++;
           }
-          if (account.used + required > budget || account.used >= budget) return false;
+          if (small && admission === undefined) {
+            if (count > remaining) return false;
+            remaining -= count;
+          } else if (account.used + (admission ?? count) > budget || account.used >= budget)
+            return false;
           account.used += count;
           pendingChunk += count;
           return true;
@@ -337,7 +352,8 @@ export function makeStreamGate(budget = 5 * 1024 ** 3) {
           return yield* locked(
             Effect.gen(function* () {
               const at = yield* clock.currentTimeMillis;
-              if (ticket.stopped || finished || at >= deadline) return false;
+              if (at >= deadline) stop(ticket);
+              if (ticket.stopped || finished) return false;
               if (Math.floor(at / 3600000) !== Math.floor(now / 3600000)) {
                 flush = detach();
                 now = at;

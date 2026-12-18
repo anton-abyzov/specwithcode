@@ -279,7 +279,7 @@ export const makeRoutes = (compare?: Parameters<typeof makeLinkLimits>[1]) =>
             visitor,
           );
           if (!transfer) return denied();
-          if (!(yield* transfer.valid)) return unavailable();
+          if (!(yield* transfer.valid)) return denied();
           if (response.body._tag !== "Stream") {
             // A successful empty file has no first chunk to record its access.
             const at = yield* Clock.currentTimeMillis;

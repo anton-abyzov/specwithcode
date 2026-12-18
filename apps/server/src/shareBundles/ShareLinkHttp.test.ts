@@ -395,7 +395,6 @@ it.effect("keeps private unlocks out of copy actions, redirects and ZIP bytes", 
     for (const secret of [unlock, url, link.passcode!]) expect(rows).not.toContain(secret);
   }),
 );
-
 it.effect("limits wrong tokens separately and refuses exhausted grants before responding", () =>
   Effect.gen(function* () {
     const { request, grant, sql } = yield* setup;
@@ -416,7 +415,6 @@ it.effect("limits wrong tokens separately and refuses exhausted grants before re
     expect((yield* request(link.url!)).status).toBe(429);
   }),
 );
-
 it.effect(
   "a move during validation stops the old response and preserves the URL for the replacement",
   () =>
@@ -440,7 +438,6 @@ it.effect(
       expect((yield* request(link.url!)).text).toContain("Updated");
     }),
 );
-
 it.effect(
   "checks eligibility per bounded UTF-8 wrapper chunk and preserves every escaped row",
   () =>
@@ -527,7 +524,12 @@ it.effect("refuses a busy hash and revocation during POST without issuing a cook
     const a = yield* Effect.forkChild(post);
     const b = yield* Effect.forkChild(post);
     yield* Effect.promise(() => ready.promise);
-    const busy = yield* post;
+    const pull = vi.fn((controller: ReadableStreamDefaultController<Uint8Array>) =>
+      controller.close(),
+    );
+    const body = new ReadableStream({ pull }, { highWaterMark: 0 });
+    const busy = yield* request(link.url!, formHeaders, "POST", body);
+    expect(pull).not.toHaveBeenCalled();
     yield* sharing.revoke(link.grant.grantId);
     paused.resolve(true);
     expect(busy.status).toBe(503);
@@ -613,8 +615,14 @@ it.effect("isolates wrapper and ZIP starts per grant from per-client entries and
 );
 it.effect("denies a failed transfer.valid before either a streamed or empty access", () =>
   Effect.gen(function* () {
-    const { request, grant, state, sql } = yield* setup;
+    const { request, grant, state, sql, sharing } = yield* setup;
     const url = (yield* grant("view")).url!;
+    const gate = sharing.links.gate,
+      transfer = gate.transfer;
+    vi.spyOn(gate, "transfer").mockImplementationOnce((...args) =>
+      transfer(...args).pipe(Effect.map((tx) => tx && { ...tx, valid: Effect.succeed(false) })),
+    );
+    expect((yield* request(url)).status).toBe(429);
     for (const path of ["index.html", "empty.pdf"]) {
       state.failAt = state.checks + 4;
       expect((yield* request(url + "f/" + path, frame)).status).toBe(404);
@@ -647,7 +655,6 @@ it.effect("checks ZIP saturation before serving and stops revoke during serveBun
     }
   }),
 );
-
 it.effect("counts private frames as assets and stops them at unlock expiry", () =>
   Effect.gen(function* () {
     const { request, grant, signer, sharing } = yield* setup;
@@ -735,7 +742,6 @@ it.effect("rechecks revoked metadata and redirects after serving and hides stopp
     expect(yield* request(link.url! + "f/index.html", frame)).toEqual(missing);
   }),
 );
-
 it.effect("destroys a backpressured Node socket on revoke and releases its file permit", () =>
   Effect.gen(function* () {
     const { app, grant, sharing } = yield* setupWith(0, undefined, true);
@@ -793,7 +799,6 @@ it.effect("destroys a backpressured Node socket on revoke and releases its file 
     expect(gate.occupied).toBe(0);
   }),
 );
-
 it.effect.each(["expiry", "invalidate"])("rechecks %s before a passcode comparison", (reason) =>
   Effect.gen(function* () {
     const compare = vi.fn(async () => true);
@@ -821,7 +826,6 @@ it.effect.each(["expiry", "invalidate"])("rechecks %s before a passcode comparis
     expect(compare).not.toHaveBeenCalled();
   }),
 );
-
 it.effect(
   "limits ranged ZIP refusals before resolution and stops recording at the client cap",
   () =>
@@ -859,7 +863,6 @@ it.effect.each(["expired", "revoked"])(
       expect((yield* zip).status).toBe(429);
     }),
 );
-
 it.effect(
   "queues large responses fairly while six parallel 40 KiB entries and HEAD bypass slots",
   () =>
@@ -923,12 +926,12 @@ it.effect(
       const timeout = yield* Fiber.join(timed);
       expect(timeout.status).toBe(429);
       expect(timeout.headers.get("retry-after")).toBe("15");
-      for (const client of [2, 2, 2, 3, 3]) held.push(yield* hold(client));
-      expect(gate.occupied).toBe(8);
-      const ninth = yield* Effect.forkChild(request(big, headers(4)));
+      held.push(yield* hold(2));
+      expect(gate.occupied).toBe(4);
+      const fifth = yield* Effect.forkChild(request(big, headers(4)));
       yield* waitFor(1);
       expect(yield* held.pop()!).toBe(200);
-      expect((yield* Fiber.join(ninth)).status).toBe(200);
+      expect((yield* Fiber.join(fifth)).status).toBe(200);
       const waiting = yield* Effect.forkChild(request(zip, headers(1)));
       yield* waitFor(1);
       yield* sharing.revoke(link.grant.grantId);
@@ -938,7 +941,6 @@ it.effect(
       expect(gate.occupied).toBe(0);
     }),
 );
-
 it.effect(
   "counts only byte-zero ZIP responses including oversized suffixes, never HEAD or resumes",
   () =>
@@ -960,7 +962,6 @@ it.effect(
       expect(yield* total).toEqual([{ starts: 3 }]);
     }),
 );
-
 it.effect("shares verified ZIP layouts across resumes and discards them on move and delete", () =>
   Effect.gen(function* () {
     const { sharing, request, grant, manifest, replacement, dir } = yield* setup;

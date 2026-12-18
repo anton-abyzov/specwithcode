@@ -199,3 +199,35 @@ it.effect("pins live visitor buckets and shares overflow through sweeps", () =>
     expect((yield* limits.visitor("id", 61000, () => "1"))(61000)).toBe("1");
   }),
 );
+
+it.effect("retires overflow after one window even while its visitor is pinned", () =>
+  Effect.gen(function* () {
+    const limits = makeLinkLimits(yield* fixture);
+    for (let i = 0; i < 256; i++) limits.requests("link", 0, String(i));
+    const shared = yield* limits.visitor("link", 1000, () => "extra");
+    expect(shared(1000)).toBe("");
+    expect((yield* limits.visitor("link", 60000, () => "early"))(60000)).toBe("");
+    expect((yield* limits.visitor("link", 61000, () => "new"))(61000)).toBe("new");
+    expect(shared(61000)).toBe("");
+  }),
+);
+it.effect("reserves the last success while a comparison is pending", () =>
+  Effect.gen(function* () {
+    const pause = Promise.withResolvers<boolean>(),
+      entered = Promise.withResolvers<void>();
+    const limits = makeLinkLimits(yield* fixture, async (code) => {
+      if (code !== "pending") return true;
+      entered.resolve();
+      return pause.promise;
+    });
+    const client = key("192.0.2.5");
+    const attempt = (code: string) => limits.attempt(target, client, 1, code);
+    for (let i = 0; i < 49; i++) expect(yield* attempt("correct")).toBe("ok");
+    const last = yield* Effect.forkChild(attempt("pending"));
+    yield* Effect.promise(() => entered.promise);
+    const extra = yield* attempt("correct");
+    pause.resolve(true);
+    expect(yield* Fiber.join(last)).toBe("ok");
+    expect(extra).toBe("busy");
+  }),
+);

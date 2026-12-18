@@ -37,7 +37,7 @@ export function makeLinkLimits(sql: SqlClient.SqlClient, compare = matchesPassco
   // share a counter until that overflow window drains.
   type Bucket = { overflow: boolean; times: number[]; pending: number };
   const windowFor = (period: number) => {
-    const grants = new Map<string, Map<string, Bucket>>();
+    const grants = new Map<string, { clients: Map<string, Bucket>; overflowUntil: number }>();
     let sweepAt = 0;
     const prune = (clients: Map<string, Bucket>, now: number) => {
       for (const [key, b] of clients)
@@ -45,14 +45,15 @@ export function makeLinkLimits(sql: SqlClient.SqlClient, compare = matchesPassco
     };
     return (id: string, now: number, key: string, previous?: string) => {
       if (now >= sweepAt) {
-        for (const [grant, clients] of grants) {
+        for (const [grant, { clients, overflowUntil }] of grants) {
           prune(clients, now);
-          if (!clients.size) grants.delete(grant);
+          if (!clients.size && now >= overflowUntil) grants.delete(grant);
         }
         sweepAt = now + period;
       }
-      let clients = grants.get(id);
-      if (!clients) grants.set(id, (clients = new Map()));
+      let window = grants.get(id);
+      if (!window) grants.set(id, (window = { clients: new Map(), overflowUntil: 0 }));
+      const { clients } = window;
       let b = clients.get(key);
       if (!b && previous && clients.has(previous)) {
         b = clients.get(previous)!;
@@ -60,10 +61,9 @@ export function makeLinkLimits(sql: SqlClient.SqlClient, compare = matchesPassco
         clients.set(key, b);
       }
       if (!b) {
-        if (clients.size >= 256 || clients.has("")) {
-          prune(clients, now);
-          if (clients.size >= 256 || clients.has("")) key = "";
-        }
+        if (clients.size >= 256) prune(clients, now);
+        if (clients.size >= 256) window.overflowUntil = now + period;
+        if (clients.size >= 256 || now < window.overflowUntil) key = "";
         b = clients.get(key) ?? { overflow: key === "", times: [], pending: 0 };
         clients.set(key, b);
       }
