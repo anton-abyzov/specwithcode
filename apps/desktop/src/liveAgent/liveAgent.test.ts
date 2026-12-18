@@ -5466,6 +5466,32 @@ describe("a session on this Mac", () => {
     },
   );
 
+  it("forgets follow-ups on a settings save while a settings probe holds the helper", async () => {
+    const followUp = new RecentTargets(() => 0);
+    followUp.confirm(
+      followUpTarget(
+        { name: "Visual Studio Code", bundleId: "com.microsoft.VSCode", pid: 99 },
+        null,
+      ),
+    );
+    const sessions = new LiveAgentSessions({
+      host: mac,
+      server: server as never,
+      notify,
+      record: () => undefined,
+      followUp,
+    });
+    const reading = sessions.permissions();
+    await flush();
+    expect(wire.ops()).toContain("hello");
+    sessions.configSaved({ ...config, version: 2 });
+    expect(followUp.size).toBe(0);
+    cancel.resolve();
+    await flush();
+    child.emit("close", 0);
+    await reading.catch(() => undefined);
+  });
+
   const pendingScroll = async () => {
     const sessions = await started();
     wire.socket.push(encodeHelperMessage({ event: "typed", text: "scroll down" })!);
@@ -8402,6 +8428,65 @@ describe("opening by name and the progress rule (t80)", () => {
       );
       expect(r.acts()).toHaveLength(1);
       expect(r.turnRequests).toHaveLength(0);
+      r.loop.close();
+    });
+
+    it("never reads a known app that is not installed as a follow-up", async () => {
+      const r = followRig();
+      await r.openEditor();
+      r.typed("Open Photoshop");
+      await vi.waitFor(() => expect(r.rows).toHaveLength(2));
+      expect(r.turnRequests).toHaveLength(0);
+      expect(r.acts()).toHaveLength(1);
+      r.loop.close();
+    });
+
+    it("takes a new request after the question as new, not as the answer", async () => {
+      const r = followRig();
+      await r.openEditor();
+      r.state.screen = { app: SAFARI, window: { id: 5, title: "Start Page" } };
+      r.typed("Open Chapter 3");
+      await vi.waitFor(() => expect(r.says()).toEqual(["In Safari or in Python Test?"]));
+      r.typed("Open Notes in Safari");
+      await vi.waitFor(() => expect(r.rows).toHaveLength(3));
+      // "Open Chapter 3" never ran: no plan for it, and nothing opened for it.
+      expect(r.turnRequests.map((turn) => turn.task)).not.toContain("Open Chapter 3");
+      expect(r.turnRequests.some((turn) => turn.followUp !== undefined)).toBe(false);
+      // The question and its answer leave no window or request names in the log.
+      expect(JSON.stringify([r.rows, r.actRows])).not.toMatch(/Python Test|Chapter|Safari|Notes/);
+      r.loop.close();
+    });
+
+    it("never runs in an editor window it cannot tell apart from the kept one", async () => {
+      const r = followRig();
+      // A cold launch proved the editor before its window showed: app only.
+      r.record.confirm(followUpTarget(VSCODE, null));
+      r.typed("Open Chapter 3");
+      await vi.waitFor(() => expect(r.says()).toEqual(["In Safari or in Visual Studio Code?"]));
+      r.typed("Visual Studio Code");
+      // The editor comes forward, but nothing says its window is the kept one.
+      await vi.waitFor(() =>
+        expect(r.says().at(-1)).toBe(
+          "Which Visual Studio Code window? Bring it to the front, then say it again.",
+        ),
+      );
+      expect(r.acts()).toEqual([{ verb: "open", name: VSCODE.bundleId }]);
+      expect(r.turnRequests).toHaveLength(0);
+      r.loop.close();
+    });
+
+    it("never refreshes a kept target with a follow-up that did not succeed", async () => {
+      const r = followRig();
+      await r.openEditor();
+      r.advance(5 * 60_000);
+      // The plan says a line and does nothing: the request does not end as done.
+      r.typed("Open Chapter 3");
+      await vi.waitFor(() => expect(r.rows).toHaveLength(2));
+      expect(r.rows[1]?.outcome).not.toBe("done");
+      expect(r.record.size).toBe(2);
+      // Only the open counts, so the target ages from the open, not from the failed follow-up.
+      r.clock.now += 5 * 60_000 + 1;
+      expect(r.record.latest()).toBeNull();
       r.loop.close();
     });
 

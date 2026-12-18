@@ -337,9 +337,11 @@ export class LiveAgentSessions {
    */
   configSaved(config: LiveAgentConfig | null = null): void {
     const live = this.#live;
-    // A save between sessions (a consent withdrawn after an idle stop) forgets the follow-ups.
-    // One saved during a settings probe or elsewhere changes the version the next start checks.
-    if (!live) return this.#followUp.clear();
+    // A save between sessions (a consent withdrawn after an idle stop) forgets the follow-ups, and
+    // so does one while a settings probe holds the helper. One saved elsewhere changes the
+    // version the next start checks.
+    if (!live || live.probe) this.#followUp.clear();
+    if (!live) return;
     live.grants.recheckSoon();
     if (config === null) return;
     // Open overlays follow the recordings setting at once, in a session or a probe.
