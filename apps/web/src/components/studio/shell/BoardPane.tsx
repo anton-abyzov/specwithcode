@@ -20,7 +20,10 @@ import type {
   ProjectId,
 } from "@specweave-studio/contracts";
 import { PROJECT_BOARD_DONE_DEFAULT, PROJECT_BOARD_DONE_MAX } from "@specweave-studio/contracts";
-import { attentionLeadThreadId } from "@specweave-studio/client-runtime/state/projectAttention";
+import {
+  attentionLeadThreadId,
+  type ProjectAttention,
+} from "@specweave-studio/client-runtime/state/projectAttention";
 import { squashAtomCommandFailure } from "@specweave-studio/client-runtime/state/runtime";
 import type { EnvironmentThreadShell } from "@specweave-studio/client-runtime/state/shell";
 import * as Schema from "effect/Schema";
@@ -87,6 +90,7 @@ import { useEnvironments } from "../../../state/environments";
 import { serverEnvironment } from "../../../state/server";
 import { projectThreadGroup } from "../../../studio/projectWorkspaceModel";
 import { nowFromMinute, threadStatusWord, threadTone } from "../../../studio/shellModel";
+import type { ListedDelegation } from "../../../studio/threadSubagents";
 import { Button } from "../../ui/button";
 import { BOARD_EMPTY_ACTION, BOARD_EMPTY_PROMPT, BOARD_EMPTY_TEXT } from "../specweaveSetup.logic";
 import { BoardCard } from "./BoardCard";
@@ -180,6 +184,8 @@ export interface BoardPaneProps {
   /** Includes archived, system and nested review threads that are not workers. */
   reviewCandidates?: ReadonlyArray<EnvironmentThreadShell>;
   coordinatorIds?: ReadonlySet<string> | undefined;
+  delegation?: ListedDelegation | undefined;
+  attention?: ProjectAttention | undefined;
   machineLabels?: ReadonlyMap<string, string> | undefined;
   onOpenThread: (thread: EnvironmentThreadShell) => void;
   /** Puts a request in the coordinator's composer; absent when the person cannot send. */
@@ -246,6 +252,8 @@ function BoardCards({
   threads,
   reviewCandidates,
   coordinatorIds,
+  delegation,
+  attention,
   machineLabels,
   onOpenThread,
   onAsk,
@@ -333,7 +341,15 @@ function BoardCards({
     setData(query.data);
     setDataRevision((n) => n + 1);
   }
-  const working = useBoardThreads({ environmentId, threads, machineLabels, coordinatorIds });
+  const working = useBoardThreads({
+    environmentId,
+    threads,
+    allShells: reviewCandidates,
+    machineLabels,
+    coordinatorIds,
+    delegation,
+    attention,
+  });
 
   // Planned cards a thread is at work on show in Active. Within one board
   // refresh a card only moves in; each refresh settles on the threads' state

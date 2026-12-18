@@ -12,11 +12,16 @@ import {
   type ThreadId,
   type ThreadIncrementProgress,
 } from "@specweave-studio/contracts";
-import { attentionLeadThreadId } from "@specweave-studio/client-runtime/state/projectAttention";
+import {
+  attentionLeadThreadId,
+  type ProjectAttention,
+} from "@specweave-studio/client-runtime/state/projectAttention";
 import type { EnvironmentThreadShell } from "@specweave-studio/client-runtime/state/shell";
+import { buildThreadDependencyGraph } from "@specweave-studio/client-runtime/state/thread-status-engine";
 import { LaptopIcon, WifiOffIcon } from "lucide-react";
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
+import { useNowMinute } from "../../../hooks/useNowMinute";
 import { useEnvironments } from "../../../state/environments";
 import { useMachineIdentities } from "../../../studio/machineIdentity";
 import { useMachineNicknames } from "../../../studio/machineNickname";
@@ -24,11 +29,13 @@ import { boardThreadWait, type BoardWait } from "../../../studio/boardNeedsYou";
 import { BOARD_CARD_THREADS, boardThreadOrder } from "../../../studio/projectBoardModel";
 import { projectThreadGroup, threadAttentionNote } from "../../../studio/projectWorkspaceModel";
 import {
+  nowFromMinute,
   THREAD_TONE_LABELS,
   threadStatusWord,
   threadTone,
   type ThreadTone,
 } from "../../../studio/shellModel";
+import type { ListedDelegation } from "../../../studio/threadSubagents";
 import { threadLocation, type ThreadLocation } from "../../../studio/threadLocation";
 import {
   useHostDownNotes,
@@ -179,8 +186,11 @@ const BoardThreadPageLoader = memo(function BoardThreadPageLoader(props: {
 export function useBoardThreads(input: {
   readonly environmentId: EnvironmentId;
   readonly threads: ReadonlyArray<EnvironmentThreadShell>;
+  readonly allShells?: ReadonlyArray<EnvironmentThreadShell> | undefined;
   readonly machineLabels?: ReadonlyMap<string, string> | undefined;
   readonly coordinatorIds?: ReadonlySet<string> | undefined;
+  readonly delegation?: ListedDelegation | undefined;
+  readonly attention?: ProjectAttention | undefined;
 }): {
   readonly byIncrement: ReadonlyMap<string, ReadonlyArray<BoardThread>>;
   /**
@@ -199,7 +209,8 @@ export function useBoardThreads(input: {
   readonly multiMachine: boolean;
   readonly loaders: ReactNode;
 } {
-  const { threads, machineLabels, coordinatorIds } = input;
+  const { threads, allShells, machineLabels, coordinatorIds, delegation, attention } = input;
+  const now = nowFromMinute(useNowMinute());
   // The thread list is a new array on every update of any thread. A page whose
   // threads and newest change are the same keeps its object, so its loader rests.
   const held = useRef(new Map<string, BoardThreadPage>());
@@ -264,6 +275,18 @@ export function useBoardThreads(input: {
   const { environments } = useEnvironments();
   const nickname = useMachineNicknames();
   const identity = useMachineIdentities();
+  const delegationMap = useMemo(() => delegation?.(now), [delegation, now]);
+  const dependencies = useMemo(
+    () =>
+      buildThreadDependencyGraph({
+        roots: threads,
+        shells: allShells ?? threads,
+        coordinatorIds,
+        unreachable,
+        nowMs: now,
+      }),
+    [threads, allShells, coordinatorIds, unreachable, now],
+  );
   const joined = useMemo(() => {
     const labels = new Map<string, string>();
     for (const environment of environments)
@@ -300,12 +323,23 @@ export function useBoardThreads(input: {
       const lead =
         leadId === null ? undefined : threadByKey.get(`${thread.environmentId}\u0000${leadId}`);
       const coordinatorThreadId = leadId !== null && coordinatorIds?.has(leadId) ? leadId : null;
+      const key = `${thread.environmentId}:${thread.id}`;
+      const attentionRoot = attention?.roots.find(
+        (root) =>
+          root.thread.id === thread.id && root.thread.environmentId === thread.environmentId,
+      );
+      const statusContext = {
+        lead,
+        coordinatorThreadId,
+        attentionRoot,
+        delegation: delegationMap?.get(key),
+        dependencies: dependencies.get(key),
+      };
       const held = grouped.get(incrementId) ?? [];
       held.push({
         thread,
-        tone: threadTone(thread, offline),
-        needsYou:
-          projectThreadGroup(thread, offline, { lead, coordinatorThreadId }) === "Needs you",
+        tone: threadTone(thread, offline, statusContext),
+        needsYou: projectThreadGroup(thread, offline, statusContext) === "Needs you",
         wait: boardThreadWait(thread, offline, { lead, coordinatorThreadId }),
         status: threadStatusWord(
           thread,
@@ -313,6 +347,7 @@ export function useBoardThreads(input: {
           reachStates.get(thread.environmentId),
           false,
           notes.get(thread.environmentId) ?? null,
+          statusContext,
         ),
         updatedAt: thread.updatedAt,
         machine,
@@ -329,7 +364,10 @@ export function useBoardThreads(input: {
       multiMachine: machines.size > 1 || (machineLabels?.size ?? 0) > 1,
     };
   }, [
+    attention,
     coordinatorIds,
+    delegationMap,
+    dependencies,
     environments,
     identity,
     links,

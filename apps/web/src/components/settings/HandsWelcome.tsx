@@ -42,6 +42,7 @@ import {
   isServerRoute,
   useServerRoutes,
 } from "./AskPersiRoutes";
+import { ClaudePlanner } from "./ClaudePlanner";
 import { ProviderLogo } from "../ProviderLogo";
 import { InfoTip } from "./AskPersiInfoTip";
 import { ReadinessNote } from "./AskPersiReadinessNote";
@@ -516,6 +517,7 @@ export function HandsSteps({
   const [asked, setAsked] = useState<readonly LiveAgentPermissionName[]>([]);
   const [pendingPane, setPendingPane] = useState<LiveAgentPermissionName | null>(null);
   const [error, setError] = useState("");
+  const [lostVoice, setLostVoice] = useState(false);
   const [activity, setActivity] = useState<"idle" | "working" | "recheck">("idle");
   const busy = activity !== "idle";
   // Model page.
@@ -524,6 +526,8 @@ export function HandsSteps({
   const [key, setKey] = useState("");
   const [replaceKey, setReplaceKey] = useState(false);
   const routes = useServerRoutes(choice, setup?.config);
+  const [claudeDraft, setClaudeDraft] = useState<LiveAgentConfigPatch | null>(null);
+  const claude = claudeDraft?.expectedVersion === setup?.config.version ? claudeDraft : null;
   // Last page.
   // The last page shows the summary, or one of its choices in its place.
   const [view, setView] = useState<View>("summary");
@@ -556,6 +560,7 @@ export function HandsSteps({
   /** Opens a choice of the last page in its place: More options or the safety check. */
   function openView(next: View, opener: string) {
     if (next === "more") cancelRecheck();
+    setLostVoice(false);
     record({ page: "review", view: next }, opener);
     setView(next);
   }
@@ -654,6 +659,10 @@ export function HandsSteps({
   const readiness = setupReadiness({ report: lastReport, check: accessCheck, status, consent });
   const { access } = readiness;
   const hearAllowed = access.groups.find((g) => g.spec.id === "hear")?.granted ?? false;
+  // Restored voice access ends the hold, so a later loss is named only at the next Agree.
+  useEffect(() => {
+    if (hearAllowed) setLostVoice(false);
+  }, [hearAllowed]);
   const report = access.read ? lastReport : null;
   const missingVoice = (["microphone", "speech"] as const).filter(
     (name) => !voiceGrantMet(report?.permissions[name]),
@@ -674,8 +683,32 @@ export function HandsSteps({
       ? liveAgentErrorText(probe.error, tx)
       : undefined;
   // A queued read may finish on another page. Access and review have their own retry messages.
+  // Voice access lost at Agree belongs to the summary only, with the one action that restores it.
+  const lostVoiceName: "microphone" | "speech" | null =
+    lostVoice && page === "review" && !editing && report && !hearAllowed
+      ? report.permissions.microphone !== "granted"
+        ? "microphone"
+        : "speech"
+      : null;
+  const lostVoiceState = lostVoiceName ? report?.permissions[lostVoiceName] : undefined;
+  const lostVoiceText = !lostVoiceName
+    ? ""
+    : lostVoiceState === "restricted"
+      ? lostVoiceName === "microphone"
+        ? tx(
+            "Microphone access changed. This Mac’s administrator restricts it, so start with typing.",
+          )
+        : tx(
+            "Speech Recognition access changed. This Mac’s administrator restricts it, so start with typing.",
+          )
+      : lostVoiceName === "microphone"
+        ? tx("Microphone access changed. Allow Microphone in System Settings or start with typing.")
+        : tx(
+            "Speech Recognition access changed. Allow it in System Settings or start with typing.",
+          );
   const visibleError =
     error ||
+    lostVoiceText ||
     (typeof probe !== "string" &&
     (page === "sample" || page === "voice" || (page === "welcome" && showVoiceAccess))
       ? liveAgentErrorText(probe.error, tx)
@@ -725,6 +758,7 @@ export function HandsSteps({
   }
   /** A new model choice drops the previous choice's error. */
   function pick(next: string) {
+    if (next !== choice) setClaudeDraft(null);
     setChoice(next);
     setError("");
     // Another provider: the OpenAI key's model list does not apply.
@@ -746,22 +780,26 @@ export function HandsSteps({
     setCheckKey("");
     setReplaceKey(false);
     setView("summary");
+    setLostVoice(false);
     setChanging(false);
     setPendingPane(null);
     // A model list belongs to the key it was read with; every visit reads it again.
     routes.reset();
+    setClaudeDraft(null);
     if (next === "model") setListed(null);
     if (next === "model" && config) {
       // A saved choice comes back selected, even when only its key is missing. Never pick a
       // metered model for someone.
       const preset = savedPreset(config);
       setChoice(
-        config.provider === "openai-compatible"
-          ? compatibleRouteId(config.baseUrl)
-          : (config.provider === "codex-plan" || (!preset && nothingConnected(config, false))) &&
-              planOffered
-            ? PLAN
-            : (preset?.value ?? ""),
+        config.provider === "anthropic"
+          ? "anthropic"
+          : config.provider === "openai-compatible"
+            ? compatibleRouteId(config.baseUrl)
+            : (config.provider === "codex-plan" || (!preset && nothingConnected(config, false))) &&
+                planOffered
+              ? PLAN
+              : (preset?.value ?? ""),
       );
     }
     if (next === "review" && config && !options.back) setCap(String(config.capUsd));
@@ -776,6 +814,12 @@ export function HandsSteps({
     const saved = patch ? await bridge.saveConfig(patch) : await bridge.getConfig();
     if (!active.current) return;
     if (!saved.ok) {
+      if (patch?.provider === "anthropic" && saved.error === "bad_request") {
+        setClaudeDraft(null);
+        if (await read())
+          setError(tx("Couldn’t save Claude. Check the key and list models again."));
+        return;
+      }
       if (patch?.requireVision && saved.error === "bad_request") {
         setError(tx("Couldn’t save this model. Check the connection and picture again."));
         return;
@@ -892,6 +936,7 @@ export function HandsSteps({
    */
   async function openAccess(orReview = false, back = false) {
     const opener = page === "voice" ? "allow-hear" : undefined;
+    setLostVoice(false);
     const current = await refresh();
     if (!active.current) return;
     if (!current) {
@@ -1253,7 +1298,7 @@ export function HandsSteps({
       if (changing) return openReview();
       await openAccess(shortened.current);
     } else if (next.status.reason)
-      setError(statusReasonText(next.status.reason, next.config.decider, tx));
+      setError(statusReasonText(next.status.reason, next.config.decider, tx, next.config.provider));
   }
   async function choosePlan() {
     if (!setup) return;
@@ -1294,6 +1339,21 @@ export function HandsSteps({
   async function chooseModel() {
     if (!setup) return;
     if (choice === PLAN) return choosePlan();
+    if (choice === "anthropic") {
+      if (!claude) return;
+      const saved = await read(claude);
+      if (!saved) return;
+      setClaudeDraft(null);
+      if (
+        saved.config.provider !== "anthropic" ||
+        saved.config.model !== claude.model ||
+        !saved.config.hasKey
+      ) {
+        setError(tx("Setup changed. Check your choice again."));
+        return;
+      }
+      return afterSave(saved);
+    }
     const preset = LIVE_AGENT_VISION_MODELS.find((p) => p.value === choice);
     if (!preset) return;
     let current: Setup | undefined = setup;
@@ -1377,10 +1437,19 @@ export function HandsSteps({
     await afterSave(next);
   }
   async function launch() {
+    setLostVoice(false);
     if (!setup || !status || !canStart(readiness)) return;
-    // A start reads macOS itself: a permission turned off since the last look stops here, named.
+    // Keep the choice on the button. Losing voice access must not turn an agreement
+    // to listen into a typing-only session without telling the person.
     const fresh = await refresh();
     if (!active.current || !fresh?.ready) return;
+    if (
+      hearAllowed &&
+      (fresh.permissions.microphone !== "granted" || !voiceGrantMet(fresh.permissions.speech))
+    ) {
+      setLostVoice(true);
+      return;
+    }
     const current = await bridge.getConfig();
     if (!active.current) return;
     if (!current.ok) return fail(current.error);
@@ -1403,19 +1472,16 @@ export function HandsSteps({
       });
       if (!saved?.status.ready) {
         if (saved?.status.reason)
-          setError(statusReasonText(saved.status.reason, saved.config.decider, tx));
+          setError(
+            statusReasonText(saved.status.reason, saved.config.decider, tx, saved.config.provider),
+          );
         else if (saved) fail("unavailable");
         return;
       }
     }
     if (!active.current) return;
     // A new grant must never upgrade the typing button the person actually pressed.
-    const result = await bridge.start({
-      listen:
-        hearAllowed &&
-        fresh.permissions.microphone === "granted" &&
-        voiceGrantMet(fresh.permissions.speech),
-    });
+    const result = await bridge.start({ listen: hearAllowed });
     if (!active.current) return;
     if (result.ok) {
       // The launcher shows the first-call steps, once, now that a session runs.
@@ -1679,12 +1745,25 @@ export function HandsSteps({
   const shown = preset && !OFFERED.includes(preset) ? [...OFFERED, preset] : OFFERED;
   const needsKey = config?.provider !== "openai" || !config.hasKey || replaceKey;
   // The server's fields or the plan's status take the room the other choices' notes would use.
-  const expanded = !!routes.current || choice === PLAN;
-  const modelColumn = cn(
-    "grid content-start gap-2",
-    planOffered &&
-      shown.length + 1 === SERVER_ROUTES.length &&
-      "sm:row-span-3 sm:grid-rows-subgrid",
+  const expanded = !!routes.current || choice === PLAN || choice === "anthropic";
+  // Balance the two columns whether or not the ChatGPT plan is available.
+  const claudeOnLeft = !planOffered && shown.length < SERVER_ROUTES.length;
+  const modelColumn = "grid content-start gap-2";
+  const claudeCard = (
+    <ChoiceCard
+      logo={<ProviderLogo brand="claude" className="mt-0.5" />}
+      checked={choice === "anthropic"}
+      disabled={busy}
+      onSelect={() => pick("anthropic")}
+      quiet={expanded}
+      title={tx("Claude")}
+      note={tx("Connect directly with your Anthropic API key. Anthropic bills each use.")}
+      badge={
+        config?.provider === "anthropic" && config.model ? (
+          <Badge tone="success">{tx("Saved")}</Badge>
+        ) : undefined
+      }
+    />
   );
   const modelPage =
     config && showPlanOptions && planShown && planPick ? (
@@ -1770,8 +1849,10 @@ export function HandsSteps({
                   />
                 );
               })}
+              {claudeOnLeft && claudeCard}
             </div>
             <div className={modelColumn}>
+              {!claudeOnLeft && claudeCard}
               {SERVER_ROUTES.map((id) => {
                 return (
                   <ChoiceCard
@@ -1807,7 +1888,19 @@ export function HandsSteps({
               })}
             </div>
           </div>
-          {routes.current ? (
+          {choice === "anthropic" ? (
+            <ClaudePlanner
+              key={config.version}
+              config={config}
+              bridge={bridge}
+              busy={busy}
+              selected={claude?.model}
+              onSelect={(patch) => {
+                setError("");
+                setClaudeDraft(patch);
+              }}
+            />
+          ) : routes.current ? (
             <RoutePanel
               key={routes.current.id}
               draft={routes.current}
@@ -1981,7 +2074,7 @@ export function HandsSteps({
       className="text-sm font-medium text-warning-foreground"
     >
       {tx("One step before {name} opens.", { name: LIVE_AGENT_NAME })}{" "}
-      {statusReasonText(why, config.decider, tx)}
+      {statusReasonText(why, config.decider, tx, config.provider)}
     </span>
   );
   // While the check is missing its key, explain the choice in place of the launch instructions.
@@ -2382,7 +2475,7 @@ export function HandsSteps({
       )}
       {!ready && status.reason && !needsCheckKey && !needsJev && !whyShown && (
         <p role="alert" className="mt-3 text-sm text-warning-foreground">
-          {statusReasonText(status.reason, config.decider, tx)}
+          {statusReasonText(status.reason, config.decider, tx, config.provider)}
         </p>
       )}
       {ready && !editing && (
@@ -2680,7 +2773,17 @@ export function HandsSteps({
           {visibleError && (
             <p role="alert" className="flex items-start gap-2 text-sm text-error-foreground">
               <AlertCircleIcon aria-hidden className="mt-0.5 size-4 shrink-0" />
-              {visibleError}
+              <span className="flex-1">{visibleError}</span>
+              {!error && lostVoiceName && lostVoiceState !== "restricted" && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={busy}
+                  onClick={() => void run(() => allow(lostVoiceName))}
+                >
+                  {lostVoiceState === "missing" ? tx("Allow") : tx("Open System Settings")}
+                </Button>
+              )}
             </p>
           )}
         </div>
@@ -2756,6 +2859,7 @@ export function HandsSteps({
               disabled={
                 busy ||
                 !choice ||
+                (choice === "anthropic" && !claude) ||
                 (!!routes.current && !routes.keep && !routes.patch) ||
                 planBlocked
               }
@@ -2790,8 +2894,8 @@ export function HandsSteps({
             >
               {hearAllowed
                 ? consent
-                  ? tx("Start listening")
-                  : tx("Agree and start listening")
+                  ? tx("Listen once")
+                  : tx("Agree and listen once")
                 : consent
                   ? tx("Start with typing")
                   : tx("Agree and start with typing")}
@@ -2801,7 +2905,7 @@ export function HandsSteps({
           <p id={startHint} className="w-full text-right text-xs text-muted-foreground">
             {hearAllowed
               ? tx(
-                  "Say or type one request in the bar at the top of your screen. Then the mic turns off.",
+                  "The mic turns off after one request or 8 seconds without speech. Press your shortcut to speak again, or click the mic to keep listening.",
                 )
               : tx("The mic stays off. Type your request in the bar at the top of your screen.")}
           </p>

@@ -222,6 +222,27 @@ model, access, voice and the summary. Nothing opens Settings.
      Astra** is the most capable, slower and about 8 times the price. Paste
      your OpenAI API key if none is saved. One key is enough: the safety check
      uses it too.
+   - **Claude** connects directly to Anthropic. Paste a developer API key
+     from [Anthropic Console](https://platform.claude.com/keys/api-keys) and
+     select **List Claude models**. A Claude subscription or Claude Code
+     sign-in does not cover API use. Listing sends no screen image or prompt.
+     Choose an available model that accepts images and review its prices.
+     Haiku 5.5 costs more above 100,000 input tokens in a request. Select
+     **Continue** to save. In Settings, use **Save Claude model** instead.
+     The saved choice stays active until you save another one.
+
+     During a session Anthropic receives the screen image, app details,
+     your request and earlier steps. Anthropic bills your API account,
+     including extra requests if Claude checks its own steps. A separate
+     safety check gets text about the request and step. Its provider bills
+     separately. OpenAI Decisions needs its own OpenAI key.
+
+     If the key fails or a model disappears, check the key’s access in
+     Console and list models again. Choose a replacement yourself. For a
+     rate limit or overload, wait and try again. For a billing issue, check
+     credits and spending limits in Console. The session spending limit
+     also applies to model and safety checks.
+
    - **OpenRouter** uses your OpenRouter API key. OpenRouter and the model
      provider receive your screen pictures and words. OpenRouter bills each
      use. Pick a model with input and output prices so the app can estimate
@@ -345,9 +366,13 @@ model, access, voice and the summary. Nothing opens Settings.
    named System Settings link. If macOS needs a restart of the app, choose
    **Quit and reopen**. Agreement to share data is a separate step.
 
-6. Choose **Agree and start listening**. When the bar says **Listening**, say or type
+6. Choose **Agree and listen once**. When the bar says **Listening**, say or type
    one request. The microphone turns off when the Mac recognizes it, when you start
-   typing or after eight seconds without speech. Without voice access, choose
+   typing or after eight seconds without speech. **Mic off** means the bar is
+   ready for another request. Press your shortcut to speak once more, or click
+   the mic to keep listening between requests. Press Esc once to turn it off.
+   If access changes while setup is open, restore it in System Settings and
+   return to setup, or choose to type instead. Without voice access, choose
    **Agree and start with typing**. Press **Return** to send a typed request.
    Move the pointer to pause. **Stop** or **Esc** twice ends the action and session.
 
@@ -409,6 +434,59 @@ It checks only those few places. It never searches the disk, never looks in anot
 
 A name that is also a website, such as “Open docs.rs”, opens the file only with a code editor in front. Name a browser to open the site instead: “Open docs.rs in Chrome” opens it on this Mac, and with a browser Persi Jarvis does not match by itself, such as “in Vivaldi” or “in the browser”, your model plans the request, unless a protected app is in front: then it opens nothing. Name a code editor, as in “Open utils.py in Cursor”, or say “in the editor”, to open the file. A second step after the app, such as “and run it”, goes to your model.
 
+### Run tests in VS Code
+
+With Visual Studio Code in front, say or type one of these.
+
+- **“Run the test”** or **“Run this test”** runs the test under the cursor.
+- **“Run the tests in this file”** runs every test in the file you have open.
+- **“Run all tests”** runs the whole suite.
+- **“Run the tests”** gets one question: “The tests in this file, or all tests?”. Answer “this file” or “all”.
+
+Persi Jarvis opens the Testing view, starts the run with VS Code's own test
+commands and waits for the result of that run. Then it says what happened,
+such as “test_adds_two_numbers passed.” or “2 of 12 tests failed in
+test_calc.py. First: test_adds_two_numbers: AssertionError: 5 != 6.” A failing
+test is a result, not an error. No model is used for any of this.
+
+What it will not do:
+
+- **Run with unsaved changes.** VS Code saves your files before a test run. If
+  any file in the window has unsaved changes, Persi Jarvis says which one and
+  runs nothing. Save it and ask again. It never saves or changes a file itself.
+- **Report an old result.** Persi Jarvis looks for a new run in Test Results.
+  Green marks, terminal output and a change in the number of older results
+  cannot confirm a run. If two runs have the same timestamp, or VS Code hides
+  the new result, you may hear that the result is unknown. A skipped test
+  counts as neither a pass nor a failure.
+- **Guess the test.** When the cursor is not inside a test, it asks whether to
+  run the tests in the file.
+- **Press keys in the terminal.** If the keyboard is in the terminal and it
+  cannot move it to the editor through the file's tab, it asks you to click in
+  the test file.
+
+If VS Code finds no test, Persi Jarvis says so. Open the Testing view and
+check that your tests are listed: VS Code needs a test extension for your
+language, such as Python, and test discovery turned on.
+
+To read the result, the helper asks VS Code for the names of its tabs,
+breadcrumbs, Testing view and Test Results while the request runs, and turns
+that off again when it ends. If another tool, such as a screen reader, had
+already turned it on, Persi Jarvis leaves it as it was. It reads names and
+states only, never the text of your files, and none of it leaves this Mac.
+
+If tests are already running, or VS Code is waiting for the second key of a
+shortcut, Persi Jarvis says so and starts nothing.
+
+It works in Visual Studio Code, VS Code Insiders and VSCodium, in English, with
+VS Code's default test shortcuts (Command+; then C, F or A). Custom bindings
+can run a different command. Use the default bindings for these requests.
+Persi Jarvis sends the second key only when the same window shows that it
+is waiting for it and the keyboard focus matches. It waits up to 100 seconds
+for a result. With two VS Code windows it uses the one in front and names
+its workspace. Debug runs, coverage runs and a test picked by name are not
+included.
+
 ### Advanced options
 
 Open **Settings → Persi Jarvis** on this Mac to change an existing setup.
@@ -425,6 +503,10 @@ the next start.
 1. Turn on **Use Persi Jarvis**.
 2. Choose **Where the model runs**. The model sees the screen and decides each step:
    - **OpenAI key**: your own OpenAI API key. OpenAI bills your API account.
+   - **Claude** uses your Anthropic API key. Enter it and select **List Claude
+     models**. Choose a model, review its rates and select **Save Claude model**.
+     To replace the key, enter a new one and repeat those steps. **Remove
+     Anthropic key** disables use of the saved key on this Mac.
    - **OpenAI-compatible server**: a server you choose. Use `https`, or
      `http` only for a server on this Mac. A server on the internet must
      resolve only to public addresses; a name that leads to a private,
@@ -435,10 +517,10 @@ the next start.
      with **Check again**, and the same model and speed choice, saved at
      once. A model change ends any session and asks you to agree again. On a Persi build that cannot check the plan, it is
      listed only when it is already the saved choice.
-3. Choose a model your OpenAI API account supports. Persi fills in
+3. For OpenAI, choose a model your API account supports. Persi fills in
    its standard prices. Choose **Custom model or prices** for another model
    or a different rate. For compatible servers, enter the ID of a model that accepts images.
-4. Add the API key. It stays in this Mac's secret store. Settings shows
+4. For OpenAI or a remote compatible server, add the API key. It stays in this Mac’s secret store. Settings shows
    **Saved** and never shows the key again. **Replace** sets a new one.
    For OpenAI, **Check availability** filters the presets to models listed
    for that key and allowed by team rules. This sends no screen or prompt,

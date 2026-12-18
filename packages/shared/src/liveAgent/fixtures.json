@@ -103,7 +103,8 @@
       "com.todesktop.230313mzl4w4u92",
       "com.exafunction.windsurf"
     ],
-    "persiPrefixes": ["com.specweave.studio", "com.specweave.SpecWeaveStudio"]
+    "persiPrefixes": ["com.specweave.studio", "com.specweave.SpecWeaveStudio"],
+    "testHostBundleIds": ["com.microsoft.vscode", "com.microsoft.vscodeinsiders", "com.vscodium"]
   },
   "modeReadiness": {
     "$comment": "The modes a permission report allows. Every mode needs the takeover tap, which runs on Accessibility or Input Monitoring, so the helper reports inputMonitoring missing when neither is granted. protocol.ts (possibleModes) and the Swift helper (AgentPermissionReport) must both give these modes.",
@@ -2859,6 +2860,146 @@
       "name": "wait change region off frame",
       "line": "{\"id\":108,\"op\":\"waitChange\",\"after\":10,\"timeoutMs\":1500,\"obs\":\"a\",\"region\":{\"x\":1200,\"y\":20,\"w\":100,\"h\":30}}",
       "valid": false
+    },
+    {
+      "name": "labels for a test run",
+      "line": "{\"id\":109,\"op\":\"labels\",\"marks\":[\"workbench.parts.editor\",\"tabs-container\",\"monaco-breadcrumbs\",\"workbench.panel.testResults\",\"codicon-test-view-icon\",\"workbench.view.extension.test\",\"notifications-toasts\"],\"flags\":[\"active\",\"dirty\",\"monaco-list-row\",\"codicon-testing-passed-icon\",\"codicon-testing-failed-icon\",\"codicon-testing-error-icon\",\"codicon-testing-skipped-icon\",\"codicon-testing-queued-icon\",\"codicon-testing-unset-icon\",\"codicon-loading\"]}",
+      "valid": true
+    },
+    {
+      "name": "labels with marks only",
+      "line": "{\"id\":110,\"op\":\"labels\",\"marks\":[\"tabs-container\"],\"flags\":[]}",
+      "valid": true
+    },
+    {
+      "name": "labels end",
+      "line": "{\"id\":111,\"op\":\"labels\",\"end\":true}",
+      "valid": true
+    },
+    {
+      "name": "labels with no marks",
+      "line": "{\"id\":112,\"op\":\"labels\",\"marks\":[],\"flags\":[\"active\"]}",
+      "valid": false
+    },
+    {
+      "name": "labels with 13 marks",
+      "line": "{\"id\":113,\"op\":\"labels\",\"marks\":[\"m0\",\"m1\",\"m2\",\"m3\",\"m4\",\"m5\",\"m6\",\"m7\",\"m8\",\"m9\",\"m10\",\"m11\",\"m12\"],\"flags\":[]}",
+      "valid": false
+    },
+    {
+      "name": "labels with 17 flags",
+      "line": "{\"id\":114,\"op\":\"labels\",\"marks\":[\"tabs-container\"],\"flags\":[\"f0\",\"f1\",\"f2\",\"f3\",\"f4\",\"f5\",\"f6\",\"f7\",\"f8\",\"f9\",\"f10\",\"f11\",\"f12\",\"f13\",\"f14\",\"f15\",\"f16\"]}",
+      "valid": false
+    },
+    {
+      "name": "labels token with a space",
+      "line": "{\"id\":115,\"op\":\"labels\",\"marks\":[\"tabs container\"],\"flags\":[]}",
+      "valid": false
+    },
+    {
+      "name": "labels token over 64",
+      "line": "{\"id\":116,\"op\":\"labels\",\"marks\":[\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"],\"flags\":[]}",
+      "valid": false
+    },
+    {
+      "name": "labels without flags",
+      "line": "{\"id\":117,\"op\":\"labels\",\"marks\":[\"tabs-container\"]}",
+      "valid": false
+    },
+    {
+      "name": "labels end false",
+      "line": "{\"id\":118,\"op\":\"labels\",\"end\":false}",
+      "valid": false
+    },
+    {
+      "name": "labels end with marks",
+      "line": "{\"id\":119,\"op\":\"labels\",\"end\":true,\"marks\":[\"tabs-container\"],\"flags\":[]}",
+      "valid": false
+    },
+    {
+      "name": "press with a second stroke",
+      "line": "{\"id\":120,\"op\":\"act\",\"obs\":\"a\",\"command\":{\"verb\":\"press\",\"keys\":[\"cmd\",\";\"],\"then\":{\"keys\":[\"c\"],\"pending\":\"Waiting for second key of chord\"}},\"dryRun\":false}",
+      "valid": true
+    },
+    {
+      "name": "press second stroke of 4 keys",
+      "line": "{\"id\":121,\"op\":\"act\",\"obs\":\"a\",\"command\":{\"verb\":\"press\",\"keys\":[\"cmd\",\";\"],\"then\":{\"keys\":[\"cmd\",\"shift\",\"alt\",\"c\"],\"pending\":\"Waiting for second key of chord\"}},\"dryRun\":false}",
+      "valid": false
+    },
+    {
+      "name": "press second stroke empty pending",
+      "line": "{\"id\":122,\"op\":\"act\",\"obs\":\"a\",\"command\":{\"verb\":\"press\",\"keys\":[\"cmd\",\";\"],\"then\":{\"keys\":[\"c\"],\"pending\":\"\"}},\"dryRun\":false}",
+      "valid": false
+    },
+    {
+      "name": "press second stroke pending over 80",
+      "line": "{\"id\":123,\"op\":\"act\",\"obs\":\"a\",\"command\":{\"verb\":\"press\",\"keys\":[\"cmd\",\";\"],\"then\":{\"keys\":[\"c\"],\"pending\":\"wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww\"}},\"dryRun\":false}",
+      "valid": false
+    },
+    {
+      "name": "press second stroke extra key",
+      "line": "{\"id\":124,\"op\":\"act\",\"obs\":\"a\",\"command\":{\"verb\":\"press\",\"keys\":[\"cmd\",\";\"],\"then\":{\"keys\":[\"c\"],\"pending\":\"Waiting for second key of chord\",\"ms\":100}},\"dryRun\":false}",
+      "valid": false
+    },
+    {
+      "name": "press second stroke unknown key",
+      "line": "{\"id\":125,\"op\":\"act\",\"obs\":\"a\",\"command\":{\"verb\":\"press\",\"keys\":[\"cmd\",\";\"],\"then\":{\"keys\":[\"Cmd\"],\"pending\":\"Waiting for second key of chord\"}},\"dryRun\":false}",
+      "valid": false
+    },
+    {
+      "name": "press second stroke without pending",
+      "line": "{\"id\":126,\"op\":\"act\",\"obs\":\"a\",\"command\":{\"verb\":\"press\",\"keys\":[\"cmd\",\";\"],\"then\":{\"keys\":[\"c\"]}},\"dryRun\":false}",
+      "valid": false
+    },
+    {
+      "name": "labels with skips",
+      "line": "{\"id\":127,\"op\":\"labels\",\"marks\":[\"workbench.parts.editor\",\"tabs-container\",\"monaco-breadcrumbs\",\"workbench.panel.testResults\",\"codicon-test-view-icon\",\"workbench.view.extension.test\",\"notifications-toasts\"],\"flags\":[\"active\",\"dirty\"],\"skips\":[\"test-explorer-tree\",\"xterm\"]}",
+      "valid": true
+    },
+    {
+      "name": "labels with 9 skips",
+      "line": "{\"id\":128,\"op\":\"labels\",\"marks\":[\"tabs-container\"],\"flags\":[],\"skips\":[\"s0\",\"s1\",\"s2\",\"s3\",\"s4\",\"s5\",\"s6\",\"s7\",\"s8\"]}",
+      "valid": false
+    },
+    {
+      "name": "labels with empty skips",
+      "line": "{\"id\":129,\"op\":\"labels\",\"marks\":[\"tabs-container\"],\"flags\":[],\"skips\":[]}",
+      "valid": false
+    },
+    {
+      "name": "labels skip token with a space",
+      "line": "{\"id\":130,\"op\":\"labels\",\"marks\":[\"tabs-container\"],\"flags\":[],\"skips\":[\"test explorer\"]}",
+      "valid": false
+    },
+    {
+      "name": "labels end with skips",
+      "line": "{\"id\":131,\"op\":\"labels\",\"end\":true,\"skips\":[\"xterm\"]}",
+      "valid": false
+    },
+    {
+      "name": "press second stroke within the status bar",
+      "line": "{\"id\":132,\"op\":\"act\",\"obs\":\"a\",\"command\":{\"verb\":\"press\",\"keys\":[\"cmd\",\";\"],\"then\":{\"keys\":[\"c\"],\"pending\":\"Waiting for second key of chord\",\"within\":\"workbench.parts.statusbar\"}},\"dryRun\":false}",
+      "valid": true
+    },
+    {
+      "name": "press second stroke within with a space",
+      "line": "{\"id\":133,\"op\":\"act\",\"obs\":\"a\",\"command\":{\"verb\":\"press\",\"keys\":[\"cmd\",\";\"],\"then\":{\"keys\":[\"c\"],\"pending\":\"Waiting for second key of chord\",\"within\":\"workbench parts\"}},\"dryRun\":false}",
+      "valid": false
+    },
+    {
+      "name": "press second stroke within empty",
+      "line": "{\"id\":134,\"op\":\"act\",\"obs\":\"a\",\"command\":{\"verb\":\"press\",\"keys\":[\"cmd\",\";\"],\"then\":{\"keys\":[\"c\"],\"pending\":\"Waiting for second key of chord\",\"within\":\"\"}},\"dryRun\":false}",
+      "valid": false
+    },
+    {
+      "name": "press second stroke within over 64",
+      "line": "{\"id\":135,\"op\":\"act\",\"obs\":\"a\",\"command\":{\"verb\":\"press\",\"keys\":[\"cmd\",\";\"],\"then\":{\"keys\":[\"c\"],\"pending\":\"Waiting for second key of chord\",\"within\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}},\"dryRun\":false}",
+      "valid": false
+    },
+    {
+      "name": "labels with every skip of the test routine",
+      "line": "{\"id\":136,\"op\":\"labels\",\"marks\":[\"workbench.parts.editor\",\"tabs-container\",\"monaco-breadcrumbs\",\"workbench.panel.testResults\",\"codicon-test-view-icon\",\"workbench.view.extension.test\",\"notifications-toasts\"],\"flags\":[\"active\",\"dirty\",\"monaco-list-row\",\"codicon-testing-passed-icon\",\"codicon-testing-failed-icon\",\"codicon-testing-error-icon\",\"codicon-testing-skipped-icon\",\"codicon-testing-queued-icon\",\"codicon-testing-unset-icon\",\"codicon-loading\"],\"skips\":[\"test-explorer-tree\",\"xterm\",\"tab-actions\",\"editor-actions\",\"workbench.panel.chat\",\"workbench.parts.statusbar\"]}",
+      "valid": true
     }
   ],
   "helperMessagesNext": [
@@ -2945,6 +3086,91 @@
     {
       "name": "facts withheld",
       "line": "{\"id\":5,\"op\":\"facts\",\"withheld\":\"secure_input\"}",
+      "type": "reply"
+    },
+    {
+      "name": "labels reply",
+      "line": "{\"id\":109,\"op\":\"labels\",\"t\":12,\"app\":{\"name\":\"Code\",\"bundleId\":\"com.microsoft.VSCode\",\"pid\":4242},\"window\":{\"id\":9,\"title\":\"test_calc.py — scratch-tests\"},\"windows\":1,\"document\":\"file:///tmp/scratch-tests/test_calc.py\",\"edited\":false,\"focused\":{\"role\":\"AXTextArea\",\"name\":\"\",\"isTextField\":true,\"isSecure\":false},\"focusMark\":0,\"ready\":true,\"complete\":true,\"items\":[{\"mark\":1,\"role\":\"AXRadioButton\",\"name\":\"test_calc.py\",\"flags\":[0]},{\"mark\":3,\"role\":\"AXRow\",\"name\":\"test_adds_two_numbers\",\"flags\":[2]},{\"mark\":3,\"role\":\"AXGroup\",\"name\":\"\",\"flags\":[3]},{\"mark\":3,\"role\":\"AXStaticText\",\"name\":\"TestAdd ‹ test_calc.py ‹ scratch-tests\",\"flags\":[]}]}",
+      "type": "reply"
+    },
+    {
+      "name": "labels not ready",
+      "line": "{\"id\":109,\"op\":\"labels\",\"t\":12,\"app\":{\"name\":\"Code\",\"bundleId\":\"com.microsoft.VSCode\",\"pid\":4242},\"window\":null,\"windows\":1,\"document\":\"\",\"edited\":null,\"focused\":null,\"focusMark\":-1,\"ready\":false,\"complete\":true,\"items\":[]}",
+      "type": "reply"
+    },
+    {
+      "name": "labels not ready with items",
+      "line": "{\"id\":109,\"op\":\"labels\",\"t\":12,\"app\":{\"name\":\"Code\",\"bundleId\":\"com.microsoft.VSCode\",\"pid\":4242},\"window\":{\"id\":9,\"title\":\"test_calc.py — scratch-tests\"},\"windows\":1,\"document\":\"file:///tmp/scratch-tests/test_calc.py\",\"edited\":false,\"focused\":{\"role\":\"AXTextArea\",\"name\":\"\",\"isTextField\":true,\"isSecure\":false},\"focusMark\":0,\"ready\":false,\"complete\":true,\"items\":[{\"mark\":1,\"role\":\"AXRadioButton\",\"name\":\"test_calc.py\",\"flags\":[0]},{\"mark\":3,\"role\":\"AXRow\",\"name\":\"test_adds_two_numbers\",\"flags\":[2]},{\"mark\":3,\"role\":\"AXGroup\",\"name\":\"\",\"flags\":[3]},{\"mark\":3,\"role\":\"AXStaticText\",\"name\":\"TestAdd ‹ test_calc.py ‹ scratch-tests\",\"flags\":[]}]}",
+      "type": null
+    },
+    {
+      "name": "labels withheld",
+      "line": "{\"id\":109,\"op\":\"labels\",\"withheld\":\"secure_input\"}",
+      "type": "reply"
+    },
+    {
+      "name": "labels ended",
+      "line": "{\"id\":111,\"op\":\"labels\",\"ended\":true}",
+      "type": "reply"
+    },
+    {
+      "name": "labels unsupported",
+      "line": "{\"id\":109,\"op\":\"labels\",\"error\":\"unsupported\"}",
+      "type": "reply"
+    },
+    {
+      "name": "labels ended false",
+      "line": "{\"id\":111,\"op\":\"labels\",\"ended\":false}",
+      "type": null
+    },
+    {
+      "name": "labels item extra key",
+      "line": "{\"id\":109,\"op\":\"labels\",\"t\":12,\"app\":{\"name\":\"Code\",\"bundleId\":\"com.microsoft.VSCode\",\"pid\":4242},\"window\":{\"id\":9,\"title\":\"test_calc.py — scratch-tests\"},\"windows\":1,\"document\":\"file:///tmp/scratch-tests/test_calc.py\",\"edited\":false,\"focused\":{\"role\":\"AXTextArea\",\"name\":\"\",\"isTextField\":true,\"isSecure\":false},\"focusMark\":0,\"ready\":true,\"complete\":true,\"items\":[{\"mark\":1,\"role\":\"AXRadioButton\",\"name\":\"a\",\"flags\":[],\"x\":1}]}",
+      "type": null
+    },
+    {
+      "name": "labels item flag 16",
+      "line": "{\"id\":109,\"op\":\"labels\",\"t\":12,\"app\":{\"name\":\"Code\",\"bundleId\":\"com.microsoft.VSCode\",\"pid\":4242},\"window\":{\"id\":9,\"title\":\"test_calc.py — scratch-tests\"},\"windows\":1,\"document\":\"file:///tmp/scratch-tests/test_calc.py\",\"edited\":false,\"focused\":{\"role\":\"AXTextArea\",\"name\":\"\",\"isTextField\":true,\"isSecure\":false},\"focusMark\":0,\"ready\":true,\"complete\":true,\"items\":[{\"mark\":1,\"role\":\"AXRadioButton\",\"name\":\"a\",\"flags\":[16]}]}",
+      "type": null
+    },
+    {
+      "name": "labels item mark 12",
+      "line": "{\"id\":109,\"op\":\"labels\",\"t\":12,\"app\":{\"name\":\"Code\",\"bundleId\":\"com.microsoft.VSCode\",\"pid\":4242},\"window\":{\"id\":9,\"title\":\"test_calc.py — scratch-tests\"},\"windows\":1,\"document\":\"file:///tmp/scratch-tests/test_calc.py\",\"edited\":false,\"focused\":{\"role\":\"AXTextArea\",\"name\":\"\",\"isTextField\":true,\"isSecure\":false},\"focusMark\":0,\"ready\":true,\"complete\":true,\"items\":[{\"mark\":12,\"role\":\"AXRadioButton\",\"name\":\"a\",\"flags\":[]}]}",
+      "type": null
+    },
+    {
+      "name": "labels item name over 300",
+      "line": "{\"id\":109,\"op\":\"labels\",\"t\":12,\"app\":{\"name\":\"Code\",\"bundleId\":\"com.microsoft.VSCode\",\"pid\":4242},\"window\":{\"id\":9,\"title\":\"test_calc.py — scratch-tests\"},\"windows\":1,\"document\":\"file:///tmp/scratch-tests/test_calc.py\",\"edited\":false,\"focused\":{\"role\":\"AXTextArea\",\"name\":\"\",\"isTextField\":true,\"isSecure\":false},\"focusMark\":0,\"ready\":true,\"complete\":true,\"items\":[{\"mark\":1,\"role\":\"AXStaticText\",\"name\":\"nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn\",\"flags\":[]}]}",
+      "type": null
+    },
+    {
+      "name": "labels focus mark -2",
+      "line": "{\"id\":109,\"op\":\"labels\",\"t\":12,\"app\":{\"name\":\"Code\",\"bundleId\":\"com.microsoft.VSCode\",\"pid\":4242},\"window\":{\"id\":9,\"title\":\"test_calc.py — scratch-tests\"},\"windows\":1,\"document\":\"file:///tmp/scratch-tests/test_calc.py\",\"edited\":false,\"focused\":{\"role\":\"AXTextArea\",\"name\":\"\",\"isTextField\":true,\"isSecure\":false},\"focusMark\":-2,\"ready\":true,\"complete\":true,\"items\":[{\"mark\":1,\"role\":\"AXRadioButton\",\"name\":\"test_calc.py\",\"flags\":[0]},{\"mark\":3,\"role\":\"AXRow\",\"name\":\"test_adds_two_numbers\",\"flags\":[2]},{\"mark\":3,\"role\":\"AXGroup\",\"name\":\"\",\"flags\":[3]},{\"mark\":3,\"role\":\"AXStaticText\",\"name\":\"TestAdd ‹ test_calc.py ‹ scratch-tests\",\"flags\":[]}]}",
+      "type": null
+    },
+    {
+      "name": "labels edited missing",
+      "line": "{\"id\":109,\"op\":\"labels\",\"t\":12,\"app\":{\"name\":\"Code\",\"bundleId\":\"com.microsoft.VSCode\",\"pid\":4242},\"window\":{\"id\":9,\"title\":\"test_calc.py — scratch-tests\"},\"windows\":1,\"document\":\"file:///tmp/scratch-tests/test_calc.py\",\"focused\":{\"role\":\"AXTextArea\",\"name\":\"\",\"isTextField\":true,\"isSecure\":false},\"focusMark\":0,\"ready\":true,\"complete\":true,\"items\":[{\"mark\":1,\"role\":\"AXRadioButton\",\"name\":\"test_calc.py\",\"flags\":[0]},{\"mark\":3,\"role\":\"AXRow\",\"name\":\"test_adds_two_numbers\",\"flags\":[2]},{\"mark\":3,\"role\":\"AXGroup\",\"name\":\"\",\"flags\":[3]},{\"mark\":3,\"role\":\"AXStaticText\",\"name\":\"TestAdd ‹ test_calc.py ‹ scratch-tests\",\"flags\":[]}]}",
+      "type": null
+    },
+    {
+      "name": "hello with labels and chords",
+      "line": "{\"id\":1,\"op\":\"hello\",\"version\":6,\"capabilities\":[\"capture\",\"input\",\"labels\",\"chords\"],\"permissions\":{\"microphone\":\"granted\",\"speech\":\"granted\",\"screen\":\"granted\",\"accessibility\":\"granted\",\"inputMonitoring\":\"notRequired\"}}",
+      "type": "reply"
+    },
+    {
+      "name": "chord not pending",
+      "line": "{\"id\":120,\"op\":\"act\",\"outcome\":\"unknown_effect\",\"reason\":\"chord_not_pending\",\"t\":30}",
+      "type": "reply"
+    },
+    {
+      "name": "chord pending",
+      "line": "{\"id\":120,\"op\":\"act\",\"outcome\":\"refused\",\"reason\":\"chord_pending\",\"t\":30}",
+      "type": "reply"
+    },
+    {
+      "name": "chord unknown",
+      "line": "{\"id\":120,\"op\":\"act\",\"outcome\":\"refused\",\"reason\":\"chord_unknown\",\"t\":30}",
       "type": "reply"
     },
     {

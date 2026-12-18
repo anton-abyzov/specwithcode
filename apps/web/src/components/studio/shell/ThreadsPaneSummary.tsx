@@ -9,8 +9,8 @@ import { needsYouOpeners, type HeaderAsks } from "./ThreadsPaneAskPills";
  */
 const nextByScope = new Map<string, number>();
 
-/** Where the working figures start: " · 2 working" or " · 1 waiting on threads". */
-const MOVING = / · (?=\d+ (?:working|waiting on ))/u;
+/** Where the moving figures start: " · 2 working", " · 1 waiting", or " · 1 waiting on threads". */
+const MOVING = / · (?=\d+ (?:working|waiting\b))/u;
 
 /** The summary line cut into what needs the person and what is moving. */
 export function summaryFigures(text: string): { lead: string; moving: string } {
@@ -20,10 +20,25 @@ export function summaryFigures(text: string): { lead: string; moving: string } {
     : { lead: text.slice(0, cut), moving: text.slice(cut + 3) };
 }
 
+type MovingSegment = {
+  readonly text: string;
+  readonly target: "working" | "waiting" | null;
+};
+
+/** Splits the moving tail into working, waiting, and trailing plain segments. */
+export function movingSummarySegments(moving: string): readonly MovingSegment[] {
+  if (!moving) return [];
+  return moving.split(" · ").map((segment) => {
+    if (/^\d+ working\b/u.test(segment)) return { text: segment, target: "working" };
+    if (/^\d+ waiting\b/u.test(segment)) return { text: segment, target: "waiting" };
+    return { text: segment, target: null };
+  });
+}
+
 /**
  * The pane's summary line with its figures as buttons (increment 1863): the needs-you
  * figure opens the first thread that needs the person, then the next on each press, and
- * the working figures show the working threads. With nothing to open it is plain text.
+ * the working/waiting figures scroll to those groups. With nothing to open it is plain text.
  */
 export function ThreadsPaneSummary(props: {
   /** The whole line. */
@@ -35,6 +50,10 @@ export function ThreadsPaneSummary(props: {
   asks: HeaderAsks;
   /** Whether the list below has a Working group to show. */
   workingListed: boolean;
+  /** Whether the list below has a Waiting group to show. */
+  waitingListed?: boolean | undefined;
+  /** Optional jump handler (used when jumping from Timeline back to List view). */
+  onJumpToGroup?: ((group: "Working" | "Waiting") => void) | undefined;
   onOpen: (id: ThreadId, environmentId?: EnvironmentId) => void;
   onOpenAction: (id: ThreadId, environmentId: EnvironmentId, reason: AttentionReason) => void;
 }) {
@@ -42,6 +61,7 @@ export function ThreadsPaneSummary(props: {
   // One opener per thread that needs the person, in the order the pills show them.
   const needsYou = needsYouOpeners(props.asks, props.onOpen, props.onOpenAction);
   const { lead, moving } = summaryFigures(props.text);
+  const segments = movingSummarySegments(moving);
   return (
     <>
       {needsYou.length > 0 ? (
@@ -61,21 +81,39 @@ export function ThreadsPaneSummary(props: {
       ) : (
         lead
       )}
-      {moving ? " · " : null}
-      {moving && props.workingListed ? (
-        <button
-          type="button"
-          className="sws-threads-figure"
-          data-figure="working"
-          onClick={() =>
-            document.getElementById("sws-threads-working")?.scrollIntoView({ block: "nearest" })
-          }
-        >
-          {moving}
-        </button>
-      ) : (
-        moving
-      )}
+      {segments.map((segment, index) => {
+        const prefix = index === 0 ? " · " : " · ";
+        const isWorking = segment.target === "working" && props.workingListed;
+        const isWaiting = segment.target === "waiting" && (props.waitingListed ?? false);
+        const elementId = isWorking
+          ? "sws-threads-working"
+          : isWaiting
+            ? "sws-threads-waiting"
+            : null;
+        return (
+          <span key={`${segment.target ?? "plain"}-${index}`}>
+            {prefix}
+            {elementId ? (
+              <button
+                type="button"
+                className="sws-threads-figure"
+                data-figure={segment.target}
+                onClick={() => {
+                  if (props.onJumpToGroup) {
+                    props.onJumpToGroup(isWorking ? "Working" : "Waiting");
+                    return;
+                  }
+                  document.getElementById(elementId)?.scrollIntoView({ block: "nearest" });
+                }}
+              >
+                {segment.text}
+              </button>
+            ) : (
+              segment.text
+            )}
+          </span>
+        );
+      })}
     </>
   );
 }

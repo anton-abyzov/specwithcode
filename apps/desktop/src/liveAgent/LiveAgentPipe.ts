@@ -78,6 +78,9 @@ export function replyTimeoutMs(request: HelperRequestBody): number {
       return 5_000;
     case "folders":
       return 3_000;
+    case "labels":
+      // Up to 2 s for the web content to appear after the switch, then a walk of up to 1 s.
+      return 4_000;
     case "act":
       // Typing gets its own worst-case time from the runs it will post (R3-3), on top of the
       // usual allowance; the grammar refuses text whose time is over the bound.

@@ -389,7 +389,7 @@ describe("thread subagents", () => {
           new Map([[`env:${name}`, count]]),
         );
         expect(groups.find((group) => group.threads.length > 0)?.group).toBe(
-          count > 0 ? "Working" : "Idle",
+          count > 0 ? "Waiting" : "Idle",
         );
       },
     );
@@ -675,12 +675,12 @@ describe("a listed thread whose own run is over", () => {
     return { group, word: lead.word ?? own, tone: lead.tone, tip: lead.tip };
   };
 
-  it("waits on the child whose review two levels down is at work, in Working but not working", () => {
+  it("waits on the child whose review two levels down is at work, in Waiting rather than Working", () => {
     const parent = shell("brand", COORDINATOR, ran(120, 90));
     const c3 = shell("C3", "brand", ran(100, 95));
     const review = shell("review", "C3", live());
     expect(row(parent, [shell("C1", "brand", ran(100, 95)), c3, review])).toEqual({
-      group: "Working",
+      group: "Waiting",
       word: "Waiting on 1 thread",
       tone: "background",
       tip: "Waiting on: C3",
@@ -708,11 +708,34 @@ describe("a listed thread whose own run is over", () => {
 
   it("lists the children waited on in the open thread's strip once, beside the provider's own", () => {
     const working = [
-      { threadId: "C3", title: "C3" },
+      { threadId: "C3" as never, title: "C3" },
       { threadId: "review", title: "Review" },
     ];
     const pending = [{ taskId: "t1", kind: "subagent", childThreadId: "review" }] as never;
     expect(waitedOnBackgroundTasks({ working, stalled: [], unread: [] }, pending)).toEqual([
+      { taskId: "waiting-on:C3", kind: "subagent", description: "C3", childThreadId: "C3" },
+    ]);
+    // Peer waitTarget is appended when distinct and deduplicated when already listed.
+    expect(
+      waitedOnBackgroundTasks({ working, stalled: [], unread: [] }, pending, {
+        threadId: "peer-1" as never,
+        title: "Build pipeline",
+      }),
+    ).toEqual([
+      {
+        taskId: "waiting-on:peer-1",
+        kind: "subagent",
+        description: "Build pipeline",
+        childThreadId: "peer-1",
+      },
+      { taskId: "waiting-on:C3", kind: "subagent", description: "C3", childThreadId: "C3" },
+    ]);
+    expect(
+      waitedOnBackgroundTasks({ working, stalled: [], unread: [] }, pending, {
+        threadId: "C3" as never,
+        title: "C3",
+      }),
+    ).toEqual([
       { taskId: "waiting-on:C3", kind: "subagent", description: "C3", childThreadId: "C3" },
     ]);
   });
@@ -788,7 +811,7 @@ describe("a listed thread whose own run is over", () => {
     expect(header([settled], [shell("A", "brand", live())])).toBe("Nothing needs you.");
   });
 
-  it("adds working and waiting on threads up to the Working group, from the real aggregate", () => {
+  it("separates Working and Waiting groups accurately from the real aggregate", () => {
     const busy = shell("busy", COORDINATOR, live());
     const parent = shell("brand", COORDINATOR, ran(120, 90));
     const quiet = shell("quiet", COORDINATOR, ran(120, 90));
@@ -826,7 +849,7 @@ describe("a listed thread whose own run is over", () => {
       coordinatorIds: new Set<string>(),
       nowMs: NOW,
     });
-    const working = buildThreadPaneGroups(
+    const grouped = buildThreadPaneGroups(
       parents,
       "activity",
       "",
@@ -834,16 +857,25 @@ describe("a listed thread whose own run is over", () => {
       undefined,
       attention,
       delegation,
-    ).find((group) => group.group === "Working")!.threads;
-    expect(working.map((thread) => thread.id).sort()).toEqual(["brand", "busy"]);
-    // Without the children read, every parent with a descendant at work stays in Working.
+    );
+    const working = grouped.find((group) => group.group === "Working")!.threads;
+    const waiting = grouped.find((group) => group.group === "Waiting")!.threads;
+    expect(working.map((thread) => thread.id).sort()).toEqual(["busy"]);
+    expect(waiting.map((thread) => thread.id).sort()).toEqual(["brand"]);
+    // Without the children read, every parent with a descendant at work stays in Waiting.
     const unread = buildThreadPaneGroups(parents, "activity", "", undefined, undefined, attention);
     expect(
       unread
         .find((group) => group.group === "Working")!
         .threads.map((thread) => thread.id)
         .sort(),
-    ).toEqual(["brand", "busy", "quiet"]);
+    ).toEqual(["busy"]);
+    expect(
+      unread
+        .find((group) => group.group === "Waiting")!
+        .threads.map((thread) => thread.id)
+        .sort(),
+    ).toEqual(["brand", "quiet"]);
     expect(
       threadsSummary(parents, 0, undefined, undefined, attention, false, undefined, delegation),
     ).toBe("Nothing needs you · 1 working · 1 waiting on threads.");

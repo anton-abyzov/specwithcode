@@ -72,6 +72,11 @@ enum AgentPolicy {
 
   static func isTerminalHost(_ id: String) -> Bool { terminalHosts.contains(id.lowercased()) }
 
+  /// VS Code and its builds where `labels` may read test runs (TEST_HOST_BUNDLE_IDS), lower case.
+  static let testHosts: Set<String> = ["com.microsoft.vscode", "com.microsoft.vscodeinsiders", "com.vscodium"]
+
+  static func isTestHost(_ id: String) -> Bool { testHosts.contains(id.lowercased()) }
+
   /// An integrated terminal by role or by name, as safetyRules.ts `isTerminalFocus` reads it.
   static func isTerminalElement(role: String, name: String) -> Bool {
     role.range(of: "terminal", options: .caseInsensitive) != nil

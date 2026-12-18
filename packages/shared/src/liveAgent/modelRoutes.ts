@@ -1,5 +1,5 @@
 /**
- * The ways Persi Jarvis reaches a model, as people know them. The saved settings name three
+ * The ways Persi Jarvis reaches a model, as people know them. The saved settings name four
  * providers; an OpenAI-compatible server is told apart by its address alone, so OpenRouter and
  * Ollama need no settings of their own:
  *
@@ -18,6 +18,47 @@ import {
   type LiveAgentVisionCheck,
 } from "./protocol.ts";
 
+export const LIVE_AGENT_ANTHROPIC_KEYS_URL = "https://platform.claude.com/keys/api-keys";
+
+/** The Developer API key field must not accept Claude Code OAuth or Admin credentials. */
+export function isAnthropicApiKey(value: string): boolean {
+  return value.length <= 512 && /^sk-ant-api\d{2}-[A-Za-z0-9_-]+$/.test(value);
+}
+
+/** Standard direct Claude API rates in USD per million tokens, checked December 18, 2026.
+ * https://platform.claude.com/docs/en/about-claude/pricing
+ * Only pinned IDs with reviewed prices can be selected, never an alias or a model family guess.
+ * The longer Haiku prompt rate applies to the whole request, including the output. */
+export function anthropicPrices(model: string, inputTokens = 0): LiveAgentPrices | null {
+  switch (model) {
+    case "claude-haiku-5-5":
+      return inputTokens > 100_000
+        ? { inputPerM: 0.5, outputPerM: 2.5 }
+        : { inputPerM: 0.1, outputPerM: 0.5 };
+    case "claude-haiku-4-5-20251001":
+      return { inputPerM: 1, outputPerM: 5 };
+    case "claude-sonnet-5-5":
+    case "claude-sonnet-5":
+      return { inputPerM: 2, outputPerM: 10 };
+    case "claude-sonnet-4-6":
+      return { inputPerM: 3, outputPerM: 15 };
+    case "claude-opus-5-5":
+      return { inputPerM: 4, outputPerM: 20 };
+    case "claude-opus-5":
+    case "claude-opus-4-8":
+    case "claude-opus-4-7":
+    case "claude-opus-4-6":
+    case "claude-opus-4-5-20251101":
+      return { inputPerM: 5, outputPerM: 25 };
+    case "claude-fable-5-2":
+      return { inputPerM: 8, outputPerM: 40 };
+    case "claude-fable-5-1":
+      return { inputPerM: 10, outputPerM: 50 };
+    default:
+      return null;
+  }
+}
+
 export const LIVE_AGENT_OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1";
 /** The numeric address: `localhost` may resolve to IPv6 first, where Ollama does not listen. */
 export const LIVE_AGENT_OLLAMA_BASE_URL = "http://127.0.0.1:11434/v1";
@@ -27,6 +68,7 @@ export const LIVE_AGENT_OLLAMA_URL = "https://ollama.com";
 export const LIVE_AGENT_ROUTE_IDS = [
   "openai",
   "codex-plan",
+  "anthropic",
   "openrouter",
   "ollama",
   "custom",
@@ -41,7 +83,7 @@ export interface LiveAgentRoute {
   readonly recipient: string | null;
   readonly local: boolean;
   /**
-   * `plan`: the ChatGPT plan's limits. `api`: OpenAI bills the key. `free-local`: the model runs on
+   * `plan`: the ChatGPT plan's limits. `api`: the first-party API bills the key. `free-local`: the model runs on
    * this Mac. `provider-billed`: the server's owner bills each use.
    */
   readonly cost: "plan" | "api" | "free-local" | "provider-billed";
@@ -77,6 +119,8 @@ export function isLocalBaseUrl(baseUrl: string): boolean {
 export function liveAgentRoute(
   config: Pick<LiveAgentConfig, "provider" | "baseUrl">,
 ): LiveAgentRoute {
+  if (config.provider === "anthropic")
+    return { id: "anthropic", name: "Claude", recipient: "Anthropic", local: false, cost: "api" };
   if (config.provider === "openai")
     return { id: "openai", name: "OpenAI", recipient: "OpenAI", local: false, cost: "api" };
   if (config.provider === "codex-plan")
@@ -124,18 +168,21 @@ export type LiveAgentRouteCheckKind = (typeof LIVE_AGENT_ROUTE_CHECKS)[number];
  * `model` may be empty for a connection check that only reads the endpoint's models.
  */
 export interface LiveAgentRouteCheckRequest {
+  /** Omitted for every OpenAI-compatible address. Claude only accepts an empty address. */
+  readonly provider?: "anthropic";
+  readonly expectedVersion?: number;
   readonly check: LiveAgentRouteCheckKind;
   readonly baseUrl: string;
   readonly model: string;
   readonly apiKey?: string;
 }
 
-/** A model the endpoint lists. `vision` and `prices` only where the endpoint says so itself. */
+/** A listed model. On direct Claude, prices come from the reviewed first-party rates. */
 export interface LiveAgentRouteModel {
   readonly id: string;
   /** Whether the endpoint says the model takes pictures; null when it does not say. */
   readonly vision: boolean | null;
-  /** USD per million tokens, as the endpoint lists them; null when it lists none. */
+  /** USD per million tokens from the endpoint or first-party rates, if known. */
   readonly prices: LiveAgentPrices | null;
 }
 
@@ -154,6 +201,9 @@ export const LIVE_AGENT_CONNECTION_CODES = [
   "unreachable",
   /** Something answered, but not with an OpenAI-compatible model list. */
   "not_compatible",
+  "rate_limited",
+  "overloaded",
+  "billing",
   "timeout",
 ] as const;
 export type LiveAgentConnectionCode = (typeof LIVE_AGENT_CONNECTION_CODES)[number];
@@ -212,14 +262,37 @@ const onlyKeys = (value: Record<string, unknown>, allowed: readonly string[]) =>
   Object.keys(value).every((key) => allowed.includes(key));
 
 export function parseRouteCheckRequest(value: unknown): LiveAgentRouteCheckRequest | null {
-  if (!isRecord(value) || !onlyKeys(value, ["check", "baseUrl", "model", "apiKey"])) return null;
-  const { check, baseUrl, model, apiKey } = value;
+  if (
+    !isRecord(value) ||
+    !onlyKeys(value, ["check", "baseUrl", "model", "apiKey", "provider", "expectedVersion"])
+  )
+    return null;
+  const { check, baseUrl, model, apiKey, provider, expectedVersion } = value;
+  if (provider !== undefined && provider !== "anthropic") return null;
+  if (
+    expectedVersion !== undefined &&
+    (typeof expectedVersion !== "number" ||
+      !Number.isSafeInteger(expectedVersion) ||
+      expectedVersion < 0)
+  )
+    return null;
   if (check !== "connection" && check !== "vision") return null;
-  if (typeof baseUrl !== "string" || !isAllowedBaseUrl(baseUrl)) return null;
+  if (typeof baseUrl !== "string") return null;
+  if (
+    provider === "anthropic" ? check !== "connection" || baseUrl !== "" : !isAllowedBaseUrl(baseUrl)
+  )
+    return null;
   if (typeof model !== "string" || !MODEL.test(model)) return null;
   if (check === "vision" && model === "") return null;
   if (apiKey !== undefined && (typeof apiKey !== "string" || !API_KEY.test(apiKey))) return null;
-  return { check, baseUrl, model, ...(apiKey === undefined ? {} : { apiKey }) };
+  return {
+    check,
+    baseUrl,
+    model,
+    ...(provider === undefined ? {} : { provider }),
+    ...(expectedVersion === undefined ? {} : { expectedVersion }),
+    ...(apiKey === undefined ? {} : { apiKey }),
+  };
 }
 
 const price = (value: unknown): value is number =>

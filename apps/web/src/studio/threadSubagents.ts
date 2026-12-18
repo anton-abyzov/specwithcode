@@ -410,18 +410,32 @@ export function listedThreadDelegation(input: {
 export function waitedOnBackgroundTasks(
   state: ThreadDelegationState | undefined,
   pending: readonly OrchestrationV2PendingBackgroundTask[],
+  waitTarget?: { readonly threadId: ThreadId; readonly title: string } | null,
 ): OrchestrationV2PendingBackgroundTask[] {
   const listed = new Set(
     pending.map((task) => (task.kind === "subagent" ? task.childThreadId : undefined)),
   );
-  return (state?.working ?? [])
-    .filter((child) => !listed.has(child.threadId as ThreadId))
-    .map((child) => ({
+  const rows: OrchestrationV2PendingBackgroundTask[] = [];
+  if (waitTarget && !listed.has(waitTarget.threadId)) {
+    listed.add(waitTarget.threadId);
+    rows.push({
+      taskId: `waiting-on:${waitTarget.threadId}`,
+      kind: "subagent",
+      description: waitTarget.title,
+      childThreadId: waitTarget.threadId,
+    });
+  }
+  for (const child of state?.working ?? []) {
+    if (listed.has(child.threadId as ThreadId)) continue;
+    listed.add(child.threadId as ThreadId);
+    rows.push({
       taskId: `waiting-on:${child.threadId}`,
       kind: "subagent",
       description: child.title,
       childThreadId: child.threadId as ThreadId,
-    }));
+    });
+  }
+  return rows;
 }
 
 /**

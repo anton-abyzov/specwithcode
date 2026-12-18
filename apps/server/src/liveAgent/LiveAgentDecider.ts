@@ -15,6 +15,7 @@ import {
   type LiveAgentDecideResponse,
 } from "@specweave-studio/shared/liveAgent/protocol";
 import { untrustedBlock } from "@specweave-studio/shared/liveAgent/safetyRules";
+import { anthropicPrices } from "@specweave-studio/shared/liveAgent/modelRoutes";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -183,7 +184,7 @@ const make = Effect.gen(function* () {
       if (!setup.ok) return null;
       const context = riskState(request);
       const prices = setup.prices;
-      let usage: { input: number; output: number } | null = null;
+      let usage: { input: number; output: number; costUsd?: number } | null = null;
       let finished = false;
       const ask = Effect.tryPromise(async (signal) => {
         let text = "";
@@ -201,7 +202,11 @@ const make = Effect.gen(function* () {
             text += event.text;
             if (text.length > 200) return null;
           } else if (event.type === "usage")
-            usage = { input: event.inputTokens, output: event.outputTokens };
+            usage = {
+              input: event.inputTokens,
+              output: event.outputTokens,
+              ...(event.costUsd === undefined ? {} : { costUsd: event.costUsd }),
+            };
           // A whole `{"score": S}` stands even when the cap ended the call right after it.
           else if (event.type === "end") {
             finished = event.reason !== "error";
@@ -211,20 +216,20 @@ const make = Effect.gen(function* () {
         return null;
       });
       if (prices === null) return yield* ask;
+      const upperInput = LiveAgentSpend.textTokens(PLANNER_SYSTEM, context);
+      const reservePrices =
+        config.provider === "anthropic" ? anthropicPrices(config.model, upperInput) : prices;
+      if (!reservePrices) return null;
       return yield* reserved(
         request.session,
-        LiveAgentSpend.costOf(
-          prices,
-          LiveAgentSpend.textTokens(PLANNER_SYSTEM, context),
-          DECIDE_OUTPUT_TOKENS,
-        ),
+        LiveAgentSpend.costOf(reservePrices, upperInput, DECIDE_OUTPUT_TOKENS),
         "entered",
         ask,
         // A finished call with no usage cannot be checked against the entered prices: it is
         // charged in full and the meter stops (LiveAgentSpend).
         () =>
           usage !== null
-            ? LiveAgentSpend.costOf(prices, usage.input, usage.output)
+            ? (usage.costUsd ?? LiveAgentSpend.costOf(prices, usage.input, usage.output))
             : finished
               ? "unreported"
               : null,

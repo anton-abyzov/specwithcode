@@ -308,7 +308,8 @@ export function boardExceptionRoutines(
       task.lastRunStatus === "succeeded" &&
       thread !== undefined &&
       thread.tone !== "resolved" &&
-      thread.tone !== "working"
+      thread.tone !== "working" &&
+      thread.tone !== "background"
     ) {
       result.push({
         id: task.id,

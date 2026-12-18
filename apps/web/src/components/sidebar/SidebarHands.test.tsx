@@ -140,6 +140,19 @@ it("surfaces a desktop hold without entering setup or retrying the start", async
   expect(notify).toHaveBeenCalledTimes(1);
 });
 
+it("reports a failed Claude access check without trying a second start or changing the route", async () => {
+  const bridge = await mount(undefined, true);
+  bridge.activate!.mockResolvedValue({ ok: false, error: "provider_auth" });
+  await click();
+  expect(bridge.activate).toHaveBeenCalledTimes(1);
+  expect(bridge.start).not.toHaveBeenCalled();
+  expect(bridge.saveConfig).not.toHaveBeenCalled();
+  expect(window.dispatchEvent).not.toHaveBeenCalled();
+  expect(notify).toHaveBeenCalledWith(
+    expect.objectContaining({ description: expect.stringContaining("Anthropic API key") }),
+  );
+});
+
 it("does not offer local control from a remote primary even with the Mac preload", async () => {
   host.httpBaseUrl = "https://another-machine.example";
   await mount();
