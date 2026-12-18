@@ -831,7 +831,7 @@ describe("LiveAgentSettings", () => {
     expect(text()).toContain(
       "OpenAI Decisions needs an OpenAI API key. Nothing is sent or charged until you add one or pick another check.",
     );
-    expect(text()).toContain("Persi does not use your ChatGPT plan for it.");
+    expect(text()).toContain("Billed to your OpenAI key, not your plan.");
     expect(text()).toContain("Each checked step uses one more turn of your plan.");
     expect(button("Start").props.disabled).toBe(true);
     expect(bridge.saveConfig).not.toHaveBeenCalled();
@@ -1262,8 +1262,7 @@ describe("LiveAgentSettings", () => {
     // Three speeds; only the model that offers Ultrafast is marked with it.
     const tags = () =>
       hosts((node) => node.props["data-plan-tag"] === true).map((node) => textOf(node));
-    // The speed cards: Terra has no Ultrafast, so that card says what its steps run at.
-    expect(tags()).toEqual(["Ultrafast", "Runs at Faster"]);
+    expect(tags()).toEqual(["Ultrafast"]);
     expect(radios().find((radio) => radio.includes("Sol"))).toContain("Ultrafast");
     expect(
       radios()
@@ -1289,8 +1288,10 @@ describe("LiveAgentSettings", () => {
     expect(text()).toContain(
       "Terra runs at Faster, which uses your plan about 2.5 times as fast as Standard.",
     );
-    // Settings marks the recommended speed but never picks it.
-    expect(radios().find((radio) => radio.trim().startsWith("Faster"))).toContain("Recommended");
+    // Settings names the recommended speed but never picks it.
+    expect(textOf(hosts((node) => node.props["data-plan-recommended-tier"] === true)[0]!)).toBe(
+      "Recommended for Terra: Faster",
+    );
     // Terra lists Faster but not Ultrafast: the copy names what its steps run at.
     expect(text()).toContain(
       "Terra has no Ultrafast tier on your plan, so its steps run at Faster.",

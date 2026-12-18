@@ -1340,7 +1340,7 @@ it("asks for a separate OpenAI key for checks only beside another server, and sa
     { ready: false, reason: "no_decision_key", recipients: ["api.example.com", "OpenAI"] },
   );
   await click("Continue");
-  expect(text()).toContain("Add an OpenAI key for safety checks");
+  expect(text()).toContain("OpenAI Decisions needs an OpenAI API key.");
   expect(text()).toContain(
     "api.example.com gets screen images, app details, your request and prior steps. OpenAI gets your request and each step as text.",
   );
@@ -1367,7 +1367,7 @@ it("blocks OpenAI Decisions without a key, never switches the check by itself an
   expect(buttons("Use Same model")).toHaveLength(1);
   expect(buttons("Use Built-in rules only")).toHaveLength(0);
   expect(text()).toContain("Each checked step uses one more turn of your plan.");
-  expect(text()).toContain("OpenRouter or TypeSafe, as set for Jev, gets the step and bills it.");
+  expect(text()).toContain("OpenRouter or TypeSafe, as set for Jev, bills it.");
   expect(text()).toContain("Another check asks you to agree again before the next start.");
   // Nothing was saved or started while the key is missing.
   expect(bridge.saveConfig).not.toHaveBeenCalled();
@@ -1769,7 +1769,9 @@ it("starts a first plan setup on the recommended Faster speed and saves it on Co
       .findAll((el) => el.type === "button" && el.props.role === "radio")
       .find((el) => textOf(el).startsWith(label))!;
   expect(card("Faster").props["aria-checked"]).toBe(true);
-  expect(textOf(card("Faster"))).toContain("Recommended");
+  const recommended = () =>
+    textOf(panel().findAll((el) => el.props["data-plan-recommended-tier"] === true)[0]!);
+  expect(recommended()).toBe("Recommended for Terra: Faster");
   // Back here only closes Model and speed, so it does not claim to go to the summary.
   const back = tree.root
     .findAll((el) => el.props["data-slot"] === "hands-footer")[0]!
@@ -1780,15 +1782,18 @@ it("starts a first plan setup on the recommended Faster speed and saves it on Co
   expect(textOf(panel())).toContain(
     "Terra runs at Faster, which uses your plan about 2.5 times as fast as Standard.",
   );
-  // Ultrafast on Terra: the card itself says what runs.
+  // Ultrafast on Terra: the line under the speeds says what runs.
   await act(async () => card("Ultrafast").props.onClick());
-  expect(textOf(card("Ultrafast"))).toContain("Runs at Faster");
-  expect(textOf(panel())).toContain("Terra has no Ultrafast tier on your plan");
-  // A model without Faster: Standard is recommended, and Faster says it runs at Standard.
+  expect(textOf(panel())).toContain(
+    "Terra runs at Faster, which uses your plan about 2.5 times as fast as Standard. Terra has no Ultrafast tier on your plan",
+  );
+  // A model without Faster: Standard is recommended, and the line says Faster runs at Standard.
   await act(async () => card("Astra").props.onClick());
-  expect(textOf(card("Standard"))).toContain("Recommended");
-  expect(textOf(card("Faster"))).toContain("Runs at Standard");
-  expect(textOf(panel())).toContain("Astra runs at Standard, your plan’s normal rate.");
+  await act(async () => card("Faster").props.onClick());
+  expect(recommended()).toBe("Recommended for Astra: Standard");
+  expect(textOf(panel())).toContain(
+    "Astra runs at Standard, your plan’s normal rate. Astra has no faster tier on your plan, so its steps run at Standard.",
+  );
   await act(async () => card("Terra").props.onClick());
   await act(async () => card("Faster").props.onClick());
   await click("Done");

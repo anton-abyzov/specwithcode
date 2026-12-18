@@ -26,6 +26,9 @@ export const SAFETY_CHECK_ROLE =
 /** The same two roles in a few words, beside each current value. */
 export const MODEL_ROLE_SHORT = "Picks each step";
 export const SAFETY_CHECK_ROLE_SHORT = "Rates each step for risk";
+/** The safety check page's own line: short enough to stay on one line in the setup window. */
+export const SAFETY_CHECK_PAGE_LINE =
+  "Rates each step for risk before it runs. A risky step asks you first.";
 
 export const DECIDER_LABELS: Readonly<Record<LiveAgentDecider, string>> = {
   "openai-decisions": "OpenAI Decisions",
@@ -62,16 +65,15 @@ export function deciderNote(
     case "openai-decisions":
       return planner.provider === "codex-plan"
         ? tx(
-            "OpenAI’s Decisions API on {model} rates how likely each step is to be risky. Persi sends it with your OpenAI API key, and OpenAI bills that key. Persi does not use your ChatGPT plan for it.",
+            "OpenAI’s Decisions API rates each step on {model}. Billed to your OpenAI key, not your plan.",
             { model: DECISIONS_MODEL_LABEL },
           )
-        : tx(
-            "OpenAI’s Decisions API on {model} rates how likely each step is to be risky. Persi sends it with your OpenAI API key, and OpenAI bills that key.",
-            { model: DECISIONS_MODEL_LABEL },
-          );
+        : tx("OpenAI’s Decisions API rates each step on {model}. Billed to your OpenAI key.", {
+            model: DECISIONS_MODEL_LABEL,
+          });
     case "jev":
       return tx(
-        "Jev rates each step for risk, very fast and at low cost. OpenRouter or TypeSafe, as set for Jev, gets the step and bills it.",
+        "Very fast, low-cost risk rating. OpenRouter or TypeSafe, as set for Jev, bills it.",
       );
     case "planner":
       return planner.provider === "codex-plan"

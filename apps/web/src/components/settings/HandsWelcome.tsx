@@ -115,6 +115,7 @@ import {
   JEV_SUGGESTED,
   MISSING_DECISIONS_KEY,
   MODEL_ROLE,
+  SAFETY_CHECK_PAGE_LINE,
   SAFETY_CHECK_ROLE,
   deciderNote,
   deciderTitle,
@@ -1515,7 +1516,7 @@ export function HandsSteps({
         : tx("The model sees your screen and decides each step."),
     review:
       view === "check"
-        ? tx(SAFETY_CHECK_ROLE)
+        ? tx(SAFETY_CHECK_PAGE_LINE)
         : view === "more"
           ? tx("Optional. Nothing here is needed to start.")
           : tx(
@@ -1867,7 +1868,6 @@ export function HandsSteps({
   const jevReady = jevSettings.provider !== "off" && jevSettings.apiKey.length > 0;
   const missingKey = config && (
     <div className="grid gap-3" data-missing-check-key>
-      <p className="text-sm text-muted-foreground">{tx(MISSING_DECISIONS_KEY)}</p>
       {checkKeyField}
       <div className="grid gap-2">
         {missingKeyAlternatives({ provider: config.provider, jevReady }).map((decider) => (
@@ -1944,8 +1944,9 @@ export function HandsSteps({
       )}
     </div>
   );
+  // The block below the row holds the key field and the other checks; the row says why.
   const deciderDetail = needsCheckKey ? (
-    <span role="alert">{summary?.safety}</span>
+    <span role="alert">{tx(MISSING_DECISIONS_KEY)}</span>
   ) : needsJev ? (
     <span role="alert">
       {tx("Choose where Jev runs and add its key, or pick another safety check.")}
@@ -2164,9 +2165,11 @@ export function HandsSteps({
             }
             action={
               // The talk shortcut, speech to text and spoken replies, on the voice step.
+              // A one-line row: the link keeps the row at its text height.
               <Button
                 size="sm"
                 variant="link"
+                className="-my-1"
                 disabled={busy}
                 data-return="change-voice"
                 onClick={() => go("voice", { opener: "change-voice" })}

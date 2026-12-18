@@ -924,7 +924,7 @@ for (const pass of ["light", "dark", "reduced"].filter((p) => !only[0] || only.i
     await shot("12-safety-check", [
       "Built-in rules only",
       "Same model",
-      "GPT-6 Luna rates how likely",
+      "rates each step on GPT-6 Luna",
     ]);
     await radio("Jev").click();
     await shot("13-safety-check-jev-no-provider", ["Choose where Jev runs"]);
@@ -970,7 +970,8 @@ for (const pass of ["light", "dark", "reduced"].filter((p) => !only[0] || only.i
     await toReview("Review your setup");
     await shot("21-review-own-server-decisions", [
       "llm.example.com",
-      "Add an OpenAI key for safety checks",
+      "OpenAI Decisions needs an OpenAI API key",
+      "Use Same model",
       "OpenAI bills the check separately",
     ]);
     await dialog.getByLabel("OpenAI API key for safety checks").fill("sk-fixture-not-real");
@@ -978,7 +979,7 @@ for (const pass of ["light", "dark", "reduced"].filter((p) => !only[0] || only.i
     await shot(
       "22-review-own-server-check-key-saved",
       ["Uses its own OpenAI key", "OpenAI gets your request and each step as text"],
-      ["Add an OpenAI key for safety checks"],
+      ["OpenAI Decisions needs an OpenAI API key", "Use Same model"],
     );
     await changeModel();
     await shot("23-model-saved-server", [
@@ -1112,7 +1113,11 @@ for (const pass of ["light", "dark", "reduced"].filter((p) => !only[0] || only.i
     await dialog.getByText("Choose a model").waitFor();
     await radio("Your ChatGPT plan").click();
     await dialog.locator("[data-plan-state=ready]").waitFor();
-    await shot("35a-plan-chosen-summary", ["Model and speed: GPT-6.1 Terra, Standard"]);
+    // A first plan setup starts on the recommended Faster and says so before Continue saves it.
+    await shot("35a-plan-chosen-summary", [
+      "Model and speed: GPT-6.1 Terra, Faster",
+      "Faster is recommended for a new setup and is saved with Continue.",
+    ]);
     await dialog.locator("[data-plan-choice-open]").click();
     const choice = dialog.locator("[data-plan-choice]");
     await choice.waitFor();

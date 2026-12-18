@@ -317,41 +317,42 @@ export function PlanChoicePanel({
               "Standard is the normal rate. Faster answers sooner but uses up your plan’s allowance sooner. Ultrafast answers fastest and uses it fastest, on models that offer it. A model without Ultrafast runs at Faster, or Standard. None of them buys credits.",
             )}
           </InfoTip>
+          {/* Said on the heading's own line, so the cards stay their usual height. */}
+          {showRecommended && recommended && chosen && (
+            <span
+              className="ml-auto text-xs font-normal text-muted-foreground"
+              data-plan-recommended-tier
+            >
+              {tx("Recommended for {model}: {tier}", {
+                model: chosen.label,
+                tier: tx(LIVE_AGENT_PLAN_TIER_TEXT[recommended].label),
+              })}
+            </span>
+          )}
         </p>
         <div
           role="radiogroup"
           aria-labelledby="plan-tier-label"
           className="grid gap-1.5 sm:grid-cols-3"
         >
-          {LIVE_AGENT_PLAN_TIERS.map((value) => {
-            // A speed the chosen model lacks says, on its own card, what its steps run at.
-            const cardRuns = chosen === undefined ? value : planTierRuns(value, chosen);
-            return (
-              <PlanRadio
-                key={value}
-                checked={value === tier}
-                disabled={disabled}
-                onSelect={() => onTier(value)}
-                title={tx(LIVE_AGENT_PLAN_TIER_TEXT[value].label)}
-                {...(showRecommended && value === recommended ? { badge: tx("Recommended") } : {})}
-                {...(cardRuns !== value
-                  ? {
-                      tag: tx("Runs at {tier}", {
-                        tier: tx(LIVE_AGENT_PLAN_TIER_TEXT[cardRuns].label),
-                      }),
-                    }
-                  : {})}
-                note={tx(LIVE_AGENT_PLAN_TIER_TEXT[value].sentence)}
-              />
-            );
-          })}
+          {LIVE_AGENT_PLAN_TIERS.map((value) => (
+            <PlanRadio
+              key={value}
+              checked={value === tier}
+              disabled={disabled}
+              onSelect={() => onTier(value)}
+              title={tx(LIVE_AGENT_PLAN_TIER_TEXT[value].label)}
+              note={tx(LIVE_AGENT_PLAN_TIER_TEXT[value].sentence)}
+            />
+          ))}
         </div>
-        {chosen !== undefined && (
-          <p className="text-xs text-foreground" data-plan-usage>
-            {planUsageLine(chosen, runs, tx)}
-          </p>
-        )}
         <p className="text-xs text-muted-foreground" role="note">
+          {/* The speed that really runs and what it uses, then why it differs from the pick. */}
+          {chosen !== undefined && (
+            <span className="text-foreground" data-plan-usage>
+              {`${planUsageLine(chosen, runs, tx)} `}
+            </span>
+          )}
           {chosen === undefined || runs === tier
             ? null
             : tier === "faster"

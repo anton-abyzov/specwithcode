@@ -207,13 +207,14 @@ model, access, voice and the summary. Nothing opens Settings.
      December 2026 that was GPT-6.2 Sol, GPT-6.1 Sol, GPT-6.2 Astra and
      GPT-6 Astra; GPT-6.1 Terra and GPT-6.3 Astra offer Faster only. A
      model without Ultrafast runs at Faster, and one without a faster tier
-     runs at Standard. The speed card itself says which speed the steps run
-     at, and one line says how fast that speed uses your plan, such as about
-     2.5 times as fast as Standard for Faster on GPT-6.1 Terra. No
+     runs at Standard. One line under the speeds says which speed the steps
+     run at and how fast that uses your plan, such as about 2.5 times as fast
+     as Standard for Faster on GPT-6.1 Terra. No
      speed ever buys credits: a step is refused once the plan allowance is
      used up. Both are saved with **Continue**. When you choose the plan for
-     the first time and never saved a speed, **Faster** starts selected and
-     marked **Recommended** on a model that offers it. A speed you saved
+     the first time and never saved a speed, **Faster** starts selected on a
+     model that offers it, and the Speed heading names the recommended speed
+     for the chosen model. A speed you saved
      before, or the speed a plan you already use runs at, is never changed.
      Ultrafast is never picked for you.
    - **GPT-6.1 Terra** is recommended: fast and best for most tasks. **GPT-6.3
