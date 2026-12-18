@@ -2120,6 +2120,10 @@ export function ConsentRow(props: {
               {props.recipients.map((name) => (
                 <li key={name}>{name}</li>
               ))}
+              {/* Another planner, such as Claude, leaves OpenAI out of the screen list. */}
+              {props.speech === "openai-realtime" && !props.recipients.includes("OpenAI") && (
+                <li key="audio">{tx("OpenAI, for microphone audio")}</li>
+              )}
             </ul>
             {props.consented ? (
               <p role="status" className="text-xs text-success-foreground">

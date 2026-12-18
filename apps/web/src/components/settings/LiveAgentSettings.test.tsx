@@ -140,7 +140,11 @@ const readyStatus = (recipients: readonly string[]): LiveAgentStatus => ({
 function fakeBridge(initial: LiveAgentConfig) {
   let config = initial;
   const recipients = () =>
-    config.provider === "openai-compatible" ? ["Local server"] : ["OpenAI"];
+    config.provider === "openai-compatible"
+      ? ["Local server"]
+      : config.provider === "anthropic"
+        ? ["Anthropic"]
+        : ["OpenAI"];
   const bridge = {
     getConfig: vi.fn(async () => ({ ok: true as const, value: config })),
     saveConfig: vi.fn(async (patch: LiveAgentConfigPatch) => {
@@ -858,6 +862,33 @@ describe("LiveAgentSettings", () => {
     // The text said audio is never sent: the consent names no audio.
     expect(await agree("apple", true)).toEqual({ consent: screenOnly });
     expect(await agree("openai-realtime", false)).toEqual({ consent: screenOnly });
+  });
+
+  it("names Anthropic for the screen and OpenAI for the audio with Claude and OpenAI speech", async () => {
+    const bridge = fakeBridge({
+      ...configured,
+      provider: "anthropic",
+      baseUrl: "",
+      model: "claude-sonnet-5-5",
+      consent: null,
+      speechBackend: "openai-realtime",
+    });
+    setBridge(bridge);
+    await render(true, true);
+    const list = hosts(
+      (node) => node.type === "ul" && node.props["aria-label"] === "Recipients",
+    )[0]!;
+    expect(textIn(list)).toContain("Anthropic");
+    expect(textIn(list)).toContain("OpenAI, for microphone audio");
+    expect(text()).toContain("goes to OpenAI for speech to text");
+    await click("Agree and allow");
+    expect(bridge.saveConfig).toHaveBeenLastCalledWith({
+      consent: {
+        recipients: ["Anthropic"],
+        version: LIVE_AGENT_CONSENT_VERSION,
+        audio: ["OpenAI"],
+      },
+    });
   });
 
   it("asks again with OpenAI speech when the saved consent never named the audio", async () => {
