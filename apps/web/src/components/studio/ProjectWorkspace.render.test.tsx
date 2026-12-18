@@ -355,3 +355,36 @@ it("groups six routine runs, preserves the finding and keeps live and restored r
   await render();
   expect(container.querySelectorAll("[data-metadata-only-activity]")).toHaveLength(8);
 });
+
+it("does not replay activity after an attachment-only reply", async () => {
+  state.timelineDetail = "concise";
+  const reply = {
+    runId: "files",
+    role: "assistant",
+    createdBy: "agent",
+    text: "",
+    streaming: false,
+  };
+  state.messages = [
+    {
+      ...reply,
+      id: "result",
+      attachments: [
+        {
+          type: "file",
+          id: "file",
+          name: "result.pdf",
+          mimeType: "application/pdf",
+          sizeBytes: 12,
+        },
+      ],
+    },
+    { ...reply, id: "tail", attachments: [] },
+  ];
+  state.turnItems = [
+    { runId: "files", ordinal: 0, type: "command_execution", status: "completed" },
+  ];
+  await render();
+  expect(container.querySelector('[data-follow-anchor="result"]')).not.toBeNull();
+  expect(container.querySelector("details.sws-run-activity")).toBeNull();
+});

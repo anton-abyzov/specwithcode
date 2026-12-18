@@ -4529,6 +4529,36 @@ describe("timelineDetail", () => {
       expect(rows.some((row) => row.kind === "work")).toBe(true);
     });
 
+    it.each(["access_request", "thread_created", "subagent", "user_input_request"])(
+      "preserves work order around %s cards",
+      (type) => {
+        const timelineEntries = [
+          user("user", 0),
+          command("before", 1),
+          {
+            id: "card",
+            kind: "event" as const,
+            createdAt: at(2),
+            projectedItem: { item: { type, runId, id: "card", status: "completed" } } as never,
+          },
+          command("after", 3),
+          assistant("final", 4),
+        ];
+        const rows = deriveMessagesTimelineRows({
+          ...settled,
+          timelineEntries,
+          timelineDetail: "concise",
+        });
+        expect(rows.slice(0, 5).map((row) => row.id)).toEqual([
+          "user",
+          "work-toggle:before",
+          "card",
+          "work-toggle:after",
+          "final",
+        ]);
+      },
+    );
+
     it("folds a stopped turn in concise and names the stop", () => {
       const timelineEntries = [
         user("user", 0),

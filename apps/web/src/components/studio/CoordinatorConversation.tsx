@@ -700,7 +700,15 @@ export function CoordinatorConversation({
       rows.slice(firstShown).map((row) => ({
         id: row.message.id,
         runId: row.message.runId,
-        answered: row.message.role === "assistant" && Boolean(row.message.text.trim()),
+        answered:
+          row.message.role === "assistant" &&
+          row.notice === null &&
+          Boolean(
+            row.message.text.trim() ||
+            row.announcedKey ||
+            row.attachments.length ||
+            row.message.attachments?.length,
+          ),
         boundaryAfter:
           remotePlacement.byMessage.has(row.message.id) || outgoing.byRow.has(row.message.id),
         empty:

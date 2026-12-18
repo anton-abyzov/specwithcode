@@ -1285,6 +1285,7 @@ function deriveTurnFolds(input: {
   }
 
   interface TurnGroup {
+    firstIndex: number;
     entries: Array<TimelineEntry>;
     terminalEntry: Extract<TimelineEntry, { kind: "message" }> | null;
     hasStreamingMessage: boolean;
@@ -1348,6 +1349,7 @@ function deriveTurnFolds(input: {
     let group = groupsByRunId.get(runId);
     if (!group) {
       group = {
+        firstIndex: index,
         entries: [],
         terminalEntry: null,
         hasStreamingMessage: false,
@@ -1390,15 +1392,21 @@ function deriveTurnFolds(input: {
     // Otherwise the adjacent work groups below preserve each boundary.
     if (
       concise &&
-      group.entries.some((entry, index) =>
-        entry.kind === "message"
-          ? Boolean(entry.message.text.trim() || entry.message.attachments?.length) &&
-            (entry.id !== group.terminalEntry?.id || index !== group.entries.length - 1)
-          : entry.kind === "work" &&
-            (visibleConciseStep(entry.entry) ||
-              entry.entry.itemType === "notification" ||
-              timelineEntryIsPersistentResourceCard(entry)),
-      )
+      (group.anchorEntryId !== group.entries[0]?.id ||
+        group.entries.some((entry, index) => {
+          // Events outside this run still separate its adjacent stretches of work.
+          if (input.timelineEntries[group.firstIndex + index] !== entry) return true;
+          if (entry.kind === "message")
+            return (
+              Boolean(entry.message.text.trim() || entry.message.attachments?.length) &&
+              (entry.id !== group.terminalEntry?.id || index !== group.entries.length - 1)
+            );
+          return (
+            entry.kind !== "work" ||
+            visibleConciseStep(entry.entry) ||
+            entry.entry.itemType === "notification"
+          );
+        }))
     )
       continue;
     const hiddenEntryIds = new Set<string>();
@@ -1891,12 +1899,7 @@ export function deriveMessagesTimelineRows(input: {
         !collapsedSupersededEntryIds.has(entry.id) &&
         !foldsByAnchorEntryId.has(entry.id) &&
         !supersededFoldsByAnchorEntryId.has(entry.id);
-      if (
-        concise &&
-        entry.kind === "work" &&
-        (visibleConciseStep(entry.entry) || timelineEntryIsPersistentResourceCard(entry))
-      )
-        break;
+      if (concise && entry.kind === "work" && visibleConciseStep(entry.entry)) break;
       if (
         !activeWork ||
         entry.kind !== "work" ||
@@ -1929,8 +1932,7 @@ export function deriveMessagesTimelineRows(input: {
     latestVisibleToolEntry === undefined
       ? null
       : timelineEntryFailureKind(latestVisibleToolEntry.entry);
-  // A failed latest call leaves the live row and shows on its own, except in
-  // Results only, where the row stays and carries the failure itself.
+  // Concise already separates failures when collecting active work.
   const latestToolFailed =
     !concise &&
     latestRunningToolEntry === undefined &&
@@ -2081,8 +2083,7 @@ export function deriveMessagesTimelineRows(input: {
     if (timelineEntry.kind === "work") {
       if (
         (concise
-          ? visibleConciseStep(timelineEntry.entry) ||
-            timelineEntryIsPersistentResourceCard(timelineEntry)
+          ? visibleConciseStep(timelineEntry.entry)
           : timelineEntry.entry.runId != null && failedRunIds.has(timelineEntry.entry.runId)) ||
         (timelineEntry.entry.itemType === "error" &&
           timelineEntry.entry.toolLifecycleStatus === "failed") ||
@@ -2108,9 +2109,7 @@ export function deriveMessagesTimelineRows(input: {
           !nextEntry ||
           nextEntry.kind !== "work" ||
           nextEntry.entry.sourceActivityKind === "context-compaction" ||
-          (concise &&
-            (visibleConciseStep(nextEntry.entry) ||
-              timelineEntryIsPersistentResourceCard(nextEntry))) ||
+          (concise && visibleConciseStep(nextEntry.entry)) ||
           nextEntry.entry.tone === "error" ||
           nextEntry.entry.sourceActivityKind === "runtime.error" ||
           nextEntry.entry.itemType === "system_notice" ||

@@ -604,7 +604,10 @@ export function conciseActivityGroups(
     if (list) list.push(item);
     else byRun.set(item.runId, [item]);
   }
-  const groups = new Map<string, { activities: RunActivity[]; items: ActivityItem[] } | null>();
+  const groups = new Map<
+    string,
+    { activities: readonly RunActivity[]; items: readonly ActivityItem[] } | null
+  >();
   const seen = new Set<string>();
   let current: { activities: RunActivity[]; items: ActivityItem[] } | undefined;
   let reset = false;
