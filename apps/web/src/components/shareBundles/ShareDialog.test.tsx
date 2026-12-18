@@ -541,12 +541,10 @@ it("revokes consent for a flagged generated view without removing the source", a
 it.each([undefined, "other.excalidraw"])("stops on a drawing refusal naming %s", async (path) => {
   drawing();
   calls.readBoard.mockResolvedValue(success({ contents: emptyWhiteboardText() }));
-  calls.preview
-    .mockResolvedValueOnce(success({ ...data, files: [board] }))
-    .mockResolvedValueOnce({
-      _tag: "Failure",
-      cause: Cause.fail({ code: "invalid", ...(path ? { path } : {}) }),
-    });
+  calls.preview.mockResolvedValueOnce(success({ ...data, files: [board] })).mockResolvedValueOnce({
+    _tag: "Failure",
+    cause: Cause.fail({ code: "invalid", ...(path ? { path } : {}) }),
+  });
   await render();
   expect(calls.preview).toHaveBeenCalledTimes(2);
   expect(host.textContent).toContain("Check the selection and zip destination.");

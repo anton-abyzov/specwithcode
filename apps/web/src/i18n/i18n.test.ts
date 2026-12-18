@@ -375,6 +375,13 @@ it("first run's Full Disk Access words match the contracts", () => {
   );
 });
 
+it("keeps sharing distinct from deletion and uses page navigation labels", () => {
+  expect(PHRASE_CATALOGS["pt-BR"]["Leave out"]).toBe("Deixar de fora");
+  expect(PHRASE_CATALOGS["pt-BR"]["Left out by you"]).toBe("Deixado de fora por você");
+  expect(PHRASE_CATALOGS.de["Follows the selection"]).toBe("Folgt der Auswahl");
+  expect(PHRASE_CATALOGS["zh-CN"]["Previous page"]).toBe("上一页");
+});
+
 describe.each(Object.entries(PHRASE_CATALOGS))("%s first-run phrases", (_locale, catalog) => {
   it("finds the first-run phrases", () => {
     expect(FIRST_RUN_PHRASES.length).toBeGreaterThan(50);
