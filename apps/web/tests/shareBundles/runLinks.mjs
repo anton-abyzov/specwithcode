@@ -187,8 +187,12 @@ async function main() {
               row.sent = 0;
               lease.wrap = (body) =>
                 Streams.tap(wrap(body), (chunk) =>
-                  E.sync(() => {
+                  E.suspend(() => {
                     row.sent += chunk.byteLength;
+                    // In the single-response probe simulate the HTTP writer
+                    // blocked on its second write until Chrome disconnects.
+                    // All gallery probes use the normal writer unchanged.
+                    return stats.blockSecond && row.sent > chunk.byteLength ? E.never : E.void;
                   }),
                 );
               stats.concurrent = Math.max(stats.concurrent, ++stats.active);
@@ -578,10 +582,6 @@ async function forward(s, request, res) {
           res.once("drain", release);
           res.once("close", release);
         });
-      // Isolate a single browser cancellation from the gallery's parallel
-      // socket buffers. Simulate a writer waiting for drain after one chunk.
-      if (s.pauseWriter && event.resource.endsWith(".png") && !res.destroyed)
-        await new Promise((resolve) => res.once("close", resolve));
     }
   } finally {
     await reader.cancel().catch(() => {});
@@ -846,7 +846,7 @@ async function gallery(s, m, count, mode) {
     };
   const begin = performance.now();
   try {
-    s.pauseWriter = count === 1 && mode === "cancel";
+    stats.blockSecond = count === 1 && mode === "cancel";
     await content.evaluate(() => {
       for (const img of document.images) img.src = img.dataset.src;
     });
@@ -874,7 +874,6 @@ async function gallery(s, m, count, mode) {
     }
   } finally {
     await page.close();
-    s.pauseWriter = false;
     s.pace = null;
     await check(
       () => stats.active === 0 && !s.gate.occupied && !s.gate.smallOccupied && !s.gate.waiting,
