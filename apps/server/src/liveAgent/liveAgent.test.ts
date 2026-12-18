@@ -39,6 +39,7 @@ import {
 import { mergeRisk } from "@specweave-studio/shared/liveAgent/safetyRules";
 import type { TeamRulesState } from "@specweave-studio/shared/teamRules";
 import * as Clock from "effect/Clock";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
@@ -78,6 +79,7 @@ import {
   limitOf,
   lowestEffort,
   type CodexOpen,
+  WARMUP_TEXT,
 } from "./adapters/codexPlan.ts";
 import { openaiResponses, responsesBody } from "./adapters/openaiResponses.ts";
 import { chatEvents, openaiCompatible } from "./adapters/openaiCompatible.ts";
@@ -3994,7 +3996,16 @@ it.effect(
         { script: () => [], late: true },
       ],
       ({ script, late }) => {
-        const stub = planStub({}, script);
+        // The check's own turn has started once the stub sees a `turn/start` that is not the
+        // connection warm-up.
+        const started = Deferred.makeUnsafe<void>();
+        const stub = planStub({}, (turn, thread) => {
+          const input = stub.seen.at(-1)?.params?.input as
+            | ReadonlyArray<{ text: string }>
+            | undefined;
+          if (input?.[0]?.text !== WARMUP_TEXT) Deferred.doneUnsafe(started, Effect.void);
+          return script(turn, thread);
+        });
         const h = harness({ codex: stub.open });
         return Effect.gen(function* () {
           const { json } = yield* h.client;
@@ -4008,24 +4019,13 @@ it.effect(
           });
           expect(saved.body).toMatchObject({ decider: "planner", hasDecisionsKey: true });
           const session = yield* startGrant(json);
-          let answered = false;
           const asking = yield* Effect.forkChild(
-            json("POST", LIVE_AGENT_ROUTES.decide, decideBody(session)).pipe(
-              Effect.tap(() => Effect.sync(() => void (answered = true))),
-            ),
+            json("POST", LIVE_AGENT_ROUTES.decide, decideBody(session)),
           );
           if (late) {
-            // The turn starts and never answers. Time moves in half seconds, with the event loop
-            // run between steps so each timer the check sets is in place before the next step.
-            let ms = 0;
-            while (!answered && ms < 10_000) {
-              yield* TestClock.adjust(500);
-              ms += 500;
-              for (let i = 0; i < 50; i++)
-                yield* Effect.promise(() => new Promise<void>((done) => setImmediate(done)));
-            }
-            // The 2.5 s bound ends it, not a later deadline.
-            expect(ms).toBeLessThanOrEqual(3_000);
+            // The turn starts and never answers: the 2.5 s bound ends it, not a later deadline.
+            yield* Deferred.await(started);
+            yield* TestClock.adjust(2_500);
           }
           // Not a score, or no answer in time: no judgment, so the step asks first.
           expect((yield* Fiber.join(asking)).body).toEqual({ command: "press #3", score: null });
