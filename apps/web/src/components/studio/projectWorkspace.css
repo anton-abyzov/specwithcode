@@ -311,7 +311,8 @@
     padding: 12px;
     color: var(--desk-ink);
   }
-  & > div {
+  /* A flex item would size the question panel to its longest one-line option. */
+  & > div:where(:not([data-coordinator-question])) {
     display: flex;
     align-items: center;
     justify-content: space-between;
