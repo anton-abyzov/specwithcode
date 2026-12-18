@@ -2144,7 +2144,14 @@ export class LiveAgentLoop {
         // No control walk: the app, its window and its document are enough. Like any open, it
         // may look past Persi and a protected app: it only opens a file in an editor and types
         // and clicks nothing, and "open docs.rs" keeps the look a site always had.
-        const look = await this.#observe(task, gen, "any", false);
+        // Words that may be a page the planner finds ("show me docs.rs") look past Persi only,
+        // as they did before: only a file or an open looks past a protected app.
+        const launchWords =
+          fileAsk === null ||
+          fileAsk.sure ||
+          parseOpenRequest(task.text) !== null ||
+          onlyLaunches(task.text);
+        const look = await this.#observe(task, gen, launchWords ? "any" : "persi", false);
         if (!look || this.#stale(gen) || task.finished) return;
         if (answer && choice && "file" in choice) {
           const plan = await resolveFileAnswer(

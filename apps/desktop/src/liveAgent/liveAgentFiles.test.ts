@@ -228,4 +228,36 @@ describe("resolveFileOpen", () => {
     expect(old.plan).toMatchObject({ kind: "ask", text: "This Mac can't open files by name yet." });
     expect(old.asked).toEqual([]);
   });
+
+  it("leaves words that may be a site to the site grammar unless the file is there", async () => {
+    // With an editor in front, "open docs.rs" opens the file only when the project has it.
+    const there = await plan("open docs.rs", { [`${B}/docs.rs`]: "file" });
+    expect(there.plan).toMatchObject({ kind: "run", step: { command: { path: `${B}/docs.rs` } } });
+    for (const [text, over] of [
+      ["open docs.rs", {}],
+      ["open docs.rs in Chrome", {}],
+      ["open docs.rs", { title: "Welcome" }],
+      ["open docs.rs", { title: "Billing — Website" }],
+      ["open docs.rs", { fileOpen: false }],
+    ] as const) {
+      expect((await plan(text, {}, over)).plan, `${text} ${JSON.stringify(over)}`).toEqual({
+        kind: "pass",
+      });
+    }
+    // Words that can only be a file still get a plain answer.
+    expect((await plan("open the file docs.rs", {})).plan).toMatchObject({
+      kind: "ask",
+      text: "I didn't find docs.rs in Billing.",
+    });
+  });
+
+  it("names two projects only when it found two", async () => {
+    // The title names Billing; the document is outside it and in no project.
+    const one = await plan(
+      "open main.py",
+      { [`${B}/main.py`]: "file" },
+      { title: "notes.md — billing", document: `${HOME}/Downloads/notes.md` },
+    );
+    expect(one.plan).toMatchObject({ kind: "ask", text: NO_PROJECT_TEXT });
+  });
 });

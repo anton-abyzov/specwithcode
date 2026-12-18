@@ -8062,6 +8062,27 @@ describe("opening by name and the progress rule (t80)", () => {
       }
     });
 
+    it("keeps a site that ends like a file a site when the project has no such file", async () => {
+      const r = fileRig([]);
+      r.typed("open docs.rs");
+      await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+      expect(r.acts()).toEqual([{ verb: "visit", url: "https://docs.rs/", app: null }]);
+      expect(r.says()).toEqual([]);
+    });
+
+    it("looks past a protected app only for a file or an open, as before", async () => {
+      const firstYield = async (text: string) => {
+        const r = fileRig([`${B}/main.py`]);
+        r.typed(text);
+        await vi.waitFor(() => expect(r.sent.some((body) => body.op === "observe")).toBe(true));
+        return r.sent.find((body) => body.op === "observe")?.yield;
+      };
+      // "Show me docs.rs" may be a page the planner finds: it never looked past a protected app.
+      expect(await firstYield("show me docs.rs")).toBe("persi");
+      expect(await firstYield("open main.py")).toBe("any");
+      expect(await firstYield("open docs.rs")).toBe("any");
+    });
+
     it("keeps a site that ends like a file a site when no editor is in front", async () => {
       const r = fileRig([], { answers: { observe: () => frameBody() } });
       r.typed("open docs.rs");

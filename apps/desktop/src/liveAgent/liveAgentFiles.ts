@@ -249,7 +249,7 @@ function picked(
   project: string,
   app: AppEntry,
   missing: string,
-): FilePlan {
+): Settled {
   if (pick.kind === "one")
     return { kind: "run", step: fileStep(root, pick.path, app), resolved: { kind: "file" } };
   if (pick.kind === "none") return ask(missing);
@@ -273,7 +273,7 @@ function picked(
 }
 
 /** The editor the file opens in: the one the person named, else the editor in front. */
-async function editorFor(request: FileRequest, lookup: FileLookup): Promise<AppEntry | FilePlan> {
+async function editorFor(request: FileRequest, lookup: FileLookup): Promise<AppEntry | Settled> {
   const apps = (await lookup.apps()) ?? [];
   if (request.app === null) {
     return (
@@ -290,18 +290,26 @@ async function editorFor(request: FileRequest, lookup: FileLookup): Promise<AppE
 }
 
 /**
- * The plan for a file request. With no code editor in front, words that may be a site pass to the
- * usual grammar; anything else is answered here and never goes to a planner.
+ * The plan for a file request. Words that may be a site ("open docs.rs") open a file only when the
+ * project in front has it; otherwise they pass to the usual grammar, as before. Words that can only
+ * be a file are answered here and never go to a planner.
  */
 export async function resolveFileOpen(request: FileRequest, lookup: FileLookup): Promise<FilePlan> {
+  if (!request.sure && !isFolderEditor(lookup.front.bundleId)) return { kind: "pass" };
+  const plan = await settleFileOpen(request, lookup);
+  return !request.sure && plan.kind === "ask" && plan.choice === null ? { kind: "pass" } : plan;
+}
+
+async function settleFileOpen(request: FileRequest, lookup: FileLookup): Promise<Settled> {
   const editorInFront = isFolderEditor(lookup.front.bundleId);
-  if (!editorInFront && !request.sure) return { kind: "pass" };
   if (!editorInFront) return ask(NO_PROJECT_TEXT);
   if (!lookup.fileOpen) return ask(FILES_UNAVAILABLE_TEXT);
   const app = await editorFor(request, lookup);
   if ("kind" in app) return app;
   const project = await projectInFront(lookup);
-  if (project.kind === "none") return ask(NO_PROJECT_TEXT);
+  // A title that names a project the document is not in is no project it can name.
+  if (project.kind === "none" || (project.kind === "two" && project.names.length < 2))
+    return ask(NO_PROJECT_TEXT);
   if (project.kind === "two")
     return ask(
       `I can't tell if this window is ${spokenList(
