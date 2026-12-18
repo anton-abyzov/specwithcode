@@ -100,7 +100,7 @@ export function ComposerVoiceMenu({
               </MenuItem>
               {call.unavailableReason && !call.active ? (
                 <p className="max-w-72 px-2 py-1 text-xs text-muted-foreground">
-                  {call.unavailableReason}
+                  {say(call.unavailableReason)}
                 </p>
               ) : null}
               <MenuItem disabled={call.active} onClick={() => setSettingsOpen(true)}>

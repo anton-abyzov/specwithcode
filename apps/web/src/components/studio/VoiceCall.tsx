@@ -714,7 +714,7 @@ export function VoiceCallBar({
   if (state.phase === "error") {
     return (
       <div className="sws-voice-call" data-phase="error" role="alert">
-        <p className="sws-voice-call-text">{state.error}</p>
+        <p className="sws-voice-call-text">{say(state.error ?? "")}</p>
         <span className="sws-voice-call-actions">
           {call.microphoneBlocked ? (
             <Tip label="Open microphone settings">
@@ -746,7 +746,7 @@ export function VoiceCallBar({
     (state.phase === "connecting" && call.setupPercent !== null
       ? `Downloading free speech files: ${call.setupPercent}%`
       : null) ??
-    state.notice ??
+    (state.notice === null ? null : say(state.notice)) ??
     (state.phase === "speaking" && state.spoken
       ? state.spoken
       : state.heard
