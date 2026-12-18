@@ -113,9 +113,9 @@ function memorySecretInText(text: string): boolean {
       if (containsMemorySecret(candidate)) return true;
       if (start + WINDOW >= line.length) break;
     }
-    if (line.length > WINDOW && line.includes("=")) {
+    if (line.length > WINDOW && /[:=]/.test(line)) {
       for (const match of line.matchAll(
-        /(?:SECRET|TOKEN|API_KEY|PASSWORD|PRIVATE_KEY|ACCESS_KEY)[ \t]*=/g,
+        /(?:SECRET|TOKEN|API[_-]?KEY|PASSWORD|PASSWD|PRIVATE[_-]?KEY|ACCESS[_-]?KEY|SECRET[_-]?KEY|(?:REFRESH|ACCESS|ID|AUTH)[_-]?TOKEN|CLIENT[_-]?SECRET)[ \t]*[:=]/gi,
       )) {
         if (containsMemorySecret(line.slice(match.index, match.index + WINDOW))) return true;
       }

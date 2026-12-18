@@ -35,7 +35,11 @@ import {
   ShareBundleLocalRecord,
   ShareBundleManifest,
 } from "@specweave-studio/contracts";
-import { shareBundlePath, shareBundlePathConflict } from "@specweave-studio/shared/shareBundlePath";
+import {
+  occupiesShareManifestPath,
+  shareBundlePath,
+  shareBundlePathConflict,
+} from "@specweave-studio/shared/shareBundlePath";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -188,7 +192,13 @@ const quotaRefusal = (limits: BundleStoreLimits) =>
     `This machine keeps at most ${limits.maxBundles} bundles and ${Math.floor(limits.maxStoreBytes / 1024 ** 3)} GiB of their files. Delete some to make room.`,
   );
 
-export const make = (limits: BundleStoreLimits) =>
+export const make = (
+  limits: BundleStoreLimits,
+  options: {
+    /** Test seam after deletion has captured the live hashes, before it starts unlinking. */
+    readonly onDeleteSweep?: () => Promise<void>;
+  } = {},
+) =>
   Effect.gen(function* () {
     const root = (yield* ServerConfig.ServerConfig).shareBundlesDir;
     const blobsDir = NodePath.join(root, BLOBS_DIR);
@@ -230,7 +240,11 @@ export const make = (limits: BundleStoreLimits) =>
         const id = entry.name as ShareBundleId;
         const bundle = await readBundle(id);
         if (bundle === null) {
-          damaged.push({ id, damaged: true, totalBytes: await folderBytes(folderOf(id)!) });
+          // A concurrent removal can rename this folder after readdir.
+          const folder = folderOf(id)!;
+          const totalBytes = await folderBytes(folder);
+          if ((await exists(folder))?.isDirectory())
+            damaged.push({ id, damaged: true, totalBytes });
         } else bundles.push(bundle);
       }
       return { bundles, damaged };
@@ -245,11 +259,14 @@ export const make = (limits: BundleStoreLimits) =>
     };
 
     /** Removes every stored file no bundle names. Skipped when a bundle could not be read. */
-    const sweepBlobs = async () => {
+    const sweepBlobs = async (afterSnapshot?: () => Promise<void>) => {
       const { bundles, damaged } = await readAll();
       if (damaged.length) return false;
       const referenced = referencedBy(bundles);
-      for (const shard of await NodeFSP.readdir(blobsDir)) {
+      await afterSnapshot?.();
+      for (const entry of await NodeFSP.readdir(blobsDir, { withFileTypes: true })) {
+        if (!entry.isDirectory()) continue;
+        const shard = entry.name;
         const shardDir = NodePath.join(blobsDir, shard);
         if (shard.startsWith(STAGING_PREFIX)) {
           await removeTree(shardDir);
@@ -284,7 +301,10 @@ export const make = (limits: BundleStoreLimits) =>
       swept
         ? Effect.void
         : Effect.logWarning("shareBundles.sweep.skipped", { reason: "unreadable-bundle" });
+    // Startup finishes before the store is exposed. An interrupted startup
+    // must also finish sweeping before a replacement instance can start.
     yield* Effect.tryPromise(sweep).pipe(
+      Effect.uninterruptible,
       Effect.flatMap(logSweep),
       Effect.catch((cause) => Effect.logWarning("shareBundles.sweep.failed", { cause })),
     );
@@ -439,6 +459,12 @@ export const make = (limits: BundleStoreLimits) =>
       known: (sha256: string) => number | undefined,
     ): ShareBundleError | null => {
       for (const entry of entries) {
+        if (occupiesShareManifestPath(entry.path))
+          return refuse(
+            "reserved_name",
+            "The top-level name persi-share.json is reserved for the bundle manifest.",
+            entry.path,
+          );
         if (!shareBundlePath(entry.path).ok)
           return refuse(
             "path_conflict",
@@ -479,6 +505,13 @@ export const make = (limits: BundleStoreLimits) =>
           });
           return yield* Effect.gen(function* () {
             const draft = yield* build({ id, openBlob: write.openBlob });
+            // Received manifests may refer to a version never imported here.
+            if (
+              draft.local.origin === "own" &&
+              draft.replaces !== undefined &&
+              !existing.bundles.some(({ manifest }) => manifest.id === draft.replaces)
+            )
+              return yield* notFound();
             const refusal = entryRefusal(draft.entries, write.known);
             if (refusal !== null) return yield* refusal;
             const manifest: ShareBundleManifest = {
@@ -505,6 +538,8 @@ export const make = (limits: BundleStoreLimits) =>
         }),
       );
 
+    // A disconnect cannot cancel filesystem promises. Hold the permit until
+    // the sweep has finished using its snapshot of live blobs.
     const remove: BundleStore["Service"]["remove"] = (id, revokeGrants) =>
       writes.withPermits(1)(
         Effect.gen(function* () {
@@ -520,12 +555,12 @@ export const make = (limits: BundleStoreLimits) =>
           // Gone from the list once renamed; what is left is removed at the next start at the latest.
           yield* Effect.tryPromise(async () => {
             await removeTree(deleting);
-            return sweepBlobs();
+            return sweepBlobs(options.onDeleteSweep);
           }).pipe(
             Effect.flatMap(logSweep),
             Effect.catch((cause) => Effect.logWarning("shareBundles.remove.failed", { cause })),
           );
-        }),
+        }).pipe(Effect.uninterruptible),
       );
 
     return BundleStore.of({ put, list, get, remove, blobPath });

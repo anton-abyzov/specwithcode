@@ -9,7 +9,7 @@
 export const SHARE_BUNDLE_MAX_PATH_BYTES = 512;
 /** The longest single name, in UTF-8 bytes: the bound of byte-limited file systems. */
 export const SHARE_BUNDLE_MAX_SEGMENT_BYTES = 255;
-/** The manifest's own name; no selection may hold a file by this name at its top. */
+/** The manifest's own name; reserved for both files and folders at the top of a bundle. */
 export const SHARE_BUNDLE_MANIFEST_NAME = "persi-share.json";
 
 export type ShareBundlePathRefusal =
@@ -74,6 +74,10 @@ export const isShareBundlePath = (path: string): boolean => shareBundlePath(path
  * `Notes/Café.md` and `notes/café.MD` are one file there.
  */
 export const shareBundlePathKey = (path: string): string => path.normalize("NFC").toLowerCase();
+
+/** The exported manifest occupies this path, so it cannot also be a folder. */
+export const occupiesShareManifestPath = (path: string): boolean =>
+  shareBundlePathKey(path.split("/", 1)[0]!) === SHARE_BUNDLE_MANIFEST_NAME;
 
 export interface ShareBundlePathConflict {
   /** `same-name`: equal after folding. `folder-and-file`: one path is a folder of the other. */

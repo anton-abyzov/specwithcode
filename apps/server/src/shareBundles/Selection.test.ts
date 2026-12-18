@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Tests lay out real folders, links and hard links with node:fs.
+import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -382,6 +383,22 @@ describe("share bundle selection (1930 AC-01, AC-02)", () => {
     expect((await refusalOf(preview(root, pick("p/sub")))).code).toBe("reserved_name");
   });
 
+  it.each(["persi-share.json", "PERSI-SHARE.JSON"])(
+    "reserves the top-level folder %s for the manifest",
+    async (folder) => {
+      const root = project({
+        [`p/${folder}/x`]: "reserved",
+        "p/docs/persi-share.json": "nested",
+        "p/persi-share.json.bak": "backup",
+      });
+      const refusal = await refusalOf(preview(root, pick("p")));
+      expect(refusal.code).toBe("reserved_name");
+      expect(refusal.path).toBe(`p/${folder}/x`);
+      const allowed = await preview(root, pick("p"), { remove: [`p/${folder}`] });
+      expect(pathsOf(allowed)).toEqual(["docs/persi-share.json", "persi-share.json.bak"]);
+    },
+  );
+
   it("refuses more entries or bytes than a bundle holds, counting what the freeze will add", async () => {
     const root = project({ "p/a.txt": "aaaa", "p/b.txt": "bbbb", "p/c.txt": "cccc" });
     const few = { maxEntries: 2, maxBytes: 1024 };
@@ -420,6 +437,20 @@ describe("share bundle selection (1930 AC-01, AC-02)", () => {
     );
     expect(reasonsOf(byName)).toEqual({ "p/vault": "protected" });
 
+    for (const items of [pick("p"), pick("p/vault/data.bin")]) {
+      const guarded = await preview(
+        root,
+        items,
+        {},
+        {
+          guard: guard({
+            matchesProtectedIdentity: async (path) => path.endsWith(NodePath.sep + "vault"),
+          }),
+        },
+      );
+      expect(guarded.excluded).toMatchObject([{ reason: "protected", override: "never" }]);
+      expect(pathsOf(guarded)).not.toContain("vault/data.bin");
+    }
     const twin = NodeFS.statSync(NodePath.join(root, "p/twin.txt"), { bigint: true });
     const byIdentity = await preview(
       root,
@@ -520,6 +551,31 @@ describe("share bundle selection scan (1930 AC-01, AC-03)", () => {
     expect(second.digest).not.toBe(first.digest);
   });
 
+  it("binds binary tails to confirmation even with identical metadata", async () => {
+    const data = new Uint8Array(2 * 1024 * KIB);
+    const root = project({ "p/file.bin": data });
+    const items = pick("p");
+    const plan = await planSelection(root, items, NO_CHOICES, OPTIONS);
+    const readings = await readSelection(plan, NO_CHOICES, OPTIONS);
+    data[data.length - 1] = 1;
+    NodeFS.writeFileSync(NodePath.join(root, "p/file.bin"), data);
+    const updated = await readSelection(
+      await planSelection(root, items, NO_CHOICES, OPTIONS),
+      NO_CHOICES,
+      OPTIONS,
+    );
+    const digest = (sha256: string | null) =>
+      assemblePreview({
+        projectId: "project-1",
+        items,
+        choices: NO_CHOICES,
+        plan,
+        readings: [{ ...readings[0]!, sha256 }],
+        pages: [],
+      }).digest;
+    expect(digest(updated[0]!.sha256)).not.toBe(digest(readings[0]!.sha256));
+  });
+
   it("refuses a file swapped for another between the walk and the read", async () => {
     const root = project({ "p/a.txt": "original" });
     const plan = await planSelection(root, pick("p"), NO_CHOICES, OPTIONS);
@@ -562,14 +618,16 @@ describe("share bundle selection scan (1930 AC-01, AC-03)", () => {
     const kept: Record<string, number> = {};
     const discarded: Array<string> = [];
     const readings = await readSelection(plan, NO_CHOICES, OPTIONS, async (file) => {
+      const hash = NodeCrypto.createHash("sha256");
       let bytes = 0;
       return {
         write: async (chunk) => {
+          hash.update(chunk);
           bytes += chunk.byteLength;
         },
         commit: async () => {
           kept[file.path] = bytes;
-          return bytes;
+          return { bytes, sha256: hash.digest("hex") };
         },
         discard: async () => {
           discarded.push(file.path);
@@ -578,13 +636,17 @@ describe("share bundle selection scan (1930 AC-01, AC-03)", () => {
     });
     expect(kept).toEqual({ "big.bin": 3 * 1024 * KIB, "ok.txt": 4 });
     expect(discarded).toEqual(["key.txt"]);
-    expect(readings.map((reading) => [reading.file.path, reading.outcome, reading.stored])).toEqual(
-      [
-        ["big.bin", "included", 3 * 1024 * KIB],
-        ["key.txt", "token", null],
-        ["ok.txt", "included", 4],
-      ],
-    );
+    expect(
+      readings.map((reading) => [
+        reading.file.path,
+        reading.outcome,
+        reading.stored?.bytes ?? null,
+      ]),
+    ).toEqual([
+      ["big.bin", "included", 3 * 1024 * KIB],
+      ["key.txt", "token", null],
+      ["ok.txt", "included", 4],
+    ]);
   });
 });
 
@@ -602,6 +664,7 @@ describe("share bundle entry conflicts (1930 AC-05)", () => {
       file,
       outcome: "included",
       scan: { state: "checked", findings: [] },
+      sha256: "0".repeat(64),
       stored: null,
     }));
     return assemblePreview({

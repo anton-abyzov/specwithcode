@@ -37,11 +37,16 @@ import {
 } from "@specweave-studio/contracts";
 import {
   SHARE_BUNDLE_MANIFEST_NAME,
+  occupiesShareManifestPath,
   shareBundlePath,
   shareBundlePathConflict,
 } from "@specweave-studio/shared/shareBundlePath";
 
-import type { SensitivePathGuard } from "../workspace/WorkspaceSensitivePaths.ts";
+import {
+  realpathNative,
+  type IdentityStatCache,
+  type SensitivePathGuard,
+} from "../workspace/WorkspaceSensitivePaths.ts";
 import {
   DEFAULT_SCAN_LIMITS,
   FileScan,
@@ -223,7 +228,7 @@ export async function planSelection(
 ): Promise<SelectionPlan> {
   let root: string;
   try {
-    root = await NodeFSP.realpath(projectRoot);
+    root = await realpathNative(projectRoot);
     if (!(await NodeFSP.lstat(root)).isDirectory()) throw new Error("not a folder");
   } catch {
     throw new SelectionRefusal("not_found", "That project's folder is not on this machine.");
@@ -283,6 +288,9 @@ export async function planSelection(
     return nameExclusion(parts.at(-1)!, kind, true);
   };
 
+  // Explicit file picks can skip the walk of their parents. The guard checks
+  // every ancestor of the resolved directory, including aliases of protected roots.
+  const statCache: IdentityStatCache = new Map();
   const consider = async (
     rel: string,
     absolute: string,
@@ -307,6 +315,16 @@ export async function planSelection(
         if (reason !== null) return exclude(rel, reason);
       }
     }
+    if (
+      (rel === "" && options.guard.isDenied(root, "read")) ||
+      ((kind === "folder" || picked) &&
+        (await options.guard.matchesProtectedIdentity(
+          kind === "folder" ? absolute : NodePath.dirname(absolute),
+          statCache,
+          "read",
+        )))
+    )
+      return exclude(rel, "protected");
     if (kind === "file") {
       if (stat.nlink > 1n) return exclude(rel, "hard-link");
       const path = bundlePathOf(rel);
@@ -346,7 +364,7 @@ export async function planSelection(
   }
 
   const sorted = [...files.values()].toSorted((left, right) => byCodeUnit(left.path, right.path));
-  const reserved = sorted.find((file) => foldPath(file.path) === SHARE_BUNDLE_MANIFEST_NAME);
+  const reserved = sorted.find((file) => occupiesShareManifestPath(file.path));
   if (reserved !== undefined)
     throw new SelectionRefusal(
       "reserved_name",
@@ -378,6 +396,7 @@ export interface FileReading<Stored> {
   /** `included`, or why the read left the file out after all. */
   readonly outcome: "included" | "token" | "protected" | "unreadable";
   readonly scan: FileScanResult | null;
+  readonly sha256: string | null;
   /** What the sink kept, for an included file read into one. */
   readonly stored: Stored | null;
 }
@@ -389,7 +408,7 @@ const changed = (file: PlannedFile) =>
     file.sourcePath,
   );
 
-const readOne = async <Stored>(
+const readOne = async <Stored extends { readonly sha256: string }>(
   file: PlannedFile,
   context: {
     readonly root: string;
@@ -404,6 +423,7 @@ const readOne = async <Stored>(
     file,
     outcome,
     scan,
+    sha256: null,
     stored: null,
   });
   // O_NOFOLLOW covers the leaf only. A moved directory can be replaced with
@@ -445,19 +465,21 @@ const readOne = async <Stored>(
     );
     sink = context.openSink === undefined ? null : await context.openSink(file);
     let position = 0;
-    // A preview reads only what the scan needs; a freeze reads every byte into the sink.
+    // Bind even binary and unscanned tails to the confirmation. A same-size
+    // rewrite can fall inside one filesystem timestamp tick.
+    const hash = sink === null ? NodeCrypto.createHash("sha256") : null;
     while (position < size) {
-      if (sink === null && scan.satisfied) break;
       const { bytesRead } = await handle.read(context.buffer, 0, context.buffer.length, position);
       if (bytesRead === 0) break;
       if (position + bytesRead > size) throw changed(file);
       const chunk = context.buffer.subarray(0, bytesRead);
+      hash?.update(chunk);
       scan.push(chunk);
       await sink?.write(chunk);
       position += bytesRead;
     }
     const after = await handle.stat({ bigint: true });
-    const short = sink === null ? !scan.satisfied : position !== size;
+    const short = position !== size;
     if (short || !sameIdentity(identityOf(after), file.identity)) throw changed(file);
     await verifyPath();
     const result = await scan.finishFile();
@@ -469,7 +491,13 @@ const readOne = async <Stored>(
     }
     const stored = sink === null ? null : await sink.commit();
     sink = null;
-    return { file, outcome: "included", scan: result, stored };
+    return {
+      file,
+      outcome: "included",
+      sha256: stored?.sha256 ?? hash!.digest("hex"),
+      scan: result,
+      stored,
+    };
   } finally {
     await sink?.discard().catch(() => undefined);
     await handle.close().catch(() => undefined);
@@ -479,11 +507,11 @@ const readOne = async <Stored>(
 /**
  * Opens every planned file once, in bundle-path order, and scans what it
  * reads. With `openSink` the whole file is read and the same bytes go to the
- * sink; without it only the part the scan needs is read. A file that is no
+ * sink. Preview hashes the same stream without writing it. A file that is no
  * longer the one the walk saw, or that changes during the read, refuses the
  * whole selection.
  */
-export async function readSelection<Stored = never>(
+export async function readSelection<Stored extends { readonly sha256: string } = never>(
   plan: SelectionPlan,
   choices: ShareSelectionChoices,
   options: SelectionOptions,
@@ -567,6 +595,7 @@ export function assemblePreview<Stored>(input: {
           reading.file.path,
           reading.file.sourcePath,
           reading.file.identity,
+          reading.sha256,
           reading.scan!.state,
         ]),
         pages.map((page) => [page.threadId, page.attachmentId, page.size]),

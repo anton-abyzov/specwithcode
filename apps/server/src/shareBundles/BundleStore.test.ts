@@ -13,6 +13,7 @@ import {
   type ShareBundleLocalRecord,
 } from "@specweave-studio/contracts";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Schema from "effect/Schema";
 import * as Layer from "effect/Layer";
 
@@ -227,6 +228,10 @@ describe("BundleStore (1930 AC-04)", () => {
             .put(draftOf({ "a/b": "one", "a/b/c": "two" }))
             .pipe(Effect.flip);
           expect(nested.code).toBe("path_conflict");
+          const reserved = yield* store
+            .put(draftOf({ "PERSI-SHARE.JSON": "one" }))
+            .pipe(Effect.flip);
+          expect(reserved.code).toBe("reserved_name");
           const unsafe = yield* store.put(draftOf({ "../escape.txt": "one" })).pipe(Effect.flip);
           expect(unsafe.code).toBe("path_conflict");
 
@@ -254,6 +259,95 @@ describe("BundleStore (1930 AC-04)", () => {
           expect(blobsOn(root)).toEqual([]);
         }),
       ),
+  );
+
+  it.effect(
+    "checks the replaced bundle under the write permit and rolls back missing versions",
+    () =>
+      withStore(roomy, (store, root) =>
+        Effect.gen(function* () {
+          const previous = yield* store.put(draftOf({ "a.txt": "previous" }));
+          const replaces = previous.manifest.id;
+          const current = yield* store.put(draftOf({ "a.txt": "current" }, { replaces }));
+          expect(current.manifest.replaces).toBe(replaces);
+          yield* store.remove(replaces);
+          const missing = yield* store
+            .put(draftOf({ "a.txt": "abandoned" }, { replaces }))
+            .pipe(Effect.flip);
+          expect(missing.code).toBe("not_found");
+          expect(blobsOn(root)).toEqual([sha256Of("current")]);
+        }),
+      ),
+  );
+
+  it.effect("holds the writer permit through an interrupted deletion sweep", () =>
+    Effect.gen(function* () {
+      const paused = Promise.withResolvers<void>();
+      const resume = Promise.withResolvers<void>();
+      const store = yield* BundleStore.make(roomy, {
+        onDeleteSweep: () => {
+          paused.resolve();
+          return resume.promise;
+        },
+      });
+      const old = yield* store.put(draftOf({ "old.txt": "old" }));
+      let finished = false;
+      const removing = yield* store.remove(old.manifest.id).pipe(
+        Effect.ensuring(
+          Effect.sync(() => {
+            finished = true;
+          }),
+        ),
+        Effect.forkChild({ startImmediately: true }),
+      );
+      yield* Effect.promise(() => paused.promise);
+      const interrupt = yield* Fiber.interrupt(removing).pipe(
+        Effect.forkChild({ startImmediately: true }),
+      );
+      const files: Record<string, string> = { "new.txt": "new", "more.txt": "more" };
+      let startedWriting = false;
+      const writing = yield* store
+        .put((writer) => {
+          startedWriting = true;
+          return draftOf(files)(writer);
+        })
+        .pipe(Effect.forkChild({ startImmediately: true }));
+      // Give the interrupt a turn. Even if a regression releases the permit,
+      // always release the test gate before asserting so teardown cannot hang.
+      yield* Effect.yieldNow;
+      const endedDuringSweep = finished;
+      const wroteDuringSweep = startedWriting;
+      resume.resolve();
+      yield* Fiber.join(interrupt);
+      const next = yield* Fiber.join(writing);
+      expect(endedDuringSweep).toBe(false);
+      expect(wroteDuringSweep).toBe(false);
+      expect(next.manifest.entries).toHaveLength(2);
+      for (const entry of next.manifest.entries) {
+        expect(NodeFS.readFileSync(store.blobPath(entry.sha256)!, "utf8")).toBe(files[entry.path]);
+      }
+      expect(NodeFS.existsSync(store.blobPath(sha256Of("old"))!)).toBe(false);
+    }).pipe(Effect.provide(layerConfig)),
+  );
+
+  it.effect("reserves the manifest file and its entire top-level subtree for every draft", () =>
+    withStore(roomy, (store, root) =>
+      Effect.gen(function* () {
+        for (const path of ["persi-share.json", "persi-share.json/x", "PERSI-SHARE.JSON/x"]) {
+          expect((yield* store.put(draftOf({ [path]: "reserved" })).pipe(Effect.flip)).code).toBe(
+            "reserved_name",
+          );
+        }
+        expect(blobsOn(root)).toEqual([]);
+        const nested = yield* store.put(
+          draftOf({ "docs/persi-share.json": "nested", "persi-share.json.bak": "backup" }),
+        );
+        expect(nested.manifest.entries.map((entry) => entry.path)).toEqual([
+          "docs/persi-share.json",
+          "persi-share.json.bak",
+        ]);
+      }),
+    ),
   );
 
   it.effect("takes back a bundle whose maker fails part-way", () =>
@@ -356,7 +450,11 @@ describe("BundleStore (1930 AC-04)", () => {
         );
 
         NodeFS.writeFileSync(manifestFile, manifestText);
+        const stray = NodePath.join(root, "blobs", "00");
+        NodeFS.writeFileSync(stray, "stray");
         const second = yield* BundleStore.make(roomy);
+        expect(NodeFS.existsSync(orphan)).toBe(false);
+        NodeFS.unlinkSync(stray);
         expect(blobsOn(root)).toEqual([sha256Of("abc"), sha256Of("other")].toSorted());
         expect(
           NodeFS.readdirSync(NodePath.join(root, "blobs")).filter((name) => name.startsWith(".")),

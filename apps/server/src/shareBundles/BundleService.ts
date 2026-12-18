@@ -119,16 +119,14 @@ export const make = (options: BundleServiceOptions) =>
       projects.get(projectId).pipe(
         Effect.mapError(() => refuse("failed", "The project list could not be read.")),
         Effect.flatMap((row) => {
-          if (
-            Option.isNone(row) ||
-            row.value.deletedAt !== null ||
-            row.value.workspaceRoot === null
-          )
-            return Effect.fail(refuse("not_found", "That project is not on this machine."));
+          const missing = () =>
+            Effect.fail(refuse("not_found", "That project is not on this machine."));
+          if (Option.isNone(row) || row.value.deletedAt !== null) return missing();
           if (isPersonalAssistantProject(row.value))
             return Effect.fail(
               refuse("personal_project", "Files of your personal Persi cannot be shared."),
             );
+          if (row.value.workspaceRoot === null) return missing();
           return Effect.succeed(row.value.workspaceRoot);
         }),
       );
@@ -143,7 +141,8 @@ export const make = (options: BundleServiceOptions) =>
           const shell = yield* projections
             .getThreadShell(item.threadId)
             .pipe(Effect.mapError(() => refuse("failed", "The thread could not be read.")));
-          if (shell === null || shell.projectId !== projectId) return yield* gone();
+          if (shell === null || shell.deletedAt !== null || shell.projectId !== projectId)
+            return yield* gone();
           const segment = toSafeThreadAttachmentSegment(item.threadId);
           const filePath =
             segment !== null &&
@@ -213,7 +212,6 @@ export const make = (options: BundleServiceOptions) =>
       const title = input.title.trim();
       if (title.length === 0) return yield* refuse("invalid", "A bundle needs a title.");
       const root = yield* projectRoot(input.projectId);
-      if (input.replaces !== undefined) yield* store.get(input.replaces);
       const choices = input.choices ?? NO_CHOICES;
       const selection = selectionOptions([]);
       return yield* store.put((writer) =>

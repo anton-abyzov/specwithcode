@@ -27,6 +27,7 @@ const fixture = Effect.gen(function* () {
   const file = path.join(project, "index.html");
   yield* fs.writeFileString(file, "first");
   const store = yield* BundleStore.make({ maxBundles: 10, maxStoreBytes: 1024 * 1024 });
+  const deleted = new Set<ThreadId>();
   const opened: string[] = [];
   const revoked: string[] = [];
   const service = yield* BundleService.make({
@@ -50,7 +51,7 @@ const fixture = Effect.gen(function* () {
           ProjectStoreV2.of({
             get: (id: ProjectId) =>
               Effect.succeedSome({
-                workspaceRoot: project,
+                workspaceRoot: id === "personal-no-root" ? null : project,
                 deletedAt: null,
                 kind: id === projectId ? "code" : "personal",
               }),
@@ -60,7 +61,10 @@ const fixture = Effect.gen(function* () {
           ProjectionStoreV2,
           ProjectionStoreV2.of({
             getThreadShell: (id: ThreadId) =>
-              Effect.succeed({ projectId: id === threadId ? projectId : "other" }),
+              Effect.succeed({
+                projectId: id === threadId ? projectId : "other",
+                deletedAt: deleted.has(id) ? "deleted" : null,
+              }),
           } as never),
         ),
         Layer.succeed(SensitivePaths, {
@@ -74,7 +78,7 @@ const fixture = Effect.gen(function* () {
       ),
     ),
   );
-  return { service, store, fs, file, path, project, state, opened, revoked };
+  return { service, store, fs, file, path, project, state, opened, revoked, deleted };
 });
 
 describe("BundleService", () => {
@@ -179,10 +183,10 @@ describe("BundleService", () => {
       }).pipe(Effect.provide(config)),
   );
 
-  it.effect("refuses the personal project for preview and freeze", () =>
+  it.effect.each(["personal", "personal-no-root"])("refuses %s for preview and freeze", (id) =>
     Effect.gen(function* () {
       const { service, opened } = yield* fixture;
-      const personal = { ...input, projectId: ProjectId.make("personal") };
+      const personal = { ...input, projectId: ProjectId.make(id) };
       expect((yield* service.preview(personal).pipe(Effect.flip)).code).toBe("personal_project");
       expect(
         (yield* service
@@ -195,7 +199,7 @@ describe("BundleService", () => {
 
   it.effect("previews a mixed selection with a page from this project and defers freezing it", () =>
     Effect.gen(function* () {
-      const { service, fs, path, state } = yield* fixture;
+      const { service, fs, path, state, deleted } = yield* fixture;
       const attachmentId = createAttachmentId(threadId, "html")!;
       yield* fs.makeDirectory(state.attachmentsDir, { recursive: true });
       yield* fs.writeFileString(path.join(state.attachmentsDir, attachmentId + ".html"), "page");
@@ -217,6 +221,8 @@ describe("BundleService", () => {
           .preview({ projectId, items: [page, { ...page, threadId: ThreadId.make("other") }] })
           .pipe(Effect.flip)).code,
       ).toBe("not_found");
+      deleted.add(threadId);
+      expect((yield* service.preview(mixed).pipe(Effect.flip)).code).toBe("not_found");
     }).pipe(Effect.provide(config)),
   );
 });

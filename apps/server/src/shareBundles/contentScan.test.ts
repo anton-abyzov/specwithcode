@@ -53,6 +53,8 @@ describe("share bundle content scan (1930 AC-03)", () => {
 
   it("finds a late assignment and secrets across a scan window edge", () => {
     for (const text of [
+      "x".repeat(100_000) + " api_key: syntheticValue12345",
+      "x".repeat(100_000) + " password=syntheticValue12345",
       "x".repeat(100_000) + " API_KEY=syntheticValue12345",
       " ".repeat(1019) + '"client_secret": "syntheticValue12345"',
     ]) {
