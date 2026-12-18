@@ -56,10 +56,16 @@ import {
   MAC_LIVE_CONTROL_NAME,
   MAC_LOCAL_SPEECH_CPU,
   MAC_LOCAL_SPEECH_PINS,
+  macLocalSpeechBuildEnabled,
   macLocalSpeechFlags,
   macVoicePrograms,
 } from "./lib/mac-live-control.ts";
-import { stageMacLocalSpeech, type StagedMacLocalSpeech } from "./lib/mac-local-speech.ts";
+import {
+  stageMacLocalSpeech,
+  type MacLocalSpeechRunner,
+  type StagedMacLocalSpeech,
+} from "./lib/mac-local-speech.ts";
+import { LIVE_AGENT_LOCAL_SPEECH } from "@specweave-studio/shared/liveAgent/protocol";
 import {
   MAC_SCREEN_CONTROL_EXTRA_RESOURCES,
   MAC_SCREEN_CONTROL_FILE_EXCLUSIONS,
@@ -2479,6 +2485,10 @@ export const stageMacVoiceHelper = Effect.fn("stageMacVoiceHelper")(function* (i
   readonly destinationDirectory: string;
   readonly arch: typeof BuildArch.Type;
   readonly verbose: boolean;
+  /** Defaults to macLocalSpeechBuildEnabled(LIVE_AGENT_LOCAL_SPEECH). */
+  readonly localSpeech?: boolean;
+  /** Runs curl and tar for staging; tests replace it. */
+  readonly localSpeechRunner?: MacLocalSpeechRunner;
 }) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -2498,13 +2508,24 @@ export const stageMacVoiceHelper = Effect.fn("stageMacVoiceHelper")(function* (i
     });
   }
   const targets = resolveMacVoiceHelperTargets(input.arch);
-  // The local speech engine links into the arm64 slice of persi-live-control only. Its
-  // library stays in .build, which is removed below, and never reaches voice/.
+  // The local speech engine links into the arm64 slice of persi-live-control only, and
+  // only while the feature is on or PERSI_LOCAL_SPEECH_BUILD=1: otherwise nothing is
+  // downloaded and the helper builds as without it. Its library stays in .build, which is
+  // removed below, and never reaches voice/. A hash mismatch fails the build.
+  const localSpeechEnabled =
+    input.localSpeech ?? macLocalSpeechBuildEnabled(LIVE_AGENT_LOCAL_SPEECH);
   let localSpeech: StagedMacLocalSpeech | null = null;
-  if (targets.some((target) => target.startsWith(`${MAC_LOCAL_SPEECH_CPU}-`))) {
+  if (
+    localSpeechEnabled &&
+    targets.some((target) => target.startsWith(`${MAC_LOCAL_SPEECH_CPU}-`))
+  ) {
     localSpeech = yield* Effect.tryPromise({
       try: (signal) =>
-        stageMacLocalSpeech({ destination: path.join(buildDirectory, "sherpa-onnx"), signal }),
+        stageMacLocalSpeech({
+          destination: path.join(buildDirectory, "sherpa-onnx"),
+          signal,
+          ...(input.localSpeechRunner ? { run: input.localSpeechRunner } : {}),
+        }),
       catch: (error) =>
         new MacLocalSpeechStagingError({
           version: MAC_LOCAL_SPEECH_PINS.version,
@@ -2522,6 +2543,7 @@ export const stageMacVoiceHelper = Effect.fn("stageMacVoiceHelper")(function* (i
       const extra =
         name === MAC_LIVE_CONTROL_NAME && localSpeech
           ? macLocalSpeechFlags({
+              enabled: localSpeechEnabled,
               target,
               header: localSpeech.header,
               libraries: localSpeech.libraries,

@@ -40,7 +40,7 @@ With the user's consent, the app downloads these on first use. They are not dist
 
 ## Mac local speech
 
-On Apple silicon, the macOS app's Persi Jarvis helper (`persi-live-control`) statically links [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (Apache License 2.0, Copyright (c) 2023 Xiaomi Corporation) from the release `v2.0.4` static library for macOS arm64, unchanged, with its C header at tag `v2.0.4`. That library includes:
+When the macOS app is built with local speech, which is off by default, the Persi Jarvis helper (`persi-live-control`) on Apple silicon statically links [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (Apache License 2.0, Copyright (c) 2023 Xiaomi Corporation) from the release `v2.0.4` static library for macOS arm64, unchanged, with its C header at tag `v2.0.4`. That library includes:
 
 - [ONNX Runtime](https://github.com/microsoft/onnxruntime) 1.28.2 (MIT License, Copyright (c) Microsoft Corporation), whose full third-party notices are in that repository's `ThirdPartyNotices.txt`, with these parts compiled into it at the versions its `cmake/deps.txt` pins:
   - [Protocol Buffers](https://github.com/protocolbuffers/protobuf) 21.12 (BSD-3-Clause, Copyright 2008 Google Inc.);
@@ -61,9 +61,9 @@ On Apple silicon, the macOS app's Persi Jarvis helper (`persi-live-control`) sta
 - [hclust-cpp](https://github.com/cdalitz/hclust-cpp) (BSD-2-Clause, Copyright (c) 2011 Daniel Müllner and 2018 Christoph Dalitz);
 - [Eigen](https://gitlab.com/libeigen/eigen) 5.0.1 (Mozilla Public License 2.0), whose source is available from that repository.
 
-Each license text is in its repository's `LICENSE` or `COPYING` file; the Apache License 2.0, MIT, BSD-3-Clause and BSD-2-Clause texts for these parts, with their copyright lines, are also in Settings, under open source licenses. The Intel macOS app does not include them.
+Each license text is in its repository's `LICENSE` or `COPYING` file; the Apache License 2.0, MIT, BSD-3-Clause, BSD-2-Clause, Mozilla Public License 2.0 and Boost Software License 1.0 texts for these parts, with their copyright lines, are also in Settings, under open source licenses. The Intel macOS app does not include them.
 
-With the user's consent, the app downloads this model when the user chooses local speech. It is not distributed with SpecWithCode and keeps its own terms:
+With the user's consent, the app downloads this model when the user chooses local speech. It is not distributed with Persi and keeps its own terms:
 
 - NVIDIA [Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) (`nvidia/parakeet-tdt-0.6b-v3`), by NVIDIA, under the [Creative Commons Attribution 4.0 International License](https://creativecommons.org/licenses/by/4.0/) (CC BY 4.0). The app uses a changed form: the ONNX int8 conversion published by the sherpa-onnx project, `huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8`, at revision `47ae16ffe8296c615b38407145d645adf5f9e8c0`.
 

@@ -11,6 +11,7 @@ import * as ManagedRuntime from "effect/ManagedRuntime";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import * as ServerConfig from "../config.ts";
+import { LiveAgentLocalSpeech } from "../liveAgent/LiveAgentLocalSpeech.ts";
 import * as SpeechModelService from "./SpeechModelService.ts";
 import { SPEECH_MODEL_LOAD_FAILED_MARKER, type SpeechModelAsset } from "./speechModelDownload.ts";
 
@@ -27,9 +28,19 @@ const SERVED: Record<string, Buffer> = { "https://m/e": DATA, "https://m/t": TOK
 let root = "";
 let runtime: ManagedRuntime.ManagedRuntime<SpeechModelService.SpeechModelService, never>;
 
-const start = (fetch: typeof globalThis.fetch) => {
+/** Local speech is on and the host can run it, unless a test says otherwise. */
+const start = (
+  fetch: typeof globalThis.fetch,
+  offer: { readonly localSpeech?: boolean; readonly supportedHost?: boolean } = {},
+) => {
   runtime = ManagedRuntime.make(
-    SpeechModelService.layerWith({ assets: ASSETS, fetch, freeBytes: async () => 2 ** 40 }).pipe(
+    SpeechModelService.layerWith({
+      assets: ASSETS,
+      fetch,
+      freeBytes: async () => 2 ** 40,
+      supportedHost: offer.supportedHost ?? true,
+    }).pipe(
+      Layer.provideMerge(Layer.succeed(LiveAgentLocalSpeech, offer.localSpeech ?? true)),
       Layer.provideMerge(ServerConfig.layerTest(root, root)),
       Layer.provideMerge(NodeServices.layer),
     ),
@@ -52,6 +63,33 @@ const served = () =>
   vi.fn(async (input: string | URL | Request) => new Response(SERVED[String(input)]!));
 
 describe("SpeechModelService", () => {
+  it("refuses to download or verify while local speech is off or the host cannot run it", async () => {
+    for (const offer of [{ localSpeech: false }, { supportedHost: false }]) {
+      const fetch = served();
+      start(fetch as unknown as typeof globalThis.fetch, offer);
+      const unavailable = {
+        state: "failed",
+        receivedBytes: 0,
+        error: {
+          code: "unavailable",
+          message: "The local speech model is not available on this computer.",
+        },
+      };
+      expect(await call((s) => s.download), JSON.stringify(offer)).toMatchObject(unavailable);
+      expect(await call((s) => s.verify)).toMatchObject(unavailable);
+      expect(fetch).not.toHaveBeenCalled();
+      const { directory } = await status();
+      await expect(NodeFSP.stat(directory)).rejects.toThrow();
+      // A folder left behind can still be removed.
+      await NodeFSP.mkdir(directory, { recursive: true });
+      await NodeFSP.writeFile(NodePath.join(directory, "encoder.onnx.partial"), "x");
+      expect((await status()).receivedBytes).toBe(1);
+      expect(await call((s) => s.remove)).toMatchObject(unavailable);
+      await expect(NodeFSP.stat(directory)).rejects.toThrow();
+      await runtime.dispose();
+    }
+  });
+
   it("runs one download per server and reports ready with this machine's folder", async () => {
     const fetch = served();
     start(fetch as unknown as typeof globalThis.fetch);

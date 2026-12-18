@@ -81,7 +81,8 @@ export type SpeechModelErrorCode =
   | "http"
   | "offline"
   | "cancelled"
-  | "failed";
+  | "failed"
+  | "unavailable";
 
 const MIB = 1024 * 1024;
 
@@ -111,6 +112,8 @@ export function speechModelErrorMessage(
       return "The download was cancelled. Download again to continue where it stopped.";
     case "failed":
       return "The download did not finish. Try again to continue where it stopped.";
+    case "unavailable":
+      return "The local speech model is not available on this computer.";
   }
 }
 

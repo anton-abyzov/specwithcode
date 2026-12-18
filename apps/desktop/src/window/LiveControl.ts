@@ -12,10 +12,14 @@ import {
   MAC_LOCAL_SPEECH_CPU,
   MAC_LOCAL_SPEECH_STAGE_DIRECTORY,
   MAC_LOCAL_SPEECH_STAMP_NAME,
+  macLocalSpeechBuildEnabled,
   macLocalSpeechFlags,
 } from "../../../../scripts/lib/mac-live-control.ts";
 import { readStagedMacLocalSpeech } from "../../../../scripts/lib/mac-local-speech.ts";
-import type { LiveAgentStartRefusal } from "@specweave-studio/shared/liveAgent/protocol";
+import {
+  LIVE_AGENT_LOCAL_SPEECH,
+  type LiveAgentStartRefusal,
+} from "@specweave-studio/shared/liveAgent/protocol";
 import { LIVE_AGENT_NAME } from "@specweave-studio/shared/liveAgent/names";
 
 import type { DesktopEnvironment } from "../app/DesktopEnvironment.ts";
@@ -32,15 +36,18 @@ type Host = Pick<
 >;
 
 // Only an unpackaged checkout needs a compiler. Never fall back to checkout code in a release.
-// On Apple silicon, a library staged by `node scripts/stage-mac-local-speech.ts` adds the local
-// speech engine. That build has its own folder, so staging or removing the library rebuilds.
+// On Apple silicon, while the feature is on or PERSI_LOCAL_SPEECH_BUILD=1, a library staged by
+// `node scripts/stage-mac-local-speech.ts` adds the local speech engine. That build has its
+// own folder, so staging or removing the library rebuilds. Otherwise the staged library is
+// never read and the helper builds as without it.
 async function developmentHelper(
   root: string,
   signal: AbortSignal,
   arch: string = process.arch,
 ): Promise<string> {
+  const enabled = macLocalSpeechBuildEnabled(LIVE_AGENT_LOCAL_SPEECH);
   const staged =
-    arch === MAC_LOCAL_SPEECH_CPU
+    enabled && arch === MAC_LOCAL_SPEECH_CPU
       ? await readStagedMacLocalSpeech(NodePath.join(root, MAC_LOCAL_SPEECH_STAGE_DIRECTORY))
       : null;
   const native = NodePath.join(root, "apps/desktop/build/native");
@@ -49,6 +56,7 @@ async function developmentHelper(
   const sources = MAC_LIVE_CONTROL_SOURCES.map((file) => NodePath.join(root, file));
   const extra = staged
     ? macLocalSpeechFlags({
+        enabled,
         target: `${MAC_LOCAL_SPEECH_CPU}-apple-macos`,
         header: staged.header,
         libraries: staged.libraries,

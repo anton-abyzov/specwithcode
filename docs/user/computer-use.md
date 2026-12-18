@@ -260,14 +260,8 @@ model, access, voice and the summary. Nothing opens Settings.
    The keys light up as you hold them. **Shortcut works** confirms the test.
    While setup is open, the shortcut cannot start a session or turn on the
    microphone. If another app uses the shortcut, select **Change** and
-   press a new combination. **Speech to text** has two choices, and both run on
-   this Mac, so your audio never leaves it. **On this Mac** uses Apple's
-   recognizer and is the default. On a Mac with Apple silicon you can also
-   download a local model, NVIDIA Parakeet (about 672 MB, once); it needs no
-   Speech Recognition access, only the microphone. If it cannot run, Persi
-   Jarvis says so and uses Apple's recognizer
-   ([Persi Jarvis on Mac](../voice-calls.md#persi-jarvis-on-mac)).
-   **Also speak replies** is off by default.
+   press a new combination. **Speech to text** runs **On this Mac** with Apple's recognizer:
+   your audio never leaves the Mac. **Also speak replies** is off by default.
    **Continue** saves your choice and goes on; nothing on this page is
    required.
 5. Review the model, safety check, data sharing, cost and voice settings.

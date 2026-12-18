@@ -47,8 +47,9 @@ export function macVoicePrograms(voiceExecutable: string) {
 
 /**
  * The local speech engine: sherpa-onnx, linked statically into the arm64 slice of
- * persi-live-control only. The x86_64 slice and every check that does not stage the
- * library compile without it, so `macVoicePrograms(...).flags` never carry these flags.
+ * persi-live-control only, and only while macLocalSpeechBuildEnabled is true. The x86_64
+ * slice and every check that does not stage the library compile without it, so
+ * `macVoicePrograms(...).flags` never carry these flags.
  * Both files are pinned by SHA-256: a moved release asset must fail the build.
  */
 export const MAC_LOCAL_SPEECH_PINS = {
@@ -69,6 +70,22 @@ export const MAC_LOCAL_SPEECH_EXCLUDED_LIBRARIES = [
   "libsherpa-onnx-portaudio_static.a",
   "libsherpa-onnx-cxx-api.a",
 ] as const;
+
+/** A developer build sets this to "1" to link the engine while the feature is off. */
+export const MAC_LOCAL_SPEECH_BUILD_ENV = "PERSI_LOCAL_SPEECH_BUILD";
+
+/**
+ * Whether a helper build stages and links the engine. `feature` is LIVE_AGENT_LOCAL_SPEECH,
+ * passed by the caller so this plain module does not load the shared protocol. While the
+ * feature is off, release builds never download the library and the helper is built
+ * exactly as without local speech, so it does not report `localSpeech`.
+ */
+export function macLocalSpeechBuildEnabled(
+  feature: boolean,
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): boolean {
+  return feature || env[MAC_LOCAL_SPEECH_BUILD_ENV] === "1";
+}
 
 /** The only CPU the published static library is built for. */
 export const MAC_LOCAL_SPEECH_CPU = "arm64";
@@ -104,15 +121,17 @@ export function isCurrentMacLocalSpeechStamp(value: unknown): value is MacLocalS
 }
 
 /**
- * The extra swiftc flags for one target. Empty for any CPU but arm64. `header` and
- * `libraries` are absolute paths; the two excluded archives are dropped by file name.
+ * The extra swiftc flags for one target. Empty when `enabled` (macLocalSpeechBuildEnabled)
+ * is false and for any CPU but arm64. `header` and `libraries` are absolute paths; the two
+ * excluded archives are dropped by file name.
  */
 export function macLocalSpeechFlags(input: {
+  readonly enabled: boolean;
   readonly target: string;
   readonly header: string;
   readonly libraries: ReadonlyArray<string>;
 }): string[] {
-  if (input.target.split("-")[0] !== MAC_LOCAL_SPEECH_CPU) return [];
+  if (!input.enabled || input.target.split("-")[0] !== MAC_LOCAL_SPEECH_CPU) return [];
   const excluded: ReadonlyArray<string> = MAC_LOCAL_SPEECH_EXCLUDED_LIBRARIES;
   const linked = input.libraries.filter(
     (library) => library.endsWith(".a") && !excluded.includes(library.split("/").at(-1) ?? ""),

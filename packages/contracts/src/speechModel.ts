@@ -35,6 +35,8 @@ export const SpeechModelErrorCode = Schema.Literals([
   "offline",
   "cancelled",
   "failed",
+  /** Local speech is not offered on this host (feature off, or not a Mac with Apple silicon). */
+  "unavailable",
 ]);
 export type SpeechModelErrorCode = typeof SpeechModelErrorCode.Type;
 

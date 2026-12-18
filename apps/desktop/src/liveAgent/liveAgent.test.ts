@@ -6353,6 +6353,83 @@ describe("a session on this Mac", () => {
       cancel.resolve();
     });
 
+    it("never asks OpenAI for anything and survives a settings refresh that keeps the local model", async () => {
+      // The real helper always offers cloudSpeech, and OpenAI speech is on in this build.
+      wire = helperWire(
+        cancel.promise,
+        { event: "speechFallback", from: "parakeet-v3", reason: "model_missing" },
+        granted,
+        { capabilities: ["cloudSpeech", "localSpeech"] },
+      );
+      child.stdio[3] = wire.socket;
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      const speechSecret = vi.fn();
+      const getConfig = vi
+        .fn()
+        .mockResolvedValueOnce({ ok: true, value: localConfig })
+        .mockResolvedValue({ ok: true, value: { ...localConfig, version: 2 } });
+      const sessions = new LiveAgentSessions({
+        host: mac,
+        server: {
+          ...server,
+          getConfig,
+          startSession: vi.fn(async () => ({ ok: true, value: { ...grant, configVersion: 2 } })),
+          speechSecret,
+        } as never,
+        notify,
+        record: () => undefined,
+        cloudSpeech: true,
+        localSpeech: true,
+        speechModelFolder: () => localSpeechModelFolder(home),
+        now: () => clock,
+      });
+      expect(await sessions.start()).toEqual({ ok: true, value: { state: "started" } });
+      await flush();
+      await flush();
+      expect(getConfig).toHaveBeenCalledTimes(2);
+      expect(hello()).toMatchObject({ speechBackend: "parakeet-v3" });
+      expect(wire.ops()).toContain("start");
+      expect(wire.ops()).not.toContain("speechKey");
+      expect(speechSecret).not.toHaveBeenCalled();
+      expect(notify).not.toHaveBeenCalled();
+      expect(sessions.running).toBe(true);
+      sessions.stop();
+      cancel.resolve();
+    });
+
+    it("lets setup and its voice check hear through the local model, never OpenAI", async () => {
+      wire = helperWire(cancel.promise, undefined, granted, {
+        capabilities: ["cloudSpeech", "localSpeech"],
+      });
+      child.stdio[3] = wire.socket;
+      const speechSecret = vi.fn();
+      const sessions = new LiveAgentSessions({
+        host: mac,
+        server: {
+          ...server,
+          getConfig: vi.fn(async () => ({ ok: true, value: localConfig }) as const),
+          speechSecret,
+        } as never,
+        notify,
+        record: () => undefined,
+        cloudSpeech: true,
+        localSpeech: true,
+        speechModelFolder: () => localSpeechModelFolder(home),
+      });
+      const reading = sessions.permissions();
+      await flush();
+      expect(hello()).toMatchObject({
+        speechBackend: "parakeet-v3",
+        speechModel: localSpeechModelFolder(home),
+      });
+      expect(wire.ops()).not.toContain("speechKey");
+      expect(speechSecret).not.toHaveBeenCalled();
+      cancel.resolve();
+      await flush();
+      child.emit("close", 0);
+      await reading.catch(() => undefined);
+    });
+
     it("marks a model that failed to load, says so once, and keeps listening on this Mac", async () => {
       const folder = localSpeechModelFolder(home);
       await NodeFSP.mkdir(folder, { recursive: true });

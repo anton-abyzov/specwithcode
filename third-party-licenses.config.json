@@ -314,6 +314,37 @@
       ]
     },
     {
+      "bundles": ["desktop"],
+      "license": "MPL-2.0",
+      "name": "Eigen",
+      "sourceUrl": "https://gitlab.com/libeigen/eigen/-/tree/5.0.1",
+      "version": "5.0.1",
+      "generatedNotices": [
+        {
+          "licenseId": "MPL-2.0",
+          "preamble": [
+            "Compiled into persi-live-control on Apple silicon, as part of sherpa-onnx v2.0.4. Its source code is available from:\nhttps://gitlab.com/libeigen/eigen/-/tree/5.0.1"
+          ]
+        }
+      ]
+    },
+    {
+      "bundles": ["desktop"],
+      "license": "BSL-1.0",
+      "name": "Boost.Mp11",
+      "sourceUrl": "https://github.com/boostorg/mp11/tree/boost-1.82.0",
+      "version": "1.82.0",
+      "generatedNotices": [
+        {
+          "licenseId": "BSL-1.0",
+          "copyrights": ["Copyright 2015 Peter Dimov"],
+          "preamble": [
+            "Compiled into persi-live-control on Apple silicon, as part of ONNX Runtime 1.28.2 inside sherpa-onnx v2.0.4. Header-only."
+          ]
+        }
+      ]
+    },
+    {
       "bundles": ["device-tools"],
       "includeInBundles": ["mobile", "web"],
       "license": "MIT",

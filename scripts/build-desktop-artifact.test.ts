@@ -99,11 +99,14 @@ import {
   WslRuntimeArchiveMissingError,
   wslRuntimeArchiveStem,
   resolveMacVoiceHelperTargets,
+  MacLocalSpeechStagingError,
+  stageMacVoiceHelper,
 } from "./build-desktop-artifact.ts";
 import {
   MAC_LIVE_CONTROL_NAME,
   MAC_LOCAL_SPEECH_EXCLUDED_LIBRARIES,
   MAC_LOCAL_SPEECH_PINS,
+  macLocalSpeechBuildEnabled,
   macLocalSpeechFlags,
   macVoicePrograms,
 } from "./lib/mac-live-control.ts";
@@ -2444,7 +2447,7 @@ it("pins the sherpa-onnx library by hash and links it into the arm64 Persi Jarvi
     ...MAC_LOCAL_SPEECH_EXCLUDED_LIBRARIES,
   ].map((name) => `/stage/lib/${name}`);
   const [arm, intel] = resolveMacVoiceHelperTargets("universal");
-  const flags = macLocalSpeechFlags({ target: arm!, header, libraries });
+  const flags = macLocalSpeechFlags({ enabled: true, target: arm!, header, libraries });
   assert.deepStrictEqual(flags.slice(0, 4), [
     "-D",
     "LIVE_LOCAL_SPEECH",
@@ -2458,7 +2461,15 @@ it("pins the sherpa-onnx library by hash and links it into the arm64 Persi Jarvi
     "/stage/lib/libsherpa-onnx-c-api.a",
   ]);
   assert.ok(flags.every((flag) => !/portaudio|cxx-api/.test(flag)));
-  assert.deepStrictEqual(macLocalSpeechFlags({ target: intel!, header, libraries }), []);
+  assert.deepStrictEqual(
+    macLocalSpeechFlags({ enabled: true, target: intel!, header, libraries }),
+    [],
+  );
+  // While the feature is off, even the arm64 slice gets nothing.
+  assert.deepStrictEqual(
+    macLocalSpeechFlags({ enabled: false, target: arm!, header, libraries }),
+    [],
+  );
   // check.sh shipped compiles these flags with no library staged.
   const live = macVoicePrograms("studio-voice").find(
     (program) => program.name === MAC_LIVE_CONTROL_NAME,
@@ -2496,6 +2507,73 @@ it("fails on a moved sherpa-onnx release asset and leaves nothing staged", async
     NodeFS.rmSync(parent, { recursive: true, force: true });
   }
 });
+
+it.effect(
+  "stages and links sherpa-onnx in a release helper build only while local speech is on",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "mac-voice-helper-" });
+      // The shipped switch is off, and only PERSI_LOCAL_SPEECH_BUILD=1 turns a build on.
+      assert.isFalse(macLocalSpeechBuildEnabled(false, {}));
+      assert.isFalse(macLocalSpeechBuildEnabled(false, { PERSI_LOCAL_SPEECH_BUILD: "0" }));
+      assert.isTrue(macLocalSpeechBuildEnabled(false, { PERSI_LOCAL_SPEECH_BUILD: "1" }));
+      assert.isTrue(macLocalSpeechBuildEnabled(true, {}));
+      const build = (localSpeech: boolean) => {
+        const swiftc: string[][] = [];
+        const downloads: string[] = [];
+        const spawner = Layer.succeed(
+          ChildProcessSpawner.ChildProcessSpawner,
+          ChildProcessSpawner.make((command) =>
+            Effect.gen(function* () {
+              if (command._tag !== "StandardCommand") return mockProcess(1);
+              if (command.args.includes("--show-sdk-version")) return mockProcess(0, "26.0\n");
+              if (command.args.includes("swiftc")) swiftc.push([...command.args]);
+              const output = command.args[command.args.indexOf("-o") + 1];
+              if (output) yield* fs.writeFileString(output, "helper");
+              return mockProcess(0);
+            }),
+          ),
+        );
+        return stageMacVoiceHelper({
+          repoRoot: root,
+          destinationDirectory: path.join(root, `voice-${String(localSpeech)}`),
+          arch: "arm64",
+          verbose: false,
+          // Off is the release default: no explicit switch and no developer override.
+          ...(localSpeech ? { localSpeech } : {}),
+          localSpeechRunner: async (command, args) => {
+            downloads.push(command);
+            const output = args[args.indexOf("-o") + 1];
+            if (command === "curl" && output) NodeFS.writeFileSync(output, "moved release asset");
+          },
+        }).pipe(
+          Effect.provide(spawner),
+          Effect.map(() => ({ swiftc, downloads })),
+          Effect.mapError((error) => ({ error, swiftc, downloads })),
+        );
+      };
+      const override = process.env.PERSI_LOCAL_SPEECH_BUILD;
+      delete process.env.PERSI_LOCAL_SPEECH_BUILD;
+      const off = yield* build(false).pipe(
+        Effect.ensuring(
+          Effect.sync(() => {
+            if (override !== undefined) process.env.PERSI_LOCAL_SPEECH_BUILD = override;
+          }),
+        ),
+      );
+      assert.deepStrictEqual(off.downloads, []);
+      assert.strictEqual(off.swiftc.length, 2);
+      assert.ok(off.swiftc.every((args) => !args.includes("LIVE_LOCAL_SPEECH")));
+      // On, staging runs and a hash mismatch still fails the build before any compile.
+      const on = yield* Effect.flip(build(true));
+      assert.instanceOf(on.error, MacLocalSpeechStagingError);
+      assert.include(on.error.message, "SHA-256");
+      assert.deepStrictEqual(on.downloads, ["curl", "curl"]);
+      assert.deepStrictEqual(on.swiftc, []);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
 
 it("installs the .deb's update helper, key and one polkit action, and no sudoers or rules file", () => {
   const source = NodeFS.readFileSync(

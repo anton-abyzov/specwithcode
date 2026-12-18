@@ -20,6 +20,7 @@ import * as Ref from "effect/Ref";
 import * as Semaphore from "effect/Semaphore";
 
 import { ServerConfig } from "../config.ts";
+import { LiveAgentLocalSpeech } from "../liveAgent/LiveAgentLocalSpeech.ts";
 import { RpcInstrumentation } from "../observability/RpcInstrumentation.ts";
 import {
   PARAKEET_V3_ASSETS,
@@ -62,7 +63,11 @@ export type SpeechModelServiceOptions = Pick<
   "fetch" | "freeBytes" | "stallMs" | "now"
 > & {
   readonly assets?: ReadonlyArray<SpeechModelAsset>;
+  /** Whether this host can run the model; production asks for a Mac with Apple silicon. */
+  readonly supportedHost?: boolean;
 };
+
+const isSupportedHost = () => process.platform === "darwin" && process.arch === "arm64";
 
 interface Running {
   readonly abort: AbortController;
@@ -99,6 +104,12 @@ const make = (options: SpeechModelServiceOptions) =>
     const directory = path.join(config.baseDir, "voice", PARAKEET_V3_FOLDER);
     const assets = options.assets ?? PARAKEET_V3_ASSETS;
     const totalBytes = speechModelTotalBytes(assets);
+    /**
+     * Local speech is offered only when the shared switch is on and the host can run the
+     * model. Otherwise download and verify are refused, so no client can make this host
+     * fetch 672 MB; cancel and remove stay, so a folder left behind can be cleaned up.
+     */
+    const offered = (yield* LiveAgentLocalSpeech) && (options.supportedHost ?? isSupportedHost());
     const running = yield* Ref.make<Running | null>(null);
     /** Kept until the next download, verify or remove, so a polled `failed` stays. */
     const lastError = yield* Ref.make<SpeechModelStatusError | null>(null);
@@ -153,7 +164,21 @@ const make = (options: SpeechModelServiceOptions) =>
       }),
     );
 
+    /** Reads only the disk, so leftover bytes still show and can be removed. */
+    const unavailableStatus = Effect.gen(function* () {
+      const [, onDisk] = yield* fromDisk;
+      return {
+        model: PARAKEET_V3_MODEL,
+        state: "failed",
+        receivedBytes: onDisk,
+        totalBytes,
+        directory,
+        error: failure("unavailable"),
+      } satisfies SpeechModelStatus;
+    });
+
     const status: SpeechModelService["Service"]["status"] = Effect.gen(function* () {
+      if (!offered) return yield* unavailableStatus;
       const current = yield* Ref.get(running);
       if (current !== null) {
         const [, onDisk] = current.progress === null ? yield* fromDisk : [false, 0];
@@ -192,7 +217,7 @@ const make = (options: SpeechModelServiceOptions) =>
 
     const start = gate.withPermits(1)(
       Effect.gen(function* () {
-        if ((yield* Ref.get(running)) !== null) return;
+        if (!offered || (yield* Ref.get(running)) !== null) return;
         yield* Ref.set(lastError, null);
         const run: Running = {
           abort: new AbortController(),
@@ -251,7 +276,7 @@ const make = (options: SpeechModelServiceOptions) =>
     const verify: SpeechModelService["Service"]["verify"] = Effect.andThen(
       gate.withPermits(1)(
         Effect.gen(function* () {
-          if ((yield* Ref.get(running)) !== null) return;
+          if (!offered || (yield* Ref.get(running)) !== null) return;
           const result = yield* verifyNow;
           yield* Ref.set(
             lastError,

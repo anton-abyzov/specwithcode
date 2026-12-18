@@ -249,7 +249,7 @@ interface Live {
   permissions: LiveAgentPermissions | null;
   /** What the helper said it offers in `hello`; capability-gated requests need it. */
   capabilities: readonly LiveAgentCapability[];
-  /** Where speech becomes text, decided once at hello; a probe is always `apple`. */
+  /** Where speech becomes text, decided once at hello; a probe is never `openai-realtime`. */
   speech: LiveAgentSpeechBackend;
   /** The local model folder sent in hello, where a model that failed to load is marked. */
   speechModel: string | null;
@@ -552,14 +552,14 @@ export class LiveAgentSessions {
       if (this.#live === live) this.#live = null;
       return { ok: false, error: opened };
     }
-    let hello = await this.#hello(live);
+    let hello = await this.#hello(live, config.ok ? config.value : null);
     let refused = false;
     let sample = ask?.rehearsal;
     if (hello && ask?.elevenLabs && !live.halted) {
       let failure: LiveAgentBridgeError = "unavailable";
       // Hold the practice gate before spending. A denied mic or a stopped check
       // must never submit a request or silently switch to the Mac voice.
-      // Speech is `notRequired` when Apple's recognizer is not in use.
+      // Speech is `notRequired` when the local model, not Apple's recognizer, is in use.
       const speech = live.permissions?.speech;
       if (
         live.permissions?.microphone === "granted" &&
@@ -790,12 +790,15 @@ export class LiveAgentSessions {
     live.mayBeHeld = [...new Set([...(live.mayBeHeld ?? []), ...held])];
   }
 
-  async #hello(live: Live): Promise<boolean> {
+  /** `saved` is the config a settings probe read; a session uses its own. */
+  async #hello(live: Live, saved: LiveAgentConfig | null = null): Promise<boolean> {
     const pipe = live.pipe;
     if (!pipe) return false;
-    // Setup and its voice check have no config and always use this Mac: no audio leaves it.
-    live.speech =
-      live.probe || live.config === null
+    // Setup and its voice check stay on this Mac, so no audio leaves it: they hear through the
+    // local model when it is chosen (and Speech Recognition is then not needed), never OpenAI.
+    live.speech = live.probe
+      ? speechBackendOf(saved, false, this.#localSpeech)
+      : live.config === null
         ? "apple"
         : speechBackendOf(live.config, this.#cloudSpeech, this.#localSpeech);
     // Sent even when the folder is missing: the helper then answers `model_missing`.
@@ -886,7 +889,12 @@ export class LiveAgentSessions {
     reason: LiveAgentSpeechFallbackReason | LiveAgentSpeechKeyLostReason,
   ): void {
     if (reason !== "expired" && reason !== "no_key") return;
-    if (live.probe || live.speech === "apple" || !live.capabilities.includes("cloudSpeech")) return;
+    if (
+      live.probe ||
+      live.speech !== "openai-realtime" ||
+      !live.capabilities.includes("cloudSpeech")
+    )
+      return;
     if (live.speechMinting) return;
     const now = this.#now();
     if (live.speechForcedAt !== null && now - live.speechForcedAt < SPEECH_KEY_FORCED_EVERY_MS)
@@ -1049,7 +1057,10 @@ export class LiveAgentSessions {
       config = fresh.value;
       live.config = config;
       // Where speech becomes text was fixed at hello: a grant for another choice is not this one.
-      if (!live.probe && speechBackendOf(config, this.#cloudSpeech) !== live.speech) {
+      if (
+        !live.probe &&
+        speechBackendOf(config, this.#cloudSpeech, this.#localSpeech) !== live.speech
+      ) {
         this.#deps.notify(SETTINGS_CHANGED);
         return drop();
       }
@@ -1104,7 +1115,7 @@ export class LiveAgentSessions {
     const config = live.config!;
     // The server gives a speech secret only for a session it granted. The start waits a moment
     // for it, never longer: the helper uses this Mac's recognizer until one comes.
-    if (live.speech !== "apple") {
+    if (live.speech === "openai-realtime") {
       const ready = this.#speechKeys(live);
       await new Promise<void>((resolve) => {
         let cancel = () => {};

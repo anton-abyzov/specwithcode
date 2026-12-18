@@ -1622,9 +1622,6 @@ enum AgentMessages {
       return !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     case "speaking", "mute": return J.keys(v, ["event", "on"]) && J.bool(v["on"]) != nil
     case "textWindow": return J.keys(v, ["event", "visible"]) && J.bool(v["visible"]) != nil
-    case "speechFallback":
-      return J.keys(v, ["event", "from", "reason"]) && AgentWire.speechBackend(v["from"]) != nil
-        && J.oneOf(AgentWire.speechFallbackReasons, v["reason"]) != nil
     case "mode": return J.keys(v, ["event", "mode"]) && J.oneOf(AgentWire.modes, v["mode"]) != nil
     case "permissions": return J.keys(v, ["event", "permissions"]) && permissions(v["permissions"])
     case "takeover", "idle": return J.keys(v, ["event"])
@@ -3075,8 +3072,11 @@ final class AgentController {
     LiveAgentSpeech.onFallback = { [weak self] from, reason in
       guard let self else { return }
       self.fallbackNoteOwed = true
-      // During hello the reply goes first; `hello` sends this after it.
-      if self.phase != .hello { self.emit(["event": "speechFallback", "from": from, "reason": reason]) }
+      // During hello the reply goes first; `hello` sends this after it. Apple's recognizer now
+      // needs Speech Recognition, so the desktop hears that first and words its note by it.
+      guard self.phase != .hello else { return }
+      if self.phase != .stopped { self.reportPermissions() }
+      self.emit(["event": "speechFallback", "from": from, "reason": reason])
     }
     speech.onSpeechStart = { [weak self] in
       guard let self, self.phase == .running, self.listeningEnabled else { return }
@@ -3745,7 +3745,12 @@ final class AgentController {
     #if LIVE_LOCAL_SPEECH
     if backend == LocalSpeechBackend.name, let model, model.hasPrefix("/"), LocalSpeechBackend.installed(model) {
       let local = LocalSpeechBackend(directory: model)
-      local.onFailed = { LiveAgentSpeech.fallBack("model_failed") }
+      // Apple's recognizer takes over at once, also in a session already listening for this model.
+      local.onFailed = { [weak self, weak local] in
+        guard let local, LiveAgentSpeech.chosen === local else { return }
+        LiveAgentSpeech.fallBack("model_failed")
+        self?.speech.chosenFailed()
+      }
       LiveAgentSpeech.choose(local)
       local.prepare()
       return nil
@@ -3825,13 +3830,20 @@ final class AgentController {
     }
   }
 
-  private func checkPermissions() {
-    guard phase != .stopped else { return }
+  /// Sends the permission report when it changed. Nothing else follows from it here.
+  @discardableResult
+  private func reportPermissions() -> AgentPermissionMap {
     let map = permissions.snapshot()
     if map != lastPermissions {
       lastPermissions = map
       emit(["event": "permissions", "permissions": AgentPermissionReport.json(map)])
     }
+    return map
+  }
+
+  private func checkPermissions() {
+    guard phase != .stopped else { return }
+    let map = reportPermissions()
     permissions.updateChecklist(mode: mode, map: map)
     guard phase == .running else { return }
     switch AgentPermissionReport.update(mode, map, listening: listeningEnabled, settingUp: voiceRequested && permissions.checklistVisible) {

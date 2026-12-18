@@ -45,16 +45,28 @@ enum LocalSpeechWords {
 }
 
 /// Where the sound of a segment is loud and where it is quiet, in 30 ms frames of 16 kHz audio.
-/// Quiet is 20 dB under the loudest frame so far. Pure.
+/// For pauses, quiet is 20 dB under the loudest frame so far. For the end of a word, it is 20 dB
+/// under the speech level: the 4th loudest frame of the last 1.5 s, so a tap or click of up to
+/// three frames never sets it, held while no frame is loud so a long quiet does not lower it,
+/// and falling 10 dB a second so speech after a cough is heard again. Pure.
 struct LocalSpeechLevels {
   static let frame = 480
   static let under: Float = 20
   /// A frame this quiet is never the loudest: digital silence has no level to compare with.
   static let floor: Float = -70
+  /// The speech level is taken over this many frames (1.5 s), from the `rank`th loudest of them.
+  static let window = 50
+  static let rank = 4
+  /// How far the held speech level falls per frame while no frame is loud.
+  static let decay: Float = 0.3
 
   private(set) var peak: Float = -100
   /// The sample just past the last loud frame, 0 before any.
   private(set) var loudEnd = 0
+  /// The sample just past the last frame at speech level, 0 before any.
+  private(set) var voiceEnd = 0
+  private var recent: [Float] = []
+  private var speech: Float = -100
   private var levels: [Float] = []
   private var carry: [Float] = []
   private var measured = 0
@@ -71,15 +83,25 @@ struct LocalSpeechLevels {
       if level > Self.floor {
         peak = max(peak, level)
         if level > peak - Self.under { loudEnd = measured }
+        recent.append(level)
+        if recent.count > Self.window { recent.removeFirst() }
+        speech -= Self.decay
+        if recent.count >= Self.rank {
+          let reference = recent.sorted(by: >)[Self.rank - 1]
+          if level > max(reference, speech) - Self.under {
+            voiceEnd = measured
+            speech = reference
+          }
+        }
       }
       start += Self.frame
     }
     carry.removeFirst(start)
   }
 
-  /// Sound was heard and at least `seconds` of quiet follows it.
+  /// Speech was heard and at least `seconds` of quiet follows it.
   func tailQuiet(_ seconds: Double = 0.15) -> Bool {
-    loudEnd > 0 && measured - loudEnd >= Int(seconds * 16000)
+    voiceEnd > 0 && measured - voiceEnd >= Int(seconds * 16000)
   }
 
   /// The middle of the longest quiet stretch between `from` and `to` (samples), nil when none
@@ -113,6 +135,7 @@ struct LocalSpeechLevels {
     levels.removeFirst(frames)
     measured -= frames * Self.frame
     loudEnd = max(0, loudEnd - frames * Self.frame)
+    voiceEnd = max(0, voiceEnd - frames * Self.frame)
   }
 }
 

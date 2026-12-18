@@ -1257,6 +1257,13 @@ final class LiveAgentSpeech {
     segments[generation] = nil
   }
 
+  /// Main thread, after `fallBack`. The chosen backend could not start: a session that is already
+  /// listening for it switches to Apple's recognizer now, not after its first utterance fails.
+  /// Before `start` there is nothing to switch: `start` already picks Apple's.
+  func chosenFailed() {
+    queue.async { [weak self] in self?.backendDown() }
+  }
+
   /// Speech queue. A backend other than Apple's cannot run: Apple's takes over from the next
   /// utterance. The utterance that was open is a cancel, as for any failed segment.
   private func backendDown() {

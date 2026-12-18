@@ -1984,6 +1984,13 @@ struct AgentTests {
            "no pause in steady sound unless one is forced")
     levels.drop(14400)
     expect(levels.loudEnd == 23680 - 14400 - (23680 % 480), "positions follow the committed audio")
+    // A 90 ms tap near full scale, then speech about 28 dB under it: the tap is not the speech level.
+    var tapped = LocalSpeechLevels()
+    tapped.add([Float](repeating: 0.9, count: 1440))
+    tapped.add((0..<9600).map { Float(sin(Double($0) * 0.3)) * 0.05 })
+    expect(!tapped.tailQuiet(), "after a tap, speech is not a quiet tail: \"Stopwatch\" waits for two decodes")
+    tapped.add([Float](repeating: 0.0005, count: 2400))
+    expect(tapped.tailQuiet(), "speech then 150 ms of real quiet is a quiet tail")
     expect(AgentWire.parseRequest(#"{"id":7,"op":"permissions","action":"voiceCheck","name":"microphone"}"#) != nil,
            "only an explicit mic check can request voice practice")
     expect(AgentWire.parseRequest(#"{"id":7,"op":"permissions","action":"voiceCheck","name":"screen"}"#) == nil,
