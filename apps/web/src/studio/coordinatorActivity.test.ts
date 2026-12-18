@@ -7,7 +7,7 @@ import {
   isStatusOnlyReply,
   runActivity,
   summarizeRunItems,
-  withFoldedReplies,
+  conciseActivityGroups,
   type ActivityItem,
   type ActivityMessage,
   type WakeReplyMessage,
@@ -190,25 +190,7 @@ describe("coordinatorConversationView", () => {
       runs: finished,
       detail: "normal",
     });
-    expect(view.hiddenMessageIds.size).toBe(0);
     expect(view.activityByMessageId.size).toBe(0);
-    expect(view.liveActivity).toBeNull();
-  });
-
-  it("keeps each run's last reply, every user message and every notice in concise", () => {
-    const view = coordinatorConversationView({
-      messages,
-      turnItems,
-      runs: [finished[0]!, { id: "run-2", status: "running" }],
-      detail: "concise",
-    });
-    expect([...view.hiddenMessageIds]).toEqual(["note-1", "note-2"]);
-    expect(Object.fromEntries(view.foldedIntoMessageId)).toEqual({
-      "answer-1": ["note-1"],
-      "latest-2": ["note-2"],
-    });
-    // The running turn keeps its latest message.
-    expect(view.hiddenMessageIds.has("latest-2")).toBe(false);
     expect(view.liveActivity).toBeNull();
   });
 
@@ -219,7 +201,6 @@ describe("coordinatorConversationView", () => {
       runs: finished,
       detail: "verbose",
     });
-    expect(view.hiddenMessageIds.size).toBe(0);
     expect(view.activityByMessageId.get("answer-1")?.summary).toBe("Ran 1 command");
     expect(view.activityByMessageId.get("latest-2")?.summary).toBe("Read 1 file");
     expect(view.liveActivity).toBeNull();
@@ -238,43 +219,23 @@ describe("coordinatorConversationView", () => {
   });
 });
 
-describe("withFoldedReplies", () => {
-  const view = coordinatorConversationView({
-    messages: [
-      message("user-1", "user", "run-1"),
-      message("note-1", "assistant", "run-1"),
-      message("note-2", "assistant", "run-1"),
-      message("answer-1", "assistant", "run-1"),
-    ],
-    turnItems: [],
-    runs: [{ id: "run-1", status: "completed" }],
-    detail: "concise",
-  });
-  const cards: Record<string, string[]> = {
-    "note-1": ["skills"],
-    "note-2": ["tutorials", "skills"],
-    "answer-1": ["review"],
-  };
-  const of = (id: string) => cards[id] ?? [];
-
-  it("moves the thread cards a hidden reply announced onto the reply that shows", () => {
-    expect(withFoldedReplies(view, "answer-1", of("answer-1"), of)).toEqual([
-      "skills",
-      "tutorials",
-      "review",
-    ]);
-  });
-
-  it("leaves a reply that stands in for nothing as it is", () => {
-    expect(withFoldedReplies(view, "user-1", ["a"], of)).toEqual(["a"]);
-    const normal = coordinatorConversationView({
-      messages: [],
-      turnItems: [],
-      runs: [],
-      detail: "normal",
-    });
-    expect(withFoldedReplies(normal, "answer-1", of("answer-1"), of)).toEqual(["review"]);
-  });
+it("keeps failed steps and changes separate from routine checks", () => {
+  const rows = ["read", "edit", "failure", "last"].map((id) => ({ id, runId: id, empty: true }));
+  const groups = conciseActivityGroups(
+    rows,
+    rows.map(({ id }) =>
+      item({
+        runId: id,
+        type: id === "edit" ? "file_change" : "command_execution",
+        exitCode: id === "failure" ? 1 : 0,
+      }),
+    ),
+    new Set(),
+  );
+  expect(groups.get("read")?.activities).toHaveLength(1);
+  expect(groups.get("edit")?.activities[0]?.summary).toBe("Changed 1 file");
+  expect(groups.get("failure")?.activities[0]?.summary).toContain("Step failed");
+  expect(groups.get("last")?.activities).toHaveLength(1);
 });
 
 describe("coordinatorConversationView cost", () => {

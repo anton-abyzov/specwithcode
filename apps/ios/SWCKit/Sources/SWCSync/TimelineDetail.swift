@@ -5,7 +5,7 @@ import Foundation
 /// thread can have its own level (`ThreadDetailStore`). It is apart from
 /// Replies (`ReplyStyle`), which tells agents how to write.
 public enum TimelineDetail: String, CaseIterable, Sendable, Identifiable {
-  /// Results only: your messages, each turn's reply and one fold per turn.
+  /// Results only: your messages, replies and adjacent groups of steps.
   case concise
   /// Folded steps: finished turns fold; the running turn folds each run of steps.
   case normal
@@ -26,7 +26,7 @@ public enum TimelineDetail: String, CaseIterable, Sendable, Identifiable {
 
   public var summary: String {
     switch self {
-    case .concise: "Hide thinking, tool runs and in-between messages; one line per turn, opened on tap"
+    case .concise: "Group routine steps between messages. Tap for details."
     case .normal: "Fold finished turns and tool groups"
     case .verbose: "Show every step, thought and message"
     }
@@ -81,11 +81,11 @@ public enum TranscriptFolding {
     running: Bool,
     expandedFolds: Set<String>
   ) -> [TranscriptRow] {
-    if active, detail == .normal {
-      return foldStepRuns(segment, running: running, expandedFolds: expandedFolds)
+    if active || detail == .concise {
+      return foldStepRuns(segment, running: running, expandedFolds: expandedFolds,
+                          concise: detail == .concise, active: active)
     }
-    // Results only never shows thinking, opened or not.
-    let rows = detail == .concise ? segment.filter { !$0.isReasoning } : segment
+    let rows = segment
     let lastReply = rows.lastIndex { row in
       if case let .assistant(markdown, _) = row.kind { !markdown.isEmpty } else { false }
     }
@@ -112,13 +112,6 @@ public enum TranscriptFolding {
       expanded: expanded,
       running: running
     ))
-    if active {
-      // The running turn in Results only: its latest reply, then its live work.
-      let kept = rows.filter { !stepIds.contains($0.id) }
-      let tools = steps.filter { !$0.isAssistant }
-      guard !tools.isEmpty else { return kept }
-      return kept + [foldRow] + (expanded ? tools : [])
-    }
     if expanded {
       var opened = rows
       opened.insert(foldRow, at: firstStep)
@@ -136,18 +129,19 @@ public enum TranscriptFolding {
   /// step stays on its own only while it is the turn's latest row: once the
   /// agent has moved on, it folds with the steps around it and the fold
   /// counts it. The rule is docs/transcript-detail.md.
-  static func foldStepRuns(_ segment: [TranscriptRow], running: Bool, expandedFolds: Set<String>) -> [TranscriptRow] {
+  static func foldStepRuns(_ segment: [TranscriptRow], running: Bool, expandedFolds: Set<String>, concise: Bool, active: Bool) -> [TranscriptRow] {
     var result: [TranscriptRow] = []
     var run: [TranscriptRow] = []
     func flush(trailing: Bool) {
       defer { run = [] }
       guard let first = run.first else { return }
       let live = running && trailing
-      if run.count == 1, !live {
+      if !concise, run.count == 1, !live {
         result.append(first)
         return
       }
-      let id = foldId(for: first, inProgress: true)
+      let anchor = concise && result.count == 1 && result.first?.isUser == true ? result.first : first
+      let id = foldId(for: anchor, inProgress: active)
       let expanded = expandedFolds.contains(id)
       result.append(TranscriptRow(id: id, kind: .fold(
         label: live ? "Working" : "Worked",
@@ -159,8 +153,17 @@ public enum TranscriptFolding {
       if expanded { result += run }
     }
     for (index, row) in segment.enumerated() {
+      if concise {
+        if row.isReasoning { continue }
+        if case let .assistant(text, _) = row.kind, text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { continue }
+        if case .tool(_, _, "pencil", _) = row.kind {
+          flush(trailing: false)
+          result.append(row)
+          continue
+        }
+      }
       let latest = index == segment.count - 1
-      if row.isFoldableStep || (row.isFailedTool && !latest) {
+      if row.isFoldableStep || (!concise && row.isFailedTool && !latest) {
         run.append(row)
       } else {
         flush(trailing: false)

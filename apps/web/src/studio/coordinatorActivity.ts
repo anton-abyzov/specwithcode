@@ -1,7 +1,7 @@
 /**
  * What the project coordinator's conversation shows of its own work at each
  * timeline detail level. Normal is the conversation as it always was. Concise
- * keeps one reply per turn. Verbose adds each turn's steps under its last reply,
+ * groups only routine receipts. Verbose adds each turn's steps under its last reply,
  * and the running turn's steps above the live progress line.
  *
  * @module coordinatorActivity
@@ -59,12 +59,6 @@ export type RunActivity = {
 };
 
 export type CoordinatorConversationView = {
-  readonly hiddenMessageIds: ReadonlySet<string>;
-  /**
-   * Concise: the hidden replies each shown reply stands in for, oldest first, so
-   * the thread cards and attachments they carried move to the reply that shows.
-   */
-  readonly foldedIntoMessageId: ReadonlyMap<string, ReadonlyArray<string>>;
   readonly activityByMessageId: ReadonlyMap<string, RunActivity>;
   readonly liveActivity: RunActivity | null;
 };
@@ -415,8 +409,6 @@ function activityOf(runId: string, runItems: ReadonlyArray<ActivityItem>): RunAc
 }
 
 const EMPTY_VIEW: CoordinatorConversationView = {
-  hiddenMessageIds: new Set(),
-  foldedIntoMessageId: new Map(),
   activityByMessageId: new Map(),
   liveActivity: null,
 };
@@ -427,7 +419,7 @@ export function coordinatorConversationView(input: {
   readonly runs: ReadonlyArray<ActivityRun>;
   readonly detail: TimelineDetail;
 }): CoordinatorConversationView {
-  if (input.detail === "normal") return EMPTY_VIEW;
+  if (input.detail !== "verbose") return EMPTY_VIEW;
   // A reply that is not a notice belongs to its run; the last one is the run's answer.
   const repliesByRun = new Map<string, string[]>();
   for (const message of input.messages) {
@@ -435,17 +427,6 @@ export function coordinatorConversationView(input: {
     const replies = repliesByRun.get(message.runId) ?? [];
     replies.push(message.id);
     repliesByRun.set(message.runId, replies);
-  }
-  if (input.detail === "concise") {
-    const foldedIntoMessageId = new Map<string, ReadonlyArray<string>>();
-    for (const replies of repliesByRun.values()) {
-      if (replies.length > 1) foldedIntoMessageId.set(replies.at(-1)!, replies.slice(0, -1));
-    }
-    return {
-      ...EMPTY_VIEW,
-      hiddenMessageIds: new Set([...foldedIntoMessageId.values()].flat()),
-      foldedIntoMessageId,
-    };
   }
   // One pass over the items, so a long history costs its length, not runs × items.
   const itemsByRun = new Map<string, ActivityItem[]>();
@@ -469,22 +450,6 @@ export function coordinatorConversationView(input: {
     else activityByMessageId.set(answer!, activity);
   }
   return { ...EMPTY_VIEW, activityByMessageId, liveActivity };
-}
-
-/**
- * What a shown reply carries in Concise: the entries of the replies it stands
- * in for, oldest first, then its own, without repeats.
- */
-export function withFoldedReplies<T>(
-  view: CoordinatorConversationView,
-  messageId: string,
-  own: ReadonlyArray<T>,
-  of: (hiddenMessageId: string) => ReadonlyArray<T>,
-): ReadonlyArray<T> {
-  const folded = view.foldedIntoMessageId.get(messageId);
-  if (folded === undefined) return own;
-  const merged = [...folded.flatMap(of), ...own];
-  return merged.filter((value, index) => merged.indexOf(value) === index);
 }
 
 export type WakeReplyMessage = {
@@ -612,5 +577,68 @@ export function groupCheckedWakes(
     if (worker !== undefined) members.push(id);
   }
   close();
+  return groups;
+}
+
+/** Missing key means render the original row. Null consumes a duplicate or empty row. */
+export function conciseActivityGroups(
+  rows: readonly { id: string; runId: string | null; empty: boolean; boundaryAfter?: boolean }[],
+  items: readonly ActivityItem[],
+  failed: ReadonlySet<string>,
+) {
+  const byRun = new Map<string, ActivityItem[]>();
+  for (const item of items) {
+    if (!item.runId) continue;
+    const list = byRun.get(item.runId);
+    if (list) list.push(item);
+    else byRun.set(item.runId, [item]);
+  }
+  const groups = new Map<string, { activities: RunActivity[]; items: ActivityItem[] } | null>();
+  const seen = new Set<string>();
+  let current: { activities: RunActivity[]; items: ActivityItem[] } | undefined;
+  let reset = false;
+  for (const row of rows) {
+    if (reset) current = undefined;
+    reset = !!row.boundaryAfter;
+    if (!row.empty) {
+      current = undefined;
+      continue;
+    }
+    const id = row.runId;
+    if (!id || seen.has(id)) {
+      groups.set(row.id, null);
+      continue;
+    }
+    seen.add(id);
+    const steps = byRun.get(id) ?? [];
+    const activity = activityOf(id, steps);
+    if (failed.has(id) || activity?.steps.some((step) => step.failed)) {
+      current = undefined;
+      // The existing failure link also works before history has loaded.
+      if (!failed.has(id) && activity)
+        groups.set(row.id, {
+          activities: [{ ...activity, summary: "Step failed · " + activity.summary }],
+          items: steps,
+        });
+      continue;
+    }
+    groups.set(row.id, null);
+    if (!activity || activity.summary === "Thought") continue;
+    const significant = steps.some((item) => {
+      const category = categorize(item);
+      return category === "edit" || category === "worker" || category === "message";
+    });
+    if (significant) {
+      groups.set(row.id, { activities: [activity], items: steps });
+      current = undefined;
+      continue;
+    }
+    if (!current) {
+      current = { activities: [], items: [] };
+      groups.set(row.id, current);
+    }
+    current.activities.push(activity);
+    for (const step of steps) current.items.push(step);
+  }
   return groups;
 }

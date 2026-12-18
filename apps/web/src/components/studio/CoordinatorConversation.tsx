@@ -43,17 +43,14 @@ import {
   checkedWakeReplies,
   coordinatorConversationView,
   groupCheckedWakes,
-  withFoldedReplies,
   type CheckedWorker,
   type RunActivity,
 } from "../../studio/coordinatorActivity";
 import {
-  createContext,
   Fragment,
   memo,
   startTransition,
   useCallback,
-  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -97,7 +94,15 @@ import { useClientSettings } from "../../hooks/useSettings";
 import { useTimelineDetail } from "../../timelineDetail";
 import { prepareProjectMarkdown } from "../../studio/projectWorkspaceModel";
 import { type CoordinatorAttention } from "../../studio/projectCoordinatorThreads";
-import { ProjectThreadCard, ProjectThreadChip } from "./ProjectThreadCards";
+import {
+  CoordinatorThreadsContext,
+  CoordinatorWorkerChip,
+  CoordinatorReferenceChip,
+  AnnouncedThreadCard,
+  MessageThreadLink,
+} from "./CoordinatorThreadLinks";
+import { CoordinatorActivityGroup } from "./CoordinatorActivityGroup";
+import { conciseActivityGroups } from "../../studio/coordinatorActivity";
 import { RemoteWorkerCardList } from "./RemoteWorkerCards";
 import { CoordinatorAccessWaiting } from "./CoordinatorAccessWaiting";
 import { useAccessWaitingThreads } from "../../studio/accessWaiting";
@@ -132,7 +137,7 @@ import { useStructuralValue } from "../../hooks/useStructuralValue";
 import type { CoordinatorProgress } from "../../studio/coordinatorProgress";
 import { CoordinatorWorking } from "./CoordinatorWorking";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
-import { Button, InlineButton } from "../ui/button";
+import { Button } from "../ui/button";
 
 type CoordinatorMessage = NonNullable<
   ReturnType<typeof useThreadProjection>
@@ -160,15 +165,6 @@ export function forgetCoordinatorPlaces(): void {
   keptMessageWindows.clear();
   forgetReadingPlaces();
 }
-
-/**
- * The project's threads by ID, for the chips, cards and links inside messages.
- * They follow a thread's status from here, so a status change renders them and
- * leaves every message's Markdown as it was.
- */
-const CoordinatorThreadsContext = createContext<ReadonlyMap<string, EnvironmentThreadShell>>(
-  new Map(),
-);
 
 /** `machine`: the coordinator's own; chips name another thread's machine (1427). */
 function CoordinatorContexts(props: {
@@ -488,12 +484,10 @@ export function CoordinatorConversation({
     [allMessages, timelineDetail],
   );
   // A follow-up the coordinator only passed back to its own worker is left out with its reply.
-  const hidden = useMemo(() => {
-    const returned = returnedFollowUpIds(messages, project, linkWorkers, turnItems ?? []);
-    return returned.size === 0
-      ? view.hiddenMessageIds
-      : new Set([...view.hiddenMessageIds, ...returned]);
-  }, [messages, project, linkWorkers, turnItems, view]);
+  const hidden = useMemo(
+    () => returnedFollowUpIds(messages, project, linkWorkers, turnItems ?? []),
+    [messages, project, linkWorkers, turnItems],
+  );
   const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
   // Separators, "Worked for" lines and action rows follow the messages that show.
   const turns = useMemo(
@@ -511,10 +505,6 @@ export function CoordinatorConversation({
           })),
       ),
     [messages, hidden],
-  );
-  const messagesById = useMemo(
-    () => new Map(messages.map((message) => [message.id as string, message])),
-    [messages],
   );
   const newThreads = useMemo(
     () =>
@@ -534,25 +524,14 @@ export function CoordinatorConversation({
     () => answeredQuestionsByMessageId(turnItems ?? []),
     [turnItems],
   );
-  // Concise: a reply that shows carries the cards and files of the replies it hides.
   const rows = useMemo(
     () =>
       prepared
         .filter(({ message }) => !hidden.has(message.id))
         .map((row) => ({
           ...row,
-          announcedKey: withFoldedReplies(
-            view,
-            row.message.id,
-            newThreads.get(row.message.id) ?? EMPTY_IDS,
-            (id) => newThreads.get(id) ?? EMPTY_IDS,
-          ).join("\n"),
-          attachments: withFoldedReplies(
-            view,
-            row.message.id,
-            row.message.attachments,
-            (id) => messagesById.get(id)?.attachments ?? [],
-          ),
+          announcedKey: (newThreads.get(row.message.id) ?? EMPTY_IDS).join("\n"),
+          attachments: row.message.attachments,
           // " · M5" after a sender on another machine than the coordinator's (1427).
           senderTitle: senderWithMachine(
             relaySender(row.message.senderThreadId, senders),
@@ -561,7 +540,7 @@ export function CoordinatorConversation({
           // The question this message answered: a card answer folds into it.
           decision: answeredQuestions.get(row.message.id) ?? null,
         })),
-    [prepared, view, hidden, newThreads, messagesById, senders, answeredQuestions, project],
+    [prepared, hidden, newThreads, senders, answeredQuestions, project],
   );
   const [openChecked, setOpenChecked] = useState<ReadonlySet<string>>(() => new Set());
   const toggleChecked = useCallback((leaderId: string, open: boolean) => {
@@ -635,7 +614,6 @@ export function CoordinatorConversation({
   }, [placeKey, windowSize]);
   if (findQuery && windowSize < rows.length) setWindowSize(rows.length);
   const firstShown = findQuery ? 0 : Math.max(0, rows.length - windowSize);
-  // Concise mode can retain only the last split reply, so choose among rendered rows.
   const firstSourceReplyIds = useMemo(() => {
     const runs = new Set<string>();
     const ids = new Set<string>();
@@ -716,6 +694,37 @@ export function CoordinatorConversation({
     threadRowsReady,
   );
   const { cards: peerCards, outgoing, incomingRest, card: peerCard } = placement;
+  const activityGroups = useMemo(() => {
+    if (timelineDetail !== "concise" || findQuery) return null;
+    return conciseActivityGroups(
+      rows.slice(firstShown).map((row) => ({
+        id: row.message.id,
+        runId: row.message.runId,
+        boundaryAfter:
+          remotePlacement.byMessage.has(row.message.id) || outgoing.byRow.has(row.message.id),
+        empty:
+          !peerCards.has(row.message.id) &&
+          !row.decision &&
+          row.notice === null &&
+          isMetadataOnlyAssistantMessage(
+            row.message,
+            Boolean(row.announcedKey) || row.attachments.length > 0,
+          ),
+      })),
+      turnItems ?? [],
+      failedActivityRunIds,
+    );
+  }, [
+    timelineDetail,
+    findQuery,
+    rows,
+    firstShown,
+    turnItems,
+    failedActivityRunIds,
+    remotePlacement,
+    outgoing,
+    peerCards,
+  ]);
   // Where the reader was, measured from the end, while older messages are on their
   // way, and how many messages the window held when they were asked for.
   const keptPlace = useRef<{ fromEnd: number; windowSize: number } | null>(null);
@@ -908,93 +917,98 @@ export function CoordinatorConversation({
         ) : null}
         {peerOnly ? <CoordinatorMessagesOnly card={peer.card} /> : null}
         {thread && messages.length === 0 && !history.hasMoreHistory ? empty : null}
-        {(peerOnly ? [] : rows.slice(firstShown)).map((row) => (
-          <Fragment key={row.message.id}>
-            {row.decision ? (
-              <>
-                <TurnSeparator
-                  at={turns.get(row.message.id)?.separatorAt}
-                  timestampFormat={timestampFormat}
-                />
-                <CoordinatorDecisionRow
-                  item={row.decision.item}
-                  askedBy={COORDINATOR_ASKER}
-                  cwd={project.workspaceRoot ?? undefined}
-                  threadRef={ref}
-                />
-              </>
-            ) : null}
-            {row.decision?.folded ? null : peerCards.has(row.message.id) ? (
-              <CoordinatorMessageCard {...peerCard} messages={peerCards.get(row.message.id)!} />
-            ) : (
-              <CheckedWakeLine
-                group={checkedGroups?.get(row.message.id)}
-                rowId={row.message.id}
-                openGroups={openChecked}
-                onToggle={toggleChecked}
-                sources={replySources.get(row.message.id) ?? NO_SOURCES}
-                onOpenSource={openReplySource}
-                resolveTitle={sourceTitle}
-                canOpenSource={canOpenSource}
-              >
-                <CoordinatorMessageRow
-                  message={row.message}
-                  replySources={
-                    firstSourceReplyIds.has(row.message.id)
-                      ? (replySources.get(row.message.id) ?? NO_SOURCES)
-                      : NO_SOURCES
-                  }
+        {(peerOnly ? [] : rows.slice(firstShown)).map((row) => {
+          const group = activityGroups?.get(row.message.id);
+          return (
+            <Fragment key={row.message.id}>
+              {row.decision ? (
+                <>
+                  <TurnSeparator
+                    at={turns.get(row.message.id)?.separatorAt}
+                    timestampFormat={timestampFormat}
+                  />
+                  <CoordinatorDecisionRow
+                    item={row.decision.item}
+                    askedBy={COORDINATOR_ASKER}
+                    cwd={project.workspaceRoot ?? undefined}
+                    threadRef={ref}
+                  />
+                </>
+              ) : null}
+              {group ? (
+                <CoordinatorActivityGroup {...group} onOpen={onOpenCoordinatorActivity} />
+              ) : group === null || row.decision?.folded ? null : peerCards.has(row.message.id) ? (
+                <CoordinatorMessageCard {...peerCard} messages={peerCards.get(row.message.id)!} />
+              ) : (
+                <CheckedWakeLine
+                  group={checkedGroups?.get(row.message.id)}
+                  rowId={row.message.id}
+                  openGroups={openChecked}
+                  onToggle={toggleChecked}
+                  sources={replySources.get(row.message.id) ?? NO_SOURCES}
                   onOpenSource={openReplySource}
-                  resolveSourceTitle={sourceTitle}
+                  resolveTitle={sourceTitle}
                   canOpenSource={canOpenSource}
-                  notice={row.notice}
-                  text={row.text}
-                  displayText={row.display.text}
-                  sourceThreadId={row.display.sourceThread?.id ?? null}
-                  sourceThreadTitle={row.display.sourceThread?.title ?? null}
-                  routedFrom={row.display.routedFrom}
-                  senderTitle={row.senderTitle}
-                  executionLabel={row.executionLabel}
-                  routine={row.routine}
-                  routineCadence={row.routineCadence}
-                  announcedKey={row.announcedKey}
-                  attachments={row.attachments}
-                  turn={turns.get(row.message.id)}
-                  separatorAbove={row.decision !== null}
-                  activity={view.activityByMessageId.get(row.message.id)}
-                  failedActivity={
-                    row.message.runId != null && failedActivityRunIds.has(row.message.runId)
-                  }
-                  isReport={reportIds.has(row.message.id)}
-                  timelineDetail={timelineDetail}
-                  timestampFormat={timestampFormat}
-                  environmentId={project.environmentId}
-                  projectId={project.id}
-                  workspaceRoot={project.workspaceRoot}
-                  threadRef={ref}
-                  coordinatorId={coordinatorId}
-                  linkWorkers={linkWorkers}
-                  linkTargets={environmentThreads}
-                  canChange={canChange}
-                  onOpenThread={onOpenThread}
-                  onCreatePullRequest={onCreatePullRequest}
-                  onOpenPullRequest={onOpenPullRequest}
-                  onOpenCoordinatorPage={onOpenCoordinatorPage}
-                  onOpenCoordinatorActivity={onOpenCoordinatorActivity}
-                />
-              </CheckedWakeLine>
-            )}
-            <RemoteWorkerCardList
-              workers={remotePlacement.byMessage.get(row.message.id) ?? []}
-              onOpenThread={onOpenThread}
-              onDismiss={handleDismissRemoteWorker}
-            />
-            <CoordinatorOutgoingMessages
-              {...peerCard}
-              messages={outgoing.byRow.get(row.message.id) ?? []}
-            />
-          </Fragment>
-        ))}
+                >
+                  <CoordinatorMessageRow
+                    message={row.message}
+                    replySources={
+                      firstSourceReplyIds.has(row.message.id)
+                        ? (replySources.get(row.message.id) ?? NO_SOURCES)
+                        : NO_SOURCES
+                    }
+                    onOpenSource={openReplySource}
+                    resolveSourceTitle={sourceTitle}
+                    canOpenSource={canOpenSource}
+                    notice={row.notice}
+                    text={row.text}
+                    displayText={row.display.text}
+                    sourceThreadId={row.display.sourceThread?.id ?? null}
+                    sourceThreadTitle={row.display.sourceThread?.title ?? null}
+                    routedFrom={row.display.routedFrom}
+                    senderTitle={row.senderTitle}
+                    executionLabel={row.executionLabel}
+                    routine={row.routine}
+                    routineCadence={row.routineCadence}
+                    announcedKey={row.announcedKey}
+                    attachments={row.attachments}
+                    turn={turns.get(row.message.id)}
+                    separatorAbove={row.decision !== null}
+                    activity={view.activityByMessageId.get(row.message.id)}
+                    failedActivity={
+                      row.message.runId != null && failedActivityRunIds.has(row.message.runId)
+                    }
+                    isReport={reportIds.has(row.message.id)}
+                    timelineDetail={timelineDetail}
+                    timestampFormat={timestampFormat}
+                    environmentId={project.environmentId}
+                    projectId={project.id}
+                    workspaceRoot={project.workspaceRoot}
+                    threadRef={ref}
+                    coordinatorId={coordinatorId}
+                    linkWorkers={linkWorkers}
+                    linkTargets={environmentThreads}
+                    canChange={canChange}
+                    onOpenThread={onOpenThread}
+                    onCreatePullRequest={onCreatePullRequest}
+                    onOpenPullRequest={onOpenPullRequest}
+                    onOpenCoordinatorPage={onOpenCoordinatorPage}
+                    onOpenCoordinatorActivity={onOpenCoordinatorActivity}
+                  />
+                </CheckedWakeLine>
+              )}
+              <RemoteWorkerCardList
+                workers={remotePlacement.byMessage.get(row.message.id) ?? []}
+                onOpenThread={onOpenThread}
+                onDismiss={handleDismissRemoteWorker}
+              />
+              <CoordinatorOutgoingMessages
+                {...peerCard}
+                messages={outgoing.byRow.get(row.message.id) ?? []}
+              />
+            </Fragment>
+          );
+        })}
         {peerOnly ? null : <CoordinatorOutgoingMessages {...peerCard} messages={outgoing.rest} />}
         {peerOnly ? null : <CoordinatorMessageCard {...peerCard} messages={incomingRest} />}
         <RemoteWorkerCardList
@@ -1472,120 +1486,3 @@ const CoordinatorMessageRow = memo(function CoordinatorMessageRow({
     </>
   );
 });
-
-/** A thread of this project a message names: a chip with its live status dot. */
-function CoordinatorWorkerChip({
-  threadId,
-  label,
-  announced,
-  onOpenThread,
-}: {
-  threadId: ThreadId;
-  label: string;
-  /** A card below this message announces the thread too. */
-  announced: boolean;
-  onOpenThread: (id: ThreadId) => void;
-}) {
-  const thread = useContext(CoordinatorThreadsContext).get(threadId);
-  if (!thread) return <span>{label}</span>;
-  return (
-    <ProjectThreadChip
-      thread={thread}
-      label={label}
-      className={announced ? "sws-thread-mention" : undefined}
-      onOpen={() => onOpenThread(thread.id)}
-    />
-  );
-}
-
-/** A `studio-context://` reference: a chip for one of this project's threads, else its label. */
-function CoordinatorReferenceChip({
-  reference,
-  announced,
-  onOpenThread,
-}: {
-  reference: ChatMarkdownContextReference;
-  announced: readonly ThreadId[];
-  onOpenThread: (id: ThreadId) => void;
-}) {
-  // `workers` holds no coordinator, so a link to it reads as its label.
-  const thread = useContext(CoordinatorThreadsContext).get(reference.contextId);
-  if (reference.kind !== "thread" || !thread) return <span>{reference.label}</span>;
-  return (
-    <ProjectThreadChip
-      thread={thread}
-      label={reference.label}
-      className={announced.includes(thread.id) ? "sws-thread-mention" : undefined}
-      onOpen={() => onOpenThread(thread.id)}
-    />
-  );
-}
-
-/** The card under the message that started a thread, with that thread's live state. */
-function AnnouncedThreadCard({
-  threadId,
-  projectRoot,
-  canChange,
-  onOpenThread,
-  onCreatePullRequest,
-  onOpenPullRequest,
-}: {
-  threadId: ThreadId;
-  projectRoot: string | null;
-  canChange: boolean;
-  onOpenThread: (id: ThreadId) => void;
-  onCreatePullRequest: (thread: EnvironmentThreadShell) => void;
-  onOpenPullRequest: (url: string) => void;
-}) {
-  const thread = useContext(CoordinatorThreadsContext).get(threadId);
-  if (!thread) return null;
-  return (
-    <li>
-      <ProjectThreadCard
-        thread={thread}
-        projectRoot={projectRoot}
-        canChange={canChange}
-        onOpen={() => onOpenThread(threadId)}
-        onCreatePullRequest={() => onCreatePullRequest(thread)}
-        onOpenPullRequest={onOpenPullRequest}
-      />
-    </li>
-  );
-}
-
-/**
- * The thread a message came from, above the message: a chip with its status dot
- * when it is one of the project's threads, else the plain link it always was
- * (the coordinator is not one of `workers`, and opens as the main conversation).
- */
-function MessageThreadLink({
-  threadId,
-  prefix,
-  fallbackLabel,
-  fallbackAriaLabel,
-  onOpen,
-}: {
-  threadId: ThreadId;
-  prefix: string;
-  fallbackLabel: string;
-  fallbackAriaLabel?: string;
-  onOpen: () => void;
-}) {
-  const thread = useContext(CoordinatorThreadsContext).get(threadId);
-  if (thread)
-    return (
-      <span className="project-message-source">
-        <span className="project-message-source-prefix">{prefix}</span>{" "}
-        <ProjectThreadChip
-          thread={thread}
-          label={thread.title.trim() || "Untitled thread"}
-          onOpen={onOpen}
-        />
-      </span>
-    );
-  return (
-    <InlineButton aria-label={fallbackAriaLabel} onClick={onOpen}>
-      {fallbackLabel}
-    </InlineButton>
-  );
-}
