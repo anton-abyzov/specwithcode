@@ -110,6 +110,27 @@ export interface PromptSuggestionGenerationResult {
   suggestion: string;
 }
 
+export interface EvalCasesGenerationInput {
+  cwd: string;
+  /** The drafting brief: the skill's description and seed cases, never the skill body. */
+  prompt: string;
+  /** How many cases to draft. */
+  count: number;
+  modelSelection: ModelSelection;
+}
+
+export interface GeneratedEvalCase {
+  prompt: string;
+  expected: string;
+  tags: ReadonlyArray<string>;
+  /** The seed label this case varies, when it is a variant of a seed. */
+  group?: string | undefined;
+}
+
+export interface EvalCasesGenerationResult {
+  cases: ReadonlyArray<GeneratedEvalCase>;
+}
+
 export interface HandoffNoteGenerationResult {
   done: string;
   next: string;
@@ -131,6 +152,13 @@ export class TextGeneration extends Context.Service<
       { name: string; description: string; instructions: string },
       TextGenerationError
     >;
+    /**
+     * Draft skill eval cases (prompt and one exact expected answer each).
+     * Optional: a provider without it cannot draft cases.
+     */
+    readonly generateEvalCases?: (
+      input: EvalCasesGenerationInput,
+    ) => Effect.Effect<EvalCasesGenerationResult, TextGenerationError>;
     /**
      * Generate a commit message from staged change context.
      */
@@ -177,6 +205,7 @@ export class TextGeneration extends Context.Service<
 
 type TextGenerationOp =
   | "generateSkill"
+  | "generateEvalCases"
   | "generateCommitMessage"
   | "generatePrContent"
   | "generateBranchName"
@@ -275,6 +304,19 @@ export const make = Effect.gen(function* () {
           });
         return yield* service.generateSkill(input);
       }),
+    generateEvalCases: (input) =>
+      admittedInstance("generateEvalCases", input).pipe(
+        Effect.flatMap((textGeneration) =>
+          textGeneration.generateEvalCases === undefined
+            ? Effect.fail(
+                new TextGenerationError({
+                  operation: "generateEvalCases",
+                  detail: "This provider cannot draft eval cases.",
+                }),
+              )
+            : textGeneration.generateEvalCases(input),
+        ),
+      ),
     generateCommitMessage: (input) =>
       admittedInstance("generateCommitMessage", input).pipe(
         Effect.flatMap((textGeneration) => textGeneration.generateCommitMessage(input)),

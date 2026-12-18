@@ -1465,6 +1465,8 @@ final class LiveInput {
       return ("done", nil)
     case .openFolder(let path, let app):
       return openFolder(path, app: app, token: token, simulate: simulate)
+    case .openFile(let path, let app):
+      return openFile(path, app: app, token: token, simulate: simulate)
     case .wait:
       return ("done", nil)
     case .drag(let drag):
@@ -1744,6 +1746,69 @@ final class LiveInput {
     }
     locked { times.opened = (id, pid) }
     return ("done", nil)
+  }
+
+  /// One source file in a code editor, never in a terminal, a launcher or a script runner. The
+  /// file is handed to the editor with `NSWorkspace.open(_:withApplicationAt:)` and never run.
+  private func openFile(_ path: String, app: String?, token: Int, simulate: Bool) -> (String, String?) {
+    guard AgentFilePath.allowed(path) else { return ("refused", "not_file") }
+    let resolved = URL(fileURLWithPath: path).resolvingSymlinksInPath()
+    guard let attributes = try? FileManager.default.attributesOfItem(atPath: resolved.path),
+          let type = attributes[.type] as? FileAttributeType else { return ("refused", "file_not_found") }
+    if let reason = Self.fileTarget(resolved.path, isRegular: type == .typeRegular,
+                                    isPackage: NSWorkspace.shared.isFilePackage(atPath: resolved.path)) {
+      return ("refused", reason)
+    }
+    let file = URL(fileURLWithPath: resolved.path, isDirectory: false)
+    // With no editor named, the file's own default app opens it only when that app is an editor.
+    let bundle = app ?? NSWorkspace.shared.urlForApplication(toOpen: file).flatMap { Bundle(url: $0)?.bundleIdentifier }
+    guard let bundle else { return ("refused", "no_editor") }
+    if let reason = Self.fileAppRefusal(bundle) { return ("refused", reason) }
+    guard let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundle),
+          Bundle(url: appURL)?.bundleIdentifier?.lowercased() == bundle.lowercased() else {
+      return ("refused", "app_not_found")
+    }
+    if AgentExclusions.isProtected(bundle: bundle, url: appURL) || AgentExclusions.isHostApp(bundle: bundle, url: appURL) {
+      return ("refused", "denied_app")
+    }
+    if simulate { return ("done", "would_open_file") }
+    guard claim(token) else { return stopped(token) }
+    let done = DispatchSemaphore(value: 0)
+    var opened: pid_t?
+    let configuration = NSWorkspace.OpenConfiguration()
+    configuration.activates = true
+    NSWorkspace.shared.open([file], withApplicationAt: appURL, configuration: configuration) { running, error in
+      if error == nil, let running, !running.isTerminated,
+         running.bundleIdentifier?.lowercased() == bundle.lowercased() { opened = running.processIdentifier }
+      done.signal()
+    }
+    guard done.wait(timeout: .now() + 3) == .success, let pid = opened, pid > 0,
+          let id = NSRunningApplication(processIdentifier: pid)?.bundleIdentifier,
+          AgentJSON.label(id, 255) != nil else { return ("unknown_effect", nil) }
+    // Done only once that editor is in front: the next look then sees the file.
+    let until = Date().addingTimeInterval(1.5)
+    while NSWorkspace.shared.frontmostApplication?.processIdentifier != pid {
+      guard Date() < until, live(token) else { return ("unknown_effect", "not_front") }
+      usleep(50_000)
+    }
+    locked { times.opened = (id, pid) }
+    return ("done", nil)
+  }
+
+  /// Why a resolved path is not a file to open, or nil. Pure.
+  static func fileTarget(_ resolved: String, isRegular: Bool, isPackage: Bool) -> String? {
+    // A link may point anywhere: the place it leads to is checked like the path itself.
+    guard AgentFilePath.allowed(resolved) else { return "not_file" }
+    guard isRegular, !isPackage else { return "not_file" }
+    return nil
+  }
+
+  /// Why this app may not open a file, or nil: only a code editor (`AgentFiles.isEditor`) may. Pure.
+  static func fileAppRefusal(_ bundle: String) -> String? {
+    if AgentPolicy.isDenied(bundle) { return "denied_app" }
+    if AgentPolicy.isTerminal(bundle) { return "terminal" }
+    if !AgentFiles.isEditor(bundle) { return "no_editor" }
+    return nil
   }
 
   /// Why a resolved path is not a folder to open, or nil. Pure.
@@ -2962,8 +3027,10 @@ enum AgentFolderPath {
   static let maxPath = 1024
   static let packages = ["app", "bundle", "framework", "plugin", "kext", "appex", "xpc", "pkg", "mpkg",
                          "photoslibrary", "musiclibrary", "xcarchive", "lproj"]
-  static let skipped: Set<String> = ["node_modules", "Library", "Caches", "DerivedData", "Pods", ".Trash"]
-  static let roots = ["System", "private", "dev", "bin", "sbin", "usr", "etc", "var", "tmp", "cores", "opt", "Library"]
+  /// Lower case, compared without regard to case: macOS folders are case-insensitive, so `library`
+  /// is `Library`. Mirror of `FOLDER_SKIPPED` and `FOLDER_ROOTS` in protocol.ts.
+  static let skipped: Set<String> = ["node_modules", "library", "caches", "deriveddata", "pods", ".trash"]
+  static let roots = ["system", "private", "dev", "bin", "sbin", "usr", "etc", "var", "tmp", "cores", "opt", "library"]
 
   static func isPackage(_ part: String) -> Bool {
     guard let dot = part.lastIndex(of: "."), dot != part.startIndex else { return false }
@@ -2976,11 +3043,66 @@ enum AgentFolderPath {
     guard units >= 2, units <= maxPath, path.hasPrefix("/"), !path.hasSuffix("/"),
           !AgentJSON.controlled(path, allowBreaks: false) else { return false }
     let parts = path.dropFirst().split(separator: "/", omittingEmptySubsequences: false).map(String.init)
-    if let first = parts.first, roots.contains(first) { return false }
+    if let first = parts.first, roots.contains(first.lowercased()) { return false }
     return parts.allSatisfy { part in
       !part.isEmpty && part != "." && part != ".." && !part.hasPrefix(".") && !isPackage(part)
-        && !skipped.contains(part)
+        && !skipped.contains(part.lowercased())
     }
+  }
+}
+
+// MARK: - Files
+
+/// Mirror of `isFilePath` in protocol.ts: the folder rules for every part, and a last part whose
+/// extension is on `LIVE_AGENT_FILE_EXTENSIONS`. Pure.
+enum AgentFilePath {
+  static let extensions = ["py", "ts", "tsx", "js", "jsx", "mjs", "cjs", "go", "rs", "cs", "java", "kt", "swift",
+                           "rb", "php", "c", "cpp", "h", "json", "toml", "md", "yaml", "yml",
+                           "html", "htm", "css", "scss", "vue", "svelte"]
+
+  static func allowed(_ path: String) -> Bool {
+    guard AgentFolderPath.allowed(path) else { return false }
+    let name = (path as NSString).lastPathComponent
+    guard let dot = name.lastIndex(of: "."), dot != name.startIndex else { return false }
+    let ext = name[name.index(after: dot)...].lowercased()
+    return !ext.isEmpty && extensions.contains(ext)
+  }
+}
+
+/// Code editors: the only apps a file opens in, and the only apps whose window's document is read.
+enum AgentFiles {
+  /// Mirror of `FOLDER_EDITOR_BUNDLE_IDS` in appNames.ts, lower case; JetBrains IDEs by prefix.
+  static let editors: Set<String> = [
+    "com.microsoft.vscode", "com.microsoft.vscodeinsiders", "com.vscodium", "com.todesktop.230313mzl4w4u92",
+    "com.exafunction.windsurf", "dev.zed.zed", "dev.zed.zed-preview", "com.sublimetext.4", "com.sublimetext.3",
+    "com.apple.dt.xcode", "com.panic.nova", "com.barebones.bbedit", "com.macromates.textmate",
+    "com.google.android.studio",
+  ]
+
+  static func isEditor(_ bundle: String) -> Bool {
+    let id = bundle.lowercased()
+    return editors.contains(id) || id.hasPrefix("com.jetbrains.")
+  }
+
+  /// Whether a look reads the front window's document: only when the desktop asked for it
+  /// (`observe.document`) and only for a code editor. A desktop that never asks never gets one.
+  static func readsDocument(asked: Bool, bundle: String) -> Bool {
+    asked && isEditor(bundle)
+  }
+
+  /// The path an editor window's `AXDocument` names (a file URL, or a path), when it passes
+  /// `AgentFolderPath`; nil for anything else. Pure.
+  static func documentPath(_ raw: String?) -> String? {
+    guard let raw, !raw.isEmpty, raw.utf16.count <= 4096 else { return nil }
+    let path: String
+    if raw.hasPrefix("/") {
+      path = raw
+    } else if let url = URL(string: raw), url.isFileURL {
+      path = url.standardizedFileURL.path
+    } else {
+      return nil
+    }
+    return AgentFolderPath.allowed(path) ? path : nil
   }
 }
 

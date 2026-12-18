@@ -276,7 +276,7 @@ export interface LiveAgentPlanStatus {
  * everything the planner context holds (`contextText` on the server) and the fixed instructions.
  */
 export const LIVE_AGENT_PLAN_DISCLOSURE =
-  "Each step sends OpenAI, through Codex, a picture of your screen, the front app, the names and places of the controls on screen, what you said or typed, the pointer position and the earlier steps of this task, with the app's fixed instructions.";
+  "Each step sends OpenAI, through Codex, a picture of your screen, the front app, the names and places of the controls on screen, what you said or typed, the pointer position, the earlier steps of this task and your last few requests in this session, with the app's fixed instructions.";
 
 /** Shown with the plan option, whatever the state. */
 export const LIVE_AGENT_PLAN_COVERAGE =

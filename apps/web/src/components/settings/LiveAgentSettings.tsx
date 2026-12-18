@@ -1116,6 +1116,17 @@ function LiveAgentControls({
             recipients={recipients}
             consented={consented}
             changed={config.consent !== null && !consented}
+            outdated={
+              config.consent !== null &&
+              config.consent.version !== LIVE_AGENT_CONSENT_VERSION &&
+              recipients.length > 0 &&
+              consentCovers(
+                { ...config, consent: { ...config.consent, version: LIVE_AGENT_CONSENT_VERSION } },
+                recipients,
+                speechAudioRecipients(config, cloud),
+              )
+            }
+            checks={config.decider !== "off"}
             modelChanged={modelChanged && !consented}
             speechChanged={speechChanged && !consented}
             speech={speech}
@@ -1860,6 +1871,10 @@ export function ConsentRow(props: {
   readonly recipients: readonly string[];
   readonly consented: boolean;
   readonly changed: boolean;
+  /** Only the consent wording changed since the person agreed: the recipients are the same. */
+  readonly outdated?: boolean;
+  /** A safety check runs, and gets a short text of each action. */
+  readonly checks?: boolean;
   /** The plan's model changed here, which cleared consent. */
   readonly modelChanged?: boolean;
   /** The speech choice changed here, which cleared consent. */
@@ -1879,13 +1894,19 @@ export function ConsentRow(props: {
       title={tx("Who receives your screen")}
       literal
       description={
-        props.speech === "openai-realtime"
+        // The same list the setup summary shows (`HandsWelcome.tsx`): consent covers all of it.
+        tx(
+          "The model gets a screen picture, the front app, control names and positions, your request, the pointer, earlier steps and your last few requests in this session.",
+        ) +
+        (props.checks
+          ? " " + tx("Checks get the request, action, target and app as text only.")
+          : "") +
+        " " +
+        (props.speech === "openai-realtime"
           ? tx(
-              "While a session runs, each request sends a picture of the screen, the words of your request and the names of controls on screen. The microphone audio of each spoken request goes to OpenAI for speech to text. Persi's own windows and password fields are never sent.",
+              "The microphone audio of each spoken request goes to OpenAI for speech to text. Persi's own windows and password fields are never sent.",
             )
-          : tx(
-              "While a session runs, each request sends a picture of the screen, the words of your request and the names of controls on screen. Audio, Persi's own windows and password fields are never sent.",
-            )
+          : tx("Audio, Persi's own windows and password fields are never sent."))
       }
     >
       <div className="grid gap-2 pb-2">
@@ -1914,9 +1935,15 @@ export function ConsentRow(props: {
                     ? tx("You changed where speech becomes text. Agree again.")
                     : props.modelChanged
                       ? tx("You chose another model. Agree again before the next start.")
-                      : props.changed
-                        ? tx("Who receives your screen changed. Agree again before the next start.")
-                        : tx("Agree before the first start.")}
+                      : props.outdated
+                        ? tx(
+                            "The text about what is sent was updated. Agree again before the next start.",
+                          )
+                        : props.changed
+                          ? tx(
+                              "Who receives your screen changed. Agree again before the next start.",
+                            )
+                          : tx("Agree before the first start.")}
                 </p>
                 <Button
                   size="xs"

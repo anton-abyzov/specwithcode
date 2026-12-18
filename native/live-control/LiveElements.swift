@@ -37,6 +37,9 @@ struct AgentSnapshot {
   var controlsComplete = false
   var windowFrame: CGRect? = nil
   var focusOnOtherDisplay = false
+  /// Capability `files`: the file the front window of a code editor shows, when its path passes
+  /// `AgentFolderPath`. Read only when asked for, never for another app.
+  var document: String? = nil
 }
 
 /// The element with keyboard focus as a key or text is about to be posted.
@@ -400,7 +403,7 @@ enum LiveElements {
   /// The front app's focused window and up to 150 elements on the observed display. Secure fields
   /// and everything inside them are skipped. Bounded by `budget` seconds of AX traffic.
   static func snapshot(pid: pid_t, map: AgentDisplayMap, elements wanted: Bool, budget: TimeInterval,
-                       keepWindowFrame: Bool = false) -> AgentSnapshot {
+                       keepWindowFrame: Bool = false, document wantsDocument: Bool = false) -> AgentSnapshot {
     let ax = AgentAX(budget: budget)
     let application = AXUIElementCreateApplication(pid)
     let window = ax.element(application, kAXFocusedWindowAttribute) ?? ax.element(application, kAXMainWindowAttribute)
@@ -414,10 +417,11 @@ enum LiveElements {
     let focusElement = read?.element
     guard let window else { return AgentSnapshot(window: nil, focused: focus, elements: [], focusElement: focusElement) }
     let title = AgentText.line(ax.string(window, kAXTitleAttribute), max: 200)
+    let document = wantsDocument ? AgentFiles.documentPath(ax.string(window, kAXDocumentAttribute)) : nil
     let id = windowFrame.flatMap { windowID(pid: pid, frame: $0, fullScreen: ax.bool(window, "AXFullScreen") == true) }
     guard wanted else {
       return AgentSnapshot(window: id.map { ($0, title) }, focused: focus, elements: [], focusElement: focusElement,
-                           windowFrame: keepWindowFrame ? windowFrame : nil)
+                           windowFrame: keepWindowFrame ? windowFrame : nil, document: document)
     }
     typealias Found = (role: String, name: String, frame: CGRect, element: AXUIElement)
     var controls: [Found] = []
@@ -463,7 +467,7 @@ enum LiveElements {
     }
     let covered = coversControls(finished: index == queue.count && !ax.expired, readable: complete, actions: controls.count)
     return AgentSnapshot(window: id.map { ($0, title) }, focused: focus, elements: list, focusElement: focusElement,
-                          controlsComplete: covered, windowFrame: windowFrame)
+                          controlsComplete: covered, windowFrame: windowFrame, document: document)
   }
 
   // MARK: Re-reading a target before an action

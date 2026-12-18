@@ -1309,6 +1309,11 @@ export interface DesktopLiveAgentBridge {
   ) => Promise<DesktopLiveAgentResult>;
   readonly cancelVoiceCheck?: (id: string) => Promise<DesktopLiveAgentResult>;
   readonly start: (options?: { readonly listen: boolean }) => Promise<DesktopLiveAgentResult>;
+  /**
+   * The sidebar button: the same activation as the File menu and the talk shortcut, without
+   * listening. Absent on desktop builds before it.
+   */
+  readonly activate?: () => Promise<DesktopLiveAgentResult>;
 }
 
 export interface DesktopBridge extends DesktopUpdateBridge, DesktopArtifactAppsBridge {
@@ -1586,6 +1591,8 @@ export interface DesktopBridge extends DesktopUpdateBridge, DesktopArtifactAppsB
   setWslBackendEnabled: (enabled: boolean) => Promise<DesktopWslState>;
   setWslDistro: (distro: string | null) => Promise<DesktopWslState>;
   setWslOnly: (enabled: boolean) => Promise<DesktopWslState>;
+  downloadShareZip?: (url: string) => Promise<ShareZipDownloadResult>;
+  pickSaveFile?: (title: string) => Promise<string | null>;
   pickFolder: (options?: PickFolderOptions) => Promise<string | null>;
   /** Optional while older desktop shells can host a newer web client. */
   pickProjectFavicon?: (initialPath?: string) => Promise<string | null>;
@@ -1781,6 +1788,8 @@ export interface ConfirmDialogOptions {
  */
 export interface LocalApi {
   dialogs: {
+    downloadShareZip?: (url: string) => Promise<ShareZipDownloadResult>;
+    pickSaveFile?: (title: string) => Promise<string | null>;
     pickFolder: (options?: PickFolderOptions) => Promise<string | null>;
     confirm: (message: string, options?: ConfirmDialogOptions) => Promise<boolean>;
   };
@@ -1801,3 +1810,6 @@ export interface LocalApi {
     setClientSettings: (settings: ClientSettings) => Promise<void>;
   };
 }
+
+export const ShareZipDownloadResult = Schema.Literals(["completed", "cancelled", "failed"]);
+export type ShareZipDownloadResult = typeof ShareZipDownloadResult.Type;

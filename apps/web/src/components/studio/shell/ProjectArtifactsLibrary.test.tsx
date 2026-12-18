@@ -1,13 +1,96 @@
 // @vitest-environment jsdom
-import type { EnvironmentId, ThreadId } from "@specweave-studio/contracts";
-import { act } from "react";
+import type { EnvironmentId, ThreadId, ProjectId } from "@specweave-studio/contracts";
+import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { LibraryPane } from "./LibraryPane";
+const pick = vi.hoisted(() => ({
+  personal: false,
+  preview: vi.fn(),
+  report: {
+    threadId: "owner",
+    attachmentId: "owner-00000000-0000-0000-0000-000000000000-html",
+    title: "Quarterly",
+    publishedAt: "2026-12-01",
+  },
+}));
+vi.mock("../../../state/entities", () => ({
+  useProject: () => ({ workspaceSettings: { kind: pick.personal ? "personal" : "code" } }),
+  useThreadShellsForProjectRefs: () => [{ id: "owner", environmentId: "env", deletedAt: null }],
+}));
+vi.mock("../../../rightPanelStore", () => ({ useRightPanelStore: {} }));
+vi.mock("../../design/gallery/LibraryDesignMenu", () => ({ LibraryDesignMenu: () => null }));
+vi.mock("../../../state/session", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../state/session")>()),
+  useEnvironmentScope: () => true,
+}));
+vi.mock("../../../state/environments", () => ({ usePrimaryEnvironmentId: () => "env" }));
+vi.mock("../../../state/query", () => ({
+  useEnvironmentQuery: () => ({
+    data: { specweave: false, hub: null, folders: [], artifacts: [], reports: [pick.report] },
+  }),
+}));
+vi.mock("../../../state/use-atom-command", () => ({
+  useAtomCommand: (command: unknown) => command,
+}));
+vi.mock("../../../studio/projectWorkspace", () => ({ projectWorkspace: { library: () => null } }));
+vi.mock("../../../studio/shareBundles", () => ({ shareBundles: { preview: pick.preview } }));
+vi.mock("../../design/useProjectDesigns", () => ({ useProjectDesigns: () => ({ designs: [] }) }));
+vi.mock("./useProjectDesignActions", () => ({ useProjectDesignActions: () => ({}) }));
+vi.mock("../../files/useDirectoryEntries", () => ({
+  useDirectoryEntries: () => ({
+    directories: new Map([
+      [
+        "",
+        ["Folder", "a.md", "b.md", "c.md", "d.md"].map((path, i) => ({
+          path,
+          kind: i === 0 ? "directory" : "file",
+        })),
+      ],
+    ]),
+  }),
+}));
+vi.mock("../../../browser/useOpenLink", () => ({ useOpenLink: () => () => {} }));
+vi.mock("./LibraryFileViewer", () => ({ LibraryFileViewer: () => null }));
+vi.mock("./ProjectPaneBar", () => ({ ProjectPaneBar: () => null }));
+vi.mock("../../ui/dialog", () => {
+  const part = ({ children }: { children: ReactNode }) => <div>{children}</div>;
+  return {
+    Dialog: part,
+    DialogPopup: part,
+    DialogHeader: part,
+    DialogTitle: part,
+    DialogPanel: part,
+    DialogFooter: part,
+  };
+});
+vi.mock("../../ui/menu", () => {
+  const part = ({ children }: { children: ReactNode }) => <span>{children}</span>;
+  return {
+    Menu: part,
+    MenuTrigger: (props: { children: ReactNode; "aria-label"?: string }) => (
+      <span aria-label={props["aria-label"]}>{props.children}</span>
+    ),
+    MenuPopup: part,
+    MenuGroup: part,
+    MenuGroupLabel: part,
+    MenuRadioGroup: part,
+    MenuRadioItem: part,
+    MenuRadioItemIndicator: part,
+    MenuItem: ({ children, onClick }: { children: ReactNode; onClick: () => void }) => (
+      <button type="button" onClick={onClick}>
+        {children}
+      </button>
+    ),
+  };
+});
 const rowRenders = vi.hoisted(() => ({ count: 0 }));
 vi.mock("./ProjectArtifactShelf", () => ({
-  ArtifactCard: () => <li>card</li>,
-  ArtifactMenu: () => null,
+  ArtifactCard: ({ selection }: { selection: React.ReactNode }) => (
+    <li className="sws-artifact-card">{selection}card</li>
+  ),
+  ArtifactMenu: ({ extraItems }: { extraItems: ReactNode }) => <span data-menu>{extraItems}</span>,
   // Counts row renders: a resize in progress must not re-render the list.
   ArtifactPinButton: () => {
     rowRenders.count += 1;
@@ -53,6 +136,7 @@ let frames: FrameRequestCallback[] = [];
 
 const library = (view: "list" | "grid") => (
   <ProjectArtifactsLibrary
+    projectId={"synthetic" as ProjectId}
     environmentId={env}
     workspaceRoot="/work/app"
     artifacts={artifacts}
@@ -137,6 +221,20 @@ afterEach(async () => {
   await act(async () => root.unmount());
   container.remove();
   vi.unstubAllGlobals();
+  vi.useRealTimers();
+  pick.personal = false;
+});
+
+it("keeps selection in the header when switching between list and grid", async () => {
+  await render();
+  const checkbox = () => container.querySelector<HTMLElement>('[role="checkbox"]')!;
+  await act(async () => checkbox().click());
+  expect(container.textContent).toContain("Share… (1)");
+  await render("grid");
+  expect(container.querySelector(".sws-artifact-grid > .sws-artifact-card")).toBeTruthy();
+  expect(checkbox().getAttribute("aria-checked")).toBe("true");
+  await act(async () => checkbox().click());
+  expect(container.textContent).not.toContain("Share… (1)");
 });
 
 describe("resizable artifact columns", () => {
@@ -280,4 +378,128 @@ describe("Other projects chip", () => {
     expect(project.textContent).toBe("Tidebreak Run");
     expect(project.closest("button")).toBeNull();
   });
+});
+
+const pageItem = {
+  kind: "html-render",
+  threadId: pick.report.threadId,
+  attachmentId: pick.report.attachmentId,
+};
+const pathItem = (relativePath: string) => ({ kind: "path", relativePath });
+async function pane(which: string) {
+  vi.useFakeTimers();
+  pick.preview.mockReset().mockRejectedValue({ code: "failed" });
+  const files: ProjectArtifact[] = ["a.md", "b.md", "c.md", "d.md"].map((path, i) => ({
+    ...artifacts[0]!,
+    id: path,
+    path,
+    title: path,
+    updatedAt: 100 - i,
+  }));
+  files.push({
+    ...artifacts[0]!,
+    id: "page",
+    path: null,
+    title: pick.report.title,
+    kind: "page",
+    updatedAt: 1,
+    report: { ...pick.report, threadId: "owner" as ThreadId, environmentId: env },
+  });
+  const props = library("list").props;
+  await act(async () =>
+    root.render(
+      which === "Library" ? (
+        <LibraryPane
+          environmentId={env}
+          projectId={"synthetic" as ProjectId}
+          workspaceRoot="/work/app"
+          canChange={false}
+          bar={{} as never}
+        />
+      ) : (
+        <ProjectArtifactsLibrary
+          {...props}
+          folders={[{ path: "Folder", label: "Folder" }]}
+          artifacts={files}
+        />
+      ),
+    ),
+  );
+}
+const boxes = () => Array.from(container.querySelectorAll<HTMLElement>('[role="checkbox"]'));
+async function selectRow(label: string, shiftKey = false) {
+  const box = boxes().find((b) => b.getAttribute("aria-label") === label)!;
+  await act(async () => {
+    box.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, shiftKey }));
+  });
+}
+async function openSelection(label: string) {
+  const button = Array.from(container.querySelectorAll("button")).find(
+    (b) => b.textContent === label,
+  )!;
+  await act(async () => button.click());
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(260);
+  });
+  return pick.preview.mock.calls[0]![0].input.items;
+}
+describe.each(["Artifacts", "Library"])("%s share selection", (which) => {
+  it.each([
+    { names: ["a.md"], items: [pathItem("a.md")] },
+    { names: ["a.md", "d.md"], items: [pathItem("a.md"), pathItem("d.md")] },
+    { names: ["Folder"], items: [pathItem("Folder")] },
+    { names: ["a.md", "Quarterly"], items: [pathItem("a.md"), pageItem] },
+  ])("passes $names to the dialog", async ({ names, items }) => {
+    await pane(which);
+    for (const name of names) await selectRow(name);
+    const sent = await openSelection("Share… (" + names.length + ")");
+    expect(sent).toHaveLength(items.length);
+    expect(sent).toEqual(expect.arrayContaining(items));
+  });
+  it.each([
+    [1, 4],
+    [4, 1],
+  ])("shift-clicks %i to %i and clears the run", async (a, b) => {
+    await pane(which);
+    const labels = boxes().map((box) => box.getAttribute("aria-label")!);
+    expect(labels).toHaveLength(6);
+    await selectRow(labels[a]!);
+    await selectRow(labels[b]!, true);
+    expect(boxes().map((b) => b.getAttribute("aria-checked"))).toEqual([
+      "false",
+      "true",
+      "true",
+      "true",
+      "true",
+      "false",
+    ]);
+    await selectRow(labels[b]!, true);
+    expect(boxes().every((b) => b.getAttribute("aria-checked") === "false")).toBe(true);
+  });
+  it("opens just the menu row even with another row checked", async () => {
+    await pane(which);
+    await selectRow("b.md");
+    const row = boxes()
+      .find((box) => box.getAttribute("aria-label") === "a.md")!
+      .closest('[role="row"]')!;
+    const item = Array.from(row.querySelectorAll("button")).find(
+      (b) => b.textContent === "Share…",
+    )!;
+    await act(async () => item.click());
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(260);
+    });
+    expect(pick.preview.mock.calls[0]![0].input.items).toEqual([pathItem("a.md")]);
+  });
+  it("offers no sharing in the personal project", async () => {
+    pick.personal = true;
+    await pane(which);
+    expect(boxes()).toHaveLength(0);
+    expect(container.textContent).not.toContain("Share…");
+  });
+});
+
+it("names the folder share menu action and its target", async () => {
+  await pane("Artifacts");
+  expect(container.querySelector('[aria-label="Share… Folder"]')).toBeTruthy();
 });

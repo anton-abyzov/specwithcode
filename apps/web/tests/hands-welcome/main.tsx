@@ -9,6 +9,7 @@
 //   &planwait=1     the ChatGPT plan check never answers, so the page stays on Checking
 //   &localmodel=absent|partial|downloading|verifying|failed|ready   local speech on, with the
 //                   local model in that state (localSpeech.tsx); &localscope=read: no downloads
+//   &legacy=1       a desktop without the sidebar's shared activation: the button calls start
 // With sidebar=1 the page starts on a stand-in sidebar with the real Persi Jarvis button, which
 // opens the window the way the app does. The voice practice is driven from the page through
 // window.__practice: nothing listens. verify.mjs walks the pages, presses keys on the shortcut
@@ -72,6 +73,13 @@ const server = {
   hasKey: true,
   decider: "openai-decisions",
 } as const;
+const chatgptPlan = {
+  enabled: true,
+  provider: "codex-plan",
+  model: "gpt-6.2-sol",
+  prices: null,
+  decider: "planner",
+} as const;
 const STATES: Record<string, Partial<LiveAgentConfig>> = {
   fresh: {},
   access: {},
@@ -110,13 +118,7 @@ const STATES: Record<string, Partial<LiveAgentConfig>> = {
   },
   router: { ...server, baseUrl: "https://openrouter.ai/api/v1", decider: "jev" },
   jev: { ...openai, decider: "jev" },
-  plan: {
-    enabled: true,
-    provider: "codex-plan",
-    model: "gpt-6.2-sol",
-    prices: null,
-    decider: "planner",
-  },
+  plan: chatgptPlan,
   // A saved OpenAI Decisions choice beside the plan, with no OpenAI key for checks.
   planDecisions: {
     enabled: true,
@@ -129,6 +131,9 @@ const STATES: Record<string, Partial<LiveAgentConfig>> = {
   // The plan with no check picked yet: the check follows `defaultDecider`.
   planFresh: { enabled: true, provider: "codex-plan", model: "gpt-6.1-terra", prices: null },
   revoked: { ...openai, consent: { recipients: ["OpenAI"], version: LIVE_AGENT_CONSENT_VERSION } },
+  // Set up on the ChatGPT plan, then the safety check changed to OpenAI Decisions in Settings:
+  // the server cleared consent, and the check has no key of its own yet.
+  safetyChanged: { ...chatgptPlan, decider: "openai-decisions" },
 };
 let config: LiveAgentConfig = { ...LIVE_AGENT_DEFAULT_CONFIG, version: 1, ...STATES[state] };
 /** As the server keeps it: until someone picks a check, the check follows `defaultDecider`. */
@@ -225,6 +230,16 @@ function status(): LiveAgentStatus {
     session: null,
   } as LiveAgentStatus;
 }
+/** What a start answers for the setup as it is now: started, or the refusal the Mac gives. */
+function startResult() {
+  const { ready, reason } = status();
+  if (ready) return ok({ state: "started" as const });
+  const error =
+    reason === "disabled" || reason === "consent_required" || reason === "rules_hold"
+      ? reason
+      : "not_configured";
+  return { ok: false as const, error };
+}
 // "access": nothing allowed yet. "denied": Screen Recording turned off until Allow is pressed
 // (the person switches it on in System Settings). "revoked": access was lost after setup.
 const perm = params.get("perm");
@@ -279,12 +294,13 @@ const report = (): LiveAgentPermissionReport => {
 // Mimic macOS consuming the final key before the window sees it. The real app
 // gets a callback even if the setup window is not focused.
 let starts = 0;
+let activations = 0;
 let practices = 0;
 let recording = false;
 let lostChord: string | undefined;
 let shortcutTest: ((chord: string, taken: boolean) => void) | undefined;
 Object.assign(window, {
-  __talk: () => ({ starts, practices, guarding: !!shortcutTest }),
+  __talk: () => ({ starts, activations, practices, guarding: !!shortcutTest }),
   __loseTalkShortcut: () => {
     lostChord = config.shortcut;
     shortcutTest?.(lostChord, true);
@@ -452,17 +468,24 @@ const bridge = {
     planPicked = { ...planPicked, ...choice };
     return ok(planStatus());
   },
-  // Until consent is saved, the sidebar button opens the window, as the Mac bridge does.
+  // Refused while the setup is not ready, as the Mac's start refuses (`refusalFor`).
   start: async () => {
     starts++;
-    return config.consent
-      ? ok({ state: "started" as const })
-      : { ok: false as const, error: "consent_required" as const };
+    return startResult();
   },
   cancelVoiceCheck: async () => {
     practiceDone?.();
   },
 };
+
+// The sidebar's shared activation, as the Mac's main process answers it. An older desktop has none.
+if (!params.get("legacy"))
+  Object.assign(bridge, {
+    activate: async () => {
+      activations++;
+      return startResult();
+    },
+  });
 
 // The voice practice, driven by the page: signals go to the window as the helper sends them.
 type Practice = { onReady: () => void; onSignal?: (signal: string | number) => void };

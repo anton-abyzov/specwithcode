@@ -39,6 +39,9 @@
  * - Each turn carries the last `LIVE_AGENT_MAX_RECENT` requests of this session, in memory only.
  *   A request whose screen was withheld, and one handled on this Mac with no model, never goes
  *   into it: its words were never meant to reach the provider.
+ * - "Open Chapter 3" names no app: it continues in the window the person has in front, else in
+ *   the one a recent request opened (`liveAgentFollowUp.ts`). Two that differ get one question,
+ *   and only the window picked is acted in. The record belongs to the session, in memory only.
  * - A plan that said and did nothing for a request to act gets one corrective turn; such a
  *   request never ends as done. A request that takes something back ("quit, no, don't") gets
  *   none, and neither it nor a corrective turn waives a close, quit or sign-in pill.
@@ -51,6 +54,7 @@ import {
   matchApp,
   spokenName,
   type AppEntry,
+  type FolderEntry,
 } from "@specweave-studio/shared/liveAgent/appNames";
 import {
   ActionClocks,
@@ -81,6 +85,7 @@ import {
   scrollRepeat,
   type InstantMatch,
 } from "@specweave-studio/shared/liveAgent/instantCommands";
+import { parseFileRequest } from "@specweave-studio/shared/liveAgent/openFiles";
 import {
   parseOpenRequest,
   type OpenRequest,
@@ -191,8 +196,27 @@ import {
   turnGestures,
   within,
 } from "./liveAgentGestures.ts";
+import {
+  namesEditor,
+  resolveFileAnswer,
+  resolveFileOpen,
+  type FileLookup,
+  type FilePlan,
+  type FileReader,
+} from "./liveAgentFiles.ts";
 import type { HelperRequestBody, ReplyFor } from "./LiveAgentPipe.ts";
 import { parallelRequest, pendingWatch, watchPhotoBooth } from "./liveRequests.ts";
+import {
+  FORGET_WORDS,
+  answerTarget,
+  followUpFact,
+  followUpOpen,
+  sameWindow,
+  targetOf as followUpTarget,
+  windowText,
+  type FollowUpTarget,
+  type RecentTargets,
+} from "./liveAgentFollowUp.ts";
 import type { TurnResult } from "./LiveAgentServer.ts";
 import {
   CHOICE_TTL_MS,
@@ -260,6 +284,9 @@ const POLICY_REFUSALS: ReadonlySet<RefusalCode> = new Set<RefusalCode>([
   "app_not_found",
   "folder_not_found",
   "not_folder",
+  "file_not_found",
+  "not_file",
+  "no_editor",
   "terminal",
   "terminal_focus_unknown",
   "secure_field",
@@ -495,8 +522,28 @@ export interface LoopDeps {
   readonly modeChanged: (mode: LiveAgentMode) => void;
   /** A fresh hand-off id, `[A-Za-z0-9_-]{8,64}`. */
   readonly requestId: () => string;
+  /**
+   * The disk and the home folder for "open main.py": only fixed paths inside the project of the
+   * editor in front are checked. Without it a file request is answered as unavailable.
+   */
+  readonly files?: { readonly reader: FileReader; readonly home: string };
   /** Whether Apple's recognizer may run here, read when a note shows; allowed when left out. */
   readonly appleSpeech?: () => boolean;
+  /**
+   * What recent requests of this Persi Jarvis session opened, for follow-ups. The session owns it,
+   * in memory only, so it outlives one helper; no follow-up rule runs without it.
+   */
+  readonly followUp?: RecentTargets;
+}
+
+/** The question asked when two windows fit a follow-up; only the next request may answer it. */
+interface TargetChoice {
+  readonly request: string;
+  readonly options: readonly FollowUpTarget[];
+  /** When the question was asked: it may be answered only for a short while. */
+  readonly at: number;
+  /** When the recent option was confirmed: a follow-up there is dated from then. */
+  readonly recentAt: number;
 }
 
 interface DispatchOffsets {
@@ -636,6 +683,16 @@ interface Task {
   drawTurns: number;
   /** Drawing apps on this Mac for a drawing request, read once; undefined until then. */
   drawingApps?: readonly string[];
+  /** The window this follow-up continues in, and why (`liveAgentFollowUp.ts`). */
+  followUp?: {
+    readonly target: FollowUpTarget;
+    readonly source: "focus" | "recent";
+    readonly at: number;
+  };
+  /** What an open step of this request was proven to bring forward. */
+  opened?: FollowUpTarget;
+  /** The question about two windows this request may answer, taken when it started. */
+  targetChoice?: TargetChoice | null | undefined;
 }
 
 /** A launch is the only local step independent of screen coordinates. A planner always needs a frame. */
@@ -1465,6 +1522,8 @@ export class LiveAgentLoop {
   #projects: { readonly at: number; readonly list: readonly LiveAgentProject[] } | null = null;
   /** The question last asked about a tie of names; only the next request may answer it. */
   #choice: PendingChoice | null = null;
+  /** The question last asked about two windows for a follow-up; only the next request answers. */
+  #targetChoice: TargetChoice | null = null;
   /** The helper said the microphone sends no sound (fix 11). */
   #micSilent = false;
   /** The state this loop last showed on the pill. */
@@ -1708,6 +1767,16 @@ export class LiveAgentLoop {
     warm.call(this.#deps.server, grant.session).catch(() => undefined);
   }
 
+  /**
+   * Final words the follow-up rule settles on this Mac, so a plan on partial speech never acts on
+   * them: the words that forget, or an answer to the question about two windows. A plain "open X"
+   * never plans on a partial anyway (`VoiceIntent`).
+   */
+  #followUpWords(text: string, choice: TargetChoice | null): boolean {
+    if (FORGET_WORDS.test(text.trim())) return true;
+    return this.#mode === "act" && choice !== null && answerTarget(text, choice.options) !== null;
+  }
+
   #scheduleTick(): void {
     this.#cancelTick?.();
     this.#cancelTick = this.#deps.after(360, () => {
@@ -1737,6 +1806,11 @@ export class LiveAgentLoop {
           }
           if (this.#choice && answerChoice(action.text, this.#choice) !== null) {
             // Its final then runs from the start, as after a plan dropped quietly.
+            this.#retry = { utterance: action.utterance, revision: action.revision };
+            break;
+          }
+          if (this.#followUpWords(action.text, this.#targetChoice)) {
+            // A follow-up is settled on the final words, against the window in front then.
             this.#retry = { utterance: action.utterance, revision: action.revision };
             break;
           }
@@ -1772,7 +1846,8 @@ export class LiveAgentLoop {
             (this.#finalCapped ||
               parallelRequest(action.text) ||
               watchPhotoBooth(action.text) ||
-              (task.choice !== null && answerChoice(action.text, task.choice) !== null))
+              (task.choice !== null && answerChoice(action.text, task.choice) !== null) ||
+              this.#followUpWords(action.text, task.targetChoice ?? null))
           ) {
             // The final words answer the question about a tie, or were cut off at the cap: the
             // plan on partial speech is dropped and the final runs from the start, with the
@@ -2054,6 +2129,7 @@ export class LiveAgentLoop {
     } else if (previous) this.#discard(previous);
     const now = this.#deps.now();
     const taken = this.#takeChoice();
+    const targetTaken = this.#takeTargetChoice();
     const carried = utterance !== null && this.#spent?.utterance === utterance ? this.#spent : null;
     // What came before: the plan this one replaces, else the request it finishes.
     const base = inherit ?? carry?.source ?? null;
@@ -2109,6 +2185,11 @@ export class LiveAgentLoop {
         : previous?.speculative && utterance !== null && previous.utterance === utterance
           ? (previous.choice ?? taken)
           : taken,
+      targetChoice: inherit
+        ? inherit.targetChoice
+        : previous?.speculative && utterance !== null && previous.utterance === utterance
+          ? (previous.targetChoice ?? targetTaken)
+          : targetTaken,
       history: [...(base?.history ?? [])],
       feedback: undefined,
       clocks: null,
@@ -2198,6 +2279,14 @@ export class LiveAgentLoop {
     if (lesson && !task.speculative) return this.#lessonStep(task, lesson, gen);
     let first: ObserveFrame | null = null;
     if (!task.speculative) {
+      if (FORGET_WORDS.test(task.text.trim())) return this.#forget(task, gen);
+      // The answer to the question about two windows runs the request it was asked about.
+      const picked =
+        this.#mode === "act" && task.targetChoice
+          ? answerTarget(task.text, task.targetChoice.options)
+          : null;
+      if (picked && task.targetChoice)
+        return this.#followUpAnswer(task, task.targetChoice, picked, gen);
       // t98: a question this Mac answers alone (the time, the date, arithmetic, a unit, the app
       // in front) is answered at once: no model, and no screenshot unless it names the front app.
       if (isSpeedCue(task.text))
@@ -2208,6 +2297,55 @@ export class LiveAgentLoop {
       const indexed = this.#mode !== "guide" && this.#can("apps");
       const choice = task.choice;
       const answer = indexed && choice ? answerChoice(task.text, choice) : null;
+      // "Open main.py", "open the main file": the project of the editor in front, on this Mac.
+      // Settled before any open or site grammar, which would read "main.py" as a web address.
+      const fileAsk = indexed && !answer ? parseFileRequest(task.text) : null;
+      let fileLook: ObserveFrame | null = null;
+      // Invariant: with a protected app in front, words the file grammar took never end in a look
+      // that brings another app forward and then a planner turn, a named control, a file or a
+      // folder opened there. Only words that settle on this Mac as a site visit ("open docs.rs",
+      // "open docs.rs in Chrome") look again past it, as a site always did, and only that visit
+      // or an app's launch may follow (`#behindProtected`).
+      let fileDenied = false;
+      if (fileAsk || (answer && choice && "file" in choice)) {
+        // No control walk: the app, its window and its document are enough. It looks past
+        // Persi only, never past a protected app: a file request or an answer about a tie with
+        // 1Password in front is refused as any look there is, and never brings a hidden editor
+        // forward. A code editor the words name ("open utils.py in Cursor", "in the editor")
+        // makes them a file request; a browser this Mac does not visit by itself ("in Vivaldi",
+        // "in the browser") is the planner's, which never looks past a protected app.
+        const siteWords =
+          fileAsk !== null &&
+          !fileAsk.sure &&
+          // Only the site grammar's words: "open up utils.py" or "switch to docs.rs" is no visit.
+          matchSite(task.text) !== null &&
+          !(fileAsk.app !== null && namesEditor(fileAsk.app, await this.#appIndex(gen)));
+        if (this.#stale(gen) || task.finished) return;
+        const look = await this.#observe(task, gen, "persi", false, undefined, {
+          document: true,
+          deniedPasses: siteWords,
+        });
+        // "denied": a site's words with a protected app in front. The usual grammar looks again,
+        // as it always did for a site, and never treats the app it brings forward as in front.
+        if (look === "denied") fileDenied = true;
+        else {
+          if (!look || this.#stale(gen) || task.finished) return;
+          if (answer && choice && "file" in choice) {
+            const plan = await resolveFileAnswer(
+              choice,
+              answer as FolderEntry,
+              this.#fileLookup(gen, look),
+            );
+            if (this.#stale(gen) || task.finished) return;
+            return this.#filePlan(task, plan, look, gen);
+          }
+          const plan = await resolveFileOpen(fileAsk!, this.#fileLookup(gen, look));
+          if (this.#stale(gen) || task.finished) return;
+          if (plan.kind !== "pass") return this.#filePlan(task, plan, look, gen);
+          // Words that may be a site, with no code editor in front: the usual grammar, on this look.
+          fileLook = look;
+        }
+      }
       const open = indexed && !answer ? parseOpenRequest(task.text) : null;
       // A request that only opens an app or a site may look past Persi and a protected app: it
       // types and clicks nothing there. Any other request looks past Persi only. Fix 10: with the
@@ -2224,6 +2362,7 @@ export class LiveAgentLoop {
       const focus =
         !launch &&
         !answer &&
+        !fileLook &&
         this.#mode === "act" &&
         this.#can("focusFrame") &&
         needsOnlyFocus(
@@ -2247,6 +2386,7 @@ export class LiveAgentLoop {
       // projects, compound requests, corrections after takeover and model turns keep their look.
       if (
         open &&
+        !fileLook &&
         single?.kind === "app" &&
         !genericKind(single.name) &&
         !task.yieldSpent &&
@@ -2262,6 +2402,16 @@ export class LiveAgentLoop {
           apps: async () => apps,
         });
         if (this.#stale(gen) || task.finished) return;
+        // A question about the words is no site visit: refused as the look past a protected app.
+        // Settled before the follow-up rule, which never looks past a protected app either.
+        if (fileDenied && plan.kind === "ask") return this.#behindProtected(task, gen);
+        const miss = this.#followUpMiss(plan, single.name, apps, task.text);
+        if (miss) {
+          // No app has that name: it may be an item in the window the person works in.
+          first = await this.#observe(task, gen, "persi", true);
+          if (!first || this.#stale(gen)) return;
+          return this.#followUp(task, miss, first, gen);
+        }
         if (plan.kind === "ask" || (plan.kind === "run" && plan.steps[0]?.denied))
           return this.#openPlan(task, plan, null, gen);
         if (
@@ -2278,20 +2428,17 @@ export class LiveAgentLoop {
         else if (plan.resolved !== undefined) planner = matchSite(task.text) === null;
       }
       if (planner) launch = false;
-      const light = indexed && launch;
-      first = await this.#observe(
-        task,
-        gen,
-        launch ? "any" : "persi",
-        focus ? "focus" : !light,
-        () => {
+      // The file look took no controls: a match that needs them looks again below.
+      const light = (indexed && launch) || fileLook !== null;
+      first =
+        fileLook ??
+        (await this.#observe(task, gen, launch ? "any" : "persi", focus ? "focus" : !light, () => {
           if (open) index ??= lookupApps();
-        },
-      );
+        }));
       if (!first || this.#stale(gen)) return;
       if (answer && choice && "place" in choice)
         return this.#placeAnswer(task, choice, answer, first, gen);
-      if (answer && choice && !("place" in choice)) {
+      if (answer && choice && !("place" in choice) && !("file" in choice)) {
         const plan = await resolveOpen(
           choice.request,
           choice.text,
@@ -2315,6 +2462,30 @@ export class LiveAgentLoop {
           apps: () => index ?? this.#appIndex(gen),
         });
         if (this.#stale(gen) || task.finished) return;
+        if (
+          fileDenied &&
+          plan.kind !== "pass" &&
+          !(plan.kind === "run" && plan.steps.every((step) => step.command.verb === "open"))
+        )
+          return this.#behindProtected(task, gen);
+        // Without the quick open, or after a takeover, the follow-up rule still decides. The look
+        // above has no controls: it is never acted on. When it brought an app forward, it may have
+        // looked past a protected app the person is in, so no follow-up runs and the answer stays
+        // the one it was.
+        const miss =
+          single?.kind === "app" &&
+          !genericKind(single.name) &&
+          this.#mode === "act" &&
+          this.#deps.followUp &&
+          first.yieldedFrom === undefined
+            ? this.#followUpMiss(plan, single.name, await (index ?? this.#appIndex(gen)), task.text)
+            : null;
+        if (this.#stale(gen) || task.finished) return;
+        if (miss) {
+          const look = await this.#observe(task, gen, "persi", true);
+          if (!look || this.#stale(gen)) return;
+          return this.#followUp(task, miss, look, gen);
+        }
         if (plan.kind !== "pass") return this.#openPlan(task, plan, first, gen);
         task.resolved = plan.resolved;
         task.note = plan.missing;
@@ -2345,10 +2516,11 @@ export class LiveAgentLoop {
         nowMs: this.#deps.now(),
       });
       let match = matchInstant(task.text, instantContext(first));
-      if (
-        (light && !(match && match.lines.every((line) => /^(?:open|visit) /.test(line)))) ||
-        (focus && !needsOnlyFocus(match))
-      ) {
+      const visitOnly = (m: typeof match) =>
+        !!m && m.lines.every((line) => /^(?:open|visit) /.test(line));
+      // Refused before any control walk of the window a denied file request brought forward.
+      if (fileDenied && !visitOnly(match)) return this.#behindProtected(task, gen);
+      if ((light && !visitOnly(match)) || (focus && !needsOnlyFocus(match))) {
         // The match now needs the controls. Never judge a pointer action without them.
         const yieldedFrom = first.yieldedFrom;
         first = await this.#observe(task, gen, undefined, true);
@@ -2358,6 +2530,7 @@ export class LiveAgentLoop {
           first = { ...first, yieldedFrom };
         match = matchInstant(task.text, instantContext(first));
       }
+      if (fileDenied && !visitOnly(match)) return this.#behindProtected(task, gen);
       if (match) return this.#instant(task, match, first, gen);
       if (scrollRepeat(task.text)) {
         this.#lastScroll = undefined;
@@ -2382,6 +2555,209 @@ export class LiveAgentLoop {
     }
     this.#clocks(task, this.#mode === "guide" ? "guide" : "act");
     await this.#run(task, gen, first);
+  }
+
+  /**
+   * An open whose name matched no app and nothing close to one, in a session that keeps the
+   * follow-up record: the follow-up rule decides, not "I couldn't find an app".
+   */
+  #followUpMiss(
+    plan: OpenPlan,
+    name: string,
+    apps: readonly AppEntry[] | null,
+    text: string,
+  ): Extract<OpenPlan, { kind: "ask" }> | null {
+    if (!this.#deps.followUp || plan.kind !== "ask" || plan.end !== "not_found" || plan.choice)
+      return null;
+    if (apps === null || followUpOpen(text) === null) return null;
+    // A near app name ("Photshop") means an app was meant: that answer stays as it was.
+    const match = matchApp(name, apps, "");
+    return match.kind === "none" && match.nearest.length === 0 ? plan : null;
+  }
+
+  /**
+   * "Open Chapter 3" names no app here. The window the person has in front comes first, then the
+   * one a recent request of this session opened; two that differ get one question, and with
+   * neither the answer is the one it always was.
+   */
+  async #followUp(
+    task: Task,
+    plan: Extract<OpenPlan, { kind: "ask" }>,
+    obs: ObserveFrame,
+    gen: number,
+  ): Promise<void> {
+    const found = this.#deps.followUp!.resolve({
+      app: obs.app,
+      window: obs.window,
+      chosen: obs.yieldedFrom === undefined,
+      ...(obs.visibleWindows ? { windows: obs.visibleWindows.length } : {}),
+      ...(obs.focusOnOtherDisplay ? { focusOnOtherDisplay: true } : {}),
+    });
+    switch (found.kind) {
+      case "none":
+        return this.#openPlan(task, plan, obs, gen);
+      case "ask":
+        return this.#askTarget(task, found.text, found.options, gen, found.recentAt);
+      default:
+        return this.#followUpRun(task, obs, found.target, found.kind, found.at, gen);
+    }
+  }
+
+  /** One short question about two windows, asked on this Mac; the next request may answer it. */
+  async #askTarget(
+    task: Task,
+    text: string,
+    options: readonly FollowUpTarget[],
+    gen: number,
+    recentAt: number = this.#deps.now(),
+  ): Promise<void> {
+    task.committed = true;
+    task.local = true;
+    task.ended = "ambiguous";
+    if (!task.clocks) this.#clocks(task, "instant");
+    await this.#say(text, gen).catch(() => null);
+    if (this.#stale(gen) || task.finished) return;
+    if (options.length === 2)
+      this.#targetChoice = { request: task.text, options, at: this.#deps.now(), recentAt };
+    this.#finish(task, "asked");
+  }
+
+  /** The person picked one of two windows: the request asked about runs there, and only there. */
+  async #followUpAnswer(
+    task: Task,
+    choice: TargetChoice,
+    picked: FollowUpTarget,
+    gen: number,
+  ): Promise<void> {
+    task.text = choice.request;
+    const obs = await this.#observe(task, gen, "persi", true);
+    if (!obs || this.#stale(gen) || task.finished) return;
+    const source = picked === choice.options[0] ? "focus" : "recent";
+    // A recent window is dated from when it was confirmed; the front one from now.
+    const at = source === "recent" ? choice.recentAt : this.#deps.now();
+    if (this.#fits(picked, obs))
+      return this.#followUpRun(task, obs, this.#merged(picked, obs), source, at, gen);
+    if (picked.bundleId.toLowerCase() !== obs.app.bundleId.toLowerCase())
+      return this.#bringForward(task, picked, source, at, obs, gen);
+    // The same app shows another window: Persi cannot raise one window by itself.
+    return this.#askTarget(task, windowText(picked), [], gen);
+  }
+
+  /**
+   * The front window is in the picture and is the target's, or the helper said it is the app's
+   * one window here. No window here, or focus on another display, never fits.
+   */
+  #fits(target: FollowUpTarget, obs: ObserveFrame): boolean {
+    if (obs.window === null || obs.focusOnOtherDisplay) return false;
+    const same = sameWindow(target, obs.app, obs.window);
+    return same === true || (same === null && obs.visibleWindows?.length === 1);
+  }
+
+  /** The front window as a target, keeping the workspace the record knew when it is that window. */
+  #merged(target: FollowUpTarget, obs: ObserveFrame): FollowUpTarget {
+    const shown = followUpTarget(obs.app, obs.window);
+    return {
+      ...shown,
+      workspace:
+        shown.workspace ??
+        (sameWindow(target, obs.app, obs.window) === true ? target.workspace : null),
+    };
+  }
+
+  /**
+   * The recent target's app is not in front: it is opened by bundle id through the same gate as
+   * every open, then looked at again. Its window must be the one the record names; any other
+   * window is named back to the person, never acted in.
+   */
+  async #bringForward(
+    task: Task,
+    target: FollowUpTarget,
+    source: "focus" | "recent",
+    at: number,
+    obs: ObserveFrame,
+    gen: number,
+  ): Promise<void> {
+    task.committed = true;
+    if (!task.clocks) this.#clocks(task, "act");
+    const line = openLine({
+      command: { verb: "open", name: target.bundleId },
+      canonical: `open ${quoteText(spokenName(target.app))}`,
+    });
+    this.#parsed(task, line);
+    const turn: Turn = { ...this.#newTurn(obs), planned: false };
+    await this.#process(task, turn, { line, decision: null }, gen);
+    if (this.#stale(gen) || task.finished) return;
+    if (turn.halted || task.steps.at(-1) !== "proven") {
+      if (!turn.said)
+        await this.#say(`I couldn't bring ${target.app} to the front.`, gen).catch(() => null);
+      if (!this.#stale(gen) && !task.finished)
+        this.#finish(task, task.steps.includes("unknown") ? "unverified" : "failed");
+      return;
+    }
+    const look = await this.#observe(task, gen);
+    if (!look || this.#stale(gen) || task.finished) return;
+    if (!this.#fits(target, look)) return this.#askTarget(task, windowText(target), [], gen);
+    return this.#followUpRun(task, look, this.#merged(target, look), source, at, gen);
+  }
+
+  /** The planner takes the request in that window, told only that it is a follow-up there. */
+  async #followUpRun(
+    task: Task,
+    obs: ObserveFrame,
+    target: FollowUpTarget,
+    source: "focus" | "recent",
+    at: number,
+    gen: number,
+  ): Promise<void> {
+    task.followUp = { target, source, at };
+    if (!task.clocks) this.#clocks(task, "act");
+    return this.#run(task, gen, obs);
+  }
+
+  /** "Start over": the follow-up record and the earlier requests go; nothing else changes. */
+  async #forget(task: Task, gen: number): Promise<void> {
+    task.committed = true;
+    task.local = true;
+    task.talked = true;
+    this.#clocks(task, "instant");
+    this.#deps.followUp?.clear();
+    this.#recent.splice(0);
+    this.#targetChoice = null;
+    this.#choice = null;
+    await this.#say("OK. I forgot the earlier requests.", gen).catch(() => null);
+    if (!this.#stale(gen) && !task.finished) this.#finish(task, "done");
+  }
+
+  /**
+   * The follow-up record keeps what this request proved in front. Any other ended request, a
+   * failed open among them, takes a place with no target, so the record holds the last requests.
+   */
+  #rememberTarget(task: Task, outcome: ActionOutcome): void {
+    const record = this.#deps.followUp;
+    if (!record || this.#closed) return;
+    if (outcome === "done" && !task.withheld && (task.followUp || task.opened)) {
+      if (task.followUp) record.confirm(task.followUp.target);
+      if (
+        task.opened &&
+        (!task.followUp ||
+          task.opened.bundleId.toLowerCase() !== task.followUp.target.bundleId.toLowerCase())
+      )
+        record.confirm(task.opened);
+      return;
+    }
+    record.fail();
+  }
+
+  /**
+   * A file request's words with a protected app in front that settled as no site visit: refused
+   * as the look there is, before anything in the window brought forward is planned or opened.
+   */
+  async #behindProtected(task: Task, gen: number): Promise<void> {
+    task.local = true;
+    task.withheld = "denied_app";
+    this.#clocks(task, "instant");
+    await this.#say(WITHHELD_TEXT.denied_app, gen).catch(() => null);
+    if (!this.#stale(gen) && !task.finished) this.#finish(task, "refused");
   }
 
   /** Says a quick answer and ends the request; the front app's name comes from a look with no elements. */
@@ -2453,6 +2829,14 @@ export class LiveAgentLoop {
   /** A plan on partial speech that never became the request gives its question back. */
   #restoreChoice(task: Task): void {
     if (task.choice && this.#choice === null) this.#choice = task.choice;
+    if (task.targetChoice && this.#targetChoice === null) this.#targetChoice = task.targetChoice;
+  }
+
+  /** The question about two windows, taken like `#takeChoice`, and only while it is fresh. */
+  #takeTargetChoice(): TargetChoice | null {
+    const choice = this.#targetChoice;
+    this.#targetChoice = null;
+    return choice && this.#deps.now() - choice.at <= CHOICE_TTL_MS ? choice : null;
   }
 
   /** Where names come from for this request: the helper's index, Persi's projects, folders. */
@@ -2464,6 +2848,45 @@ export class LiveAgentLoop {
       folders: (query) => this.#folderSearch(gen, query),
       folderOpen: this.#can("folders"),
     };
+  }
+
+  /** Where a file request looks: the app and window in front, Persi's projects, the disk. */
+  #fileLookup(gen: number, look: ObserveFrame): FileLookup {
+    const files = this.#deps.files;
+    return {
+      front: { bundleId: look.app.bundleId, name: look.app.name },
+      title: look.window?.title ?? null,
+      document: look.window?.document ?? null,
+      home: files?.home ?? "",
+      fileOpen: this.#can("files") && files !== undefined,
+      apps: () => this.#appIndex(gen),
+      projects: () => this.#projectList(gen),
+      fs: files?.reader ?? { kind: async () => null, read: async () => null },
+    };
+  }
+
+  /**
+   * A settled file request: ask about a tie or say what was not found, else open the one file
+   * through the same gate as every command. No model hears the request.
+   */
+  async #filePlan(
+    task: Task,
+    plan: Exclude<FilePlan, { kind: "pass" }>,
+    look: ObserveFrame,
+    gen: number,
+  ): Promise<void> {
+    task.committed = true;
+    task.local = true;
+    task.resolved = plan.resolved;
+    this.#clocks(task, "instant");
+    if (plan.kind === "ask") {
+      task.ended = plan.end;
+      await this.#say(plan.text, gen).catch(() => null);
+      if (this.#stale(gen) || task.finished) return;
+      if (plan.choice) this.#choice = { ...plan.choice, at: this.#deps.now() };
+      return this.#finish(task, "asked");
+    }
+    return this.#runLocal(task, [openLine(plan.step)], look, gen, "open");
   }
 
   /** The app index, asked with `since` so an unchanged index costs one short answer. */
@@ -2659,20 +3082,41 @@ export class LiveAgentLoop {
    * words, lets the helper bring forward the app behind Persi (`persi`), or also past a protected
    * app (`any`, only for a request that just opens an app or a site). Any later look leaves Persi
    * in front when the person went there. A capture that came back empty gets one more look before
-   * anything is said.
+   * anything is said. `document` asks for a code editor's document (capability `files`).
+   * `deniedPasses`: with a "persi" yield and a protected app in front, answer "denied" instead of
+   * refusing, and leave the yield unspent.
    */
+  async #observe(
+    task: Task,
+    gen: number,
+    yieldTo?: LiveAgentObserveYield,
+    elements?: boolean | "focus",
+    onRequested?: () => void,
+    options?: { readonly document?: boolean; readonly deniedPasses?: false },
+  ): Promise<ObserveFrame | null>;
+  async #observe(
+    task: Task,
+    gen: number,
+    yieldTo: LiveAgentObserveYield | undefined,
+    elements: boolean | "focus",
+    onRequested: (() => void) | undefined,
+    options: { readonly document?: boolean; readonly deniedPasses: boolean },
+  ): Promise<ObserveFrame | null | "denied">;
   async #observe(
     task: Task,
     gen: number,
     yieldTo?: LiveAgentObserveYield,
     elements: boolean | "focus" = true,
     onRequested?: () => void,
-  ): Promise<ObserveFrame | null> {
+    options: { readonly document?: boolean; readonly deniedPasses?: boolean } = {},
+  ): Promise<ObserveFrame | null | "denied"> {
     // One yield per request, and none after a takeover: the second look never pulls the person
     // out of Persi again.
     let offered = task.yieldSpent ? undefined : yieldTo;
     if (offered) task.yieldSpent = true;
-    let reply = await this.#look(task, gen, elements, offered, onRequested);
+    // Capability `files`: only a look that asks gets a code editor's document.
+    const document = options.document === true && this.#can("files");
+    let reply = await this.#look(task, gen, elements, offered, onRequested, document);
     // A plan on partial speech is dropped instead; its final looks again from the start.
     const firstWithheld =
       reply !== "lost" && reply && "withheld" in reply ? reply.withheld : undefined;
@@ -2688,7 +3132,7 @@ export class LiveAgentLoop {
       // Secure typing and a sleeping display are reported before the helper yields, so the yield
       // is still unspent; after no picture it may have run, and is never offered twice.
       if (firstWithheld === "no_frame") offered = undefined;
-      reply = await this.#look(task, gen, elements, offered);
+      reply = await this.#look(task, gen, elements, offered, undefined, document);
     }
     if (this.#stale(gen) || task.finished) return null;
     if (reply === "lost") return null;
@@ -2707,6 +3151,12 @@ export class LiveAgentLoop {
     }
     if ("withheld" in reply) {
       if (reply.withheld !== "stopped" && this.#dropSpeculative(task)) return null;
+      if (options.deniedPasses && reply.withheld === "denied_app" && offered === "persi") {
+        // A protected app is in front, and a "persi" look never yields past it: the caller
+        // decides, and the yield is still the request's to spend.
+        task.yieldSpent = false;
+        return "denied";
+      }
       if (reply.withheld === "persi_front" && task.turns > 0 && this.#mode === "guide") {
         // The person went to Persi in the middle of a lesson: the step is unanswered, not refused.
         this.#finish(task, "asked");
@@ -2734,13 +3184,19 @@ export class LiveAgentLoop {
     elements: boolean | "focus",
     yieldTo?: LiveAgentObserveYield,
     onRequested?: () => void,
+    document = false,
   ) {
     const grantAt = this.#deps.now();
     if (!(await this.#grantOk(task, gen))) return "lost" as const;
     const lookAt = this.#deps.now();
     this.#stamp(task, "observeStart", lookAt);
     const pending = this.#deps.helper
-      .request({ op: "observe", elements, ...(yieldTo ? { yield: yieldTo } : {}) })
+      .request({
+        op: "observe",
+        elements,
+        ...(yieldTo ? { yield: yieldTo } : {}),
+        ...(document ? { document: true as const } : {}),
+      })
       .catch(() => null);
     onRequested?.();
     const reply = await pending;
@@ -2806,6 +3262,7 @@ export class LiveAgentLoop {
         : {}),
     });
     this.#rememberRequest(task, outcome, noAction);
+    this.#rememberTarget(task, outcome);
     task.acts.forEach((act, index) => {
       act.clocks.finish(task.steps[act.step] === "proven" ? "done" : "unverified");
       this.#deps.record({
@@ -3018,7 +3475,8 @@ export class LiveAgentLoop {
           r.kind === "command" &&
           (r.command.verb === "open" ||
             r.command.verb === "visit" ||
-            r.command.verb === "openFolder"),
+            r.command.verb === "openFolder" ||
+            r.command.verb === "openFile"),
       )
     ) {
       // The focused window is on another display: the planner looks at what this one shows.
@@ -3041,21 +3499,35 @@ export class LiveAgentLoop {
       if (!this.#stale(gen) && !task.finished) this.#finish(task, "unverified");
       return;
     }
+    // A file this Mac refused to open by a fixed rule (not found, not a file, no code editor, a
+    // terminal, a protected app): the rule is said, and the request ends refused.
+    const fileBlocker =
+      kind === "open" &&
+      results.some((r) => r.kind === "command" && r.command.verb === "openFile") &&
+      notRun(task)
+        ? task.refusals.at(-1)
+        : undefined;
+    const fileRefusal =
+      fileBlocker !== undefined && POLICY_REFUSALS.has(fileBlocker) ? fileBlocker : null;
     if (turn.halted) {
       if (!turn.said) {
         const text =
-          kind === "layout"
-            ? task.steps.includes("refused")
-              ? "I can’t arrange those windows: one of them is protected or can’t be resized."
-              : "The window changed before I could arrange it, so I stopped."
-            : kind === "open"
-              ? "I couldn’t open that. Check the screen and ask again."
-              : notRun(task)
-                ? notDoneText(task.refusals.at(-1) ?? "stale_target")
-                : task.steps.includes("unknown")
-                  ? // t106: the key went out and its effect is unknown, so never "couldn't".
-                    UNSURE_TEXT
-                  : "I couldn’t complete that step in the window in front.";
+          fileRefusal === "denied_app"
+            ? deniedText()
+            : fileRefusal !== null
+              ? notDoneText(fileRefusal)
+              : kind === "layout"
+                ? task.steps.includes("refused")
+                  ? "I can’t arrange those windows: one of them is protected or can’t be resized."
+                  : "The window changed before I could arrange it, so I stopped."
+                : kind === "open"
+                  ? "I couldn’t open that. Check the screen and ask again."
+                  : notRun(task)
+                    ? notDoneText(task.refusals.at(-1) ?? "stale_target")
+                    : task.steps.includes("unknown")
+                      ? // t106: the key went out and its effect is unknown, so never "couldn't".
+                        UNSURE_TEXT
+                      : "I couldn’t complete that step in the window in front.";
         await this.#say(text, gen).catch(() => null);
         if (this.#stale(gen) || task.finished) return;
       }
@@ -3063,7 +3535,7 @@ export class LiveAgentLoop {
         task,
         task.steps.includes("unknown")
           ? "unverified"
-          : kind === "instant" && notRun(task)
+          : (kind === "instant" || fileRefusal !== null) && notRun(task)
             ? notRunEnd(task)
             : "failed",
       );
@@ -3208,6 +3680,7 @@ export class LiveAgentLoop {
       ...(feedback ? { feedback } : {}),
       ...(obs.yieldedFrom !== undefined ? { yielded: true as const } : {}),
       ...(this.#recent.length > 0 ? { recent: [...this.#recent] } : {}),
+      ...this.#followUpFactFor(task, obs),
       ...(gestures.length > 0 ? { gestures } : {}),
       ...(task.drawingApps && task.drawingApps.length > 0
         ? { drawingApps: [...task.drawingApps] }
@@ -3422,6 +3895,21 @@ export class LiveAgentLoop {
     return "end";
   }
 
+  /** The follow-up fact for this turn's picture; nothing when the picture shows another app. */
+  #followUpFactFor(task: Task, obs: ObserveFrame): Pick<LiveAgentTurnRequest, "followUp"> {
+    const followUp = task.followUp;
+    if (!followUp) return {};
+    const fact = followUpFact(
+      followUp.target,
+      followUp.source,
+      followUp.at,
+      this.#deps.now(),
+      obs.app,
+      obs.window,
+    );
+    return fact ? { followUp: fact } : {};
+  }
+
   /**
    * H10: the one decision about success, read only from the request's recorded step results.
    * `done` only when every step is proven; any refused, failed, uncertain or unproven step makes
@@ -3612,6 +4100,7 @@ export class LiveAgentLoop {
             seen.app.bundleId === opened.bundleId
           ) {
             task.steps[index] = "proven";
+            task.opened = followUpTarget(seen.app, seen.window);
             this.#proven(task, turn, command);
             const changedAt = Math.min(this.#deps.now(), postedAt + (seen.t - helperPost));
             own.markAt("changed", changedAt);
@@ -3628,7 +4117,8 @@ export class LiveAgentLoop {
       task.inputClosed = true;
       return;
     }
-    const launched = command.verb === "open" || command.verb === "openFolder";
+    const launched =
+      command.verb === "open" || command.verb === "openFolder" || command.verb === "openFile";
     let at =
       command.verb === "move"
         ? null
@@ -3670,6 +4160,12 @@ export class LiveAgentLoop {
             look.app.bundleId === opened.bundleId
           : expectedTransition(command, before, look);
         if (matched) at = look.t;
+        if (matched && launched)
+          task.opened = followUpTarget(
+            look.app,
+            look.window,
+            command.verb === "openFolder" ? command.path : null,
+          );
       }
     }
     if (this.#stale(gen) || task.finished) return;
@@ -5095,7 +5591,10 @@ export class LiveAgentLoop {
     // Opening an app, a folder or a page puts nothing into the front window: after an earlier
     // step of the turn changed that window, it still runs, as it always did.
     const launch =
-      command.verb === "open" || command.verb === "visit" || command.verb === "openFolder";
+      command.verb === "open" ||
+      command.verb === "visit" ||
+      command.verb === "openFolder" ||
+      command.verb === "openFile";
     if (
       real &&
       (confirmed ||
@@ -5315,6 +5814,12 @@ export class LiveAgentLoop {
                   spokenName(command.path.slice(command.path.lastIndexOf("/") + 1)),
               );
               break;
+            case "openFile":
+              turn.preview.push(
+                "open the file " +
+                  spokenName(command.path.slice(command.path.lastIndexOf("/") + 1)),
+              );
+              break;
             case "visit":
               turn.preview.push(
                 "open " + command.url + (command.app === null ? "" : " in " + command.app),
@@ -5373,6 +5878,7 @@ export class LiveAgentLoop {
           command.verb === "focusElement" ||
           command.verb === "open" ||
           command.verb === "openFolder" ||
+          command.verb === "openFile" ||
           command.verb === "visit" ||
           command.verb === "arrange" ||
           command.verb === "window" ||

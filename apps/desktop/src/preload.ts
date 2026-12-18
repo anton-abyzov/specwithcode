@@ -355,6 +355,7 @@ contextBridge.exposeInMainWorld("desktopBridge", {
               practiceId,
             }),
           start: (options) => liveAgentCall(IpcChannels.LIVE_AGENT_START_CHANNEL, options),
+          activate: () => liveAgentCall(IpcChannels.LIVE_AGENT_ACTIVATE_CHANNEL),
         } satisfies DesktopLiveAgentBridge,
       }
     : {}),
@@ -652,6 +653,8 @@ contextBridge.exposeInMainWorld("desktopBridge", {
     ipcRenderer.invoke(IpcChannels.SET_WSL_BACKEND_ENABLED_CHANNEL, enabled),
   setWslDistro: (distro) => ipcRenderer.invoke(IpcChannels.SET_WSL_DISTRO_CHANNEL, distro),
   setWslOnly: (enabled) => ipcRenderer.invoke(IpcChannels.SET_WSL_ONLY_CHANNEL, enabled),
+  downloadShareZip: (url) => ipcRenderer.invoke(IpcChannels.DOWNLOAD_SHARE_ZIP_CHANNEL, url),
+  pickSaveFile: (title) => ipcRenderer.invoke(IpcChannels.PICK_SAVE_FILE_CHANNEL, title),
   pickFolder: (options) => ipcRenderer.invoke(IpcChannels.PICK_FOLDER_CHANNEL, options),
   pickProjectFavicon: (initialPath) =>
     ipcRenderer.invoke(IpcChannels.PICK_PROJECT_FAVICON_CHANNEL, initialPath),
