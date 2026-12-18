@@ -2,6 +2,7 @@ import {
   useCallback,
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -89,6 +90,7 @@ import {
   projectSettingsTabs,
   type ProjectSettingsTab,
 } from "./projectSettingsSearch.logic";
+import "./projectSettingsDialog.css";
 
 export type { ProjectSettingsTab };
 const tabIcons = {
@@ -190,6 +192,20 @@ export function ProjectWorkspaceSettings({
   const nameInput = useRef<HTMLInputElement>(null);
   const [tab, setTab] = useState(initialTab);
   const bodyRef = useRef<HTMLDivElement>(null);
+  const selectedTab = useRef<HTMLButtonElement>(null);
+  // Start a section at the top before a search result jumps to a specific row.
+  useLayoutEffect(() => {
+    if (bodyRef.current) bodyRef.current.scrollTop = 0;
+    const nav = selectedTab.current?.parentElement;
+    const revealTab = () =>
+      selectedTab.current?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+    revealTab();
+    if (!nav || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(revealTab);
+    observer.observe(nav);
+    if (selectedTab.current) observer.observe(selectedTab.current);
+    return () => observer.disconnect();
+  }, [tab]);
   const jumpToRow = useSettingsRowJump(bodyRef, tab);
   useEffect(() => {
     setTab(initialTab);
@@ -520,9 +536,10 @@ export function ProjectWorkspaceSettings({
       }}
     >
       <DialogPopup
-        className="h-[min(800px,90dvh)] w-[min(1000px,calc(100vw-32px))] max-w-none overflow-hidden max-[760px]:h-[94dvh]"
+        className="h-[min(800px,90dvh)] w-[min(1000px,calc(100vw-32px))] max-w-none overflow-clip max-[760px]:h-[min(94dvh,calc(100dvh-16px))]"
+        viewportClassName="p-[8px]"
         bottomStickOnMobile={false}
-        {...(focusName && tab === "general" ? { initialFocus: nameInput } : {})}
+        initialFocus={focusName && tab === "general" ? nameInput : selectedTab}
       >
         <div className="project-surface project-settings-dialog">
           <header className="project-settings-heading">
@@ -554,6 +571,7 @@ export function ProjectWorkspaceSettings({
                       className="project-settings-nav-item"
                       key={t}
                       data-tab={t}
+                      ref={tab === t ? selectedTab : undefined}
                       aria-current={tab === t ? "page" : undefined}
                       onClick={() => setTab(t)}
                     >
