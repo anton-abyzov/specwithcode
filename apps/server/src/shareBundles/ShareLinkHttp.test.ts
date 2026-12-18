@@ -221,7 +221,7 @@ const setupWith = (extra: number, compare?: Parameters<typeof makeRoutes>[0], la
       url: string,
       headers: Record<string, string> = {},
       method = "GET",
-      body?: string,
+      body?: string | ReadableStream<Uint8Array>,
     ) =>
       Effect.promise(async () => {
         const response = await handler(
@@ -234,7 +234,7 @@ const setupWith = (extra: number, compare?: Parameters<typeof makeRoutes>[0], la
               "x-forwarded-proto": "https",
               ...headers,
             },
-            ...(body === undefined ? {} : { body }),
+            ...(body === undefined ? {} : { body, duplex: "half" }),
           }),
         );
         expect(response.headers.get("cache-control")).toBe("private, no-store, no-transform");
@@ -768,5 +768,33 @@ it.effect("destroys a backpressured Node socket on revoke and releases its file 
     yield* Effect.promise(() => closed.promise);
     expect(aborted).toHaveBeenCalledTimes(1);
     expect(yield* gate.available(id, sharing.access, key)).toBe(true);
+  }),
+);
+
+it.effect.each(["expiry", "invalidate"])("rechecks %s before a passcode comparison", (reason) =>
+  Effect.gen(function* () {
+    const compare = vi.fn(async () => true);
+    const { request, grant, sharing } = yield* setupWith(0, compare);
+    const link = yield* grant("view", "private-link");
+    // A pull with highWaterMark zero proves the route is waiting for the form.
+    const reading = Promise.withResolvers<ReadableStreamDefaultController<Uint8Array>>();
+    const body = new ReadableStream<Uint8Array>(
+      {
+        pull(controller) {
+          reading.resolve(controller);
+        },
+      },
+      { highWaterMark: 0 },
+    );
+    const post = yield* Effect.forkChild(request(link.url!, formHeaders, "POST", body));
+    const controller = yield* Effect.promise(() => reading.promise);
+    if (reason === "expiry") yield* TestClock.setTime(link.grant.expiresAt);
+    else sharing.links.gate.invalidate(link.grant.grantId);
+    controller.enqueue(new TextEncoder().encode("passcode=test"));
+    controller.close();
+    const result = yield* Fiber.join(post);
+    expect(result.status).toBe(404);
+    expect(result.headers.has("set-cookie")).toBe(false);
+    expect(compare).not.toHaveBeenCalled();
   }),
 );

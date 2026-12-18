@@ -341,3 +341,28 @@ it.effect("rejects stopped admission, excess chunks and rollover to a spent day"
     expect(yield* tx!.valid).toBe(false);
   }),
 );
+
+it.effect("does not send the first chunk if the deadline passes during accounting", () =>
+  Effect.gen(function* () {
+    const { gate, events, bytes } = yield* fixture;
+    const ticket = yield* gate.register(grant.grantId);
+    const tx = yield* gate.transfer(
+      ticket,
+      grant,
+      {
+        ...events,
+        recordAccess: (...args) =>
+          events.recordAccess(...args).pipe(Effect.tap(() => TestClock.adjust(1))),
+      },
+      () => "a".repeat(16),
+      "file",
+      3,
+      Effect.succeed(true),
+      1,
+    );
+    expect(yield* tx!.wrap(Stream.succeed(chunk)).pipe(Stream.runDrain, Effect.flip)).toBe(
+      "Share ended",
+    );
+    expect(yield* bytes).toBe(0);
+  }),
+);
