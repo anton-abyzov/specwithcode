@@ -422,7 +422,7 @@ describe("BundleStore (1930 AC-04)", () => {
   );
 
   it.effect(
-    "sweeps leftovers and unreferenced files at start, and keeps every file while a bundle is unreadable",
+    "sweeps leftovers and unreferenced files at start, and keeps finished blobs while a bundle is unreadable",
     () =>
       Effect.gen(function* () {
         const root = (yield* ServerConfig.ServerConfig).shareBundlesDir;
@@ -443,6 +443,7 @@ describe("BundleStore (1930 AC-04)", () => {
         const manifestText = NodeFS.readFileSync(manifestFile, "utf8");
         NodeFS.writeFileSync(manifestFile, "{ not json");
         yield* BundleStore.make(roomy);
+        expect(NodeFS.existsSync(NodePath.join(root, "blobs", ".staging-0123"))).toBe(false);
         expect(NodeFS.existsSync(orphan)).toBe(true);
         expect(blobsOn(root)).toContain(sha256Of("other"));
         expect(NodeFS.readdirSync(NodePath.join(root, "bundles")).toSorted()).toEqual(

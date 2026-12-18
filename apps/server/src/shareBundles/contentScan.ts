@@ -98,38 +98,12 @@ const userPatterns = (userNames: ReadonlyArray<string>): ReadonlyArray<RegExp> =
     (name) => new RegExp(`${NAME_START}${escapeRegExp(name)}${NAME_END}`),
   );
 
-// Keep the shared assignment matcher off unbounded lines. The overlap
-// preserves a token split at a window edge. For assignments embedded deep
-// in a line, also start a bounded check at the key (the matcher uses ^).
-const WINDOW = 1024;
-const OVERLAP = 256;
-function memorySecretInText(text: string): boolean {
-  for (const [line] of text.matchAll(/[^\r\n]+/g)) {
-    for (let start = 0; start < line.length; start += WINDOW - OVERLAP) {
-      const window = line.slice(start, start + WINDOW);
-      // With no separator the anchored assignment patterns cannot match.
-      // A non-word prefix skips their backtracking and keeps token boundaries.
-      const candidate = /[:=]/.test(window) ? window : "!" + window;
-      if (containsMemorySecret(candidate)) return true;
-      if (start + WINDOW >= line.length) break;
-    }
-    if (line.length > WINDOW && /[:=]/.test(line)) {
-      for (const match of line.matchAll(
-        /(?:SECRET|TOKEN|API[_-]?KEY|PASSWORD|PASSWD|PRIVATE[_-]?KEY|ACCESS[_-]?KEY|SECRET[_-]?KEY|(?:REFRESH|ACCESS|ID|AUTH)[_-]?TOKEN|CLIENT[_-]?SECRET)[ \t]*[:=]/gi,
-      )) {
-        if (containsMemorySecret(line.slice(match.index, match.index + WINDOW))) return true;
-      }
-    }
-  }
-  return false;
-}
-
 /** The findings in one stretch of text: at most one of each kind. */
 export function scanText(text: string, identity: ScanIdentity): ReadonlyArray<ScanFinding> {
   const findings: Array<ScanFinding> = [];
   const token = tokenKindInHead(text);
   if (token !== null) findings.push({ finding: "token", detail: token });
-  else if (memorySecretInText(text))
+  else if (containsMemorySecret(text))
     findings.push({ finding: "token", detail: "secret-like text" });
   if (homePatterns(identity.homeDirs).some((pattern) => pattern.test(text)))
     findings.push({ finding: "home-path", detail: null });
@@ -140,9 +114,8 @@ export function scanText(text: string, identity: ScanIdentity): ReadonlyArray<Sc
 
 /**
  * The scan of one file, fed its bytes in order. `size` is the file's length as
- * its open descriptor reports it. A caller that only scans may stop reading
- * once `satisfied` is true; a caller that also copies the file keeps feeding
- * and the extra bytes are ignored.
+ * its open descriptor reports it. Preview and freeze both hash the entire
+ * file, but the scan holds only the bytes allowed by its budget.
  */
 export class FileScan {
   readonly #size: number;
@@ -167,11 +140,6 @@ export class FileScan {
     this.#limits = limits;
     this.#want = Math.min(size, limits.sniffBytes);
     if (this.#want === 0) this.#decide();
-  }
-
-  /** True once the scan needs no more of the file. */
-  get satisfied(): boolean {
-    return this.#decided !== "pending" && this.#held >= this.#want;
   }
 
   push(chunk: Uint8Array): void {

@@ -53,7 +53,7 @@ const fixture = Effect.gen(function* () {
               Effect.succeedSome({
                 workspaceRoot: id === "personal-no-root" ? null : project,
                 deletedAt: null,
-                kind: id === projectId ? "code" : "personal",
+                workspaceSettings: { kind: id === projectId ? "code" : "personal" },
               }),
           } as never),
         ),

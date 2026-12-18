@@ -258,11 +258,10 @@ export const make = (
       return referenced;
     };
 
-    /** Removes every stored file no bundle names. Skipped when a bundle could not be read. */
+    /** Staging is disposable even when damaged records prevent reclaiming finished blobs. */
     const sweepBlobs = async (afterSnapshot?: () => Promise<void>) => {
       const { bundles, damaged } = await readAll();
-      if (damaged.length) return false;
-      const referenced = referencedBy(bundles);
+      const referenced = damaged.length ? null : referencedBy(bundles);
       await afterSnapshot?.();
       for (const entry of await NodeFSP.readdir(blobsDir, { withFileTypes: true })) {
         if (!entry.isDirectory()) continue;
@@ -272,14 +271,14 @@ export const make = (
           await removeTree(shardDir);
           continue;
         }
-        if (!/^[0-9a-f]{2}$/.test(shard)) continue;
+        if (referenced === null || !/^[0-9a-f]{2}$/.test(shard)) continue;
         for (const name of await NodeFSP.readdir(shardDir)) {
           if (!referenced.has(name))
             await NodeFSP.rm(NodePath.join(shardDir, name), { force: true });
         }
         await NodeFSP.rmdir(shardDir).catch(() => undefined);
       }
-      return true;
+      return referenced !== null;
     };
 
     const sweep = async () => {

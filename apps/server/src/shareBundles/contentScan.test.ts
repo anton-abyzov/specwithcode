@@ -43,19 +43,50 @@ const scanOf = (
 };
 
 describe("share bundle content scan (1930 AC-03)", () => {
-  it("scans a 2 MiB line of repeated TOKEN in under a second", () => {
-    const data = bytes("TOKEN".repeat(420_000).slice(0, 2 * 1024 * KIB));
-    const start = performance.now();
-    expect(scanOf(data)).toEqual({ state: "checked", findings: [] });
-    // oxlint-disable-next-line studio/no-wall-clock-in-tests -- 1 s CPU regression budget for the 2 MiB adversarial line.
-    expect(performance.now() - start).toBeLessThan(1000);
+  it.each(["TOKEN", "TOKEN:", "TOKEN=#", "16,000 lines"])(
+    "scans 2 MiB of %s in under a second",
+    (pattern) => {
+      const size = 2 * 1024 * KIB;
+      const text =
+        pattern === "16,000 lines"
+          ? ("TOKEN".repeat(25) + "\n").repeat(16_000).padEnd(size)
+          : pattern.repeat(Math.ceil(size / pattern.length)).slice(0, size);
+      const data = bytes(text);
+      const start = performance.now();
+      expect(scanOf(data)).toEqual({ state: "checked", findings: [] });
+      // oxlint-disable-next-line studio/no-wall-clock-in-tests -- 1 s scan budget for each 2 MiB adversarial input.
+      expect(performance.now() - start).toBeLessThan(1000);
+    },
+  );
+
+  it.each([
+    [
+      "a long quoted access token",
+      '{\n  "access_token": "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.' +
+        "aB3dE5fG7h".repeat(100) +
+        '.sig123456"\n}',
+    ],
+    [
+      "a quoted secret crossing the former window edge",
+      "x".repeat(766) + '"client_secret": "' + "a".repeat(250) + '1"',
+    ],
+  ])("detects %s", (_, text) => {
+    expect(scanOf(bytes(text))).toEqual({
+      state: "checked",
+      findings: [{ finding: "token", detail: "secret-like text" }],
+    });
   });
 
-  it("finds a late assignment and secrets across a scan window edge", () => {
+  it("does not treat a mid-line JavaScript variable as an environment assignment", () => {
+    const text = "function f(){" + "a();".repeat(300) + "var TOKEN=undefined;}";
+    expect(scanOf(bytes(text))).toEqual({ state: "checked", findings: [] });
+  });
+
+  it("finds assignments at real line starts after long text and indented JSON fields", () => {
     for (const text of [
-      "x".repeat(100_000) + " api_key: syntheticValue12345",
-      "x".repeat(100_000) + " password=syntheticValue12345",
-      "x".repeat(100_000) + " API_KEY=syntheticValue12345",
+      "x".repeat(100_000) + "\n api_key: syntheticValue12345",
+      "x".repeat(100_000) + "\n password=syntheticValue12345",
+      "x".repeat(100_000) + "\n API_KEY=syntheticValue12345",
       " ".repeat(1019) + '"client_secret": "syntheticValue12345"',
     ]) {
       expect(scanOf(bytes(text)).findings).toEqual([
@@ -135,18 +166,10 @@ describe("share bundle content scan (1930 AC-03)", () => {
     expect(scanOf(bytes("c".repeat(10 * KIB)), { budget, limits }).state).toBe("checked");
   });
 
-  it("is done with a file once it has what it reads, so a preview stops there", () => {
-    const limits = { sniffBytes: 8 * KIB, maxFileBytes: 16 * KIB, maxTotalBytes: 64 * KIB };
-    const text = new FileScan(100 * KIB, newScanBudget(limits), NOBODY, limits);
-    text.push(bytes("x".repeat(8 * KIB)));
-    expect(text.satisfied).toBe(false);
-    text.push(bytes("x".repeat(8 * KIB)));
-    expect(text.satisfied).toBe(true);
-
-    const binary = new FileScan(100 * KIB, newScanBudget(limits), NOBODY, limits);
-    binary.push(new Uint8Array(8 * KIB));
-    expect(binary.satisfied).toBe(true);
-    expect(new FileScan(0, newScanBudget(limits), NOBODY, limits).finish().state).toBe("checked");
+  it("checks an empty file without spending the scan budget", () => {
+    const budget = newScanBudget();
+    expect(scanOf(bytes(""), { budget })).toEqual({ state: "checked", findings: [] });
+    expect(budget.remaining).toBe(DEFAULT_SCAN_LIMITS.maxTotalBytes);
   });
 
   it("flags this machine's home folder and user name, not a longer name that starts the same", () => {
