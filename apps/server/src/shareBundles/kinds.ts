@@ -334,8 +334,27 @@ export function generator(
     const known = new Set(forms.map((f) => f.sourcePath));
     const extra: string[] = [];
     for (const [dir, absolute] of sheetDirs) {
-      if ((await NodeFSP.realpath(absolute)) !== absolute)
-        throw new SelectionRefusal("changed", "A selected folder changed.");
+      // APFS may return different case or normalization for the same folder.
+      // Keep rejecting links in any picked component before listing siblings.
+      const changed = () => new SelectionRefusal("changed", "A selected folder changed.");
+      const picked = await NodeFSP.lstat(absolute, { bigint: true });
+      const canonical = await NodeFSP.realpath(absolute);
+      const resolved = await NodeFSP.lstat(canonical, { bigint: true });
+      if (
+        !picked.isDirectory() ||
+        !resolved.isDirectory() ||
+        picked.dev !== resolved.dev ||
+        picked.ino !== resolved.ino
+      )
+        throw changed();
+      if (canonical !== absolute) {
+        let parent = absolute;
+        while (parent !== plan.root) {
+          if (NodePath.dirname(parent) === parent) throw changed();
+          parent = NodePath.dirname(parent);
+          if (!(await NodeFSP.lstat(parent)).isDirectory()) throw changed();
+        }
+      }
       for (const entry of await NodeFSP.readdir(absolute, { withFileTypes: true })) {
         if (entry.isDirectory()) continue;
         const name = entry.name;
@@ -407,7 +426,7 @@ export function generator(
         noImage.push(file.path);
         continue;
       }
-      await generate(file.path + ".png", "export", board.png);
+      await generate(file.path + ".png", "export", board.png, true);
       await generate(file.path + ".svg", "export", board.svg, true);
     }
   };

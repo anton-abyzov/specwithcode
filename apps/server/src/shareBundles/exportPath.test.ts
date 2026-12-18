@@ -173,3 +173,18 @@ it.effect("sweeps only stale Persi export temporaries beside the target", () =>
     expect(names).toEqual(expect.arrayContaining([fresh, unrelated, "book.zip"]));
   }),
 );
+it.effect.skipIf(NodeOS.userInfo().uid === 0 || NodeOS.userInfo().uid === -1)(
+  "exports to a writable but unreadable 0300 drop folder",
+  () =>
+    Effect.gen(function* () {
+      const folder = NodePath.join(root, "drop");
+      const file = NodePath.join(folder, "archive.zip");
+      yield* Effect.acquireRelease(
+        Effect.promise(() => NodeFSP.mkdir(folder, { mode: 0o300 })),
+        () => Effect.promise(() => NodeFSP.chmod(folder, 0o700)),
+      );
+      const bytes = yield* signed;
+      yield* exportZip(file, policy(), manifest, bytes, read);
+      yield* readBack(file, zipLayout(manifest, bytes), manifest);
+    }).pipe(Effect.scoped),
+);

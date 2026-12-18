@@ -83,7 +83,7 @@ const staleName =
   /^\.persi-export-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.tmp$/;
 const staleAge = 24 * 60 * 60 * 1000;
 async function sweep(folder: string, now: number) {
-  for (const name of await NodeFSP.readdir(folder)) {
+  for (const name of await NodeFSP.readdir(folder).catch(() => [])) {
     if (!staleName.test(name)) continue;
     const path = NodePath.join(folder, name);
     const stat = await NodeFSP.lstat(path).catch(() => null);
@@ -176,10 +176,14 @@ export const exportZip = (
                   NodeFS.constants.O_RDONLY |
                     (NodeFS.constants.O_DIRECTORY ?? 0) |
                     (NodeFS.constants.O_NOFOLLOW ?? 0),
-                ),
+                ).catch((error: NodeJS.ErrnoException) => {
+                  // A drop folder may allow creating files but deny directory reads.
+                  if (error.code === "EACCES" || error.code === "EPERM") return null;
+                  throw error;
+                }),
               catch: failed,
             }),
-            (handle) => Effect.promise(() => handle.close()),
+            (handle) => (handle ? Effect.promise(() => handle.close()) : Effect.void),
           );
     const pinned = dir && platform === "linux" ? "/proc/self/fd/" + dir.fd : folder;
     const name = ".persi-export-" + NodeCrypto.randomUUID() + ".tmp";
