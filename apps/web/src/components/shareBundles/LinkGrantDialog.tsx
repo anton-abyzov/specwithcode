@@ -33,7 +33,7 @@ import {
   DialogPanel,
   DialogFooter,
 } from "../ui/dialog";
-import { unwrap } from "./sharingModel";
+import { codeOf, unwrap } from "./sharingModel";
 import { errors } from "./sharePreviewModel";
 
 const grant = createEnvironmentRpcCommand(connectionAtomRuntime, {
@@ -216,7 +216,7 @@ export function LinkGrantDialog({
       onClose();
       onCreated();
     } catch (e) {
-      const code = e && typeof e === "object" && "code" in e ? e.code : null;
+      const code = codeOf(e);
       if (
         isRpcTransportError(e) ||
         isTransportConnectionErrorMessage(e instanceof Error ? e.message : null)
@@ -234,9 +234,7 @@ export function LinkGrantDialog({
           ? tx("This bundle no longer exists.")
           : code === "not-available"
             ? tx("Turn on Web links and connect this machine to Connect.")
-            : code === "preview_mismatch"
-              ? tx(errors.preview_mismatch)
-              : tx(errors.failed),
+            : tx(errors[code]),
       );
     } finally {
       busy.current = false;

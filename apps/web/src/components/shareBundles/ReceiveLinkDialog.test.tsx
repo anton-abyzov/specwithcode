@@ -83,6 +83,7 @@ it.each([
   ["changed", link, "share changed"],
   ["too_large", link, "too large"],
   ["quota", link, "Not enough space"],
+  ["path_conflict", link, "could not be verified"],
   ["integrity", link, "could not be verified"],
   ["person_only", link, "desktop app"],
   ["too_many_entries", link, "too large"],

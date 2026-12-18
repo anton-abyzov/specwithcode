@@ -23,6 +23,7 @@ async function click(text: string) {
 afterEach(() => {
   act(() => root.unmount());
   root = createRoot(host);
+  calls.grants = [];
   vi.clearAllMocks();
   vi.unstubAllGlobals();
 });
@@ -39,6 +40,7 @@ vi.mock("../ui/dialog", () => {
 });
 import { WebLinksSetting, BundleList } from "./SharingSettings";
 const calls = vi.hoisted(() => ({
+  eventsFor: vi.fn(() => "events"),
   list: vi.fn(() => "list"),
   update: vi.fn(),
   revoke: vi.fn(),
@@ -69,6 +71,11 @@ vi.mock("../../state/environments", () => ({
 vi.mock("../../state/session", () => ({
   useEnvironmentScopeAccess: () => calls.access,
   useEnvironmentScope: (_: unknown, s: string) => !s.includes("write") || calls.write,
+}));
+vi.mock("@specweave-studio/client-runtime/state/runtime", async (load) => ({
+  ...(await load<typeof import("@specweave-studio/client-runtime/state/runtime")>()),
+  createEnvironmentGuardedRpcQueryAtomFamily: (_: unknown, options: { label: string }) =>
+    options.label === "share:events" ? calls.eventsFor : () => "grants",
 }));
 vi.mock("../../state/query", () => ({
   useEnvironmentQuery: (atom: unknown) => ({
@@ -190,7 +197,17 @@ it("shows activity and access, cancels or confirms revocation of the selected gr
   expect(host.textContent).toContain("Last opened");
   await click("Activity");
   expect(host.textContent).toContain("Access revoked");
+  expect(calls.eventsFor).toHaveBeenLastCalledWith({ environmentId, input: {} });
   await click("Close");
+  for (const [selector, input] of [
+    ['[aria-label="Activity · Notes"]', { bundleId: "one" }],
+    ['[aria-label^="Activity · Notes · Private link"]', { grantId: "g" }],
+  ] as const) {
+    calls.eventsFor.mockClear();
+    await act(async () => host.querySelector<HTMLButtonElement>(selector)!.click());
+    expect(calls.eventsFor).toHaveBeenLastCalledWith({ environmentId, input });
+    await click("Close");
+  }
   await click("Revoke");
   await click("Cancel");
   expect(calls.revoke).not.toHaveBeenCalled();
@@ -200,7 +217,6 @@ it("shows activity and access, cancels or confirms revocation of the selected gr
   await act(async () => Array.from(host.querySelectorAll("button")).at(-1)!.click());
   expect(calls.revoke.mock.calls).toEqual([[{ environmentId, input: { grantId: "g" } }]]);
   expect(calls.grantsRefresh).toHaveBeenCalledOnce();
-  calls.grants = [];
 });
 
 vi.mock("../../cloud/primaryCloudLinkState", () => ({
@@ -271,7 +287,6 @@ it("folds past links, dates each state and refreshes after a failed revoke", asy
   await act(async () => Array.from(host.querySelectorAll("button")).at(-1)!.click());
   expect(calls.grantsRefresh).toHaveBeenCalledOnce();
   expect(host.textContent).toContain("Could not revoke");
-  calls.grants = [];
   calls.enabled = true;
 });
 it("explains a failed list read before retry", async () => {

@@ -1,5 +1,6 @@
+import { errors } from "./sharePreviewModel";
 import { parseShareLink } from "@specweave-studio/shared/shareLink";
-import type { ShareEvent, ShareGrant } from "@specweave-studio/contracts";
+import type { ShareBundleErrorCode, ShareEvent, ShareGrant } from "@specweave-studio/contracts";
 import type { TranslatePhrase } from "../../i18n";
 import {
   shareBundlePath,
@@ -11,6 +12,17 @@ import {
   squashAtomCommandFailure,
   type AtomCommandResult,
 } from "@specweave-studio/client-runtime/state/runtime";
+export function codeOf(error: unknown): ShareBundleErrorCode {
+  if (
+    error &&
+    typeof error === "object" &&
+    "code" in error &&
+    typeof error.code === "string" &&
+    Object.hasOwn(errors, error.code)
+  )
+    return error.code as ShareBundleErrorCode;
+  return "failed";
+}
 export function unwrap<A, E>(result: AtomCommandResult<A, E>) {
   if (result._tag === "Failure") throw squashAtomCommandFailure(result);
   return result.value;
@@ -104,7 +116,7 @@ export function receiveFailure(error: unknown, tx: TranslatePhrase) {
   if (code === "quota") return tx("Not enough space on this machine to receive this bundle.");
   if (code === "too_large" || code === "too_many_entries")
     return tx("This bundle is too large to receive.");
-  if (code === "integrity") return tx("The zip could not be verified.");
+  if (code === "integrity" || code === "path_conflict") return tx("The zip could not be verified.");
   if (code === "person_only") return tx("Open this link in the Persi desktop app.");
   if (message === "Check the passcode.") return tx("Check the passcode.");
   if (

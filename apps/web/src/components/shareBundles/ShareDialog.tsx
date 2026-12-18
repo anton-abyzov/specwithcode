@@ -1,3 +1,4 @@
+import { codeOf } from "./sharingModel";
 import {
   type AtomCommandResult,
   squashAtomCommandFailure,
@@ -520,17 +521,6 @@ export function PreviewDetails({
   );
 }
 
-function codeOf(error: unknown): ShareBundleErrorCode {
-  if (
-    error &&
-    typeof error === "object" &&
-    "code" in error &&
-    typeof error.code === "string" &&
-    Object.hasOwn(errors, error.code)
-  )
-    return error.code as ShareBundleErrorCode;
-  return "failed";
-}
 function startBrowserDownload(url: string, title: string) {
   const link = document.createElement("a");
   link.href = url;

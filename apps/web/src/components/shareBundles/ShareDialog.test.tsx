@@ -797,3 +797,33 @@ it("blocks link creation on a preview conflict", async () => {
   expect(calls.freeze).not.toHaveBeenCalled();
   expect(calls.grant).not.toHaveBeenCalled();
 });
+
+it.each([
+  ["quota", "Bundle storage is full."],
+  ["too_large", "The bundle exceeds 4 GB."],
+  ["too_many_entries", "Choose fewer files."],
+  ["changed", "A file changed while being read. Try again."],
+  ["path_conflict", "Resolve conflicting file names."],
+  ["person_only", "Open Persi on this computer to save the zip."],
+])("explains a %s freeze failure before making a link", async (code, message) => {
+  calls.links = true;
+  calls.freeze.mockRejectedValueOnce({ code });
+  await render();
+  await click("Private link");
+  await click("Create link");
+  expect(host.textContent).toContain(message);
+  expect(calls.grant).not.toHaveBeenCalled();
+});
+
+it("closes the stale link form and shows the changed-files alert on the new preview", async () => {
+  calls.links = true;
+  calls.freeze.mockRejectedValueOnce({ code: "preview_mismatch" });
+  await render();
+  await click("Private link");
+  await click("Create link");
+  await next();
+  expect(button("Create link")).toBeUndefined();
+  expect(host.textContent).toContain("The files changed. Check the new list and save again.");
+  expect(calls.preview).toHaveBeenCalledTimes(2);
+  expect(calls.grant).not.toHaveBeenCalled();
+});
