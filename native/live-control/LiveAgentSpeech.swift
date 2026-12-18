@@ -32,10 +32,11 @@ struct SpeechEndpoint {
   /// After a steady noise ends speech, the next start needs this much above that noise.
   static let overNoise: Float = 8
   /// A faint voice over that noise must show syllables: dips of more than `steadySpread` dB, each
-  /// after a new rise, no more than `syllableGap` apart and at least `dipSpacing` apart to count
+  /// after a new rise of `reRise` dB, no more than `syllableGap` apart and at least `dipSpacing` apart to count
   /// twice. Speech has 4 to 6 syllables a second.
   static let syllableGap = 0.3
   static let dipSpacing = 0.03
+  static let reRise: Float = 3
   /// An undecided faint onset is settled within the preroll, so its start keeps the first syllable.
   static let faintWindow = 0.35
 
@@ -43,6 +44,8 @@ struct SpeechEndpoint {
   private struct FaintOnset {
     let opened: Double
     var peak = -Float.infinity
+    /// After a dip, the lowest level until the sound rises again; nil while rising.
+    var trough: Float?
     var lastDip: Double?
     var dips = 0
   }
@@ -111,6 +114,13 @@ struct SpeechEndpoint {
     let rejected = levels.isEmpty || !levels.allSatisfy { $0.isFinite && $0 > noise + 3 }
     if !rejected {
       for (index, db) in levels.enumerated() {
+        // A decay that goes on falling is one dip: the next needs a new rise first.
+        if let low = onset.trough {
+          onset.trough = min(low, db)
+          if db < low + Self.reRise { continue }
+          onset.trough = nil
+          onset.peak = db
+        }
         onset.peak = max(onset.peak, db)
         guard onset.peak - db > Self.steadySpread else { continue }
         let at = t + Double(index) * 0.01
@@ -118,7 +128,7 @@ struct SpeechEndpoint {
           onset.dips += 1
           onset.lastDip = at
         }
-        onset.peak = db
+        onset.trough = db
       }
     }
     let valid = onset.dips >= 2

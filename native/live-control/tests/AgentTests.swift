@@ -2330,6 +2330,10 @@ struct AgentTests {
       return (mix(slices), slices)
     }
     expect(!play(settled, base, 0.02, ring).0.speaking, "a ringing tone that decays twice does not start a request")
+    let knock = [[-15, -16.5], [-18, -19.5], [-21, -22.5], [-24, -25.5], [-27, -28.5], [-30, -31.5]].map { (slices: [Float]) in
+      (mix(slices), slices)
+    } + Array(repeating: still, count: 10)
+    expect(!play(settled, base, 0.02, knock).0.speaking, "a loud knock decaying into the faint band does not start a request")
     var steps: [(Float, [Float])] = []
     for cycle in 0..<4 {
       for i in 0..<15 {
