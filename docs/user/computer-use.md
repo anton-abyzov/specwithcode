@@ -422,6 +422,36 @@ This setting never changes what the model sees. The pictures Persi Jarvis
 sends to the model leave out its own windows whether the setting is on or
 off.
 
+### Text window
+
+Persi Jarvis can also show its replies and your request in a separate window,
+away from the microphone and the pill. It is off by default. Turn on **Text
+window** under **More options** in **Settings → Models → Persi Jarvis**, or
+right-click the Persi mark and choose **Show text window**. The window shows
+while a session runs.
+
+- Drag the window anywhere, on any display. Drag its bottom-right corner to
+  resize it, from 240 × 120 points up to the whole visible area of its display.
+- Pick the font under **Text window font**: System, Serif, Rounded,
+  Monospaced, or **Installed font…** with the name of any font on this Mac.
+  A name the Mac does not have shows in the system font.
+- Set **Text window size** from 12 to 160 points. Large sizes are easy to
+  read from across a room.
+- Font and size apply at once, including during a session, and do not end it.
+- The Mac remembers where you put the window and its size. If that place is
+  no longer on a display, for example after unplugging one or changing the
+  resolution, the window comes back fully onto the main display.
+- **Reset text window** puts the window back, centred low on the main
+  display with the system font at 22 points.
+- Hide it with its close button or from the Persi mark's menu. Settings
+  remembers the choice.
+
+The window never takes the keyboard from the app you are using. While
+Persi Jarvis clicks or types for you, clicks pass through it to the app
+below. It follows **Show Persi Jarvis in screen recordings**, and the
+pictures sent to the model never include it. VoiceOver reads its text, and
+with **Reduce motion** on it appears without fading.
+
 ### How it acts
 
 Persi Jarvis follows a request after you finish speaking or submit a typed
@@ -542,8 +572,8 @@ asks you to agree.
 - Audio. Speech is recognized on this Mac, and only the text goes out.
 - Persi's own windows and the windows of apps Persi Jarvis never acts in,
   such as password managers. They are left out before the picture is made.
-  This includes the pill, labels and highlights, even when **Show Persi
-  Jarvis in screen recordings** is on.
+  This includes the pill, labels, highlights and the text window, even when
+  **Show Persi Jarvis in screen recordings** is on.
 - Password fields. No picture is taken while the app in front holds secure
   keyboard entry, while a password field has keyboard focus, or while macOS
   cannot say which app holds it or what has keyboard focus. Password fields

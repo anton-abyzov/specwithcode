@@ -1467,6 +1467,9 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
   var onTyping: (() -> Void)?
   var onMode: ((AgentMode) -> Void)?
   var onSpeaking: ((Bool) -> Void)?
+  /// The separate text window, owned by the agent controller: its state and its menu toggle.
+  var textWindowShown: (() -> Bool)?
+  var onTextWindow: ((Bool) -> Void)?
 
   private static let width: CGFloat = 532
   private static let height: CGFloat = 64
@@ -1858,6 +1861,9 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     }
     _ = add(menu, expanded ? "Hide input" : "Type a request", "input")
     _ = add(menu, mute.toolTip ?? "Microphone", "microphone")
+    if let textWindowShown {
+      _ = add(menu, "Show text window", "textWindow", checked: textWindowShown())
+    }
     // No mode choice: Persi always acts, and a request to show or point at something points.
     menu.addItem(.separator())
     let position = group("Position")
@@ -1891,6 +1897,7 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     switch pick {
     case "input": toggleInput(); return
     case "microphone": toggleMicrophone(); return
+    case "textWindow": onTextWindow?(!(textWindowShown?() ?? false)); return
     case "follow": placement.followPointer.toggle()
     case "reset": placement = CompanionPlacement()
     case "left", "right", "top", "bottom":

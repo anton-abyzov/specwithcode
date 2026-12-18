@@ -57,6 +57,7 @@ import {
 import { InfoTip } from "./AskPersiInfoTip";
 import { usePrimarySettings } from "../../hooks/useSettings";
 import { DECIDER_MEASURED, JEV_SUGGESTED, suggestsJev } from "./liveAgentDeciderText";
+import { LiveAgentTextWindowRows } from "./LiveAgentTextWindowRows";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
 
 type Tx = ReturnType<typeof useTx>;
@@ -1038,6 +1039,7 @@ function LiveAgentControls({ bridge }: { readonly bridge: HandsBridge }) {
             />
           }
         />
+        <LiveAgentTextWindowRows config={config} busy={busy} save={save} />
       </details>
       {config.enabled ? (
         <>
