@@ -6244,6 +6244,12 @@ export class LiveAgentLoop {
           if (!this.#stale(gen)) this.#finish(task, "unverified");
           return;
         }
+        if (turn.ownProof) {
+          // The run-tests routine ends the request itself, with its own sentence for this step.
+          turn.halted = true;
+          turn.abort.abort();
+          return;
+        }
         // H10: after an unknown effect the verdict can never be `done`, so a further turn could
         // only be held back: its say lines are never spoken and any step it plans is refused. The
         // request ends now with the words that turn would have ended on, one planner turn sooner.
