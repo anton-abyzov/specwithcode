@@ -1,0 +1,90 @@
+import * as Option from "effect/Option";
+import { expect, it, vi } from "@effect/vitest";
+import { ShareBundleId } from "@specweave-studio/contracts";
+import * as NodeSqliteClient from "@specweave-studio/shared/nodeSqliteClient";
+import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
+import * as Layer from "effect/Layer";
+import { HttpServerRequest } from "effect/http";
+import * as SqlClient from "effect/sql/SqlClient";
+import migrate from "../persistence/Migrations/082_ShareGrantsAndEvents.ts";
+import { linkClient, makeLinkLimits } from "./linkLimits.ts";
+import { clientKey, dayMs } from "./ShareEvents.ts";
+const target = { grantId: "a".repeat(32), bundleId: ShareBundleId.make("b".repeat(32)) };
+const fixture = Effect.gen(function* () {
+  const db = yield* Layer.build(NodeSqliteClient.layer({ filename: ":memory:" }));
+  yield* migrate.pipe(Effect.provide(db));
+  const sql = Context.get(db, SqlClient.SqlClient);
+  yield* sql`INSERT INTO share_grants(grant_id,bundle_id,root_hash,channel,permission,created_at,expires_at,passcode_hash)
+VALUES(${target.grantId},${target.bundleId},'hash','private-link','view',0,${dayMs * 2},'verifier')`;
+  return sql;
+});
+const key = (address: string) => (at: number) =>
+  clientKey(Buffer.alloc(32, 4), target.grantId, address, at);
+it("groups IPv6 and trusts forwarding only from the tunnel peer without a loopback exemption", () => {
+  const peer = (remoteAddress: string, headers: Record<string, string> = {}) =>
+    linkClient(
+      HttpServerRequest.fromWeb(new Request("https://example.test", { headers })).modify({
+        remoteAddress: Option.some(remoteAddress),
+      }),
+    );
+  const forward = { "cf-connecting-ip": "2001:db8::123" };
+  expect(peer("127.0.0.1")).toBe("127.0.0.1");
+  expect(peer("::1", forward)).toBe(peer("2001:db8::456"));
+  expect(peer("192.0.2.1", forward)).toBe("192.0.2.1");
+});
+it.effect("locks before hashing, survives restart and UTC rollover and stores no address", () =>
+  Effect.gen(function* () {
+    const sql = yield* fixture;
+    const compare = vi.fn(async () => false);
+    const limits = makeLinkLimits(sql, compare);
+    const address = "192.0.2.5";
+    for (let i = 1; i <= 5; i++)
+      expect(yield* limits.attempt(target, key(address), dayMs - 1, "bad")).toBe(
+        i === 5 ? "locked" : "miss",
+      );
+    const restarted = makeLinkLimits(sql, compare);
+    expect(yield* restarted.attempt(target, key(address), dayMs, "bad")).toBe("locked");
+    expect(compare).toHaveBeenCalledTimes(5);
+    expect(yield* restarted.blocked(target, key(address), dayMs + 900000)).toBe(false);
+    expect(JSON.stringify(yield* sql`SELECT * FROM share_link_misses`)).not.toContain(address);
+  }),
+);
+it.effect("blocks the whole grant at 100 misses and limits requests independently of guesses", () =>
+  Effect.gen(function* () {
+    const sql = yield* fixture;
+    const limits = makeLinkLimits(sql, async () => false);
+    for (let i = 1; i <= 100; i++)
+      expect(yield* limits.attempt(target, key("192.0.2." + i), 100, "miss")).toBe(
+        i === 100 ? "locked" : "miss",
+      );
+    expect(yield* limits.blocked(target, key("192.0.2.155"), 101)).toBe(true);
+    expect(yield* limits.blocked(target, key("192.0.2.155"), 900100)).toBe(false);
+    for (let i = 0; i < 120; i++) expect(limits.requests("id", 0)).toBe(true);
+    expect(limits.requests("id", 59999)).toBe(false);
+    expect(limits.requests("id", 60000)).toBe(true);
+  }),
+);
+it.effect("declines a third simultaneous hash and releases both slots", () =>
+  Effect.gen(function* () {
+    const sql = yield* fixture;
+    const pause = Promise.withResolvers<boolean>();
+    const started = Promise.withResolvers<void>();
+    let calls = 0;
+    const limits = makeLinkLimits(sql, () => {
+      if (++calls === 2) started.resolve();
+      return pause.promise;
+    });
+    const attempt = limits.attempt(target, key("192.0.2.3"), 0, "code");
+    const a = yield* Effect.forkChild(attempt);
+    const b = yield* Effect.forkChild(attempt);
+    yield* Effect.promise(() => started.promise);
+    const result = yield* attempt;
+    pause.resolve(true);
+    expect(result).toBe("busy");
+    expect(yield* Fiber.join(a)).toBe("ok");
+    expect(yield* Fiber.join(b)).toBe("ok");
+    expect(yield* attempt).toBe("ok");
+  }),
+);

@@ -4,12 +4,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
-import {
-  HttpBody,
-  HttpRouter,
-  HttpServerResponse as Response,
-  type HttpServerRequest,
-} from "effect/http";
+import { HttpRouter, HttpServerResponse as Response, type HttpServerRequest } from "effect/http";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import { ServerConfig } from "../config.ts";
 import { BundleService } from "./BundleService.ts";
@@ -205,22 +200,16 @@ export const routes = Layer.unwrap(
         );
         if (!transfer) return unavailable(429);
         if (!(yield* transfer.valid)) return unavailable();
-        return Response.setBodyKeepHeaders(
-          response,
-          HttpBody.stream(
-            transfer.wrap(response.body.stream),
-            response.body.contentType,
-            response.body.contentLength,
-          ),
-        );
+        return Response.stream(transfer.wrap(response.body.stream), {
+          status: response.status,
+          headers: response.headers,
+        });
       }).pipe(
         Effect.catch((error) => Effect.succeed(unavailable(error === "limited" ? 429 : 404))),
         Effect.withTracerEnabled(false),
       );
-    return Layer.merge(
-      HttpRouter.add("*", "/s", () => unavailable()),
-      HttpRouter.add("*", "/s/*", handle),
-    );
+    // HttpRouter expands this wildcard to include bare /s.
+    return HttpRouter.add("*", "/s/*", handle);
   }),
 );
 export const layer = routes.pipe(Layer.provide(ServerSecretStore.layer));

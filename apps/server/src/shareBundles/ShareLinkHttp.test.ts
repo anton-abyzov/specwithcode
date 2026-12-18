@@ -1,0 +1,290 @@
+// @effect-diagnostics nodeBuiltinImport:off -- disposable signed files and synthetic fixture.
+import * as NodeCrypto from "node:crypto";
+import * as NodeFSP from "node:fs/promises";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+import * as NodeZlib from "node:zlib";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { expect, it } from "@effect/vitest";
+import * as NodeHttpPlatform from "@effect/platform-node/NodeHttpPlatform";
+import {
+  ProjectId,
+  ShareBundleId,
+  ShareBundleError,
+  type ShareBundleManifest,
+  shareEntryTypeOf,
+} from "@specweave-studio/contracts";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as TestClock from "effect/testing/TestClock";
+import { HttpRouter } from "effect/http";
+
+import * as ServerConfig from "../config.ts";
+import { layerBrowserApiCors, layerHttpCompression, layerUnloggedSignedRequests } from "../http.ts";
+import { BundleStore, shareBundleRootHash } from "./BundleStore.ts";
+import { canonicalJson, signedBytes } from "./BundleSigning.ts";
+import { routes } from "./ShareLinkHttp.ts";
+import * as NodeSqliteClient from "@specweave-studio/shared/nodeSqliteClient";
+import * as Context from "effect/Context";
+import * as SqlClient from "effect/sql/SqlClient";
+import migrate from "../persistence/Migrations/082_ShareGrantsAndEvents.ts";
+import { BundleService } from "./BundleService.ts";
+import { makeGrants } from "./Grants.ts";
+import { makeStreamGate } from "./streamGate.ts";
+import { linkSigner } from "./linkSigning.ts";
+import { ServerSecretStore } from "../auth/ServerSecretStore.ts";
+import { zipLayout } from "./zipLayout.ts";
+import { canonicalBlobStore, zipRange, readBlobs } from "./ZipWriter.ts";
+const site = "https://prod-0123456789abcdef.spec-weave.com";
+const files = ["index.html", "a.bin"];
+async function fixture() {
+  const temp = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "bundle-http-"));
+  const actual = NodePath.join(temp, "actual");
+  const dir = NodePath.join(temp, "linked");
+  await NodeFSP.mkdir(actual);
+  await NodeFSP.symlink(actual, dir, "junction");
+  const id = ShareBundleId.make("a".repeat(32));
+  const folder = NodePath.join(dir, "userdata", "share-bundles", "bundles", id);
+  await NodeFSP.mkdir(folder, { recursive: true });
+  const entries = [];
+  const blobPath = (hash: string) =>
+    NodePath.join(dir, "userdata", "share-bundles", "blobs", hash.slice(0, 2), hash);
+  for (const path of files) {
+    const bytes = Buffer.from(path.repeat(300));
+    const sha256 = NodeCrypto.createHash("sha256").update(bytes).digest("hex");
+    await NodeFSP.mkdir(NodePath.dirname(blobPath(sha256)), { recursive: true });
+    await NodeFSP.writeFile(blobPath(sha256), bytes);
+    entries.push({
+      path,
+      type: shareEntryTypeOf(path),
+      size: bytes.length,
+      sha256,
+      crc32: NodeZlib.crc32(bytes).toString(16).padStart(8, "0"),
+      role: "original" as const,
+    });
+  }
+  const manifest: ShareBundleManifest = {
+    id,
+    entries,
+    version: 1,
+    title: "Report",
+    createdAt: "2026-12-18T00:00:00.000Z",
+    startPage: "index.html",
+    rootHash: shareBundleRootHash(entries),
+  };
+  const pair = NodeCrypto.generateKeyPairSync("ed25519");
+  const signed = Buffer.from(
+    canonicalJson({
+      ...manifest,
+      publicKey: pair.publicKey.export({ type: "spki", format: "der" }).toString("base64"),
+      signature: NodeCrypto.sign(null, signedBytes(manifest), pair.privateKey).toString("base64"),
+    }),
+  );
+  await NodeFSP.writeFile(NodePath.join(folder, "persi-share.json"), signed);
+  const store = BundleStore.of({
+    get: (requested) =>
+      requested !== id
+        ? Effect.fail(new ShareBundleError({ code: "not_found", message: "missing" }))
+        : Effect.succeed({
+            manifest,
+            local: {
+              origin: "own" as const,
+              source: {
+                projectId: ProjectId.make("synthetic"),
+                items: [],
+                choices: { addBack: [], remove: [], includeFlagged: [] },
+              },
+              exclusions: {},
+              findings: {},
+              scan: { checked: 0, partlyChecked: 0, notCheckedBinary: 0, notCheckedBudget: 0 },
+            },
+          }),
+    put: () => Effect.die("write"),
+    remove: () => Effect.die("remove"),
+    list: Effect.succeed([]),
+    blobPath,
+  });
+  const layout = zipLayout(manifest, signed);
+  const canonical = await canonicalBlobStore(
+    NodePath.join(dir, "userdata", "share-bundles"),
+    blobPath,
+  );
+  const archive = Buffer.concat(
+    await Array.fromAsync(zipRange(layout, readBlobs(canonical.blobPath))),
+  );
+  return { manifest, store, dir, temp, archive };
+}
+const setup = Effect.gen(function* () {
+  yield* TestClock.setTime(Date.now());
+  const { manifest, store, dir, archive } = yield* Effect.acquireRelease(
+    Effect.promise(fixture),
+    ({ temp }) => Effect.promise(() => NodeFSP.rm(temp, { recursive: true, force: true })),
+  );
+  const db = yield* Layer.build(NodeSqliteClient.layer({ filename: ":memory:" }));
+  const sql = Context.get(db, SqlClient.SqlClient);
+  yield* migrate.pipe(Effect.provide(db));
+  const state = { origin: site as string | null };
+  const signer = linkSigner(Buffer.alloc(32, 3));
+  const sharing = makeGrants(sql, store, {
+    gate: makeStreamGate(),
+    origin: Effect.sync(() => state.origin),
+    signer: Effect.succeed(signer),
+  });
+  const app = Layer.mergeAll(
+    routes,
+    layerBrowserApiCors,
+    layerHttpCompression,
+    layerUnloggedSignedRequests,
+  ).pipe(
+    Layer.provide(
+      Layer.mergeAll(
+        Layer.succeed(BundleStore, store),
+        Layer.mock(BundleService)({ sharing }),
+        Layer.succeed(SqlClient.SqlClient, sql),
+        Layer.mock(ServerSecretStore)({
+          getOrCreateRandom: () => Effect.succeed(Buffer.alloc(32, 5)),
+        }),
+        ServerConfig.layerTest(dir, dir),
+      ),
+    ),
+    Layer.provideMerge(NodeHttpPlatform.layer),
+    Layer.provide(NodeServices.layer),
+  );
+  const { handler, dispose } = HttpRouter.toWebHandler(app, { disableLogger: true });
+  yield* Effect.addFinalizer(() => Effect.promise(dispose));
+  const request = (
+    url: string,
+    headers: Record<string, string> = {},
+    method = "GET",
+    body?: string,
+  ) =>
+    Effect.promise(async () => {
+      const response = await handler(
+        new Request(url, {
+          method,
+          headers: {
+            host: new URL(site).host,
+            origin: "studio://app",
+            "accept-encoding": "gzip",
+            "x-forwarded-proto": "https",
+            ...headers,
+          },
+          ...(body === undefined ? {} : { body }),
+        }),
+      );
+      expect(response.headers.get("cache-control")).toBe("private, no-store, no-transform");
+      expect(response.headers.has("content-encoding")).toBe(false);
+      const bytes = Buffer.from(await response.arrayBuffer());
+      return { status: response.status, headers: response.headers, bytes, text: bytes.toString() };
+    });
+  const grant = (
+    permission: "view" | "copy",
+    channel: "private-link" | "public-link" = "public-link",
+  ) =>
+    sharing.grant({
+      channel,
+      permission,
+      bundleId: manifest.id,
+      confirmedTitle: manifest.title,
+      rootHash: manifest.rootHash,
+    });
+  return { request, grant, state, archive, sharing, sql, signer };
+});
+const frame = { "sec-fetch-dest": "iframe" };
+it.effect("shares inline entries through the sandbox only and hides disabled or stale links", () =>
+  Effect.gen(function* () {
+    const { request, grant, state, sharing, sql } = yield* setup;
+    const link = yield* grant("view");
+    const url = link.url!;
+    const wrapper = yield* request(url);
+    expect(wrapper.status).toBe(200);
+    expect(wrapper.headers.get("content-security-policy")).toContain("frame-ancestors 'none'");
+    expect(wrapper.text).toContain("not shown on a view link");
+    expect(wrapper.text).not.toMatch(/Download zip|Open in Persi|<script/);
+    expect((yield* request(url + "zip")).status).toBe(403);
+    expect((yield* request(url + "f/a.bin", frame)).status).toBe(403);
+    const file = url + "f/index.html";
+    for (const dest of ["", "worker", "sharedworker", "serviceworker", "object", "embed"])
+      expect((yield* request(file, dest ? { "sec-fetch-dest": dest } : {})).status).toBe(403);
+    const entry = yield* request(file + "?v=2", frame);
+    expect(entry.text).toBe("index.html".repeat(300));
+    expect(entry.headers.get("access-control-allow-origin")).toBe("null");
+    expect(entry.headers.get("content-security-policy")).toContain("sandbox allow-scripts");
+    expect(entry.headers.get("content-security-policy")).toContain("frame-ancestors 'self'");
+    expect((yield* request(file, frame, "POST")).status).toBe(405);
+    const missing = yield* request(site + "/s");
+    expect(missing.status).toBe(404);
+    for (const bad of [site + "/s/", site + "/s/no/", url.replace("/s/", "/s/b")])
+      expect(yield* request(bad)).toEqual(missing);
+    expect(yield* request(url, { host: "wrong.example" })).toEqual(missing);
+    state.origin = null;
+    expect(yield* request(url)).toEqual(missing);
+    state.origin = site;
+    yield* sharing.revoke(link.grant.grantId);
+    expect(yield* request(url)).toEqual(missing);
+    const second = yield* grant("copy");
+    yield* sql`UPDATE share_grants SET expires_at=1`;
+    expect(yield* request(second.url!)).toEqual(missing);
+  }),
+);
+it.effect("keeps private unlocks out of copy actions, redirects and ZIP bytes", () =>
+  Effect.gen(function* () {
+    const { request, grant, archive, signer, sql } = yield* setup;
+    const link = yield* grant("copy", "private-link");
+    const url = link.url!;
+    const form = yield* request(url);
+    expect(form.headers.get("content-type")).toContain("text/html");
+    expect(form.text).not.toMatch(/<script|iframe/);
+    expect(form.headers.get("content-security-policy")).toBe(
+      `default-src 'none'; style-src 'unsafe-inline'; form-action ${url}; frame-ancestors 'none'; base-uri 'none'`,
+    );
+    const post = (body: string) =>
+      request(url, { "content-type": "application/x-www-form-urlencoded" }, "POST", body);
+    expect((yield* post("x".repeat(4097))).status).toBe(413);
+    expect((yield* post("passcode=wrong")).status).toBe(403);
+    const ok = yield* post(new URLSearchParams({ passcode: link.passcode! }).toString());
+    expect(ok.status).toBe(303);
+    expect(ok.headers.get("location")).toBe(url);
+    const cookie = ok.headers.get("set-cookie")!;
+    expect(cookie).toContain(
+      "; Path=" + new URL(url).pathname + "; HttpOnly; Secure; SameSite=Lax; Max-Age=43200",
+    );
+    const auth = { cookie: cookie.split(";")[0]! };
+    const unlock = auth.cookie.split("=")[1]!;
+    const wrapper = yield* request(url, auth);
+    expect(wrapper.text).toContain(url + "u/" + unlock + "/f/index.html");
+    expect(wrapper.text).toContain('href="' + url + 'zip">Download zip');
+    expect(wrapper.text).toContain(
+      "studio://app/share?link=" + encodeURIComponent(url) + '">Open in Persi',
+    );
+    expect(wrapper.text).not.toContain('href="' + url + "u/");
+    expect((yield* request(url + "f/index.html", { ...auth, ...frame })).status).toBe(403);
+    const file = url + "u/" + unlock + "/f/index.html";
+    expect((yield* request(file, frame)).status).toBe(200);
+    const redirect = yield* request(file, { "sec-fetch-dest": "document" });
+    expect(redirect.status).toBe(302);
+    expect(redirect.headers.get("location")).toBe(url + "?open=index.html");
+    const zip = url + "zip";
+    expect((yield* request(zip)).status).toBe(403);
+    expect((yield* request(zip, { "sec-fetch-dest": "document" })).status).toBe(302);
+    expect(
+      (yield* request(zip, { cookie: "persi-share=" + signer.unlock(link.grant.grantId, 1) }))
+        .status,
+    ).toBe(403);
+    expect((yield* request(zip, auth, "HEAD")).status).toBe(200);
+    const full = yield* request(zip, auth);
+    expect(full.bytes).toEqual(archive);
+    expect(full.headers.has("access-control-allow-origin")).toBe(false);
+    const etag = full.headers.get("etag")!;
+    expect(etag).toBe('"' + link.grant.rootHash + '"');
+    const range = yield* request(zip, { ...auth, range: "bytes=4-111", "if-range": etag });
+    expect(range.status).toBe(206);
+    expect(range.bytes).toEqual(archive.subarray(4, 112));
+    expect(
+      (yield* request(zip, { ...auth, range: "bytes=4-111", "if-range": "W/" + etag })).bytes,
+    ).toEqual(archive);
+    expect((yield* request(zip, { ...auth, range: "bytes=999999-" })).status).toBe(416);
+    const rows = JSON.stringify(yield* sql`SELECT * FROM share_events`);
+    for (const secret of [unlock, url, link.passcode!]) expect(rows).not.toContain(secret);
+  }),
+);

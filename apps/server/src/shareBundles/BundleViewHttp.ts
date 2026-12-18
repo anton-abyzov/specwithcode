@@ -265,7 +265,7 @@ export const serveBundle = (
         status: 302,
         headers: refusalHeaders,
       });
-    const type = bundleType(entry.path, parsed.scripts, view.permission);
+    const type = bundleType(entry.path, view.runScripts, view.permission);
     if (destination === 403 || !type.allowed) return unavailable(403);
     const blob = blobPath(entry.sha256);
     if (!blob) return unavailable();

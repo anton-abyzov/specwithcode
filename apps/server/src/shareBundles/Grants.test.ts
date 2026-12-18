@@ -127,6 +127,7 @@ describe("grant history", () => {
         const grantId = grant.grantId;
         expect(grant.expiresAt - grant.createdAt).toBe(90 * dayMs);
         const move = { ...target, grantId, confirmedTitle: "Book" };
+        const ticket = yield* sharing.links.gate.register(grantId);
         for (const change of [
           { ...move, rootHash: input.rootHash },
           { ...target, grantId },
@@ -135,8 +136,13 @@ describe("grant history", () => {
         ])
           yield* sharing.moveGrant(change).pipe(Effect.flip);
         expect(yield* sharing.get(grantId)).toEqual(grant);
+        expect(ticket.stopped).toBe(false);
         expect(yield* sharing.moveGrant(move)).toEqual({ ...grant, ...target });
+        expect(ticket.stopped).toBe(true);
+        expect((yield* sharing.resolveLink(grantId))?.bundle.manifest.id).toBe(next);
+        const replacement = yield* sharing.links.gate.register(grantId);
         yield* sharing.revoke(grantId);
+        expect(replacement.stopped).toBe(true);
         yield* sharing.revoke(grantId);
         expect((yield* sharing.events({ grantId })).events.map((e) => e.kind)).toEqual([
           "revoked",
@@ -151,8 +157,10 @@ describe("grant history", () => {
       const { grant } = yield* sharing.grant(input);
       yield* shareEvents(sql).recordAccess(grant, "a".repeat(16), 0, "open");
       yield* TestClock.adjust("1 hour");
+      const pending = yield* sharing.links.gate.register(grant.grantId);
       const missing = new ShareBundleError({ code: "not_found", message: "Missing bundle." });
       expect(yield* sharing.remove(id, () => Effect.fail(missing)).pipe(Effect.flip)).toBe(missing);
+      expect(pending.stopped).toBe(true);
       expect((yield* sharing.get(grant.grantId)).revokedAt).toBe(3600000);
       expect(
         yield* sql`SELECT deleted_at FROM share_grants UNION ALL SELECT deleted_at FROM share_access_rollup`,
@@ -474,3 +482,44 @@ describe("grant history", () => {
     }).pipe(Effect.scoped),
   );
 });
+
+it.effect(
+  "issues a URL only once from one origin read and refuses a missing key before insert",
+  () =>
+    Effect.gen(function* () {
+      const { sql } = yield* fixture;
+      const links = testLinks();
+      let reads = 0;
+      const service = makeGrants(sql, store, {
+        ...links,
+        origin: Effect.sync(() => (++reads === 1 ? "https://example.test" : null)),
+      });
+      const pub = { ...input, channel: "public-link", confirmedTitle: "Book" } as const;
+      expect(
+        yield* makeGrants(sql, store, { ...links, signer: Effect.succeed(null) })
+          .grant(pub)
+          .pipe(Effect.flip),
+      ).toMatchObject({ code: "not-available" });
+      expect(yield* service.grants()).toHaveLength(0);
+      const result = yield* service.grant(pub);
+      expect(reads).toBe(1);
+      expect(result.url).toBe(
+        "https://example.test/s/" + (yield* links.signer).token(result.grant.grantId) + "/",
+      );
+      expect(JSON.stringify([yield* service.grants(), yield* service.events({})])).not.toContain(
+        "https:",
+      );
+      expect(yield* service.grant({ ...input, channel: "file" })).not.toHaveProperty("url");
+    }),
+);
+it.effect("stops pending link requests on missing-folder reconciliation", () =>
+  Effect.gen(function* () {
+    const { sql } = yield* fixture;
+    const links = testLinks();
+    const sharing = makeGrants(sql, store, links, undefined, Effect.succeed(new Set<string>()));
+    const { grant } = yield* sharing.grant(input);
+    const ticket = yield* links.gate.register(grant.grantId);
+    yield* sharing.sweep;
+    expect(ticket.stopped).toBe(true);
+  }),
+);

@@ -77,7 +77,6 @@ describe("untraced requests", () => {
       const layerRoutes = Layer.effectDiscard(
         Effect.gen(function* () {
           const router = yield* HttpRouter.HttpRouter;
-          yield* router.add("GET", "/s", HttpServerResponse.empty());
           yield* router.add("GET", "/s/*", HttpServerResponse.empty());
           yield* router.add("GET", "/api/share-bundles/view/*", HttpServerResponse.empty());
           yield* router.add("GET", "/api/snapshots/*", HttpServerResponse.empty());
@@ -146,7 +145,6 @@ describe("request log", () => {
       const layerRoutes = Layer.effectDiscard(
         Effect.gen(function* () {
           const router = yield* HttpRouter.HttpRouter;
-          yield* router.add("GET", "/s", HttpServerResponse.empty());
           yield* router.add("GET", "/s/*", HttpServerResponse.empty());
           yield* router.add("GET", "/api/share-bundles/view/*", HttpServerResponse.empty());
           yield* router.add("GET", "/api/snapshots/*", HttpServerResponse.empty());

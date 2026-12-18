@@ -231,6 +231,18 @@ const personSettings = ProjectRuntimeAccess.make.pipe(
 );
 
 it.layer(NodeServices.layer)("server settings", (it) => {
+  it.effect("a rapid Web links off/on cannot revive pending transfers", () =>
+    Effect.gen(function* () {
+      const settings = yield* ServerSettingsModule.ServerSettingsService;
+      const toggle = yield* personSettings;
+      yield* toggle(true);
+      const ticket = yield* settings.shareStreamGate!.register("test");
+      yield* toggle(false);
+      yield* toggle(true);
+      assert.isTrue(ticket.stopped);
+      assert.isFalse((yield* settings.shareStreamGate!.register("test")).stopped);
+    }).pipe(Effect.provide(layerServerSettings())),
+  );
   it.effect("persists Web links off by default and records only transitions", () =>
     Effect.gen(function* () {
       const settings = yield* ServerSettingsModule.ServerSettingsService;
