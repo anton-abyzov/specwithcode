@@ -1,0 +1,298 @@
+// @effect-diagnostics nodeBuiltinImport:off -- independent archives and synthetic signing keys.
+import * as NodeCrypto from "node:crypto";
+import * as NodeFSP from "node:fs/promises";
+import * as NodePath from "node:path";
+import * as NodeZlib from "node:zlib";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { expect, it } from "@effect/vitest";
+import {
+  ShareBundleId,
+  type ShareBundleManifest,
+  type ShareBundleEntry,
+} from "@specweave-studio/contracts";
+import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as ServerConfig from "../config.ts";
+import { signedBytes } from "./BundleSigning.ts";
+import { make, shareBundleRootHash } from "./BundleStore.ts";
+import { importZip } from "./ZipImport.ts";
+
+interface Member {
+  name: string;
+  bytes?: Buffer;
+  mode?: number;
+  flags?: number;
+  deflate?: boolean;
+  size?: number;
+  wide?: boolean;
+}
+// Independent local and central headers. ZIP64 sizes are forced even for a tiny member.
+function archive(members: Member[]) {
+  const body: Buffer[] = [];
+  const directory: Buffer[] = [];
+  let offset = 0;
+  for (const {
+    name,
+    bytes = Buffer.alloc(0),
+    mode = 0,
+    flags = 0,
+    deflate,
+    size = bytes.length,
+    wide,
+  } of members) {
+    const data = deflate ? NodeZlib.deflateRawSync(bytes) : bytes;
+    const path = Buffer.from(name);
+    const extra = Buffer.alloc(wide ? 20 : 0);
+    if (wide) {
+      extra.writeUInt16LE(1);
+      extra.writeUInt16LE(16, 2);
+      extra.writeBigUInt64LE(BigInt(size), 4);
+      extra.writeBigUInt64LE(BigInt(data.length), 12);
+    }
+    const local = Buffer.alloc(30);
+    local.writeUInt32LE(0x04034b50);
+    local.writeUInt16LE(wide ? 45 : 20, 4);
+    local.writeUInt16LE(2048 | flags, 6);
+    local.writeUInt16LE(deflate ? 8 : 0, 8);
+    local.writeUInt32LE(NodeZlib.crc32(bytes), 14);
+    local.writeUInt32LE(wide ? 0xffffffff : data.length, 18);
+    local.writeUInt32LE(wide ? 0xffffffff : size, 22);
+    local.writeUInt16LE(path.length, 26);
+    local.writeUInt16LE(extra.length, 28);
+    const record = Buffer.alloc(46);
+    record.writeUInt32LE(0x02014b50);
+    local.copy(record, 6, 4);
+    record.writeUInt32LE((mode << 16) >>> 0, 38);
+    record.writeUInt32LE(offset, 42);
+    body.push(local, path, extra, data);
+    directory.push(record, path, extra);
+    offset += 30 + path.length + extra.length + data.length;
+  }
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50);
+  end.writeUInt16LE(members.length, 8);
+  end.writeUInt16LE(members.length, 10);
+  const central = Buffer.concat(directory);
+  end.writeUInt32LE(central.length, 12);
+  end.writeUInt32LE(offset, 16);
+  return Buffer.concat([...body, central, end]);
+}
+const keys = NodeCrypto.generateKeyPairSync("ed25519");
+const other = NodeCrypto.generateKeyPairSync("ed25519");
+const data = { name: "Book/café.txt", bytes: Buffer.from("hello") };
+const file: ShareBundleEntry = {
+  path: "café.txt",
+  size: 5,
+  role: "original",
+  type: "text",
+  sha256: NodeCrypto.createHash("sha256").update(data.bytes).digest("hex"),
+  crc32: NodeZlib.crc32(data.bytes).toString(16).padStart(8, "0"),
+};
+const manifest: ShareBundleManifest = {
+  version: 1,
+  id: ShareBundleId.make("a".repeat(32)),
+  title: "Book",
+  createdAt: "2026-12-18T00:00:00.000Z",
+  entries: [file],
+  rootHash: shareBundleRootHash([file]),
+};
+function header(record = manifest, key = keys, signer = key) {
+  return {
+    name: "Book/persi-share.json",
+    bytes: Buffer.from(
+      JSON.stringify({
+        ...record,
+        publicKey: key.publicKey.export({ type: "spki", format: "der" }).toString("base64"),
+        signature: NodeCrypto.sign(null, signedBytes(record), signer.privateKey).toString("base64"),
+      }),
+    ),
+  };
+}
+const signed = header();
+const config = ServerConfig.layerTest(process.cwd(), { prefix: "import-" }).pipe(
+  Layer.provideMerge(NodeServices.layer),
+);
+const fixture = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem;
+  const home = yield* fs.makeTempDirectoryScoped();
+  const { stateDir, shareBundlesDir } = yield* ServerConfig.ServerConfig;
+  const path = NodePath.join(home, "book.zip");
+  const guard = {
+    isDenied: () => false,
+    isProtectedFileIdentity: async () => false,
+    matchesProtectedIdentity: async () => false,
+  };
+  const policy = { home, stateDir, guard };
+  const store = yield* make({ maxStoreBytes: 100, maxBundles: 5 });
+  const load = (members: Member[]) =>
+    fs.writeFile(path, archive(members)).pipe(Effect.andThen(importZip(path, policy, store)));
+  const empty = Effect.gen(function* () {
+    expect(yield* fs.readDirectory(NodePath.join(shareBundlesDir, "bundles"))).toEqual([]);
+    const blobs = NodePath.join(shareBundlesDir, "blobs");
+    for (const shard of yield* fs.readDirectory(blobs)) {
+      expect(shard).not.toContain(".staging");
+      expect(yield* fs.readDirectory(NodePath.join(blobs, shard))).toEqual([]);
+    }
+  });
+  return { load, fs, home, path, policy, store, empty };
+});
+const withEntry = (entry: ShareBundleEntry) =>
+  header({ ...manifest, entries: [entry], rootHash: shareBundleRootHash([entry]) });
+const bad: Array<[string, Member[], string]> = [
+  ["zip slip", [{ name: "Book/../escape" }, signed], "unsafe"],
+  ["absolute path", [{ name: "/etc/file" }, signed], "unsafe"],
+  ["backslash", [{ name: "Book/a\\b" }, signed], "unsafe"],
+  ["another top folder", [data, { name: "Other/file" }, signed], "leaves"],
+  [".git segment", [{ name: "Book/a/.GIT/test" }, signed], ".git"],
+  ["folded duplicate", [data, { name: "Book/CAFE\u0301.TXT" }, signed], "repeated"],
+  ["file as folder", [data, { name: "Book/CAFÉ.txt/a" }, signed], "also a folder"],
+  ["encryption", [{ ...data, flags: 1 }, signed], "Encrypted"],
+  ["missing manifest", [data], "manifest is missing"],
+  ["second manifest", [data, signed, signed], "more than one manifest"],
+  ["nested manifest", [data, { ...signed, name: "Book/x/persi-share.json" }], "directly"],
+  ["outside manifest", [data, { ...signed, name: "persi-share.json" }], "directly"],
+  ["malformed manifest", [data, { ...signed, bytes: Buffer.from("{") }], "malformed"],
+  [
+    "unknown signed key",
+    [data, header(Object.assign({}, manifest, { unknown: true }))],
+    "malformed",
+  ],
+  ["another signing key", [data, header(manifest, keys, other)], "signature"],
+  ["wrong root", [data, header({ ...manifest, rootHash: "0".repeat(64) })], "root hash"],
+  ["extra file", [data, { name: "Book/extra" }, signed], "outside the manifest"],
+  ["missing file", [signed], "missing from the archive"],
+  ["tampered file", [{ ...data, bytes: Buffer.from("HELLO") }, signed], "SHA-256"],
+  ["wrong CRC", [data, withEntry({ ...file, crc32: "00000000" })], "CRC-32"],
+  ["oversized total", [data, withEntry({ ...file, size: 2 ** 32 + 1 })], "total exceeds"],
+  [
+    "lying deflated size",
+    [{ ...data, deflate: true, bytes: Buffer.from("longer"), size: 5 }, signed],
+    "allowed size",
+  ],
+  [
+    "lying zip bomb",
+    [{ ...data, deflate: true, bytes: Buffer.alloc(16384), size: 5 }, signed],
+    "200 times",
+  ],
+];
+for (const mode of [0o120000, 0o060000, 0o020000, 0o010000, 0o140000])
+  bad.push(["special mode " + mode.toString(8), [{ ...data, mode }, signed], "link, device"]);
+it.effect.each(bad.map(([label, members, reason]) => ({ label, members, reason })))(
+  "refuses $label without keeping blobs or staging",
+  ({ members, reason }) =>
+    Effect.gen(function* () {
+      const { load, empty } = yield* fixture;
+      expect((yield* load(members).pipe(Effect.flip)).message).toContain(reason);
+      yield* empty;
+    }).pipe(Effect.provide(config)),
+);
+it.effect("refuses 20,002 entries and an oversized sparse archive", () =>
+  Effect.gen(function* () {
+    const { path, load, store, policy } = yield* fixture;
+    expect(
+      (yield* load(Array.from({ length: 20002 }, (_, i) => ({ name: "Book/" + i }))).pipe(
+        Effect.flip,
+      )).code,
+    ).toBe("too_many_entries");
+    yield* Effect.promise(() => NodeFSP.truncate(path, 2 ** 32 + 64 * 1024 ** 2 + 1));
+    expect((yield* importZip(path, policy, store).pipe(Effect.flip)).code).toBe("too_large");
+  }).pipe(Effect.provide(config)),
+);
+it.effect("rejects links, secret, protected and state paths and applies store quota", () =>
+  Effect.gen(function* () {
+    const { path, home, fs, policy, store, empty } = yield* fixture;
+    const bytes = archive([data, signed]);
+    yield* fs.writeFile(path, bytes);
+    const link = NodePath.join(home, "link.zip");
+    yield* fs.symlink(path, link);
+    const secret = NodePath.join(home, ".ssh");
+    yield* fs.makeDirectory(secret);
+    for (const name of [
+      NodePath.join(secret, "book.zip"),
+      NodePath.join(policy.stateDir, "book.zip"),
+    ]) {
+      yield* fs.writeFile(name, bytes);
+      expect((yield* importZip(name, policy, store).pipe(Effect.flip)).code).toBe("invalid");
+    }
+    expect((yield* importZip(link, policy, store).pipe(Effect.flip)).code).toBe("invalid");
+    expect(
+      (yield* importZip(
+        path,
+        { ...policy, guard: { ...policy.guard, isProtectedFileIdentity: async () => true } },
+        store,
+      ).pipe(Effect.flip)).code,
+    ).toBe("invalid");
+    const tiny = yield* make({ maxStoreBytes: 4, maxBundles: 1 });
+    expect((yield* importZip(path, policy, tiny).pipe(Effect.flip)).code).toBe("quota");
+    yield* fs.link(path, NodePath.join(home, "hard.zip"));
+    expect((yield* importZip(path, policy, store).pipe(Effect.flip)).code).toBe("invalid");
+    yield* empty;
+  }).pipe(Effect.provide(config)),
+);
+it.effect(
+  "imports ZIP64 Unicode bytes and keeps a changed key unrelated without rewriting the signature",
+  () =>
+    Effect.gen(function* () {
+      const { load, fs, store } = yield* fixture;
+      const first = yield* load([{ ...data, wide: true }, signed]);
+      expect(first.manifest).toEqual(manifest);
+      expect(first.local).toMatchObject({
+        origin: "received",
+        signerFingerprint: expect.stringMatching(/^[a-f0-9]{64}$/),
+        importedAt: expect.any(String),
+      });
+      expect(yield* fs.readFileString(store.blobPath(file.sha256)!)).toBe("hello");
+      expect((yield* load([data, signed]).pipe(Effect.flip)).message).toContain("already");
+      const next = { ...manifest, id: ShareBundleId.make("b".repeat(32)), replaces: manifest.id };
+      const changed = yield* load([{ ...data, deflate: true }, header(next, other)]);
+      expect(changed.senderKeyChanged).toBe(true);
+      expect((yield* store.get(next.id)).manifest).toEqual(next);
+      expect((yield* store.list).find((row) => row.id === next.id)).not.toHaveProperty("replaces");
+      const same = { ...next, id: ShareBundleId.make("c".repeat(32)) };
+      expect((yield* load([data, header(same)])).senderKeyChanged).toBe(false);
+      expect((yield* store.list).find((row) => row.id === same.id)).toMatchObject({
+        replaces: manifest.id,
+      });
+    }).pipe(Effect.provide(config)),
+);
+
+it.effect("waits for a pending commit and removes its blob on interruption", () =>
+  Effect.gen(function* () {
+    const { path, fs, store, policy, empty } = yield* fixture;
+    yield* fs.writeFile(path, archive([data, signed]));
+    const paused = Promise.withResolvers<void>();
+    const resume = Promise.withResolvers<void>();
+    const importing = yield* importZip(path, policy, {
+      ...store,
+      put: (build, received) =>
+        store.put(
+          (writer) =>
+            build({
+              ...writer,
+              openBlob: async () => {
+                const blob = await writer.openBlob();
+                return {
+                  ...blob,
+                  commit: async () => {
+                    paused.resolve();
+                    await resume.promise;
+                    return blob.commit();
+                  },
+                };
+              },
+            }),
+          received,
+        ),
+    }).pipe(Effect.forkChild({ startImmediately: true }));
+    yield* Effect.promise(() => paused.promise);
+    const interrupt = yield* Fiber.interrupt(importing).pipe(
+      Effect.forkChild({ startImmediately: true }),
+    );
+    yield* Effect.yieldNow;
+    resume.resolve();
+    yield* Fiber.join(interrupt);
+    yield* empty;
+  }).pipe(Effect.provide(config)),
+);

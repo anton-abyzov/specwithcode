@@ -1,7 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off -- create-only writes and descriptor identity checks.
-import * as FS from "node:fs";
-import * as FSP from "node:fs/promises";
-import * as Path from "node:path";
+import * as NodeFS from "node:fs";
+import * as NodeFSP from "node:fs/promises";
+import * as NodePath from "node:path";
 import {
   type ShareAddToProjectInput,
   type ShareAddToProjectResult,
@@ -14,10 +14,13 @@ import {
   shareBundlePathConflict,
   occupiesShareManifestPath,
 } from "@specweave-studio/shared/shareBundlePath";
+import { HostProcessPlatform } from "@specweave-studio/shared/hostProcess";
 import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 import type { SensitivePathGuard } from "../workspace/WorkspaceSensitivePaths.ts";
 import type { BlobReader } from "./ZipWriter.ts";
 
+const isBundleError = Schema.is(ShareBundleError);
 const refuse = (message: string) => new ShareBundleError({ code: "invalid", message });
 const changed = () => refuse("A destination folder or file changed or is a link.");
 const settingsFolders = new Set([".claude", ".codex", ".cursor", ".agents", ".vscode"]);
@@ -32,15 +35,15 @@ function risk(name: string) {
   return null;
 }
 
-type Identity = FS.BigIntStats;
-const stat = (file: string) => FSP.lstat(file, { bigint: true });
+type Identity = NodeFS.BigIntStats;
+const stat = (file: string) => NodeFSP.lstat(file, { bigint: true });
 const same = (a: Identity, b: Identity) => a.dev === b.dev && a.ino === b.ino;
-const noFollow = FS.constants.O_NOFOLLOW ?? 0;
-const pin = async (folder: string, expected: Identity) => {
-  if (process.platform !== "linux") return { path: folder, close: async () => {} };
-  const handle = await FSP.open(
+const noFollow = NodeFS.constants.O_NOFOLLOW ?? 0;
+const pin = async (platform: NodeJS.Platform, folder: string, expected: Identity) => {
+  if (platform !== "linux") return { path: folder, close: async () => {} };
+  const handle = await NodeFSP.open(
     folder,
-    FS.constants.O_RDONLY | FS.constants.O_DIRECTORY | noFollow,
+    NodeFS.constants.O_RDONLY | NodeFS.constants.O_DIRECTORY | noFollow,
   );
   try {
     if (!same(expected, await handle.stat({ bigint: true }))) throw changed();
@@ -53,6 +56,7 @@ const pin = async (folder: string, expected: Identity) => {
 
 type Guard = Pick<SensitivePathGuard, "isDenied" | "matchesProtectedIdentity">;
 async function copy(
+  platform: NodeJS.Platform,
   input: ShareAddToProjectInput,
   root: string,
   { manifest, local }: ShareBundleDetail,
@@ -64,7 +68,7 @@ async function copy(
   const safe = (name: string) =>
     shareBundlePath(name).ok && !shareBundlePathKey(name).split("/").includes(".git");
   if (
-    !Path.isAbsolute(root) ||
+    !NodePath.isAbsolute(root) ||
     !safe(folder) ||
     folder.includes("/") ||
     settingsFolders.has(shareBundlePathKey(folder))
@@ -88,14 +92,14 @@ async function copy(
   const written: string[] = [];
   const result = { folder, title: manifest.title, origin: local.origin, risks, written };
   const identities = new Map<string, Identity>();
-  const destination = Path.join(root, folder);
+  const destination = NodePath.join(root, folder);
   const ancestors = (path: string) => {
     const chain = [path];
-    while (Path.dirname(path) !== path) {
-      path = Path.dirname(path);
+    while (NodePath.dirname(path) !== path) {
+      path = NodePath.dirname(path);
       chain.push(path);
     }
-    return chain.reverse();
+    return chain.toReversed();
   };
   for (const path of ancestors(root)) {
     const identity = await stat(path);
@@ -120,14 +124,14 @@ async function copy(
   });
   if (exists) throw refuse("That folder already exists.");
   if (input.dryRun) return result;
-  const project = await pin(root, identities.get(root)!);
+  const project = await pin(platform, root, identities.get(root)!);
   const createFolder = async (path: string) => {
-    const parent = Path.dirname(path);
+    const parent = NodePath.dirname(path);
     await check(parent);
-    const dir = await pin(parent, identities.get(parent)!);
+    const dir = await pin(platform, parent, identities.get(parent)!);
     try {
-      const name = Path.join(dir.path, Path.basename(path));
-      await FSP.mkdir(name, { mode: 0o700 });
+      const name = NodePath.join(dir.path, NodePath.basename(path));
+      await NodeFSP.mkdir(name, { mode: 0o700 });
       const created = await stat(name);
       if (!created.isDirectory()) throw changed();
       identities.set(path, created);
@@ -139,17 +143,17 @@ async function copy(
   try {
     await createFolder(destination);
     for (const entry of files) {
-      const target = Path.join(destination, entry.path);
+      const target = NodePath.join(destination, entry.path);
       if (guard.isDenied(target, "write")) throw refuse("A destination is protected.");
-      const parent = Path.dirname(target);
+      const parent = NodePath.dirname(target);
       for (const path of ancestors(parent)) if (!identities.has(path)) await createFolder(path);
       await check(parent);
-      const dir = await pin(parent, identities.get(parent)!);
+      const dir = await pin(platform, parent, identities.get(parent)!);
       try {
-        const name = Path.join(dir.path, Path.basename(target));
-        const handle = await FSP.open(
+        const name = NodePath.join(dir.path, NodePath.basename(target));
+        const handle = await NodeFSP.open(
           name,
-          FS.constants.O_WRONLY | FS.constants.O_CREAT | FS.constants.O_EXCL | noFollow,
+          NodeFS.constants.O_WRONLY | NodeFS.constants.O_CREAT | NodeFS.constants.O_EXCL | noFollow,
           0o600,
         );
         try {
@@ -188,12 +192,15 @@ async function copy(
   } catch (error) {
     // Never recursively remove a replacement at the requested name.
     const original = identities.get(destination);
-    if (original && same(identities.get(root)!, await FSP.stat(project.path, { bigint: true }))) {
-      for (const name of new Set([folder, ...(await FSP.readdir(project.path))])) {
-        const candidate = Path.join(project.path, name);
+    if (
+      original &&
+      same(identities.get(root)!, await NodeFSP.stat(project.path, { bigint: true }))
+    ) {
+      for (const name of new Set([folder, ...(await NodeFSP.readdir(project.path))])) {
+        const candidate = NodePath.join(project.path, name);
         const current = await stat(candidate).catch(() => null);
         if (current?.isDirectory() && same(current, original)) {
-          await FSP.rm(candidate, { recursive: true, force: true });
+          await NodeFSP.rm(candidate, { recursive: true, force: true });
           break;
         }
       }
@@ -211,18 +218,20 @@ export const addToProject = (
   read: BlobReader,
   guard: Guard,
 ) =>
-  Effect.callback<ShareAddToProjectResult, ShareBundleError>((resume, signal) => {
-    const pending = copy(input, root, bundle, read, guard, signal).then(
-      (value) => resume(Effect.succeed(value)),
-      (cause) =>
-        resume(
-          Effect.fail(
-            cause instanceof ShareBundleError
-              ? cause
-              : refuse("Persi could not copy the bundle into a new folder."),
+  Effect.flatMap(HostProcessPlatform, (platform) =>
+    Effect.callback<ShareAddToProjectResult, ShareBundleError>((resume, signal) => {
+      const pending = copy(platform, input, root, bundle, read, guard, signal).then(
+        (value) => resume(Effect.succeed(value)),
+        (cause) =>
+          resume(
+            Effect.fail(
+              isBundleError(cause)
+                ? cause
+                : refuse("Persi could not copy the bundle into a new folder."),
+            ),
           ),
-        ),
-    );
-    // On interruption wait for the active write and rollback before returning.
-    return Effect.promise(() => pending);
-  });
+      );
+      // On interruption wait for the active write and rollback before returning.
+      return Effect.promise(() => pending);
+    }),
+  );

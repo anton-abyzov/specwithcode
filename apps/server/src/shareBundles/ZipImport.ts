@@ -1,12 +1,12 @@
 // @effect-diagnostics nodeBuiltinImport:off -- transfer a checked descriptor to the lazy zip reader.
-import * as FS from "node:fs";
-import * as FSP from "node:fs/promises";
-import * as Path from "node:path";
-import { promisify } from "node:util";
-import { createHash } from "node:crypto";
-import { crc32 } from "node:zlib";
+import * as NodeFS from "node:fs";
+import * as NodeFSP from "node:fs/promises";
+import * as NodePath from "node:path";
+import * as NodeUtil from "node:util";
+import * as NodeCrypto from "node:crypto";
+import * as NodeZlib from "node:zlib";
 import type { Entry } from "yauzl";
-import type { Readable } from "node:stream";
+import type * as NodeStream from "node:stream";
 import {
   SHARE_BUNDLE_LIMITS,
   ShareBundleError,
@@ -32,8 +32,9 @@ const { maxBytes, maxEntries } = SHARE_BUNDLE_LIMITS;
 const framing = 64 * 1024 ** 2;
 const refuse = (message: string, code: ShareBundleError["code"] = "integrity") =>
   new ShareBundleError({ code, message });
+const isBundleError = Schema.is(ShareBundleError);
 const failed = (cause: unknown) =>
-  Schema.is(ShareBundleError)(cause)
+  isBundleError(cause)
     ? cause
     : refuse("Persi could not read the zip or save its files.", "failed");
 const encrypted = () => refuse("Encrypted zip entries are not supported.");
@@ -42,14 +43,14 @@ type Policy = Parameters<typeof exportPath>[1];
 async function openChecked(path: string, policy: Policy) {
   const denied = () =>
     refuse("Choose a regular .zip file outside protected folders, without links.", "invalid");
-  if (!Path.isAbsolute(path) || path.split(Path.sep).includes("..")) throw denied();
-  const stat = (name: string) => FSP.lstat(name, { bigint: true });
-  const state = await FSP.stat(policy.stateDir, { bigint: true });
-  const home = await FSP.stat(policy.home, { bigint: true });
-  const same = (a: FS.BigIntStats, b: FS.BigIntStats) => a.dev === b.dev && a.ino === b.ino;
+  if (!NodePath.isAbsolute(path) || path.split(NodePath.sep).includes("..")) throw denied();
+  const stat = (name: string) => NodeFSP.lstat(name, { bigint: true });
+  const state = await NodeFSP.stat(policy.stateDir, { bigint: true });
+  const home = await NodeFSP.stat(policy.home, { bigint: true });
+  const same = (a: NodeFS.BigIntStats, b: NodeFS.BigIntStats) => a.dev === b.dev && a.ino === b.ino;
   const check = async () => {
-    let folder = Path.parse(path).root;
-    const parts = path.slice(folder.length).split(Path.sep);
+    let folder = NodePath.parse(path).root;
+    const parts = path.slice(folder.length).split(NodePath.sep);
     for (const [i, part] of parts.entries()) {
       const parent = await stat(folder);
       if (
@@ -58,7 +59,7 @@ async function openChecked(path: string, policy: Policy) {
         (same(parent, home) && isHomeSecretPathRefused(parts.slice(i).join("/")))
       )
         throw denied();
-      folder = Path.join(folder, part);
+      folder = NodePath.join(folder, part);
     }
     const target = await exportPath(path, policy);
     const info = await stat(target);
@@ -74,12 +75,14 @@ async function openChecked(path: string, policy: Policy) {
     return info;
   };
   const before = await check();
-  const fd = await promisify(FS.open)(
+  const fd = await NodeUtil.promisify(NodeFS.open)(
     path,
-    FS.constants.O_RDONLY | (FS.constants.O_NOFOLLOW ?? 0) | (FS.constants.O_NONBLOCK ?? 0),
+    NodeFS.constants.O_RDONLY |
+      (NodeFS.constants.O_NOFOLLOW ?? 0) |
+      (NodeFS.constants.O_NONBLOCK ?? 0),
   );
   try {
-    const opened = await promisify(FS.fstat)(fd, { bigint: true });
+    const opened = await NodeUtil.promisify(NodeFS.fstat)(fd, { bigint: true });
     if (
       !same(before, opened) ||
       !same(opened, await check()) ||
@@ -89,14 +92,14 @@ async function openChecked(path: string, policy: Policy) {
       throw denied();
     return fd;
   } catch (cause) {
-    await promisify(FS.close)(fd);
+    await NodeUtil.promisify(NodeFS.close)(fd);
     throw cause;
   }
 }
 
 async function consume(
   entry: Entry,
-  stream: Readable,
+  stream: NodeStream.Readable,
   limit: number,
   write: (chunk: Buffer) => Promise<void>,
   signal: AbortSignal,
@@ -137,7 +140,7 @@ function signedManifest(bytes: Buffer) {
     throw refuse("The manifest lists more than 20,000 files.", "too_many_entries");
   if (shareBundleRootHash(manifest.entries) !== manifest.rootHash)
     throw refuse("The bundle root hash does not match.");
-  const signerFingerprint = createHash("sha256")
+  const signerFingerprint = NodeCrypto.createHash("sha256")
     .update(Buffer.from(publicKey, "base64"))
     .digest("hex");
   return { manifest, signerFingerprint };
@@ -171,7 +174,10 @@ export const importZip = (path: string, policy: Policy, store: BundleStore["Serv
       metadata += 46 + entry.fileNameLength + entry.extraFieldLength + entry.fileCommentLength;
       if (metadata > framing)
         return yield* refuse("The zip directory exceeds 64 MiB.", "too_large");
-      if (entry.generalPurposeBitFlag & 0x41) return yield* encrypted();
+      if (entry.compressionMethod === 99 || entry.generalPurposeBitFlag & 0x41)
+        return yield* encrypted();
+      if (entry.compressionMethod === 0 && entry.compressedSize !== entry.uncompressedSize)
+        return yield* refuse("A stored zip entry has inconsistent sizes.");
       const mode = (entry.externalFileAttributes >>> 16) & 0o170000;
       if (mode !== 0 && mode !== 0o100000)
         return yield* refuse("A zip entry is a link, device, pipe, socket or directory.");
@@ -242,7 +248,8 @@ export const importZip = (path: string, policy: Policy, store: BundleStore["Serv
       try: () => signedManifest(signed),
       catch: failed,
     });
-    if (crc32(signed) !== member.crc32) return yield* refuse("The manifest CRC-32 does not match.");
+    if (NodeZlib.crc32(signed) !== member.crc32)
+      return yield* refuse("The manifest CRC-32 does not match.");
     const names = manifest.entries.map((e) => e.path);
     if (shareBundlePathConflict(names))
       return yield* refuse("The manifest lists conflicting paths.", "path_conflict");

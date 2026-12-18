@@ -101,6 +101,31 @@ const fixture = Effect.gen(function* () {
 });
 
 describe("BundleService", () => {
+  it.effect("exports, receives and re-exports identical bytes with non-ASCII paths", () =>
+    Effect.gen(function* () {
+      const { service, fs, path, project } = yield* fixture;
+      yield* fs.writeFileString(path.join(project, "café-東京.txt"), "résumé");
+      const preview = yield* service.preview(input);
+      const { manifest } = yield* service.freeze({ ...input, digest: preview.digest });
+      const output = path.join(project, "book.zip");
+      yield* service.exportZip({ id: manifest.id, path: output });
+      const bytes = yield* fs.readFile(output);
+      yield* service.delete({ id: manifest.id });
+      const received = yield* service.importZip({ path: output });
+      expect(received.manifest).toEqual(manifest);
+      expect(received.local.origin).toBe("received");
+      yield* service.exportZip({ id: manifest.id, path: output });
+      expect(yield* fs.readFile(output)).toEqual(bytes);
+      const copy = { id: manifest.id, projectId, folder: "copy", settings: [], dryRun: false };
+      expect(
+        (yield* service
+          .addToProject({ ...copy, projectId: ProjectId.make("personal") })
+          .pipe(Effect.flip)).code,
+      ).toBe("personal_project");
+      yield* service.addToProject(copy);
+      expect(yield* fs.readFileString(path.join(project, "copy", "café-東京.txt"))).toBe("résumé");
+    }).pipe(Effect.provide(config)),
+  );
   it.effect("scrubs only generated text and exports the exact freeze-time signature twice", () =>
     Effect.gen(function* () {
       const { service, store, fs, path, file, project, state } = yield* fixture;

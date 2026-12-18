@@ -2,7 +2,7 @@ import * as Effect from "effect/Effect";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- type-only, to adapt a Node Readable into Effect.
 import type * as NodeStream from "node:stream";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- close a transferred descriptor on failed construction.
-import { close } from "node:fs";
+import * as NodeFS from "node:fs";
 import * as Yauzl from "yauzl";
 
 /**
@@ -29,7 +29,7 @@ export const openZipArchive = Effect.fn("zipArchive.open")(function* <E>(
         if (error || !zip) {
           const fail = () =>
             resume(Effect.fail(makeError("Could not open the verified archive.", error)));
-          if (typeof archivePath === "number") close(archivePath, fail);
+          if (typeof archivePath === "number") NodeFS.close(archivePath, fail);
           else fail();
           return;
         }
@@ -120,6 +120,7 @@ export const openZipArchive = Effect.fn("zipArchive.open")(function* <E>(
       }),
       (readable) =>
         Effect.sync(() => {
+          readable.on("error", () => undefined);
           readable.destroy();
         }),
     );
