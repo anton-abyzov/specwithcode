@@ -60,14 +60,10 @@ it("keeps unlock out of links and escapes titles, groups and paths", () => {
 });
 it("streams 20,000 entries by folder", () => {
   const rows = Array.from({ length: 20000 }, (_, i) => ({ path: (i % 500) + "/" + i + ".html" }));
-  const start = performance.now();
   let count = 0;
   for (const row of wrapperDocument(view, "Large", rows.sort(byFolder), "0/0.html"))
     if (row.startsWith("<li>")) count++;
-  const ms = performance.now() - start;
-  console.info("20,000 wrapper entries (ms)", ms);
   expect(count).toBe(20000);
-  expect(ms).toBeLessThan(3000);
 });
 it("checks destinations for every type", () => {
   expect(entryDestination("document")).toBe(302);

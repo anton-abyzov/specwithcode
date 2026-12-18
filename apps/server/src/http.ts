@@ -370,20 +370,11 @@ const isMcpRequest = routeMatcher([
   ...Object.values(LIVE_AGENT_ROUTES),
   `${LIVE_AGENT_ROUTE_PREFIX}/*`,
 ]);
-const isBundleView = routeMatcher(["/api/share-bundles/view/*"]);
-const isSnapshotRequest = routeMatcher(["/api/snapshots/*"]);
+const isContainedView = routeMatcher(["/api/snapshots/*", "/api/share-bundles/view/*"]);
 
-export const layerHttpCompression = HttpRouter.middleware(
-  (httpEffect) => {
-    const compressed = HttpMiddleware.compression()(httpEffect);
-    return Effect.flatMap(HttpServerRequest.HttpServerRequest, (request) =>
-      isBundleView(request) ? httpEffect : compressed,
-    );
-  },
-  {
-    global: true,
-  },
-);
+export const layerHttpCompression = HttpRouter.middleware(HttpMiddleware.compression(), {
+  global: true,
+});
 
 export const layerBrowserApiCors = Layer.unwrap(
   Effect.gen(function* () {
@@ -407,15 +398,13 @@ export const layerBrowserApiCors = Layer.unwrap(
       allowedHeaders: browserApiCorsAllowedHeaders,
       maxAge: 600,
     });
-    // These paths refuse every browser origin, so no CORS answer or preflight may invite
-    // a page to call them.
+    // Contained views set their own policy. Only bundle files allow the opaque
+    // frame origin. Never add the general browser API policy to these routes.
     return HttpRouter.middleware(
       (httpEffect) => {
         const withCors = cors(httpEffect);
         return Effect.flatMap(HttpServerRequest.HttpServerRequest, (request) =>
-          isMcpRequest(request) || isSnapshotRequest(request) || isBundleView(request)
-            ? httpEffect
-            : withCors,
+          isMcpRequest(request) || isContainedView(request) ? httpEffect : withCors,
         );
       },
       { global: true },

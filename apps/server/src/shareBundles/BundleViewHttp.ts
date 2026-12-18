@@ -1,6 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off -- process-local HMACs and the stored signed manifest.
-import * as Crypto from "node:crypto";
-import * as Path from "node:path";
+import * as NodeCrypto from "node:crypto";
+import * as NodeFSP from "node:fs/promises";
+import * as NodePath from "node:path";
 import {
   SHARE_BUNDLE_LIMITS,
   type ShareBundleId,
@@ -33,13 +34,13 @@ import {
   type Viewing,
 } from "./bundlePolicy.ts";
 import { bundleType } from "./bundleTypes.ts";
-import { rangeResponse } from "./rangeStream.ts";
+import { byteRange, rangeResponse } from "./rangeStream.ts";
 import { readBlobs } from "./ZipWriter.ts";
-import { zipLayout } from "./zipLayout.ts";
+import { zipLayout, type ZipLayout } from "./zipLayout.ts";
 
 const prefix = "/api/share-bundles/view";
-const key = Crypto.randomBytes(32);
-const sign = (claim: string) => Crypto.createHmac("sha256", key).update(claim).digest("hex");
+const key = NodeCrypto.randomBytes(32);
+const sign = (claim: string) => NodeCrypto.createHmac("sha256", key).update(claim).digest("hex");
 
 export function mintView(
   manifest: Pick<ShareBundleManifest, "id" | "rootHash">,
@@ -69,7 +70,7 @@ function parseTarget(target: string, now: number) {
     !mac ||
     tail === undefined ||
     Number(expiry) <= now ||
-    !Crypto.timingSafeEqual(Buffer.from(mac), Buffer.from(sign(claim)))
+    !NodeCrypto.timingSafeEqual(Buffer.from(mac), Buffer.from(sign(claim)))
   )
     return null;
   const base = prefix + "/" + claim + "." + mac;
@@ -110,6 +111,29 @@ const unavailable = (status = 404) =>
     headers: { ...commonHeaders, ...(status === 405 ? { allow: "GET, HEAD" } : {}) },
   });
 
+// A lazy zip reader cannot turn a missing member into a 404 after headers
+// have gone out. Check metadata only for members whose bytes will be sent.
+// ZipWriter rechecks the size on the descriptor it actually streams.
+async function intactRange(
+  layout: ZipLayout,
+  blobPath: BundleStore["Service"]["blobPath"],
+  headers: Readonly<Record<string, string>>,
+  rootHash: string,
+  signal: AbortSignal,
+) {
+  const { start, end } = byteRange(layout.length, headers, '"' + rootHash + '"');
+  for (const member of layout.members) {
+    if (member.dataOffset >= end) break;
+    if (!member.sha256 || member.dataOffset + member.size <= start) continue;
+    signal.throwIfAborted();
+    const path = blobPath(member.sha256);
+    if (!path) return false;
+    const info = await NodeFSP.lstat(path);
+    if (!info.isFile() || info.size !== member.size) return false;
+  }
+  return true;
+}
+
 export const layer = Layer.unwrap(
   Effect.gen(function* () {
     const store = yield* BundleStore;
@@ -128,7 +152,7 @@ export const layer = Layer.unwrap(
           !/^https?:$/.test(url.value.protocol) ||
           url.value.username ||
           url.value.password ||
-          !/^[a-z0-9.\-\[\]:]+$/i.test(url.value.host)
+          !/^[a-z0-9.\-[\]:]+$/i.test(url.value.host)
         )
           return unavailable();
         const { manifest, local } = yield* store.get(parsed.id);
@@ -154,12 +178,19 @@ export const layer = Layer.unwrap(
         };
         if (parsed.route === "zip") {
           const signature = yield* openMediaFile(
-            Path.join(config.shareBundlesDir, "bundles", manifest.id, "persi-share.json"),
+            NodePath.join(config.shareBundlesDir, "bundles", manifest.id, "persi-share.json"),
           );
           if (!signature || signature.info.size > 64n * 1024n * 1024n) return unavailable();
           const signed = yield* Effect.tryPromise(() => signature.handle.readFile());
           const verified = verifyManifest(signed);
           if (!verified || canonicalJson(verified) !== canonicalJson(manifest))
+            return unavailable();
+          const layout = zipLayout(manifest, signed);
+          if (
+            !(yield* Effect.tryPromise((signal) =>
+              intactRange(layout, store.blobPath, request.headers, manifest.rootHash, signal),
+            ))
+          )
             return unavailable();
           return rangeResponse(
             request,
@@ -169,7 +200,7 @@ export const layer = Layer.unwrap(
               "content-disposition": "attachment",
             },
             manifest.rootHash,
-            { layout: zipLayout(manifest, signed), read: readBlobs(store.blobPath) },
+            { layout, read: readBlobs(store.blobPath) },
           );
         }
         const path = parsed.selected ?? manifest.startPage ?? manifest.entries[0]?.path;

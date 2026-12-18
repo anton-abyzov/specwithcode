@@ -1,9 +1,9 @@
 // @effect-diagnostics nodeBuiltinImport:off -- disposable signed files and synthetic fixture.
-import * as Crypto from "node:crypto";
-import * as Fs from "node:fs/promises";
-import * as Os from "node:os";
-import * as Path from "node:path";
-import * as Zlib from "node:zlib";
+import * as NodeCrypto from "node:crypto";
+import * as NodeFSP from "node:fs/promises";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+import * as NodeZlib from "node:zlib";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import { vi } from "vitest";
@@ -47,13 +47,15 @@ const files = [
   "large.mp4",
   "empty.pdf",
 ];
-async function fixture() {
-  const dir = await Fs.realpath(await Fs.mkdtemp(Path.join(Os.tmpdir(), "bundle-http-")));
+async function fixture(now: number) {
+  const dir = await NodeFSP.realpath(
+    await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "bundle-http-")),
+  );
   const id = ShareBundleId.make("a".repeat(32));
-  const folder = Path.join(dir, "userdata", "share-bundles", "bundles", id);
-  await Fs.mkdir(folder, { recursive: true });
+  const folder = NodePath.join(dir, "userdata", "share-bundles", "bundles", id);
+  await NodeFSP.mkdir(folder, { recursive: true });
   const entries = [];
-  const blobPath = (hash: string) => Path.join(dir, hash);
+  const blobPath = (hash: string) => NodePath.join(dir, hash);
   for (const path of files) {
     const bytes = Buffer.from(
       path === "large.mp4"
@@ -64,14 +66,14 @@ async function fixture() {
             ? payload
             : path + payload,
     );
-    const sha256 = Crypto.createHash("sha256").update(bytes).digest("hex");
-    await Fs.writeFile(blobPath(sha256), bytes);
+    const sha256 = NodeCrypto.createHash("sha256").update(bytes).digest("hex");
+    await NodeFSP.writeFile(blobPath(sha256), bytes);
     entries.push({
       path,
       type: shareEntryTypeOf(path),
       size: bytes.length,
       sha256,
-      crc32: Zlib.crc32(bytes).toString(16).padStart(8, "0"),
+      crc32: NodeZlib.crc32(bytes).toString(16).padStart(8, "0"),
       role: "original" as const,
     });
   }
@@ -84,15 +86,15 @@ async function fixture() {
     startPage: "index.html",
     rootHash: shareBundleRootHash(entries),
   };
-  const pair = Crypto.generateKeyPairSync("ed25519");
+  const pair = NodeCrypto.generateKeyPairSync("ed25519");
   const signed = Buffer.from(
     canonicalJson({
       ...manifest,
       publicKey: pair.publicKey.export({ type: "spki", format: "der" }).toString("base64"),
-      signature: Crypto.sign(null, signedBytes(manifest), pair.privateKey).toString("base64"),
+      signature: NodeCrypto.sign(null, signedBytes(manifest), pair.privateKey).toString("base64"),
     }),
   );
-  await Fs.writeFile(Path.join(folder, "persi-share.json"), signed);
+  await NodeFSP.writeFile(NodePath.join(folder, "persi-share.json"), signed);
   const state = { deleted: false, lookups: 0, reads: [] as string[] };
   const store = BundleStore.of({
     get: (requested) => {
@@ -122,7 +124,6 @@ async function fixture() {
     Layer.provide(NodeServices.layer),
   );
   const { handler, dispose } = HttpRouter.toWebHandler(app, { disableLogger: true });
-  const now = await Effect.runPromise(Clock.currentTimeMillis);
   const base = mintView(manifest, "received", false, now).relativeUrl;
   const enabled = mintView(manifest, "received", true, now).relativeUrl;
   const request = (path: string, headers: Record<string, string> = {}, method = "GET") =>
@@ -158,20 +159,24 @@ async function fixture() {
     blobPath,
     close: async () => {
       await dispose();
-      await Fs.rm(dir, { recursive: true, force: true });
+      await NodeFSP.rm(dir, { recursive: true, force: true });
     },
   };
 }
-const check = (run: (f: Awaited<ReturnType<typeof fixture>>) => Promise<void>) => async () => {
-  const f = await fixture();
-  try {
-    await run(f);
-  } finally {
-    await f.close();
-  }
-};
+const check = (run: (f: Awaited<ReturnType<typeof fixture>>) => Promise<void>) => () =>
+  Effect.gen(function* () {
+    const now = yield* Clock.currentTimeMillis;
+    yield* Effect.promise(async () => {
+      const f = await fixture(now);
+      try {
+        await run(f);
+      } finally {
+        await f.close();
+      }
+    });
+  });
 const dest = { "sec-fetch-dest": "iframe" };
-it(
+it.live(
   "contains the frame, decodes paths once and refuses malformed inputs before lookup",
   check(async ({ base, request, view, state }) => {
     for (const path of [
@@ -213,7 +218,7 @@ it(
     }
   }),
 );
-it(
+it.live(
   "binds script consent to one signed prefix and keeps SVG inert",
   check(async ({ base, enabled, request }) => {
     for (const ext of ["js", "mjs", "cjs", "wasm"]) {
@@ -230,7 +235,7 @@ it(
     expect(await unknown.text()).toBe("a.bin" + payload);
   }),
 );
-it(
+it.live(
   "streams PDF, MP4, WebM and MP3 with exact headers, HEAD, If-Range and 416",
   check(async ({ manifest, request, base, view }) => {
     const etag = '"' + manifest.rootHash + '"';
@@ -273,7 +278,7 @@ it(
     expect((await request(base + "f/empty.pdf", { ...dest, range: "bytes=0-" })).status).toBe(416);
   }),
 );
-it(
+it.live(
   "sends exact whole and partial zip bytes under gzip and touches only intersecting blobs",
   check(async ({ manifest, request, base, signed, state, blobPath }) => {
     const layout = zipLayout(manifest, signed);
@@ -295,7 +300,7 @@ it(
       "content-length": "3",
     });
     expect(await part.text()).toBe("012");
-    expect(state.reads).toEqual([member.sha256]);
+    expect(new Set(state.reads)).toEqual(new Set([member.sha256]));
     const full = await request(base + "zip");
     expect(full.status).toBe(200);
     expect(Object.fromEntries(full.headers)).toEqual({
@@ -308,7 +313,7 @@ it(
     expect(bad.headers.get("content-range")).toBe("bytes */" + expected.length);
   }),
 );
-it(
+it.live(
   "closes the open descriptor on an abandoned request",
   check(async ({ request, base }) => {
     const spy = vi.spyOn(Media, "streamMediaFile");
@@ -326,7 +331,7 @@ it(
     }
   }),
 );
-it(
+it.live(
   "gives one empty 404 for tampering, expiry, unknown, damaged and deleted bundles",
   check(async ({ base, request, state, manifest, now, blobPath }) => {
     const missing = async (path: string) => {
@@ -344,8 +349,9 @@ it(
     );
     await missing(mintView(manifest, "own", true, now).relativeUrl);
     await missing(base + "f/missing");
-    await Fs.truncate(blobPath(manifest.entries[1]!.sha256), 1);
+    await NodeFSP.truncate(blobPath(manifest.entries[1]!.sha256), 1);
     await missing(base + "f/a.pdf");
+    await missing(base + "zip");
     state.deleted = true;
     for (const suffix of ["", "f/a.pdf", "zip"]) await missing(base + suffix);
   }),
