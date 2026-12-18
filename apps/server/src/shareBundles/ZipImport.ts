@@ -46,7 +46,11 @@ async function openChecked(path: string, policy: Policy) {
   const stat = (name: string) => NodeFSP.lstat(name, { bigint: true });
   const state = await NodeFSP.stat(policy.stateDir, { bigint: true });
   const home = await NodeFSP.stat(policy.home, { bigint: true });
-  const same = (a: NodeFS.BigIntStats, b: NodeFS.BigIntStats) => a.dev === b.dev && a.ino === b.ino;
+  const same = (a: NodeFS.BigIntStats, b: NodeFS.BigIntStats) => {
+    // Unknown identities prove neither a safe match nor separation from state.
+    if (a.ino === 0n || b.ino === 0n) throw denied();
+    return a.dev === b.dev && a.ino === b.ino;
+  };
   const check = async () => {
     // exportPath resolves only the parent with realpathNative and applies
     // both lexical and physical protections. Walk that physical path by inode.
