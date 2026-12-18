@@ -195,11 +195,78 @@ it("scans stripped SVG text and honors only a typed generated name", async () =>
       .sort(),
   ).toEqual([png, path]);
   expect(allowed.preview.findings[0]?.included).toBe(true);
-  // A colliding original owns the SVG name but cannot authorize the PNG.
-  await NodeFSP.writeFile(NodePath.join(root, path), "<svg/>");
-  const collision = await preview({ whiteboards });
-  expect(collision.entries.find((e) => e.path === path)?.role).toBe("original");
-  expect(collision.entries.some((e) => e.path === png)).toBe(false);
+});
+
+const svgPath = board.path + ".svg";
+const pngPath = board.path + ".png";
+const flaggedDrawing = "<svg><text>ghp_" + "a1".repeat(18) + "</text></svg>";
+const collisionPreview = (includeFlagged: string[] = [], drawing = flaggedDrawing) =>
+  preview({
+    whiteboards: [{ ...board, svgBase64: Buffer.from(drawing).toString("base64") }],
+    choices: { addBack: [], remove: [], includeFlagged },
+  });
+
+it("files drawing findings only under the PNG when an original owns the SVG name", async () => {
+  await NodeFSP.writeFile(NodePath.join(root, board.path), "{}");
+  await NodeFSP.writeFile(NodePath.join(root, svgPath), "<svg/>");
+  const denied = await collisionPreview();
+  expect(denied.entries.find((e) => e.path === svgPath)?.role).toBe("original");
+  expect(denied.entries.some((e) => e.path === pngPath)).toBe(false);
+  expect(denied.preview.findings).toMatchObject([
+    { path: pngPath, finding: "token", included: false },
+  ]);
+  expect(denied.preview.excluded).toEqual([
+    { path: pngPath, reason: "token", override: "type-name" },
+  ]);
+  expect(denied.preview.scan.notCheckedBinary).toBe(0);
+  const allowed = await collisionPreview([pngPath]);
+  expect(allowed.preview.findings).toMatchObject([
+    { path: pngPath, finding: "token", included: true },
+  ]);
+  expect(allowed.preview.excluded).toEqual([]);
+  expect(allowed.preview.generated).toContainEqual(
+    expect.objectContaining({ path: pngPath, role: "export", scan: "not-checked-binary" }),
+  );
+  expect(allowed.preview.scan.notCheckedBinary).toBe(1);
+  expect(allowed.preview.digest).not.toBe(denied.preview.digest);
+  const edited = await collisionPreview([pngPath], flaggedDrawing.replace("a1", "b2"));
+  expect(edited.preview.findings).toEqual(allowed.preview.findings);
+  expect(edited.preview.digest).not.toBe(allowed.preview.digest);
+});
+
+it("keeps consent for a flagged original SVG separate from consent for the drawing", async () => {
+  await NodeFSP.writeFile(NodePath.join(root, board.path), "{}");
+  await NodeFSP.writeFile(NodePath.join(root, svgPath), flaggedDrawing);
+  for (const [confirmed, withheld] of [
+    [svgPath, pngPath],
+    [pngPath, svgPath],
+  ] as const) {
+    const result = await collisionPreview([confirmed]);
+    expect(result.preview.findings).toHaveLength(2);
+    expect(result.preview.findings).toContainEqual(
+      expect.objectContaining({ path: confirmed, included: true }),
+    );
+    expect(result.preview.findings).toContainEqual(
+      expect.objectContaining({ path: withheld, included: false }),
+    );
+    expect(result.entries.some((e) => e.path === confirmed)).toBe(true);
+    expect(result.entries.some((e) => e.path === withheld)).toBe(false);
+    expect(result.preview.excluded).toEqual([
+      { path: withheld, reason: "token", override: "type-name" },
+    ]);
+  }
+});
+
+it("reports no image and no drawing findings when both export names are occupied", async () => {
+  for (const path of [board.path, svgPath.toUpperCase(), pngPath])
+    await NodeFSP.writeFile(NodePath.join(root, path), "original");
+  const result = await collisionPreview();
+  expect(result.preview.noImage).toEqual([board.path]);
+  expect(result.preview.skippedGenerated?.toSorted()).toEqual([pngPath, svgPath]);
+  expect(result.preview.findings).toEqual([]);
+  expect(result.preview.excluded).toEqual([]);
+  expect(result.entries.filter((e) => e.role === "export")).toHaveLength(0);
+  expect(result.entries.filter((e) => e.role === "original")).toHaveLength(3);
 });
 it("ignores drawings for excluded boards and names a missing board", async () => {
   await NodeFSP.writeFile(NodePath.join(root, board.path), "ghp_" + "a1".repeat(18));

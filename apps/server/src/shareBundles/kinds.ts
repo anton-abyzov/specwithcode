@@ -165,22 +165,31 @@ export function generator(
     skippedGenerated.push(path);
     return true;
   };
+  const scanExternal = async (path: string, data: Uint8Array) => {
+    const scan = new FileScan(data.length, budget, options.identity, scanLimits);
+    scan.push(data);
+    const result = await scan.finishFile();
+    const included = confirmed.has(path) || !result.findings.some((f) => f.finding === "token");
+    for (const finding of result.findings)
+      findings.push({ ...finding, path, scan: result.state, included });
+    if (!included) {
+      exclusions.push({ path, reason: "token", override: "type-name" });
+      return null;
+    }
+    return result.state;
+  };
+  const textBytes = (content: string) =>
+    Buffer.from(replaceHomePaths(content, options.identity.homeDirs).html);
   const generate = async (
     path: string,
     role: "view" | "export" | "index",
     content: string | Uint8Array,
-    external: boolean | "withheld" = false,
+    external: boolean | "withheld" | { drawing: string } = false,
   ) => {
-    const skipped = occupied(path);
-    // Even if an owner file wins the SVG name, check the drawing before
-    // publishing the pixels of that same drawing under the PNG name.
-    if (skipped && !(role === "export" && path.endsWith(".svg"))) return;
+    if (occupied(path)) return;
     if (!shareBundlePath(path).ok)
       throw new SelectionRefusal("path_conflict", "Invalid generated name.", path);
-    const data =
-      typeof content === "string"
-        ? Buffer.from(replaceHomePaths(content, options.identity.homeDirs).html)
-        : content;
+    const data = typeof content === "string" ? textBytes(content) : content;
     const sha256 = NodeCrypto.createHash("sha256").update(data).digest("hex");
     digest.update(JSON.stringify([path, role, data.length, sha256]));
     if (external === "withheld") {
@@ -188,18 +197,23 @@ export function generator(
       return;
     }
     if (external) {
-      const scan = new FileScan(data.length, budget, options.identity, scanLimits);
-      scan.push(data);
-      const result = await scan.finishFile();
-      const included = confirmed.has(path) || !result.findings.some((f) => f.finding === "token");
-      for (const finding of result.findings)
-        findings.push({ ...finding, path, scan: result.state, included: included && !skipped });
-      if (!included) {
-        if (!skipped) exclusions.push({ path, reason: "token", override: "type-name" });
-        return "withheld" as const;
+      if (typeof external === "object") {
+        // Only the PNG travels. Bind the drawing used for screening to the
+        // preview, but attribute its findings and consent to the PNG alone.
+        const drawing = textBytes(external.drawing);
+        digest.update(
+          JSON.stringify([
+            path,
+            "drawing",
+            drawing.length,
+            NodeCrypto.createHash("sha256").update(drawing).digest("hex"),
+          ]),
+        );
+        if ((await scanExternal(path, drawing)) === null) return;
       }
-      if (skipped) return;
-      scans.set(path, result.state);
+      const state = await scanExternal(path, data);
+      if (state === null) return "withheld" as const;
+      scans.set(path, state);
     }
     check(1, data.length);
     if (!writer) return record(path, role, { sha256, size: data.length, crc32: "" });
@@ -426,21 +440,19 @@ export function generator(
     for (const file of base.files) {
       if (file.type !== "whiteboard") continue;
       const board = boards.get(file.path);
-      if (
-        !board ||
-        !shareBundlePath(file.path + ".png").ok ||
-        !shareBundlePath(file.path + ".svg").ok
-      ) {
+      const pngPath = file.path + ".png";
+      const svgPath = file.path + ".svg";
+      if (!board || !shareBundlePath(pngPath).ok || !shareBundlePath(svgPath).ok) {
         noImage.push(file.path);
         continue;
       }
-      const svg = await generate(file.path + ".svg", "export", board.svg, true);
-      await generate(
-        file.path + ".png",
-        "export",
-        board.png,
-        svg === "withheld" ? "withheld" : true,
-      );
+      if (occupied(svgPath)) {
+        if (occupied(pngPath)) noImage.push(file.path);
+        else await generate(pngPath, "export", board.png, { drawing: board.svg });
+        continue;
+      }
+      const svg = await generate(svgPath, "export", board.svg, true);
+      await generate(pngPath, "export", board.png, svg === "withheld" ? "withheld" : true);
     }
   };
   const finish = async (root: string) => {
