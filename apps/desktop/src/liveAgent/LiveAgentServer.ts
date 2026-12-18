@@ -42,6 +42,13 @@ import {
   parseSpeechSecret,
   parseStatusResponse,
   parseStreamChunk,
+  parseVoiceChunk,
+  parseVoiceOpen,
+  parseVoiceSend,
+  LIVE_AGENT_VOICE_MAX_LINE,
+  type LiveAgentVoiceChunk,
+  type LiveAgentVoiceEndReason,
+  type LiveAgentVoiceSend,
   type LiveAgentBridgeError,
   type LiveAgentBridgeResult,
   type LiveAgentConfig,
@@ -113,6 +120,17 @@ export type TurnResult =
       readonly error: TurnFailure;
       /** The plan header, when the service sent it before the stream failed (log only). */
       readonly plan?: LiveAgentPlanTurn;
+    };
+
+/**
+ * How a GPT-Live voice stream ended. Never a provider body: `end` names the server's reason, and
+ * any other end is a fixed word the relay turns into a fallback to this Mac.
+ */
+export type VoiceStreamResult =
+  | { readonly ok: true; readonly end: LiveAgentVoiceEndReason }
+  | {
+      readonly ok: false;
+      readonly error: LiveAgentBridgeError | "malformed" | "too_large" | "no_end" | "aborted";
     };
 
 function usable(place: LiveAgentPlace | null, token: string): place is LiveAgentPlace {
@@ -420,6 +438,109 @@ export class LiveAgentServer {
       `${LIVE_AGENT_ROUTES.projects}?${params.toString()}`,
       { method: "GET" },
       parseProjectsResponse,
+      signal,
+    );
+  }
+
+  /**
+   * Opens GPT-Live voice on the live grant `session` and reads its NDJSON lines until `end`. It has
+   * its own reader: a voice session lasts as long as the person talks, so only each line is bounded
+   * (`LIVE_AGENT_VOICE_MAX_LINE`), never the whole stream's bytes, records or time. The caller
+   * ends it with `signal`. Nothing may follow `end`, and a stream that stops without it is
+   * `no_end`.
+   */
+  async voice(
+    session: string,
+    signal: AbortSignal,
+    onChunk: (chunk: LiveAgentVoiceChunk) => void,
+  ): Promise<VoiceStreamResult> {
+    const open = parseVoiceOpen({ session });
+    if (open === null) return { ok: false, error: "bad_request" };
+    let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+    const fail = async (error: Exclude<VoiceStreamResult, { ok: true }>["error"]) => {
+      await reader?.cancel().catch(() => undefined);
+      return { ok: false, error } as const;
+    };
+    try {
+      const response = await this.#send(
+        LIVE_AGENT_ROUTES.voice,
+        { method: "POST", body: open },
+        signal,
+      );
+      if (!response) return { ok: false, error: "unavailable" };
+      if (!response.ok) {
+        const body = await readBounded(response, MAX_JSON_BYTES, signal);
+        return { ok: false, error: parseRouteError(body)?.error ?? "unavailable" };
+      }
+      reader = response.body?.getReader();
+      if (!reader) return { ok: false, error: "unavailable" };
+      const decoder = new TextDecoder("utf-8", { fatal: true });
+      let pending = "";
+      let end: LiveAgentVoiceEndReason | null = null;
+      const take = (line: string): "malformed" | null => {
+        if (line.length === 0) return null;
+        if (end !== null) return "malformed";
+        const chunk = parseVoiceChunk(line);
+        if (chunk === null) return "malformed";
+        if (chunk.t === "end") end = chunk.reason;
+        onChunk(chunk);
+        return null;
+      };
+      for (;;) {
+        const part = await reader.read();
+        if (signal.aborted) return fail("aborted");
+        if (part.done) break;
+        let text: string;
+        try {
+          text = decoder.decode(part.value, { stream: true });
+        } catch {
+          return fail("malformed");
+        }
+        pending += text;
+        let nl: number;
+        while ((nl = pending.indexOf("\n")) !== -1) {
+          const line = pending.slice(0, nl);
+          pending = pending.slice(nl + 1);
+          const problem = take(line);
+          if (problem) return fail(problem);
+          if (signal.aborted) return fail("aborted");
+        }
+        if (pending.length > LIVE_AGENT_VOICE_MAX_LINE) return fail("too_large");
+      }
+      try {
+        pending += decoder.decode();
+      } catch {
+        return { ok: false, error: "malformed" };
+      }
+      if (pending.trim()) {
+        const problem = take(pending);
+        if (problem) return { ok: false, error: problem };
+      }
+      return end === null ? { ok: false, error: "no_end" } : { ok: true, end };
+    } catch {
+      return fail(signal.aborted ? "aborted" : "unavailable");
+    }
+  }
+
+  /**
+   * One message into the open voice session: microphone audio, mute, unmute, a released line, or
+   * close. Checked with the shared contract first; a body it refuses is never sent.
+   */
+  voiceSend(
+    body: LiveAgentVoiceSend,
+    signal?: AbortSignal,
+  ): Promise<Result<{ readonly ok: true }>> {
+    if (parseVoiceSend(body) === null) return Promise.resolve({ ok: false, error: "bad_request" });
+    return this.#json(
+      LIVE_AGENT_ROUTES.voiceSend,
+      { method: "POST", body },
+      (value) =>
+        value !== null &&
+        typeof value === "object" &&
+        Object.keys(value).length === 1 &&
+        (value as { ok?: unknown }).ok === true
+          ? ({ ok: true } as const)
+          : null,
       signal,
     );
   }

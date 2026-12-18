@@ -135,6 +135,7 @@ import {
   typingBudgetMs,
 } from "@specweave-studio/shared/liveAgent/limits";
 import {
+  LIVE_AGENT_LIVE_VOICE_BACKEND,
   LIVE_AGENT_MAX_HANDOFF_TEXT,
   LIVE_AGENT_MAX_HISTORY,
   LIVE_AGENT_MAX_RECENT,
@@ -259,6 +260,7 @@ import {
   type RecentTargets,
 } from "./liveAgentFollowUp.ts";
 import type { TurnResult } from "./LiveAgentServer.ts";
+import { voiceFallbackText } from "./liveAgentVoice.ts";
 import {
   CHOICE_TTL_MS,
   FOLDER_LOOKUP_LIMIT,
@@ -1836,6 +1838,17 @@ export class LiveAgentLoop {
   // ---------------------------------------------------------------------------------------------
   // Events from the helper
 
+  /**
+   * A speech note from the session (GPT-Live fell back, or one request's words came from this
+   * Mac): shown on the pill like a helper's fallback note, never spoken.
+   */
+  speechNote(text: string): void {
+    if (this.#closed) return;
+    this.#speechNote = text;
+    this.#speechNoteUntil = null;
+    if (!this.#task) this.#state(this.#shown);
+  }
+
   handle(event: HelperEvent): void {
     if (this.#closed) return;
     try {
@@ -1922,6 +1935,13 @@ export class LiveAgentLoop {
         // The words still come, from this Mac: the request runs as usual, and the pill says so,
         // never aloud. The helper sends at most one per utterance. The local model does not come
         // back within a session, so its note shows once.
+        // A helper that cannot run GPT-Live says so once; the desktop words every other GPT-Live note.
+        if (event.from === LIVE_AGENT_LIVE_VOICE_BACKEND) {
+          if (this.#localSpeechNoted) return;
+          this.#localSpeechNoted = true;
+          this.speechNote(voiceFallbackText("not_built"));
+          return;
+        }
         if (LOCAL_SPEECH_FALLBACK.has(event.reason)) {
           if (this.#localSpeechNoted) return;
           this.#localSpeechNoted = true;

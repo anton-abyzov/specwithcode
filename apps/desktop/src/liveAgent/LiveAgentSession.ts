@@ -29,6 +29,8 @@ import {
 import {
   type InputCard,
   LIVE_AGENT_CLOUD_SPEECH,
+  LIVE_AGENT_LIVE_AUDIO_RECIPIENT,
+  LIVE_AGENT_LIVE_VOICE,
   LIVE_AGENT_LOCAL_SPEECH,
   LIVE_AGENT_PERMISSION_NAMES,
   LIVE_AGENT_PROTOCOL_VERSION,
@@ -81,6 +83,7 @@ import { LiveAgentPipe } from "./LiveAgentPipe.ts";
 import { markLocalSpeechLoadFailed } from "./localSpeechModel.ts";
 import { GrantKeeper, type LiveAgentServer } from "./LiveAgentServer.ts";
 import { claudeFailureText } from "./turnFailureText.ts";
+import { VoiceRelay, voiceFallbackText, type FinalEvent } from "./liveAgentVoice.ts";
 
 // Only disambiguates "switch to". LiveInput still checks the actual app's
 // name, bundle and policy before activation.
@@ -131,7 +134,7 @@ export type SessionServer = Pick<
   "getConfig" | "status" | "startSession" | "endSession"
 > &
   LoopServer &
-  Partial<Pick<LiveAgentServer, "voiceSample" | "speechSecret">>;
+  Partial<Pick<LiveAgentServer, "voiceSample" | "speechSecret" | "voice" | "voiceSend">>;
 
 export interface LiveAgentSessionDeps {
   readonly hostGranted?: (name: "accessibility" | "screen") => boolean;
@@ -156,6 +159,8 @@ export interface LiveAgentSessionDeps {
   readonly cloudSpeech?: boolean;
   /** Whether the local model may run here; `LIVE_AGENT_LOCAL_SPEECH` on Apple silicon when left out. */
   readonly localSpeech?: boolean;
+  /** Whether this build offers GPT-Live voice; `LIVE_AGENT_LIVE_VOICE` when left out. */
+  readonly liveVoice?: boolean;
   /** The follow-up record; a session makes its own, and a test may hand one in to read it. */
   readonly followUp?: RecentTargets;
   /** The local model's absolute folder (`localSpeechModel.ts`), resolved in main for the server's home. */
@@ -196,6 +201,9 @@ function speechRefusalReason(error: LiveAgentBridgeError): string | null {
   if (error === "grant_revoked") return "Permission for this session ended.";
   return null;
 }
+
+/** GPT-Live was chosen, but the helper on this Mac cannot stream its audio. */
+export const LIVE_VOICE_HELPER_TEXT = `GPT-Live needs a newer ${LIVE_AGENT_NAME} on this Mac. ${ON_THIS_MAC}`;
 
 /** At startup there is no previous secret, so the helper is already using this Mac. */
 export function speechUnavailableText(error: LiveAgentBridgeError | "helper"): string {
@@ -267,8 +275,12 @@ interface Live {
   permissions: LiveAgentPermissions | null;
   /** What the helper said it offers in `hello`; capability-gated requests need it. */
   capabilities: readonly LiveAgentCapability[];
-  /** Where speech becomes text, decided once at hello; a probe is never `openai-realtime`. */
+  /** Where speech becomes text, decided once at hello; a probe is never a cloud choice. */
   speech: LiveAgentSpeechBackend;
+  /** GPT-Live voice for this session: made with the loop, only when `speech` is `openai-live`. */
+  voice: VoiceRelay | null;
+  /** The helper's newest utterance, so the voice relay hears when a new one opens. */
+  voiceUtterance: number;
   /** The local model folder sent in hello, where a model that failed to load is marked. */
   speechModel: string | null;
   /** Ends the start's short wait for the first speech secret. */
@@ -319,6 +331,7 @@ export class LiveAgentSessions {
   readonly #after: (ms: number, run: () => void) => () => void;
   readonly #cloudSpeech: boolean;
   readonly #localSpeech: boolean;
+  readonly #liveVoice: boolean;
   #live: Live | null = null;
   /**
    * What recent Persi Jarvis requests opened, for follow-ups. Memory only. It outlives a helper
@@ -338,6 +351,7 @@ export class LiveAgentSessions {
     this.#after = deps.after ?? timer;
     this.#cloudSpeech = deps.cloudSpeech ?? LIVE_AGENT_CLOUD_SPEECH;
     this.#localSpeech = deps.localSpeech ?? (LIVE_AGENT_LOCAL_SPEECH && process.arch === "arm64");
+    this.#liveVoice = deps.liveVoice ?? LIVE_AGENT_LIVE_VOICE;
     this.#followUp = deps.followUp ?? new RecentTargets(this.#now);
   }
 
@@ -394,6 +408,11 @@ export class LiveAgentSessions {
       return true;
     }
     if (!live.capabilities.includes("listen")) return false;
+    // A talk press stops GPT-Live's reply and opens a voice session if none is open.
+    if (on && live.voice) {
+      live.voice.interrupt();
+      live.voice.open();
+    }
     const reply = await live.pipe
       .request({
         op: "listen",
@@ -749,6 +768,8 @@ export class LiveAgentSessions {
       permissions: null,
       capabilities: [],
       speech: "apple",
+      voice: null,
+      voiceUtterance: 0,
       speechModel: null,
       speechWait: null,
       speechRefresh: null,
@@ -799,6 +820,8 @@ export class LiveAgentSessions {
     delete live.pendingInput;
     delete live.pendingShortcut;
     if (!live.probe && this.#live === live) this.#starting = null;
+    // Before the grant goes: the close names its session.
+    live.voice?.close();
     live.loop?.close();
     // Stop, Esc twice, a lost grant, a settings or consent change, lock, sleep and quit forget.
     if (!live.probe && !live.keepFollowUp) this.#followUp.clear();
@@ -899,6 +922,14 @@ export class LiveAgentSessions {
     live.mayBeHeld = [...new Set([...(live.mayBeHeld ?? []), ...held])];
   }
 
+  /**
+   * Whether GPT-Live voice can run for this session: the build offers it and the helper said
+   * `liveVoice`. A probe never streams audio, and before hello only the build decides.
+   */
+  #liveFor(live: Live): boolean {
+    return this.#liveVoice && !live.probe && live.capabilities.includes("liveVoice");
+  }
+
   /** `saved` is the config a settings probe read; a session uses its own. */
   async #hello(live: Live, saved: LiveAgentConfig | null = null): Promise<boolean> {
     const pipe = live.pipe;
@@ -906,10 +937,10 @@ export class LiveAgentSessions {
     // Setup and its voice check stay on this Mac, so no audio leaves it: they hear through the
     // local model when it is chosen (and Speech Recognition is then not needed), never OpenAI.
     live.speech = live.probe
-      ? speechBackendOf(saved, false, this.#localSpeech)
+      ? speechBackendOf(saved, false, this.#localSpeech, false)
       : live.config === null
         ? "apple"
-        : speechBackendOf(live.config, this.#cloudSpeech, this.#localSpeech);
+        : speechBackendOf(live.config, this.#cloudSpeech, this.#localSpeech, this.#liveVoice);
     // Sent even when the folder is missing: the helper then answers `model_missing`.
     live.speechModel =
       live.speech === "parakeet-v3"
@@ -929,6 +960,11 @@ export class LiveAgentSessions {
     if (!reply || "error" in reply || !isCompatibleHello(reply) || live.halted) return false;
     live.permissions = reply.permissions;
     live.capabilities = reply.capabilities;
+    // GPT-Live needs the helper to stream and play audio: without it no audio leaves this Mac.
+    if (live.speech === "openai-live" && !reply.capabilities.includes("liveVoice")) {
+      live.speech = "apple";
+      this.#deps.notify(LIVE_VOICE_HELPER_TEXT);
+    }
     // Before anything shows: the helper's overlays start hidden from recordings.
     await this.#share(live);
     await this.#text(live);
@@ -1114,9 +1150,45 @@ export class LiveAgentSessions {
         live.textSent = JSON.stringify(live.text);
         void this.#deps.saveDisplay?.({ textWindow: event.visible })?.catch(() => undefined);
         return;
+      case "voiceIn":
+        live.voice?.input(event.pcm);
+        return;
+      case "voicePlaying":
+        live.voice?.playing(event.on);
+        return;
       default:
-        if (live.loop) live.loop.handle(event);
+        if (live.loop && live.voice) this.#voiceEvent(live, live.loop, live.voice, event);
+        else if (live.loop) live.loop.handle(event);
         else if (live.early && live.early.length < MAX_EARLY_EVENTS) live.early.push(event);
+    }
+  }
+
+  /**
+   * GPT-Live voice sees the helper's speech first: a new utterance may open a session, and its
+   * final waits for GPT-Live's settled words. Everything still reaches the loop in order.
+   */
+  #voiceEvent(live: Live, loop: LiveAgentLoop, voice: VoiceRelay, event: HelperEvent): void {
+    switch (event.event) {
+      case "partial":
+        if (event.utterance > live.voiceUtterance) {
+          live.voiceUtterance = event.utterance;
+          voice.utteranceOpened();
+        }
+        loop.handle(event);
+        return;
+      case "final":
+        live.voiceUtterance = Math.max(live.voiceUtterance, event.utterance);
+        // The case narrows `event` to the final, which the shared type keeps as one union member.
+        voice.final(event as FinalEvent, (ready) => {
+          if (!live.halted && live.loop === loop) loop.handle(ready);
+        });
+        return;
+      case "typed":
+        voice.typed();
+        loop.handle(event);
+        return;
+      default:
+        loop.handle(event);
     }
   }
 
@@ -1200,7 +1272,8 @@ export class LiveAgentSessions {
       // Where speech becomes text was fixed at hello: a grant for another choice is not this one.
       if (
         !live.probe &&
-        speechBackendOf(config, this.#cloudSpeech, this.#localSpeech) !== live.speech
+        speechBackendOf(config, this.#cloudSpeech, this.#localSpeech, this.#liveFor(live)) !==
+          live.speech
       ) {
         this.#deps.notify(SETTINGS_CHANGED);
         return drop();
@@ -1214,10 +1287,16 @@ export class LiveAgentSessions {
       this.#deps.notify("Confirm who receives the screen in Settings first.");
       return drop();
     }
-    // OpenAI speech sends the microphone too: the consent on file must name OpenAI for audio.
-    const audio = live.probe ? [] : speechAudioRecipients(config, this.#cloudSpeech);
+    // OpenAI speech sends the microphone too: the consent on file must name who hears it.
+    const audio = live.probe
+      ? []
+      : speechAudioRecipients(config, this.#cloudSpeech, this.#liveFor(live));
     if (!consentCovers(config, grant.value.recipients, audio)) {
-      this.#deps.notify("Confirm in Settings that OpenAI receives your voice first.");
+      this.#deps.notify(
+        audio.includes(LIVE_AGENT_LIVE_AUDIO_RECIPIENT)
+          ? "Confirm in Settings that OpenAI GPT-Live receives your voice first."
+          : "Confirm in Settings that OpenAI receives your voice first.",
+      );
       return drop();
     }
     live.grants.set(grant.value);
@@ -1283,13 +1362,30 @@ export class LiveAgentSessions {
     // The person may have picked another mode while the grant was on its way: the helper keeps
     // the narrower one, and so does the loop until a grant for the choice arrives.
     live.applied = grant.mode;
+    const server = this.#deps.server;
+    if (live.speech === "openai-live" && server.voice && server.voiceSend) {
+      const { voice, voiceSend } = server;
+      live.voice = new VoiceRelay({
+        server: { voice: voice.bind(server), voiceSend: voiceSend.bind(server) },
+        session: () => live.grants.grant?.session ?? null,
+        helper: (request) => pipe.request(request),
+        now: this.#now,
+        after: this.#after,
+        fallback: (reason) => live.loop?.speechNote(voiceFallbackText(reason)),
+        note: (text) => live.loop?.speechNote(text),
+      });
+    }
     live.loop = new LiveAgentLoop(
       {
         helper: {
           get actOpen() {
             return pipe.actOpen;
           },
-          request: (body) => pipe.request(body),
+          // A released line GPT-Live speaks is only shown here: one voice at a time.
+          request: (body) =>
+            body.op === "say" && body.speak && live.voice?.say(body.text)
+              ? pipe.request({ ...body, speak: false })
+              : pipe.request(body),
           notify: (body) => {
             live.state = body.state;
             return pipe.notify(body);

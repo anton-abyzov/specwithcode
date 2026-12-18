@@ -1,0 +1,566 @@
+/**
+ * GPT-Live voice for Persi Jarvis (1953), the desktop's half: it relays the helper's microphone
+ * frames to this Mac's server, which holds the GPT-Live socket on the person's own OpenAI key,
+ * and plays back only what GPT-Live says about lines the planner released.
+ *
+ * - A turn starts only from the helper's own endpoint (its `final`) or the talk shortcut, never
+ *   from GPT-Live. The helper's recognizer on this Mac keeps running beside GPT-Live: its final
+ *   is held here until GPT-Live's settled transcript of the same speech comes, which then gives
+ *   the turn its words. Past `VOICE_FINAL_WAIT_MS`, or once GPT-Live fell back, the turn uses
+ *   the words from this Mac. A GPT-Live transcript with no final from the helper starts nothing.
+ * - Reply audio is forwarded only shortly after a released line was sent (`say`): anything
+ *   GPT-Live says on its own, or keeps saying after an interrupt, is dropped and never played.
+ * - Half duplex: the helper sends no frames while reply audio plays, and its `voicePlaying`
+ *   becomes `mute` and `unmute` here, so GPT-Live hears nothing while it talks.
+ * - Any refusal, a stream that drops, or no answer in time falls back to this Mac for the rest of
+ *   the session (the helper keeps the system voice until the next hello). Nothing reopens then.
+ */
+import {
+  LIVE_AGENT_MAX_SAY_TEXT,
+  LIVE_AGENT_MAX_TEXT,
+} from "@specweave-studio/shared/liveAgent/limits";
+import {
+  LIVE_AGENT_LIVE_VOICE_BACKEND,
+  LIVE_AGENT_VOICE_MAX_CHUNK_BYTES,
+  LIVE_AGENT_VOICE_SAMPLE_RATE,
+  isVoicePcm,
+  toSayText,
+  type HelperEvent,
+  type LiveAgentBridgeError,
+  type LiveAgentBridgeResult,
+  type LiveAgentVoiceChunk,
+  type LiveAgentVoiceFallbackReason,
+  type LiveAgentVoiceSend,
+} from "@specweave-studio/shared/liveAgent/protocol";
+
+import type { VoiceStreamResult } from "./LiveAgentServer.ts";
+
+/** Bytes of one second of 24 kHz mono PCM16. */
+const SECOND_BYTES = LIVE_AGENT_VOICE_SAMPLE_RATE * 2;
+
+/**
+ * How long the helper's final waits for GPT-Live's settled transcript. Measured on December 18,
+ * 2026 (`reports/measurement.md`): GPT-Live's last input words came 1.3 s after the end of
+ * speech (median, gpt-live-1.2), and the server settles a transcript 0.5 s after its last words.
+ * The helper's own final comes about 0.7 s after the end of speech, so the wait is about 1.1 s
+ * at the median; 2.5 s leaves room for a slow one before the words from this Mac are used.
+ */
+export const VOICE_FINAL_WAIT_MS = 2_500;
+
+/** No `open` and no `fallback` by then: GPT-Live is unreachable for this session. */
+export const VOICE_OPEN_WAIT_MS = 25_000;
+
+/** Microphone audio queued for the server, at most: older frames are dropped first. */
+export const VOICE_BACKLOG_BYTES = 5 * SECOND_BYTES;
+
+/** Kept while no session is open, so a reopen still hears the first word. */
+export const VOICE_PREROLL_BYTES = SECOND_BYTES;
+
+/**
+ * Reply audio plays only within this long of the last released line or the last reply chunk.
+ * First reply audio came 1.2 s (median) after a line, 1.6 s at worst, in the measurement.
+ */
+export const VOICE_REPLY_GAP_MS = 4_000;
+
+/** Reply chunks waiting for the helper, at most: older ones are dropped first. */
+const MAX_PLAY_QUEUE = 64;
+
+type FallbackReason = LiveAgentVoiceFallbackReason;
+
+/** What the person reads in the pill when GPT-Live cannot serve. Shown, never spoken. */
+const VOICE_WHY: Record<FallbackReason, string> = {
+  not_built: "GPT-Live is not available in this version of Persi.",
+  team_rules: "Team rules turn off GPT-Live.",
+  no_key: "GPT-Live needs an OpenAI API key in Settings.",
+  key_rejected: "OpenAI did not accept the API key.",
+  consent_required: "Confirm in Settings that OpenAI GPT-Live receives your voice first.",
+  budget: "This session reached its spending limit.",
+  busy: "GPT-Live is already open for this session.",
+  unreachable: "GPT-Live could not be reached.",
+  refused: "OpenAI refused the GPT-Live session.",
+  invalid_response: "GPT-Live sent an answer Persi does not accept.",
+};
+
+/** The pill's note for a GPT-Live fallback: this Mac hears and speaks for the rest of the session. */
+export function voiceFallbackText(reason: FallbackReason): string {
+  return `${VOICE_WHY[reason]} Using speech recognition and the voice on this Mac.`;
+}
+
+/** Shown when one request's words came from this Mac because GPT-Live's did not come in time. */
+export const VOICE_SLOW_TEXT =
+  "GPT-Live was slow, so this request used speech recognition on this Mac.";
+
+/** A route refusal before any stream, as the fallback the person is told. */
+function refusalReason(
+  error: LiveAgentBridgeError | "malformed" | "too_large" | "no_end",
+): FallbackReason {
+  switch (error) {
+    case "consent_required":
+      return "consent_required";
+    case "budget":
+      return "budget";
+    case "rules_hold":
+      return "team_rules";
+    case "no_speech_key":
+      return "no_key";
+    case "key_rejected":
+      return "key_rejected";
+    case "busy":
+      return "busy";
+    case "malformed":
+    case "too_large":
+      return "invalid_response";
+    default:
+      return "unreachable";
+  }
+}
+
+export interface VoiceRelayServer {
+  voice(
+    session: string,
+    signal: AbortSignal,
+    onChunk: (chunk: LiveAgentVoiceChunk) => void,
+  ): Promise<VoiceStreamResult>;
+  voiceSend(
+    body: LiveAgentVoiceSend,
+    signal?: AbortSignal,
+  ): Promise<LiveAgentBridgeResult<{ readonly ok: true }>>;
+}
+
+/** The helper requests the relay makes. A failed one is dropped; the pipe reports its own end. */
+export type VoiceHelperRequest =
+  | { readonly op: "voicePlay"; readonly seq: number; readonly pcm: string }
+  | { readonly op: "voiceStop"; readonly fallback?: true };
+
+export interface VoiceRelayDeps {
+  readonly server: VoiceRelayServer;
+  /** The live grant's session id, or null while there is none. */
+  readonly session: () => string | null;
+  readonly helper: (request: VoiceHelperRequest) => Promise<unknown>;
+  readonly now: () => number;
+  readonly after: (ms: number, run: () => void) => () => void;
+  /** GPT-Live gave up for this session: show `voiceFallbackText`. */
+  readonly fallback: (reason: FallbackReason) => void;
+  /** One request's words came from this Mac: show `VOICE_SLOW_TEXT`. */
+  readonly note: (text: string) => void;
+}
+
+/** The helper's `final`: the partial-or-final speech event, as a final. */
+export type FinalEvent = Extract<HelperEvent, { readonly event: "partial" | "final" }> & {
+  readonly event: "final";
+};
+
+interface Held {
+  readonly event: FinalEvent;
+  readonly deliver: (event: FinalEvent) => void;
+  readonly at: number;
+  readonly cancel: () => void;
+}
+
+type Outgoing =
+  | { readonly kind: "audio"; readonly pcm: Buffer }
+  | {
+      readonly kind: "control";
+      readonly m: Exclude<LiveAgentVoiceSend["m"], "audio">;
+      readonly item?: number;
+      readonly text?: string;
+    };
+
+/**
+ * `closed`: none open, the next speech or talk press opens one. `opening`: asked, no `open` yet.
+ * `open`: serving. `fallback`: this Mac serves for the rest of the session. `over`: stopped.
+ */
+export type VoiceRelayState = "closed" | "opening" | "open" | "fallback" | "over";
+
+export class VoiceRelay {
+  readonly #deps: VoiceRelayDeps;
+  #state: VoiceRelayState = "closed";
+  /** Moves with each stream, so a late answer of an ended one changes nothing. */
+  #generation = 0;
+  #abort: AbortController | null = null;
+  #cancelOpenWait: (() => void) | null = null;
+  #voice: string | null = null;
+  /** Microphone audio kept while closed, and queued for the server while opening or open. */
+  #preroll: Buffer[] = [];
+  #prerollBytes = 0;
+  #out: Outgoing[] = [];
+  #outAudioBytes = 0;
+  #sending = false;
+  #audioSeq = 0;
+  /** GPT-Live utterances heard but not settled yet, and settled ones no turn has used. */
+  readonly #unsettled = new Set<number>();
+  #settled: { readonly item: number; readonly text: string }[] = [];
+  /** The GPT-Live utterance the newest turn's words came from; null for words from this Mac. */
+  #turnItem: number | null = null;
+  #held: Held | null = null;
+  /** Reply audio is wanted until this time; null drops every chunk. */
+  #replyUntil: number | null = null;
+  #play: string[] = [];
+  #playing = false;
+  #playSeq = 0;
+  #muted = false;
+
+  constructor(deps: VoiceRelayDeps) {
+    this.#deps = deps;
+  }
+
+  get state(): VoiceRelayState {
+    return this.#state;
+  }
+
+  /** The GPT-Live utterance a released line is about; null when the turn's words came from here. */
+  get turnItem(): number | null {
+    return this.#turnItem;
+  }
+
+  /** The talk shortcut or speech on the helper: opens a session unless one is open or GPT-Live gave up. */
+  open(): void {
+    if (this.#state !== "closed") return;
+    const session = this.#deps.session();
+    if (session === null) return;
+    const generation = ++this.#generation;
+    const abort = new AbortController();
+    this.#abort = abort;
+    this.#state = "opening";
+    this.#voice = null;
+    this.#audioSeq = 0;
+    this.#unsettled.clear();
+    this.#settled = [];
+    // What was heard just before is the start of what the person says now.
+    for (const pcm of this.#preroll) this.#queueAudio(pcm);
+    this.#preroll = [];
+    this.#prerollBytes = 0;
+    this.#cancelOpenWait = this.#deps.after(VOICE_OPEN_WAIT_MS, () => {
+      if (this.#generation === generation && this.#state === "opening")
+        this.#fallBack("unreachable");
+    });
+    void this.#deps.server
+      .voice(session, abort.signal, (chunk) => {
+        if (this.#generation === generation) this.#chunk(chunk);
+      })
+      .catch((): VoiceStreamResult => ({ ok: false, error: "unavailable" }))
+      .then((result) => {
+        if (this.#generation === generation) this.#ended(result);
+      });
+  }
+
+  /** One helper `voiceIn` frame. Audio goes up only while a session is opening or open. */
+  input(pcm: string): void {
+    if (this.#state === "fallback" || this.#state === "over" || !isVoicePcm(pcm)) return;
+    const bytes = Buffer.from(pcm, "base64");
+    if (this.#state === "closed") {
+      this.#preroll.push(bytes);
+      this.#prerollBytes += bytes.length;
+      while (this.#prerollBytes > VOICE_PREROLL_BYTES && this.#preroll.length > 1)
+        this.#prerollBytes -= this.#preroll.shift()!.length;
+      return;
+    }
+    this.#queueAudio(bytes);
+    this.#pump();
+  }
+
+  /**
+   * The helper heard a new utterance start (its first partial). Settled GPT-Live words from before
+   * it belong to no turn; a closed session reopens, since the person is talking.
+   */
+  utteranceOpened(): void {
+    this.#settled = [];
+    this.open();
+  }
+
+  /**
+   * The helper's final: the one place a voice turn starts. Delivered at once when GPT-Live is not
+   * serving or the final is a cancel; else held until GPT-Live's settled words for it arrive.
+   */
+  final(event: FinalEvent, deliver: (event: FinalEvent) => void): void {
+    this.#release(false);
+    if (event.text.trim() === "" || (this.#state !== "open" && this.#state !== "opening")) {
+      if (event.text.trim() !== "") this.#turnItem = null;
+      deliver(event);
+      return;
+    }
+    const cancel = this.#deps.after(VOICE_FINAL_WAIT_MS, () => {
+      if (this.#held?.event === event) this.#release(false, true);
+    });
+    this.#held = { event, deliver, at: this.#deps.now(), cancel };
+    this.#settle();
+  }
+
+  /** A typed request: its replies have no GPT-Live utterance to be about. */
+  typed(): void {
+    this.#turnItem = null;
+  }
+
+  /**
+   * A line the planner released. True when it went to GPT-Live to be spoken, so the helper only
+   * shows it; false when the system voice on this Mac should speak it as before.
+   */
+  say(text: string): boolean {
+    const line = toSayText(text).slice(0, LIVE_AGENT_MAX_SAY_TEXT);
+    if (this.#state !== "open" || this.#voice === null || this.#turnItem === null || line === "")
+      return false;
+    this.#replyUntil = this.#deps.now() + VOICE_REPLY_GAP_MS;
+    this.#out.push({ kind: "control", m: "say", item: this.#turnItem, text: line });
+    this.#pump();
+    return true;
+  }
+
+  /** The helper's `voicePlaying`: GPT-Live hears nothing while its reply plays on the Mac. */
+  playing(on: boolean): void {
+    if (this.#muted === on) return;
+    this.#muted = on;
+    // A session still opening is told once it is open.
+    if (this.#state !== "open") return;
+    this.#out.push({ kind: "control", m: on ? "mute" : "unmute" });
+    this.#pump();
+  }
+
+  /** The talk shortcut: the reply stops now, and what GPT-Live still sends of it is dropped. */
+  interrupt(): void {
+    this.#replyUntil = null;
+    this.#play = [];
+    if (this.#state === "over") return;
+    void this.#deps.helper({ op: "voiceStop" }).catch(() => undefined);
+  }
+
+  /** Stop or the end of the session: GPT-Live closes, and nothing more is sent or played. */
+  close(): void {
+    if (this.#state === "over") return;
+    const wasServing = this.#state === "open" || this.#state === "opening";
+    const voice = this.#voice;
+    const session = this.#deps.session();
+    this.#state = "over";
+    this.#generation++;
+    this.#release(false);
+    this.#cancelOpenWait?.();
+    this.#cancelOpenWait = null;
+    this.#out = [];
+    this.#outAudioBytes = 0;
+    this.#preroll = [];
+    this.#prerollBytes = 0;
+    this.#play = [];
+    this.#replyUntil = null;
+    const abort = this.#abort;
+    this.#abort = null;
+    if (wasServing && voice !== null && session !== null) {
+      // The close goes first; the stream is dropped once the server took it or refused it.
+      void this.#deps.server
+        .voiceSend({ session, voice, m: "close" })
+        .catch(() => undefined)
+        .finally(() => abort?.abort());
+    } else abort?.abort();
+    void this.#deps.helper({ op: "voiceStop" }).catch(() => undefined);
+  }
+
+  #chunk(chunk: LiveAgentVoiceChunk): void {
+    if (this.#state === "over" || this.#state === "fallback") return;
+    switch (chunk.t) {
+      case "open":
+        if (this.#state !== "opening") return;
+        this.#cancelOpenWait?.();
+        this.#cancelOpenWait = null;
+        this.#state = "open";
+        this.#voice = chunk.voice;
+        // A reply was playing while this session opened: GPT-Live starts deaf too.
+        if (this.#muted) this.#out.unshift({ kind: "control", m: "mute" });
+        this.#pump();
+        return;
+      case "transcript": {
+        if (chunk.final) {
+          this.#unsettled.delete(chunk.item);
+          const text = chunk.text.trim();
+          if (text !== "" && !this.#settled.some((entry) => entry.item === chunk.item))
+            this.#settled.push({ item: chunk.item, text });
+        } else this.#unsettled.add(chunk.item);
+        this.#settle();
+        return;
+      }
+      case "audio": {
+        const now = this.#deps.now();
+        if (this.#state !== "open" || this.#replyUntil === null || now > this.#replyUntil) {
+          this.#replyUntil = null;
+          return;
+        }
+        this.#replyUntil = now + VOICE_REPLY_GAP_MS;
+        this.#play.push(chunk.pcm);
+        if (this.#play.length > MAX_PLAY_QUEUE) this.#play.shift();
+        void this.#playNext();
+        return;
+      }
+      case "spend":
+        // Counted by the server inside the session cap; nothing to do here.
+        return;
+      case "fallback":
+        this.#fallBack(chunk.reason);
+        return;
+      case "end":
+        return;
+    }
+  }
+
+  #ended(result: VoiceStreamResult): void {
+    this.#abort = null;
+    this.#cancelOpenWait?.();
+    this.#cancelOpenWait = null;
+    if (this.#state === "over" || this.#state === "fallback") return;
+    if (result.ok && (result.end === "idle" || result.end === "closed")) {
+      // Closed for quiet: the next speech or talk press opens a new one.
+      this.#state = "closed";
+      this.#voice = null;
+      this.#out = [];
+      this.#outAudioBytes = 0;
+      this.#release(false);
+      return;
+    }
+    if (result.ok && result.end === "revoked") {
+      // The grant ended: the session stops; nothing reopens on it.
+      this.#state = "over";
+      this.#voice = null;
+      this.#out = [];
+      this.#outAudioBytes = 0;
+      this.#release(false);
+      return;
+    }
+    this.#fallBack(
+      result.ok
+        ? "unreachable"
+        : refusalReason(result.error === "aborted" ? "unavailable" : result.error),
+    );
+  }
+
+  #fallBack(reason: FallbackReason): void {
+    if (this.#state === "over" || this.#state === "fallback") return;
+    this.#state = "fallback";
+    this.#cancelOpenWait?.();
+    this.#cancelOpenWait = null;
+    this.#out = [];
+    this.#outAudioBytes = 0;
+    this.#preroll = [];
+    this.#prerollBytes = 0;
+    this.#play = [];
+    this.#replyUntil = null;
+    this.#turnItem = null;
+    // A stream still open (no answer in time) is dropped; after a `fallback` line it ends anyway.
+    this.#abort?.abort();
+    this.#abort = null;
+    // The helper's recognizer and the system voice serve from now; a held final uses its words.
+    this.#release(false);
+    void this.#deps.helper({ op: "voiceStop", fallback: true }).catch(() => undefined);
+    this.#deps.fallback(reason);
+  }
+
+  /** A held final takes GPT-Live's words once every utterance it heard has settled. */
+  #settle(): void {
+    if (this.#held && this.#settled.length > 0 && this.#unsettled.size === 0) this.#release(true);
+  }
+
+  /** Lets the held final go: with GPT-Live's settled words, or with the words from this Mac. */
+  #release(live: boolean, slow = false): void {
+    const held = this.#held;
+    if (!held) return;
+    this.#held = null;
+    held.cancel();
+    const waited = Math.max(0, Math.round(this.#deps.now() - held.at));
+    const later = (ms: number | undefined, max: number) =>
+      ms === undefined ? undefined : Math.min(max, ms + waited);
+    const timing: Partial<FinalEvent> = {};
+    const audioEnd = later(held.event.audioEndMsAgo, 60_000);
+    if (audioEnd !== undefined) Object.assign(timing, { audioEndMsAgo: audioEnd });
+    for (const key of [
+      "turnStartMsAgo",
+      "firstSoundMsAgo",
+      "firstSentMsAgo",
+      "firstPartialMsAgo",
+    ] as const) {
+      const value = later(held.event[key], 120_000);
+      if (value !== undefined) Object.assign(timing, { [key]: value });
+    }
+    if (live && this.#settled.length > 0) {
+      const words = this.#settled.map((entry) => entry.text).join(" ");
+      this.#turnItem = Math.max(...this.#settled.map((entry) => entry.item));
+      this.#settled = [];
+      held.deliver({
+        ...held.event,
+        ...timing,
+        text: toSayText(words).slice(0, LIVE_AGENT_MAX_TEXT),
+        speech: LIVE_AGENT_LIVE_VOICE_BACKEND,
+      });
+      return;
+    }
+    this.#turnItem = null;
+    if (slow) this.#deps.note(VOICE_SLOW_TEXT);
+    held.deliver({ ...held.event, ...timing });
+  }
+
+  #queueAudio(pcm: Buffer): void {
+    this.#out.push({ kind: "audio", pcm });
+    this.#outAudioBytes += pcm.length;
+    while (this.#outAudioBytes > VOICE_BACKLOG_BYTES) {
+      const index = this.#out.findIndex((entry) => entry.kind === "audio");
+      if (index < 0) break;
+      const [dropped] = this.#out.splice(index, 1);
+      if (dropped?.kind === "audio") this.#outAudioBytes -= dropped.pcm.length;
+    }
+  }
+
+  /** One `voiceSend` in flight; adjacent frames join in order up to the chunk cap. */
+  #pump(): void {
+    if (this.#sending || this.#state !== "open" || this.#voice === null) return;
+    const session = this.#deps.session();
+    const head = this.#out[0];
+    if (session === null || head === undefined) return;
+    let body: LiveAgentVoiceSend;
+    if (head.kind === "audio") {
+      const parts: Buffer[] = [];
+      let bytes = 0;
+      while (this.#out[0]?.kind === "audio") {
+        const next = (this.#out[0] as { readonly pcm: Buffer }).pcm;
+        if (bytes > 0 && bytes + next.length > LIVE_AGENT_VOICE_MAX_CHUNK_BYTES) break;
+        this.#out.shift();
+        this.#outAudioBytes -= next.length;
+        parts.push(next);
+        bytes += next.length;
+      }
+      const joined = Buffer.concat(parts);
+      body = {
+        session,
+        voice: this.#voice,
+        m: "audio",
+        seq: ++this.#audioSeq,
+        pcm: joined.subarray(0, LIVE_AGENT_VOICE_MAX_CHUNK_BYTES).toString("base64"),
+      };
+    } else {
+      this.#out.shift();
+      body =
+        head.m === "say"
+          ? { session, voice: this.#voice, m: "say", item: head.item!, text: head.text! }
+          : { session, voice: this.#voice, m: head.m };
+    }
+    const generation = this.#generation;
+    this.#sending = true;
+    void this.#deps.server
+      .voiceSend(body, this.#abort?.signal)
+      .catch(() => null)
+      .then(() => {
+        this.#sending = false;
+        if (this.#generation === generation) this.#pump();
+      });
+  }
+
+  /** Reply audio to the helper, one request at a time, in order. */
+  async #playNext(): Promise<void> {
+    if (this.#playing) return;
+    this.#playing = true;
+    try {
+      for (;;) {
+        const pcm = this.#play.shift();
+        if (pcm === undefined || this.#state !== "open") return;
+        await this.#deps
+          .helper({ op: "voicePlay", seq: ++this.#playSeq, pcm })
+          .catch(() => undefined);
+      }
+    } finally {
+      this.#playing = false;
+    }
+  }
+}
