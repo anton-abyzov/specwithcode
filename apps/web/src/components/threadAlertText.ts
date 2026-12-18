@@ -1,4 +1,4 @@
-import { isSoleNoBlockerText, reportWaitReason } from "@specweave-studio/shared/reportDocument";
+import { isNoBlockerText, reportWaitReason } from "@specweave-studio/shared/reportDocument";
 
 /** A question past this length is cut, as a row cuts a card's prompt. */
 export const ALERT_QUESTION_MAX_LENGTH = 160;
@@ -42,7 +42,7 @@ export function alertQuestion(thread: {
     ? prompt
     : thread.pendingRuntimeRequest == null &&
         blocker &&
-        !isSoleNoBlockerText(blocker) &&
+        !isNoBlockerText(blocker) &&
         reportWaitReason(blocker) === null
       ? blocker
       : null;

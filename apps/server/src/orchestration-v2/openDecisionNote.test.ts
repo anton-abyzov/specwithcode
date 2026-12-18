@@ -46,6 +46,13 @@ describe("openDecisionOf", () => {
     ).toBeNull();
     expect(
       openDecisionOf({
+        reportedBlocker:
+          "No user action needed. Merge and live verification remain pending. Continuous camera streaming and independent foreground control remain unsupported.",
+        lineage: lineage(null),
+      }),
+    ).toBeNull();
+    expect(
+      openDecisionOf({
         reportedBlocker: ask,
         lineage: lineage("thread:lead"),
         creationSource: "mcp",
@@ -104,6 +111,12 @@ describe("topicShowsNothingOpen", () => {
   const quiet = { activeRunId: null, pendingRuntimeRequest: null, reportedBlocker: null };
   it("is true only for a readable topic with no card, no Blockers and no running turn", () => {
     expect(topicShowsNothingOpen(quiet)).toBe(true);
+    expect(
+      topicShowsNothingOpen({
+        ...quiet,
+        reportedBlocker: "No user action needed. Merge and live verification remain pending.",
+      }),
+    ).toBe(true);
     expect(topicShowsNothingOpen(null)).toBe(false);
     expect(topicShowsNothingOpen({ ...quiet, reportedBlocker: "Stop the helper?" })).toBe(false);
     expect(topicShowsNothingOpen({ ...quiet, reportedBlocker: "Waiting for CI." })).toBe(false);

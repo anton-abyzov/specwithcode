@@ -85,6 +85,26 @@ describe("reportedBlockerState", () => {
     ).toBeNull();
   });
 
+  it("replays Increment 1925 PR #1782: No user action needed with pending merge/verification clears", () => {
+    const report1925 = [
+      "[Review Jarvis display and speech safeguards](studio://thread/t1) with zero findings. PR #1782 is awaiting CI.",
+      "",
+      "**Blockers:** No user action needed. Merge and live verification remain pending. Continuous camera streaming and independent foreground control remain unsupported.",
+    ].join("\n");
+    expect(storedBlockerVerdict({ role: "assistant", streaming: false, text: report1925 })).toBe(
+      "none",
+    );
+    expect(
+      reportedBlockerState({
+        latest: report(report1925, 40),
+        verdictReport: report(report1925, 40),
+        latestUserMessageAt: null,
+        dismissedAt: null,
+        carries: true,
+      }),
+    ).toBeNull();
+  });
+
   it("ends when the person dismisses it, and a later Blockers part opens a new one", () => {
     expect(
       reportedBlockerState({

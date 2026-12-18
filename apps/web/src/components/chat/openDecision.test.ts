@@ -39,6 +39,19 @@ describe("threadOpenDecision", () => {
     expect(
       threadOpenDecision(thread({ reportedBlocker: "none requiring Anton’s action." })),
     ).toBeNull();
+    expect(
+      threadOpenDecision(
+        thread({
+          reportedBlocker:
+            "No user action needed. Merge and live verification remain pending. Continuous camera streaming and independent foreground control remain unsupported.",
+        }),
+      ),
+    ).toBeNull();
+    expect(
+      threadOpenDecision(
+        thread({ reportedBlocker: "None for now. On M5: approve the redirect URI." }),
+      ),
+    ).toBe("None for now. On M5: approve the redirect URI.");
     expect(threadOpenDecision(thread({ archivedAt: "2026-12-10T10:00:00.000Z" }))).toBeNull();
     expect(threadOpenDecision(thread({ settledOverride: "settled" }))).toBeNull();
   });

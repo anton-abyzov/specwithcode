@@ -573,17 +573,32 @@ function saysNoBlocker(plain: string): boolean {
   return NO_BLOCKER.test(opening) && !NO_BLOCKER_TAKEN_BACK.test(plain.slice(opening.length));
 }
 
+/** Machine-step prefix (`On M5:`, `On M4:`) in trailing prose of a flattened blocker. */
+const TRAILING_MACHINE_STEP = /\bOn\s+[A-Z0-9][\w-]*\s*:/;
+/** Human-action or question cues in trailing prose of a flattened blocker. */
+const TRAILING_HUMAN_ACTION_CUE =
+  /\?|\b(?:you|your|you['’]re|yours|anton|user|owner|human|approve|approval|approved|decide|decision|confirm|confirmation|choose|pick|select|reply|sign[ -]?in|log[ -]?in|password|secret|token|credential|permission|billing|payment|checkout|please|action needed|action required|needs? your|waiting on (?:you|the user|the owner|a human))\b/i;
+
 /**
- * Whether an already-extracted `reportedBlocker` string is solely a no-blocker
- * statement (for example, carried on a shell sent by an older peer build).
- * Multi-sentence or multi-item blockers such as `"None for now. On M5: approve X."`
- * return false so genuine blockers are never hidden downstream.
+ * Whether an already-extracted `reportedBlocker` string states that no human
+ * action is needed (for example, carried on a shell sent by an older peer
+ * build). Multi-sentence strings whose opening clause negates human action
+ * (such as `"No user action needed. Merge and live verification remain pending."`)
+ * return true only when the trailing prose carries no take-back, question,
+ * machine-step prefix, or human-action cue, so flattened multi-item blockers
+ * like `"None for now. On M5: approve the redirect URI."` stay open.
  */
-export function isSoleNoBlockerText(text: string): boolean {
+export function isNoBlockerText(text: string): boolean {
   const trimmed = text.trim();
   if (trimmed.length === 0) return true;
-  const bare = trimmed.replace(/[.!]+$/, "").trim();
-  return NO_BLOCKER.test(bare);
+  if (!saysNoBlocker(trimmed)) return false;
+  const opening = openingClause(trimmed);
+  const rest = trimmed
+    .slice(opening.length)
+    .replace(/^[.!]+/, "")
+    .trim();
+  if (rest.length === 0) return true;
+  return !TRAILING_MACHINE_STEP.test(rest) && !TRAILING_HUMAN_ACTION_CUE.test(rest);
 }
 
 /** The words before a blocker part's first clause break; a lone dash stays itself. */

@@ -1,4 +1,4 @@
-import { isSoleNoBlockerText } from "@specweave-studio/shared/reportDocument";
+import { isNoBlockerText } from "@specweave-studio/shared/reportDocument";
 import { classifyProjectActions } from "@specweave-studio/shared/projectAttention";
 import {
   observeProjectThread,
@@ -45,7 +45,7 @@ export type ProjectThreadGroup = (typeof PROJECT_THREAD_GROUPS)[number];
 export function threadBlocker(thread: EnvironmentThreadShell): string | null {
   if (
     !thread.reportedBlocker ||
-    isSoleNoBlockerText(thread.reportedBlocker) ||
+    isNoBlockerText(thread.reportedBlocker) ||
     thread.archivedAt !== null
   )
     return null;

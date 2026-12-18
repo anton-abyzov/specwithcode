@@ -4,7 +4,7 @@ import {
   frontmatterProperties,
   markdownDocument,
   readableFrontmatterDate,
-  isSoleNoBlockerText,
+  isNoBlockerText,
   reportBlocker,
   reportWaitReason,
   reportDocument,
@@ -183,6 +183,8 @@ describe("reportBlocker", () => {
       "**Blockers:** no decision needed right now.",
       "**Blockers:** nothing needs you yet. Two steps will, once the checks pass:\n- On M5: plug the iPhone in.",
       "**Blockers:** nothing requiring Anton’s action.",
+      "**Blockers:** No user action needed. Merge and live verification remain pending.",
+      "**Blockers:** No user action needed. Merge and live verification remain pending. Continuous camera streaming and independent foreground control remain unsupported.",
     ]) {
       expect(reportBlocker(text), text).toBeNull();
     }
@@ -239,27 +241,34 @@ describe("reportBlocker", () => {
     }
   });
 
-  it("identifies sole no-blocker statements without suppressing multi-sentence blockers", () => {
+  it("identifies no-blocker text without suppressing trailing human-action blockers", () => {
     for (const text of [
       "",
       "   ",
       "none requiring Anton’s action.",
       "None requiring your action.",
+      "None requiring your action. I incorrectly described outstanding verification as a blocker.",
       "none requiring your decision.",
       "none in this thread.",
       "no action required from you.",
       "nothing needs you yet.",
+      "No user action needed. Merge and live verification remain pending.",
+      "No user action needed. Merge and live verification remain pending. Continuous camera streaming and independent foreground control remain unsupported.",
     ]) {
-      expect(isSoleNoBlockerText(text), text).toBe(true);
+      expect(isNoBlockerText(text), text).toBe(true);
     }
     for (const text of [
       "none requiring Anton’s action, except the signing key.",
+      "No user action needed, except approving the Stripe live key.",
       "none requiring my action.",
       "None for now. On M5: approve the redirect URI.",
+      "No user action needed. On M5: sign in to Apple Developer.",
+      "No user action needed. Should we merge PR #1782?",
+      "No user action needed. Waiting on your approval for the deploy.",
       "two decisions are yours, and neither stops current work.",
       "On M5, reconnect the Work drive for Unreal Engine testing.",
     ]) {
-      expect(isSoleNoBlockerText(text), text).toBe(false);
+      expect(isNoBlockerText(text), text).toBe(false);
     }
   });
 

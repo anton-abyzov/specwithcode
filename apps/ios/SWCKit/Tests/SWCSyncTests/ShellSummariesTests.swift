@@ -100,13 +100,31 @@ import SWCWire
     #expect(row.activity == .working)
     #expect(row.preview == "Waiting for subagents")
 
-    // Genuine blockers still require attention and outrank background wait.
-    thread.reportedBlocker = "none requiring Anton’s action, except the signing key."
-    let realRow = ShellSummaries.threadSummary(
+    // Increment 1925 PR #1782 multi-sentence no-user-action report keeps background CI wait.
+    thread.reportedBlocker = "No user action needed. Merge and live verification remain pending. Continuous camera streaming and independent foreground control remain unsupported."
+    thread.pendingBackgroundTasks = [
+      PendingBackgroundTask(taskId: "pull-request-watch:github.com/anton-abyzov/persi#1782", kind: .monitor)
+    ]
+    let prRow = ShellSummaries.threadSummary(
       thread, environmentId: "env", projectTitle: nil, machineLabel: "M5", machineOnline: true
     )
-    #expect(realRow.needsAttention)
-    #expect(realRow.preview == "Reply needed")
+    #expect(!prRow.needsAttention)
+    #expect(prRow.activity == .working)
+    #expect(prRow.preview == "Waiting for background work")
+
+    // Genuine blockers (including take-backs and flattened multi-item asks) still require attention.
+    for blocker in [
+      "none requiring Anton’s action, except the signing key.",
+      "None for now. On M5: approve the redirect URI.",
+      "No user action needed, except approving the Stripe live key.",
+    ] {
+      thread.reportedBlocker = blocker
+      let realRow = ShellSummaries.threadSummary(
+        thread, environmentId: "env", projectTitle: nil, machineLabel: "M5", machineOnline: true
+      )
+      #expect(realRow.needsAttention)
+      #expect(realRow.preview == "Reply needed")
+    }
   }
 
   @Test func failedStatus() throws {

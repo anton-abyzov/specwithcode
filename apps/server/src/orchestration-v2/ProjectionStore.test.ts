@@ -6142,4 +6142,185 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         assert.isNull(memShell.reportedBlocker);
       }),
   );
+
+  it.effect(
+    "keeps Increment 1925 PR #1782 in background CI wait across recovered PR generation notice and stale open verdict",
+    () =>
+      Effect.gen(function* () {
+        const store = yield* ProjectionStore.ProjectionStoreV2;
+        const sql = yield* SqlClient.SqlClient;
+        const threadId = ThreadId.make("thread:inc-1925-pr-1782");
+        const runId = RunId.make("run:inc-1925-pr-1782:1");
+        const msgId = MessageId.make("message:inc-1925-pr-1782:1");
+        const at = DateTime.makeUnsafe("2026-12-18T02:55:00.000Z");
+        const threadPayload = {
+          createdBy: "user" as const,
+          creationSource: "web" as const,
+          id: threadId,
+          projectId: ProjectId.make("project:inc-1925"),
+          title: "Jarvis display and speech safeguards",
+          providerInstanceId,
+          modelSelection,
+          runtimeMode: "full-access" as const,
+          interactionMode: "default" as const,
+          branch: "feature/1925-jarvis-speed-app-recognition",
+          worktreePath: "/tmp/worktree-1925",
+          activeProviderThreadId: null,
+          lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: threadId },
+          forkedFrom: null,
+          createdAt: at,
+          updatedAt: at,
+          archivedAt: null,
+          settledOverride: null,
+          settledAt: null,
+          lastVisitedAt: null,
+          deletedAt: null,
+        };
+        yield* store.apply({
+          id: EventId.make("event:inc-1925:thread"),
+          type: "thread.created",
+          threadId,
+          occurredAt: at,
+          payload: threadPayload,
+        });
+        yield* store.apply({
+          id: EventId.make("event:inc-1925:run"),
+          type: "run.created",
+          threadId,
+          runId,
+          driver,
+          providerInstanceId,
+          occurredAt: at,
+          payload: {
+            id: runId,
+            threadId,
+            ordinal: 1,
+            providerInstanceId,
+            modelSelection,
+            providerThreadId: null,
+            userMessageId: MessageId.make("message:inc-1925:user"),
+            rootNodeId: null,
+            activeAttemptId: null,
+            status: "completed",
+            requestedAt: at,
+            startedAt: at,
+            completedAt: at,
+            checkpointId: null,
+            contextHandoffId: null,
+          },
+        });
+        // Recovered PR generation notice (generatePrContent usage limit) must not trigger Needs you or failed state.
+        yield* store.apply({
+          id: EventId.make("event:inc-1925:finish-blocked-notice"),
+          type: "turn-item.updated",
+          threadId,
+          runId,
+          providerInstanceId,
+          occurredAt: at,
+          payload: {
+            id: TurnItemId.make(`turn-item:${runId}:signal:finish-blocked`),
+            threadId,
+            runId,
+            nodeId: null,
+            providerThreadId: null,
+            providerTurnId: null,
+            nativeItemRef: null,
+            parentItemId: null,
+            ordinal: 100,
+            status: "completed",
+            title: "Pull request blocked",
+            startedAt: at,
+            completedAt: at,
+            updatedAt: at,
+            type: "system_notice",
+            message:
+              "Could not open every pull request: repositories/anton-abyzov/specwithcode: Text generation failed in generatePrContent: This native subscription profile has no remaining permitted usage under its current usage limit. Next observed reset: 2026-12-19T14:00:00.000Z.",
+          },
+        });
+        yield* store.apply({
+          id: EventId.make("event:inc-1925:assistant-report"),
+          type: "message.updated",
+          threadId,
+          runId,
+          occurredAt: at,
+          payload: {
+            id: msgId,
+            threadId,
+            runId,
+            nodeId: null,
+            createdBy: "agent",
+            creationSource: "provider",
+            role: "assistant",
+            text: "PR #1782 is awaiting CI.\n\n**Blockers:** No user action needed. Merge and live verification remain pending. Continuous camera streaming and independent foreground control remain unsupported.",
+            streaming: false,
+            attachments: [],
+            createdAt: at,
+            updatedAt: at,
+          },
+        });
+        // Simulate v1.3.2 persisting verdict='open' for the Blockers paragraph.
+        yield* sql`
+          UPDATE orchestration_v2_projection_blocker_verdicts
+          SET verdict = 'open'
+          WHERE message_id = ${msgId}
+        `;
+        // Active background CI watch on recovered PR #1782.
+        yield* store.apply({
+          id: EventId.make("event:inc-1925:pr-watch"),
+          type: "thread.pull-request-synced",
+          threadId,
+          occurredAt: at,
+          payload: {
+            ...threadPayload,
+            pullRequests: [
+              {
+                host: "github.com",
+                repository: "anton-abyzov/persi",
+                number: 1782,
+                url: "https://github.com/anton-abyzov/persi/pull/1782",
+                source: "agent",
+                linkedAt: DateTime.formatIso(at),
+                snapshot: null,
+                stack: null,
+                watch: {
+                  startedAt: DateTime.formatIso(at),
+                  headSha: null,
+                  failedChecks: [],
+                  passed: false,
+                  passedChecks: [],
+                  remarksThrough: DateTime.formatIso(at),
+                  remarkIds: [],
+                  conflicting: false,
+                  wakes: 0,
+                },
+              },
+            ],
+          },
+        });
+
+        const sqlShell = yield* store.getThreadShell(threadId);
+        const memShell = ProjectionStore.threadShellFromProjection(
+          yield* store.getThreadProjection(threadId),
+        );
+        assert.isNotNull(sqlShell);
+        assert.isNull(sqlShell.reportedBlocker);
+        assert.isNull(memShell.reportedBlocker);
+        assert.isNull(sqlShell.pendingRuntimeRequest);
+        assert.notEqual(sqlShell.status, "failed");
+        assert.isNull(sqlShell.lastErrorClass ?? null);
+        assert.deepEqual(sqlShell.pendingBackgroundTasks, [
+          {
+            taskId: "pull-request-watch:github.com/anton-abyzov/persi#1782",
+            description: "Watching pull request #1782",
+            kind: "monitor",
+          },
+        ]);
+        const awareness = projectThreadAwarenessV2({
+          environmentId: EnvironmentId.make("environment:inc-1925"),
+          project: { title: "Persi" },
+          thread: sqlShell,
+        });
+        assert.equal(awareness?.phase, "running");
+      }),
+  );
 });

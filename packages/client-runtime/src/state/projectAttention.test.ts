@@ -1253,4 +1253,43 @@ describe("a worker's subagent question goes to its lead", () => {
     expect(observeProjectThread(genuine, "live").requests).toMatchObject([{ reason: "message" }]);
     expect(aggregate(genuine).count).toBe(1);
   });
+
+  it("keeps background CI wait and excludes Needs you for Increment 1925 PR #1782 no-user-action report", () => {
+    const inc1925 = thread("mcp:1925-pr-1782", {
+      ...ran("21:40:00", "21:45:00"),
+      reportedBlocker:
+        "No user action needed. Merge and live verification remain pending. Continuous camera streaming and independent foreground control remain unsupported.",
+      pendingBackgroundTasks: [
+        {
+          taskId: "pull-request-watch:github.com/anton-abyzov/persi#1782",
+          description: "Watching pull request #1782",
+          kind: "monitor",
+        },
+      ],
+    } as unknown as Partial<EnvironmentThreadShell>);
+    expect(threadBackgroundWait(inc1925)).toBe("Waiting for background work");
+    expect(threadDependencyWait(inc1925)).toBe("Waiting for background work");
+    expect(observeProjectThread(inc1925, "live").requests).toEqual([]);
+    const attention = aggregate(inc1925);
+    expect(attention.count).toBe(0);
+    expect(attention.roots[0]?.actions).toEqual([]);
+    expect(attention.roots[0]?.waits).toEqual(["Waiting for background work"]);
+
+    const flattenedListBlocker = thread("mcp:1925-real-list-blocker", {
+      ...ran("21:40:00", "21:45:00"),
+      reportedBlocker: "None for now. On M5: approve the redirect URI.",
+      pendingBackgroundTasks: [
+        {
+          taskId: "pull-request-watch:github.com/anton-abyzov/persi#1782",
+          description: "Watching pull request #1782",
+          kind: "monitor",
+        },
+      ],
+    } as unknown as Partial<EnvironmentThreadShell>);
+    expect(threadBackgroundWait(flattenedListBlocker)).toBeNull();
+    expect(observeProjectThread(flattenedListBlocker, "live").requests).toMatchObject([
+      { reason: "message" },
+    ]);
+    expect(aggregate(flattenedListBlocker).count).toBe(1);
+  });
 });

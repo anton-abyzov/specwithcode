@@ -1,5 +1,5 @@
 import type { OrchestrationV2ThreadShell } from "@specweave-studio/contracts";
-import { isSoleNoBlockerText, reportWaitReason } from "@specweave-studio/shared/reportDocument";
+import { isNoBlockerText, reportWaitReason } from "@specweave-studio/shared/reportDocument";
 import { parseStudioThreadHref } from "@specweave-studio/shared/studioThreadLinks";
 
 type ReportingThread = Pick<OrchestrationV2ThreadShell, "lineage"> & {
@@ -28,7 +28,7 @@ export function reportGoesToParentAgent(thread: ReportingThread): boolean {
  */
 export function openDecisionOf(thread: DecisionThread | null | undefined): string | null {
   const blocker = thread?.reportedBlocker?.trim();
-  if (!thread || !blocker || isSoleNoBlockerText(blocker) || reportWaitReason(blocker) !== null)
+  if (!thread || !blocker || isNoBlockerText(blocker) || reportWaitReason(blocker) !== null)
     return null;
   return reportGoesToParentAgent(thread) ? null : blocker;
 }
@@ -118,7 +118,7 @@ export function topicShowsNothingOpen(
     shell.hasActionableProposedPlan !== true &&
     shell.movedTo == null &&
     shell.executionState !== "fenced" &&
-    !shell.reportedBlocker?.trim()
+    (!shell.reportedBlocker?.trim() || isNoBlockerText(shell.reportedBlocker))
   );
 }
 
