@@ -221,10 +221,46 @@ export const markWorktreesRootUnindexed = Effect.fn("markWorktreesRootUnindexed"
     .pipe(Effect.ignore);
 });
 
+/**
+ * The instance's own folders, private to its OS user (1736 AC-04): created at
+ * mode 700 and then chmodded, because creating a folder that exists does not
+ * tighten it. The umask stays as it is, so files agents and builds create in
+ * projects keep their usual modes. Windows has no POSIX modes.
+ */
+export const makePrivateDirectories = (
+  fs: FileSystem.FileSystem,
+  platform: NodeJS.Platform,
+  directories: ReadonlyArray<string>,
+) =>
+  Effect.forEach(
+    directories,
+    (directory) =>
+      fs
+        .makeDirectory(directory, { recursive: true, mode: 0o700 })
+        .pipe(Effect.andThen(platform === "win32" ? Effect.void : fs.chmod(directory, 0o700))),
+    { discard: true },
+  );
+
+/** A file of the instance's own, such as the service log: created if missing, mode 600. */
+export const makePrivateFile = (
+  fs: FileSystem.FileSystem,
+  platform: NodeJS.Platform,
+  filePath: string,
+) =>
+  fs
+    .writeFileString(filePath, "", { flag: "a", mode: 0o600 })
+    .pipe(Effect.andThen(platform === "win32" ? Effect.void : fs.chmod(filePath, 0o600)));
+
 export const ensureServerDirectories = Effect.fn(function* (derivedPaths: ServerDerivedPaths) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
 
+  // The base folder holds the worktrees folder (deriveServerPaths).
+  yield* makePrivateDirectories(fs, yield* HostProcessPlatform, [
+    path.dirname(derivedPaths.worktreesDir),
+    derivedPaths.stateDir,
+    derivedPaths.logsDir,
+  ]);
   yield* Effect.all(
     [
       fs.makeDirectory(derivedPaths.stateDir, { recursive: true, mode: 0o700 }),

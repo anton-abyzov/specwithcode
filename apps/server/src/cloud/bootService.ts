@@ -22,6 +22,7 @@ import {
   findNpmPackageRuntime,
   type NpmPackageRuntime,
 } from "../environment/ServerReleaseManifest.ts";
+import { makePrivateDirectories, makePrivateFile } from "../config.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import { windowsPowerShellPath, windowsSystem32Path } from "../process/windowsSystemTools.ts";
 import { userBusCandidates, userBusEnv } from "../systemdUserBus.ts";
@@ -1094,7 +1095,10 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
   const logFailure = (error: { readonly message: string }) =>
     DateTime.now.pipe(
       Effect.flatMap((now) =>
-        fs.writeFileString(logPath, `${DateTime.formatIso(now)} ${error.message}\n`, { flag: "a" }),
+        fs.writeFileString(logPath, `${DateTime.formatIso(now)} ${error.message}\n`, {
+          flag: "a",
+          mode: 0o600,
+        }),
       ),
       Effect.ignore,
     );
@@ -1226,9 +1230,15 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
     readonly beforeStop?: Effect.Effect<void, BootServiceError>;
   }) {
     const manager = yield* requireManager;
-    yield* fs
-      .makeDirectory(input.logsDir, { recursive: true })
-      .pipe(Effect.mapError((cause) => new BootServiceInstallError({ cause })));
+    // Base, state and log folders 700 and the log 600 (1736 AC-04), also when they already exist.
+    yield* makePrivateDirectories(fs, platform, [
+      input.baseDir,
+      path.dirname(input.logsDir),
+      input.logsDir,
+    ]).pipe(
+      Effect.andThen(makePrivateFile(fs, platform, logPath)),
+      Effect.mapError((cause) => new BootServiceInstallError({ cause })),
+    );
 
     // A permissions failure must not leave a partial install or stop a working server.
     if (manager.kind === "systemd") {

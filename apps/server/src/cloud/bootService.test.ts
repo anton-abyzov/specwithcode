@@ -473,6 +473,25 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
     }),
   );
 
+  it.effect("tightens existing base, state and log folders to 700 and the log to 600", () =>
+    Effect.gen(function* () {
+      const { service, fs } = yield* makeHarness();
+      const path = yield* Path.Path;
+      const { logPath } = yield* service.status;
+      const logsDir = path.dirname(logPath);
+      const folders = [path.dirname(path.dirname(logsDir)), path.dirname(logsDir)];
+      yield* fs.makeDirectory(logsDir, { recursive: true });
+      for (const folder of [...folders, logsDir]) yield* fs.chmod(folder, 0o755);
+      yield* fs.writeFileString(logPath, "earlier\n", { mode: 0o644 });
+      yield* fs.chmod(logPath, 0o644);
+      yield* service.install();
+      for (const folder of [...folders, logsDir])
+        expect(((yield* fs.stat(folder)).mode & 0o777).toString(8)).toBe("700");
+      expect(((yield* fs.stat(logPath)).mode & 0o777).toString(8)).toBe("600");
+      expect(yield* fs.readFileString(logPath)).toBe("earlier\n");
+    }),
+  );
+
   it.effect("gives systemctl and loginctl the user bus an `env -i` launcher dropped", () =>
     Effect.gen(function* () {
       const { makeService, fs, envs } = yield* makeHarness();

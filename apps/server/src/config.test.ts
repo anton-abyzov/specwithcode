@@ -45,4 +45,22 @@ it.layer(NodeServices.layer)("ensureServerDirectories", (it) => {
       );
     }),
   );
+
+  it.effect("makes the base, state and log folders private, also when they already exist", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const home = yield* fs.makeTempDirectoryScoped({ prefix: "studio-config-test-" });
+      const baseDir = path.join(home, "base");
+      const derivedPaths = yield* ServerConfig.deriveServerPaths(baseDir, undefined);
+      const folders = [baseDir, derivedPaths.stateDir, derivedPaths.logsDir];
+      yield* fs.makeDirectory(derivedPaths.logsDir, { recursive: true });
+      for (const folder of folders) yield* fs.chmod(folder, 0o755);
+      yield* ServerConfig.ensureServerDirectories(derivedPaths).pipe(
+        Effect.provideService(HostProcessPlatform, "linux"),
+      );
+      for (const folder of folders)
+        assert.equal(((yield* fs.stat(folder)).mode & 0o777).toString(8), "700");
+    }),
+  );
 });
