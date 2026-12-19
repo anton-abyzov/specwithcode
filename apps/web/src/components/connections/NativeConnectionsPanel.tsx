@@ -300,13 +300,9 @@ export function NativeConnectionsPanel({
               <Button
                 variant="outline"
                 size="xs"
-                aria-pressed={view === "compare"}
-                onClick={() => {
-                  setManaged(null);
-                  setView(view === "compare" ? "list" : "compare");
-                }}
+                onClick={() => setView(view === "compare" ? "list" : "compare")}
               >
-                {tx("Compare by AI tool")}
+                {view === "compare" ? tx("Back to server list") : tx("Compare by AI tool")}
               </Button>
             ) : null}
             <Button variant="outline" size="xs" disabled={query.isPending} onClick={query.refresh}>
@@ -389,6 +385,14 @@ export function NativeConnectionsPanel({
                 onCancel={() => setAdding(false)}
               />
             ) : null}
+            {view === "list" && snapshotIncomplete(snapshot) ? (
+              <p role="status" className="text-sm text-warning-foreground">
+                {tx(
+                  "Some configuration files could not be read, so this list may be incomplete. “Compare by AI tool” shows which.",
+                )}
+              </p>
+            ) : null}
+            {signIn.bar}
             {view === "compare" ? (
               <ConnectionMatrix
                 snapshot={snapshot}
@@ -397,31 +401,20 @@ export function NativeConnectionsPanel({
                 manage={!legacy}
                 {...(canEdit ? { onApply: (input) => void propose(input) } : {})}
                 computerUseNote={<ComputerUseConnectionNote environmentId={environmentId} />}
-                signInBar={signIn.bar}
                 signInCell={signIn.cell}
               />
-            ) : (
-              <>
-                {snapshotIncomplete(snapshot) ? (
-                  <p role="status" className="text-sm text-warning-foreground">
-                    {tx(
-                      "Some configuration files could not be read, so this list may be incomplete. “Compare by AI tool” shows which.",
-                    )}
-                  </p>
-                ) : null}
-                {signIn.bar}
-                <ServerList
-                  key={managed?.request}
-                  initialQuery={managed?.name ?? ""}
-                  signIn={signIn}
-                  rows={rows}
-                  machine={machine}
-                  busy={pendingId !== null}
-                  canAdd={canEdit && !legacy && !adding}
-                  onAct={canEdit && !legacy ? (row, action) => void act(row, action) : undefined}
-                />
-              </>
-            )}
+            ) : null}
+            <ServerList
+              visible={view === "list"}
+              key={managed?.request}
+              initialQuery={managed?.name ?? ""}
+              signIn={signIn}
+              rows={rows}
+              machine={machine}
+              busy={pendingId !== null}
+              canAdd={canEdit && !legacy && !adding}
+              onAct={canEdit && !legacy ? (row, action) => void act(row, action) : undefined}
+            />
             {canEdit && legacy ? (
               <div
                 role="status"

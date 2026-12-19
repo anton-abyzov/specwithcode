@@ -311,6 +311,35 @@ it("takes the user to a delayed approval in the comparison view without opening 
   expect(document.activeElement).toBe(button("Copy link"));
 });
 
+it("shows link readiness only for the active tool and lets the row return to the card after a refresh", async () => {
+  await act(async () => root.render(<Harness list />));
+  state.replies.check = [
+    { checkedAt: 0, entries: [{ tool: "codex", name: "hf", state: "needs-sign-in" }] },
+  ];
+  await act(async () => button("Check sign-in").click());
+  state.replies.start = [flow({ phase: "starting" })];
+  await act(async () => button("Sign in").click());
+  expect(cell("hf:codex")).toBe("Preparing link…");
+  expect(container.textContent).not.toContain("Approval link ready");
+  button("Cancel").focus();
+  state.replies.status = [flow({ phase: "waiting", link: LINK })];
+  await poll();
+  expect(document.activeElement).toBe(button("Cancel"));
+  const card = container.querySelector('[data-slot="mcp-sign-in-card"]');
+  expect(card?.textContent).toContain("Approval link ready");
+  await act(async () => root.render(<Harness list snapshot={{ ...SNAPSHOT }} />));
+  expect(cell("hf:codex")).toContain("Approval link ready");
+  expect(cell("hf:claude")).toBe("Not checked");
+  await act(async () => button("Show link").click());
+  expect(document.activeElement).toBe(card);
+  expect(state.opened).toEqual([]);
+  expect(state.calls.filter((c) => c.command === "start")).toHaveLength(1);
+  state.replies.status = [flow({ phase: "verifying", link: LINK })];
+  await poll();
+  expect(cell("hf:codex")).not.toContain("Show link");
+  expect(container.textContent).not.toContain("Approval link ready");
+});
+
 it("reveals an error if sign-in cannot start", async () => {
   await mount();
   state.replies.check = [

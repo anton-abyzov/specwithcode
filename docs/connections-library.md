@@ -6,9 +6,11 @@ In Settings, search for **MCP connections** and select the machine at the top of
 
 For a server with a web address, select **Check sign-in** on its row. If you're in **Popular servers**, choose **Manage** to find that row. Each supported tool starts at **Not checked**. Adding a server saves its configuration. Each tool signs in separately.
 
-Persi asks Claude Code and Codex about that server only. When a tool reports **Sign-in needed**, choose **Sign in** beside it. Persi brings the sign-in card above the server list into view. Check the address, choose **Open link** to launch your browser and approve access. Follow the card’s instructions if the browser cannot return to the machine. Other tools can show their own sign-in instructions. A disabled entry must be turned on before checking.
+Persi asks Claude Code and Codex about that server only. Choose **Sign in** beside the tool that needs it. Persi brings its sign-in card into view. When **Approval link ready** appears, check the highlighted address and choose **Open link** to approve access in your browser. If you scroll away, **Show link** beside the tool takes you back to the same card. Follow the card’s instructions if the browser cannot return to the machine.
 
-**Turn off**, **Turn on** and **Remove** in the list apply to all eligible tools with one review and an Undo per tool. To manage one tool, open **Compare by AI tool** and select its status. The comparison view also lets you check sign-in across servers.
+Other tools can show their own sign-in instructions. Turn on a disabled entry before checking it. You can sign in from the server list without opening the comparison view.
+
+**Turn off**, **Turn on** and **Remove** in the list apply to all eligible tools with one review and an Undo per tool. To manage one tool, open **Compare by AI tool** and select its status. You can also check sign-in across servers there. **Back to server list** keeps your search and filters.
 
 ## Finding a server
 

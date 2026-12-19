@@ -8,7 +8,7 @@ import {
   type NativeTool,
   type ProjectId,
 } from "@specweave-studio/contracts";
-import { CopyIcon, ExternalLinkIcon, TriangleAlertIcon } from "lucide-react";
+import { ArrowUpIcon, CopyIcon, ExternalLinkIcon, LinkIcon, TriangleAlertIcon } from "lucide-react";
 import {
   useCallback,
   useEffect,
@@ -50,6 +50,11 @@ const IDLE_POLL_MS = 10_000;
 const MAX_MISSES = 5;
 const ACTIVE = new Set<McpSignInFlowState["phase"]>(["starting", "waiting", "verifying"]);
 const TOOL_NAME: Record<McpSignInTool, string> = { codex: "Codex", claude: "Claude Code" };
+
+function reveal(target: HTMLElement | null) {
+  target?.focus({ preventScroll: true });
+  target?.scrollIntoView?.({ block: "start", inline: "nearest" });
+}
 
 const reason = (value: unknown, fallback: string) => {
   const cause = squashAtomCommandFailure(value as never);
@@ -192,9 +197,7 @@ export function useMcpSignIn({
     if (!revealStart.current) return;
     revealStart.current = false;
     if (!enabled) return;
-    const target = error ? errorRef.current : cardRef.current;
-    target?.focus({ preventScroll: true });
-    target?.scrollIntoView?.({ block: "start", inline: "nearest" });
+    reveal(error ? errorRef.current : cardRef.current);
   }, [busy, enabled, error, flow]);
 
   // A tool may need another poll to produce its approval link. Respect a user
@@ -508,6 +511,30 @@ export function useMcpSignIn({
       );
     }
     if (!enabled) return null;
+    // The machine can still be waiting for approval after a refresh clears the last check.
+    if (card && flow?.tool === tool && flow.name === name && ACTIVE.has(flow.phase)) {
+      if (flow.phase === "waiting" && flow.link) {
+        return (
+          <span className="mt-0.5 flex flex-wrap items-center gap-1 text-xs font-medium">
+            {tx("Approval link ready")}
+            <Button
+              size="xs"
+              variant="outline"
+              aria-label={`${tx("Show link")}: ${name}, ${TOOL_NAME[tool]}`}
+              onClick={() => reveal(cardRef.current)}
+            >
+              <ArrowUpIcon aria-hidden />
+              {tx("Show link")}
+            </Button>
+          </span>
+        );
+      }
+      return (
+        <span className="mt-0.5 text-xs text-info-foreground">
+          {flow.phase === "verifying" ? tx("Checking sign-in…") : tx("Preparing link…")}
+        </span>
+      );
+    }
     const entry = byKey.get(entryKey(tool, name));
     if (!entry)
       return list ? <span className={cellClass("not-checked")}>{tx("Not checked")}</span> : null;
@@ -587,49 +614,60 @@ function SignInCard({
       ) : null}
       {flow.phase === "waiting" && flow.link ? (
         <>
-          <p className="text-muted-foreground">
-            {tx(
-              "Open this page and approve. The sign-in is saved in {tool} on {machine} only.",
-              values,
-            )}
-          </p>
-          <code className="block max-h-24 overflow-auto break-all rounded bg-background p-2 font-mono text-2xs">
-            {parts ? (
-              <>
-                {parts.before}
-                <strong className="text-foreground">{parts.host}</strong>
-                {parts.after}
-              </>
-            ) : (
-              flow.link
-            )}
-          </code>
-          {parts && lookalikeHost(parts.host) ? (
-            <p role="alert" className="flex items-center gap-1 text-warning-foreground">
-              <TriangleAlertIcon aria-hidden className="size-3.5" />
-              {tx("This address may imitate another site. Check {host} before you sign in.", {
-                host: parts.host,
-              })}
+          <div className="grid min-w-0 gap-2 rounded-md border border-primary/60 bg-primary/8 p-3 ring-1 ring-primary/20">
+            <p className="flex items-center gap-2 text-sm font-semibold text-foreground">
+              <LinkIcon aria-hidden className="size-4 shrink-0 text-primary" />
+              {tx("Approval link ready")}
             </p>
-          ) : null}
-          <div className="flex flex-wrap items-center gap-2">
-            <Button size="sm" onClick={() => onOpen(flow.link ?? "")}>
-              <ExternalLinkIcon />
-              {tx("Open link")}
-            </Button>
-            <Button
-              size="xs"
-              variant="outline"
-              onClick={() => onCopy(flow.link ?? "", "Sign-in link")}
-            >
-              <CopyIcon />
-              {tx("Copy link")}
-            </Button>
-            {copied === flow.link ? (
-              <span role="status" className="text-muted-foreground">
-                {tx("Copied")}
-              </span>
+            <p>
+              {tx(
+                "Open this page and approve. The sign-in is saved in {tool} on {machine} only.",
+                values,
+              )}
+            </p>
+            {parts && lookalikeHost(parts.host) ? (
+              <p
+                role="alert"
+                className="flex items-center gap-1 text-warning-foreground [overflow-wrap:anywhere]"
+              >
+                <TriangleAlertIcon aria-hidden className="size-3.5 shrink-0" />
+                {tx("This address may imitate another site. Check {host} before you sign in.", {
+                  host: parts.host,
+                })}
+              </p>
             ) : null}
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
+              <code className="max-h-24 min-w-0 flex-[1_1_15rem] overflow-auto break-all rounded bg-background p-2 font-mono text-2xs text-muted-foreground">
+                {parts ? (
+                  <>
+                    {parts.before}
+                    <strong className="text-foreground">{parts.host}</strong>
+                    {parts.after}
+                  </>
+                ) : (
+                  flow.link
+                )}
+              </code>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button size="sm" onClick={() => onOpen(flow.link ?? "")}>
+                  <ExternalLinkIcon />
+                  {tx("Open link")}
+                </Button>
+                <Button
+                  size="xs"
+                  variant="outline"
+                  onClick={() => onCopy(flow.link ?? "", "Sign-in link")}
+                >
+                  <CopyIcon />
+                  {tx("Copy link")}
+                </Button>
+                {copied === flow.link ? (
+                  <span role="status" className="text-muted-foreground">
+                    {tx("Copied")}
+                  </span>
+                ) : null}
+              </div>
+            </div>
           </div>
           <p className="text-muted-foreground">
             {tx(

@@ -1,5 +1,5 @@
 import { ChevronRightIcon, SearchIcon } from "lucide-react";
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import type { NativeTool } from "@specweave-studio/contracts";
 
 import { useTx } from "../../i18n";
@@ -175,6 +175,7 @@ function ServerRow({
  */
 export function ServerList({
   rows,
+  visible,
   initialQuery = "",
   signIn,
   machine,
@@ -183,6 +184,7 @@ export function ServerList({
   onAct,
 }: {
   readonly rows: ReadonlyArray<ServerListRow>;
+  readonly visible: boolean;
   readonly initialQuery?: string;
   readonly signIn?: McpSignInView;
   readonly machine: string;
@@ -196,6 +198,15 @@ export function ServerList({
   const [state, setState] = useState<ServerStateFilter>("all");
   // Groups the person opened (true) or closed (false); the rest follow collapsedServerGroups.
   const [chosen, setChosen] = useState<ReadonlyMap<ServerRowGroup, boolean>>(new Map());
+  const listRef = useRef<HTMLDivElement>(null);
+  // Manage remounts the filtered list. Reveal it without opening the phone keyboard.
+  useLayoutEffect(() => {
+    if (!initialQuery) return;
+    listRef.current?.focus({ preventScroll: true });
+    listRef.current?.scrollIntoView?.({ block: "start", inline: "nearest" });
+  }, [initialQuery]);
+  // Keep the list filters while comparing tools, without rendering duplicate controls.
+  if (!visible) return null;
   if (rows.length === 0)
     return (
       <div
@@ -233,7 +244,7 @@ export function ServerList({
     setChosen((current) => new Map(current).set(group, !isOpen(group)));
   const toolbar = rows.length > SERVER_LIST_SEARCH_ABOVE || query !== "" || state !== "all";
   return (
-    <div className="space-y-2" data-testid="server-list">
+    <div ref={listRef} tabIndex={-1} className="scroll-mt-4 space-y-2" data-testid="server-list">
       {toolbar ? (
         <div className="flex flex-wrap items-center gap-2">
           <label className="flex h-7.5 min-w-0 flex-[1_1_15rem] items-center gap-1.5 rounded-md border border-input bg-background px-2.5 focus-within:outline-2 focus-within:outline-offset-1 focus-within:outline-ring">
@@ -241,7 +252,6 @@ export function ServerList({
             <input
               type="search"
               className="min-w-0 flex-1 border-0 bg-transparent text-compact outline-none"
-              autoFocus={initialQuery !== ""}
               value={query}
               placeholder={tx("Search servers")}
               aria-label={tx("Search servers")}

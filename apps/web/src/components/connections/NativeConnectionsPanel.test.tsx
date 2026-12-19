@@ -134,9 +134,7 @@ const renderTab = () =>
 const labelled = (label: string) =>
   renderer.root.findAll((n) => n.type === "button" && n.props["aria-label"] === label)[0]!;
 const named = (label: string) =>
-  renderer.root
-    .findAllByType("button")
-    .find((b) => JSON.stringify(b.props.children) === JSON.stringify(label))!;
+  renderer.root.findAllByType("button").find((b) => b.props.children === label)!;
 const byTestId = (id: string) => renderer.root.findAll((n) => n.props["data-testid"] === id);
 /** The matrix sits behind "Compare by AI tool"; the plain list is the default view. */
 const compare = () => act(() => named("Compare by AI tool").props.onClick());
@@ -202,6 +200,33 @@ it("opens a configured catalog entry in the list with sign-in and edit controls"
   expect(byTestId("server-row")).toHaveLength(1);
   expect(text()).toContain("[check higgsfield]");
   expect(state.apply).not.toHaveBeenCalled();
+});
+
+it("returns from comparison to the same search and filter without losing the sign-in controls", async () => {
+  state.query.data = {
+    ...snapshot,
+    plugins: [],
+    connections: [
+      entry("codex", "higgsfield"),
+      entry("codex", "higgsfield-off", { state: "disabled" }),
+      entry("codex", "other"),
+    ],
+  };
+  await renderTab();
+  await act(() => labelled("Manage: Higgsfield").props.onClick());
+  const search = () => renderer.root.find((n) => n.type === "input" && n.props.type === "search");
+  await act(() => search().props.onChange({ target: { value: "higgs" } }));
+  const added = renderer.root.findAllByType("button").find((b) => b.props.children[0] === "Added")!;
+  await act(() => added.props.onClick());
+  expect(byTestId("server-row")).toHaveLength(1);
+  await compare();
+  expect(byTestId("server-row")).toHaveLength(0);
+  const back = named("Back to server list");
+  expect(back).toBeDefined();
+  await act(() => back.props.onClick());
+  expect(search().props.value).toBe("higgs");
+  expect(byTestId("server-row")).toHaveLength(1);
+  expect(text()).toContain("[check higgsfield]");
 });
 
 it("queries the exact destination and project and exposes refresh", async () => {
