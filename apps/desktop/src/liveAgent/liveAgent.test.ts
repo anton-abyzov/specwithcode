@@ -7427,8 +7427,9 @@ describe("a session on this Mac", () => {
       cloudSpeech: boolean,
       capabilities: readonly LiveAgentCapability[],
       overrides: Record<string, unknown> = {},
+      permissions: LiveAgentPermissions = granted,
     ) => {
-      wire = helperWire(cancel.promise, undefined, granted, { capabilities });
+      wire = helperWire(cancel.promise, undefined, permissions, { capabilities });
       child.stdio[3] = wire.socket;
       timers = [];
       clock.now = 0;
@@ -7603,6 +7604,76 @@ describe("a session on this Mac", () => {
       expect(wire.ops()).not.toContain("start");
       expect(speechTimers()).toHaveLength(0);
       cancel.resolve();
+    });
+
+    describe("without Speech Recognition (M3-03)", () => {
+      const denied: LiveAgentPermissions = { ...granted, speech: "denied" };
+      const listens = () => wire.received.filter((request) => request.op === "listen");
+      const started = async (permissions = denied) => {
+        const pending = deferredSecret();
+        const sessions = await begin(true, ["cloudSpeech", "listen"], {}, permissions);
+        // Typing is never held longer than any start: the bar comes after the usual short wait.
+        expect(speechTimers().map((timer) => timer.ms)).toEqual([SPEECH_KEY_WAIT_MS]);
+        await fire(SPEECH_KEY_WAIT_MS);
+        expect(wire.ops()).toEqual(["hello", "start"]);
+        expect(sessions.running).toBe(true);
+        return { sessions, pending };
+      };
+
+      it("holds only the listen until the first secret comes, then listens", async () => {
+        const { sessions, pending } = await started();
+        const heard = sessions.listen(true);
+        await flush();
+        expect(listens()).toHaveLength(0);
+        pending.resolve(secretOf(SECRET));
+        expect(await heard).toBe(true);
+        expect(wire.ops()).toEqual(["hello", "start", "speechKey", "listen"]);
+        expect(listens()[0]).toMatchObject({ on: true });
+        // Once the secret is in, a later press is not held.
+        expect(await sessions.listen(true)).toBe(true);
+        expect(listens()).toHaveLength(2);
+        sessions.stop();
+        cancel.resolve();
+      });
+
+      it("never listens after a refused secret, and names the reason", async () => {
+        const { sessions, pending } = await started();
+        const heard = sessions.listen(true);
+        pending.resolve({ ok: false, error: "no_speech_key" });
+        expect(await heard).toBe(false);
+        expect(listens()).toHaveLength(0);
+        expect(notify.mock.calls).toEqual([[speechUnavailableText("no_speech_key", false)]]);
+        sessions.stop();
+        cancel.resolve();
+      });
+
+      it.each(["stop", "second press", "mic off"] as const)(
+        "a %s ends the held listen and nothing listens later",
+        async (how) => {
+          const { sessions, pending } = await started();
+          const heard = sessions.listen(true);
+          await flush();
+          if (how === "stop") sessions.stop();
+          if (how === "second press") expect(await sessions.listen(true)).toBe(false);
+          if (how === "mic off") await sessions.listen(false);
+          expect(await heard).toBe(false);
+          pending.resolve(secretOf(SECRET));
+          await flush();
+          await flush();
+          expect(listens().filter((request) => request.on)).toHaveLength(0);
+          sessions.stop();
+          cancel.resolve();
+        },
+      );
+
+      it("does not hold the listen when Speech Recognition can back OpenAI up", async () => {
+        const { sessions, pending } = await started(granted);
+        expect(await sessions.listen(true)).toBe(true);
+        expect(listens()).toHaveLength(1);
+        pending.resolve(secretOf(SECRET));
+        sessions.stop();
+        cancel.resolve();
+      });
     });
 
     it("never gives a new session's helper the secret an ended session asked for", async () => {

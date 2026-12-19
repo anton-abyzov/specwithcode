@@ -170,6 +170,8 @@ final class OpenAISpeechLink {
   var onKeyLost: ((String) -> Void)?
   /// Delivered on the same queue as key loss, so renewal cannot race a stale rejection in the UI.
   var onKeyReady: (() -> Void)?
+  /// Keys set on this link so far; a key loss is about the latest. Queue.
+  private(set) var keys = 0
   /// Audio bytes handed to the socket since this link was made. Queue.
   private(set) var sentBytes = 0
   // Queue.
@@ -233,6 +235,7 @@ final class OpenAISpeechLink {
   func setKey(secret: String, model: String) {
     queue.async { [self] in
       let first = self.secret == nil || expired
+      keys += 1
       self.secret = secret
       self.model = model
       expired = false
