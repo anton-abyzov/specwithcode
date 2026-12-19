@@ -53,16 +53,25 @@ export type ScreenViewerKeysMenuClose = "action" | "type_text" | "plain";
 
 /**
  * Where the keyboard goes when the Keys menu closes. After "Type text…", nowhere: its box already
- * has it. After Escape, the menu's own button, as any menu. After everything else (a named
+ * has it. After Escape, the menu's own button, as any menu. After Tab or Shift+Tab out of it
+ * (`focus-out`), nowhere: it is on the control the person moved to. After everything else (a named
  * action, a "Keys go" choice, a press outside), the picture: the menu is modal, so its closing
  * leaves the keyboard on nothing, and the person is controlling the machine, where the Mac
  * shortcut capture needs the picture to have it.
  */
 export const screenViewerKeysMenuFocus = (
   close: ScreenViewerKeysMenuClose,
-  escape: boolean,
+  reason: string | undefined,
 ): "picture" | "trigger" | "stay" =>
-  close === "type_text" ? "stay" : close === "action" || !escape ? "picture" : "trigger";
+  close === "type_text"
+    ? "stay"
+    : close === "action"
+      ? "picture"
+      : reason === "escape-key"
+        ? "trigger"
+        : reason === "focus-out"
+          ? "stay"
+          : "picture";
 
 const WORDS: Readonly<Record<ScreenViewerShortcutChipCase, string>> = {
   characters: "Mac system shortcuts stay on this Mac while keys go as characters",

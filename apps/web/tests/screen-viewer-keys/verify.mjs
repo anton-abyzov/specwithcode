@@ -146,6 +146,17 @@ for (const theme of ["light", "dark"]) {
     await page.evaluate(() => document.activeElement?.hasAttribute("data-screen-keys-menu")),
     `${theme}: Escape did not close the Keys menu onto its button`,
   );
+  // Shift+Tab out of the menu leaves the keyboard on the Keys button; it is not pulled to the picture.
+  await page.keyboard.press("Enter");
+  await page.locator("[role='menuitem']").first().waitFor();
+  await page.keyboard.press("Shift+Tab");
+  await page.locator("[role='menu']").waitFor({ state: "detached" });
+  await page.waitForTimeout(300);
+  check(
+    !(await pictureFocused(page)),
+    `${theme}: Shift+Tab out of the Keys menu jumped to the picture`,
+  );
+  await page.locator("[data-screen-keys-menu]").focus();
   // The chip asking for a click on the screen gives the picture the keyboard and flips nothing.
   check(
     (await chip(page).getAttribute("data-screen-mac-shortcuts")) === "click_picture",

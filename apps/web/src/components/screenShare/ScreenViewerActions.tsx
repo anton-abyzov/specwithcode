@@ -68,7 +68,7 @@ export function ScreenViewerActions({
   // Where the keyboard goes when the Keys menu closes: a named action gives it to the picture,
   // "Type text…" leaves it with the box it opened, anything else is an ordinary close.
   const menuClose = useRef<ScreenViewerKeysMenuClose>("plain");
-  const menuEscape = useRef(false);
+  const menuReason = useRef<string | undefined>(undefined);
   const actions = model.actions;
   if (actions === undefined) return null;
   const note = screenViewerActionNote(model);
@@ -110,13 +110,12 @@ export function ScreenViewerActions({
           onOpenChange={(open, details) => {
             // A menu opened again before the last close finished starts as an ordinary one.
             if (open) menuClose.current = "plain";
-            menuEscape.current = !open && details.reason === "escape-key";
+            menuReason.current = open ? undefined : details.reason;
           }}
           onOpenChangeComplete={(open) => {
             if (open) return;
             // Once the menu is gone: its closing leaves the keyboard on nothing, or on its button.
-            const after = screenViewerKeysMenuFocus(menuClose.current, menuEscape.current);
-            menuClose.current = "plain";
+            const after = screenViewerKeysMenuFocus(menuClose.current, menuReason.current);
             if (after === "picture") pictureRef?.current?.focus({ preventScroll: true });
           }}
         >
@@ -133,7 +132,7 @@ export function ScreenViewerActions({
             align="start"
             // Its own button only after Escape; the picture is focused once the menu is gone.
             finalFocus={() =>
-              screenViewerKeysMenuFocus(menuClose.current, menuEscape.current) === "trigger"
+              screenViewerKeysMenuFocus(menuClose.current, menuReason.current) === "trigger"
             }
           >
             {items.menu.map((item) => (
