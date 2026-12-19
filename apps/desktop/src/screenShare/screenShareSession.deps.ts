@@ -107,6 +107,7 @@ export interface ScreenShareBannerView {
   readonly startedAt: number;
   /** 1519: the device controls the screen. */
   readonly controlling?: boolean;
+  readonly unlocked?: boolean;
 }
 
 export interface ScreenShareSessionDeps {
@@ -144,6 +145,8 @@ export interface ScreenShareSessionDeps {
     readonly whenReady: () => Promise<boolean>;
   };
   readonly capture: {
+    readonly lockState?: () => "locked" | "unlocked" | "unknown";
+    readonly generation?: () => number;
     readonly displays: () => ReadonlyArray<ScreenShareDisplay>;
     readonly grab: (displayId: string, look?: ScreenShareLook) => Promise<ScreenShareGrab>;
     /** Keeps the display from sleeping while true. */

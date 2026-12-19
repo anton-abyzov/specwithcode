@@ -82,6 +82,21 @@ export interface Session {
   grabbing: boolean;
   lastDigest: string | null;
   showingLocked: boolean;
+  /** A real lock can hide all app windows. No desktop input or picture until a new banner is ready. */
+  deferredBanner?: boolean;
+  cancelBanner?: () => void;
+  lockOptIn?: boolean;
+  lockOffered?: boolean;
+  lockAvailable?: boolean;
+  lockPicture?: boolean;
+  lockConfirmed?: boolean;
+  lockEpoch?: number;
+  lockGate?: "locked" | "lock_screen" | null;
+  lockAllowed?: boolean;
+  unlocking?: boolean;
+  stillLocked?: boolean;
+  relockFailed?: boolean;
+  cancelPause?: () => void;
   /** When the displays were last compared with what the viewer was told (1519 T-11). */
   displaysCheckedAt?: number;
   frames: number;

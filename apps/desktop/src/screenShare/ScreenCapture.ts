@@ -216,6 +216,8 @@ export const makeScreenCapture = (): ScreenCapture => {
       }));
     },
     grab,
+    lockState: lock.state,
+    generation: lock.generation,
     keepAwake: (on) => {
       if (on && blocker === null) {
         // A new session gets a fresh try at the fast path.
