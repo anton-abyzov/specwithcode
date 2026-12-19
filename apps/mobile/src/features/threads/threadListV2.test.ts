@@ -2266,4 +2266,138 @@ describe("Working section beta", () => {
       }),
     ).toBe("waiting");
   });
+
+  it("detects delegated subagent work via allThreads even when navigation threads omit subagents", () => {
+    const parent = makeThread({
+      id: ThreadId.make("nav-parent"),
+      title: "Nav parent",
+    });
+    const activeWorker = makeThread({
+      id: ThreadId.make("hidden-subagent"),
+      title: "Hidden subagent",
+      updatedAt: NOW,
+      lineage: {
+        rootThreadId: ThreadId.make("nav-parent"),
+        parentThreadId: ThreadId.make("nav-parent"),
+        relationshipToParent: "subagent",
+      },
+      runtime: { ...running, activeRunId: RunId.make("run-hidden-sub") },
+    });
+    const layout = buildThreadListV2Items({
+      threads: [parent],
+      allThreads: [parent, activeWorker],
+      environmentId: null,
+      searchQuery: "",
+      now: NOW,
+    });
+    const parentItem = layout.items.find((item) => item.thread.id === parent.id);
+    expect(parentItem?.hasActiveDelegatedWork).toBe(true);
+    expect(
+      resolveThreadListV2Status(parentItem!.thread, {
+        hasActiveDelegatedWork: parentItem?.hasActiveDelegatedWork,
+      }),
+    ).toBe("waiting");
+  });
+
+  it("maps recorded lifecycle obligations, stopped, paused, and expired receipts consistently on mobile", () => {
+    const nowMs = Date.parse("2026-06-02T12:00:00.000Z");
+    const cleanGates = {
+      push: "passed" as const,
+      merge: "passed" as const,
+      deployment: "passed" as const,
+      deliverable: "passed" as const,
+      verification: "passed" as const,
+    };
+    const baseSummary = {
+      threadLifecycleRevision: "rev-1",
+      runId: "run-1",
+      acceptanceRevision: "rev-1",
+      requestedAt: "2026-06-02T11:00:00.000Z",
+      recordedAt: "2026-06-02T11:05:00.000Z",
+      validUntil: "2026-06-03T00:00:00.000Z",
+      kind: "code" as const,
+      scope: "Rollout",
+      reportedBy: "coordinator",
+      gates: cleanGates,
+      pendingGates: [],
+      goalObligations: [],
+      goalObligationCount: 0,
+      scopedDeploymentExempt: false,
+    };
+    const completedRun = {
+      runId: RunId.make("run-1"),
+      status: "completed" as const,
+      requestedAt: "2026-06-02T11:00:00.000Z",
+      startedAt: "2026-06-02T11:00:00.000Z",
+      completedAt: "2026-06-02T11:04:00.000Z",
+      assistantMessageId: null,
+    };
+
+    const waitingOb = makeThread({
+      id: ThreadId.make("mob-wait-ob"),
+      title: "Waiting obligation",
+      latestRun: completedRun,
+      lifecycleSummary: {
+        ...baseSummary,
+        obligationCount: 1,
+        obligations: [
+          {
+            kind: "waiting",
+            reason: "Waiting on release bot",
+            owner: "release-bot",
+            nextEvent: "Release live",
+            needsUserOutput: false,
+          },
+        ],
+      },
+    });
+    expect(resolveThreadListV2Status(waitingOb, { nowMs })).toBe("waiting");
+
+    const userOb = makeThread({
+      id: ThreadId.make("mob-user-ob"),
+      title: "User obligation",
+      latestRun: completedRun,
+      lifecycleSummary: {
+        ...baseSummary,
+        obligationCount: 1,
+        obligations: [
+          {
+            kind: "waiting",
+            reason: "Confirm cutover",
+            owner: "owner",
+            nextEvent: "User confirmation",
+            needsUserOutput: true,
+          },
+        ],
+      },
+    });
+    expect(resolveThreadListV2Status(userOb, { nowMs })).toBe("input");
+
+    const expiredOb = makeThread({
+      id: ThreadId.make("mob-expired"),
+      title: "Expired receipt",
+      latestRun: completedRun,
+      lifecycleSummary: {
+        ...baseSummary,
+        validUntil: "2026-06-02T11:30:00.000Z",
+        obligationCount: 0,
+        obligations: [],
+      },
+    });
+    expect(resolveThreadListV2Status(expiredOb, { nowMs })).toBe("unknown");
+
+    const stoppedThread = makeThread({
+      id: ThreadId.make("mob-stopped"),
+      title: "Stopped thread",
+      latestRun: { ...completedRun, status: "interrupted" },
+    });
+    expect(resolveThreadListV2Status(stoppedThread, { nowMs })).toBe("stopped");
+
+    const pausedGoal = makeThread({
+      id: ThreadId.make("mob-paused"),
+      title: "Paused goal",
+      goal: { status: "paused", text: "Monitor", maxTurns: 5, completedTurns: 1 } as never,
+    });
+    expect(resolveThreadListV2Status(pausedGoal, { nowMs })).toBe("paused");
+  });
 });

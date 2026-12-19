@@ -73,6 +73,7 @@ import { useMaterialFabScroll } from "./MaterialFabScrollContext";
 interface HomeScreenProps {
   readonly projects: ReadonlyArray<EnvironmentProject>;
   readonly threads: ReadonlyArray<EnvironmentThreadShell>;
+  readonly allThreads?: ReadonlyArray<EnvironmentThreadShell>;
   readonly pendingTasks: ReadonlyArray<PendingNewTask>;
   readonly catalogState: WorkspaceState;
   readonly savedConnectionsById: Readonly<Record<string, SavedRemoteConnection>>;
@@ -542,6 +543,27 @@ export function HomeScreen(props: HomeScreenProps) {
     nowMinute,
     snoozeWakeTick,
   ]);
+  const coordinatorIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const project of props.projects) {
+      const id = project.workspaceSettings?.coordinatorThreadId;
+      if (id) ids.add(id);
+    }
+    return ids;
+  }, [props.projects]);
+  const unreachableEnvironments = useMemo(() => {
+    const ids = new Set<string>();
+    for (const environment of props.environments) {
+      if (
+        environment.connectionState === "offline" ||
+        environment.connectionState === "error" ||
+        environment.connectionState === "unsupported"
+      ) {
+        ids.add(environment.environmentId);
+      }
+    }
+    return ids;
+  }, [props.environments]);
   const threadListV2Layout = useMemo(() => {
     threadListInboxReturns.observe(workingShelfEnabled ? props.threads : null);
     // Settled threads are live shells; archived threads keep their original
@@ -549,6 +571,9 @@ export function HomeScreen(props: HomeScreenProps) {
     return buildThreadListV2Items({
       pendingOrder,
       threads: props.threads.filter((thread) => thread.archivedAt === null),
+      allThreads: props.allThreads,
+      coordinatorIds,
+      unreachable: unreachableEnvironments,
       environmentId: props.selectedEnvironmentId,
       projectRefs: v2ScopedProjectGroup === null ? null : v2ScopedProjectGroup.projectRefs,
       searchQuery: props.searchQuery,
@@ -580,6 +605,9 @@ export function HomeScreen(props: HomeScreenProps) {
     props.searchQuery,
     props.selectedEnvironmentId,
     props.threads,
+    props.allThreads,
+    coordinatorIds,
+    unreachableEnvironments,
     matchedThreadKeys,
     v2ScopedProjectGroup,
   ]);

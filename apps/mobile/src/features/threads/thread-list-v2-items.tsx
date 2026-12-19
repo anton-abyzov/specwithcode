@@ -79,6 +79,9 @@ const STATUS_LABEL_BY_STATUS: Partial<
   waiting: { label: "Waiting", className: "text-adaptive-sky-600-400" },
   failed: { label: "Failed", className: "text-danger-foreground" },
   limited: { label: "Limited", className: "text-warning-foreground" },
+  stopped: { label: "Stopped", className: "text-foreground-secondary" },
+  paused: { label: "Paused", className: "text-foreground-secondary" },
+  unknown: { label: "Unknown", className: "text-foreground-tertiary" },
 };
 
 // Menus keep lifecycle and title regeneration together. Archive keeps its

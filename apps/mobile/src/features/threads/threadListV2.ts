@@ -2,6 +2,7 @@ import { threadBackgroundWait } from "@specweave-studio/client-runtime/state/pro
 import {
   activeDelegatedParentKeys,
   activeWatchedPullRequests,
+  evaluateLifecycleSummary,
   hasReportedDependencyWait,
   isThreadStopped,
   isThreadWaitingOnPeerTool,
@@ -91,6 +92,9 @@ export type ThreadListV2Status =
   | "waiting"
   | "failed"
   | "limited"
+  | "stopped"
+  | "paused"
+  | "unknown"
   | "ready";
 export type ThreadListV2SwipeAction = "archive" | "settle" | "unsettle" | "snooze" | "unsnooze";
 
@@ -201,9 +205,14 @@ export function resolveThreadListV2Status(
       readonly deletedAt?: EnvironmentThreadShell["deletedAt"] | undefined;
       readonly latestRun?: EnvironmentThreadShell["latestRun"] | undefined;
       readonly reportedWait?: EnvironmentThreadShell["reportedWait"] | undefined;
+      readonly lifecycleSummary?: EnvironmentThreadShell["lifecycleSummary"] | undefined;
+      readonly goal?: EnvironmentThreadShell["goal"] | undefined;
       readonly hasActiveDelegatedWork?: boolean | undefined;
     },
-  options?: { readonly hasActiveDelegatedWork?: boolean | undefined },
+  options?: {
+    readonly hasActiveDelegatedWork?: boolean | undefined;
+    readonly nowMs?: number | undefined;
+  },
 ): ThreadListV2Status {
   if (thread.hasPendingApprovals) {
     return "approval";
@@ -214,10 +223,52 @@ export function resolveThreadListV2Status(
   if (isThreadWaitingOnPeerTool(thread)) {
     return "waiting";
   }
+  if (
+    thread.runtime !== null &&
+    ["preparing", "queued", "starting", "running"].includes(thread.runtime.status)
+  ) {
+    return "working";
+  }
+  if (thread.runtime?.status === "waiting" || thread.runtime?.status === "idle") {
+    return "waiting";
+  }
+  if (thread.runtime?.status === "failed") {
+    return thread.runtime.lastErrorClass === "usage_limit" ? "limited" : "failed";
+  }
+  const isOpen =
+    thread.archivedAt == null && thread.deletedAt == null && thread.settledOverride !== "settled";
+  if (isOpen) {
+    if (
+      (thread.heldQueuedCount ?? 0) > 0 ||
+      isThreadStopped({ runtime: thread.runtime, latestRun: thread.latestRun ?? null })
+    ) {
+      return "stopped";
+    }
+    const lifecycleEval = evaluateLifecycleSummary(
+      {
+        latestRun: thread.latestRun ?? null,
+        lifecycleSummary: thread.lifecycleSummary ?? null,
+        source: thread.source ?? null,
+      },
+      options?.nowMs ?? Date.now(),
+    );
+    if (lifecycleEval !== null) {
+      if (lifecycleEval.kind === "stopped") return "stopped";
+      if (lifecycleEval.kind === "needs_you") return "input";
+      if (lifecycleEval.kind === "waiting_obligation" || lifecycleEval.kind === "waiting_gate") {
+        return "waiting";
+      }
+      if (
+        lifecycleEval.kind === "unknown" ||
+        lifecycleEval.kind === "expired" ||
+        lifecycleEval.kind === "superseded"
+      ) {
+        return "unknown";
+      }
+    }
+  }
   const hasExternalWait =
-    thread.archivedAt == null &&
-    thread.deletedAt == null &&
-    thread.settledOverride !== "settled" &&
+    isOpen &&
     (thread.heldQueuedCount ?? 0) === 0 &&
     thread.hasActionableProposedPlan !== true &&
     !isThreadStopped({ runtime: thread.runtime, latestRun: thread.latestRun ?? null }) &&
@@ -239,19 +290,13 @@ export function resolveThreadListV2Status(
         runtime: thread.runtime,
         latestRun: thread.latestRun ?? null,
       }).length > 0);
-  if (
-    thread.runtime !== null &&
-    ["preparing", "queued", "starting", "running"].includes(thread.runtime.status)
-  ) {
-    return "working";
-  }
-  if (thread.runtime?.status === "waiting" || thread.runtime?.status === "idle") {
+  if (threadBackgroundWait(thread) || hasExternalWait) {
     return "waiting";
   }
-  if (thread.runtime?.status === "failed") {
-    return thread.runtime.lastErrorClass === "usage_limit" ? "limited" : "failed";
+  if (isOpen && thread.goal?.status === "paused") {
+    return "paused";
   }
-  return threadBackgroundWait(thread) || hasExternalWait ? "waiting" : "ready";
+  return "ready";
 }
 
 /** NaN-safe Date.parse for sort comparators: a malformed timestamp must not
@@ -510,6 +555,7 @@ export function threadListV2ListItemsAreEqual(
 function resolveThreadListV2ItemTimeLabel(
   item: ThreadListV2Item,
   showSnoozeWakeLabel: boolean,
+  nowMs?: number,
 ): string {
   const { thread, variant, snoozed } = item;
   if (showSnoozeWakeLabel) return "";
@@ -517,6 +563,7 @@ function resolveThreadListV2ItemTimeLabel(
     variant === "card" &&
     (resolveThreadListV2Status(thread, {
       hasActiveDelegatedWork: item.hasActiveDelegatedWork,
+      nowMs,
     }) !== "ready" ||
       threadHasUnseenCompletion(thread))
   )
@@ -590,7 +637,13 @@ export function buildThreadListV2ListItems(input: {
       key: `v2-thread:${item.thread.environmentId}:${item.thread.id}`,
       item,
       snoozeWakeLabelText,
-      timeLabel: resolveThreadListV2ItemTimeLabel(item, snoozeWakeLabelText !== undefined),
+      timeLabel: resolveThreadListV2ItemTimeLabel(
+        item,
+        snoozeWakeLabelText !== undefined,
+        input.snoozeLabelNow !== undefined
+          ? parseTimestampMs(input.snoozeLabelNow) || undefined
+          : undefined,
+      ),
       snoozePresetMinute,
       showTrailingDivider: false,
       hasQueuedMessages:
@@ -667,6 +720,12 @@ export function buildThreadListV2ListItems(input: {
 export function buildThreadListV2Items(input: {
   readonly pendingOrder?: PendingThreadOrder | null;
   readonly threads: ReadonlyArray<EnvironmentThreadShell>;
+  /** Full unfiltered shells (including subagents) for delegated-work parent detection. */
+  readonly allThreads?: ReadonlyArray<EnvironmentThreadShell>;
+  /** Coordinator thread IDs excluded from delegated worker wait detection. */
+  readonly coordinatorIds?: ReadonlySet<string>;
+  /** Environment IDs currently unreachable. */
+  readonly unreachable?: ReadonlySet<string>;
   readonly environmentId: EnvironmentId | null;
   readonly projectRefs?: ReadonlyArray<{
     readonly environmentId: EnvironmentId;
@@ -724,7 +783,9 @@ export function buildThreadListV2Items(input: {
     : null;
 
   const nowMs = parseTimestampMs(now);
-  const activeDelegatedParents = activeDelegatedParentKeys(input.threads, {
+  const activeDelegatedParents = activeDelegatedParentKeys(input.allThreads ?? input.threads, {
+    coordinatorIds: input.coordinatorIds,
+    unreachable: input.unreachable,
     nowMs: nowMs > 0 ? nowMs : undefined,
   });
   const workingShelfEnabled = input.workingShelfEnabled === true;

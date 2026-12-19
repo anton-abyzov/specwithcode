@@ -27,7 +27,12 @@ import { SymbolView } from "../../components/AppSymbol";
 import { NATIVE_LIQUID_GLASS_SUPPORTED } from "../../native/native-glass";
 import { NativeStackScreenOptions } from "../../native/StackHeader";
 import { scopedProjectKey, scopedThreadKey } from "../../lib/scopedEntities";
-import { useProjects, useServerConfigs, useNavigationThreadShells } from "../../state/entities";
+import {
+  useProjects,
+  useServerConfigs,
+  useNavigationThreadShells,
+  useThreadShells,
+} from "../../state/entities";
 import { useThreadSearch } from "../../state/queries";
 import { useThreadListV2ShelfPreferences } from "./use-thread-list-v2-shelf-preferences";
 import { usePendingThreadOrder } from "../../state/thread-order";
@@ -139,6 +144,7 @@ function ThreadNavigationSidebarPane(
   const projects = useProjects();
   const serverConfigs = useServerConfigs();
   const threads = useNavigationThreadShells();
+  const allThreads = useThreadShells();
   const { environments: workspaceEnvironments, state: catalogState } = useWorkspaceState();
   const { savedConnectionsById } = useSavedRemoteConnections();
   const searchInputRef = useRef<TextInputInstance>(null);
@@ -370,11 +376,35 @@ function ThreadNavigationSidebarPane(
     nowMinute,
     snoozeWakeTick,
   ]);
+  const coordinatorIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const project of projects) {
+      const id = project.workspaceSettings?.coordinatorThreadId;
+      if (id) ids.add(id);
+    }
+    return ids;
+  }, [projects]);
+  const unreachableEnvironments = useMemo(() => {
+    const ids = new Set<string>();
+    for (const environment of workspaceEnvironments) {
+      if (
+        environment.connectionState === "offline" ||
+        environment.connectionState === "error" ||
+        environment.connectionState === "unsupported"
+      ) {
+        ids.add(environment.environmentId);
+      }
+    }
+    return ids;
+  }, [workspaceEnvironments]);
   const threadListV2Layout = useMemo(() => {
     threadListInboxReturns.observe(workingShelfEnabled ? threads : null);
     return buildThreadListV2Items({
       pendingOrder,
       threads: threads.filter((thread) => thread.archivedAt === null),
+      allThreads,
+      coordinatorIds,
+      unreachable: unreachableEnvironments,
       environmentId: options.selectedEnvironmentId,
       projectRefs: selectedProjectScope === null ? null : selectedProjectScope.projectRefs,
       searchQuery: props.searchQuery,
@@ -408,6 +438,9 @@ function ThreadNavigationSidebarPane(
     settlementEnvironmentIds,
     snoozeEnvironmentIds,
     threads,
+    allThreads,
+    coordinatorIds,
+    unreachableEnvironments,
     selectedProjectScope,
   ]);
   // Re-partition the moment the earliest snooze expires (clamped to the
