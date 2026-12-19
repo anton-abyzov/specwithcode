@@ -1308,9 +1308,10 @@ final class LiveAgentSpeech {
 /// "Percy Jarvis". A change that alters what the person said is worse than a miss, so each shape
 /// below is one measured pattern:
 /// - it starts the request, after an optional "<wake> Jarvis" closed by nothing or one comma, so a
-///   later sentence, a clause after a colon or text dictated into an app is never touched;
+///   later sentence, a clause after a colon or text dictated into an app is never touched. After
+///   one ".", "!" or "?" only the wake word itself is fixed; after any other mark, nothing is;
 /// - its words follow each other across plain spaces only, with no punctuation between them;
-/// - a shape that must end the request ends at ".", "!" or "?", or, on a final only, at the last
+/// - a shape that must end the request ends at one ".", "!" or "?", or, on a final only, at the last
 ///   word: a partial's last word is not yet the end, so a partial never shows a fix a later word
 ///   takes back;
 /// - only the misheard word is replaced, and a word joined to anything else (`person’s`,
@@ -1363,19 +1364,26 @@ enum JarvisTerms {
     /// Token `i` ends the request or its sentence.
     func ends(_ i: Int) -> Bool {
       guard i < all.count else { return false }
-      if !all[i].trail.isEmpty { return all[i].trail.allSatisfy(stops.contains) }
+      if !all[i].trail.isEmpty { return all[i].trail.count == 1 && stops.contains(all[i].trail.first!) }
       return final && i == all.count - 1
     }
     var at = 0
+    var wake = false
     if key(1) == "jarvis", runs(0), let first = key(0), first == "persi" || wakeHeard.contains(first) {
-      if first != "persi" { edits.append((all[0].core, "Persi")) }
+      wake = first != "persi"
       at = 2
     } else if key(0) == "jarvis" {
       at = 1
     }
-    // Only one comma may close the wake: a colon, a stop or a semicolon starts another clause.
-    if at > 0, !(all[at - 1].trail.isEmpty || all[at - 1].trail == ",") || !all[at - 1].spaced {
-      return apply(text, edits)
+    if at > 0 {
+      // The wake ends at plain spaces, after nothing or one comma. One stop ends the request
+      // there: the wake word is still fixed, the next sentence is not. Any other mark, or a tab,
+      // leaves the text as said.
+      let jarvis = all[at - 1]
+      guard jarvis.spaced else { return text }
+      if wake { edits.append((all[0].core, "Persi")) }
+      if jarvis.trail.count == 1, stops.contains(jarvis.trail.first!) { return apply(text, edits) }
+      guard jarvis.trail.isEmpty || jarvis.trail == "," else { return text }
     }
     // "Open|Show (the) <GitHub|hub|up> releases page(s) ((as|just) for <Persi>)".
     if let verb = key(at), verb == "open" || verb == "show" {
@@ -1390,8 +1398,8 @@ enum JarvisTerms {
            heard == "persi" || releasesFor.contains(heard), ends(j + 2) {
           target = j + 2
         }
-        // "up" is also "open up": only the measured whole request "Open up releases page for Persi".
-        if name == "hub" || (name == "up" && target != nil) { edits.append((all[i + 1].core, "GitHub")) }
+        // "hub" and "up" are ordinary words: only the measured whole request "... releases page for Persi".
+        if name != "github", target != nil { edits.append((all[i + 1].core, "GitHub")) }
         if let target, key(target) != "persi" { edits.append((all[target].core, "Persi")) }
       }
     }

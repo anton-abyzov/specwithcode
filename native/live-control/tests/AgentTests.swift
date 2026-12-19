@@ -248,19 +248,21 @@ struct AgentTests {
       ("Open up releases page for person", true, "Open GitHub releases page for Persi"),
       ("Open GitHub releases pages as for Pessy.", false, "Open GitHub releases pages as for Persi."),
       ("Percy Jarvis, open GitHub", false, "Persi Jarvis, open GitHub"),
+      ("Percy Jarvis. Open up releases page for person", true, "Persi Jarvis. Open up releases page for person"),
     ] {
       let fixed = JarvisTerms.correct(heard, final: final)
       expect(fixed == meant, "term fix: \(heard) -> \(fixed)")
     }
-    // One row per guard: the four plain sentences, then each way a shape must not match.
+    // One row per guard: a plain sentence, then each way a shape must not match.
     for (said, final) in [
       ("Percy Jackson is a book", true),
-      ("The hub is busy", true),
-      ("Get up", true),
-      ("Persist the changes", true),
       ("Press Jarvis button", true),
       ("Open up releases page on GitLab", true),
       ("Open the up releases page for person", true),
+      ("Show up releases page for person", true),
+      ("Open the hub releases page for Docker", true),
+      ("Percy Jarvis: open GitHub", true),
+      ("Open GitHub releases page for person...", true),
       ("Jarvis: open up releases page for person", true),
       ("Type open the hub releases page for person", true),
       ("Open up, releases page for person", true),
