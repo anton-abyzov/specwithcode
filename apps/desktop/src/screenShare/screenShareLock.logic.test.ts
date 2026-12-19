@@ -88,6 +88,12 @@ describe("lock-screen control", () => {
     expect(r.control.configs).toHaveLength(0);
   });
 
+  it("keeps ordinary lock-screen pointing but strips desktop Dock pushes from older viewers", async () => {
+    const { r, input } = await start();
+    await input({ t: "move", x: 0.5, y: 1.05 });
+    expect(r.control.posted.at(-1)).toEqual([{ t: "move", x: 756, y: 981 }]);
+  });
+
   it("starts locked with a grant, waits for a drawn picture for clicks, then revokes them on loss", async () => {
     const { r, v, input } = await start();
     expect(r.prompts).toHaveLength(0);

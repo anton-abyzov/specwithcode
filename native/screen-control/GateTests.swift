@@ -1,6 +1,7 @@
 // Tests for the screen control helper's input gate (Gate.swift, 1519).
 // Run: native/screen-control/test.sh (CI runs it on macOS for every change here).
 
+import CoreGraphics
 import Foundation
 
 var failures = 0
@@ -350,12 +351,80 @@ struct GateTests {
     expect(chordReleases(spotlight, pressed: 2).map(\.code) == ["Space"], "a held Command stays down")
     expect(spotlight[1].upFlags == cmd, "the held Command's flag stays on the Space up")
 
-    // Edge push (AC-48): the same point on the last row, each move pushing down.
-    let moves = pushMoves(x: 640, y: 899)
-    expect(moves.count == pushSteps, "an edge push is \(pushSteps) moves")
-    expect(moves.allSatisfy { $0.x == 640 && $0.y == 899 && $0.deltaX == 0 }, "on the same last-row point")
-    expect(moves.allSatisfy { $0.deltaY > 0 }, "each with a positive deltaY")
-    expect(moves.map(\.after) == [0, 0.05, 0.1], "spaced 50 ms apart")
+    // A viewer can send a new edge position every 33 ms. Keep one series of follow-ups,
+    // always at the latest point. An older series must not run after cancellation and re-entry.
+    var scheduled: [(Double, () -> Void)] = []
+    var pushed: [CGPoint] = []
+    var hostCursor: CGPoint?
+    let dock = DockPush(
+      schedule: { delay, run in scheduled.append((delay, run)) },
+      permittedCursor: { hostCursor },
+      post: { point, delta in
+        expect(delta.x == 0 && delta.y > 0, "the edge pushes down")
+        pushed.append(point)
+        hostCursor = point
+      })
+    let edge = CGPoint(x: 640, y: 899)
+    let nextEdge = CGPoint(x: 660, y: 899)
+    dock.push(edge)
+    let count = scheduled.count
+    expect(pushed == [edge], "the initial push posts immediately")
+    expect(count > 0 && scheduled.last!.0 == 0.4, "the push lasts 400 ms")
+    dock.push(nextEdge)
+    expect(scheduled.count == count && pushed.last == nextEdge, "motion does not restart the timer")
+    scheduled.removeFirst().1()
+    expect(pushed.count == 3 && pushed.last == nextEdge, "the pending step follows horizontal movement")
+    dock.cancel()
+    let old = scheduled
+    scheduled.removeAll()
+    dock.push(edge)
+    for step in old { step.1() }
+    expect(pushed.count == 4, "a cancelled push cannot pull the pointer back")
+    hostCursor = nil
+    scheduled.removeFirst().1()
+    hostCursor = edge
+    for step in scheduled { step.1() }
+    expect(pushed.count == 4, "a lock cancels the entire series even after unlock")
+    scheduled.removeAll()
+    dock.push(nextEdge)
+    for step in scheduled { step.1() }
+    expect(pushed.count == 5 + count && pushed.last == nextEdge, "a stationary hover finishes")
+    scheduled.removeAll()
+    dock.push(edge)
+    expect(scheduled.count == count, "another hover starts after the last step")
+
+    // The next 50 ms tick may read a horizontal move from the preceding 33 ms sample.
+    dock.push(nextEdge)
+    let sent = pushed.count
+    hostCursor = edge
+    scheduled.removeFirst().1()
+    expect(pushed.count == sent, "do not move a cursor whose update has not landed yet")
+    hostCursor = nextEdge
+    scheduled.removeFirst().1()
+    expect(pushed.count == sent + 1 && pushed.last == nextEdge, "resume at the new sample")
+    hostCursor = CGPoint(x: 660, y: 860)
+    scheduled.removeFirst().1()
+    hostCursor = nextEdge
+    for step in scheduled { step.1() }
+    expect(pushed.count == sent + 1, "moving off the edge cancels even after returning")
+    scheduled.removeAll()
+    dock.push(edge)
+    dock.push(nextEdge)
+    hostCursor = CGPoint(x: 680, y: 899)
+    scheduled.removeFirst().1()
+    hostCursor = nextEdge
+    for step in scheduled { step.1() }
+    expect(pushed.count == sent + 3, "an unrelated horizontal position also cancels")
+
+    scheduled.removeAll()
+    dock.push(edge)
+    dock.push(nextEdge)
+    hostCursor = edge
+    scheduled.removeFirst().1()
+    scheduled.removeFirst().1()
+    hostCursor = nextEdge
+    for step in scheduled { step.1() }
+    expect(pushed.count == sent + 5, "the prior location is tolerated only once")
 
     // Autorepeat (AC-43): set on a held key's repeat only.
     expect(keyAutorepeat(down: true, repeating: true) == 1, "a repeat says so")

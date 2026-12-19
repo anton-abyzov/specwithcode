@@ -3,6 +3,8 @@
 // viewer never sends text or a path. Actions are gated like a key press (only a lock stops them),
 // and none but `release_keys` runs at the lock screen (D-19), whatever the host allows there.
 
+import CoreGraphics
+
 /// The keys of the shortcut an action presses, modifiers first and the key last; nil when the
 /// action is not a shortcut.
 func actionChord(_ name: String) -> [String]? {
@@ -36,23 +38,59 @@ let actionNames: Set<String> = [
   "activate",
 ]
 
-/// The pointer moves posted for one push past the bottom edge: the same point, pushing down.
-let pushSteps = 3
-let pushDelta: Int64 = 8
+/// A mouse pressed against the bottom edge keeps reporting downward motion. Maintain one
+/// bounded series per hover, even when the viewer sends new positions faster than the timer.
+final class DockPush {
+  private let schedule: (Double, @escaping () -> Void) -> Void
+  private let permittedCursor: () -> CGPoint?
+  private let post: (CGPoint, CGPoint) -> Void
+  private let delta = CGPoint(x: 0, y: 8)
+  private var target: CGPoint?
+  private var previous: CGPoint?
+  private var generation = 0
 
-/// One move of an edge push (AC-48): where, how far down it pushes, and how long after the first.
-struct PushMove: Equatable {
-  let x: Double
-  let y: Double
-  let deltaX: Int64
-  let deltaY: Int64
-  let after: Double
-}
+  init(schedule: @escaping (Double, @escaping () -> Void) -> Void,
+       permittedCursor: @escaping () -> CGPoint?, post: @escaping (CGPoint, CGPoint) -> Void) {
+    self.schedule = schedule
+    self.permittedCursor = permittedCursor
+    self.post = post
+  }
 
-/// A push past the bottom edge at a point on the last row: `pushSteps` moves on that same point,
-/// each with a positive (downward) deltaY, as a mouse that keeps going gives.
-func pushMoves(x: Double, y: Double) -> [PushMove] {
-  (0..<pushSteps).map { PushMove(x: x, y: y, deltaX: 0, deltaY: pushDelta, after: 0.05 * Double($0)) }
+  /// The caller already gated this move. Subsequent steps must check again.
+  func push(_ point: CGPoint) {
+    post(point, delta)
+    previous = target
+    target = point
+    guard previous == nil else { return }
+    let mine = generation
+    let repeats = 8
+    for step in 1...repeats {
+      schedule(0.05 * Double(step)) { [weak self] in
+        guard let self, self.generation == mine, let latest = self.target else { return }
+        guard let cursor = self.permittedCursor() else { return self.cancel() }
+        func matches(_ point: CGPoint) -> Bool {
+          abs(cursor.x - point.x) < 1 && abs(cursor.y - point.y) < 1
+        }
+        // WindowServer may still show the previous position just after a horizontal
+        // update. Skip one tick without pulling the cursor back. A lock, a move away
+        // or a second miss stops this series outright.
+        let prior = self.previous
+        self.previous = nil
+        guard matches(latest) else {
+          if step < repeats, let prior, prior.y == latest.y, matches(prior) { return }
+          return self.cancel()
+        }
+        self.post(latest, self.delta)
+        if step == repeats { self.cancel() }
+      }
+    }
+  }
+
+  func cancel() {
+    previous = nil
+    target = nil
+    generation += 1
+  }
 }
 
 /// One key of a named shortcut (AC-50): whether the helper presses it (`own`: not a key the viewer

@@ -342,6 +342,21 @@ export async function readStoredClientSetting<K extends keyof ClientSettings>(
 }
 
 /**
+ * Read one client setting directly from persistence without falling back to
+ * this window's optimistic snapshot. Returns null when storage is unreadable
+ * or omits `key`.
+ */
+export async function readPersistedClientSetting<K extends keyof ClientSettings>(
+  key: K,
+): Promise<ClientSettings[K] | null> {
+  const stored = await ensureLocalApi()
+    .persistence.getClientSettings()
+    .catch(() => null);
+  if (stored === null || stored[key] === undefined) return null;
+  return stored[key] as ClientSettings[K];
+}
+
+/**
  * Change one client setting from its value as stored, not this window's copy,
  * and write it into the settings as stored: desktop windows and browser tabs
  * share one store, so a change another one saved a moment ago is never

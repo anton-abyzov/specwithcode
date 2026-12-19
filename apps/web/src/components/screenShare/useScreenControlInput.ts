@@ -19,10 +19,10 @@ import {
   ControlInput,
   ControlSendPacer,
   drainControlInput,
-  EDGE_PUSH_MS,
   EDGE_PUSH_Y,
   isControlKey,
   KEEP_HELD_MS,
+  pictureRect,
   pointerButton,
   pointerFraction,
 } from "./screenControlInput.logic";
@@ -60,10 +60,7 @@ export function useScreenControlInput(input: {
   readonly heldKeys?: boolean;
   /** The machine reads Fn (`fn`). */
   readonly fn?: boolean;
-  /**
-   * The machine reads `actions`, and with them a pointer pushed past the picture's bottom
-   * (an auto-hidden Dock shows): the pointer below the picture, on this window, pushes.
-   */
+  /** Desktop control with `actions`: hovering at the picture's bottom can reveal the Dock. */
   readonly edge?: boolean;
   /**
    * 1519 `text`: type as characters. A key that types a character on this device's layout, with
@@ -150,8 +147,9 @@ export function useScreenControlInput(input: {
       if (pending.urgent) flush();
     };
     const timer = setInterval(flush, CONTROL_SEND_MS);
+    const picture = () => pictureRect(canvas.getBoundingClientRect(), canvas.width, canvas.height);
     const at = (event: { clientX: number; clientY: number }) =>
-      pointerFraction(event.clientX, event.clientY, canvas.getBoundingClientRect());
+      pointerFraction(event.clientX, event.clientY, picture());
 
     // A modifier or button the browser says is up is let go there too: its release was lost.
     // Runs before the event's own input is queued; `except` is that event's own key or button.
@@ -166,30 +164,45 @@ export function useScreenControlInput(input: {
         },
         except,
       );
+    // In "View in this window" a fast exit can land on the dialog's border or its
+    // sibling backdrop in the same tick. Accept only this viewer's own empty margins.
+    const dialog = area.closest("[data-screen-viewer-overlay]");
+    const marginRoot = dialog?.parentElement ?? area;
+    const backdrop = dialog?.parentElement?.querySelector(":scope > .viewer-overlay-backdrop");
+    const isMargin = (target: EventTarget | null) =>
+      target === area || (target !== null && (target === dialog || target === backdrop));
+
+    // A full-height viewer has no row below the frame. Include the last CSS pixel and
+    // allow for subpixel layout. Mark each edge move before coalescing so a later sample
+    // in the same tick keeps both its current x and the push.
+    const move = (event: PointerEvent, source: "picture" | "leave" | "margin") => {
+      const rect = picture();
+      const place = pointerFraction(event.clientX, event.clientY, rect);
+      if (place === null) return;
+      const push =
+        edge &&
+        (source !== "leave" || event.relatedTarget === null || isMargin(event.relatedTarget)) &&
+        event.pointerType === "mouse" &&
+        event.buttons === 0 &&
+        !pending.buttonsHeld &&
+        event.clientX >= rect.left &&
+        event.clientX < rect.left + rect.width &&
+        event.clientY >= rect.top + rect.height - 2;
+      // y > 1 is a command even for a plain pointerleave or captured drag.
+      if (push || source !== "margin")
+        pending.push({ t: "move", x: place.x, y: push ? EDGE_PUSH_Y : Math.min(1, place.y) });
+    };
     const onPointerMove = (event: PointerEvent) => {
       reconcile(event);
-      const place = at(event);
-      if (place !== null) pending.push({ t: "move", ...place });
+      move(event, "picture");
       // A modifier or button found up goes now; a plain move waits for the tick.
       sendNow();
     };
-    // Leaving the picture through an edge puts the machine's pointer on that edge.
     const onPointerLeave = (event: PointerEvent) => {
-      const place = at(event);
-      if (place !== null) pending.push({ t: "move", ...place });
+      move(event, "leave");
     };
-    // Below the picture, anywhere on this window: a push past the bottom, a few times a second.
-    let pushedAt = 0;
-    const onWindowMove = (event: PointerEvent) => {
-      if (!edge || event.target === canvas || pending.buttonsHeld) return;
-      const rect = canvas.getBoundingClientRect();
-      if (event.clientY <= rect.bottom || event.clientX < rect.left || event.clientX > rect.right)
-        return;
-      const now = performance.now();
-      if (now - pushedAt < EDGE_PUSH_MS) return;
-      pushedAt = now;
-      const place = at(event);
-      if (place !== null) pending.push({ t: "move", x: place.x, y: EDGE_PUSH_Y });
+    const onMarginMove = (event: PointerEvent) => {
+      if (isMargin(event.target)) move(event, "margin");
     };
     const onPointerDown = (event: PointerEvent) => {
       const button = pointerButton(event.button);
@@ -421,7 +434,7 @@ export function useScreenControlInput(input: {
 
     canvas.addEventListener("pointermove", onPointerMove);
     canvas.addEventListener("pointerleave", onPointerLeave);
-    window.addEventListener("pointermove", onWindowMove);
+    marginRoot.addEventListener("pointermove", onMarginMove);
     canvas.addEventListener("pointerdown", onPointerDown);
     canvas.addEventListener("pointerup", onPointerUp);
     canvas.addEventListener("pointercancel", letGo);
@@ -447,7 +460,7 @@ export function useScreenControlInput(input: {
     return () => {
       canvas.removeEventListener("pointermove", onPointerMove);
       canvas.removeEventListener("pointerleave", onPointerLeave);
-      window.removeEventListener("pointermove", onWindowMove);
+      marginRoot.removeEventListener("pointermove", onMarginMove);
       canvas.removeEventListener("pointerdown", onPointerDown);
       canvas.removeEventListener("pointerup", onPointerUp);
       canvas.removeEventListener("pointercancel", letGo);
