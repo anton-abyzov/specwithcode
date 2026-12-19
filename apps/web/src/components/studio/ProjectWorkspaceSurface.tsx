@@ -129,7 +129,10 @@ import { resolveShortcutCommand, shortcutLabelForCommand } from "../../keybindin
 import { isContextMenuOpen } from "../../contextMenuFallback";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { usePhoneKeyboard } from "../../hooks/usePhoneKeyboard";
-import { useClientSettings } from "../../hooks/useSettings";
+import { useFilesystemReadAccess } from "../../state/filesystem";
+import { useAtomQueryRunner } from "../../state/use-atom-query-runner";
+import { useSettingsProjectGroups } from "../settings/useSettingsProjectGroups";
+import { useAideEnabled, useClientSettings } from "../../hooks/useSettings";
 import { isEditableFocused } from "../../lib/editableFocus";
 import { isUnansweredEnvironmentRequest, readableConnectionReason } from "../../lib/machineStatus";
 import { isModelPickerOpen } from "../../modelPickerVisibility";
@@ -373,6 +376,20 @@ export function ProjectWorkspaceSurface({
   whiteboardCheckoutGone?: boolean;
   setSelected: SelectProjectThread;
 }) {
+  const { canReadFiles: canReadNotes } = useFilesystemReadAccess(project.environmentId);
+  const listNotes = useAtomQueryRunner(projectEnvironment.listEntries, {
+    refresh: true,
+    reportFailure: false,
+    reportDefect: false,
+  });
+  const readNote = useAtomQueryRunner(projectEnvironment.readFile, {
+    refresh: true,
+    reportFailure: false,
+    reportDefect: false,
+  });
+  const groupsForJarvis = useSettingsProjectGroups();
+  const personalEnabled = useAideEnabled();
+  const searchJarvis = useAtomCommand(projectWorkspace.knowledgeSearch, { reportFailure: false });
   const projectTitle = projectDisplayTitle(project);
   const environment = useEnvironment(project.environmentId);
   const machineName = useMachineNickname(project.environmentId, environment?.label);
@@ -2446,6 +2463,70 @@ export function ProjectWorkspaceSurface({
                         <ProjectAgent
                           key={JSON.stringify([project.environmentId, project.id])}
                           project={project}
+                          jarvisScope={{
+                            project,
+                            projects: loadedProjects ?? [],
+                            threads: projectShells,
+                            selected: selectedThread?.id ?? null,
+                            coordinator: mainCoordinatorId,
+                            openThread,
+                            personal:
+                              personalEnabled &&
+                              project.environmentId === primaryEnvironmentId &&
+                              !!window.desktopBridge,
+                            noteFiles:
+                              canReadNotes &&
+                              project.environmentId === primaryEnvironmentId &&
+                              window.desktopBridge
+                                ? {
+                                    list: async (cwd) => {
+                                      const found = await listNotes({
+                                        environmentId: project.environmentId,
+                                        input: { cwd, directoryPath: "", details: true },
+                                      });
+                                      return found._tag === "Success" && !found.value.truncated
+                                        ? found.value.entries
+                                        : [];
+                                    },
+                                    read: async (cwd, relativePath) => {
+                                      const found = await readNote({
+                                        environmentId: project.environmentId,
+                                        input: { cwd, relativePath, maxBytes: 8192 },
+                                      });
+                                      return found._tag === "Success" &&
+                                        !found.value.truncated &&
+                                        found.value.byteLength <= 8192
+                                        ? found.value.contents
+                                        : null;
+                                    },
+                                  }
+                                : undefined,
+                            search: async (source, query) => {
+                              const result = await searchJarvis({
+                                environmentId: source.environmentId,
+                                input: { projectId: source.id, query },
+                              });
+                              return result._tag === "Failure" ? null : result.value;
+                            },
+                            openProject: (source) => {
+                              const group = groupsForJarvis.find(
+                                (g) =>
+                                  g.memberProjects.length === 1 &&
+                                  g.memberProjects.some(
+                                    (m) =>
+                                      m.environmentId === source.environmentId &&
+                                      m.id === source.id,
+                                  ),
+                              );
+                              if (!group) return false;
+                              void navigate({
+                                to: "/projects/$projectKey",
+                                params: { projectKey: group.projectKey },
+                              });
+                              return true;
+                            },
+                          }}
+                          desktopLocal={project.environmentId === primaryEnvironmentId}
                           title={projectTitle}
                           machine={machineName}
                           viewLabel={

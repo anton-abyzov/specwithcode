@@ -20,6 +20,8 @@ import {
 import { LIVE_AGENT_NAME } from "@specweave-studio/shared/liveAgent/names";
 import { modelSelectionsEqual } from "@specweave-studio/shared/model";
 
+import { projectRequest } from "@specweave-studio/shared/liveAgent/jarvisProject";
+import { resolveRequest, lookupPlace, type JarvisScope } from "./jarvisScope";
 import { APP_VERSION } from "../../branding";
 import {
   readPersistedClientSetting,
@@ -56,7 +58,17 @@ import {
   type LocalJarvisEntry,
 } from "./ProjectAgent.logic";
 
+type DesktopRequest = {
+  text: string;
+  controller: AbortController;
+  authorize: (project: string) => Promise<boolean>;
+  finish: (answer: string) => void;
+  started: boolean;
+};
 type AgentProps = {
+  jarvisScope?: JarvisScope;
+  desktopLocal?: boolean;
+  desktopRequest?: DesktopRequest | null;
   project: EnvironmentProject;
   title: string;
   machine: string;
@@ -78,6 +90,39 @@ type JarvisModelInfo = {
 
 export function ProjectAgent(props: AgentProps) {
   const [open, setOpen] = useState(false);
+  const [incoming, setIncoming] = useState<DesktopRequest | null>(null);
+  useEffect(() => {
+    if (!props.desktopLocal) return;
+    let current: DesktopRequest | null = null;
+    const off = window.desktopBridge?.liveAgent?.onProjectRequest?.((text, authorize, finish) => {
+      current?.controller.abort();
+      const req: DesktopRequest = {
+        text,
+        authorize,
+        controller: new AbortController(),
+        started: false,
+        finish: (answer) => {
+          if (current !== req) return;
+          current = null;
+          setIncoming(null);
+          finish(answer);
+        },
+      };
+      current = req;
+      setIncoming(req);
+      setOpen(true);
+      return () => req.controller.abort();
+    });
+    return () => {
+      off?.();
+      current?.controller.abort();
+    };
+  }, [props.desktopLocal]);
+  const closeDialog = () => {
+    incoming?.controller.abort();
+    incoming?.finish("Request stopped.");
+    setOpen(false);
+  };
   useEffect(
     () =>
       window.desktopBridge?.onMenuAction?.((name) => {
@@ -97,9 +142,9 @@ export function ProjectAgent(props: AgentProps) {
         <PersiGlyph className="size-4" />
       </button>
       {open && (
-        <Dialog open onOpenChange={(next) => setOpen(next)}>
+        <Dialog open onOpenChange={(next) => (next ? setOpen(true) : closeDialog())}>
           <DialogPopup className="max-w-lg" bottomStickOnMobile>
-            <ProjectConversation {...props} close={() => setOpen(false)} />
+            <ProjectConversation {...props} desktopRequest={incoming} close={closeDialog} />
           </DialogPopup>
         </Dialog>
       )}
@@ -193,6 +238,10 @@ function ProjectConversation(props: AgentProps & { close: () => void }) {
     };
   }, []);
 
+  const context = useRef(props);
+  useLayoutEffect(() => {
+    context.current = props;
+  });
   const latest = useRef({
     id,
     problem,
@@ -340,10 +389,98 @@ function ProjectConversation(props: AgentProps & { close: () => void }) {
     return reply;
   };
 
-  const submit = async (request: string, signal?: AbortSignal) => {
+  const submit = async (request: string, signal?: AbortSignal, desktop?: DesktopRequest) => {
     const trimmed = request.trim();
     if (!trimmed || pending.current) throw new Error("Wait for the current request to finish.");
 
+    const route = projectRequest(trimmed);
+    if (desktop && !route) throw new Error("Repeat the full request.");
+    if (route) {
+      const respond = (answer: string) => {
+        if (mounted.current && !signal?.aborted) {
+          appendLocalExchange(trimmed, answer);
+          if (!signal) setText("");
+        }
+        return answer;
+      };
+      const resolve = () => {
+        const now = context.current;
+        if (
+          !mounted.current ||
+          now.blocked ||
+          !now.jarvisScope ||
+          now.project.id !== projectId ||
+          now.project.environmentId !== environmentId
+        )
+          return "Project access is unavailable.";
+        return resolveRequest(now.jarvisScope, route);
+      };
+      const action = resolve();
+      if (typeof action === "string") return respond(action);
+      pending.current = true;
+      setSending(true);
+      setError(null);
+      try {
+        if (desktop && !(await desktop.authorize(title))) return respond("Request stopped.");
+        signal?.throwIfAborted();
+        const fresh = resolve();
+        if (typeof fresh === "string") return respond(fresh);
+        if (fresh.sources && route.kind === "place") {
+          const selected = context.current.jarvisScope?.selected;
+          const active = selected ? scopeThreadRef(environmentId, selected) : null;
+          const projection =
+            active && selected && belongsToProject(scope, selected, readThreadShell(active))
+              ? appAtomRegistry.get(environmentThreadDetails.threadAtom(active))?.projection
+              : null;
+          const threadFacts =
+            projection?.thread.projectId === projectId && projection.thread.id === selected
+              ? projection.messages.slice(-24).flatMap((m) => {
+                  if (m.role !== "user" || m.streaming) return [];
+                  const stated =
+                    /^I(?: am|'m|’m) (?:currently )?in ([\p{L}][\p{L} ’'-]{0,48})[.!]?$/iu.exec(
+                      m.text.trim(),
+                    );
+                  if (!stated) return [];
+                  const modifiedAt = DateTime.formatIso(m.createdAt);
+                  return [
+                    { excerpt: "Current city: " + stated[1] + " @ " + modifiedAt, modifiedAt },
+                  ];
+                })
+              : [];
+          const answer = await lookupPlace(
+            context.current.jarvisScope!,
+            fresh.sources,
+            route.use,
+            signal,
+            threadFacts,
+          );
+          const check = resolve();
+          if (
+            typeof check === "string" ||
+            !check.sources ||
+            context.current.jarvisScope?.selected !== selected ||
+            check.sources.length !== fresh.sources.length ||
+            check.sources.some((p, i) => p.id !== fresh.sources?.[i]?.id)
+          )
+            return respond("Project access changed.");
+          return respond(answer);
+        }
+        if (fresh.navigate) return respond(fresh.navigate());
+        if (!fresh.message || fresh.thread?.id !== action.thread?.id)
+          return respond("The destination changed. Try again.");
+        return await sendTurn(
+          fresh.message,
+          signal,
+          fresh.thread ?? undefined,
+          respond,
+          desktop,
+          resolve,
+        );
+      } finally {
+        pending.current = false;
+        if (mounted.current) setSending(false);
+      }
+    }
     const localIntent = parseJarvisAssistantIntent(trimmed);
     if (localIntent !== null) {
       pending.current = true;
@@ -357,10 +494,23 @@ function ProjectConversation(props: AgentProps & { close: () => void }) {
       }
     }
 
+    return sendTurn(trimmed, signal);
+  };
+
+  const sendTurn = async (
+    trimmed: string,
+    signal?: AbortSignal,
+    named?: JarvisScope["threads"][number],
+    respond?: (answer: string) => string,
+    desktop?: DesktopRequest,
+    resolve?: () => ReturnType<typeof resolveRequest>,
+  ) => {
     const before = latest.current;
-    if (before.problem || !before.model)
+    const targetModel = named?.modelSelection ?? before.model;
+    if (!named && (before.problem || !before.model))
       throw new Error(before.problem ?? "Wait for the current request to finish.");
-    const threadId = before.id ?? newThreadId();
+    if (!targetModel) throw new Error("Choose a model in the thread.");
+    const threadId = named?.id ?? before.id ?? newThreadId();
     const target = scopeThreadRef(environmentId, threadId);
     const messageId = newMessageId();
     pending.current = true;
@@ -369,25 +519,39 @@ function ProjectConversation(props: AgentProps & { close: () => void }) {
     try {
       const root = project.workspaceRoot;
       const workspace =
-        !before.id && root && !props.workspace
+        !named && !before.id && root && !props.workspace
           ? (await readStudioProjectFile(environmentId, root))?.defaultThreadEnvMode
           : props.workspace;
+      if (desktop && !(await desktop.authorize(""))) throw new Error("Request stopped.");
       signal?.throwIfAborted();
+      const destination = resolve?.();
       if (
-        !mounted.current ||
-        before.id !== latest.current.id ||
-        latest.current.problem ||
-        !latest.current.model ||
-        !modelSelectionsEqual(before.model, latest.current.model) ||
-        before.workspace !== latest.current.workspace ||
-        before.fromOrigin !== latest.current.fromOrigin ||
-        (before.branch !== null && before.branch !== latest.current.branch)
+        resolve &&
+        (!destination ||
+          typeof destination === "string" ||
+          destination.thread?.id !== named?.id ||
+          destination.message !== trimmed)
+      )
+        throw new Error("The destination changed. Try again.");
+      if (
+        !named &&
+        (!mounted.current ||
+          before.id !== latest.current.id ||
+          latest.current.problem ||
+          !latest.current.model ||
+          !modelSelectionsEqual(before.model, latest.current.model) ||
+          before.workspace !== latest.current.workspace ||
+          before.fromOrigin !== latest.current.fromOrigin ||
+          (before.branch !== null && before.branch !== latest.current.branch))
       )
         throw new Error("The project changed. Try again.");
-      if (before.id) {
+      if (named || before.id) {
         const current = readThreadShell(target);
         if (
-          !belongsToProject(scope, before.id, current) ||
+          !belongsToProject(scope, threadId, current) ||
+          !current?.modelSelection ||
+          !modelSelectionsEqual(targetModel, current.modelSelection) ||
+          running.has(current.runtime?.status ?? current.latestRun?.status ?? "") ||
           current?.runtimeMode !== "approval-required" ||
           current.interactionMode !== "default" ||
           needsDecision(current)
@@ -400,8 +564,8 @@ function ProjectConversation(props: AgentProps & { close: () => void }) {
         threadId,
         messageId,
         text: trimmed,
-        model: before.model,
-        first: !before.id,
+        model: targetModel,
+        first: !named && !before.id,
         tracks: props.tracks,
         createdAt: new Date().toISOString(),
         worktree:
@@ -411,16 +575,17 @@ function ProjectConversation(props: AgentProps & { close: () => void }) {
       });
       const result = await start({ environmentId, input });
       if (result._tag === "Failure") throw squashAtomCommandFailure(result);
-      if (!before.id) {
+      if (!named && !before.id) {
         remember(threadId);
         if (mounted.current) setId(threadId);
       }
       if (!signal) {
+        if (named && respond) return respond("Sent to the thread. Open it to follow the reply.");
         if (mounted.current) setText("");
         return null;
       }
       const atom = environmentThreadDetails.threadAtom(target);
-      return await watchAgentReply({
+      const reply = await watchAgentReply({
         projectId,
         threadId,
         messageId,
@@ -431,6 +596,8 @@ function ProjectConversation(props: AgentProps & { close: () => void }) {
           void interrupt({ environmentId, input: { threadId, runId } });
         },
       });
+      if (named && respond && reply) respond(reply);
+      return reply;
     } finally {
       pending.current = false;
       if (mounted.current) setSending(false);
@@ -438,7 +605,7 @@ function ProjectConversation(props: AgentProps & { close: () => void }) {
   };
 
   const voiceAsk = async (words: string, signal: AbortSignal) => {
-    const isLocal = parseJarvisAssistantIntent(words) !== null;
+    const isLocal = projectRequest(words) !== null || parseJarvisAssistantIntent(words) !== null;
     if (!isLocal && latest.current.problem) return latest.current.problem;
     setReview(words);
     try {
@@ -496,8 +663,23 @@ function ProjectConversation(props: AgentProps & { close: () => void }) {
       openThread(id);
     }
   };
+  useEffect(() => {
+    const req = props.desktopRequest;
+    if (!req || req.started) return;
+    req.started = true;
+    if (call.active || pending.current || req.controller.signal.aborted) {
+      req.finish("Finish the current request first.");
+      return;
+    }
+    void submit(req.text, req.controller.signal, req).then(
+      (answer) => req.finish(answer ?? "Check the thread for the result."),
+      () => req.finish("Check access and approvals in the project."),
+    );
+  });
   const trimmedDraft = text.trim();
-  const isLocalDraft = trimmedDraft.length > 0 && parseJarvisAssistantIntent(trimmedDraft) !== null;
+  const isLocalDraft =
+    trimmedDraft.length > 0 &&
+    (projectRequest(trimmedDraft) !== null || parseJarvisAssistantIntent(trimmedDraft) !== null);
   const canSubmit = !sending && trimmedDraft.length > 0 && (isLocalDraft || !problem);
   const hasConversation = messages.length > 0 || localEntries.length > 0;
   return (

@@ -277,6 +277,35 @@ contextBridge.exposeInMainWorld("desktopBridge", {
               if (--shortcutTests === 0) setShortcutTest(false);
             };
           },
+          onProjectRequest: (listener) => {
+            const channel = IpcChannels.LIVE_AGENT_PROJECT_CHANNEL;
+            const active = new Map<string, () => void>();
+            const receive = (_event: Electron.IpcRendererEvent, id: string, text?: string) => {
+              if (typeof id !== "string") return;
+              if (typeof text !== "string") {
+                active.get(id)?.();
+                active.delete(id);
+                return;
+              }
+              if (active.has(id)) return;
+              const cancel = listener(
+                text,
+                async (project) =>
+                  (await ipcRenderer.invoke(channel, { id, project }).catch(() => false)) === true,
+                (answer) => {
+                  active.delete(id);
+                  void ipcRenderer.invoke(channel, { id, answer }).catch(() => undefined);
+                },
+              );
+              active.set(id, cancel);
+            };
+            ipcRenderer.on(channel, receive);
+            return () => {
+              ipcRenderer.removeListener(channel, receive);
+              for (const cancel of active.values()) cancel();
+              active.clear();
+            };
+          },
           onNotice: (listener, note) => {
             const channel = IpcChannels.LIVE_AGENT_NOTICE_CHANNEL;
             const notice = (_event: Electron.IpcRendererEvent, error: unknown) => {

@@ -680,6 +680,45 @@ describe("local Jarvis requests", () => {
     expect(r.turnRequests).toHaveLength(0);
   });
 
+  it("parks project speech until final, requires physical review and speaks the exact answer", async () => {
+    const text = "Reply to thread Launch: check tests";
+    const route = vi.fn(
+      async (_text: string, _signal: AbortSignal, authorize: (name: string) => Promise<boolean>) =>
+        (await authorize("Notes")) && (await authorize("")) ? "Tests passed." : "Stopped.",
+    );
+    const r = loopRig("act", {
+      appControl: { projectRequest: route },
+      answers: { handoff: () => ({ answer: "send", text }) },
+    });
+    const words = { utterance: 1, revision: 1, text };
+    r.loop.handle({ event: "partial", ...words });
+    r.advance(500);
+    await flush();
+    expect(route).not.toHaveBeenCalled();
+    r.loop.handle({ event: "final", ...words });
+    await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+    expect(r.count("handoff")).toBe(1);
+    expect(r.spoken.at(-1)).toMatchObject({ kind: "exact", text: "Tests passed." });
+    expect(r.turnRequests).toHaveLength(0);
+  });
+  it("denies project work in Guide and cancels a late answer on Stop", async () => {
+    const route = vi.fn(async () => "Wrong destination");
+    const guide = loopRig("guide", { appControl: { projectRequest: route } });
+    guide.typed("Ask project Notes: check tests");
+    await vi.waitFor(() => expect(guide.rows).toHaveLength(1));
+    expect(route).not.toHaveBeenCalled();
+    const delayed = Promise.withResolvers<string>();
+    const read = vi.fn((_text: string, _signal: AbortSignal) => delayed.promise);
+    const r = loopRig("act", { appControl: { projectRequest: read } });
+    r.typed("Where am I?");
+    await vi.waitFor(() => expect(read).toHaveBeenCalledOnce());
+    r.loop.close();
+    expect(read.mock.calls[0]![1].aborted).toBe(true);
+    delayed.resolve("Late");
+    await flush();
+    expect(r.spoken).toHaveLength(0);
+  });
+
   it("1964: answers window and font help via exact speech without planner calls, and persists font size on make it bigger", async () => {
     let fontSize = 16;
     const setFontSizeInterface = vi.fn(

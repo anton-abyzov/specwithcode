@@ -135,6 +135,7 @@ import {
   scrollDirection,
   scrollGoal,
 } from "./scrollRecovery.ts";
+import { projectRequest } from "@specweave-studio/shared/liveAgent/jarvisProject";
 import {
   parseJarvisAssistantIntent,
   type JarvisAssistantIntent,
@@ -2180,6 +2181,7 @@ export class LiveAgentLoop {
           if (
             this.#windowChoice !== null ||
             (this.#can("windowTargets") && windowRequest(action.text) !== null) ||
+            projectRequest(action.text) !== null ||
             jarvisIntent(action.text) !== null ||
             this.#jarvisAssistantIntent(action.text) !== null ||
             showBar(action.text) ||
@@ -2239,6 +2241,7 @@ export class LiveAgentLoop {
               parallelRequest(action.text) ||
               watchPhotoBooth(action.text) ||
               (this.#can("windowTargets") && windowRequest(action.text) !== null) ||
+              projectRequest(action.text) !== null ||
               jarvisIntent(action.text) !== null ||
               this.#jarvisAssistantIntent(action.text) !== null ||
               showBar(action.text) ||
@@ -2544,7 +2547,10 @@ export class LiveAgentLoop {
     const final = !bound && !carry && !this.#finalCapped;
     const fast = final ? speedInstruction(text) : null;
     const split =
-      final && this.#mode === "act" && !(windowChoice && windowAnswer(text, windowChoice))
+      final &&
+      !projectRequest(text) &&
+      this.#mode === "act" &&
+      !(windowChoice && windowAnswer(text, windowChoice))
         ? parallelRequest(fast ?? text)
         : null;
     if (split) text = split.foreground;
@@ -2651,6 +2657,66 @@ export class LiveAgentLoop {
     if (!this.#scopeCurrent()) {
       this.#finish(task, "stopped");
       this.#deps.lost();
+      return;
+    }
+    const nativeRequest = final && !split ? projectRequest(instruction) : null;
+    if (nativeRequest) {
+      await this.#awaitSpeech(task, gen);
+      if (this.#stale(gen) || task.finished || !(await this.#grantOk(task, gen))) return;
+      const grant = this.#deps.grants.grant;
+      if (!grant) return this.#finish(task, "stopped");
+      task.local = true;
+      task.committed = true;
+      this.#clocks(task, "instant");
+      const route = this.#deps.appControl?.projectRequest;
+      const permitted =
+        this.#share?.kind === "screen" &&
+        (this.#mode === "act" || (this.#mode === "guide" && nativeRequest.kind !== "send"));
+      const allowed = async () =>
+        !this.#stale(gen) &&
+        !task.finished &&
+        !this.#speechPending(task) &&
+        this.#scopeCurrent() &&
+        (await this.#grantOk(task, gen)) &&
+        this.#deps.grants.grant?.session === grant.session &&
+        !this.#stale(gen) &&
+        !task.finished &&
+        !this.#speechPending(task);
+      const abort = new AbortController();
+      this.#turnAbort = abort;
+      let reviewed = false;
+      const authorize = async (project: string) => {
+        if (!(await allowed())) return false;
+        if (nativeRequest.kind !== "send") return true;
+        if (!project) return reviewed;
+        if (reviewed || project.length > 80 || instruction.length > LIVE_AGENT_MAX_HANDOFF_TEXT)
+          return false;
+        this.#state("waiting");
+        const reply = await this.#deps.helper
+          .request({ op: "handoff", text: instruction, destination: "Persi · " + project })
+          .catch(() => null);
+        if (
+          !reply ||
+          "error" in reply ||
+          reply.answer !== "send" ||
+          reply.text !== instruction ||
+          !(await allowed())
+        )
+          return false;
+        reviewed = true;
+        this.#state("thinking");
+        return true;
+      };
+      const answer =
+        permitted && route
+          ? await route(instruction, abort.signal, authorize).catch(
+              () => "Check the active project in Persi.",
+            )
+          : "Open Persi in screen sharing mode. Sending work requires Act.";
+      if (!(await allowed())) return;
+      await this.#say("exact", toSayText(answer), gen).catch(() => null);
+      if (!this.#stale(gen) && !task.finished)
+        this.#finish(task, permitted && route ? "done" : "refused");
       return;
     }
     const intent = final && !split ? jarvisIntent(instruction) : null;

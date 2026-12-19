@@ -152,6 +152,11 @@ export interface PersiAppWindowContext {
 }
 
 export interface PersiAppControl {
+  readonly projectRequest?: (
+    text: string,
+    signal: AbortSignal,
+    authorize: (project: string) => Promise<boolean>,
+  ) => Promise<string>;
   readonly appVersion?: string;
   readonly readWindowContext?: () => Promise<PersiAppWindowContext>;
   readonly setFontSizeInterface?: (
@@ -206,7 +211,8 @@ export async function answerJarvisAssistant(input: {
       fontSizeInterface: ctx?.fontSizeInterface ?? null,
       jarvisModel: grant.model,
       jarvisProviderLabel: providerDisplayLabel(grant.provider),
-      canRunProjectWork: false,
+      canRunProjectWork:
+        !!appControl?.projectRequest && grant.share?.kind === "screen" && grant.mode === "act",
     });
     if (ctx?.focused === false && input.readFrontApp) {
       const front = (await input.readFrontApp().catch(() => null))?.trim();

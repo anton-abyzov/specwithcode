@@ -53,6 +53,7 @@ import {
   LIVE_AGENT_ROUTE_CHECK_CHANNEL,
   LIVE_AGENT_SAVE_CONFIG_CHANNEL,
   LIVE_AGENT_SHORTCUT_TEST_CHANNEL,
+  LIVE_AGENT_PROJECT_CHANNEL,
   LIVE_AGENT_NOTICE_CHANNEL,
   LIVE_AGENT_START_CHANNEL,
   LIVE_AGENT_STATUS_CHANNEL,
@@ -248,10 +249,60 @@ export const make = Effect.gen(function* () {
   const encodeClientSettings = Schema.encodeEffect(ClientSettingsSchema);
   const appVersion = readDesktopAppVersion();
 
+  // A request belongs to one app window. Neither a second window nor a
+  // navigation can claim its approval or deliver an answer for it.
+  const projectCalls = new Map<
+    string,
+    {
+      owner: Electron.BrowserWindow;
+      authorize: (title: string) => Promise<boolean>;
+      finish: (answer: string) => void;
+    }
+  >();
   const sessions = new LiveAgentSessions({
     openSettings: () =>
       run(desktop.dispatchMenuAction("open-jarvis-preferences", { reveal: true, target: "main" })),
     appControl: {
+      projectRequest: async (text, signal, authorize) => {
+        const windows = (await run(electronWindow.appWindows)).filter(
+          (w) => !w.isDestroyed() && w.isVisible() && !w.isMinimized(),
+        );
+        const owner =
+          windows.find((w) => w.isFocused()) ?? (windows.length === 1 ? windows[0] : undefined);
+        const unavailable = "Focus one Persi project window and try again.";
+        if (!owner || signal.aborted) return unavailable;
+        const contents = owner.webContents;
+        const id = crypto.randomUUID();
+        return new Promise<string>((resolve) => {
+          const finish = (answer: string) => {
+            if (!projectCalls.delete(id)) return;
+            clearTimeout(timer);
+            signal.removeEventListener("abort", stop);
+            contents.removeListener("destroyed", stop);
+            contents.removeListener("did-navigate", stop);
+            contents.removeListener("render-process-gone", stop);
+            resolve(answer);
+          };
+          const stop = () => {
+            finish(unavailable);
+            if (!contents.isDestroyed()) contents.send(LIVE_AGENT_PROJECT_CHANNEL, id);
+          };
+          const timer = setTimeout(stop, 4000);
+          projectCalls.set(id, {
+            owner,
+            authorize: (project) => {
+              clearTimeout(timer);
+              return authorize(project);
+            },
+            finish,
+          });
+          signal.addEventListener("abort", stop, { once: true });
+          contents.once("destroyed", stop);
+          contents.once("did-navigate", stop);
+          contents.once("render-process-gone", stop);
+          contents.send(LIVE_AGENT_PROJECT_CHANNEL, id, text);
+        });
+      },
       ...(appVersion ? { appVersion } : {}),
       readWindowContext: async () => {
         const windows = await run(electronWindow.appWindows).catch(() => []);
@@ -450,6 +501,16 @@ export const make = Effect.gen(function* () {
             ),
         }),
       );
+    yield* method(LIVE_AGENT_PROJECT_CHANNEL, async (input, owner) => {
+      if (!input || typeof input !== "object" || !("id" in input) || typeof input.id !== "string")
+        return false;
+      const call = projectCalls.get(input.id);
+      if (!call || call.owner !== owner) return false;
+      if ("project" in input && typeof input.project === "string")
+        return call.authorize(input.project);
+      if ("answer" in input && typeof input.answer === "string") call.finish(input.answer);
+      return false;
+    });
     yield* method(LIVE_AGENT_SHORTCUT_TEST_CHANNEL, async (active, owner) => {
       if (typeof active !== "boolean") return forbidden;
       test(suppressionOwnerOf(owner).contents, active);

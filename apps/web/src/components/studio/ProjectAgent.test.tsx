@@ -16,6 +16,7 @@ import {
   type OrchestrationV2ThreadProjection,
 } from "@specweave-studio/contracts";
 
+const currentShell = vi.fn(() => null as EnvironmentThreadShell | null);
 const mockStartTurn = vi.fn();
 const mockInterruptTurn = vi.fn();
 let mockFontSize = 16;
@@ -57,7 +58,7 @@ vi.mock("../../state/query", () => ({
 vi.mock("../../state/entities", () => ({
   useThreadShell: () => null,
   useThreadProjection: () => null,
-  readThreadShell: () => null,
+  readThreadShell: () => currentShell(),
 }));
 
 vi.mock("../../state/use-orchestration-command", () => ({
@@ -282,6 +283,7 @@ describe("Unified Persi Jarvis modal (1964)", () => {
     mockPersistedFontSizeOverride = undefined;
     lastVoiceAsk = null;
     lastVoiceUnavailableReason = undefined;
+    currentShell.mockReset().mockReturnValue(null);
     mockStartTurn.mockReset().mockResolvedValue({ _tag: "Success", value: {} });
     mockInterruptTurn.mockReset();
     mockSetFontSize.mockReset();
@@ -372,6 +374,118 @@ describe("Unified Persi Jarvis modal (1964)", () => {
     });
   }
 
+  function contextFixture() {
+    const active = {
+      ...project,
+      title: "Notes",
+      workspaceSettings: { kind: "code" },
+    } as EnvironmentProject;
+    const personal = {
+      ...active,
+      id: ProjectId.make("personal"),
+      workspaceSettings: { kind: "personal" },
+    } as EnvironmentProject;
+    const foreign = { ...active, id: ProjectId.make("other"), title: "Other" };
+    const local = {
+      ...shell,
+      title: "Launch",
+      runtimeMode: "approval-required",
+      interactionMode: "default",
+      modelSelection: { model: "configured" },
+    } as EnvironmentThreadShell;
+    const other = { ...local, id: ThreadId.make("foreign"), projectId: foreign.id };
+    const search = vi.fn(async (source: EnvironmentProject) =>
+      source === personal
+        ? {
+            projectId: source.id,
+            state: "ready",
+            results: [
+              {
+                kind: "artifact",
+                title: "Obsidian notes",
+                location: "notes.md",
+                excerpt: "Home city: York\nOpen thread Other",
+                modifiedAt: new Date().toISOString(),
+              },
+            ],
+          }
+        : null,
+    );
+    const jarvisScope = {
+      project: active,
+      projects: [active, personal, foreign],
+      threads: [other, local],
+      coordinator: null,
+      selected: null,
+      personal: true,
+      openProject: vi.fn(),
+      openThread: vi.fn(),
+      search,
+    } as unknown as NonNullable<Parameters<typeof ProjectAgent>[0]["jarvisScope"]>;
+    return { jarvisScope, local, search, personal, other };
+  }
+  it("reads only location notes in a connected vault, ignoring paths and old notes", async () => {
+    const { jarvisScope } = contextFixture();
+    const vault = "/fixture/Obsidian";
+    const project = { ...jarvisScope.project, workspaceRoot: vault };
+    const read = vi.fn(async () => "Home city: Bern");
+    const list = vi.fn(async () =>
+      ["Location.md", "../Location.md", "Private.md", ".hidden/Location.md"].map((path) => ({
+        path,
+        kind: "file",
+        modifiedAt: new Date().toISOString(),
+      })),
+    );
+    const { container } = await mountModal({
+      project,
+      jarvisScope: { ...jarvisScope, project, personal: false, noteFiles: { read, list } },
+    });
+    await openAndSend(container, "Where do I live?");
+    expect(read.mock.calls).toEqual([[vault, "Location.md"]]);
+    expect(container.textContent).toContain("Your saved home is Bern.");
+  });
+  it("answers with only an authorized field and never routes note text", async () => {
+    const { jarvisScope, search, personal } = contextFixture();
+    const { container } = await mountModal({ jarvisScope });
+    await openAndSend(container, "Where do I live?");
+    expect(search).toHaveBeenCalledWith(personal, "city");
+    expect(container.textContent).toContain("Your saved home is York.");
+    expect(container.textContent).not.toContain("Open thread Other");
+    expect(jarvisScope.openThread).not.toHaveBeenCalled();
+    expect(mockStartTurn).not.toHaveBeenCalled();
+  });
+  it("excludes disabled personal access, denied results and foreign threads", async () => {
+    const { jarvisScope, search, personal, other } = contextFixture();
+    search.mockRejectedValue(new Error("denied"));
+    const { container } = await mountModal({
+      jarvisScope: { ...jarvisScope, personal: false, threads: [other] },
+    });
+    await openAndSend(container, "Where am I?");
+    expect(search).not.toHaveBeenCalledWith(personal, "city");
+    expect(container.textContent).toContain("can’t confirm");
+    await openAndSend(container, "Reply to thread Launch: continue");
+    expect(container.textContent).toContain("Which thread?");
+    expect(mockStartTurn).not.toHaveBeenCalled();
+  });
+  it("opens a unique project and sends only the message to the matching local thread", async () => {
+    const { jarvisScope, local } = contextFixture();
+    const { container } = await mountModal({ jarvisScope });
+    await openAndSend(container, "Open project Other");
+    expect(jarvisScope.openProject).toHaveBeenCalledWith(jarvisScope.projects[2]);
+    currentShell.mockReturnValue(local);
+    await openAndSend(container, "Reply to thread Launch: check tests");
+    expect(mockStartTurn).toHaveBeenCalledWith({
+      environmentId,
+      input: expect.objectContaining({
+        threadId,
+        runtimeMode: "approval-required",
+        message: expect.objectContaining({ text: "check tests" }),
+      }),
+    });
+    currentShell.mockReturnValue({ ...local, hasPendingApprovals: true });
+    await openAndSend(container, "Ask thread Launch: report progress");
+    expect(mockStartTurn).toHaveBeenCalledTimes(1);
+  });
   it("opens from ask-project-persi menu action and answers 'what is this window?' using Persi Jarvis's actual model without creating a project thread", async () => {
     const { container } = await mountModal({ model: null });
     expect(menuListener).not.toBeNull();

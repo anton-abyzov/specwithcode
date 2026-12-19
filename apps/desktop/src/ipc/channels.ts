@@ -235,6 +235,7 @@ export const LIVE_AGENT_PLAN_VOICE_CHECK_STEP_CHANNEL = "desktop:live-agent-plan
 export const LIVE_AGENT_PERMISSIONS_CHANNEL = "desktop:live-agent-permissions";
 export const LIVE_AGENT_PERMISSION_ACTION_CHANNEL = "desktop:live-agent-permission-action";
 export const LIVE_AGENT_SHORTCUT_TEST_CHANNEL = "desktop:live-agent-shortcut-test";
+export const LIVE_AGENT_PROJECT_CHANNEL = "desktop:live-agent-project";
 export const LIVE_AGENT_NOTICE_CHANNEL = "desktop:live-agent-notice";
 export const LIVE_AGENT_START_CHANNEL = "desktop:live-agent-start";
 export const LIVE_AGENT_ACTIVATE_CHANNEL = "desktop:live-agent-activate";

@@ -1279,6 +1279,13 @@ export interface DesktopLiveAgentBridge {
    * `listener` gets an error code. `note` gets a session's own words, already written out; the
    * page keeps warnings until dismissed. A confirmed preference change expires on its own.
    */
+  readonly onProjectRequest?: (
+    listener: (
+      text: string,
+      authorize: (project: string) => Promise<boolean>,
+      finish: (answer: string) => void,
+    ) => () => void,
+  ) => () => void;
   readonly onNotice?: (
     listener: (error: string) => void,
     note?: (message: string, confirmation?: boolean) => void,
