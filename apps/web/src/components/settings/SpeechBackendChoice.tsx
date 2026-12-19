@@ -213,7 +213,7 @@ export function planVoiceCheckNote(view: PlanVoiceCheckView | undefined, tx: Tx)
         : tx("This Codex version was not checked with ChatGPT voice, so it is off.");
     case "not_isolated":
       return tx(
-        "ChatGPT voice is off. Persi turns off your Codex MCP servers for voice, but one would still start, your Codex config.toml changes its realtime settings, or a .env file in the Codex home folder could add an API key. Remove those realtime settings or the .env file, then check again.",
+        "ChatGPT voice is off. Persi turns off your Codex MCP servers for voice, but one would still start, your Codex config.toml changes its realtime settings, or a .env file in the Codex home folder could add an API key. Rename any MCP server whose name has a character other than letters, digits, hyphens and underscores, such as a dot. Remove those realtime settings or the .env file, then check again.",
       );
   }
 }

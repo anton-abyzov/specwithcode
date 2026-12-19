@@ -330,10 +330,12 @@ model, access, voice and the summary. Nothing opens Settings.
    says when Codex is missing, signed out or on another version. For voice,
    Persi starts its own Codex with every MCP server in your Codex settings
    turned off, and leaves your Codex configuration file as it is. Voice stays
-   off if an MCP server would still start (for example one whose name has a
-   dot), if your Codex configuration changes its realtime voice settings, or if
-   a `.env` file in the Codex home folder could add an API key. To use it,
-   remove those realtime settings or that `.env` file, then check again.
+   off if an MCP server would still start, if your Codex configuration changes
+   its realtime voice settings, or if a `.env` file in the Codex home folder
+   could add an API key. Persi can turn off only an MCP server whose name uses
+   letters, digits, hyphens and underscores. To use voice, rename any other
+   server in your Codex `config.toml` (a name with a dot, for example), remove
+   those realtime settings or that `.env` file, then check again.
 
    You can choose it only after **Check ChatGPT voice** passes on this Mac.
    The check runs only when you select the button. It plays a short test
@@ -342,7 +344,10 @@ model, access, voice and the summary. Nothing opens Settings.
    passes when ChatGPT voice hears the sentence as said, Codex does not act
    on it, and voice and Codex stop cleanly. Persi asks for a new check after
    you update Codex or change the Codex home folder, and after a Persi update
-   that changes how voice works.
+   that changes how voice works. A check is not tied to one ChatGPT account:
+   it still counts after you sign Codex in to another ChatGPT account, and
+   each session checks again that Codex is signed in with ChatGPT on a plan
+   that charges no credits.
 
    Microphone audio streams to OpenAI ChatGPT voice for the whole open
    session. Persi's replies stay on this Mac. Persi uses whichever ChatGPT
