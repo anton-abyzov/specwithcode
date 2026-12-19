@@ -271,4 +271,97 @@ describe("displayedDependencyNodes", () => {
     });
     expect(stopDisplayed.nodes[1]?.detail).toContain("2 queued messages held");
   });
+
+  it("counts active obligations outside the primary chain even when the chain includes an inactive peer link", () => {
+    const resolvedPeer = makeThread("peer-resolved", "Resolved Peer", {
+      settledOverride: "settled",
+      settledAt: "2026-12-18T11:47:00Z",
+      runtime: { status: "completed", activeRunId: null },
+      latestRun: {
+        runId: "r-peer",
+        status: "completed",
+        requestedAt: "2026-12-18T11:40:00Z",
+        startedAt: "2026-12-18T11:40:00Z",
+        completedAt: "2026-12-18T11:45:00Z",
+        assistantMessageId: null,
+      },
+    });
+    const runningChild = makeThread("peer-resolved-child", "Running Child", {
+      lineage: {
+        parentThreadId: "peer-resolved",
+        relationshipToParent: "subagent",
+        rootThreadId: "peer-resolved",
+      },
+      runtime: { status: "running", activeRunId: "r-child", updatedAt: "2026-12-18T11:59:00Z" },
+      latestRun: {
+        runId: "r-child",
+        status: "running",
+        requestedAt: "2026-12-18T11:46:00Z",
+        startedAt: "2026-12-18T11:46:00Z",
+        completedAt: null,
+        assistantMessageId: null,
+      },
+    });
+    const source = makeThread("src-two-obligations", "Source Two Obligations", {
+      runtime: { status: "completed", activeRunId: null },
+      latestRun: {
+        runId: "r-src",
+        status: "completed",
+        requestedAt: "2026-12-18T11:40:00Z",
+        startedAt: "2026-12-18T11:40:00Z",
+        completedAt: "2026-12-18T11:48:00Z",
+        assistantMessageId: null,
+      },
+      lifecycleSummary: {
+        runId: "r-src",
+        acceptanceRevision: "r-src",
+        requestedAt: "2026-12-18T11:40:00Z",
+        recordedAt: "2026-12-18T11:50:00Z",
+        validUntil: "2026-12-18T14:00:00Z",
+        kind: "code",
+        scope: "Build",
+        reportedBy: "worker",
+        gates: {
+          push: "verified",
+          merge: "verified",
+          deployment: "pending",
+          deliverable: "verified",
+          verification: "verified",
+        },
+        pendingGates: [],
+        obligations: [
+          {
+            kind: "dependency",
+            reason: "Awaiting peer verification",
+            owner: "peer-resolved",
+            nextEvent: "Confirm peer verification",
+            needsUserOutput: false,
+          },
+          {
+            kind: "deployment",
+            reason: "Wait for scheduled rollout train",
+            owner: "release-train",
+            nextEvent: "Release train publishes",
+            needsUserOutput: false,
+          },
+        ],
+        obligationCount: 2,
+        goalObligations: [],
+        goalObligationCount: 0,
+      },
+    });
+
+    const graph = buildThreadDependencyGraph({
+      roots: [source],
+      shells: [source, resolvedPeer, runningChild],
+      nowMs: NOW,
+    });
+    const dep = graph.get("host:src-two-obligations");
+    expect(dep?.activeCount).toBe(3);
+    expect(dep?.primaryChain).toHaveLength(3);
+    const displayed = displayedDependencyNodes(dep);
+    expect(displayed.chain).toBe(true);
+    expect(displayed.nodes).toHaveLength(3);
+    expect(displayed.overflow).toBe(1);
+  });
 });

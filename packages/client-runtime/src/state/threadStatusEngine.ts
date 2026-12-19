@@ -381,10 +381,14 @@ export function resolveIdleReason(
     };
   }
   if (isThreadPaused(thread, nowMs)) {
+    const snoozeUntilMs = thread.snoozedUntil ? Date.parse(thread.snoozedUntil) : Number.NaN;
+    const hasFutureSnooze = Number.isFinite(snoozeUntilMs) && snoozeUntilMs > nowMs;
     return {
       kind: "paused",
       label: "Paused",
-      detail: "Thread is snoozed until its scheduled wake time.",
+      detail: hasFutureSnooze
+        ? "Thread is snoozed until its scheduled wake time."
+        : "Thread goal is paused until resumed.",
     };
   }
   if (thread.latestRun === null) {
@@ -778,6 +782,7 @@ function classifyDependencyShellStatus(
     }
   }
   if (thread.runtime?.status === "failed" || subStatus === "failed") return "failed";
+  if (isThreadHeldIdle(thread)) return "stopped";
   if (threadRuntimeIsActive(thread.runtime) && isOrchestrationV2WorkActive(subStatus)) {
     if (nowMs !== undefined && threadRunHealth(thread, nowMs)?.state === "stalled")
       return "stalled";
@@ -950,7 +955,7 @@ export function buildThreadDependencyGraph(input: {
 
     const nodes: ThreadDependencyNode[] = [];
     const visitedThreads = new Set<string>([rootKey]);
-    const preserveInactiveNodeKeys = new Set<string>();
+    const preserveInactiveThreadKeys = new Set<string>();
 
     const walk = (current: EnvironmentThreadShell, parentNodeKey: string, depth: number) => {
       if (depth > MAX_DEPENDENCY_DEPTH) return;
@@ -987,7 +992,7 @@ export function buildThreadDependencyGraph(input: {
             startedAt: target?.latestRun?.startedAt ?? target?.createdAt ?? null,
             completedAt:
               target && !isDependencyStatusActive(status)
-                ? (target.latestRun?.completedAt ?? null)
+                ? (target.latestRun?.completedAt ?? target.settledAt ?? target.archivedAt ?? null)
                 : null,
             detail: target
               ? null
@@ -1024,7 +1029,7 @@ export function buildThreadDependencyGraph(input: {
           startedAt: child.latestRun?.startedAt ?? child.createdAt,
           completedAt: isDependencyStatusActive(status)
             ? null
-            : (child.latestRun?.completedAt ?? null),
+            : (child.latestRun?.completedAt ?? child.settledAt ?? child.archivedAt ?? null),
           detail: child.runtime?.lastError ? formatRunFailureReason(child.runtime.lastError) : null,
         });
         walk(child, nodeKey, depth + 1);
@@ -1186,10 +1191,10 @@ export function buildThreadDependencyGraph(input: {
                   completedAt: null,
                   detail: formatObligationDetail(obligation),
                 });
+                preserveInactiveThreadKeys.add(targetKey);
                 if (!visitedThreads.has(targetKey)) {
                   visitedThreads.add(targetKey);
                   const targetNodeKey = `obligation-thread:${currentKey}:${idx}:${targetKey}`;
-                  preserveInactiveNodeKeys.add(targetNodeKey);
                   nodes.push({
                     key: targetNodeKey,
                     kind: "thread_wait",
@@ -1335,13 +1340,17 @@ export function buildThreadDependencyGraph(input: {
     const normalizedNodes =
       activeParentKeys.size === 0
         ? nodes
-        : nodes.map((node) =>
-            node.status === "completed" &&
-            activeParentKeys.has(node.key) &&
-            !preserveInactiveNodeKeys.has(node.key)
+        : nodes.map((node) => {
+            const nodeThreadKey =
+              node.environmentId !== null && node.threadId !== null
+                ? shellKey(node.environmentId, node.threadId)
+                : null;
+            return node.status === "completed" &&
+              activeParentKeys.has(node.key) &&
+              (nodeThreadKey === null || !preserveInactiveThreadKeys.has(nodeThreadKey))
               ? { ...node, status: "waiting" as const, completedAt: null }
-              : node,
-          );
+              : node;
+          });
 
     const activeNodes = normalizedNodes.filter((node) => isDependencyStatusActive(node.status));
     const primaryChain = buildPrimaryChain(activeNodes, normalizedNodes, rootKey);
