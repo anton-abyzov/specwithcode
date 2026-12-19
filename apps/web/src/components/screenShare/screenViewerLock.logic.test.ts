@@ -194,6 +194,23 @@ describe("lock-screen negotiation and input", () => {
     ]);
   });
 
+  it("retains progress when the last rejection is repeated during a retry", () => {
+    const rejected = control(step(start().model, state(lock(false, "still_locked"))).model);
+    const retry = step(rejected, unlock);
+    expect(retry.effects).toEqual([{ t: "send_unlock" }]);
+    const repeated = step(retry.model, state(lock(true, "still_locked"))).model;
+    expect(repeated.unlockPending).toBe(true);
+    expect(screenViewerLockWords(repeated, now)?.status).toBe("Unlocking {machine}…");
+    expect(step(repeated, input(key)).effects).toEqual([]);
+    const confirmed = step(repeated, state(lock(false, "unlocking"))).model;
+    expect(confirmed.unlockPending).toBe(false);
+    expect(screenViewerLockWords(confirmed, now)?.status).toBe("Unlocking {machine}…");
+    const failed = step(confirmed, state(lock(false, "still_locked"))).model;
+    expect(failed.unlockPending).toBe(false);
+    expect(step(failed, input(key)).effects.length).toBe(1);
+    expect(step(repeated, state(live)).model.unlockPending).toBe(false);
+  });
+
   it("clears cancelled progress on either control exit without shortening the retry delay", () => {
     const locked = control(step(start().model, state(lock(false))).model);
     const sent = step(locked, unlock).model;

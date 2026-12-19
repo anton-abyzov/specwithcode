@@ -573,7 +573,14 @@ function onState(
         model: {
           ...viewport.model,
           control,
-          unlockPending: model.unlockPending && lockScreen?.state === "locked",
+          // While a retry is in flight a picture update can still describe
+          // the previous rejection. Only a change of state answers the retry.
+          unlockPending:
+            model.unlockPending &&
+            (lockScreen?.state === "locked" ||
+              (lockScreen?.state === "still_locked" &&
+                phase.kind === "live" &&
+                phase.lockScreen?.state === "still_locked")),
           pinSaved: model.pinSaved || save,
           hasPicture: sameDisplay && model.hasPicture,
           waitingSince: sameDisplay ? model.waitingSince : now,
