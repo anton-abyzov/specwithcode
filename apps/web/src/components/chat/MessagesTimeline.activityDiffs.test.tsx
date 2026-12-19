@@ -435,16 +435,16 @@ describe.each(["concise", "normal", "verbose"] as const)("one thread in %s", (le
 
       await unfoldEverything(element);
       const headers = [...element.querySelectorAll("[data-tool-group-header]")];
-      expect(headers.length).toBeGreaterThan(0);
       const failingHeaders = headers.filter((header) => failureCounts(header).failed !== "");
       if (level === "concise") {
-        expect(failingHeaders).toHaveLength(0);
+        expect(headers).toHaveLength(0);
       } else {
+        expect(headers.length).toBeGreaterThan(0);
         expect(failingHeaders).toHaveLength(1);
         expect(failureCounts(failingHeaders[0])).toEqual(EXPECTED_COUNTS);
       }
 
-      // Failed, declined and stopped rows keep their chip.
+      // Stopped commands are routine. Failed and declined actions remain visible.
       const chips = [...element.querySelectorAll("[data-outcome-chip]")].map((chip) => [
         chip.getAttribute("data-outcome-chip"),
         text(chip),
@@ -452,7 +452,7 @@ describe.each(["concise", "normal", "verbose"] as const)("one thread in %s", (le
       expect(chips).toEqual([
         ["failed", "exit 2"],
         ["declined", "declined"],
-        ["stopped", "stopped"],
+        ...(level === "concise" ? [] : [["stopped", "stopped"]]),
       ]);
       const declinedRow = itemRow(element, "command_execution", "rm -rf dist");
       expect(text(declinedRow)).toMatch(/^Declined\b/);
@@ -483,7 +483,7 @@ describe.each(["concise", "normal", "verbose"] as const)("one thread in %s", (le
       // AC-19: a loaded subagent's file lists under it; otherwise it stays unattributed.
       const header = text(card?.querySelector("[data-changed-files-header]"));
       if (level === "concise") {
-        expect(header).toContain("1 failed");
+        expect(header).not.toContain("1 failed");
         expect(header).toContain(loaded ? "+1 not from edit tools" : "+2 not from edit tools");
         if (loaded) expect(header).toContain("1 by subagent Explorer");
         else expect(header).not.toContain("by subagent");

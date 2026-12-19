@@ -3,6 +3,8 @@ package com.specwithcode.sync
 import com.specwithcode.wire.AccessRequestScope
 import com.specwithcode.wire.AccessRequestStatus
 import com.specwithcode.wire.ApprovalOption
+import com.specwithcode.wire.ActorKind
+import com.specwithcode.wire.NotificationOutcome
 import com.specwithcode.wire.ChatAttachment
 import com.specwithcode.wire.MessageRole
 import com.specwithcode.wire.PlanArtifact
@@ -36,11 +38,35 @@ data class ReceivedUserMessage(
 
 /** Maps a thread projection to the rows and composer state a [ChatSession] shows. */
 object TranscriptMapper {
+    private fun internal(id: String, actor: ActorKind) = actor == ActorKind.Agent || actor == ActorKind.System ||
+        listOf("remote-worker-wake:", "remote-worker-waiting:", "remote-worker-lost:", "launched-worker-wake:", "coordinator-message:", "coordinator-message-digest:").any { id.startsWith(it) }
+
     /** Rows in timeline order, then messages waiting in the queue. Item types this build does not know are skipped. */
     fun rows(projection: ThreadProjection, environmentId: String): List<TranscriptRow> {
         val requests = projection.runtimeRequests.associateBy { it.id }
+        val messages = projection.messages.associateBy { it.id }
         val timeline = projection.visibleTurnItems.sortedBy { it.position }.mapNotNull { row ->
-            kind(row.item, requests, environmentId)?.let { TranscriptRow(row.id, withheld(placed(it, row.visibility), row)) }
+            val kind = kind(row.item, requests, environmentId) ?: return@mapNotNull null
+            val user = (row.item.content as? TurnItem.Content.UserMessageContent)?.value?.takeIf { it.attachments.isEmpty() }
+            val record = user?.let { messages[it.messageId] }
+            val note = (row.item.content as? TurnItem.Content.NotificationContent)?.value ?: record?.notification
+            val status = (row.item.content as? TurnItem.Content.AssistantMessageContent)?.value
+                ?.takeIf { !it.streaming && it.attachments.isNullOrEmpty() && TranscriptFolding.routineStatus(it.text.trim()) }
+            val receipt = status?.text ?: note?.summary ?: user?.takeIf {
+                internal(it.messageId, it.createdBy) || (record != null && internal(record.id, record.createdBy))
+            }?.text
+            TranscriptRow(row.id, withheld(placed(kind, row.visibility), row), receipt,
+                receiptFailure = when (note?.outcome) {
+                    NotificationOutcome.Failed -> "failed"
+                    NotificationOutcome.Cancelled -> "stopped"
+                    else -> null
+                },
+                agentAttention = if (kind is TranscriptRow.Kind.Subagent) when (row.item.status) {
+                    TurnItemStatus.Failed -> "Failed"
+                    TurnItemStatus.Waiting -> "Waiting"
+                    else -> null
+                } else null,
+            )
         }
         return timeline + queuedRows(projection)
     }
@@ -62,6 +88,7 @@ object TranscriptMapper {
                 TranscriptRow(
                     "queued:${run.id}",
                     TranscriptRow.Kind.User(message?.text ?: "Queued message", state, (message?.attachments ?: emptyList()).map(::attachment)),
+                    receipt = message?.takeIf { it.attachments.isNullOrEmpty() && internal(it.id, it.createdBy) }?.text,
                 )
             }
     }

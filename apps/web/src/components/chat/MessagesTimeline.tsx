@@ -373,7 +373,14 @@ import { cn } from "~/lib/utils";
 import { useUiStateStore } from "~/uiStateStore";
 import { resolveThreadLastVisitedAt } from "../Sidebar.logic";
 import { NewMessagesDivider, useUnreadSince } from "./NewMessagesDivider";
-import { firstUnreadRowId } from "./newMessagesDivider.logic";
+import {
+  useEmptyPageFallback,
+  useWorkerHistory,
+  visibleWorkerRows,
+  useWorkerUnread,
+  type MessagesTimelineHistoryControls,
+} from "./conciseHistory";
+export type { MessagesTimelineHistoryControls } from "./conciseHistory";
 import { type TimestampFormat } from "@specweave-studio/contracts/settings";
 import {
   formatChatTimestampTooltip,
@@ -685,18 +692,6 @@ const EMPTY_SUBAGENT_EDIT_ITEMS: ReadonlyMap<
 > = new Map();
 const EMPTY_PROVIDER_SESSIONS: ReadonlyArray<TimelineProviderSession> = [];
 
-export interface MessagesTimelineHistoryControls {
-  readonly hasMoreHistory: boolean;
-  readonly loading: boolean;
-  readonly error: string | null;
-  readonly onLoadEarlier: () => void;
-  /**
-   * Set when the thread opened inside one long turn: the prompt row with this
-   * key leads the list and the earlier steps load below it.
-   */
-  readonly windowTurnStartKey?: string | null;
-}
-
 interface MessagesTimelineProps {
   citationRequest?: AssistantCitationRequest | null;
   threadDetailLoading?: boolean;
@@ -891,7 +886,7 @@ export const MessagesTimeline = memo(function MessagesTimeline({
   hideEmptyPlaceholder = false,
   topFadeEnabled = false,
   contentInsetStart = 0,
-  historyControls,
+  historyControls: pageControls,
   loadEarlier = null,
 }: MessagesTimelineProps) {
   const tx = useTx();
@@ -1177,7 +1172,18 @@ export const MessagesTimeline = memo(function MessagesTimeline({
     threadRepositoryEvents,
     timelineDetail,
   });
-  const stableRows = useStableRows(rawRows, listIdentityKey);
+  const concise = timelineDetail === "concise";
+  const presented = useMemo(
+    () => (concise ? visibleWorkerRows(rawRows) : rawRows),
+    [concise, rawRows],
+  );
+  const stableRows = useStableRows(presented, listIdentityKey);
+  const historyControls = useWorkerHistory(
+    listIdentityKey,
+    concise && !threadDetailLoading && !citationRequest,
+    stableRows,
+    pageControls,
+  );
   const historyGapKey =
     historyControls?.hasMoreHistory === true ? (historyControls.windowTurnStartKey ?? null) : null;
   const historyGapLoading = historyControls?.loading ?? false;
@@ -1711,7 +1717,7 @@ export const MessagesTimeline = memo(function MessagesTimeline({
     resolveThreadLastVisitedAt(timelineShell?.lastVisitedAt, localLastVisitedAt),
     timelineShell !== null,
   );
-  const newMessagesRowId = useMemo(() => firstUnreadRowId(rows, unreadSince), [rows, unreadSince]);
+  const newMessagesRowId = useWorkerUnread(rows, unreadSince, concise);
   const sharedState = useMemo<TimelineRowSharedState>(
     () => ({
       citationRequest: readyCitationRequest,
@@ -2047,16 +2053,7 @@ export const MessagesTimeline = memo(function MessagesTimeline({
 
 function EmptyTimelinePage({ history }: { history: MessagesTimelineHistoryControls | undefined }) {
   const tx = useTx();
-  const attempted = useRef(false);
-  useEffect(() => {
-    // A page can contain only filtered activity. Fetch one older page, never
-    // cascade through the entire transcript or retry an error automatically.
-    if (!history || attempted.current) return;
-    attempted.current = true;
-    if (history.hasMoreHistory && !history.loading && history.error === null) {
-      history.onLoadEarlier();
-    }
-  }, [history]);
+  useEmptyPageFallback(history);
   return (
     <div className="flex h-full min-h-0 flex-col justify-center" data-timeline-loading="true">
       {!history || history.loading ? (

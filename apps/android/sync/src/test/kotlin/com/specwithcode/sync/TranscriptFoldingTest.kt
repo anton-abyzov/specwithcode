@@ -139,4 +139,40 @@ class TranscriptFoldingTest {
         assertNull(TimelineDetail.fromRaw("huge"))
         assertEquals(listOf("Results only", "Folded steps", "Everything"), TimelineDetail.entries.map { it.label })
     }
+
+    @Test fun conversationLabelsFailedAndStoppedReceiptsAndKeepsWaitingAgents() {
+        val back = Kind.Notice("Worker reported back.")
+        val rows = listOf(
+            TranscriptRow("failed", back, receiptFailure = "failed"),
+            TranscriptRow("cancelled", back, receiptFailure = "stopped"),
+            TranscriptRow("done", Kind.Subagent("Explorer", null)),
+            TranscriptRow("wait", Kind.Subagent("Reviewer", null), agentAttention = "Waiting"),
+        )
+        val kept = TranscriptFolding.conversation(rows, TimelineDetail.Concise, true)
+        assertEquals(listOf(Kind.Notice("Worker failed."), Kind.Notice("Worker stopped."), Kind.Subagent("Waiting: Reviewer", null)), kept.map { it.kind })
+        assertEquals(rows, TranscriptFolding.conversation(rows, TimelineDetail.Verbose, false))
+    }
+
+    @Test fun conversationOmitsInternalsWithoutLosingUserRequestsOrRealFailures() {
+        val cancellation = "The request was cancelled by the client."
+        val link = "[Thread](studio://thread/test/mcp%3Atest)"
+        val noise = (1..1200).map { TranscriptRow("cancel$it", Kind.Error(cancellation)) }
+        val source = listOf(TranscriptRow("human", Kind.User(cancellation))) + noise + listOf(
+            TranscriptRow("wake", Kind.Notice("$link on m1 reported back.")),
+            TranscriptRow("ci", Kind.Notice("CI checks queued")),
+            TranscriptRow("queue", Kind.Notice("CI queue: pending")),
+            TranscriptRow("release", Kind.Notice("Release update: queued.")),
+            TranscriptRow("checks", Kind.Notice("#123: checks passed.")),
+            TranscriptRow("copy", Kind.User("#123: checks passed.")),
+            TranscriptRow("blocked", Kind.Notice("CI queue: blocked, waiting")),
+            TranscriptRow("routine", Kind.User("Internal"), receipt = "Delegated task node:one completed. Use task_status with taskId one"),
+            agent("review", true), command("a", ToolStatus.Failed), command("b"), command("running", ToolStatus.Running),
+            reply("progress"), edit("changed"), command("failed", ToolStatus.Failed),
+            TranscriptRow("decision", Kind.Question("q", "Proceed?", false)),
+            TranscriptRow("failure", Kind.Error("Sign in to continue.")),
+        )
+        val visible = TranscriptFolding.conversation(source, TimelineDetail.Concise, true)
+        assertEquals(listOf("human", "copy", "blocked", "progress", "changed", "failed", "decision", "failure"), visible.map { it.id })
+        assertEquals(source, TranscriptFolding.conversation(source, TimelineDetail.Verbose, false))
+    }
 }

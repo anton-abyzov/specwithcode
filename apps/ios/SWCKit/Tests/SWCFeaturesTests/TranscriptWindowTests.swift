@@ -1,7 +1,7 @@
 import Testing
 @testable import SWCFeatures
 @testable import Weave
-import SWCSync
+@testable import SWCSync
 
 @Suite("Transcript window")
 struct TranscriptWindowTests {
@@ -73,4 +73,56 @@ struct TranscriptWindowTests {
     #expect(TranscriptTail.signature(rows, showsTyping: false) != grown)
     #expect(TranscriptTail.signature(rows, showsTyping: true) != TranscriptTail.signature(rows, showsTyping: false))
   }
+
+  @Test func eachVisiblePrependRestoresIncludingAfterLocalReveal() {
+    let all = rows(180)
+    for hidden in [0, 10] {
+      let held = Array(all[24...])
+      var anchor = EarlierAnchor(rows: held, hidden: hidden, pin: nil)
+      let id = held[hidden].id
+      #expect(anchor.moved(in: held) == (hidden == 0 ? nil : id))
+      #expect(anchor.moved(in: Array(all[19...])) == id)
+      #expect(anchor.moved(in: Array(all[19...])) == nil)
+      #expect(anchor.moved(in: all) == id)
+    }
+  }
+
+  @Test func pinnedGapAnchorsBelowThePinThenCrossesIt() {
+    let all = rows(32)
+    let held = [all[2], all[26]]
+    var anchor = EarlierAnchor(rows: held, hidden: 0, pin: "r2")
+    #expect(anchor.id == "r26")
+    #expect(anchor.moved(in: held + all[27...]) == nil)
+    #expect(anchor.moved(in: [all[2]] + all[21...]) == "r26")
+    #expect(anchor.moved(in: all) == "r26")
+    #expect(EarlierAnchor(rows: [all[2]], hidden: 0, pin: "r2").id == "r2")
+  }
+
+  @MainActor @Test func modeSwitchAndReplacementSnapshotInvalidateReveal() {
+    let session = ChatSession(id: .thread(.init(environmentId: "a", threadId: "t")), title: "", subtitle: "", machineLabel: "", machineOnline: true)
+    session.isLoaded = true
+    session.history.cursor = "held"
+    let request = EarlierRequest(generation: session.historyGeneration, detail: .concise, hidden: 0)
+    let initial = EarlierLoad(session: session, request: request, detail: .concise)
+    #expect(initial.request == request)
+    #expect(initial.shouldStart(after: nil))
+    session.isStale = true
+    let stale = EarlierLoad(session: session, request: request, detail: .concise)
+    #expect(!stale.shouldStart(after: nil))
+    session.isStale = false
+    #expect(!EarlierLoad(session: session, request: request, detail: .concise).shouldStart(after: initial))
+    let automatic = EarlierLoad(session: session, request: nil, detail: .concise)
+    session.isStale = true
+    #expect(!EarlierLoad(session: session, request: nil, detail: .concise).shouldStart(after: automatic))
+    session.isStale = false
+    #expect(!EarlierLoad(session: session, request: nil, detail: .concise).shouldStart(after: automatic))
+    #expect(EarlierLoad(session: session, request: request, detail: .verbose).request == nil)
+    session.history = HistoryPosition()
+    session.history.cursor = "held"
+    let reconnected = EarlierLoad(session: session, request: request, detail: .concise)
+    #expect(reconnected != initial)
+    #expect(reconnected.shouldStart(after: automatic))
+    #expect(reconnected.request == nil)
+  }
+
 }

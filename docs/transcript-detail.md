@@ -1,6 +1,6 @@
 # Transcript detail
 
-What a conversation shows of an agent's work. One rule for web, desktop, iOS and Android; the cases in `packages/shared/src/transcriptDetail.cases.json` encode it, and `apps/web/src/components/chat/transcriptDetailCases.test.ts`, `apps/ios/SWCKit/Tests/SWCSyncTests/TranscriptDetailCasesTests.swift` and `apps/android/sync/src/test/kotlin/com/specwithcode/sync/TranscriptDetailCasesTest.kt` run the cases that apply to them. Change the rule here, then the cases, then the clients.
+Web, desktop, iOS and Android share the same three detail levels. The fixtures in `packages/shared/src/transcriptDetail.cases.json` test the underlying folds only. The web, iOS and Android transcript detail suites check those folds before the final Results only filter. Each client also tests which rows reach the screen and how much history to load.
 
 ## Two settings, two jobs
 
@@ -33,14 +33,23 @@ On desktop and web ⌥⌘O (Ctrl+Alt+O) moves what the open thread shows to its 
 | The turn's reply (its last agent text)        | shown                                              | shown                                                           | shown                                              |
 | Notes (agent text before the reply)           | shown in place                                     | settled: folded; running: shown                                 | shown                                              |
 | Thinking                                      | never, even opened                                 | folded with the steps around it                                 | shown                                              |
-| Commands, tool calls, edits, searches, agents | grouped between replies, edits and failures        | folded; on iOS and Android an agent still at work stays visible | shown                                              |
-| A failed step                                 | shown in place                                     | a count on its fold; running: on its own while latest           | shown                                              |
-| The turn's own error                          | shown                                              | shown                                                           | shown                                              |
+| Commands, tool calls, edits, searches, agents | edits and actionable steps only                    | folded; on iOS and Android an agent still at work stays visible | shown                                              |
+| A failed step                                 | shown if it needs attention                        | a count on its fold; running: on its own while latest           | shown                                              |
+| The turn's own error                          | shown except client cancellation echoes            | shown                                                           | shown                                              |
 | Approvals, questions, access requests         | shown (web and desktop: a card above the composer) | shown (web and desktop: a card above the composer)              | shown (web and desktop: a card above the composer) |
+
+## Results only
+
+Show conversation and decisions. Choose Everything for activity.
+
+After grouping steps, filter routine rows before counting messages, placing unread markers or choosing a history window. Keep user messages, answers, useful updates, edits, actionable failures and requests in order. Hide internal report-backs, repeated client cancellations, routine queue updates, commands, retry counts and empty activity summaries. The filter changes the display only. A person quoting a cancellation or a status notice still sees their own words.
+
+## Earlier messages
+
+Opening a conversation and asking for earlier messages both count visible rows. Reveal local rows first. When the server has more history, continue past pages of hidden activity until a useful page is visible or history ends. Bound each load, use one request at a time and stop on an error or repeated cursor. Keep the reader's place when older messages arrive. A live reply does not count toward a request for older messages. Changing modes or reconnecting discards a stale load.
 
 ## Folds
 
-- Results only groups consecutive routine steps. Replies, edits, failures and requests stay in order. The coordinator combines adjacent routine runs and keeps each run’s output available inside the group. Empty receipts add no row.
 - In Folded steps, a **settled turn** folds all its steps into one row before the reply: "Worked · Ran 2 commands · 4 tool calls".
 - A **running turn** keeps its notes in place. In Folded steps each run of two or more consecutive steps is one row ("Used 3 tools" on web, "Worked · …" on iOS); a single step between two notes shows as itself. The run still being worked on is the **live row**: it names the latest step or reads "Working · …", with a spinner, even when it holds one step.
 - In Folded steps, a **failed step** in a running turn stays on its own only while it is the turn's latest row, so you see what just went wrong. Once the agent has moved on (another step, a note, the reply or a question follows it), it folds with the steps around it and the fold counts it ("1 failed"), as a settled turn does. On web and desktop the latest failed step sits behind the Thinking row's disclosure instead, and the live row does not carry the count yet.

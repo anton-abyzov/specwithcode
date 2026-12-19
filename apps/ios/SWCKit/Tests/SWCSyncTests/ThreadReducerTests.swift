@@ -243,4 +243,38 @@ import SWCWire
     #expect(await sync.begin(threadId: "thr_1") == 99)
     #expect(await sync.begin(threadId: "thr_2") == nil)
   }
+
+  @Test func olderPagesCrossPinnedTurnWithoutDuplicatesAndReconnectRejectsStaleCursor() throws {
+    var state = try TestData.threadState()
+    let base = try #require(state.projection)
+    func row(_ id: String, _ ordinal: Int) -> ProjectedTurnItem {
+      let item = TurnItem(id: id, threadId: base.thread.id, ordinal: ordinal, status: .completed, updatedAt: Date(),
+                          content: .assistantMessage(.init(messageId: id, text: id)))
+      return ProjectedTurnItem(position: 0, sourceThreadId: base.thread.id, sourceItemId: id, item: item)
+    }
+    let pinned = row("pin", 2)
+    var snapshot = ThreadSnapshot(snapshotSequence: 99, projection: base, historyCursor: "first", hasMoreHistory: true)
+    snapshot.windowTurnStart = pinned
+    state.apply(.snapshot(snapshot))
+    let stale = state.history
+    state.beginSubscription()
+    state.apply(.snapshot(snapshot))
+    let applied0 = state.prepend(.init(items: [row("stale", 0)]), for: stale)
+    #expect(!applied0)
+    let first = state.history
+    let applied1 = state.prepend(.init(items: [row("d", 4)], nextCursor: "second", hasMoreHistory: true), for: first)
+    #expect(applied1)
+    let applied2 = state.prepend(.init(items: [row("late", 0)]), for: first)
+    #expect(!applied2)
+    #expect(state.projection?.visibleTurnItems.map(\.sourceItemId) == ["pin", "d", "ti_1"])
+    let final = ThreadHistoryPage(items: [row("a", 1), pinned, row("c", 3), row("d", 4)])
+    let applied3 = state.prepend(final, for: state.history)
+    #expect(applied3)
+    #expect(state.projection?.visibleTurnItems.map(\.sourceItemId) == ["a", "pin", "c", "d", "ti_1"])
+    #expect(state.projection?.visibleTurnItems.map(\.position) == [0, 1, 2, 3, 4])
+    #expect(state.history.cursor == nil)
+    #expect(!state.partialTimeline)
+    #expect(state.sequence == 99)
+  }
+
 }

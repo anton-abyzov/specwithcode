@@ -194,4 +194,26 @@ import SWCWire
     #expect(rows(projection) == [.notice(text: failed), .notice(text: "\(link) on m1 needs you."), .notice(text: lost), .user(text: finished)])
     #expect(rows(projection, detail: .verbose).count == inputs.count)
   }
+
+  @Test func aServerCancellationCannotHideAUsersWordsOrAnAction() throws {
+    let text = "The request was cancelled by the client."
+    var projection = try history()
+    let items: [TurnItem.Content] = [
+      .userMessage(.init(messageId: "human", text: text)),
+      .assistantMessage(.init(messageId: "cancelled", text: text)),
+      .systemNotice(.init(message: "Release is queued")),
+      .systemNotice(.init(message: "Release update: queued.")),
+      .systemNotice(.init(message: "CI queue: pending")),
+      .assistantMessage(.init(messageId: "checks", text: "#123: checks passed.")),
+      .userMessage(.init(messageId: "human2", text: "#123: checks passed.")),
+      .systemNotice(.init(message: "Waiting for CI")),
+      .systemNotice(.init(message: "CI failed. Sign in to retry.")),
+      .assistantMessage(.init(messageId: "answer", text: "Ready."))
+    ]
+    for (index, item) in items.enumerated() { projection = ThreadReducer.apply(event(index, item), to: projection) }
+    let raw = TranscriptMapper.rows(for: projection, environmentId: "test")
+    let visible = TranscriptFolding.conversation(raw, detail: .concise, isRunning: false)
+    #expect(visible.map(\.kind) == [.user(text: text), .user(text: "#123: checks passed."), .notice(text: "CI failed. Sign in to retry."), .assistant(markdown: "Ready.", streaming: false)])
+    #expect(raw.count == items.count)
+  }
 }

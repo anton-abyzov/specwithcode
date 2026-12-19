@@ -1,6 +1,7 @@
 package com.specwithcode.android.ui.chat
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -82,6 +83,8 @@ import com.specwithcode.android.ui.theme.WeaveRadius
 import com.specwithcode.android.ui.theme.WeaveSize
 import com.specwithcode.android.ui.theme.WeaveSpacing
 import com.specwithcode.sync.ChatTarget
+import com.specwithcode.sync.HistoryReveal
+import com.specwithcode.sync.TimelineDetail
 import com.specwithcode.sync.RuntimeModeChoice
 import com.specwithcode.sync.ThreadAction
 import com.specwithcode.sync.ThreadRef
@@ -123,8 +126,11 @@ fun ChatScreen(
     val imageLoader = remember(viewModel, chat.machineOnline) {
         MarkdownImageLoader("${viewModel.target.environmentId}-${chat.machineOnline}") { path, thumbnail -> viewModel.hostFileURL(path, thumbnail) }
     }
-    var rowLimit by rememberSaveable { mutableIntStateOf(TranscriptWindow.STEP) }
-    var keepInPlace by remember { mutableStateOf<String?>(null) }
+    var rowLimit by rememberSaveable(viewModel.target, ui.detail.rawValue) { mutableIntStateOf(TranscriptWindow.STEP) }
+    val concise = ui.detail == TimelineDetail.Concise
+    var reveal by remember(viewModel, HistoryReveal.scope(chat, ui.detail)) {
+        mutableStateOf(if (concise) HistoryReveal() else null)
+    }
     // Follow the newest row as the reply streams in and the live fold counts steps. Keyed on the
     // tail, not the row count, so opening a fold further up does not jump to the end.
     val rows = ui.rows
@@ -167,12 +173,31 @@ fun ChatScreen(
         if (lastRow?.kind is TranscriptRow.Kind.User) following = true
         if (following) pin()
     }
-    // Revealing earlier rows keeps the row that was at the top where the reader left it.
-    LaunchedEffect(keepInPlace, window.hidden) {
-        val anchor = keepInPlace ?: return@LaunchedEffect
-        val index = window.rows.indexOfFirst { it.id == anchor }
-        if (index >= 0) listState.scrollToItem(index + leading)
-        keepInPlace = null
+    LaunchedEffect(listState, reveal) {
+        listState.interactionSource.interactions.collect {
+            if (it is DragInteraction.Start) reveal?.onReaderDrag()
+        }
+    }
+    // Loading is serialized by the session. Only a completed page changes
+    // the cursor; a new snapshot resets the reveal even with an identical cursor.
+    LaunchedEffect(reveal, chat.historyCursor, chat.loadingEarlier, chat.isLoaded, chat.earlierError, chat.isStale) {
+        val batch = reveal ?: return@LaunchedEffect
+        if (!chat.isLoaded || chat.loadingEarlier || chat.isStale) return@LaunchedEffect
+        val anchor = batch.anchor
+        if (anchor != null && !listState.isScrollInProgress && batch.shouldRestore(rows)) {
+            val index = window.rows.indexOfFirst { it.id == anchor }
+            if (index >= 0) try {
+                listState.scrollToItem(index + leading)
+            } catch (lost: CancellationException) {
+                currentCoroutineContext().ensureActive()
+                batch.onReaderDrag()
+            }
+        }
+        if (chat.hasMoreHistory && batch.more(rows, chat.historyCursor, chat.earlierError)) {
+            viewModel.loadEarlier()
+        } else {
+            reveal = null
+        }
     }
     Scaffold(
         containerColor = Weave.colors.canvas,
@@ -220,9 +245,8 @@ fun ChatScreen(
                                     // Rows held on the phone first, then older pages from the machine.
                                     ShowEarlierButton(window.hidden, loading = chat.loadingEarlier, error = chat.earlierError) {
                                         following = false
-                                        keepInPlace = window.rows.firstOrNull()?.id
+                                        reveal = HistoryReveal(rows, window.hidden, if (concise) 24 else 1, chat.historyPin)
                                         rowLimit += TranscriptWindow.STEP
-                                        if (window.hidden == 0) viewModel.loadEarlier()
                                     }
                                 }
                             }

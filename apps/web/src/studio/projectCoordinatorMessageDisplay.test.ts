@@ -3,6 +3,7 @@ import { ThreadId } from "@specweave-studio/contracts";
 import {
   projectCoordinatorMessageDisplay,
   isWorkerCompletionWake,
+  routineCoordinatorMessage,
   projectReportMessageIds,
   returnedFollowUpIds,
   relayedReplyNotes,
@@ -590,5 +591,49 @@ describe("relayedReplyNotes", () => {
         partial,
       ),
     ).toEqual([note]);
+  });
+});
+
+describe("Results only coordinator messages", () => {
+  const system = { id: "system", role: "system", createdBy: "system" };
+  it("keeps human messages even if they match a receipt exactly", () => {
+    for (const text of [
+      "The request was cancelled by the client.",
+      "Background activity updated",
+      "From M4's coordinator: Starting a deployment",
+      "CI queue: pending",
+      "Release queue: running",
+      "3 tool calls · 2 retries",
+      "Advisor finished",
+      "Review queued",
+      "#1884: checks passed",
+      "#1884: merged, finish increment closure",
+      "2 of 3 delegated tasks finished: Check layout, Inspect thread",
+      "The advisor you consulted earlier (task a) responded.",
+      "Remote worker Foo finished: completed. Read it with studio_thread_read internal",
+    ]) {
+      expect(routineCoordinatorMessage({ ...system, text }), text).toBe(true);
+      expect(routineCoordinatorMessage({ ...message, text }), text).toBe(false);
+    }
+  });
+
+  it("preserves requests, actionable failures and useful output", () => {
+    for (const text of [
+      "Lost contact with a worker on M4.",
+      "CI queue: blocked, waiting",
+      "Release failed",
+      "From M4's coordinator: Approve access?",
+      "The request was cancelled by the client. Please reconnect to your phone.",
+      "New release is available.",
+    ]) {
+      expect(routineCoordinatorMessage({ ...system, text }), text).toBe(false);
+    }
+    expect(
+      routineCoordinatorMessage({
+        ...system,
+        text: "internal",
+        notification: { outcome: "failed", summary: "Command finished" },
+      }),
+    ).toBe(false);
   });
 });

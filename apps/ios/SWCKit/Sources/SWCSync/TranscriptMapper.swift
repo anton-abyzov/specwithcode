@@ -16,6 +16,12 @@ public enum TranscriptMapper {
           var result = TranscriptRow(id: row.id, kind: placed(kind, visibility: row.visibility))
           switch row.item.content {
           case let .userInputRequest(request): result.questions = request.questions
+          case let .assistantMessage(reply) where !reply.streaming && reply.attachments?.isEmpty != false &&
+            (CoordinatorReceipt.clientCancelled(reply.text) || CoordinatorReceipt.routineStatus(reply.text)):
+            result.coordinatorReceipt = .hidden
+          case .subagent:
+            if row.item.status == .failed { result.agentAttention = "Failed" }
+            if row.item.status == .waiting { result.agentAttention = "Waiting" }
           case let .notification(note):
             result.coordinatorReceipt = CoordinatorReceipt.classify(note.summary, outcome: note.outcome)
           case let .systemNotice(note):

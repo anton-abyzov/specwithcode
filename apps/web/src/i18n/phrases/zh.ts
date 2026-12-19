@@ -3782,8 +3782,8 @@ export const zh: PhraseCatalog = {
     "只要有任何订阅的客户端保持连接，就允许有限的后台探测。",
   "Also pauses background probes when the host or client is on battery.":
     "当主机或客户端使用电池时也暂停后台探测。",
-  "Hide thinking, tool runs and in-between messages; one line per turn, opened on click":
-    "隐藏思考、工具运行和中间消息；每个轮次一行，点击展开",
+  "Show conversation and decisions. Choose Everything for activity.":
+    "显示对话和决策。选择“Everything”可查看活动记录。",
   "Fold finished turns and tool groups": "折叠已完成的轮次和工具组",
   "Open every turn, tool call and thought": "展开每个轮次、工具调用和思考",
   "In each project, matches recent change descriptions and change request titles.":

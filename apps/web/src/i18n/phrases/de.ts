@@ -3938,8 +3938,8 @@ export const de: PhraseCatalog = {
     "Erlaubt begrenzte Hintergrundabfragen, solange ein abonnierter Client verbunden ist.",
   "Also pauses background probes when the host or client is on battery.":
     "Pausiert Hintergrundabfragen zusätzlich, wenn Host oder Client im Akkubetrieb sind.",
-  "Hide thinking, tool runs and in-between messages; one line per turn, opened on click":
-    "Denken, Werkzeugläufe und Zwischennachrichten ausblenden; eine Zeile pro Turn, per Klick geöffnet",
+  "Show conversation and decisions. Choose Everything for activity.":
+    "Gespräch und Entscheidungen anzeigen. Für Aktivitäten „Everything“ wählen.",
   "Fold finished turns and tool groups": "Abgeschlossene Turns und Werkzeuggruppen einklappen",
   "Open every turn, tool call and thought": "Jeden Turn, Werkzeugaufruf und Gedanken aufklappen",
   "In each project, matches recent change descriptions and change request titles.":

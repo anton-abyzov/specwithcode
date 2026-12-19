@@ -9,6 +9,7 @@ import {
   isActiveHistoryRequestCursor,
   mergeOlderHistoryIntoProjection,
   mergeOlderMessagesIntoProjection,
+  replaceHistoryMeta,
   shouldShowLoadEarlierControl,
   withWindowTurnStart,
 } from "./threadHistoryMerge.ts";
@@ -261,6 +262,21 @@ describe("threadHistoryMerge", () => {
     expect(merged).toBe(projection);
     expect(merged.turnItems).toEqual([currentItem]);
     expect(merged.visibleTurnItems).toEqual([]);
+  });
+
+  it("rejects stale responses and interrupts when a snapshot reuses the same cursor", () => {
+    const snapshot = { ...EMPTY_META, historyCursor: "c1", hasMoreHistory: true };
+    const first = replaceHistoryMeta(EMPTY_META, snapshot);
+    const next = { ...replaceHistoryMeta(first, snapshot), loading: true };
+    expect(first.generation).toBe(1);
+    expect(next.generation).toBe(2);
+    expect(isActiveHistoryRequestCursor("c1", next, first.generation)).toBe(false);
+    expect(clearActiveHistoryLoading("c1", next, first.generation)).toBe(next);
+    expect(isActiveHistoryRequestCursor("c1", next, next.generation)).toBe(true);
+    expect(clearActiveHistoryLoading("c1", next, next.generation).loading).toBe(false);
+    expect(applyHistoryPageMeta(next, { nextCursor: "c2", hasMoreHistory: true }).generation).toBe(
+      2,
+    );
   });
 
   it("marks history expanded after a successful page", () => {

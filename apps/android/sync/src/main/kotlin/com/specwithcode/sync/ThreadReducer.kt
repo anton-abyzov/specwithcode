@@ -243,7 +243,8 @@ class ThreadState {
         historyGeneration += 1
         history = ThreadHistoryMeta(
             historyCursor = snapshot.historyCursor,
-            hasMoreHistory = snapshot.hasMoreHistory == true && snapshot.historyCursor != null,
+            generation = historyGeneration,
+            hasMoreHistory = snapshot.hasMoreHistory != false && !snapshot.historyCursor.isNullOrEmpty(),
             windowTurnStartKey = turnStartKey,
         )
     }
@@ -276,6 +277,10 @@ class ThreadState {
         if (!isCurrent(request)) return false
         val current = projection ?: run {
             history = ThreadHistoryMeta.EMPTY
+            return false
+        }
+        if (page.hasMoreHistory && (page.nextCursor.isNullOrEmpty() || page.nextCursor == request.cursor)) {
+            failHistoryPage(request, "Earlier messages did not advance.")
             return false
         }
         projection = ThreadHistory.mergeOlderMessages(

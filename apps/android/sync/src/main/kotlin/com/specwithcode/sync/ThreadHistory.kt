@@ -18,6 +18,7 @@ data class ThreadHistoryMeta(
     val error: String? = null,
     /** At least one older page was merged. */
     val expanded: Boolean = false,
+    val generation: Int = 0,
     /**
      * The turn start the server sent beside a window that opens inside one long turn. That row
      * leads the timeline; older pages go below it until a page brings it again.
@@ -132,12 +133,57 @@ object ThreadHistory {
         val key = current.windowTurnStartKey
         val gapClosed = key == null || !page.hasMoreHistory || page.items.any { key(it) == key }
         return ThreadHistoryMeta(
-            historyCursor = page.nextCursor,
+            generation = current.generation,
+            historyCursor = if (page.hasMoreHistory) page.nextCursor else null,
             hasMoreHistory = page.hasMoreHistory,
             loading = false,
             error = null,
             expanded = true,
             windowTurnStartKey = if (gapClosed) null else key,
         )
+    }
+}
+
+/** One automatic fill or explicit reveal. Only rows older than the original
+ * window count; live replies cannot satisfy a request for earlier messages. */
+class HistoryReveal(
+    rows: List<TranscriptRow> = emptyList(),
+    private val hidden: Int = 0,
+    private val target: Int = 24,
+    pin: String? = null,
+) {
+    companion object {
+        // Staleness pauses the batch. Only a new mode or snapshot may renew its budget.
+        fun scope(chat: ChatState, detail: TimelineDetail) = chat.historyGeneration to detail
+    }
+
+    // A pinned turn start stays above the gap. Count additions before
+    // the next held row, even when the pin remains at position zero.
+    private val boundary = rows.drop(hidden).firstOrNull { it.id != pin }?.id
+    private val previous = rows.mapTo(HashSet()) { it.id }
+    private val cursors = HashSet<String>()
+    val anchor = boundary ?: rows.getOrNull(hidden)?.id
+    private var restoredIndex = if (hidden > 0) -1 else rows.indexOfFirst { it.id == anchor }
+    private var readerMoved = false
+
+    fun onReaderDrag() { readerMoved = true }
+
+    fun shouldRestore(rows: List<TranscriptRow>): Boolean {
+        if (readerMoved || anchor == null) return false
+        val index = rows.indexOfFirst { it.id == anchor }
+        if (index < 0 || index == restoredIndex) return false
+        restoredIndex = index
+        return true
+    }
+
+    fun more(rows: List<TranscriptRow>, cursor: String?, error: String?): Boolean {
+        if (cursor == null || cursors.size >= 32 || (error != null && cursors.isNotEmpty())) return false
+        if (hidden >= target) return false
+        var count = hidden
+        for (row in rows) {
+            if (row.id == boundary) break
+            if (row.id !in previous && ++count >= target) return false
+        }
+        return cursors.add(cursor)
     }
 }

@@ -134,7 +134,9 @@ fun TranscriptRowView(
             is Kind.Access -> AccessCard(kind.request, kind.request.itemId in busyRequests) { actions.onAccess(kind.request, it) }
             is Kind.Subagent -> SubagentRow(kind, actions.onOpenThread, inset)
             is Kind.Error -> Banner(kind.message, Tone.Fail)
-            is Kind.Notice -> Text(
+            is Kind.Notice -> if (kind.text.contains("](studio://thread/")) {
+                MarkdownText(kind.text, inset, links = actions.links(kind.text))
+            } else Text(
                 kind.text,
                 style = MaterialTheme.typography.bodySmall,
                 color = Weave.colors.muted,

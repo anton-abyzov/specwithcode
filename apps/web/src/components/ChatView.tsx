@@ -2240,10 +2240,7 @@ function useChatViewState(props: ChatViewProps) {
       return undefined;
     }
     return {
-      hasMoreHistory: serverThreadHistory.hasMoreHistory,
-      loading: serverThreadHistory.loading,
-      error: serverThreadHistory.error,
-      windowTurnStartKey: serverThreadHistory.windowTurnStartKey,
+      ...serverThreadHistory,
       onLoadEarlier: () => {
         void loadEarlierThreadHistory({
           environmentId: routeThreadDetailTarget.environmentId,

@@ -3915,8 +3915,8 @@ export const ru: PhraseCatalog = {
     "Разрешает ограниченные фоновые опросы, пока подключён хотя бы один подписанный клиент.",
   "Also pauses background probes when the host or client is on battery.":
     "Также приостанавливает фоновые опросы, когда хост или клиент работают от батареи.",
-  "Hide thinking, tool runs and in-between messages; one line per turn, opened on click":
-    "Скрывать размышления, запуски инструментов и промежуточные сообщения; одна строка на ход, раскрывается по клику",
+  "Show conversation and decisions. Choose Everything for activity.":
+    "Показывать переписку и решения. Чтобы увидеть все действия, выберите «Everything».",
   "Fold finished turns and tool groups": "Сворачивать завершённые ходы и группы инструментов",
   "Open every turn, tool call and thought":
     "Раскрывать каждый ход, вызов инструмента и размышление",

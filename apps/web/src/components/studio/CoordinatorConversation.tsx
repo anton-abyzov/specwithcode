@@ -19,6 +19,8 @@ import {
   projectMessageAuthor,
   type RoutedFrom,
   isWorkerCompletionWake,
+  isClientCancellation,
+  routineCoordinatorMessage,
   projectReportMessageIds,
   projectSystemNotice,
   returnedFollowUpIds,
@@ -38,13 +40,11 @@ import { CollapsibleReport } from "../chat/CollapsibleReport";
 import { shouldCollapseReport } from "../chat/longReport";
 import { ReportArtifact } from "../chat/ReportArtifact";
 import { CoordinatorRunActivity } from "./CoordinatorRunActivity";
-import { CheckedWakeLine } from "./CheckedWakeLine";
 import {
   checkedWakeReplies,
   conciseActivityGroups,
+  coordinatorResultStep,
   coordinatorConversationView,
-  groupCheckedWakes,
-  type CheckedWorker,
   type RunActivity,
 } from "../../studio/coordinatorActivity";
 import {
@@ -88,6 +88,7 @@ import {
   useThreadStatus,
 } from "../../state/entities";
 import { ShellRunTargetContext, type ShellRunTarget } from "../chat/InlineShellRun";
+import { useCoordinatorHistory } from "./conciseCoordinatorHistory";
 import { AsyncResult } from "effect/reactivity";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { threadEnvironment } from "../../state/threads";
@@ -109,7 +110,8 @@ import { useAccessWaitingThreads } from "../../studio/accessWaiting";
 import { AuthOrchestrationOperateScope } from "@specweave-studio/contracts";
 import { useEnvironmentScope } from "../../state/session";
 import { dismissStudioRemoteWorker, useProjectRemoteWorkers } from "../../studio/fleet";
-import { placeRemoteWorkers } from "../../studio/remoteWorkerCards";
+import { placeRemoteWorkers, remoteWorkerCardStatus } from "../../studio/remoteWorkerCards";
+import { coordinatorMessageRow } from "../../studio/coordinatorMessages";
 import { CoordinatorMessageCard, CoordinatorOutgoingMessages } from "./CoordinatorMessageCard";
 import {
   CoordinatorMessagesFilterSwitch,
@@ -155,8 +157,6 @@ const NO_SOURCES: readonly CoordinatorReplySource[] = [];
  */
 export const COORDINATOR_MESSAGE_WINDOW = 30;
 const COORDINATOR_MESSAGE_WINDOW_STEP = 40;
-/** Older pages one "Load earlier messages" may fetch while they hold no message to show. */
-const COORDINATOR_HISTORY_PAGES_PER_LOAD = 10;
 /** How many messages each coordinator conversation mounted, for the page's lifetime. */
 const keptMessageWindows = new Map<string, number>();
 
@@ -203,22 +203,6 @@ function sameLinkThreads(
       thread.createdAt === other.createdAt
     );
   });
-}
-
-/**
- * Puts the reader back where they were, measured from the conversation's end,
- * after older messages mounted above them. Chromium keeps that place itself by
- * scroll anchoring, but never from the very top, and a browser without scroll
- * anchoring never does: the conversation would show the oldest of the new
- * messages, and its marker at the top would mount the next ones at once.
- */
-function keepDistanceFromEnd(scroller: HTMLElement, fromEnd: number): void {
-  const anchored =
-    scroller.scrollTop > 0 &&
-    typeof CSS !== "undefined" &&
-    typeof CSS.supports === "function" &&
-    CSS.supports("overflow-anchor", "auto");
-  if (!anchored) scroller.scrollTop = scroller.scrollHeight - fromEnd;
 }
 
 export function CoordinatorConversation({
@@ -290,11 +274,23 @@ export function CoordinatorConversation({
   const history = useThreadHistory(ref);
   const status = useThreadStatus(ref);
   const load = useAtomCommand(threadEnvironment.loadEarlierHistory);
+  const [scope, setScope] = useState<HTMLDivElement | null>(null);
+  const findQuery = useConversationFindQuery(scope);
+  const timelineDetail = useTimelineDetail(scopedThreadKey(ref));
+  const concise = timelineDetail === "concise" && !findQuery;
   const allMessages = thread?.projection.messages ?? EMPTY_MESSAGES;
   // A worker finishing wakes the coordinator, but the person sees it on the
   // worker's status and in a notification that opens it, not as a card here.
   const messages = useMemo(
-    () => allMessages.filter((message) => !isWorkerCompletionWake(message)),
+    () =>
+      allMessages.filter((message) => {
+        if (
+          message.notification?.outcome === "failed" ||
+          message.notification?.outcome === "cancelled"
+        )
+          return true;
+        return !isWorkerCompletionWake(message);
+      }),
     [allMessages],
   );
   const executionEnvironment = useEnvironment(project.environmentId);
@@ -417,7 +413,6 @@ export function CoordinatorConversation({
     routines,
     tx,
   ]);
-  const timelineDetail = useTimelineDetail(scopedThreadKey(ref));
   // Linear in the history, and only rebuilt when it or the level changes.
   const view = useMemo(
     () =>
@@ -464,7 +459,7 @@ export function CoordinatorConversation({
       ? current.linkWorkers.find((thread) => thread.id === id)?.title
       : undefined;
   }, []);
-  // Results only: a reply to a worker wake that only says it is still going is one line.
+  // No-news replies to automatic wake-ups stay available in the full timeline.
   const checkedWakes = useMemo(
     () =>
       timelineDetail === "concise"
@@ -489,23 +484,6 @@ export function CoordinatorConversation({
     [messages, project, linkWorkers, turnItems],
   );
   const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
-  // Separators, "Worked for" lines and action rows follow the messages that show.
-  const turns = useMemo(
-    () =>
-      coordinatorTurnLayout(
-        messages
-          .filter((message) => !hidden.has(message.id))
-          .map((message) => ({
-            id: message.id,
-            role: message.role,
-            createdAt: message.createdAt,
-            updatedAt: message.updatedAt,
-            streaming: message.streaming,
-            notice: message.createdBy !== "user" && projectSystemNotice(message) !== null,
-          })),
-      ),
-    [messages, hidden],
-  );
   const newThreads = useMemo(
     () =>
       newThreadsByMessage(
@@ -524,7 +502,7 @@ export function CoordinatorConversation({
     () => answeredQuestionsByMessageId(turnItems ?? []),
     [turnItems],
   );
-  const rows = useMemo(
+  const candidates = useMemo(
     () =>
       prepared
         .filter(({ message }) => !hidden.has(message.id))
@@ -542,16 +520,70 @@ export function CoordinatorConversation({
         })),
     [prepared, hidden, newThreads, senders, answeredQuestions, project],
   );
-  const [openChecked, setOpenChecked] = useState<ReadonlySet<string>>(() => new Set());
-  const toggleChecked = useCallback((leaderId: string, open: boolean) => {
-    setOpenChecked((current) => {
-      if (current.has(leaderId) === open) return current;
-      const next = new Set(current);
-      if (open) next.add(leaderId);
-      else next.delete(leaderId);
-      return next;
+  // Resolve visibility before windowing. A page of empty assistant turns,
+  // internal notices or hidden tool retries must not consume any visible slots.
+  const activityGroups = useMemo(() => {
+    if (!concise) return null;
+    return conciseActivityGroups(
+      candidates.map((row) => ({
+        id: row.message.id,
+        runId: row.message.runId,
+        answered:
+          row.message.role === "assistant" &&
+          row.notice === null &&
+          Boolean(row.message.text.trim() || row.announcedKey || row.attachments.length),
+        empty:
+          !row.decision &&
+          row.notice === null &&
+          isMetadataOnlyAssistantMessage(row.message, Boolean(row.announcedKey)),
+      })),
+      (turnItems ?? []).filter(coordinatorResultStep),
+      new Set<string>((runs ?? []).filter((run) => run.status === "failed").map((run) => run.id)),
+    );
+  }, [concise, candidates, turnItems, runs]);
+  const peer = useConversationCoordinatorMessages(project, onOpenThread, timestampFormat, [
+    ...workers,
+    ...remoteWorkerThreads,
+    ...peerThreads,
+  ]);
+  const [peerOnly, setPeerOnly] = useState(false);
+  const { card, byId } = peer;
+  const visiblePeer = useMemo(() => {
+    if (!concise || peerOnly) return { card, byId };
+    const all = card.all.filter((entry) => entry.userStep || entry.kind === "problem");
+    return { byId: new Map(all.map((entry) => [entry.id, entry])), card: { ...card, all } };
+  }, [concise, peerOnly, card, byId]);
+  const rows = useMemo(() => {
+    if (!concise) return candidates;
+    return candidates.filter((row) => {
+      if (row.decision || row.attachments.length) return true;
+      const card = coordinatorMessageRow(row.message.id);
+      if (card && visiblePeer.byId.has(card.recordId)) return true;
+      if (
+        checkedWakes?.has(row.message.id) &&
+        !row.announcedKey &&
+        (replySources.get(row.message.id)?.length ?? 0) <= 1
+      )
+        return false;
+      if (activityGroups?.get(row.message.id) === null) return false;
+      return !routineCoordinatorMessage(row.message);
     });
-  }, []);
+  }, [concise, candidates, activityGroups, checkedWakes, replySources, visiblePeer.byId]);
+  // Separators, "Worked for" lines and action rows follow the messages that show.
+  const turns = useMemo(
+    () =>
+      coordinatorTurnLayout(
+        rows.map(({ message }) => ({
+          id: message.id,
+          role: message.role,
+          createdAt: message.createdAt,
+          updatedAt: message.updatedAt,
+          streaming: message.streaming,
+          notice: message.createdBy !== "user" && projectSystemNotice(message) !== null,
+        })),
+      ),
+    [rows],
+  );
   // Each worker started on another machine sits under the reply of the turn that
   // started it, so later messages follow it rather than stacking under it.
   const remote = useProjectRemoteWorkers(project.environmentId, project.id);
@@ -569,18 +601,11 @@ export function CoordinatorConversation({
         : undefined,
     [canDismissRemoteWorkers, project.environmentId, project.id],
   );
-  const peer = useConversationCoordinatorMessages(project, onOpenThread, timestampFormat, [
-    ...workers,
-    ...remoteWorkerThreads,
-    ...peerThreads,
-  ]);
-  const [peerOnly, setPeerOnly] = useState(false);
   // Only the latest messages mount; scrolling up or "Show earlier" mounts more.
   // A find in this conversation mounts them all, so every match can be found, and
   // they stay mounted once it closes: the match it went to stays where it is.
-  const [scope, setScope] = useState<HTMLDivElement | null>(null);
   // Follows the end only while the reader is there; a reader further up stays put.
-  const lastMessage = messages.at(-1);
+  const lastMessage = rows.at(-1)?.message;
   const ownSend = messages.findLast(
     (message) =>
       message.createdBy === "user" &&
@@ -591,11 +616,11 @@ export function CoordinatorConversation({
   );
   const placeKey = `${project.environmentId}:${coordinatorId}`;
   const latest = useConversationFollow(scope, {
-    contentKey: `${messages.length}:${lastMessage?.id}:${lastMessage?.updatedAt}:${working}:${failure?.runId}:${attention?.reason}`,
-    ownSendKey: ownSend?.id ?? null,
+    contentKey: `${lastMessage?.id}:${lastMessage?.updatedAt}:${working}:${failure && !(concise && isClientCancellation(failure.message)) ? failure.runId : ""}:${attention?.reason}`,
+    // Pulling the first old user message into a partial window is not a new send.
+    ownSendKey: ownSend === lastMessage ? (ownSend?.id ?? null) : null,
     resetKey: placeKey,
   });
-  const findQuery = useConversationFindQuery(scope);
   // A page unmounted after the reader went further back mounts as many again,
   // so the message they were reading is there to return to.
   const [windowSize, setWindowSize] = useState(
@@ -633,199 +658,124 @@ export function CoordinatorConversation({
     }
     return ids;
   }, [rows, firstShown]);
-  // Checked lines next to each other about one worker read as one line.
-  const checkedGroups = useMemo(() => {
-    // Find reads every reply, so nothing folds while it is open.
-    if (checkedWakes === null || findQuery) return null;
-    const shown = rows.slice(firstShown).filter((row) => !row.decision?.folded);
-    // A reply announcing a new thread or carrying files keeps its card in view.
-    const eligible = new Map<string, CheckedWorker>();
-    for (const row of shown) {
-      const worker = checkedWakes.get(row.message.id);
-      const sources = replySources.get(row.message.id) ?? NO_SOURCES;
-      // A folded row must not hide additional sources. Group by scoped identity only.
-      if (
-        worker !== undefined &&
-        !row.announcedKey &&
-        row.attachments.length === 0 &&
-        sources.length <= 1
-      ) {
-        const source = sources[0];
-        eligible.set(
-          row.message.id,
-          source?.kind === "thread"
-            ? {
-                threadId: JSON.stringify([source.environmentId, source.threadId]),
-                title:
-                  sourceTitle(source.threadId, source.environmentId) ||
-                  source.title ||
-                  worker.title,
-              }
-            : sources.length === 0
-              ? worker
-              : { ...worker, threadId: null },
-        );
-      }
-    }
-    return groupCheckedWakes(
-      shown.map((row) => row.message.id),
-      eligible,
-    );
-  }, [rows, firstShown, checkedWakes, findQuery, replySources, sourceTitle]);
   // A card whose turn is not mounted waits for it; an active one shows at the end meanwhile.
   const remotePlacement = useMemo(
     () =>
       placeRemoteWorkers(
-        remote.workers.filter((worker) => worker.state !== "disposed"),
+        remote.workers.filter((worker) => {
+          if (worker.state === "disposed") return false;
+          if (!concise) return true;
+          const { tone } = remoteWorkerCardStatus(worker);
+          return tone === "waiting" || tone === "failed" || tone === "unknown";
+        }),
         rows.slice(firstShown).map((row) => row.message),
         coordinatorId,
       ),
-    [remote.workers, rows, firstShown, coordinatorId],
+    [remote.workers, rows, firstShown, coordinatorId, concise],
   );
   const threadRowsReady =
     thread !== null &&
     thread !== undefined &&
     !(rows.length === 0 && (status === "empty" || status === "synchronizing"));
   const placement = usePeerMessagePlacement(
-    peer,
+    visiblePeer,
     rows,
     firstShown,
     history.hasMoreHistory,
     threadRowsReady,
   );
   const { cards: peerCards, outgoing, incomingRest, card: peerCard } = placement;
-  const activityGroups = useMemo(() => {
-    if (timelineDetail !== "concise" || findQuery) return null;
-    return conciseActivityGroups(
-      rows.slice(firstShown).map((row) => ({
-        id: row.message.id,
-        runId: row.message.runId,
-        answered:
-          row.message.role === "assistant" &&
-          row.notice === null &&
-          Boolean(
-            row.message.text.trim() ||
-            row.announcedKey ||
-            row.attachments.length ||
-            row.message.attachments?.length,
-          ),
-        boundaryAfter:
-          remotePlacement.byMessage.has(row.message.id) || outgoing.byRow.has(row.message.id),
-        empty:
-          !peerCards.has(row.message.id) &&
-          !row.decision &&
-          row.notice === null &&
-          isMetadataOnlyAssistantMessage(
-            row.message,
-            Boolean(row.announcedKey) || row.attachments.length > 0,
-          ),
-      })),
-      turnItems ?? [],
-      failedActivityRunIds,
-    );
-  }, [
+  const hasEarlier = firstShown > 0;
+  const loadPage = useCallback(async () => {
+    const result = await load({
+      environmentId: project.environmentId,
+      input: { threadId: coordinatorId },
+    });
+    return AsyncResult.isSuccess(result) && result.value._tag === "loaded";
+  }, [load, project.environmentId, coordinatorId]);
+  const reveal = useCallback(
+    (size: number) => setWindowSize((current) => Math.max(size, current)),
+    [],
+  );
+  const historyScope = JSON.stringify([
+    placeKey,
     timelineDetail,
-    findQuery,
-    rows,
-    firstShown,
-    turnItems,
-    failedActivityRunIds,
-    remotePlacement,
-    outgoing,
-    peerCards,
+    Boolean(findQuery),
+    peerOnly,
+    history.generation ?? 0,
   ]);
-  // Where the reader was, measured from the end, while older messages are on their
-  // way, and how many messages the window held when they were asked for.
-  const keptPlace = useRef<{ fromEnd: number; windowSize: number } | null>(null);
+  const { begin, revealing } = useCoordinatorHistory({
+    scope: historyScope,
+    ready: threadRowsReady && !peerOnly && (status === "live" || status === "cached"),
+    concise,
+    rows,
+    windowSize,
+    history,
+    load: loadPage,
+    reveal,
+    legacyFirst: allMessages[0]?.id,
+    initialSize: COORDINATOR_MESSAGE_WINDOW,
+    step: COORDINATOR_MESSAGE_WINDOW_STEP,
+  });
+  // One request can mount local rows and then several server pages, even
+  // without increasing windowSize. Preserve a real row so replies arriving
+  // below it do not count as prepended height. Cards can lack a DOM anchor.
+  const firstId = rows[firstShown]?.message.id;
+  const keptPlace = useRef<{
+    scope: string;
+    firstId: string | undefined;
+    anchor: HTMLElement | null;
+    top: number;
+    fromEnd: number;
+  } | null>(null);
+  const rememberPlace = useCallback(() => {
+    if (!scope) return;
+    const anchor = scope.querySelector<HTMLElement>("[data-follow-anchor]");
+    keptPlace.current = {
+      scope: historyScope,
+      firstId,
+      anchor,
+      top: anchor?.getBoundingClientRect().top ?? 0,
+      fromEnd: scope.scrollHeight - scope.scrollTop,
+    };
+  }, [scope, firstId, historyScope]);
   const showEarlier = useCallback(() => {
-    if (scope !== null)
-      keptPlace.current = {
-        fromEnd: scope.scrollHeight - scope.scrollTop,
-        windowSize: keptPlace.current?.windowSize ?? windowSize,
-      };
+    rememberPlace();
     startTransition(() => setWindowSize((size) => size + COORDINATOR_MESSAGE_WINDOW_STEP));
-  }, [scope, windowSize]);
+  }, [rememberPlace]);
   useEffect(() => {
-    if (scope === null) return;
+    if (!scope) return;
     const track = () => {
       const kept = keptPlace.current;
-      // A hidden page's conversation reads as scrolled to the top.
-      if (scope.clientHeight === 0) return;
-      if (kept !== null)
-        keptPlace.current = { ...kept, fromEnd: scope.scrollHeight - scope.scrollTop };
+      if (!kept || !scope.clientHeight) return;
+      kept.fromEnd = scope.scrollHeight - scope.scrollTop;
+      kept.top = kept.anchor?.getBoundingClientRect().top ?? 0;
     };
     scope.addEventListener("scroll", track, { passive: true });
     return () => scope.removeEventListener("scroll", track);
   }, [scope]);
-  // Older messages mounted above the reader: keep the reader's place.
   useLayoutEffect(() => {
     const kept = keptPlace.current;
-    if (kept === null || scope === null || windowSize <= kept.windowSize) return;
-    keptPlace.current = null;
-    keepDistanceFromEnd(scope, kept.fromEnd);
-  }, [windowSize, scope]);
-  const hasEarlier = firstShown > 0;
-  const firstRowId: string | undefined = rows[0]?.message.id;
-  // A page can hold only tool steps of one long turn, or messages this view
-  // hides, so a load keeps fetching until an older message shows, and shows
-  // every message it brought instead of asking for "Show earlier" next.
-  const [reveal, setReveal] = useState<{
-    /** The oldest row when the load began; an older one ahead of it ends the load. */
-    readonly first: string | undefined;
-    readonly pages: number;
-    readonly waiting: boolean;
-  } | null>(null);
-  const loadPage = useCallback(
-    (first: string | undefined, pages: number) => {
-      setReveal({ first, pages, waiting: true });
-      void load({
-        environmentId: project.environmentId,
-        input: { threadId: coordinatorId },
-      }).then((result) =>
-        setReveal((current) =>
-          current === null || current.pages !== pages
-            ? current
-            : AsyncResult.isSuccess(result) && result.value._tag === "loaded"
-              ? { ...current, waiting: false }
-              : null,
-        ),
-      );
-    },
-    [load, project.environmentId, coordinatorId],
-  );
-  const loadEarlierMessages = useCallback(() => {
-    if (scope !== null)
-      keptPlace.current = { fromEnd: scope.scrollHeight - scope.scrollTop, windowSize };
-    loadPage(firstRowId, 1);
-  }, [scope, windowSize, loadPage, firstRowId]);
-  useLayoutEffect(() => {
-    if (reveal === null || reveal.waiting || history.loading) return;
-    // A live reply grows the rows too, so only a new oldest row counts.
-    if (firstRowId !== reveal.first) {
-      setReveal(null);
-      if (windowSize < rows.length) {
-        setWindowSize(rows.length);
-      } else if (keptPlace.current !== null && scope !== null) {
-        // Every message was already mounted, so no window step restores the place.
-        keepDistanceFromEnd(scope, keptPlace.current.fromEnd);
-        keptPlace.current = null;
-      }
-    } else if (history.hasMoreHistory && reveal.pages < COORDINATOR_HISTORY_PAGES_PER_LOAD) {
-      loadPage(reveal.first, reveal.pages + 1);
-    } else {
-      setReveal(null);
+    if (!kept) return;
+    if (!scope || kept.scope !== historyScope) {
+      keptPlace.current = null;
+      return;
     }
-  }, [
-    reveal,
-    firstRowId,
-    rows.length,
-    history.loading,
-    history.hasMoreHistory,
-    loadPage,
-    windowSize,
-    scope,
-  ]);
-  const revealing = reveal !== null;
+    if (firstId !== kept.firstId) {
+      if (kept.anchor?.isConnected && kept.anchor.getClientRects().length) {
+        scope.scrollTop += kept.anchor.getBoundingClientRect().top - kept.top;
+      } else {
+        scope.scrollTop = scope.scrollHeight - kept.fromEnd;
+      }
+      kept.firstId = firstId;
+    }
+    if (!revealing) keptPlace.current = null;
+  }, [scope, historyScope, firstId, revealing]);
+  const loadEarlierMessages = () => {
+    if (hasEarlier) showEarlier();
+    else rememberPlace();
+    if (concise || !hasEarlier) begin();
+  };
   // Scrolling near the top mounts the next older messages. The marker is keyed by
   // the window, so each step observes it afresh and keeps going while the top stays
   // in view. The conversation is the scroller: the margin reaches above its own
@@ -899,7 +849,7 @@ export function CoordinatorConversation({
             className="mb-3 flex justify-center"
             data-coordinator-earlier=""
           >
-            <Button variant="outline" size="sm" onClick={showEarlier}>
+            <Button variant="outline" size="sm" onClick={loadEarlierMessages} disabled={revealing}>
               {firstShown === 1 ? "Show 1 earlier message" : `Show ${firstShown} earlier messages`}
             </Button>
           </div>
@@ -925,7 +875,7 @@ export function CoordinatorConversation({
           <CoordinatorMessagesFilterSwitch card={peer.card} on={peerOnly} onChange={setPeerOnly} />
         ) : null}
         {peerOnly ? <CoordinatorMessagesOnly card={peer.card} /> : null}
-        {thread && messages.length === 0 && !history.hasMoreHistory ? empty : null}
+        {thread && rows.length === 0 && !history.hasMoreHistory ? empty : null}
         {(peerOnly ? [] : rows.slice(firstShown)).map((row) => {
           const group = activityGroups?.get(row.message.id);
           return (
@@ -944,67 +894,56 @@ export function CoordinatorConversation({
                   />
                 </>
               ) : null}
-              {group ? (
-                <CoordinatorActivityGroup {...group} onOpen={onOpenCoordinatorActivity} />
-              ) : group === null || row.decision?.folded ? null : peerCards.has(row.message.id) ? (
+              {peerCards.has(row.message.id) ? (
                 <CoordinatorMessageCard {...peerCard} messages={peerCards.get(row.message.id)!} />
-              ) : (
-                <CheckedWakeLine
-                  group={checkedGroups?.get(row.message.id)}
-                  rowId={row.message.id}
-                  openGroups={openChecked}
-                  onToggle={toggleChecked}
-                  sources={replySources.get(row.message.id) ?? NO_SOURCES}
+              ) : group ? (
+                <CoordinatorActivityGroup {...group} onOpen={onOpenCoordinatorActivity} />
+              ) : group === null || row.decision?.folded ? null : (
+                <CoordinatorMessageRow
+                  message={row.message}
+                  replySources={
+                    firstSourceReplyIds.has(row.message.id)
+                      ? (replySources.get(row.message.id) ?? NO_SOURCES)
+                      : NO_SOURCES
+                  }
                   onOpenSource={openReplySource}
-                  resolveTitle={sourceTitle}
+                  resolveSourceTitle={sourceTitle}
                   canOpenSource={canOpenSource}
-                >
-                  <CoordinatorMessageRow
-                    message={row.message}
-                    replySources={
-                      firstSourceReplyIds.has(row.message.id)
-                        ? (replySources.get(row.message.id) ?? NO_SOURCES)
-                        : NO_SOURCES
-                    }
-                    onOpenSource={openReplySource}
-                    resolveSourceTitle={sourceTitle}
-                    canOpenSource={canOpenSource}
-                    notice={row.notice}
-                    text={row.text}
-                    displayText={row.display.text}
-                    sourceThreadId={row.display.sourceThread?.id ?? null}
-                    sourceThreadTitle={row.display.sourceThread?.title ?? null}
-                    routedFrom={row.display.routedFrom}
-                    senderTitle={row.senderTitle}
-                    executionLabel={row.executionLabel}
-                    routine={row.routine}
-                    routineCadence={row.routineCadence}
-                    announcedKey={row.announcedKey}
-                    attachments={row.attachments}
-                    turn={turns.get(row.message.id)}
-                    separatorAbove={row.decision !== null}
-                    activity={view.activityByMessageId.get(row.message.id)}
-                    failedActivity={
-                      row.message.runId != null && failedActivityRunIds.has(row.message.runId)
-                    }
-                    isReport={reportIds.has(row.message.id)}
-                    timelineDetail={timelineDetail}
-                    timestampFormat={timestampFormat}
-                    environmentId={project.environmentId}
-                    projectId={project.id}
-                    workspaceRoot={project.workspaceRoot}
-                    threadRef={ref}
-                    coordinatorId={coordinatorId}
-                    linkWorkers={linkWorkers}
-                    linkTargets={environmentThreads}
-                    canChange={canChange}
-                    onOpenThread={onOpenThread}
-                    onCreatePullRequest={onCreatePullRequest}
-                    onOpenPullRequest={onOpenPullRequest}
-                    onOpenCoordinatorPage={onOpenCoordinatorPage}
-                    onOpenCoordinatorActivity={onOpenCoordinatorActivity}
-                  />
-                </CheckedWakeLine>
+                  notice={row.notice}
+                  text={row.text}
+                  displayText={row.display.text}
+                  sourceThreadId={row.display.sourceThread?.id ?? null}
+                  sourceThreadTitle={row.display.sourceThread?.title ?? null}
+                  routedFrom={row.display.routedFrom}
+                  senderTitle={row.senderTitle}
+                  executionLabel={row.executionLabel}
+                  routine={row.routine}
+                  routineCadence={row.routineCadence}
+                  announcedKey={row.announcedKey}
+                  attachments={row.attachments}
+                  turn={turns.get(row.message.id)}
+                  separatorAbove={row.decision !== null}
+                  activity={view.activityByMessageId.get(row.message.id)}
+                  failedActivity={
+                    row.message.runId != null && failedActivityRunIds.has(row.message.runId)
+                  }
+                  isReport={reportIds.has(row.message.id)}
+                  timelineDetail={timelineDetail}
+                  timestampFormat={timestampFormat}
+                  environmentId={project.environmentId}
+                  projectId={project.id}
+                  workspaceRoot={project.workspaceRoot}
+                  threadRef={ref}
+                  coordinatorId={coordinatorId}
+                  linkWorkers={linkWorkers}
+                  linkTargets={environmentThreads}
+                  canChange={canChange}
+                  onOpenThread={onOpenThread}
+                  onCreatePullRequest={onCreatePullRequest}
+                  onOpenPullRequest={onOpenPullRequest}
+                  onOpenCoordinatorPage={onOpenCoordinatorPage}
+                  onOpenCoordinatorActivity={onOpenCoordinatorActivity}
+                />
               )}
               <RemoteWorkerCardList
                 workers={remotePlacement.byMessage.get(row.message.id) ?? []}
@@ -1058,7 +997,7 @@ export function CoordinatorConversation({
             )}
           </div>
         )}
-        {failure && (
+        {failure && !(concise && isClientCancellation(failure.message)) && (
           <CoordinatorFailureCard
             failure={failure}
             machineLabel={machineLabel}
@@ -1280,7 +1219,14 @@ const CoordinatorMessageRow = memo(function CoordinatorMessageRow({
         className={`project-message project-message-${routine !== null ? "routine" : relay ? "relay" : message.role}`}
         data-follow-anchor={message.id}
       >
-        {relay ? null : <h3>{author}</h3>}
+        {relay ? null : timelineDetail === "concise" && executionLabel ? (
+          <Tooltip>
+            <TooltipTrigger render={<h3 tabIndex={0} />}>{author}</TooltipTrigger>
+            <TooltipPopup>{executionLabel}</TooltipPopup>
+          </Tooltip>
+        ) : (
+          <h3>{author}</h3>
+        )}
         {message.role === "assistant" && (
           <CoordinatorReplySources
             sources={replySources}
@@ -1289,7 +1235,7 @@ const CoordinatorMessageRow = memo(function CoordinatorMessageRow({
             canOpenThread={canOpenSource}
           />
         )}
-        {turn?.workedFor ? (
+        {timelineDetail !== "concise" && turn?.workedFor ? (
           // The turn's tool calls live on the coordinator's page, like a folded turn.
           <button
             type="button"
@@ -1300,7 +1246,7 @@ const CoordinatorMessageRow = memo(function CoordinatorMessageRow({
             <ChevronRightIcon aria-hidden />
           </button>
         ) : null}
-        {executionLabel !== null ? (
+        {timelineDetail !== "concise" && executionLabel !== null ? (
           <p className="project-muted" data-request-execution>
             {executionLabel}
           </p>

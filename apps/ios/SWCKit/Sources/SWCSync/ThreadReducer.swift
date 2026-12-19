@@ -161,6 +161,14 @@ public struct ThreadState: Sendable, Hashable {
   /// The snapshot was a bounded window of recent history.
   public private(set) var partialTimeline = false
   public private(set) var latestLocalTurnOrdinal: Int?
+  private(set) var history = HistoryPosition()
+
+  mutating func prepend(_ page: ThreadHistoryPage, for requested: HistoryPosition) -> Bool {
+    guard requested == history, requested.cursor != nil, let current = projection else { return false }
+    projection = history.merge(page, into: current)
+    partialTimeline = history.cursor != nil
+    return true
+  }
 
   public init() {}
 
@@ -179,7 +187,8 @@ public struct ThreadState: Sendable, Hashable {
       defer { isSynchronized = true }
       return !isSynchronized
     case let .snapshot(snapshot):
-      projection = snapshot.projection
+      history = HistoryPosition()
+      projection = history.seed(snapshot)
       sequence = snapshot.snapshotSequence
       // A snapshot is the thread as it is now. Without this the transcript reads
       // as stale until the marker arrives, one ack round trip later.
