@@ -1187,7 +1187,11 @@ function LiveAgentControls({
                 : tx(
                     "OpenAI Decisions needs an OpenAI API key. Kept in this Mac's secret store and sent only to OpenAI for checks. It is never shown again.",
                   )
-            } ${decisionsKeySource(config, tx)}`}
+            } ${decisionsKeySource(
+              config,
+              tx,
+              speech === "openai-realtime" && speechKeyFrom(config) === "decisions",
+            )}`}
             hasKey={config.hasDecisionsKey === true}
             disabled={busy}
             onSave={(decisionsApiKey) => save({ decisionsApiKey })}
@@ -1212,7 +1216,8 @@ function LiveAgentControls({
             hasKey
             removeOnly
             disabled={busy}
-            onSave={(apiKey) => save({ apiKey })}
+            // Only the key this window saw: another window may have made the slot active since.
+            onSave={(apiKey) => save({ apiKey, expectedVersion: config.version })}
           />
         ) : null}
 
@@ -1753,22 +1758,30 @@ function TextRow(props: {
   );
 }
 
-/** Which key the OpenAI Decisions checks use with this config, in one sentence. */
+/**
+ * Which key the OpenAI Decisions checks use with this config, in one sentence. `paysForSpeech`:
+ * OpenAI speech is chosen and this slot's key pays for it (M3-06).
+ */
 export function decisionsKeySource(
   config: Pick<LiveAgentConfig, "decider" | "provider" | "hasKey" | "hasDecisionsKey">,
   tx: ReturnType<typeof useTx>,
+  paysForSpeech = false,
 ): string {
   const own = config.hasDecisionsKey === true;
   if (config.decider !== "openai-decisions")
     return own
-      ? tx(
-          "Not used now: checks are not set to OpenAI Decisions. Remove it if you no longer need it.",
-        )
+      ? paysForSpeech
+        ? tx("Checks do not use it: they are not set to OpenAI Decisions. OpenAI speech uses it.")
+        : tx(
+            "Not used now: checks are not set to OpenAI Decisions. Remove it if you no longer need it.",
+          )
       : tx("Not used now.");
   if (own)
-    return config.provider === "openai"
-      ? tx("Checks use this key, not the model's key.")
-      : tx("Checks use this key.");
+    return paysForSpeech
+      ? tx("Checks and OpenAI speech use this key.")
+      : config.provider === "openai"
+        ? tx("Checks use this key, not the model's key.")
+        : tx("Checks use this key.");
   return config.provider === "openai" && config.hasKey
     ? tx("Checks use the model's OpenAI key.")
     : tx("No key for checks yet.");

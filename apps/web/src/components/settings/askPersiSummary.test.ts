@@ -205,4 +205,8 @@ it("names the borrowed OpenAI key on the consent page, beside the price outside 
     "Uses the OpenAI API key saved earlier for an OpenAI model.",
   );
   expect(summary(plan).voice).toContain("Speech to text on this Mac.");
+  // Typing only: the agreement still names the key that pays once the microphone is allowed.
+  const typing = summary({ ...plan, hasDecisionsKey: true, speechKeyFrom: "decisions" }, null, false);
+  expect(typing.cost).toContain("Uses the OpenAI API key saved for safety checks.");
+  expect(summary(plan, null, false).cost).not.toContain("Uses the OpenAI API key");
 });

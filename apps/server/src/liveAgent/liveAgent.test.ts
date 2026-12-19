@@ -5083,8 +5083,18 @@ it.effect("M3-06: on the plan the visible key for checks pays before an earlier 
     const removed = yield* json("PUT", WITH_SOURCES, { decisionsApiKey: "" });
     expect(removed.body).toMatchObject({ speechKeyFrom: "model", consent: null });
     // The earlier key stays visible until removed; removing it leaves nothing that pays.
-    yield* json("PUT", WITH_SOURCES, { consent: PLAN_SPEECH.consent });
-    const gone = yield* json("PUT", WITH_SOURCES, { apiKey: "" });
+    const agreedAgain = yield* json("PUT", WITH_SOURCES, { consent: PLAN_SPEECH.consent });
+    // A Settings window that read an older version removes nothing.
+    const stale = yield* json("PUT", WITH_SOURCES, {
+      apiKey: "",
+      expectedVersion: (agreedAgain.body.version as number) - 1,
+    });
+    expect(stale.status).toBe(400);
+    expect((yield* json("GET", WITH_SOURCES)).body).toMatchObject({ hasEarlierOpenAIKey: true });
+    const gone = yield* json("PUT", WITH_SOURCES, {
+      apiKey: "",
+      expectedVersion: agreedAgain.body.version,
+    });
     expect(gone.body).not.toHaveProperty("hasEarlierOpenAIKey");
     expect(gone.body).not.toHaveProperty("speechKeyFrom");
     expect(gone.body.consent).toBeNull();
