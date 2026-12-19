@@ -45,12 +45,13 @@ const RULES = [
       expression: `(${hostMatch} and starts_with(http.request.uri.path, "/v1/") and not starts_with(http.request.uri.path, "/v1/hooks/"))`,
       action: "block",
       enabled: true,
-      // A household or office shares one address; the busiest measured
-      // address made about 100 relay calls an hour, so this only stops loops.
+      // A household or office shares one address. The busiest address peaked
+      // at 176 relay calls in one minute (December 19, 2026, during an update
+      // wave), so the limit sits well above that and only stops runaway loops.
       ratelimit: {
         characteristics: ["ip.src", "cf.colo.id"],
         period: 60,
-        requests_per_period: 300,
+        requests_per_period: 600,
         mitigation_timeout: 60,
       },
     },
