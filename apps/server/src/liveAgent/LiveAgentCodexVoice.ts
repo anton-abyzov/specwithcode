@@ -1,0 +1,803 @@
+/**
+ * ChatGPT voice for Persi Jarvis, route B (1953): the person's own signed-in Codex CLI hears them
+ * and speaks Persi's released lines over WebRTC, on their ChatGPT plan. Never an API key.
+ *
+ * Its own service: route A's `LiveAgentVoice` drives GPT-Live on an API key through another port,
+ * and `LiveAgentModels` owns the planner's Codex process. Voice needs `experimentalApi`, which
+ * the planner's process never turns on, so each voice session starts its own `codex app-server`
+ * through `spawnCodex`: the strict `codexArgs()` flags, the `memoEnvironment` allowlist (so
+ * `OPENAI_API_KEY`, `OPENAI_ACCESS_TOKEN`, `CODEX_ACCESS_TOKEN` and `OPENAI_BASE_URL` never reach
+ * it), no stderr, SIGKILL on close, and a private working folder that is never a project.
+ *
+ * Before anything starts: the build switch and the team rule `openaiLive` (`planVoiceChoice`), the
+ * rules and consent that name "OpenAI ChatGPT voice" for this Codex home, one session per grant,
+ * Codex on in Settings, a binary of a release in `LIVE_AGENT_VOICE_TESTED_CODEX`, and no `.env`
+ * in the Codex home (only its existence is checked; it is never read). Then the handshake:
+ * `initialize` names a tested release, `config/read` reads back every guarded feature off and
+ * every strict setting, `account/read` is a ChatGPT sign-in, and the plan reports usage allowed,
+ * no reached limit and no credits balance (voice past the plan could be paid use). Then one
+ * ephemeral read-only thread, and `thread/realtime/start` with fixed parameters
+ * (`realtimeStartParams`): WebRTC always, the window's offer passed through, no model named.
+ *
+ * Nothing the voice model does starts anything. Any Codex turn on the thread (a handoff) is
+ * interrupted at once and never read; every server request is answered with an error, unread.
+ * User transcripts bind only to an utterance the helper opened, while open and for
+ * `LIVE_AGENT_PLAN_VOICE_AWAIT_MS` after it closed; any other is dropped. Only lines the desktop
+ * sends as released go to `thread/realtime/appendSpeech`, each after a `line` on chunk so the
+ * window plays only that span.
+ *
+ * The session ends on Stop, `LIVE_AGENT_PLAN_VOICE_IDLE_MS` of nothing, the
+ * `LIVE_AGENT_PLAN_VOICE_LIMIT_MS` cap, a reached plan limit, a revoked grant or a realtime
+ * error: `thread/realtime/stop`, then the process is killed. Every refusal or failure streams
+ * `fallback` then `end`, so the turn uses Apple with a note. No SDP, session id, transcript or
+ * account detail is ever logged or put in an error.
+ */
+import { LIVE_AGENT_MAX_TEXT } from "@specweave-studio/shared/liveAgent/limits";
+import {
+  LIVE_AGENT_PLAN_DEFAULT_MODEL,
+  voiceCodexTested,
+} from "@specweave-studio/shared/liveAgent/planStatus";
+import {
+  consentCovers,
+  LIVE_AGENT_PLAN_VOICE_AUDIO_RECIPIENT,
+  type LiveAgentConfig,
+} from "@specweave-studio/shared/liveAgent/protocol";
+import {
+  encodePlanVoiceChunk,
+  isPlanVoiceSdp,
+  LIVE_AGENT_PLAN_VOICE_AWAIT_MS,
+  LIVE_AGENT_PLAN_VOICE_IDLE_MS,
+  LIVE_AGENT_PLAN_VOICE_LIMIT_MS,
+  LIVE_AGENT_PLAN_VOICE_SDP_MS,
+  type LiveAgentPlanVoiceChunk,
+  type LiveAgentPlanVoiceEndReason,
+  type LiveAgentPlanVoiceFallbackReason,
+  type LiveAgentPlanVoiceSend,
+} from "@specweave-studio/shared/liveAgent/voiceSession";
+import type * as Cause from "effect/Cause";
+import type * as Scope from "effect/Scope";
+import * as Clock from "effect/Clock";
+import * as Context from "effect/Context";
+import * as Crypto from "effect/Crypto";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Path from "effect/Path";
+import * as Queue from "effect/Queue";
+import * as Result from "effect/Result";
+import * as Stream from "effect/Stream";
+
+import * as ServerConfig from "../config.ts";
+import { expandHomePathWith } from "../pathExpansion.ts";
+import { CodexInstallation } from "../provider/CodexInstallation.ts";
+import { TeamRules } from "../teamRules/TeamRules.ts";
+import {
+  codexConfigIsolated,
+  codexVersion,
+  limitOf,
+  planCodexBinary,
+  type CodexOpen,
+  type CodexTransport,
+} from "./adapters/codexPlan.ts";
+import * as LiveAgentConfigLayer from "./LiveAgentConfig.ts";
+import * as LiveAgentModelsLayer from "./LiveAgentModels.ts";
+import { LiveAgentPlanVoice } from "./LiveAgentPlanVoice.ts";
+
+/** How often the grant, the rules, idle time and the session cap are checked. */
+const VOICE_TICK_MS = 1_000;
+/** The handshake, the thread start and each request must answer within this long. */
+const HANDSHAKE_MS = 15_000;
+/** `thread/realtime/stop` gets this long before the process is killed anyway. */
+const STOP_MS = 500;
+/**
+ * The longest a released line's span stays open: 2 s plus 80 ms a character. Past it, audio plays
+ * to nobody, so the model cannot talk on as Persi's voice.
+ */
+export const spanCapMs = (text: string) => 2_000 + 80 * text.length;
+/** The working folder under the state directory: private, and never a project. */
+const LIVE_AGENT_PLAN_VOICE_DIR = "live-agent-voice";
+
+/**
+ * Persi's own instructions for the voice model. It cannot be made to obey them (the proven runs
+ * handed off and answered by themselves despite a prompt), so nothing depends on them: handoffs
+ * are interrupted and the window plays only Persi's spans.
+ */
+export const PLAN_VOICE_PROMPT =
+  "You are the voice of Persi Jarvis. You never act, decide or hand anything off. Stay silent " +
+  "unless you are given a line to speak. When you are given a line, say exactly that line in the " +
+  "same language, and nothing else.";
+
+/**
+ * The one `thread/realtime/start` this server sends. WebRTC always and explicitly (`null` would
+ * use the configured default; `websocket` would bill an API key if one ever reached Codex); v3,
+ * the only version proven; no model, since the server accepts any name; no Codex context, no
+ * history, no filler, no tail, and handoffs managed by this client, which interrupts them.
+ */
+export function realtimeStartParams(threadId: string, sdp: string) {
+  return {
+    threadId,
+    transport: { type: "webrtc", sdp } as const,
+    version: "v3",
+    outputModality: "audio",
+    includeStartupContext: false,
+    clientManagedHandoffs: true,
+    delegationAckFiller: false,
+    flushTranscriptTailOnSessionEnd: false,
+    backendReasoningStatus: false,
+    prompt: PLAN_VOICE_PROMPT,
+  } as const;
+}
+
+/** The voice thread: ephemeral, read-only, every server request refused, no tools or shell. */
+function voiceThreadParams(cwd: string) {
+  return {
+    model: LIVE_AGENT_PLAN_DEFAULT_MODEL,
+    modelProvider: "openai",
+    cwd,
+    sandbox: "read-only",
+    approvalPolicy: "untrusted",
+    ephemeral: true,
+    config: {
+      mcp_servers: {},
+      "shell_environment_policy.inherit": "none",
+      model_reasoning_effort: "low",
+      thread_unload_delay_secs: 0,
+    },
+  } as const;
+}
+
+type Rec = Record<string, unknown>;
+const rec = (value: unknown): Rec | null =>
+  value !== null && typeof value === "object" && !Array.isArray(value) ? (value as Rec) : null;
+
+/**
+ * Whether an `account/rateLimits/read` answer lets voice run on the plan alone: usage allowed, no
+ * reached limit, and a credits snapshot that shows no credits, no unlimited credits and no
+ * positive balance. An unknown shape is `credits` too: Persi cannot tell it is not paid use.
+ */
+export function planVoiceBilling(read: unknown): "free" | "limit_reached" | "credits" {
+  const value = rec(read);
+  if (value === null) return "credits";
+  const snapshot = rec(rec(value.rateLimitsByLimitId)?.codex) ?? rec(value.rateLimits);
+  const limit = limitOf(value);
+  if (value.ordinaryUsageAllowed === false || limit?.reached === true) return "limit_reached";
+  if (value.ordinaryUsageAllowed !== true || snapshot === null || limit === null) return "credits";
+  const credits = rec(snapshot.credits);
+  if (credits === null || credits.hasCredits !== false || credits.unlimited !== false)
+    return "credits";
+  const balance = credits.balance;
+  if (balance === null || balance === undefined) return "free";
+  const amount = typeof balance === "string" ? Number(balance) : Number.NaN;
+  return Number.isFinite(amount) && amount <= 0 ? "free" : "credits";
+}
+
+/** The Codex home a process with this setting reads: Settings, then `CODEX_HOME`, then `~/.codex`. */
+function codexHomeDir(
+  setting: string | null,
+  environment: { readonly CODEX_HOME?: string | undefined },
+  path: Path.Path,
+): string {
+  const named = setting?.trim() || environment.CODEX_HOME?.trim() || "~/.codex";
+  return expandHomePathWith(named, path);
+}
+
+/**
+ * JSON-RPC over one app-server process. Every server request is answered with an error, unread,
+ * and reported; a closed process rejects every pending request.
+ */
+interface RpcHandlers {
+  readonly notify: (method: string, params: Rec) => void;
+  readonly request: (method: string) => void;
+  readonly closed: () => void;
+}
+
+class CodexVoiceRpc {
+  private readonly transport: CodexTransport;
+  private readonly handlers: RpcHandlers;
+  private readonly pending = new Map<number, (message: Rec) => void>();
+  private nextId = 1;
+  open = true;
+
+  constructor(connect: CodexOpen, handlers: RpcHandlers) {
+    this.handlers = handlers;
+    this.transport = connect({ line: (line) => this.onLine(line), closed: () => this.onClosed() });
+  }
+
+  request(method: string, params: unknown): Promise<Rec> {
+    const id = this.nextId++;
+    return new Promise((resolve, reject) => {
+      if (!this.open) return reject(new Error("closed"));
+      this.pending.set(id, (message) => {
+        const result = rec(message.result);
+        if (message.error !== undefined || result === null) reject(new Error("refused"));
+        else resolve(result);
+      });
+      this.transport.write(JSON.stringify({ jsonrpc: "2.0", method, id, params }) + "\n");
+    });
+  }
+
+  notify(method: string, params: unknown): void {
+    if (this.open) this.transport.write(JSON.stringify({ jsonrpc: "2.0", method, params }) + "\n");
+  }
+
+  close(): void {
+    this.transport.close();
+    // A transport that does not report its own close is let go here.
+    this.onClosed();
+  }
+
+  private onClosed(): void {
+    if (!this.open) return;
+    this.open = false;
+    for (const settle of this.pending.values()) settle({ error: "closed" });
+    this.pending.clear();
+    this.handlers.closed();
+  }
+
+  private onLine(line: string): void {
+    let message: Rec | null;
+    try {
+      message = rec(JSON.parse(line));
+    } catch {
+      message = null;
+    }
+    // A line that is not JSON: the process is not what it claims to be.
+    if (message === null) return this.close();
+    const id = message.id;
+    if (typeof message.method === "string" && id !== undefined && id !== null) {
+      this.transport.write(
+        JSON.stringify({ jsonrpc: "2.0", id, error: { code: -32601, message: "refused" } }) + "\n",
+      );
+      return this.handlers.request(message.method);
+    }
+    if (typeof id === "number") {
+      const settle = this.pending.get(id);
+      this.pending.delete(id);
+      return settle?.(message);
+    }
+    const params = rec(message.params);
+    if (typeof message.method === "string" && params !== null)
+      this.handlers.notify(message.method, params);
+  }
+}
+
+/** A refusal before or during the start, as its fallback reason. */
+class PlanVoiceRefused extends Error {
+  readonly reason: LiveAgentPlanVoiceFallbackReason;
+  constructor(reason: LiveAgentPlanVoiceFallbackReason) {
+    super(reason);
+    this.reason = reason;
+  }
+}
+
+interface Utterance {
+  readonly n: number;
+  open: boolean;
+  closedAt: number | null;
+  revision: number;
+  text: string;
+  final: boolean;
+}
+
+interface PlanVoiceSession {
+  readonly voice: string;
+  readonly grant: string;
+  readonly emit: (chunk: LiveAgentPlanVoiceChunk) => void;
+  readonly scope: Scope.Scope;
+  rpc: CodexVoiceRpc | null;
+  threadId: string | null;
+  finished: boolean;
+  closeSent: boolean;
+  readonly startedAt: number;
+  activeAt: number;
+  /** The highest utterance the helper opened. */
+  latest: number;
+  utterance: Utterance | null;
+  /** A user transcript that began bound to no utterance: its words stay dropped until done. */
+  orphan: boolean;
+  lines: number;
+  /** The released line whose span is playing now. */
+  playing: number | null;
+  /** Codex turns (handoffs) interrupted, and server requests refused. */
+  interrupted: number;
+  refusedRequests: number;
+  dropped: number;
+  realtime: {
+    readonly sdp: Promise<string>;
+    readonly started: Promise<void>;
+    settleSdp: (sdp: string) => void;
+    settleStarted: () => void;
+    fail: (reason: LiveAgentPlanVoiceFallbackReason) => void;
+  };
+}
+
+interface Outcome {
+  readonly end: LiveAgentPlanVoiceEndReason;
+  readonly fallback?: LiveAgentPlanVoiceFallbackReason;
+}
+
+const realtimeWaits = () => {
+  let settleSdp: (sdp: string) => void = () => undefined;
+  let settleStarted: () => void = () => undefined;
+  let failSdp: (error: unknown) => void = () => undefined;
+  let failStarted: (error: unknown) => void = () => undefined;
+  const sdp = new Promise<string>((resolve, reject) => {
+    settleSdp = resolve;
+    failSdp = reject;
+  });
+  const started = new Promise<void>((resolve, reject) => {
+    settleStarted = resolve;
+    failStarted = reject;
+  });
+  sdp.catch(() => undefined);
+  started.catch(() => undefined);
+  return {
+    sdp,
+    started,
+    settleSdp,
+    settleStarted,
+    fail: (reason: LiveAgentPlanVoiceFallbackReason) => {
+      failSdp(new PlanVoiceRefused(reason));
+      failStarted(new PlanVoiceRefused(reason));
+    },
+  };
+};
+
+const reasonOf = (error: unknown): LiveAgentPlanVoiceFallbackReason => {
+  if (error instanceof PlanVoiceRefused) return error.reason;
+  const cause = rec(error)?.cause;
+  return cause instanceof PlanVoiceRefused ? cause.reason : "unreachable";
+};
+
+export class LiveAgentCodexVoice extends Context.Service<
+  LiveAgentCodexVoice,
+  {
+    /**
+     * The NDJSON lines of one ChatGPT voice session on grant `session`, whose config the route's
+     * grant check returned, answering the voice window's `sdp` offer. Nothing starts until the
+     * stream is read; a reader that goes away stops the session and kills Codex.
+     */
+    readonly open: (session: string, config: LiveAgentConfig, sdp: string) => Stream.Stream<string>;
+    /** Into the open session `voice` of grant `session`; `not_found` when there is none. */
+    readonly send: (request: LiveAgentPlanVoiceSend) => Effect.Effect<"ok" | "not_found">;
+  }
+>()("specweave-studio/liveAgent/LiveAgentCodexVoice") {}
+
+const make = Effect.gen(function* () {
+  const models = yield* LiveAgentModelsLayer.LiveAgentModels;
+  const store = yield* LiveAgentConfigLayer.LiveAgentConfigStore;
+  const teamRules = yield* TeamRules;
+  const planVoice = yield* LiveAgentPlanVoice;
+  const spawn = yield* LiveAgentModelsLayer.LiveAgentCodexSpawn;
+  const installation = yield* Effect.serviceOption(CodexInstallation);
+  const crypto = yield* Crypto.Crypto;
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const { stateDir } = yield* ServerConfig.ServerConfig;
+  const clock = yield* Clock.Clock;
+  const sessions = new Map<string, PlanVoiceSession>();
+  const now = () => clock.currentTimeMillisUnsafe();
+
+  const finish = (s: PlanVoiceSession, outcome: Outcome) =>
+    Effect.gen(function* () {
+      if (s.finished) return;
+      s.finished = true;
+      sessions.delete(s.voice);
+      s.realtime.fail(outcome.fallback ?? "unreachable");
+      const rpc = s.rpc;
+      if (rpc !== null && rpc.open) {
+        if (s.threadId !== null && !s.closeSent) {
+          s.closeSent = true;
+          yield* Effect.tryPromise(() =>
+            rpc.request("thread/realtime/stop", { threadId: s.threadId }),
+          ).pipe(Effect.timeout(STOP_MS), Effect.ignore);
+        }
+        rpc.close();
+      }
+      if (s.playing !== null) s.emit({ t: "line", line: s.playing, on: false });
+      s.playing = null;
+      if (outcome.fallback !== undefined) s.emit({ t: "fallback", reason: outcome.fallback });
+      s.emit({ t: "end", reason: outcome.end });
+      yield* Effect.logInfo("live-agent plan voice ended").pipe(
+        Effect.annotateLogs({
+          stage: "planVoice",
+          end: outcome.end,
+          ...(outcome.fallback === undefined ? {} : { fallback: outcome.fallback }),
+          interrupted: s.interrupted,
+          refusedRequests: s.refusedRequests,
+          dropped: s.dropped,
+        }),
+      );
+    }).pipe(Effect.uninterruptible);
+
+  const fail = (s: PlanVoiceSession, fallback: LiveAgentPlanVoiceFallbackReason) =>
+    finish(s, { end: "fallback", fallback });
+
+  /** Closes the playing span, if any. */
+  const mute = (s: PlanVoiceSession) => {
+    if (s.playing === null) return;
+    s.emit({ t: "line", line: s.playing, on: false });
+    s.playing = null;
+  };
+
+  /** The utterance a user transcript arriving now belongs to, or null. */
+  const bound = (s: PlanVoiceSession, at: number): Utterance | null => {
+    const u = s.utterance;
+    if (u === null || u.final) return null;
+    if (u.open) return u;
+    return u.closedAt !== null && at - u.closedAt <= LIVE_AGENT_PLAN_VOICE_AWAIT_MS ? u : null;
+  };
+
+  const transcript = (s: PlanVoiceSession, u: Utterance) => {
+    u.revision += 1;
+    s.emit({
+      t: "transcript",
+      utterance: u.n,
+      revision: u.revision,
+      text: u.text.trim().slice(0, LIVE_AGENT_MAX_TEXT),
+      final: u.final,
+    });
+  };
+
+  /**
+   * One notification from the app-server, in order. Answers the fallback that ends the session,
+   * or null.
+   */
+  const onNotify = (
+    s: PlanVoiceSession,
+    method: string,
+    params: Rec,
+  ): LiveAgentPlanVoiceFallbackReason | null => {
+    if (s.finished) return null;
+    if (method === "account/rateLimits/updated")
+      return limitOf(params)?.reached === true ? "limit_reached" : null;
+    if (s.threadId === null || params.threadId !== s.threadId) return null;
+    const at = now();
+    switch (method) {
+      case "turn/started": {
+        // A handoff: interrupted at once, never read, never spoken, and it starts nothing.
+        const turnId = rec(params.turn)?.id;
+        s.interrupted += 1;
+        if (typeof turnId === "string" && s.rpc !== null)
+          s.rpc.request("turn/interrupt", { threadId: s.threadId, turnId }).catch(() => undefined);
+        return null;
+      }
+      case "thread/realtime/sdp": {
+        if (typeof params.sdp === "string") s.realtime.settleSdp(params.sdp);
+        return null;
+      }
+      case "thread/realtime/started": {
+        if (params.version === "v3") s.realtime.settleStarted();
+        else s.realtime.fail("invalid_response");
+        return null;
+      }
+      case "thread/realtime/error": {
+        s.realtime.fail("refused");
+        return "refused";
+      }
+      case "thread/realtime/closed": {
+        s.realtime.fail("unreachable");
+        return s.closeSent ? null : "unreachable";
+      }
+      case "thread/realtime/transcript/delta":
+      case "thread/realtime/transcript/done": {
+        const done = method.endsWith("/done");
+        if (params.role !== "user") {
+          // The assistant finished the span: the window mutes again.
+          if (params.role === "assistant" && done) mute(s);
+          return null;
+        }
+        const u = s.orphan ? null : bound(s, at);
+        if (u === null) {
+          // Words outside any utterance the helper opened start nothing.
+          s.dropped += 1;
+          s.orphan = !done;
+          return null;
+        }
+        if (done) {
+          if (typeof params.text !== "string") return null;
+          u.text = params.text;
+          u.final = true;
+        } else {
+          if (typeof params.delta !== "string") return null;
+          u.text = (u.text + params.delta).slice(0, LIVE_AGENT_MAX_TEXT * 2);
+        }
+        s.activeAt = Math.max(s.activeAt, at);
+        transcript(s, u);
+        return null;
+      }
+      default:
+        return null;
+    }
+  };
+
+  /** The binary to run: a release voice was tested on, from PATH or Persi's own copy. */
+  const binary = Effect.gen(function* () {
+    if (Option.isNone(installation))
+      return yield* Effect.fail(new PlanVoiceRefused("codex_missing"));
+    const found = yield* installation.value
+      .resolve()
+      .pipe(Effect.mapError(() => new PlanVoiceRefused("codex_missing")));
+    const resolveManaged = installation.value.resolveManaged;
+    const managed =
+      found.source === "local" && !voiceCodexTested(found.version) && resolveManaged !== undefined
+        ? Option.getOrNull(yield* resolveManaged().pipe(Effect.option))
+        : null;
+    const executable = planCodexBinary(found, managed, voiceCodexTested);
+    const version = executable === found.executablePath ? found.version : (managed?.version ?? "");
+    if (!voiceCodexTested(version))
+      return yield* Effect.fail(new PlanVoiceRefused("untested_version"));
+    return executable;
+  });
+
+  /** Every step up to the SDP answer. Each refusal is a `PlanVoiceRefused`. */
+  const handshake = (s: PlanVoiceSession, rpc: CodexVoiceRpc, cwd: string, sdp: string) =>
+    Effect.tryPromise(async () => {
+      const hello = await rpc.request("initialize", {
+        clientInfo: { name: "persi_live_agent_voice", version: "1.0.0" },
+        capabilities: { experimentalApi: true },
+      });
+      const version = codexVersion(hello.userAgent);
+      if (version === null || !voiceCodexTested(version))
+        throw new PlanVoiceRefused("untested_version");
+      rpc.notify("initialized", null);
+      const read = await rpc.request("config/read", { cwd, includeLayers: false });
+      if (!codexConfigIsolated(read.config)) throw new PlanVoiceRefused("not_isolated");
+      // Only the account type is read: the email and plan name in the reply are not kept.
+      const account = rec((await rpc.request("account/read", {})).account);
+      if (account === null) throw new PlanVoiceRefused("signed_out");
+      if (account.type !== "chatgpt") throw new PlanVoiceRefused("not_chatgpt");
+      const billing = planVoiceBilling(await rpc.request("account/rateLimits/read", null));
+      if (billing !== "free") throw new PlanVoiceRefused(billing);
+      const thread = rec((await rpc.request("thread/start", voiceThreadParams(cwd))).thread);
+      const threadId = thread?.id;
+      if (typeof threadId !== "string" || threadId === "" || threadId.length > 200)
+        throw new PlanVoiceRefused("invalid_response");
+      s.threadId = threadId;
+    }).pipe(
+      Effect.timeout(HANDSHAKE_MS),
+      Effect.mapError((error) => new PlanVoiceRefused(reasonOf(error))),
+      Effect.andThen(
+        Effect.tryPromise(async () => {
+          await rpc
+            .request("thread/realtime/start", realtimeStartParams(s.threadId!, sdp))
+            .catch(() => {
+              throw new PlanVoiceRefused("refused");
+            });
+          const [answer] = await Promise.all([s.realtime.sdp, s.realtime.started]);
+          return answer;
+        }).pipe(
+          Effect.timeout(LIVE_AGENT_PLAN_VOICE_SDP_MS),
+          Effect.mapError((error) => new PlanVoiceRefused(reasonOf(error))),
+        ),
+      ),
+    );
+
+  /** The grant, the settings, the rules, idle time and the session cap, once a tick. */
+  const tick = (s: PlanVoiceSession) =>
+    Effect.gen(function* () {
+      if (s.finished) return;
+      const checked = yield* models.check(s.grant);
+      if (!checked.ok) return yield* finish(s, { end: "revoked" });
+      const choice = LiveAgentConfigLayer.planVoiceChoice(
+        checked.config,
+        planVoice,
+        yield* teamRules.current,
+      );
+      if (choice !== null) return yield* fail(s, choice.fallback);
+      if (checked.config.speechBackend !== "chatgpt-voice")
+        return yield* finish(s, { end: "revoked" });
+      const at = now();
+      if (at - s.startedAt >= LIVE_AGENT_PLAN_VOICE_LIMIT_MS)
+        return yield* finish(s, { end: "limit" });
+      if (at - s.activeAt >= LIVE_AGENT_PLAN_VOICE_IDLE_MS)
+        return yield* finish(s, { end: "idle" });
+    });
+
+  const run = (
+    queue: Queue.Queue<string, Cause.Done>,
+    grant: string,
+    config: LiveAgentConfig,
+    sdp: string,
+  ) =>
+    Effect.gen(function* () {
+      const scope = yield* Effect.scope;
+      const emit = (chunk: LiveAgentPlanVoiceChunk) => {
+        const line = encodePlanVoiceChunk(chunk);
+        if (line !== null) Queue.offerUnsafe(queue, line);
+        if (chunk.t === "end") Queue.endUnsafe(queue);
+      };
+      const refuse = (reason: LiveAgentPlanVoiceFallbackReason) =>
+        Effect.sync(() => {
+          emit({ t: "fallback", reason });
+          emit({ t: "end", reason: "fallback" });
+        }).pipe(
+          Effect.andThen(
+            Effect.logInfo("live-agent plan voice refused").pipe(
+              Effect.annotateLogs({ stage: "planVoice", fallback: reason }),
+            ),
+          ),
+        );
+
+      // Everything that can refuse runs before Codex starts.
+      if (config.speechBackend !== "chatgpt-voice") return yield* refuse("not_built");
+      const choice = LiveAgentConfigLayer.planVoiceChoice(
+        config,
+        planVoice,
+        yield* teamRules.current,
+      );
+      if (choice !== null) return yield* refuse(choice.fallback);
+      const refused = yield* models.speechRefusal(config);
+      if (refused !== null) return yield* refuse(refused === "rules_hold" ? "team_rules" : refused);
+      // ChatGPT voice gets the audio and Persi's replies as text: consent names it for both.
+      const named = [LIVE_AGENT_PLAN_VOICE_AUDIO_RECIPIENT];
+      if (!consentCovers(config, named, named)) return yield* refuse("consent_required");
+      // One Jarvis grant at a time: a session left on an older grant ends now.
+      for (const other of [...sessions.values()])
+        if (other.grant !== grant) yield* finish(other, { end: "revoked" });
+      if ([...sessions.values()].some((other) => other.grant === grant))
+        return yield* refuse("busy");
+      if (!(yield* models.codexAvailable)) return yield* refuse("codex_missing");
+      const picked = yield* binary.pipe(Effect.result);
+      if (Result.isFailure(picked)) return yield* refuse(picked.failure.reason);
+      // Codex reads `.env` in its home, which could put a key back. Never read; only seen.
+      const homeSetting = yield* models.codexHome;
+      const home = codexHomeDir(homeSetting, process.env, path);
+      const keyed = yield* fs
+        .exists(path.join(home, ".env"))
+        .pipe(Effect.orElseSucceed(() => true));
+      if (keyed) return yield* refuse("not_isolated");
+      const cwd = path.join(stateDir, LIVE_AGENT_PLAN_VOICE_DIR);
+      const made = yield* Effect.all([
+        fs.makeDirectory(cwd, { recursive: true, mode: 0o700 }),
+        fs.chmod(cwd, 0o700),
+      ]).pipe(Effect.result);
+      if (Result.isFailure(made)) return yield* refuse("unreachable");
+
+      const voice = `p${(yield* crypto.randomUUIDv4.pipe(Effect.orDie)).replaceAll("-", "")}`;
+      const openedAt = now();
+      const s: PlanVoiceSession = {
+        voice,
+        grant,
+        emit,
+        scope,
+        rpc: null,
+        threadId: null,
+        finished: false,
+        closeSent: false,
+        startedAt: openedAt,
+        activeAt: openedAt,
+        latest: 0,
+        utterance: null,
+        orphan: false,
+        lines: 0,
+        playing: null,
+        interrupted: 0,
+        refusedRequests: 0,
+        dropped: 0,
+        realtime: realtimeWaits(),
+      };
+      sessions.set(voice, s);
+      // A reader that goes away (Stop, a dropped desktop) stops the session and kills Codex.
+      yield* Effect.addFinalizer(() => finish(s, { end: "closed" }));
+
+      // The pipe's messages, in order, handled on one fiber of this session.
+      const inbox = yield* Queue.unbounded<
+        | { readonly kind: "notify"; readonly method: string; readonly params: Rec }
+        | { readonly kind: "closed" }
+      >();
+      const rpc = new CodexVoiceRpc(spawn(picked.success, cwd, homeSetting ?? undefined), {
+        notify: (method, params) => Queue.offerUnsafe(inbox, { kind: "notify", method, params }),
+        request: () => {
+          // Approvals, elicitations, dynamic tools: refused unread by the client.
+          s.refusedRequests += 1;
+        },
+        closed: () => Queue.offerUnsafe(inbox, { kind: "closed" }),
+      });
+      s.rpc = rpc;
+      yield* Effect.forkIn(
+        Effect.forever(
+          Effect.flatMap(Queue.take(inbox), (message) => {
+            if (message.kind === "closed") {
+              s.realtime.fail("unreachable");
+              return s.finished ? Effect.void : fail(s, "unreachable");
+            }
+            const reason = onNotify(s, message.method, message.params);
+            return reason === null ? Effect.void : fail(s, reason);
+          }),
+        ),
+        scope,
+      );
+
+      const answered = yield* handshake(s, rpc, cwd, sdp).pipe(Effect.result);
+      if (s.finished) return;
+      if (Result.isFailure(answered)) return yield* fail(s, answered.failure.reason);
+      if (!isPlanVoiceSdp(answered.success)) return yield* fail(s, "invalid_response");
+      // The settings or the grant may have changed while Codex answered.
+      const after = yield* store.read;
+      if (after.version !== config.version || !(yield* models.check(grant)).ok)
+        return yield* finish(s, { end: "revoked" });
+      s.activeAt = Math.max(s.activeAt, now());
+      emit({ t: "answer", voice, sdp: answered.success });
+      yield* Effect.forkIn(
+        Effect.forever(
+          Effect.sleep(VOICE_TICK_MS).pipe(Effect.andThen(Effect.suspend(() => tick(s)))),
+        ),
+        scope,
+      );
+    });
+
+  const open = (session: string, config: LiveAgentConfig, sdp: string) =>
+    Stream.callback<string>((queue) => run(queue, session, config, sdp));
+
+  const send = (request: LiveAgentPlanVoiceSend) =>
+    Effect.gen(function* () {
+      const s = sessions.get(request.voice);
+      if (s === undefined || s.grant !== request.session || s.finished) return "not_found" as const;
+      const at = now();
+      switch (request.m) {
+        case "utterance": {
+          if (request.open) {
+            // Utterances only move forward; a new one closes Persi's span at once.
+            if (request.utterance <= s.latest) return "ok" as const;
+            s.latest = request.utterance;
+            s.utterance = {
+              n: request.utterance,
+              open: true,
+              closedAt: null,
+              revision: 0,
+              text: "",
+              final: false,
+            };
+            mute(s);
+          } else if (s.utterance?.n === request.utterance && s.utterance.open) {
+            s.utterance.open = false;
+            s.utterance.closedAt = at;
+          }
+          s.activeAt = Math.max(s.activeAt, at);
+          return "ok" as const;
+        }
+        case "say": {
+          // Only for the latest utterance: a later one superseded it, and Apple speaks the line.
+          const rpc = s.rpc;
+          if (request.utterance !== s.latest || rpc === null || s.threadId === null)
+            return "not_found" as const;
+          s.lines += 1;
+          const line = s.lines;
+          s.playing = line;
+          s.emit({ t: "line", line, on: true });
+          s.activeAt = Math.max(s.activeAt, at);
+          yield* Effect.forkIn(
+            Effect.sleep(spanCapMs(request.text)).pipe(
+              Effect.andThen(
+                Effect.sync(() => {
+                  if (s.playing === line) mute(s);
+                }),
+              ),
+            ),
+            s.scope,
+          );
+          const spoken = yield* Effect.tryPromise(() =>
+            rpc.request("thread/realtime/appendSpeech", {
+              threadId: s.threadId,
+              text: request.text,
+            }),
+          ).pipe(Effect.timeout(HANDSHAKE_MS), Effect.result);
+          if (Result.isSuccess(spoken) && !s.finished) return "ok" as const;
+          mute(s);
+          return "not_found" as const;
+        }
+        case "interrupt":
+          mute(s);
+          return "ok" as const;
+        case "close":
+          yield* finish(s, { end: "closed" });
+          return "ok" as const;
+      }
+    });
+
+  return LiveAgentCodexVoice.of({ open, send });
+});
+
+export const layer = Layer.effect(LiveAgentCodexVoice, make);

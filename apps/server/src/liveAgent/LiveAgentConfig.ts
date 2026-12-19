@@ -131,7 +131,7 @@ type KeyKind = keyof KeyRefs;
 export const keySlotName = (kind: KeyKind, slot: KeySlot) => `${KIND_SECRET[kind]}.${slot}`;
 export const LIVE_AGENT_CONFIG_FILE = "live-agent.json";
 /** The Codex home a ChatGPT voice consent was given for, beside the consent it belongs to. */
-export const LIVE_AGENT_PLAN_VOICE_CONSENT_FILE = "live-agent-plan-voice.json";
+const LIVE_AGENT_PLAN_VOICE_CONSENT_FILE = "live-agent-plan-voice.json";
 /**
  * Written with every saved file. A file without it predates spoken replies being off by default
  * (and consent version 2), so it loads with `speak: false`; a later save keeps any choice.

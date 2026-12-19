@@ -20,6 +20,8 @@ import {
 } from "./protocol.ts";
 import {
   encodePlanVoiceChunk,
+  LIVE_AGENT_PLAN_VOICE_END_REASONS,
+  LIVE_AGENT_PLAN_VOICE_FALLBACK_REASONS,
   LIVE_AGENT_PLAN_VOICE_MAX_SDP,
   parsePlanVoiceChunk,
   parsePlanVoiceOpen,
@@ -107,6 +109,12 @@ describe("ChatGPT voice contract (1953, route B)", () => {
       expect(parsePlanVoiceChunk(line!.trimEnd())).toEqual(chunk);
     }
     expect(encodePlanVoiceChunk({ t: "fallback", reason: "api_key" } as never)).toBeNull();
+    // Every reason a person can see, and none that names a key or a fallback to one.
+    for (const reason of LIVE_AGENT_PLAN_VOICE_FALLBACK_REASONS)
+      expect(parsePlanVoiceChunk(JSON.stringify({ t: "fallback", reason }))).not.toBeNull();
+    expect(LIVE_AGENT_PLAN_VOICE_FALLBACK_REASONS.join(" ")).not.toMatch(/key/);
+    for (const reason of LIVE_AGENT_PLAN_VOICE_END_REASONS)
+      expect(parsePlanVoiceChunk(JSON.stringify({ t: "end", reason }))).not.toBeNull();
     expect(parsePlanVoiceChunk('{"t":"answer","voice":"v1"}')).toBeNull();
 
     const base = { session: "hands-1", voice: "v1" };

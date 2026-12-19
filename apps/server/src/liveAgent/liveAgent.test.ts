@@ -107,6 +107,7 @@ import * as LiveAgentSpend from "./LiveAgentSpend.ts";
 import { LiveAgentLocalSpeech } from "./LiveAgentLocalSpeech.ts";
 import { LiveAgentLiveVoice } from "./LiveAgentLiveVoice.ts";
 import * as LiveAgentVoice from "./LiveAgentVoice.ts";
+import * as LiveAgentCodexVoice from "./LiveAgentCodexVoice.ts";
 import { GptLive, GptLiveError, type GptLiveShape } from "../voice/live/gptLivePort.ts";
 import { makeFakeGptLive } from "../voice/live/gptLive.testkit.ts";
 import { LiveAgentCloudSpeech, OPENAI_CLIENT_SECRETS_URL } from "./LiveAgentSpeechSecret.ts";
@@ -269,6 +270,8 @@ function harness(
         ),
       ),
     ),
+    // ChatGPT voice is off here, so it refuses before any Codex would start.
+    LiveAgentCodexVoice.layer,
   ).pipe(
     Layer.provideMerge(LiveAgentModels.layer),
     Layer.provideMerge(Layer.mergeAll(LiveAgentConfig.layer, LiveAgentSpend.layer)),

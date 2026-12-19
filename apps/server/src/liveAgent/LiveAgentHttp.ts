@@ -44,6 +44,13 @@ import {
   parsePlanChoice,
   parsePlanWarmRequest,
 } from "@specweave-studio/shared/liveAgent/planStatus";
+import {
+  LIVE_AGENT_PLAN_VOICE_MAX_LINE,
+  LIVE_AGENT_PLAN_VOICE_ROUTE,
+  LIVE_AGENT_PLAN_VOICE_SEND_ROUTE,
+  parsePlanVoiceOpen,
+  parsePlanVoiceSend,
+} from "@specweave-studio/shared/liveAgent/voiceSession";
 import * as ByteSize from "effect/ByteSize";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
@@ -72,6 +79,7 @@ import * as LiveAgentSpendLayer from "./LiveAgentSpend.ts";
 import * as LiveAgentVoiceLayer from "./LiveAgentVoice.ts";
 import { LiveAgentLiveVoice } from "./LiveAgentLiveVoice.ts";
 import { LiveAgentPlanVoice } from "./LiveAgentPlanVoice.ts";
+import * as LiveAgentCodexVoiceLayer from "./LiveAgentCodexVoice.ts";
 import { LiveAgentLocalSpeech } from "./LiveAgentLocalSpeech.ts";
 import { LiveAgentCloudSpeech, mintSpeechSecret } from "./LiveAgentSpeechSecret.ts";
 
@@ -148,6 +156,7 @@ const BODY_CAP = {
   decide: 16 * 1024,
   handoff: 16 * 1024,
   voiceSend: LIVE_AGENT_VOICE_MAX_LINE,
+  planVoice: LIVE_AGENT_PLAN_VOICE_MAX_LINE,
 } as const;
 
 export const routeLayer = HttpRouter.use((router) =>
@@ -165,6 +174,7 @@ export const routeLayer = HttpRouter.use((router) =>
     const liveVoice = yield* LiveAgentLiveVoice;
     const planVoice = yield* LiveAgentPlanVoice;
     const voice = yield* LiveAgentVoiceLayer.LiveAgentVoice;
+    const planVoiceSessions = yield* LiveAgentCodexVoiceLayer.LiveAgentCodexVoice;
 
     /** The refusal for this request, or null when it is the desktop main process of this Mac. */
     const authorize = Effect.gen(function* () {
@@ -447,6 +457,52 @@ export const routeLayer = HttpRouter.use((router) =>
       ),
     );
 
+    // ChatGPT voice (1953, route B) on a live grant: the voice window's offer goes to the person's
+    // own Codex, and its answer comes back as the first line. Every refusal past the grant check
+    // is streamed as `fallback` then `end`, so the turn uses Apple and the person sees why.
+    yield* router.add(
+      "POST",
+      LIVE_AGENT_PLAN_VOICE_ROUTE,
+      route(
+        Effect.gen(function* () {
+          const read = yield* body(BODY_CAP.planVoice);
+          if ("error" in read) return refuse(read.error);
+          const request = parsePlanVoiceOpen(read.value);
+          if (request === null) return refuse("bad_request");
+          const checked = yield* models.check(request.session);
+          if (!checked.ok) return refuse(checked.error);
+          return HttpServerResponse.stream(
+            planVoiceSessions
+              .open(request.session, checked.config, request.sdp)
+              .pipe(Stream.encodeText),
+            {
+              contentType: LIVE_AGENT_NDJSON_HEADERS["content-type"],
+              headers: LIVE_AGENT_NDJSON_HEADERS,
+            },
+          );
+        }),
+      ),
+    );
+
+    // An utterance opening or closing, a released line, an interrupt or Stop, into an open
+    // ChatGPT voice session of a live grant.
+    yield* router.add(
+      "POST",
+      LIVE_AGENT_PLAN_VOICE_SEND_ROUTE,
+      route(
+        Effect.gen(function* () {
+          const read = yield* body(BODY_CAP.voiceSend);
+          if ("error" in read) return refuse(read.error);
+          const request = parsePlanVoiceSend(read.value);
+          if (request === null) return refuse("bad_request");
+          const checked = yield* models.check(request.session);
+          if (!checked.ok) return refuse(checked.error);
+          const sent = yield* planVoiceSessions.send(request);
+          return sent === "ok" ? json({ ok: true }) : refuse(sent);
+        }),
+      ),
+    );
+
     yield* router.add(
       "POST",
       LIVE_AGENT_ROUTES.session,
@@ -619,6 +675,8 @@ export const layer = routeLayer.pipe(
       LiveAgentAskLayer.layer,
       // GPT-Live voice opens the real OpenAI socket here; tests provide a fake port.
       LiveAgentVoiceLayer.layer.pipe(Layer.provide(GptLivePort.layerSocket)),
+      // ChatGPT voice starts the person's own Codex CLI; tests provide a fake app-server.
+      LiveAgentCodexVoiceLayer.layer,
     ),
   ),
   Layer.provide(LiveAgentModelsLayer.layer),
