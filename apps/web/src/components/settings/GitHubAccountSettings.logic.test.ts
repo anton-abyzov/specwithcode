@@ -66,3 +66,55 @@ describe("nextGitHubHosts", () => {
     );
   });
 });
+
+it("keeps unavailable rules removable after the last stored login disappears", () => {
+  const saved = { "example.test": { enabled: false, repositoryAccounts: { "org/*": "old" } } };
+  expect(groupGitHubAccounts([], saved)[0]).toMatchObject({ host: "example.test", selectable: [] });
+  expect(
+    nextGitHubHosts(saved, "example.test", { rule: { target: "org/*", login: null } }),
+  ).toEqual({ "example.test": { enabled: false } });
+});
+
+it("normalizes repository keys and preserves defaults, owner rules and sibling hosts", () => {
+  const current = {
+    "github.com": { enabled: true, account: "personal", repositoryAccounts: { "org/*": "work" } },
+    "other.test": { enabled: false },
+  };
+  const add = nextGitHubHosts(current, "github.com", {
+    rule: { target: " Org/Client ", login: "second" },
+  });
+  expect(add["github.com"]?.repositoryAccounts).toEqual({
+    "org/*": "work",
+    "org/client": "second",
+  });
+  const edit = nextGitHubHosts(add, "github.com", {
+    rule: { target: "ORG/client", login: "third" },
+  });
+  expect(edit["github.com"]?.repositoryAccounts?.["org/client"]).toBe("third");
+  expect(
+    nextGitHubHosts(edit, "github.com", { rule: { target: "org/client", login: null } }),
+  ).toEqual(current);
+  expect(current["github.com"].repositoryAccounts).toEqual({ "org/*": "work" });
+});
+
+it("rejects paths, partial wildcards and URLs", () => {
+  for (const target of [
+    "",
+    "a",
+    "org/..",
+    "org/a/b",
+    "https://github.com/a/b",
+    "org/re*",
+    "*/repo",
+    "a//b",
+  ]) {
+    expect(nextGitHubHosts({}, "github.com", { rule: { target, login: "second" } })).toEqual({});
+  }
+  expect(
+    nextGitHubHosts(
+      { "github.com": { enabled: true, repositoryAccounts: { "team/*": "work" } } },
+      "github.com",
+      { rule: { target: "team/*", login: null } },
+    ),
+  ).toEqual({});
+});
