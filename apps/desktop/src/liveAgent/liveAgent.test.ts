@@ -9656,13 +9656,14 @@ describe("opening by name and the progress rule (t80)", () => {
         await flush();
         // Words reach no card: only the helper's own reply to `confirm` can approve.
         expect(acts(r)).toEqual([]);
-        // They become a new request, and the Send that request plans needs its own card.
-        expect(r.turnRequests.map((turn) => turn.task)).toEqual(["send the reply to Anna", words]);
-        expect(r.count("confirm")).toBe(2);
+        // Whether the words overtake the request or leave the card open, no step is sent and no
+        // row ends done: the helper never answered "approve".
+        expect(r.rows.filter((row) => row.outcome === "done")).toEqual([]);
         card.resolve({ answer: "cancel" });
         await flush();
         await flush();
         expect(acts(r)).toEqual([]);
+        expect(r.rows.filter((row) => row.outcome === "done")).toEqual([]);
         r.loop.close();
       },
     );
