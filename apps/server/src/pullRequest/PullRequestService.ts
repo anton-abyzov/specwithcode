@@ -3551,13 +3551,20 @@ export const make = Effect.gen(function* () {
     (input: I, ...args: Args) =>
       Effect.gen(function* () {
         const ref = yield* canonicalRef(input);
-        const credential = yield* routingCredential;
-        return yield* read(
-          credential === null
-            ? ref
-            : { ...ref, [credentialNamespace]: credential.credentialFingerprint },
-          ...args,
+        const scopedRead = routingCredential.pipe(
+          Effect.flatMap((credential) =>
+            read(
+              credential === null
+                ? ref
+                : { ...ref, [credentialNamespace]: credential.credentialFingerprint },
+              ...args,
+            ),
+          ),
         );
+        // Watchers and the HTTP diff endpoint call the service without the RPC wrapper.
+        // Resolve their repository before cache lookup too. Keep the caller's existing pin.
+        if ((yield* routingCredential) !== null) return yield* scopedRead;
+        return yield* withRoutingCredential(ref, scopedRead);
       });
 
   return PullRequestService.of({

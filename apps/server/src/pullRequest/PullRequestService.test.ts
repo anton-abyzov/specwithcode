@@ -4626,6 +4626,12 @@ it.effect("keeps routed reads separate when the GitHub account changes", () =>
         ],
         providers: [
           fakeProvider("github", {
+            withVerifiedCredential: (_input, use) =>
+              use({
+                accountId: failing ? "202" : "101",
+                viewer: failing ? "second" : "first",
+                credentialFingerprint: failing ? "second-token" : "first-token",
+              }),
             capabilities: { ...fakeProvider("github").capabilities, viewedFiles: "host" },
             getFilesViewed: () =>
               read().pipe(
@@ -4664,81 +4670,94 @@ it.effect("keeps routed reads separate when the GitHub account changes", () =>
   }),
 );
 
-it.effect("isolates routed caches for two credentials belonging to the same account", () =>
-  Effect.gen(function* () {
-    for (const operation of [
-      "summary",
-      "detail",
-      "checks",
-      "diff",
-      "preview",
-      "filesViewed",
-    ] as const) {
-      let credential = "broad";
-      let calls = 0;
-      const read = () =>
-        Effect.suspend(() => {
-          calls += 1;
-          return credential === "broad"
-            ? Effect.succeed(hostedChangeRequest("private content"))
-            : Effect.fail(requestFailed);
+it.effect.each(["rpc", "background"] as const)(
+  "isolates %s caches for two credentials belonging to the same account",
+  (source) =>
+    Effect.gen(function* () {
+      for (const operation of [
+        "summary",
+        "detail",
+        "checks",
+        "diff",
+        "preview",
+        "filesViewed",
+      ] as const) {
+        let credential = "broad";
+        let calls = 0;
+        const read = () =>
+          Effect.suspend(() => {
+            calls += 1;
+            return credential === "broad"
+              ? Effect.succeed(hostedChangeRequest("private content"))
+              : Effect.fail(requestFailed);
+          });
+        const service = yield* makeService({
+          settings: {
+            ...DEFAULT_SERVER_SETTINGS,
+            github: {
+              ...DEFAULT_SERVER_SETTINGS.github,
+              hosts: {
+                "github.com": { enabled: true, repositoryAccounts: { "acme/web": "octocat" } },
+              },
+            },
+          },
+          projects: [
+            project({ id: "p1", title: "web", workspaceRoot: "/a", repository: "acme/web" }),
+          ],
+          providers: [
+            fakeProvider("github", {
+              capabilities: { ...fakeProvider("github").capabilities, viewedFiles: "host" },
+              getFilesViewed: () =>
+                read().pipe(
+                  Effect.as({
+                    files: [{ path: "private.ts", state: "viewed" as const }],
+                    truncated: false,
+                  }),
+                ),
+              withVerifiedCredential: (_, use) =>
+                Effect.suspend(() =>
+                  use({
+                    accountId: "101",
+                    viewer: "octocat",
+                    credentialFingerprint: credential,
+                  }),
+                ),
+              getChangeRequest: read,
+              getChangeRequestChecks: read,
+              getChangeRequestSummary: read,
+              getDiff: () =>
+                read().pipe(
+                  Effect.as({ patch: "private patch", truncated: false, nextCursor: null }),
+                ),
+              getChangeRequestPreview: read,
+            }),
+          ],
         });
-      const service = yield* makeService({
-        projects: [
-          project({ id: "p1", title: "web", workspaceRoot: "/a", repository: "acme/web" }),
-        ],
-        providers: [
-          fakeProvider("github", {
-            capabilities: { ...fakeProvider("github").capabilities, viewedFiles: "host" },
-            getFilesViewed: () =>
-              read().pipe(
-                Effect.as({
-                  files: [{ path: "private.ts", state: "viewed" as const }],
-                  truncated: false,
-                }),
-              ),
-            withVerifiedCredential: (_, use) =>
-              Effect.suspend(() =>
-                use({
-                  accountId: "101",
-                  viewer: "octocat",
-                  credentialFingerprint: credential,
-                }),
-              ),
-            getChangeRequest: read,
-            getChangeRequestChecks: read,
-            getChangeRequestSummary: read,
-            getDiff: () =>
-              read().pipe(
-                Effect.as({ patch: "private patch", truncated: false, nextCursor: null }),
-              ),
-            getChangeRequestPreview: read,
-          }),
-        ],
-      });
-      const readOperation = (input: Parameters<typeof service.diff>[0]) =>
-        // @effect-diagnostics-next-line unnecessaryEffectGen:off - the generator unifies the per-operation union of Effect types, which Effect.asVoid cannot infer through.
-        Effect.gen(function* () {
-          yield* service[operation](input);
-        });
-      const reference = {
-        projectId: "p1" as ProjectId,
-        repository: "acme/web",
-        number: 1,
-        host: "github.com",
-        expectedAccountId: "101",
-      };
-      yield* service.withRoutingCredential(reference, readOperation(reference));
-      credential = "restricted";
-      for (const allowStale of [false, true]) {
-        const error = yield* Effect.flip(
-          service.withRoutingCredential(reference, readOperation({ ...reference, allowStale })),
-        );
-        assert.strictEqual(error._tag, "PullRequestOperationError");
+        const readOperation = (input: Parameters<typeof service.diff>[0]) =>
+          // @effect-diagnostics-next-line unnecessaryEffectGen:off - the generator unifies the per-operation union of Effect types, which Effect.asVoid cannot infer through.
+          Effect.gen(function* () {
+            yield* service[operation](input);
+          });
+        const reference = {
+          projectId: "p1" as ProjectId,
+          repository: "acme/web",
+          number: 1,
+          host: "github.com",
+          ...(source === "rpc" ? { expectedAccountId: "101" } : {}),
+        };
+        const run = (allowStale: boolean) => {
+          const read = readOperation({ ...reference, allowStale });
+          return source === "rpc" ? service.withRoutingCredential(reference, read) : read;
+        };
+        yield* run(false);
+        credential = "restricted";
+        for (const allowStale of [false, true]) {
+          const error = yield* Effect.flip(run(allowStale));
+          assert.strictEqual(error._tag, "PullRequestOperationError");
+        }
+        assert.strictEqual(calls, 3);
       }
-      assert.strictEqual(calls, 3);
-    }
-  }),
+    }),
 );
 
 it.effect("rejects mismatched routing credentials before use and preserves action errors", () =>
@@ -7629,10 +7648,14 @@ it.effect("isolates repository viewers, batches, stats and failures on a shared 
       providers: [
         fakeProvider("github", {
           withVerifiedCredential: ({ repository }, use) =>
-            Effect.suspend(() => {
+            Effect.gen(function* () {
               const viewer = accounts[repository ?? ""];
-              if (!viewer) return Effect.fail(requestFailed);
-              return use({ viewer, accountId: viewer, credentialFingerprint: viewer + "-fixture" });
+              if (!viewer) return yield* requestFailed;
+              return yield* use({
+                viewer,
+                accountId: viewer,
+                credentialFingerprint: viewer + "-fixture",
+              });
             }),
           listChangeRequestsAcross: ({ repositories }) =>
             Effect.sync(() => {
