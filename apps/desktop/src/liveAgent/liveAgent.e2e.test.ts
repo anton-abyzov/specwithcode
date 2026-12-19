@@ -431,6 +431,8 @@ function fakeHelper(socket: NodeNet.Socket, liveVoice = false) {
       case "textWindow":
       case "heard":
       case "speechKey":
+      case "voicePlay":
+      case "voiceStop":
       case "labels":
         return { id, op: request.op, error: "unsupported" };
     }
