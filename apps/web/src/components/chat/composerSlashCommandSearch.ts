@@ -4,6 +4,7 @@ import {
   scoreQueryMatch,
 } from "@specweave-studio/shared/searchRanking";
 
+import type { TranslatePhrase } from "../../i18n";
 import type { ComposerCommandItem } from "./ComposerCommandMenu";
 import { scoreProviderSkill } from "../../providerSkillSearch";
 
@@ -11,6 +12,16 @@ type SlashSearchItem = Extract<
   ComposerCommandItem,
   { type: "slash-command" | "app-command" | "provider-slash-command" | "skill" }
 >;
+
+export function forkCommandItem(tx: TranslatePhrase): SlashSearchItem {
+  return {
+    id: "app:fork",
+    type: "app-command",
+    command: "fork",
+    label: "/fork",
+    description: tx("Fork from the latest response"),
+  };
+}
 
 /**
  * A provider expands a slash command only when it opens the whole message;

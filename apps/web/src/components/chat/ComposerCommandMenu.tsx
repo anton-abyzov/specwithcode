@@ -53,7 +53,7 @@ export type ComposerCommandItem =
       id: string;
       /** Run by the app itself, without a model turn. */
       type: "app-command";
-      command: ComposerAppCommand;
+      command: ComposerAppCommand | "fork";
       label: string;
       description: string;
     }

@@ -3318,6 +3318,8 @@ export const ru: PhraseCatalog = {
   "Loading earlier steps…": "Загрузка более ранних шагов…",
   "Collapse · {label}": "Свернуть · {label}",
   "Partial output retained": "Сохранён частичный вывод",
+  "Fork from the latest response": "Создать ветку от последнего ответа",
+  "No finished response is available to fork.": "Нет завершённого ответа для создания ветки.",
   "Fork from this response": "Ответвить от этого ответа",
   Inherited: "Унаследовано",
   Synthetic: "Синтетическое",

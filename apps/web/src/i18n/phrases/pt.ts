@@ -3329,6 +3329,8 @@ export const pt: PhraseCatalog = {
   "Loading earlier steps…": "Carregando etapas anteriores…",
   "Collapse · {label}": "Recolher · {label}",
   "Partial output retained": "Saída parcial mantida",
+  "Fork from the latest response": "Ramificar a partir da última resposta",
+  "No finished response is available to fork.": "Não há uma resposta concluída para ramificar.",
   "Fork from this response": "Ramificar a partir desta resposta",
   Inherited: "Herdado",
   Synthetic: "Sintético",

@@ -383,6 +383,45 @@ export function canForkProjectedAssistantItem(input: {
   return canForkNatively || capabilities.context.supportsFullThreadHandoff;
 }
 
+// Match ThreadForkService. A reply can finish before the provider stops working.
+const FORKABLE_RUN_STATUSES = new Set<Run["status"]>([
+  "completed",
+  "waiting",
+  "interrupted",
+  "cancelled",
+  "failed",
+]);
+
+export function resolveLatestForkTarget(projection: Projection) {
+  const reply = projection.visibleTurnItems.findLast(
+    ({ item }) => item.type === "assistant_message",
+  );
+  if (
+    !reply ||
+    reply.item.runId === null ||
+    projection.runs.some(
+      (run) => run.status === "preparing" || run.status === "starting" || run.status === "running",
+    )
+  )
+    return null;
+  // An inherited reply belongs to a different projection. The server checks its source run.
+  const local = reply.sourceThreadId === projection.thread.id;
+  const run = local
+    ? projection.runs.find((candidate) => candidate.id === reply.item.runId)
+    : undefined;
+  if (local && (!run || !FORKABLE_RUN_STATUSES.has(run.status))) return null;
+  const provider = local
+    ? projection.providerThreads.find((candidate) => candidate.id === reply.item.providerThreadId)
+    : undefined;
+  const capabilities = provider?.providerSessionId
+    ? projection.providerSessions.find((session) => session.id === provider.providerSessionId)
+        ?.capabilities
+    : undefined;
+  return canForkProjectedAssistantItem({ projectedItem: reply, capabilities })
+    ? { sourceThreadId: reply.sourceThreadId, runId: reply.item.runId }
+    : null;
+}
+
 export function canDetachThreadProviderSession(projection: Projection): boolean {
   const session = resolveThreadProviderSession(projection);
   return session !== null && session.status !== "stopped" && session.status !== "error";

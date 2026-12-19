@@ -3295,6 +3295,8 @@ export const ko: PhraseCatalog = {
   "Loading earlier steps…": "이전 단계를 불러오는 중…",
   "Collapse · {label}": "접기 · {label}",
   "Partial output retained": "일부 출력 유지됨",
+  "Fork from the latest response": "최근 응답에서 분기",
+  "No finished response is available to fork.": "분기할 수 있는 완료된 응답이 없습니다.",
   "Fork from this response": "이 응답에서 분기",
   Inherited: "상속됨",
   Synthetic: "합성",
