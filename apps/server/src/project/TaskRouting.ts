@@ -137,6 +137,8 @@ export const routeWorkerTask = Effect.fn("project.routeWorkerTask")(function* (i
   readonly runnableInstanceIds?: ReadonlySet<string>;
   /** The settings service a long-lived caller captured; else the current context's. */
   readonly settings?: Option.Option<ServerSettings.ServerSettingsService["Service"]>;
+  /** Only an unnamed interactive launch records an automatic return. */
+  readonly onCapacityFallback?: (preferred: ModelSelection) => void;
   /** How the decision model is reached; tests pass a fake. */
   readonly decisionFetch?: typeof fetch;
 }) {
@@ -286,7 +288,15 @@ export const routeWorkerTask = Effect.fn("project.routeWorkerTask")(function* (i
   const onDaily = complexMiss
     ? dailyPassForComplexWork(first, rule.modelLanes, routingInput)
     : null;
+  const rememberHome = () => {
+    const home = first?.capacityFallbackFrom;
+    if (!home || !tracks || !input.onCapacityFallback) return;
+    const source = input.providers.find((p) => p.instanceId === home.instanceId);
+    if (source && !isHeldSource(source, home.model) && !isFreeTrackModel({ slug: home.model }))
+      input.onCapacityFallback(home);
+  };
   if (onDaily !== null) {
+    rememberHome();
     yield* logDecision(input.project, onDaily);
     return onDaily;
   }
@@ -328,6 +338,7 @@ export const routeWorkerTask = Effect.fn("project.routeWorkerTask")(function* (i
     if (!lane.found && lane.baselineUnavailable !== null)
       return yield* unavailableBaseline(lane.decision.lane, lane.baselineUnavailable);
     if (!lane.found && heldBaseline) return yield* refuseHeldBaseline();
+    if (lane.found) rememberHome();
     yield* logDecision(input.project, lane.decision);
     return lane.decision;
   }

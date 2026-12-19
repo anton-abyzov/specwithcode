@@ -148,6 +148,7 @@ import {
 } from "./thread-composer-error";
 import type { QueuedThreadMessage } from "./thread-outbox-model";
 import * as composerDrafts from "./use-composer-drafts";
+import { clearEnqueuedDraft } from "./outbox-draft-selection";
 import { recoverFailedThreadDraft } from "./recover-failed-thread-draft";
 import { editingQueuedMessageIdsAtom } from "./use-thread-outbox";
 import {
@@ -807,6 +808,59 @@ describe("thread outbox recovery rollback", () => {
 
     clearPendingThreadCreationOutcome(key);
     expect(appAtomRegistry.get(pendingThreadCreationOutcomesAtom)[key]).toBeUndefined();
+  });
+
+  it.each([false, true])(
+    "consumes a pick once and restores it on save failure unless replaced (newer %s)",
+    (newer) => {
+      const key = "environment-1:thread-1";
+      const pick = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-6" };
+      const replacement = { ...pick, model: "gpt-6.5" };
+      composerDrafts.updateComposerDraftSettings(key, {
+        modelSelection: pick,
+        interactionMode: "plan",
+      });
+      const restorePick = clearEnqueuedDraft(key);
+      expect(composerDrafts.getComposerDraftSnapshot(key).modelSelection).toBeUndefined();
+      expect(composerDrafts.getComposerDraftSnapshot(key).interactionMode).toBe("plan");
+      if (newer) composerDrafts.updateComposerDraftSettings(key, { modelSelection: replacement });
+      restorePick();
+      expect(composerDrafts.getComposerDraftSnapshot(key).modelSelection).toEqual(
+        newer ? replacement : pick,
+      );
+    },
+  );
+
+  it.each([false, true])(
+    "restores a rejected model only when chosen (picked %s)",
+    async (picked) => {
+      const modelSelection = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-6" };
+      const message = {
+        ...queuedMessage({ messageId: "rejected-selection", text: "retry" }),
+        modelSelection,
+        modelSelectionExplicit: picked,
+      };
+      const key = message.environmentId + ":" + message.threadId;
+      await harness.manager.enqueue(message);
+      await expect(restoreRejectedQueuedMessage(message, "rejected")).resolves.toBe("restored");
+      expect(composerDrafts.getComposerDraftSnapshot(key).modelSelection).toEqual(
+        picked ? modelSelection : undefined,
+      );
+    },
+  );
+
+  it("does not let a rejected send overwrite a newer model choice", async () => {
+    const message = {
+      ...queuedMessage({ messageId: "older-selection", text: "retry" }),
+      modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-6" },
+      modelSelectionExplicit: true,
+    };
+    const key = message.environmentId + ":" + message.threadId;
+    const newer = { ...message.modelSelection, model: "gpt-6.5" };
+    await harness.manager.enqueue(message);
+    composerDrafts.updateComposerDraftSettings(key, { modelSelection: newer });
+    await expect(restoreRejectedQueuedMessage(message, "rejected")).resolves.toBe("restored");
+    expect(composerDrafts.getComposerDraftSnapshot(key).modelSelection).toEqual(newer);
   });
 
   it("does not record a creation outcome for a rejected follow-up message", async () => {

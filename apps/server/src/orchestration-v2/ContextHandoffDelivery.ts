@@ -123,6 +123,7 @@ export const deliverContextHandoffs = Effect.fn("orchestrationV2.deliverContextH
     readonly promptless?: boolean;
     /** Text that goes before the coverage marker when it fits, such as a SpecWeave checkpoint note. */
     readonly preface?: string;
+    readonly recordedActions?: string;
     /**
      * Where this conversation's full native transcripts are on this machine
      * (see NativeSessionPointers). Part of the coverage, so it is delivered
@@ -153,7 +154,29 @@ export const deliverContextHandoffs = Effect.fn("orchestrationV2.deliverContextH
       input.nativeSessions === undefined || typeof input.nativeSessions === "string"
         ? (input.nativeSessions ?? "")
         : yield* input.nativeSessions;
-    let coverage = pending
+    // Replacing a cold session adds a full snapshot beside the switch
+    // delta. Count each historical record once, but settle both deliveries.
+    // A fork or any delta with unique history remains independent.
+    const full = pending.find((h) => h.strategy === "full_thread_summary" && h.history);
+    const covered = new Set([
+      ...(full?.history?.messages.map((m) => m.itemId) ?? []),
+      ...(full?.history?.omittedItemIds ?? []),
+    ]);
+    const presented =
+      full === undefined
+        ? pending
+        : pending.filter(
+            (h) =>
+              h.strategy !== "delta_since_target_last_seen" ||
+              !h.history ||
+              h.threadId !== full.threadId ||
+              h.toProviderThreadId !== full.toProviderThreadId ||
+              h.targetRunId !== full.targetRunId ||
+              h.history.omittedItems > (h.history.omittedItemIds?.length ?? 0) ||
+              h.history.messages.some((m) => !covered.has(m.itemId)) ||
+              h.history.omittedItemIds?.some((id) => !covered.has(id)),
+          );
+    let coverage = presented
       .map(
         (handoff) =>
           `Context handoff (${handoff.strategy === "fork_delta_summary" ? "merge_back / fork_delta_summary" : handoff.strategy}):\n${
@@ -162,17 +185,23 @@ export const deliverContextHandoffs = Effect.fn("orchestrationV2.deliverContextH
           }`,
       )
       .join("\n");
-    const strategies = Array.from(new Set(pending.map((handoff) => handoff.strategy)));
+    const strategies = Array.from(new Set(presented.map((handoff) => handoff.strategy)));
     const personalNotice = coverage.includes(personalHistoryNotice)
       ? `${personalHistoryNotice}\n`
       : "";
-    const compactCoverage = `${personalNotice}Context handoff (${strategies.join(", ")}). ${pending.length} handoff records; detailed coverage references omitted. Recover history with studio_thread_read({threadId:"${input.providerThread.appThreadId ?? pending[0]!.threadId}",view:"activity",limit:20,maxCharsPerItem:4000}); it returns the newest items; read older ones with beforePosition=earlierPosition until it is null. Follow fork/handoff source references in activity. For long items use itemId and textOffset=nextTextOffset until null.`;
+    const compactCoverage = `${personalNotice}Context handoff (${strategies.join(", ")}). ${presented.length} handoff records; detailed coverage references omitted. Recover history with studio_thread_read({threadId:"${input.providerThread.appThreadId ?? presented[0]!.threadId}",view:"activity",limit:20,maxCharsPerItem:4000}); it returns the newest items; read older ones with beforePosition=earlierPosition until it is null. Follow fork/handoff source references in activity. For long items use itemId and textOffset=nextTextOffset until null.`;
     // Repeated failures can accumulate many recovery markers. Keep a single
     // thread-level entry point when detailed coverage would crowd out history;
     // its activity includes the original handoff/fork source references.
     if (historyCost([], coverage) > Math.min(4_000, budget / 2)) coverage = compactCoverage;
     const withSessions = (text: string) => (nativeSessions ? `${text}\n${nativeSessions}` : text);
     coverage = withSessions(coverage);
+    if (
+      input.recordedActions &&
+      historyCost([], coverage + "\n" + input.recordedActions) + 512 <= budget / 2
+    ) {
+      coverage += "\n" + input.recordedActions;
+    }
     // The preface is advice for the next turn, not history: it is dropped first
     // when the budget is tight, and never pushes a history message out.
     if (
@@ -183,12 +212,12 @@ export const deliverContextHandoffs = Effect.fn("orchestrationV2.deliverContextH
       coverage = `${input.preface}\n\n${coverage}`;
     }
     const messages = mergePendingHistories(
-      pending.map((handoff) => handoff.history?.messages ?? []),
+      presented.map((handoff) => handoff.history?.messages ?? []),
       input.alreadyDeliveredItemIds,
     );
     // Old preview handoffs remain readable. Their preformatted context is included
     // as a whole when it fits, otherwise the coverage marker points to retrieval.
-    const oldContext = pending
+    const oldContext = presented
       .filter((handoff) => handoff.history === undefined)
       .map((handoff) => handoff.summaryText)
       .join("\n\n");
@@ -196,11 +225,11 @@ export const deliverContextHandoffs = Effect.fn("orchestrationV2.deliverContextH
       oldContext && historyCost([], `${coverage}\n${oldContext}`) + 512 <= budget
         ? `${coverage}\n${oldContext}`
         : coverage;
-    const omittedBefore = pending.reduce(
+    const omittedBefore = presented.reduce(
       (sum, handoff) => sum + (handoff.history?.omittedItems ?? 0),
       0,
     );
-    const omittedWorkersBefore = pending.reduce(
+    const omittedWorkersBefore = presented.reduce(
       (sum, handoff) => sum + (handoff.history?.omittedWorkers ?? 0),
       0,
     );
@@ -235,7 +264,11 @@ export const deliverContextHandoffs = Effect.fn("orchestrationV2.deliverContextH
       }
       selected = { ...pointer, omittedItemIds: messages.map((message) => message.itemId) };
     }
-    const omittedItemIds = new Set(selected.omittedItemIds);
+    const omittedItemIds = new Set([
+      ...selected.omittedItemIds,
+      ...(full?.history?.omittedItemIds ?? []),
+    ]);
+    for (const message of selected.messages) omittedItemIds.delete(message.itemId);
     const persist = (status: "pending" | "injected" | "inline") =>
       Effect.forEach(
         pending,

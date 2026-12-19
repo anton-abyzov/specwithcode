@@ -227,6 +227,7 @@ export interface StartThreadTurnInput extends ThreadCommandInput {
   readonly modelSelection?: ModelSelection;
   /** The model is the composer's default, not a pick: a project on Tracks may choose it. */
   readonly modelUnnamed?: boolean;
+  readonly modelSelectionExplicit?: boolean;
   readonly titleSeed?: string;
   readonly runtimeMode: RuntimeMode;
   readonly interactionMode: ProviderInteractionMode;
@@ -1118,6 +1119,9 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
           ...(context ? { context } : {}),
           attachments,
           ...(input.modelSelection === undefined ? {} : { modelSelection: input.modelSelection }),
+          ...(input.modelSelection && input.modelSelectionExplicit
+            ? { modelSelectionExplicit: true }
+            : {}),
           ...(input.sourceProposedPlan === undefined
             ? {}
             : { sourcePlanRef: input.sourceProposedPlan }),
@@ -1152,6 +1156,9 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
           attachments,
           ...(shouldSendTitleSeed ? { titleSeed: input.titleSeed } : {}),
           ...(input.modelSelection === undefined ? {} : { modelSelection: input.modelSelection }),
+          ...(input.modelSelection && input.modelSelectionExplicit
+            ? { modelSelectionExplicit: true }
+            : {}),
           ...(input.sourceProposedPlan === undefined
             ? {}
             : { sourcePlanRef: input.sourceProposedPlan }),

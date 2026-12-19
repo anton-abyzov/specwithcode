@@ -88,6 +88,7 @@ import {
   resolveThreadOutboxDispatchStep,
   resolveThreadOutboxFailureAction,
   resolveQueuedThreadSettings,
+  queuedTurnModelFields,
   shouldRetryThreadOutboxDelivery,
   threadOutboxRetryDelayMs,
   type QueuedThreadMessage,
@@ -422,6 +423,31 @@ describe("thread outbox", () => {
       runtimeMode: selectedMessage.runtimeMode,
       interactionMode: selectedMessage.interactionMode,
     });
+  });
+
+  it("follows a recovered thread only for an inherited idle send after an outbox reload", () => {
+    const modelSelection = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-6" };
+    const saved = {
+      ...queuedMessage({ messageId: "model-send", createdAt: "2026-12-19T13:00:00.000Z" }),
+      text: "Next task",
+      modelSelection,
+    };
+    const fields = (message: QueuedThreadMessage) =>
+      queuedTurnModelFields(
+        decodeQueuedThreadMessage(encodeQueuedThreadMessage(message)),
+        modelSelection,
+      );
+    const inherited = { ...saved, modelSelectionExplicit: false };
+    expect(fields(inherited)).toEqual({});
+    expect(fields({ ...saved, modelSelectionExplicit: true })).toEqual({
+      modelSelection,
+      modelSelectionExplicit: true,
+    });
+    expect(fields(saved)).toEqual({ modelSelection });
+    expect(fields({ ...inherited, dispatchMode: "queue" })).toEqual({ modelSelection });
+    // A busy provider without steering support uses the default dispatch mode.
+    expect(fields({ ...inherited, queuedDuringRun: true })).toEqual({ modelSelection });
+    expect(fields({ ...inherited, text: "/compact" })).toEqual({ modelSelection });
   });
 
   it("compares model options as part of the queued settings change", () => {

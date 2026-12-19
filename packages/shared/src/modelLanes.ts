@@ -432,6 +432,8 @@ export function learnedPreferenceBillingBlock(
  * baseline stays and the decision says why.
  */
 export interface LaneRoutingResult {
+  /** First otherwise eligible row passed over for a limit, before any runnable one. */
+  readonly capacityFallbackFrom?: ModelSelection;
   readonly decision: TaskRoutingDecision;
   /** Whether a lane entry can take the worker; false keeps the baseline. */
   readonly found: boolean;
@@ -545,6 +547,7 @@ export function resolveLaneRouting(input: ResolveLaneRoutingInput): LaneRoutingR
       ]),
     ).values(),
   ];
+  let capacityFallbackFrom: ModelSelection | undefined;
   const eligible: ModelSelection[] = [];
   for (const selection of ordered) {
     const label = laneEntryLabel(input.providers, selection);
@@ -556,6 +559,21 @@ export function resolveLaneRouting(input: ResolveLaneRoutingInput): LaneRoutingR
     }
     const why = laneEntryUnavailable(selection, input);
     if (why !== null) {
+      if (!capacityFallbackFrom && eligible.length === 0) {
+        const source = input.providers.find((p) => p.instanceId === selection.instanceId);
+        // Re-run the same eligibility checks without quota. Exclusions, missing
+        // models, tier floors and sign-in failures are never a way back.
+        if (
+          source &&
+          laneEntryUnavailable(selection, {
+            ...input,
+            heldSelections: undefined,
+            limitedInstanceIds: undefined,
+            providers: [{ ...source, usageLimits: undefined }],
+          }) === null
+        )
+          capacityFallbackFrom = selection;
+      }
       if (noted) skipped.push(`${label}: ${why}`);
       continue;
     }
@@ -620,6 +638,7 @@ export function resolveLaneRouting(input: ResolveLaneRoutingInput): LaneRoutingR
     return {
       decision,
       found: false,
+      ...(capacityFallbackFrom ? { capacityFallbackFrom } : {}),
       baselineUnavailable,
       ...(emptyLane ? { emptyLane: true as const } : {}),
       missReason,
@@ -675,7 +694,12 @@ export function resolveLaneRouting(input: ResolveLaneRoutingInput): LaneRoutingR
     modelBilling: detail,
     reason: `${laneLabel} (${why}): ${laneEntryLabel(input.providers, chosen)}${via}${spending}${passed}.`,
   };
-  return { decision, found: true, baselineUnavailable: null };
+  return {
+    decision,
+    found: true,
+    baselineUnavailable: null,
+    ...(capacityFallbackFrom ? { capacityFallbackFrom } : {}),
+  };
 }
 
 // ── Recording preferences ────────────────────────────────────────────

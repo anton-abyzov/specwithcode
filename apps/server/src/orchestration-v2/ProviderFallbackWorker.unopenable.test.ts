@@ -836,7 +836,20 @@ describe("a session that would not open for any other reason", () => {
 });
 
 describe("the way back after a fallback turn failed", () => {
-  const roomAt = (at: number) => withWindow(provider(claudeId, "claudeAgent", at), opus, 20);
+  const roomAt = (at: number) => {
+    const source = withWindow(provider(claudeId, "claudeAgent", at), opus, 20);
+    // The subsequent read covers a new session, beyond the original reset.
+    return {
+      ...source,
+      usageLimits: {
+        ...source.usageLimits!,
+        windows: source.usageLimits!.windows.map((window) => ({
+          ...window,
+          resetsAt: iso(at + 5 * 60 * 60_000),
+        })),
+      },
+    };
+  };
 
   itEffect.effect("continues a fallback that failed mid-turn once the home provider has room", () =>
     Effect.gen(function* () {

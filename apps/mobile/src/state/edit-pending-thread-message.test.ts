@@ -1,11 +1,18 @@
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import { CommandId, EnvironmentId, MessageId, ThreadId } from "@specweave-studio/contracts";
+import {
+  CommandId,
+  EnvironmentId,
+  MessageId,
+  ProviderInstanceId,
+  ThreadId,
+} from "@specweave-studio/contracts";
 import type { QueuedThreadMessage } from "./thread-outbox-model";
 
 const state = vi.hoisted(() => ({
   dispatching: null as string | null,
   held: {} as Record<string, true>,
   draft: { text: "Existing draft", attachments: [] as { id: string }[] },
+  settings: vi.fn(),
   confirm: vi.fn(async () => true),
   remove: vi.fn(async () => true),
   flush: vi.fn(async () => {}),
@@ -39,7 +46,7 @@ vi.mock("./use-composer-drafts", () => ({
       attachments: [...state.draft.attachments, ...message.attachments],
     };
   },
-  updateComposerDraftSettings: () => {},
+  updateComposerDraftSettings: state.settings,
   flushComposerDrafts: state.flush,
   undoComposerDraftMerge: async (_key: string, snapshot: typeof state.draft) => {
     state.draft = snapshot;
@@ -89,6 +96,23 @@ describe("editing a pending message", () => {
     expect(await editPendingThreadMessage(message)).toBe(true);
     expect(state.held).toEqual({});
   });
+  it.each([true, false])(
+    "restores only a deliberate model choice on edit (picked %s)",
+    async (picked) => {
+      const modelSelection = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-6" };
+      expect(
+        await editPendingThreadMessage({
+          ...message,
+          modelSelection,
+          modelSelectionExplicit: picked,
+        }),
+      ).toBe(true);
+      expect(state.settings).toHaveBeenCalledWith(
+        expect.any(String),
+        picked ? { modelSelection } : {},
+      );
+    },
+  );
   it("does not reclaim a message already being dispatched", async () => {
     state.dispatching = message.messageId;
     expect(await editPendingThreadMessage(message)).toBe(false);

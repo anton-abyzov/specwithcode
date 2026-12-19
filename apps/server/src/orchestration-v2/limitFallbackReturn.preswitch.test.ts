@@ -175,3 +175,28 @@ describe("the pre-switch way back's command id", () => {
     expect(isLimitWayBack(preswitchId)).toBe(false);
   });
 });
+
+it("a stale low weekly window does not extend a passed session reset", () => {
+  const after = Date.parse(resetAt) + 60_000;
+  const home = claude([{ usedPercent: 100, resetsAt: resetAt }]);
+  const remaining = {
+    id: "week",
+    kind: "weekly" as const,
+    label: "Weekly",
+    usedPercent: 18,
+    resetsAt: "2026-11-01T15:00:00.000Z",
+  };
+  const old = {
+    ...home,
+    usageLimits: { ...home.usageLimits, windows: [...home.usageLimits.windows, remaining] },
+  };
+  expect(preswitchReturnCommand(thread, origin, providers(old), rule, nowMs)).toBeNull();
+  expect(
+    preswitchReturnCommand(thread, origin, providers(old), rule, after)?.modelSelection,
+  ).toEqual(origin.modelSelection);
+  const blocked = {
+    ...old,
+    usageLimits: { ...old.usageLimits, windows: [{ ...remaining, usedPercent: 100 }] },
+  };
+  expect(preswitchReturnCommand(thread, origin, providers(blocked), rule, after)).toBeNull();
+});

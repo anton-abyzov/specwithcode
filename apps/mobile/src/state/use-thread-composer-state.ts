@@ -27,7 +27,10 @@ import {
 } from "@specweave-studio/contracts";
 import { safeErrorLogAttributes } from "@specweave-studio/client-runtime/errors";
 import { clampFileAttachmentUploadBytes } from "@specweave-studio/client-runtime/state/attachments";
-import { nextPastedTextFileName, pastedTextDisposition } from "@specweave-studio/client-runtime/text-paste";
+import {
+  nextPastedTextFileName,
+  pastedTextDisposition,
+} from "@specweave-studio/client-runtime/text-paste";
 import {
   parseCodexFeedbackCommand,
   submitCodexFeedback,
@@ -105,6 +108,7 @@ import {
 } from "../state/use-thread-detail";
 import { useThreadSelection } from "../state/use-thread-selection";
 import { enqueueThreadOutboxMessage } from "./thread-outbox";
+import { clearEnqueuedDraft } from "./outbox-draft-selection";
 import { dispatchingQueuedMessageIdAtom, useThreadOutboxMessages } from "./use-thread-outbox";
 import { threadEnvironment } from "./threads";
 import { useAtomCommand } from "./use-atom-command";
@@ -698,6 +702,8 @@ export function useThreadComposerState() {
         attachments,
         context: draft.context,
         modelSelection,
+        modelSelectionExplicit: draft.modelSelection !== undefined,
+        ...(activeThreadBusy ? { queuedDuringRun: true } : {}),
         runtimeMode: draft.runtimeMode ?? thread.runtimeMode,
         interactionMode: resolveProviderInteractionMode(
           provider,
@@ -706,10 +712,11 @@ export function useThreadComposerState() {
         ...(followUpDispatchMode === null ? {} : { dispatchMode: followUpDispatchMode }),
         createdAt: metadata.createdAt,
       });
-      clearComposerDraftContent(threadKey, { deferAttachmentCleanup: true });
+      const restorePick = clearEnqueuedDraft(threadKey);
       enqueuePromise.then(
         () => scheduleUnusedComposerAttachmentCleanup(attachments),
         (error: unknown) => {
+          restorePick();
           // Restore text via merge (idempotent) but attachments via the uncapped
           // append: the merge path slots existing attachments first and truncates
           // at the send limit, which would silently drop this message's images if

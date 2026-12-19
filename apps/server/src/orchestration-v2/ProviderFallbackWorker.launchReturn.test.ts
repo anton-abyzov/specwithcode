@@ -115,6 +115,9 @@ const shell = {
 interface World {
   /** What the thread record holds: a pick clears it at write time. */
   launch: typeof pick | null;
+  refresh?: () => void;
+  pinnedAt?: number;
+  hidden?: boolean;
   claude: ServerProvider;
   settings: ServerSettings;
   /** A person's Stop on the latest run. */
@@ -128,7 +131,7 @@ interface World {
 
 const world = (claudeUsed: number, overrides: Partial<World> = {}): World => ({
   launch: pick,
-  claude: withWindow(provider(claudeId, "claudeAgent", movedAt), opus, claudeUsed),
+  claude: withWindow(provider(claudeId, "claudeAgent", later), opus, claudeUsed),
   settings,
   stopped: false,
   runs: [r1],
@@ -139,7 +142,12 @@ const world = (claudeUsed: number, overrides: Partial<World> = {}): World => ({
 
 function shellOf(state: World) {
   const latest = state.runs.at(-1)!;
-  return { ...shell, latestRunId: latest.id, latestRunCompletedAt: latest.completedAt };
+  return {
+    ...shell,
+    ...(state.pinnedAt === undefined ? {} : { updatedAt: DateTime.makeUnsafe(state.pinnedAt) }),
+    latestRunId: latest.id,
+    latestRunCompletedAt: latest.completedAt,
+  };
 }
 
 function layers(state: World) {
@@ -151,13 +159,18 @@ function layers(state: World) {
         state.claude,
         withWindow(provider(codexId, "codex", movedAt), "gpt-6", 30),
       ]),
-      refreshInstance: () => Effect.succeed([]),
+      refreshInstance: () =>
+        Effect.sync(() => {
+          state.refresh?.();
+          return [state.claude];
+        }),
     }),
     Layer.mock(Instances.ProviderInstanceRegistry)({
       getInstance: () => Effect.succeed(undefined),
     }),
     Layer.mock(ProjectionStore.ProjectionStoreV2)({
-      getShellSnapshot: () => Effect.sync(() => ({ threads: [shellOf(state)] }) as never),
+      getShellSnapshot: () =>
+        Effect.sync(() => ({ threads: state.hidden ? [] : [shellOf(state)] }) as never),
       getThreadShell: () => Effect.sync(() => shellOf(state) as never),
       getThreadRecords: (_threadId, _fields, filter) =>
         Effect.sync(
@@ -167,6 +180,8 @@ function layers(state: World) {
                 ...shellOf(state),
                 limitPreswitchFrom: null,
                 launchFallbackFrom: state.launch,
+                limitSelectionBoundary:
+                  state.pinnedAt === undefined ? null : { atMs: state.pinnedAt, returned: false },
                 limitRecovery: null,
               },
               runs: state.runs,
@@ -264,9 +279,110 @@ describe("the way back from a launch fallback", () => {
     }),
   );
 
+  it.effect("stops probing a cached failed-run origin after the person pins the stand-in", () =>
+    Effect.gen(function* () {
+      let reads = 0;
+      const state = world(100, {
+        launch: null,
+        claude: withWindow(provider(claudeId, "claudeAgent", movedAt), opus, 100),
+        runs: [
+          { ...r1, providerInstanceId: claudeId, modelSelection: pick, status: "failed" },
+          {
+            ...r1,
+            id: RunId.make("r2"),
+            ordinal: 2,
+            userMessageId: "limit-fallback:t1:r1" as never,
+          },
+        ],
+        refresh: () => {
+          reads++;
+        },
+      });
+      yield* Effect.gen(function* () {
+        yield* TestClock.setTime(later);
+        const sweep = yield* makeSweep;
+        yield* sweep.beforeSend(shell.id);
+        expect(reads).toBe(1);
+        state.pinnedAt = later + 1;
+        yield* TestClock.adjust("6 minutes");
+        yield* sweep.beforeSend(shell.id);
+        expect(reads).toBe(1);
+        expect(state.dispatched).toEqual([]);
+      }).pipe(Effect.provide(layers(state)), Effect.provideService(ProviderFallbackEnv, {}));
+      // A restarted worker sees the same boundary from the thread record.
+      expect(yield* sweepAt(state, later + 7 * 60_000)).toEqual([]);
+      expect(reads).toBe(1);
+    }),
+  );
+
+  it.effect("forgets a cached origin when its shell leaves the active set", () =>
+    Effect.gen(function* () {
+      const state = world(95);
+      let reads = 0;
+      state.refresh = () => {
+        reads++;
+      };
+      yield* Effect.gen(function* () {
+        yield* TestClock.setTime(later);
+        const sweep = yield* makeSweep;
+        yield* sweep();
+        state.hidden = true;
+        yield* TestClock.adjust("1 minute");
+        yield* sweep();
+        // Same run and selection, but the origin was cleared while hidden.
+        state.hidden = false;
+        state.launch = null;
+        yield* TestClock.adjust("6 minutes");
+        yield* sweep();
+      }).pipe(Effect.provide(layers(state)), Effect.provideService(ProviderFallbackEnv, {}));
+      expect(reads).toBe(0);
+      expect(state.dispatched).toEqual([]);
+    }),
+  );
+
   it.effect("holds a thread a person stopped", () =>
     Effect.gen(function* () {
       expect(yield* sweepAt(world(10, { stopped: true }), later)).toEqual([]);
     }),
   );
 });
+
+it.effect(
+  "checks home before the next send without waiting for the sweep and honors a concurrent pick",
+  () =>
+    Effect.gen(function* () {
+      for (const pin of [true, false]) {
+        const state = world(100, {
+          claude: withWindow(provider(claudeId, "claudeAgent", movedAt), opus, 100),
+        });
+        let reads = 0;
+        state.refresh = () => {
+          reads++;
+          if (pin) state.launch = null;
+          state.claude = withWindow(provider(claudeId, "claudeAgent", later), opus, 30);
+        };
+        yield* Effect.gen(function* () {
+          yield* TestClock.setTime(later);
+          const sweep = yield* makeSweep;
+          yield* sweep.beforeSend(shell.id);
+          expect(reads).toBe(1);
+          yield* sweep();
+          expect(state.dispatched.map((command) => command.commandId)).toEqual(
+            pin ? [] : [returnId],
+          );
+        }).pipe(Effect.provide(layers(state)), Effect.provideService(ProviderFallbackEnv, {}));
+      }
+    }),
+);
+
+it.effect("remembers a launch diversion when switching is turned off before a new task", () =>
+  Effect.gen(function* () {
+    const state = world(20, { settings: { ...settings, providerLimitAction: "wait" } });
+    yield* Effect.gen(function* () {
+      yield* TestClock.setTime(later);
+      const sweep = yield* makeSweep;
+      yield* sweep.beforeSend(shell.id);
+      expect(state.dispatched.map((c) => c.commandId)).toEqual([returnId]);
+    }).pipe(Effect.provide(layers(state)), Effect.provideService(ProviderFallbackEnv, {}));
+  }),
+);
