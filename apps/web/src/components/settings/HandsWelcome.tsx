@@ -510,6 +510,10 @@ export function HandsSteps({
   const practiceTask = useRef<Promise<void> | null>(null);
   const [practicing, setPracticing] = useState(false);
   const practiceTicket = useRef(0);
+  // The task holding the lock, set with it: a Try the mic click during a passive read waits for it.
+  const holder = useRef<{ kind: "working" | "recheck"; done: Promise<void> } | null>(null);
+  // A voice check that is waiting for that read and has not opened the microphone.
+  const waitingForRead = useRef(false);
   const [voiceOpen, setVoiceOpen] = useState(false);
   const voicePractice = useVoicePractice(bridge);
   const [conflicts, setConflicts] = useState<string[]>([]);
@@ -721,6 +725,8 @@ export function HandsSteps({
   async function run(task: () => Promise<unknown>, kind: "working" | "recheck" = "working") {
     if (lock.current || practiceTask.current) return;
     lock.current = true;
+    let release!: () => void;
+    holder.current = { kind, done: new Promise<void>((resolve) => (release = resolve)) };
     setActivity(kind);
     if (kind === "working") setError("");
     try {
@@ -729,6 +735,8 @@ export function HandsSteps({
       if (active.current) fail("unavailable");
     } finally {
       lock.current = false;
+      holder.current = null;
+      release();
       if (active.current) setActivity("idle");
     }
     if (recheckQueued.current && active.current) recheckSoon();
@@ -1019,6 +1027,19 @@ export function HandsSteps({
     if (action === "openPane" && document.hasFocus()) await refresh();
   }
   async function leavePractice(then?: () => void) {
+    // A check still waiting for a read has opened nothing: cancel it without taking the lock.
+    if (waitingForRead.current && practiceTask.current) {
+      const task = practiceTask.current;
+      waitingForRead.current = false;
+      const ticket = ++practiceTicket.current;
+      setPhase("stopping");
+      setSaid("");
+      await task;
+      if (!active.current) return;
+      if (practiceTicket.current === ticket) setPhase(null);
+      then?.();
+      return;
+    }
     if (lock.current) return;
     const task = practiceTask.current;
     if (!task) {
@@ -1170,7 +1191,11 @@ export function HandsSteps({
     action: "voiceCheck" | "elevenLabsCheck" | "rehearsalCheck" = "voiceCheck",
     reply = false,
   ) {
-    if (lock.current || practiceTask.current || (action === "elevenLabsCheck" && !paid)) return;
+    if (action === "elevenLabsCheck" && !paid) return;
+    if (practiceTask.current) return;
+    // A passive read of macOS is never a reason to drop the click: the check starts once it ends.
+    const read = lock.current ? holder.current : null;
+    if (lock.current && (action !== "voiceCheck" || read?.kind !== "recheck")) return;
     const ticket = ++practiceTicket.current;
     const current = () => active.current && practiceTicket.current === ticket;
     setPracticing(true);
@@ -1192,7 +1217,8 @@ export function HandsSteps({
           fresh.value.permissions.microphone !== "granted" ||
           !voiceGrantMet(fresh.value.permissions.speech)
         ) {
-          setPhase(null);
+          // The try ends on its own result, with the rows that fix it below.
+          setPhase("noPermission");
           setShowVoiceAccess(true);
           return;
         }
@@ -1240,9 +1266,11 @@ export function HandsSteps({
       });
       if (!current() || !result) return;
       if (!result.ok) {
-        setPhase(null);
         setSaid("");
         if (result.error === "unavailable") {
+          // Still checking while macOS is read again: never the resting screen in between, and
+          // never "Listening…" once the microphone is off.
+          setPhase("preparing");
           const latest = await bridge.permissions();
           if (!current()) return;
           if (latest.ok) {
@@ -1251,10 +1279,14 @@ export function HandsSteps({
               latest.value.permissions.microphone !== "granted" ||
               !voiceGrantMet(latest.value.permissions.speech)
             ) {
+              setPhase("noPermission");
               setShowVoiceAccess(true);
               return;
             }
           }
+        }
+        setPhase(null);
+        if (result.error === "unavailable") {
           if (action === "elevenLabsCheck") {
             setError(tx("ElevenLabs couldn’t prepare the reply. Check your voice, key and usage."));
             return;
@@ -1273,12 +1305,21 @@ export function HandsSteps({
         result.value.permissions.microphone !== "granted" ||
         !voiceGrantMet(result.value.permissions.speech)
       ) {
-        setPhase(null);
+        setPhase("noPermission");
         setSaid("");
         setShowVoiceAccess(true);
       }
     }
-    practiceTask.current = listen()
+    async function begin() {
+      if (read) {
+        waitingForRead.current = true;
+        await read.done;
+        if (!current()) return;
+        waitingForRead.current = false;
+      }
+      await listen();
+    }
+    practiceTask.current = begin()
       .catch(() => {
         if (current()) {
           setPhase(null);
@@ -1288,6 +1329,14 @@ export function HandsSteps({
       })
       .finally(() => {
         practiceTask.current = null;
+        waitingForRead.current = false;
+        // A try that ended with nothing to show says so, and Try again works.
+        if (current())
+          setPhase((now) =>
+            now === "preparing" || now === "listening" || now === "recognizing"
+              ? "unavailable"
+              : now,
+          );
         if (active.current) {
           setPlaying(false);
           setPracticing(false);
@@ -1657,6 +1706,22 @@ export function HandsSteps({
     </Button>
   );
   const voiceReady = !!report && !missingVoice.length;
+  // A check still waiting for a read never opens the microphone once the window is left.
+  useEffect(() => {
+    // Switching apps or hiding the window blurs it.
+    const away = () => {
+      if (waitingForRead.current) void leavePractice();
+    };
+    window.addEventListener("blur", away);
+    return () => window.removeEventListener("blur", away);
+  }, [bridge]);
+  // "Voice is not allowed yet" goes when the missing grants arrive, so the title never goes stale.
+  const voiceWasReady = useRef(voiceReady);
+  useEffect(() => {
+    const granted = voiceReady && !voiceWasReady.current;
+    voiceWasReady.current = voiceReady;
+    if (granted) setPhase((now) => (now === "noPermission" ? null : now));
+  }, [voiceReady]);
   const localSpeechFlag = useLocalSpeechFlag();
   // Any words will do. A plain test phrase, so it never reads as a wake word: only the shortcut
   // starts listening. The words recognized are shown under "You said", apart from this phrase.
@@ -2688,7 +2753,7 @@ export function HandsSteps({
           <AskPersiHero
             phase={phase}
             level={level}
-            busy={busy || practicing || (page === "sample" && !voiceReady)}
+            busy={activity === "working" || practicing || (page === "sample" && !voiceReady)}
             playing={playing}
             phrase={phrase}
             flightFrom={page === "welcome" ? flight : null}
