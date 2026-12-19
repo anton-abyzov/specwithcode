@@ -36,7 +36,6 @@ import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import { makeLocalPlace } from "../app/DesktopLooseFileGrant.ts";
 import { DesktopLocalEnvironmentAuth } from "../backend/DesktopLocalEnvironmentAuth.ts";
 import * as DesktopLocalService from "../backend/DesktopLocalService.ts";
-import * as ElectronDialog from "../electron/ElectronDialog.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import {
   LIVE_AGENT_ACTIVATE_CHANNEL,
@@ -152,13 +151,51 @@ async function readRehearsal(path: string): Promise<string | null> {
   }
 }
 
+/** What a note needs of an app window. */
+interface LiveAgentNoteWindow {
+  isDestroyed(): boolean;
+  isFocused(): boolean;
+  readonly webContents: {
+    isDestroyed(): boolean;
+    send(channel: string, ...args: ReadonlyArray<unknown>): void;
+  };
+}
+
+/**
+ * What a session tells the person in words of its own: `{ note }` on the notice channel to the
+ * focused app window, where it stays until closed. A window shows notes only once its page has
+ * said so (`listens`): the sign-in and pairing pages and a page from before this shape have not.
+ * With no such window in front, the first one that listens keeps the note and a notification says
+ * it now. Never a dialog: a message box with no parent window is app-modal on macOS, so the main
+ * process, its timers and a session start all wait for the click.
+ */
+export function makeLiveAgentNote<Window extends LiveAgentNoteWindow>(options: {
+  readonly windows: () => Promise<ReadonlyArray<Window>>;
+  readonly listens: (window: Window) => boolean;
+  readonly banner: (body: string) => void;
+}): (message: string) => void {
+  return (message) => {
+    void options.windows().then(
+      (windows) => {
+        const listening = windows.filter(
+          (window) =>
+            !window.isDestroyed() && !window.webContents.isDestroyed() && options.listens(window),
+        );
+        const front = listening.find((window) => window.isFocused());
+        (front ?? listening[0])?.webContents.send(LIVE_AGENT_NOTICE_CHANNEL, { note: message });
+        if (!front) options.banner(message);
+      },
+      () => options.banner(message),
+    );
+  };
+}
+
 /** @public Service construction is part of the canonical Effect module API. */
 export const make = Effect.gen(function* () {
   const desktop = yield* DesktopWindow;
   const environment = yield* DesktopEnvironment.DesktopEnvironment;
   const ipc = yield* DesktopIpc.DesktopIpc;
   const electronWindow = yield* ElectronWindow.ElectronWindow;
-  const dialog = yield* ElectronDialog.ElectronDialog;
   const place = yield* makeLocalPlace;
   const local = yield* DesktopLocalEnvironmentAuth;
   const localService = yield* DesktopLocalService.DesktopLocalService;
@@ -168,12 +205,17 @@ export const make = Effect.gen(function* () {
     place: () => run(place.pipe(Effect.orElseSucceed(() => null))),
     token: () => run(local.getBearerToken.pipe(Effect.orElseSucceed(() => ""))),
   });
-  const notify = (message: string) =>
-    void run(
-      dialog
-        .showMessageBox({ type: "info", title: LIVE_AGENT_NAME, message, buttons: ["OK"] })
-        .pipe(Effect.ignore),
-    );
+  /** The pages that show a session's notes, by the id of their web contents. */
+  const notePages = new Set<number>();
+  const notePagesWatched = new WeakSet<Electron.WebContents>();
+  const notify = makeLiveAgentNote({
+    windows: () => run(electronWindow.appWindows),
+    listens: (window) => notePages.has(window.webContents.id),
+    banner: (body) => {
+      if (Electron.Notification.isSupported())
+        new Electron.Notification({ title: LIVE_AGENT_NAME, body, silent: true }).show();
+    },
+  });
   const rehearsal =
     environment.isDevelopment && !environment.isPackaged && environment.platform === "darwin"
       ? yield* Effect.promise(() =>
@@ -288,6 +330,22 @@ export const make = Effect.gen(function* () {
     yield* method(LIVE_AGENT_SHORTCUT_TEST_CHANNEL, async (active, owner) => {
       if (typeof active !== "boolean") return forbidden;
       test(suppressionOwnerOf(owner).contents, active);
+      return { ok: true, value: null };
+    });
+    // A page says when it starts and stops showing notes. A reload forgets it until it says so again.
+    yield* method(LIVE_AGENT_NOTICE_CHANNEL, async (listening, owner) => {
+      if (typeof listening !== "boolean") return forbidden;
+      const contents = owner.webContents;
+      const id = contents.id;
+      if (!listening) notePages.delete(id);
+      else {
+        notePages.add(id);
+        if (!notePagesWatched.has(contents)) {
+          notePagesWatched.add(contents);
+          contents.on("did-navigate", () => notePages.delete(id));
+          contents.once("destroyed", () => notePages.delete(id));
+        }
+      }
       return { ok: true, value: null };
     });
     const unsubscribe = shortcut.onLost(lost);
