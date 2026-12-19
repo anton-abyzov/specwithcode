@@ -573,7 +573,8 @@ fn capture_latency_per_frame() {
     let mut c = Capturer::new(display.clone(), policy).expect("start capture");
     let start_ms = ms(started.elapsed());
     let (fw, fh) = display.frame_size();
-    let (mut change, mut grab, mut encode, mut total) = (vec![], vec![], vec![], vec![]);
+    let (mut change, mut grab, mut encode, mut total, mut age) =
+        (vec![], vec![], vec![], vec![], vec![]);
     for i in 0..30 {
         // A change on screen to the masked frame in memory.
         let to = if i % 2 == 0 { two } else { one };
@@ -599,6 +600,13 @@ fn capture_latency_per_frame() {
         let t1 = Instant::now();
         let f = c.grab().expect("grab");
         let t2 = Instant::now();
+        // The frame's composition time is on the performance counter, like `now_100ns`.
+        let a = (capture::now_100ns() - f.composed) as f64 / 10_000.0;
+        assert!(
+            (0.0..2000.0).contains(&a),
+            "a frame composed {a} ms ago: the clocks disagree"
+        );
+        age.push(a);
         let jpeg = capture::jpeg(&f, fw, fh).expect("encode");
         let t3 = Instant::now();
         assert!(jpeg.len() > 1000);
@@ -610,10 +618,12 @@ fn capture_latency_per_frame() {
     let (gm, gp) = stats(grab);
     let (em, ep) = stats(encode);
     let (tm, tp) = stats(total);
+    let (am, ap) = stats(age);
     println!(
-        "capture timing ({} driver, {}x{} source, {fw}x{fh} frame, n=30): start {start_ms:.1} ms; \
-         change to masked frame median {cm:.1} p95 {cp:.1} ms; grab median {gm:.1} p95 {gp:.1} ms; \
-         jpeg median {em:.1} p95 {ep:.1} ms; grab plus jpeg median {tm:.1} p95 {tp:.1} ms",
+        "capture timing ({} driver, {}x{} source, {fw}x{fh} frame, n=30, debug build): start \
+         {start_ms:.1} ms; change to masked frame median {cm:.1} p95 {cp:.1} ms; grab median \
+         {gm:.1} p95 {gp:.1} ms; jpeg median {em:.1} p95 {ep:.1} ms; grab plus jpeg median \
+         {tm:.1} p95 {tp:.1} ms; frame age at grab median {am:.1} p95 {ap:.1} ms",
         c.driver,
         b.width(),
         b.height()

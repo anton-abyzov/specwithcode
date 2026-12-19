@@ -150,6 +150,8 @@ pub struct Frame {
     pub arrived: std::time::Instant,
     /// Delivery number in this session, from 1.
     pub seq: u64,
+    /// When the compositor made it, in 100 ns units of the performance counter (`now_100ns`).
+    pub composed: i64,
 }
 
 impl Frame {
@@ -176,6 +178,7 @@ mod win {
     use super::{CaptureError, Frame};
     use crate::displays::{Display, Rect};
     use crate::mask::{self, Policy};
+    use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Arc, Condvar, Mutex};
     use std::time::{Duration, Instant};
     use windows::Foundation::TypedEventHandler;
@@ -277,14 +280,36 @@ mod win {
         ))
     }
 
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn QueryPerformanceCounter(count: *mut i64) -> i32;
+        fn QueryPerformanceFrequency(frequency: *mut i64) -> i32;
+    }
+
+    /// The performance counter in 100 ns units: the clock of a frame's `SystemRelativeTime`.
+    pub fn now_100ns() -> i64 {
+        let (mut count, mut frequency) = (0i64, 0i64);
+        // SAFETY: out pointers to locals; both calls always succeed on Windows XP and later.
+        unsafe {
+            QueryPerformanceCounter(&mut count);
+            QueryPerformanceFrequency(&mut frequency);
+        }
+        (i128::from(count) * 10_000_000 / i128::from(frequency.max(1))) as i64
+    }
+
     struct Arrived {
         frame: Direct3D11CaptureFrame,
         seq: u64,
         at: Instant,
+        composed: i64,
     }
 
-    /// Mask lists older than this are dropped, except the newest of them.
-    const HISTORY: Duration = Duration::from_secs(2);
+    /// Mask lists older than this (100 ns units) are dropped, except the newest of them.
+    const HISTORY: i64 = 2 * 10_000_000;
+    /// How often the sampler reads the masked windows' places, and how often it looks for new
+    /// masked windows.
+    const SAMPLE: Duration = Duration::from_millis(4);
+    const REFRESH: Duration = Duration::from_millis(250);
 
     #[derive(Default)]
     struct Latest {
@@ -292,16 +317,48 @@ mod win {
         seq: u64,
         /// Set when the capturer is dropped: later deliveries are closed at once.
         closed: bool,
-        /// Timed mask lists, oldest first.
-        history: std::collections::VecDeque<(Instant, Vec<Rect>)>,
+        /// Mask lists from the time they were read (100 ns units), oldest first; a list is kept
+        /// only when it differs from the one before.
+        history: std::collections::VecDeque<(i64, Vec<Rect>)>,
     }
 
     impl Latest {
-        fn record(&mut self, at: Instant, list: Vec<Rect>) {
+        fn record(&mut self, at: i64, list: Vec<Rect>) {
+            if self
+                .history
+                .back()
+                .is_some_and(|(_, last)| mask::same(last, &list))
+            {
+                return;
+            }
             self.history.push_back((at, list));
             while self.history.len() > 2 && self.history[1].0 + HISTORY < at {
                 self.history.pop_front();
             }
+        }
+    }
+
+    /// Reads the masked windows' places every few milliseconds until `stop`.
+    fn sample(latest: Shared, policy: Policy, stop: Arc<AtomicBool>) {
+        let mut hwnds: Vec<isize> = Vec::new();
+        let mut refreshed: Option<Instant> = None;
+        while !stop.load(Ordering::SeqCst) {
+            let list = if refreshed.is_none_or(|t| t.elapsed() >= REFRESH) {
+                let found = mask::protected_windows(&policy);
+                hwnds = found.iter().map(|w| w.hwnd).collect();
+                refreshed = Some(Instant::now());
+                found.into_iter().map(|w| w.bounds).collect()
+            } else {
+                mask::bounds_of(&hwnds)
+            };
+            let at = now_100ns();
+            if let Ok(mut l) = latest.0.lock() {
+                if l.closed {
+                    return;
+                }
+                l.record(at, list);
+            }
+            std::thread::sleep(SAMPLE);
         }
     }
 
@@ -318,6 +375,8 @@ mod win {
         session: GraphicsCaptureSession,
         token: i64,
         latest: Shared,
+        sampler: Option<std::thread::JoinHandle<()>>,
+        sampling: Arc<AtomicBool>,
         /// Which Direct3D device kind is in use: `hardware` or `warp`.
         pub driver: &'static str,
         /// From `new` to the first delivered frame.
@@ -369,7 +428,12 @@ mod win {
                                 return Ok(());
                             };
                             let at = Instant::now();
+                            let composed = frame
+                                .SystemRelativeTime()
+                                .map(|t| t.duration)
+                                .unwrap_or_else(|_| now_100ns());
                             let mask = mask::protected_rects(&handler_policy);
+                            let read = now_100ns();
                             let (lock, ready) = &*shared;
                             if let Ok(mut l) = lock.lock() {
                                 if l.closed {
@@ -379,8 +443,13 @@ mod win {
                                 l.seq += 1;
                                 let seq = l.seq;
                                 // The frame it replaces goes back to the pool when dropped here.
-                                l.arrived = Some(Arrived { frame, seq, at });
-                                l.record(at, mask);
+                                l.arrived = Some(Arrived {
+                                    frame,
+                                    seq,
+                                    at,
+                                    composed,
+                                });
+                                l.record(read, mask);
                                 ready.notify_all();
                             }
                             Ok(())
@@ -397,8 +466,16 @@ mod win {
                 }
             };
             session.SetIsCursorCaptureEnabled(false).map_err(api)?;
+            let sampling = Arc::new(AtomicBool::new(false));
+            let sampler = {
+                let (latest, policy, stop) = (latest.clone(), policy.clone(), sampling.clone());
+                std::thread::Builder::new()
+                    .name("persi-mask-sampler".into())
+                    .spawn(move || sample(latest, policy, stop))
+                    .ok()
+            };
             let started = Instant::now();
-            session.StartCapture().map_err(api)?;
+            let start = session.StartCapture().map_err(api);
             let mut capturer = Capturer {
                 display,
                 policy,
@@ -409,9 +486,15 @@ mod win {
                 session,
                 token,
                 latest,
+                sampler,
+                sampling,
                 driver,
                 first_frame: None,
             };
+            start?;
+            if capturer.sampler.is_none() {
+                return Err(CaptureError::Api("no mask sampler".into()));
+            }
             capturer.wait_newer(0, Duration::from_secs(3))?;
             capturer.first_frame = Some(started.elapsed());
             Ok(capturer)
@@ -461,7 +544,7 @@ mod win {
             let mut l = lock
                 .lock()
                 .map_err(|_| CaptureError::Api("poisoned".into()))?;
-            l.record(Instant::now(), list);
+            l.record(now_100ns(), list);
             Ok(())
         }
 
@@ -473,15 +556,16 @@ mod win {
             loop {
                 let before = mask::protected_rects(&self.policy);
                 self.record(before.clone())?;
-                let (frame, seq, at) = {
+                let (frame, seq, at, composed) = {
                     let (lock, _) = &*self.latest;
                     let l = lock
                         .lock()
                         .map_err(|_| CaptureError::Api("poisoned".into()))?;
                     let a = l.arrived.as_ref().ok_or(CaptureError::Timeout)?;
-                    (a.frame.clone(), a.seq, a.at)
+                    (a.frame.clone(), a.seq, a.at, a.composed)
                 };
                 let mut out = self.read(&frame, seq, at)?;
+                out.composed = composed;
                 drop(frame);
                 let after = mask::protected_rects(&self.policy);
                 self.record(after.clone())?;
@@ -491,9 +575,8 @@ mod win {
                         let l = lock
                             .lock()
                             .map_err(|_| CaptureError::Api("poisoned".into()))?;
-                        let history: Vec<(Instant, Vec<Rect>)> =
-                            l.history.iter().cloned().collect();
-                        mask::covering(&history, at)
+                        let history: Vec<(i64, Vec<Rect>)> = l.history.iter().cloned().collect();
+                        mask::covering(&history, composed)
                     };
                     out.masked_pixels = mask::apply(
                         &mut out.bgra,
@@ -571,6 +654,7 @@ mod win {
                 masked_pixels: 0,
                 arrived: at,
                 seq,
+                composed: 0,
             })
         }
 
@@ -614,6 +698,10 @@ mod win {
         /// Closes the held frame before the pool and the device it came from, so no frame
         /// outlives them on another thread.
         fn drop(&mut self) {
+            self.sampling.store(true, Ordering::SeqCst);
+            if let Some(t) = self.sampler.take() {
+                let _ = t.join();
+            }
             let held = {
                 let (lock, _) = &*self.latest;
                 lock.lock().ok().and_then(|mut l| {

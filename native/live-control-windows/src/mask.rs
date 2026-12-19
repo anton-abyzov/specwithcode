@@ -2,9 +2,9 @@
 //!
 //! Windows Graphics Capture has no process filter, so the helper blacks out every window of
 //! Persi, of a protected app and of the helper itself, by its visible frame plus a margin. It
-//! reads the window list when each frame arrives and before and after each copy, retries while
-//! the list is changing, and masks every place a window held while the frame was composed
-//! ([`covering`]), so a window that moved during the capture cannot leak. Windows that Windows
+//! samples masked windows every few milliseconds and before and after each copy, retries while
+//! the list is changing, and masks every place a window held around the frame's composition
+//! time ([`covering`]), so a window that moved during the capture cannot leak. Windows that Windows
 //! itself keeps out of capture (the helper's overlays) need no mask and get none.
 //!
 //! It serves no capability by itself: capture.rs uses it for `observe`.
@@ -63,19 +63,16 @@ pub fn same(a: &[Rect], b: &[Rect]) -> bool {
     a == b
 }
 
-/// How long after its composition a frame can arrive at the helper, at most (inferred: one or
-/// two display refreshes, with room for a busy machine).
-pub const ARRIVAL_LATENCY: std::time::Duration = std::time::Duration::from_millis(100);
+/// How long the compositor may lag a window move, in 100 ns units (inferred: a few display
+/// refreshes, with room for a busy machine).
+pub const COMPOSE_LAG: i64 = 50 * 10_000;
 
-/// The mask for a frame that arrived at `arrived`, from timed mask lists (oldest first): every
-/// list read since `arrived - ARRIVAL_LATENCY`, plus the newest list read before then. The frame
-/// was composed inside that span, and a masked window that moved inside it repainted, which
-/// delivered a frame and so a list. Covering every place it held keeps it out of the frame.
-pub fn covering(
-    history: &[(std::time::Instant, Vec<Rect>)],
-    arrived: std::time::Instant,
-) -> Vec<Rect> {
-    let since = arrived.checked_sub(ARRIVAL_LATENCY).unwrap_or(arrived);
+/// The mask for a frame composed at `composed`, from timed mask lists (oldest first, times in
+/// 100 ns units on the clock of `composed`): every list read since `composed - COMPOSE_LAG`, plus
+/// the newest list read before then. The capturer samples masked windows every few
+/// milliseconds, so a window that moved around the composition is masked at every place it held.
+pub fn covering(history: &[(i64, Vec<Rect>)], composed: i64) -> Vec<Rect> {
+    let since = composed.saturating_sub(COMPOSE_LAG);
     let first = history.iter().rposition(|(t, _)| *t <= since).unwrap_or(0);
     let mut out: Vec<Rect> = Vec::new();
     for (_, list) in &history[first..] {
@@ -252,10 +249,9 @@ mod win {
             && affinity == WDA_EXCLUDEFROMCAPTURE.0
     }
 
-    /// The visible frames of every window the policy masks, now. A window Windows already
-    /// excludes from capture is left out, so the helper's own overlays never black out what
-    /// they point at.
-    pub fn protected_rects(policy: &Policy) -> Vec<Rect> {
+    /// Every on-screen window the policy masks, now. A window Windows already excludes from
+    /// capture is left out, so the helper's own overlays never black out what they point at.
+    pub fn protected_windows(policy: &Policy) -> Vec<Window> {
         let mut apps: HashMap<u32, Option<String>> = HashMap::new();
         windows()
             .into_iter()
@@ -268,7 +264,25 @@ mod win {
                 };
                 policy.masks(w.hwnd, w.pid, app.as_deref())
             })
+            .collect()
+    }
+
+    /// The visible frames of every window the policy masks, now.
+    pub fn protected_rects(policy: &Policy) -> Vec<Rect> {
+        protected_windows(policy)
+            .into_iter()
             .map(|w| w.bounds)
+            .collect()
+    }
+
+    /// The visible frames of these windows now, skipping any no longer on screen. Cheap enough
+    /// to call every few milliseconds.
+    pub fn bounds_of(hwnds: &[isize]) -> Vec<Rect> {
+        hwnds
+            .iter()
+            .map(|&h| HWND(h as *mut _))
+            .filter(|&h| on_screen(h))
+            .filter_map(frame_bounds)
             .collect()
     }
 }
@@ -288,9 +302,7 @@ mod tests {
 
     #[test]
     fn a_frame_is_masked_wherever_a_window_was_while_it_was_composed() {
-        use std::time::{Duration, Instant};
-        let t0 = Instant::now();
-        let at = |ms: u64| t0 + Duration::from_millis(ms);
+        let ms = |v: i64| v * 10_000;
         let (a, b, c, d) = (
             Rect::new(0, 0, 10, 10),
             Rect::new(20, 0, 10, 10),
@@ -298,19 +310,20 @@ mod tests {
             Rect::new(60, 0, 10, 10),
         );
         let history = vec![
-            (at(0), vec![a]),
-            (at(500), vec![b]),
-            (at(950), vec![c]),
-            (at(1000), vec![d]),
+            (ms(0), vec![a]),
+            (ms(500), vec![b]),
+            (ms(990), vec![c]),
+            (ms(1000), vec![d]),
         ];
-        // Arrived at 1000: composed after 900, so b (the newest list before 900), c and d.
-        assert_eq!(covering(&history, at(1000)), vec![b, c, d]);
-        // Arrived at 2000: only the newest list.
-        assert_eq!(covering(&history, at(2000)), vec![d]);
-        // Older than every list: all of them.
-        let early = vec![(at(200), vec![a]), (at(250), vec![b])];
-        assert_eq!(covering(&early, at(210)), vec![a, b]);
-        assert!(covering(&[], at(0)).is_empty());
+        // Composed at 1000: the lag reaches back to 950, so b (the newest list before 950), c
+        // and d.
+        assert_eq!(covering(&history, ms(1000)), vec![b, c, d]);
+        // Composed long after: only the newest list.
+        assert_eq!(covering(&history, ms(2000)), vec![d]);
+        // Composed before every list: all of them.
+        let early = vec![(ms(200), vec![a]), (ms(250), vec![b])];
+        assert_eq!(covering(&early, ms(210)), vec![a, b]);
+        assert!(covering(&[], 0).is_empty());
     }
 
     #[test]
