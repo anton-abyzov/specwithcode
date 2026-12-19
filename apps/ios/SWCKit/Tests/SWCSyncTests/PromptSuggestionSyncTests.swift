@@ -39,6 +39,38 @@ import SWCWire
     #expect(TranscriptMapper.promptSuggestion(projection, mode: "off") == nil)
   }
 
+  @Test func sentSuggestionStaysHiddenUntilTheNextRunEvenAfterRefresh() {
+    var state = ComposerSuggestion()
+    state.update(runId: "before", text: "Continue")
+    let first = UUID(), second = UUID()
+    state.begin(first)
+    state.update(runId: "before", text: "Continue")
+    #expect(state.visible == nil)
+    state.begin(second)
+    state.finish(first, accepted: false)
+    #expect(state.visible == nil)
+    state.finish(second, accepted: true)
+    state.update(runId: "before", text: "Continue")
+    #expect(state.visible == nil)
+    state.update(runId: "after", text: "Continue")
+    #expect(state.visible == "Continue")
+  }
+
+  @Test func failedSendRestoresEvenALateSuggestionAndCannotAffectAnotherRun() {
+    var state = ComposerSuggestion()
+    state.update(runId: "old", text: nil)
+    let first = UUID(), second = UUID()
+    state.begin(first)
+    state.update(runId: "old", text: "Review")
+    #expect(state.visible == nil)
+    state.finish(first, accepted: false)
+    #expect(state.visible == "Review")
+    state.begin(second)
+    state.update(runId: "new", text: "Retry")
+    state.finish(second, accepted: true)
+    #expect(state.visible == "Retry")
+  }
+
   @Test func settingsDecodePromptSuggestions() throws {
     let decode = { (json: String) in try JSONDecoder().decode(ServerSettings.self, from: Data(json.utf8)) }
     #expect(try decode(#"{"promptSuggestions":"native"}"#).promptSuggestions == "native")
@@ -132,7 +164,11 @@ extension LiveEngineTests {
     try push(301, "run.updated", .run(run))
     #expect(await until { !session.isRunning && session.promptSuggestion == "Run the tests" })
 
-    // A new prompt runs: the suggestion goes away.
+    // Before the next run arrives, even a fresh lookup must hide the old suggestion.
+    try await h.engine.send("Run the tests", to: target)
+    #expect(h.model.session(for: target).promptSuggestion == nil)
+
+    // A new prompt runs: the suggestion stays hidden.
     var next = run
     next.id = "run_9"
     next.ordinal = run.ordinal + 10

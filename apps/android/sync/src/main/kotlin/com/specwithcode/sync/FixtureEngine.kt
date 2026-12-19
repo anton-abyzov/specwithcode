@@ -353,7 +353,7 @@ class FixtureEngine(
             ref = ref,
             projectRef = project.ref,
             projectTitle = project.title,
-            title = text.lineSequence().first().take(72),
+            title = initialThreadTitle(text),
             activity = ThreadActivity.Working,
             preview = text,
             updatedAt = now,

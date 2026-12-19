@@ -464,7 +464,11 @@ extension LiveEngine {
       rows = TranscriptMapper.rows(for: projection, environmentId: controller.environmentId, machineLabel: machineLabelResolver())
       assign(session, \.isRunning, TranscriptMapper.isRunning(projection))
       assign(session, \.queuedCount, TranscriptMapper.queuedCount(projection))
-      assign(session, \.promptSuggestion, TranscriptMapper.promptSuggestion(projection, mode: machines[controller.environmentId]?.settings?.promptSuggestions ?? "all"))
+      let latest = projection.latestRun
+      let mode = machines[controller.environmentId]?.settings?.promptSuggestions ?? "all"
+      var suggestion = session.suggestion
+      suggestion.update(runId: latest?.id, text: TranscriptMapper.promptSuggestion(for: latest, mode: mode))
+      assign(session, \.suggestion, suggestion)
       assign(session, \.plan, TranscriptMapper.planProgress(projection))
       assign(session, \.isLoaded, true)
       assign(session, \.loadError, nil)
@@ -619,6 +623,8 @@ extension LiveEngine {
     var origin: SpokenOrigin?
     if case .thread = target {} else if SpokenSend.understood(by: entry.config?.environment.capabilities) { origin = spoken?.origin }
     let text = origin == nil ? (spoken?.written(words) ?? words) : words
+    let sendId = UUID()
+    controller?.session.suggestion.begin(sendId)
 
     do {
       switch target {
@@ -667,7 +673,9 @@ extension LiveEngine {
         }
         if let controller = controllers[target] { bind(controller, to: result.threadId) }
       }
+      controller?.session.suggestion.finish(sendId, accepted: true)
     } catch {
+      controller?.session.suggestion.finish(sendId, accepted: false)
       let error = SyncError.wrap(error)
       controllers[target]?.session.lastError = error.localizedDescription
       throw error
