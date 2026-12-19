@@ -28,7 +28,7 @@ export const TIMELINE_DETAIL_LABELS: Record<TimelineDetail, string> = {
 };
 
 export const TIMELINE_DETAIL_DESCRIPTIONS: Record<TimelineDetail, string> = {
-  concise: "Hide thinking, tool runs and in-between messages; one line per turn, opened on click",
+  concise: "Show conversation and decisions. Choose Everything for activity.",
   normal: "Fold finished turns and tool groups",
   verbose: "Open every turn, tool call and thought",
 };
