@@ -20,7 +20,6 @@ import * as ModelLanes from "@specweave-studio/shared/modelLanes";
 import { vi } from "vite-plus/test";
 import {
   autoRoutingApplies,
-  COMPLEX_FREE_BASELINE_PREFIX,
   COMPLEX_UNAVAILABLE_PREFIX,
   routedTarget,
   routeWorkerTask,
@@ -618,13 +617,13 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const decision = yield* routeHard(settingsWith({ complexEmpty: true }));
-      // The per-token row and the free model come first on Daily: both are passed over.
+      // The per-token row is passed over; its plan alternate (`opusHere`) runs before Luna.
       assert.deepStrictEqual(
         { instanceId: decision?.selection.instanceId, model: decision?.selection.model },
         opusHere,
       );
       assert.isTrue(decision?.moved);
-      // Still Complex work: a later limit never drops it to a free model.
+      // Still Complex work: limit handoffs and later checks still treat it as Complex.
       assert.strictEqual(decision?.lane, "complex");
       assert.include(decision!.reason, "Complex had no model that can run");
       assert.include(decision!.reason, "the Complex track has no models");
@@ -710,15 +709,12 @@ it.effect("ends after one Daily pass when Daily cannot run either, with today's 
     assert.strictEqual(failure.code, "model_unavailable");
     assert.include(failure.message, "No permitted complex model can run now");
     // With no Daily entry that may take complex work, the Daily pass is not even run:
-    // here only an API key runs Opus, and Luna is free.
+    // here only a per-token API key is on Daily.
     const onlyHeld = resolverCalls();
     assert.isNull(
-      yield* routeHard(
-        settingsWith({ complexEmpty: true, routine: [dailyList[0], dailyList[1]] }),
-        {
-          providers: [perTokenClaude, planCodex],
-        },
-      ),
+      yield* routeHard(settingsWith({ complexEmpty: true, routine: [dailyList[0]] }), {
+        providers: [perTokenClaude, planCodex],
+      }),
     );
     assert.strictEqual(resolverCalls() - onlyHeld, 1);
   }),
@@ -726,32 +722,31 @@ it.effect("ends after one Daily pass when Daily cannot run either, with today's 
 
 const lunaHere = { instanceId: codexSub, model: "gpt-6-luna" };
 
-it.effect("refuses complex work rather than keep a free baseline when Daily has nothing", () =>
+it.effect("starts complex work on a free model on Complex or in Daily fallback", () =>
   Effect.gen(function* () {
-    // Complex emptied, the switch on, and Daily holds only the free model.
+    // Complex emptied, the switch on, and Daily holds the free model.
     const emptied = yield* routeHard(settingsWith({ complexEmpty: true, routine: [lunaHere] }), {
-      baseline: lunaHere,
-    }).pipe(Effect.flip);
-    assert.strictEqual(emptied.code, "model_unavailable");
-    assert.isTrue(emptied.message.startsWith(COMPLEX_FREE_BASELINE_PREFIX));
-    assert.include(emptied.message, "gpt-6-luna is a free model, which never takes complex work");
-    // Complex has a list, but its only entry is at its limit.
+      baseline: solHere,
+    });
+    assert.strictEqual(emptied?.selection.model, "gpt-6-luna");
+    assert.strictEqual(emptied?.lane, "complex");
+    // Complex has a list, but its only entry is at its limit: crosses to Daily's free model.
     const listed = yield* routeHard(settingsWith({ complex: [fableHere], routine: [lunaHere] }), {
-      baseline: lunaHere,
+      baseline: solHere,
     }).pipe(
       Effect.provideService(LimitSourceHoldsShared, {
         get: Effect.succeed(new Map([[fallbackSelectionKey(fableHere), Number.MAX_SAFE_INTEGER]])),
         set: () => Effect.void,
       }),
-      Effect.flip,
     );
-    assert.isTrue(listed.message.startsWith(COMPLEX_FREE_BASELINE_PREFIX));
-    // A non-free baseline the plan runs keeps today's outcome: the caller's model.
-    assert.isNull(
-      yield* routeHard(settingsWith({ complexEmpty: true, routine: [lunaHere] }), {
-        baseline: solHere,
-      }),
-    );
+    assert.strictEqual(listed?.selection.model, "gpt-6-luna");
+    assert.strictEqual(listed?.lane, "complex");
+    // A user who saved the free model directly on Complex starts complex work there.
+    const direct = yield* routeHard(settingsWith({ complex: [lunaHere], routine: [opusHere] }), {
+      baseline: solHere,
+    });
+    assert.strictEqual(direct?.selection.model, "gpt-6-luna");
+    assert.strictEqual(direct?.lane, "complex");
     // Routine work on the free model is Daily's own choice, untouched.
     const routine = yield* routeHard(settingsWith({ complexEmpty: true, routine: [lunaHere] }), {
       baseline: lunaHere,

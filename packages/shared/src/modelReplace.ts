@@ -143,7 +143,7 @@ function replaceEntry(
   const hold = unprovenBillingHold(provider, served);
   if (hold !== null) return { reason: hold };
   const servedNames = describeModel(provider, served);
-  if (track !== "daily" && isFreeTrackModel(servedNames)) return { reason: "free-in-hard-track" };
+  if (track === "review" && isFreeTrackModel(servedNames)) return { reason: "free-in-hard-track" };
   if (track === "review" && isOpenModelRoute(provider)) return { reason: "open-model-review" };
   let after: ModelSelection = { ...entry, model: served };
   if (trackEntryUltracode(after) && !trackEntryOffersUltracode(after, providers))
@@ -388,7 +388,7 @@ export function newerReleaseOffers(input: {
       });
     }
   // Offered only where Replace would change a row: the planner's own rules
-  // (a disabled source, Complex or Review taking a free model, an open-model
+  // (a disabled source, Review taking a free model, an open-model
   // Review route) leave some rows as they are, and its count is what changes.
   return [...offers.values()].flatMap((offer) => {
     // Rows that name the old model; a later copy of the new one it drops is not one.

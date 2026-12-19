@@ -168,13 +168,13 @@ describe("makePeerCheck on a Complex thread (1934)", () => {
     }),
   );
 
-  it.effect("never answers with a free Daily model, even when allowed", () =>
+  it.effect("answers with a free Daily model when allowed and Complex is empty", () =>
     Effect.gen(function* () {
       const answer = yield* peerCheck({ complex: [], routine: [luna], complexEmpty: true }, [
         freeOnly,
       ])(caller, complexThread(fable, true));
-      expect(answer.results[0]?.evidence).toBeNull();
-      expect(answer.results[0]?.failures).toEqual([noComplex]);
+      expect(answer.results[0]?.failures).toEqual([]);
+      expect(answer.results[0]?.evidence?.modelSelection).toEqual(luna);
     }),
   );
 

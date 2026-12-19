@@ -359,14 +359,21 @@ describe("track rows", () => {
     expect(rows[2]?.sources[0]).toMatchObject({ hold: null, used: true });
   });
 
-  it("flags a free model stored in Complex", () => {
-    const rows = describeTrack({
+  it("allows a free model stored in Complex and flags one stored in Review", () => {
+    const complexRows = describeTrack({
       track: "complex",
       saved: [sel("codex", "gpt-6-luna")],
       providers: all,
       nowMs: now,
     });
-    expect(rows[0]).toMatchObject({ free: false, misplaced: true });
+    expect(complexRows[0]).toMatchObject({ free: false, misplaced: false });
+    const reviewRows = describeTrack({
+      track: "review",
+      saved: [sel("codex", "gpt-6-luna")],
+      providers: all,
+      nowMs: now,
+    });
+    expect(reviewRows[0]).toMatchObject({ free: false, misplaced: true });
   });
 
   it("follows the saved Sources order and keeps a named source first", () => {
@@ -383,12 +390,15 @@ describe("track rows", () => {
 });
 
 describe("moves that cannot work", () => {
-  it("refuses a duplicate, a free model in Complex or Review, and a full track", () => {
+  it("refuses a duplicate, a free model in Review, and a full track; allows a free model in Complex", () => {
     const base = { providers: all, existing: [sel("copilot", "claude-opus-5.5")] };
     expect(trackEntryRefusal({ ...base, track: "daily", model: { slug: "claude-opus-5-5" } })).toBe(
       "duplicate",
     );
-    expect(trackEntryRefusal({ ...base, track: "complex", model: { slug: "gpt-6-luna" } })).toBe(
+    expect(
+      trackEntryRefusal({ ...base, track: "complex", model: { slug: "gpt-6-luna" } }),
+    ).toBeNull();
+    expect(trackEntryRefusal({ ...base, track: "review", model: { slug: "gpt-6-luna" } })).toBe(
       "free-in-hard-track",
     );
     expect(

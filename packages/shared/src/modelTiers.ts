@@ -159,17 +159,14 @@ function tierFallbackChain(
       : tierOfModel(saved, input.defaultModelSelection?.model)) ??
     "routine";
   const other = first === "complex" ? "routine" : "complex";
-  // Hard work never continues on a free model: the wait for a reset costs
-  // less. Nor on an open-model route put on Daily: it runs only there (1513).
+  // An open-model route put on Daily runs only there (1513).
   const onOpenModelRoute = (entry: ModelSelection) =>
     isOpenModelRoute(providers.find((provider) => provider.instanceId === entry.instanceId));
   const rest =
     input.threadModelMode === "tracks"
       ? []
       : first === "complex"
-        ? lanes[other].filter(
-            (entry) => !isFreeTrackModel({ slug: entry.model }) && !onOpenModelRoute(entry),
-          )
+        ? lanes[other].filter((entry) => !onOpenModelRoute(entry))
         : lanes[other];
   const ranked = [
     ...followNewestReleases(lanes[first], providers).map((entry) => ({

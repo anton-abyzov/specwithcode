@@ -192,14 +192,14 @@ describe("a Fable limit on the Complex track (1579)", () => {
     );
   });
 
-  it("never continues hard work on a free model or an open-model route", () => {
+  it("continues hard work on a free Daily model, and never on an open-model route", () => {
     const noAstra = provider({
       id: "codex",
       driver: "codex",
       models: ["gpt-6.2-sol", "gpt-6-luna"],
       windows: [session(10)],
     });
-    expect(resolve({ providers: [claudeSpent, noAstra], rule: rule([luna]) })).toBeNull();
+    expect(pick(resolve({ providers: [claudeSpent, noAstra], rule: rule([luna]) }))).toEqual(luna);
     const deepseek = provider({
       id: "deepseek",
       driver: "claudeAgent",

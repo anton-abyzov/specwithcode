@@ -251,7 +251,7 @@ export interface TrackRow {
   readonly builtIn: boolean;
   /** Free tail: tried last, on a free plan first. */
   readonly free: boolean;
-  /** A free model saved in Complex or Review, where it does not belong. */
+  /** A free model saved in Review, where it does not belong. */
   readonly misplaced: boolean;
   /** The newer release this entry runs on, when its source lists one. */
   readonly follows: string | null;
@@ -349,7 +349,7 @@ export function describeTrack(input: {
       const free = input.track === "daily" && freeModel;
       // Saved from a built-in row: it runs and reads like that row (`followsBuiltInFamily`).
       const family = followsBuiltInFamily(input.track, selection.model);
-      const sources = sourcesOf(selection.model, free, selection.instanceId, family);
+      const sources = sourcesOf(selection.model, freeModel, selection.instanceId, family);
       const first = family ? sources.find((source) => source.used) : undefined;
       const listedName =
         first === undefined ? undefined : describeModel(first.provider, first.slug).name;
@@ -372,7 +372,7 @@ export function describeTrack(input: {
             : (builtInName ?? names.name ?? selection.model),
         builtIn: false,
         free,
-        misplaced: freeModel && input.track !== "daily",
+        misplaced: freeModel && input.track === "review",
         follows: newer ?? null,
         sources,
         effort:
@@ -480,7 +480,7 @@ function otherSources(
     providers: input.providers,
     model: names,
     order: input.sourceOrder ?? undefined,
-    // A free model only joins Daily, where a free plan is tried before a paid one.
+    // For a free model, a free plan is tried before a paid one.
     preferFree: isFreeTrackModel(names),
   }).filter(
     ({ provider, slug }) =>
@@ -512,7 +512,7 @@ export function trackEntryRefusal(input: {
     );
   if (input.existing.some((entry) => isSameModel(names(entry), input.model))) return "duplicate";
   if (input.existing.length >= MAX_LANE_MODELS) return "full";
-  if (input.track !== "daily" && isFreeTrackModel(input.model)) return "free-in-hard-track";
+  if (input.track === "review" && isFreeTrackModel(input.model)) return "free-in-hard-track";
   const source = input.providers.find((entry) => entry.instanceId === input.instanceId);
   if (source === undefined) return null;
   if (isOpenModelRoute(source)) return input.track === "review" ? "open-model-review" : null;

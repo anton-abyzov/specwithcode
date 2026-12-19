@@ -157,17 +157,14 @@ describe("the usage-limit card's pick for complex work on Daily (1934)", () => {
       belowPercent: 100,
     });
 
-  it("never recommends a free Daily model for a Complex thread, and still lists it", () => {
+  it("recommends a free Daily model in Daily's order for a Complex thread", () => {
     const complex = card("complex");
     expect(complex.map((entry) => entry.selection.model)).toContain("gpt-6-luna");
     const pick = recommendedLimitChoice(complex, all, ctx(ready));
-    expect(pick?.selection.model).not.toBe("gpt-6-luna");
-    expect(pick?.selection.model).toBe("gpt-6.2-sol");
+    expect(pick?.selection.model).toBe("gpt-6-luna");
     // Complex emptied by choice: the Daily entries are all it crosses to.
     const emptied = card("complex", { ...rule.modelLanes, complexEmpty: true } as never);
-    expect(recommendedLimitChoice(emptied, all, ctx(ready))?.selection.model).not.toBe(
-      "gpt-6-luna",
-    );
+    expect(recommendedLimitChoice(emptied, all, ctx(ready))?.selection.model).toBe("gpt-6-luna");
   });
 
   it("still recommends a free Daily model for a Daily thread", () => {

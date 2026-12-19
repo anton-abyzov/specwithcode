@@ -68,14 +68,14 @@ const lanes = (over: Partial<ModelLanes> = {}): ModelLanes => ({
   ...over,
 });
 
-describe("the Daily entries that may take complex work (D-01)", () => {
-  it("keeps Daily's order and leaves out free models, open-model routes and held sources", () => {
-    // The per-token entry and the free one come first on Daily: complex work never starts there.
-    expect(dailyForComplexWork(lanes(), providers)).toEqual([opus, sol]);
+describe("the Daily entries that may take complex work", () => {
+  it("keeps Daily's order including free models, and leaves out open-model routes and held sources", () => {
+    // Per-token and open-model routes stay out; free models in Daily's order are included.
+    expect(dailyForComplexWork(lanes(), providers)).toEqual([luna, opus, sol]);
   });
 
   it("leaves out an entry Complex already lists: it was tried there", () => {
-    expect(dailyForComplexWork(lanes({ complex: [opus] }), providers)).toEqual([sol]);
+    expect(dailyForComplexWork(lanes({ complex: [opus] }), providers)).toEqual([luna, sol]);
   });
 
   it("keeps an entry this machine does not list, so routing can say why it cannot run", () => {
@@ -88,10 +88,15 @@ describe("the Daily entries that may take complex work (D-01)", () => {
 
 describe("the entries complex work may run on", () => {
   it("is Complex, then the Daily entries that may take it, with the switch on", () => {
-    expect(complexWorkEntries(lanes({ complex: [fable] }), providers)).toEqual([fable, opus, sol]);
+    expect(complexWorkEntries(lanes({ complex: [fable] }), providers)).toEqual([
+      fable,
+      luna,
+      opus,
+      sol,
+    ]);
     expect(
       complexWorkEntries(lanes({ complexEmpty: true, complexFallsBackToDaily: true }), providers),
-    ).toEqual([opus, sol]);
+    ).toEqual([luna, opus, sol]);
   });
 
   it("is Complex only with the switch off", () => {
@@ -107,6 +112,7 @@ describe("the entries complex work may run on", () => {
 describe("the entries a thread counts as its own track here (AC-06)", () => {
   it("adds Daily to a Complex track with no models when the switch is on", () => {
     expect(trackEntriesHere("complex", lanes({ complexEmpty: true }), providers)).toEqual([
+      luna,
       opus,
       sol,
     ]);

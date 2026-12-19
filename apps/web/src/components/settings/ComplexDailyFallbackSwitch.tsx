@@ -12,7 +12,7 @@ import { PolicyTooltip } from "./settingsLayout";
 export const COMPLEX_DAILY_SWITCH_LABEL = "Use Daily when Complex has no model";
 
 export const COMPLEX_DAILY_SWITCH_NOTE =
-  "When the Complex track is empty, or none of its models can run, hard work starts on the first Daily model that can take it. Free models and sources billed per use are skipped. Off: hard work waits for a Complex model or a model you name.";
+  "When the Complex track is empty, or none of its models can run, hard work starts on the first Daily model that can take it. Sources billed per use are skipped. Off: hard work waits for a Complex model or a model you name.";
 
 export function ComplexDailyFallbackSwitch(props: {
   /** The switch in the setting in view: on unless saved off. */
