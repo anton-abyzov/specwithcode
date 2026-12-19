@@ -187,18 +187,21 @@ pub fn helper_time() -> f64 {
     (ms * 10.0).round() / 10.0
 }
 
-/// The tag this helper puts in `dwExtraInfo`: a fixed mark in the high half and the step's
-/// sequence number in the low half, so the hook can say which step it saw.
-pub const TAG_MARK: u64 = 0x5045_5253;
+/// The tag this helper puts in `dwExtraInfo`: a fixed mark in the top byte of the low 32 bits
+/// and the step's sequence number in the 24 bits below it, so the hook can say which step it saw.
+/// It fits 32 bits, so it reads the same whether or not Windows keeps the high half.
+pub const TAG_MARK: u32 = 0xA5;
+/// Step numbers wrap at this many steps; only the step in flight is ever compared.
+pub const TAG_STEPS: u32 = 1 << 24;
 
 pub fn tag(seq: u32) -> usize {
-    ((TAG_MARK << 32) | u64::from(seq)) as usize
+    ((TAG_MARK << 24) | (seq % TAG_STEPS)) as usize
 }
 
 /// The step a tagged event belongs to, or `None` for input that is not this helper's.
 pub fn tagged(extra: usize) -> Option<u32> {
     let extra = extra as u64;
-    (extra >> 32 == TAG_MARK).then_some(extra as u32)
+    (extra >> 24 == u64::from(TAG_MARK)).then_some((extra as u32) % TAG_STEPS)
 }
 
 #[cfg(windows)]
@@ -782,7 +785,13 @@ mod tests {
     #[test]
     fn tags_carry_the_step() {
         assert_eq!(tagged(tag(7)), Some(7));
-        assert_eq!(tagged(tag(u32::MAX)), Some(u32::MAX));
+        assert_eq!(tagged(tag(TAG_STEPS - 1)), Some(TAG_STEPS - 1));
+        assert_eq!(tagged(tag(TAG_STEPS)), Some(0));
+        assert_eq!(
+            tagged(0x1_A500_0001),
+            None,
+            "bits above the low 32 are not a tag"
+        );
         assert_eq!(tagged(0), None);
         assert_eq!(tagged(7), None);
     }

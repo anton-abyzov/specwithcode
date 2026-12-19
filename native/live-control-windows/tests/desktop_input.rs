@@ -418,7 +418,7 @@ fn acts_in_a_scratch_window_with_the_takeover_rule() {
     // which hook stayed silent.
     let reply = act(&input, json!({"verb":"press","keys":["end"]}), None);
     println!(
-        "hooks: after a key {:?} (keyboard, mouse, tagged calls)",
+        "hooks: after a key {:?} (keyboard, mouse, tagged calls), reply {reply}",
         hooks.calls()
     );
     let first = s.point(0.5, 0.5);
@@ -426,7 +426,7 @@ fn acts_in_a_scratch_window_with_the_takeover_rule() {
     let (x, y) = at(first);
     let moved = act(&input, json!({"verb":"move","x":x,"y":y}), None);
     println!(
-        "hooks: after a move {:?} (keyboard, mouse, tagged calls)",
+        "hooks: after a move {:?} (keyboard, mouse, tagged calls), reply {moved}",
         hooks.calls()
     );
     assert_eq!(reply["outcome"], "done", "{reply}");

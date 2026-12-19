@@ -452,7 +452,7 @@ mod windows_input {
             if step.events.is_empty() {
                 return Posted::Acked(helper_time());
             }
-            state.seq = state.seq.wrapping_add(1).max(1);
+            state.seq = (state.seq + 1) % hooks::TAG_STEPS;
             let seq = state.seq;
             for event in &mut step.events {
                 // Each INPUT was built with the union member its type names.
