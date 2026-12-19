@@ -1296,6 +1296,15 @@ export interface DesktopLiveAgentBridge {
     readonly tier?: "standard" | "faster" | "ultrafast";
     readonly model?: string;
   }) => Promise<DesktopLiveAgentResult>;
+  /**
+   * The ChatGPT voice check. `run: false` reads the last result for this Mac; `run: true` runs a
+   * new one (only from its button: it uses plan voice allowance), naming each step to `onStep`.
+   * Absent on desktop builds before it.
+   */
+  readonly planVoiceCheck?: (
+    run: boolean,
+    onStep?: (step: string) => void,
+  ) => Promise<DesktopLiveAgentResult>;
   readonly permissions: () => Promise<DesktopLiveAgentResult>;
   /** A permission button or the explicit local voice check. No grants are automatic. */
   readonly permissionAction: (

@@ -46,6 +46,8 @@ import {
   LIVE_AGENT_PERMISSIONS_CHANNEL,
   LIVE_AGENT_PLAN_CHOICE_CHANNEL,
   LIVE_AGENT_PLAN_STATUS_CHANNEL,
+  LIVE_AGENT_PLAN_VOICE_CHECK_CHANNEL,
+  LIVE_AGENT_PLAN_VOICE_CHECK_STEP_CHANNEL,
   LIVE_AGENT_ROUTE_CHECK_CHANNEL,
   LIVE_AGENT_SAVE_CONFIG_CHANNEL,
   LIVE_AGENT_SHORTCUT_TEST_CHANNEL,
@@ -61,6 +63,7 @@ import { listAgentApps, liveControlHelperPath } from "../window/LiveControl.ts";
 import { appFileIcon, snapShotIconDataUrl } from "../snapShot/DesktopSnapShot.ts";
 import { shareableApps } from "./liveAgentApps.ts";
 import { makeVoiceWindowOpener } from "./LiveAgentVoiceWindow.ts";
+import { makePlanVoiceCheck, sayClip } from "./liveAgentPlanVoiceCheck.ts";
 import { makeLiveAgentSettingsBridge } from "./liveAgentSettingsBridge.ts";
 import { LiveAgentServer } from "./LiveAgentServer.ts";
 import { LiveAgentSessions, timingLog, type StartResult } from "./LiveAgentSession.ts";
@@ -183,13 +186,14 @@ export const make = Effect.gen(function* () {
           ),
         )
       : null;
+  // ChatGPT voice's WebRTC peer, in a hidden window that is never shown (1953).
+  const voiceWindow = makeVoiceWindowOpener(
+    environment.path.join(environment.dirname, "live-agent-voice-preload.cjs"),
+  );
   const sessions = new LiveAgentSessions({
     ...(rehearsal ? { rehearsal } : {}),
     host: environment,
-    // ChatGPT voice's WebRTC peer, in a hidden window that is never shown (1953).
-    voiceWindow: makeVoiceWindowOpener(
-      environment.path.join(environment.dirname, "live-agent-voice-preload.cjs"),
-    ),
+    voiceWindow,
     hostGranted: (name) =>
       name === "screen"
         ? Electron.systemPreferences.getMediaAccessStatus("screen") === "granted"
@@ -311,6 +315,24 @@ export const make = Effect.gen(function* () {
     yield* method(LIVE_AGENT_STATUS_CHANNEL, () => server.status());
     yield* method(LIVE_AGENT_PLAN_STATUS_CHANNEL, (recheck) => server.planStatus(recheck === true));
     yield* method(LIVE_AGENT_PLAN_CHOICE_CHANNEL, (choice) => server.planChoose(choice));
+    // "Check ChatGPT voice": `true` only from its button, since it uses plan voice allowance. It
+    // runs in the same hidden voice window a session uses, and only against this Mac's service.
+    const planVoiceCheck = makePlanVoiceCheck({
+      server,
+      window: voiceWindow,
+      clip: sayClip,
+      after: (ms, run) => {
+        const timer = setTimeout(run, ms);
+        return () => clearTimeout(timer);
+      },
+      sessionOpen: () => sessions.running,
+    });
+    yield* method(LIVE_AGENT_PLAN_VOICE_CHECK_CHANNEL, (run, owner) =>
+      planVoiceCheck(run === true, (step) => {
+        if (!owner.isDestroyed() && !owner.webContents.isDestroyed())
+          owner.webContents.send(LIVE_AGENT_PLAN_VOICE_CHECK_STEP_CHANNEL, step);
+      }),
+    );
     const readPermissions = () => sessions.permissions();
     yield* method(LIVE_AGENT_PERMISSIONS_CHANNEL, readPermissions);
     // Either setup surface may close during helper startup or a voice download. Its

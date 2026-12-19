@@ -77,6 +77,12 @@ import {
   type LiveAgentPlanVoiceChunk,
   type LiveAgentPlanVoiceEndReason,
   type LiveAgentPlanVoiceSend,
+  LIVE_AGENT_PLAN_VOICE_CHECK_ROUTE,
+  parsePlanVoiceCheck,
+  parsePlanVoiceCheckChunk,
+  parsePlanVoiceCheckOpen,
+  type LiveAgentPlanVoiceCheck,
+  type LiveAgentPlanVoiceCheckChunk,
 } from "@specweave-studio/shared/liveAgent/voiceSession";
 
 import { isThisMachineServiceUrl } from "../backend/desktopServiceCredential.ts";
@@ -142,6 +148,9 @@ export type VoiceStreamResult = StreamResult<LiveAgentVoiceEndReason>;
 
 /** How a ChatGPT voice stream ended, in the same words. */
 export type PlanVoiceStreamResult = StreamResult<LiveAgentPlanVoiceEndReason>;
+
+/** How the ChatGPT voice check stream ended: `result` when its last line was the result. */
+export type PlanVoiceCheckStreamResult = StreamResult<"result">;
 
 type StreamFailure = LiveAgentBridgeError | "malformed" | "too_large" | "no_end" | "aborted";
 type StreamResult<End extends string> =
@@ -513,6 +522,34 @@ export class LiveAgentServer {
     );
   }
 
+  /** The last ChatGPT voice check for this Mac as it is now. Nothing starts and nothing is spent. */
+  planVoiceCheckStatus(): Promise<Result<LiveAgentPlanVoiceCheck>> {
+    return this.#json(LIVE_AGENT_PLAN_VOICE_CHECK_ROUTE, { method: "GET" }, parsePlanVoiceCheck);
+  }
+
+  /**
+   * Runs one ChatGPT voice check with the hidden voice window's offer and reads its NDJSON lines
+   * until the `result`. The caller bounds it with `signal`; dropping the stream fails the check
+   * on the server and stops Codex. The offer and the answer are never logged.
+   */
+  async planVoiceCheck(
+    sdp: string,
+    signal: AbortSignal,
+    onChunk: (chunk: LiveAgentPlanVoiceCheckChunk) => void,
+  ): Promise<PlanVoiceCheckStreamResult> {
+    const open = parsePlanVoiceCheckOpen({ sdp });
+    if (open === null) return { ok: false, error: "bad_request" };
+    return this.#ndjson(
+      LIVE_AGENT_PLAN_VOICE_CHECK_ROUTE,
+      open,
+      parsePlanVoiceCheckChunk,
+      LIVE_AGENT_PLAN_VOICE_MAX_LINE,
+      signal,
+      onChunk,
+      (chunk) => (chunk.t === "result" ? "result" : null),
+    );
+  }
+
   /** One message into the open ChatGPT voice session; a body the contract refuses is never sent. */
   planVoiceSend(
     body: LiveAgentPlanVoiceSend,
@@ -535,6 +572,8 @@ export class LiveAgentServer {
     maxLine: number,
     signal: AbortSignal,
     onChunk: (chunk: Chunk) => void,
+    endOf: (chunk: Chunk) => End | null = (chunk) =>
+      chunk.t === "end" ? (chunk as unknown as { readonly reason: End }).reason : null,
   ): Promise<StreamResult<End>> {
     let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
     const fail = async (error: StreamFailure) => {
@@ -558,7 +597,7 @@ export class LiveAgentServer {
         if (end !== null) return "malformed";
         const chunk = parse(line);
         if (chunk === null) return "malformed";
-        if (chunk.t === "end") end = (chunk as unknown as { readonly reason: End }).reason;
+        end = endOf(chunk);
         onChunk(chunk);
         return null;
       };

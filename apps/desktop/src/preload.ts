@@ -303,6 +303,21 @@ contextBridge.exposeInMainWorld("desktopBridge", {
           planStatus: (recheck) =>
             liveAgentCall(IpcChannels.LIVE_AGENT_PLAN_STATUS_CHANNEL, recheck === true),
           planChoose: (choice) => liveAgentCall(IpcChannels.LIVE_AGENT_PLAN_CHOICE_CHANNEL, choice),
+          planVoiceCheck: async (run, onStep) => {
+            const channel = IpcChannels.LIVE_AGENT_PLAN_VOICE_CHECK_STEP_CHANNEL;
+            const step = (_event: unknown, value: unknown) => {
+              if (typeof value === "string" && value.length <= 32) onStep?.(value);
+            };
+            if (run && onStep) ipcRenderer.on(channel, step);
+            try {
+              return await liveAgentCall(
+                IpcChannels.LIVE_AGENT_PLAN_VOICE_CHECK_CHANNEL,
+                run === true,
+              );
+            } finally {
+              ipcRenderer.removeListener(channel, step);
+            }
+          },
           permissions: () => liveAgentCall(IpcChannels.LIVE_AGENT_PERMISSIONS_CHANNEL),
           permissionAction: async (name, action, practice) => {
             const channel = IpcChannels.LIVE_AGENT_PERMISSION_ACTION_CHANNEL;
