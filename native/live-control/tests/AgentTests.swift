@@ -242,6 +242,39 @@ struct AgentTests {
            "booleans are not ids")
     expect(AgentText.prefix("ab\u{1F600}c", units: 3) == "ab", "UTF-16 prefix keeps whole characters")
     expect(AgentText.line("  a\u{0007}b\u{2028}c  ", max: 10) == "a b c", "control characters fold to spaces")
+    // M3-08: one row per measured shape in JarvisTerms; everything else stays byte for byte.
+    for (heard, final, meant) in [
+      ("Open the hub releases page for Persi", true, "Open the GitHub releases page for Persi"),
+      ("Open up releases page for person", true, "Open GitHub releases page for Persi"),
+      ("Open GitHub releases pages as for Pessy.", false, "Open GitHub releases pages as for Persi."),
+      ("Percy Jarvis, open GitHub", false, "Persi Jarvis, open GitHub"),
+      ("Percy Jarvis. Open up releases page for person", true, "Persi Jarvis. Open up releases page for person"),
+    ] {
+      let fixed = JarvisTerms.correct(heard, final: final)
+      expect(fixed == meant, "term fix: \(heard) -> \(fixed)")
+    }
+    // One row per guard: a plain sentence, then each way a shape must not match.
+    for (said, final) in [
+      ("Percy Jackson is a book", true),
+      ("Press Jarvis button", true),
+      ("Open up releases page on GitLab", true),
+      ("Open the up releases page for person", true),
+      ("Show up releases page for person", true),
+      ("Open the hub releases page for Docker", true),
+      ("Percy Jarvis: open GitHub", true),
+      ("Open GitHub releases page for person...", true),
+      ("Jarvis: open up releases page for person", true),
+      ("Type open the hub releases page for person", true),
+      ("Open up, releases page for person", true),
+      ("Open GitHub releases page for person,", true),
+      ("Open GitHub releases page for person who filed it", true),
+      ("Open GitHub releases page for person\u{2019}s", true),
+      ("Open GitHub releases page for person", false),
+      ("Open\tGitHub releases page for person", true),
+    ] {
+      let fixed = JarvisTerms.correct(said, final: final)
+      expect(fixed == said, "term fix leaves: \(said) -> \(fixed)")
+    }
 
     var splitter = AgentLineSplitter(cap: 8)
     expect(splitter.push(Data("ab".utf8)).isEmpty, "partial line waits")
