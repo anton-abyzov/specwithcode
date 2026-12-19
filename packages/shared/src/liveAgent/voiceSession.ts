@@ -107,10 +107,13 @@ export const LIVE_AGENT_PLAN_VOICE_FALLBACK_REASONS = [
   /** The Codex release is not in `LIVE_AGENT_VOICE_TESTED_CODEX`. */
   "untested_version",
   /**
-   * Codex would not run isolated: a `.env` file in its home, or a guarded feature or strict
-   * setting that did not read back as set.
+   * Codex would not run isolated: a `.env` file in its home, an MCP server it lists or starts, a
+   * realtime setting a config.toml set, or a guarded feature or strict setting that did not read
+   * back as set.
    */
   "not_isolated",
+  /** No kept pass of the voice check covers this Codex release, binary and home. */
+  "check_needed",
   /** Codex is signed out. */
   "signed_out",
   /** Codex is signed in with an API key or another account type, not a ChatGPT sign-in. */

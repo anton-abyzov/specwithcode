@@ -344,6 +344,17 @@ describe("ChatGPT voice on the desktop (1953, route B)", () => {
     expect(r.windows[0]!.playing).toHaveBeenCalledWith(true);
   });
 
+  it("never plays audio from ChatGPT voice, even while the session is open", async () => {
+    const r = rig();
+    await r.opened();
+    r.relay.utteranceOpened(1);
+    // The page's gate is the first guard; the relay drops what passes it too.
+    r.windows[0]!.handlers.audio(Buffer.alloc(4_800));
+    r.windows[0]!.handlers.audio(Buffer.alloc(4_800));
+    await flush();
+    expect(r.played()).toEqual([]);
+  });
+
   it("closes the gate on a talk press and drops what still comes", async () => {
     const r = rig();
     await r.opened();

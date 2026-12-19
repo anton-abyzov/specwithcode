@@ -185,7 +185,7 @@ export function planVoiceCheckNote(view: PlanVoiceCheckView | undefined, tx: Tx)
         : tx("This Codex version was not checked with ChatGPT voice, so it is off.");
     case "not_isolated":
       return tx(
-        "Codex could not run isolated, for example because a .env file in its home folder could add an API key. ChatGPT voice is off.",
+        "Codex could not run isolated, for example because it lists MCP servers, or a .env file in its home folder could add an API key. ChatGPT voice is off.",
       );
   }
 }

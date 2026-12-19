@@ -361,7 +361,7 @@ describe("SpeechBackendChoice", () => {
         ],
         [
           status("not_isolated"),
-          "Codex could not run isolated, for example because a .env file in its home folder could add an API key. ChatGPT voice is off.",
+          "Codex could not run isolated, for example because it lists MCP servers, or a .env file in its home folder could add an API key. ChatGPT voice is off.",
         ],
         [
           status("failed"),

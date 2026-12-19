@@ -269,8 +269,30 @@ function serverLayer(
       NodeHttpServer.layer(() => NodeHttp.createServer(), { host: "127.0.0.1", port: 0 }),
     ),
   );
+  // The voice check passed for the Codex this test runs: its binary, release and home.
+  const checked = Layer.effectDiscard(
+    Effect.gen(function* () {
+      if (plan.codex === null) return;
+      const { stateDir } = yield* ServerConfig.ServerConfig;
+      NodeFS.mkdirSync(stateDir, { recursive: true });
+      const key = {
+        revision: LiveAgentCodexVoiceLayer.PLAN_VOICE_CHECK_REVISION,
+        version: plan.codex.version,
+        binary: plan.codex.executablePath,
+        home: process.env.CODEX_HOME,
+        account: "chatgpt",
+      };
+      NodeFS.writeFileSync(
+        NodePath.join(stateDir, LiveAgentCodexVoiceLayer.PLAN_VOICE_CHECK_FILE),
+        JSON.stringify({ key, passed: true, checkedAtMs: 1_000 }),
+      );
+    }),
+  );
   // Built from untyped server modules; the routes' own test checks these types.
-  const layer: ServerModule[string] = issue.pipe(Layer.provideMerge(stack));
+  const layer: ServerModule[string] = issue.pipe(
+    Layer.provideMerge(checked),
+    Layer.provideMerge(stack),
+  );
   return layer;
 }
 
@@ -821,6 +843,14 @@ const STRICT_CONFIG = {
   analytics: { enabled: false },
   skills: { include_instructions: false, bundled: { enabled: false } },
   mcp_servers: {},
+  // Each realtime setting reads back null, as 0.177.3 reports them with no config.toml override.
+  realtime: null,
+  experimental_realtime_webrtc_call_base_url: null,
+  experimental_realtime_ws_base_url: null,
+  experimental_realtime_ws_model: null,
+  experimental_realtime_start_instructions: null,
+  experimental_realtime_ws_backend_prompt: null,
+  experimental_realtime_ws_startup_context: null,
   features: Object.fromEntries(
     (codexArgs() as string[]).flatMap((arg) => {
       const key = /^features\.(\w+)=false$/.exec(arg)?.[1];

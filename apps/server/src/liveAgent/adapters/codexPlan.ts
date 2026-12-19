@@ -1634,20 +1634,42 @@ export function planCodexBinary(
 }
 
 /**
- * Whether a `config/read` answer shows the process isolated as `codexArgs()` asks: the native
- * route, every guarded feature read back as false, every strict setting present and an MCP server
- * table. A field the client leaves out (renamed, dropped) fails, never counts as off.
+ * The realtime settings a config.toml can point elsewhere: the WebRTC call and WebSocket hosts,
+ * the model and the prompts. Each must read back as null. 0.177.3 reports every one of them.
+ */
+const REALTIME_SETTINGS = [
+  "realtime",
+  "experimental_realtime_webrtc_call_base_url",
+  "experimental_realtime_ws_base_url",
+  "experimental_realtime_ws_model",
+  "experimental_realtime_start_instructions",
+  "experimental_realtime_ws_backend_prompt",
+  "experimental_realtime_ws_startup_context",
+] as const;
+
+/**
+ * Whether a `config/read` answer shows the voice process isolated as `codexArgs()` asks: the
+ * native route, every guarded feature read back as false, every strict setting present, every
+ * realtime setting null (also one a later release adds) and an empty MCP server table. Neither
+ * `mcp_servers={}` nor the thread's own table stops a server a config.toml lists, so any listed
+ * server fails. A field the client leaves out (renamed, dropped) fails, never counts as off.
  */
 export function codexConfigIsolated(config: unknown): boolean {
   const read = rec(config);
   const features = read === null ? null : rec(read.features);
+  const servers = read === null ? null : rec(read.mcp_servers);
   return (
     read !== null &&
     features !== null &&
     codexNativeRouteVerified(read as never) &&
     GUARDED_FEATURES.every((key) => features[key] === false) &&
     strictSettingsHeld(read) &&
-    rec(read.mcp_servers) !== null
+    REALTIME_SETTINGS.every((key) => read[key] === null) &&
+    Object.entries(read).every(
+      ([key, value]) => !key.startsWith("experimental_realtime_") || value === null,
+    ) &&
+    servers !== null &&
+    Object.keys(servers).length === 0
   );
 }
 

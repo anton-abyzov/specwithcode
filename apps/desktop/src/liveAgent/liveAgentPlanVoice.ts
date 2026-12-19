@@ -58,9 +58,6 @@ export interface LiveVoice {
 /** No answer, or no connected peer, by then: ChatGPT voice is unreachable for this session. */
 export const PLAN_VOICE_OPEN_WAIT_MS = 25_000;
 
-/** Remote audio waiting for the helper, at most: older blocks are dropped first. */
-const MAX_PLAY_QUEUE = 64;
-
 type FallbackReason = LiveAgentPlanVoiceFallbackReason;
 
 /** What the person reads in the pill when ChatGPT voice cannot serve. Shown, never spoken. */
@@ -71,7 +68,8 @@ const PLAN_VOICE_WHY: Record<FallbackReason, string> = {
   busy: "ChatGPT voice is already open for this session.",
   codex_missing: "ChatGPT voice needs Codex, and Codex is not installed or is off in Settings.",
   untested_version: "ChatGPT voice has not been checked with this Codex version.",
-  not_isolated: "Codex could not run with every tool off.",
+  not_isolated: "Codex has MCP servers or settings that ChatGPT voice cannot run beside.",
+  check_needed: "ChatGPT voice has not passed its check on this Mac.",
   signed_out: "Codex is signed out.",
   not_chatgpt: "Codex is not signed in with a ChatGPT account.",
   credits: "Your ChatGPT plan could charge credits for voice.",
@@ -178,11 +176,6 @@ export class PlanVoiceRelay implements LiveVoice {
   /** The newest utterance a turn already went out for: later words for it start nothing. */
   #released = 0;
   #held: Held | null = null;
-  /** After a talk press: remote audio is dropped until the next line opens the gate. */
-  #squelched = false;
-  #play: Buffer[] = [];
-  #playing = false;
-  #playSeq = 0;
   #model: string | null = null;
 
   constructor(deps: PlanVoiceRelayDeps) {
@@ -226,9 +219,8 @@ export class PlanVoiceRelay implements LiveVoice {
       failed: () => {
         if (mine()) this.#fallBack("unreachable");
       },
-      audio: (pcm) => {
-        if (mine()) this.#remote(pcm);
-      },
+      // ChatGPT voice only listens: whatever audio its peer sends is never played.
+      audio: () => undefined,
       model: (id) => {
         if (mine()) this.#model = reportedVoiceModel(id);
       },
@@ -326,8 +318,6 @@ export class PlanVoiceRelay implements LiveVoice {
 
   /** The talk shortcut: the line stops now, and what still comes of it is dropped. */
   interrupt(): void {
-    this.#squelched = true;
-    this.#play = [];
     if (this.#state === "over") return;
     this.#window?.interrupt();
     if (this.#state === "open") this.#queue({ m: "interrupt" });
@@ -344,8 +334,6 @@ export class PlanVoiceRelay implements LiveVoice {
     this.#release(null);
     this.#dropOut();
     this.#shutWindow();
-    this.#play = [];
-    this.#squelched = true;
     const abort = this.#abort;
     this.#abort = null;
     if (voice !== null && session !== null) {
@@ -441,8 +429,6 @@ export class PlanVoiceRelay implements LiveVoice {
     this.#cancelOpenWait?.();
     this.#cancelOpenWait = null;
     this.#dropOut();
-    this.#play = [];
-    this.#squelched = true;
     this.#shutWindow();
     const abort = this.#abort;
     this.#abort = null;
@@ -535,29 +521,5 @@ export class PlanVoiceRelay implements LiveVoice {
         this.#sending = false;
         if (this.#generation === generation) this.#pump();
       });
-  }
-
-  /** Remote audio inside a Persi line, to the helper's player, one request at a time, in order. */
-  #remote(pcm: Buffer): void {
-    if (this.#state !== "open" || this.#squelched) return;
-    this.#play.push(pcm);
-    if (this.#play.length > MAX_PLAY_QUEUE) this.#play.shift();
-    void this.#playNext();
-  }
-
-  async #playNext(): Promise<void> {
-    if (this.#playing) return;
-    this.#playing = true;
-    try {
-      for (;;) {
-        const pcm = this.#play.shift();
-        if (pcm === undefined || this.#state !== "open") return;
-        await this.#deps
-          .helper({ op: "voicePlay", seq: ++this.#playSeq, pcm: pcm.toString("base64") })
-          .catch(() => undefined);
-      }
-    } finally {
-      this.#playing = false;
-    }
   }
 }

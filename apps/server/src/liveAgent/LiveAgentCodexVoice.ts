@@ -105,6 +105,8 @@ const HANDSHAKE_MS = 15_000;
 const STOP_MS = 500;
 /** The working folder under the state directory: private, and never a project. */
 const LIVE_AGENT_PLAN_VOICE_DIR = "live-agent-voice";
+/** The kept check result, in the state directory and outside Codex's working folder. */
+export const PLAN_VOICE_CHECK_FILE = "live-agent-voice-check.json";
 
 /**
  * Persi's own instructions for the voice model. It cannot be made to obey them (the proven runs
@@ -228,6 +230,15 @@ export function readPlanVoiceCheckRecord(value: unknown): PlanVoiceCheckRecord |
     Number.isSafeInteger(record.checkedAtMs) &&
     (record.checkedAtMs as number) >= 0;
   return ok ? (record as unknown as PlanVoiceCheckRecord) : null;
+}
+
+/** The kept check file's text read as JSON, or null for anything that is not. */
+function keptCheck(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
 }
 
 const sameKey = (a: PlanVoiceCheckKey, b: PlanVoiceCheckKey) =>
@@ -573,6 +584,14 @@ const make = Effect.gen(function* () {
     if (s.finished) return null;
     if (method === "account/rateLimits/updated")
       return limitOf(params)?.reached === true ? "limit_reached" : null;
+    // An MCP server starting means a tool runs beside the voice: the read-back missed it.
+    if (method === "mcpServer/startupStatus/updated") return "not_isolated";
+    // A turn on any thread but this session's, or a second thread, is not this voice: it ends.
+    if (method === "turn/started" && params.threadId !== s.threadId) return "invalid_response";
+    if (method === "thread/started") {
+      const started = rec(params.thread)?.id;
+      return s.threadId !== null && started !== s.threadId ? "invalid_response" : null;
+    }
     if (s.threadId === null || params.threadId !== s.threadId) return null;
     const at = now();
     switch (method) {
@@ -652,7 +671,7 @@ const make = Effect.gen(function* () {
     const version = executable === found.executablePath ? found.version : (managed?.version ?? "");
     if (!voiceCodexTested(version))
       return yield* Effect.fail(new PlanVoiceRefused("untested_version"));
-    return executable;
+    return { executable, version };
   });
 
   /** Every step up to the SDP answer. Each refusal is a `PlanVoiceRefused`. */
@@ -771,6 +790,22 @@ const make = Effect.gen(function* () {
         .exists(path.join(home, ".env"))
         .pipe(Effect.orElseSucceed(() => true));
       if (keyed) return yield* refuse("not_isolated");
+      // Only a kept pass for this Codex release, binary and home, on this revision of the check,
+      // lets it start. Settings asks for the same pass; a choice saved by any other client, or a
+      // hand-edited file, gets nothing more. The handshake then holds the account to ChatGPT.
+      const kept = yield* fs.readFileString(path.join(stateDir, PLAN_VOICE_CHECK_FILE)).pipe(
+        Effect.map(keptCheck),
+        Effect.orElseSucceed(() => null),
+      );
+      const key: PlanVoiceCheckKey = {
+        revision: PLAN_VOICE_CHECK_REVISION,
+        version: picked.success.version,
+        binary: picked.success.executable,
+        home,
+        account: "chatgpt",
+      };
+      if (planVoiceCheckStatus(kept, { key }).state !== "passed")
+        return yield* refuse("check_needed");
       const cwd = path.join(stateDir, LIVE_AGENT_PLAN_VOICE_DIR);
       const made = yield* Effect.all([
         fs.makeDirectory(cwd, { recursive: true, mode: 0o700 }),
@@ -815,14 +850,17 @@ const make = Effect.gen(function* () {
         | { readonly kind: "notify"; readonly method: string; readonly params: Rec }
         | { readonly kind: "closed" }
       >();
-      const rpc = new CodexVoiceRpc(spawn(picked.success, cwd, homeSetting ?? undefined), {
-        notify: (method, params) => Queue.offerUnsafe(inbox, { kind: "notify", method, params }),
-        request: () => {
-          // Approvals, elicitations, dynamic tools: refused unread by the client.
-          s.refusedRequests += 1;
+      const rpc = new CodexVoiceRpc(
+        spawn(picked.success.executable, cwd, homeSetting ?? undefined),
+        {
+          notify: (method, params) => Queue.offerUnsafe(inbox, { kind: "notify", method, params }),
+          request: () => {
+            // Approvals, elicitations, dynamic tools: refused unread by the client.
+            s.refusedRequests += 1;
+          },
+          closed: () => Queue.offerUnsafe(inbox, { kind: "closed" }),
         },
-        closed: () => Queue.offerUnsafe(inbox, { kind: "closed" }),
-      });
+      );
       s.rpc = rpc;
       yield* Effect.forkIn(
         Effect.forever(

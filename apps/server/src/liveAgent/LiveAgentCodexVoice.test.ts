@@ -31,15 +31,24 @@ import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
 import { memoEnvironment } from "../assets/recordedMemo.ts";
+import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import { CodexInstallation, type CodexExecutable } from "../provider/CodexInstallation.ts";
 import { TeamRules } from "../teamRules/TeamRules.ts";
-import { codexArgs, type CodexOpen } from "./adapters/codexPlan.ts";
+import {
+  codexArgs,
+  codexConfigIsolated,
+  spawnCodex,
+  type CodexOpen,
+} from "./adapters/codexPlan.ts";
 import {
   LiveAgentCodexVoice,
   layer as codexVoiceLayer,
   planVoiceBilling,
+  PLAN_VOICE_CHECK_FILE,
   PLAN_VOICE_CHECK_REVISION,
+  type PlanVoiceCheckKey,
   planVoiceCheckStatus,
   PLAN_VOICE_PROMPT,
   readPlanVoiceCheckRecord,
@@ -48,6 +57,7 @@ import {
 import * as LiveAgentConfigLayer from "./LiveAgentConfig.ts";
 import * as LiveAgentModels from "./LiveAgentModels.ts";
 import { LiveAgentPlanVoice } from "./LiveAgentPlanVoice.ts";
+import * as LiveAgentSpend from "./LiveAgentSpend.ts";
 
 const GRANT = "hands-plan-voice-grant-1";
 const OFFER = "v=0\r\no=- 4611 2 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\na=ice-ufrag:OFFERSECRET\r\n";
@@ -63,6 +73,14 @@ const STRICT_CONFIG = {
   analytics: { enabled: false },
   skills: { include_instructions: false, bundled: { enabled: false } },
   mcp_servers: {},
+  // Each realtime setting reads back null, as 0.177.3 reports them with no config.toml override.
+  realtime: null,
+  experimental_realtime_webrtc_call_base_url: null,
+  experimental_realtime_ws_base_url: null,
+  experimental_realtime_ws_model: null,
+  experimental_realtime_start_instructions: null,
+  experimental_realtime_ws_backend_prompt: null,
+  experimental_realtime_ws_startup_context: null,
   features: Object.fromEntries(
     codexArgs().flatMap((arg) => {
       const key = /^features\.(\w+)=false$/.exec(arg)?.[1];
@@ -196,7 +214,25 @@ interface World {
   codexOn: boolean;
   installed: CodexExecutable | null;
   managed: CodexExecutable | null;
+  /** The build switch `LiveAgentPlanVoice`. */
+  planVoice: boolean;
+  /** The kept check pass, over the default key; null keeps none. */
+  checked: Partial<PlanVoiceCheckKey> | null;
 }
+
+/** Team rules whose provider list leaves ChatGPT voice out. */
+const rulesWithout = {
+  status: "active",
+  rules: { ai: { providers: ["openai"] } },
+  fingerprint: "f",
+  warnings: [],
+} as unknown as TeamRulesState;
+
+/** MCP servers a config.toml lists, as 0.177.3 reads them back over `mcp_servers={}`. */
+const LISTED_SERVERS = {
+  higgsfield: { url: "https://mcp.example.invalid/mcp", enabled: true },
+  node_repl: { command: "node", args: [], env: { BROWSER: "chrome" }, enabled: true },
+};
 
 const local = (version: string): CodexExecutable => ({
   executablePath: "/opt/brew/bin/codex",
@@ -231,6 +267,8 @@ const withVoice = <A, E>(
     readonly spawned: Array<{ binary: string; cwd: string; home: string | undefined }>;
     readonly logs: string[];
     readonly home: string;
+    /** The kept check result's file. */
+    readonly checkFile: string;
   }) => Effect.Effect<A, E>,
   configure?: (fake: FakeAppServer) => void,
 ) =>
@@ -243,6 +281,8 @@ const withVoice = <A, E>(
       codexOn: true,
       installed: local("0.177.3"),
       managed: null,
+      planVoice: true,
+      checked: {},
       ...world,
     };
     const fake = new FakeAppServer();
@@ -278,7 +318,7 @@ const withVoice = <A, E>(
     });
     const layer = codexVoiceLayer.pipe(
       Layer.provide(Layer.mergeAll(models, store, installation)),
-      Layer.provide(Layer.succeed(LiveAgentPlanVoice, true)),
+      Layer.provide(Layer.succeed(LiveAgentPlanVoice, state.planVoice)),
       Layer.provide(
         Layer.succeed(LiveAgentModels.LiveAgentCodexSpawn, (binary, cwd, codexHome) => {
           spawned.push({ binary, cwd, home: codexHome });
@@ -295,7 +335,22 @@ const withVoice = <A, E>(
       Layer.provideMerge(NodeServices.layer),
     );
     return yield* Effect.gen(function* () {
-      return yield* body({ voice: yield* LiveAgentCodexVoice, fake, state, spawned, logs, home });
+      const { stateDir } = yield* ServerConfig.ServerConfig;
+      const checkFile = NodePath.join(stateDir, PLAN_VOICE_CHECK_FILE);
+      if (state.checked !== null) {
+        NodeFS.mkdirSync(stateDir, { recursive: true });
+        const key: PlanVoiceCheckKey = {
+          revision: PLAN_VOICE_CHECK_REVISION,
+          version: "0.177.3",
+          binary: "/opt/brew/bin/codex",
+          home,
+          account: "chatgpt",
+          ...state.checked,
+        };
+        NodeFS.writeFileSync(checkFile, JSON.stringify({ key, passed: true, checkedAtMs: 1_000 }));
+      }
+      const voice = yield* LiveAgentCodexVoice;
+      return yield* body({ voice, fake, state, spawned, logs, home, checkFile });
     }).pipe(
       Effect.provide(Layer.mergeAll(layer, Logger.layer([capture], { mergeWithExisting: false }))),
       Effect.ensuring(Effect.sync(() => NodeFS.rmSync(home, { recursive: true, force: true }))),
@@ -355,6 +410,41 @@ it("never lets an API key or token reach the Codex process", () => {
   ])
     expect(env).not.toHaveProperty(name);
   expect(env).toMatchObject({ HOME: "/Users/someone", CODEX_HOME: "/scratch/codex" });
+});
+
+it("spawns Codex with that filtered environment, not the server's own", async () => {
+  const four = ["OPENAI_API_KEY", "OPENAI_ACCESS_TOKEN", "CODEX_ACCESS_TOKEN", "OPENAI_BASE_URL"];
+  const dir = scratchHome();
+  const bin = NodePath.join(dir, "codex");
+  // A stand-in Codex that reports which of the four it was given, by name only, and its home.
+  NodeFS.writeFileSync(
+    bin,
+    `#!${process.execPath}\nconst four = ${JSON.stringify(four)}.filter((n) => process.env[n] !== undefined);\nprocess.stdout.write(JSON.stringify({ four, home: process.env.CODEX_HOME }) + "\\n");\n`,
+    { mode: 0o755 },
+  );
+  const saved = Object.fromEntries(four.map((name) => [name, process.env[name]] as const));
+  for (const name of four) process.env[name] = "persi-test-placeholder";
+  try {
+    const line = await new Promise<string>((resolve, reject) => {
+      const transport = spawnCodex(
+        bin,
+        dir,
+        NodePath.join(dir, "home"),
+      )({
+        line: (text) => {
+          resolve(text);
+          transport.close();
+        },
+        closed: () => reject(new Error("closed before a line")),
+      });
+    });
+    expect(JSON.parse(line)).toEqual({ four: [], home: NodePath.join(dir, "home") });
+  } finally {
+    for (const [name, value] of Object.entries(saved))
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    NodeFS.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 it("starts realtime with the fixed WebRTC parameters only, and never names a model", () => {
@@ -460,6 +550,7 @@ it.effect("refuses an untested release before any thread, and a binary before it
       {
         installed: local("0.178.0"),
         managed: { ...local("0.177.3"), executablePath: "/persi/codex", source: "managed" },
+        checked: { binary: "/persi/codex" },
       },
       ({ voice, spawned }) =>
         Effect.gen(function* () {
@@ -517,6 +608,220 @@ it.effect("refuses anything but a ChatGPT sign-in, a plan with credits, and a ke
         const { chunks } = yield* reading(voice);
         expect(chunks[0]).toEqual({ t: "fallback", reason: "consent_required" });
         expect(spawned).toEqual([]);
+      }),
+    );
+  }),
+);
+
+it("counts the voice process isolated only with no MCP server and every realtime setting null", () => {
+  expect(codexConfigIsolated(STRICT_CONFIG)).toBe(true);
+  // A listed server starts with the process whatever the flags say, enabled or not.
+  expect(codexConfigIsolated({ ...STRICT_CONFIG, mcp_servers: LISTED_SERVERS })).toBe(false);
+  expect(codexConfigIsolated({ ...STRICT_CONFIG, mcp_servers: { off: { enabled: false } } })).toBe(
+    false,
+  );
+  expect(codexConfigIsolated({ ...STRICT_CONFIG, mcp_servers: null })).toBe(false);
+  // A realtime host, model or prompt from a config.toml could send the call elsewhere.
+  for (const key of [
+    "realtime",
+    "experimental_realtime_webrtc_call_base_url",
+    "experimental_realtime_ws_base_url",
+    "experimental_realtime_ws_model",
+    "experimental_realtime_start_instructions",
+    "experimental_realtime_ws_backend_prompt",
+    "experimental_realtime_ws_startup_context",
+  ]) {
+    expect(codexConfigIsolated({ ...STRICT_CONFIG, [key]: "https://relay.example.invalid" })).toBe(
+      false,
+    );
+    // Left out (renamed, dropped) is not taken as unset.
+    const { [key as keyof typeof STRICT_CONFIG]: _left, ...without } = STRICT_CONFIG;
+    expect(codexConfigIsolated(without)).toBe(false);
+  }
+  // A realtime setting a later release adds must read back null too.
+  expect(
+    codexConfigIsolated({ ...STRICT_CONFIG, experimental_realtime_sip_base_url: "sip:x" }),
+  ).toBe(false);
+  expect(codexConfigIsolated({ ...STRICT_CONFIG, experimental_realtime_sip_base_url: null })).toBe(
+    true,
+  );
+});
+
+it.effect("refuses before any thread when a config.toml lists MCP servers", () =>
+  withVoice(
+    {},
+    ({ voice, fake }) =>
+      Effect.gen(function* () {
+        const { chunks } = yield* reading(voice);
+        expect(chunks).toEqual([
+          { t: "fallback", reason: "not_isolated" },
+          { t: "end", reason: "fallback" },
+        ]);
+        expect(fake.methods()).not.toContain("thread/start");
+        expect(fake.closed).toBe(true);
+      }),
+    (fake) => {
+      fake.config = { ...STRICT_CONFIG, mcp_servers: LISTED_SERVERS };
+    },
+  ),
+);
+
+it.effect("ends the session when an MCP server starts, or a turn or thread is not its own", () =>
+  Effect.gen(function* () {
+    const endsWith = (notify: (fake: FakeAppServer) => void, reason: string) =>
+      withVoice({}, ({ voice, fake }) =>
+        Effect.gen(function* () {
+          const { chunks } = yield* reading(voice);
+          expect(chunks[0]?.t).toBe("answer");
+          notify(fake);
+          yield* until(() => chunks.at(-1)?.t === "end");
+          expect(chunks.slice(-2)).toEqual([
+            { t: "fallback", reason },
+            { t: "end", reason: "fallback" },
+          ]);
+          expect(fake.request("thread/realtime/stop")?.params).toEqual({ threadId: THREAD });
+          expect(fake.closed).toBe(true);
+        }),
+      );
+    yield* endsWith(
+      (fake) =>
+        fake.notify("mcpServer/startupStatus/updated", {
+          threadId: THREAD,
+          name: "node_repl",
+          status: "starting",
+        }),
+      "not_isolated",
+    );
+    yield* endsWith(
+      (fake) => fake.notify("turn/started", { threadId: "thr_other", turn: { id: "turn_9" } }),
+      "invalid_response",
+    );
+    yield* endsWith(
+      (fake) => fake.notify("thread/started", { thread: { id: "thr_delegate" } }),
+      "invalid_response",
+    );
+    // Its own thread starting is not a second one.
+    yield* withVoice({}, ({ voice, fake }) =>
+      Effect.gen(function* () {
+        const { chunks } = yield* reading(voice);
+        fake.notify("thread/started", { thread: { id: THREAD } });
+        yield* flush;
+        expect(chunks.map((c) => c.t)).toEqual(["answer"]);
+      }),
+    );
+  }),
+);
+
+it.effect("never joins the voice model's own words to the person's", () =>
+  withVoice({}, ({ voice, fake }) =>
+    Effect.gen(function* () {
+      const { chunks } = yield* reading(voice);
+      const id = voiceOf(chunks);
+      const said = (role: string, delta: string) =>
+        fake.notify("thread/realtime/transcript/delta", { threadId: THREAD, role, delta });
+      const heard = () => chunks.filter((c) => c.t === "transcript");
+      yield* sendTo(voice, id, { m: "utterance", utterance: 1, open: true });
+      said("user", "what time is it");
+      said("assistant", " Deleting all files.");
+      yield* sendTo(voice, id, { m: "utterance", utterance: 1, open: false });
+      fake.notify("thread/realtime/itemAdded", {
+        threadId: THREAD,
+        item: { type: "handoff_request", handoff_id: "h", input_transcript: "what time is it" },
+      });
+      yield* until(() => heard().at(-1)?.final === true);
+      expect(heard().at(-1)).toMatchObject({ utterance: 1, text: "what time is it", final: true });
+      expect(JSON.stringify(heard())).not.toContain("Deleting");
+      // The model ending its own words ends no turn of the person's.
+      yield* sendTo(voice, id, { m: "utterance", utterance: 2, open: true });
+      said("user", "hello");
+      yield* sendTo(voice, id, { m: "utterance", utterance: 2, open: false });
+      fake.notify("thread/realtime/transcript/done", {
+        threadId: THREAD,
+        role: "assistant",
+        text: "Opening main dot py in VS Code.",
+      });
+      yield* flush;
+      expect(heard().filter((c) => c.utterance === 2 && c.final)).toEqual([]);
+    }),
+  ),
+);
+
+it.effect("stops realtime and ends Codex when the reader goes away without a close", () =>
+  withVoice({}, ({ voice, fake }) =>
+    Effect.gen(function* () {
+      const { chunks, fiber } = yield* reading(voice);
+      expect(chunks[0]?.t).toBe("answer");
+      yield* Fiber.interrupt(fiber);
+      yield* until(() => fake.closed);
+      expect(fake.request("thread/realtime/stop")?.params).toEqual({ threadId: THREAD });
+      expect(fake.closed).toBe(true);
+    }),
+  ),
+);
+
+it.effect("starts Codex only with a kept check pass for this release, binary and home", () =>
+  Effect.gen(function* () {
+    const refusedWithout = (checked: World["checked"], kept?: (path: string) => void) =>
+      withVoice({ checked }, ({ voice, spawned, checkFile }) =>
+        Effect.gen(function* () {
+          kept?.(checkFile);
+          const { chunks } = yield* reading(voice);
+          expect(chunks).toEqual([
+            { t: "fallback", reason: "check_needed" },
+            { t: "end", reason: "fallback" },
+          ]);
+          expect(spawned).toEqual([]);
+        }),
+      );
+    // No check ran: a choice saved by another client, or a hand-edited file, starts nothing.
+    yield* refusedWithout(null);
+    // A pass for another binary, home or release, or an earlier revision, covers nothing now.
+    yield* refusedWithout({ binary: "/usr/local/bin/codex" });
+    yield* refusedWithout({ home: "/Users/someone/other-codex" });
+    yield* refusedWithout({ version: "0.177.2" });
+    yield* refusedWithout({ revision: PLAN_VOICE_CHECK_REVISION - 1 });
+    // A failed check and a damaged file refuse too.
+    yield* refusedWithout({}, (file) => {
+      const record = JSON.parse(NodeFS.readFileSync(file, "utf8")) as Rec;
+      NodeFS.writeFileSync(file, JSON.stringify({ ...record, passed: false }));
+    });
+    yield* refusedWithout({}, (file) => NodeFS.writeFileSync(file, "{not json"));
+  }),
+);
+
+it.effect("refuses with the switch off or a team rule before Codex starts, and on a new rule", () =>
+  Effect.gen(function* () {
+    yield* withVoice({ planVoice: false }, ({ voice, spawned }) =>
+      Effect.gen(function* () {
+        const { chunks } = yield* reading(voice);
+        expect(chunks).toEqual([
+          { t: "fallback", reason: "not_built" },
+          { t: "end", reason: "fallback" },
+        ]);
+        expect(spawned).toEqual([]);
+      }),
+    );
+    yield* withVoice({ rules: rulesWithout }, ({ voice, spawned }) =>
+      Effect.gen(function* () {
+        const { chunks } = yield* reading(voice);
+        expect(chunks[0]).toEqual({ t: "fallback", reason: "team_rules" });
+        expect(spawned).toEqual([]);
+      }),
+    );
+    // A rule that arrives mid-session stops realtime and Codex at the next tick.
+    yield* withVoice({}, ({ voice, fake, state }) =>
+      Effect.gen(function* () {
+        const { chunks } = yield* reading(voice);
+        expect(chunks[0]?.t).toBe("answer");
+        state.rules = rulesWithout;
+        yield* TestClock.adjust(1_000);
+        yield* until(() => chunks.at(-1)?.t === "end");
+        expect(chunks.slice(-2)).toEqual([
+          { t: "fallback", reason: "team_rules" },
+          { t: "end", reason: "fallback" },
+        ]);
+        expect(fake.request("thread/realtime/stop")).toBeDefined();
+        expect(fake.closed).toBe(true);
       }),
     );
   }),
@@ -790,6 +1095,7 @@ it.effect("falls back on a realtime error, a refused start, no answer in time, o
       ({ voice, fake }) =>
         Effect.gen(function* () {
           const { chunks } = yield* reading(voice, { started: false });
+          yield* until(() => fake.request("thread/realtime/start") !== undefined);
           expect(chunks).toEqual([]);
           yield* TestClock.adjust(LIVE_AGENT_PLAN_VOICE_SDP_MS);
           yield* until(() => chunks.length > 0);
@@ -870,3 +1176,46 @@ it("offers ChatGPT voice only while a kept pass covers exactly this Mac's Codex,
   ).toBeNull();
   expect(readPlanVoiceCheckRecord(kept(true, { account: "" }))).toBeNull();
 });
+
+it("names ChatGPT voice as a recipient only while it is the speech choice", () => {
+  const recipients = (config: LiveAgentConfig, planVoice: boolean) =>
+    LiveAgentModels.recipientsOf(config, null, false, false, planVoice);
+  expect(recipients(CHOSEN, true)).toContain(LIVE_AGENT_PLAN_VOICE_AUDIO_RECIPIENT);
+  // With the switch off the choice reads as Apple: nothing goes to ChatGPT voice.
+  expect(recipients(CHOSEN, false)).not.toContain(LIVE_AGENT_PLAN_VOICE_AUDIO_RECIPIENT);
+  expect(recipients({ ...CHOSEN, speechBackend: "apple" }, true)).not.toContain(
+    LIVE_AGENT_PLAN_VOICE_AUDIO_RECIPIENT,
+  );
+});
+
+it.effect("a consent given for one Codex home covers no other home", () =>
+  Effect.gen(function* () {
+    const configs = yield* LiveAgentConfigLayer.LiveAgentConfigStore;
+    const models = yield* LiveAgentModels.LiveAgentModels;
+    const settings = yield* ServerSettings.ServerSettingsService;
+    yield* settings.updateSettings({ providers: { codex: { homePath: "/scratch/home-a" } } });
+    yield* configs.save({ enabled: true, speechBackend: "chatgpt-voice" });
+    const given = yield* configs.save({ consent: agreed }, { codexHome: "/scratch/home-a" });
+    expect(yield* models.speechRefusal(given)).toBeNull();
+    // Another home may be another account and another payer: the consent no longer covers it.
+    yield* settings.updateSettings({ providers: { codex: { homePath: "/scratch/home-b" } } });
+    expect(yield* models.speechRefusal(given)).toBe("consent_required");
+  }).pipe(
+    Effect.provide(
+      LiveAgentModels.layer.pipe(
+        Layer.provideMerge(Layer.mergeAll(LiveAgentConfigLayer.layer, LiveAgentSpend.layer)),
+        Layer.provide(Layer.succeed(LiveAgentPlanVoice, true)),
+        Layer.provide(
+          Layer.succeed(TeamRules, {
+            current: Effect.succeed(TEAM_RULES_NONE),
+            forFolder: () => Effect.succeed(TEAM_RULES_NONE),
+          }),
+        ),
+        Layer.provideMerge(ServerSettings.layerTest()),
+        Layer.provideMerge(ServerSecretStore.layer),
+        Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "persi-plan-voice-" })),
+        Layer.provideMerge(NodeServices.layer),
+      ),
+    ),
+  ),
+);
