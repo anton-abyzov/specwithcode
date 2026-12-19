@@ -736,6 +736,14 @@ describe("workEntryViewedImagePath", () => {
     expect(
       workEntryViewedImagePath({ ...entry, requestKind: "file-read", detail: "a.png\nb.png" }),
     ).toBeNull();
+    expect(
+      workEntryViewedImagePath({
+        ...entry,
+        requestKind: "file-read",
+        detail: "/tmp/loading.apng",
+        viewedImagePath: "/tmp/loading.apng",
+      }),
+    ).toBeNull();
     expect(workEntryViewedImagePath({ ...entry, detail: "a.png" })).toBeNull();
   });
 });

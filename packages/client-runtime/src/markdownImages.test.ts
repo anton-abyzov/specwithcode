@@ -80,6 +80,7 @@ describe("firstUnembeddedMedia", () => {
     expect(
       firstUnembeddedMedia("See [the recording](/tmp/run/demo.mp4) and `/tmp/a.png`."),
     ).toEqual({ path: "/tmp/run/demo.mp4", kind: "video" });
+    expect(firstUnembeddedMedia("Saved to [animation](/tmp/loading.apng)")).toBeNull();
     expect(firstUnembeddedMedia("Saved to [shot](</tmp/my run/shot.webp>).")).toEqual({
       path: "/tmp/my run/shot.webp",
       kind: "image",

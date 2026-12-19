@@ -1,3 +1,4 @@
+import { GENERIC_MIME_TYPES } from "./image.ts";
 import { videoMimeType } from "./video.ts";
 
 export type FilePreviewKind =
@@ -19,8 +20,6 @@ export function filePreviewKind(file: {
   const name = file.name.toLowerCase();
   const extension = name.slice(name.lastIndexOf("."));
   const generic = !mime || mime === "application/octet-stream" || mime === "text/plain";
-  if (extension === ".apng" && (mime === "binary/octet-stream" || mime === "application/unknown"))
-    return "image";
   if (mime === "application/csv") return "text";
   if (mime === "application/pdf") return "pdf";
   if (mime === "text/html") return "html";
@@ -65,11 +64,18 @@ export function attachmentPreviewKind(file: {
   readonly name: string;
   readonly mimeType?: string;
 }): FilePreviewKind {
+  // Captured bytes need no host file request. Keep APNG out of path-based
+  // media discovery until host previews support this extension.
+  const mime = file.mimeType?.split(";", 1)[0]?.trim().toLowerCase() ?? "";
+  if (
+    /\.apng$/i.test(file.name) &&
+    (!mime || mime === "text/plain" || GENERIC_MIME_TYPES.has(mime))
+  )
+    return "image";
   const kind = filePreviewKind(file);
   if (kind !== "unsupported") return kind;
   // Keep the download action for known binary formats instead of offering
   // a retry for a file the text decoder cannot read.
-  const mime = file.mimeType?.split(";", 1)[0]?.trim().toLowerCase() ?? "";
   if (
     /^(?:font\/|application\/(?:zip|gzip|x-tar|x-7z-compressed|x-rar-compressed|wasm|epub\+zip|font-woff|vnd\.openxmlformats-officedocument\.))/.test(
       mime,
@@ -103,7 +109,6 @@ export function decodeFilePreviewText(bytes: Uint8Array, truncated = false) {
 export const WORKSPACE_BROWSER_PREVIEW_EXTENSIONS = [".htm", ".html", ".pdf"] as const;
 
 export const WORKSPACE_IMAGE_PREVIEW_EXTENSIONS = [
-  ".apng",
   ".avif",
   ".gif",
   ".ico",
@@ -115,7 +120,6 @@ export const WORKSPACE_IMAGE_PREVIEW_EXTENSIONS = [
 ] as const;
 
 const IMAGE_MIME_TYPE_BY_EXTENSION = new Map([
-  [".apng", "image/apng"],
   [".avif", "image/avif"],
   [".gif", "image/gif"],
   [".ico", "image/x-icon"],
@@ -161,8 +165,6 @@ export function mediaMimeTypeFromExtension(extension: string): string | null {
 
 /** Files the server serves in place from anywhere on its host: media, audio and browser documents. */
 export function hostPreviewMimeTypeFromExtension(extension: string): string | null {
-  // Animated PNGs are workspace and attachment previews only.
-  if (extension.toLowerCase() === ".apng") return null;
   if (!/^\.[a-z0-9]+$/i.test(extension)) return null;
   return (
     mediaMimeTypeFromExtension(extension) ??

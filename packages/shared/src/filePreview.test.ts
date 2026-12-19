@@ -67,7 +67,6 @@ describe("attachment preview classification", () => {
     ["README.md", "text/plain", "markdown"],
     ["page.HTML", "", "html"],
     ["data", "application/csv", "text"],
-    ["icon.APNG", "binary/octet-stream", "image"],
     ["src/go.mod", "audio/x-mod", "text"],
     ["music.mod", "audio/x-mod", "audio"],
     ["recording.mp3", "", "audio"],
@@ -76,6 +75,21 @@ describe("attachment preview classification", () => {
     ["misleading.pdf", "application/zip", "unsupported"],
   ])("classifies %s (%s) as %s", (name, mimeType, expected) => {
     expect(filePreviewKind({ name, mimeType })).toBe(expected);
+  });
+  it.each([
+    "",
+    "application/octet-stream",
+    "binary/octet-stream",
+    "application/unknown",
+    "text/plain",
+    "image/apng",
+  ])("previews captured APNG with %s", (mimeType) => {
+    expect(attachmentPreviewKind({ name: "loading.APNG", mimeType })).toBe("image");
+  });
+  it("respects a specific content type on an APNG attachment", () => {
+    expect(attachmentPreviewKind({ name: "loading.apng", mimeType: "application/pdf" })).toBe(
+      "pdf",
+    );
   });
   it("keeps unfamiliar attachments and workspace images outside host file permissions", () => {
     expect(attachmentPreviewKind({ name: "query.bicep", mimeType: "application/x-bicep" })).toBe(
@@ -89,7 +103,9 @@ describe("attachment preview classification", () => {
       "text",
     );
     expect(filePreviewKind({ name: "query.bicep" })).toBe("unsupported");
-    expect(isWorkspaceImagePreviewPath("loading.APNG")).toBe(true);
+    expect(isWorkspaceImagePreviewPath("loading.APNG")).toBe(false);
+    expect(filePreviewKind({ name: "loading.apng" })).toBe("unsupported");
+    expect(mediaKindFromPath("/tmp/loading.apng")).toBeNull();
     expect(hostPreviewMimeTypeFromExtension(".APNG")).toBeNull();
     expect(hostTextPreviewMimeTypeFromExtension(".bicep")).toBeNull();
   });

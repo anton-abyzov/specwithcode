@@ -157,6 +157,11 @@ it("opens sheets with uppercase suffixes in SheetFileView instead of raw JSON", 
 const COPY =
   "/Users/me/.specwithcode/userdata/board-copies/b96/897/.specweave/increments/1342-office/reports";
 
+it("does not request a host asset for an APNG report", async () => {
+  await open(`${COPY}/loading.apng`);
+  expect(state.assets).toHaveLength(0);
+  expect(find("data-image-stage")).toHaveLength(0);
+});
 it("shows an image report as an image from its host path, with no text read", async () => {
   await open(`${COPY}/mockup.png`);
   expect(find("data-image-stage").map((node) => node.props["data-image-stage"])).toEqual([
