@@ -2,6 +2,9 @@ import type { PhraseCatalog } from "../../phrases";
 
 /** Each AI tool's own sign-in to a web-address MCP server (1557). */
 export const mcpSignInFr: PhraseCatalog = {
+  "Preparing link…": "Préparation du lien…",
+  "Approval link ready": "Lien d’autorisation prêt",
+  "Back to server list": "Retour à la liste des serveurs",
   "The sign-in stopped on {machine}. Start again.":
     "La connexion s’est arrêtée sur {machine}. Recommencez.",
   "{machine} stopped answering. Check sign-in again when it is back.":

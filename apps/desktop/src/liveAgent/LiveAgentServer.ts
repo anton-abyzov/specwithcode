@@ -28,6 +28,7 @@ import {
 import {
   LIVE_AGENT_DECIDE_TIMEOUT_MS,
   LIVE_AGENT_MAX_STREAM_LINE,
+  LIVE_AGENT_CONFIG_KEY_SOURCES_QUERY,
   LIVE_AGENT_ROUTES,
   parseVisionModels,
   parseVoiceSample,
@@ -91,6 +92,8 @@ const MAX_PROJECTS_BYTES = 1024 * 1024;
 /** A connection check can list 500 model IDs with their prices and image support. */
 const MAX_ROUTE_CHECK_BYTES = 128 * 1024;
 const JSON_TIMEOUT_MS = 10_000;
+/** This build parses which saved key pays for speech; an older desktop never asks for it. */
+const CONFIG_WITH_KEY_SOURCES = `${LIVE_AGENT_ROUTES.config}?${LIVE_AGENT_CONFIG_KEY_SOURCES_QUERY}`;
 /** Allow the server to report its own timeouts (10 s for the list, 60 s for inference). */
 const ROUTE_CHECK_TIMEOUT_MS = { connection: 15_000, vision: 65_000 } as const;
 /** The plan check starts Codex and asks OpenAI about the sign-in: the server bounds it at 32 s. */
@@ -320,14 +323,14 @@ export class LiveAgentServer {
   }
 
   getConfig(signal?: AbortSignal): Promise<Result<LiveAgentConfig>> {
-    return this.#json(LIVE_AGENT_ROUTES.config, { method: "GET" }, parseConfig, signal);
+    return this.#json(CONFIG_WITH_KEY_SOURCES, { method: "GET" }, parseConfig, signal);
   }
 
   saveConfig(patch: unknown, signal?: AbortSignal): Promise<Result<LiveAgentConfig>> {
     const checked = parseConfigPatch(patch);
     if (checked === null) return Promise.resolve({ ok: false, error: "bad_request" });
     return this.#json(
-      LIVE_AGENT_ROUTES.config,
+      CONFIG_WITH_KEY_SOURCES,
       { method: "PUT", body: checked },
       parseConfig,
       signal,

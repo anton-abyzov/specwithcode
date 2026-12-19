@@ -22,12 +22,14 @@ import {
   liveVoiceMinimum,
   OPENAI_SPEECH_DETAIL,
   OPENAI_SPEECH_LABEL,
+  hasSpeechKey,
   speechBilling,
   speechKeySource,
   usesSpeechKey,
 } from "./jarvisSpeech";
 import { ChoiceRow, KeyRow } from "./LiveAgentSettings";
 import { SettingsRow } from "./settingsLayout";
+import { SpeechKeyWhy } from "./SpeechKeyWhy";
 
 const ON_THIS_MAC = {
   label: "On this Mac",
@@ -170,11 +172,7 @@ export function SpeechBackendChoice(props: {
             "Kept in this Mac's secret store and sent only to OpenAI for speech. It is never shown again.",
           )}
           hasKey={props.config.hasSpeechKey === true}
-          emptyLabel={
-            props.config.provider === "openai" && props.config.hasKey
-              ? tx("No separate key saved")
-              : undefined
-          }
+          emptyLabel={hasSpeechKey(props.config) ? tx("No separate key saved") : undefined}
           disabled={props.busy}
           onSave={(speechApiKey) => props.save({ speechApiKey })}
         />
@@ -185,6 +183,7 @@ export function SpeechBackendChoice(props: {
           className="max-w-xl space-y-1 px-3 pb-3 text-xs leading-normal text-muted-foreground sm:px-4"
         >
           <p>{speechKeySource(props.config, tx)}</p>
+          <SpeechKeyWhy config={props.config} />
           {talking ? <p>{liveVoiceMinimum(tx)}</p> : null}
           {talking && !props.config.speak ? (
             // Offered here, where GPT-Live was chosen, and changed only by this click.

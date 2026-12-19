@@ -706,17 +706,25 @@ export const makeScreenShareSealer = (key: Uint8Array, sessionId: string): Scree
         ? new ScreenShareRecordError("Record too large.")
         : null;
   const encrypt = async (type: number, data: Uint8Array, mine: bigint) => {
-    const body = new Uint8Array(
-      await crypto.subtle.encrypt(
+    const key = await aes;
+    // A record can carry a password (1958 `unlock`): the copy made here is
+    // zeroed once sealed, however sealing went. WebCrypto's own copies are out of reach.
+    const plain = new Uint8Array(data);
+    let sealed: ArrayBuffer;
+    try {
+      sealed = await crypto.subtle.encrypt(
         {
           name: "AES-GCM",
           iv: recordNonce(mine),
           additionalData: recordAad(sessionId, type, mine),
         },
-        await aes,
-        new Uint8Array(data),
-      ),
-    );
+        key,
+        plain,
+      );
+    } finally {
+      plain.fill(0);
+    }
+    const body = new Uint8Array(sealed);
     const out = new Uint8Array(RECORD_HEADER_BYTES + body.length);
     out[0] = type;
     new DataView(out.buffer).setBigUint64(1, mine);

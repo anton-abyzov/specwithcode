@@ -128,6 +128,14 @@ import {
   type RefusalCode,
   type RefusalDetail,
 } from "@specweave-studio/shared/liveAgent/progress";
+import {
+  type ScrollWindow,
+  contentScrolled,
+  sameScrollWindow,
+  scrollDirection,
+  scrollGoal,
+} from "./scrollRecovery.ts";
+import { answerJarvis, jarvisIntent, type PreferenceAccess } from "./jarvisPreferences.ts";
 import type { LiveAgentPlanTier } from "@specweave-studio/shared/liveAgent/planStatus";
 import {
   LIVE_AGENT_MAX_PLACE,
@@ -190,6 +198,7 @@ import {
   describeAction,
   admitsSpeculative,
   assessCommand,
+  CONFIRM_NOTE_UNCHECKED,
   mergeRisk,
   scoreCounts,
   needsRiskScore,
@@ -201,7 +210,12 @@ import {
   type SafetyFocus,
   type SafetyTarget,
 } from "@specweave-studio/shared/liveAgent/safetyRules";
-import { frontAppAnswer, quickAnswer } from "@specweave-studio/shared/liveAgent/quickAnswers";
+import {
+  asksAboutMic,
+  frontAppAnswer,
+  HEARING_TYPED_TEXT,
+  quickAnswer,
+} from "@specweave-studio/shared/liveAgent/quickAnswers";
 import {
   correctionAfterStop,
   declines,
@@ -329,6 +343,8 @@ export const UNSURE_TEXT = "I could not confirm that it worked. Check the screen
 /** A pill that timed out before any step of the request was done. */
 export const CONFIRM_TIMEOUT_TEXT =
   "No approval came in time, so I didn't do that. Ask again when you're ready.";
+/** Shown on the waiting pill when speech arrives while an approval card is open (M3-07). */
+export const CONFIRM_SPEECH_TEXT = "Click Approve or Cancel on the card.";
 /** A request that stopped after a step whose effect is unknown: never "Nothing changed yet". */
 export const UNSURE_STOP_TEXT =
   "I'm not sure the last step happened, so I stopped. Check the screen and ask again.";
@@ -391,6 +407,9 @@ export const NOTHING_DONE_FEEDBACK =
 /** A line that only claims the step happened: no answer when nothing was done. */
 const ACK_ONLY =
   /^(?:done|all done|ok|okay|sure|got it|finished|all set|there you go|here you go|it's done|that's done)[.!]*$/i;
+/** A line that only promises an answer: the answer is still to come, in the summary. */
+const STALLING =
+  /^(?:(?:ok(?:ay)?|sure|alright)[, ]+)?(?:let['’]s see|i['’]ll check|wait a second|sure thing|on it|let me (?:check|see|look|think|find out)|one (?:moment|second|sec)|just a (?:moment|second|sec)|hold on|checking|looking|here (?:it is|you go)|here's what i found)\b[^.!?]*[.!?…]*$/i;
 /** Said when a request to act ends with nothing done and nothing said. */
 export const NOTHING_DONE_TEXT = "I didn't find a step to take for that. Tell me a bit more.";
 
@@ -417,7 +436,7 @@ export interface LoopHelper {
   notify(body: Extract<HelperRequestBody, { readonly op: "state" }>): boolean;
 }
 
-export interface LoopServer {
+export interface LoopServer extends PreferenceAccess {
   turn(
     request: LiveAgentTurnRequest,
     signal: AbortSignal,
@@ -580,6 +599,8 @@ interface Carry {
 }
 
 export interface LoopDeps {
+  readonly openSettings?: () => Promise<void>;
+  readonly modelChanged?: (message: string) => void;
   /** Exact-name lookup for a helper without the app index (`apps` capability). */
   readonly installedApp?: (name: string) => Promise<boolean>;
   /** What the helper said it offers in `hello`; nothing new is sent without it. */
@@ -659,6 +680,9 @@ interface DispatchOffsets {
 }
 
 interface Task {
+  // Only consecutive unposted scroll attempts may be superseded by goal proof.
+  missedScroll?: { before: ScrollWindow; count: number };
+  recoveredScroll?: boolean;
   awaitingBackground?: boolean;
   watch?: { target?: string; samples: number; lastSpeech?: string };
   boost?: boolean;
@@ -1012,7 +1036,7 @@ const ENDING_MAX = 110;
 export const ENDING_FALLBACK: Readonly<Record<ActionOutcome, string>> = {
   done: "Done.",
   simulated: "Shown only. Nothing was changed.",
-  asked: "Say or type that another way.",
+  asked: "Try that another way, or type it.",
   stopped: "Stopped.",
   failed: "That didn't work. Try again.",
   unverified: "I couldn't confirm that worked. Check the screen.",
@@ -1660,6 +1684,11 @@ export function speechFallbackText(
   const why = LOCAL_SPEECH_WHY[reason];
   if (why)
     return `${why} ${appleSpeech ? "Using speech recognition on this Mac." : "Allow Speech Recognition or type."}`;
+  // Without Speech Recognition, the recognizer on this Mac did not hear this request either.
+  if (!appleSpeech)
+    return reason === "no_key"
+      ? "OpenAI speech has no key, and Speech Recognition is off. Nothing was run. Allow it or type."
+      : "OpenAI speech did not answer, and Speech Recognition is off. Nothing was run. Say it again.";
   if (reason === "lost") return "OpenAI speech did not answer. Nothing was run. Say it again.";
   return reason === "no_key"
     ? "OpenAI speech has no key. This request used speech recognition on this Mac."
@@ -1703,6 +1732,10 @@ export class LiveAgentLoop {
   #finalSpeechMs: TimingRow["speechMs"];
   /** A speech fallback note for the pill's unlabeled states. */
   #speechNote: string | null = null;
+  /** Generation of an open approval card: speech while it stands starts nothing (M3-07). */
+  #confirmGen: number | null = null;
+  /** Highest utterance started while an approval card was open; its later chunks never overtake. */
+  #confirmHeard = 0;
   /** When the note leaves the pill; null until it is first shown. */
   #speechNoteUntil: number | null = null;
   /** The local model's fallback note was given; it lasts the session, so it is never repeated. */
@@ -1879,10 +1912,22 @@ export class LiveAgentLoop {
     }
   }
 
+  #confirmOpen(): boolean {
+    return this.#confirmGen !== null && this.#confirmGen === this.#generation;
+  }
+
   #handle(event: HelperEvent): void {
     const now = this.#deps.now();
     switch (event.event) {
       case "partial": {
+        if (stopPhrase(event.text) === null) {
+          if (this.#confirmOpen()) {
+            this.#confirmHeard = Math.max(this.#confirmHeard, event.utterance);
+            if (event.text.trim()) this.#state("waiting", undefined, CONFIRM_SPEECH_TEXT);
+            return;
+          }
+          if (event.utterance <= this.#confirmHeard) return;
+        }
         const before = this.#voice.utterance;
         const actions = this.#voice.onPartial(event.utterance, event.revision, event.text, now);
         const open = this.#voice.utterance;
@@ -1907,6 +1952,18 @@ export class LiveAgentLoop {
         return;
       }
       case "final": {
+        if (stopPhrase(event.text) === null && !isSpeedCue(event.text)) {
+          if (this.#confirmOpen()) {
+            this.#confirmHeard = Math.max(this.#confirmHeard, event.utterance);
+            this.#voiceActions(this.#voice.retire());
+            if (event.text.trim()) this.#state("waiting", undefined, CONFIRM_SPEECH_TEXT);
+            return;
+          }
+          if (event.utterance <= this.#confirmHeard) {
+            this.#voiceActions(this.#voice.retire());
+            return;
+          }
+        }
         this.#finalAudioEnd = event.audioEndMsAgo === undefined ? null : now - event.audioEndMsAgo;
         const elapsed = event.turnStartMsAgo;
         if (elapsed !== undefined) {
@@ -2048,6 +2105,11 @@ export class LiveAgentLoop {
     return turnFailureText(code, provider);
   }
 
+  #localAnswer(text: string) {
+    // @effect-diagnostics-next-line globalDate:off -- A spoken time reads the local wall clock.
+    return quickAnswer(text, new Date((this.#deps.wallClock ?? Date.now)()));
+  }
+
   /** New speech on the ChatGPT plan: a thread warms while the person talks, once per utterance. */
   #warmPlan(): void {
     const grant = this.#deps.grants.grant;
@@ -2087,7 +2149,9 @@ export class LiveAgentLoop {
           if (
             this.#windowChoice !== null ||
             (this.#can("windowTargets") && windowRequest(action.text) !== null) ||
+            jarvisIntent(action.text) !== null ||
             showBar(action.text) ||
+            this.#localAnswer(action.text) !== null ||
             isSpeedCue(action.text) ||
             speedInstruction(action.text) !== null ||
             parallelRequest(action.text) ||
@@ -2139,9 +2203,11 @@ export class LiveAgentLoop {
             task?.speculative &&
             this.#boundTo(task, action.utterance, action.revision) &&
             (this.#finalCapped ||
+              this.#localAnswer(action.text) !== null ||
               parallelRequest(action.text) ||
               watchPhotoBooth(action.text) ||
               (this.#can("windowTargets") && windowRequest(action.text) !== null) ||
+              jarvisIntent(action.text) !== null ||
               showBar(action.text) ||
               (task.choice !== null && answerChoice(action.text, task.choice) !== null) ||
               (task.testsAsk !== null &&
@@ -2554,6 +2620,49 @@ export class LiveAgentLoop {
       this.#deps.lost();
       return;
     }
+    const intent = final && !split ? jarvisIntent(instruction) : null;
+    if (intent) {
+      await this.#awaitSpeech(task, gen);
+      if (this.#stale(gen) || task.finished || !(await this.#grantOk(task, gen))) return;
+      const grant = this.#deps.grants.grant;
+      if (!grant) return this.#finish(task, "stopped");
+      task.local = true;
+      task.committed = true;
+      this.#clocks(task, "instant");
+      // Opening the app's own settings is local navigation. Guide can show the
+      // page but cannot change preferences. Dry runs do neither.
+      const canChange = async () =>
+        (this.#mode === "act" || (intent === "settings" && this.#mode === "guide")) &&
+        !this.#stale(gen) &&
+        !task.finished &&
+        !this.#speechPending(task) &&
+        (await this.#grantOk(task, gen)) &&
+        this.#deps.grants.grant?.session === grant.session &&
+        !task.finished &&
+        !this.#stale(gen);
+      const reply = await answerJarvis(
+        intent,
+        grant,
+        this.#deps.server,
+        canChange,
+        this.#deps.openSettings,
+      ).catch(() => ({
+        text: "I couldn't verify that. Check Settings > Persi Jarvis.",
+        failed: true,
+        changedModel: false,
+      }));
+      try {
+        if (this.#stale(gen) || task.finished) return;
+        await this.#say("result", reply.text, gen).catch(() => null);
+        if (this.#stale(gen) || task.finished) return;
+        this.#finish(task, reply.failed ? "failed" : "done");
+      } finally {
+        // A newer utterance can cancel speech but cannot undo a confirmed save.
+        // End only the session whose grant was revoked, even on a stale return.
+        if (reply.changedModel) this.#deps.modelChanged?.(reply.text);
+      }
+      return;
+    }
     if (split) {
       if (this.#share?.kind === "app") return this.#outside(task, gen);
       await this.#awaitSpeech(task, gen);
@@ -2658,9 +2767,20 @@ export class LiveAgentLoop {
       // in front) is answered at once: no model, and no screenshot unless it names the front app.
       if (isSpeedCue(task.text))
         return this.#quickAnswer(task, "speed", "What should I speed up?", gen);
-      // @effect-diagnostics-next-line globalDate:off -- A spoken time reads the local wall clock.
-      const quick = quickAnswer(task.text, new Date((this.#deps.wallClock ?? Date.now)()));
-      if (quick) return this.#quickAnswer(task, quick.kind, quick.text, gen);
+      const found = this.#localAnswer(task.text);
+      // Typed words cannot show that the microphone works: that question goes to the planner.
+      const quick =
+        found?.kind === "hearing" && task.utterance === null && asksAboutMic(task.text)
+          ? null
+          : found;
+      if (quick)
+        return this.#quickAnswer(
+          task,
+          quick.kind,
+          // Typed words prove nothing about the microphone.
+          quick.kind === "hearing" && task.utterance === null ? HEARING_TYPED_TEXT : quick.text,
+          gen,
+        );
       // A plain request to run tests, or the answer to the question about it, runs VS Code's own
       // test commands with no model, before any open grammar reads the words.
       let testsYield: string | undefined;
@@ -2884,7 +3004,7 @@ export class LiveAgentLoop {
         task.local = true;
         task.ended = "asked";
         this.#clocks(task, "instant");
-        await this.#say("exact", "I couldn't finish that open. Say the name again.", gen).catch(
+        await this.#say("exact", "I couldn't finish that open. Try the name again.", gen).catch(
           () => null,
         );
         if (!this.#stale(gen) && !task.finished) this.#finish(task, "asked");
@@ -3334,7 +3454,7 @@ export class LiveAgentLoop {
   /** Says a quick answer and ends the request; the front app's name comes from a look with no elements. */
   async #quickAnswer(
     task: Task,
-    kind: "clock" | "date" | "math" | "convert" | "frontApp" | "speed",
+    kind: "hearing" | "clock" | "date" | "math" | "convert" | "frontApp" | "speed",
     text: string,
     gen: number,
   ): Promise<void> {
@@ -4312,7 +4432,8 @@ export class LiveAgentLoop {
   ): Promise<ObserveFrame | null | "denied"> {
     // One yield per request, and none after a takeover: the second look never pulls the person
     // out of Persi again.
-    let offered = task.yieldSpent ? undefined : yieldTo;
+    // A look on partial speech cannot activate another application.
+    let offered = task.speculative || task.yieldSpent ? undefined : yieldTo;
     if (offered) task.yieldSpent = true;
     // Capability `files`: only a look that asks gets a code editor's document.
     const document = options.document === true && this.#can("files");
@@ -5116,6 +5237,10 @@ export class LiveAgentLoop {
         return "end";
       }
     }
+    if (task.recoveredScroll && this.#verdict(task) === "done") {
+      this.#finish(task, "done");
+      return "end";
+    }
     if (turn.done) {
       if (this.#stale(gen) || task.finished) return "end";
       await this.#conclude(task, turn, gen, turn.summary);
@@ -5170,7 +5295,7 @@ export class LiveAgentLoop {
   /**
    * H10: the one decision about success, read only from the request's recorded step results.
    * `done` only when every step is proven; any refused, failed, uncertain or unproven step makes
-   * it `unverified` for the rest of the request.
+   * it `unverified`. A missed scroll is resolved only by observed content motion in #prove.
    */
   #verdict(task: Task): "done" | "unverified" {
     return task.steps.every((step) => step === "proven") ? "done" : "unverified";
@@ -5178,7 +5303,7 @@ export class LiveAgentLoop {
 
   /** Planner `say` lines held after input are spoken only on a `done` verdict (H10). */
   async #sayHeld(task: Task, turn: Turn, gen: number): Promise<void> {
-    if (this.#verdict(task) !== "done") return;
+    if (this.#verdict(task) !== "done" || task.recoveredScroll) return;
     const held = turn.held.splice(0);
     for (const text of held)
       await this.#say(turn.exactHeld.has(text) ? "exact" : "result", text, gen).catch(() => null);
@@ -5203,8 +5328,22 @@ export class LiveAgentLoop {
     // done and why, never "I could not confirm that it worked".
     const nothingRan = outcome !== "done" && !refusedOnly && notRun(task);
     if (outcome === "done") {
+      // A turn that only talked has already given its answer in a say line: the summary would
+      // say it twice. "OK." or "Let me check." is no answer, so the summary is spoken after it.
+      const answered =
+        task.steps.length === 0 &&
+        turn.held.some((text) => {
+          const t = toSayText(text);
+          return t !== "" && !ACK_ONLY.test(t) && !STALLING.test(t);
+        });
       await this.#sayHeld(task, turn, gen);
-      await this.#say("result", summary, gen).catch(() => null);
+      if (!answered && !task.recoveredScroll)
+        await this.#say("result", summary, gen).catch(() => null);
+      else if (answered) {
+        // Kept for the next request's context, as a spoken line is.
+        const line = toSayText(summary);
+        if (line && !this.#stale(gen)) task.said.push(line);
+      }
     } else if (refusedOnly) {
       task.ended = "refused";
       const text =
@@ -5447,6 +5586,25 @@ export class LiveAgentLoop {
       turn.exactHeld.add(SCROLL_END_TEXT);
       return;
     }
+    const missed = task.missedScroll;
+    const direction = scrollGoal(task.text);
+    if (
+      missed &&
+      missed.count === index &&
+      direction &&
+      scrollDirection(command) === direction &&
+      sameScrollWindow(missed.before, turn.obs) &&
+      !turn.lostFrames
+    ) {
+      const fresh = await this.#observe(task, gen, undefined, true);
+      if (this.#stale(gen) || task.finished) return;
+      if (fresh && fresh.t > dispatch && contentScrolled(turn.obs, fresh, direction)) {
+        // Keep history and act indexes intact. No other failed or uncertain step is replaced.
+        task.steps.fill("proven", 0, index);
+        task.recoveredScroll = true;
+        at = fresh.t;
+      }
+    }
     if (at === null) {
       task.inputClosed = true;
       return;
@@ -5638,7 +5796,7 @@ export class LiveAgentLoop {
   }
 
   async #process(task: Task, turn: Turn, item: Item, gen: number): Promise<void> {
-    if (this.#stale(gen) || turn.halted || task.finished) return;
+    if (this.#stale(gen) || turn.halted || task.finished || task.recoveredScroll) return;
     let line = item.line;
     // Consecutive place lines run as one command: any other line ends the group first.
     if (
@@ -6312,6 +6470,8 @@ export class LiveAgentLoop {
     const was = turn.obs;
     if (was.op === "facts") return false;
     if (!scroll && (!element || !name)) return false;
+    // A second look cannot make an out-of-window point valid in the same unchanged frame.
+    if (scroll && (!was.window?.frame || !within(command, was.window.frame))) return false;
     task.staleRetried = true;
     const fresh = await this.#observe(task, gen);
     if (!fresh) return this.#stale(gen) || task.finished;
@@ -6842,6 +7002,7 @@ export class LiveAgentLoop {
               verdict: "confirm",
               reason: "risk check unavailable",
               confirmText: actionPrompt(command, context),
+              note: CONFIRM_NOTE_UNCHECKED,
             }
           : mergeRisk(
               assessment,
@@ -6932,6 +7093,7 @@ export class LiveAgentLoop {
       this.#state("waiting");
       const at = target?.point;
       const asked = this.#deps.now();
+      this.#confirmGen = gen;
       const answer = await this.#deps.helper
         .request({
           op: "confirm",
@@ -6940,8 +7102,15 @@ export class LiveAgentLoop {
           seconds: this.#deps.confirmSeconds,
           ...(at ? { x: at.x, y: at.y } : {}),
           action: acted,
+          // What the step does, or why the app asks, on its own line. Text only.
+          ...(assessment.note && this.#can("confirmNote")
+            ? { note: ONE_LINE(assessment.note, 120) }
+            : {}),
         })
-        .catch(() => null);
+        .catch(() => null)
+        .finally(() => {
+          if (this.#confirmGen === gen) this.#confirmGen = null;
+        });
       if (this.#stale(gen)) return;
       // A late approval is an expired one, whatever the pill's own timer did.
       const late = this.#deps.now() - asked > this.#deps.confirmSeconds * 1_000 + CONFIRM_SLACK_MS;
@@ -7355,7 +7524,32 @@ export class LiveAgentLoop {
         // turn ends; every rule and pill runs again for it.
         if (real && (await this.#retryStale(task, turn, line, target?.element ?? null, gen)))
           return;
-        this.#feedback(task, "The target changed before the step. Look again.");
+        if (
+          command.verb === "scroll" &&
+          turn.obs.op === "observe" &&
+          turn.obs.window?.frame &&
+          scrollGoal(task.text) !== 0 &&
+          scrollDirection(command) === scrollGoal(task.text) &&
+          (task.steps.length === 0 ||
+            (task.missedScroll?.count === task.steps.length &&
+              sameScrollWindow(task.missedScroll.before, turn.obs)))
+        ) {
+          const {
+            app,
+            window,
+            frame: { width, height },
+          } = turn.obs;
+          task.missedScroll = {
+            before: { app, window, frame: { width, height } },
+            count: task.steps.length + 1,
+          };
+        }
+        this.#feedback(
+          task,
+          reply.reason === "outside_window" && command.verb === "scroll"
+            ? "Nothing scrolled. Use a point inside the front window, over the page."
+            : "The target changed before the step. Look again.",
+        );
         break;
       case "unknown_effect":
         // Never retried, never success, and no further input for this request.

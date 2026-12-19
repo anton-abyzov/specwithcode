@@ -537,7 +537,305 @@ struct GateTests {
       keysLetGoWithCommand("MetaLeft", held: ["KeyC"], underCommand: ["KeyC"]) == ["KeyC"],
       "no keepPressed (an older viewer): Command lets go of C as before")
 
+    testLockPermissions()
+    testUnlockReader()
+    testUnlockRun()
+    testExitRelock()
     print("gate tests: \(checks - failures) of \(checks) passed")
     exit(failures == 0 ? 0 : 1)
   }
+}
+
+let login = "com.apple.loginwindow"
+let passwordScreen = facts(locked: true, front: login)
+let fullLockConfig = LockConfig(["gate": 3, "lockScreen": true, "lockClicks": true])
+let hardLocks = [
+  facts(readable: false, locked: true, front: login),
+  facts(locked: true, console: false, front: login),
+  facts(locked: true, loginDone: false, front: login),
+  facts(locked: nil, front: login),
+  facts(front: nil),
+]
+
+func testLockPermissions() {
+  // A button-down can be the first event to refresh the gate. An old refusal must
+  // never send a newly permitted press to the last point, even without a prior move.
+  for refused in [true, false] {
+    let point = buttonReleasePoint(requested: (12, 45), last: (80, 90), locked: refused, down: true)
+    expect(point.x == 12 && point.y == 45, "a permitted press always lands at its requested point")
+    let up = buttonReleasePoint(requested: (12, 45), last: (80, 90), locked: refused, down: false)
+    expect(up.x == (refused ? 80 : 12) && up.y == (refused ? 90 : 45),
+           "only a cleanup release stays at the old point")
+  }
+  let keys: [GateEvent] = [.keyDown, .text, .move(dragging: false), .gestureStep]
+  let buttons: [GateEvent] = [.move(dragging: true), .buttonDown]
+  func permits(_ event: GateEvent, _ reading: String?, _ config: LockConfig) -> Bool {
+    let reader = Reader(reading)
+    let result = gateDecision(event, stale: false, lockScreen: config.lockScreen,
+                              lockClicks: config.lockClicks, block: reader.read)
+    expect(reader.reads == [true], "gate 3 reads every press fresh")
+    return result.allowed
+  }
+  for hard in hardLocks {
+    let reading = gateReading(hostGate: 3) { hard }
+    expect(reading == "locked" && !unlockGateOpen(hard), "a hard block refuses the panel")
+    for event in keys + buttons {
+      expect(!permits(event, reading, fullLockConfig), "a hard block refuses all presses")
+    }
+  }
+  var saver = unlocked
+  saver.saverRunning = true
+  for locked in [passwordScreen, saver, facts(front: screenSaverEngine), facts(front: login),
+                 facts(locked: true, front: nil)] {
+    expect(gateReading(hostGate: 2) { locked } == "locked", "gate 2 always blocks at a lock")
+    expect(gateReading(hostGate: 3) { locked } == "lock_screen", "gate 3 names the user's lock screen")
+    expect(unlockGateOpen(locked) == (locked == passwordScreen), "only the locked login window accepts a record")
+  }
+  expect(gateReading(hostGate: 1) { unlocked } == "locked", "a missing config never enables input")
+  expect(gateReading(hostGate: 3) { unlocked } == nil, "a live desktop remains available")
+  let noPicture = LockConfig(["gate": 3, "lockScreen": true])
+  let denied = [
+    LockConfig(), LockConfig(["gate": 2, "lockScreen": true, "lockClicks": true]),
+    LockConfig(["gate": 3, "lockClicks": true]), LockConfig(["gate": 3, "lockScreen": 1]),
+  ]
+  for event in keys + buttons {
+    for old in denied {
+      expect(!permits(event, "lock_screen", old), "missing, old or incomplete permission refuses lock input")
+    }
+    expect(permits(event, "lock_screen", noPicture) == keys.contains(event), "no picture refuses buttons only")
+    expect(permits(event, "lock_screen", fullLockConfig), "an allowed picture permits all ordinary input")
+    let stale = gateDecision(event, stale: true, lockScreen: true, lockClicks: true) { _ in "lock_screen" }
+    expect(!stale.allowed, "busy or stale input never presses")
+  }
+  for event in [GateEvent.keyUp(held: true), .buttonUp(held: true), .gestureEnd] {
+    expect(gateDecision(event, stale: true) { _ in "locked" }.allowed, "releases pass even when busy")
+  }
+  for name in actionNames {
+    expect(actionAllowed(name, stale: false) { _ in "lock_screen" } == (name == "release_keys"),
+           "only release runs at the lock screen")
+  }
+  expect(!appsMayBeTold("lock_screen") && !appsMayBeTold("locked") && appsMayBeTold(nil), "open app list")
+  expect(refusesTypedCommands("lock_screen") && refusesTypedCommands("locked"), "no numbered text")
+  var cutoff = LockCutoff()
+  cutoff.received(fullLockConfig, line: 1)
+  expect(cutoff.permits(fullLockConfig, line: 1) == (true, true), "first grant")
+  cutoff.received(noPicture, line: 3)
+  let live = cutoff.permits(fullLockConfig, line: 1)
+  expect(live == (true, false), "the reader revokes clicks ahead of waiting input")
+  let refused = refusesButtons("lock_screen", lockScreen: live.screen, lockClicks: live.clicks)
+  expect(buttonsToReleaseOnLock(wasLocked: false, nowLocked: refused, held: ["left"]) == ["left"],
+         "withdrawing a picture releases a held drag even when the raw gate is unchanged")
+  cutoff.received(LockConfig(["gate": 3]), line: 4)
+  cutoff.received(fullLockConfig, line: 5)
+  expect(cutoff.permits(fullLockConfig, line: 1) == (false, false), "a revoke cannot be undone by a queued grant")
+  expect(cutoff.permits(fullLockConfig, line: 5) == (true, true), "the later grant starts at its own line")
+}
+
+func testRecord(_ bytes: [UInt8]) -> [UInt8] {
+  let digits = Array("0123456789abcdef".utf8)
+  let payload = [UInt8(bytes.count)] + bytes + [UInt8](repeating: 0, count: unlockRecordBytes - 1 - bytes.count)
+  return unlockLinePrefix + payload.flatMap { [digits[Int($0 >> 4)], digits[Int($0 & 15)]] } + unlockLineSuffix
+}
+
+func testUnlockReader() {
+  let good = testRecord([0x61, 0x62, 0x63])
+  expect(good.count == 533 && unlockLineBytes == 534, "fixed bridge line length including newline")
+  let secret = UnlockSecret()
+  func decode(_ bytes: [UInt8]) -> Int? {
+    bytes.withUnsafeBytes { decodeUnlockLine($0, into: secret.bytes) }
+  }
+  expect(decode(testRecord(Array(repeating: 0x61, count: 200))) == 200, "maximum record")
+  var padding = good
+  padding[padding.count - 3] = 0x31
+  var nonHex = good
+  nonHex[unlockLinePrefix.count + 4] = 0x41
+  let malformed = [
+    padding, nonHex, testRecord([]), testRecord(Array(repeating: 0x61, count: 201)),
+    testRecord([0xC0, 0x80]), testRecord([0xC2]), testRecord([0x0D]), testRecord([0x09]),
+    Array(good.dropLast()), good + [0x20], Array(#"{"t": "unlock","h":"bogus"}"#.utf8),
+  ]
+  for invalid in malformed {
+    expect(decode(good) == 3, "set the record before testing a rejected line")
+    expect(decode(invalid) == nil && secret.view.allSatisfy { $0 == 0 }, "rejection wipes the whole record")
+  }
+  let ordinary = Array(#"{"t":"input","events":[{"t":"text","text":"unlock"}]}"#.utf8)
+  let reader = ControlLineReader(limit: good.count)
+  var seen: [String] = []
+  func feed(_ bytes: [UInt8]) {
+    var chunk = bytes
+    chunk.withUnsafeMutableBytes { buffer in
+      reader.consume(buffer) { message in
+        switch message {
+        case .command(let data):
+          expect(data == Data(ordinary), "only ordinary lines become Data")
+          seen.append("command")
+        case .unlock(let value):
+          expect(value.view.prefix(4).elementsEqual([3, 0x61, 0x62, 0x63]), "fragmented line decoded")
+          value.wipe()
+          seen.append("record")
+        case .malformed: seen.append("malformed")
+        }
+      }
+    }
+    expect(chunk.allSatisfy { $0 == 0 }, "every input chunk is wiped")
+  }
+  feed(Array(good.prefix(5)))
+  feed(Array(good.dropFirst(5)) + [10] + ordinary + [10])
+  for invalid in malformed { feed(invalid + [10]) }
+  feed(good + [10])
+  expect(seen == ["record", "command"] + Array(repeating: "malformed", count: malformed.count) + ["record"],
+         "invalid, excessive and partial lines cannot spill into the next record")
+  let failure = unlockReply(ok: false, reason: "malformed")
+  expect(Set(failure.keys) == ["ok", "reason", "t"] && failure["reason"] as? String == "malformed",
+         "reply carries no data from an invalid line")
+  expect(lockStateReply(passwordScreen)["lockScreen"] as? Bool == true, "the state line names the lock screen")
+  expect(lockStateReply(facts(console: false))["screenLocked"] is NSNull, "no claim about another session")
+}
+
+/// The production state machine with fake screen readings, a synthetic layout and no posting.
+final class SimulatedRun {
+  let secret = UnlockSecret()
+  let run: UnlockRun
+  var now = 0.0
+  var posted: [UnlockStroke] = []
+  var wiped: Bool { secret.view.allSatisfy { $0 == 0 } }
+
+  init(_ bytes: [UInt8] = [0x61, 0x62]) {
+    run = UnlockRun(secret, at: 0)
+    let count = testRecord(bytes).withUnsafeBytes { decodeUnlockLine($0, into: secret.bytes) }
+    expect(count == bytes.count, "well-formed synthetic record")
+  }
+
+  @discardableResult
+  func advance(_ reading: ScreenFacts = passwordScreen, allowed: Bool = true, caps: Bool = false) -> UnlockProgress {
+    let result = run.advance(now: now, allowed: allowed, capsLock: caps, facts: reading, readLayout: {
+      buildUnlockMap { code, state in
+        guard code == 0 || code == 1 else { return nil }
+        switch state {
+        case 0: return 0x61
+        case 2: return 0x41
+        case 8: return 0xE5
+        default: return nil
+        }
+      }
+    }, post: { stroke in self.posted.append(stroke); return true })
+    if case .wait(let delay) = result { now += delay }
+    return result
+  }
+
+  func focus() {
+    expect(advance() == .wait(0.3) && posted == [.backspace], "focus before clearing, no Escape")
+    for _ in 0..<32 { advance() }
+    expect(posted == Array(repeating: .backspace, count: 33), "clear leftovers with Backspace")
+  }
+}
+
+func testUnlockRun() {
+  let a = UnlockStroke.key(UnlockKey(code: 0, flags: 0))
+  for change in hardLocks + [unlocked, facts(front: login), facts(locked: true), facts(locked: true, front: nil)] {
+    let sample = SimulatedRun()
+    sample.focus()
+    sample.advance()
+    expect(sample.posted.last == a, "first character uses the layout's first match")
+    let before = sample.posted
+    expect(sample.advance(change) == .failure("changed"), "a mid-record change aborts")
+    expect(sample.wiped, "abort wipes the record immediately")
+    expect(sample.advance() == .failure("changed") && sample.posted == before,
+           "neither another character nor Return is posted when focus comes back")
+  }
+  let beforeReturn = SimulatedRun([0x61])
+  beforeReturn.focus()
+  beforeReturn.advance()
+  expect(beforeReturn.advance(facts(front: login)) == .failure("changed") && beforeReturn.wiped &&
+           !beforeReturn.posted.contains(.enter), "re-read the lock key even for Return")
+  let revoke = SimulatedRun()
+  revoke.focus()
+  revoke.advance()
+  expect(revoke.advance(allowed: false) == .failure("changed") && revoke.wiped && revoke.posted.last == a,
+         "revoke while the next character is waiting")
+  let stopped = SimulatedRun()
+  stopped.advance()
+  stopped.run.abort("stopping")
+  expect(stopped.advance() == .failure("stopping") && stopped.wiped && stopped.posted == [.backspace],
+         "stop during the focus delay")
+  let off = SimulatedRun()
+  expect(off.advance(allowed: false) == .failure("not_lock_screen") && off.wiped && off.posted.isEmpty,
+         "a missing permission sends nothing")
+  let caps = SimulatedRun()
+  expect(caps.advance(caps: true) == .failure("caps_lock") && caps.wiped && caps.posted.isEmpty, "Caps Lock")
+  let wait = SimulatedRun()
+  let saver = facts(locked: true, front: screenSaverEngine)
+  expect(wait.advance(saver) == .wait(0.05), "wake waits for loginwindow")
+  wait.now = 2.01
+  expect(wait.advance(saver) == .failure("not_lock_screen") && wait.posted.isEmpty && wait.wiped, "wake deadline")
+  let dismissed = SimulatedRun()
+  dismissed.advance(saver)
+  expect(dismissed.advance(unlocked) == .failure("changed") && dismissed.posted.isEmpty && dismissed.wiped,
+         "a wake that dismissed the saver never types into the desktop")
+  let timeout = SimulatedRun()
+  timeout.focus()
+  timeout.now = 10
+  expect(timeout.advance() == .failure("timeout") && timeout.wiped, "hard deadline wipes the record")
+  let success = SimulatedRun(Array("aAå🌕".utf8))
+  success.focus()
+  for _ in 0..<5 { success.advance() }
+  expect(success.posted.suffix(5).elementsEqual([
+    a, .key(UnlockKey(code: 0, flags: shiftFlag | 2)), .key(UnlockKey(code: 0, flags: optionFlag | 0x20)),
+    .unicode(0x1F315), .enter,
+  ]), "Shift, Option and an unmapped supplementary scalar")
+  expect(success.wiped, "wipe at Return before waiting for the result")
+  expect(success.advance() == .wait(0.1), "poll the lock key after Return")
+  expect(success.advance(unlocked) == .success, "false lock key after Return")
+  for delay in [4.999, 5.0, 5.003] {
+    let finalPoll = SimulatedRun([0x61])
+    finalPoll.focus()
+    finalPoll.advance()
+    let sentAt = finalPoll.now
+    finalPoll.advance()
+    expect(finalPoll.posted.last == .enter && finalPoll.wiped, "Return starts the five-second wait")
+    finalPoll.now = sentAt + delay
+    let result = finalPoll.advance(unlocked)
+    expect(result == (delay <= 5 ? .success : .failure("not_lock_screen")),
+           "a late unlocked reading cannot prove success in time or count as still locked")
+  }
+  let failed = SimulatedRun(Array(repeating: 0x61, count: 200))
+  failed.now = 1.95
+  failed.focus()
+  for _ in 0...200 { failed.advance() }
+  expect(failed.posted.last == .enter && failed.wiped && failed.now < 5, "maximum length reserves the result window")
+  failed.now += 4.91
+  expect(failed.advance() == .failure("still_locked"), "a lock after five seconds is a failure")
+  let switched = SimulatedRun([0x61])
+  switched.focus()
+  switched.advance()
+  switched.advance()
+  expect(switched.advance(facts(console: false)) == .failure("changed"), "a user switch is not success")
+}
+
+func testExitRelock() {
+  let off = LockConfig(["gate": 3])
+  var state = ExitRelock()
+  expect(!state.needed(config: off, now: 0, facts: unlocked), "untouched session stays as it was")
+  state.observe(passwordScreen, allowed: true)
+  expect(!state.needed(config: fullLockConfig, now: 0, facts: passwordScreen), "never press a lock chord while locked")
+  expect(state.needed(config: fullLockConfig, now: 0, facts: unlocked), "EOF just after a plain-key unlock")
+  state.observe(unlocked, allowed: true)
+  expect(state.armed && state.needed(config: off, now: 1, facts: unlocked), "an observed unlock arms even after revocation")
+  for hard in hardLocks {
+    expect(!state.needed(config: fullLockConfig, now: 1, facts: hard), "never re-lock another session")
+  }
+  state.clear()
+  expect(!state.needed(config: off, now: 1, facts: unlocked), "explicit leave unlocked clears the fallback")
+  state.submittedReturn(now: 1)
+  expect(state.waitingForResult(now: 1.1, facts: passwordScreen), "on exit give the lock key time to change")
+  expect(state.needed(config: off, now: 1.1, facts: unlocked), "EOF after Return before the poll")
+  expect(!state.needed(config: off, now: 7, facts: unlocked), "a failed Return cannot arm forever")
+  state.unlocked()
+  expect(state.needed(config: off, now: 90, facts: unlocked), "the helper independently remembers a successful run")
+  state.clear()
+  let reconnect = LockConfig(["gate": 3, "relockOnExit": true])
+  expect(state.needed(config: reconnect, now: 90, facts: unlocked), "a reconnected helper inherits the re-lock")
+  state.observe(passwordScreen, allowed: false)
+  state.observe(unlocked, allowed: false)
+  expect(!state.needed(config: off, now: 90, facts: unlocked), "an unrelated local unlock never arms the helper")
 }

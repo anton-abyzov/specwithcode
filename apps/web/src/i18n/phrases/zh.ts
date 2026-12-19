@@ -5823,8 +5823,8 @@ export const zh: PhraseCatalog = {
   Removed: "已移除",
   "Some configuration files could not be read, so this list may be incomplete. “Compare by AI tool” shows which.":
     "部分配置文件无法读取，因此列表可能不完整。“按 AI 工具比较”会显示是哪些。",
-  "Persi reads each tool's own configuration files on {machine}. It cannot tell whether a server is signed in or running.":
-    "Persi 会读取 {machine} 上各工具自己的配置文件。它无法判断服务器是否已登录或正在运行。",
+  "Persi reads each tool's configuration files on {machine}. These files show which servers are added. Checking sign-in is a separate step.":
+    "Persi 会读取 {machine} 上各工具的配置文件。这些文件会列出已添加的服务器。登录状态需要单独检查。",
   "Scanned {when}.": "扫描时间：{when}。",
   "No MCP servers yet.": "还没有 MCP 服务器。",
   "Where is the code?": "代码在哪里？",

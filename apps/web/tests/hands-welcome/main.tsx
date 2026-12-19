@@ -94,6 +94,8 @@ const chatgptPlan = {
 } as const;
 const STATES: Record<string, Partial<LiveAgentConfig>> = {
   fresh: {},
+  // OpenAI hears; Apple speech is only its backup, so Speech Recognition is optional.
+  openaispeech: { speechBackend: "openai-realtime", hasSpeechKey: true },
   access: {},
   denied: {},
   taken: {},
@@ -297,6 +299,7 @@ const report = (): LiveAgentPermissionReport => {
       // As a macOS 27 desktop reports it; &list=accessibility for an older macOS.
       controlList: params.get("list") === "accessibility" ? "accessibility" : "device_control",
       required: ["accessibility", "screen"],
+      speechBackup: params.get("state") === "openaispeech",
       ready: granted.has("accessibility") && granted.has("screen"),
       modes: [],
     } as LiveAgentPermissionReport;
@@ -543,6 +546,10 @@ if (!params.get("legacy"))
   Object.assign(bridge, {
     activate: async () => {
       activations++;
+      if (params.has("navigation"))
+        await new Promise<void>((resolve) => {
+          window.addEventListener("fixture-ready", () => resolve(), { once: true });
+        });
       return startResult();
     },
   });
@@ -616,6 +623,27 @@ Object.assign(window, {
   },
 });
 /** The sidebar's foot as the app draws it: the account, with Persi Jarvis's round button beside it. */
+function NavigationCheck() {
+  const [page, setPage] = useState("Threads");
+  return (
+    <main className="flex flex-1 flex-col items-start gap-4 p-10">
+      <nav className="flex gap-6">
+        {["Threads", "Settings"].map((item) => (
+          <button key={item} onClick={() => setPage(item)}>
+            {item}
+          </button>
+        ))}
+      </nav>
+      <h1 className="text-lg font-semibold">{page}</h1>
+      <input
+        aria-label="Search"
+        placeholder="Search"
+        className="rounded-md border p-2"
+        onFocus={() => window.dispatchEvent(new Event("fixture-ready"))}
+      />
+    </main>
+  );
+}
 function Sidebar() {
   const [open, setOpen] = useState(false);
   useEffect(() => {
@@ -637,6 +665,7 @@ function Sidebar() {
           <SidebarHands />
         </SidebarMenu>
       </aside>
+      {params.has("navigation") && <NavigationCheck />}
       {open && <HandsWelcome onClose={() => setOpen(false)} />}
     </SidebarProvider>
   );

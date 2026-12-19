@@ -22,6 +22,7 @@
 import * as NodeHttpServerRequest from "@effect/platform-node/NodeHttpServerRequest";
 import {
   AuthOrchestrationReadScope,
+  SCREEN_SHARE_CLOSE_ENDED,
   SCREEN_SHARE_CLOSE_REFUSED,
   SCREEN_SHARE_HOST_HELLO_MS,
   SCREEN_SHARE_HOST_PATH,
@@ -133,6 +134,10 @@ export const screenShareSocketRefusal = (input: {
 
 /** How often a host's standing is looked at again while a device is viewing. */
 const HOST_RECHECK_MS = 60_000;
+/** Close code for a sign-in that ended while the device is still approved, as every socket's. */
+const SESSION_ENDED_CLOSE_CODE = 4401;
+/** How long a socket that did not answer the close frame is given before it is cut. */
+const CLOSE_GRACE_MS = 1_000;
 
 /** The longest knock worth reading: a signed line with the device's public key in it. */
 const MAX_KNOCK_BYTES = 2048;
@@ -275,6 +280,7 @@ const makeHandler = ({ relay, trust, environment, secrets, launchSecret, machine
 
         let onChunk: (chunk: string | Uint8Array) => Effect.Effect<void>;
         let onClosed: () => void = () => {};
+        let endForDeviceRemoved: () => number = () => SCREEN_SHARE_CLOSE_REFUSED;
         let untilOver: Effect.Effect<void> = Effect.never;
 
         if (device === null) {
@@ -385,6 +391,17 @@ const makeHandler = ({ relay, trust, environment, secrets, launchSecret, machine
                   linked === undefined ? "unlinked" : machine === null ? "unresolved" : "linked",
               });
             });
+          endForDeviceRemoved = () => {
+            leave();
+            if (typeof stage === "object") {
+              const current = stage;
+              stage = "over";
+              current.end("device_removed");
+              return SCREEN_SHARE_CLOSE_ENDED;
+            }
+            stage = "over";
+            return SCREEN_SHARE_CLOSE_REFUSED;
+          };
           onClosed = () => {
             leave();
             if (typeof stage === "object") stage.closed();
@@ -419,6 +436,39 @@ const makeHandler = ({ relay, trust, environment, secrets, launchSecret, machine
             Effect.flatMap((chunks) => Effect.forEach(chunks, onChunk, { discard: true })),
           ),
         );
+        if (device !== null && "device" in device) {
+          // A viewer's sign-in ends like any socket's (revoked, replaced, expired, or its
+          // device refused, which the sign-in watch checks every 5 seconds). When it ends
+          // because the device left the approved list, both ends hear "device_removed",
+          // not "signed out" (1490 AC-11, AC-12).
+          const viewerKey = device.device.key;
+          const auth = yield* EnvironmentAuth.EnvironmentAuth;
+          const sessionEnded = yield* auth.watchSessionEnd(session);
+          const closeNow = (code: number, reason: string) =>
+            Effect.gen(function* () {
+              yield* writer.write(new Socket.CloseEvent(code, reason)).pipe(Effect.ignore);
+              yield* Effect.sleep(CLOSE_GRACE_MS).pipe(
+                Effect.andThen(
+                  Effect.sync(() => {
+                    if (!transport.destroyed) transport.destroy();
+                  }),
+                ),
+                Effect.forkDetach,
+              );
+            });
+          yield* Effect.raceFirst(
+            Effect.raceFirst(Effect.raceFirst(send, receive), untilOver),
+            sessionEnded.pipe(
+              Effect.andThen(trust.isApproved(viewerKey)),
+              Effect.flatMap((approved) =>
+                approved
+                  ? closeNow(SESSION_ENDED_CLOSE_CODE, "Session ended")
+                  : closeNow(endForDeviceRemoved(), "device_removed"),
+              ),
+            ),
+          ).pipe(Effect.ensuring(Effect.sync(() => onClosed())));
+          return HttpServerResponse.empty();
+        }
         yield* serveSocketUntilSessionEnds(
           socket,
           session,

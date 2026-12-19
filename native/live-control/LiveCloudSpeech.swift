@@ -165,11 +165,13 @@ final class OpenAISpeechLink {
   var onTrace: ((String) -> Void)?
   /// Measurement only (the speech bench): every completed transcript, used or not. Queue; never logged.
   var onTranscript: ((String) -> Void)?
-  /// The secret is expired or rejected (`expired`), or a turn started with none (`no_key`). Once
-  /// per key: not again until `setKey`. Queue.
-  var onKeyLost: ((String) -> Void)?
-  /// Delivered on the same queue as key loss, so renewal cannot race a stale rejection in the UI.
-  var onKeyReady: (() -> Void)?
+  /// The secret is expired or rejected (`expired`), or a turn started with none (`no_key`), with
+  /// the key generation that failed. Once per key: not again until `setKey`. Queue.
+  var onKeyLost: ((String, Int) -> Void)?
+  /// Delivered on the same queue as key loss with its key generation, so renewal cannot race UI.
+  var onKeyReady: ((Int) -> Void)?
+  /// Generation of the latest key set on this link. Queue.
+  private(set) var keyGeneration = 0
   /// Audio bytes handed to the socket since this link was made. Queue.
   private(set) var sentBytes = 0
   // Queue.
@@ -180,6 +182,8 @@ final class OpenAISpeechLink {
   private var wanted = false
   private var task: URLSessionWebSocketTask?
   private var connection = 0
+  /// Key generation that authenticated `task`, or 0 when no socket is open. Queue.
+  private var connectionKey = 0
   private var opened = false
   private var connectedAt = 0.0
   private var turns: [Turn] = []
@@ -230,14 +234,15 @@ final class OpenAISpeechLink {
   // MARK: Any thread
 
   /// A new secret is used from the next connection. With none before, a listening link connects now.
-  func setKey(secret: String, model: String) {
+  func setKey(secret: String, model: String, generation: Int? = nil) {
     queue.async { [self] in
       let first = self.secret == nil || expired
+      keyGeneration = generation ?? (keyGeneration + 1)
       self.secret = secret
       self.model = model
       expired = false
       keyLostSent = false
-      onKeyReady?()
+      onKeyReady?(keyGeneration)
       trace("key")
       if first && wanted { _ = connect() }
     }
@@ -250,6 +255,21 @@ final class OpenAISpeechLink {
       _ = connect()
     }
   }
+
+  /// OpenAI refused this session's speech: the secret is gone, so neither `warm` nor a turn can
+  /// reach OpenAI again. A turn falls back to this Mac's speech with `no_key`, unreported.
+  func forget() {
+    queue.async { [self] in
+      secret = nil
+      expired = false
+      wanted = false
+      keyLostSent = true
+      drop(connection, reason: "no_key")
+    }
+  }
+
+  /// Whether the link holds a secret it would connect with. Speech queue only; tests read it.
+  var holdsSecret: Bool { queue.sync { secret != nil && !expired } }
 
   /// Listening ended: nothing is streamed until the next `warm` or turn.
   func close() {
@@ -316,6 +336,7 @@ final class OpenAISpeechLink {
     connection &+= 1
     let id = connection
     self.task = task
+    connectionKey = keyGeneration
     opened = false
     connectedAt = Self.now
     trace("connect")
@@ -338,8 +359,11 @@ final class OpenAISpeechLink {
         case .failure:
           let status = (task.response as? HTTPURLResponse)?.statusCode ?? 0
           self.trace("closed status=\(status) code=\(task.closeCode.rawValue)")
-          if status == 401 || status == 403 { self.markExpired() }
-          self.drop(id, reason: self.expired ? "expired" : "connect_failed")
+          if status == 401 || status == 403 {
+            self.authFailed(id)
+          } else {
+            self.drop(id, reason: self.expired ? "expired" : "connect_failed")
+          }
         case .success(let message):
           switch message {
           case .string(let text): self.handle(Data(text.utf8))
@@ -389,8 +413,7 @@ final class OpenAISpeechLink {
       // Only the secret itself needs a new one. A session that ran out (60 minutes) is a plain
       // close: the next turn reconnects with the same secret.
       if code.contains("api_key") || code.contains("secret") || code == "unauthorized" {
-        markExpired()
-        drop(connection, reason: "expired")
+        authFailed(connection)
         return
       }
       if code == "session_expired" {
@@ -464,16 +487,33 @@ final class OpenAISpeechLink {
         // A late failure from a closed socket must not mark a newer secret expired.
         guard self.connection == id, self.task === task else { return }
         let status = (task.response as? HTTPURLResponse)?.statusCode ?? 0
-        if status == 401 || status == 403 { self.markExpired() }
-        self.drop(id, reason: self.expired ? "expired" : "connect_failed")
+        if status == 401 || status == 403 {
+          self.authFailed(id)
+        } else {
+          self.drop(id, reason: self.expired ? "expired" : "connect_failed")
+        }
       }
     }
   }
 
   /// The connection is gone: every turn still owed an answer fails with `reason`.
+  /// An auth failure belongs to the latest key only when this socket opened with it. If a fresher
+  /// key arrived while the old socket was open, drop the old socket without poisoning the new key
+  /// and reconnect with the newer key when listening still wants a connection.
+  private func authFailed(_ id: Int) {
+    if connectionKey == keyGeneration {
+      markExpired()
+      drop(id, reason: "expired")
+      return
+    }
+    drop(id, reason: "connect_failed")
+    if wanted { _ = connect() }
+  }
+
   private func drop(_ id: Int, reason: String?) {
     guard id == connection, let task else { return }
     self.task = nil
+    connectionKey = 0
     opened = false
     task.cancel(with: .normalClosure, reason: nil)
     trace("drop reason=\(reason ?? "closed")")
@@ -496,7 +536,7 @@ final class OpenAISpeechLink {
     guard !keyLostSent else { return }
     keyLostSent = true
     trace("key lost reason=\(reason)")
-    onKeyLost?(reason)
+    onKeyLost?(reason, keyGeneration)
   }
 
   private func trace(_ line: String) {
@@ -521,7 +561,8 @@ final class OpenAISpeechBackend: SpeechBackend {
     self.link = link
   }
 
-  /// Speech still needs the recognizer here, for every turn OpenAI cannot serve.
+  /// Whether the recognizer here can back OpenAI up. Voice availability on this route is decided
+  /// by `LiveAgentSpeech.available` (`AppleSpeechRole.backup`), which also counts OpenAI's key.
   var ready: Bool { apple.ready }
 
   func segment(on queue: DispatchQueue, preroll: [AVAudioPCMBuffer],

@@ -339,6 +339,7 @@ final class LiveTextWindow {
 
   private(set) var settings = TextWindowSettings()
   private(set) var reply = ""
+  private(set) var requestReply = ""
   private(set) var request = ""
   private var running = false
   private var saved: TextWindowSaved
@@ -440,6 +441,13 @@ final class LiveTextWindow {
 
   @objc private func hideByPerson() { setVisibleByPerson(false) }
 
+  /// Only a submitted request retires the displayed answer. Keep it available for
+  /// "make this bigger" even if a partial or several planning turns change the status.
+  func beginRequest() {
+    requestReply = reply
+    setReply("")
+  }
+
   func setReply(_ text: String) {
     reply = String(text.prefix(2_000))
     render()
@@ -484,6 +492,7 @@ final class LiveTextWindow {
     running = false
     setPassThrough(false)
     reply = ""
+    requestReply = ""
     request = ""
     render()
     sync()

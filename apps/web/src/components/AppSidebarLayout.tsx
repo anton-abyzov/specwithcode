@@ -1,3 +1,5 @@
+import { handsSettingsLocation } from "./settings/settingsScopeNavigation";
+import { usePrimaryEnvironment } from "../state/environments";
 import { useTx } from "../i18n";
 import { useAtomValue } from "@effect/atom-react";
 import { DESKTOP_FEEDBACK_ACTIONS } from "@specweave-studio/contracts";
@@ -307,9 +309,12 @@ export function AppSidebarLayout({ children }: { children: ReactNode }) {
   }, [isMacosDesktop]);
 
   const [handsOpen, setHandsOpen] = useState(false);
-  useEffect(
-    () =>
-      window.desktopBridge?.liveAgent?.onNotice?.((error) => {
+  useEffect(() => {
+    // A session's own words stay until closed: what they report (a missing key) lasts. The same
+    // words again replace the ones on screen.
+    const notes = new Map<string, string>();
+    return window.desktopBridge?.liveAgent?.onNotice?.(
+      (error) => {
         const id = toastManager.add(
           stackedThreadToast({
             type: "warning",
@@ -328,17 +333,48 @@ export function AppSidebarLayout({ children }: { children: ReactNode }) {
               : {}),
           }),
         );
-      }),
-    [tx],
-  );
+      },
+      (message, confirmation) => {
+        if (confirmation) {
+          toastManager.add(
+            stackedThreadToast({
+              type: "success",
+              title: LIVE_AGENT_NAME,
+              description: message,
+              timeout: 8000,
+            }),
+          );
+          return;
+        }
+        const shown = notes.get(message);
+        if (shown !== undefined) toastManager.close(shown);
+        notes.set(
+          message,
+          toastManager.add(
+            stackedThreadToast({
+              type: "warning",
+              title: LIVE_AGENT_NAME,
+              description: message,
+              timeout: 0,
+            }),
+          ),
+        );
+      },
+    );
+  }, [tx]);
   useEffect(() => {
     const welcome = () => setHandsOpen(true);
     window.addEventListener(HANDS_WELCOME, welcome);
     return () => window.removeEventListener(HANDS_WELCOME, welcome);
   }, []);
+  const thisMac = usePrimaryEnvironment()?.environmentId ?? null;
   const openFeedback = useOpenFeedback();
   useEffect(() => {
     const unsubscribe = onDesktopMenuAction(window.desktopBridge, (action) => {
+      if (action === "open-jarvis-preferences") {
+        const where = handsSettingsLocation(thisMac);
+        void navigate({ ...where, search: where.search as never });
+      }
       if (action === "open-settings") {
         const isSettingsRoute = /^\/settings(\/|$)/.test(pathname);
         if (!isSettingsRoute) {
@@ -368,7 +404,7 @@ export function AppSidebarLayout({ children }: { children: ReactNode }) {
     return () => {
       unsubscribe?.();
     };
-  }, [navigate, openFeedback, pathname]);
+  }, [navigate, openFeedback, pathname, thisMac]);
 
   return (
     <UnreachableHostsProvider>

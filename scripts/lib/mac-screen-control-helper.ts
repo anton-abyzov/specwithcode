@@ -44,6 +44,7 @@ export const stageMacScreenControlHelper = Effect.fn("stageMacScreenControlHelpe
   const sources = [
     "main.swift",
     "Gate.swift",
+    "Unlock.swift",
     "Actions.swift",
     "Capture.swift",
     "CaptureGate.swift",

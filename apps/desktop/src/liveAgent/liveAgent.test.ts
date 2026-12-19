@@ -71,6 +71,7 @@ const {
   OPEN_PEEK_MS,
   SCROLL_END_TEXT,
   UNSURE_TEXT,
+  CONFIRM_SPEECH_TEXT,
   CONFIRM_TIMEOUT_TEXT,
   CAPPED_TEXT,
   PERSI_CHOSEN_TEXT,
@@ -81,6 +82,8 @@ const {
   SPEECH_NOTE_MS,
   speechFallbackText,
 } = await import("./liveAgentLoop.ts");
+const { makeLiveAgentNote } = await import("./liveAgentIpc.ts");
+const { LIVE_AGENT_NOTICE_CHANNEL } = await import("../ipc/channels.ts");
 const { makeLiveAgentSettingsBridge } = await import("./liveAgentSettingsBridge.ts");
 const { localSpeechModelFolder } = await import("./localSpeechModel.ts");
 const { makeLiveAgentActivation, makeLiveAgentShortcut, shortcutAfter } =
@@ -525,6 +528,8 @@ function loopRig(
     answers?: Partial<Record<HelperReplyOp, Answer>>;
     turns?: TurnScript[];
     grants?: (clock: { now: number }) => LoopGrants;
+    openSettings?: () => Promise<void>;
+    modelChanged?: (message: string) => void;
     server?: (base: LoopServer) => LoopServer;
     installedApp?: (name: string) => Promise<boolean>;
     capabilities?: readonly LiveAgentCapability[];
@@ -583,6 +588,8 @@ function loopRig(
         },
       },
       server,
+      ...(options.modelChanged ? { modelChanged: options.modelChanged } : {}),
+      ...(options.openSettings ? { openSettings: options.openSettings } : {}),
       ...(options.installedApp ? { installedApp: options.installedApp } : {}),
       ...(options.capabilities ? { capabilities: options.capabilities } : {}),
       ...(options.followUp ? { followUp: options.followUp } : {}),
@@ -636,6 +643,226 @@ function loopRig(
     turnRequests,
   };
 }
+
+describe("local Jarvis requests", () => {
+  it.each([
+    "Change the speed to 2x",
+    "Switch the model to Claude in Cursor",
+    "Use gpt-4o in this dropdown",
+  ])("leaves external screen commands to the planner: %s", async (text) => {
+    const planChoose = vi.fn();
+    const r = loopRig("act", {
+      server: (base) => ({ ...base, planChoose }),
+      turns: [stream('say "Which control?"\ndone\n')],
+    });
+    r.typed(text);
+    await vi.waitFor(() => expect(r.turnRequests.length).toBeGreaterThan(0));
+    expect(planChoose).not.toHaveBeenCalled();
+  });
+
+  it("opens only the dedicated local settings on final speech, without a screen or planner", async () => {
+    const openSettings = vi.fn(async () => {});
+    const r = loopRig("act", { openSettings });
+    const words = { utterance: 1, revision: 1, text: "Jarvis, open your settings" };
+    r.loop.handle({ event: "partial", ...words });
+    r.advance(500);
+    await flush();
+    expect(openSettings).not.toHaveBeenCalled();
+    r.loop.handle({ event: "final", ...words });
+    await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+    expect(openSettings).toHaveBeenCalledOnce();
+    r.typed("What's your name?");
+    await vi.waitFor(() => expect(r.rows).toHaveLength(2));
+    expect(r.sent.at(-1)).toMatchObject({ op: "say", text: "I'm Persi Jarvis." });
+    expect(r.count("observe")).toBe(0);
+    expect(r.turnRequests).toHaveLength(0);
+  });
+
+  it("opens local settings in Guide without checking or changing a plan", async () => {
+    const openSettings = vi.fn(async () => {});
+    const planStatus = vi.fn();
+    const planChoose = vi.fn();
+    const r = loopRig("guide", {
+      openSettings,
+      grants: () => ({
+        grant: { ...grant, mode: "guide", provider: "codex-plan" },
+        check: async () => true,
+      }),
+      server: (base) => ({ ...base, planStatus, planChoose }),
+    });
+    r.typed("Open your settings");
+    await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+    expect(openSettings).toHaveBeenCalledOnce();
+    r.typed("Use the fastest model");
+    await vi.waitFor(() => expect(r.rows).toHaveLength(2));
+    expect(planStatus).not.toHaveBeenCalled();
+    expect(planChoose).not.toHaveBeenCalled();
+  });
+
+  it.each([false, true])(
+    "reads back the effective model even if a new utterance overtakes the save (%s)",
+    async (overtaken) => {
+      const model = "gpt-6.3-astra";
+      const fastest = "gpt-6.1-terra";
+      const status = {
+        state: "ready",
+        sentence: "Ready",
+        next: "Ready",
+        action: "none",
+        model,
+        effort: "low",
+        version: "0.177.3",
+        resetsAtMs: null,
+        checkedAtMs: 1,
+        tier: "ultrafast",
+        models: [model, fastest].map((id) => ({
+          id,
+          label: id,
+          result: "tested",
+          note: "Tested",
+          faster: true,
+          ultrafast: false,
+        })),
+      };
+      const saving = Promise.withResolvers<unknown>();
+      const planChoose = vi.fn(() => saving.promise);
+      const modelChanged = vi.fn();
+      const r = loopRig("act", {
+        modelChanged,
+        grants: () => ({
+          grant: { ...grant, provider: "codex-plan", model },
+          check: async () => true,
+        }),
+        server: (base) => ({
+          ...base,
+          planStatus: async () => ({ ok: true, value: status }),
+          planChoose,
+        }),
+      });
+      for (const text of [
+        "Can you use the fastest model?",
+        "Speak faster",
+        "Set model speed to ultrafast",
+      ]) {
+        const count = r.rows.length;
+        r.typed(text);
+        await vi.waitFor(() => expect(r.rows).toHaveLength(count + 1));
+      }
+      expect(planChoose).not.toHaveBeenCalled();
+      const words = { utterance: 2, revision: 1, text: "Use the fastest model." };
+      r.loop.handle({ event: "partial", ...words });
+      r.advance(500);
+      await flush();
+      expect(planChoose).not.toHaveBeenCalled();
+      r.loop.handle({ event: "final", ...words });
+      await vi.waitFor(() =>
+        expect(planChoose).toHaveBeenCalledExactlyOnceWith({ model: fastest }),
+      );
+      if (overtaken) r.typed("Who are you?");
+      saving.resolve({ ok: true, value: { ...status, model: fastest } });
+      await vi.waitFor(() =>
+        expect(modelChanged).toHaveBeenCalledExactlyOnceWith(
+          expect.stringContaining("terra at Faster"),
+        ),
+      );
+      if (!overtaken)
+        expect(r.sent.at(-1)).toMatchObject({
+          op: "say",
+          text: expect.stringContaining("terra at Faster"),
+        });
+      expect(r.turnRequests).toHaveLength(0);
+    },
+  );
+
+  it("saves an explicit supported tier only while the request still owns its grant", async () => {
+    const model = "gpt-6.1-terra";
+    const status = {
+      state: "ready",
+      sentence: "Ready",
+      next: "Ready",
+      action: "none",
+      model,
+      effort: "low",
+      version: "0.177.3",
+      resetsAtMs: null,
+      checkedAtMs: 1,
+      tier: "standard",
+      models: [
+        {
+          id: model,
+          label: "Terra",
+          result: "tested",
+          note: "Tested",
+          faster: true,
+          ultrafast: false,
+        },
+      ],
+    };
+    const held = Promise.withResolvers<unknown>();
+    const planStatus = vi
+      .fn()
+      .mockReturnValueOnce(held.promise)
+      .mockResolvedValue({ ok: true, value: status });
+    const planChoose = vi.fn(async () => ({ ok: true, value: { ...status, tier: "faster" } }));
+    const r = loopRig("act", {
+      grants: () => ({
+        grant: { ...grant, provider: "codex-plan", model },
+        check: async () => true,
+      }),
+      server: (base) => ({ ...base, planStatus, planChoose }),
+    });
+    r.typed("Set model speed to faster");
+    await vi.waitFor(() => expect(planStatus).toHaveBeenCalledOnce());
+    r.typed("Who are you?");
+    held.resolve({ ok: true, value: status });
+    await vi.waitFor(() => expect(r.rows).toHaveLength(2));
+    expect(planChoose).not.toHaveBeenCalled();
+    r.typed("Switch to faster");
+    await vi.waitFor(() => expect(r.rows).toHaveLength(3));
+    expect(planChoose).toHaveBeenCalledExactlyOnceWith({ tier: "faster" });
+    expect(r.sent.at(-1)).toMatchObject({ op: "say", text: "Terra at Faster." });
+  });
+
+  it.each([0, -80, 80])(
+    "requires real page movement after rejected scrolls (offset %i)",
+    async (offset) => {
+      let acts = 0;
+      const r = loopRig("act", {
+        answers: {
+          observe: () =>
+            frameBody({
+              obs: "obs-" + acts,
+              t: acts === 3 ? 40 : 10,
+              window: { id: 7, title: "Page", frame: { x: 0, y: 0, w: 900, h: 700 } },
+              elements: [1, 2].map((n) => ({
+                n,
+                name: "Row " + n,
+                role: "AXLink",
+                x: 150,
+                y: 200 + n * 80 + (acts === 3 ? offset + n - 1 : 0),
+                w: 100,
+                h: 20,
+              })),
+            }),
+          act: () =>
+            ++acts < 3
+              ? { outcome: "stale_target", reason: "outside_window", t: 15 }
+              : { outcome: "done", t: 20 },
+        },
+        turns: [
+          stream("scroll 1000 300 0 300\n"),
+          stream("scroll 1100 300 0 300\n"),
+          stream('press pagedown\ndone "Done."\n'),
+        ],
+      });
+      r.typed("scroll the page down");
+      await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+      expect(acts).toBe(3);
+      expect(r.rows[0]?.outcome).toBe(offset < 0 ? "done" : "unverified");
+      expect(r.count("say")).toBe(offset < 0 ? 0 : 1);
+    },
+  );
+});
 
 describe("the turn loop", () => {
   it.each(["typed", "voice"])(
@@ -1419,6 +1646,84 @@ describe("the turn loop", () => {
       "fly",
       "click",
     ]);
+  });
+
+  it("leaves an open approval card alone when speech arrives, except for a stop phrase", async () => {
+    const confirm = Promise.withResolvers<object>();
+    const r = loopRig("act", {
+      answers: { confirm: () => confirm.promise },
+      turns: [stream("press return\nclick 10 20\n"), stream("done\n")],
+    });
+    r.typed("send the reply to Anna");
+    await vi.waitFor(() => expect(r.count("confirm")).toBe(1));
+    await flush();
+    r.loop.handle({ event: "partial", utterance: 1, revision: 1, text: "yes" });
+    r.loop.handle({ event: "final", utterance: 1, revision: 2, text: "yes do it" });
+    await flush();
+    expect(r.count("cancel")).toBe(0);
+    expect(r.server.turn).toHaveBeenCalledTimes(1);
+    expect(r.shown).toContainEqual(
+      expect.objectContaining({
+        state: "waiting",
+        label: CONFIRM_SPEECH_TEXT,
+      }),
+    );
+    // A second utterance started while the card was open never overtakes after Approve.
+    r.loop.handle({ event: "partial", utterance: 2, revision: 1, text: "okay yes" });
+    confirm.resolve({ answer: "approve" });
+    r.loop.handle({ event: "final", utterance: 2, revision: 2, text: "okay yes" });
+    await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+    expect(r.count("cancel")).toBe(0);
+    const effects = r.sent.filter((body) => body.op === "act" || body.op === "fly");
+    expect(effects.map((body) => (body.op === "act" ? body.command.verb : "fly"))).toEqual([
+      "press",
+      "fly",
+      "click",
+    ]);
+  });
+
+  it("cancels an open approval card on a spoken stop phrase and ignores a late approve", async () => {
+    const confirm = Promise.withResolvers<object>();
+    const r = loopRig("act", {
+      answers: { confirm: () => confirm.promise },
+      turns: [stream("press return\n"), stream("done\n")],
+    });
+    r.typed("send the reply to Anna");
+    await vi.waitFor(() => expect(r.count("confirm")).toBe(1));
+    r.loop.handle({ event: "final", utterance: 1, revision: 1, text: "stop" });
+    await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+    expect(r.count("cancel")).toBe(1);
+    expect(r.rows[0]?.outcome).toBe("stopped");
+    confirm.resolve({ answer: "approve" });
+    await flush();
+    expect(r.count("act")).toBe(0);
+  });
+
+  it("sends no act and speaks timeout text when an approval card times out", async () => {
+    const r = loopRig("act", {
+      answers: { confirm: () => ({ answer: "timeout" }) },
+      turns: [stream("press return\n"), stream("done\n")],
+    });
+    r.typed("send the reply to Anna");
+    await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+    expect(r.count("act")).toBe(0);
+    expect(r.sent).toContainEqual(
+      expect.objectContaining({ op: "say", text: CONFIRM_TIMEOUT_TEXT }),
+    );
+  });
+
+  it("still lets typed input overtake an open approval card", async () => {
+    const confirm = Promise.withResolvers<object>();
+    const r = loopRig("act", {
+      answers: { confirm: () => confirm.promise },
+      turns: [stream("press return\n"), stream("done\n")],
+    });
+    r.typed("send the reply to Anna");
+    await vi.waitFor(() => expect(r.count("confirm")).toBe(1));
+    r.typed("check my notes");
+    await vi.waitFor(() => expect(r.count("cancel")).toBe(1));
+    confirm.resolve({ answer: "cancel" });
+    await vi.waitFor(() => expect(r.rows.length).toBeGreaterThanOrEqual(2));
   });
 
   it("dispatches the first line before the stream ends", async () => {
@@ -5428,7 +5733,8 @@ describe("the Ask Persi shortcut (finding 33)", () => {
     second.emit("did-navigate");
     old();
     expect(start).not.toHaveBeenCalled();
-    for (let i = 0; i < 10; i++) press();
+    // Presses join one start, and an odd number of them asks to listen once.
+    for (let i = 0; i < 9; i++) press();
     expect(start).toHaveBeenCalledTimes(1);
     pending.resolve({ ok: true, value: { state: "started" } });
     await pending.promise;
@@ -5440,19 +5746,25 @@ describe("the Ask Persi shortcut (finding 33)", () => {
     expect(start).toHaveBeenCalledTimes(2);
     expect(opened).toHaveBeenCalledTimes(1);
 
-    // A real talk press can join a menu start. The menu alone never listens.
+    // A real talk press can join a menu start. The menu alone never listens. The presses that
+    // join a start toggle like the shortcut does (M3-07): two of them turn the mic on and off.
     activation.open(show);
     press();
     press();
     await pending.promise;
     expect(start).toHaveBeenCalledTimes(3);
+    expect(opened).toHaveBeenCalledTimes(1);
+    activation.open(show);
+    press();
+    await pending.promise;
+    expect(start).toHaveBeenCalledTimes(4);
     expect(opened).toHaveBeenCalledTimes(2);
 
     activation.test(first, true);
     activation.open(show);
     press();
     await pending.promise;
-    expect(start).toHaveBeenCalledTimes(3);
+    expect(start).toHaveBeenCalledTimes(4);
     expect(opened).toHaveBeenCalledTimes(2);
     expect(show).toHaveBeenCalledOnce();
   });
@@ -6819,6 +7131,29 @@ describe("a session on this Mac", () => {
     cancel.resolve();
   });
 
+  it.each([
+    ["held", "Control+Alt+H", "Control+Alt+H"],
+    ["taken by another app", null, null],
+  ])(
+    "names the talk shortcut in start only while this app holds it (%s)",
+    async (_, held, sent) => {
+      wire = helperWire(cancel.promise, undefined, granted, { capabilities: ["talkShortcut"] });
+      child.stdio[3] = wire.socket;
+      const sessions = new LiveAgentSessions({
+        host: mac,
+        server: server as never,
+        notify,
+        record: () => undefined,
+        talkShortcut: () => held,
+      });
+      expect((await sessions.startForPanel()).ok).toBe(true);
+      const start = wire.received.find((r) => r.op === "start") as Record<string, unknown>;
+      expect(start.talkShortcut).toBe(sent ?? undefined);
+      sessions.stop();
+      cancel.resolve();
+    },
+  );
+
   it("forgets a queued turn if Stop wins the grant race", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const pending = Promise.withResolvers<Awaited<ReturnType<typeof server.startSession>>>();
@@ -6837,6 +7172,31 @@ describe("a session on this Mac", () => {
     await flush();
     expect(wire.ops()).not.toContain("listen");
   });
+
+  it.each([
+    [1, 1],
+    [2, 0],
+    [3, 1],
+  ])(
+    "keeps the parity of %i shortcut presses before the panel attaches",
+    async (presses, listens) => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      const grant = Promise.withResolvers<Awaited<ReturnType<typeof server.startSession>>>();
+      server.startSession.mockReturnValueOnce(grant.promise);
+      const sessions = new LiveAgentSessions({
+        host: mac,
+        server: server as never,
+        notify,
+        record: () => undefined,
+      });
+      expect((await sessions.start()).ok).toBe(true);
+      for (let i = 0; i < presses; i++) await sessions.listen(true, true);
+      grant.resolve(await server.startSession());
+      await flush();
+      expect(wire.ops().filter((op) => op === "listen")).toHaveLength(listens);
+      sessions.stop();
+    },
+  );
 
   it("waits for the grant and panel before opening a single turn", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
@@ -7526,8 +7886,9 @@ describe("a session on this Mac", () => {
       cloudSpeech: boolean,
       capabilities: readonly LiveAgentCapability[],
       overrides: Record<string, unknown> = {},
+      permissions: LiveAgentPermissions = granted,
     ) => {
-      wire = helperWire(cancel.promise, undefined, granted, { capabilities });
+      wire = helperWire(cancel.promise, undefined, permissions, { capabilities });
       child.stdio[3] = wire.socket;
       timers = [];
       clock.now = 0;
@@ -7643,6 +8004,64 @@ describe("a session on this Mac", () => {
       },
     );
 
+    it("sends the note for a refused key to an app window as { note } and never waits for it (M3-10)", async () => {
+      const appWindow = (focused: boolean, gone = false, listens = true) => {
+        const send = vi.fn();
+        return {
+          send,
+          listens,
+          isDestroyed: () => gone,
+          isFocused: () => focused,
+          webContents: { isDestroyed: () => gone, send },
+        };
+      };
+      const banner = vi.fn();
+      // The app's windows never answer: the note has nothing to show on, and nothing waits for it.
+      notify.mockImplementationOnce(
+        makeLiveAgentNote({
+          windows: () => new Promise<never>(() => undefined),
+          listens: () => true,
+          banner,
+        }),
+      );
+      speechSecret.mockResolvedValueOnce({ ok: false, error: "no_speech_key" } as never);
+      const sessions = await begin(true, ["cloudSpeech"]);
+      // Sent with no wait at all, so sooner than SPEECH_KEY_WAIT_MS.
+      expect(wire.ops()).toEqual(["hello", "start"]);
+      expect(speechTimers()).toHaveLength(0);
+      expect(banner).not.toHaveBeenCalled();
+      sessions.stop();
+      cancel.resolve();
+
+      const text = speechUnavailableText("no_speech_key");
+      const [closed, behind, front] = [appWindow(true, true), appWindow(false), appWindow(true)];
+      const listens = (window: { listens: boolean }) => window.listens;
+      makeLiveAgentNote({ windows: async () => [closed, behind, front], listens, banner })(text);
+      await flush();
+      // Not a string: a preload from before this shape passes only strings on, so it drops this.
+      expect(front.send.mock.calls).toEqual([[LIVE_AGENT_NOTICE_CHANNEL, { note: text }]]);
+      makeLiveAgentNote({ windows: async () => [front], listens, banner })(
+        "Terra at Faster.",
+        true,
+      );
+      await flush();
+      expect(front.send).toHaveBeenLastCalledWith(LIVE_AGENT_NOTICE_CHANNEL, {
+        note: "Terra at Faster.",
+        confirmation: true,
+      });
+      expect(closed.send).not.toHaveBeenCalled();
+      expect(behind.send).not.toHaveBeenCalled();
+      expect(banner).not.toHaveBeenCalled();
+      // The window in front shows no notes (sign-in, pairing, an older page): the first one that
+      // does keeps the note, and a notification says it now.
+      const signIn = appWindow(true, false, false);
+      makeLiveAgentNote({ windows: async () => [closed, signIn, behind], listens, banner })(text);
+      await flush();
+      expect(signIn.send).not.toHaveBeenCalled();
+      expect(behind.send.mock.calls).toEqual([[LIVE_AGENT_NOTICE_CHANNEL, { note: text }]]);
+      expect(banner.mock.calls).toEqual([[text]]);
+    });
+
     it("asks for a secret only after the grant", async () => {
       let issued = false;
       const startSession = vi.fn(async () => {
@@ -7702,6 +8121,169 @@ describe("a session on this Mac", () => {
       expect(wire.ops()).not.toContain("start");
       expect(speechTimers()).toHaveLength(0);
       cancel.resolve();
+    });
+
+    describe("without Speech Recognition (M3-03)", () => {
+      const denied: LiveAgentPermissions = { ...granted, speech: "denied" };
+      const listens = () => wire.received.filter((request) => request.op === "listen");
+      const states = () => wire.received.filter((request) => request.op === "state");
+      const started = async (permissions = denied) => {
+        const pending = deferredSecret();
+        // helperWire already advertises "listen"; passing it again would duplicate a capability.
+        const sessions = await begin(true, ["cloudSpeech"], {}, permissions);
+        // Typing is never held longer than any start: the bar comes after the usual short wait.
+        expect(speechTimers().map((timer) => timer.ms)).toEqual([SPEECH_KEY_WAIT_MS]);
+        await fire(SPEECH_KEY_WAIT_MS);
+        expect(wire.ops()).toEqual(["hello", "start"]);
+        expect(sessions.running).toBe(true);
+        return { sessions, pending };
+      };
+
+      it("holds only the listen until the first secret comes, showing progress, then listens", async () => {
+        const { sessions, pending } = await started();
+        const heard = sessions.listen(true);
+        await flush();
+        expect(listens()).toHaveLength(0);
+        expect(states()).toEqual([
+          expect.objectContaining({
+            op: "state",
+            state: "listening",
+            label: "Starting microphone…",
+          }),
+        ]);
+        pending.resolve(secretOf(SECRET));
+        expect(await heard).toBe(true);
+        expect(wire.ops()).toEqual(["hello", "start", "state", "speechKey", "state", "listen"]);
+        expect(states()[1]).toMatchObject({ op: "state", state: "idle" });
+        expect(listens()[0]).toMatchObject({ on: true });
+        // Once the secret is in, a later press is not held.
+        expect(await sessions.listen(true)).toBe(true);
+        expect(listens()).toHaveLength(2);
+        sessions.stop();
+        cancel.resolve();
+      });
+
+      it("holds a start-time listen while the bar opens after the 2 s cap, then listens on key", async () => {
+        const pending = deferredSecret();
+        const sessions = await begin(true, ["cloudSpeech"], {}, denied);
+        // Asked to listen before start completes (e.g. Try / talk shortcut at start).
+        expect(await sessions.listen(true, true)).toBe(true);
+        expect(speechTimers().map((timer) => timer.ms)).toEqual([SPEECH_KEY_WAIT_MS]);
+        await fire(SPEECH_KEY_WAIT_MS);
+        expect(wire.ops()).toEqual(["hello", "start", "state"]);
+        expect(listens()).toHaveLength(0);
+        pending.resolve(secretOf(SECRET));
+        await flush();
+        await flush();
+        expect(wire.ops()).toEqual(["hello", "start", "state", "speechKey", "state", "listen"]);
+        expect(listens()[0]).toMatchObject({ on: true });
+        sessions.stop();
+        cancel.resolve();
+      });
+
+      it("never listens after a refused secret, clears the hold state, and names the reason", async () => {
+        const { sessions, pending } = await started();
+        const heard = sessions.listen(true);
+        await flush();
+        expect(states()).toHaveLength(1);
+        pending.resolve({ ok: false, error: "no_speech_key" });
+        expect(await heard).toBe(false);
+        expect(listens()).toHaveLength(0);
+        expect(states()[1]).toMatchObject({ op: "state", state: "idle" });
+        expect(notify.mock.calls).toEqual([[speechUnavailableText("no_speech_key", false)]]);
+        sessions.stop();
+        cancel.resolve();
+      });
+
+      it.each(["stop", "second press", "mic off", "takeover", "typed", "mute"] as const)(
+        "a %s ends the held listen and nothing listens later",
+        async (how) => {
+          const { sessions, pending } = await started();
+          const heard = sessions.listen(true);
+          await flush();
+          if (how === "stop") sessions.stop();
+          if (how === "second press") expect(await sessions.listen(true)).toBe(false);
+          if (how === "mic off") await sessions.listen(false);
+          if (how === "takeover") wire.socket.push(encodeHelperMessage({ event: "takeover" })!);
+          if (how === "typed")
+            wire.socket.push(encodeHelperMessage({ event: "typed", text: "open settings" })!);
+          if (how === "mute") wire.socket.push(encodeHelperMessage({ event: "mute", on: true })!);
+          await flush();
+          expect(await heard).toBe(false);
+          if (how === "mute") expect(states()[1]).toMatchObject({ op: "state", state: "idle" });
+          pending.resolve(secretOf(SECRET));
+          await flush();
+          await flush();
+          expect(listens().filter((request) => request.on)).toHaveLength(0);
+          sessions.stop();
+          cancel.resolve();
+        },
+      );
+
+      it("never listens after a fast first-key refusal before start completes or on a later press", async () => {
+        const grantPending = Promise.withResolvers<{ ok: true; value: LiveAgentGrant }>();
+        const startSession = vi.fn(() => grantPending.promise);
+        speechSecret.mockResolvedValueOnce({ ok: false, error: "no_speech_key" } as never);
+        const sessions = await begin(
+          true,
+          ["cloudSpeech", "speechBackup"],
+          { startSession },
+          denied,
+        );
+        // Queue a start-time voice request before start finishes.
+        expect(await sessions.listen(true, true)).toBe(true);
+        grantPending.resolve({ ok: true, value: grant });
+        await flush();
+        await flush();
+        expect(sessions.running).toBe(true);
+        expect(wire.received).toContainEqual(
+          expect.objectContaining({ op: "speechKey", unavailable: true }),
+        );
+        expect(listens()).toHaveLength(0);
+        // A later talk-shortcut press after refusal also never fires listen(true).
+        expect(await sessions.listen(true, true)).toBe(false);
+        expect(listens()).toHaveLength(0);
+        // Allowing Speech Recognition later lets the backup hear again.
+        wire.socket.push(encodeHelperMessage({ event: "permissions", permissions: granted })!);
+        await flush();
+        expect(await sessions.listen(true, true)).toBe(true);
+        expect(listens()).toHaveLength(1);
+        sessions.stop();
+        cancel.resolve();
+      });
+
+      it("does not fire start-time listen after a fast transient first-key failure", async () => {
+        const grantPending = Promise.withResolvers<{ ok: true; value: LiveAgentGrant }>();
+        const startSession = vi.fn(() => grantPending.promise);
+        speechSecret.mockResolvedValueOnce({ ok: false, error: "unavailable" } as never);
+        const sessions = await begin(
+          true,
+          ["cloudSpeech", "speechBackup"],
+          { startSession },
+          denied,
+        );
+        expect(await sessions.listen(true, true)).toBe(true);
+        grantPending.resolve({ ok: true, value: grant });
+        await flush();
+        await flush();
+        expect(sessions.running).toBe(true);
+        expect(wire.received).toContainEqual(
+          expect.objectContaining({ op: "speechKey", unavailable: true }),
+        );
+        expect(listens()).toHaveLength(0);
+        sessions.stop();
+        cancel.resolve();
+      });
+
+      it("does not hold the listen when Speech Recognition can back OpenAI up", async () => {
+        const { sessions, pending } = await started(granted);
+        expect(await sessions.listen(true)).toBe(true);
+        expect(listens()).toHaveLength(1);
+        expect(states()).toHaveLength(0);
+        pending.resolve(secretOf(SECRET));
+        sessions.stop();
+        cancel.resolve();
+      });
     });
 
     it("never gives a new session's helper the secret an ended session asked for", async () => {
@@ -7807,6 +8389,218 @@ describe("a session on this Mac", () => {
         /Permission for this session ended.*OpenAI speech access/,
       );
       expect(notify.mock.calls[1]?.[0]).not.toContain("renew");
+      sessions.stop();
+      cancel.resolve();
+    });
+
+    it.each([
+      [["cloudSpeech", "micStop"] as LiveAgentCapability[], true],
+      [["cloudSpeech"] as LiveAgentCapability[], false],
+    ])(
+      "a later refusal forgets the key and turns a mic that stays on off (%j)",
+      async (caps, stops) => {
+        speechSecret
+          .mockResolvedValueOnce(secretOf(SECRET))
+          .mockResolvedValueOnce({ ok: false, error: "budget" });
+        const sessions = await begin(true, caps);
+        await fire(SPEECH_KEY_REFRESH_MS);
+        const offs = wire.received.filter((r) => r.op === "listen");
+        expect(offs).toEqual(
+          stops
+            ? [
+                expect.objectContaining({
+                  on: false,
+                  forgetKey: true,
+                  reason:
+                    "OpenAI speech stopped. This session reached its spending limit. Turning the mic on again uses this Mac's speech.",
+                }),
+              ]
+            : [],
+        );
+        if (stops) {
+          // Turning the mic back on after a refusal never mints another OpenAI key.
+          expect(await sessions.listen(true, true)).toBe(true);
+          clock.now += SPEECH_KEY_FORCED_EVERY_MS;
+          wire.socket.push(keyLostEvent("no_key"));
+          await flush();
+          expect(speechSecret).toHaveBeenCalledTimes(2);
+        }
+        sessions.stop();
+        cancel.resolve();
+      },
+    );
+
+    it("names Settings instead of this Mac's speech on refusal when Speech Recognition is denied", async () => {
+      speechSecret
+        .mockResolvedValueOnce(secretOf(SECRET))
+        .mockResolvedValueOnce({ ok: false, error: "budget" });
+      wire = helperWire(
+        cancel.promise,
+        undefined,
+        { ...granted, speech: "denied" },
+        { capabilities: ["cloudSpeech", "micStop"] },
+      );
+      child.stdio[3] = wire.socket;
+      timers = [];
+      clock.now = 0;
+      speechSecret.mockClear();
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      const sessions = new LiveAgentSessions({
+        host: mac,
+        server: {
+          ...server,
+          getConfig: vi.fn(async () => ({ ok: true, value: speechConfig }) as const),
+          speechSecret,
+        } as never,
+        notify,
+        record: (row) => rows.push(row),
+        cloudSpeech: true,
+        now: () => clock.now,
+        wallNow: () => clock.wall,
+        after: (ms, run) => {
+          const timer = { ms, run, live: true };
+          timers.push(timer);
+          return () => {
+            timer.live = false;
+          };
+        },
+      });
+      expect(await sessions.start()).toEqual({ ok: true, value: { state: "started" } });
+      await flush();
+      await flush();
+      await fire(SPEECH_KEY_REFRESH_MS);
+      expect(wire.received.filter((r) => r.op === "listen")).toEqual([
+        expect.objectContaining({
+          on: false,
+          forgetKey: true,
+          reason:
+            "OpenAI speech stopped. This session reached its spending limit. Voice is off until Settings change.",
+        }),
+      ]);
+      sessions.stop();
+      cancel.resolve();
+    });
+
+    it("shows a first-mint refusal on the pill and keeps the mic on when Speech Recognition is granted", async () => {
+      speechSecret.mockResolvedValueOnce({ ok: false, error: "budget" });
+      const sessions = await begin(true, ["cloudSpeech", "micStop"]);
+      expect(wire.received).toContainEqual(
+        expect.objectContaining({
+          op: "state",
+          state: "idle",
+          label: speechUnavailableText("budget"),
+        }),
+      );
+      expect(wire.received.filter((r) => r.op === "listen")).toEqual([]);
+      sessions.stop();
+      cancel.resolve();
+    });
+
+    it("blocks startup mic and forgets the key on a first-mint refusal when Speech Recognition is denied", async () => {
+      speechSecret.mockResolvedValueOnce({ ok: false, error: "budget" });
+      wire = helperWire(
+        cancel.promise,
+        undefined,
+        { ...granted, speech: "denied" },
+        { capabilities: ["cloudSpeech", "micStop"] },
+      );
+      child.stdio[3] = wire.socket;
+      const sessions = new LiveAgentSessions({
+        host: mac,
+        server: {
+          ...server,
+          getConfig: vi.fn(async () => ({ ok: true, value: speechConfig }) as const),
+          speechSecret,
+        } as never,
+        notify,
+        record: (row) => rows.push(row),
+        cloudSpeech: true,
+        now: () => clock.now,
+        wallNow: () => clock.wall,
+        after: (ms, run) => {
+          const timer = { ms, run, live: true };
+          timers.push(timer);
+          return () => {
+            timer.live = false;
+          };
+        },
+      });
+      expect(await sessions.start()).toEqual({ ok: true, value: { state: "started" } });
+      void sessions.listen(true, true);
+      await flush();
+      await flush();
+      expect(wire.received.filter((r) => r.op === "listen")).toEqual([
+        expect.objectContaining({
+          on: false,
+          forgetKey: true,
+          reason:
+            "OpenAI speech stopped. This session reached its spending limit. Voice is off until Settings change.",
+        }),
+      ]);
+      sessions.stop();
+      cancel.resolve();
+    });
+
+    it("pushes a lost or changed talk shortcut to a running helper", async () => {
+      let held: string | null = "Control+Alt+H";
+      wire = helperWire(cancel.promise, undefined, granted, {
+        capabilities: ["talkShortcut"],
+      });
+      child.stdio[3] = wire.socket;
+      const sessions = new LiveAgentSessions({
+        host: mac,
+        server: server as never,
+        notify,
+        record: (row) => rows.push(row),
+        talkShortcut: () => held,
+      });
+      expect(await sessions.start()).toEqual({ ok: true, value: { state: "started" } });
+      await flush();
+      await flush();
+      const starts = () => wire.received.filter((r) => r.op === "start");
+      expect(starts()).toHaveLength(1);
+      expect(starts()[0]).toMatchObject({ talkShortcut: "Control+Alt+H" });
+      held = null;
+      sessions.syncShortcut();
+      await flush();
+      expect(starts()).toHaveLength(2);
+      expect("talkShortcut" in starts()[1]!).toBe(false);
+      // A no-op sync sends nothing extra.
+      sessions.syncShortcut();
+      await flush();
+      expect(starts()).toHaveLength(2);
+      // Regaining a shortcut pushes it back.
+      held = "Alt+Space";
+      sessions.syncShortcut();
+      await flush();
+      expect(starts()).toHaveLength(3);
+      expect(starts()[2]).toMatchObject({ talkShortcut: "Alt+Space" });
+      sessions.stop();
+      cancel.resolve();
+    });
+
+    it.each([
+      ["a first refusal", "budget", false],
+      ["a transient error", "timeout", true],
+    ])("leaves the mic alone on %s", async (_, error, later) => {
+      if (later) speechSecret.mockResolvedValueOnce(secretOf(SECRET));
+      speechSecret.mockResolvedValueOnce({ ok: false, error });
+      const sessions = await begin(true, ["cloudSpeech", "micStop"]);
+      if (later) await fire(SPEECH_KEY_REFRESH_MS);
+      expect(wire.ops()).not.toContain("listen");
+      sessions.stop();
+      cancel.resolve();
+    });
+
+    it("leaves a mic on this Mac's speech alone when a retry after a first failure is refused", async () => {
+      // No secret ever reached the helper: it listened through Apple speech all along.
+      speechSecret
+        .mockResolvedValueOnce({ ok: false, error: "timeout" })
+        .mockResolvedValueOnce({ ok: false, error: "budget" });
+      const sessions = await begin(true, ["cloudSpeech", "micStop"]);
+      await fire(15_000);
+      expect(speechSecret).toHaveBeenCalledTimes(2);
+      expect(wire.ops()).not.toContain("listen");
       sessions.stop();
       cancel.resolve();
     });
@@ -9949,6 +10743,205 @@ describe("opening by name and the progress rule (t80)", () => {
     r.loop.close();
   });
 
+  const said = (r: ReturnType<typeof loopRig>) =>
+    r.sent.flatMap((body) => (body.op === "say" ? [body.text] : []));
+
+  it.each(["stable", "quiet"])(
+    "keeps a %s mic check local through the final (M3-12)",
+    async (trigger) => {
+      const r = loopRig("act");
+      const partial = { utterance: 1, revision: 1, text: "Can you hear me" };
+      r.loop.handle({ event: "partial", ...partial });
+      if (trigger === "stable") r.advance(360);
+      else r.loop.handle({ event: "quiet", utterance: 1, revision: 1 });
+      await flush();
+      expect(r.count("observe")).toBe(0);
+      expect(r.turnRequests).toHaveLength(0);
+      r.loop.handle({
+        event: "final",
+        utterance: 1,
+        revision: 2,
+        text: trigger === "stable" ? partial.text : "Can you hear me.",
+      });
+      await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+      expect(said(r)).toEqual(["Yes, I can hear you."]);
+      expect(r.count("observe")).toBe(0);
+      expect(r.turnRequests).toHaveLength(0);
+      r.loop.close();
+    },
+  );
+
+  it("answers a mic check at once, with no screenshot and no model (M3-12)", async () => {
+    const r = loopRig("act");
+    r.loop.handle({ event: "final", utterance: 1, revision: 1, text: "Can you hear me?" });
+    await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+    r.typed("can you hear me");
+    await vi.waitFor(() => expect(r.rows).toHaveLength(2));
+    // Typed words prove nothing about the microphone, so the typed answer does not claim it.
+    expect(said(r)).toEqual(["Yes, I can hear you.", "Yes, I'm here."]);
+    expect(r.count("observe")).toBe(0);
+    expect(r.turnRequests).toHaveLength(0);
+    expect(r.rows[0]).toMatchObject({ outcome: "done", turns: 0, noAction: "talked" });
+    // A typed question about the microphone is not answered from here: nothing was heard.
+    r.typed("is the mic working");
+    await vi.waitFor(() => expect(r.rows).toHaveLength(3));
+    expect(r.turnRequests).toHaveLength(1);
+    r.loop.close();
+  });
+
+  it("says a talk-only answer once, and still says what a step did (M3-12)", async () => {
+    const talk = loopRig("act", { turns: [stream('say "Yes."\ndone "Confirmed mic"\n')] });
+    talk.typed("is this the settings page");
+    await vi.waitFor(() => expect(talk.rows).toHaveLength(1));
+    expect(said(talk)).toEqual(["Yes."]);
+    expect(talk.rows[0]).toMatchObject({ outcome: "done" });
+    talk.typed("what else is on the page");
+    await vi.waitFor(() => expect(talk.rows).toHaveLength(2));
+    expect(talk.turnRequests[1]?.recent?.[0]?.said).toContain("Confirmed mic");
+    // A filler line is no answer: the summary after it is the answer and is spoken.
+    for (const line of [
+      "OK.",
+      "Let me check.",
+      "Let's see.",
+      "I'll check.",
+      "Wait a second.",
+      "Sure thing.",
+      "On it.",
+    ]) {
+      const filler = loopRig("act", {
+        turns: [stream(`say "${line}"\ndone "It has four files."\n`)],
+      });
+      filler.typed("how many files does this folder have");
+      await vi.waitFor(() => expect(filler.rows).toHaveLength(1));
+      expect(said(filler), line).toEqual([line, "It has four files."]);
+      filler.loop.close();
+    }
+    // A turn that ran a step keeps its summary.
+    const acted = loopRig("act", {
+      turns: [stream("press #1\n"), stream('say "Here you go."\ndone "Pressed Search"\n')],
+    });
+    acted.typed("tidy up this page");
+    await vi.waitFor(() => expect(acted.rows).toHaveLength(1));
+    expect(acted.count("act")).toBe(1);
+    expect(said(acted)).toEqual(["Here you go.", "Pressed Search"]);
+    for (const r of [talk, acted]) r.loop.close();
+  });
+
+  describe("approval is a click on this Mac, never a spoken word (M3-12)", () => {
+    const send = { n: 2, role: "AXButton", name: "Send", x: 700, y: 600, w: 80, h: 30 };
+    const mail = () => frameBody({ elements: [...frameBody().elements, send] });
+    const acts = (r: ReturnType<typeof loopRig>) =>
+      r.sent.flatMap((body) => (body.op === "act" ? [body.command.verb] : []));
+
+    it("shows the card once for a Send the planner asked about in words", async () => {
+      const r = loopRig("act", {
+        capabilities: ["confirmNote"],
+        answers: { observe: mail },
+        turns: [stream('say "Should I send it?"\npress #2\n'), stream("done\n")],
+      });
+      r.typed("send the reply to Anna");
+      await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+      const cards = r.sent.filter((body) => body.op === "confirm");
+      expect(cards).toHaveLength(1);
+      expect(cards[0]).toMatchObject({
+        text: "Press \u201cSend\u201d in Safari",
+        note: "This sends it now.",
+        action: { verb: "pressElement", n: 2 },
+      });
+      // The card came before the step, and the step ran only on the helper's "approve".
+      expect(r.ops().indexOf("confirm")).toBeLessThan(r.ops().indexOf("act"));
+      expect(acts(r)).toEqual(["pressElement"]);
+      r.loop.close();
+    });
+
+    it("sends no note to a helper that cannot show one", async () => {
+      const r = loopRig("act", {
+        answers: { observe: mail, confirm: () => ({ answer: "cancel" }) },
+        turns: [stream("press #2\n")],
+      });
+      r.typed("send the reply to Anna");
+      await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+      expect(r.sent.find((body) => body.op === "confirm")).not.toHaveProperty("note");
+      r.loop.close();
+    });
+
+    it.each(["yes", "approve", "yes, send it"])(
+      "never takes a spoken %j as the answer to an open card",
+      async (words) => {
+        const cards: PromiseWithResolvers<object>[] = [];
+        const r = loopRig("act", {
+          answers: {
+            observe: mail,
+            confirm: () => {
+              const card = Promise.withResolvers<object>();
+              cards.push(card);
+              return card.promise;
+            },
+          },
+          turns: [stream("press #2\n"), stream("press #2\n")],
+        });
+        r.typed("send the reply to Anna");
+        await vi.waitFor(() => expect(cards).toHaveLength(1));
+        r.loop.handle({ event: "partial", utterance: 1, revision: 1, text: words });
+        r.advance(360);
+        r.loop.handle({ event: "final", utterance: 1, revision: 2, text: words });
+        // Overtaking cancels the helper synchronously. A late approval of that stale card
+        // cannot approve the replacement. If speech was ignored the original stays live.
+        const overtaken = r.count("cancel") > 0;
+        if (overtaken) {
+          await vi.waitFor(() => expect(cards).toHaveLength(2));
+          expect(r.rows[0]).toMatchObject({ ended: "overtaken", outcome: "stopped" });
+        } else {
+          expect(r.rows).toHaveLength(0);
+        }
+        expect(acts(r)).toEqual([]);
+        cards[0]!.resolve({ answer: overtaken ? "approve" : "cancel" });
+        if (overtaken) cards[1]!.resolve({ answer: "cancel" });
+        const count = overtaken ? 2 : 1;
+        await vi.waitFor(() => expect(r.rows).toHaveLength(count));
+        expect(r.turnRequests).toHaveLength(count);
+        expect(r.count("confirm")).toBe(count);
+        expect(acts(r)).toEqual([]);
+        expect(r.rows.every((row) => row.outcome === "stopped")).toBe(true);
+        r.loop.close();
+      },
+    );
+
+    it.each(["cancel", "timeout"])(
+      "ends stopped with nothing sent when the card answers %s",
+      async (answer) => {
+        const r = loopRig("act", {
+          answers: { observe: mail, confirm: () => ({ answer }) },
+          turns: [stream("press #2\n")],
+        });
+        r.typed("send the reply to Anna");
+        await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+        expect(r.rows[0]).toMatchObject({ outcome: "stopped" });
+        expect(r.count("confirm")).toBe(1);
+        expect(acts(r)).toEqual([]);
+        r.loop.close();
+      },
+    );
+
+    it("still shows the card when a spoken yes answers a question in words", async () => {
+      const r = loopRig("act", {
+        answers: { observe: mail, confirm: () => ({ answer: "cancel" }) },
+        turns: [stream('say "Should I send it to Anna?"\n'), stream("press #2\n")],
+      });
+      r.typed("send the reply to Anna");
+      await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+      expect(r.rows[0]).toMatchObject({ outcome: "asked" });
+      expect(r.count("confirm")).toBe(0);
+      r.loop.handle({ event: "final", utterance: 1, revision: 1, text: "yes" });
+      await vi.waitFor(() => expect(r.rows).toHaveLength(2));
+      // The yes answered the question. The Send itself still waits for a click on Approve.
+      expect(r.count("confirm")).toBe(1);
+      expect(acts(r)).toEqual([]);
+      expect(r.rows[1]).toMatchObject({ outcome: "stopped" });
+      r.loop.close();
+    });
+  });
+
   it("runs a typed correction that opens with a stop word, and only stops on stop words (t98)", async () => {
     const r = loopRig("act", { turns: [stream('say "Playing d4."', "done")] });
     r.typed("wait, not that one");
@@ -10122,7 +11115,7 @@ describe("opening by name and the progress rule (t80)", () => {
     await vi.waitFor(() => expect(r.rows).toHaveLength(2));
     expect(r.server.turn).not.toHaveBeenCalled();
     expect(r.acts()).toHaveLength(0);
-    expect(r.says().at(-1)).toBe("I couldn't finish that open. Say the name again.");
+    expect(r.says().at(-1)).toBe("I couldn't finish that open. Try the name again.");
     expect(r.rows[1]).toMatchObject({ outcome: "asked" });
   });
 
@@ -11566,6 +12559,20 @@ describe("OpenAI speech in the turn loop", () => {
       "OpenAI speech has no key. This request used speech recognition on this Mac.",
     );
     expect(speechFallbackText("expired")).toBe(note);
+    // M3-03: without Speech Recognition the Mac did not hear it either, and the note never says so.
+    expect(speechFallbackText("no_key", false)).toBe(
+      "OpenAI speech has no key, and Speech Recognition is off. Nothing was run. Allow it or type.",
+    );
+    expect(speechFallbackText("timeout", false)).not.toMatch(/on this Mac/);
+    expect(speechFallbackText("lost", false)).toBe(
+      "OpenAI speech did not answer, and Speech Recognition is off. Nothing was run. Say it again.",
+    );
+    expect(speechFallbackText("lost")).toBe(
+      "OpenAI speech did not answer. Nothing was run. Say it again.",
+    );
+    expect(speechUnavailableText("no_speech_key", false)).toBe(
+      "To use OpenAI speech, add an OpenAI API key in Settings. Speech Recognition is off, so voice is off. Allow it or type.",
+    );
     for (const text of spoken(r)) expect(text).not.toMatch(/OpenAI speech/);
     r.loop.close();
   });

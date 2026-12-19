@@ -118,6 +118,14 @@ describe("the welcome voice check", () => {
     expect(copy("heard", { page: "sample" }).hint).toContain("try another voice");
   });
 
+  it("explains that only the mic check needs Speech Recognition on the OpenAI speech route", () => {
+    const backup = copy("noPermission", { speechBackupOnly: true });
+    expect(backup.title).toBe("This mic check needs Speech Recognition");
+    expect(backup.hint).toBe(
+      "The check listens with Apple speech on this Mac. Persi Jarvis works without it on OpenAI speech, and uses it only as a backup.",
+    );
+  });
+
   it("shows the recognized words under their own label, and only with words", () => {
     const text = (phase: HearingPhase, said: string) => {
       let tree!: ReactTestRenderer;

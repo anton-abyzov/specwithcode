@@ -598,6 +598,12 @@ export const LIVE_AGENT_CAPABILITIES = [
    */
   "localSpeech",
   /**
+   * With hello `speechBackend: "openai-realtime"`, Apple's recognizer is only the backup: a denied
+   * Speech Recognition grant neither holds voice back nor ends it, and nothing listens unless
+   * OpenAI or the recognizer can hear. Without it the app keeps Speech Recognition required.
+   */
+  "speechBackup",
+  /**
    * Answers `labels`: the named nodes under the marks a local routine asks for, in an app of the
    * test host list only, with the app's accessibility switch set for that routine.
    */
@@ -618,6 +624,13 @@ export const LIVE_AGENT_CAPABILITIES = [
   "windowTargets",
   /** Match the registered talk chord to the desktop callback without exempting other input. */
   "talkShortcut",
+  /** Shows `confirm`'s `note` on its own line under the step. Without it the desktop sends none. */
+  "confirmNote",
+  /**
+   * The talk shortcut toggles a mic that stays on until the owner stops it, and `listen` off may
+   * carry the `reason` the pill shows (an OpenAI speech refusal).
+   */
+  "micStop",
 ] as const;
 /**
  * Capabilities of the t83 gestures, kept in their own list until the helper lane joins the two:
@@ -1000,6 +1013,11 @@ export type HelperRequest =
          * without it, and accepts only this command as the next act on `obs` after approval.
          */
         readonly action?: AgentCommand;
+        /**
+         * Capability `confirmNote`: one sentence under the title, what the step does or why the
+         * app asks. Text only: it changes no timer, binding or answer.
+         */
+        readonly note?: string;
       }
     >
   | Req<"handoff", { readonly text: string; readonly destination: string }>
@@ -1050,8 +1068,16 @@ export type HelperRequest =
    * overlays either way: its capture opts in other processes only.
    */
   | Req<"recordable", { readonly on: boolean }>
-  /** Open the input bar. Only an explicit true requests a single microphone turn. */
-  | Req<"listen", { readonly on: boolean; readonly shortcut?: true }>
+  /** Open the input bar. Explicit true turns the mic on (or toggles it with shortcut); false turns it off. */
+  | Req<
+      "listen",
+      {
+        readonly on: boolean;
+        readonly shortcut?: true;
+        readonly reason?: string;
+        readonly forgetKey?: true;
+      }
+    >
   /**
    * Capability `textWindow`: the separate text window's settings, display only. It shows during a
    * session when `visible`. A `reset` different from the helper's saved one puts its frame back to
@@ -1069,8 +1095,10 @@ export type HelperRequest =
   /**
    * Capability `cloudSpeech`: a short-lived OpenAI client secret, before `start` and again while
    * the session runs. Never logged, echoed in a reply, or sent in an event.
+   * Capability `speechBackup`: `{ unavailable: true }` tells the helper no key is coming right now.
    */
   | Req<"speechKey", { readonly secret: string; readonly model: string }>
+  | Req<"speechKey", { readonly unavailable: true }>
   /**
    * Capability `liveVoice` (1953): one chunk of GPT-Live reply audio to play, in `seq` order
    * (1, 2, ... per voice session). `pcm` is base64 of 24 kHz mono PCM16 little endian, at most
@@ -2172,11 +2200,12 @@ function readRequest(v: Rec): HelperRequest | null {
         );
       case "speechKey":
         return (
-          keys(v, ["id", "op", "secret", "model"]) &&
-          typeof v.secret === "string" &&
-          SPEECH_SECRET.test(v.secret) &&
-          typeof v.model === "string" &&
-          SPEECH_MODEL.test(v.model)
+          (keys(v, ["id", "op", "unavailable"]) && v.unavailable === true) ||
+          (keys(v, ["id", "op", "secret", "model"]) &&
+            typeof v.secret === "string" &&
+            SPEECH_SECRET.test(v.secret) &&
+            typeof v.model === "string" &&
+            SPEECH_MODEL.test(v.model))
         );
       case "voicePlay":
         return keys(v, ["id", "op", "seq", "pcm"]) && int(v.seq, 1, MAX_ID) && isVoicePcm(v.pcm);
@@ -2229,9 +2258,15 @@ function readRequest(v: Rec): HelperRequest | null {
         );
       case "listen":
         return (
-          keys(v, ["id", "op", "on"], ["shortcut"]) &&
+          keys(v, ["id", "op", "on"], ["shortcut", "reason", "forgetKey"]) &&
           bool(v.on) &&
-          (v.shortcut === undefined || (v.on === true && v.shortcut === true))
+          (v.shortcut === undefined || (v.on === true && v.shortcut === true)) &&
+          (v.reason === undefined ||
+            (v.on === false &&
+              typeof v.reason === "string" &&
+              v.reason.length > 0 &&
+              v.reason.length <= 160)) &&
+          (v.forgetKey === undefined || (v.on === false && v.forgetKey === true))
         );
       case "recordable":
         return keys(v, ["id", "op", "on"]) && bool(v.on);
@@ -2298,9 +2333,10 @@ function readRequest(v: Rec): HelperRequest | null {
         return obsId(v.obs) && readInkWire(v, ["id", "op", "obs"]);
       case "confirm":
         return (
-          keys(v, ["id", "op", "obs", "text", "seconds"], ["x", "y", "action"]) &&
+          keys(v, ["id", "op", "obs", "text", "seconds"], ["x", "y", "action", "note"]) &&
           obsId(v.obs) &&
           label(v.text, 200) &&
+          optional(v.note, (x) => label(x, 120)) &&
           int(v.seconds, 3, 30) &&
           optional(v.x, coord) &&
           optional(v.y, coord) &&
@@ -2578,11 +2614,10 @@ function readReply(v: Rec): HelperReply | null {
           keys(v, ["id", "op", "version", "capabilities", "permissions"]) &&
           int(v.version, 1, MAX_ID) &&
           Array.isArray(v.capabilities) &&
+          // A newer helper may offer a capability this desktop does not know: it is dropped below,
+          // never a reason to refuse the helper.
           (v.capabilities as unknown[]).every(
-            (c) =>
-              oneOf(LIVE_AGENT_CAPABILITIES, c) ||
-              oneOf(LIVE_AGENT_GESTURE_CAPABILITIES, c) ||
-              oneOf(LIVE_AGENT_VOICE_CAPABILITIES, c),
+            (c) => typeof c === "string" && /^[A-Za-z]{1,64}$/.test(c),
           ) &&
           new Set(v.capabilities as unknown[]).size === (v.capabilities as unknown[]).length &&
           readPermissions(v.permissions) !== null
@@ -2726,7 +2761,18 @@ function readReply(v: Rec): HelperReply | null {
         return false;
     }
   })();
-  return ok ? (v as unknown as HelperReply) : null;
+  if (!ok) return null;
+  if (v.op === "hello")
+    return {
+      ...v,
+      capabilities: (v.capabilities as string[]).filter(
+        (c) =>
+          oneOf(LIVE_AGENT_CAPABILITIES, c) ||
+          oneOf(LIVE_AGENT_GESTURE_CAPABILITIES, c) ||
+          oneOf(LIVE_AGENT_VOICE_CAPABILITIES, c),
+      ),
+    } as unknown as HelperReply;
+  return v as unknown as HelperReply;
 }
 
 function readEvent(v: Rec): HelperEvent | null {
@@ -3008,7 +3054,7 @@ export const LIVE_AGENT_VISION_MODELS = [
   {
     value: "gpt-6.1-terra",
     label: "GPT-6.1 Terra",
-    hint: "Fast screen tasks",
+    hint: "Everyday screen tasks",
     prices: { inputPerM: 1, outputPerM: 5 },
     recommended: true,
     retired: false,
@@ -3202,6 +3248,19 @@ export interface LiveAgentConfig {
    * a server that has no such key slot leaves it out.
    */
   readonly hasSpeechKey?: boolean;
+  /**
+   * Which saved OpenAI key pays for speech: its own (`speech`), the OpenAI key saved for the model
+   * (`model`, also after the model moved to a plan) or the one saved for safety checks
+   * (`decisions`). Absent when no saved key can pay. Optional on the wire; an older server leaves
+   * it out, and then only `hasSpeechKey` and an OpenAI model key count.
+   */
+  readonly speechKeyFrom?: LiveAgentSpeechKeyFrom;
+  /**
+   * An OpenAI API key saved for an earlier OpenAI model is still kept while the model is another
+   * one; it can pay for speech, so Settings shows it and lets the person remove it. Optional on
+   * the wire; absent means none.
+   */
+  readonly hasEarlierOpenAIKey?: boolean;
   /**
    * Show the pill, labels, ink and request text in screen recordings and screen sharing. Off by
    * default. Optional on the wire; absent means off. It never changes what the model sees.
@@ -3545,6 +3604,23 @@ const fieldCheck = (field: string): ((value: unknown) => boolean) | undefined =>
       ? DISPLAY_CHECKS[field as keyof typeof DISPLAY_CHECKS]
       : undefined;
 
+/** Where the saved OpenAI key that pays for speech was saved: speech, the model or the checks. */
+export const LIVE_AGENT_SPEECH_KEY_FROM = ["speech", "model", "decisions"] as const;
+export type LiveAgentSpeechKeyFrom = (typeof LIVE_AGENT_SPEECH_KEY_FROM)[number];
+
+/**
+ * The query a client adds to the config route to receive `speechKeyFrom` and
+ * `hasEarlierOpenAIKey`. A client without it (an older desktop, whose parser refuses fields it
+ * does not know) gets the config without them.
+ */
+export const LIVE_AGENT_CONFIG_KEY_SOURCES_QUERY = "keySources=1";
+
+/** The config as a client that did not ask for key sources reads it. */
+export function withoutKeySources(config: LiveAgentConfig): LiveAgentConfig {
+  const { speechKeyFrom: _from, hasEarlierOpenAIKey: _earlier, ...rest } = config;
+  return rest;
+}
+
 export function parseConfig(value: unknown): LiveAgentConfig | null {
   if (
     !isRecord(value) ||
@@ -3554,6 +3630,8 @@ export function parseConfig(value: unknown): LiveAgentConfig | null {
       [
         "hasDecisionsKey",
         "hasSpeechKey",
+        "speechKeyFrom",
+        "hasEarlierOpenAIKey",
         "speechBackend",
         "liveModel",
         "modeChanged",
@@ -3565,6 +3643,12 @@ export function parseConfig(value: unknown): LiveAgentConfig | null {
     return null;
   if (value.provider === "anthropic" && value.baseUrl !== "") return null;
   if (value.hasSpeechKey !== undefined && !bool(value.hasSpeechKey)) return null;
+  if (
+    value.speechKeyFrom !== undefined &&
+    !LIVE_AGENT_SPEECH_KEY_FROM.includes(value.speechKeyFrom as LiveAgentSpeechKeyFrom)
+  )
+    return null;
+  if (value.hasEarlierOpenAIKey !== undefined && !bool(value.hasEarlierOpenAIKey)) return null;
   if (!optional(value.speechBackend, speechBackend)) return null;
   if (!optional(value.liveModel, savedLiveModel)) return null;
   if (value.visionCheck !== undefined && !isVisionCheck(value.visionCheck)) return null;
@@ -4771,6 +4855,11 @@ export type LiveAgentBridgeResult<T, E extends string = LiveAgentBridgeError> =
 export interface LiveAgentPermissionReport {
   /** Development only. A private offline recording is available for the mic exercise. */
   readonly hasRehearsal?: boolean;
+  /**
+   * The helper has `speechBackup`: with OpenAI speech, Speech Recognition is only the backup.
+   * Absent from an older helper, which still needs it to listen.
+   */
+  readonly speechBackup?: boolean;
   /**
    * What this Mac's System Settings calls the list behind `accessibility`: macOS 27 and later say
    * Device Control and Data Access, older macOS Accessibility. Absent from an older desktop.

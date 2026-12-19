@@ -1003,4 +1003,18 @@ describe("version skew with slice 1 (1519)", () => {
     await viewer.tell(SCREEN_SHARE_RECORD.viewport, { width: 1.5, height: 800, picture: "auto" });
     expect(r.closes).toEqual([{ sid: SID, reason: "protocol_error" }]);
   });
+
+  it("lists the relay's own end reason, and a plain close as the viewer leaving (1490 AC-12)", async () => {
+    const removed = rig();
+    await live(removed, await makeDevice());
+    removed.sessions.closed(SID, "device_removed");
+    await settle(removed);
+    expect(removed.store.audit.at(-1)).toMatchObject({ id: SID, reason: "device_removed" });
+
+    const left = rig();
+    await live(left, await makeDevice());
+    left.sessions.closed(SID);
+    await settle(left);
+    expect(left.store.audit.at(-1)).toMatchObject({ id: SID, reason: "viewer_ended" });
+  });
 });

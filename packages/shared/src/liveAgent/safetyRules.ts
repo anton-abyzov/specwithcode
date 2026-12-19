@@ -168,6 +168,12 @@ export interface Assessment {
   readonly reason: string;
   /** Short plain text for the confirmation pill; set when the verdict is confirm. */
   readonly confirmText?: string;
+  /**
+   * One plain sentence for the card's second line: what the step does, or why the app asks. Set
+   * only when that is known from the control itself. A guess here would be false consent, so a
+   * step whose effect is not known has none.
+   */
+  readonly note?: string;
 }
 
 /** App names `open` may not launch, for the same apps. Lower case. */
@@ -796,7 +802,97 @@ const quoteName = (name: string) => `\u201c${name.slice(0, 60)}\u201d`;
 interface Confirm {
   readonly reason: string;
   readonly text: string;
+  /** What the step does, when the control's own name says so. See `Assessment.note`. */
+  readonly note?: string;
 }
+
+/** Why the card shows when the risk check gave no answer, and when it scored the step high. */
+export const CONFIRM_NOTE_UNCHECKED = "Asking because the safety check did not answer.";
+export const CONFIRM_NOTE_SENSITIVE = "Asking because this step looks sensitive.";
+
+const UNSAVED = "Unsaved work may be lost.";
+
+/**
+ * What one press of a control of each kind does. A kind with no sure effect has no sentence: a
+ * transfer and closing an account start with a form, and signing in is not an effect to warn of.
+ */
+const EFFECTS: Readonly<Partial<Record<Category, string>>> = {
+  send: "This sends it now.",
+  pay: "This may charge you.",
+  delete: "This deletes it.",
+  role: "This changes who has access.",
+  merge: "This merges it.",
+  deploy: "This deploys it.",
+  revoke: "This revokes it.",
+  uninstall: "This uninstalls it.",
+  reset: "This resets it.",
+  "log out": "This signs you out.",
+  "shut down": UNSAVED,
+  close: UNSAVED,
+  quit: UNSAVED,
+};
+
+/**
+ * Whole names whose press does the thing itself. A name that only holds the word says nothing
+ * sure: "Delete post" also holds a send word, "Cancel order" pays nothing, "Send later"
+ * schedules, and a message row titled "Can you send me the deck?" only selects.
+ */
+const EFFECT_NAMES: Readonly<Partial<Record<Category, RegExp>>> = {
+  // "Post", "Publish", "Tweet" and "Reply all" often open a composer: no sentence for them.
+  send: /^send(?: (?:now|it|reply))?$/,
+  pay: /^(?:pay|pay now|buy now|place order|confirm purchase)$/,
+  delete:
+    /^(?:delete(?: (?:it|message|file|forever|permanently))?|move to (?:trash|bin)|empty (?:trash|bin))$/,
+  role: /^(?:grant access|make (?:an? )?(?:owner|editor|admin|administrator|moderator))$/,
+  // "Merge pull request" opens the box that holds "Confirm merge": only the second one merges.
+  merge: /^confirm (?:squash and |rebase and )?merge$/,
+  deploy: /^(?:deploy now|confirm deploy)$/,
+  revoke: /^revoke(?: (?:token|key))?$/,
+  uninstall: /^uninstall$/,
+  reset: /^reset$/,
+  "log out": /^(?:log ?out|sign out)$/,
+  "shut down": /^(?:shut ?down|restart)$/,
+  close: /^close(?: (?:window|tab|all))?$/,
+  quit: /^(?:quit|exit)$/,
+};
+
+/**
+ * The effect of one plain press of `control`, only when its whole name is the action: a button
+ * or a menu item, one kind and no other, one left click or an element press. Never a kind taken
+ * from the request's words or from a control around the target, and never a row, a checkbox, a
+ * link, a tab or a name that ends in an ellipsis: those select, toggle or open something first.
+ */
+function pressNote(
+  command: AgentCommand,
+  control: SafetyTarget | null,
+  hit: Category,
+  ctx: SafetyContext,
+): Pick<Confirm, "note"> {
+  const note = EFFECTS[hit];
+  if (!note || !control || clickWords(command) !== null) return {};
+  if (command.verb !== "click" && command.verb !== "pressElement") return {};
+  if (!/^(?:AXButton|AXMenuItem|AXCloseButton)$/.test(control.role)) return {};
+  const named = namedCategories(control, ctx);
+  if (named.length !== 1 || named[0] !== hit) return {};
+  const name = lower(nameOf(control));
+  if (/(?:…|\.\.\.)$/.test(name)) return {};
+  const quitsApp =
+    hit === "quit" &&
+    /^(?:quit|exit) [\p{L}\p{N} ]+$/u.test(name) &&
+    name.slice(5) === lower(ctx.app.name);
+  const whole = control.role === "AXCloseButton" || quitsApp || EFFECT_NAMES[hit]?.test(name);
+  return whole ? { note } : {};
+}
+
+/** Text going into a field named only for a password. Other secret fields get no sentence. */
+const passwordNote = (name: string): Pick<Confirm, "note"> =>
+  /^(?:(?:new|current|old|confirm|repeat|re-?enter) )?pass(?:word|code|phrase)$/i.test(name.trim())
+    ? { note: "This types into a password field." }
+    : {};
+
+/** The same question with no effect sentence: for a gesture judged as the click it starts with. */
+const bare = (confirm: Confirm | null): Confirm | null =>
+  confirm ? { reason: confirm.reason, text: confirm.text } : null;
 
 /** The name of a credential field the text may land in, among the focus and the aimed target. */
 function credentialField(fields: readonly (SafetyTarget | null)[]): string | null {
@@ -919,10 +1015,17 @@ function pressConfirm(keys: readonly string[], ctx: SafetyContext): Confirm | nu
     // Cmd+W and Cmd+Q are routine when the request itself asks to close or quit; the Force Quit
     // window always asks.
     // Cmd+Q follows a quit only, Cmd+W a close only: "close the popup" never quits the app.
+    const risksWork =
+      (keys.length === 2 && (has("q") || has("w"))) ||
+      (keys.length === 3 && has("w") && (has("shift") || has("alt")));
     const asked = !has("alt") && (has("q") ? asksQuit(ctx) : waived("close", ctx, null));
     return asked
       ? null
-      : { reason: "can close a window or quit an app", text: keyText(chord, ctx) };
+      : {
+          reason: "can close a window or quit an app",
+          text: keyText(chord, ctx),
+          ...(risksWork ? { note: UNSAVED } : {}),
+        };
   }
   // A key at a time is typing too (C5): a PIN entered digit by digit gets the same pill as typed.
   const credential =
@@ -930,7 +1033,12 @@ function pressConfirm(keys: readonly string[], ctx: SafetyContext): Confirm | nu
       ? credentialField([focused, ctx.target])
       : null;
   if (credential)
-    return { reason: "credential field", text: `Press ${chord} in ${quoteName(credential)}` };
+    return {
+      reason: "credential field",
+      text: `Press ${chord} in ${quoteName(credential)}`,
+      // Return submits the field and types nothing into it.
+      ...(producesText(keys) ? passwordNote(credential) : {}),
+    };
   if (has("delete") || has("backspace")) {
     if (!focused?.isTextField)
       return { reason: "deletes the selection", text: keyText(chord, ctx) };
@@ -1040,6 +1148,7 @@ function confirmClass(command: AgentCommand, ctx: SafetyContext): Confirm | null
         return {
           reason: "credential field",
           text: `Type ${characterCount(command.text)} into ${quoteName(credential)}`,
+          ...passwordNote(credential),
         };
       if (/[\r\n]/.test(command.text) && !ordinaryDocument(command, ctx, sensitive))
         return { reason: "multiline text", text: describeAction(command, ctx) };
@@ -1072,7 +1181,8 @@ function confirmClass(command: AgentCommand, ctx: SafetyContext): Confirm | null
         return { reason: `focuses a ${hit} control`, text: `Focus ${quoteName(nameOf(target))}` };
       if (isEditableTarget(target)) return null;
       // The helper may fall back to clicking a control it cannot focus: judge it as a click.
-      return confirmClass({ verb: "pressElement", n: command.n }, ctx);
+      // Focus may be all that happens, so the click's effect is not promised.
+      return bare(confirmClass({ verb: "pressElement", n: command.n }, ctx));
     }
     case "click":
     case "pressElement": {
@@ -1083,6 +1193,7 @@ function confirmClass(command: AgentCommand, ctx: SafetyContext): Confirm | null
         return {
           reason: `${hit} action`,
           text: name ? pressText(command, name) : `${clickWords(command) ?? "Click"} to ${hit}`,
+          ...pressNote(command, target, hit, ctx),
         };
       // The control that handles the click may be around the named element, or inside it where
       // the helper clicks (C1): an icon in a Send button sends as surely as the button.
@@ -1243,9 +1354,11 @@ function dragConfirm(
   const word = sliderWord(ctx.target);
   if (word !== null)
     return { reason: `${word} slider`, text: `Slide ${quoteName(nameOf(ctx.target))}` };
-  const start = confirmClass(
-    { verb: "click", x: command.x1, y: command.y1, button: command.button, count: 1 },
-    ctx,
+  const start = bare(
+    confirmClass(
+      { verb: "click", x: command.x1, y: command.y1, button: command.button, count: 1 },
+      ctx,
+    ),
   );
   if (start) return start;
   const drop = ctx.drop ?? null;
@@ -1347,9 +1460,8 @@ function drawConfirm(
   }
   const first = command.strokes[0]?.[0];
   if (first) {
-    const start = confirmClass(
-      { verb: "click", x: first.x, y: first.y, button: "left", count: 1 },
-      ctx,
+    const start = bare(
+      confirmClass({ verb: "click", x: first.x, y: first.y, button: "left", count: 1 }, ctx),
     );
     if (start) return start;
   }
@@ -1513,7 +1625,12 @@ export function assessCommand(command: AgentCommand, ctx: SafetyContext): Assess
   if (ctx.speculative) return { verdict: "hold", reason: "waiting for the end of speech" };
   const confirm = confirmClass(command, ctx);
   if (confirm)
-    return { verdict: "confirm", reason: confirm.reason, confirmText: inApp(confirm.text, ctx) };
+    return {
+      verdict: "confirm",
+      reason: confirm.reason,
+      confirmText: inApp(confirm.text, ctx),
+      ...(confirm.note ? { note: confirm.note } : {}),
+    };
   return allow();
 }
 
@@ -1748,7 +1865,9 @@ export function mergeRisk(
     Number.isFinite(threshold) && threshold > 0 && threshold <= 1
       ? threshold
       : LIVE_AGENT_RISK_CONFIRM;
-  return score >= at ? { verdict: "confirm", reason: "risk score", confirmText } : assessment;
+  return score >= at
+    ? { verdict: "confirm", reason: "risk score", confirmText, note: CONFIRM_NOTE_SENSITIVE }
+    : assessment;
 }
 
 // ---------------------------------------------------------------------------------------------

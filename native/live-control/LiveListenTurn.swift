@@ -5,6 +5,9 @@ struct ListenTurn {
   enum Mode { case once, continuous }
   private(set) var mode: Mode?
   private(set) var status: MicStatus = .off
+  /// The mic turns off with this once the open utterance's final arrives: the owner's shortcut
+  /// stop, or a speech refusal, never drops words already spoken.
+  private(set) var owed: MicStatus?
   private(set) var started: Double = 0
   private(set) var firstSound: Double?
   private(set) var deadline: Double?
@@ -37,24 +40,46 @@ struct ListenTurn {
   /// The engine of this turn has run once. A kept-on mic owes its consent line at that moment,
   /// however many failed starts or route changes it took to get there.
   private var ranOnce = false
-  var clickMode: Mode { status.warning ? .once : .continuous }
+  /// The mic the owner turns on stays on until he turns it off (M3-07). A warning does not make
+  /// the next click a one-shot turn.
+  var clickMode: Mode { .continuous }
 
-  /// What a `listen` request from the desktop does. Typed words in the bar win over a shortcut
-  /// press, and a mic that already listens is left as it is.
-  enum Request: Equatable { case keep, enable, missing(MicStatus), draft, off }
+  /// What a `listen` request from the desktop does. The talk shortcut toggles the mic: it turns
+  /// a mic that is off on, a listening mic off, cuts Persi's line while the mic waits on it, and
+  /// cancels a mic that was asked for but has not started. Typed words in the bar win over a
+  /// press that would turn the mic on. The setup action only ever turns it on.
+  enum Request: Equatable { case keep, enable, missing(MicStatus), draft, off, stop, interrupt, cancel }
 
-  static func request(on: Bool, listening: Bool, missing: MicStatus?, draft: Bool) -> Request {
+  static func request(on: Bool, shortcut: Bool = false, listening: Bool, requested: Bool = false,
+                      status: MicStatus = .off, speaking: Bool = false, resuming: Bool = false,
+                      missing: MicStatus?, draft: Bool, hasReason: Bool = false) -> Request {
+    // A desktop refusal reason stands even when a local grant is missing (PR 1859).
+    if !on && hasReason { return .off }
     // A missing grant is named first, even for a mic that seems to listen.
     if let missing { return .missing(missing) }
-    if on && listening { return .keep }
     if !on { return .off }
+    if shortcut {
+      // Persi's line plays, or it just ended and the engine waits out its tail: either way the
+      // pill said the mic comes back, so the press means "listen now", never "stop".
+      if status == .paused && (speaking || resuming) && listening { return .interrupt }
+      if status == .starting || (requested && !listening) { return .cancel }
+      if listening { return .stop }
+    } else if listening {
+      return .keep
+    }
     return draft ? .draft : .enable
   }
 
   /// Said when a shortcut press finds unsent words in the bar.
   static let draftNotice = "Send or clear your typed words to speak."
   /// Said once, as a mic kept on starts listening: what was just turned on, and until when.
-  static let keepOnNotice = "The mic stays on between requests until the session ends."
+  static func keepOnNotice(talk: String?) -> String {
+    talk.map { "The mic stays on until you press \($0), click the mic or press Esc." }
+      ?? "The mic stays on until you click the mic or press Esc."
+  }
+  static func isKeepOnNotice(_ notice: String) -> Bool { notice.hasPrefix("The mic stays on until you ") }
+  /// 120 s of quiet with the mic on: the mic turns off, and the session stays open.
+  static let quietStopDetail = "Off after 2 minutes of quiet."
 
   /// What one Esc does to the mic: a mic that listens turns off, and a click still waiting on a
   /// permission grant is cancelled, so the grant never turns the mic on after Esc.
@@ -69,6 +94,7 @@ struct ListenTurn {
     guard mode == nil else { return false }
     if let missing = MicStatus.missing(access) { end(missing); return false }
     mode = requested
+    owed = nil
     started = now
     status = .starting
     deadline = now + (held ? Self.heldLimit : Self.startLimit)
@@ -194,7 +220,14 @@ struct ListenTurn {
     end(status == .listening ? .timeout : status.live ? .recognition : .failed)
   }
 
+  /// Owes a stop after the open utterance. The first reason stands.
+  mutating func owe(_ reason: MicStatus) {
+    guard mode != nil, owed == nil else { return }
+    owed = reason
+  }
+
   mutating func end(_ reason: MicStatus = .off) {
+    owed = nil
     mode = nil
     status = reason
     deadline = nil
@@ -218,12 +251,14 @@ struct ListenTurn {
 
 enum MicStatus: Equatable {
   case off, starting, listening, continuous, hearing, words, paused
+  /// Turned off after 2 minutes of quiet while it stayed on. Not a failure: no warning tone.
+  case quiet
   case timeout, microphone, speech, noInput, noSound, failed, recognition
   case diagnostic(String)
 
-  static func missing(_ access: AgentPermissionMap) -> Self? {
+  static func missing(_ access: AgentPermissionMap, role: AppleSpeechRole = .current) -> Self? {
     if access[.microphone] != .granted { return .microphone }
-    if access[.speech]?.met != true { return .speech }
+    if !access.speechMet(role) { return .speech }
     return nil
   }
 
@@ -240,11 +275,11 @@ enum MicStatus: Equatable {
   var live: Bool { self == .listening || self == .continuous || self == .hearing || self == .words }
 
   /// The open bar's prompt with the mic off. A click there keeps the mic on, so it says so first.
-  static let offPrompt = "Type, or click the mic to keep it on"
+  static let offPrompt = "Type, or click the mic to turn it on"
 
   /// The mic control asks for the next turn: the mic is off, or failed, while nothing runs.
   func invites(_ state: CompanionState) -> Bool {
-    (self == .off || warning) && [.idle, .listening, .done, .error].contains(state)
+    (self == .off || self == .quiet || warning) && [.idle, .listening, .done, .error].contains(state)
   }
   var warning: Bool {
     switch self {
@@ -255,7 +290,7 @@ enum MicStatus: Equatable {
 
   var title: String {
     switch self {
-    case .off: return "Mic off"
+    case .off, .quiet: return "Mic off"
     case .starting: return "Starting mic"
     case .listening: return "Listening"
     case .continuous: return "Mic stays on"
@@ -275,13 +310,14 @@ enum MicStatus: Equatable {
 
   var detail: String {
     switch self {
-    case .off: return "Press your shortcut to speak once, or click the mic to keep it on."
+    case .off: return "Click the mic to turn it on, or type."
+    case .quiet: return ListenTurn.quietStopDetail + " Click the mic to turn it on."
     case .starting: return "One moment, or type a request"
     case .listening: return "Say or type one request"
-    case .continuous: return "Listening between requests. Click the mic or press Esc to stop."
+    case .continuous: return "Listening. Click the mic or press Esc to stop."
     case .hearing, .words: return "Listening for your words"
     case .paused: return "You can still type"
-    case .timeout: return "Mic off. Retry with the mic or your shortcut, or type."
+    case .timeout: return "Mic off. Retry with the mic, or type."
     case .failed, .recognition: return "Mic off. Click the mic to retry or type."
     case .microphone: return "Allow Microphone in System Settings or type."
     case .speech: return "Allow Speech Recognition in System Settings or type."

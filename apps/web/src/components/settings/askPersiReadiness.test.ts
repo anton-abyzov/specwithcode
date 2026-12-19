@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import type { LiveAgentPermissionReport } from "@specweave-studio/shared/liveAgent/protocol";
 import { canStart, mergeVoiceGrants, setupReadiness } from "./askPersiReadiness";
+import { appleSpeechRole } from "./speechAccess";
 
 const report: LiveAgentPermissionReport = {
   permissions: {
@@ -41,6 +42,28 @@ describe("Mac access before a start", () => {
       ),
     ).toBe(false);
   });
+  it("allows Hear with the Microphone alone when Apple speech is only OpenAI's backup (M3-03)", () => {
+    const denied = { ...report, permissions: { ...report.permissions, speech: "denied" as const } };
+    const hear = (role: ReturnType<typeof appleSpeechRole>) =>
+      setupReadiness({ ...saved, report: denied, speechRole: role }).access.groups.find(
+        (g) => g.spec.id === "hear",
+      )!;
+    // A helper with `speechBackup` on OpenAI speech: Speech is offered as an optional backup.
+    expect(appleSpeechRole("openai-realtime", true)).toBe("backup");
+    expect(hear("backup")).toMatchObject({ granted: true, macName: "Microphone", backup: "denied" });
+    // Apple speech, and OpenAI with an older helper, still need it.
+    expect(appleSpeechRole("openai-realtime", undefined)).toBe("required");
+    expect(appleSpeechRole("apple", true)).toBe("required");
+    expect(hear("required")).toMatchObject({ granted: false, pending: { name: "speech" } });
+    expect(hear("required").backup).toBeUndefined();
+    const mute = { ...denied, permissions: { ...denied.permissions, microphone: "denied" as const } };
+    expect(
+      setupReadiness({ ...saved, report: mute, speechRole: "backup" }).access.groups.find(
+        (g) => g.spec.id === "hear",
+      ),
+    ).toMatchObject({ granted: false, pending: { name: "microphone" } });
+  });
+
   it("never treats a missing or stale reading as either granted or denied", () => {
     for (const prior of [null, report, { ...report, ready: false }]) {
       expect(setupReadiness({ ...saved, report: prior, check: "checking" }).kind).toBe("checking");

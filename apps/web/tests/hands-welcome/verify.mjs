@@ -157,6 +157,23 @@ for (const pass of ["light", "dark", "reduced"].filter((p) => !only[0] || only.i
           footerShown: !footer || (box.top >= 0 && box.bottom <= window.innerHeight + 0.5),
         };
       });
+      // Nothing is cut off sideways: the page does not scroll across, and every button ends
+      // inside the window.
+      const sideways = await dialog.evaluate((el) => {
+        const body = el.querySelector("[data-slot=hands-body]");
+        const edge = el.getBoundingClientRect().right;
+        return {
+          body: body ? body.scrollWidth - body.clientWidth : 0,
+          cut: [...el.querySelectorAll("button")]
+            .filter((b) => b.getBoundingClientRect().width > 0)
+            .filter((b) => b.getBoundingClientRect().right > edge + 0.5)
+            .map((b) => b.textContent.trim()),
+        };
+      });
+      if (sideways.body > 1)
+        failures.push(`${where}x${height}: the page scrolls ${sideways.body}px sideways`);
+      if (sideways.cut.length)
+        failures.push(`${where}x${height}: cut off at the right edge: ${sideways.cut.join(", ")}`);
       if (layout.window > 1)
         failures.push(`${where}x${height}: the window scrolls ${layout.window}px`);
       if (!layout.footerShown) failures.push(`${where}x${height}: the footer is off screen`);
@@ -248,6 +265,30 @@ for (const pass of ["light", "dark", "reduced"].filter((p) => !only[0] || only.i
 
     // The sidebar button, its chevron leaning toward the pointer, and the flight into the window.
     const sidebarButton = page.getByRole("button", { name: "Open Persi Jarvis" });
+    if (width === 960 && pass === "light") {
+      await page.goto(`${origin}/?state=revoked&sidebar=1&navigation=1&guide=hinted`);
+      await sidebarButton.click();
+      const search = page.getByRole("textbox", { name: "Search" });
+      await search.click(); // Releases the delayed start with focus already in the app.
+      await page.locator('[data-first-call="coach"]').waitFor();
+      if (!(await search.evaluate((input) => input === document.activeElement)))
+        failures.push("First-call tips took focus from Search");
+      await page.getByRole("button", { name: "Settings", exact: true }).click();
+      await page.getByRole("heading", { name: "Settings", exact: true }).waitFor();
+      await page.locator('[data-first-call="coach"]').waitFor({ state: "hidden" });
+      await sidebarButton.click({ button: "right" });
+      await page.getByRole("menu").waitFor();
+      await page.getByRole("button", { name: "Threads", exact: true }).click();
+      await page.getByRole("heading", { name: "Threads", exact: true }).waitFor();
+      await page.getByRole("menu").waitFor({ state: "hidden" });
+      await sidebarButton.click({ button: "right" });
+      await page.getByRole("menu").waitFor();
+      await search.click();
+      await page.locator('[role="menu"]').waitFor({ state: "detached" });
+      if (!(await search.evaluate((input) => input === document.activeElement)))
+        failures.push("Closing the Jarvis menu took focus from Search");
+      await page.screenshot({ path: NodePath.join(output, "active-navigation.png") });
+    }
     const fromSidebar = async () => {
       await page.goto(`${origin}/?state=fresh&theme=${theme}&sidebar=1`);
       await sidebarButton.waitFor();
@@ -1200,7 +1241,11 @@ for (const pass of ["light", "dark", "reduced"].filter((p) => !only[0] || only.i
       failures.push(`plan choice ${pass} ${width}: GPT-6.1 Terra is marked Ultrafast`);
     await sol.click();
     await choice.getByRole("radio", { name: /^Ultrafast/ }).click();
-    await shot("35b-plan-choice-sol-ultrafast", ["Fastest answers"], ["has no Ultrafast tier"]);
+    await shot(
+      "35b-plan-choice-sol-ultrafast",
+      ["Uses your plan fastest"],
+      ["has no Ultrafast tier", "Fastest answers"],
+    );
     // Ultrafast on a model that lists only Faster: the note names the speed its steps run at.
     await choice.getByRole("radio", { name: /^GPT-6.1 Terra/ }).click();
     await shot("35c-plan-choice-ultrafast-fallback", [
@@ -1374,6 +1419,52 @@ for (const pass of ["light", "dark", "reduced"].filter((p) => !only[0] || only.i
         await shot(`60-voice-local-in-use`, ["In use"], ["Download"]);
       }
     }
+    // Voice permission rows on the welcome page (1955, M3-02): a row stays once listed and says
+    // what macOS allows, apart from whether the microphone is open or has no input.
+    const voiceStatus = (name) =>
+      dialog.locator(`[data-voice-row="${name}"]`).getAttribute("data-status");
+    const expectVoice = async (step, microphone, speech) => {
+      const got = [await voiceStatus("microphone"), await voiceStatus("speech")].join(",");
+      if (got !== `${microphone},${speech}`)
+        failures.push(`voice rows ${step} ${pass} ${width}: ${got}, not ${microphone},${speech}`);
+    };
+    await open("fresh", "&perm=2");
+    await dialog.getByRole("button", { name: "Try the mic" }).click();
+    await dialog.locator('[data-voice-row="speech"]').waitFor();
+    await expectVoice("asked", "ask", "ask");
+    await shot("70-voice-rows-not-asked", ["Microphone", "Speech Recognition"]);
+    await dialog.locator('[data-voice-row="microphone"]').getByRole("button").click();
+    await dialog.locator('[data-voice-row="microphone"][data-status="allowed"]').waitFor();
+    await expectVoice("microphone allowed", "allowed", "ask");
+    await shot("71-voice-rows-microphone-allowed", ["Microphone", "Allowed", "Off now."]);
+    await dialog.locator('[data-voice-row="speech"]').getByRole("button").click();
+    await dialog.locator('[data-voice-row="speech"][data-status="allowed"]').waitFor();
+    await expectVoice("both allowed", "allowed", "allowed");
+    await shot("72-voice-rows-both-allowed", ["Microphone", "Speech Recognition"]);
+    await dialog.getByRole("button", { name: "Try the mic" }).click();
+    await page.evaluate(() => window.__practice.signal("listening"));
+    await dialog.locator('[data-voice-row="microphone"][data-status="listening"]').waitFor();
+    await shot("73-voice-rows-listening", ["Listening now."]);
+    await page.evaluate(() => {
+      window.__practice.signal("noMicrophone");
+      window.__practice.finish();
+    });
+    await dialog.locator('[data-voice-row="microphone"][data-status="noInput"]').waitFor();
+    await shot("74-voice-rows-no-microphone-found", [
+      "Allowed, but no microphone is sending sound.",
+    ]);
+    await open("fresh", "&perm=2&deny=microphone");
+    await dialog.getByRole("button", { name: "Try the mic" }).click();
+    await dialog.locator('[data-voice-row="microphone"][data-status="off"]').waitFor();
+    await shot("75-voice-rows-turned-off", [
+      "Turned off for Persi in System Settings.",
+      "Open System Settings",
+    ]);
+    // On the OpenAI speech route Speech Recognition is the backup: offered, marked Optional.
+    await open("openaispeech", "&perm=2");
+    await dialog.getByRole("button", { name: "Try the mic" }).click();
+    await dialog.locator('[data-voice-row="speech"][data-optional]').waitFor();
+    await shot("76-voice-rows-speech-optional", ["Optional", "OpenAI hears your requests."]);
     // The model list the voice step is built for, with every download state.
     await page.goto(`${origin}/?view=speech&theme=${theme}`);
     await page.getByText("Speech to text").first().waitFor();

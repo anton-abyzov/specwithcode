@@ -1,12 +1,12 @@
 /**
- * Questions this Mac answers at once, with no screenshot and no model: the time, the date, plain
- * arithmetic, a few unit conversions and the name of the app in front. Only a whole question in
+ * Questions this Mac answers at once, with no screenshot and no model: whether it hears you, the
+ * time, the date, plain arithmetic, a few unit conversions and the name of the app in front. Only a whole question in
  * one of these forms matches; anything that asks to act, or that needs the screen, returns null
  * and goes on as before. The arithmetic is a small parser over numbers and operator words, never
  * `eval`.
  */
 
-export type QuickKind = "clock" | "date" | "math" | "convert" | "frontApp";
+export type QuickKind = "hearing" | "clock" | "date" | "math" | "convert" | "frontApp";
 
 export interface QuickAnswer {
   readonly kind: QuickKind;
@@ -15,7 +15,7 @@ export interface QuickAnswer {
 }
 
 const COURTESY =
-  /^(?:(?:hey|ok(?:ay)?|so|um+|uh+)[, ]+)*(?:persi[, ]+)?(?:(?:please|can you|could you|would you)\s+)?(?:(?:tell me|let me know)\s+)?/i;
+  /^(?:(?:hey|ok(?:ay)?|so|um+|uh+)[, ]+)*(?:persi[, ]+)?(?:(?:please|(?:can|could|would) you(?! hear me\b))\s+)?(?:(?:tell me|let me know)\s+)?/i;
 const TRAILING = /(?:[, ]+(?:please|persi|right now|now))*[\s.!?]*$/i;
 
 function plain(text: string): string {
@@ -29,6 +29,15 @@ function plain(text: string): string {
     .trim();
 }
 
+// Keep the subject in "can you hear me" so "please hear me" stays a request.
+const HEARING =
+  /^(?:(?:can|could|would|do) you hear me|is the (?:mic|microphone) (?:working|on)|are you (?:there|listening))$/i;
+/** The mic check's answer for speech: the wording the setup voice check uses. */
+export const HEARING_TEXT = "Yes, I can hear you.";
+/** The same question typed: typed words say nothing about the microphone. */
+export const HEARING_TYPED_TEXT = "Yes, I'm here.";
+/** A typed question about the microphone has no answer here: nothing was heard. */
+export const asksAboutMic = (text: string) => /\bmic(?:rophone)?\b/i.test(text);
 const CLOCK =
   /^(?:what(?:'s| is) the (?:current )?time|what time is it|what(?:'s| is) the time now|the time|current time|time|what time do we have|do you know what time it is|do you have the time)$/i;
 const DATE =
@@ -293,6 +302,7 @@ export function quickAnswer(text: string, now: Date): QuickAnswer | null {
   if (typeof text !== "string" || text.length > 200 || /[\r\n]/.test(text)) return null;
   const s = plain(text);
   if (!s) return null;
+  if (HEARING.test(s)) return { kind: "hearing", text: HEARING_TEXT };
   if (CLOCK.test(s)) return { kind: "clock", text: clockText(now) };
   if (DATE.test(s)) return { kind: "date", text: dateText(now) };
   if (FRONT_APP.test(s)) return { kind: "frontApp", text: "" };

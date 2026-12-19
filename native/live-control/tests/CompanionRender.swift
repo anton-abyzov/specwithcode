@@ -23,6 +23,21 @@ struct CompanionRender {
           // A fresh companion per image, so no state carries over between looks.
           let companion = LiveCompanion()
           let image = companion.renderLook(look, dark: dark, font: font)
+          // M3-07: the next voice step shows in full on its own line, collapsed and expanded,
+          // under the longest line the desktop sends, at 100% and 175%.
+          if look == .quietStop {
+            guard companion.detailFits else {
+              FileHandle.standardError.write("FAIL \(look.rawValue) at \(font): detail truncated line \(companion.line)\n".data(using: .utf8)!)
+              exit(1)
+            }
+          }
+          if [.nextTurnReply, .longQuestion, .longQuestionTyping, .replySpeaking, .replyPaused, .quietStopReply].contains(look) {
+            let next = companion.nextStepLayout
+            guard next.shown && next.fits && next.below else {
+              FileHandle.standardError.write("FAIL \(look.rawValue) at \(font): next step \(next) line \(companion.line)\n".data(using: .utf8)!)
+              exit(1)
+            }
+          }
           let name = "\(look.rawValue)-\(dark ? "dark" : "light")-\(Int((font * 100).rounded())).png"
           try image.representation(using: .png, properties: [:])!.write(to: directory.appendingPathComponent(name))
           cells.append((row, d * 2 + f, image))

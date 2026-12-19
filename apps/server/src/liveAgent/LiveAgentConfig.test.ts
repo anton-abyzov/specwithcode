@@ -53,11 +53,7 @@ describe("GPT-Live voice in the Persi Jarvis settings (1953)", () => {
     });
   });
 
-  it("asks again when the paying key changes, and keeps consent when only the model changes", () => {
-    expect(applyPatch(onLive, { speechApiKey: SPEECH_KEY }, null, true)?.consent).toBeNull();
-    expect(
-      applyPatch({ ...onLive, provider: "openai" }, { apiKey: SPEECH_KEY }, null, true)?.consent,
-    ).toBeNull();
+  it("keeps consent in applyPatch when only the GPT-Live model changes (paying key changes are checked in save)", () => {
     const older = applyPatch(onLive, { liveModel: "gpt-live-1.1" }, null, true);
     expect(older).toMatchObject({ liveModel: "gpt-live-1.1", consent: agreed });
     expect(applyPatch(older!, { liveModel: "gpt-live-1.2" }, null, true)?.consent).toEqual(agreed);

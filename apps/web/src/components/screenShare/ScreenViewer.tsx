@@ -13,19 +13,28 @@ import type {
 } from "@specweave-studio/contracts";
 import {
   ActivityIcon,
+  ChevronDownIcon,
   MonitorIcon,
   MonitorOffIcon,
   MousePointerClickIcon,
   ShieldAlertIcon,
 } from "lucide-react";
-import { type FormEvent, type RefObject, useEffect, useState } from "react";
+import { type FormEvent, type RefObject, useState } from "react";
 
 import { useTx } from "../../i18n";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { Spinner } from "../ui/spinner";
 import { ScreenViewerActions } from "./ScreenViewerActions";
+import { ScreenViewerLockPanel } from "./ScreenViewerLockPanel";
+import {
+  screenViewerLockHint,
+  screenViewerLockInputReady,
+  screenViewerOffersLeaveUnlocked,
+  screenViewerRelockWords,
+} from "./screenViewerLock.logic";
 import { ScreenViewerTypeText } from "./ScreenViewerTypeText";
 import type { ScreenViewerKeysMode, TypeTextLink } from "./screenViewerText.logic";
 import {
@@ -196,12 +205,14 @@ export interface ScreenViewerViewProps {
   ownLayout?: ReadonlyArray<string> | null;
   /** 1519 `text`: the session "Type text…" sends through; absent where it is not offered. */
   typeText?: TypeTextLink;
+  typeTextOpen?: boolean;
   /** "Type text…" opened or closed: the window's own shortcuts come back while it is open. */
   onTypeTextOpen?: (open: boolean) => void;
   onTypedCode: (code: string) => void;
   onChooseDisplay: (displayId: string) => void;
   /** Ends the view; the surface stays to say so. */
-  onEnd: () => void;
+  onEnd: (leaveUnlocked?: boolean) => void;
+  onUnlock?: (record: Uint8Array) => void;
   onClose: () => void;
   onRetry: () => void;
   /** Forgets the key saved for this machine, then views again. */
@@ -230,43 +241,53 @@ export function ScreenViewerView({
   onKeysMode,
   ownLayout,
   typeText,
+  typeTextOpen = false,
   onTypeTextOpen,
   onTypedCode,
   onChooseDisplay,
   onEnd,
+  onUnlock,
   onClose,
   onRetry,
   onForgetKey,
 }: ScreenViewerViewProps) {
   const tx = useTx();
   const { phase } = model;
-  const [typeTextOpen, setTypeTextOpen] = useState(false);
   const live = phase.kind === "live";
-  const showPicture = live && !phase.locked && model.hasPicture;
+  const atLock = live && phase.lockScreen !== null;
+  const showPicture =
+    live && !phase.locked && model.hasPicture && (!atLock || phase.lockScreen.picture);
+  const locked = live && (phase.locked || atLock);
   const words = screenViewerPhaseWords(phase);
+  const lockHint = screenViewerLockHint(model);
+  const relockWarning = screenViewerRelockWords(model);
   const end = phase.kind === "ended" ? phase.end : null;
   const endWords = end === null ? null : screenViewerEndWords(end);
-  const warning = end?.kind === "machine_key_changed" || end?.kind === "code_mismatch";
+  const warning =
+    end?.kind === "machine_key_changed" ||
+    end?.kind === "wrong_machine" ||
+    end?.kind === "code_mismatch";
   const control = model.control;
   const controlling = live && control.mode === "controlling";
   // What the machine says comes first; otherwise where the keys go now.
   const blockWords = screenViewerControlBlockWords(model);
   const permission = screenViewerControlListName(model);
-  const controlWords = !live
-    ? null
-    : (blockWords ??
-      screenViewerControlWords(control) ??
-      (!controlling
-        ? null
-        : controlStarting
-          ? "Starting control of {machine}…"
-          : unsentKey && keyboardHere
-            ? "That key cannot be sent to {machine}."
-            : keyboardHere && shortcutsHere
-              ? "Keys go to {machine}, but Cmd+Q and Cmd+W still act on this window. Control+Option+Escape gives the keys back."
-              : keyboardHere
-                ? "Keys go to {machine}. Control+Option+Escape gives them back to this window."
-                : "Click the screen to type on {machine}."));
+  const controlWords =
+    !live || (atLock && (control.mode !== "viewing" || (!blockWords && !control.reason)))
+      ? null
+      : (blockWords ??
+        screenViewerControlWords(control) ??
+        (!controlling
+          ? null
+          : controlStarting
+            ? "Starting control of {machine}…"
+            : unsentKey && keyboardHere
+              ? "That key cannot be sent to {machine}."
+              : keyboardHere && shortcutsHere
+                ? "Keys go to {machine}, but Cmd+Q and Cmd+W still act on this window. Control+Option+Escape gives the keys back."
+                : keyboardHere
+                  ? "Keys go to {machine}. Control+Option+Escape gives them back to this window."
+                  : "Click the screen to type on {machine}."));
 
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-screen-viewer={phase.kind}>
@@ -277,11 +298,11 @@ export function ScreenViewerView({
         </h2>
         {live ? (
           <Badge
-            variant={phase.locked || controlling ? "warning" : "success"}
+            variant={locked || controlling ? "warning" : "success"}
             size="sm"
             data-screen-status={controlling ? "controlling" : "viewing"}
           >
-            {phase.locked
+            {locked
               ? tx("Locked")
               : controlling && controlStarting
                 ? tx("Starting control…")
@@ -296,7 +317,10 @@ export function ScreenViewerView({
           </span>
         ) : null}
         <span className="flex-1" />
-        {live && onRequestControl !== undefined && screenViewerShowsControl(model) ? (
+        {live &&
+        onRequestControl !== undefined &&
+        screenViewerShowsControl(model) &&
+        !(atLock && control.mode === "viewing") ? (
           controlling || control.mode === "asking" || control.mode === "requesting" ? (
             <Button
               size="compact"
@@ -365,8 +389,20 @@ export function ScreenViewerView({
             ))}
           </div>
         ) : null}
-        {end === null ? (
-          <Button size="compact" variant="destructive-outline" onClick={onEnd}>
+        {screenViewerOffersLeaveUnlocked(model) ? (
+          <Menu>
+            <MenuTrigger render={<Button size="compact" variant="destructive-outline" />}>
+              {tx("End")} <ChevronDownIcon className="size-3" />
+            </MenuTrigger>
+            <MenuPopup align="end">
+              <MenuItem onClick={() => onEnd()}>
+                {tx("End (locks {machine} again)", { machine })}
+              </MenuItem>
+              <MenuItem onClick={() => onEnd(true)}>{tx("End and leave unlocked")}</MenuItem>
+            </MenuPopup>
+          </Menu>
+        ) : end === null ? (
+          <Button size="compact" variant="destructive-outline" onClick={() => onEnd()}>
             {live ? tx("End") : tx("Cancel")}
           </Button>
         ) : (
@@ -376,14 +412,19 @@ export function ScreenViewerView({
         )}
       </header>
 
-      {controlling && macShortcuts ? (
+      {relockWarning ? (
+        <p className="border-b border-border px-4 py-2 text-sm text-error-foreground" role="alert">
+          {tx(relockWarning, { machine })}
+        </p>
+      ) : null}
+      {controlling && !locked && macShortcuts ? (
         <button
           type="button"
           className="self-start rounded border px-2 py-1 text-xs"
           aria-pressed={macShortcuts.send}
           disabled={macShortcuts.asCharacters === true}
           data-screen-mac-shortcuts=""
-          title={tx("Toggle Mac shortcut capture")}
+          aria-description={tx("Toggle Mac shortcut capture")}
           onClick={() => {
             macShortcuts.toggle();
             areaRef?.current?.focus();
@@ -397,6 +438,7 @@ export function ScreenViewerView({
         </button>
       ) : null}
       {controlling &&
+      !locked &&
       macShortcuts?.needsAccess &&
       window.desktopBridge?.requestComputerUsePermission ? (
         <button
@@ -412,7 +454,7 @@ export function ScreenViewerView({
           {tx("Allow Persi in Accessibility to send Mac shortcuts")}
         </button>
       ) : null}
-      {controlling && onAction !== undefined ? (
+      {controlling && !locked && onAction !== undefined ? (
         <ScreenViewerActions
           machine={machine}
           model={model}
@@ -420,17 +462,16 @@ export function ScreenViewerView({
           {...(keysMode === undefined ? {} : { keysMode })}
           {...(onKeysMode === undefined ? {} : { onKeysMode })}
           {...(ownLayout === undefined ? {} : { ownLayout })}
-          {...(typeText === undefined ? {} : { onTypeText: () => setTypeTextOpen(true) })}
+          {...(typeText && onTypeTextOpen ? { onTypeText: () => onTypeTextOpen(true) } : {})}
         />
       ) : null}
-      {typeText !== undefined ? (
-        <TypeTextWhileControlling
+      {typeText && onTypeTextOpen && !locked ? (
+        <ScreenViewerTypeText
           machine={machine}
           open={typeTextOpen}
-          onOpenChange={setTypeTextOpen}
+          onOpenChange={onTypeTextOpen}
           ready={screenViewerTextReady(model) && control.blocked !== "locked"}
           link={typeText}
-          {...(onTypeTextOpen === undefined ? {} : { onOpen: onTypeTextOpen })}
         />
       ) : null}
       {controlWords !== null ? (
@@ -451,100 +492,106 @@ export function ScreenViewerView({
           {statsLine === "" ? tx("Waiting for the next picture…") : statsLine}
         </p>
       ) : null}
-      <div
-        ref={areaRef}
-        tabIndex={controlling ? 0 : undefined}
-        aria-label={controlling ? tx("Controlling {machine}", { machine }) : undefined}
-        data-screen-controlling={controlling ? "" : undefined}
-        className={
-          controlling && keyboardHere
-            ? "relative flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-muted outline-none ring-2 ring-warning ring-inset"
-            : "relative flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-muted"
-        }
-      >
-        <canvas
-          ref={canvasRef}
+      <div className="relative flex min-h-0 flex-1 flex-col">
+        {atLock && onUnlock ? (
+          <ScreenViewerLockPanel
+            machine={machine}
+            model={model}
+            now={now}
+            onUnlock={onUnlock}
+            onRequestControl={onRequestControl}
+            onSendKeys={() => areaRef?.current?.focus({ preventScroll: true })}
+            keyboardHere={keyboardHere}
+          />
+        ) : null}
+        <div
+          ref={areaRef}
+          tabIndex={controlling && (!atLock || screenViewerLockInputReady(model)) ? 0 : undefined}
+          aria-label={controlling ? tx("Controlling {machine}", { machine }) : undefined}
+          data-screen-controlling={controlling ? "" : undefined}
           className={
-            showPicture
-              ? "block max-h-full max-w-full object-contain"
-              : "pointer-events-none hidden"
+            controlling && keyboardHere
+              ? "relative flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-muted outline-none ring-2 ring-warning ring-inset"
+              : "relative flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-muted"
           }
-          aria-label={tx("Screen of {machine}", { machine })}
-          data-screen-picture=""
-        />
-        {showPicture ? null : (
-          <div
-            className="mx-4 w-full max-w-md rounded-xl border border-border bg-popover p-5 text-center text-popover-foreground shadow-lg"
-            role="status"
-            aria-live="polite"
-            data-screen-message=""
-          >
-            {endWords && end ? (
-              <>
-                {warning ? (
-                  <ShieldAlertIcon
-                    className="mx-auto mb-2 size-5 text-warning-foreground"
-                    aria-hidden
-                  />
-                ) : null}
-                <h3 className="text-sm font-semibold">{tx(endWords.title, { machine })}</h3>
-                <p className="mt-1.5 text-sm text-muted-foreground">
-                  {tx(endWords.detail, { machine })}
-                </p>
-                <div className="mt-4 flex flex-wrap justify-center gap-2">
-                  {end.kind === "machine_key_changed" ? (
-                    <Button variant="outline" onClick={onForgetKey}>
-                      {tx("Forget saved key and view again")}
+        >
+          <canvas
+            ref={canvasRef}
+            className={
+              showPicture
+                ? "block max-h-full max-w-full object-contain"
+                : "pointer-events-none hidden"
+            }
+            aria-label={tx("Screen of {machine}", { machine })}
+            data-screen-picture=""
+          />
+          {showPicture || atLock ? null : (
+            <div
+              className="mx-4 w-full max-w-md rounded-xl border border-border bg-popover p-5 text-center text-popover-foreground shadow-lg"
+              role="status"
+              aria-live="polite"
+              data-screen-message=""
+            >
+              {endWords && end ? (
+                <>
+                  {warning ? (
+                    <ShieldAlertIcon
+                      className="mx-auto mb-2 size-5 text-warning-foreground"
+                      aria-hidden
+                    />
+                  ) : null}
+                  <h3 className="text-sm font-semibold">{tx(endWords.title, { machine })}</h3>
+                  <p className="mt-1.5 text-sm text-muted-foreground">
+                    {tx(endWords.detail, { machine })}
+                  </p>
+                  <div className="mt-4 flex flex-wrap justify-center gap-2">
+                    {end.kind === "machine_key_changed" ? (
+                      <Button variant="outline" onClick={onForgetKey}>
+                        {tx("Forget saved key and view again")}
+                      </Button>
+                    ) : null}
+                    {screenViewerCanRetry(end) ? (
+                      <Button onClick={onRetry}>{tx("View again")}</Button>
+                    ) : null}
+                    <Button variant="outline" onClick={onClose}>
+                      {tx("Close")}
                     </Button>
+                  </div>
+                </>
+              ) : (
+                <>
+                  {live && phase.locked ? (
+                    <MonitorOffIcon
+                      className="mx-auto mb-2 size-5 text-muted-foreground"
+                      aria-hidden
+                    />
+                  ) : phase.kind === "needs_code" && !phase.sent ? null : (
+                    <Spinner className="mx-auto mb-2 size-4" />
+                  )}
+                  <p className="text-sm">
+                    {tx(words === "" ? "Waiting for the first picture from {machine}…" : words, {
+                      machine,
+                    })}
+                  </p>
+                  {lockHint ? (
+                    <p className="mt-2 text-xs text-muted-foreground">
+                      {tx(lockHint, { machine })}
+                    </p>
                   ) : null}
-                  {screenViewerCanRetry(end) ? (
-                    <Button onClick={onRetry}>{tx("View again")}</Button>
+                  {phase.kind === "needs_code" ? (
+                    <CodeForm
+                      triesHere={phase.triesHere}
+                      wrong={phase.wrong}
+                      sent={phase.sent}
+                      onTypedCode={onTypedCode}
+                    />
                   ) : null}
-                  <Button variant="outline" onClick={onClose}>
-                    {tx("Close")}
-                  </Button>
-                </div>
-              </>
-            ) : (
-              <>
-                {live && phase.locked ? (
-                  <MonitorOffIcon
-                    className="mx-auto mb-2 size-5 text-muted-foreground"
-                    aria-hidden
-                  />
-                ) : phase.kind === "needs_code" && !phase.sent ? null : (
-                  <Spinner className="mx-auto mb-2 size-4" />
-                )}
-                <p className="text-sm">
-                  {tx(words === "" ? "Waiting for the first picture from {machine}…" : words, {
-                    machine,
-                  })}
-                </p>
-                {phase.kind === "needs_code" ? (
-                  <CodeForm
-                    triesHere={phase.triesHere}
-                    wrong={phase.wrong}
-                    sent={phase.sent}
-                    onTypedCode={onTypedCode}
-                  />
-                ) : null}
-              </>
-            )}
-          </div>
-        )}
+                </>
+              )}
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );
-}
-
-/** The "Type text…" dialog, telling the window when it opens and closes. */
-function TypeTextWhileControlling({
-  onOpen,
-  ...props
-}: Parameters<typeof ScreenViewerTypeText>[0] & { onOpen?: (open: boolean) => void }) {
-  const { open } = props;
-  useEffect(() => {
-    onOpen?.(open);
-  }, [open, onOpen]);
-  return <ScreenViewerTypeText {...props} />;
 }

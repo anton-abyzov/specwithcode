@@ -45,6 +45,8 @@ export function useScreenControlInput(input: {
   readonly onCapture: (state: "armed" | "disarmed" | "needsAccess") => void;
   readonly onToggleCapture: () => void;
   readonly enabled: boolean;
+  /** With a local form, only an explicit click or focus puts keys on the remote screen. */
+  readonly autoFocus?: boolean;
   readonly canvasRef: RefObject<HTMLCanvasElement | null>;
   /** The element that takes focus, and keys, while controlling. */
   readonly focusRef: RefObject<HTMLElement | null>;
@@ -86,6 +88,7 @@ export function useScreenControlInput(input: {
 }): void {
   const { enabled, canvasRef, focusRef, displayId } = input;
   const { token, sendShortcuts, onCapture } = input;
+  const autoFocus = input.autoFocus !== false;
   const toggleRef = useRef(input.onToggleCapture);
   toggleRef.current = input.onToggleCapture;
   const gestures = input.gestures === true;
@@ -304,6 +307,7 @@ export function useScreenControlInput(input: {
     });
     const heartbeat = setInterval(pulse, 250);
     const key = (down: boolean) => (event: KeyboardEvent) => {
+      if (event.target !== area || document.activeElement !== area) return;
       // Control+Option+Escape stays here: it gives the keyboard back to this window.
       if (event.code === "Escape" && event.ctrlKey && event.altKey) {
         event.preventDefault();
@@ -391,6 +395,7 @@ export function useScreenControlInput(input: {
     // Nothing that composes or inserts text gets past the picture area: it is not editable, so
     // this Mac's input method has nothing to compose into, and what still comes stops here.
     const swallowText = (event: Event) => {
+      if (event.target !== area) return;
       if (event.cancelable) event.preventDefault();
       event.stopPropagation();
     };
@@ -434,7 +439,7 @@ export function useScreenControlInput(input: {
     };
     window.addEventListener("focus", windowFocused);
     document.addEventListener("visibilitychange", onVisibility);
-    area.focus({ preventScroll: true });
+    if (autoFocus) area.focus({ preventScroll: true });
     dropSelection();
     // Already focused (a new display, the same area): no focus event comes, so say it here.
     keyboardRef.current?.(document.activeElement === area);
@@ -466,6 +471,7 @@ export function useScreenControlInput(input: {
     };
   }, [
     enabled,
+    autoFocus,
     canvasRef,
     focusRef,
     displayId,

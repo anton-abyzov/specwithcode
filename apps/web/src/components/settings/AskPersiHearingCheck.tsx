@@ -66,6 +66,11 @@ export function hearingCheckCopy(
      * Speech Recognition is involved.
      */
     readonly localSpeech?: boolean;
+    /**
+     * OpenAI hears with Apple speech only as its backup, and Microphone is already allowed: only
+     * this local mic check needs Speech Recognition.
+     */
+    readonly speechBackupOnly?: boolean;
   },
   tx: Tx,
 ): { readonly title: string; readonly hint: string } {
@@ -87,7 +92,9 @@ export function hearingCheckCopy(
               : outcome === "silence"
                 ? tx("No sound came through")
                 : outcome === "noPermission"
-                  ? tx("Voice is not allowed yet")
+                  ? at.speechBackupOnly
+                    ? tx("This mic check needs Speech Recognition")
+                    : tx("Voice is not allowed yet")
                   : outcome === "noRecognizer"
                     ? tx("Speech recognition isn’t ready on this Mac")
                     : outcome === "noMicrophone"
@@ -128,11 +135,16 @@ export function hearingCheckCopy(
   if (outcome === "noPermission")
     return {
       title,
-      hint: at.localSpeech
-        ? tx("Allow Microphone in System Settings > Privacy & Security, then try again.")
-        : tx(
-            "Allow Microphone and Speech Recognition in System Settings > Privacy & Security, then try again.",
-          ),
+      hint: at.speechBackupOnly
+        ? tx(
+            "The check listens with Apple speech on this Mac. {name} works without it on OpenAI speech, and uses it only as a backup.",
+            { name },
+          )
+        : at.localSpeech
+          ? tx("Allow Microphone in System Settings > Privacy & Security, then try again.")
+          : tx(
+              "Allow Microphone and Speech Recognition in System Settings > Privacy & Security, then try again.",
+            ),
     };
   if (outcome === "noRecognizer" && at.localSpeech)
     return {

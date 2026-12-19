@@ -183,6 +183,8 @@ struct CloudSpeechTests {
     var traces: [String] = []
     var keyLost: [String] = []
     var keyAvailability: [Bool] = []
+    var keyReadyGens: [Int] = []
+    var keyLostGens: [Int] = []
 
     /// The shipped backend: the completed transcript is the final.
     init(url: URL, key: Bool = true) {
@@ -190,10 +192,14 @@ struct CloudSpeechTests {
       backend = OpenAISpeechBackend(apple: apple, link: link)
       backend.onFallback = { [weak self] reason in self?.fallbacks.append(reason) }
       link.onTrace = { [weak self] line in self?.traces.append(line) }
-      link.onKeyReady = { [weak self] in self?.keyAvailability.append(true) }
-      link.onKeyLost = { [weak self] reason in
+      link.onKeyReady = { [weak self] gen in
+        self?.keyAvailability.append(true)
+        self?.keyReadyGens.append(gen)
+      }
+      link.onKeyLost = { [weak self] reason, gen in
         self?.keyLost.append(reason)
         self?.keyAvailability.append(false)
+        self?.keyLostGens.append(gen)
       }
       if key { link.setKey(secret: CloudSpeechTests.secret, model: "gpt-live-transcribe") }
     }
@@ -969,6 +975,29 @@ struct CloudSpeechTests {
     server.stop()
   }
 
+  /// M3-07: after a speech refusal, `forget()` drops the cached secret so `warm()` never reconnects
+  /// and a later turn falls back to this Mac's speech without asking for another secret.
+  static func forgetKey() {
+    let server = MockServer()
+    let rig = Rig(url: server.url)
+    rig.link.warm()
+    until("initial connect") { server.sync { $0.connections.count } == 1 }
+    expect(rig.link.holdsSecret, "link holds secret before forget")
+    rig.link.forget()
+    expect(!rig.link.holdsSecret, "forget drops the cached secret")
+    rig.link.warm()
+    settle(0.2)
+    expect(server.sync { $0.connections.count } == 1, "warm() after forget never reconnects to OpenAI")
+    let recorder = Recorder()
+    guard let segment = rig.segment(recorder) else { return expect(false, "fallback segment") }
+    expect(rig.sync { rig.fallbacks } == ["no_key"], "turn after forget falls back with no_key")
+    expect(rig.sync { rig.keyLost }.isEmpty, "forget suppresses duplicate speechKeyLost")
+    rig.sync { rig.apple.made[0].events.result("apple after refusal", true) }
+    expect(rig.sync { recorder.results.map(\.text) } == ["apple after refusal"], "Apple speech handles the turn")
+    _ = segment
+    server.stop()
+  }
+
   static func cancel() {
     let server = MockServer()
     var conn: NWConnection?
@@ -1018,6 +1047,12 @@ struct CloudSpeechTests {
     if case .speechKey(let secret, let model)? = key?.body {
       expect(secret == Self.secret && model == "gpt-live-transcribe", "speechKey parses")
     } else { expect(false, "speechKey parses") }
+    let unavail = AgentWire.parseRequest(#"{"id":2,"op":"speechKey","unavailable":true}"#)
+    if case .speechKeyUnavailable? = unavail?.body {
+      expect(unavail?.json["unavailable"] as? Bool == true, "speechKey unavailable parses and round-trips")
+    } else { expect(false, "speechKey unavailable parses") }
+    expect(AgentWire.parseRequest(#"{"id":2,"op":"speechKey","unavailable":false}"#) == nil,
+           "speechKey unavailable rejects false")
     for bad in [#"{"id":2,"op":"speechKey","secret":"ek_test_SYNTHETIC\n","model":"gpt-live-transcribe"}"#,
                 #"{"id":2,"op":"speechKey","secret":"ek_test_SYNTHETIC","model":"gpt-live-transcribe\n"}"#,
                 #"{"id":1,"op":"hello","version":6,"mode":"act","speechBackend":"openai-realtime\n"}"#] {
@@ -1129,8 +1164,13 @@ struct CloudSpeechTests {
     send(#"{"id":2,"op":"hello","version":\#(AgentWire.version),"mode":"guide","speechBackend":"openai-realtime"}"#)
     until("hello") { lines().count == 2 }
     expect(lines()[1].contains("\"cloudSpeech\""), "hello lists cloudSpeech")
+    expect(LiveAgentSpeech.appleRole == .backup, "hello with OpenAI keeps Apple's recognizer as the backup only")
+    // Only the speechKey handler may set the key flag here, not the link's later callback.
+    helper.links.first?.onKeyReady = nil
+    expect(!LiveAgentSpeech.cloudKey, "no key before speechKey")
     send(#"{"id":3,"op":"speechKey","secret":"ek_test_SYNTHETIC","model":"gpt-live-transcribe"}"#)
     until("speechKey") { lines().count == 3 }
+    expect(LiveAgentSpeech.cloudKey, "the key counts by the time the desktop reads ok")
     let reply = (try? JSONSerialization.jsonObject(with: Data(lines()[2].utf8))) as? [String: Any] ?? [:]
     expect(reply["ok"] as? Bool == true && reply["id"] as? Int == 3 && reply.count == 3, "speechKey ok: \(lines()[2])")
     expect(!lines().joined().contains("SYNTHETIC"), "the secret is never sent back")
@@ -1171,10 +1211,276 @@ struct CloudSpeechTests {
     expect(lost().count == 1, "not again for the same key")
     renew.send(#"{"id":3,"op":"speechKey","secret":"ek_test_SYNTHETIC_2","model":"gpt-live-transcribe"}"#)
     until("a new key is refused too") { lost().count == 2 }
+    // A loss for key 2 that arrives after key 3 was accepted is stale: key 3 stays in use.
+    // Closed first, so key 3 never connects to the refusing server on its own.
+    renew.links.first?.close()
+    settle(0.2)
+    renew.send(#"{"id":4,"op":"speechKey","secret":"ek_test_SYNTHETIC_3","model":"gpt-live-transcribe"}"#)
+    until("key 3") { renew.lines().filter { $0.contains("\"id\":4") }.count == 1 }
+    renew.links.first?.onKeyLost = nil
+    let denied: AgentPermissionMap = [.screen: .granted, .inputMonitoring: .granted, .microphone: .granted,
+                                      .speech: .denied]
+    let granted: AgentPermissionMap = [.screen: .granted, .inputMonitoring: .granted, .microphone: .granted,
+                                       .speech: .granted]
+    renew.controller.permissionSnapshot = { denied }
+    renew.controller.simulateRunningForTest(listening: true)
+    let before = lost().count
+    let mutes = { renew.lines().filter { $0.contains("\"mute\"") } }
+    let mutesBefore = mutes().count
+    renew.controller.keyLost("expired", key: 2)
+    settle(0.2)
+    expect(LiveAgentSpeech.cloudKey && lost().count == before && renew.controller.listeningForTest,
+           "a stale loss changes nothing and keeps listening on")
+    renew.controller.keyLost("expired", key: 3)
+    until("the current loss counts and ends voice") { lost().count == before + 1 && mutes().count == mutesBefore + 1 }
+    expect(!LiveAgentSpeech.cloudKey && !renew.controller.listeningForTest,
+           "the current key's loss drops the key and ends voice when Speech is denied")
+    expect(renew.controller.micStatusForTest == .diagnostic(LiveAgentSpeech.noBackup),
+           "key loss with no backup sets the noBackup diagnostic")
+    // Mid-session Speech Recognition revocation while cloudKey == false ends voice (R3-2).
+    var currentPerms = granted
+    renew.controller.permissionSnapshot = { currentPerms }
+    renew.controller.simulateRunningForTest(listening: true)
+    renew.controller.checkPermissions()
+    expect(renew.controller.listeningForTest, "with Speech granted and no key, backup keeps listening on")
+    currentPerms = denied
+    let mutesBeforeRevoke = mutes().count
+    renew.controller.checkPermissions()
+    until("revocation emits mute") { mutes().count == mutesBeforeRevoke + 1 }
+    expect(!renew.controller.listeningForTest
+           && renew.controller.micStatusForTest == .diagnostic(LiveAgentSpeech.noBackup),
+           "revoking Speech with no key ends voice with noBackup")
     expect(!renew.lines().joined().contains("SYNTHETIC"), "the secret is never sent back")
     renew.links.first?.close()
     renew.peer.readabilityHandler = nil
     refused.stop()
+    LiveAgentSpeech.choose(nil)
+  }
+
+  /// M3-03: on the OpenAI route Speech Recognition is Apple's backup. It is still reported, and
+  /// offered, but a denied grant neither blocks voice nor counts as missing. Apple and a fallen-back
+  /// choice still need it. No grant is read or changed: the status is replaced in-process.
+  @MainActor static func appleBackup() {
+    expect(AppleSpeechRole.of(nil, fellBack: false) == .required, "no choice is Apple's recognizer")
+    expect(AppleSpeechRole.of("apple", fellBack: false) == .required, "Apple is required")
+    expect(AppleSpeechRole.of("openai-realtime", fellBack: false) == .backup, "OpenAI uses Apple as the backup")
+    expect(AppleSpeechRole.of("parakeet-v3", fellBack: false) == .none, "the local model replaces Apple")
+    expect(AppleSpeechRole.of("parakeet-v3", fellBack: true) == .required, "a fallen-back choice needs Apple")
+    let real = LiveAgentSpeech.speechStatus
+    let realMic = LiveAgentSpeech.micAuthorized
+    defer {
+      LiveAgentSpeech.speechStatus = real
+      LiveAgentSpeech.micAuthorized = realMic
+      LiveAgentSpeech.choose(nil)
+    }
+    LiveAgentSpeech.speechStatus = { .denied }
+    LiveAgentSpeech.choose(nil)
+    let appleNeeds = LivePermissions.speechNeeded
+    expect(!LiveAgentSpeech.speechAccess && appleNeeds, "Apple: denied Speech blocks voice")
+    LiveAgentSpeech.choose(nil, cloud: OpenAISpeechBackend.id)
+    expect(LiveAgentSpeech.appleRole == .backup && LiveAgentSpeech.speechAccess, "OpenAI: denied Speech does not block")
+    let cloudNeeds = LivePermissions.speechNeeded
+    expect(cloudNeeds, "OpenAI: Speech Recognition is still reported, as the backup")
+    LiveAgentSpeech.choose(nil)
+    expect(LiveAgentSpeech.cloud == nil, "a later Apple choice clears the cloud route")
+    let denied: AgentPermissionMap = [.screen: .granted, .inputMonitoring: .granted, .microphone: .granted,
+                                      .speech: .denied]
+    expect(MicStatus.missing(denied, role: .required) == .speech, "Apple: denied Speech is missing")
+    expect(MicStatus.missing(denied, role: .backup) == nil, "OpenAI: denied Speech is not missing")
+    var mute = denied
+    mute[.microphone] = .denied
+    expect(MicStatus.missing(mute, role: .backup) == .microphone, "OpenAI still needs the microphone")
+    expect(AgentPermissionReport.update(.guide, denied, listening: true, settingUp: false, role: .required)
+      == .disableVoice, "Apple: losing Speech ends voice")
+    expect(AgentPermissionReport.update(.guide, denied, listening: true, settingUp: false, role: .backup)
+      == .keep, "OpenAI: denied Speech keeps voice")
+    expect(AgentPermissionReport.update(.guide, denied, listening: false, settingUp: true, role: .backup)
+      == .finishVoiceSetup, "OpenAI: voice setup finishes without Speech")
+    // Revoked mid-session with no key: nothing can hear the next turn, so voice ends (R3-2).
+    expect(AgentPermissionReport.update(.guide, denied, listening: true, settingUp: false, role: .backup, hears: false)
+      == .nothingToHear, "OpenAI without a key: Speech turned off ends voice")
+    expect(AgentPermissionReport.update(.guide, denied, listening: false, settingUp: false, role: .backup, hears: false)
+      == .keep, "nothing to end when the mic is off")
+    LiveAgentSpeech.choose(nil, cloud: OpenAISpeechBackend.id)
+    expect(!LiveAgentSpeech.backupHears, "no key and Speech denied: the next turn has nothing to hear it")
+    LiveAgentSpeech.cloudKey = true
+    expect(LiveAgentSpeech.backupHears, "a key hears alone")
+    LiveAgentSpeech.cloudKey = false
+    // The one check before an engine opens (start, unmute, resume, recovery).
+    expect(!LiveAgentSpeech.canHear(.backup, recognizer: false, cloudKey: false),
+           "no key and no allowed recognizer: the engine never opens")
+    expect(LiveAgentSpeech.canHear(.backup, recognizer: false, cloudKey: true), "OpenAI with a key hears alone")
+    expect(LiveAgentSpeech.canHear(.backup, recognizer: true, cloudKey: false), "without a key the allowed recognizer hears")
+    expect(!LiveAgentSpeech.canHear(.required, recognizer: false, cloudKey: true), "Apple required: a key does not help")
+    // A late loss for an older key never ends a newer one (R3-3).
+    expect(!AgentSpeechKeys.lossIsCurrent(lost: 1, accepted: 2), "a loss for key 1 after key 2 is stale")
+    expect(AgentSpeechKeys.lossIsCurrent(lost: 2, accepted: 2), "a loss for the latest key counts")
+    expect(AgentSpeechKeys.lossIsCurrent(lost: 0, accepted: 0), "a turn with no key yet counts")
+    // A press right after start waits for the first key instead of failing (R3-1).
+    let hold = { (appleAllowed: Bool, cloudKey: Bool, accepted: Int, since: Double) in
+      AgentSpeechKeys.holdsForFirstKey(role: .backup, micReady: true, appleAllowed: appleAllowed, cloudKey: cloudKey,
+                                       accepted: accepted, sinceHello: since)
+    }
+    expect(hold(false, false, 0, 1), "no key yet, early: the press waits")
+    expect(!hold(true, false, 0, 1), "with Speech allowed the recognizer hears: no wait")
+    expect(!hold(false, false, 1, 1), "a key came and was lost: no wait")
+    expect(!hold(false, false, 0, AgentSpeechKeys.firstKeyWindow), "too late for a first key: no wait")
+    expect(!AgentSpeechKeys.holdsForFirstKey(role: .required, micReady: true, appleAllowed: false, cloudKey: false,
+                                             accepted: 0, sinceHello: 1), "Apple required: no wait")
+    expect(!AgentSpeechKeys.holdsForFirstKey(role: .backup, micReady: false, appleAllowed: false, cloudKey: false,
+                                             accepted: 0, sinceHello: 1), "no microphone: no wait")
+    LiveAgentSpeech.choose(nil, cloud: OpenAISpeechBackend.id)
+    LiveAgentSpeech.cloudKey = true
+    LiveAgentSpeech.choose(nil, cloud: OpenAISpeechBackend.id)
+    expect(!LiveAgentSpeech.cloudKey, "a new choice waits for a new key")
+    let reason = LiveAgentSpeech.unavailableReason
+    expect(reason != "Allow Speech Recognition or type.", "OpenAI with Speech denied never blames Speech alone: \(reason)")
+    expect(LiveAgentSpeech.noHearing(cloud: true, appleRecognizer: false, cloudKey: false), "a turn neither can hear ends voice")
+    expect(!LiveAgentSpeech.noHearing(cloud: true, appleRecognizer: true, cloudKey: false), "the recognizer here still hears")
+    expect(!LiveAgentSpeech.noHearing(cloud: false, appleRecognizer: false, cloudKey: false), "Apple's own outage is reported as before")
+    // A failed OpenAI turn with a key still in hand keeps the mic on: the next turn can be heard.
+    expect(!LiveAgentSpeech.noHearing(cloud: true, appleRecognizer: false, cloudKey: true),
+           "a passing OpenAI failure with a key keeps voice on")
+    // The OpenAI segment with no key and no recognizer here is not startable: the case above ends voice.
+    let server = MockServer()
+    let rig = Rig(url: server.url, key: false)
+    rig.apple.available = false
+    expect(rig.segment(Recorder()) == nil, "no key and no recognizer: no segment, so voice ends with the reason")
+    server.stop()
+    // Mid-turn: OpenAI fails with no recognizer here. The turn fails as unavailable and is "lost",
+    // which is what makes LiveAgentSpeech end voice once the key is gone.
+    let failing = failingServer()
+    let alone = Rig(url: failing.url)
+    alone.apple.available = false
+    let lost = Recorder()
+    guard let turn = alone.segment(lost) else { failing.stop(); return expect(false, "a keyed OpenAI turn starts alone") }
+    alone.sync { for buffer in tone(rate: 48_000, seconds: 0.2) { turn.append(buffer) }; turn.endAudio() }
+    until("the lone OpenAI turn fails") { alone.sync { lost.failures } == [true] }
+    expect(alone.sync { lost.trace.fallback } == "lost", "no recognizer here: the words are lost, not served")
+    // LiveAgentSpeech.listen() refuses to open AVAudioEngine when neither OpenAI nor Apple can hear (R3-2).
+    LiveAgentSpeech.choose(nil, cloud: OpenAISpeechBackend.id)
+    LiveAgentSpeech.cloudKey = false
+    LiveAgentSpeech.micAuthorized = { true }
+    LiveAgentSpeech.speechStatus = { .denied }
+    let listener = LiveAgentSpeech()
+    var listenFailed: String?
+    listener.onFailure = { listenFailed = $0 }
+    listener.start()
+    expect(listenFailed == LiveAgentSpeech.noBackup, "listen() fails with noBackup instead of opening an engine")
+    // LiveAgentSpeech.segmentFailed ends voice on !cloudKey and keeps voice when cloudKey is true (R3-4).
+    final class DummySegment: SpeechSegment {
+      func append(_ buffer: AVAudioPCMBuffer) {}
+      func endAudio() {}
+      func cancel() {}
+    }
+    var segFailed: [String] = []
+    let segSpeech = LiveAgentSpeech()
+    segSpeech.onFailure = { segFailed.append($0) }
+    LiveAgentSpeech.cloudKey = true
+    segSpeech.simulateSegmentFailedForTest(backend: alone.backend, segment: DummySegment(), unavailable: true)
+    settle(0.15)
+    expect(segFailed.isEmpty, "segmentFailed with cloudKey true keeps voice on")
+    LiveAgentSpeech.cloudKey = false
+    segSpeech.simulateSegmentFailedForTest(backend: alone.backend, segment: DummySegment(), unavailable: true)
+    until("segmentFailed with !cloudKey ends voice") { segFailed == [LiveAgentSpeech.noBackup] }
+    // OpenAISpeechLink carries the explicit generation into onKeyReady and onKeyLost (R3-3).
+    let refusedGen = MockServer(raw401: true)
+    let genRig = Rig(url: refusedGen.url, key: false)
+    genRig.link.setKey(secret: secret, model: "gpt-live-transcribe", generation: 7)
+    until("onKeyReady carries generation") { genRig.sync { genRig.keyReadyGens } == [7] }
+    genRig.link.warm()
+    until("onKeyLost carries generation") { genRig.sync { genRig.keyLostGens } == [7] }
+    genRig.link.close()
+    refusedGen.stop()
+    expect(!AgentSpeechKeys.holdsForFirstKey(role: .backup, micReady: true, appleAllowed: false, cloudKey: false,
+                                             accepted: 0, sinceHello: 1, unavailable: true),
+           "desktop-reported key unavailable: no wait")
+    // Stale auth failure on an open key #1 socket after key #2 was set must not poison key #2 (R4-3).
+    let refreshServer = MockServer()
+    let refreshRig = Rig(url: refreshServer.url, key: false)
+    refreshRig.link.setKey(secret: "ek_test_SYNTHETIC_1", model: "gpt-live-transcribe", generation: 1)
+    refreshRig.link.warm()
+    until("key 1 socket opened") { refreshServer.sync { $0.headers.count == 1 } }
+    refreshRig.link.setKey(secret: "ek_test_SYNTHETIC_2", model: "gpt-live-transcribe", generation: 2)
+    until("key 2 set on link") { refreshRig.sync { refreshRig.keyReadyGens == [1, 2] } }
+    refreshServer.sync {
+      $0.send($0.connections[0], ["type": "error", "error": ["code": "unauthorized"]])
+    }
+    until("key 2 reconnects after key 1 auth error") { refreshServer.sync { $0.headers.count == 2 } }
+    expect(refreshServer.sync { $0.headers[1]["authorization"] } == "Bearer ek_test_SYNTHETIC_2",
+           "reconnected socket uses key 2")
+    expect(refreshRig.sync { refreshRig.keyLostGens }.isEmpty,
+           "auth failure on key 1 socket never fires onKeyLost for key 2")
+    refreshRig.link.close()
+    refreshServer.stop()
+    // Pill mic click, Esc during listenHold, second listen(true), speechKey unavailable, and Speech grant (R4-1/2/4).
+    let pillServer = MockServer()
+    let pill = Helper(server: pillServer)
+    pill.send(#"{"id":1,"op":"hello","version":\#(AgentWire.version),"mode":"guide","speechBackend":"openai-realtime"}"#)
+    until("pill hello") { pill.lines().count == 1 }
+    let pillMutes = { pill.lines().filter { $0.contains("\"mute\"") } }
+    var pillPerms = denied
+    pill.controller.permissionSnapshot = { pillPerms }
+    pill.controller.simulateRunningForTest(listening: false)
+    // Esc once while desktop shows "Starting microphone…" emits mute:true and clears the pill state (R4-2).
+    pill.send(#"{"id":2,"op":"state","state":"listening","label":"Starting microphone…"}"#)
+    until("pill shows desktop hold") {
+      pill.controller.companionAwaitingListenForTest && pill.controller.companionOverrideForTest == "Starting microphone…"
+    }
+    let mutesBeforeEsc = pillMutes().count
+    pill.controller.triggerEscapeOnceForTest()
+    until("Esc emits mute for desktop listenHold") { pillMutes().count == mutesBeforeEsc + 1 }
+    expect(!pill.controller.companionAwaitingListenForTest && pill.controller.companionOverrideForTest == nil,
+           "Esc clears desktop Starting microphone state on pill")
+    // Pill mic click holds in .starting; second pill click cancels and emits mute:true (R4-2).
+    pill.controller.triggerEnableVoiceForTest()
+    expect(pill.controller.awaitingKeyForTest && pill.controller.micStatusForTest == .starting,
+           "pill mic click before first key holds in Starting mic instead of failing with noBackup")
+    let mutesBeforeSecondClick = pillMutes().count
+    pill.controller.triggerEnableVoiceForTest()
+    until("second pill click emits mute") { pillMutes().count == mutesBeforeSecondClick + 1 }
+    expect(!pill.controller.awaitingKeyForTest && pill.controller.micStatusForTest == .off,
+           "second pill mic click cancels the held listen")
+    // A second talk-shortcut listen(true) while voiceAwaitingKey cancels instead of no-oping (R4-1).
+    pill.controller.triggerEnableVoiceForTest()
+    expect(pill.controller.awaitingKeyForTest, "re-entered voiceAwaitingKey")
+    let mutesBeforeListen = pillMutes().count
+    pill.send(#"{"id":3,"op":"listen","on":true}"#)
+    until("listen(true) cancels voiceAwaitingKey") {
+      pill.lines().contains { $0.contains("\"id\":3") } && pillMutes().count == mutesBeforeListen + 1
+    }
+    expect(!pill.controller.awaitingKeyForTest && pill.controller.micStatusForTest == .off,
+           "second listen(true) cancels voiceAwaitingKey cleanly")
+    // Granting Speech Recognition during voiceAwaitingKey wakes the mic instead of timing out with noBackup (R4-4).
+    pill.controller.triggerEnableVoiceForTest()
+    expect(pill.controller.awaitingKeyForTest, "holding for key before Speech grant")
+    LiveAgentSpeech.speechStatus = { .authorized }
+    pillPerms = [.screen: .granted, .inputMonitoring: .granted, .microphone: .granted, .speech: .granted]
+    pill.controller.checkPermissions()
+    expect(!pill.controller.awaitingKeyForTest && pill.controller.listeningForTest,
+           "granting Speech Recognition wakes voiceAwaitingKey and starts listening")
+    pill.send(#"{"id":4,"op":"listen","on":false}"#)
+    until("listen off after Speech grant wake") { pill.lines().contains { $0.contains("\"id\":4") } }
+    LiveAgentSpeech.speechStatus = { .denied }
+    pillPerms = denied
+    pill.controller.checkPermissions()
+    // speechKey unavailable cancels an active voiceAwaitingKey immediately and stops later clicks from holding (R4-1).
+    pill.controller.triggerEnableVoiceForTest()
+    expect(pill.controller.awaitingKeyForTest, "holding before refusal arrives")
+    let mutesBeforeUnavail = pillMutes().count
+    pill.send(#"{"id":5,"op":"speechKey","unavailable":true}"#)
+    until("speechKey unavailable ends voiceAwaitingKey") {
+      pill.lines().contains { $0.contains("\"id\":5") } && pillMutes().count == mutesBeforeUnavail + 1
+    }
+    expect(!pill.controller.awaitingKeyForTest && pill.controller.micStatusForTest == .diagnostic(LiveAgentSpeech.noBackup),
+           "speechKey unavailable ends voiceAwaitingKey with noBackup immediately")
+    pill.controller.triggerEnableVoiceForTest()
+    expect(!pill.controller.awaitingKeyForTest && pill.controller.micStatusForTest == .diagnostic(LiveAgentSpeech.noBackup),
+           "pill click after speechKey unavailable fails immediately instead of holding 8 s")
+    pill.links.first?.close()
+    pill.peer.readabilityHandler = nil
+    pillServer.stop()
+    failing.stop()
   }
 
   @MainActor static func main() {
@@ -1197,8 +1503,10 @@ struct CloudSpeechTests {
     sessionLimit()
     expired()
     noKey()
+    forgetKey()
     cancel()
     fallbackThenFinal()
+    appleBackup()
     controller()
     print("Cloud speech checks passed (\(checks) checks). Local server only; no audio input, network or secret used.")
     exit(0)

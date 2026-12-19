@@ -35,6 +35,7 @@ WebSocket request -> command -> pure orchestrator -> events -> atomic sink (even
 
 | Check                       | Command                                                                                                                  |
 | --------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| MCP server sign-in          | `node node_modules/vite-plus/bin/vp test run apps/web/src/components/connections/McpSignIn.test.tsx`                     |
 | Web typecheck               | `node node_modules/typescript/bin/tsc --noEmit --project apps/web/tsconfig.json`                                         |
 | Server typecheck            | `node node_modules/typescript/bin/tsc --noEmit --project apps/server/tsconfig.json`                                      |
 | Web build (from `apps/web`) | `node ../../node_modules/vite-plus/bin/vp build`                                                                         |

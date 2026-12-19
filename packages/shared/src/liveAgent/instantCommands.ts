@@ -503,19 +503,47 @@ export const ENTRY_FILE_HOSTS: ReadonlySet<string> = new Set([
   "main.rs",
 ]);
 
+const PERSI_GITHUB_URL = "https://github.com/anton-abyzov/persi";
+const PERSI_RELEASES_URL = "https://github.com/anton-abyzov/persi/releases";
+const PERSI_TARGET = "(?:the )?persi(?: (?:jarvis|app))?(?:'s)?";
+const GITHUB_NAME = "git[\\s-]?hub";
+const GITHUB_HOST = `${GITHUB_NAME}(?:\\.com)?`;
+const RELEASES_PHRASE = "releases?(?: notes)?";
+const FOR_PERSI = `(?:(?:(?:as|just) )?for|of) ${PERSI_TARGET}`;
+const PERSI_RELEASES_DIRECT = new RegExp(
+  `^(?:(?:https?:\\/\\/)?(?:www\\.)?github\\.com\\/anton-abyzov\\/persi\\/releases\\/?$` +
+    `|${PERSI_TARGET} (?:${GITHUB_NAME} )?${RELEASES_PHRASE}(?: ${WEB_WORDS})?(?: (?:on|in) ${GITHUB_HOST})?(?: ${WEB_WORDS})?$` +
+    `|(?:the )?(?:${GITHUB_NAME} )?${RELEASES_PHRASE}(?: ${WEB_WORDS})?(?: (?:on|in) ${GITHUB_HOST})? ${FOR_PERSI}(?: (?:on|in) ${GITHUB_HOST})?$)`,
+);
+const PERSI_GITHUB_DIRECT = new RegExp(
+  `^(?:(?:https?:\\/\\/)?(?:www\\.)?github\\.com\\/anton-abyzov\\/persi\\/?$` +
+    `|${PERSI_TARGET}(?: (?:repo|repository|project))? on ${GITHUB_HOST}$` +
+    `|${PERSI_TARGET} ${GITHUB_NAME}(?: (?:repo|repository|${WEB_WORDS}))?$` +
+    `|(?:the )?${GITHUB_NAME} (?:repo|repository|${WEB_WORDS}) ${FOR_PERSI}$)`,
+);
+
+function persiGitHubUrl(slot: string): string | null {
+  const normalized = slot
+    .toLowerCase()
+    .replace(/[\u2018\u2019]/g, "'")
+    .replace(/\s+/g, " ")
+    .replace(/\s+dot\s+/g, ".")
+    .trim();
+  if (PERSI_RELEASES_DIRECT.test(normalized)) return PERSI_RELEASES_URL;
+  if (PERSI_GITHUB_DIRECT.test(normalized)) return PERSI_GITHUB_URL;
+  return null;
+}
+
 /** A spoken or written site: a known name or a literal domain ("x.com", "x dot com"). */
 export function siteUrl(slot: string): string | null {
+  // Official Persi destinations on GitHub only; unrelated repositories and bare "releases" pass through.
+  const persiDestination = persiGitHubUrl(slot);
+  if (persiDestination) return persiDestination;
   const written = slot
     .toLowerCase()
     .replace(new RegExp(`\\s+${WEB_WORDS}$`), "")
     .replace(/\s+dot\s+/g, ".")
     .trim();
-  // A named destination, never an arbitrary path. Keep GitHub's home page in SITE_HOSTS.
-  if (
-    /^(?:the )?persi releases(?: on github)?$/.test(written) ||
-    /^(?:https:\/\/)?github\.com\/anton-abyzov\/persi\/releases\/?$/.test(written)
-  )
-    return "https://github.com/anton-abyzov/persi/releases";
   // "The" and "my" go before a name only: "the verge dot com" is not verge.com.
   const known = KNOWN_SITES[written.replace(/^(?:the |my )/, "").replace(/[\s-]+/g, "")];
   if (known) return known;

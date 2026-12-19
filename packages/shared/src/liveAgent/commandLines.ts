@@ -857,6 +857,7 @@ function parseVerb(
   switch (verb) {
     case "say": {
       const text = boundedText(textArgument(rest, capital, verb), LIVE_AGENT_MAX_SAY_TEXT, verb);
+      if (!text.trim()) throw new LineError("say needs text");
       return { kind: "say", text: oneLine(text, verb) };
     }
     case "done": {
