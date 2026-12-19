@@ -9,7 +9,10 @@ const field = '<label>Site name<input type="text"></label>';
 describe.runIf(executable)("Jarvis Guide in isolated Chrome", () => {
   let browser: Browser;
   beforeAll(async () => {
-    browser = await chromium.launch({ executablePath: executable, headless: true });
+    browser = await chromium.launch({
+      ...(executable ? { executablePath: executable } : {}),
+      headless: true,
+    });
   });
   afterAll(async () => {
     await browser.close();

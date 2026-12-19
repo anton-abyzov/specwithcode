@@ -34,7 +34,7 @@ import { currentTeamRules } from "../../../teamRules/TeamRules.ts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
-import { guideForTurn, reserveGuideStep } from "../../../orchestration-v2/jarvisHandoff.ts";
+import { guiding, reserveGuideStep } from "../../../orchestration-v2/jarvisHandoff.ts";
 import {
   latestActiveRun,
   ThreadManagementService,
@@ -534,7 +534,10 @@ const run = <N extends ChromeToolName>(action: N, input: Record<string, unknown>
 
 // The agent cannot supply the consent text, a prior handoff or a step number.
 // Bind a single display to this live provider session and its stored user message.
-const authorizeGuide = (scope: McpInvocationContext.McpThreadInvocationScope) =>
+const authorizeGuide = (
+  scope: McpInvocationContext.McpThreadInvocationScope,
+  destination: string,
+) =>
   Effect.gen(function* () {
     const { threadId, providerInstanceId, providerSessionId } = scope.thread;
     const threads = yield* ThreadManagementService;
@@ -556,21 +559,7 @@ const authorizeGuide = (scope: McpInvocationContext.McpThreadInvocationScope) =>
       )
     )
       return yield* refused;
-    const { messages } = yield* threads
-      .getThreadRecords(threadId, ["messages"], { messageIds: [run.userMessageId] })
-      .pipe(Effect.mapError(() => refused));
-    const message = messages.find((row) => row.id === run.userMessageId);
-    if (!message) return yield* refused;
-    const guide = yield* guideForTurn(message, run, records.runs, (id) =>
-      threads
-        .getThreadRecords(threadId, ["messages"], {
-          messageRoles: ["assistant"],
-          messageRunIds: [id],
-        })
-        .pipe(Effect.map(({ messages }) => messages.findLast((m) => !m.streaming)?.text ?? "")),
-    );
-    if (!guide) return yield* refused;
-    const confirm = reserveGuideStep(run);
+    const confirm = reserveGuideStep(run, destination);
     if (!confirm) return yield* refused;
     return confirm;
   });
@@ -581,6 +570,22 @@ const dispatchChrome = <N extends ChromeToolName>(action: N, input: Record<strin
     const threadId = scope.thread.threadId;
     const named = typeof input.machine === "string" ? input.machine : undefined;
     if (action === "chrome_profiles") return (yield* listProfiles(threadId, named)) as Answer<N>;
+    if (
+      guiding(threadId) &&
+      action !== "chrome_jarvis_show" &&
+      !(
+        action === "chrome_tabs" &&
+        named?.trim() &&
+        typeof input.profile === "string" &&
+        input.profile.trim()
+      )
+    ) {
+      return yield* new BrowserExtensionToolError({
+        code: "invalid_request",
+        reason:
+          "Jarvis Guide can only list profiles, list tabs on an explicit machine and profile, and point once. Leave input to the person.",
+      });
+    }
     if (action === "chrome_upload") {
       // Never looks for Chrome elsewhere, and leaves the thread's machine as it was.
       const workers = yield* RemoteWorkers.RemoteWorkers;
@@ -598,7 +603,9 @@ const dispatchChrome = <N extends ChromeToolName>(action: N, input: Record<strin
           reason: "Choose the exact machine for Jarvis.",
         });
       const target = yield* route(threadId, named);
-      const confirm = yield* authorizeGuide(scope);
+      const destination =
+        target.kind === "local" ? scope.environmentId : target.machine.environmentId;
+      const confirm = yield* authorizeGuide(scope, destination + "\u0000" + String(input.profile));
       const result =
         target.kind === "local"
           ? yield* runLocal(threadId, action, input)
@@ -828,7 +835,18 @@ const handlers = {
   chrome_close: McpToolAccess.actsAsCaller((input) => run("chrome_close", input)),
   // This machine's Chrome only: the card and the view are for the machine with the tab.
   chrome_sign_in_needed: McpToolAccess.actsAsCaller((input) =>
-    requireChromeAccess.pipe(Effect.flatMap((scope) => signInNeeded(scope, input))),
+    requireChromeAccess.pipe(
+      Effect.flatMap((scope) =>
+        guiding(scope.thread.threadId)
+          ? Effect.fail(
+              new BrowserExtensionToolError({
+                code: "invalid_request",
+                reason: "Leave sign-in to the person during Jarvis Guide.",
+              }),
+            )
+          : signInNeeded(scope, input),
+      ),
+    ),
   ),
   // Checks its own caller: another machine, never an agent.
   chrome_peer: McpToolAccess.reads(peer),

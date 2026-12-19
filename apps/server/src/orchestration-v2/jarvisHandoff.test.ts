@@ -1,5 +1,7 @@
-import { describe, expect, it } from "vite-plus/test";
-import { guideRequest, guideStep } from "./jarvisHandoff.ts";
+import { describe, expect, it } from "@effect/vitest";
+import * as Effect from "effect/Effect";
+import { workerFollowUpPrefix } from "../project/workerFollowUp.ts";
+import { guideRequest, guideStep, prepareGuide, reserveGuideStep } from "./jarvisHandoff.ts";
 
 const person = (text: string) => ({
   id: "message-1",
@@ -44,3 +46,57 @@ describe("handoff to Jarvis Guide", () => {
       expect(guideRequest(message), message.text).toBeNull();
   });
 });
+
+it.effect(
+  "accepts only the original selected worker's verbatim follow-up and advances on verified delivery",
+  () =>
+    Effect.gen(function* () {
+      const source = {
+        ...request,
+        senderThreadId: "worker",
+        text: workerFollowUpPrefix("worker", request.id) + request.text,
+      };
+      const routed = {
+        ...person(request.text),
+        threadId: "worker",
+        senderThreadId: "coordinator",
+        senderRunId: "origin",
+        creationSource: "mcp",
+      };
+      const turn = { threadId: "worker", id: "second", userMessageId: routed.id, ordinal: 2 };
+      const earlier = { id: "first", ordinal: 1, status: "completed" };
+      const read = (thread: string) =>
+        Effect.succeed(
+          thread === "coordinator"
+            ? { runs: [{ id: "origin", userMessageId: source.id }], messages: [source] }
+            : { messages: [{ text: setup }] },
+        );
+      const start = (input: typeof routed) =>
+        prepareGuide(
+          ...([input, turn, [earlier], read] as unknown as Parameters<typeof prepareGuide>),
+        );
+      expect(yield* start({ ...routed, text: "Show me where to click" })).toBeNull();
+      expect(yield* start({ ...routed, threadId: "unrelated" })).toBeNull();
+      expect(yield* start(routed)).toBe("first");
+      const delivered = reserveGuideStep(
+        turn as Parameters<typeof reserveGuideStep>[0],
+        "machine-a",
+      );
+      expect(delivered).not.toBeNull();
+      delivered!();
+      const next = yield* prepareGuide(
+        ...([
+          { ...person("Next"), id: "next" },
+          { ...turn, id: "third", userMessageId: "next", ordinal: 3 },
+          [{ ...turn, status: "completed" }],
+          read,
+        ] as unknown as Parameters<typeof prepareGuide>),
+      );
+      expect(next).toBe("next");
+      const current = { ...turn, id: "third", userMessageId: "next", ordinal: 3 } as Parameters<
+        typeof reserveGuideStep
+      >[0];
+      expect(reserveGuideStep(current, "machine-b")).toBeNull();
+      expect(reserveGuideStep(current, "machine-a")).not.toBeNull();
+    }),
+);

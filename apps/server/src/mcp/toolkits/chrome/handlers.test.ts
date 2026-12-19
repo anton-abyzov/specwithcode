@@ -27,6 +27,7 @@ import * as ServerEnvironment from "../../../environment/ServerEnvironment.ts";
 import * as RemoteWorkers from "../../../fleet/RemoteWorkers.ts";
 import * as WorkGrants from "../../../fleet/WorkGrants.ts";
 import { workerClientName } from "../../../fleet/workerGrantMint.ts";
+import { prepareGuide } from "../../../orchestration-v2/jarvisHandoff.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import {
@@ -552,24 +553,32 @@ describe("Jarvis on another machine", () => {
       providerThreadId: "provider",
       userMessageId: request.id,
     };
+    const runs = [{ id: "earlier", status: "completed", ordinal: 1 }, active];
+    const read = (_: unknown, __: unknown, filter?: { messageRunIds?: string[] }) =>
+      Effect.succeed({
+        runs,
+        providerThreads: [{ id: "provider", providerSessionId: "session" }],
+        messages:
+          filter?.messageRunIds?.[0] === "earlier"
+            ? [
+                {
+                  role: "assistant",
+                  text: "On the Work profile, enter Site name in the Chrome tab.",
+                },
+              ]
+            : [request],
+      });
     const layer = Layer.succeed(ThreadManagementService.ThreadManagementService, {
       getThreadShell: () => Effect.succeed({ id: threadId, title: "Guide", deletedAt: null }),
-      getThreadRecords: (_: unknown, __: unknown, filter?: { messageRunIds?: string[] }) =>
-        Effect.succeed({
-          runs: [{ id: "earlier", status: "completed", ordinal: 1 }, active],
-          providerThreads: [{ id: "provider", providerSessionId: "session" }],
-          messages:
-            filter?.messageRunIds?.[0] === "earlier"
-              ? [
-                  {
-                    role: "assistant",
-                    text: "On the Work profile, enter Site name in the Chrome tab.",
-                  },
-                ]
-              : [request],
-        }),
+      getThreadRecords: read,
     } as unknown as ThreadManagementService.ThreadManagementService["Service"]);
-    return { layer, request, active };
+    const start = () =>
+      prepareGuide(
+        ...([{ ...request, threadId }, active, runs, read] as unknown as Parameters<
+          typeof prepareGuide
+        >),
+      );
+    return { layer, request, active, start };
   }
 
   it.effect(
@@ -577,7 +586,7 @@ describe("Jarvis on another machine", () => {
     () =>
       Effect.gen(function* () {
         const id = "guide-worker";
-        const { layer, request, active } = session(id);
+        const { layer, request, active, start } = session(id);
         const b = machineB();
         const a = machineA(b, true, layer);
         const { tabs } = yield* a.call(id, "chrome_tabs", { machine: "b", profile: "Work" });
@@ -590,8 +599,16 @@ describe("Jarvis on another machine", () => {
         };
         const show = () => a.exit(id, "chrome_jarvis_show", input);
         request.createdBy = "agent";
+        expect(yield* start()).toBeNull();
         expect(Exit.isFailure(yield* show())).toBe(true);
         request.createdBy = "user";
+        expect(yield* start()).toBe("first");
+        expect(
+          Exit.isFailure(yield* a.exit(id, "chrome_click", { machine: "b", tabId: 1, ref: "e1" })),
+        ).toBe(true);
+        expect(
+          Exit.isFailure(yield* a.exit(id, "chrome_snapshot", { machine: "b", tabId: 1 })),
+        ).toBe(true);
         active.status = "interrupted";
         expect(Exit.isFailure(yield* show())).toBe(true);
         active.status = "running";
@@ -638,12 +655,16 @@ describe("Jarvis on another machine", () => {
   it.effect("never attaches to a changed, duplicate, private or other worker's tab", () =>
     Effect.gen(function* () {
       const b = machineB();
-      const a = machineA(b, true, session("stale").layer);
+      const stale = session("stale");
+      expect(yield* stale.start()).toBe("first");
+      const a = machineA(b, true, stale.layer);
       const base = { machine: "b", profile: "Work", tabId: 1, control: "Site name" };
       const profile = b.extension.hub.profiles()[0]!;
       const apply = (id: string) =>
         Effect.gen(function* () {
-          const worker = machineA(b, true, session(id).layer);
+          const state = session(id);
+          expect(yield* state.start()).toBe("first");
+          const worker = machineA(b, true, state.layer);
           const listed = yield* worker.call(id, "chrome_tabs", { machine: "b", profile: "Work" });
           const guideTarget = listed.tabs[0]!.guideTarget;
           if (id === "foreign") b.extension.hub.claimTab(profile, "other", 1);

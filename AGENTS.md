@@ -42,6 +42,7 @@ WebSocket request -> command -> pure orchestrator -> events -> atomic sink (even
 | Server build                | `node apps/server/scripts/cli.ts build`                                                                                  |
 | Chart fences and fallback   | `node node_modules/vite-plus/bin/vp test run apps/web/src/components/ChatMarkdown.output.test.tsx`                       |
 | Coordinator on iOS (Xcode)  | `swift test --package-path apps/ios/SWCKit --filter Coordinator`                                                         |
+| Jarvis Guide in Chrome      | `node node_modules/vite-plus/bin/vp test run apps/server/src/browserExtension/jarvisGuide.browser.test.ts`               |
 | Persi Jarvis talk shortcut  | `node node_modules/vite-plus/bin/vp test run apps/desktop/src/liveAgent/liveAgent.test.ts`                               |
 | Personal chat boundary      | `node node_modules/vite-plus/bin/vp test run apps/server/src/mcp/personalChatBoundary.test.ts`                           |
 | One test file               | `node node_modules/vite-plus/bin/vp test run <file>`                                                                     |
@@ -53,6 +54,8 @@ WebSocket request -> command -> pure orchestrator -> events -> atomic sink (even
 | Live Control on macOS       | `bash native/live-control/tests/check.sh all`                                                                            |
 | Machine resources           | `node node_modules/vite-plus/bin/vp test run apps/server/src/resourceTelemetry apps/web/src/components/machineResources` |
 | Live Control stage timings  | `bash native/live-control/tests/check.sh bench`                                                                          |
+
+For the Jarvis Guide browser test, set `STUDIO_TEST_HEADLESS_SHELL` to the headless Chromium executable and `JARVIS_EVIDENCE` to a private folder for the screenshot.
 
 The thread activity fixture builds with `node node_modules/vite-plus/bin/vp build --config apps/web/tests/skills-used/vite.config.ts`. Check it headless with `node apps/web/tests/skills-used/verify.mjs <absolute-evidence-directory>`.
 

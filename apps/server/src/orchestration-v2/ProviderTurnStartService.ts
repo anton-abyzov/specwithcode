@@ -41,7 +41,6 @@ import {
   type OrchestrationV2Run,
   type OrchestrationV2RunAttempt,
   type OrchestrationV2ThreadShell,
-  type OrchestrationV2TurnItem,
   type ProviderTurnId,
   ProjectEnvironmentError,
   ProjectWorkspaceError,
@@ -119,7 +118,7 @@ import {
   verifiedTopicHint,
 } from "../project/coordinatorRouting.ts";
 import { ownerCheckWords, workerFollowUpText } from "../project/workerFollowUp.ts";
-import { guideForTurn, guideNote } from "./jarvisHandoff.ts";
+import { guideNote, guideRequest, prepareGuide } from "./jarvisHandoff.ts";
 import { questionAnswerRequestId, withAskedQuestions } from "./questionAnswerText.ts";
 import * as RunExecutionService from "./RunExecutionService.ts";
 import { missedBeforeRun } from "./startOnlyDispatch.ts";
@@ -1599,19 +1598,20 @@ export const layer: Layer.Layer<
             yield* projectionStore.getThreadShell(candidate).pipe(Effect.orElseSucceed(() => null)),
           )
         : "";
-      const guide = yield* guideForTurn(message, run, projection.runs, (id) =>
-        projectionStore
-          .getThreadRecords(projection.thread.id, ["messages"], {
-            messageRoles: ["assistant"],
-            messageRunIds: [id],
-          })
-          .pipe(Effect.map(({ messages }) => messages.findLast((m) => !m.streaming)?.text ?? "")),
-      );
+      // Only workers can use Chrome. Preserve the selected worker's ownership
+      // and the user's original words across the coordinator hop.
+      const guide = resolvedRuntimePolicy.isCoordinator
+        ? null
+        : yield* prepareGuide(message, run, projection.runs, projectionStore.getThreadRecords);
+      const guideRoute =
+        resolvedRuntimePolicy.isCoordinator && guideRequest(message)
+          ? "[Persi Jarvis Guide] Respect Stop. Forward this request unchanged with forwardMessageId to the worker that gave the steps. If ambiguous, ask which worker."
+          : "";
       const providerText = projectComposerContextForProvider({
         // Words said aloud carry one short instruction for the reply (1886).
         text: [
-          guide ? guideNote(guide) : routingNote,
-          guide ? "" : hint,
+          guide ? guideNote(guide) : routingNote || guideRoute,
+          hint,
           withSpokenTurnNote(message, message.text),
         ]
           .filter(Boolean)

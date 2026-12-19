@@ -158,6 +158,12 @@ Use `bars` in the first line for independent values. These bars start at zero an
 
 Open a project and choose **Ask Persi** beside the voice menu. Type a task or enable calls for that project and choose **Call Persi** on Mac or Linux. The first message starts a project thread with its own history, separate from the coordinator and your private chats. Use **Open full thread** to review work and approve requests. [How project calls work](docs/user/computer-use.md#ask-persi-in-a-project).
 
+### See the next setup step in Chrome
+
+When a worker gives you setup steps, reply **Show me** in that conversation. With Chrome paired and browser access allowed, Persi Jarvis brings the matching open tab forward and marks one visible control for six seconds. Press Escape to dismiss the cue. You do the step. Reply **Next** for the next one.
+
+If several tabs could match, name the machine, profile and tab. Keep passwords and payment details out of chat. The guide uses the paired browser without starting a microphone or screen-sharing session.
+
 ### Find a control on your Mac
 
 Open **File → Live Control** (⌃⌘L) on Mac. Choose a supported window and type the name of a control, or turn on the microphone. Check the highlighted match. Each supported press needs a separate click. [See supported apps, models and privacy](docs/user/computer-use.md#live-control-on-mac).

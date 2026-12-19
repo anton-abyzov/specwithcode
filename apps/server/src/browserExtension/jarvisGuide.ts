@@ -11,14 +11,19 @@ const unavailable = () =>
 // A dedicated world, apart from both page scripts and any approval state. Only the
 // geometry of one matching control leaves it. Never collect values or read the page body.
 const inspect = String.raw`(url, label) => {
-  const sensitive = /password|passcode|passkey|secret|one.time|otp|token|api.key|security.code|card.number|credit.card|debit.card|payment|checkout|billing|cv[v c]|cvc|cc-|iban|routing.number|bank.account|expir|place.order|buy.now|pay.now|sign.in|log.in/i;
+  const sensitive = /password|passcode|passkey|secret|one.time|otp|token|api.?key|security.code|card.?number|credit.?card|debit.?card|payment|checkout|billing|cvv|cvc|cc-|iban|routing.number|bank.account|expir|place.order|buy.now|pay.now|sign.in|log.in/i;
   const selector = 'button,a[href],input,select,textarea,summary,[role=button],[role=link],[role=tab],[role=menuitem],[role=checkbox],[role=switch],[role=combobox],[role=textbox]';
   const clean = s => s.replace(/\s+/g, " ").trim().toLowerCase();
-  const name = el => clean(el.getAttribute("aria-label") || el.labels?.[0]?.innerText ||
+  const labelled = el => (el.getAttribute("aria-labelledby") || "").split(/\s+/).map(id => {
+    const label = document.getElementById(id);
+    return label && !label.matches("input,textarea,select,[contenteditable]") ? label.innerText : "";
+  }).join(" ").trim();
+  const name = el => clean(el.getAttribute("aria-label") || labelled(el) || el.labels?.[0]?.innerText ||
     el.getAttribute("placeholder") || el.getAttribute("title") ||
     (el.matches("button,a,summary,[role=button],[role=tab],[role=menuitem]") ? el.innerText : "") || "");
   const safe = el => !el.matches(':disabled,[aria-disabled=true],[type=hidden],[type=password],[type=file]') &&
     !el.closest('[inert],[aria-hidden=true],[contenteditable]') &&
+    !sensitive.test(name(el)) &&
     !sensitive.test(["id","name","autocomplete","placeholder","title","aria-label"].map(k => el.getAttribute(k)).join(" "));
   const locate = () => {
     if (location.href !== url || sensitive.test(location.pathname) || sensitive.test(label) ||
@@ -37,12 +42,13 @@ const inspect = String.raw`(url, label) => {
   const { el, r } = match;
   const entry = el.matches('textarea,input:not([type=radio],[type=checkbox],[type=button],[type=submit]),[role=textbox]');
   globalThis.persiDraw = (point, cue) => {
+    delete globalThis.persiDraw;
     const current = locate();
     if (current?.el !== el || !document.hasFocus() || document.visibilityState !== "visible") return false;
     const rect = current.r;
     const stable = () => {
       const now = el.getBoundingClientRect();
-      return el.isConnected && location.href === url && name(el) === clean(label) && safe(el) &&
+      return el.isConnected && el.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}) && location.href === url && name(el) === clean(label) && safe(el) &&
         now.x === r.x && now.y === r.y && now.width === r.width && now.height === r.height &&
         document.elementFromPoint(point.x,point.y)?.closest(selector) === el;
     };
@@ -58,6 +64,7 @@ const inspect = String.raw`(url, label) => {
     const pill = document.createElement("span");
     pill.textContent = "Jarvis  ·  " + cue;
     const above = rect.top > 66 && rect.bottom + 66 > innerHeight;
+    if (!above && rect.bottom + 60 > innerHeight) return false;
     const cx = Math.max(99,Math.min(innerWidth-99,point.x));
     pill.style.cssText = "position:fixed;pointer-events:none;color:white;background:#075c54;font:600 15px/20px system-ui;" +
       "white-space:nowrap;border-radius:10px;padding:10px 16px;box-shadow:0 4px 14px #092c3e30;transform:translateX(-50%);" +
