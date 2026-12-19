@@ -546,6 +546,25 @@ it("plays no audio of a wrong word, the last one included, when text and audio a
     if (chunk >= 1_600) expect(at - chunk).toBeLessThanOrEqual(HOLD_MS + 100);
 });
 
+it("holds a number until it is whole, so a longer number plays none of itself", () => {
+  // "3" arrives, then "0" 400 ms later as its own piece: "30" is not the line's "3".
+  const events: Array<Parameters<typeof runGuard>[0][number]> = [
+    [0, "say", 1, "Closed all 3 windows."],
+    [1_000, "text", "Closed"],
+    [1_300, "text", " all"],
+    [1_600, "text", " 3"],
+    [2_000, "text", "0"],
+    [2_200, "text", " windows"],
+    [2_500, "text", "."],
+  ];
+  for (let t = 1_000; t < 2_700; t += 100) events.push([t, "audio", true]);
+  for (let t = 2_700; t < 3_500; t += 100) events.push([t, "audio", false]);
+  const { played, verdicts } = runGuard(events.sort((a, b) => a[0] - b[0]));
+  expect(verdicts).toEqual([{ line: 1, spoken: false }]);
+  expect(played.length).toBeGreaterThan(0);
+  for (const { chunk } of played) expect(chunk).toBeLessThan(1_600);
+});
+
 it("keeps a line that was said when a later word ends the span, so this Mac does not repeat it", () => {
   // Two lines in one span: the second turns wrong with no pause between them.
   const two = wire(1_000, "Tests passed. The build is broken.");

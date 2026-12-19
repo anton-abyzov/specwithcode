@@ -21,8 +21,9 @@
  * - A word is judged once it is whole: whitespace follows it, or a quiet ends it. On the real
  *   socket a word's text and its audio often arrive together, so audio from `TEXT_LATE_MS` before
  *   the word in flight began stays held until that word is judged, unless its letters so far
- *   already are the line's next word. Every chunk is held at least `HOLD_MS`. A wrong word, the
- *   last one included, is dropped before any of it plays.
+ *   already are the line's next word (never a number). Every chunk is held at least `HOLD_MS`. A
+ *   wrong word, the last one included, is dropped before its audio plays; only a word that grows
+ *   into another after a pause between its pieces can play part of itself first.
  *
  * On a mismatch, no matching text in time, an extra sentence, a stop, or the end of the session,
  * the rest of that audio is dropped. A line whose words all matched before that keeps its audio
@@ -610,21 +611,24 @@ export class ReplyGuard {
 
   /**
    * Audio from this arrival on may be the word still being written: it waits for its verdict,
-   * unless the letters so far already are the line's next word. A word that then grows into
-   * another ("main" into "maintain") has played only the sound the two share.
+   * unless the letters so far already are the line's next words or added filler. A number waits
+   * until whole ("3" may become "30"). A word that then grows into another ("main" into
+   * "maintain", "a" into "approved") may have played some of it before the verdict: 24 of the
+   * recorded deltas were word pieces, up to 512 ms apart.
    */
   #judgedBefore(): number {
     if (this.#pending.trim() === "") return Infinity;
     return this.#fits(this.#pending) ? Infinity : this.#pendingAt - TEXT_LATE_MS;
   }
 
-  /** Whether every word of `fragment` continues the open span: the line's next words, or filler. */
+  /** Whether every word of `fragment` continues the span as written so far: no number, no mismatch. */
   #fits(fragment: string): boolean {
     const w = this.#window;
     if (w === null || (w.phase !== "confirming" && w.phase !== "speaking")) return false;
     const said = lineTokens(fragment);
     let pos = w.pos;
     for (let i = 0; i < said.length; i += 1) {
+      if (/\p{N}/u.test(said[i]!.raw)) return false;
       const step = stepMatch(w.expected, pos, said[i]!, said[i + 1]);
       if (step.kind === "mismatch") return false;
       if (step.kind === "match") {
