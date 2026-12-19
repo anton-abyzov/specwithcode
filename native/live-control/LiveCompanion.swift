@@ -110,20 +110,7 @@ enum CompanionConfirm {
   static let maxDetailLines = 10
   static let lineHeight: CGFloat = 17
 
-  /// A safe floor for the note's plain 13 pt text in the same column.
-  static let noteCharactersPerLine = 56
   static let noteGap: CGFloat = 4
-
-  /// Lines the note needs: its 120 characters never take more than three.
-  static func noteLines(_ note: String) -> Int {
-    min(3, max(1, Int((Double(note.count) / Double(noteCharactersPerLine)).rounded(.up))))
-  }
-
-  /// The room the note takes above the step, with its gap; none without a note.
-  static func noteHeight(_ note: String?) -> CGFloat {
-    guard let note, !note.isEmpty else { return 0 }
-    return CGFloat(noteLines(note)) * lineHeight + noteGap
-  }
 
   /// Lines the step needs, from 2 up to the most a pill shows.
   static func detailLines(_ detail: String) -> Int {
@@ -3121,21 +3108,29 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     -> (view: CompanionGlass, hint: NSTextField, approve: LocalButton, cancel: NSButton) {
     // The pill grows so every character of the step shows (finding 24).
     let lines = CompanionConfirm.detailLines(detail)
-    let noted = CompanionConfirm.noteHeight(note)
+    let width: CGFloat = 460
+    let effect = note.flatMap { text -> NSTextField? in
+      guard !text.isEmpty else { return nil }
+      let label = NSTextField(wrappingLabelWithString: text)
+      label.font = .systemFont(ofSize: CompanionLayout.minimumText)
+      label.maximumNumberOfLines = 0
+      label.lineBreakMode = .byWordWrapping
+      label.setAccessibilityLabel(text)
+      return label
+    }
+    let noted = effect.map { label in
+      let bounds = CGSize(width: width - 32, height: CGFloat.greatestFiniteMagnitude)
+      return ceil(label.sizeThatFits(bounds).height) + CompanionConfirm.noteGap
+    } ?? 0
     let extra = CGFloat(lines - 2) * CompanionConfirm.lineHeight + noted
-    let size = CGSize(width: 460, height: 112 + extra)
+    let size = CGSize(width: width, height: 112 + extra)
     let view = CompanionGlass(size: size, radius: 16)
     let label = NSTextField(labelWithString: text)
     label.font = .systemFont(ofSize: 14, weight: .semibold)
     label.lineBreakMode = .byTruncatingTail
     label.toolTip = text
     place(label, in: view, 16, 12, size.width - 32, 20)
-    if let note, noted > 0 {
-      let effect = NSTextField(wrappingLabelWithString: note)
-      effect.font = .systemFont(ofSize: CompanionLayout.minimumText)
-      effect.maximumNumberOfLines = CompanionConfirm.noteLines(note)
-      effect.lineBreakMode = .byWordWrapping
-      effect.setAccessibilityLabel(note)
+    if let effect {
       place(effect, in: view, 16, 34, size.width - 32, noted - CompanionConfirm.noteGap)
     }
     let step = NSTextField(wrappingLabelWithString: detail)

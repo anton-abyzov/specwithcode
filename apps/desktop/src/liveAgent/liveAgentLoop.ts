@@ -397,7 +397,7 @@ const ACK_ONLY =
   /^(?:done|all done|ok|okay|sure|got it|finished|all set|there you go|here you go|it's done|that's done)[.!]*$/i;
 /** A line that only promises an answer: the answer is still to come, in the summary. */
 const STALLING =
-  /^(?:(?:ok(?:ay)?|sure|alright)[, ]+)?(?:let me (?:check|see|look|think|find out)|one (?:moment|second|sec)|just a (?:moment|second|sec)|hold on|checking|looking|here (?:it is|you go)|here's what i found)\b[^.!?]*[.!?…]*$/i;
+  /^(?:(?:ok(?:ay)?|sure|alright)[, ]+)?(?:let['’]s see|i['’]ll check|wait a second|sure thing|on it|let me (?:check|see|look|think|find out)|one (?:moment|second|sec)|just a (?:moment|second|sec)|hold on|checking|looking|here (?:it is|you go)|here's what i found)\b[^.!?]*[.!?…]*$/i;
 /** Said when a request to act ends with nothing done and nothing said. */
 export const NOTHING_DONE_TEXT = "I didn't find a step to take for that. Tell me a bit more.";
 
@@ -2017,6 +2017,11 @@ export class LiveAgentLoop {
     return turnFailureText(code, provider);
   }
 
+  #localAnswer(text: string) {
+    // @effect-diagnostics-next-line globalDate:off -- A spoken time reads the local wall clock.
+    return quickAnswer(text, new Date((this.#deps.wallClock ?? Date.now)()));
+  }
+
   /** New speech on the ChatGPT plan: a thread warms while the person talks, once per utterance. */
   #warmPlan(): void {
     const grant = this.#deps.grants.grant;
@@ -2057,6 +2062,7 @@ export class LiveAgentLoop {
             this.#windowChoice !== null ||
             (this.#can("windowTargets") && windowRequest(action.text) !== null) ||
             showBar(action.text) ||
+            this.#localAnswer(action.text) !== null ||
             isSpeedCue(action.text) ||
             speedInstruction(action.text) !== null ||
             parallelRequest(action.text) ||
@@ -2108,6 +2114,7 @@ export class LiveAgentLoop {
             task?.speculative &&
             this.#boundTo(task, action.utterance, action.revision) &&
             (this.#finalCapped ||
+              this.#localAnswer(action.text) !== null ||
               parallelRequest(action.text) ||
               watchPhotoBooth(action.text) ||
               (this.#can("windowTargets") && windowRequest(action.text) !== null) ||
@@ -2625,8 +2632,7 @@ export class LiveAgentLoop {
       // in front) is answered at once: no model, and no screenshot unless it names the front app.
       if (isSpeedCue(task.text))
         return this.#quickAnswer(task, "speed", "What should I speed up?", gen);
-      // @effect-diagnostics-next-line globalDate:off -- A spoken time reads the local wall clock.
-      const found = quickAnswer(task.text, new Date((this.#deps.wallClock ?? Date.now)()));
+      const found = this.#localAnswer(task.text);
       // Typed words cannot show that the microphone works: that question goes to the planner.
       const quick =
         found?.kind === "hearing" && task.utterance === null && asksAboutMic(task.text)
@@ -5156,7 +5162,10 @@ export class LiveAgentLoop {
       // say it twice. "OK." or "Let me check." is no answer, so the summary is spoken after it.
       const answered =
         task.steps.length === 0 &&
-        turn.held.some((text) => !ACK_ONLY.test(text.trim()) && !STALLING.test(text.trim()));
+        turn.held.some((text) => {
+          const t = toSayText(text);
+          return t !== "" && !ACK_ONLY.test(t) && !STALLING.test(t);
+        });
       await this.#sayHeld(task, turn, gen);
       if (!answered) await this.#say(summary, gen).catch(() => null);
       else {

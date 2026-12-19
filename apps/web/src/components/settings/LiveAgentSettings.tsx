@@ -1388,7 +1388,7 @@ function LiveAgentControls({
                 {checkingVoice ? (
                   <span>
                     {tx(
-                      "Finish voice practice with the square on the floating bar before starting.",
+                      "Click Stop to finish voice practice before starting.",
                     )}
                   </span>
                 ) : null}
@@ -1412,7 +1412,7 @@ function LiveAgentControls({
                     {tx("Esc twice or Stop ends a session at once.")}
                     <InfoTip label={tx("About {topic}", { topic: tx("Stop") })}>
                       {tx(
-                        "Stop is the square on the floating bar. Esc twice works in any app. Moving the pointer only pauses.",
+                        "Click Stop on the floating bar. Esc twice works in any app. Moving the pointer only pauses.",
                       )}
                     </InfoTip>
                   </span>

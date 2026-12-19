@@ -9556,6 +9556,28 @@ describe("opening by name and the progress rule (t80)", () => {
   const said = (r: ReturnType<typeof loopRig>) =>
     r.sent.flatMap((body) => (body.op === "say" ? [body.text] : []));
 
+  it.each(["stable", "quiet"])("keeps a %s mic check local through the final (M3-12)", async (trigger) => {
+    const r = loopRig("act");
+    const partial = { utterance: 1, revision: 1, text: "Can you hear me" };
+    r.loop.handle({ event: "partial", ...partial });
+    if (trigger === "stable") r.advance(360);
+    else r.loop.handle({ event: "quiet", utterance: 1, revision: 1 });
+    await flush();
+    expect(r.count("observe")).toBe(0);
+    expect(r.turnRequests).toHaveLength(0);
+    r.loop.handle({
+      event: "final",
+      utterance: 1,
+      revision: 2,
+      text: trigger === "stable" ? partial.text : "Can you hear me.",
+    });
+    await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+    expect(said(r)).toEqual(["Yes, I can hear you."]);
+    expect(r.count("observe")).toBe(0);
+    expect(r.turnRequests).toHaveLength(0);
+    r.loop.close();
+  });
+
   it("answers a mic check at once, with no screenshot and no model (M3-12)", async () => {
     const r = loopRig("act");
     r.loop.handle({ event: "final", utterance: 1, revision: 1, text: "Can you hear me?" });
@@ -9580,8 +9602,11 @@ describe("opening by name and the progress rule (t80)", () => {
     await vi.waitFor(() => expect(talk.rows).toHaveLength(1));
     expect(said(talk)).toEqual(["Yes."]);
     expect(talk.rows[0]).toMatchObject({ outcome: "done" });
+    talk.typed("what else is on the page");
+    await vi.waitFor(() => expect(talk.rows).toHaveLength(2));
+    expect(talk.turnRequests[1]?.recent?.[0]?.said).toContain("Confirmed mic");
     // A filler line is no answer: the summary after it is the answer and is spoken.
-    for (const line of ["OK.", "Let me check."]) {
+    for (const line of ["OK.", "Let me check.", "Let's see.", "I'll check.", "Wait a second.", "Sure thing.", "On it."]) {
       const filler = loopRig("act", {
         turns: [stream(`say "${line}"\ndone "It has four files."\n`)],
       });
@@ -9642,28 +9667,41 @@ describe("opening by name and the progress rule (t80)", () => {
     it.each(["yes", "approve", "yes, send it"])(
       "never takes a spoken %j as the answer to an open card",
       async (words) => {
-        const card = Promise.withResolvers<object>();
+        const cards: PromiseWithResolvers<object>[] = [];
         const r = loopRig("act", {
-          answers: { observe: mail, confirm: () => card.promise },
-          turns: [stream("press #2\n"), stream("press #2\n"), stream("press #2\n")],
+          answers: {
+            observe: mail,
+            confirm: () => {
+              const card = Promise.withResolvers<object>();
+              cards.push(card);
+              return card.promise;
+            },
+          },
+          turns: [stream("press #2\n"), stream("press #2\n")],
         });
         r.typed("send the reply to Anna");
-        await vi.waitFor(() => expect(r.count("confirm")).toBe(1));
+        await vi.waitFor(() => expect(cards).toHaveLength(1));
         r.loop.handle({ event: "partial", utterance: 1, revision: 1, text: words });
         r.advance(360);
         r.loop.handle({ event: "final", utterance: 1, revision: 2, text: words });
-        await flush();
-        await flush();
-        // Words reach no card: only the helper's own reply to `confirm` can approve.
+        // Overtaking cancels the helper synchronously. A late approval of that stale card
+        // cannot approve the replacement. If speech was ignored the original stays live.
+        const overtaken = r.count("cancel") > 0;
+        if (overtaken) {
+          await vi.waitFor(() => expect(cards).toHaveLength(2));
+          expect(r.rows[0]).toMatchObject({ ended: "overtaken", outcome: "stopped" });
+        } else {
+          expect(r.rows).toHaveLength(0);
+        }
         expect(acts(r)).toEqual([]);
-        // Whether the words overtake the request or leave the card open, no step is sent and no
-        // row ends done: the helper never answered "approve".
-        expect(r.rows.filter((row) => row.outcome === "done")).toEqual([]);
-        card.resolve({ answer: "cancel" });
-        await flush();
-        await flush();
+        cards[0]!.resolve({ answer: overtaken ? "approve" : "cancel" });
+        if (overtaken) cards[1]!.resolve({ answer: "cancel" });
+        const count = overtaken ? 2 : 1;
+        await vi.waitFor(() => expect(r.rows).toHaveLength(count));
+        expect(r.turnRequests).toHaveLength(count);
+        expect(r.count("confirm")).toBe(count);
         expect(acts(r)).toEqual([]);
-        expect(r.rows.filter((row) => row.outcome === "done")).toEqual([]);
+        expect(r.rows.every((row) => row.outcome === "stopped")).toBe(true);
         r.loop.close();
       },
     );

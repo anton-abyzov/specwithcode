@@ -24,7 +24,7 @@ describe("quick answers", () => {
       "Can you hear me?",
       "can you hear me now",
       "Hey Persi, do you hear me?",
-      "hear me",
+      "do you hear me",
       "is the mic working",
       "Is the microphone on?",
       "are you there",
@@ -32,6 +32,8 @@ describe("quick answers", () => {
     ])
       expect(answer(text), text).toEqual({ kind: "hearing", text: "Yes, I can hear you." });
     for (const text of [
+      "hear me",
+      "please hear me",
       "can you hear me out on this email",
       "open hear",
       "is the mic app open",

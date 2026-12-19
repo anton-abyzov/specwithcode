@@ -186,7 +186,7 @@ describe("command lines", () => {
   });
 
   it("keeps say and done to one line so the helper can encode what parsed", () => {
-    for (const line of ['say "one\\ntwo"', 'say "tab\\there"', 'done "a\\nb"'])
+    for (const line of ['say "   "', 'say "one\\ntwo"', 'say "tab\\there"', 'done "a\\nb"'])
       expect(parseCommandLine(line, frame).kind, line).toBe("reject");
     const said = parseCommandLine('say "Opening Safari"', frame);
     expect(
@@ -743,7 +743,9 @@ describe("safety rules", () => {
       expect(note(click, button(name)), name).toBe(sentence);
     }
     // Cmd+Q and a Close button the request never asked for; a password typed into its field.
-    expect(note(press("cmd", "q"))).toBe("Unsaved work may be lost.");
+    for (const keys of [["cmd", "q"], ["cmd", "w"], ["cmd", "shift", "w"], ["cmd", "alt", "w"]])
+      expect(note(press(...keys))).toBe("Unsaved work may be lost.");
+    expect(note(pressed, button("Quit Safari", "AXMenuItem"))).toBe("Unsaved work may be lost.");
     expect(note(pressed, button("Close", "AXCloseButton"))).toBe("Unsaved work may be lost.");
     expect(note(type("hunter2"), { focused: textField("Password") })).toBe(
       "This types into a password field.",
@@ -769,6 +771,13 @@ describe("safety rules", () => {
       [pressed, button("Close account")],
       [pressed, button("Cancel order")],
       [pressed, button("Send later")],
+      [pressed, button("Send message")],
+      [pressed, button("Send email")],
+      [pressed, button("Quit Safari…", "AXMenuItem")],
+      [pressed, button("Quit Safari...", "AXMenuItem")],
+      [pressed, button("Quit setup", "AXMenuItem")],
+      [press("cmd", "ctrl", "q"), {}],
+      [press("cmd", "shift", "q"), {}],
       [pressed, button("Change role")],
       [pressed, button("Can you send me the deck?", "AXRow")],
       [pressed, button("Delete messages after 30 days", "AXCheckBox")],

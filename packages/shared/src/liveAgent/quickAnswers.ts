@@ -15,7 +15,7 @@ export interface QuickAnswer {
 }
 
 const COURTESY =
-  /^(?:(?:hey|ok(?:ay)?|so|um+|uh+)[, ]+)*(?:persi[, ]+)?(?:(?:please|can you|could you|would you)\s+)?(?:(?:tell me|let me know)\s+)?/i;
+  /^(?:(?:hey|ok(?:ay)?|so|um+|uh+)[, ]+)*(?:persi[, ]+)?(?:(?:please|(?:can|could|would) you(?! hear me\b))\s+)?(?:(?:tell me|let me know)\s+)?/i;
 const TRAILING = /(?:[, ]+(?:please|persi|right now|now))*[\s.!?]*$/i;
 
 function plain(text: string): string {
@@ -29,10 +29,9 @@ function plain(text: string): string {
     .trim();
 }
 
-// "Can you" is courtesy and "now" is trailing, so `plain` leaves "hear me" of "can you hear me
-// now?". Whole phrases only: "hear me out on this email" is a request, not a mic check.
+// Keep the subject in "can you hear me" so "please hear me" stays a request.
 const HEARING =
-  /^(?:(?:do you )?hear me|is the (?:mic|microphone) (?:working|on)|are you (?:there|listening))$/i;
+  /^(?:(?:can|could|would|do) you hear me|is the (?:mic|microphone) (?:working|on)|are you (?:there|listening))$/i;
 /** The mic check's answer for speech: the wording the setup voice check uses. */
 export const HEARING_TEXT = "Yes, I can hear you.";
 /** The same question typed: typed words say nothing about the microphone. */

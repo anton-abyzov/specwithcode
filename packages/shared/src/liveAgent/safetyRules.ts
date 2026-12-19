@@ -839,7 +839,7 @@ const EFFECTS: Readonly<Partial<Record<Category, string>>> = {
  */
 const EFFECT_NAMES: Readonly<Partial<Record<Category, RegExp>>> = {
   // "Post", "Publish", "Tweet" and "Reply all" often open a composer: no sentence for them.
-  send: /^send(?: (?:now|it|message|email|reply))?$/,
+  send: /^send(?: (?:now|it|reply))?$/,
   pay: /^(?:pay|pay now|buy now|place order|confirm purchase)$/,
   delete:
     /^(?:delete(?: (?:it|message|file|forever|permanently))?|move to (?:trash|bin)|empty (?:trash|bin))$/,
@@ -853,7 +853,7 @@ const EFFECT_NAMES: Readonly<Partial<Record<Category, RegExp>>> = {
   "log out": /^(?:log ?out|sign out)$/,
   "shut down": /^(?:shut ?down|restart)$/,
   close: /^close(?: (?:window|tab|all))?$/,
-  quit: /^(?:quit|exit)(?: \S+){0,3}$/,
+  quit: /^(?:quit|exit)$/,
 };
 
 /**
@@ -874,7 +874,13 @@ function pressNote(
   if (!/^(?:AXButton|AXMenuItem|AXCloseButton)$/.test(control.role)) return {};
   const named = namedCategories(control, ctx);
   if (named.length !== 1 || named[0] !== hit) return {};
-  const whole = control.role === "AXCloseButton" || EFFECT_NAMES[hit]?.test(lower(nameOf(control)));
+  const name = lower(nameOf(control));
+  if (/(?:…|\.\.\.)$/.test(name)) return {};
+  const quitsApp =
+    hit === "quit" &&
+    /^(?:quit|exit) [\p{L}\p{N} ]+$/u.test(name) &&
+    name.slice(5) === lower(ctx.app.name);
+  const whole = control.role === "AXCloseButton" || quitsApp || EFFECT_NAMES[hit]?.test(name);
   return whole ? { note } : {};
 }
 
@@ -1009,14 +1015,16 @@ function pressConfirm(keys: readonly string[], ctx: SafetyContext): Confirm | nu
     // Cmd+W and Cmd+Q are routine when the request itself asks to close or quit; the Force Quit
     // window always asks.
     // Cmd+Q follows a quit only, Cmd+W a close only: "close the popup" never quits the app.
+    const risksWork =
+      (keys.length === 2 && (has("q") || has("w"))) ||
+      (keys.length === 3 && has("w") && (has("shift") || has("alt")));
     const asked = !has("alt") && (has("q") ? asksQuit(ctx) : waived("close", ctx, null));
     return asked
       ? null
       : {
           reason: "can close a window or quit an app",
           text: keyText(chord, ctx),
-          // Cmd+Option+Escape only opens the Force Quit window.
-          ...(has("alt") && has("escape") ? {} : { note: UNSAVED }),
+          ...(risksWork ? { note: UNSAVED } : {}),
         };
   }
   // A key at a time is typing too (C5): a PIN entered digit by digit gets the same pill as typed.
