@@ -335,7 +335,12 @@ mod windows_hooks {
         });
     }
 
+    /// Every call of the keyboard hook, before any check: tells "never called" from "called with
+    /// another code".
+    static KEYBOARD_ENTRIES: AtomicU64 = AtomicU64::new(0);
+
     unsafe extern "system" fn keyboard_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+        KEYBOARD_ENTRIES.fetch_add(1, Ordering::Relaxed);
         if code == HC_ACTION as i32 {
             // SAFETY: for HC_ACTION, lparam points to a KBDLLHOOKSTRUCT for this call.
             let info = unsafe { &*(lparam.0 as *const KBDLLHOOKSTRUCT) };
@@ -618,6 +623,11 @@ mod windows_hooks {
                 self.shared.tagged_calls.load(Ordering::Relaxed),
                 self.shared.raw_calls.load(Ordering::Relaxed),
             )
+        }
+
+        /// Calls of the keyboard hook procedure in this process, whatever their code.
+        pub fn keyboard_entries() -> u64 {
+            KEYBOARD_ENTRIES.load(Ordering::Relaxed)
         }
 
         pub fn inputs(&self) -> u64 {

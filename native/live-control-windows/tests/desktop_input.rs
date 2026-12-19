@@ -38,12 +38,13 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     MOUSEEVENTF_MOVE, MOUSEINPUT, SendInput, VIRTUAL_KEY,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DispatchMessageW, ES_AUTOVSCROLL, ES_MULTILINE, GUITHREADINFO,
-    GetClientRect, GetForegroundWindow, GetGUIThreadInfo, GetMessageW, GetWindowRect, MSG,
-    PostMessageW, PostQuitMessage, RegisterClassW, SendMessageW, SetForegroundWindow,
-    TranslateMessage, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_DESTROY, WM_GETTEXT,
-    WM_GETTEXTLENGTH, WM_SETTEXT, WNDCLASSW, WS_CHILD, WS_EX_TOPMOST, WS_OVERLAPPEDWINDOW,
-    WS_VISIBLE, WS_VSCROLL, WindowFromPoint,
+    CallNextHookEx, CreateWindowExW, DefWindowProcW, DispatchMessageW, ES_AUTOVSCROLL,
+    ES_MULTILINE, GUITHREADINFO, GetClientRect, GetForegroundWindow, GetGUIThreadInfo, GetMessageW,
+    GetWindowRect, MSG, PM_NOREMOVE, PeekMessageW, PostMessageW, PostQuitMessage,
+    PostThreadMessageW, RegisterClassW, SendMessageW, SetForegroundWindow, SetWindowsHookExW,
+    TranslateMessage, UnhookWindowsHookEx, WH_KEYBOARD_LL, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE,
+    WM_DESTROY, WM_GETTEXT, WM_GETTEXTLENGTH, WM_QUIT, WM_SETTEXT, WNDCLASSW, WS_CHILD,
+    WS_EX_TOPMOST, WS_OVERLAPPEDWINDOW, WS_VISIBLE, WS_VSCROLL, WindowFromPoint,
 };
 use windows::core::{PCWSTR, w};
 
@@ -360,6 +361,46 @@ fn untagged_key(vk: u16) {
     untagged(&[key(KEYBD_EVENT_FLAGS(0)), key(KEYEVENTF_KEYUP)]);
 }
 
+static BARE_CALLS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+unsafe extern "system" fn bare_proc(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
+    BARE_CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    // SAFETY: passes the event on.
+    unsafe { CallNextHookEx(None, code, w, l) }
+}
+
+/// Diagnosis only: a second keyboard hook with nothing in it, on its own thread, while the test
+/// posts one untagged key. Returns how often it was called.
+fn bare_keyboard_hook_calls() -> u64 {
+    let (send, recv) = mpsc::channel();
+    let thread = std::thread::spawn(move || {
+        // SAFETY: one hook and a short message loop on this thread.
+        unsafe {
+            let mut msg = MSG::default();
+            let _ = PeekMessageW(&mut msg, None, 0, 0, PM_NOREMOVE);
+            let hook = SetWindowsHookExW(WH_KEYBOARD_LL, Some(bare_proc), None, 0);
+            send.send((GetCurrentThreadId(), hook.is_ok())).unwrap();
+            while GetMessageW(&mut msg, None, 0, 0).as_bool() {
+                DispatchMessageW(&msg);
+            }
+            if let Ok(hook) = hook {
+                let _ = UnhookWindowsHookEx(hook);
+            }
+        }
+    });
+    let (id, installed) = recv.recv().unwrap();
+    println!("hooks: bare keyboard hook installed {installed}");
+    std::thread::sleep(Duration::from_millis(100));
+    untagged_key(keys::VK_SHIFT);
+    std::thread::sleep(Duration::from_millis(300));
+    // SAFETY: ends the diagnosis thread's loop.
+    unsafe {
+        let _ = PostThreadMessageW(id, WM_QUIT, WPARAM(0), LPARAM(0));
+    }
+    let _ = thread.join();
+    BARE_CALLS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 fn next_event(events: &Receiver<Event>, within: Duration) -> Option<Event> {
     events.recv_timeout(within).ok()
 }
@@ -439,6 +480,11 @@ fn acts_in_a_scratch_window_with_the_takeover_rule() {
     println!(
         "hooks: after an untagged key {:?} (keyboard, mouse, tagged, raw calls)",
         hooks.calls()
+    );
+    println!(
+        "hooks: keyboard procedure entries {}; a second, bare keyboard hook saw {}",
+        Hooks::keyboard_entries(),
+        bare_keyboard_hook_calls()
     );
     wait_quiet(&hooks);
     assert_eq!(moved["outcome"], "done", "{moved}");
