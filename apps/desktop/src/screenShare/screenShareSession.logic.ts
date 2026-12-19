@@ -93,7 +93,7 @@ import { controllingStateOf, sameInputSource } from "./screenShareText.logic.ts"
 import { isTypingEvents, liveFeatures } from "./screenShareTyping.logic.ts";
 
 import { audit, controlAudit, newSession, type Session } from "./screenShareSessionState.ts";
-import { desktopReady, grabSessionFrame } from "./screenShareFrames.logic.ts";
+import { desktopReady, grabSessionFrame, type FrameDecision } from "./screenShareFrames.logic.ts";
 import { ScreenShareLock } from "./screenShareLock.logic.ts";
 import { ScreenShareConsent } from "./screenShareConsent.logic.ts";
 export { AUTHENTICATE_PAUSE_MS, AUTHENTICATE_TRIES } from "./screenShareConsent.logic.ts";
@@ -739,9 +739,7 @@ export class ScreenShareSessions {
           this.lock.sync(session);
           this.sendLive(session);
         },
-        send: (frame, safe) => {
-          void this.sendSealed(session, SCREEN_SHARE_RECORD.frame, frame, false, safe);
-        },
+        send: (frame, decide) => this.sendFrame(session, frame, decide),
       }),
     );
   }
@@ -783,6 +781,48 @@ export class ScreenShareSessions {
     void this.deps.banner.whenReady().then(ready, () => ready(false));
   }
 
+  // An obsolete picture must never leave the host. Preserve record order with a
+  // state understood by every viewer, then publish the current state and redraw.
+  private async sendFrame(session: Session, frame: Uint8Array, decide: () => FrameDecision) {
+    const sealer = session.sealer;
+    if (!sealer) return false;
+    let lost = false;
+    try {
+      const { record, revoked } = await sealer.sealRevocable(
+        SCREEN_SHARE_RECORD.frame,
+        frame,
+        () => {
+          if (this.session !== session) return true;
+          const decision = decide();
+          lost = decision === "banner_lost";
+          return decision !== "send";
+        },
+        {
+          type: SCREEN_SHARE_RECORD.state,
+          data: encoder.encode(
+            JSON.stringify({ phase: "locked" } satisfies ScreenShareSessionState),
+          ),
+        },
+      );
+      if (this.session !== session || lost) {
+        session.gap = true;
+        if (lost) this.end(session, "banner_lost");
+        return false;
+      }
+      this.deps.send(session.sid, wire(SCREEN_SHARE_WIRE.sealed, record));
+      if (!revoked) return true;
+      const state = this.deps.capture.lockState?.();
+      if (session.lockPicture || (!session.showingLocked && state && state !== "unlocked"))
+        this.showLocked(session, false);
+      else this.sendLive(session);
+      this.lookSoon(session, 0);
+    } catch {
+      session.gap = true;
+      this.end(session, "protocol_error");
+    }
+    return false;
+  }
+
   private sendState(session: Session, state: ScreenShareSessionState): void {
     this.sendSealed(session, SCREEN_SHARE_RECORD.state, encoder.encode(JSON.stringify(state)));
   }
@@ -797,11 +837,6 @@ export class ScreenShareSessions {
     type: number,
     data: Uint8Array,
     last = false,
-    /**
-     * Read again once sealed, right before sending; false ends the session instead. The record's
-     * number is spent, so it cannot be dropped and the session go on (1519 security review).
-     */
-    stillSafe?: () => boolean,
   ): Promise<void> {
     const sealer = session.sealer;
     if (sealer === undefined) return Promise.resolve();
@@ -814,10 +849,6 @@ export class ScreenShareSessions {
           }
           // After a held-back record the viewer could not open this one: the plain close says why.
           if (last && session.gap) return;
-          if (stillSafe !== undefined && !stillSafe()) {
-            session.gap = true;
-            return this.end(session, "banner_lost");
-          }
           this.deps.send(session.sid, wire(SCREEN_SHARE_WIRE.sealed, record));
         },
         () => {

@@ -108,6 +108,54 @@ describe("lock-screen control", () => {
     expect(r.closes).toHaveLength(0);
   });
 
+  it.each(["unlock", "lock", "control exit"])(
+    "discards a frame overtaken by %s and can send the next frame",
+    async (transition) => {
+      const { r, v, succeed } = await start();
+      const desktop = { ...lockFrame, kind: "frame" as const, digest: "desktop" };
+      if (transition === "lock") {
+        await succeed();
+        await r.advance(0);
+      }
+      const frame = transition === "lock" ? desktop : lockFrame;
+      let release!: (value: typeof frame) => void;
+      r.state.heldGrab = new Promise<typeof frame>((resolve) => {
+        release = resolve;
+      });
+      const advancing = r.advance(500);
+      release(frame);
+      // Run the capture continuations, keeping the asynchronous seal in flight.
+      for (let n = 0; n < 20; ++n) await Promise.resolve();
+      expect(r.state.heldGrab).toBeNull();
+      if (transition === "control exit") r.control.onExit?.();
+      else {
+        r.state.lockState = transition === "lock" ? "locked" : "unlocked";
+        r.control.onGate?.(transition === "lock" ? "lock_screen" : null);
+        r.control.onBlocked?.(transition === "lock" ? "locked" : null);
+      }
+      await advancing;
+      await v.drain();
+      expect(r.closes).toEqual([]);
+      expect(v.frames).toHaveLength(0);
+      expect(r.control.relocks).toBe(0);
+      if (transition === "control exit") {
+        expect(v.controls.at(-1)).toMatchObject({ mode: "viewing" });
+        await r.sessions.controlGone();
+        await v.tell(R.controlRequest, {});
+      }
+      if (transition === "unlock") expect(v.states.at(-1)).toMatchObject({ relock: "armed" });
+      r.state.grabs.push(transition === "unlock" ? desktop : lockFrame);
+      await r.advance(500);
+      await v.drain();
+      expect(v.frames).toHaveLength(1);
+      expect(r.control.configs.at(-1)).toMatchObject({ lockClicks: false });
+      await v.tell(R.frameReceived, { seq: 1 });
+      expect(r.control.configs.at(-1)).toMatchObject({ lockClicks: false });
+      await v.tell(R.frameReceived, { seq: 2 });
+      expect(r.control.configs.at(-1)).toMatchObject({ lockClicks: transition !== "unlock" });
+    },
+  );
+
   it("drops lock input and frames while the host cannot read its own session", async () => {
     const { r, v, input, submit } = await start();
     r.state.lockState = "unknown";
