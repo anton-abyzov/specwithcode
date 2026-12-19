@@ -7,6 +7,7 @@
  * shows where to go instead of a control.
  */
 import {
+  SCREEN_SHARE_UNLOCK_GRANT_ID_PREFIX,
   type ScreenShareAuditEntry,
   type ScreenShareEndReason,
   type ScreenShareLocalState,
@@ -66,7 +67,7 @@ export const SCREEN_SHARE_UNLOCK_SENTENCE =
 
 /** 1958: a Can unlock change made here, outside any session, has an entry of its own. */
 const isUnlockGrantEntry = (entry: ScreenShareAuditEntry): boolean =>
-  entry.id.startsWith("unlock-grant-") && entry.lock !== undefined;
+  entry.id.startsWith(SCREEN_SHARE_UNLOCK_GRANT_ID_PREFIX) && entry.lock !== undefined;
 
 /**
  * 1958: what happened at the lock screen in one session, in a few words. Kinds

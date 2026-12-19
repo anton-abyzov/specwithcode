@@ -1,5 +1,6 @@
 // @effect-diagnostics globalDate:off -- Formatting the injected clock.
 import {
+  SCREEN_SHARE_UNLOCK_GRANT_ID_PREFIX,
   SCREEN_SHARE_CONTROL_ASKS,
   SCREEN_SHARE_PROMPT_MS,
   SCREEN_SHARE_WIRE,
@@ -320,7 +321,7 @@ export class ScreenShareConsent {
   private auditGrant(grant: ScreenShareGrant, on: boolean) {
     const { store, now } = this.deps;
     const at = new Date(now()).toISOString();
-    const base = `unlock-grant-${at}`;
+    const base = `${SCREEN_SHARE_UNLOCK_GRANT_ID_PREFIX}${at}`;
     let id = base;
     for (let i = 1; store.audit.some((entry) => entry.id === id); i++) id = `${base}-${i}`;
     store.recordAudit({

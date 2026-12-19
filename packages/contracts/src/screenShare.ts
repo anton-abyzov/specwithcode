@@ -1175,6 +1175,9 @@ export const ScreenShareAuditLockEvent = Schema.Literals([
 ]);
 export type ScreenShareAuditLockEvent = typeof ScreenShareAuditLockEvent.Type;
 
+/** Distinguishes a grant change made in Settings from an entry for a live session. */
+export const SCREEN_SHARE_UNLOCK_GRANT_ID_PREFIX = "unlock-grant-";
+
 export const ScreenShareAuditEntry = Schema.Struct({
   id: Schema.String,
   at: Schema.String,

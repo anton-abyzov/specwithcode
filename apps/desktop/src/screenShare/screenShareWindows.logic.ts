@@ -176,8 +176,8 @@ const controlPromptHtml = (view: ScreenSharePromptView, who: string, claimed: st
     `<main id="panel" role="alertdialog" aria-labelledby="title">
 <h1 id="title">${who} wants to control this Mac</h1>
 <p class="soft">It could click, scroll and press keys here, now and later, with nobody at this Mac. It can type anywhere, password fields included. A banner stays on screen while it controls, with Stop.</p>
-${claimed}<label class="check"><input type="checkbox" id="unlock" checked aria-describedby="unlock-note"> Can unlock this Mac</label>
-<p class="soft small" id="unlock-note">${SCREEN_SHARE_UNLOCK_SENTENCE}</p>
+${claimed}<label class="check"><input type="checkbox" id="canUnlock" checked aria-describedby="canUnlockNote"> Can unlock this Mac</label>
+<p class="soft small" id="canUnlockNote">${SCREEN_SHARE_UNLOCK_SENTENCE}</p>
 <div id="actions"><button id="deny">Deny</button><span class="gap"></span><button id="always" class="primary">Always allow control</button></div>
 <p class="soft small">Allowing asks for Touch ID or your password. <span id="left"></span></p>
 </main>`,

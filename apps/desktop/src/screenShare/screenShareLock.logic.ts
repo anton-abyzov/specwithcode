@@ -1,5 +1,6 @@
 // @effect-diagnostics globalDate:off -- Only formats the supplied clock.
 import {
+  SCREEN_CONTROL_LOCK,
   SCREEN_SHARE_FEATURES,
   SCREEN_SHARE_UNLOCK_EVERY_MS,
   SCREEN_SHARE_UNLOCK_FAILURES,
@@ -101,7 +102,7 @@ export class ScreenShareLock {
     return (
       this.enabled(s) &&
       s.showingLocked &&
-      s.lockGate === "lock_screen" &&
+      s.lockGate === SCREEN_CONTROL_LOCK.gate &&
       s.control.mode === "on" &&
       s.control.link?.lockScreen === true
     );
@@ -185,7 +186,10 @@ export class ScreenShareLock {
     const before = s.lockGate;
     if (before === raw) return;
     const unlocked =
-      before === "lock_screen" && raw === null && s.lockAllowed && this.lockedSeen.has(s);
+      before === SCREEN_CONTROL_LOCK.gate &&
+      raw === null &&
+      s.lockAllowed &&
+      this.lockedSeen.has(s);
     s.lockGate = raw;
     if (before === undefined && raw === null) return;
     this.lockedSeen.delete(s);

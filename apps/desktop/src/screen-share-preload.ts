@@ -19,7 +19,7 @@ window.addEventListener("DOMContentLoaded", () => {
     // on the control prompt. An unticked or missing box sends no `unlock` at all.
     const unlockTicked = () =>
       document.body.dataset.kind === "control" &&
-      (document.getElementById("unlock") as HTMLInputElement | null)?.checked === true;
+      (document.getElementById("canUnlock") as HTMLInputElement | null)?.checked === true;
     for (const answer of ["deny", "once", "always"] as const)
       on(answer, () =>
         answer === "always" && unlockTicked()

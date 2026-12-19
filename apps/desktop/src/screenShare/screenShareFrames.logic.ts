@@ -1,4 +1,4 @@
-import { encodeScreenShareFrame } from "@specweave-studio/contracts";
+import { encodeScreenShareFrame, SCREEN_CAPTURE_LOCK } from "@specweave-studio/contracts";
 import { fastLooksAfter } from "./screenSharePicture.logic.ts";
 import type { ScreenShareSessionDeps, ScreenShareGrab } from "./screenShareSession.deps.ts";
 import type { Session } from "./screenShareSessionState.ts";
@@ -55,11 +55,11 @@ export async function grabSessionFrame(
   if (!stable()) return;
   if (lock) {
     if (!owner.allowLock()) return;
-    if (grab.kind === "lock_same" && session.lockPicture) {
+    if (grab.kind === SCREEN_CAPTURE_LOCK.same && session.lockPicture) {
       session.fastLooks = fastLooksAfter(session.fastLooks, false);
       return;
     }
-    if (grab.kind !== "lock_frame") return owner.locked(false);
+    if (grab.kind !== SCREEN_CAPTURE_LOCK.frame) return owner.locked(false);
     owner.locked(true);
   } else {
     if (grab.kind !== "frame" && grab.kind !== "same") return;

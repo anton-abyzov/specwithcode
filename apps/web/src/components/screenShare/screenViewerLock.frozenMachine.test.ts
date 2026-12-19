@@ -40,7 +40,7 @@ it("leaves an installed viewer on the old machine's locked placard without sendi
   expect(screenViewerLockScreen(locked.model)).toBeNull();
   expect(screenViewerCanUnlock(locked.model, now)).toBe(false);
   expect(screenViewerCanRequestControl(locked.model)).toBe(false);
-  expect(step(locked.model, { t: "unlock", now }).effects).toEqual([]);
+  expect(step(locked.model, { t: "submit_unlock", now }).effects).toEqual([]);
   expect(step(locked.model, { t: "request_control" }).effects).toEqual([]);
   expect(locked.effects.some((e) => e.t === "send" || e.t === "send_unlock")).toBe(false);
 });

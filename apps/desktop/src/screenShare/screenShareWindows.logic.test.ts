@@ -243,20 +243,22 @@ describe("Can unlock in the control prompt (1958, AC-76)", () => {
 
   it("shows a ticked Can unlock box with the exact sentence beside it", () => {
     const html = promptHtml(control);
-    expect(html).toContain('<input type="checkbox" id="unlock" checked');
+    expect(html).toContain(
+      '<input type="checkbox" id="canUnlock" checked aria-describedby="canUnlockNote"',
+    );
     expect(html).toMatch(
-      /<label class="check"><input [^>]*id="unlock"[^>]*> Can unlock this Mac<\/label>/,
+      /<label class="check"><input [^>]*id="canUnlock"[^>]*> Can unlock this Mac<\/label>/,
     );
     // Word for word: the apostrophes are not escaped into entities.
-    expect(html).toContain(`<p class="soft small" id="unlock-note">${SENTENCE}</p>`);
+    expect(html).toContain(`<p class="soft small" id="canUnlockNote">${SENTENCE}</p>`);
     // The box sits before the buttons, so it is read before Always allow is clicked.
-    expect(html.indexOf('id="unlock"')).toBeLessThan(html.indexOf('id="always"'));
+    expect(html.indexOf('id="canUnlock"')).toBeLessThan(html.indexOf('id="always"'));
     expect(html).not.toContain("<script");
   });
 
   it("never shows the box or the sentence on the view prompt", () => {
     for (const html of [promptHtml(ask), promptHtml({ ...ask, code: "482913" })]) {
-      expect(html).not.toContain('id="unlock"');
+      expect(html).not.toContain('id="canUnlock"');
       expect(html).not.toContain("Can unlock");
       expect(html).not.toContain("login password");
     }

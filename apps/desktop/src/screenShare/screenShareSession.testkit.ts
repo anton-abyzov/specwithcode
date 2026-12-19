@@ -5,6 +5,7 @@
  * what they were asked to show, and a viewer that runs the real handshake.
  */
 import {
+  SCREEN_CONTROL_LOCK,
   decodeScreenShareFrame,
   SCREEN_SHARE_RECORD,
   SCREEN_SHARE_WIRE,
@@ -304,7 +305,11 @@ export function rig(options?: {
               if (control.helperGate3) {
                 const locked = state.lockState === "locked";
                 events.onGate?.(
-                  locked ? "lock_screen" : state.lockState === "unknown" ? "locked" : null,
+                  locked
+                    ? SCREEN_CONTROL_LOCK.gate
+                    : state.lockState === "unknown"
+                      ? "locked"
+                      : null,
                 );
                 events.onBlocked(state.lockState === "unlocked" ? null : "locked");
               }

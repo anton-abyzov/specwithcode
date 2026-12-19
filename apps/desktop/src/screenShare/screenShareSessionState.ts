@@ -15,7 +15,11 @@ import type {
   ScreenShareSealer,
   ScreenShareTargetStart,
 } from "@specweave-studio/shared/screenShareChannel";
-import { HeldInput, type ScreenControlLink } from "./screenControl.logic.ts";
+import {
+  HeldInput,
+  type ScreenControlGate,
+  type ScreenControlLink,
+} from "./screenControl.logic.ts";
 import { HostTyping } from "./screenShareTyping.logic.ts";
 import type { Viewport } from "./screenSharePicture.logic.ts";
 import type { ScreenShareSessionDeps } from "./screenShareSession.deps.ts";
@@ -91,7 +95,7 @@ export interface Session {
   lockPicture?: boolean;
   lockConfirmed?: boolean;
   lockEpoch?: number;
-  lockGate?: "locked" | "lock_screen" | null;
+  lockGate?: ScreenControlGate;
   lockAllowed?: boolean;
   unlocking?: boolean;
   stillLocked?: boolean;
