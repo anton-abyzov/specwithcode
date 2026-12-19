@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Avoid adding the same MCP server twice.** Select **Check connectors** to see which servers Claude Code already has through claude.ai. The server list and add review flag matches on that machine. Open **Sign in once** on a web server’s row to copy each tool’s command.
+
 - **Allow free models on Complex.** Free models such as GPT-6 Luna can now be added to the Complex track, picked for complex work, and used in Daily’s configured order when Complex falls back to Daily. Sources billed per use and open-model routes are still skipped automatically, and Review still rejects free models.
 
 - **Show me the next step.** After a worker gives setup instructions, ask Persi Jarvis to point to a control in a paired Chrome tab. You keep control of all clicks and typing. [How to use it](README.md#see-the-next-setup-step-in-chrome).

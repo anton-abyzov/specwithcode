@@ -204,7 +204,7 @@ In a project's Threads pane, **Resolve** can close a failed thread even when a u
 - **The record in git** needs SpecWeave set up in the project, and you commit the files.
 - **The mail briefing** reads Gmail only through your own Google OAuth client; the built-in client can send a reply you approve but cannot read mail. Replies are approved in the app, not from Telegram. [Google setup](docs/studio/google-account.md).
 - **Slack** needs a Slack app of your own, made from a prefilled manifest in a few clicks; a workspace admin may have to approve it. Agents read the channels you can see, never direct messages, and post only a message you approve. [Slack setup](docs/studio/slack.md).
-- **MCP servers** can require separate sign-ins for each tool. In [MCP connections](docs/connections-library.md), choose **Check sign-in** on a server to see which tools need approval.
+- **MCP servers** can require separate sign-ins for each tool. In [MCP connections](docs/connections-library.md), open **Sign in once** for the steps on that machine. **Check sign-in** asks Claude Code and Codex which approvals they need. **Check connectors** shows which servers Claude Code already gets from claude.ai.
 - **Other machines** are each paired separately. Being reachable is not permission.
 
 ## How it compares
