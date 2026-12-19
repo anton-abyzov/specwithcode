@@ -37,7 +37,6 @@ export const guidedAddZh: PhraseCatalog = {
   "Cannot be added on {machine}": "无法在 {machine} 上添加",
   "Not added": "未添加",
   "Where it was added": "已添加的位置",
-  "One step left: sign in once in each tool": "还差一步：在每个工具中登录一次",
   "If {server} asks for sign-in, do it once in each tool. Persi cannot see whether you are signed in, so it does not guess.":
     "如果 {server} 要求登录，请在每个工具中各登录一次。Persi 无法得知你是否已登录，因此不做猜测。",
   "In a terminal on {machine}, run": "在 {machine} 的终端中运行",

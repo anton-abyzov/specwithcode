@@ -37,7 +37,6 @@ export const guidedAddKo: PhraseCatalog = {
   "Cannot be added on {machine}": "{machine}에 추가할 수 없습니다",
   "Not added": "추가되지 않음",
   "Where it was added": "추가된 위치",
-  "One step left: sign in once in each tool": "한 단계 남음: 각 도구에서 한 번씩 로그인하세요",
   "If {server} asks for sign-in, do it once in each tool. Persi cannot see whether you are signed in, so it does not guess.":
     "{server}에서 로그인을 요청하면 각 도구에서 한 번씩 로그인하세요. Persi는 로그인 여부를 볼 수 없으므로 추측하지 않습니다.",
   "In a terminal on {machine}, run": "{machine}의 터미널에서 실행",

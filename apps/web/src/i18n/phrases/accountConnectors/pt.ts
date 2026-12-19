@@ -25,4 +25,9 @@ export const accountConnectorsPt: PhraseCatalog = {
   "Check connectors": "Verificar conectores",
   "Checking asks Claude Code on {machine}, which contacts each of its servers.":
     "A verificação pergunta ao Claude Code em {machine}, que contata cada um dos seus servidores.",
+  "Claude Code on {machine} also has this from your claude.ai account.":
+    "O Claude Code em {machine} também tem acesso a este servidor pela sua conta claude.ai.",
+  "In Gemini CLI on {machine}, type": "No Gemini CLI em {machine}, digite",
+  "Copilot asks you to sign in the first time a thread uses it.":
+    "O Copilot pede que você entre na primeira vez que uma conversa usa este servidor.",
 };

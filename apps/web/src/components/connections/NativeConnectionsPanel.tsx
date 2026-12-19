@@ -24,7 +24,7 @@ import { Button } from "../ui/button";
 import { ConnectionMatrix, toolLabels } from "./ConnectionMatrix";
 import { ChangePreview, ConnectionEditor } from "./ConnectionEditor";
 import { ComputerUseConnectionNote } from "../computerUse/ComputerUsePermissions";
-import { AccountConnectors } from "./AccountConnectors";
+import { AccountConnectors, useAccountConnectors } from "./AccountConnectors";
 import { AddServerFlow } from "./AddServerFlow";
 import { BuiltInToolsBlock } from "./BuiltInToolsBlock";
 import { ServerList } from "./ServerList";
@@ -87,6 +87,7 @@ export function NativeConnectionsPanel({
   const [applyError, setApplyError] = useState<string | null>(null);
   const environment = useEnvironment(environmentId);
   const connected = environment?.connection.phase === "connected";
+  const account = useAccountConnectors(environmentId, connected);
   const canDiscover = permitted && connected;
   const query = useEnvironmentQuery(
     canDiscover
@@ -274,23 +275,23 @@ export function NativeConnectionsPanel({
   const machine = environment?.label ?? "";
   if (!permitted)
     return (
-      <div className="space-y-4">
+      <div className="space-y-3">
         <p role="status" className="text-sm text-muted-foreground">
           {tx("Filesystem read access is required to inspect configurations on this machine.")}
         </p>
         {/* Its own permission: a sign-in that may check the tools still sees the account's group. */}
-        <AccountConnectors environmentId={environmentId} machine={machine} />
+        <AccountConnectors account={account} machine={machine} />
       </div>
     );
   return (
-    <div className="space-y-4">
+    <div className="space-y-3">
       <p className="text-sm text-muted-foreground">
         {tx(
           "MCP servers give your agents extra tools, like Higgsfield for video or Linear for issues.",
         )}
       </p>
       {projectId ? null : <BuiltInToolsBlock environmentId={environmentId} />}
-      <div className="space-y-3">
+      <div className="space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-sm font-medium" data-testid="server-list-title">
             {tx("Your servers on {machine}", { machine })}
@@ -408,6 +409,7 @@ export function NativeConnectionsPanel({
               visible={view === "list"}
               key={managed?.request}
               initialQuery={managed?.name ?? ""}
+              account={account}
               signIn={signIn}
               rows={rows}
               machine={machine}
@@ -433,6 +435,8 @@ export function NativeConnectionsPanel({
               </div>
             ) : canEdit && !adding && !proposal && !batch ? (
               <AddServerFlow
+                key={environmentId}
+                account={account}
                 environmentId={environmentId}
                 machine={machine}
                 snapshot={snapshot}
@@ -481,7 +485,7 @@ export function NativeConnectionsPanel({
         )}
       </div>
       {/* Outside the configuration read: the account's group asks the machine on its own. */}
-      <AccountConnectors environmentId={environmentId} machine={machine} />
+      <AccountConnectors account={account} machine={machine} />
     </div>
   );
 }

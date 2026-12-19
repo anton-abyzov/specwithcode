@@ -23,4 +23,9 @@ export const accountConnectorsZh: PhraseCatalog = {
   "Check connectors": "检查连接器",
   "Checking asks Claude Code on {machine}, which contacts each of its servers.":
     "检查时会询问 {machine} 上的 Claude Code，它会连接自己的每个服务器。",
+  "Claude Code on {machine} also has this from your claude.ai account.":
+    "{machine} 上的 Claude Code 也可通过你的 claude.ai 账号使用此服务器。",
+  "In Gemini CLI on {machine}, type": "在 {machine} 上的 Gemini CLI 中输入",
+  "Copilot asks you to sign in the first time a thread uses it.":
+    "线程首次使用此服务器时，Copilot 会提示你登录。",
 };

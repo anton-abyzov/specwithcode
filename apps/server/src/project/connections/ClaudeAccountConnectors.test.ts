@@ -6,6 +6,7 @@ import {
   makeAccountConnectorsReader,
   parseAccountConnectors,
 } from "./ClaudeAccountConnectors.ts";
+import { endpointMatch } from "./McpEndpoint.ts";
 import type { McpToolRun } from "./McpSignInStatus.ts";
 
 /** The shape Claude Code 2.1.331 prints, with fictional servers. */
@@ -26,15 +27,49 @@ const ok = (stdout: string): McpToolRun => ({ exitCode: 0, stdout, stderr: "" })
 describe("parseAccountConnectors", () => {
   it("reads only the claude.ai lines, with name, scheme and host, and state", () => {
     expect(parseAccountConnectors(OUTPUT)).toEqual([
-      { name: "Example Images", address: "https://mcp.images.example", state: "connected" },
-      { name: "Example Pay", address: "https://mcp.pay.example", state: "needs_sign_in" },
+      {
+        name: "Example Images",
+        endpointId: expect.stringMatching(/^[a-f0-9]{64}$/),
+        address: "https://mcp.images.example",
+        state: "connected",
+      },
+      {
+        name: "Example Pay",
+        endpointId: expect.stringMatching(/^[a-f0-9]{64}$/),
+        address: "https://mcp.pay.example",
+        state: "needs_sign_in",
+      },
       {
         name: "Marketing Suite: Analytics",
+        endpointId: expect.stringMatching(/^[a-f0-9]{64}$/),
         address: "https://mcp.suite.example",
         state: "failed",
       },
-      { name: "Odd One", address: "https://odd.example", state: "unknown" },
+      {
+        name: "Odd One",
+        endpointId: expect.stringMatching(/^[a-f0-9]{64}$/),
+        address: "https://odd.example",
+        state: "unknown",
+      },
     ]);
+  });
+
+  it("compares normalized origins and paths without revealing them", () => {
+    const [connector] = parseAccountConnectors(
+      "claude.ai Example: https://EXAMPLE.org.:443/private/mcp/?key=one - ✔ Connected",
+    );
+    expect(connector?.endpointId).toBe(
+      endpointMatch("https://example.org/private/mcp#two").endpointId,
+    );
+    for (const other of [
+      "https://example.org/other/mcp",
+      "http://example.org/private/mcp",
+      "https://example.org:8080/private/mcp",
+      "bad",
+      "file:///private/mcp",
+    ])
+      expect(connector?.endpointId).not.toBe(endpointMatch(other).endpointId);
+    expect(JSON.stringify(connector)).not.toMatch(/private|key=one/);
   });
 
   it("never carries a query, a fragment or credentials", () => {
@@ -47,7 +82,14 @@ describe("parseAccountConnectors", () => {
       parseAccountConnectors(
         "\u001b[32mclaude.ai Tidy\u0007: https://tidy.example/mcp - \u001b[1m✔ Connected\u001b[0m\r\n",
       ),
-    ).toEqual([{ name: "Tidy", address: "https://tidy.example", state: "connected" }]);
+    ).toEqual([
+      {
+        name: "Tidy",
+        endpointId: expect.stringMatching(/^[a-f0-9]{64}$/),
+        address: "https://tidy.example",
+        state: "connected",
+      },
+    ]);
   });
 });
 

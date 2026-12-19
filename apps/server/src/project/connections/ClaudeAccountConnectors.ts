@@ -7,8 +7,8 @@
  *
  * The line format is not a contract. Only lines that start with `claude.ai `
  * are read, the words this module knows are mapped, and anything else is
- * "unknown". Nothing but the name, the address without its query or
- * credentials, and the state leaves this module; the output is never logged.
+ * "unknown". Only the name, origin, opaque endpoint match and state leave this
+ * module. Tool output is never logged.
  * Checked against Claude Code 2.1.331 on macOS, November 28, 2026.
  *
  * @module project/connections/ClaudeAccountConnectors
@@ -17,6 +17,7 @@ import * as NodeUtil from "node:util";
 
 import type { McpAccountConnector, McpAccountConnectorsResult } from "@specweave-studio/contracts";
 
+import { endpointMatch } from "./McpEndpoint.ts";
 import type { McpToolRun } from "./McpSignInStatus.ts";
 
 export const CLAUDE_LIST_ARGS = ["mcp", "list"] as const;
@@ -59,7 +60,12 @@ export function parseAccountConnectors(stdout: string): McpAccountConnector[] {
     const address = shownAddress(match[2]!);
     if (name === "" || address === null || seen.has(name)) continue;
     seen.add(name);
-    connectors.push({ name, address, state: connectorState(match[3]!) });
+    connectors.push({
+      name,
+      address,
+      ...endpointMatch(match[2]),
+      state: connectorState(match[3]!),
+    });
     if (connectors.length === MAX_CONNECTORS) break;
   }
   return connectors;

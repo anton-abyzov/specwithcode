@@ -26,10 +26,12 @@ import {
   AddReview,
   machineDisabled,
   OtherMachineProbe,
-  SignInStep,
+  type AddMachineFacts,
   type ResultRow,
   type ReviewRow,
 } from "./AddServerParts";
+import type { AccountCheck } from "./AccountConnectors";
+import { SignInStep } from "./SignInStep";
 import { toolLabels } from "./toolLabels";
 import {
   applyRefusal,
@@ -44,7 +46,6 @@ import {
   toolChoices,
   whereSentence,
   type BuiltInOverlap,
-  type MachineFacts,
   type ServerDraft,
 } from "./addServer.logic";
 import { BuiltInLink } from "./BuiltInLink";
@@ -59,6 +60,7 @@ const LINK_CLASS =
   "inline-flex min-h-8 items-center rounded-md px-1 text-sm text-foreground underline underline-offset-4 outline-none hover:text-primary focus-visible:ring-2 focus-visible:ring-ring";
 
 export function AddServerFlow({
+  account,
   environmentId,
   machine,
   snapshot,
@@ -67,6 +69,7 @@ export function AddServerFlow({
   onChanged,
   onByHand,
 }: {
+  readonly account?: AccountCheck;
   readonly environmentId: EnvironmentId;
   /** The machine the page sets up. */
   readonly machine: string;
@@ -91,7 +94,7 @@ export function AddServerFlow({
   const [renaming, setRenaming] = useState(false);
   const [tools, setTools] = useState<ReadonlyArray<NativeTool>>([]);
   const [ticked, setTicked] = useState<ReadonlyArray<EnvironmentId>>([]);
-  const [facts, setFacts] = useState<ReadonlyMap<EnvironmentId, MachineFacts>>(new Map());
+  const [facts, setFacts] = useState<ReadonlyMap<EnvironmentId, AddMachineFacts>>(new Map());
   const [review, setReview] = useState<ReadonlyArray<ReviewRow>>([]);
   const [results, setResults] = useState<ReadonlyArray<ResultRow>>([]);
   const [pendingId, setPendingId] = useState<string | null>(null);
@@ -101,7 +104,7 @@ export function AddServerFlow({
   useLayoutEffect(() => {
     liveFacts.current = facts;
   }, [facts]);
-  const onFacts = useCallback((id: EnvironmentId, next: MachineFacts) => {
+  const onFacts = useCallback((id: EnvironmentId, next: AddMachineFacts) => {
     setFacts((current) => {
       const previous = current.get(id);
       if (
@@ -110,6 +113,7 @@ export function AddServerFlow({
         previous.connected === next.connected &&
         previous.canChange === next.canChange &&
         previous.snapshot === next.snapshot &&
+        previous.account === next.account &&
         previous.failed === next.failed
       )
         return current;
@@ -372,7 +376,7 @@ export function AddServerFlow({
   return (
     <section
       aria-labelledby="add-server-title"
-      className="space-y-3 rounded-lg border border-border p-4"
+      className="space-y-2 rounded-lg border border-border p-3"
       data-testid="add-server"
       data-step={step}
     >
@@ -400,7 +404,8 @@ export function AddServerFlow({
               </span>
               <Textarea
                 value={text}
-                rows={3}
+                rows={2}
+                className="[&_textarea]:min-h-12"
                 spellCheck={false}
                 autoComplete="off"
                 aria-label={tx("Web address, command or settings block")}
@@ -628,6 +633,7 @@ export function AddServerFlow({
       {step === "review" ? (
         <AddReview
           rows={review}
+          accountFor={(id) => (id === environmentId ? account : facts.get(id)?.account)}
           saveText={(() => {
             const label = saveLabel(
               review.filter((row) => row.change !== null).map((row) => row.machine),
@@ -648,13 +654,14 @@ export function AddServerFlow({
       {step === "done" && draft ? (
         <div className="space-y-3">
           <AddResults rows={results} pendingId={pendingId} onUndo={(id) => void undo(id)} />
-          {needsSignInStep(draft) ? (
+          {draft.kind === "http" ? (
             <SignInStep
-              server={title}
+              server={needsSignInStep(draft) ? title : undefined}
               browser={draft.catalog?.signInKind === "browser"}
               machines={results
                 .filter((row) => row.state === "added")
                 .map((row) => ({
+                  id: row.environmentId,
                   machine: row.machine,
                   commands: signInCommands(draft.name, row.tools),
                 }))}
@@ -699,7 +706,7 @@ function CatalogRow({
   const tx = useTx();
   return (
     <li
-      className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-3 py-2"
+      className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-3 py-1"
       data-testid="catalog-entry"
     >
       <div className="min-w-40 flex-1">

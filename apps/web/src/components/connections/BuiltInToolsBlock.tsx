@@ -75,7 +75,7 @@ export function BuiltInToolsList({ facts }: { readonly facts: BuiltInToolFacts }
           return (
             <li
               key={tool.id}
-              className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-3 py-2"
+              className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-3 py-1"
               data-testid={`built-in-${tool.id}`}
             >
               <div className="min-w-40 flex-1">

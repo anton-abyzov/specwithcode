@@ -37,8 +37,6 @@ export const guidedAddJa: PhraseCatalog = {
   "Cannot be added on {machine}": "{machine} には追加できません",
   "Not added": "追加されませんでした",
   "Where it was added": "追加した場所",
-  "One step left: sign in once in each tool":
-    "あと 1 ステップ: 各ツールで一度サインインしてください",
   "If {server} asks for sign-in, do it once in each tool. Persi cannot see whether you are signed in, so it does not guess.":
     "{server} がサインインを求めたら、各ツールで一度だけ行ってください。Persi はサインイン済みかどうかを確認できないため、推測しません。",
   "In a terminal on {machine}, run": "{machine} のターミナルで次を実行",

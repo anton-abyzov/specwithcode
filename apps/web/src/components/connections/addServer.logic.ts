@@ -13,6 +13,7 @@ import {
   type NativeTool,
 } from "@specweave-studio/contracts";
 
+import { elsewhere } from "./mcpSignIn.logic";
 import type { BuiltInToolId } from "./builtInTools";
 import type { CatalogEntry } from "./serverCatalog";
 import type { PastedServer, Phrase } from "./serverPaste";
@@ -168,24 +169,25 @@ export function applyRefusal(
 
 export interface SignInCommand {
   readonly tool: NativeTool;
-  readonly command: string;
+  /** Copilot prompts on first use. */
+  readonly command: string | null;
 }
 
-/**
- * The command that signs a tool in to a server, for the tools that have one.
- * Neither runs without a terminal (1402 T-02), so the page shows them to copy.
- */
+/** Never turn a masked display name or shell syntax into a pasteable command. */
 export function signInCommands(
   name: string,
   tools: ReadonlyArray<NativeTool>,
 ): ReadonlyArray<SignInCommand> {
-  const commands: Partial<Record<NativeTool, string>> = {
-    claude: `claude mcp login ${name}`,
-    codex: `codex mcp login ${name}`,
-  };
-  return tools.flatMap((tool) => {
-    const command = commands[tool];
-    return command ? [{ tool, command }] : [];
+  const safe =
+    /^[a-zA-Z0-9_][a-zA-Z0-9_.:@ -]*$/u.test(name) && !/^Connection [a-f0-9]{8}$/u.test(name);
+  const argument = name.includes(" ") ? `"${name}"` : name;
+  return tools.flatMap<SignInCommand>((tool) => {
+    if (tool === "copilot") return [{ tool, command: null }];
+    if (!safe) return [];
+    if (tool === "claude") return [{ tool, command: `claude mcp login ${argument} --no-browser` }];
+    if (tool === "codex") return [{ tool, command: `codex mcp login ${argument}` }];
+    const hint = elsewhere(tool, argument);
+    return hint?.kind === "command" ? [{ tool, command: hint.text }] : [];
   });
 }
 

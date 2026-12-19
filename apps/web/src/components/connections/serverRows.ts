@@ -26,6 +26,7 @@ export interface ServerListEntry {
   readonly tool: NativeTool;
   readonly id: string;
   readonly transport: ServerKind;
+  readonly endpointId?: string;
   readonly state: NativeConnection["state"];
   readonly origin: ServerOrigin;
   /** In a user file Persi edits. */
@@ -90,6 +91,7 @@ export function serverListRows(snapshot: NativeConnectionsSnapshot): ReadonlyArr
           tool: provider,
           id: found.id,
           transport: found.transport,
+          ...(found.endpointId ? { endpointId: found.endpointId } : {}),
           state: found.state,
           origin,
           editable: origin.kind === "own",
@@ -104,6 +106,7 @@ export function serverListRows(snapshot: NativeConnectionsSnapshot): ReadonlyArr
           tool: tool.tool,
           id: found.id,
           transport: found.transport,
+          ...(found.endpointId ? { endpointId: found.endpointId } : {}),
           state: found.state,
           origin: { kind: "own" },
           editable: true,

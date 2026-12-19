@@ -66,6 +66,8 @@ export const McpAccountConnector = Schema.Struct({
   name: bounded(128),
   /** Scheme and host only: no credentials, path, query or fragment. */
   address: bounded(500),
+  /** Same-process match for a configured server or add preview. */
+  endpointId: Schema.optionalKey(bounded(64)),
   state: bounded(40),
 });
 export type McpAccountConnector = typeof McpAccountConnector.Type;
