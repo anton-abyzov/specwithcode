@@ -43,14 +43,16 @@ describe("Mac shortcuts chip (1975)", () => {
   });
 
   it("gives the keyboard to the picture after a Keys menu action, and leaves Type text its box", () => {
-    for (const closeType of ["mouse", "keyboard", "touch", undefined]) {
-      expect(screenViewerKeysMenuFocus("action", closeType)).toBe("picture");
-      expect(screenViewerKeysMenuFocus("type_text", closeType)).toBe("stay");
+    for (const escape of [true, false]) {
+      expect(screenViewerKeysMenuFocus("action", escape)).toBe("picture");
+      expect(screenViewerKeysMenuFocus("type_text", escape)).toBe("stay");
     }
-    expect(screenViewerKeysMenuFocus("plain", "keyboard")).toBe("trigger");
-    // A pointer close keeps the keyboard where the click put it (a Keys bar button: the picture).
-    expect(screenViewerKeysMenuFocus("plain", "mouse")).toBe("stay");
-    expect(screenViewerKeysMenuFocus("plain", undefined)).toBe("stay");
+  });
+
+  it("never leaves the keyboard on nothing after an ordinary Keys menu close", () => {
+    expect(screenViewerKeysMenuFocus("plain", true)).toBe("trigger");
+    // A press outside, or a "Keys go" choice: the closing menu left the keyboard on nothing.
+    expect(screenViewerKeysMenuFocus("plain", false)).toBe("picture");
   });
 
   it("names Accessibility when this Mac has not allowed Persi", () => {

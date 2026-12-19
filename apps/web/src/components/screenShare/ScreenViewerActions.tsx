@@ -68,6 +68,7 @@ export function ScreenViewerActions({
   // Where the keyboard goes when the Keys menu closes: a named action gives it to the picture,
   // "Type text…" leaves it with the box it opened, anything else is an ordinary close.
   const menuClose = useRef<ScreenViewerKeysMenuClose>("plain");
+  const menuEscape = useRef(false);
   const actions = model.actions;
   if (actions === undefined) return null;
   const note = screenViewerActionNote(model);
@@ -105,7 +106,20 @@ export function ScreenViewerActions({
             {tx(button.label)}
           </Button>
         ))}
-        <Menu>
+        <Menu
+          onOpenChange={(open, details) => {
+            // A menu opened again before the last close finished starts as an ordinary one.
+            if (open) menuClose.current = "plain";
+            menuEscape.current = !open && details.reason === "escape-key";
+          }}
+          onOpenChangeComplete={(open) => {
+            if (open) return;
+            // Once the menu is gone: its closing leaves the keyboard on nothing, or on its button.
+            const after = screenViewerKeysMenuFocus(menuClose.current, menuEscape.current);
+            menuClose.current = "plain";
+            if (after === "picture") pictureRef?.current?.focus({ preventScroll: true });
+          }}
+        >
           <MenuTrigger
             render={<Button size="compact" variant="ghost" />}
             aria-label={tx("Keys")}
@@ -117,11 +131,10 @@ export function ScreenViewerActions({
           </MenuTrigger>
           <MenuPopup
             align="start"
-            finalFocus={(closeType) => {
-              const after = screenViewerKeysMenuFocus(menuClose.current, closeType);
-              menuClose.current = "plain";
-              return after === "picture" ? (pictureRef?.current ?? false) : after === "trigger";
-            }}
+            // Its own button only after Escape; the picture is focused once the menu is gone.
+            finalFocus={() =>
+              screenViewerKeysMenuFocus(menuClose.current, menuEscape.current) === "trigger"
+            }
           >
             {items.menu.map((item) => (
               <MenuItem

@@ -96,6 +96,8 @@ function Page() {
         onRequestControl={nothing}
         onStopControl={nothing}
         onAction={(action) => sentActions.push(action)}
+        keysMode="keys"
+        onKeysMode={nothing}
         onTypedCode={nothing}
         onChooseDisplay={nothing}
         onEnd={nothing}

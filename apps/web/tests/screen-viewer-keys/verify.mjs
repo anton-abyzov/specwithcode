@@ -51,8 +51,17 @@ const open = async (query, theme = "light") => {
 const shot = (page, name) => page.screenshot({ path: NodePath.join(output, `${name}.png`) });
 const chip = (page) => page.locator("[data-screen-mac-shortcuts]");
 const picture = (page) => page.locator("[tabindex='0']").filter({ has: page.locator("canvas") });
+// Exactly the picture area: the body holds the canvas too, so "contains a canvas" is not enough.
 const pictureFocused = (page) =>
-  page.evaluate(() => document.activeElement?.querySelector("canvas") != null);
+  page.evaluate(() => {
+    const active = document.activeElement;
+    return (
+      active !== null &&
+      active !== document.body &&
+      active.hasAttribute("data-screen-controlling") &&
+      active.querySelector("canvas") !== null
+    );
+  });
 const check = (ok, words) => void (ok ? null : problems.push(words));
 
 for (const theme of ["light", "dark"]) {
@@ -104,8 +113,8 @@ for (const theme of ["light", "dark"]) {
   await page.locator("[role='menu']").waitFor({ state: "detached" });
   await page.waitForTimeout(200);
   check(await pictureFocused(page), `${theme}: App windows did not close onto the picture`);
-  // A press on the bar while the Keys menu is open only closes the menu (it is modal), and the
-  // keyboard does not go back to the Keys button.
+  // A press outside the open Keys menu only closes it (it is modal). The closing menu leaves the
+  // keyboard on nothing, so it goes to the picture and the capture arms again.
   await page.locator("[data-screen-keys-menu]").click();
   await page.locator("[role='menuitem']").first().waitFor();
   await page
@@ -115,8 +124,18 @@ for (const theme of ["light", "dark"]) {
   await page.waitForTimeout(300);
   check(
     await pictureFocused(page),
-    `${theme}: a bar click with the Keys menu open lost the picture`,
+    `${theme}: a press outside the Keys menu stranded the keyboard`,
   );
+  check(
+    (await chip(page).getAttribute("data-screen-mac-shortcuts")) === "sent",
+    `${theme}: the capture should arm again after a press outside the Keys menu`,
+  );
+  // A "Keys go" choice closes the menu onto the picture too.
+  await page.locator("[data-screen-keys-menu]").click();
+  await page.locator('[data-screen-keys-mode="keys"]').click();
+  await page.locator("[role='menu']").waitFor({ state: "detached" });
+  await page.waitForTimeout(300);
+  check(await pictureFocused(page), `${theme}: a Keys go choice stranded the keyboard`);
   // Escape closes the menu onto its own button, as before.
   await page.locator("[data-screen-keys-menu]").click();
   await page.locator("[role='menuitem']").first().waitFor();
