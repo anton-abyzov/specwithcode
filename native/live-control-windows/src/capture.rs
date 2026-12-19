@@ -279,6 +279,8 @@ mod win {
     struct Latest {
         arrived: Option<Arrived>,
         seq: u64,
+        /// Set when the capturer is dropped: later deliveries are closed at once.
+        closed: bool,
         /// Timed mask lists, oldest first.
         history: std::collections::VecDeque<(Instant, Vec<Rect>)>,
     }
@@ -303,6 +305,7 @@ mod win {
         staging: Option<(u32, u32, ID3D11Texture2D)>,
         pool: Direct3D11CaptureFramePool,
         session: GraphicsCaptureSession,
+        token: i64,
         latest: Shared,
         /// Which Direct3D device kind is in use: `hardware` or `warp`.
         pub driver: &'static str,
@@ -344,32 +347,44 @@ mod win {
             let latest: Shared = Arc::default();
             let shared = latest.clone();
             let handler_policy = policy.clone();
-            pool.FrameArrived(
-                &TypedEventHandler::<Direct3D11CaptureFramePool, IInspectable>::new(
-                    move |sender, _| {
-                        let Some(pool) = sender.as_ref() else {
-                            return Ok(());
-                        };
-                        let Ok(frame) = pool.TryGetNextFrame() else {
-                            return Ok(());
-                        };
-                        let at = Instant::now();
-                        let mask = mask::protected_rects(&handler_policy);
-                        let (lock, ready) = &*shared;
-                        if let Ok(mut l) = lock.lock() {
-                            l.seq += 1;
-                            let seq = l.seq;
-                            // The frame it replaces goes back to the pool when dropped here.
-                            l.arrived = Some(Arrived { frame, seq, at });
-                            l.record(at, mask);
-                            ready.notify_all();
-                        }
-                        Ok(())
-                    },
-                ),
-            )
-            .map_err(api)?;
-            let session = pool.CreateCaptureSession(&item).map_err(api)?;
+            let token = pool
+                .FrameArrived(
+                    &TypedEventHandler::<Direct3D11CaptureFramePool, IInspectable>::new(
+                        move |sender, _| {
+                            let Some(pool) = sender.as_ref() else {
+                                return Ok(());
+                            };
+                            let Ok(frame) = pool.TryGetNextFrame() else {
+                                return Ok(());
+                            };
+                            let at = Instant::now();
+                            let mask = mask::protected_rects(&handler_policy);
+                            let (lock, ready) = &*shared;
+                            if let Ok(mut l) = lock.lock() {
+                                if l.closed {
+                                    let _ = frame.Close();
+                                    return Ok(());
+                                }
+                                l.seq += 1;
+                                let seq = l.seq;
+                                // The frame it replaces goes back to the pool when dropped here.
+                                l.arrived = Some(Arrived { frame, seq, at });
+                                l.record(at, mask);
+                                ready.notify_all();
+                            }
+                            Ok(())
+                        },
+                    ),
+                )
+                .map_err(api)?;
+            let session = match pool.CreateCaptureSession(&item) {
+                Ok(s) => s,
+                Err(e) => {
+                    let _ = pool.RemoveFrameArrived(token);
+                    let _ = pool.Close();
+                    return Err(api(e));
+                }
+            };
             session.SetIsCursorCaptureEnabled(false).map_err(api)?;
             let started = Instant::now();
             session.StartCapture().map_err(api)?;
@@ -381,6 +396,7 @@ mod win {
                 staging: None,
                 pool,
                 session,
+                token,
                 latest,
                 driver,
                 first_frame: None,
@@ -584,7 +600,21 @@ mod win {
     }
 
     impl Drop for Capturer {
+        /// Closes the held frame before the pool and the device it came from, so no frame
+        /// outlives them on another thread.
         fn drop(&mut self) {
+            let held = {
+                let (lock, _) = &*self.latest;
+                lock.lock().ok().and_then(|mut l| {
+                    l.closed = true;
+                    l.history.clear();
+                    l.arrived.take()
+                })
+            };
+            if let Some(a) = held {
+                let _ = a.frame.Close();
+            }
+            let _ = self.pool.RemoveFrameArrived(self.token);
             let _ = self.session.Close();
             let _ = self.pool.Close();
         }
