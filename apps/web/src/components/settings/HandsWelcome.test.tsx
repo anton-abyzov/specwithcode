@@ -506,7 +506,6 @@ it("never preselects a paid model, saves only a listed one with its price and wa
   // mark names its job: GPT-6.1 Terra is recommended for planning, not for hearing or speaking.
   expect(text()).not.toMatch(/Fast\. |Slower/);
   expect(text()).toContain("Recommended for planning");
-  expect(text()).toContain("This model plans and acts.");
   // One key: a saved OpenAI key is never asked for again here.
   expect(text()).not.toContain("Paste your OpenAI API key");
   expect(bridge.visionModels).not.toHaveBeenCalled();

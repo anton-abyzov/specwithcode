@@ -1752,7 +1752,7 @@ export function HandsSteps({
               plan.check.kind === "read" && !planUsable(plan.check)
             : nothingConnected(config, false) && !planUsable(plan.check))
         ? tx("Connect a model first. Pick one way below and follow its steps.")
-        : tx("This model plans and acts. It sees your screen and decides each step."),
+        : tx("The model sees your screen and decides each step."),
     review:
       view === "check"
         ? tx(SAFETY_CHECK_PAGE_LINE)
