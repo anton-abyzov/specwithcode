@@ -185,7 +185,7 @@ jobs:
             if [ "$package" = specwithcode ]; then
               # A legacy outage must not block Persi. The legacy publish job rechecks
               # this tarball against the registry and refuses to publish a mismatch.
-              if ! deprecated="$(node "$TOOLS/npm-release.mjs" legacy-deprecated 2>&1)"; then
+              if ! deprecated="$(node "$TOOLS/npm-release.mjs" legacy-deprecated 2> "$RUNNER_TEMP/legacy-deprecated.log")"; then
                 echo "::warning::Could not read legacy deprecation. The publish job will retry the read."
               elif [ "$deprecated" = true ]; then
                 flags+=(--legacy-deprecated)
@@ -392,7 +392,18 @@ jobs:
             if [ "$seen" = "$VERSION" ] && [ -n "$latest" ] &&
               [ "$(printf '%s\n%s\n' "$latest" "$VERSION" | sort -V | tail -n 1)" = "$latest" ]; then
               if [ "$NPM_PACKAGE" = specwithcode ] && [ "$LEGACY_DEPRECATED" = true ]; then
-                notice="$(npm view --prefer-online "$NPM_PACKAGE@$VERSION" deprecated)"
+                # A lagging replica can still return 404. Only a successful read
+                # with no notice proves the migration warning is missing.
+                if ! notice="$(npm view --prefer-online "$NPM_PACKAGE@$VERSION" deprecated 2>> "$errors")"; then
+                  if [ "$attempt" -eq "$attempts" ]; then
+                    cat "$errors"
+                    echo "::error::Could not read the migration notice for $NPM_PACKAGE@$VERSION after $attempts attempts."
+                    exit 1
+                  fi
+                  echo "Retrying the migration notice for $NPM_PACKAGE@$VERSION (attempt $attempt of $attempts)."
+                  sleep 30
+                  continue
+                fi
                 if [ -z "$notice" ]; then
                   echo "::error::$NPM_PACKAGE@$VERSION is missing the migration notice on npm."
                   exit 1
