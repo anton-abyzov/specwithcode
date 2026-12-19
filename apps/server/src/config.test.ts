@@ -4,6 +4,7 @@ import { assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
+import * as PlatformError from "effect/PlatformError";
 
 import * as ServerConfig from "./config.ts";
 
@@ -61,6 +62,29 @@ it.layer(NodeServices.layer)("ensureServerDirectories", (it) => {
       );
       for (const folder of folders)
         assert.equal(((yield* fs.stat(folder)).mode & 0o777).toString(8), "700");
+    }),
+  );
+
+  it.effect("starts anyway when a folder cannot be chmodded, as on a vfat mount", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const home = yield* fs.makeTempDirectoryScoped({ prefix: "studio-config-test-" });
+      const folder = path.join(home, "base");
+      const refusing: FileSystem.FileSystem = {
+        ...fs,
+        chmod: () =>
+          Effect.fail(
+            PlatformError.systemError({
+              _tag: "PermissionDenied",
+              module: "FileSystem",
+              method: "chmod",
+              cause: new Error("synthetic EPERM"),
+            }),
+          ),
+      };
+      yield* ServerConfig.makePrivateDirectories(refusing, "linux", [folder]);
+      assert.isTrue(yield* fs.exists(folder));
     }),
   );
 });

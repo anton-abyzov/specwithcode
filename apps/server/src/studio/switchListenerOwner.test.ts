@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vite-plus/test";
 import {
+  connectionOwnerUid,
   parseProcNetListeners,
+  procNetIPv4,
   platformPortOwnerCheck,
   portHeldOnlyByUid,
   readPortListeners,
@@ -62,13 +64,41 @@ describe("listener owner from the Linux socket tables", () => {
     expect(await portHeldOnlyByUid(8318, OWN, read)).toBe(false);
   });
 
-  it("refuses when either table cannot be read", async () => {
-    const tcp6Missing: ProcNetRead = async (path) => {
-      if (path === "/proc/net/tcp") return table(row(LOOPBACK4, OWN));
-      throw Object.assign(new Error("synthetic ENOENT"), { code: "ENOENT" });
-    };
-    expect(await readPortListeners(8318, tcp6Missing)).toBeNull();
-    expect(await portHeldOnlyByUid(8318, OWN, tcp6Missing)).toBe(false);
+  it("reads a missing IPv6 table as empty, and refuses when a table cannot be read", async () => {
+    const failing =
+      (code: string): ProcNetRead =>
+      async (path) => {
+        if (path === "/proc/net/tcp") return table(row(LOOPBACK4, OWN));
+        throw Object.assign(new Error(`synthetic ${code}`), { code });
+      };
+    // A kernel booted with ipv6.disable=1 has no /proc/net/tcp6.
+    expect(await readPortListeners(8318, failing("ENOENT"))).toHaveLength(1);
+    expect(await portHeldOnlyByUid(8318, OWN, failing("ENOENT"))).toBe(true);
+    expect(await readPortListeners(8318, failing("EACCES"))).toBeNull();
+    expect(await portHeldOnlyByUid(8318, OWN, failing("EACCES"))).toBe(false);
+  });
+
+  it("names a connection's owner by the whole four-tuple, never by ports alone", async () => {
+    // 40000 is 0x9C40. 127.0.0.2 is 0200007F.
+    const socketRow = (local: string, remote: string, uid: number, state: string) =>
+      `   0: ${local} ${remote} ${state} 00000000:00000000 00:00000000 00000000 ${String(uid).padStart(5)}        0 4242 1 0000000000000000 100 0 0 10 0`;
+    const tcp = table(
+      // The proxy listens on 127.0.0.1:40000.
+      socketRow("0100007F:9C40", "00000000:0000", OWN, "0A"),
+      // Its accepted socket for a client at 127.0.0.2:40000, owned by this uid.
+      socketRow("0100007F:9C40", "0200007F:9C40", OWN, "01"),
+      // The other user's client socket at 127.0.0.2:40000.
+      socketRow("0200007F:9C40", "0100007F:9C40", OTHER, "01"),
+    );
+    const read = reader(tcp, table());
+    const proxy = { address: "127.0.0.1", port: 40000 };
+    expect(await connectionOwnerUid({ address: "127.0.0.2", port: 40000 }, proxy, read)).toBe(
+      OTHER,
+    );
+    expect(await connectionOwnerUid({ address: "127.0.0.1", port: 40000 }, proxy, read)).toBeNull();
+    expect(procNetIPv4("0100007F:9C40")).toBe("127.0.0.1");
+    expect(procNetIPv4("0000000000000000FFFF00000100007F:9C40")).toBe("127.0.0.1");
+    expect(procNetIPv4("00000000000000000000000001000000:9C40")).toBeUndefined();
   });
 
   it("refuses when nothing listens on the port", async () => {

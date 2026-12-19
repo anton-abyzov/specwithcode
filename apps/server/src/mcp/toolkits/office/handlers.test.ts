@@ -755,3 +755,23 @@ it.effect("refuses an over-deep formula, new or merged, and stores nothing of it
     expect(NodeFS.readFileSync(file, "utf8")).toBe(saved);
   }).pipe(Effect.provide(layerFor(scope, caller, deepRoot))),
 );
+
+it("keeps sheet locks in the user's own runtime folder when it has one", () => {
+  if (HostProcessPlatform.defaultValue() === "win32") return;
+  const uid = process.getuid!();
+  const runtimeRoot = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "sheet-lock-runtime-"));
+  try {
+    expect(posixSheetLockDirectory(uid, runtimeRoot)).toBe(`/tmp/specwithcode-sheet-locks-${uid}`);
+    NodeFS.mkdirSync(NodePath.join(runtimeRoot, String(uid)), { mode: 0o700 });
+    expect(posixSheetLockDirectory(uid, runtimeRoot)).toBe(
+      NodePath.join(runtimeRoot, String(uid), "specwithcode-sheet-locks"),
+    );
+    // A folder of another uid's name is that user's, never this one's.
+    NodeFS.mkdirSync(NodePath.join(runtimeRoot, String(uid + 1)), { mode: 0o700 });
+    expect(posixSheetLockDirectory(uid + 1, runtimeRoot)).toBe(
+      `/tmp/specwithcode-sheet-locks-${uid + 1}`,
+    );
+  } finally {
+    NodeFS.rmSync(runtimeRoot, { recursive: true, force: true });
+  }
+});

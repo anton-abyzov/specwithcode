@@ -13,7 +13,7 @@ import { parseProcNetListeners, PROC_NET_TCP_FILES } from "../studio/switchListe
  */
 
 export const SHARE_A_COMPUTER_GUIDE =
-  "https://github.com/anton-abyzov/specwithcode/blob/main/docs/user/share-a-computer.md";
+  "https://github.com/anton-abyzov/persi/blob/main/docs/user/share-a-computer.md";
 
 /** Switch's fixed loopback port (apps/server/src/studio/SwitchClient.ts). */
 export const SWITCH_PORT = 8318;

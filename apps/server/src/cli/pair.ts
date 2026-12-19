@@ -26,7 +26,7 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { Command, Flag, GlobalFlag } from "effect/cli";
+import { CliError, Command, Flag, GlobalFlag } from "effect/cli";
 import { FetchHttpClient } from "effect/http";
 
 import * as ServerConfig from "../config.ts";
@@ -43,7 +43,12 @@ import {
   renderTerminalQrCode,
   resolveHeadlessConnectionString,
 } from "../startupAccess.ts";
-import { probeEnvironmentDescriptor, publishOnTailscale } from "../tailscalePublish.ts";
+import {
+  probeEnvironmentDescriptor,
+  publishOnTailscale,
+  resolveTailscaleLocalTarget,
+} from "../tailscalePublish.ts";
+import { platformPortOwnerCheck } from "../studio/switchListenerOwner.ts";
 import { authScopesFlag } from "./authScopes.ts";
 import { baseDirFlag, DurationFromString } from "./config.ts";
 import {
@@ -310,6 +315,22 @@ export const mintOwnerLink = Effect.fn("pair.mintOwnerLink")(function* (input: {
   return issued;
 });
 
+/**
+ * Whether an owner link may go out on the Tailscale Serve URL: on a shared
+ * computer Serve forwards to a port number, and another OS user listening
+ * there would read the token from the page it serves. On Linux every
+ * listener on the Serve target must be this user's; other platforms pass, as
+ * the port check does elsewhere.
+ */
+export const ownerLinkServeTargetIsOwn = async (
+  state: Pick<PersistedServerRuntimeState, "devUrl" | "host" | "port">,
+  portIsOwn: (port: number) => Promise<boolean> = platformPortOwnerCheck(),
+): Promise<boolean> => {
+  const target = resolveTailscaleLocalTarget(state);
+  if (!("localPort" in target)) return false;
+  return portIsOwn(target.localPort).catch(() => false);
+};
+
 const ownerFlag = Flag.Boolean("owner").pipe(
   Flag.withDescription(
     "Print a one-time owner link for this machine's first device (run as the service's own user). It goes to this terminal only.",
@@ -369,6 +390,17 @@ export const pairCommand = Command.make("pair", {
       const logLevel = Option.getOrElse(cliLogLevel, () => "Warn" as const);
 
       const target = yield* discoverPairTarget(Option.getOrUndefined(flags.baseDir));
+
+      if (
+        flags.owner &&
+        flags.tailscale &&
+        !(yield* Effect.promise(() => ownerLinkServeTargetIsOwn(target.state)))
+      ) {
+        return yield* new CliError.UserError({
+          cause:
+            "Another user on this computer also listens on the port Tailscale Serve forwards to, so the owner link is not sent through it. Run `pair --owner` without --tailscale and open the link through an SSH tunnel to 127.0.0.1.",
+        });
+      }
 
       const notes: Array<string> = [];
       let pairingBaseUrl: string;

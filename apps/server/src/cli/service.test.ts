@@ -239,6 +239,35 @@ it.layer(Layer.mergeAll(NodeServices.layer, NetService.layer))("service commands
     }),
   );
 
+  it.effect("a name given to a current service restarts it, and the same name does not", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "studio-service-cli-test-" });
+      const { service, installOptions, restarts } = makeTestService(status);
+      vi.spyOn(BootService, "layer").mockReturnValue(
+        Layer.succeed(BootService.BootService, service),
+      );
+      const run = (args: ReadonlyArray<string>) =>
+        Command.runWith(serviceCommand, { version: packageJson.version })([
+          "install",
+          "--base-dir",
+          baseDir,
+          ...args,
+        ]).pipe(
+          Effect.provideService(HostProcessEnvironment, {}),
+          Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: {} }))),
+        );
+
+      yield* run(["--name", "Second desk"]);
+      // The unit is current, so nothing reinstalls; the restart picks up the name.
+      expect(installOptions).toHaveLength(0);
+      expect(restarts).toHaveLength(1);
+      yield* run(["--name", "Second desk"]);
+      yield* run([]);
+      expect(restarts).toHaveLength(1);
+    }),
+  );
+
   it.effect.each(["install", "update"] as const)("%s allows an explicit downgrade", (command) =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;

@@ -28,7 +28,7 @@ import { expandHomePath, resolveBaseDir } from "../os-jank.ts";
 import { teamRulesExportAllowed } from "@specweave-studio/shared/teamRules";
 import { currentTeamRules } from "../teamRules/TeamRules.ts";
 import { isProcessAlive, readPersistedServerRuntimeState } from "../serverRuntimeState.ts";
-import { otherListenerUids, type ProcNetRead } from "../studio/switchListenerOwner.ts";
+import { readPortListeners, type ProcNetRead } from "../studio/switchListenerOwner.ts";
 import { updatePortOwnershipReport } from "../tailscalePublish.ts";
 
 /**
@@ -269,36 +269,66 @@ const loadPersistedObservabilitySettings = Effect.fn(function* (settingsPath: st
   return parsePersistedServerObservabilitySettings(raw);
 });
 
+/** How the start checks the stored port; tests swap in a fake table and bind. */
+export interface StoredPortCheck {
+  readonly read?: ProcNetRead;
+  /** Whether this process can bind the port right now. */
+  readonly canBind?: (port: number) => Effect.Effect<boolean>;
+}
+
 /**
- * Other uids listening on the stored port, on Linux; an empty list elsewhere,
- * when the port is free or this user's, or when the tables cannot be read
- * (then the bind decides, as before).
+ * Whether the stored port is taken by someone else at start, on Linux: the
+ * other uids listening there, or an empty list when a socket nobody lists
+ * holds it. Linux lists no socket that is bound but not listening, so a
+ * port with no listener is also test-bound before it is trusted. Null when
+ * the port looks free, when only this uid listens there (the bind decides,
+ * as before), and on other platforms.
  */
-export const storedPortHeldByOthers = Effect.fn("cli.config.storedPortHeldByOthers")(function* (
+export const storedPortTakenAtStart = Effect.fn("cli.config.storedPortTakenAtStart")(function* (
   port: number,
-  read?: ProcNetRead,
+  check: StoredPortCheck = {},
 ) {
   const platform = yield* HostProcessPlatform;
   const uid = process.getuid?.();
-  if (platform !== "linux" || uid === undefined) return [] as ReadonlyArray<number>;
-  return (yield* Effect.promise(() => otherListenerUids(port, uid, read).catch(() => null))) ?? [];
+  if (platform !== "linux" || uid === undefined) return null;
+  const listeners = yield* Effect.promise(() =>
+    readPortListeners(port, check.read).catch(() => null),
+  );
+  if (listeners !== null && listeners.length > 0) {
+    const others = [
+      ...new Set(listeners.map((listener) => listener.uid).filter((owner) => owner !== uid)),
+    ];
+    return others.length > 0 ? (others as ReadonlyArray<number>) : null;
+  }
+  const canBind =
+    check.canBind ??
+    ((candidate: number) =>
+      Effect.gen(function* () {
+        const net = yield* NetService.NetService;
+        return (
+          (yield* net.canListenOnHost(candidate, "127.0.0.1")) &&
+          (yield* net.canListenOnHost(candidate, "0.0.0.0"))
+        );
+      }).pipe(Effect.provide(NetService.layer)));
+  return (yield* canBind(port)) ? null : ([] as ReadonlyArray<number>);
 });
 
 const recordStoredPortTaken = (
   baseDir: string,
   storedPort: number,
-  heldBy: ReadonlyArray<number>,
+  heldBy: ReadonlyArray<number> | null,
   port: number,
 ) =>
   Effect.gen(function* () {
-    if (heldBy.length > 0) {
+    if (heldBy !== null) {
+      const holder = heldBy.length > 0 ? `uid ${heldBy.join(", uid ")}` : "another process";
       yield* Effect.logError(
-        `The stored port ${String(storedPort)} is held by uid ${heldBy.join(", uid ")}. This instance runs on the temporary port ${String(port)} and stays reachable through Connect; \`specweave-studio service status\` shows it.`,
+        `The stored port ${String(storedPort)} is held by ${holder}. This instance runs on the temporary port ${String(port)} and stays reachable through Connect; \`specweave-studio service status\` shows it.`,
       );
     }
     yield* updatePortOwnershipReport(baseDir, {
       storedPortTaken:
-        heldBy.length > 0 ? { port: storedPort, heldBy, temporaryPort: port } : undefined,
+        heldBy !== null ? { port: storedPort, heldBy, temporaryPort: port } : undefined,
     }).pipe(
       Effect.catchCause((cause) =>
         Effect.logWarning("Could not record the port ownership report", { cause }),
@@ -313,6 +343,7 @@ export const resolveServerConfig = (
     readonly startupPresentation?: ServerConfig.StartupPresentation;
     readonly forceAutoBootstrapProjectFromCwd?: boolean;
     readonly rejectRunningServer?: boolean;
+    readonly storedPortCheck?: StoredPortCheck;
   },
 ) =>
   Effect.gen(function* () {
@@ -369,14 +400,12 @@ export const resolveServerConfig = (
     // The service unit passes the stored port as STUDIO_PORT. Another OS user
     // can bind it while this one restarts; then the server takes a temporary
     // port instead of failing, so Connect still reaches it (1736 AC-13).
-    const storedPortTaken =
-      mode === "web" && Option.isNone(normalizedFlags.port) && env.port !== undefined
-        ? yield* storedPortHeldByOthers(env.port)
-        : null;
-    const port =
-      storedPortTaken === null || storedPortTaken.length === 0
-        ? requestedPort
-        : yield* findAvailablePort(0);
+    const checksStoredPort =
+      mode === "web" && Option.isNone(normalizedFlags.port) && env.port !== undefined;
+    const storedPortTaken = checksStoredPort
+      ? yield* storedPortTakenAtStart(requestedPort, options?.storedPortCheck)
+      : null;
+    const port = storedPortTaken === null ? requestedPort : yield* findAvailablePort(0);
     const devUrl = Option.getOrElse(
       resolveOptionPrecedence(normalizedFlags.devUrl, Option.fromUndefinedOr(env.devUrl)),
       () => undefined,
@@ -421,7 +450,7 @@ export const resolveServerConfig = (
     }
     yield* fs.makeDirectory(cwd, { recursive: true });
     yield* ServerConfig.ensureServerDirectories(derivedPaths);
-    if (storedPortTaken !== null) {
+    if (checksStoredPort) {
       yield* recordStoredPortTaken(baseDir, requestedPort, storedPortTaken, port);
     }
     const persistedObservabilitySettings = yield* loadPersistedObservabilitySettings(

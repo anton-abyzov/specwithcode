@@ -366,7 +366,7 @@ import * as ProjectHttp from "./project/http.ts";
 import * as NetService from "@specweave-studio/shared/Net";
 import * as RelayClient from "@specweave-studio/shared/relayClient";
 import { disableTailscaleServe, ensureTailscaleServe } from "@specweave-studio/tailscale";
-import { checkPortOwnershipAtStart, tunnelPortIsOwn } from "./tailscalePublish.ts";
+import { checkPortOwnershipAtStart, startStoredTunnelIfPortIsOwn } from "./tailscalePublish.ts";
 import * as ServerActivation from "./serverActivation.ts";
 
 // MCP handoff thread IDs include escaped provenance and can exceed find-my-way's
@@ -1787,21 +1787,14 @@ const layerMakeServer = Layer.unwrap(
                   );
             // Without relay confirmation, the kernel must say this port is
             // only this user's before the tunnel points at it (1736 AC-13).
-            const tunnelPortOwned = tunnelPortIsOwn({
+            const startStoredManagedTunnel = startStoredTunnelIfPortIsOwn({
               port: address.port,
               platform: hostPlatform,
               uid: process.getuid?.(),
-            });
-            const startStoredManagedTunnel = tunnelPortOwned.pipe(
-              Effect.flatMap((owned) =>
-                owned
-                  ? cloudLink.startManagedTunnelIfOriginConfirmed(localOrigin, {
-                      requireConfirmedOrigin: false,
-                    })
-                  : Effect.logError(
-                      `Studio Connect did not start the stored tunnel: another user also listens on port ${String(address.port)}`,
-                    ).pipe(Effect.as(false)),
-              ),
+              start: cloudLink.startManagedTunnelIfOriginConfirmed(localOrigin, {
+                requireConfirmedOrigin: false,
+              }),
+            }).pipe(
               Effect.tap((started) =>
                 started
                   ? Effect.logWarning(

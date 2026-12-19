@@ -322,14 +322,20 @@ describe("each OS user stages in a folder of its own (1736 AC-03)", () => {
   });
 
   it.skipIf(me === undefined)(
-    "refuses a folder under its own name that another uid owns",
+    "stages in a new random-named folder when another uid holds its name",
     async () => {
       const tmp = tmpFolder();
-      // Seen from uid me + 2, the folder this process made under that uid's name is another user's.
-      NodeFS.mkdirSync(Extras.stagingRootPath(tmp, me! + 2), { mode: 0o700 });
-      await expect(Extras.stagingRoot({ tmp, uid: me! + 2 })).rejects.toThrow(
-        "Sync's staging folder could not be used.",
-      );
+      const squatted = Extras.stagingRootPath(tmp);
+      // Another user got there first: a link to elsewhere stands under this uid's name.
+      NodeFS.symlinkSync(tmp, squatted);
+      const root = await Extras.stagingRoot({ tmp });
+      expect(root).not.toBe(squatted);
+      expect(root.startsWith(`${squatted}-`)).toBe(true);
+      const stat = NodeFS.lstatSync(root);
+      expect(stat.isDirectory() && stat.uid === me).toBe(true);
+      expect(stat.mode & 0o777).toBe(0o700);
+      // A link is never followed: nothing was written through it.
+      expect(NodeFS.existsSync(NodePath.join(tmp, "README"))).toBe(false);
     },
   );
 

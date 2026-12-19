@@ -19,10 +19,11 @@ import {
   readPortOwnershipReport,
   serveOffCommand,
   serveRouteLocalPort,
+  startStoredTunnelIfPortIsOwn,
   tunnelPortIsOwn,
   updatePortOwnershipReport,
 } from "./tailscalePublish.ts";
-import { storedPortHeldByOthers } from "./cli/config.ts";
+import { storedPortTakenAtStart } from "./cli/config.ts";
 import { connectionOwnerUid, otherListenerUids } from "./studio/switchListenerOwner.ts";
 
 const encoder = new TextEncoder();
@@ -139,7 +140,7 @@ describe("Tailscale Serve ownership at start", () => {
     }),
   );
 
-  it.effect("treats unreadable socket tables as not safe", () =>
+  it.effect("never turns off a mapping when the socket tables cannot be read", () =>
     Effect.gen(function* () {
       const tailscale = fakeTailscale({ mappings: { [`${HOST}:443`]: "http://127.0.0.1:3773" } });
       const foreign = yield* auditTailscaleServeOwnership({
@@ -147,7 +148,9 @@ describe("Tailscale Serve ownership at start", () => {
         uid: 1000,
         otherHolders: () => Promise.resolve(null),
       }).pipe(Effect.provide(tailscale.layer));
-      expect(foreign).toEqual([{ servePort: 443, targetPort: 3773, heldBy: [], turnedOff: true }]);
+      // Unknown is not proof of another user; the start logs it and moves on.
+      expect(foreign).toEqual([]);
+      expect(tailscale.calls.some((args) => args.includes("off"))).toBe(false);
     }),
   );
 
@@ -174,6 +177,28 @@ describe("Tailscale Serve ownership at start", () => {
 });
 
 describe("the Connect tunnel's port", () => {
+  it.effect("does not start the stored tunnel when another uid shares the port", () =>
+    Effect.gen(function* () {
+      let starts = 0;
+      const start = Effect.sync(() => {
+        starts += 1;
+        return true;
+      });
+      const run = (owned: boolean) =>
+        startStoredTunnelIfPortIsOwn({
+          port: 3773,
+          platform: "linux",
+          uid: 1000,
+          heldOnlyBy: () => Promise.resolve(owned),
+          start,
+        });
+      expect(yield* run(false)).toBe(false);
+      expect(starts).toBe(0);
+      expect(yield* run(true)).toBe(true);
+      expect(starts).toBe(1);
+    }),
+  );
+
   it.effect("points only at a port this uid alone holds, on Linux", () =>
     Effect.gen(function* () {
       const check = (owned: boolean, platform: NodeJS.Platform = "linux") =>
@@ -208,8 +233,9 @@ describe("socket tables", () => {
     expect(await otherListenerUids(3773, 1000, read)).toEqual([1001]);
     expect(await otherListenerUids(3773, 1001, read)).toEqual([1000]);
     expect(await otherListenerUids(5000, 1000, read)).toEqual([]);
-    expect(await connectionOwnerUid(50000, 4000, read)).toBe(1002);
-    expect(await connectionOwnerUid(50001, 4000, read)).toBeNull();
+    const loopback = (port: number) => ({ address: "127.0.0.1", port });
+    expect(await connectionOwnerUid(loopback(50000), loopback(4000), read)).toBe(1002);
+    expect(await connectionOwnerUid(loopback(50001), loopback(4000), read)).toBeNull();
     expect(
       await otherListenerUids(3773, 1000, () => Promise.reject(new Error("EACCES"))),
     ).toBeNull();
@@ -227,17 +253,20 @@ describe("the stored port at start", () => {
         `   0: 0100007F:0EBD 00000000:0000 0A 00000000:00000000 00:00000000 00000000 ${other} 0 1`,
       ].join("\n");
       const read = () => Promise.resolve(table);
-      const onLinux = (port: number) =>
-        storedPortHeldByOthers(port, read).pipe(
+      const bindable = (free: boolean) => () => Effect.succeed(free);
+      const onLinux = (port: number, free = true) =>
+        storedPortTakenAtStart(port, { read, canBind: bindable(free) }).pipe(
           Effect.provideService(HostProcessPlatform, "linux"),
         );
       expect(yield* onLinux(3773)).toEqual([other]);
-      expect(yield* onLinux(3774)).toEqual([]);
+      expect(yield* onLinux(3774)).toBeNull();
+      // Bound but not listening: no table lists it, so the bind probe decides.
+      expect(yield* onLinux(3774, false)).toEqual([]);
       expect(
-        yield* storedPortHeldByOthers(3773, read).pipe(
+        yield* storedPortTakenAtStart(3773, { read, canBind: bindable(false) }).pipe(
           Effect.provideService(HostProcessPlatform, "darwin"),
         ),
-      ).toEqual([]);
+      ).toBeNull();
     }),
   );
 });

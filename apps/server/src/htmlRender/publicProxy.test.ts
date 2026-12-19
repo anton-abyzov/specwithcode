@@ -162,12 +162,12 @@ describe("publicProxy", () => {
 
   it.effect("closes a client of another OS user before it answers", () =>
     Effect.gen(function* () {
-      const asked: Array<number> = [];
+      const asked: Array<{ readonly address: string; readonly port: number }> = [];
       const otherUser = platformProxyClientCheck({
         platform: "linux",
         uid: 1000,
-        ownerOf: (clientPort, proxyPort) => {
-          asked.push(clientPort, proxyPort);
+        ownerOf: (client, proxy) => {
+          asked.push(client, proxy);
           return Promise.resolve(1001);
         },
       });
@@ -176,15 +176,16 @@ describe("publicProxy", () => {
       socket.destroy();
       // Closed with nothing sent: no method selection, no reply.
       expect(code).toBe(-1);
-      // Asked about this client's own port and the proxy's port.
+      // Asked about this client's own address and port and the proxy's.
       expect(asked).toHaveLength(2);
-      expect(asked[1]).toBe(port);
+      expect(asked[0]!.address).toBe("127.0.0.1");
+      expect(asked[1]).toEqual({ address: "127.0.0.1", port });
     }).pipe(Effect.scoped),
   );
 
   it.effect("serves only the same uid on Linux, and fails closed when the owner is unknown", () =>
     Effect.gen(function* () {
-      const client = { remotePort: 50123 } as NodeNet.Socket;
+      const client = { remoteAddress: "127.0.0.1", remotePort: 50123 } as NodeNet.Socket;
       const check = (owner: number | null, uid: number | undefined = 1000) =>
         platformProxyClientCheck({
           platform: "linux",
@@ -195,6 +196,14 @@ describe("publicProxy", () => {
       expect(yield* Effect.promise(() => check(0))).toBe(false);
       expect(yield* Effect.promise(() => check(null))).toBe(false);
       expect(yield* Effect.promise(() => check(1000, -1))).toBe(false);
+      // A client from another 127/8 address is refused before any lookup.
+      const elsewhere = { remoteAddress: "127.0.0.2", remotePort: 50123 } as NodeNet.Socket;
+      const anyOwner = platformProxyClientCheck({
+        platform: "linux",
+        uid: 1000,
+        ownerOf: () => Promise.resolve(1000),
+      });
+      expect(yield* Effect.promise(() => anyOwner(elsewhere, 4000))).toBe(false);
       const mac = platformProxyClientCheck({ platform: "darwin" });
       expect(yield* Effect.promise(() => mac(client, 4000))).toBe(true);
     }),

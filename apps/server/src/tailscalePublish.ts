@@ -411,7 +411,15 @@ export const auditTailscaleServeOwnership = Effect.fn("tailscale.auditServeOwner
       const targetPort = serveRouteLocalPort(route);
       if (targetPort === null || !own.has(targetPort)) continue;
       const holders = yield* Effect.promise(() => otherHolders(targetPort).catch(() => null));
-      if (holders !== null && holders.length === 0) continue;
+      if (holders === null) {
+        // Unknown is not proof of another user: never turn off a mapping on it.
+        yield* Effect.logWarning(
+          "Could not read the socket tables to check a Tailscale Serve mapping",
+          { servePort: route.servePort, targetPort },
+        );
+        continue;
+      }
+      if (holders.length === 0) continue;
       const turnedOff = yield* disableTailscaleServe({ servePort: route.servePort }).pipe(
         Effect.as(true),
         Effect.orElseSucceed(() => false),
@@ -419,7 +427,7 @@ export const auditTailscaleServeOwnership = Effect.fn("tailscale.auditServeOwner
       const mapping: ForeignServeMapping = {
         servePort: route.servePort,
         targetPort,
-        heldBy: holders ?? [],
+        heldBy: holders,
         turnedOff,
       };
       foreign.push(mapping);
@@ -462,6 +470,28 @@ export const tunnelPortIsOwn = (input: {
   const heldOnlyBy = input.heldOnlyBy ?? ((port, owner) => portHeldOnlyByUid(port, owner));
   return Effect.promise(() => heldOnlyBy(input.port, uid).catch(() => false));
 };
+
+/**
+ * Starts the stored Connect tunnel without relay confirmation only when
+ * `tunnelPortIsOwn` says the port is this uid's alone; otherwise logs why it
+ * held back and reports false without calling `start` (1736 AC-13).
+ */
+export const startStoredTunnelIfPortIsOwn = <E, R>(input: {
+  readonly port: number;
+  readonly platform: NodeJS.Platform;
+  readonly uid: number | undefined;
+  readonly heldOnlyBy?: (port: number, uid: number) => Promise<boolean>;
+  readonly start: Effect.Effect<boolean, E, R>;
+}): Effect.Effect<boolean, E, R> =>
+  tunnelPortIsOwn(input).pipe(
+    Effect.flatMap((owned) =>
+      owned
+        ? input.start
+        : Effect.logError(
+            `Studio Connect did not start the stored tunnel: another user also listens on port ${String(input.port)}`,
+          ).pipe(Effect.as(false)),
+    ),
+  );
 
 /**
  * The start-time check on Linux: audits Serve mappings to this instance's

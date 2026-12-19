@@ -1336,12 +1336,16 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
     // state file itself. That case is refused below, before anything is
     // written, from the same read the downgrade check uses; the stop that
     // normally serialises against the launcher is skipped on purpose.
-    // The service holds its log open from its start, so the log is swapped only while it
-    // is stopped: an install that would leave it running restarts it this once.
-    const start = options?.start !== false || (installed && replaceLog);
+    const start = options?.start !== false;
     // Handed off, the service keeps running while its files change, exactly as
     // with start=false, and systemd restarts it once this process has returned.
     const handedOff = start && installed && handOffRestart !== undefined;
+    // The service holds its log open from its start, so the log is swapped only with a
+    // restart. A declined restart never becomes one: the log stays as it is, still
+    // detected, until an install that restarts. Handed off, the swap lands just before
+    // systemd's restart reopens the log; lines written in between reach the old inode
+    // (accepted in 1736 AC-11).
+    const swapLog = replaceLog && (!installed || start);
     const writesWhileRunning = installed && (!start || handedOff);
     if (start && options?.beforeStop !== undefined) {
       // The CLI checked an installed service before staging. If its unit vanished,
@@ -1417,7 +1421,7 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
       }
       yield* writeDurably(unitPath, manager.render(plan));
 
-      if (replaceLog) yield* replaceWithPrivateCopy(fs, logPath, input.logsDir);
+      if (swapLog) yield* replaceWithPrivateCopy(fs, logPath, input.logsDir);
       if (start) {
         yield* runSteps(activateSteps(manager));
         // The started launcher removes the marker itself after a hand-off.

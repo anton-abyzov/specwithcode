@@ -136,7 +136,7 @@ devices, even with `access:write`: pairing tokens exchanged for a session,
 They can still read the list. This stops an agent with a shell from letting a
 device in through Persi's commands, but it is not a security boundary
 against a process running as your own OS user, which can read and change this
-machine's secrets, and on a machine without the app can read the service log.
+machine's secrets, and on a machine without the app can run `pair --owner`.
 Run untrusted agents under a separate user or in a sandbox.
 
 **A machine with no desktop app** still has a way in. Once the app has been set
@@ -144,16 +144,15 @@ up on a machine, the startup link stops being an owner there; if you later remov
 the app for good, delete `<userdata>/secrets/desktop-owner-verifier.bin` to bring
 this route back. When no approved device is left:
 
-1. On that machine, run `specwithcode service restart`.
-2. Run `specwithcode service status` to find the service log, and copy the new
-   `Pairing URL` from it.
-3. Within 5 minutes, open that URL in a browser, over Tailscale, your LAN or an
-   SSH tunnel. A phone's browser works.
+1. On that machine, as the OS user the service runs as, run
+   `specwithcode pair --owner`. It prints a one-time owner link to that
+   terminal only; the service never writes it to its log.
+2. Within 5 minutes, open that link in a browser, over your LAN or an SSH
+   tunnel. A phone's browser works.
 
 That browser holds a 30-day owner session and can approve, deny, remove and
-repair devices under **Settings → Machines**. Restarting the service briefly
-interrupts running work. After that, any approved device can do everyday
-approvals.
+repair devices under **Settings → Machines**. Nothing restarts, so running work
+goes on. After that, any approved device can do everyday approvals.
 
 ### Reach one machine several ways
 

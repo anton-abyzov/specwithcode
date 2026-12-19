@@ -305,6 +305,12 @@ Persi cannot see who owns a local port, so it uses whatever answers there, as
 before; the same goes for Figma desktop's local server, which answers any user
 of the Mac.
 
+HTML renders go out through a short-lived local proxy that connects as the
+user who started the render. On Linux it serves only that user's own
+processes. On a Mac shared with someone else, another local user who finds
+its port while a render runs can browse the internet through it as you, so
+render HTML there only when you trust everyone signed in to the Mac.
+
 ### Level 1 cut-off
 
 To end her access, as the administrator:

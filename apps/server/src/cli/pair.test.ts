@@ -31,6 +31,7 @@ import { processStartedAtMs, recordedProcess } from "../persistence/processIdent
 import {
   DevServerNotProxiableError,
   OWNER_LINK_LABEL,
+  ownerLinkServeTargetIsOwn,
   resolveDirectPairingBaseUrl,
   resolveTailscaleLocalTarget,
 } from "./pair.ts";
@@ -52,7 +53,23 @@ describe("pair base URL selection", () => {
     expect(resolveDirectPairingBaseUrl({ ...baseState, host: "100.64.0.7" })).toBe(
       "http://100.64.0.7:3773",
     );
-    expect(resolveDirectPairingBaseUrl(baseState)).toBe("http://localhost:3773");
+    expect(resolveDirectPairingBaseUrl(baseState)).toBe("http://127.0.0.1:3773");
+  });
+});
+
+describe("owner link over Tailscale Serve", () => {
+  it("goes out only when the Serve target port is this user's alone", async () => {
+    const asked: number[] = [];
+    const check = (own: boolean) => (port: number) => {
+      asked.push(port);
+      return Promise.resolve(own);
+    };
+    expect(await ownerLinkServeTargetIsOwn(baseState, check(true))).toBe(true);
+    expect(await ownerLinkServeTargetIsOwn(baseState, check(false))).toBe(false);
+    expect(asked).toEqual([3773, 3773]);
+    expect(
+      await ownerLinkServeTargetIsOwn(baseState, () => Promise.reject(new Error("EACCES"))),
+    ).toBe(false);
   });
 });
 

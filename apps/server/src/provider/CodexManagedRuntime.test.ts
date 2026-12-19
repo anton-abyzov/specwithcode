@@ -15,13 +15,23 @@ import * as ServerConfig from "../config.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as CodexInstallation from "./CodexInstallation.ts";
-import { makeCodexManagedRuntime } from "./CodexManagedRuntime.ts";
+import { makeCodexManagedRuntime, managedCodexDefaultReturnUrl } from "./CodexManagedRuntime.ts";
 import * as ProviderCredentialStore from "./ProviderCredentialStore.ts";
 import { codexAppServerArgs } from "./codexLaunchArgs.ts";
 import { resolveManagedCodexHomeLayout } from "./CodexManagedHome.ts";
 
 const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 const decodeSettings = Schema.decodeSync(CodexSettings);
+it("managed Codex sign-in returns to this server over 127.0.0.1, never localhost", () => {
+  assert.strictEqual(
+    managedCodexDefaultReturnUrl(undefined, 3773),
+    "http://127.0.0.1:3773/welcome",
+  );
+  assert.strictEqual(
+    managedCodexDefaultReturnUrl(new URL("http://127.0.0.1:5733"), 3773),
+    "http://127.0.0.1:5733/welcome",
+  );
+});
 it.effect("managed home defaults to the global Codex home and honors configured home paths", () =>
   Effect.gen(function* () {
     const path = yield* Path.Path;

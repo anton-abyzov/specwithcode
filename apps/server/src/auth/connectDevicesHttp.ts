@@ -48,8 +48,8 @@ const canReadList = (session: {
 const refused = new EnvironmentHttpForbiddenError({
   message:
     "Only this machine's owner or a device it approved can change who uses it. " +
-    "On a machine without the app, run specwithcode service restart and open the new " +
-    "Pairing URL from the service log within 5 minutes, or use an approved device.",
+    "On a machine without the app, run `specwithcode pair --owner` as the service's OS user " +
+    "and open the link it prints within 5 minutes, or use an approved device.",
 });
 
 const storageFailure = (error: ConnectDeviceTrust.DeviceTrustError) =>

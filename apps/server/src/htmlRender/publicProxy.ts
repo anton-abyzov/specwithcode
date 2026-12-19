@@ -5,7 +5,7 @@ import * as NodeOS from "node:os";
 
 import * as Effect from "effect/Effect";
 
-import { connectionOwnerUid } from "../studio/switchListenerOwner.ts";
+import { connectionOwnerUid, type TcpEndpoint } from "../studio/switchListenerOwner.ts";
 
 /** This machine and its local networks, which HTML previews must never reach. */
 const LOCAL_ADDRESSES = new NodeNet.BlockList();
@@ -146,18 +146,27 @@ const readRequest = (data: Buffer) => {
 /** Decides whether a client that connected to the proxy may use it. */
 export type ProxyClientCheck = (client: NodeNet.Socket, proxyPort: number) => Promise<boolean>;
 
+const PROXY_ADDRESS = "127.0.0.1";
+
+/** Node's text for a peer on 127.0.0.1, plain or IPv4-mapped. */
+const plainIPv4 = (address: string | undefined) =>
+  address?.startsWith("::ffff:") ? address.slice("::ffff:".length) : address;
+
 /**
  * Loopback is shared by every user on a computer, and the proxy connects out
- * as this user. Chrome speaks SOCKS5 without a user name and password, so on
- * Linux the kernel's socket table says who opened each connection, and only
- * this OS user's processes are served. macOS and Windows expose no per-socket
- * owner this cheaply, so there every local client is served, as before.
+ * as this user. Chromium cannot answer a SOCKS5 user name and password
+ * challenge (RFC 1929), so per-process credentials would lock out the
+ * preview browser itself. On Linux the kernel's socket table says who opened
+ * each connection, matched on the full address and port pair, and only this
+ * OS user's processes coming from 127.0.0.1 are served. macOS and Windows
+ * expose no per-socket owner this cheaply, so there every local client is
+ * served (recorded in increment 1736 under Decisions).
  */
 export function platformProxyClientCheck(
   options: {
     readonly platform?: NodeJS.Platform;
     readonly uid?: number | undefined;
-    readonly ownerOf?: (clientPort: number, proxyPort: number) => Promise<number | null>;
+    readonly ownerOf?: (client: TcpEndpoint, proxy: TcpEndpoint) => Promise<number | null>;
   } = {},
 ): ProxyClientCheck {
   const platform = options.platform ?? process.platform;
@@ -165,8 +174,15 @@ export function platformProxyClientCheck(
   const uid = "uid" in options ? options.uid : process.getuid?.();
   const ownerOf = options.ownerOf ?? ((client, proxy) => connectionOwnerUid(client, proxy));
   return async (client, proxyPort) => {
-    if (uid === undefined || client.remotePort === undefined) return false;
-    return (await ownerOf(client.remotePort, proxyPort).catch(() => null)) === uid;
+    const address = plainIPv4(client.remoteAddress);
+    if (uid === undefined || client.remotePort === undefined || address !== PROXY_ADDRESS) {
+      return false;
+    }
+    const owner = await ownerOf(
+      { address, port: client.remotePort },
+      { address: PROXY_ADDRESS, port: proxyPort },
+    ).catch(() => null);
+    return owner === uid;
   };
 }
 
@@ -266,7 +282,7 @@ export const makePublicProxy = (allowClient: ProxyClientCheck = platformProxyCli
       server.on("error", (error) => {
         if (!listening) resume(Effect.fail(error));
       });
-      server.listen(0, "127.0.0.1", () => {
+      server.listen(0, PROXY_ADDRESS, () => {
         listening = true;
         resume(Effect.succeed({ server, sockets }));
       });

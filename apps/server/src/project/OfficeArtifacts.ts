@@ -248,8 +248,26 @@ function sheetLockDirectory(): string {
   return posixSheetLockDirectory(currentUid());
 }
 
-/** The POSIX lock directory of one OS user. */
-export function posixSheetLockDirectory(uid: number): string {
+/**
+ * The POSIX lock directory of one OS user. On Linux it lives in the user's
+ * runtime folder (`/run/user/<uid>`, which only that user can write) when it
+ * exists, found by path rather than `XDG_RUNTIME_DIR` so every process of the
+ * user agrees. Elsewhere it is a fixed name in the shared `/tmp`, where
+ * another user who creates it first is refused (and blocks sheet writes until
+ * an administrator removes it), which is why the runtime folder comes first.
+ */
+export function posixSheetLockDirectory(uid: number, runtimeRoot = "/run/user"): string {
+  if (uid >= 0) {
+    const runtimeDir = NodePath.join(runtimeRoot, String(uid));
+    try {
+      const stat = NodeFS.lstatSync(runtimeDir);
+      if (stat.isDirectory() && stat.uid === uid) {
+        return NodePath.join(runtimeDir, "specwithcode-sheet-locks");
+      }
+    } catch {
+      // No runtime folder: macOS, or Linux without a user manager.
+    }
+  }
   return `/tmp/specwithcode-sheet-locks-${uid}`;
 }
 

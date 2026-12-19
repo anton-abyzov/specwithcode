@@ -312,8 +312,9 @@ export class ServiceInstanceNameError extends Schema.TaggedError<ServiceInstance
 
 /**
  * Store `--name` and `--port` in the instance's settings file before the
- * service is compared, so giving them to an installed service changes its
- * unit and restarts it.
+ * service is compared. A port is written into the unit, so a new one
+ * reinstalls it; a name is not, so this reports whether it changed and the
+ * caller restarts a current service for it to take effect.
  */
 export const storeInstanceSettings = Effect.fn("cli.service.store_instance_settings")(function* (
   baseDir: string,
@@ -329,9 +330,13 @@ export const storeInstanceSettings = Effect.fn("cli.service.store_instance_setti
     update.name = name;
   }
   if (Option.isSome(flags.port)) update.port = flags.port.value;
-  if (update.name === undefined && update.port === undefined) return;
+  if (update.name === undefined && update.port === undefined) return { nameChanged: false };
   const path = yield* Path.Path;
-  yield* writeInstanceSettingsFile(path.join(baseDir, INSTANCE_SETTINGS_FILE), update);
+  const fs = yield* FileSystem.FileSystem;
+  const filePath = path.join(baseDir, INSTANCE_SETTINGS_FILE);
+  const before = yield* readInstanceSettingsFile(fs, filePath);
+  yield* writeInstanceSettingsFile(filePath, update);
+  return { nameChanged: update.name !== undefined && update.name !== before.name };
 });
 
 const runServiceCommandWith = Effect.fn("cli.service.run")(function* <A, E, R>(
@@ -376,8 +381,18 @@ const serviceInstallCommand = Command.make("install", {
   Command.withHandler((flags) =>
     runServiceCommandWith(flags, (config) =>
       Effect.gen(function* () {
-        yield* storeInstanceSettings(config.baseDir, flags);
+        const stored = yield* storeInstanceSettings(config.baseDir, flags);
         const result = yield* reconcileService({ allowDowngrade: flags.allowDowngrade });
+        if (!result.changed && stored.nameChanged) {
+          // The running server read its name once at start (1736 AC-05).
+          const restarted = yield* (yield* BootService.BootService).restart;
+          if (restarted) {
+            yield* Console.log(
+              `Restarted the Persi service on specweave-studio@${packageJson.version} so it shows its new name.`,
+            );
+            return;
+          }
+        }
         if (!result.changed) {
           yield* Console.log(
             `Persi service is already installed with specweave-studio@${packageJson.version}.`,
