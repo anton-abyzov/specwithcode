@@ -1087,4 +1087,140 @@ describe("a row's own menu and pin", () => {
     expect(container.querySelector("[data-dependency-timeline]")).toBeNull();
     expect(container.querySelector("#sws-threads-needs-you")).not.toBeNull();
   });
+
+  it("renders held-queue and paused-goal explanations on both live-wait and direct-subagent dependency chips", () => {
+    const nowIso = new Date().toISOString();
+    const futureIso = "2099-01-01T00:00:00Z";
+    const cleanGates = {
+      push: "verified",
+      merge: "verified",
+      deployment: "pending",
+      deliverable: "verified",
+      verification: "verified",
+    };
+    const makeObligationSummary = (owner: string) => ({
+      threadLifecycleRevision: "rev-chip",
+      runId: "run-chip",
+      acceptanceRevision: "rev-chip",
+      requestedAt: nowIso,
+      recordedAt: nowIso,
+      validUntil: futureIso,
+      kind: "code",
+      scope: "Verification",
+      reportedBy: "worker",
+      obligationCount: 1,
+      obligations: [
+        {
+          kind: "dependency",
+          reason: "Awaiting peer",
+          owner,
+          nextEvent: "Peer resumes",
+          needsUserOutput: false,
+        },
+      ],
+      goalObligationCount: 0,
+      goalObligations: [],
+      gates: cleanGates,
+      pendingGates: [],
+      scopedDeploymentExempt: false,
+    });
+
+    // Live-wait route with held peer + running descendant
+    const heldPeerWait = {
+      ...thread("peer-held-wait", "Held Wait Peer"),
+      heldQueuedCount: 2,
+      runtime: { status: "waiting", activeRunId: "r-hw", updatedAt: nowIso },
+      latestRun: { runId: "r-hw", status: "running", requestedAt: nowIso, startedAt: nowIso },
+      updatedAt: nowIso,
+    } as unknown as EnvironmentThreadShell;
+    const heldWaitChild = {
+      ...thread("peer-held-wait-child", "Held Wait Child"),
+      lineage: {
+        parentThreadId: "peer-held-wait",
+        relationshipToParent: "subagent",
+        rootThreadId: "peer-held-wait",
+      },
+      runtime: { status: "running", activeRunId: "r-hwc", updatedAt: nowIso },
+      latestRun: { runId: "r-hwc", status: "running", requestedAt: nowIso, startedAt: nowIso },
+      updatedAt: nowIso,
+    } as unknown as EnvironmentThreadShell;
+    const srcWait = {
+      ...thread("src-chip-wait", "Source Live Wait"),
+      latestRun: { runId: "run-chip", status: "completed", requestedAt: nowIso },
+      lifecycleSummary: makeObligationSummary("peer-held-wait"),
+      updatedAt: nowIso,
+    } as unknown as EnvironmentThreadShell;
+    const workerWait = {
+      ...thread("worker-chip-wait", "Waiting Worker"),
+      lineage: {
+        parentThreadId: "src-chip-wait",
+        relationshipToParent: "subagent",
+        rootThreadId: "src-chip-wait",
+      },
+      runtime: { status: "running", activeRunId: "r-ww", updatedAt: nowIso },
+      latestRun: { runId: "r-ww", status: "running", requestedAt: nowIso, startedAt: nowIso },
+      activeWork: {
+        kind: "thread",
+        label: "Waiting on Held Wait Peer",
+        startedAt: nowIso,
+        waitThreadId: "peer-held-wait",
+      },
+      updatedAt: nowIso,
+    } as unknown as EnvironmentThreadShell;
+
+    // Direct-subagent route with paused-goal subagent + running descendant
+    const srcDirect = {
+      ...thread("src-chip-direct", "Source Direct Subagent"),
+      latestRun: { runId: "run-chip", status: "completed", requestedAt: nowIso },
+      lifecycleSummary: makeObligationSummary("sub-paused-direct"),
+      updatedAt: nowIso,
+    } as unknown as EnvironmentThreadShell;
+    const pausedDirectSub = {
+      ...thread("sub-paused-direct", "Paused Direct Subagent"),
+      lineage: {
+        parentThreadId: "src-chip-direct",
+        relationshipToParent: "subagent",
+        rootThreadId: "src-chip-direct",
+      },
+      snoozedUntil: null,
+      goal: { objective: "Wait for release window", status: "paused" },
+      updatedAt: nowIso,
+    } as unknown as EnvironmentThreadShell;
+    const pausedDirectChild = {
+      ...thread("sub-paused-direct-child", "Paused Direct Child"),
+      lineage: {
+        parentThreadId: "sub-paused-direct",
+        relationshipToParent: "subagent",
+        rootThreadId: "src-chip-direct",
+      },
+      runtime: { status: "running", activeRunId: "r-pdc", updatedAt: nowIso },
+      latestRun: { runId: "r-pdc", status: "running", requestedAt: nowIso, startedAt: nowIso },
+      updatedAt: nowIso,
+    } as unknown as EnvironmentThreadShell;
+
+    const allShells = [
+      srcWait,
+      workerWait,
+      heldPeerWait,
+      heldWaitChild,
+      srcDirect,
+      pausedDirectSub,
+      pausedDirectChild,
+    ];
+    render(false, [srcWait, srcDirect], false, { allShells });
+
+    const waitChip = container.querySelector(
+      '[data-thread-deps="src-chip-wait"] [data-dep-kind="thread_wait"][data-dep-status="stopped"]',
+    );
+    expect(waitChip).not.toBeNull();
+    expect(waitChip?.textContent).toContain("Held Wait Peer");
+    expect(waitChip?.textContent).toContain("2 queued messages held");
+
+    const directChip = container.querySelector(
+      '[data-thread-deps="src-chip-direct"] [data-dep-kind="subagent"][data-dep-status="paused"]',
+    );
+    expect(directChip).not.toBeNull();
+    expect(directChip?.textContent).toContain("Paused Direct Subagent");
+    expect(directChip?.textContent).toContain("Thread goal is paused until resumed.");
+  });
 });

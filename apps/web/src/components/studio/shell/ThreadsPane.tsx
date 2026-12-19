@@ -179,10 +179,15 @@ export function displayedDependencyNodes(dep: ThreadDependencySummary | undefine
 } {
   if (!dep || dep.activeNodes.length === 0) return { nodes: [], chain: false, overflow: 0 };
   if (dep.primaryChain.length > 1) {
+    const displayedKeys = new Set(dep.primaryChain.map((node) => node.key));
+    const overflow = dep.activeNodes.reduce(
+      (count, node) => count + (displayedKeys.has(node.key) ? 0 : 1),
+      0,
+    );
     return {
       nodes: dep.primaryChain,
       chain: true,
-      overflow: Math.max(0, dep.activeNodes.length - dep.primaryChain.length),
+      overflow,
     };
   }
   if (dep.primaryChain.length === 1 && dep.primaryChain[0]?.kind === "external_wait") {
@@ -191,10 +196,15 @@ export function displayedDependencyNodes(dep: ThreadDependencySummary | undefine
       (node) => node.parentKey === primary.key && node.kind === "thread_wait",
     );
     if (peerChild) {
+      const displayedKeys = new Set([primary.key, peerChild.key]);
+      const overflow = dep.activeNodes.reduce(
+        (count, node) => count + (displayedKeys.has(node.key) ? 0 : 1),
+        0,
+      );
       return {
         nodes: [primary, peerChild],
         chain: true,
-        overflow: Math.max(0, dep.activeNodes.length - 1),
+        overflow,
       };
     }
   }
@@ -1838,7 +1848,7 @@ export function ThreadsPane({
                                     const clickable =
                                       node.threadId !== null && node.environmentId !== null;
                                     const inactivePeerDetail =
-                                      node.kind === "thread_wait" &&
+                                      (node.kind === "thread_wait" || node.kind === "subagent") &&
                                       node.detail &&
                                       node.status !== "working" &&
                                       node.status !== "waiting" &&
