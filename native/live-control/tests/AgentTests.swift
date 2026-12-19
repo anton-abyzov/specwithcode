@@ -242,6 +242,39 @@ struct AgentTests {
            "booleans are not ids")
     expect(AgentText.prefix("ab\u{1F600}c", units: 3) == "ab", "UTF-16 prefix keeps whole characters")
     expect(AgentText.line("  a\u{0007}b\u{2028}c  ", max: 10) == "a b c", "control characters fold to spaces")
+    // M3-08: transcripts measured from Apple's recognizer (Jarvis hints) and the local model.
+    for (heard, meant) in [
+      ("Open the hub releases page for Persi", "Open the GitHub releases page for Persi"),
+      ("Open hub releases page as for Persi", "Open GitHub releases page as for Persi"),
+      ("Open up releases page for person", "Open GitHub releases page for Persi"),
+      ("Open up releases pages for Percy", "Open GitHub releases pages for Persi"),
+      ("Open GitHub releases page for Percy.", "Open GitHub releases page for Persi."),
+      ("Open the GitHub releases page for Pessy.", "Open the GitHub releases page for Persi."),
+      ("Show me Percy on GitHub.", "Show me Persi on GitHub."),
+      ("Press Jarvis open GitHub", "Persi Jarvis open GitHub"),
+      ("Percy Jarvis, open git up.", "Persi Jarvis, open GitHub."),
+      ("open git hub", "open GitHub"),
+      ("open github", "open GitHub"),
+      ("percy releases", "Persi releases"),
+      ("Open the persi repo", "Open the Persi repo"),
+      ("open get hub releases", "open GitHub releases"),
+      ("Show the get her repository", "Show the GitHub repository"),
+      ("Open guitar repo", "Open GitHub repo"),
+      ("Hersey Jarvis", "Persi Jarvis"), ("Hercy Jarvis", "Persi Jarvis"), ("Firsi Jarvis", "Persi Jarvis"),
+      ("Farsi Jarvis open Safari", "Persi Jarvis open Safari"),
+      ("Show me pressy on GitHub.", "Show me Persi on GitHub."),
+    ] {
+      expect(JarvisTerms.correct(heard) == meant, "term fix: \(heard) -> \(JarvisTerms.correct(heard))")
+    }
+    for said in ["Percy Jackson is a book", "Get the hub cap", "The hub is busy", "Get up", "Open up",
+                 "Persist the changes", "Get pushed to main", "I need to get help", "Pursue the lead",
+                 "Open Git", "Ask Percy for the keys", "Write press releases for the repo",
+                 "Press enter", "Open the app releases page", "Sign up for the repo", "Show up on GitHub",
+                 "A person on GitHub", "Open the GitHub page for Percy Jackson", "Release the hub",
+                 "Show me Percy", "Open Percy", "Persi shells", "Play the guitar", "Get her coat",
+                 "Speak Farsi", "Press Jackson", ""] {
+      expect(JarvisTerms.correct(said) == said, "term fix leaves: \(said) -> \(JarvisTerms.correct(said))")
+    }
 
     var splitter = AgentLineSplitter(cap: 8)
     expect(splitter.push(Data("ab".utf8)).isEmpty, "partial line waits")
