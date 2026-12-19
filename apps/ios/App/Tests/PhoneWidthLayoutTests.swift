@@ -12,6 +12,54 @@ nonisolated final class PhoneWidthLayoutTests: XCTestCase {
   /// SE and mini, 16e and 16, 17, Pro Max, folded Duo beside its rail.
   static let widths: [CGFloat] = [320, 358, 375, 390, 393, 402, 440]
 
+  /// A replayed receipt used to expose a machine and an encoded thread ID in
+  /// a gray row. Exercise the real coordinator screen at both detail levels.
+  @MainActor func testCoordinatorReceiptsAtPhoneWidth() throws {
+    let engine = FixtureEngine(scenario: .fleet)
+    engine.latency = .zero
+    engine.streamDelay = .zero
+    let suite = UUID().uuidString
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let model = AppModel(engine: engine, defaults: defaults)
+    XCTAssertTrue(waitFor { !model.projects.isEmpty })
+    let target = ChatTarget.project(try XCTUnwrap(model.projects.first).ref)
+    let router = AppBootstrap.router(for: model)
+    let host = UIHostingController(rootView: RootView(model: model))
+    let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+    let previous = scene.windows.first(where: \.isKeyWindow)
+    let window = UIWindow(windowScene: scene)
+    window.rootViewController = host
+    window.makeKeyAndVisible()
+    defer {
+      window.isHidden = true
+      window.rootViewController = nil
+      previous?.makeKey()
+    }
+    router.open(target)
+    let session = model.session(for: target)
+    XCTAssertTrue(waitFor { session.isLoaded })
+    let link = "[Thread and Board status alignment](studio://thread/00000000-0000-4000-8000-000000000001/mcp%3Atest)"
+    session.rows = [
+      TranscriptRow(id: "ask", kind: .user(text: "Any updates on the board?")),
+      TranscriptRow(id: "one", kind: .notice(text: "\(link) on linux-mini reported back.")),
+      TranscriptRow(id: "two", kind: .notice(text: "\(link) on m1 reported back.")),
+      TranscriptRow(id: "reply", kind: .assistant(markdown: "The board shows which threads need your input.", streaming: false)),
+      TranscriptRow(id: "request", kind: .notice(text: "\(link) on m1 needs you.")),
+    ]
+    for detail in [TimelineDetail.verbose, .concise] {
+      model.chooseTimelineDetail(detail, scope: .everyThread, in: target)
+      let rows = TranscriptFolding.rows(session.rows, detail: model.timelineDetail(for: target), isRunning: false, coordinator: true)
+      XCTAssertEqual(rows.map(\.id), detail == .concise ? ["ask", "reply", "request"] : ["ask", "one", "two", "reply", "request"])
+      let size = CGSize(width: 393, height: 852)
+      host.view.frame = CGRect(origin: .zero, size: size)
+      host.view.layoutIfNeeded()
+      RunLoop.current.run(until: Date().addingTimeInterval(0.8))
+      XCTAssertLessThanOrEqual(host.sizeThatFits(in: size).width, size.width + 0.5)
+      save(host.view, "coordinator-receipts-\(detail.rawValue)")
+    }
+  }
+
   @MainActor func testCoordinatorAndThreadFitEveryPhoneWidth() throws {
     try run(longNames: false, unfoldFirst: false)
   }
