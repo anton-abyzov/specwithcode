@@ -15,8 +15,8 @@ type SlashSearchItem = Extract<
 
 export function forkCommandItem(tx: TranslatePhrase): SlashSearchItem {
   return {
-    id: "app:fork",
-    type: "app-command",
+    id: "slash:fork",
+    type: "slash-command",
     command: "fork",
     label: "/fork",
     description: tx("Fork from the latest response"),
@@ -36,9 +36,12 @@ export function slashCommandItemsForPromptPosition(
   if (isAtPromptStart) {
     return [...items];
   }
-  // An app command is a whole message, so it too is offered only at the start.
+  // Fork and app commands act on a whole message.
   return items.filter(
-    (item) => item.type !== "provider-slash-command" && item.type !== "app-command",
+    (item) =>
+      item.type !== "provider-slash-command" &&
+      item.type !== "app-command" &&
+      !(item.type === "slash-command" && item.command === "fork"),
   );
 }
 

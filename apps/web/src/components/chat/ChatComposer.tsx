@@ -4527,6 +4527,16 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         return;
       }
       if (item.type === "slash-command") {
+        if (item.command === "fork") {
+          if (
+            forkOffered &&
+            trigger.kind === "slash-command" &&
+            trigger.rangeStart === 0 &&
+            !snapshot.value.slice(trigger.rangeEnd).trim()
+          )
+            onForkLatest?.(snapshot.value);
+          return;
+        }
         if (item.command === "model") {
           const applied = applyPromptReplacement(trigger.rangeStart, trigger.rangeEnd, "", {
             expectedText: snapshot.value.slice(trigger.rangeStart, trigger.rangeEnd),
@@ -4549,16 +4559,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         return;
       }
       if (item.type === "app-command") {
-        if (item.command === "fork") {
-          if (
-            forkOffered &&
-            trigger.kind === "slash-command" &&
-            trigger.rangeStart === 0 &&
-            !snapshot.value.slice(trigger.rangeEnd).trim()
-          )
-            onForkLatest?.(snapshot.value);
-          return;
-        }
         const applied = applyPromptReplacement(trigger.rangeStart, trigger.rangeEnd, "", {
           expectedText: snapshot.value.slice(trigger.rangeStart, trigger.rangeEnd),
         });
