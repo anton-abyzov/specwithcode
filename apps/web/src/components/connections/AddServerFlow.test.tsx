@@ -272,6 +272,59 @@ it("adds a pasted address on two machines, each with its own files, result and U
   expect(state.queried.toSorted()).toEqual(["old", "studio", "taken"]);
 });
 
+it("enables a disabled Copilot server only on the machine that reported it after add", async () => {
+  const withCopilot = {
+    ...base,
+    otherTools: [{ tool: "copilot" as const, status: "read" as const, connections: [] }],
+  };
+  machine("studio")!.snapshot = withCopilot;
+  await act(() => {
+    renderer = create(
+      <AddServerFlow
+        environmentId={laptop}
+        machine="Laptop"
+        snapshot={withCopilot}
+        existing={[]}
+        onManage={vi.fn()}
+        onChanged={onChanged}
+        onByHand={onByHand}
+      />,
+    );
+  });
+  await paste("https://mcp.higgsfield.ai/mcp");
+  await act(() => box("Studio").props.onCheckedChange(true));
+  await act(() => button("Review").props.onClick());
+  state.apply
+    .mockResolvedValueOnce({ _tag: "Success", value: { ...base, change: change("Laptop", "a") } })
+    .mockResolvedValueOnce({
+      _tag: "Success",
+      value: {
+        ...base,
+        change: change("Studio", "b"),
+        otherTools: [
+          {
+            tool: "copilot",
+            status: "read",
+            connections: [
+              {
+                name: "higgsfield",
+                id: "copilot:example",
+                state: "disabled",
+                transport: "http",
+                copilotDisabled: true,
+              },
+            ],
+          },
+        ],
+      },
+    });
+  await act(() => button("Save on Laptop and Studio").props.onClick());
+  await act(() => button("Enable").props.onClick());
+  expect(state.apply).toHaveBeenLastCalledWith({
+    environmentId: "studio",
+    input: { action: "enable", connectionId: "copilot:example", preview: true },
+  });
+});
 it("needs all three rights on another machine: read, write and terminal", async () => {
   for (const scope of [
     AuthFilesystemReadScope,

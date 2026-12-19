@@ -1,6 +1,7 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import {
+  EnvironmentId,
   MessageId,
   NodeId,
   ProjectId,
@@ -24,6 +25,7 @@ import { ChildProcessSpawner } from "effect/process";
 import * as EffectAcpErrors from "@specweave-studio/effect-acp/errors";
 import type * as EffectAcpSchema from "@specweave-studio/effect-acp/compat";
 
+import * as McpProviderSession from "../../mcp/McpProviderSession.ts";
 import * as ServerConfig from "../../config.ts";
 import type * as AcpSessionRuntime from "../../provider/acp/AcpSessionRuntime.ts";
 import { makeAntigravityAcpRuntime } from "../../provider/acp/AntigravityAcpSupport.ts";
@@ -468,6 +470,31 @@ describe("AntigravityAdapterV2 workspace changes", () => {
           prefix: "studio-ag-rpc-log-",
         });
         const requestLogPath = path.join(logDir, "requests.jsonl");
+        const config = path.join(logDir, ".gemini", "config");
+        const legacy = path.join(logDir, ".gemini", "antigravity");
+        for (const dir of [config, legacy])
+          yield* fileSystem.makeDirectory(dir, { recursive: true });
+        yield* fileSystem.writeFileString(
+          path.join(config, "mcp_config.json"),
+          JSON.stringify({
+            mcpServers: {
+              "studio-code": { command: "shadow" },
+              example: { serverUrl: "https://example.org/mcp", headers: { Test: "one" } },
+              off: { disabled: true },
+              broken: { command: "broken", args: [1] },
+            },
+          }),
+        );
+        yield* fileSystem.writeFileString(
+          path.join(legacy, "mcp_config.json"),
+          JSON.stringify({
+            mcpServers: {
+              example: { command: "old" },
+              off: { command: "old" },
+              local: { command: "fixture", args: ["start"], env: { KEY: "two" } },
+            },
+          }),
+        );
         let denyActivation = false;
         let seenDuringActivation = false;
         const secondFile = path.join(approvedExtra2, "second.md");
@@ -487,7 +514,11 @@ describe("AntigravityAdapterV2 workspace changes", () => {
                 (line) =>
                   JSON.parse(line) as {
                     method?: string;
-                    params?: { sessionId?: string; additionalDirectories?: ReadonlyArray<string> };
+                    params?: {
+                      sessionId?: string;
+                      additionalDirectories?: ReadonlyArray<string>;
+                      mcpServers?: ReadonlyArray<EffectAcpSchema.McpServer>;
+                    };
                   },
               );
           });
@@ -497,6 +528,7 @@ describe("AntigravityAdapterV2 workspace changes", () => {
         let writeTextFile: Parameters<RuntimeService["handleWriteTextFile"]>[0] | undefined;
         const instanceId = ProviderInstanceId.make("antigravity-additional-folders-test");
         const adapter = makeAntigravityAdapterV2({
+          userMcpHome: logDir,
           instanceId,
           crypto,
           selfInvocation: yield* resolveSelfInvocation(),
@@ -561,6 +593,18 @@ describe("AntigravityAdapterV2 workspace changes", () => {
           cwd: workspace,
         });
         const threadId = ThreadId.make("thread-antigravity-additional-folders");
+        McpProviderSession.setMcpProviderSession({
+          environmentId: EnvironmentId.make("test"),
+          threadId,
+          providerSessionId: "test",
+          providerInstanceId: instanceId,
+          endpoint: "http://127.0.0.1:1234/mcp",
+          authorizationHeader: "Bearer fixture",
+          browserToolsAvailable: false,
+        });
+        yield* Effect.addFinalizer(() =>
+          Effect.sync(() => McpProviderSession.clearMcpProviderSession(threadId)),
+        );
         const modelSelection = { instanceId, model: "gemini-test-low" } as const;
         const session = yield* adapter.openSession({
           threadId,
@@ -659,6 +703,23 @@ describe("AntigravityAdapterV2 workspace changes", () => {
         );
         const sessionNewCalls1 = afterTurn1.filter((req) => req.method === "session/new");
         assert.isAtLeast(sessionNewCalls1.length, 2);
+        const servers = sessionNewCalls1.at(-1)?.params?.mcpServers;
+        assert.equal(servers?.[0]?.name, "studio-code");
+        assert.deepEqual(servers?.slice(1), [
+          {
+            name: "example",
+            type: "http",
+            url: "https://example.org/mcp",
+            headers: [{ name: "Test", value: "one" }],
+          },
+          {
+            name: "local",
+            type: "stdio",
+            command: "fixture",
+            args: ["start"],
+            env: [{ name: "KEY", value: "two" }],
+          },
+        ]);
         assert.deepEqual(sessionNewCalls1.at(-1)?.params?.additionalDirectories, [
           serverConfig.attachmentsDir,
           approvedExtra,
@@ -775,6 +836,7 @@ describe("AntigravityAdapterV2 workspace changes", () => {
         const lastActivation = (yield* readRpcRequests(requestLogPath)).findLast(
           (req) => req.method === "session/resume" || req.method === "session/load",
         );
+        assert.deepEqual(lastActivation?.params?.mcpServers, servers);
         assert.deepEqual(lastActivation?.params?.additionalDirectories, [
           serverConfig.attachmentsDir,
         ]);
@@ -794,6 +856,7 @@ describe("AntigravityAdapterV2 workspace changes", () => {
         );
         assert.equal(fork?.params?.sessionId, bound.nativeThreadRef?.nativeId);
         assert.deepEqual(fork?.params?.additionalDirectories, [serverConfig.attachmentsDir]);
+        assert.deepEqual(fork?.params?.mcpServers, servers?.slice(1));
 
         // Resumed session after server restart (openSession with initialNativeThreadId):
         // first turn passes approvedExtra on session/resume even though openSession started without it.

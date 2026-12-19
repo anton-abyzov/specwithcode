@@ -225,8 +225,11 @@ export function cursorRuntimeInstructions(input: {
   });
 }
 
-export function cursorMcpServers(threadId: ThreadId): Record<string, McpServerConfig> | undefined {
-  const session = McpProviderSession.readMcpProviderSession(threadId);
+export function cursorMcpServers(
+  threadId: ThreadId,
+  instanceId?: ProviderInstanceId,
+): Record<string, McpServerConfig> | undefined {
+  const session = McpProviderSession.readMcpProviderSession(threadId, instanceId);
   if (session === undefined) {
     return undefined;
   }
@@ -332,7 +335,7 @@ export function makeCursorAgentOptions(input: {
   readonly threadId: ThreadId;
 }): AgentOptions {
   const policy = cursorRuntimeAgentPolicy(input.runtimePolicy);
-  const mcpServers = cursorMcpServers(input.threadId);
+  const mcpServers = cursorMcpServers(input.threadId, input.modelSelection.instanceId);
   return {
     model: cursorSdkModelSelection(input.modelSelection),
     name: `Persi ${input.threadId}`,
@@ -943,6 +946,7 @@ interface ActiveCursorTurn {
 }
 
 interface CursorLiveAgent {
+  readonly mcpCredentialId: string | undefined;
   readonly nativeThreadId: string;
   readonly session: CursorAgentSdk.CursorAgentSdkSession;
 }
@@ -2178,10 +2182,18 @@ export function makeCursorAdapterV2(
           readonly runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy;
           readonly agentId?: string;
         }) {
+          // The SDK replaces its workspace lease (including user and project
+          // servers) on a send-time MCP override. Reopen only when the thread's
+          // credential changes, e.g. after a change in tool permissions.
+          const mcpCredentialId = McpProviderSession.readMcpProviderSession(
+            openInput.threadId,
+            adapterOptions.instanceId,
+          )?.providerSessionId;
           const existing = yield* Ref.get(liveAgent);
           if (
             existing !== null &&
             openInput.operation === "resume" &&
+            existing.mcpCredentialId === mcpCredentialId &&
             existing.nativeThreadId === openInput.agentId
           ) {
             return existing;
@@ -2203,6 +2215,7 @@ export function makeCursorAdapterV2(
             providerSessionId: input.providerSessionId,
           });
           const next = {
+            mcpCredentialId,
             nativeThreadId: sdkSession.agentId,
             session: sdkSession,
           } satisfies CursorLiveAgent;
@@ -2232,7 +2245,8 @@ export function makeCursorAdapterV2(
                 .map((skill) => skill.name),
             );
           }
-          const hasStudioMcp = cursorMcpServers(turnInput.threadId) !== undefined;
+          const hasStudioMcp =
+            cursorMcpServers(turnInput.threadId, adapterOptions.instanceId) !== undefined;
           const userText = studioOrchestrationPromptForFirstRun({
             prompt: providerMessageTextWithAttachmentPaths({
               text:
@@ -2315,7 +2329,6 @@ export function makeCursorAdapterV2(
               runtimePolicy: turnInput.runtimePolicy,
             });
             const message = yield* resolveUserMessage(turnInput);
-            const mcpServers = cursorMcpServers(turnInput.threadId);
             const pendingUpdates: Array<InteractionUpdate> = [];
             let context: ActiveCursorTurn | null = null;
             const sdkRun = yield* agent.session.send({
@@ -2323,7 +2336,6 @@ export function makeCursorAdapterV2(
               options: {
                 model: cursorSdkModelSelection(turnInput.modelSelection),
                 mode: turnInput.runtimePolicy.interactionMode === "plan" ? "plan" : "agent",
-                ...(mcpServers === undefined ? {} : { mcpServers }),
               },
               onDelta: (update) => {
                 if (context === null) {

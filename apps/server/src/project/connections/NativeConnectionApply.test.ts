@@ -62,11 +62,26 @@ const managed = <A, E>(
             claudeFile: claudeFile(),
             claudeSettings: NodePath.join(root, "settings.json"),
             otherTools: [
+              ...Discovery.otherToolFiles(
+                root,
+                NodePath.sep === "/" ? "darwin" : "win32",
+                {},
+              ).filter(({ tool }) => ["antigravity", "copilot", "gemini"].includes(tool)),
               { tool: "cursor", path: NodePath.join(root, "cursor", "mcp.json") },
               { tool: "opencode", path: NodePath.join(root, "opencode", "opencode.json") },
               { tool: "claude-desktop", path: NodePath.join(root, "desktop", "config.json") },
               { tool: "windsurf", path: NodePath.join(root, "windsurf", "mcp_config.json") },
             ],
+            enableCopilot: (name) =>
+              Effect.gen(function* () {
+                const settings = yield* readJson(".copilot/settings.json");
+                yield* write(".copilot/settings.json", {
+                  disabledMcpServers: settings.disabledMcpServers.filter(
+                    (key: string) => key !== name,
+                  ),
+                });
+                return true;
+              }),
             stateDir: NodePath.join(root, "state"),
             home: root,
           }),
@@ -239,6 +254,82 @@ describe("managing declarations across tools", () => {
     yield* write("desktop/config.json", { mcpServers: {} });
     yield* Effect.promise(() => NodeFSP.mkdir(NodePath.join(root, "windsurf")));
   });
+  it.effect(
+    "edits the declaring Antigravity file and never revives a shadowed command on disable",
+    () =>
+      Effect.gen(function* () {
+        const current = ".gemini/config/mcp_config.json";
+        const legacy = ".gemini/antigravity/mcp_config.json";
+        yield* write(legacy, { mcpServers: { local: { command: "local" } } });
+        const added = yield* managed((d) =>
+          d.apply({
+            action: "add",
+            name: "remote",
+            tools: ["antigravity"],
+            server: { url: "https://example.org/mcp" },
+          }),
+        );
+        expect((yield* readJson(current)).mcpServers.remote).toEqual({
+          serverUrl: "https://example.org/mcp",
+        });
+        const local = added.moreTools![0]!.connections.find((c) => c.name === "local")!;
+        yield* managed((d) => d.apply({ action: "disable", connectionId: local.id }));
+        expect((yield* readJson(legacy)).mcpServers.local.disabled).toBe(true);
+        yield* write(legacy, {
+          mcpServers: { remote: { command: "old" }, local: { command: "local" } },
+        });
+        const remote = added.moreTools![0]!.connections.find((c) => c.name === "remote")!;
+        const off = yield* managed((d) => d.apply({ action: "disable", connectionId: remote.id }));
+        expect(off.moreTools?.[0]?.connections.filter((c) => c.name === "remote")).toMatchObject([
+          { state: "disabled", transport: "http" },
+        ]);
+        const removed = yield* managed((d) =>
+          d.apply({ action: "remove", connectionId: remote.id }),
+        );
+        expect(removed.change?.files).toHaveLength(2);
+        expect((yield* readJson(legacy)).mcpServers).toEqual({ local: { command: "local" } });
+        yield* managed((d) => d.apply({ action: "undo", changeId: removed.change!.id! }));
+        expect((yield* readJson(current)).mcpServers.remote.disabled).toBe(true);
+        expect((yield* readJson(legacy)).mcpServers.remote.command).toBe("old");
+      }),
+  );
+  it.effect(
+    "reports Copilot opt-outs before add and binds Enable to the reviewed declaration",
+    () =>
+      Effect.gen(function* () {
+        yield* write(".copilot/settings.json", { disabledMcpServers: ["example", "other"] });
+        yield* write(".copilot/mcp-config.json", { mcpServers: {} });
+        yield* write(".gemini/settings.json", {});
+        const add = {
+          action: "add",
+          name: "example",
+          tools: ["copilot", "gemini"],
+          server: { url: "https://example.org/mcp" },
+        } as const;
+        const preview = yield* managed((d) => d.apply({ ...add, preview: true }));
+        expect(preview.change).toMatchObject({ copilotDisabled: true, geminiTrust: "conditional" });
+        const added = yield* managed((d) => d.apply(add));
+        const row = added.otherTools!.find((t) => t.tool === "copilot")!.connections[0]!;
+        expect(row).toMatchObject({ copilotDisabled: true, state: "disabled" });
+        const enable = { action: "enable", connectionId: row.id } as const;
+        const review = (yield* managed((d) => d.apply({ ...enable, preview: true }))).change!
+          .review!;
+        expect((yield* readJson(".copilot/settings.json")).disabledMcpServers).toContain("example");
+        expect(
+          (yield* Effect.flip(managed((d) => d.apply({ ...enable, review: "stale" })))).code,
+        ).toBe("changed");
+        const result = yield* managed((d) => d.apply({ ...enable, review }));
+        expect(result.otherTools?.find((t) => t.tool === "copilot")?.connections[0]?.state).toBe(
+          "configured",
+        );
+        expect((yield* readJson(".copilot/settings.json")).disabledMcpServers).toEqual(["other"]);
+        yield* write(".gemini/trustedFolders.json", { [root]: "DO_NOT_TRUST" });
+        const project = yield* managed((d) => d.read(root));
+        expect(
+          project.otherTools?.find((t) => t.tool === "gemini")?.connections[0]?.geminiTrust,
+        ).toBe("untrusted");
+      }),
+  );
   it.effect("previews an add with masked values and writes nothing", () =>
     Effect.gen(function* () {
       yield* setup;

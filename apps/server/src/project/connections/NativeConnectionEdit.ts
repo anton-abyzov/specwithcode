@@ -204,7 +204,16 @@ const TOOL_KEYS: Record<Exclude<EditableTool, "codex" | "claude">, ReadonlySet<s
   cursor: new Set(["type", "command", "args", "env", "url", "headers"]),
   opencode: new Set(["type", "command", "environment", "url", "headers", "enabled"]),
   windsurf: new Set(["command", "args", "env", "serverUrl", "headers", "disabled"]),
-  antigravity: new Set(["command", "args", "env", "serverUrl", "headers", "disabled"]),
+  antigravity: new Set([
+    "command",
+    "args",
+    "env",
+    "serverUrl",
+    "httpUrl",
+    "url",
+    "headers",
+    "disabled",
+  ]),
 };
 
 /** A declaration in any tool's format as a launch every tool can run, or null. */
@@ -232,9 +241,11 @@ export function toolDeclaration(tool: EditableTool, config: unknown): PortableDe
   const url =
     tool === "gemini"
       ? config.httpUrl
-      : tool === "windsurf" || tool === "antigravity"
-        ? config.serverUrl
-        : config.url;
+      : tool === "antigravity"
+        ? (config.serverUrl ?? config.httpUrl ?? config.url)
+        : tool === "windsurf"
+          ? config.serverUrl
+          : config.url;
   if (typeof command === "string" && url === undefined) {
     if (type !== undefined && type !== "stdio" && type !== "local") return null;
     const args = config.args ?? [];

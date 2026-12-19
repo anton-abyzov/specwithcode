@@ -161,6 +161,8 @@ export interface AcpSessionRuntimeOptions {
    * account vs API key) from the method, so the session must not open first.
    */
   readonly authenticateEagerly?: boolean;
+  /** Chat-only declarations independent of the per-thread bridge transport. */
+  readonly userMcpServers?: ReadonlyArray<EffectAcpSchema.McpServer>;
   readonly mcpServers?: ReadonlyArray<EffectAcpSchema.McpServer>;
   /** Extra workspace roots the agent may read and write besides `cwd`. */
   readonly additionalDirectories?: ReadonlyArray<string>;
@@ -2329,7 +2331,7 @@ export const make = (
       return dirs?.length ? { additionalDirectories: dirs } : {};
     };
 
-    const sessionMcpServers = (
+    const bridgeServers = (
       initializeResult: EffectAcpSchema.InitializeResponse,
       activationOptions?: AcpSessionActivationOptions,
     ): ReadonlyArray<EffectAcpSchema.McpServer> => {
@@ -2346,6 +2348,11 @@ export const make = (
       }
       return activationOptions?.mcpServers ?? options.mcpServers ?? [];
     };
+
+    const sessionMcpServers = (...args: Parameters<typeof bridgeServers>) => [
+      ...bridgeServers(...args),
+      ...(options.userMcpServers ?? []),
+    ];
 
     const startOnce = Effect.gen(function* () {
       const initializeResult = yield* initialize;

@@ -1229,6 +1229,15 @@ export const AntigravitySettings = makeProviderSettingsSchema(
       Schema.withDecodingDefault(Effect.succeed(false)),
       Schema.annotateKey({ providerSettingsForm: { hidden: true } }),
     ),
+    loadUserMcpServers: Schema.Boolean.pipe(
+      Schema.withDecodingDefault(Effect.succeed(true)),
+      Schema.annotateKey({
+        title: "Load my Antigravity MCP servers",
+        description:
+          "Use the MCP servers configured for Antigravity on this machine in new sessions.",
+        providerSettingsForm: { control: "switch" },
+      }),
+    ),
     authMethod: AntigravityAuthMethod.pipe(
       Schema.withDecodingDefault(Effect.succeed("oauth-personal" as const)),
       Schema.annotateKey({
@@ -1285,7 +1294,16 @@ export const AntigravitySettings = makeProviderSettingsSchema(
       Schema.annotateKey({ providerSettingsForm: { hidden: true } }),
     ),
   },
-  { order: ["authMethod", "apiKey", "gcpProject", "gcpLocation", "binaryPath"] },
+  {
+    order: [
+      "authMethod",
+      "apiKey",
+      "gcpProject",
+      "gcpLocation",
+      "binaryPath",
+      "loadUserMcpServers",
+    ],
+  },
 );
 export type AntigravitySettings = typeof AntigravitySettings.Type;
 
@@ -2709,6 +2727,7 @@ const GrokSettingsPatch = Schema.Struct({
 });
 
 const AntigravitySettingsPatch = Schema.Struct({
+  loadUserMcpServers: Schema.optionalKey(Schema.Boolean),
   enabled: Schema.optionalKey(Schema.Boolean),
   authMethod: Schema.optionalKey(AntigravityAuthMethod),
   apiKey: Schema.optionalKey(TrimmedString),

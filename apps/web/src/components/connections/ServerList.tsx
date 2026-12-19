@@ -1,6 +1,7 @@
 import { ChevronRightIcon, SearchIcon } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
-import type { NativeTool } from "@specweave-studio/contracts";
+import { ServerAvailability } from "./ServerAvailability";
+import type { EnvironmentId, NativeTool } from "@specweave-studio/contracts";
 
 import { useTx } from "../../i18n";
 import { ConnectorOverlap, type AccountCheck } from "./AccountConnectors";
@@ -88,7 +89,9 @@ function ServerRow({
   signIn,
   busy,
   onAct,
+  destination,
 }: {
+  readonly destination?: { environmentId: EnvironmentId; onChanged: () => void } | undefined;
   readonly row: ServerListRow;
   readonly machine: string;
   readonly account: AccountCheck | undefined;
@@ -98,7 +101,8 @@ function ServerRow({
 }) {
   const tx = useTx();
   const manualEnable = row.entries.filter(
-    (entry) => entry.editable && entry.state === "disabled" && !entry.canTurnOn,
+    (entry) =>
+      entry.editable && entry.state === "disabled" && !entry.canTurnOn && !entry.copilotDisabled,
   );
   const check = signIn?.rowCheck(row.name);
   const commands = signInCommands(
@@ -162,6 +166,19 @@ function ServerRow({
             ))}
           </p>
         ) : null}
+        {row.entries
+          .filter((entry) => entry.copilotDisabled || entry.geminiTrust)
+          .map((entry) => (
+            <ServerAvailability
+              key={entry.id}
+              machine={machine}
+              copilotDisabled={entry.copilotDisabled}
+              geminiTrust={entry.geminiTrust}
+              target={
+                destination && onAct ? { ...destination, connectionId: entry.id, busy } : undefined
+              }
+            />
+          ))}
         {row.entries.some((entry) => account?.matches(entry.endpointId)) ? (
           <ConnectorOverlap machine={machine} />
         ) : null}
@@ -203,7 +220,9 @@ export function ServerList({
   busy,
   canAdd,
   onAct,
+  destination,
 }: {
+  readonly destination?: { environmentId: EnvironmentId; onChanged: () => void } | undefined;
   readonly rows: ReadonlyArray<ServerListRow>;
   readonly account?: AccountCheck;
   readonly visible: boolean;
@@ -351,6 +370,7 @@ export function ServerList({
                         machine={machine}
                         signIn={signIn}
                         busy={busy}
+                        destination={destination}
                         onAct={onAct}
                       />
                     ))}

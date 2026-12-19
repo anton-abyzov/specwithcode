@@ -31,6 +31,7 @@ import {
   type ReviewRow,
 } from "./AddServerParts";
 import type { AccountCheck } from "./AccountConnectors";
+import { ServerAvailability } from "./ServerAvailability";
 import { SignInStep } from "./SignInStep";
 import { toolLabels } from "./toolLabels";
 import {
@@ -306,10 +307,20 @@ export function AddServerFlow({
         ...row.input,
         ...(row.change.review !== undefined ? { review: row.change.review } : {}),
       });
+      const entries = answer.ok ? (answer.value.otherTools ?? []) : [];
+      const added = (tool: "gemini" | "copilot") =>
+        rowTools.includes(tool)
+          ? entries
+              .find((entry) => entry.tool === tool)
+              ?.connections.find((item) => item.name === draft.name)
+          : undefined;
+      const copilot = added("copilot");
       rows.push({
         environmentId: row.environmentId,
         machine: row.machine,
         tools: rowTools,
+        copilotId: copilot?.copilotDisabled ? copilot.id : undefined,
+        geminiTrust: added("gemini")?.geminiTrust,
         state: answer.ok ? "added" : "failed",
         changeId: answer.ok ? (answer.value.change?.id ?? null) : null,
         reason: answer.ok
@@ -654,6 +665,33 @@ export function AddServerFlow({
       {step === "done" && draft ? (
         <div className="space-y-3">
           <AddResults rows={results} pendingId={pendingId} onUndo={(id) => void undo(id)} />
+          {results
+            .filter((row) => row.state === "added")
+            .map((row) => (
+              <ServerAvailability
+                key={row.environmentId}
+                machine={row.machine}
+                copilotDisabled={!!row.copilotId}
+                geminiTrust={row.geminiTrust}
+                target={
+                  row.copilotId
+                    ? {
+                        environmentId: row.environmentId,
+                        connectionId: row.copilotId,
+                        busy: pendingId !== null,
+                        onChanged: () => {
+                          setResults((items) =>
+                            items.map((item) =>
+                              item === row ? { ...item, copilotId: undefined } : item,
+                            ),
+                          );
+                          onChanged();
+                        },
+                      }
+                    : undefined
+                }
+              />
+            ))}
           {draft.kind === "http" ? (
             <SignInStep
               server={needsSignInStep(draft) ? title : undefined}
@@ -663,7 +701,10 @@ export function AddServerFlow({
                 .map((row) => ({
                   id: row.environmentId,
                   machine: row.machine,
-                  commands: signInCommands(draft.name, row.tools),
+                  commands: signInCommands(
+                    draft.name,
+                    row.tools.filter((tool) => tool !== "copilot" || !row.copilotId),
+                  ),
                 }))}
             />
           ) : null}

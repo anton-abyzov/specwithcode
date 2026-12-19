@@ -66,7 +66,7 @@ const otherToolFiles: Record<NativeOtherTool, string> = {
   cursor: "~/.cursor/mcp.json",
   opencode: "opencode.json",
   windsurf: "mcp_config.json",
-  antigravity: "~/.gemini/antigravity/mcp_config.json",
+  antigravity: "~/.gemini/config/mcp_config.json",
 };
 const toolName = (provider: Provider) => (provider === "codex" ? "Codex" : "Claude Code");
 const sourceName = (id: string) => sourceNames[id] ?? "Native configuration";
@@ -570,8 +570,12 @@ export function ConnectionMatrix({
     if (c.sourceId === "claude-local") return `${file} projects.<this folder>.mcpServers.${c.name}`;
     return `${file} mcpServers.${c.name}`;
   };
-  const otherLocation = (tool: NativeOtherTool, name: string) =>
-    `${otherToolFiles[tool]} ${tool === "opencode" ? "mcp" : "mcpServers"}.${name}`;
+  const otherFile = (tool: NativeOtherTool, id: string) =>
+    id.startsWith("antigravity-legacy:")
+      ? "~/.gemini/antigravity/mcp_config.json"
+      : otherToolFiles[tool];
+  const otherLocation = (tool: NativeOtherTool, name: string, id: string) =>
+    `${otherFile(tool, id)} ${tool === "opencode" ? "mcp" : "mcpServers"}.${name}`;
   /** Edits for one declaration in a user file: off or on, remove, copy to every tool. */
   function manageActions(entry: {
     readonly id: string;
@@ -725,7 +729,7 @@ export function ConnectionMatrix({
           <p className="text-sm">
             {selectedOther.parked
               ? `Turned off: Persi keeps the entry until you turn it on again.`
-              : `Declared in ${otherToolFiles[selectedOther.tool]}.`}
+              : `Declared in ${otherFile(selectedOther.tool, selectedOther.id)}.`}
           </p>
         ) : (
           <p className="text-sm">
@@ -742,7 +746,10 @@ export function ConnectionMatrix({
                 ? pluginButton(selectedPlugin)
                 : null
             : selectedOther
-              ? manageActions({ ...selectedOther, native: selectedOther.tool === "opencode" })
+              ? manageActions({
+                  ...selectedOther,
+                  native: selectedOther.tool === "opencode" || selectedOther.tool === "antigravity",
+                })
               : null}
           {selected && !manage && selected.state === "disabled"
             ? enableButton(enableOffer(selected))
@@ -754,7 +761,7 @@ export function ConnectionMatrix({
                   selectedOther.id,
                   selectedOther.parked
                     ? null
-                    : otherLocation(selectedOther.tool, selectedOther.name),
+                    : otherLocation(selectedOther.tool, selectedOther.name, selectedOther.id),
                 )
               : null}
         </div>

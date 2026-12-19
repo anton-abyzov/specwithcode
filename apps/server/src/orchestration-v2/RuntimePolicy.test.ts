@@ -259,6 +259,7 @@ it.layer(layerTest)("RuntimePolicyV2", (it) => {
         modelSelection,
       });
       assert.equal(resolved.cwd, "/project-root");
+      assert.equal(resolved.userProjectRoot, "/project-root");
       assert.isTrue(resolved.manualWorktreesBlocked);
       assert.equal(
         resolved.agentInstructions,
@@ -333,6 +334,7 @@ it.layer(layerTest)("RuntimePolicyV2", (it) => {
         modelSelection,
       });
       assert.equal(resolved.cwd, "/project-worktree");
+      assert.isUndefined(resolved.userProjectRoot);
       // No worktree guard; its git refuses commits in the project folder's clones instead.
       assert.equal(resolved.manualWorktreesBlocked, "/project-root");
       assert.match(resolved.agentInstructions ?? "", /Environment rule[\s\S]*Project rule/);

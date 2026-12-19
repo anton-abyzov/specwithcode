@@ -1,3 +1,7 @@
+// @effect-diagnostics-next-line nodeBuiltinImport:off -- run Copilot's own enable command on this machine.
+import * as NodeChildProcess from "node:child_process";
+import { resolveSpawnCommand } from "@specweave-studio/shared/shell";
+import { geminiWorkspaceTrust } from "../../provider/acp/GeminiWorkspaceTrust.ts";
 import * as NodeCrypto from "node:crypto";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -48,6 +52,8 @@ export class NativeConnectionPaths extends Context.Service<
     readonly claudeSettings: string;
     /** Other AI tools' user files. */
     readonly otherTools: ReadonlyArray<OtherToolFile>;
+    readonly environment?: Readonly<NodeJS.ProcessEnv>;
+    readonly enableCopilot?: (name: string) => Effect.Effect<boolean>;
     /** Persi's state folder: turned-off entries and change backups. Absent, edits keep no backup. */
     readonly stateDir?: string;
     /** Shown as `~` in change previews. */
@@ -91,6 +97,7 @@ const strings = (v: unknown): string[] =>
 const text = (v: unknown) => typeof v === "string" && v.trim().length > 0;
 
 export interface OtherToolFile {
+  readonly legacyPath?: string;
   readonly tool: NativeListedTool;
   readonly path: string;
 }
@@ -129,7 +136,11 @@ export function otherToolFiles(
     { tool: "cursor", path: path.join(home, ".cursor", "mcp.json") },
     { tool: "opencode", path: path.join(xdg, "opencode", "opencode.json") },
     { tool: "windsurf", path: path.join(home, ".codeium", "windsurf", "mcp_config.json") },
-    { tool: "antigravity", path: path.join(home, ".gemini", "antigravity", "mcp_config.json") },
+    {
+      tool: "antigravity",
+      path: path.join(home, ".gemini", "config", "mcp_config.json"),
+      legacyPath: path.join(home, ".gemini", "antigravity", "mcp_config.json"),
+    },
   ];
 }
 
@@ -385,6 +396,30 @@ const make = Effect.gen(function* () {
         if (skills.size > 0) result.set(name, [...skills]);
       }
       return result;
+    });
+  const copilot = paths.otherTools.find((item) => item.tool === "copilot");
+  const copilotSettings = copilot && NodePath.join(NodePath.dirname(copilot.path), "settings.json");
+  const disabledCopilot = () =>
+    copilotSettings
+      ? bounded(copilotSettings).pipe(
+          Effect.map(({ data }) => new Set(strings(data.disabledMcpServers))),
+        )
+      : Effect.succeed(new Set<string>());
+  const antigravity = paths.otherTools.find((item) => item.tool === "antigravity");
+  const geminiNotice = (settings: ObjectValue, root?: string) =>
+    Effect.gen(function* () {
+      const env: Readonly<NodeJS.ProcessEnv> = paths.environment ?? { HOME: paths.home };
+      if (env.GEMINI_RESTRICTED_MODE === "true" || env.GEMINI_CLI_TRUST_WORKSPACE === "false")
+        return "untrusted" as const;
+      if (
+        env.GEMINI_CLI_TRUST_WORKSPACE === "true" ||
+        object(object(settings.security).folderTrust).enabled === false
+      )
+        return undefined;
+      if (!root) return "conditional" as const;
+      const trust = yield* geminiWorkspaceTrust(fs, root, env);
+      if (trust === "trusted") return undefined;
+      return trust === "unknown" ? ("conditional" as const) : ("untrusted" as const);
     });
   const read = (workspaceRoot?: string) =>
     Effect.gen(function* () {
@@ -743,21 +778,35 @@ const make = Effect.gen(function* () {
       const otherTools: NativeOtherToolInventory[] = [];
       // Older clients reject a tool name they do not know, so newer tools go in their own key.
       const moreTools: NativeListedToolInventory[] = [];
-      for (const { tool, path } of paths.otherTools) {
+      const disabled = yield* disabledCopilot();
+      for (const { tool, path, legacyPath } of paths.otherTools) {
         const config = yield* bounded(path);
-        const servers = object(otherToolServers(tool, config.data));
+        const current = object(otherToolServers(tool, config.data));
+        const legacy = legacyPath ? yield* bounded(legacyPath) : undefined;
+        const servers = legacy ? { ...object(legacy.data.mcpServers), ...current } : current;
+        const geminiTrust =
+          tool === "gemini" ? yield* geminiNotice(config.data, workspaceRoot) : undefined;
         const names = Object.keys(servers);
         if (names.length > MAX_ENTRIES) truncated = true;
         const inventory: NativeListedToolInventory[] =
           tool === "antigravity" ? moreTools : (otherTools as NativeListedToolInventory[]);
         inventory.push({
           tool,
-          status: config.status,
+          status:
+            legacy &&
+            (config.status === "missing" ||
+              (config.status === "read" && legacy.status !== "missing"))
+              ? legacy.status
+              : config.status,
           connections: [
             ...names.slice(0, MAX_ENTRIES).map((name) => ({
-              id: `${tool}:${digest(name)}`,
+              id: `${legacy && !Object.hasOwn(current, name) ? "antigravity-legacy" : tool}:${digest(name)}`,
               name: safeName(name),
               ...otherToolDeclaration(servers[name]),
+              ...(tool === "copilot" && disabled.has(name)
+                ? { state: "disabled" as const, copilotDisabled: true }
+                : {}),
+              ...(geminiTrust ? { geminiTrust } : {}),
               ...(toolDeclaration(tool, servers[name]) !== null ? { portable: true } : {}),
             })),
             ...parked
@@ -892,7 +941,10 @@ const make = Effect.gen(function* () {
     Effect.gen(function* () {
       const written: PlannedFile[] = [];
       for (const change of planned) {
-        if (paths.stateDir && change.path.startsWith(paths.stateDir))
+        if (
+          (paths.stateDir && change.path.startsWith(paths.stateDir)) ||
+          change.path === antigravity?.path
+        )
           yield* ensureDir(NodePath.dirname(change.path));
         const result = yield* Effect.result(
           writeConfig(change.path, records.get(change.path) ?? null, change.after),
@@ -966,9 +1018,42 @@ const make = Effect.gen(function* () {
         },
       };
     });
+  // Copilot owns this switch. Bind the preview to both the declaration and
+  // its current settings and confirm the result from disk, never from CLI output.
+  const enableCopilot = (input: NativeConnectionApplyInput) =>
+    Effect.gen(function* () {
+      if (!copilot || !copilotSettings || !paths.enableCopilot)
+        return yield* failure("unsupported");
+      const config = yield* bounded(copilot.path);
+      const settings = yield* bounded(copilotSettings);
+      const name = Object.keys(object(config.data.mcpServers)).find(
+        (key) => "copilot:" + digest(key) === input.connectionId,
+      );
+      if (!name || !strings(settings.data.disabledMcpServers).includes(name))
+        return yield* failure("changed");
+      if (name !== safeName(name) || !/^[a-zA-Z][a-zA-Z0-9_. -]*$/.test(name))
+        return yield* failure("unsupported");
+      const review = digest(JSON.stringify([name, config.data, settings.data]));
+      const files = [
+        {
+          tool: "Copilot CLI",
+          path: display(copilotSettings),
+          lines: ["copilot mcp enable " + JSON.stringify(name)],
+        },
+      ];
+      if (input.preview) return { ...(yield* read()), change: { preview: true, files, review } };
+      if (input.review !== review) return yield* failure("changed");
+      if (!(yield* paths.enableCopilot(name))) return yield* failure("write_failed");
+      const after = yield* bounded(copilotSettings);
+      if (after.status !== "read" || strings(after.data.disabledMcpServers).includes(name))
+        return yield* failure("write_failed");
+      return { ...(yield* read()), change: { preview: false, files } };
+    });
   const apply = (input: NativeConnectionApplyInput) =>
     Effect.gen(function* () {
       if (input.action === "undo") return yield* undo(input.changeId ?? "");
+      if (input.action === "enable" && input.connectionId?.startsWith("copilot:"))
+        return yield* enableCopilot(input);
       const codexPath = NodePath.join(paths.codexHome, "config.toml");
       const records = new Map<string, ConfigRecord>();
       const tools: Partial<Record<(typeof EDITABLE_TOOLS)[number], FileState>> = {};
@@ -981,6 +1066,12 @@ const make = Effect.gen(function* () {
         const { record, file } = yield* state(path);
         records.set(path, record);
         tools[tool] = file;
+      }
+      const legacy = antigravity?.legacyPath ? yield* state(antigravity.legacyPath) : undefined;
+      if (legacy) {
+        records.set(legacy.file.path, legacy.record);
+        if (legacy.record && tools.antigravity)
+          tools.antigravity = { ...tools.antigravity, creatable: true };
       }
       const settings = yield* state(paths.claudeSettings);
       records.set(paths.claudeSettings, settings.record);
@@ -1006,6 +1097,7 @@ const make = Effect.gen(function* () {
       const planned = plan(input, {
         tools,
         claudeSettings: settings.file,
+        ...(legacy ? { legacyAntigravity: legacy.file } : {}),
         parked,
         digest,
         codexPluginSkills,
@@ -1031,16 +1123,26 @@ const make = Effect.gen(function* () {
           reviewHash.update(part === null ? "-;" : `${part.length}:${part};`);
       }
       const review = reviewHash.digest("hex").slice(0, 40);
-      if (input.preview)
+      if (input.preview) {
+        const adding = input.action === "add" ? input.tools : undefined;
+        const geminiTrust =
+          adding?.includes("gemini") && tools.gemini
+            ? yield* geminiNotice((yield* bounded(tools.gemini.path)).data)
+            : undefined;
         return {
           ...(yield* read()),
           change: {
             preview: true,
             files: summary,
+            ...(adding?.includes("copilot") && (yield* disabledCopilot()).has(input.name ?? "")
+              ? { copilotDisabled: true }
+              : {}),
+            ...(geminiTrust ? { geminiTrust } : {}),
             review,
             ...(input.action === "add" ? endpointMatch(input.server?.url) : {}),
           },
         };
+      }
       if (input.review !== undefined && input.review !== review) return yield* failure("changed");
       let id: string | undefined;
       if (paths.stateDir) {
@@ -1097,6 +1199,31 @@ export const layerHost = layer.pipe(
             "settings.json",
           ),
           otherTools: otherToolFiles(home, platform, environment),
+          environment,
+          enableCopilot: (name: string) =>
+            Effect.gen(function* () {
+              const spawn = yield* resolveSpawnCommand("copilot", ["mcp", "enable", name], {
+                env: environment,
+                bypassNpmShim: true,
+              });
+              return yield* Effect.promise(
+                () =>
+                  new Promise<boolean>((resolve) => {
+                    NodeChildProcess.execFile(
+                      spawn.command,
+                      [...spawn.args],
+                      {
+                        cwd: home,
+                        env: environment,
+                        shell: spawn.shell,
+                        windowsHide: true,
+                        timeout: 30_000,
+                      },
+                      (error) => resolve(!error),
+                    );
+                  }),
+              );
+            }),
           ...(Option.isSome(config) ? { stateDir: config.value.stateDir } : {}),
           home,
         };

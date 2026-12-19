@@ -17,6 +17,7 @@ import {
   isGeminiInvalidKeyMessage,
   readGeminiAuthSource,
 } from "../../provider/acp/GeminiAuthSource.ts";
+import { geminiWorkspaceTrust } from "../../provider/acp/GeminiWorkspaceTrust.ts";
 import { ensureGeminiMultimodalToolUseForSpawn } from "../../provider/acp/GeminiMultimodalToolUse.ts";
 import {
   AcpRegistrySettings,
@@ -406,16 +407,17 @@ function makeAcpRegistryRuntime(options: AcpRegistryAdapterV2Options) {
       // and without a model definition it sends an image a tool read in a
       // form Vertex AI rejects for the Gemini 4 models (see
       // GeminiMultimodalToolUse). Never fails the spawn.
+      // A local install is Gemini CLI when its command is named gemini.
+      const agentId =
+        options.settings.source === "local"
+          ? /^gemini(?:\.(?:exe|cmd|bat))?$/iu.test(
+              options.settings.commandPath.split(/[\\/]/u).pop() ?? "",
+            )
+            ? "gemini"
+            : undefined
+          : options.settings.agentId;
       yield* ensureGeminiMultimodalToolUseForSpawn({
-        // A local install is Gemini CLI when its command is named gemini.
-        agentId:
-          options.settings.source === "local"
-            ? /^gemini(?:\.(?:exe|cmd|bat))?$/iu.test(
-                options.settings.commandPath.split(/[\\/]/u).pop() ?? "",
-              )
-              ? "gemini"
-              : undefined
-            : options.settings.agentId,
+        agentId,
         spawn: pinnedSpawn,
         environment: options.environment,
         model: modelSelection?.model,
@@ -434,6 +436,19 @@ function makeAcpRegistryRuntime(options: AcpRegistryAdapterV2Options) {
               ...pinnedSpawn,
               env: withGitHubSpawnEnvironment({ ...pinnedSpawn.env }, repositoryToken),
             };
+      // Gemini skips MCP discovery in untrusted folders. Only the chat
+      // process in the owner's actual project root gets implicit trust.
+      if (
+        agentId === "gemini" &&
+        input.runtimePolicy.userProjectRoot === input.cwd &&
+        (spawn.cwd ?? input.cwd) === input.cwd &&
+        (yield* geminiWorkspaceTrust(options.fileSystem, input.cwd, {
+          ...options.environment,
+          ...spawn.env,
+        })) === "unset"
+      ) {
+        spawn = { ...spawn, env: { ...spawn.env, GEMINI_CLI_TRUST_WORKSPACE: "true" } };
+      }
       const sessionIds = new Set<string>();
       if (guarded) {
         const home = copilotHome({ ...options.environment, ...spawn.env }, spawn.cwd ?? input.cwd);

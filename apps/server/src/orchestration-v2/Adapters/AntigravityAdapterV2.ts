@@ -17,6 +17,7 @@ import * as EffectAcpErrors from "@specweave-studio/effect-acp/errors";
 import type { ServerConfig } from "../../config.ts";
 import type { AntigravityAuth } from "../../provider/AntigravityAuth.ts";
 import type * as AcpSessionRuntime from "../../provider/acp/AcpSessionRuntime.ts";
+import { readAntigravityMcpServers } from "../../provider/acp/AntigravityMcpServers.ts";
 import type { AntigravityLauncher } from "../../provider/antigravityAuthSupport.ts";
 import {
   antigravityPermissionMode,
@@ -63,6 +64,7 @@ const AntigravityProviderCapabilitiesV2 = {
 } satisfies OrchestrationV2ProviderCapabilities;
 
 export interface AntigravityAdapterV2Options {
+  readonly userMcpHome?: string;
   readonly instanceId: ProviderInstanceId;
   readonly crypto: Crypto.Crypto;
   readonly selfInvocation: SelfInvocation;
@@ -144,11 +146,15 @@ export function makeAntigravityAcpAdapterFlavor(
       // AcpAdapterV2 owns the runtime scope; sign-in and sign-out stop the
       // process by closing a child of it, and the adapter respawns on the next turn.
       const scope = yield* Scope.fork(yield* Effect.scope);
+      const userMcpServers = options.userMcpHome
+        ? yield* readAntigravityMcpServers(options.fileSystem, options.path, options.userMcpHome)
+        : [];
       const runtime = yield* options
         .withProcess(
           Scope.close(scope, Exit.void),
           options.makeRuntime({
             ...input,
+            userMcpServers,
             ...(input.runtimePolicy.repositoryGitHub
               ? { repositoryToken: input.runtimePolicy.repositoryGitHub.token }
               : {}),

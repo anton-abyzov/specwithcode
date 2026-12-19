@@ -627,6 +627,7 @@ export const AntigravityDriver: ProviderDriver<AntigravitySettings, AntigravityD
         Effect.map((manifest) => ModelManifest.manifestDefaultModel(manifest, DRIVER)),
       );
       const orchestrationAdapter = makeAntigravityAdapterV2({
+        ...(settings.loadUserMcpServers ? { userMcpHome: userHome } : {}),
         instanceId,
         crypto,
         fileSystem,

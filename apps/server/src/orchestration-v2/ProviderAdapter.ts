@@ -64,6 +64,8 @@ export const ProviderAdapterV2RuntimePolicy = Schema.Struct({
   runtimeMode: RuntimeMode,
   interactionMode: ProviderInteractionMode,
   cwd: Schema.NullOr(Schema.String),
+  /** Present only for a folder the owner added to a project on this machine. */
+  userProjectRoot: Schema.optional(Schema.String),
   /** Local only. Never serialize a checkout credential or put it in launch arguments. */
   repositoryGitHub: Schema.optional(
     Schema.Struct({

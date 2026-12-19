@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Use your MCP servers in Persi threads.** Antigravity reads your servers on each machine. Cursor keeps its user and project servers across turns. Gemini CLI can load servers in project folders you added to Persi. In **MCP connections**, you can enable a server that Copilot CLI disabled and check when Gemini folder trust matters.
+
 - **Avoid adding the same MCP server twice.** Select **Check connectors** to see which servers Claude Code already has through claude.ai. The server list and add review flag matches on that machine. Open **Sign in once** on a web server’s row to copy each tool’s command.
 
 - **Allow free models on Complex.** Free models such as GPT-6 Luna can now be added to the Complex track, picked for complex work, and used in Daily’s configured order when Complex falls back to Daily. Sources billed per use and open-model routes are still skipped automatically, and Review still rejects free models.

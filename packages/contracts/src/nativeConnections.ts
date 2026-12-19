@@ -42,6 +42,9 @@ export const NativeOtherTool = Schema.Literals([
 ]);
 export type NativeOtherTool = typeof NativeOtherTool.Type;
 export const NativeOtherToolConnection = Schema.Struct({
+  /** The CLI switch is independent of Persi's parked entries and sign-in failures. */
+  copilotDisabled: Schema.optionalKey(Schema.Boolean),
+  geminiTrust: Schema.optionalKey(Schema.Literals(["untrusted", "conditional"])),
   id: Schema.String,
   name: Schema.String,
   /** Opaque web endpoint match within one machine process. Never a URL. */
@@ -120,6 +123,8 @@ export const NativeConnectionChangeFile = Schema.Struct({
   lines: Schema.Array(Schema.String),
 });
 export const NativeConnectionChange = Schema.Struct({
+  copilotDisabled: Schema.optionalKey(Schema.Boolean),
+  geminiTrust: Schema.optionalKey(Schema.Literals(["untrusted", "conditional"])),
   /** Pass to `undo`; absent on a preview, which writes nothing. */
   id: Schema.optionalKey(Schema.String),
   /** Opaque web endpoint match within one machine process. Never a URL. */

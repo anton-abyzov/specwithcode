@@ -345,6 +345,11 @@ export const layerFromProjectStore: Layer.Layer<
           isCoordinator:
             coordinatorProject?.workspaceSettings?.coordinatorThreadId === input.thread.id,
           cwd,
+          ...(coordinatorProject?.workspaceRoot === cwd &&
+          coordinatorProject.workspaceSettings?.origin !== "automated" &&
+          !narrow
+            ? { userProjectRoot: cwd }
+            : {}),
           // An advisor only reads: the provider's read-only sandbox where it
           // has one, and nothing to approve because nothing may be written.
           ...(advisorChild
