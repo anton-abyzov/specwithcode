@@ -2653,7 +2653,7 @@ export class LiveAgentLoop {
       }));
       try {
         if (this.#stale(gen) || task.finished) return;
-        await this.#say("result", reply.text, gen).catch(() => null);
+        await this.#say(reply.failed ? "exact" : "result", reply.text, gen).catch(() => null);
         if (this.#stale(gen) || task.finished) return;
         this.#finish(task, reply.failed ? "failed" : "done");
       } finally {
@@ -3201,7 +3201,9 @@ export class LiveAgentLoop {
       // Never accept an answer before the helper acknowledges the question.
       this.#windowChoice = retiredWindow(choice);
     }
-    const said = await this.#say("result", text, gen, !!choice).catch(() => null);
+    const said = await this.#say(choice ? "result" : "exact", text, gen, !!choice).catch(
+      () => null,
+    );
     if (this.#stale(gen) || task.finished) return;
     if (choice && said !== null) {
       this.#windowChoice = choice;

@@ -3639,8 +3639,13 @@ final class AgentController {
       // Display-only captions leave listening alone. Match VOICE_SPEAKING_TAIL_MS.
       self.emit(["event": "speaking", "on": speaking])
       // A turn that waits for the engine during the line is not failing to start.
-      self.turn.hold(speaking, at: self.now)
-      if speaking { self.speech.suspend() } else { self.speech.resume(after: 0.6) }
+      if speaking {
+        self.turn.hold(true, at: self.now)
+        self.speech.suspend()
+      } else if !self.anyVoiceSpeaking {
+        self.turn.hold(false, at: self.now)
+        self.speech.resume(after: 0.6)
+      }
     }
     permissions.onStop = { [weak self] in self?.stop("stop_button") }
     permissions.onMode = { [weak self] chosen in self?.choose(chosen) }
@@ -3887,7 +3892,7 @@ final class AgentController {
         return
       }
       switch ListenTurn.request(on: on, shortcut: shortcut, listening: listeningEnabled, requested: voiceRequested,
-                                status: turn.status, speaking: companion.speakingLine,
+                                status: turn.status, speaking: anyVoiceSpeaking,
                                 resuming: speech.tailPending, missing: MicStatus.missing(lastPermissions),
                                 draft: companion.hasDraft, hasReason: reason != nil) {
       case .keep:
@@ -3897,8 +3902,14 @@ final class AgentController {
       case .interrupt:
         // "I want to talk now": a line still playing ends and listens after its tail; a press in
         // the tail itself listens at once.
+        let wasVoicePlaying = voicePlayer?.playing ?? false
         voicePlayer?.stop()
-        if companion.speakingLine { companion.yieldVoice() } else { speech.resume(after: 0) }
+        if companion.speakingLine {
+          companion.yieldVoice()
+        } else if !wasVoicePlaying {
+          voiceTailUntil = 0
+          speech.resume(after: 0)
+        }
       case .missing(let missing): endVoice(missing)
       case .enable:
         voiceRequested = true
@@ -4472,16 +4483,23 @@ final class AgentController {
     emit(["event": "voiceIn", "seq": voiceSeq, "pcm": frame.base64EncodedString()])
   }
 
+  private var anyVoiceSpeaking: Bool {
+    companion.speakingLine || (voicePlayer?.playing ?? false)
+  }
+
   /// The reply started or ended: the desktop mutes GPT-Live, and listening here is off until
   /// the quiet tail after it, as for a spoken line, so the reply is never heard as a request.
   private func voicePlaying(_ on: Bool) {
     emit(["event": "voicePlaying", "on": on])
-    turn.hold(on, at: now)
     if on {
+      turn.hold(true, at: now)
       speech.suspend()
     } else {
       voiceTailUntil = now + AgentRules.voiceTail
-      speech.resume(after: AgentRules.voiceTail)
+      if !anyVoiceSpeaking {
+        turn.hold(false, at: now)
+        speech.resume(after: AgentRules.voiceTail)
+      }
     }
   }
 
@@ -4708,7 +4726,7 @@ final class AgentController {
     companion.voiceEnabled()
     speech.setMuted(false)
     emit(["event": "mute", "on": false])
-    speech.start(playing: companion.speakingLine)
+    speech.start(playing: anyVoiceSpeaking)
     cloudSpeech?.link.warm()
   }
 
@@ -5776,6 +5794,7 @@ final class AgentController {
       }
     }
     ink.clearAll()
+    voicePlayer?.stop()
     companion.escape()
     companion.showEscapeHint()
   }

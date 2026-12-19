@@ -223,6 +223,7 @@ function harness(
     readonly liveVoice?: boolean;
     /** The GPT-Live port the voice route opens; by default one that never reaches OpenAI. */
     readonly gptLive?: GptLiveShape;
+    readonly onLog?: () => void;
   } = {},
 ) {
   const provider = fakeProvider();
@@ -347,6 +348,7 @@ function harness(
     logs.push(
       JSON.stringify({ message, annotations: fiber.getRef(References.CurrentLogAnnotations) }),
     );
+    options.onLog?.();
   });
   const socket = HttpRouter.serve(routeLayer, { disableListenLog: true, disableLogger: true }).pipe(
     // The routes read these themselves: the speech secret is minted through the fake provider.
@@ -5772,15 +5774,35 @@ describe("GPT-Live voice from the helper to OpenAI and back (1953)", () => {
     speechApiKey: SPEECH_KEY,
     consent: { ...READY.consent, recipients: ["OpenAI", live], audio: [live] },
   };
-  /** Lets real HTTP and the relay's promises run until `ready`; no time passes on either clock. */
-  const until = (ready: () => boolean, what: string) =>
-    Effect.promise(async () => {
-      for (let i = 0; i < 5_000; i += 1) {
-        if (ready()) return;
-        await new Promise<void>((resolve) => setImmediate(resolve));
-      }
-      throw new Error(`never happened: ${what}`);
-    });
+  /** Event-driven waiter subscribed to stream, helper, socket and log updates. */
+  const makeSignal = () => {
+    const waiters = new Set<() => void>();
+    const notify = () => {
+      for (const wake of [...waiters]) wake();
+    };
+    const until = (ready: () => boolean, what: string) =>
+      Effect.callback<void>((resume) => {
+        if (ready()) {
+          resume(Effect.void);
+          return;
+        }
+        const check = () => {
+          if (!ready()) return;
+          waiters.delete(check);
+          resume(Effect.void);
+        };
+        waiters.add(check);
+        return Effect.sync(() => {
+          waiters.delete(check);
+        });
+      }).pipe(
+        Effect.timeoutOption("10 seconds"),
+        Effect.flatMap((done) =>
+          done._tag === "Some" ? Effect.void : Effect.die(`never happened: ${what}`),
+        ),
+      );
+    return { notify, until };
+  };
 
   /**
    * The desktop's real relay and NDJSON reader on the routes, with a fake helper: it plays what it
@@ -5789,6 +5811,7 @@ describe("GPT-Live voice from the helper to OpenAI and back (1953)", () => {
   const desktop = (
     client: Effect.Success<ReturnType<typeof harness>["client"]>,
     session: () => string | null,
+    notify: () => void = () => undefined,
   ) => {
     const server = new DesktopLiveAgentServer({
       place: async () => ({
@@ -5808,6 +5831,7 @@ describe("GPT-Live voice from the helper to OpenAI and back (1953)", () => {
           server.voice(id, signal, (chunk) => {
             chunks.push(chunk);
             onChunk(chunk);
+            notify();
           }),
         voiceSend: (body, signal) => server.voiceSend(body, signal),
       },
@@ -5819,24 +5843,30 @@ describe("GPT-Live voice from the helper to OpenAI and back (1953)", () => {
           relay.playing(true);
         }
         if (request.op === "voiceStop") playing = false;
+        notify();
         return { ok: true };
       },
       now: () => 0,
       after: () => () => undefined,
-      fallback: (reason) => fallbacks.push(voiceFallbackText(reason)),
+      fallback: (reason) => {
+        fallbacks.push(voiceFallbackText(reason));
+        notify();
+      },
       note: () => undefined,
     });
     const final = (utterance: number, text: string) =>
-      relay.final({ event: "final", utterance, revision: 1, text }, (ready) =>
-        delivered.push(ready),
-      );
+      relay.final({ event: "final", utterance, revision: 1, text }, (ready) => {
+        delivered.push(ready);
+        notify();
+      });
     return { server, relay, chunks, helper, fallbacks, delivered, final };
   };
 
   it.effect("hears, speaks a released line half duplex, and closes on Stop", () =>
     Effect.gen(function* () {
-      const fake = yield* makeFakeGptLive();
-      const h = harness({ liveVoice: true, gptLive: fake.port });
+      const { notify, until } = makeSignal();
+      const fake = yield* makeFakeGptLive({ onChange: notify });
+      const h = harness({ liveVoice: true, gptLive: fake.port, onLog: notify });
       yield* Effect.gen(function* () {
         const client = yield* h.client;
         yield* client.json("PUT", LIVE_AGENT_ROUTES.config, CHOSEN);
@@ -5845,7 +5875,7 @@ describe("GPT-Live voice from the helper to OpenAI and back (1953)", () => {
           mode: "act",
         });
         const session = started.body.session as string;
-        const d = desktop(client, () => session);
+        const d = desktop(client, () => session, notify);
 
         // The helper hears speech start: the relay opens GPT-Live on the speech key.
         d.relay.utteranceOpened();
@@ -5956,8 +5986,10 @@ describe("GPT-Live voice from the helper to OpenAI and back (1953)", () => {
           kinds.indexOf("session.input_audio.unmute"),
         );
 
-        // A cough starts a newer utterance: the server answers the turn's next line as not found,
-        // so this Mac speaks it.
+        // A cough starts a newer utterance: send a voiced frame after unmute so the server knows
+        // the person spoke again, then the transcript delta allocates item 2.
+        d.relay.input(VOICED);
+        yield* until(() => appended().length > before, "cough frame reached GPT-Live");
         yield* socket.emit({
           type: "session.input_transcript.delta",
           event_id: "in_4",
@@ -5992,8 +6024,9 @@ describe("GPT-Live voice from the helper to OpenAI and back (1953)", () => {
 
   it.effect("falls back with a visible reason when the socket drops or the desktop goes", () =>
     Effect.gen(function* () {
-      const fake = yield* makeFakeGptLive();
-      const h = harness({ liveVoice: true, gptLive: fake.port });
+      const { notify, until } = makeSignal();
+      const fake = yield* makeFakeGptLive({ onChange: notify });
+      const h = harness({ liveVoice: true, gptLive: fake.port, onLog: notify });
       yield* Effect.gen(function* () {
         const client = yield* h.client;
         yield* client.json("PUT", LIVE_AGENT_ROUTES.config, CHOSEN);
@@ -6002,7 +6035,7 @@ describe("GPT-Live voice from the helper to OpenAI and back (1953)", () => {
           mode: "act",
         });
         const session = started.body.session as string;
-        const d = desktop(client, () => session);
+        const d = desktop(client, () => session, notify);
         d.relay.open();
         yield* until(() => d.relay.state === "open", "opened");
         // OpenAI drops the socket: this Mac hears and speaks, and the pill says why.
@@ -6032,8 +6065,9 @@ describe("GPT-Live voice from the helper to OpenAI and back (1953)", () => {
 
   it.effect("opens no socket while the switch is off or without GPT-Live consent", () =>
     Effect.gen(function* () {
-      const fake = yield* makeFakeGptLive();
-      const off = harness({ liveVoice: false, gptLive: fake.port });
+      const { notify, until } = makeSignal();
+      const fake = yield* makeFakeGptLive({ onChange: notify });
+      const off = harness({ liveVoice: false, gptLive: fake.port, onLog: notify });
       yield* Effect.gen(function* () {
         const client = yield* off.client;
         yield* client.json("PUT", LIVE_AGENT_ROUTES.config, READY);
@@ -6041,7 +6075,7 @@ describe("GPT-Live voice from the helper to OpenAI and back (1953)", () => {
           action: "start",
           mode: "act",
         });
-        const d = desktop(client, () => started.body.session as string);
+        const d = desktop(client, () => started.body.session as string, notify);
         d.relay.open();
         yield* until(() => d.fallbacks.length === 1, "fallback shown");
         expect(d.chunks[0]).toEqual({ t: "fallback", reason: "not_built" });

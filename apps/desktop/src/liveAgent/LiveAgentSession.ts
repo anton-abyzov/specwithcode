@@ -517,10 +517,10 @@ export class LiveAgentSessions {
       return true;
     }
     if (!live.capabilities.includes("listen")) return false;
-    // A talk press stops GPT-Live's reply synchronously and opens a voice session if none is open.
+    // A talk press stops any reply synchronously; a paid voice session opens only once the helper
+    // confirms the microphone is listening (a shortcut toggling the mic off must never open one).
     if (on && live.voice) {
       live.voice.interrupt();
-      live.voice.open();
     } else {
       // A second press, or the mic turned off, ends a listen still held for the first secret.
       if (live.listenHold) {
@@ -539,7 +539,9 @@ export class LiveAgentSessions {
           : {}),
       })
       .catch(() => null);
-    return !!reply && !("error" in reply) && reply.listening;
+    const listening = !!reply && !("error" in reply) && reply.listening;
+    if (listening && on && live.voice && !live.halted) live.voice.open();
+    return listening;
   }
 
   /** Hold only the listen while the first OpenAI secret mints with Speech Recognition off. */
@@ -1694,7 +1696,8 @@ export class LiveAgentSessions {
             };
             // This Mac speaks a line after the lines before it, so the two voices never overlap.
             const onMac = (passed: () => boolean) => {
-              if (live.macQueued === 0) return pipe.request(body);
+              if (live.macQueued === 0)
+                return pipe.request(passed() ? { ...body, speak: false } : body);
               const shown = pipe.request({ ...body, speak: false });
               queue(() => (passed() ? undefined : pipe.request(body)));
               return shown;
