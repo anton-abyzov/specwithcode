@@ -913,35 +913,117 @@ it("keeps the welcome voice check visible when the helper fails without access",
   const pending = deferredPromise<{ ok: false; error: "unavailable" }>();
   bridge.permissionAction.mockReturnValueOnce(pending.promise);
   await click("Try the mic");
+  const ticket = bridge.permissionAction.mock.calls[0]![2]!;
+  act(() => ticket.onSignal?.("listening"));
+  expect(text()).toContain("Listening…");
   const reread = deferredPromise<ReturnType<typeof ok<LiveAgentPermissionReport>>>();
   bridge.permissions.mockReturnValueOnce(reread.promise);
   await act(async () => pending.resolve({ ok: false, error: "unavailable" }));
-  // While macOS is read again the check is still in progress, never the resting welcome.
+  // While macOS is read again the check is still in progress, never the resting welcome, and
+  // never "Listening…" with the microphone already off.
   expect(text()).not.toContain("Welcome to Persi Jarvis");
+  expect(text()).not.toContain("Listening…");
+  expect(text()).toContain("Getting ready");
   await act(async () => reread.resolve(noSpeech));
   expect(text()).toContain("Voice is not allowed yet");
   await click("Try again");
 });
 
-it("cancels a Try the mic click queued behind a reread without opening the mic", async () => {
-  const { bridge, click, report } = await mount();
+/** A welcome try refused for Speech Recognition, then a reread of macOS still in flight. */
+async function refusedThenRereading() {
+  const m = await mount();
   const noSpeech = ok({
-    ...report,
-    permissions: { ...report.permissions, speech: "missing" as const },
+    ...m.report,
+    permissions: { ...m.report.permissions, speech: "missing" as const },
   });
-  bridge.permissions.mockResolvedValue(noSpeech);
-  await click("Try the mic");
+  m.bridge.permissions.mockResolvedValue(noSpeech);
+  await m.click("Try the mic");
+  expect(text()).toContain("Voice is not allowed yet");
   const reread = deferredPromise<ReturnType<typeof ok<LiveAgentPermissionReport>>>();
-  bridge.permissions.mockReturnValueOnce(reread.promise);
+  m.bridge.permissions.mockReturnValueOnce(reread.promise);
+  const granted = ok(m.report);
+  m.bridge.permissions.mockResolvedValue(granted);
+  return { ...m, reread, granted };
+}
+const tryAgain = () =>
+  tree.root.findAllByType("button").find((el) => el.props["aria-label"] === "Try again")!;
+
+it("cancels a Try the mic click waiting behind a reread without opening the mic", async () => {
+  const { bridge, click, reread, granted } = await refusedThenRereading();
   act(() => {
     window.dispatchEvent(new Event("focus"));
   });
   await click("Try again");
   expect(text()).toContain("Getting ready");
   await click("Cancel voice check");
-  await act(async () => reread.resolve(noSpeech));
+  // Granted now: a click that survived the cancel would open the mic here.
+  await act(async () => reread.resolve(granted));
   expect(bridge.permissionAction).not.toHaveBeenCalled();
   expect(text()).not.toContain("Getting ready");
+  expect(text()).not.toContain("Cancelling");
+  await click("Try the mic");
+  expect(bridge.permissionAction).toHaveBeenCalledOnce();
+});
+
+it("takes a click that lands in the same moment the window regains focus", async () => {
+  const { bridge, reread, granted } = await refusedThenRereading();
+  const button = tryAgain();
+  // The focus read takes the lock before React shows it; the click must still count.
+  act(() => {
+    window.dispatchEvent(new Event("focus"));
+    button.props.onClick();
+  });
+  expect(text()).toContain("Getting ready");
+  expect(bridge.permissionAction).not.toHaveBeenCalled();
+  await act(async () => reread.resolve(granted));
+  expect(bridge.permissionAction).toHaveBeenCalledOnce();
+});
+
+it("cancels the waiting check, not a new one, when another read follows the first", async () => {
+  const { bridge, click, reread, granted } = await refusedThenRereading();
+  act(() => {
+    window.dispatchEvent(new Event("focus"));
+  });
+  await click("Try again");
+  const pending = deferredPromise<typeof granted>();
+  bridge.permissionAction.mockReturnValueOnce(pending.promise);
+  await act(async () => reread.resolve(granted));
+  expect(bridge.permissionAction).toHaveBeenCalledOnce();
+  const ticket = bridge.permissionAction.mock.calls[0]![2]!;
+  // A second focus while the check runs waits; Cancel stops this check and opens nothing new.
+  act(() => {
+    window.dispatchEvent(new Event("focus"));
+  });
+  await click("Cancel voice check");
+  expect(bridge.cancelVoiceCheck).toHaveBeenCalledExactlyOnceWith(ticket.id);
+  await act(async () => pending.resolve(granted));
+  expect(bridge.permissionAction).toHaveBeenCalledOnce();
+  expect(text()).not.toContain("Getting ready");
+});
+
+it("never opens the mic for a waiting click once the window is left", async () => {
+  const { bridge, click, reread, granted } = await refusedThenRereading();
+  act(() => {
+    window.dispatchEvent(new Event("focus"));
+  });
+  await click("Try again");
+  await act(async () => {
+    window.dispatchEvent(new Event("blur"));
+  });
+  await act(async () => reread.resolve(granted));
+  expect(bridge.permissionAction).not.toHaveBeenCalled();
+  expect(text()).not.toContain("Getting ready");
+  await click("Try the mic");
+});
+
+it("drops Voice is not allowed yet when a reread finds the grant", async () => {
+  const { reread, granted } = await refusedThenRereading();
+  act(() => {
+    window.dispatchEvent(new Event("focus"));
+  });
+  await act(async () => reread.resolve(granted));
+  expect(text()).not.toContain("Voice is not allowed yet");
+  expect(tryAgain()).toBeUndefined();
 });
 
 it("ends on a visible outcome when the helper reports access missing after the try", async () => {

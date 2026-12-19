@@ -510,8 +510,10 @@ export function HandsSteps({
   const practiceTask = useRef<Promise<void> | null>(null);
   const [practicing, setPracticing] = useState(false);
   const practiceTicket = useRef(0);
-  // A Try the mic click that landed while macOS was being read again: it starts when that ends.
-  const [queuedMic, setQueuedMic] = useState<{ reply: boolean; page: Page } | null>(null);
+  // The task holding the lock, set with it: a Try the mic click during a passive read waits for it.
+  const holder = useRef<{ kind: "working" | "recheck"; done: Promise<void> } | null>(null);
+  // A voice check that is waiting for that read and has not opened the microphone.
+  const waitingForRead = useRef(false);
   const [voiceOpen, setVoiceOpen] = useState(false);
   const voicePractice = useVoicePractice(bridge);
   const [conflicts, setConflicts] = useState<string[]>([]);
@@ -723,6 +725,8 @@ export function HandsSteps({
   async function run(task: () => Promise<unknown>, kind: "working" | "recheck" = "working") {
     if (lock.current || practiceTask.current) return;
     lock.current = true;
+    let release!: () => void;
+    holder.current = { kind, done: new Promise<void>((resolve) => (release = resolve)) };
     setActivity(kind);
     if (kind === "working") setError("");
     try {
@@ -731,6 +735,8 @@ export function HandsSteps({
       if (active.current) fail("unavailable");
     } finally {
       lock.current = false;
+      holder.current = null;
+      release();
       if (active.current) setActivity("idle");
     }
     if (recheckQueued.current && active.current) recheckSoon();
@@ -1021,6 +1027,19 @@ export function HandsSteps({
     if (action === "openPane" && document.hasFocus()) await refresh();
   }
   async function leavePractice(then?: () => void) {
+    // A check still waiting for a read has opened nothing: cancel it without taking the lock.
+    if (waitingForRead.current && practiceTask.current) {
+      const task = practiceTask.current;
+      waitingForRead.current = false;
+      const ticket = ++practiceTicket.current;
+      setPhase("stopping");
+      setSaid("");
+      await task;
+      if (!active.current) return;
+      if (practiceTicket.current === ticket) setPhase(null);
+      then?.();
+      return;
+    }
     if (lock.current) return;
     const task = practiceTask.current;
     if (!task) {
@@ -1174,17 +1193,9 @@ export function HandsSteps({
   ) {
     if (action === "elevenLabsCheck" && !paid) return;
     if (practiceTask.current) return;
-    if (lock.current) {
-      // Never drop the click: show it is starting, and start once the read in progress ends.
-      if (action === "voiceCheck" && activity === "recheck") {
-        setError("");
-        setSaid("");
-        setPhase("preparing");
-        setQueuedMic({ reply, page });
-      }
-      return;
-    }
-    setQueuedMic(null);
+    // A passive read of macOS is never a reason to drop the click: the check starts once it ends.
+    const read = lock.current ? holder.current : null;
+    if (lock.current && (action !== "voiceCheck" || read?.kind !== "recheck")) return;
     const ticket = ++practiceTicket.current;
     const current = () => active.current && practiceTicket.current === ticket;
     setPracticing(true);
@@ -1257,7 +1268,9 @@ export function HandsSteps({
       if (!result.ok) {
         setSaid("");
         if (result.error === "unavailable") {
-          // Still checking while macOS is read again: never the resting screen in between.
+          // Still checking while macOS is read again: never the resting screen in between, and
+          // never "Listening…" once the microphone is off.
+          setPhase("preparing");
           const latest = await bridge.permissions();
           if (!current()) return;
           if (latest.ok) {
@@ -1297,7 +1310,16 @@ export function HandsSteps({
         setShowVoiceAccess(true);
       }
     }
-    practiceTask.current = listen()
+    async function begin() {
+      if (read) {
+        waitingForRead.current = true;
+        await read.done;
+        if (!current()) return;
+        waitingForRead.current = false;
+      }
+      await listen();
+    }
+    practiceTask.current = begin()
       .catch(() => {
         if (current()) {
           setPhase(null);
@@ -1307,6 +1329,7 @@ export function HandsSteps({
       })
       .finally(() => {
         practiceTask.current = null;
+        waitingForRead.current = false;
         // A try that ended with nothing to show says so, and Try again works.
         if (current())
           setPhase((now) =>
@@ -1683,19 +1706,21 @@ export function HandsSteps({
     </Button>
   );
   const voiceReady = !!report && !missingVoice.length;
-  // A queued Try the mic starts once the read in progress ends.
-  // A click queued on another page is dropped: it never opens the mic where no hero shows.
+  // A check still waiting for a read never opens the microphone once the window is left.
   useEffect(() => {
-    if (!queuedMic) return;
-    if (queuedMic.page !== page) {
-      setQueuedMic(null);
-      setPhase((now) => (now === "preparing" ? null : now));
-      return;
-    }
-    if (activity !== "idle") return;
-    setQueuedMic(null);
-    rehearse("voiceCheck", queuedMic.reply);
-  }, [queuedMic, activity, page]);
+    const away = () => {
+      if (waitingForRead.current) void leavePractice();
+    };
+    const hidden = () => {
+      if (document.visibilityState === "hidden") away();
+    };
+    window.addEventListener("blur", away);
+    document.addEventListener("visibilitychange", hidden);
+    return () => {
+      window.removeEventListener("blur", away);
+      document.removeEventListener("visibilitychange", hidden);
+    };
+  }, [bridge]);
   // "Voice is not allowed yet" goes when the missing grants arrive, so the title never goes stale.
   const voiceWasReady = useRef(voiceReady);
   useEffect(() => {
@@ -2738,14 +2763,9 @@ export function HandsSteps({
             playing={playing}
             phrase={phrase}
             flightFrom={page === "welcome" ? flight : null}
-            onMic={() => {
-              if (queuedMic) {
-                setQueuedMic(null);
-                return setPhase(null);
-              }
-              if (practicing) return void leavePractice();
-              rehearse("voiceCheck", page === "sample");
-            }}
+            onMic={() =>
+              practicing ? void leavePractice() : rehearse("voiceCheck", page === "sample")
+            }
           />
         ) : page === "access" ? (
           <AskPersiHero compact phase={null} pulse={grants} />
