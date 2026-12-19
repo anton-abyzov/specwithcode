@@ -4,7 +4,7 @@
  * and the machines, review every machine's files, then save. Each machine is
  * written through its own reviewed change and keeps its own Undo.
  */
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import {
   type EnvironmentId,
   type NativeConnectionApplyInput,
@@ -17,7 +17,6 @@ import { useLocale, useTx } from "../../i18n";
 import { useEnvironments } from "../../state/environments";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { projectWorkspace } from "../../studio/projectWorkspace";
-import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Checkbox } from "../ui/checkbox";
 import { Input } from "../ui/input";
@@ -64,6 +63,7 @@ export function AddServerFlow({
   machine,
   snapshot,
   existing,
+  onManage,
   onChanged,
   onByHand,
 }: {
@@ -71,7 +71,7 @@ export function AddServerFlow({
   /** The machine the page sets up. */
   readonly machine: string;
   readonly snapshot: NativeConnectionsSnapshot;
-  /** Server names already on the machine, for "Added" in the catalog. */
+  readonly onManage: (name: string) => void;
   readonly existing: ReadonlyArray<string>;
   /** A write happened on the page's machine, so its list is stale. */
   readonly onChanged: () => void;
@@ -98,7 +98,9 @@ export function AddServerFlow({
 
   // The save loop awaits each machine in turn, so it reads the latest facts, not those of the click.
   const liveFacts = useRef(facts);
-  liveFacts.current = facts;
+  useLayoutEffect(() => {
+    liveFacts.current = facts;
+  }, [facts]);
   const onFacts = useCallback((id: EnvironmentId, next: MachineFacts) => {
     setFacts((current) => {
       const previous = current.get(id);
@@ -434,6 +436,7 @@ export function AddServerFlow({
                   key={entry.id}
                   entry={entry}
                   added={existing.includes(entry.id)}
+                  onManage={() => onManage(entry.id)}
                   onAdd={() => start(draftFromCatalog(entry))}
                 />
               ))}
@@ -685,10 +688,12 @@ export function AddServerFlow({
 function CatalogRow({
   entry,
   added,
+  onManage,
   onAdd,
 }: {
   readonly entry: CatalogEntry;
   readonly added: boolean;
+  readonly onManage: () => void;
   readonly onAdd: () => void;
 }) {
   const tx = useTx();
@@ -701,18 +706,14 @@ function CatalogRow({
         <p className="text-sm text-foreground">{entry.name}</p>
         <p className="text-xs text-muted-foreground">{tx(entry.line)}</p>
       </div>
-      {added ? (
-        <Badge variant="outline">{tx("Added")}</Badge>
-      ) : (
-        <Button
-          size="sm"
-          variant="outline"
-          aria-label={`${tx("Add")}: ${entry.name}`}
-          onClick={onAdd}
-        >
-          {tx("Add")}
-        </Button>
-      )}
+      <Button
+        size="sm"
+        variant="outline"
+        aria-label={`${added ? tx("Manage") : tx("Add")}: ${entry.name}`}
+        onClick={added ? onManage : onAdd}
+      >
+        {added ? tx("Manage") : tx("Add")}
+      </Button>
     </li>
   );
 }

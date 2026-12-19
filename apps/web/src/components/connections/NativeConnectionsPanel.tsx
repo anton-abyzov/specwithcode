@@ -92,7 +92,10 @@ export function NativeConnectionsPanel({
       ? projectWorkspace.nativeConnections({ environmentId, input: projectId ? { projectId } : {} })
       : null,
   );
+  const [view, setView] = useState<"list" | "compare">("list");
+  const [managed, setManaged] = useState<{ name: string; request: number } | null>(null);
   const signIn = useMcpSignIn({
+    list: view === "list",
     environmentId,
     environmentLabel: environment?.label ?? "this machine",
     snapshot: query.data ?? undefined,
@@ -104,8 +107,6 @@ export function NativeConnectionsPanel({
   } | null>(null);
   const [saved, setSaved] = useState<{ readonly id: string; readonly text: string } | null>(null);
   const [adding, setAdding] = useState(false);
-  /** The plain list is the default; the matrix compares the same servers tool by tool. */
-  const [view, setView] = useState<"list" | "compare">("list");
   /** A list action on a server several tools have: one review for all of its files. */
   const [batch, setBatch] = useState<{
     readonly name: string;
@@ -299,7 +300,10 @@ export function NativeConnectionsPanel({
                 variant="outline"
                 size="xs"
                 aria-pressed={view === "compare"}
-                onClick={() => setView(view === "compare" ? "list" : "compare")}
+                onClick={() => {
+                  setManaged(null);
+                  setView(view === "compare" ? "list" : "compare");
+                }}
               >
                 {tx("Compare by AI tool")}
               </Button>
@@ -404,7 +408,11 @@ export function NativeConnectionsPanel({
                     )}
                   </p>
                 ) : null}
+                {signIn.bar}
                 <ServerList
+                  key={managed?.request}
+                  initialQuery={managed?.name ?? ""}
+                  signIn={signIn}
                   rows={rows}
                   machine={machine}
                   busy={pendingId !== null}
@@ -435,6 +443,10 @@ export function NativeConnectionsPanel({
                 machine={machine}
                 snapshot={query.data}
                 existing={rows.map((row) => row.name)}
+                onManage={(name) => {
+                  setView("list");
+                  setManaged((previous) => ({ name, request: (previous?.request ?? 0) + 1 }));
+                }}
                 onChanged={query.refresh}
                 onByHand={() => {
                   setSaved(null);

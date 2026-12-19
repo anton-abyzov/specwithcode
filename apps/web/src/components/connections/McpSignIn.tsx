@@ -68,7 +68,9 @@ const cellClass = (state: string) =>
   `mt-0.5 flex flex-wrap items-center gap-1 text-xs ${TONE[state] ?? "text-muted-foreground"}`;
 
 export interface McpSignInView {
-  /** Above the matrix: Check sign-in, or why it is not offered. Null without web-address servers. */
+  /** Check one list row without contacting other servers. */
+  readonly rowCheck: (name: string) => ReactNode;
+  /** Above the list or matrix: Check sign-in, or why it is not offered. Null without web-address servers. */
   readonly bar: ReactNode;
   /** Inside a cell, under its mark. */
   readonly cell: (name: string, tool: NativeTool) => ReactNode;
@@ -85,7 +87,9 @@ export function useMcpSignIn({
   environmentLabel,
   snapshot,
   projectId,
+  list = false,
 }: {
+  readonly list?: boolean;
   readonly environmentId: EnvironmentId;
   readonly environmentLabel: string;
   readonly snapshot: NativeConnectionsSnapshot | undefined;
@@ -115,8 +119,15 @@ export function useMcpSignIn({
   const cancel = useAtomCommand(mcpSignIn.cancel, options);
   const servers = useMemo(() => remoteServers(snapshot), [snapshot]);
   const targets = useMemo(() => checkTargets(servers), [servers]);
-  const [result, setResult] = useState<McpSignInCheckResult | null>(null);
-  const [checking, setChecking] = useState(false);
+  const [last, setLast] = useState<{
+    snapshot: typeof snapshot;
+    entries: McpSignInCheckResult["entries"];
+    checkedAt: number | null;
+  } | null>(null);
+  // A refresh may replace a server with a different endpoint under the same name.
+  const result = last?.snapshot === snapshot ? last : null;
+  const [checking, setChecking] = useState<string | null>(null);
+  const barRef = useRef<HTMLDivElement>(null);
   const [error, setError] = useState<string | null>(null);
   const [flow, setFlow] = useState<McpSignInFlowState | null>(null);
   const [dismissed, setDismissed] = useState<string | null>(null);
@@ -130,21 +141,35 @@ export function useMcpSignIn({
   const unlisted = failures.filter((row) => !servers.get("copilot")?.has(row.name));
   const hasRemote = servers.size > 0;
 
-  const runCheck = useCallback(async () => {
-    if (targets.length === 0) return;
-    setChecking(true);
-    setError(null);
-    try {
-      const done = await check({
-        environmentId,
-        input: { servers: targets, ...(projectId ? { projectId } : {}) },
-      });
-      if (done._tag === "Success") setResult(done.value);
-      else setError(reason(done, `${environmentLabel} could not check sign-in.`));
-    } finally {
-      setChecking(false);
-    }
-  }, [check, environmentId, environmentLabel, projectId, targets]);
+  const runCheck = useCallback(
+    async (name?: string) => {
+      const requested = name === undefined ? targets : checkTargets(servers, name);
+      if (!enabled || requested.length === 0) return;
+      setChecking(name ?? "");
+      setError(null);
+      try {
+        const done = await check({
+          environmentId,
+          input: { servers: requested, ...(projectId ? { projectId } : {}) },
+        });
+        setLast((previous) => ({
+          snapshot,
+          entries: [
+            ...(name !== undefined && previous?.snapshot === snapshot
+              ? (previous?.entries ?? []).filter((entry) => entry.name !== name)
+              : []),
+            ...(done._tag === "Success" ? done.value.entries : []),
+          ],
+          checkedAt: name === undefined && done._tag === "Success" ? done.value.checkedAt : null,
+        }));
+        if (done._tag !== "Success")
+          setError(reason(done, `${environmentLabel} could not check sign-in.`));
+      } finally {
+        setChecking(null);
+      }
+    },
+    [check, enabled, environmentId, environmentLabel, projectId, servers, snapshot, targets],
+  );
 
   // One poll for the shared sign-in on that machine: fast while one runs, slow
   // otherwise so a sign-in started in another window shows here too, and slow
@@ -209,7 +234,7 @@ export function useMcpSignIn({
         // from before this window opened does not: the check runs only on request.
         if (held && next.phase === "succeeded" && verified.current !== next.flowId) {
           verified.current = next.flowId;
-          void runCheck();
+          if (next.name) void runCheck(next.name);
         }
         schedule();
       });
@@ -233,6 +258,7 @@ export function useMcpSignIn({
       });
       if (done._tag === "Success") setFlow(done.value);
       else setError(reason(done, `${environmentLabel} could not start the sign-in.`));
+      if (list) barRef.current?.scrollIntoView?.({ block: "center" });
     } finally {
       setBusy(false);
     }
@@ -338,9 +364,22 @@ export function useMcpSignIn({
       </span>
     );
   };
+  const rowCheck = (name: string) =>
+    enabled && checkTargets(servers, name).length > 0 ? (
+      <Button
+        variant="outline"
+        size="sm"
+        aria-label={`${tx("Check sign-in")}: ${name}`}
+        disabled={checking !== null || busy || ACTIVE.has(phase)}
+        onClick={() => void runCheck(name)}
+      >
+        {checking === name ? tx("Checking sign-in…") : tx("Check sign-in")}
+      </Button>
+    ) : null;
+
   const bar =
-    !hasRemote && !unlisted.length ? null : (
-      <div className="grid min-w-0 gap-2 text-xs" data-slot="mcp-sign-in-bar">
+    !hasRemote && !unlisted.length && !card ? null : (
+      <div ref={barRef} className="grid min-w-0 gap-2 text-xs" data-slot="mcp-sign-in-bar">
         {!supported ? (
           <p className="text-muted-foreground">
             {tx("Update Persi on {machine} to check sign-in from here.", {
@@ -355,26 +394,28 @@ export function useMcpSignIn({
           </p>
         ) : (
           <>
-            <div className="flex flex-wrap items-center gap-2">
-              <Button
-                size="xs"
-                variant="outline"
-                disabled={checking || targets.length === 0}
-                onClick={() => void runCheck()}
-              >
-                {checking ? tx("Checking sign-in…") : tx("Check sign-in")}
-              </Button>
-              {result ? (
-                <span className="text-muted-foreground" role="status">
-                  {tx("Checked at {time}", {
-                    time: new Date(result.checkedAt).toLocaleTimeString([], {
-                      hour: "numeric",
-                      minute: "2-digit",
-                    }),
-                  })}
-                </span>
-              ) : null}
-            </div>
+            {!list && (
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  size="xs"
+                  variant="outline"
+                  disabled={checking !== null || busy || ACTIVE.has(phase) || targets.length === 0}
+                  onClick={() => void runCheck()}
+                >
+                  {checking !== null ? tx("Checking sign-in…") : tx("Check sign-in")}
+                </Button>
+                {result?.checkedAt != null ? (
+                  <span className="text-muted-foreground" role="status">
+                    {tx("Checked at {time}", {
+                      time: new Date(result.checkedAt).toLocaleTimeString([], {
+                        hour: "numeric",
+                        minute: "2-digit",
+                      }),
+                    })}
+                  </span>
+                ) : null}
+              </div>
+            )}
             <p className="text-muted-foreground">
               {tx(
                 "Each AI tool signs in to a web-address server on its own. Check asks Claude Code and Codex on {machine}; each sign-in stays in that tool.",
@@ -437,7 +478,8 @@ export function useMcpSignIn({
     }
     if (!enabled) return null;
     const entry = byKey.get(entryKey(tool, name));
-    if (!entry) return null;
+    if (!entry)
+      return list ? <span className={cellClass("not-checked")}>{tx("Not checked")}</span> : null;
     const running = ACTIVE.has(phase);
     return (
       <span className={cellClass(entry.state)} data-state={entry.state}>
@@ -448,7 +490,7 @@ export function useMcpSignIn({
           <Button
             size="xs"
             variant="outline"
-            disabled={busy || running}
+            disabled={busy || running || checking !== null}
             aria-label={`${tx("Sign in")}: ${name}, ${TOOL_NAME[tool]}`}
             onClick={() => void begin(tool, name)}
           >
@@ -459,7 +501,7 @@ export function useMcpSignIn({
     );
   };
 
-  return { bar, cell };
+  return { bar, cell, rowCheck };
 }
 
 function SignInCard({

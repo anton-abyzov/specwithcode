@@ -3,6 +3,7 @@ import { useState } from "react";
 import type { NativeTool } from "@specweave-studio/contracts";
 
 import { useTx } from "../../i18n";
+import type { McpSignInView } from "./McpSignIn";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { toolLabels } from "./ConnectionMatrix";
@@ -20,7 +21,6 @@ import {
   type ServerRowGroup,
   type ServerStateFilter,
 } from "./serverRows";
-import "./connections.css";
 
 const KIND_LABEL: Record<ServerKind, string> = {
   http: "Web address",
@@ -80,10 +80,12 @@ function originLines(row: ServerListRow, tx: ReturnType<typeof useTx>): Readonly
 /** One server on one or two lines: what it is and the edits that reach every tool at once. */
 function ServerRow({
   row,
+  signIn,
   busy,
   onAct,
 }: {
   readonly row: ServerListRow;
+  readonly signIn?: McpSignInView | undefined;
   readonly busy: boolean;
   readonly onAct?: ((row: ServerListRow, action: ServerRowAction) => void) | undefined;
 }) {
@@ -91,6 +93,7 @@ function ServerRow({
   const manualEnable = row.entries.filter(
     (entry) => entry.editable && entry.state === "disabled" && !entry.canTurnOn,
   );
+  const check = signIn?.rowCheck(row.name);
   const actions = onAct
     ? ACTIONS.filter((action) => serverRowSteps(row, action.id).length > 0)
     : [];
@@ -109,9 +112,12 @@ function ServerRow({
           <span className="font-medium [overflow-wrap:anywhere]">{row.name}</span>
           {row.off ? <Badge variant="outline">{tx("Off")}</Badge> : null}
           {row.thisProject ? <Badge variant="info">{tx("This project")}</Badge> : null}
-          <ul className="flex flex-wrap gap-1" aria-label={tx("AI tools that have it")}>
+          <ul
+            className="flex flex-wrap items-start gap-x-3 gap-y-1.5"
+            aria-label={tx("AI tools that have it")}
+          >
             {row.entries.map((entry) => (
-              <li key={entry.tool}>
+              <li key={entry.tool} className="flex min-w-0 flex-col items-start">
                 <Badge variant="secondary">
                   {entry.state === "disabled" && !row.off
                     ? tx("{tool}, off", { tool: toolLabel(entry.tool) })
@@ -119,6 +125,7 @@ function ServerRow({
                       ? tx("{tool}, broken entry", { tool: toolLabel(entry.tool) })
                       : toolLabel(entry.tool)}
                 </Badge>
+                {entry.state === "configured" ? signIn?.cell(row.name, entry.tool) : null}
               </li>
             ))}
           </ul>
@@ -132,8 +139,9 @@ function ServerRow({
           ))}
         </p>
       </div>
-      {actions.length > 0 ? (
+      {check || actions.length > 0 ? (
         <div className="flex flex-wrap gap-2">
+          {check}
           {actions.map((action) => (
             <Button
               key={action.id}
@@ -159,12 +167,16 @@ function ServerRow({
  */
 export function ServerList({
   rows,
+  initialQuery = "",
+  signIn,
   machine,
   busy,
   canAdd,
   onAct,
 }: {
   readonly rows: ReadonlyArray<ServerListRow>;
+  readonly initialQuery?: string;
+  readonly signIn?: McpSignInView;
   readonly machine: string;
   readonly busy: boolean;
   readonly canAdd: boolean;
@@ -172,7 +184,7 @@ export function ServerList({
   readonly onAct?: ((row: ServerListRow, action: ServerRowAction) => void) | undefined;
 }) {
   const tx = useTx();
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(initialQuery);
   const [state, setState] = useState<ServerStateFilter>("all");
   // Groups the person opened (true) or closed (false); the rest follow collapsedServerGroups.
   const [chosen, setChosen] = useState<ReadonlyMap<ServerRowGroup, boolean>>(new Map());
@@ -216,10 +228,12 @@ export function ServerList({
     <div className="space-y-2" data-testid="server-list">
       {toolbar ? (
         <div className="flex flex-wrap items-center gap-2">
-          <label className="connection-search">
+          <label className="flex h-7.5 min-w-0 flex-[1_1_15rem] items-center gap-1.5 rounded-md border border-input bg-background px-2.5 focus-within:outline-2 focus-within:outline-offset-1 focus-within:outline-ring">
             <SearchIcon aria-hidden className="size-3.5 text-muted-foreground" />
             <input
               type="search"
+              className="min-w-0 flex-1 border-0 bg-transparent text-compact outline-none"
+              autoFocus={initialQuery !== ""}
               value={query}
               placeholder={tx("Search servers")}
               aria-label={tx("Search servers")}
@@ -227,17 +241,21 @@ export function ServerList({
             />
           </label>
           {offCount > 0 || state !== "all" ? (
-            <div className="connection-chips" role="group" aria-label={tx("Show servers")}>
+            <div
+              className="flex flex-wrap items-center gap-1"
+              role="group"
+              aria-label={tx("Show servers")}
+            >
               {STATE_FILTERS.map((filter) => (
                 <button
                   key={filter.id}
                   type="button"
-                  className="connection-chip"
+                  className="inline-flex h-6.5 cursor-pointer items-center gap-1.5 rounded-full border border-border px-2.5 text-xs whitespace-nowrap text-muted-foreground hover:bg-foreground/5 hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring aria-pressed:border-foreground/35 aria-pressed:bg-foreground/10 aria-pressed:font-medium aria-pressed:text-foreground"
                   aria-pressed={state === filter.id}
                   onClick={() => setState(filter.id)}
                 >
                   {tx(filter.label)}
-                  <span className="connection-chip-count">{counts[filter.id]}</span>
+                  <span className="text-muted-foreground tabular-nums">{counts[filter.id]}</span>
                 </button>
               ))}
             </div>
@@ -286,7 +304,13 @@ export function ServerList({
                 {open ? (
                   <ul className="divide-y divide-border/60 border-t border-border/60 first:border-t-0">
                     {groupRows.map((row) => (
-                      <ServerRow key={row.name} row={row} busy={busy} onAct={onAct} />
+                      <ServerRow
+                        key={row.name}
+                        row={row}
+                        signIn={signIn}
+                        busy={busy}
+                        onAct={onAct}
+                      />
                     ))}
                   </ul>
                 ) : null}

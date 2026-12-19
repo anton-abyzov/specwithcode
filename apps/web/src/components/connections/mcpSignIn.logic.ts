@@ -24,10 +24,10 @@ export function remoteServers(
   };
   if (!snapshot) return byTool;
   for (const c of snapshot.connections ?? [])
-    if (remote(c.transport) && c.state !== "invalid") add(c.provider, c.name);
+    if (remote(c.transport) && c.state === "configured" && !c.shadowed) add(c.provider, c.name);
   for (const inventory of snapshot.otherTools ?? [])
     for (const c of inventory.connections ?? [])
-      if (remote(c.transport) && c.state !== "invalid") add(inventory.tool, c.name);
+      if (remote(c.transport) && c.state === "configured") add(inventory.tool, c.name);
   return byTool;
 }
 
@@ -37,11 +37,15 @@ export const MAX_CHECK = 64;
 /** What the check asks: every web-address server of Claude Code and Codex, at most 64. */
 export function checkTargets(
   servers: ReadonlyMap<NativeTool, ReadonlySet<string>>,
+  only?: string,
 ): Array<{ tool: McpSignInTool; name: string }> {
   const valid = (tool: McpSignInTool) =>
-    [...(servers.get(tool) ?? [])].filter((name) =>
-      /^[A-Za-z0-9_][A-Za-z0-9_.:@-]{0,127}$/u.test(name),
-    );
+    (only === undefined
+      ? [...(servers.get(tool) ?? [])]
+      : servers.get(tool)?.has(only)
+        ? [only]
+        : []
+    ).filter((name) => /^[A-Za-z0-9_][A-Za-z0-9_.:@-]{0,127}$/u.test(name));
   const claude = valid("claude");
   const codex = valid("codex");
   // Alternating, so a long list in one tool never leaves the other unchecked.

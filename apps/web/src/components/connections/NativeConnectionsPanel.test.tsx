@@ -5,10 +5,16 @@ import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import { EnvironmentId, ProjectId } from "@specweave-studio/contracts";
 import { NativeConnectionsPanel } from "./NativeConnectionsPanel";
 import { ConnectionsLibrarySettings } from "../settings/ConnectionsLibrarySettings";
-// The sign-in check has its own tests (McpSignIn.test.tsx); here it adds nothing.
+// The hook tests cover the check itself. Keep the list wiring observable here.
 // The claude.ai group asks the machine on its own; AccountConnectors.test.tsx covers it.
 vi.mock("./AccountConnectors", () => ({ AccountConnectors: () => "[claude.ai group]" }));
-vi.mock("./McpSignIn", () => ({ useMcpSignIn: () => ({ bar: null, cell: () => null }) }));
+vi.mock("./McpSignIn", () => ({
+  useMcpSignIn: () => ({
+    bar: "[sign-in flow]",
+    rowCheck: (name: string) => `[check ${name}]`,
+    cell: (name: string, tool: string) => `[status ${name} ${tool}]`,
+  }),
+}));
 vi.mock("../../studio/machineNickname", () => ({
   useMachineNickname: (_id: string, label?: string | null) => label ?? "",
   useMachineNicknames: () => (id: string, label?: string | null) => label ?? id,
@@ -162,6 +168,28 @@ it.each(["offline", "denied"])(
     expect(text().includes("[claude.ai group]")).toBe(mode === "denied");
   },
 );
+it("opens a configured catalog entry in the list with sign-in and edit controls", async () => {
+  state.query.data = {
+    ...snapshot,
+    plugins: [],
+    connections: [
+      entry("codex", "higgsfield"),
+      entry("claude", "higgsfield", { state: "disabled" }),
+      entry("codex", "other"),
+    ],
+  };
+  await renderTab();
+  await compare();
+  await act(() => labelled("Manage: Higgsfield").props.onClick());
+  expect(byTestId("server-row")).toHaveLength(1);
+  expect(text()).toContain("[check higgsfield]");
+  expect(text()).toContain("[status higgsfield codex]");
+  expect(text()).not.toContain("[status higgsfield claude]");
+  expect(text()).toContain("[sign-in flow]");
+  expect(labelled("Remove: higgsfield")).toBeTruthy();
+  expect(state.apply).not.toHaveBeenCalled();
+});
+
 it("queries the exact destination and project and exposes refresh", async () => {
   await renderPanel();
   expect(state.request).toHaveBeenCalledWith({ environmentId: mac, input: { projectId } });

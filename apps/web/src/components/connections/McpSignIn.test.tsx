@@ -107,15 +107,17 @@ const SNAPSHOT = {
 } as unknown as NativeConnectionsSnapshot;
 const TOOLS: ReadonlyArray<NativeTool> = ["codex", "claude", "gemini", "copilot"];
 
-function Harness() {
+function Harness({ list = false, snapshot = SNAPSHOT } = {}) {
   const view = useMcpSignIn({
     environmentId: "m1" as never,
     environmentLabel: "m1",
-    snapshot: SNAPSHOT,
+    snapshot,
+    list,
   });
   return (
     <div>
       {view.bar}
+      {list ? view.rowCheck("hf") : null}
       {["hf", "local"].flatMap((name) =>
         TOOLS.map((tool) => (
           <div key={`${name}-${tool}`} data-cell={`${name}:${tool}`}>
@@ -180,6 +182,48 @@ it("lists only web-address servers, and only Claude Code and Codex are asked", (
     { tool: "claude", name: "hf" },
     { tool: "codex", name: "hf" },
   ]);
+});
+
+it("checks only the chosen row and drops stale status after a configuration refresh", async () => {
+  const snapshot = {
+    ...SNAPSHOT,
+    connections: [
+      ...SNAPSHOT.connections,
+      conn("codex", "other", "http"),
+      { ...conn("claude", "off", "http"), state: "disabled" },
+    ],
+  } as NativeConnectionsSnapshot;
+  await act(async () => root.render(<Harness list snapshot={snapshot} />));
+  expect(cell("hf:codex")).toContain("Not checked");
+  expect(state.calls.some((c) => c.command === "check")).toBe(false);
+  expect(remoteServers(snapshot).get("claude")?.has("off")).toBe(false);
+  state.replies.check = [
+    {
+      checkedAt: 1,
+      entries: [
+        { tool: "codex", name: "hf", state: "needs-sign-in" },
+        { tool: "claude", name: "hf", state: "signed-in" },
+      ],
+    },
+  ];
+  await act(async () => button("Check sign-in").click());
+  expect(state.calls.find((c) => c.command === "check")?.request).toMatchObject({
+    input: {
+      servers: [
+        { tool: "claude", name: "hf" },
+        { tool: "codex", name: "hf" },
+      ],
+    },
+  });
+  expect(cell("hf:claude")).toContain("Connected");
+  expect(cell("hf:codex")).toContain("Sign-in needed");
+  state.replies.start = [flow({ phase: "waiting", link: LINK })];
+  await act(async () => button("Sign in").click());
+  expect(button("Open link")).toBeTruthy();
+  expect(state.opened).toHaveLength(0);
+  await act(async () => root.render(<Harness list />));
+  expect(cell("hf:claude")).toContain("Not checked");
+  expect(button("Cancel")).toBeTruthy();
 });
 
 it("checks on demand and shows each tool's state, with instructions for the others", async () => {
