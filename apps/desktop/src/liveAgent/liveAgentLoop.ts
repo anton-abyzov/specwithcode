@@ -135,7 +135,17 @@ import {
   scrollDirection,
   scrollGoal,
 } from "./scrollRecovery.ts";
-import { answerJarvis, jarvisIntent, type PreferenceAccess } from "./jarvisPreferences.ts";
+import {
+  parseJarvisAssistantIntent,
+  type JarvisAssistantIntent,
+} from "@specweave-studio/shared/liveAgent/jarvisAssistant";
+import {
+  answerJarvis,
+  answerJarvisAssistant,
+  jarvisIntent,
+  type PersiAppControl,
+  type PreferenceAccess,
+} from "./jarvisPreferences.ts";
 import type { LiveAgentPlanTier } from "@specweave-studio/shared/liveAgent/planStatus";
 import {
   LIVE_AGENT_MAX_PLACE,
@@ -600,6 +610,7 @@ interface Carry {
 
 export interface LoopDeps {
   readonly openSettings?: () => Promise<void>;
+  readonly appControl?: PersiAppControl;
   readonly modelChanged?: (message: string) => void;
   /** Exact-name lookup for a helper without the app index (`apps` capability). */
   readonly installedApp?: (name: string) => Promise<boolean>;
@@ -1716,6 +1727,8 @@ export class LiveAgentLoop {
   #lastScroll: { dy: number; atMs: number; view: StepView } | undefined;
   /** When a window step was last proven, so "put it back" right after it means that window. */
   #lastWindowAt: number | undefined;
+  /** When font help or a font change ran in this session, grounding bare "make it bigger" follow-ups. */
+  #lastFontQuestionAt: number | undefined;
   /**
    * The last risk check asked for. The service runs one check per session at a time (H7) and
    * answers a second one with nothing, so checks are asked one after another, never together.
@@ -2138,6 +2151,24 @@ export class LiveAgentLoop {
     });
   }
 
+  #hasRecentFontTopic(): boolean {
+    return (
+      this.#lastFontQuestionAt !== undefined &&
+      this.#deps.now() - this.#lastFontQuestionAt <= 120_000
+    );
+  }
+
+  #jarvisAssistantIntent(text: string): JarvisAssistantIntent | null {
+    const intent = parseJarvisAssistantIntent(text);
+    if (!intent) return null;
+    // Bare "make it bigger" / "make it smaller" only targets Persi interface font size
+    // after a recent font question; otherwise keep existing desktop window-resize handling.
+    if (intent.kind === "font_change" && intent.bare && !this.#hasRecentFontTopic()) {
+      return null;
+    }
+    return intent;
+  }
+
   #voiceActions(actions: readonly VoiceAction[]): void {
     for (const action of actions) {
       const task = this.#task;
@@ -2150,6 +2181,7 @@ export class LiveAgentLoop {
             this.#windowChoice !== null ||
             (this.#can("windowTargets") && windowRequest(action.text) !== null) ||
             jarvisIntent(action.text) !== null ||
+            this.#jarvisAssistantIntent(action.text) !== null ||
             showBar(action.text) ||
             this.#localAnswer(action.text) !== null ||
             isSpeedCue(action.text) ||
@@ -2208,6 +2240,7 @@ export class LiveAgentLoop {
               watchPhotoBooth(action.text) ||
               (this.#can("windowTargets") && windowRequest(action.text) !== null) ||
               jarvisIntent(action.text) !== null ||
+              this.#jarvisAssistantIntent(action.text) !== null ||
               showBar(action.text) ||
               (task.choice !== null && answerChoice(action.text, task.choice) !== null) ||
               (task.testsAsk !== null &&
@@ -2661,6 +2694,61 @@ export class LiveAgentLoop {
         // End only the session whose grant was revoked, even on a stale return.
         if (reply.changedModel) this.#deps.modelChanged?.(reply.text);
       }
+      return;
+    }
+    const assistantIntent = final && !split ? this.#jarvisAssistantIntent(instruction) : null;
+    if (assistantIntent) {
+      await this.#awaitSpeech(task, gen);
+      if (this.#stale(gen) || task.finished || !(await this.#grantOk(task, gen))) return;
+      const grant = this.#deps.grants.grant;
+      if (!grant) return this.#finish(task, "stopped");
+      task.local = true;
+      task.committed = true;
+      this.#clocks(task, "instant");
+      const stillAllowed = async () =>
+        !this.#stale(gen) &&
+        !task.finished &&
+        !this.#speechPending(task) &&
+        (await this.#grantOk(task, gen)) &&
+        this.#deps.grants.grant?.session === grant.session &&
+        !task.finished &&
+        !this.#stale(gen);
+      const canNavigate = async () =>
+        (this.#mode === "act" || this.#mode === "guide") && (await stillAllowed());
+      const canMutate = async () => this.#mode === "act" && (await stillAllowed());
+      const barePersiContext = this.#hasRecentFontTopic();
+      const reply = await answerJarvisAssistant({
+        intent: assistantIntent,
+        grant,
+        ...(this.#deps.appControl ? { appControl: this.#deps.appControl } : {}),
+        ...(this.#deps.openSettings ? { openSettings: this.#deps.openSettings } : {}),
+        canNavigate,
+        canMutate,
+        barePersiContext,
+        ...(this.#share?.kind === "screen"
+          ? {
+              readFrontApp: async () => {
+                if (this.#stale(gen) || task.finished) return null;
+                const look = await this.#observe(task, gen, "persi", false).catch(() => null);
+                if (!look || this.#stale(gen) || task.finished) return null;
+                return look.app.name;
+              },
+            }
+          : {}),
+      }).catch(() => ({
+        text: "I couldn't verify that. Check Settings > App > Appearance > Typography.",
+        failed: true,
+        rememberedFontTopic: false,
+      }));
+      if (reply.rememberedFontTopic) {
+        this.#lastFontQuestionAt = this.#deps.now();
+      }
+      if (this.#stale(gen) || task.finished) return;
+      // Always speak grounded local replies via "exact" so GPT-Live is never charged and exact
+      // Settings paths and confirmed values stay verbatim.
+      await this.#say("exact", reply.text, gen).catch(() => null);
+      if (this.#stale(gen) || task.finished) return;
+      this.#finish(task, reply.failed ? "failed" : "done");
       return;
     }
     if (split) {

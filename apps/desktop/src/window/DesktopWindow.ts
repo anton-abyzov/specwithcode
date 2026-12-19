@@ -200,7 +200,9 @@ export class DesktopWindow extends Context.Service<
     // embedded preview WebContentsView (or DevTools) focused they zoom the
     // guest page instead of the app UI. The menu routes here to always target
     // the main window.
-    readonly zoomMain: (direction: MainWindowZoomDirection) => Effect.Effect<void>;
+    readonly zoomMain: (
+      direction: MainWindowZoomDirection,
+    ) => Effect.Effect<{ readonly zoomLevel: number; readonly zoomPercent: number } | null>;
     readonly syncAppearance: Effect.Effect<void>;
   }
 >()("@specweave-studio/desktop/window/DesktopWindow") {}
@@ -1825,13 +1827,15 @@ export const make = Effect.gen(function* () {
       yield* Effect.annotateCurrentSpan({ direction });
       const window = yield* focusedMainWindow;
       if (Option.isNone(window) || window.value.isDestroyed()) {
-        return;
+        return null;
       }
       const webContents = window.value.webContents;
       // Same step size as the Electron zoomIn/zoomOut menu roles.
       webContents.setZoomLevel(
         direction === "reset" ? 0 : webContents.getZoomLevel() + (direction === "in" ? 0.5 : -0.5),
       );
+      const zoomLevel = webContents.getZoomLevel();
+      const zoomPercent = Math.round(Math.pow(1.2, zoomLevel) * 100);
       if (environment.platform === "darwin") {
         // Zoom is shared by every window on the app origin, so each app
         // window's traffic lights move with it, not only the focused one's.
@@ -1850,6 +1854,7 @@ export const make = Effect.gen(function* () {
       // the previewed page along with the app UI. The preview browser keeps its
       // own zoom, so put each guest back where the preview left it.
       yield* previewManager.reapplyZoom();
+      return { zoomLevel, zoomPercent };
     }),
     syncAppearance: Effect.gen(function* () {
       const shouldUseDarkColors = yield* electronTheme.shouldUseDarkColors;

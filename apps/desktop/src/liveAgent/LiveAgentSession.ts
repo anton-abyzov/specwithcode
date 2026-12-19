@@ -26,6 +26,7 @@ import {
   LIVE_AGENT_NAME,
   LIVE_AGENT_SETTINGS_LABEL,
 } from "@specweave-studio/shared/liveAgent/names";
+import type { PersiAppControl } from "./jarvisPreferences.ts";
 import {
   type InputCard,
   LIVE_AGENT_CLOUD_SPEECH,
@@ -150,6 +151,7 @@ export type SessionServer = Pick<
 
 export interface LiveAgentSessionDeps {
   readonly openSettings?: () => Promise<void>;
+  readonly appControl?: PersiAppControl;
   readonly hostGranted?: (name: "accessibility" | "screen") => boolean;
   readonly host: Host;
   readonly server: SessionServer;
@@ -1724,6 +1726,7 @@ export class LiveAgentSessions {
           },
         },
         ...(this.#deps.openSettings ? { openSettings: this.#deps.openSettings } : {}),
+        ...(this.#deps.appControl ? { appControl: this.#deps.appControl } : {}),
         modelChanged: (message) => {
           if (this.#live !== live) return;
           // Changing models revokes the grant. Keep the readback after the pill closes.

@@ -529,6 +529,7 @@ function loopRig(
     turns?: TurnScript[];
     grants?: (clock: { now: number }) => LoopGrants;
     openSettings?: () => Promise<void>;
+    appControl?: LoopDeps["appControl"];
     modelChanged?: (message: string) => void;
     server?: (base: LoopServer) => LoopServer;
     installedApp?: (name: string) => Promise<boolean>;
@@ -590,6 +591,7 @@ function loopRig(
       server,
       ...(options.modelChanged ? { modelChanged: options.modelChanged } : {}),
       ...(options.openSettings ? { openSettings: options.openSettings } : {}),
+      ...(options.appControl ? { appControl: options.appControl } : {}),
       ...(options.installedApp ? { installedApp: options.installedApp } : {}),
       ...(options.capabilities ? { capabilities: options.capabilities } : {}),
       ...(options.followUp ? { followUp: options.followUp } : {}),
@@ -676,6 +678,158 @@ describe("local Jarvis requests", () => {
     expect(r.sent.at(-1)).toMatchObject({ op: "say", text: "I'm Persi Jarvis." });
     expect(r.count("observe")).toBe(0);
     expect(r.turnRequests).toHaveLength(0);
+  });
+
+  it("1964: answers window and font help via exact speech without planner calls, and persists font size on make it bigger", async () => {
+    let fontSize = 16;
+    const setFontSizeInterface = vi.fn(
+      async (
+        intent:
+          | { kind: "font_change"; action: "bigger" | "smaller" | "reset" }
+          | { kind: "font_set"; size: number },
+      ) => {
+        const previous = fontSize;
+        const next =
+          intent.kind === "font_set"
+            ? intent.size
+            : intent.action === "reset"
+              ? 16
+              : intent.action === "bigger"
+                ? Math.min(20, fontSize + 1)
+                : Math.max(12, fontSize - 1);
+        fontSize = next;
+        return {
+          transition:
+            next === previous
+              ? ({ status: "unchanged", current: previous } as const)
+              : ({
+                  status: "changed",
+                  previous,
+                  next,
+                  reason: intent.kind === "font_set" ? "set" : intent.action,
+                } as const),
+          effectiveSize: next,
+        };
+      },
+    );
+    const openAppearanceSettings = vi.fn(async () => {});
+    const zoomWindow = vi.fn(async () => ({ zoomLevel: 0.5, zoomPercent: 120 }));
+    const r = loopRig("act", {
+      appControl: {
+        appVersion: "1.3.11",
+        readWindowContext: async () => ({
+          windowTitle: "Persi — Notes App",
+          focused: true,
+          fontSizeInterface: fontSize,
+        }),
+        setFontSizeInterface,
+        openAppearanceSettings,
+        zoomWindow,
+      },
+    });
+
+    // 1. Speculative partial speech for local assistant intent never starts a planner call.
+    r.loop.handle({ event: "partial", utterance: 1, revision: 1, text: "what is this window?" });
+    r.advance(500);
+    await flush();
+    expect(r.turnRequests).toHaveLength(0);
+
+    // Final: "what is this window?"
+    r.loop.handle({ event: "final", utterance: 1, revision: 1, text: "what is this window?" });
+    await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+    expect(r.spoken.at(-1)).toMatchObject({ kind: "exact" });
+    expect(r.spoken.at(-1)?.text).toContain("Persi v1.3.11");
+    expect(r.spoken.at(-1)?.text).toContain("16px");
+    expect(r.turnRequests).toHaveLength(0);
+
+    // 2. "how do I make the font bigger?" (read-only, exact path, no mutation)
+    r.typed("how do I make the font bigger?");
+    await vi.waitFor(() => expect(r.rows).toHaveLength(2));
+    expect(r.spoken.at(-1)).toMatchObject({ kind: "exact" });
+    expect(r.spoken.at(-1)?.text).toContain("Settings > App > Appearance > Typography");
+    expect(r.spoken.at(-1)?.text).toContain("View > Zoom In");
+    expect(setFontSizeInterface).not.toHaveBeenCalled();
+
+    // 3. "make it bigger" persists 16px -> 17px and speaks exact confirmation
+    r.typed("make it bigger");
+    await vi.waitFor(() => expect(r.rows).toHaveLength(3));
+    expect(setFontSizeInterface).toHaveBeenCalledTimes(1);
+    expect(fontSize).toBe(17);
+    expect(r.spoken.at(-1)).toMatchObject({ kind: "exact" });
+    expect(r.spoken.at(-1)?.text).toContain("16px to 17px");
+
+    // 4. "zoom in" uses verified zoomWindow percent
+    r.typed("zoom in");
+    await vi.waitFor(() => expect(r.rows).toHaveLength(4));
+    expect(zoomWindow).toHaveBeenCalledExactlyOnceWith("in");
+    expect(r.spoken.at(-1)).toMatchObject({ kind: "exact" });
+    expect(r.spoken.at(-1)?.text).toContain("120%");
+
+    // 5. "open appearance settings" navigates cleanly
+    r.typed("open appearance settings");
+    await vi.waitFor(() => expect(r.rows).toHaveLength(5));
+    expect(openAppearanceSettings).toHaveBeenCalledOnce();
+    expect(r.turnRequests).toHaveLength(0);
+  });
+
+  it("1964: enforces Guide/Dry mode gates and gates bare make it bigger when Persi is unfocused", async () => {
+    const setFontSizeInterface = vi.fn(async () => ({
+      transition: { status: "changed" as const, previous: 16, next: 17, reason: "bigger" as const },
+      effectiveSize: 17,
+    }));
+    const openAppearanceSettings = vi.fn(async () => {});
+    const zoomWindow = vi.fn(async () => ({ zoomLevel: 0.5, zoomPercent: 120 }));
+
+    // Bare "make it bigger" with no recent font question does not hijack desktop window resizing or mutate Persi font size.
+    const noFontTopic = loopRig("act", {
+      appControl: {
+        readWindowContext: async () => ({ focused: false, fontSizeInterface: 16 }),
+        setFontSizeInterface,
+        openAppearanceSettings,
+        zoomWindow,
+      },
+    });
+    noFontTopic.typed("make it bigger");
+    await flush();
+    expect(setFontSizeInterface).not.toHaveBeenCalled();
+
+    // Guide mode allows read-only help + navigation, refuses font/zoom mutations.
+    const guide = loopRig("guide", {
+      grants: () => ({ grant: { ...grant, mode: "guide" }, check: async () => true }),
+      appControl: {
+        readWindowContext: async () => ({ focused: true, fontSizeInterface: 16 }),
+        setFontSizeInterface,
+        openAppearanceSettings,
+        zoomWindow,
+      },
+    });
+    guide.typed("open appearance settings");
+    await vi.waitFor(() => expect(guide.rows).toHaveLength(1));
+    expect(openAppearanceSettings).toHaveBeenCalledOnce();
+    guide.typed("make it bigger");
+    await vi.waitFor(() => expect(guide.rows).toHaveLength(2));
+    guide.typed("zoom in");
+    await vi.waitFor(() => expect(guide.rows).toHaveLength(3));
+    expect(setFontSizeInterface).not.toHaveBeenCalled();
+    expect(zoomWindow).not.toHaveBeenCalled();
+
+    // Dry mode refuses both navigation and mutation.
+    const dry = loopRig("dry-run", {
+      grants: () => ({ grant: { ...grant, mode: "dry-run" }, check: async () => true }),
+      appControl: {
+        readWindowContext: async () => ({ focused: true, fontSizeInterface: 16 }),
+        setFontSizeInterface,
+        openAppearanceSettings,
+        zoomWindow,
+      },
+    });
+    openAppearanceSettings.mockClear();
+    dry.typed("open appearance settings");
+    await vi.waitFor(() => expect(dry.rows).toHaveLength(1));
+    dry.typed("make the font bigger");
+    await vi.waitFor(() => expect(dry.rows).toHaveLength(2));
+    expect(openAppearanceSettings).not.toHaveBeenCalled();
+    expect(setFontSizeInterface).not.toHaveBeenCalled();
   });
 
   it("opens local settings in Guide without checking or changing a plan", async () => {
