@@ -10,7 +10,7 @@
  *   is off. A press while a session runs brings it forward; it never starts a second one.
  */
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Optional local audio, only in a development home.
-import { open as openFile, constants } from "node:fs/promises";
+import * as NodeFSP from "node:fs/promises";
 import { ClientSettingsSchema, DEFAULT_CLIENT_SETTINGS } from "@specweave-studio/contracts";
 import { computeFontSizeTransition } from "@specweave-studio/shared/liveAgent/jarvisAssistant";
 import {
@@ -53,6 +53,7 @@ import {
   LIVE_AGENT_ROUTE_CHECK_CHANNEL,
   LIVE_AGENT_SAVE_CONFIG_CHANNEL,
   LIVE_AGENT_SHORTCUT_TEST_CHANNEL,
+  LIVE_AGENT_PROJECT_CHANNEL,
   LIVE_AGENT_NOTICE_CHANNEL,
   LIVE_AGENT_START_CHANNEL,
   LIVE_AGENT_STATUS_CHANNEL,
@@ -144,9 +145,9 @@ const forbidden = { ok: false as const, error: "forbidden" as const };
 /** Private pre-recorded practice reply. Neither a packaged asset nor a renderer path.
  * No network fallback if playback fails, and no key in the demonstration profile. */
 async function readRehearsal(path: string): Promise<string | null> {
-  const file = await openFile(
+  const file = await NodeFSP.open(
     path,
-    constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+    NodeFSP.constants.O_RDONLY | NodeFSP.constants.O_NOFOLLOW | NodeFSP.constants.O_NONBLOCK,
   );
   try {
     const info = await file.stat();
@@ -202,6 +203,88 @@ export function makeLiveAgentNote<Window extends LiveAgentNoteWindow>(options: {
   };
 }
 
+export function makeProjectCalls(list: () => Promise<readonly Electron.BrowserWindow[]>) {
+  // A request belongs to one app window. Neither a second window nor a
+  // navigation can claim its approval or deliver an answer for it.
+  const projectCalls = new Map<
+    string,
+    {
+      owner: Electron.BrowserWindow;
+      authorize: (title: string) => Promise<boolean>;
+      finish: (answer: string) => void;
+    }
+  >();
+  const projectRequest: NonNullable<
+    import("./jarvisPreferences.ts").PersiAppControl["projectRequest"]
+  > = async (text, signal, authorize, id) => {
+    const windows = (await list()).filter(
+      (w) => !w.isDestroyed() && w.isVisible() && !w.isMinimized(),
+    );
+    const owner =
+      windows.find((w) => w.isFocused()) ?? (windows.length === 1 ? windows[0] : undefined);
+    const unavailable = "Focus one Persi project window and try again.";
+    if (!owner || signal.aborted) return unavailable;
+    const contents = owner.webContents;
+    const initial = URL.parse(contents.getURL());
+    return new Promise<string>((resolve) => {
+      const finish = (answer: string) => {
+        if (!projectCalls.delete(id)) return;
+        clearTimeout(timer);
+        signal.removeEventListener("abort", stop);
+        contents.removeListener("destroyed", stop);
+        contents.removeListener("did-navigate", stop);
+        contents.removeListener("did-navigate-in-page", onInPage);
+        contents.removeListener("render-process-gone", stop);
+        resolve(answer);
+      };
+      const stop = () => {
+        finish(unavailable);
+        if (!contents.isDestroyed()) contents.send(LIVE_AGENT_PROJECT_CHANNEL, id);
+      };
+      const onInPage = (_event: unknown, url: string, isMainFrame: boolean) => {
+        if (!isMainFrame) return;
+        const next = URL.parse(url);
+        if (
+          !next ||
+          !initial ||
+          next.origin !== initial.origin ||
+          next.pathname !== initial.pathname
+        )
+          stop();
+      };
+      const timer = setTimeout(stop, 4000);
+      projectCalls.set(id, {
+        owner,
+        authorize: (project) => {
+          clearTimeout(timer);
+          return authorize(project);
+        },
+        finish,
+      });
+      signal.addEventListener("abort", stop, { once: true });
+      contents.once("destroyed", stop);
+      contents.once("did-navigate", stop);
+      contents.on("did-navigate-in-page", onInPage);
+      contents.once("render-process-gone", stop);
+      contents.send(LIVE_AGENT_PROJECT_CHANNEL, id, text);
+    });
+  };
+  const reply = async (input: unknown, owner: Electron.BrowserWindow) => {
+    if (!input || typeof input !== "object" || !("id" in input) || typeof input.id !== "string")
+      return false;
+    const call = projectCalls.get(input.id);
+    if (!call || call.owner !== owner) return false;
+    if ("project" in input && typeof input.project === "string")
+      return call.authorize(input.project);
+    if ("answer" in input && typeof input.answer === "string") {
+      call.finish(input.answer);
+      return true;
+    }
+    return false;
+  };
+  return { projectRequest, reply };
+}
+
 /** @public Service construction is part of the canonical Effect module API. */
 export const make = Effect.gen(function* () {
   const desktop = yield* DesktopWindow;
@@ -248,10 +331,12 @@ export const make = Effect.gen(function* () {
   const encodeClientSettings = Schema.encodeEffect(ClientSettingsSchema);
   const appVersion = readDesktopAppVersion();
 
+  const projectCalls = makeProjectCalls(() => run(electronWindow.appWindows));
   const sessions = new LiveAgentSessions({
     openSettings: () =>
       run(desktop.dispatchMenuAction("open-jarvis-preferences", { reveal: true, target: "main" })),
     appControl: {
+      projectRequest: projectCalls.projectRequest,
       ...(appVersion ? { appVersion } : {}),
       readWindowContext: async () => {
         const windows = await run(electronWindow.appWindows).catch(() => []);
@@ -450,6 +535,7 @@ export const make = Effect.gen(function* () {
             ),
         }),
       );
+    yield* method(LIVE_AGENT_PROJECT_CHANNEL, projectCalls.reply);
     yield* method(LIVE_AGENT_SHORTCUT_TEST_CHANNEL, async (active, owner) => {
       if (typeof active !== "boolean") return forbidden;
       test(suppressionOwnerOf(owner).contents, active);

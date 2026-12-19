@@ -82,7 +82,7 @@ const {
   SPEECH_NOTE_MS,
   speechFallbackText,
 } = await import("./liveAgentLoop.ts");
-const { makeLiveAgentNote } = await import("./liveAgentIpc.ts");
+const { makeLiveAgentNote, makeProjectCalls } = await import("./liveAgentIpc.ts");
 const { LIVE_AGENT_NOTICE_CHANNEL } = await import("../ipc/channels.ts");
 const { makeLiveAgentSettingsBridge } = await import("./liveAgentSettingsBridge.ts");
 const { localSpeechModelFolder } = await import("./localSpeechModel.ts");
@@ -678,6 +678,135 @@ describe("local Jarvis requests", () => {
     expect(r.sent.at(-1)).toMatchObject({ op: "say", text: "I'm Persi Jarvis." });
     expect(r.count("observe")).toBe(0);
     expect(r.turnRequests).toHaveLength(0);
+  });
+
+  it("binds desktop requests to one window, cancels on in-page navigation and expires unanswered calls", async () => {
+    vi.useFakeTimers();
+    try {
+      const contents = Object.assign(new NodeEvents.EventEmitter(), {
+        getURL: () => "https://example.invalid/projects/a",
+        send: vi.fn(),
+        isDestroyed: () => false,
+      });
+      const owner = {
+        isFocused: () => true,
+        isVisible: () => true,
+        isDestroyed: () => false,
+        isMinimized: () => false,
+        webContents: contents,
+      } as unknown as import("electron").BrowserWindow;
+      const bridge = makeProjectCalls(async () => [owner]);
+      const authorize = vi.fn(async () => true);
+      const signal = new AbortController().signal;
+      const first = bridge.projectRequest("Where am I?", signal, authorize, "a");
+      await Promise.resolve();
+      expect(await bridge.reply({ id: "a", project: "Notes" }, { ...owner } as typeof owner)).toBe(
+        false,
+      );
+      expect(authorize).not.toHaveBeenCalled();
+      expect(await bridge.reply({ id: "a", project: "Notes" }, owner)).toBe(true);
+      contents.emit("did-navigate-in-page", {}, "https://example.invalid/frame", false);
+      contents.emit(
+        "did-navigate-in-page",
+        {},
+        "https://example.invalid/projects/a?thread=next",
+        true,
+      );
+      expect(await bridge.reply({ id: "a", project: "Notes" }, owner)).toBe(true);
+      contents.emit("did-navigate-in-page", {}, "https://example.invalid/projects/b", true);
+      expect(await first).toContain("Focus one");
+      expect(await bridge.reply({ id: "a", project: "Notes" }, owner)).toBe(false);
+      const second = bridge.projectRequest("Where am I?", signal, authorize, "b");
+      await vi.advanceTimersByTimeAsync(4000);
+      expect(await second).toContain("Focus one");
+      expect(contents.listenerCount("did-navigate-in-page")).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it("dismisses an outstanding review when the project window leaves", async () => {
+    const pending = Promise.withResolvers<{ answer: "cancel"; text: string }>();
+    const left = Promise.withResolvers<string>();
+    const r = loopRig("act", {
+      appControl: {
+        projectRequest: async (_text, _signal, authorize) => {
+          void authorize("Notes");
+          return left.promise;
+        },
+      },
+      answers: { handoff: () => pending.promise },
+    });
+    r.typed("Ask project Notes: run tests");
+    await vi.waitFor(() => expect(r.count("handoff")).toBe(1));
+    left.resolve("Project changed.");
+    await vi.waitFor(() => expect(r.count("cancel")).toBeGreaterThan(0));
+    pending.resolve({ answer: "cancel", text: "" });
+    await flush();
+    expect(r.spoken).toHaveLength(0);
+  });
+  it("parks project speech until final, requires physical review and speaks the exact answer", async () => {
+    const text = "Reply to thread Launch: check tests";
+    const route = vi.fn(
+      async (_text: string, _signal: AbortSignal, authorize: (name: string) => Promise<boolean>) =>
+        (await authorize("Notes")) && (await authorize("")) ? "Tests passed." : "Stopped.",
+    );
+    const r = loopRig("act", {
+      appControl: { projectRequest: route },
+      answers: { handoff: () => ({ answer: "send", text }) },
+    });
+    const words = { utterance: 1, revision: 1, text };
+    r.loop.handle({ event: "partial", ...words });
+    r.advance(500);
+    await flush();
+    expect(route).not.toHaveBeenCalled();
+    r.loop.handle({ event: "final", ...words });
+    await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+    expect(r.count("handoff")).toBe(1);
+    expect(r.spoken.at(-1)).toMatchObject({ kind: "exact", text: "Tests passed." });
+    expect(r.turnRequests).toHaveLength(0);
+  });
+  it("does not authorize a changed handoff or a grant revoked during review", async () => {
+    const text = "Reply to thread Launch: check tests";
+    for (const edited of [true, false]) {
+      let valid = true;
+      const accepted = vi.fn();
+      const r = loopRig("act", {
+        grants: () => ({ grant, check: async () => valid }),
+        appControl: {
+          projectRequest: async (_text, _signal, authorize) => {
+            if (await authorize("Notes")) accepted();
+            return "Stopped.";
+          },
+        },
+        answers: {
+          handoff: () => {
+            valid = edited;
+            return { answer: "send", text: edited ? "Different words" : text };
+          },
+        },
+      });
+      r.typed(text);
+      await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+      expect(r.count("handoff")).toBe(1);
+      expect(accepted).not.toHaveBeenCalled();
+    }
+  });
+  it("denies project work in Guide and cancels a late answer on Stop", async () => {
+    const route = vi.fn(async () => "Wrong destination");
+    const guide = loopRig("guide", { appControl: { projectRequest: route } });
+    guide.typed("Ask project Notes: check tests");
+    await vi.waitFor(() => expect(guide.rows).toHaveLength(1));
+    expect(route).not.toHaveBeenCalled();
+    const delayed = Promise.withResolvers<string>();
+    const read = vi.fn((_text: string, _signal: AbortSignal) => delayed.promise);
+    const r = loopRig("act", { appControl: { projectRequest: read } });
+    r.typed("Where am I?");
+    await vi.waitFor(() => expect(read).toHaveBeenCalledOnce());
+    r.loop.close();
+    expect(read.mock.calls[0]![1].aborted).toBe(true);
+    delayed.resolve("Late");
+    await flush();
+    expect(r.spoken).toHaveLength(0);
   });
 
   it("1964: answers window and font help via exact speech without planner calls, and persists font size on make it bigger", async () => {

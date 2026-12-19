@@ -1275,6 +1275,14 @@ export interface DesktopLiveAgentBridge {
   readonly shareableApps?: () => Promise<DesktopLiveAgentResult>;
   /** Redirect this Mac's talk shortcut to setup for the lifetime of the subscription. */
   readonly testShortcut?: (listener: (shortcut: string, taken: boolean) => void) => () => void;
+  /** Final desktop request. The listener returns a cancellation callback for Stop. */
+  readonly onProjectRequest?: (
+    listener: (
+      text: string,
+      authorize: (project: string) => Promise<boolean>,
+      finish: (answer: string) => Promise<boolean>,
+    ) => () => void,
+  ) => () => void;
   /**
    * `listener` gets an error code. `note` gets a session's own words, already written out; the
    * page keeps warnings until dismissed. A confirmed preference change expires on its own.

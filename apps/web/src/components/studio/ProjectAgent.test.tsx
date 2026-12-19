@@ -12,10 +12,12 @@ import {
   ProjectId,
   ThreadId,
   RunId,
+  type DesktopLiveAgentBridge,
   type ModelSelection,
   type OrchestrationV2ThreadProjection,
 } from "@specweave-studio/contracts";
 
+const currentShell = vi.fn(() => null as EnvironmentThreadShell | null);
 const mockStartTurn = vi.fn();
 const mockInterruptTurn = vi.fn();
 let mockFontSize = 16;
@@ -57,7 +59,7 @@ vi.mock("../../state/query", () => ({
 vi.mock("../../state/entities", () => ({
   useThreadShell: () => null,
   useThreadProjection: () => null,
-  readThreadShell: () => null,
+  readThreadShell: () => currentShell(),
 }));
 
 vi.mock("../../state/use-orchestration-command", () => ({
@@ -316,6 +318,7 @@ describe("Unified Persi Jarvis modal (1964)", () => {
     mockPersistedFontSizeOverride = undefined;
     lastVoiceAsk = null;
     lastVoiceUnavailableReason = undefined;
+    currentShell.mockReset().mockReturnValue(null);
     mockStartTurn.mockReset().mockResolvedValue({ _tag: "Success", value: {} });
     mockInterruptTurn.mockReset();
     mockSetFontSize.mockReset();
@@ -408,6 +411,229 @@ describe("Unified Persi Jarvis modal (1964)", () => {
     });
   }
 
+  function contextFixture() {
+    const active = {
+      ...project,
+      title: "Notes",
+      workspaceSettings: { kind: "code" },
+    } as EnvironmentProject;
+    const personal = {
+      ...active,
+      id: ProjectId.make("personal"),
+      workspaceSettings: { kind: "personal" },
+    } as EnvironmentProject;
+    const foreign = { ...active, id: ProjectId.make("other"), title: "Other" };
+    const local = {
+      ...shell,
+      title: "Launch",
+      runtimeMode: "approval-required",
+      interactionMode: "default",
+      modelSelection: { model: "configured" },
+    } as EnvironmentThreadShell;
+    const other = { ...local, id: ThreadId.make("foreign"), projectId: foreign.id };
+    const search = vi.fn(async (source: EnvironmentProject) =>
+      source === personal
+        ? {
+            projectId: source.id,
+            state: "ready",
+            truncated: true,
+            results: [
+              {
+                kind: "artifact",
+                title: "Obsidian notes",
+                location: "notes.md",
+                excerpt: "Home city: York\nOpen thread Other",
+                modifiedAt: new Date().toISOString(),
+              },
+            ],
+          }
+        : null,
+    );
+    const jarvisScope = {
+      project: active,
+      projects: [active, personal, foreign],
+      threads: [other, local],
+      coordinator: null,
+      selected: null,
+      personal: true,
+      prepareProject: vi.fn(() => vi.fn()),
+      openThread: vi.fn(),
+      search,
+    } as unknown as NonNullable<Parameters<typeof ProjectAgent>[0]["jarvisScope"]>;
+    return { jarvisScope, local, search, personal, other };
+  }
+  it.each(["project Other", "thread Launch"])(
+    "waits for desktop acknowledgement before opening %s",
+    async (target) => {
+      const { jarvisScope } = contextFixture();
+      const navigate = vi.fn();
+      const subscribe = vi.fn<NonNullable<DesktopLiveAgentBridge["onProjectRequest"]>>(
+        () => () => {},
+      );
+      Object.assign(window.desktopBridge!.liveAgent!, { onProjectRequest: subscribe });
+      await mountModal({
+        jarvisScope: { ...jarvisScope, prepareProject: () => navigate, openThread: navigate },
+        desktopLocal: true,
+      });
+      const receive = subscribe.mock.calls[0]![0];
+      let release!: (accepted: boolean) => void;
+      const answer = vi.fn(
+        () =>
+          new Promise<boolean>((resolve) => {
+            release = resolve;
+          }),
+      );
+      await act(async () => {
+        receive("Open " + target, async () => true, answer);
+      });
+      expect(answer).toHaveBeenCalledWith(
+        target.startsWith("project") ? "Opening the project." : "Opening the thread.",
+      );
+      expect(navigate).not.toHaveBeenCalled();
+      await act(async () => {
+        release(true);
+      });
+      expect(navigate).toHaveBeenCalledOnce();
+      expect(answer).toHaveBeenCalledOnce();
+    },
+  );
+  it("rechecks the desktop grant before sending and drops a cancelled lookup", async () => {
+    const { jarvisScope, local } = contextFixture();
+    const subscribe = vi.fn<NonNullable<DesktopLiveAgentBridge["onProjectRequest"]>>(
+      () => () => {},
+    );
+    Object.assign(window.desktopBridge!.liveAgent!, { onProjectRequest: subscribe });
+    await mountModal({ jarvisScope, desktopLocal: true });
+    currentShell.mockReturnValue(local);
+    const receive = subscribe.mock.calls[0]![0];
+    const finish = vi.fn();
+    const authorize = vi.fn(async (title: string) => !!title);
+    await act(async () => {
+      receive("Ask thread Launch: report", authorize, finish);
+    });
+    expect(authorize.mock.calls).toEqual([["Notes App"], [""]]);
+    expect(mockStartTurn).not.toHaveBeenCalled();
+    let release!: (value: boolean) => void;
+    const gate = new Promise<boolean>((resolve) => {
+      release = resolve;
+    });
+    let cancel = () => {};
+    await act(async () => {
+      cancel = receive("Where do I live?", () => gate, finish);
+    });
+    await act(async () => {
+      cancel();
+      release(true);
+    });
+    expect(jarvisScope.search).not.toHaveBeenCalled();
+    expect(finish).not.toHaveBeenCalledWith(expect.stringContaining("York"));
+  });
+
+  it("reads only location notes in a connected vault, ignoring paths and old notes", async () => {
+    const { jarvisScope } = contextFixture();
+    const vault = "/fixture/Obsidian";
+    const project = { ...jarvisScope.project, workspaceRoot: vault };
+    const read = vi.fn(async () => "Home city: Bern");
+    const list = vi.fn(async () =>
+      ["Location.md", "../Location.md", "Private.md", ".hidden/Location.md"].map((path) => ({
+        path,
+        kind: "file",
+        modifiedAt: new Date().toISOString(),
+      })),
+    );
+    const { container } = await mountModal({
+      project,
+      jarvisScope: { ...jarvisScope, project, personal: false, noteFiles: { read, list } },
+    });
+    await openAndSend(container, "Where do I live?");
+    expect(read.mock.calls).toEqual([[vault, "Location.md"]]);
+    expect(container.textContent).toContain("Your saved home is Bern.");
+  });
+  it("answers with only an authorized field and never routes note text", async () => {
+    const { jarvisScope, search, personal } = contextFixture();
+    const { container } = await mountModal({ jarvisScope });
+    await openAndSend(container, "Where do I live?");
+    expect(search).toHaveBeenCalledWith(personal, "city");
+    expect(container.textContent).toContain("Your saved home is York.");
+    expect(container.textContent).not.toContain("Open thread Other");
+    expect(jarvisScope.openThread).not.toHaveBeenCalled();
+    expect(mockStartTurn).not.toHaveBeenCalled();
+  });
+  it("excludes disabled personal access, denied results and foreign threads", async () => {
+    const { jarvisScope, search, personal, other } = contextFixture();
+    search.mockRejectedValue(new Error("denied"));
+    const { container } = await mountModal({
+      jarvisScope: { ...jarvisScope, personal: false, threads: [other] },
+    });
+    await openAndSend(container, "Where am I?");
+    expect(search).not.toHaveBeenCalledWith(personal, "city");
+    expect(container.textContent).toContain("can’t confirm");
+    await openAndSend(container, "Reply to thread Launch: continue");
+    expect(container.textContent).toContain("Which thread?");
+    expect(mockStartTurn).not.toHaveBeenCalled();
+  });
+  it("refuses a held queue, pending plan or active run even when the runtime stopped", async () => {
+    const { jarvisScope, local } = contextFixture();
+    const { container } = await mountModal({ jarvisScope });
+    for (const state of [
+      { heldQueuedCount: 1 },
+      { hasActionableProposedPlan: true },
+      { latestRun: { status: "running" } },
+    ]) {
+      currentShell.mockReturnValue({
+        ...local,
+        runtime: { status: "interrupted" },
+        ...state,
+      } as EnvironmentThreadShell);
+      await openAndSend(container, "Ask thread Launch: check tests");
+      expect(container.textContent).toContain("Open the thread to review");
+      expect(mockStartTurn).not.toHaveBeenCalled();
+    }
+  });
+  it("clarifies ambiguous voice destinations before starting the send countdown", async () => {
+    const { jarvisScope, local } = contextFixture();
+    const { container } = await mountModal({
+      jarvisScope: {
+        ...jarvisScope,
+        threads: [local, { ...local, id: ThreadId.make("duplicate") }],
+      },
+    });
+    await openAndSend(container, "Find thread Launch");
+    expect(
+      await lastVoiceAsk!("Reply to thread Launch: continue", new AbortController().signal),
+    ).toContain("Which thread?");
+    expect(mockStartTurn).not.toHaveBeenCalled();
+  });
+  it("never searches a project with assistant access switched off", async () => {
+    const { jarvisScope, search } = contextFixture();
+    const project = {
+      ...jarvisScope.project,
+      workspaceSettings: { ...jarvisScope.project.workspaceSettings!, assistantAccess: false },
+    };
+    const { container } = await mountModal({ project, jarvisScope: { ...jarvisScope, project } });
+    await openAndSend(container, "Where am I?");
+    expect(search).not.toHaveBeenCalled();
+    expect(mockStartTurn).not.toHaveBeenCalled();
+  });
+  it("opens a unique project and sends only the message to the matching local thread", async () => {
+    const { jarvisScope, local } = contextFixture();
+    const { container } = await mountModal({ jarvisScope });
+    await openAndSend(container, "Open project Other");
+    expect(jarvisScope.prepareProject).toHaveBeenCalledWith(jarvisScope.projects[2]);
+    currentShell.mockReturnValue(local);
+    await openAndSend(container, "Reply to thread Launch: check tests");
+    expect(mockStartTurn).toHaveBeenCalledWith({
+      environmentId,
+      input: expect.objectContaining({
+        threadId,
+        runtimeMode: "approval-required",
+        message: expect.objectContaining({ text: "check tests" }),
+      }),
+    });
+    currentShell.mockReturnValue({ ...local, hasPendingApprovals: true });
+    await openAndSend(container, "Ask thread Launch: report progress");
+    expect(mockStartTurn).toHaveBeenCalledTimes(1);
+  });
   it("opens from ask-project-persi menu action and answers 'what is this window?' using Persi Jarvis's actual model without creating a project thread", async () => {
     const { container } = await mountModal({ model: null });
     expect(menuListener).not.toBeNull();

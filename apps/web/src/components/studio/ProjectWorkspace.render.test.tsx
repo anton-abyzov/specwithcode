@@ -644,9 +644,12 @@ describe("composer Persi Jarvis fallback visibility", () => {
     const win = window as unknown as { desktopBridge?: Record<string, unknown> | undefined };
     const prevBridge = win.desktopBridge;
     const prevProject = state.project;
+    const unsubscribe = vi.fn();
+    const onProjectRequest = vi.fn(() => unsubscribe);
     try {
       win.desktopBridge = {
         liveAgent: {
+          onProjectRequest,
           getConfig: vi.fn(),
           saveConfig: vi.fn(),
           status: vi.fn(),
@@ -656,20 +659,25 @@ describe("composer Persi Jarvis fallback visibility", () => {
       };
       // Local Mac project (matches primary environment) -> hidden in favor of native Persi Jarvis
       state.project = { ...prevProject, environmentId: "primary" };
-      recreateRoot();
       await render();
       expect(jarvisButton()).toBeNull();
+      expect(onProjectRequest).toHaveBeenCalled();
+      const localSubscriptions = onProjectRequest.mock.calls.length;
 
+      await act(async () => root.unmount());
+      recreateRoot();
       // Remote machine project on Mac -> fallback composer button stays visible
       state.project = { ...prevProject, environmentId: "host" };
-      recreateRoot();
       await render();
       expect(jarvisButton()).not.toBeNull();
+      expect(onProjectRequest).toHaveBeenCalledTimes(localSubscriptions);
+      expect(unsubscribe).toHaveBeenCalledTimes(localSubscriptions);
 
+      await act(async () => root.unmount());
+      recreateRoot();
       // Non-Mac / web (no native liveAgent bridge) -> fallback composer button stays visible even on primary
       win.desktopBridge = undefined;
       state.project = { ...prevProject, environmentId: "primary" };
-      recreateRoot();
       await render();
       expect(jarvisButton()).not.toBeNull();
     } finally {
