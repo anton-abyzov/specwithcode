@@ -60,6 +60,7 @@ import { appGlobalShortcuts } from "../quickEntry/appGlobalShortcuts.ts";
 import { listAgentApps, liveControlHelperPath } from "../window/LiveControl.ts";
 import { appFileIcon, snapShotIconDataUrl } from "../snapShot/DesktopSnapShot.ts";
 import { shareableApps } from "./liveAgentApps.ts";
+import { makeVoiceWindowOpener } from "./LiveAgentVoiceWindow.ts";
 import { makeLiveAgentSettingsBridge } from "./liveAgentSettingsBridge.ts";
 import { LiveAgentServer } from "./LiveAgentServer.ts";
 import { LiveAgentSessions, timingLog, type StartResult } from "./LiveAgentSession.ts";
@@ -185,6 +186,10 @@ export const make = Effect.gen(function* () {
   const sessions = new LiveAgentSessions({
     ...(rehearsal ? { rehearsal } : {}),
     host: environment,
+    // ChatGPT voice's WebRTC peer, in a hidden window that is never shown (1953).
+    voiceWindow: makeVoiceWindowOpener(
+      environment.path.join(environment.dirname, "live-agent-voice-preload.cjs"),
+    ),
     hostGranted: (name) =>
       name === "screen"
         ? Electron.systemPreferences.getMediaAccessStatus("screen") === "granted"

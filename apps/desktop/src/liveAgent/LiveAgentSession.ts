@@ -31,6 +31,9 @@ import {
   LIVE_AGENT_CLOUD_SPEECH,
   LIVE_AGENT_LIVE_AUDIO_RECIPIENT,
   LIVE_AGENT_LIVE_VOICE,
+  LIVE_AGENT_LIVE_VOICE_BACKEND,
+  LIVE_AGENT_PLAN_VOICE,
+  LIVE_AGENT_PLAN_VOICE_AUDIO_RECIPIENT,
   LIVE_AGENT_LOCAL_SPEECH,
   LIVE_AGENT_PERMISSION_NAMES,
   LIVE_AGENT_PROTOCOL_VERSION,
@@ -84,6 +87,8 @@ import { markLocalSpeechLoadFailed } from "./localSpeechModel.ts";
 import { GrantKeeper, type LiveAgentServer } from "./LiveAgentServer.ts";
 import { claudeFailureText } from "./turnFailureText.ts";
 import { VoiceRelay, voiceFallbackText, type FinalEvent } from "./liveAgentVoice.ts";
+import { PlanVoiceRelay, planVoiceFallbackText, type LiveVoice } from "./liveAgentPlanVoice.ts";
+import type { OpenVoiceWindow } from "./LiveAgentVoiceWindow.ts";
 
 // Only disambiguates "switch to". LiveInput still checks the actual app's
 // name, bundle and policy before activation.
@@ -134,7 +139,12 @@ export type SessionServer = Pick<
   "getConfig" | "status" | "startSession" | "endSession"
 > &
   LoopServer &
-  Partial<Pick<LiveAgentServer, "voiceSample" | "speechSecret" | "voice" | "voiceSend">>;
+  Partial<
+    Pick<
+      LiveAgentServer,
+      "voiceSample" | "speechSecret" | "voice" | "voiceSend" | "planVoice" | "planVoiceSend"
+    >
+  >;
 
 export interface LiveAgentSessionDeps {
   readonly hostGranted?: (name: "accessibility" | "screen") => boolean;
@@ -161,6 +171,13 @@ export interface LiveAgentSessionDeps {
   readonly localSpeech?: boolean;
   /** Whether this build offers GPT-Live voice; `LIVE_AGENT_LIVE_VOICE` when left out. */
   readonly liveVoice?: boolean;
+  /**
+   * Whether this build offers ChatGPT voice; `LIVE_AGENT_PLAN_VOICE` when left out. It also needs
+   * `voiceWindow`: without one, ChatGPT voice reads as the recognizer on this Mac.
+   */
+  readonly planVoice?: boolean;
+  /** Opens the hidden voice window that holds ChatGPT voice's WebRTC peer. */
+  readonly voiceWindow?: OpenVoiceWindow;
   /** The follow-up record; a session makes its own, and a test may hand one in to read it. */
   readonly followUp?: RecentTargets;
   /** The local model's absolute folder (`localSpeechModel.ts`), resolved in main for the server's home. */
@@ -204,6 +221,9 @@ function speechRefusalReason(error: LiveAgentBridgeError): string | null {
 
 /** GPT-Live was chosen, but the helper on this Mac cannot stream its audio. */
 export const LIVE_VOICE_HELPER_TEXT = `GPT-Live needs a newer Persi on this Mac. ${ON_THIS_MAC}`;
+
+/** Shown when ChatGPT voice was chosen but the helper cannot stream audio. */
+export const PLAN_VOICE_HELPER_TEXT = `ChatGPT voice needs a newer Persi on this Mac. ${ON_THIS_MAC}`;
 
 /** At startup there is no previous secret, so the helper is already using this Mac. */
 export function speechUnavailableText(error: LiveAgentBridgeError | "helper"): string {
@@ -277,8 +297,11 @@ interface Live {
   capabilities: readonly LiveAgentCapability[];
   /** Where speech becomes text, decided once at hello; a probe is never a cloud choice. */
   speech: LiveAgentSpeechBackend;
-  /** GPT-Live voice for this session: made with the loop, only when `speech` is `openai-live`. */
-  voice: VoiceRelay | null;
+  /**
+   * The voice for this session, made with the loop: GPT-Live when `speech` is `openai-live`,
+   * ChatGPT voice when it is `chatgpt-voice`, else none.
+   */
+  voice: LiveVoice | null;
   /** The helper's newest utterance, so the voice relay hears when a new one opens. */
   voiceUtterance: number;
   /** The local model folder sent in hello, where a model that failed to load is marked. */
@@ -332,6 +355,7 @@ export class LiveAgentSessions {
   readonly #cloudSpeech: boolean;
   readonly #localSpeech: boolean;
   readonly #liveVoice: boolean;
+  readonly #planVoice: boolean;
   #live: Live | null = null;
   /**
    * What recent Persi Jarvis requests opened, for follow-ups. Memory only. It outlives a helper
@@ -352,6 +376,7 @@ export class LiveAgentSessions {
     this.#cloudSpeech = deps.cloudSpeech ?? LIVE_AGENT_CLOUD_SPEECH;
     this.#localSpeech = deps.localSpeech ?? (LIVE_AGENT_LOCAL_SPEECH && process.arch === "arm64");
     this.#liveVoice = deps.liveVoice ?? LIVE_AGENT_LIVE_VOICE;
+    this.#planVoice = (deps.planVoice ?? LIVE_AGENT_PLAN_VOICE) && deps.voiceWindow !== undefined;
     this.#followUp = deps.followUp ?? new RecentTargets(this.#now);
   }
 
@@ -930,6 +955,11 @@ export class LiveAgentSessions {
     return this.#liveVoice && !live.probe && live.capabilities.includes("liveVoice");
   }
 
+  /** Whether ChatGPT voice can run for this session: the same helper capability carries it. */
+  #planFor(live: Live): boolean {
+    return this.#planVoice && !live.probe && live.capabilities.includes("liveVoice");
+  }
+
   /** `saved` is the config a settings probe read; a session uses its own. */
   async #hello(live: Live, saved: LiveAgentConfig | null = null): Promise<boolean> {
     const pipe = live.pipe;
@@ -940,7 +970,13 @@ export class LiveAgentSessions {
       ? speechBackendOf(saved, false, this.#localSpeech, false)
       : live.config === null
         ? "apple"
-        : speechBackendOf(live.config, this.#cloudSpeech, this.#localSpeech, this.#liveVoice);
+        : speechBackendOf(
+            live.config,
+            this.#cloudSpeech,
+            this.#localSpeech,
+            this.#liveVoice,
+            this.#planVoice,
+          );
     // Sent even when the folder is missing: the helper then answers `model_missing`.
     live.speechModel =
       live.speech === "parakeet-v3"
@@ -953,7 +989,14 @@ export class LiveAgentSessions {
         op: "hello",
         version: LIVE_AGENT_PROTOCOL_VERSION,
         mode: live.mode,
-        ...(live.speech === "apple" ? {} : { speechBackend: live.speech }),
+        // ChatGPT voice uses the helper's GPT-Live audio mode as it is: microphone frames out,
+        // reply audio in, and its half duplex. Only the desktop knows which voice serves.
+        ...(live.speech === "apple"
+          ? {}
+          : {
+              speechBackend:
+                live.speech === "chatgpt-voice" ? LIVE_AGENT_LIVE_VOICE_BACKEND : live.speech,
+            }),
         ...(live.speechModel === null ? {} : { speechModel: live.speechModel }),
       })
       .catch(() => null);
@@ -964,6 +1007,10 @@ export class LiveAgentSessions {
     if (live.speech === "openai-live" && !reply.capabilities.includes("liveVoice")) {
       live.speech = "apple";
       this.#deps.notify(LIVE_VOICE_HELPER_TEXT);
+    }
+    if (live.speech === "chatgpt-voice" && !reply.capabilities.includes("liveVoice")) {
+      live.speech = "apple";
+      this.#deps.notify(PLAN_VOICE_HELPER_TEXT);
     }
     // Before anything shows: the helper's overlays start hidden from recordings.
     await this.#share(live);
@@ -1167,12 +1214,12 @@ export class LiveAgentSessions {
    * GPT-Live voice sees the helper's speech first: a new utterance may open a session, and its
    * final waits for GPT-Live's settled words. Everything still reaches the loop in order.
    */
-  #voiceEvent(live: Live, loop: LiveAgentLoop, voice: VoiceRelay, event: HelperEvent): void {
+  #voiceEvent(live: Live, loop: LiveAgentLoop, voice: LiveVoice, event: HelperEvent): void {
     switch (event.event) {
       case "partial":
         if (event.utterance > live.voiceUtterance) {
           live.voiceUtterance = event.utterance;
-          voice.utteranceOpened();
+          voice.utteranceOpened(event.utterance);
         }
         loop.handle(event);
         return;
@@ -1272,8 +1319,13 @@ export class LiveAgentSessions {
       // Where speech becomes text was fixed at hello: a grant for another choice is not this one.
       if (
         !live.probe &&
-        speechBackendOf(config, this.#cloudSpeech, this.#localSpeech, this.#liveFor(live)) !==
-          live.speech
+        speechBackendOf(
+          config,
+          this.#cloudSpeech,
+          this.#localSpeech,
+          this.#liveFor(live),
+          this.#planFor(live),
+        ) !== live.speech
       ) {
         this.#deps.notify(SETTINGS_CHANGED);
         return drop();
@@ -1290,12 +1342,14 @@ export class LiveAgentSessions {
     // OpenAI speech sends the microphone too: the consent on file must name who hears it.
     const audio = live.probe
       ? []
-      : speechAudioRecipients(config, this.#cloudSpeech, this.#liveFor(live));
+      : speechAudioRecipients(config, this.#cloudSpeech, this.#liveFor(live), this.#planFor(live));
     if (!consentCovers(config, grant.value.recipients, audio)) {
       this.#deps.notify(
         audio.includes(LIVE_AGENT_LIVE_AUDIO_RECIPIENT)
           ? "Confirm in Settings that OpenAI GPT-Live receives your voice first."
-          : "Confirm in Settings that OpenAI receives your voice first.",
+          : audio.includes(LIVE_AGENT_PLAN_VOICE_AUDIO_RECIPIENT)
+            ? "Confirm in Settings that OpenAI ChatGPT voice receives your voice first."
+            : "Confirm in Settings that OpenAI receives your voice first.",
       );
       return drop();
     }
@@ -1375,13 +1429,32 @@ export class LiveAgentSessions {
         note: (text) => live.loop?.speechNote(text),
       });
     }
+    const voiceWindow = this.#deps.voiceWindow;
+    if (
+      live.speech === "chatgpt-voice" &&
+      server.planVoice &&
+      server.planVoiceSend &&
+      voiceWindow
+    ) {
+      const { planVoice, planVoiceSend } = server;
+      live.voice = new PlanVoiceRelay({
+        server: { planVoice: planVoice.bind(server), planVoiceSend: planVoiceSend.bind(server) },
+        window: voiceWindow,
+        session: () => live.grants.grant?.session ?? null,
+        helper: (request) => pipe.request(request),
+        now: this.#now,
+        after: this.#after,
+        fallback: (reason) => live.loop?.speechNote(planVoiceFallbackText(reason)),
+        note: (text) => live.loop?.speechNote(text),
+      });
+    }
     live.loop = new LiveAgentLoop(
       {
         helper: {
           get actOpen() {
             return pipe.actOpen;
           },
-          // A released line GPT-Live speaks is only shown here: one voice at a time. A line the
+          // A released line the voice speaks is only shown here: one voice at a time. A line the
           // server did not take is spoken on this Mac, so it is never lost, unless Stop came
           // meanwhile: nothing speaks after Stop.
           request: async (body) => {
