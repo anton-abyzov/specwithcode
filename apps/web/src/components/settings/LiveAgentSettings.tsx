@@ -190,12 +190,12 @@ export function statusReasonText(
       return tx("This model failed the picture check. Check again or choose another model.");
     case "no_decision_price":
       return tx(
-        "OpenAI Decisions has no reviewed price yet, so it is refused. Pick another safety check.",
+        "OpenAI Decisions has no reviewed price yet, so it is refused. Pick another action risk check.",
       );
     case "no_decision_key":
       return decider === "jev"
-        ? tx("Choose where Jev runs and add its key, or pick another safety check.")
-        : tx("Add an OpenAI API key for OpenAI Decisions, or pick another safety check.");
+        ? tx("Choose where Jev runs and add its key, or pick another action risk check.")
+        : tx("Add an OpenAI API key for OpenAI Decisions, or pick another action risk check.");
     case "consent_required":
       return tx("Review what Jarvis shares, then agree.");
     case "rules_hold":
@@ -734,7 +734,7 @@ function LiveAgentControls({
             : blockingReason === "no_price"
               ? (["prices", tx("Set model prices")] as const)
               : blockingReason === "no_decision_key"
-                ? (["decider", tx("Choose a safety check")] as const)
+                ? (["decider", tx("Choose an action risk check")] as const)
                 : blockingReason === "codex_unavailable"
                   ? // The setup window walks through each way to connect a model.
                     (["setup", tx("Connect a model")] as const)
@@ -791,7 +791,7 @@ function LiveAgentControls({
       { ...speaksJob!, id: "speaks" },
       {
         id: "check",
-        label: tx("Safety check"),
+        label: tx("Action risk check"),
         role: tx(SAFETY_CHECK_ROLE_SHORT),
         value: deciderTitle(config.decider, tx),
         ...(blockingReason === "no_decision_key"
@@ -1189,9 +1189,9 @@ function LiveAgentControls({
 
         <ChoiceRow
           id="live-agent-decider"
-          title={tx("Safety check")}
+          title={tx("Action risk check")}
           titleInfo={
-            <InfoTip label={tx("About {topic}", { topic: tx("Safety check") })}>
+            <InfoTip label={tx("About {topic}", { topic: tx("Action risk check") })}>
               {tx(SAFETY_CHECK_ROLE)}
             </InfoTip>
           }
@@ -1222,7 +1222,7 @@ function LiveAgentControls({
         {suggestsJev(config, jev) ? (
           <SettingsRow
             id="live-agent-jev-suggested"
-            title={tx("Suggested safety check")}
+            title={tx("Suggested action risk check")}
             description={tx(JEV_SUGGESTED)}
             control={
               <Button

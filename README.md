@@ -68,7 +68,7 @@ Jarvis is off by default. It needs Apple silicon and macOS 14 or later. Spoken r
 <p>Click the speech bubble beside your account or choose <b>File → Persi Jarvis…</b>. In setup, try the mic to see your words without running a command. Testing the shortcut leaves the mic off. After setup, press Control+Option+H or your chosen shortcut for one request. Click the microphone beside Stop to keep listening between requests. Click Stop or press Esc twice to end the session.</p>
 <p><b>Your Mac recognizes speech locally.</b> If it misses part of a request, Jarvis drops the whole request. Say it again or type it. Direct commands like opening Notes run without a model call and send no screen image. When a model plans a step, it receives a picture of the display under the pointer, your request as text, the app in front, control names and positions, the pointer location and recent steps. It can also see up to four earlier requests and their results from this session. Local commands stay out of this history. On follow-ups, it may receive the workspace name from the window title. For drawing requests, it may receive the names of installed drawing apps.</p>
 <p><b>For follow-ups,</b> your Mac remembers what the last five requests opened for up to ten minutes, even after a session times out. Say “Start over” to clear that memory.</p>
-<p><b>Choose a model in setup.</b> Use your ChatGPT plan through Codex, an OpenAI API key, OpenRouter, Ollama on your Mac or a custom OpenAI-compatible server. With OpenRouter, both OpenRouter and the model provider receive the picture and your words. A separate safety check, such as Jev on OpenRouter, receives your request, action, target and app as text only.</p>
+<p><b>Choose a model in setup.</b> Use your ChatGPT plan through Codex, an OpenAI API key, OpenRouter, Ollama on your Mac or a custom OpenAI-compatible server. With OpenRouter, both OpenRouter and the model provider receive the picture and your words. A separate action risk check, such as Jev on OpenRouter, receives your request, action, target and app as text only.</p>
 <p>If you turn on spoken replies, your Mac reads them aloud with its built-in voice. In setup, <b>Try ElevenLabs</b> under <b>Voice options</b> sends one fixed sample sentence to ElevenLabs and uses your credits. This check is optional.</p>
 <p><b>Drag and drop, drawing, handwriting and window layouts</b> need support from the Mac’s native helper. Moving a file or dragging an item into another app requires confirmation. Jarvis can press keys but cannot hold keys down. It never types in a terminal or acts in Persi itself.</p>
 <p>Dragging and drawing have only been tested on sample pages in a browser. Clicks, typing and scrolling were unreliable in testing. Check the result.</p>
@@ -154,9 +154,9 @@ Free | 20
 
 Use `bars` in the first line for independent values. These bars start at zero and extend to the largest value, or to 100 for rates in `%`. Give 2–8 labels, one unit and nonnegative numbers with up to nine whole digits and three decimal places. A percentage stack must total 100. Incomplete or invalid data stays readable as code.
 
-### Ask Persi to work in a project
+### Persi Jarvis in a project
 
-Open a project and choose **Ask Persi** beside the voice menu. Type a task or enable calls for that project and choose **Call Persi** on Mac or Linux. The first message starts a project thread with its own history, separate from the coordinator and your private chats. Use **Open full thread** to review work and approve requests. [How project calls work](docs/user/computer-use.md#ask-persi-in-a-project).
+On Mac, use **Persi Jarvis** in the sidebar or **File → Persi Jarvis…** for local Mac projects. On remote machine projects, web, Windows, and Linux, open a project and choose **Persi Jarvis** beside the voice menu to start an approval-required project thread or enable project calls. Use **Open full thread** to review work and approve requests. [How Persi Jarvis works in a project](docs/user/computer-use.md#persi-jarvis-in-a-project).
 
 ### Find a control on your Mac
 

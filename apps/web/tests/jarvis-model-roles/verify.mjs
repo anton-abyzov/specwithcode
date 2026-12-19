@@ -46,7 +46,7 @@ const browser = await chromium.launch({
 
 const NOTE =
   "Voice models listen and talk, but they cannot see your screen or act, so they cannot plan.";
-const JOBS = ["Plans and acts", "Hears you", "Speaks", "Safety check"];
+const JOBS = ["Plans and acts", "Hears you", "Speaks", "Action risk check"];
 const APPLE = "Apple speech on this Mac";
 const STATES = {
   "openai-key": {
@@ -97,7 +97,7 @@ const NEVER = [
   /Studio|SpecWithCode|experimental|beta/i, // persi-rename-keep
   /\u2014/,
 ];
-const TAB = ["Change the planning model", "Change Safety check"];
+const TAB = ["Change the planning model", "Change Action risk check"];
 
 const problems = [];
 const shots = [];

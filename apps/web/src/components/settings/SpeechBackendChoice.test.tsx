@@ -192,7 +192,7 @@ describe("SpeechBackendChoice", () => {
       hasKey: false,
     } as const;
     await render({ ...plan, hasDecisionsKey: true, speechKeyFrom: "decisions" }, true);
-    expect(text()).toContain("Uses the OpenAI API key saved for safety checks.");
+    expect(text()).toContain("Uses the OpenAI API key saved for action risk checks.");
     expect(text()).toContain("No separate key saved");
     expect(text()).not.toContain("No key saved");
     expect(text()).not.toContain(NO_KEY_LINE);
@@ -203,7 +203,7 @@ describe("SpeechBackendChoice", () => {
       true,
     );
     expect(text()).toContain(
-      "Removing it switches speech to the OpenAI API key saved for safety checks.",
+      "Removing it switches speech to the OpenAI API key saved for action risk checks.",
     );
     // An older server names no source: the key for checks never paid there, as before.
     await render({ ...plan, hasDecisionsKey: true }, true);

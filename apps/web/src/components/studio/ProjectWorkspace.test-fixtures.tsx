@@ -359,6 +359,19 @@ vi.mock("../../state/environments", () => ({
     ],
   }),
   usePrimaryEnvironmentId: () => (state.primaryRegistered ? "primary" : null),
+  usePrimaryEnvironment: () =>
+    state.primaryRegistered
+      ? {
+          environmentId: "primary",
+          label: "primary",
+          entry: {
+            target: {
+              _tag: "PrimaryConnectionTarget",
+              httpBaseUrl: "http://127.0.0.1:3773",
+            },
+          },
+        }
+      : null,
   useUnreachableEnvironmentIds: () =>
     new Set([...noUnreachableEnvironments, ...state.offlineHosts]),
   // This window is not signed in to Persi Connect in these tests.

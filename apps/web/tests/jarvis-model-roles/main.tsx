@@ -83,7 +83,7 @@ function Page() {
             { ...speaks!, id: "speaks" },
             {
               id: "check",
-              label: tx("Safety check"),
+              label: tx("Action risk check"),
               role: tx("Rates each step for risk"),
               value: deciderTitle(picked.config.decider, tx),
               onChange: () => undefined,

@@ -807,7 +807,7 @@ interface Confirm {
 }
 
 /** Why the card shows when the risk check gave no answer, and when it scored the step high. */
-export const CONFIRM_NOTE_UNCHECKED = "Asking because the safety check did not answer.";
+export const CONFIRM_NOTE_UNCHECKED = "Asking because the action risk check did not answer.";
 export const CONFIRM_NOTE_SENSITIVE = "Asking because this step looks sensitive.";
 
 const UNSAVED = "Unsaved work may be lost.";

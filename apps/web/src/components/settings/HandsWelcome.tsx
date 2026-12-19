@@ -1714,7 +1714,7 @@ export function HandsSteps({
     model: showPlanOptions ? tx("Model and speed") : tx("Choose a model"),
     review:
       view === "check"
-        ? tx("Choose a safety check")
+        ? tx("Choose an action risk check")
         : view === "more"
           ? tx("More options")
           : !canStart(readiness)
@@ -2160,7 +2160,7 @@ export function HandsSteps({
     >
       <div className="flex items-center gap-2">
         <Input
-          aria-label={tx("OpenAI API key for safety checks")}
+          aria-label={tx("OpenAI API key for action risk checks")}
           type="password"
           autoComplete="off"
           disabled={busy}
@@ -2231,7 +2231,7 @@ export function HandsSteps({
     <div className="grid w-full gap-3 text-left">
       <p className="text-xs text-muted-foreground">{tx(DECIDER_MEASURED)}</p>
       {jevSuggested && <p className="text-sm">{tx(JEV_SUGGESTED)}</p>}
-      <div role="radiogroup" aria-label={tx("Safety check")} className="grid gap-2">
+      <div role="radiogroup" aria-label={tx("Action risk check")} className="grid gap-2">
         {deciderOrder(config).map((decider) => (
           <ChoiceCard
             key={decider}
@@ -2263,7 +2263,7 @@ export function HandsSteps({
     missingKeyLine
   ) : needsJev ? (
     <span role="alert">
-      {tx("Choose where Jev runs and add its key, or pick another safety check.")}
+      {tx("Choose where Jev runs and add its key, or pick another action risk check.")}
     </span>
   ) : (
     summary?.safety
@@ -2393,8 +2393,8 @@ export function HandsSteps({
           <SummaryRow
             label={
               <>
-                {tx("Safety check")}
-                <InfoTip label={tx("About {topic}", { topic: tx("Safety check") })}>
+                {tx("Action risk check")}
+                <InfoTip label={tx("About {topic}", { topic: tx("Action risk check") })}>
                   {config.decider === "off"
                     ? tx("Built-in rules still ask before risky steps.")
                     : tx(SAFETY_CHECK_ROLE)}

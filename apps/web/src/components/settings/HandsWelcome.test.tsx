@@ -1476,7 +1476,7 @@ it("closes an inner page back to the page that opened it, and the setup only fro
         [row]!.props.onClick(),
     );
   await change(1);
-  expect(text()).toContain("Choose a safety check");
+  expect(text()).toContain("Choose an action risk check");
   expect(await dismiss()).toBe(true);
   await change(0);
   expect(text()).toContain("Choose a model");
@@ -2014,7 +2014,7 @@ it("asks for a separate OpenAI key for checks only beside another server, and sa
   expect(text()).toContain(
     "api.example.com gets screen images, app details, your request and prior steps. OpenAI gets your request and each step as text.",
   );
-  const field = tree.root.findByProps({ "aria-label": "OpenAI API key for safety checks" });
+  const field = tree.root.findByProps({ "aria-label": "OpenAI API key for action risk checks" });
   await act(async () => field.props.onChange({ target: { value: "sk-check" } }));
   const form = tree.root.findAllByType("form")[0]!;
   await act(async () => form.props.onSubmit({ preventDefault() {} }));
@@ -2039,7 +2039,7 @@ it("blocks OpenAI Decisions without a key, never switches the check by itself an
   expect(useCheck("Use Same model")).toHaveLength(1);
   expect(useCheck("Use Built-in rules only")).toHaveLength(0);
   expect(
-    tree.root.findAllByProps({ "aria-label": "OpenAI API key for safety checks" }),
+    tree.root.findAllByProps({ "aria-label": "OpenAI API key for action risk checks" }),
   ).not.toEqual([]);
   // Nothing was saved or started while the key is missing.
   expect(bridge.saveConfig).not.toHaveBeenCalled();
@@ -3232,7 +3232,7 @@ it("shows the no-key checks first beside the ChatGPT plan and keeps a saved Open
   // Plan tiers with API credits apply them only to an API account, so the line never says the plan cannot cover it.
   expect(text()).not.toContain("does not cover");
   expect(text()).toContain("Model: shared ChatGPT plan allowance");
-  expect(text()).toContain("Safety check: billed to your OpenAI API account.");
+  expect(text()).toContain("Action risk check: billed to your OpenAI API account.");
   // The picker lists the checks that need no key first, with the plan's own model name.
   await act(async () => buttons("Change")[1]!.props.onClick());
   const cards = tree.root.findAllByProps({ role: "radio" }).map(textOf);

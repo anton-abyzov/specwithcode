@@ -27,6 +27,7 @@ import {
   squashAtomCommandFailure,
 } from "@specweave-studio/client-runtime/state/runtime";
 
+import { LIVE_AGENT_NAME } from "@specweave-studio/shared/liveAgent/names";
 import { useAtomValue } from "@effect/atom-react";
 import { primaryServerConfigAtom } from "../../state/server";
 import { connectionAtomRuntime } from "../../connection/runtime";
@@ -754,7 +755,7 @@ export function VoiceCallBar({
       : state.heard
         ? `“${state.heard}”`
         : call.projectName
-          ? "Ask Persi about this project."
+          ? `Ask ${LIVE_AGENT_NAME} about this project.`
           : say("Say something to the coordinator."));
   return (
     <div

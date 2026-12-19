@@ -4,8 +4,8 @@
  */
 export const LIVE_AGENT_ID = "liveAgent";
 export const LIVE_AGENT_NAME = "Persi Jarvis";
-// The project assistant keeps its own name, "Ask Persi", and so do the iPhone's voice shortcuts.
-// Only the voice and screen agent on the Mac is called `LIVE_AGENT_NAME`.
+// The in-app and desktop assistant both use `LIVE_AGENT_NAME` ("Persi Jarvis"); iPhone voice
+// shortcuts keep their own names.
 /**
  * How speech recognition writes the agent's own name, lower case: its two words, either alone,
  * and the common mishearings of each. A spoken opening with one of them carries no instruction.

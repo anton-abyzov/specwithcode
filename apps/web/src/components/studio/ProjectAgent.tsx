@@ -91,7 +91,7 @@ export function ProjectAgent(props: AgentProps) {
         type="button"
         className="sws-icon-button"
         title={askPersiTip(props.title)}
-        aria-label="Ask Persi"
+        aria-label={LIVE_AGENT_NAME}
         onClick={() => setOpen(true)}
       >
         <PersiGlyph className="size-4" />

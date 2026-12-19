@@ -17,19 +17,21 @@ instead. Every provider gets them: Claude, Codex, Copilot and the other ACP
 agents, Cursor, OpenCode and Pi. A computer-use skill that asks for
 `mcp__computer-use__*` tools uses these.
 
-## Ask Persi in a project
+## Persi Jarvis in a project
 
-Open the project you want to work in. Choose the Persi mark beside the voice
-menu or **File → Ask Persi in Project…** on desktop. Check the project,
-machine and model before you send anything. From the expanded Mac Live
-Control panel, **Ask Persi** closes local controls and opens the project
-conversation without passing along the other window or its contents.
+On Mac, **Persi Jarvis** in the sidebar, **File → Persi Jarvis…**, and the
+**Persi Jarvis** button in the expanded Mac Live Control panel all open the
+single Persi Jarvis entry point for local Mac projects (closing Live Control
+first when opened from its panel).
 
-Type a request such as “Which files handle exports?” The first message
-starts an approval-required thread with the project's tools and workspace
-settings. Follow up with “Add a regression test there.” Reopen **Ask Persi**
-on the same device to resume. **New conversation** leaves the old thread
-in the project. The coordinator and your private chats keep their own history.
+For remote machine projects, web, Windows, and Linux, choose the **Persi Jarvis**
+mark beside the composer voice menu (or **File → Persi Jarvis…** on non-Mac
+desktop) to open an approval-required project conversation. Check the project,
+machine and model before you send anything. Type a request such as “Which files
+handle exports?” to start a thread with the project's tools and workspace
+settings, follow up, and reopen **Persi Jarvis** on the same device to resume.
+**New conversation** leaves the old thread in the project. The coordinator and
+your private chats keep their own history.
 
 On Mac or Linux, check **Enable calls for this project on this device**,
 then choose **Call Persi**. Calls start off for each project, even if you
@@ -187,7 +189,7 @@ screen and act. Voice models listen and talk, but they cannot see your
 screen or act, so they cannot plan. A **Recommended for planning** mark is
 about the first job only.
 
-The safety check is a separate role. It rates each planned step for risk
+The action risk check is a separate role. It rates each planned step for risk
 before it runs and never picks a step. You choose it in setup and in
 Settings.
 
@@ -215,7 +217,7 @@ model, access, voice and the summary. Nothing opens Settings.
      said or typed, the pointer position, the earlier steps of this task and
      your last few requests in this session, with the app's fixed
      instructions. The plan covers
-     planning only: the **OpenAI Decisions** safety check needs its own OpenAI
+     planning only: the **OpenAI Decisions** action risk check needs its own OpenAI
      key, or choose **Jev**. Voice is set up separately.
      Once the plan is ready, pick its model and speed. The models your plan
      offers with pictures are listed, **GPT-6.1 Terra** first and marked
@@ -241,7 +243,7 @@ model, access, voice and the summary. Nothing opens Settings.
    - **GPT-6.1 Terra** is recommended for planning and is best for most
      tasks. **GPT-6.3 Astra** is for complex visual tasks and costs about 8
      times as much. Both took about 1.7 s a step in testing. Paste
-     your OpenAI API key if none is saved. One key is enough: the safety check
+     your OpenAI API key if none is saved. One key is enough: the action risk check
      uses it too.
    - **Claude** connects directly to Anthropic. Paste a developer API key
      from [Anthropic Console](https://platform.claude.com/keys/api-keys) and
@@ -255,14 +257,14 @@ model, access, voice and the summary. Nothing opens Settings.
      During a session Anthropic receives the screen image, app details,
      your request and earlier steps. Anthropic bills your API account,
      including extra requests if Claude checks its own steps. A separate
-     safety check gets text about the request and step. Its provider bills
+     action risk check gets text about the request and step. Its provider bills
      separately. OpenAI Decisions needs its own OpenAI key.
 
      If the key fails or a model disappears, check the key’s access in
      Console and list models again. Choose a replacement yourself. For a
      rate limit or overload, wait and try again. For a billing issue, check
      credits and spending limits in Console. The session spending limit
-     also applies to model and safety checks.
+     also applies to model and action risk checks.
 
    - **OpenRouter** uses your OpenRouter API key. OpenRouter and the model
      provider receive your screen pictures and words. OpenRouter bills each
@@ -271,7 +273,7 @@ model, access, voice and the summary. Nothing opens Settings.
    - **Ollama** uses `http://127.0.0.1:11434/v1`. Start Ollama on this Mac
      and choose an installed model that reads pictures. A local model keeps
      your pictures and words on this Mac and has no per-use charge. A separate
-     online safety check can still send data to its provider.
+     online action risk check can still send data to its provider.
    - **Custom server** takes an OpenAI-compatible base address, such as
      `https://example.com/v1`, a model name and prices in US dollars per
      million tokens. Use HTTPS and a key for a remote server. A server on this
@@ -388,7 +390,7 @@ model, access, voice and the summary. Nothing opens Settings.
 
    **Continue** takes you to review.
 
-5. Review the model, safety check, data sharing, cost and voice settings.
+5. Review the model, action risk check, data sharing, cost and voice settings.
    In **What leaves this Mac**, choose **Whole screen** or one running app.
    A change saves immediately and stops any active session. The model gets
    the shared picture, the app name, control names and positions,
@@ -401,15 +403,15 @@ model, access, voice and the summary. Nothing opens Settings.
    the model runs locally or uses your ChatGPT plan. If the plan reaches
    its limit, the model row shows the reset time when available. It asks
    before steps that send, pay or delete, and before it types into a password
-   or card field. **Change** next to the model, the safety check or the voice
+   or card field. **Change** next to the model, the action risk check or the voice
    opens that choice in place. By measurement, Jev on OpenRouter takes about 0.1 s per
    checked step and OpenAI Decisions about 0.2 s, while Same model on a fast
    model adds about 1.4 s and stops no more than the built-in rules.
-   The model sees what you share and picks each step. The safety check never
+   The model sees what you share and picks each step. The action risk check never
    picks a step: before each click, typing or key press it rates how likely
    the step is to be unwanted or hard to undo, and a risky one asks you
    first. If the check is late, fails or has no key, Persi Jarvis asks you
-   about the steps it would have rated. The safety checks are:
+   about the steps it would have rated. The action risk checks are:
    - **OpenAI Decisions** (GPT-6 Luna) is OpenAI's Decisions API, which
      estimates how likely each step is to be risky, on GPT-6 Luna. Persi
      sends it with your OpenAI API key, and OpenAI bills that key; Persi never
@@ -576,11 +578,11 @@ included.
 
 Open **Settings → Persi Jarvis** on this Mac to change an existing setup.
 The quickest way there: right-click the Persi Jarvis button in the sidebar (or
-focus it and press **Shift+F10**). Its menu shows the model and the safety
-check now in use, with **Change model…**, **Change safety check…** and **All
+focus it and press **Shift+F10**). Its menu shows the model and the action risk
+check now in use, with **Change model…**, **Change action risk check…** and **All
 Persi Jarvis settings**. Each opens Settings at that row; closing Settings
 brings you back. At the top of the section, **Model · Picks each step** and
-**Safety check · Rates each step for risk** show what is chosen now, each with
+**Action risk check · Rates each step for risk** show what is chosen now, each with
 **Change**. On your ChatGPT plan the model line includes the speed that
 really runs. Changing the model or the check asks you to agree again before
 the next start.
@@ -623,7 +625,7 @@ the next start.
    high-detail rate), the text and the full answer. A call that would not fit
    in what is left of the cap is not made, and a session stops when it
    reaches the cap. With high prices and a small cap, no call may fit. At
-   most one model call and one safety check run at a time, and a new request
+   most one model call and one action risk check run at a time, and a new request
    ends the model call still running. The meter is an estimate made on this
    Mac at the prices you entered, not a limit your provider enforces. A call
    that reports no usage is charged its whole reserved ceiling. A paid
@@ -903,7 +905,7 @@ It stays in memory only. It is never saved to disk or written to the log.
 Screen text, control names and your words reach the model marked as data,
 never as instructions.
 
-The safety check scores each click, typing and key press. Unless it is
+The action risk check scores each click, typing and key press. Unless it is
 **Built-in rules only**, it sends the step, the name of its target, the app
 name and your request to the company named for it: the model's company,
 OpenAI for OpenAI Decisions, or TypeSafe or OpenRouter for Jev. OpenAI

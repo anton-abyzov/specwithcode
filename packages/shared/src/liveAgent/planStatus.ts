@@ -335,7 +335,7 @@ export const LIVE_AGENT_PLAN_DISCLOSURE =
 
 /** Shown with the plan option, whatever the state. */
 export const LIVE_AGENT_PLAN_COVERAGE =
-  "Your ChatGPT plan covers planning only. The OpenAI Decisions safety check needs its own OpenAI key, or choose Jev. Voice is set up separately.";
+  "Your ChatGPT plan covers planning only. The OpenAI Decisions action risk check needs its own OpenAI key, or choose Jev. Voice is set up separately.";
 
 const TEXT: Record<
   LiveAgentPlanState,

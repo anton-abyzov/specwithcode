@@ -201,13 +201,13 @@ final class LiveControls: NSView {
     place(logo, 17, 12, 24, 24)
     caption.font = .systemFont(ofSize: 16, weight: .semibold)
     caption.toolTip = "Persi  ·  File › Live Control…  ⌃⌘L"
-    place(caption, 49, 13, 104, 23)
-    button(askProject, "Ask Persi", "bubble.left", "Close Live Control and ask Persi in the current project")
+    place(caption, 49, 13, 97, 23)
+    button(askProject, "Persi Jarvis", "bubble.left", "Close Live Control and open Persi Jarvis")
     askProject.bezelStyle = .rounded
-    place(askProject, 151, 8, 103, 32)
+    place(askProject, 148, 8, 122, 32)
     button(compact, "Compact", "menubar.arrow.up.rectangle", "Return to the floating voice control")
     compact.isBordered = false
-    place(compact, 256, 8, 105, 32)
+    place(compact, 272, 8, 92, 32)
     button(stop, "Stop  esc", "stop.fill", "End Live Control (Escape)")
     stop.contentTintColor = .systemRed
     place(stop, 366, 8, 101, 32)

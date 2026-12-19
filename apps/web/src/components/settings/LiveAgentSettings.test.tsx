@@ -405,7 +405,8 @@ describe("LiveAgentSettings", () => {
     // The safety check row says what each check measured.
     expect(text()).toContain("Jev on OpenRouter takes about 0.1 s per checked step");
     const checks = hosts(
-      (node) => node.props.role === "radiogroup" && node.props["aria-label"] === "Safety check",
+      (node) =>
+        node.props.role === "radiogroup" && node.props["aria-label"] === "Action risk check",
     )[0]!;
     await act(async () => checks.props["data-change"]("planner"));
     expect(bridge.saveConfig).toHaveBeenCalledExactlyOnceWith({ decider: "planner" });
@@ -449,7 +450,7 @@ describe("LiveAgentSettings", () => {
     // The radios in page order, which is also keyboard order, and the value the group holds.
     const checks = () => {
       const group = renderer.root.find(
-        (node) => typeof node.type !== "string" && node.props["aria-label"] === "Safety check",
+        (node) => typeof node.type !== "string" && node.props["aria-label"] === "Action risk check",
       );
       const radios = group
         .findAll((node) => typeof node.type === "string" && node.props["data-radio"] !== undefined)
@@ -1315,7 +1316,7 @@ describe("LiveAgentSettings", () => {
     expect(text()).toContain("OpenAI key for checks");
     expect(button("Start").props.disabled).toBe(true);
     expect(text()).toContain(
-      "Add an OpenAI API key for OpenAI Decisions, or pick another safety check.",
+      "Add an OpenAI API key for OpenAI Decisions, or pick another action risk check.",
     );
     const adds = hosts((node) => node.type === "button" && node.children.join("") === "Add key");
     // The planner's key is saved; only the check's key is missing.
@@ -1342,7 +1343,7 @@ describe("LiveAgentSettings", () => {
       "Plans and acts · Looks at your screen and picks each step",
     );
     expect(glanceText("model")).toContain("GPT-6.1 Terra with your OpenAI key");
-    expect(glanceText("check")).toContain("Safety check · Rates each step for risk");
+    expect(glanceText("check")).toContain("Action risk check · Rates each step for risk");
     expect(glanceText("check")).toContain("OpenAI Decisions (GPT-6 Luna)");
     // Who does what: the mark sits inside the planning job, and hearing and speaking are named
     // beside it, so a voice model is never read as missing from the recommended choice.
@@ -1360,10 +1361,11 @@ describe("LiveAgentSettings", () => {
         .find((node) => node.props["data-live-agent-glance"] === true)
         .findAll((node) => node.type === "button" || node.type === "input")
         .map((node) => node.props["aria-label"]),
-    ).toEqual(["Change the planning model", "Change Safety check"]);
+    ).toEqual(["Change the planning model", "Change Action risk check"]);
     // The check alone: only the decider is sent, and the model stays as it was.
     const checks = hosts(
-      (node) => node.props.role === "radiogroup" && node.props["aria-label"] === "Safety check",
+      (node) =>
+        node.props.role === "radiogroup" && node.props["aria-label"] === "Action risk check",
     )[0]!;
     await act(async () => checks.props["data-change"]("planner"));
     expect(bridge.saveConfig).toHaveBeenCalledExactlyOnceWith({ decider: "planner" });

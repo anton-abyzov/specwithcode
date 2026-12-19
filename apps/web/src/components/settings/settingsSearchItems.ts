@@ -860,7 +860,7 @@ export const SETTINGS_SEARCH_ITEMS = [
     title: LIVE_AGENT_SETTINGS_LABEL,
     to: "/settings/jarvis",
     searchTerms: [
-      "voice screen agent talk speak microphone see screen point click type mac global shortcut spend cap openai key compatible server chatgpt plan codex consent recipients jarvis ask persi hands",
+      "voice screen agent talk speak microphone see screen point click type mac global shortcut spend cap openai key compatible server chatgpt plan codex consent recipients jarvis ask persi hands action risk check safety check",
       "record screen recording recordings demo video screen sharing share capture show overlay pill labels",
       "text window reply window transcript font family font size large text read from distance captions",
     ],

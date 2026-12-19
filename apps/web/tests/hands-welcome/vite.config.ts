@@ -33,6 +33,7 @@ const containers = new Set([
     NodePath.resolve(settings, file),
   ),
   NodePath.resolve(appSource, "components/sidebar/SidebarHands.tsx"),
+  NodePath.resolve(appSource, "components/sidebar/useHandsOnThisMac.ts"),
   NodePath.resolve(appSource, "components/sidebar/SidebarHandsMenu.tsx"),
 ]);
 export default defineConfig({
