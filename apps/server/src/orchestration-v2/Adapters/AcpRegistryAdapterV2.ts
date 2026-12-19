@@ -423,12 +423,18 @@ function makeAcpRegistryRuntime(options: AcpRegistryAdapterV2Options) {
         fileSystem: options.fileSystem,
       });
       // GitHub access is resolved per spawn, so a copy or removal reaches the next session.
-      let spawn =
-        pinnedSpawn === resolvedSpawn && !hasGitHubSpawnToken()
-          ? resolvedSpawn
-          : { ...pinnedSpawn, env: withGitHubSpawnEnvironment({ ...pinnedSpawn.env }) };
-      const sessionIds = new Set<string>();
+      // Copilot also reads GH_TOKEN for model sign-in. Its checkout login belongs
+      // only in terminal/create, never in the agent's authentication environment.
       const guarded = isCopilotStart(options.settings, resolved);
+      const repositoryToken = guarded ? undefined : input.runtimePolicy.repositoryGitHub?.token;
+      let spawn =
+        pinnedSpawn === resolvedSpawn && !hasGitHubSpawnToken() && !repositoryToken
+          ? resolvedSpawn
+          : {
+              ...pinnedSpawn,
+              env: withGitHubSpawnEnvironment({ ...pinnedSpawn.env }, repositoryToken),
+            };
+      const sessionIds = new Set<string>();
       if (guarded) {
         const home = copilotHome({ ...options.environment, ...spawn.env }, spawn.cwd ?? input.cwd);
         const stateDir = options.serverConfig.stateDir;

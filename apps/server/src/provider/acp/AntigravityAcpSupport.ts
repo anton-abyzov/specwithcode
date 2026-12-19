@@ -1,3 +1,4 @@
+import type * as Redacted from "effect/Redacted";
 import {
   ANTIGRAVITY_DEFAULT_MODEL,
   type AntigravityAuthMethod,
@@ -40,6 +41,8 @@ export interface AntigravityAcpRuntimeInput extends Omit<
 > {
   /** Device CLI environment supplied for this provider session. */
   readonly agentDeviceEnvironment?: Readonly<Record<string, string>>;
+  /** Only chat sessions have a repository. Probes and sign-in never supply this. */
+  readonly repositoryToken?: Redacted.Redacted<string>;
   /** SpecWeave's thread variables (AcpAdapterV2RuntimeInput.agentEnvironment). */
   readonly agentEnvironment?: Readonly<Record<string, string>>;
   readonly childProcessSpawner: ChildProcessSpawner.ChildProcessSpawner["Service"];

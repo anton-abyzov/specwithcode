@@ -17,8 +17,13 @@ export interface GitHubHostGroup {
 /** Groups gh's logins by host, in the order gh reported the hosts. */
 export function groupGitHubAccounts(
   accounts: ReadonlyArray<GitHubDiscoveredAccount>,
+  saved: GitHubSettings["hosts"] = {},
 ): ReadonlyArray<GitHubHostGroup> {
-  const hosts = [...new Set(accounts.map((entry) => entry.host))];
+  // A stale rule must remain removable even after the last login disappears.
+  const savedHosts = Object.keys(saved).filter(
+    (host) => Object.keys(saved[host]?.repositoryAccounts ?? {}).length > 0,
+  );
+  const hosts = [...new Set([...accounts.map((entry) => entry.host), ...savedHosts])];
   return hosts.map((host) => {
     const entries = accounts.filter((entry) => entry.host === host);
     const stored = entries.filter((entry) => entry.environmentVariable === undefined);
@@ -34,6 +39,19 @@ export function groupGitHubAccounts(
   });
 }
 
+export function repositoryTarget(input: string): string | null {
+  const target = input.trim().toLowerCase();
+  return /^[a-z0-9_-]+\/(?:[a-z0-9_.-]+|\*)$/.test(target) && !/\/\.{1,2}$/.test(target)
+    ? target
+    : null;
+}
+
+export interface GitHubHostChange {
+  readonly enabled?: boolean;
+  readonly account?: string | null;
+  readonly rule?: { readonly target: string; readonly login: string | null };
+}
+
 /**
  * The full `hosts` map after one host changes. Hosts left on gh's defaults (enabled,
  * no pinned account) are dropped so settings only hold real choices.
@@ -41,14 +59,21 @@ export function groupGitHubAccounts(
 export function nextGitHubHosts(
   current: GitHubSettings["hosts"],
   host: string,
-  change: { readonly enabled?: boolean; readonly account?: string | null },
+  change: GitHubHostChange,
 ): GitHubSettings["hosts"] {
   const previous = current[host];
   const enabled = change.enabled ?? previous?.enabled ?? true;
   const account = change.account === undefined ? previous?.account : (change.account ?? undefined);
   const { [host]: _replaced, ...rest } = current;
-  const repositoryAccounts = previous?.repositoryAccounts;
-  const hasBindings = repositoryAccounts && Object.keys(repositoryAccounts).length > 0;
+  const repositoryAccounts = { ...previous?.repositoryAccounts };
+  if (change.rule) {
+    const target = repositoryTarget(change.rule.target);
+    if (change.rule.login === null) delete repositoryAccounts[change.rule.target];
+    else if (target !== null && change.rule.login.trim())
+      repositoryAccounts[target] = change.rule.login;
+    else return current;
+  }
+  const hasBindings = Object.keys(repositoryAccounts).length > 0;
   if (enabled && account === undefined && !hasBindings) return rest;
   return {
     ...rest,

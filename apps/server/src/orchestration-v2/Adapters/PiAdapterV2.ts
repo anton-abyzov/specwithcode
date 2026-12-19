@@ -426,10 +426,14 @@ export function makePiAdapterV2(
       const launch = buildPiRpcLaunch({
         launchArgs: resolvedLaunchArgs.args,
         environment: withManualWorktreeGuard(
-          withSpecweaveAgentEnvironment(options.environment, {
-            threadId: input.threadId,
-            tool: "pi",
-          }),
+          withSpecweaveAgentEnvironment(
+            options.environment,
+            {
+              threadId: input.threadId,
+              tool: "pi",
+            },
+            input.runtimePolicy.repositoryGitHub?.token,
+          ),
           input.runtimePolicy.manualWorktreesBlocked,
         ),
         mcpSession,

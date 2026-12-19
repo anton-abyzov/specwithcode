@@ -1,5 +1,6 @@
 import type { ResponseStyle } from "@specweave-studio/contracts";
 
+import type * as Redacted from "effect/Redacted";
 import { withGitHubSpawnEnvironment } from "../sourceControl/gitHubSpawnEnvironment.ts";
 
 /**
@@ -60,8 +61,10 @@ export function specweaveAgentEnvironment(identity: SpecweaveAgentIdentity): {
 export function withSpecweaveAgentEnvironment(
   environment: NodeJS.ProcessEnv | undefined,
   identity: SpecweaveAgentIdentity,
+  token?: Redacted.Redacted<string>,
 ): NodeJS.ProcessEnv {
-  return withGitHubSpawnEnvironment({ ...environment, ...specweaveAgentEnvironment(identity) });
+  const env = { ...environment, ...specweaveAgentEnvironment(identity) };
+  return withGitHubSpawnEnvironment(env, token);
 }
 
 /** A TOML basic string: Codex parses each `-c` value as TOML. */

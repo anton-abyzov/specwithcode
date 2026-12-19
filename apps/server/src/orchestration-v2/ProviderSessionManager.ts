@@ -280,6 +280,7 @@ export class ProviderSessionManagerV2 extends Context.Service<
 >()("specweave-studio/orchestration-v2/ProviderSessionManager/ProviderSessionManagerV2") {}
 
 interface LiveSessionEntry {
+  readonly repositoryFingerprint: string | undefined;
   readonly runtimeMode: ProviderAdapterV2RuntimePolicy["runtimeMode"];
   readonly attachedThreadIds: ReadonlySet<ThreadId>;
   /**
@@ -2479,8 +2480,16 @@ export const layerWithOptions = (
               // A process that can serve no more turns (Codex after a sign-in
               // to another account outside it) starts none; it is replaced
               // once nothing runs on it, so other threads' work is not cut.
-              const restartReason =
-                existing?.runtime.restartRequired === undefined
+              // Process-backed sessions keep their launch environment until restart.
+              // Shared daemons never receive a thread’s repository token at launch.
+              const repositoryFingerprint = input.runtimePolicy.repositoryGitHub?.fingerprint;
+              const accountChanged =
+                existing &&
+                !existing.supportsMultipleProviderThreads &&
+                existing.repositoryFingerprint !== repositoryFingerprint;
+              const restartReason = accountChanged
+                ? "The repository GitHub login changed."
+                : existing?.runtime.restartRequired === undefined
                   ? null
                   : yield* existing.runtime.restartRequired;
               if (existing && restartReason !== null) {
@@ -2689,6 +2698,7 @@ export const layerWithOptions = (
               const exposedRuntime = decorateRuntime(runtime, eventSubscribers);
               const now = yield* Clock.currentTimeMillis;
               const entry: LiveSessionEntry = {
+                repositoryFingerprint,
                 runtimeMode: input.runtimePolicy.runtimeMode,
                 attachedThreadIds: new Set([input.threadId]),
                 loadedProviderThreadKeyByThread: new Map(),

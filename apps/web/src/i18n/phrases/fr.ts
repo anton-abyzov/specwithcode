@@ -1665,8 +1665,21 @@ export const fr: PhraseCatalog = {
     "La connexion choisie n'est plus active, la connexion gh active est donc utilisée.",
   "Use active login": "Utiliser la connexion active",
   "can't be used: {value}": "inutilisable : {value}",
-  "{environmentVariable} is set on the server, so it overrides the account chosen here until it is unset.":
-    "{environmentVariable} est définie sur le serveur ; elle remplace donc le compte choisi ici tant qu'elle n'est pas supprimée.",
+  "{environmentVariable} is set on the server, so it overrides the host default. Repository rules still apply.":
+    "{environmentVariable} est définie sur le serveur et remplace le compte par défaut de l’hôte. Les règles des dépôts restent applicables.",
+  "Repository accounts": "Comptes des dépôts",
+  "Use owner/repo for one repository or owner/* for all its repositories. A repository rule takes priority across all worktrees.":
+    "Utilisez owner/repo pour un dépôt ou owner/* pour tous les dépôts du même propriétaire. La règle propre au dépôt est prioritaire dans tous les arbres de travail.",
+  "Login unavailable": "Compte indisponible",
+  "Remove rule for {target}": "Supprimer la règle pour {target}",
+  "Repository or owner": "Dépôt ou propriétaire",
+  "Repository account": "Compte du dépôt",
+  "Choose login": "Choisir un compte",
+  "Account {number}": "Compte {number}",
+  "Update rule": "Mettre à jour la règle",
+  "Add rule": "Ajouter une règle",
+  "Enter owner/repo or owner/* without a URL.": "Saisissez owner/repo ou owner/* sans URL.",
+  "Could not save this rule. Try again.": "Impossible d’enregistrer cette règle. Réessayez.",
   "When adding a machine, copy this machine's GitHub sign-in":
     "Lors de l'ajout d'une machine, copier la connexion GitHub de cette machine",
   "The token goes to that machine's secret store over the tailnet and is used by Persi only. Off: a one-time code is offered first.":

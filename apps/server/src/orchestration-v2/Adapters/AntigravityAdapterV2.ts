@@ -149,6 +149,9 @@ export function makeAntigravityAcpAdapterFlavor(
           Scope.close(scope, Exit.void),
           options.makeRuntime({
             ...input,
+            ...(input.runtimePolicy.repositoryGitHub
+              ? { repositoryToken: input.runtimePolicy.repositoryGitHub.token }
+              : {}),
             clientFileSystem: true,
             additionalDirectories: antigravitySessionAdditionalDirectories(
               input.additionalDirectories,

@@ -34,6 +34,7 @@ import * as Layer from "effect/Layer";
 import * as Metric from "effect/Metric";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
+import * as Redacted from "effect/Redacted";
 import * as Ref from "effect/Ref";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
@@ -334,6 +335,7 @@ function unimplemented(detail: string) {
 function makeProviderAdapter(
   state: Ref.Ref<TestProviderRuntimeState>,
   options: {
+    readonly sessionDriver?: ProviderDriverKind;
     readonly failEventStream?: boolean;
     readonly capabilities?: OrchestrationV2ProviderCapabilities;
     readonly mcpConfigs?: Ref.Ref<
@@ -428,7 +430,7 @@ function makeProviderAdapter(
 
         return {
           instanceId: ProviderInstanceId.make("codex"),
-          driver: CODEX_DRIVER,
+          driver: options.sessionDriver ?? CODEX_DRIVER,
           providerSessionId: input.providerSessionId,
           providerSession: session,
           ...(options.inspectWorkflowTools
@@ -522,6 +524,7 @@ function layerTest(input: {
   readonly idleTimeoutMs?: number;
   readonly maxIdlePinMs?: number;
   readonly sessionResource?: Effect.Effect<void, never, Scope.Scope>;
+  readonly sessionDriver?: ProviderDriverKind;
   readonly failEventStream?: boolean;
   readonly capabilities?: OrchestrationV2ProviderCapabilities;
   readonly mcpConfigs?: Ref.Ref<
@@ -572,6 +575,7 @@ function layerTest(input: {
   const layerRegistry = layerAdapterInstances(
     input.extraInstanceIds ?? [],
     makeProviderAdapter(input.state, {
+      sessionDriver: input.sessionDriver ?? CODEX_DRIVER,
       failEventStream: input.failEventStream ?? false,
       ...(input.capabilities === undefined ? {} : { capabilities: input.capabilities }),
       ...(input.mcpConfigs === undefined ? {} : { mcpConfigs: input.mcpConfigs }),
@@ -1913,50 +1917,46 @@ it.effect("ProviderSessionManagerV2 closes event subscriptions normally on serve
   }),
 );
 
-for (const endStreams of [true, false]) {
-  it.effect(
-    `ProviderSessionManagerV2 ${endStreams ? "ends" : "fails"} a busy session's event stream on a release${endStreams ? " that ends streams" : ""}`,
-    () =>
-      Effect.gen(function* () {
-        const state = yield* Ref.make(emptyState);
-        const effect = Effect.gen(function* () {
-          const eventSink = yield* EventSink.EventSinkV2;
-          const idAllocator = yield* IdAllocator.IdAllocatorV2;
-          const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
-          const now = yield* DateTime.now;
-          const threadId = ThreadId.make(
-            `thread-provider-session-manager-end-streams-${endStreams}`,
-          );
-          const providerSessionId = yield* idAllocator.allocate.providerSession({
-            providerInstanceId: modelSelection.instanceId,
-            threadId,
-          });
-          yield* eventSink.write({
-            events: [yield* makeThreadCreatedEvent({ idAllocator, threadId, now })],
-          });
-          const runtime = yield* manager.open({
-            threadId,
-            providerSessionId,
-            modelSelection,
-            runtimePolicy,
-          });
-          const subscription = yield* runtime.subscribeEvents!;
-          // A service update's drain releases busy sessions after its last stop round.
-          yield* manager.releaseIdle({
-            detail: "Closed to install the Persi update.",
-            includeBusy: true,
-            keepMcpCredentials: true,
-            ...(endStreams ? { endStreams: true } : {}),
-          });
-          const exit = yield* subscription.events.pipe(Stream.runCollect, Effect.exit);
-          // Ended, the turn is left for the drain to stop for the update; failed,
-          // it was recorded as a provider failure that nothing continues.
-          assert.equal(Exit.isSuccess(exit), endStreams);
+it.effect.each([true, false])(
+  "ProviderSessionManagerV2 releases a busy session's event stream with endStreams=%s",
+  (endStreams) =>
+    Effect.gen(function* () {
+      const state = yield* Ref.make(emptyState);
+      const effect = Effect.gen(function* () {
+        const eventSink = yield* EventSink.EventSinkV2;
+        const idAllocator = yield* IdAllocator.IdAllocatorV2;
+        const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+        const now = yield* DateTime.now;
+        const threadId = ThreadId.make(`thread-provider-session-manager-end-streams-${endStreams}`);
+        const providerSessionId = yield* idAllocator.allocate.providerSession({
+          providerInstanceId: modelSelection.instanceId,
+          threadId,
         });
-        yield* effect.pipe(Effect.provide(layerTest({ state, idleTimeoutMs: 60_000 })));
-      }),
-  );
-}
+        yield* eventSink.write({
+          events: [yield* makeThreadCreatedEvent({ idAllocator, threadId, now })],
+        });
+        const runtime = yield* manager.open({
+          threadId,
+          providerSessionId,
+          modelSelection,
+          runtimePolicy,
+        });
+        const subscription = yield* runtime.subscribeEvents!;
+        // A service update's drain releases busy sessions after its last stop round.
+        yield* manager.releaseIdle({
+          detail: "Closed to install the Persi update.",
+          includeBusy: true,
+          keepMcpCredentials: true,
+          ...(endStreams ? { endStreams: true } : {}),
+        });
+        const exit = yield* subscription.events.pipe(Stream.runCollect, Effect.exit);
+        // Ended, the turn is left for the drain to stop for the update; failed,
+        // it was recorded as a provider failure that nothing continues.
+        assert.equal(Exit.isSuccess(exit), endStreams);
+      });
+      yield* effect.pipe(Effect.provide(layerTest({ state, idleTimeoutMs: 60_000 })));
+    }),
+);
 
 it.effect("ProviderSessionManagerV2 drains subscribers when the provider stops", () =>
   Effect.gen(function* () {
@@ -5811,6 +5811,63 @@ it.effect(
     }),
 );
 
+it.effect.each([
+  { driver: "pi", capabilities: ExclusiveCapabilities, opens: 3 },
+  { driver: "opencode", capabilities: CodexCapabilities, opens: 1 },
+])(
+  "ProviderSessionManagerV2 applies repository changes to $driver without restarting shared sessions",
+  ({ driver, capabilities, opens }) =>
+    Effect.gen(function* () {
+      const state = yield* Ref.make(emptyState);
+      yield* Effect.gen(function* () {
+        const eventSink = yield* EventSink.EventSinkV2;
+        const idAllocator = yield* IdAllocator.IdAllocatorV2;
+        const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+        const now = yield* DateTime.now;
+        const threadId = ThreadId.make("repository-account-idle");
+        const providerSessionId = yield* idAllocator.allocate.providerSession({
+          providerInstanceId: modelSelection.instanceId,
+          threadId,
+        });
+        yield* eventSink.write({
+          events: [yield* makeThreadCreatedEvent({ idAllocator, threadId, now })],
+        });
+        const open = (fingerprint: string | null) =>
+          manager.open({
+            threadId,
+            providerSessionId,
+            modelSelection,
+            runtimePolicy: {
+              ...runtimePolicy,
+              ...(fingerprint
+                ? {
+                    repositoryGitHub: {
+                      fingerprint,
+                      token: Redacted.make("fixture-" + fingerprint),
+                    },
+                  }
+                : {}),
+            },
+          });
+        yield* open("first");
+        yield* open("first");
+        assert.equal((yield* Ref.get(state)).openCount, 1);
+        yield* open("second");
+        yield* open(null);
+        assert.equal((yield* Ref.get(state)).openCount, opens);
+        assert.equal((yield* Ref.get(state)).closeCount, opens - 1);
+      }).pipe(
+        Effect.provide(
+          layerTest({
+            state,
+            idleTimeoutMs: 60000,
+            capabilities,
+            sessionDriver: ProviderDriverKind.make(driver),
+          }),
+        ),
+      );
+    }),
+);
 it.effect("ProviderSessionManagerV2 replaces an idle session when project permissions change", () =>
   Effect.gen(function* () {
     const state = yield* Ref.make(emptyState);

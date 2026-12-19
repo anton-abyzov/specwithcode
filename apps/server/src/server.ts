@@ -728,6 +728,8 @@ const layerDocumentSession = DocumentSession.layer.pipe(
 );
 
 const layerOrchestrationV2Runtime = RuntimeLayer.layerProduction.pipe(
+  Layer.provide(GitHubCredentials.layer.pipe(Layer.provide(VcsProcess.layer))),
+  Layer.provide(layerRepositoryIdentityResolver),
   Layer.provide(layerDocumentSession),
   Layer.provide(layerScheduledTaskWebhookOrigin),
   Layer.provide(ProviderEventIngestor.layerAnalytics),

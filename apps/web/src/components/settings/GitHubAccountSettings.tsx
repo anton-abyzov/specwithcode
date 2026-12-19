@@ -9,8 +9,15 @@ import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { Button } from "../ui/button";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
+import { Input } from "../ui/input";
 import { Switch } from "../ui/switch";
-import { groupGitHubAccounts, nextGitHubHosts } from "./GitHubAccountSettings.logic";
+import {
+  groupGitHubAccounts,
+  nextGitHubHosts,
+  repositoryTarget,
+  type GitHubHostChange,
+  type GitHubHostGroup,
+} from "./GitHubAccountSettings.logic";
 import { useGitHubCredentialCardAvailable } from "./GitHubCredentialCard";
 import { redactedPlaceholder } from "./RedactedSensitiveText";
 
@@ -62,13 +69,10 @@ export function GitHubAccountSettings({
   });
   const [saving, setSaving] = useState(false);
   const [revealed, setRevealed] = useState(false);
-  const groups = groupGitHubAccounts(auth.accounts ?? []);
+  const groups = groupGitHubAccounts(auth.accounts ?? [], hosts);
   const signInAvailable = useGitHubCredentialCardAvailable(environmentId);
 
-  const save = async (
-    host: string,
-    change: { readonly enabled?: boolean; readonly account?: string | null },
-  ) => {
+  const save = async (host: string, change: GitHubHostChange) => {
     setSaving(true);
     try {
       const result = await updateSettings({
@@ -76,6 +80,7 @@ export function GitHubAccountSettings({
         input: { patch: { github: { hosts: nextGitHubHosts(hosts, host, change) } } },
       });
       if (result._tag === "Success") onSaved();
+      return result._tag === "Success";
     } finally {
       setSaving(false);
     }
@@ -207,6 +212,14 @@ export function GitHubAccountSettings({
                 </div>
               </div>
             ) : null}
+            <RepositoryAccountRules
+              group={group}
+              rules={choice?.repositoryAccounts ?? {}}
+              enabled={enabled}
+              saving={saving}
+              revealed={revealed}
+              save={(rule) => save(group.host, { rule })}
+            />
             {stalePin ? (
               <div className="flex items-center justify-between gap-3">
                 <p className="text-xs text-warning-foreground">
@@ -239,7 +252,7 @@ export function GitHubAccountSettings({
               <p className="text-xs text-warning-foreground">
                 {renderRich(
                   tx(
-                    "{environmentVariable} is set on the server, so it overrides the account chosen here until it is unset.",
+                    "{environmentVariable} is set on the server, so it overrides the host default. Repository rules still apply.",
                   ),
                   { environmentVariable: group.environmentVariable },
                 )}
@@ -248,6 +261,134 @@ export function GitHubAccountSettings({
           </div>
         );
       })}
+    </div>
+  );
+}
+
+function RepositoryAccountRules({
+  group,
+  rules,
+  enabled,
+  saving,
+  revealed,
+  save,
+}: {
+  readonly group: GitHubHostGroup;
+  readonly rules: Readonly<Record<string, string>>;
+  readonly enabled: boolean;
+  readonly saving: boolean;
+  readonly revealed: boolean;
+  readonly save: (rule: NonNullable<GitHubHostChange["rule"]>) => Promise<boolean>;
+}) {
+  const tx = useTx();
+  const [input, setInput] = useState("");
+  const [login, setLogin] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+  const target = repositoryTarget(input);
+  const selected = login && group.selectable.includes(login) ? login : null;
+  const entries = Object.entries(rules).sort(([a], [b]) => a.localeCompare(b));
+  if (!entries.length && !group.selectable.length) return null;
+  const submit = async (rule: NonNullable<GitHubHostChange["rule"]>) => {
+    const ok = await save(rule);
+    setFailed(!ok);
+    if (ok && rule.login !== null) {
+      setInput("");
+      setLogin(null);
+    }
+  };
+  return (
+    <div className="grid min-w-0 gap-2 rounded-lg border border-border p-3">
+      <div className="grid gap-1">
+        <span className="text-xs font-medium">{tx("Repository accounts")}</span>
+        <p className="text-xs leading-relaxed text-muted-foreground">
+          {tx(
+            "Use owner/repo for one repository or owner/* for all its repositories. A repository rule takes priority across all worktrees.",
+          )}
+        </p>
+      </div>
+      {entries.map(([key, account]) => (
+        <div key={key} className="flex min-w-0 flex-wrap items-center gap-2 text-xs">
+          <code className="min-w-0 flex-1 break-all">{key}</code>
+          <RedactedLogin revealed={revealed} account={account} />
+          {!group.selectable.some((value) => value.toLowerCase() === account.toLowerCase()) ? (
+            <span className="text-warning-foreground">{tx("Login unavailable")}</span>
+          ) : null}
+          <Button
+            type="button"
+            variant="outline"
+            size="xs"
+            disabled={saving}
+            aria-label={tx("Remove rule for {target}", { target: key })}
+            onClick={() => void submit({ target: key, login: null })}
+          >
+            {tx("Remove")}
+          </Button>
+        </div>
+      ))}
+      {group.selectable.length > 0 ? (
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <Input
+            size="sm"
+            font="mono"
+            className="min-w-32 flex-1"
+            aria-label={tx("Repository or owner")}
+            placeholder="owner/repo"
+            value={input}
+            disabled={saving || !enabled}
+            onChange={(event) => setInput(event.target.value)}
+            aria-invalid={!!input.trim() && !target}
+          />
+          <Select
+            value={selected}
+            disabled={saving || !enabled}
+            onValueChange={(value) => setLogin(value)}
+          >
+            <SelectTrigger
+              size="sm"
+              className="w-auto max-w-full"
+              aria-label={tx("Repository account")}
+            >
+              <SelectValue placeholder={tx("Choose login")}>
+                {(value: string | null) =>
+                  value ? <RedactedLogin revealed={revealed} account={value} /> : tx("Choose login")
+                }
+              </SelectValue>
+            </SelectTrigger>
+            <SelectPopup align="end" alignItemWithTrigger={false}>
+              {group.selectable.map((account, index) => (
+                <SelectItem key={account} value={account}>
+                  <RedactedLogin
+                    revealed={revealed}
+                    account={account}
+                    label={tx("Account {number}", { number: index + 1 })}
+                  />
+                </SelectItem>
+              ))}
+            </SelectPopup>
+          </Select>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={saving || !enabled || !target || !selected || rules[target] === selected}
+            onClick={() => {
+              if (target && selected) void submit({ target, login: selected });
+            }}
+          >
+            {target && rules[target] ? tx("Update rule") : tx("Add rule")}
+          </Button>
+        </div>
+      ) : null}
+      {input.trim() && !target ? (
+        <p className="text-xs text-muted-foreground">
+          {tx("Enter owner/repo or owner/* without a URL.")}
+        </p>
+      ) : null}
+      {failed ? (
+        <p role="alert" className="text-xs text-destructive-foreground">
+          {tx("Could not save this rule. Try again.")}
+        </p>
+      ) : null}
     </div>
   );
 }

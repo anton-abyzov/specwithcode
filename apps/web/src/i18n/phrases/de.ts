@@ -1668,8 +1668,22 @@ export const de: PhraseCatalog = {
     "Die gewählte Anmeldung ist nicht mehr angemeldet, daher wird die aktive gh-Anmeldung verwendet.",
   "Use active login": "Aktive Anmeldung nutzen",
   "can't be used: {value}": "nicht nutzbar: {value}",
-  "{environmentVariable} is set on the server, so it overrides the account chosen here until it is unset.":
-    "{environmentVariable} ist auf dem Server gesetzt und überschreibt daher das hier gewählte Konto, bis sie entfernt wird.",
+  "{environmentVariable} is set on the server, so it overrides the host default. Repository rules still apply.":
+    "{environmentVariable} ist auf dem Server gesetzt und hat Vorrang vor dem Standardkonto des Hosts. Repository-Regeln gelten weiterhin.",
+  "Repository accounts": "Repository-Konten",
+  "Use owner/repo for one repository or owner/* for all its repositories. A repository rule takes priority across all worktrees.":
+    "Verwende owner/repo für ein Repository oder owner/* für alle Repositorys dieses Eigentümers. Die Regel für ein einzelnes Repository hat in allen Worktrees Vorrang.",
+  "Login unavailable": "Anmeldung nicht verfügbar",
+  "Remove rule for {target}": "Regel für {target} entfernen",
+  "Repository or owner": "Repository oder Eigentümer",
+  "Repository account": "Repository-Konto",
+  "Choose login": "Anmeldung wählen",
+  "Account {number}": "Konto {number}",
+  "Update rule": "Regel aktualisieren",
+  "Add rule": "Regel hinzufügen",
+  "Enter owner/repo or owner/* without a URL.": "Gib owner/repo oder owner/* ohne URL ein.",
+  "Could not save this rule. Try again.":
+    "Die Regel konnte nicht gespeichert werden. Versuche es erneut.",
   "When adding a machine, copy this machine's GitHub sign-in":
     "Beim Hinzufügen eines Rechners die GitHub-Anmeldung dieses Rechners kopieren",
   "The token goes to that machine's secret store over the tailnet and is used by Persi only. Off: a one-time code is offered first.":

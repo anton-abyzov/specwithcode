@@ -80,11 +80,14 @@ export const museAdapterFlavor = (
   makeRuntime: (runtime) =>
     makeMuseRuntime({
       settings,
-      environment: withGitHubSpawnEnvironment({
-        ...environment,
-        ...runtime.processEnvironment,
-        ...runtime.agentEnvironment,
-      }),
+      environment: withGitHubSpawnEnvironment(
+        {
+          ...environment,
+          ...runtime.processEnvironment,
+          ...runtime.agentEnvironment,
+        },
+        runtime.runtimePolicy.repositoryGitHub?.token,
+      ),
       cwd: runtime.cwd,
       ...(runtime.resumeSessionId ? { resumeSessionId: runtime.resumeSessionId } : {}),
       runtimeMode: runtime.runtimePolicy.runtimeMode,

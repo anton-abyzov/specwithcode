@@ -1644,8 +1644,21 @@ export const ko: PhraseCatalog = {
     "선택한 로그인이 더 이상 로그인되어 있지 않아 활성 gh 로그인을 사용합니다.",
   "Use active login": "활성 로그인 사용",
   "can't be used: {value}": "사용할 수 없음: {value}",
-  "{environmentVariable} is set on the server, so it overrides the account chosen here until it is unset.":
-    "서버에 {environmentVariable}이(가) 설정되어 있어, 해제될 때까지 여기서 선택한 계정보다 우선합니다.",
+  "{environmentVariable} is set on the server, so it overrides the host default. Repository rules still apply.":
+    "서버에 설정된 {environmentVariable}이(가) 호스트 기본 계정보다 우선합니다. 저장소 규칙은 계속 적용됩니다.",
+  "Repository accounts": "저장소 계정",
+  "Use owner/repo for one repository or owner/* for all its repositories. A repository rule takes priority across all worktrees.":
+    "저장소 하나에는 owner/repo를, 같은 소유자의 모든 저장소에는 owner/*를 사용하세요. 모든 작업 트리에서 개별 저장소 규칙이 우선합니다.",
+  "Login unavailable": "계정을 사용할 수 없음",
+  "Remove rule for {target}": "{target} 규칙 삭제",
+  "Repository or owner": "저장소 또는 소유자",
+  "Repository account": "저장소 계정",
+  "Choose login": "계정 선택",
+  "Account {number}": "계정 {number}",
+  "Update rule": "규칙 업데이트",
+  "Add rule": "규칙 추가",
+  "Enter owner/repo or owner/* without a URL.": "URL 없이 owner/repo 또는 owner/*를 입력하세요.",
+  "Could not save this rule. Try again.": "규칙을 저장하지 못했습니다. 다시 시도하세요.",
   "When adding a machine, copy this machine's GitHub sign-in":
     "컴퓨터를 추가할 때 이 컴퓨터의 GitHub 로그인 복사",
   "The token goes to that machine's secret store over the tailnet and is used by Persi only. Off: a one-time code is offered first.":

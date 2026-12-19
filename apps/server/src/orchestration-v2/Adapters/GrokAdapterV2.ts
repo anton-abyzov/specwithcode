@@ -282,10 +282,13 @@ export function makeGrokAcpAdapterFlavor(options: GrokAdapterV2Options): AcpAdap
           ...input,
           interruptPromptOnCancel: input.interruptPromptOnCancel ?? false,
           grokSettings: options.settings,
-          environment: withGitHubSpawnEnvironment({
-            ...options.environment,
-            ...input.agentEnvironment,
-          }),
+          environment: withGitHubSpawnEnvironment(
+            {
+              ...options.environment,
+              ...input.agentEnvironment,
+            },
+            runtimePolicy.repositoryGitHub?.token,
+          ),
           childProcessSpawner: options.childProcessSpawner,
           runtimeMode: grokLaunchRuntimeMode(runtimePolicy),
         })),

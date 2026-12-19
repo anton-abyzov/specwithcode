@@ -40,6 +40,7 @@ import * as ServerConfig from "../config.ts";
 import { ensureProjectRuntimeRoot } from "../project/ProjectRuntimeRoot.ts";
 import { conversationIsNarrow, threadIsConversation } from "../project/assistantNarrowMode.ts";
 import { providerEnforcesNoShell } from "@specweave-studio/contracts";
+import { makeProviderGitHubCredential } from "../sourceControl/providerGitHubCredential.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { projectUsesWorktrees } from "../mcp/toolkits/project/launchWorkspace.ts";
 
@@ -124,6 +125,7 @@ export const layerFromProjectStore: Layer.Layer<
     const projects = yield* ProjectStore.ProjectStoreV2;
     const providerInstances = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
     const serverSettings = yield* ServerSettings.ServerSettingsService;
+    const resolveLogin = yield* makeProviderGitHubCredential;
     // Provider snapshots, for which Claude model may advise a Claude thread.
     // Optional so layers built without the registry (most tests) keep working:
     // without it no Claude pair is found and a thread whose advisor is on
@@ -323,7 +325,21 @@ export const layerFromProjectStore: Layer.Layer<
               thread: input.thread,
               driver,
             });
+        const repositoryGitHub =
+          narrow || advisorChild
+            ? undefined
+            : yield* resolveLogin(cwd, settings.github.hosts).pipe(
+                Effect.mapError(
+                  (cause) =>
+                    new RuntimePolicyResolveError({
+                      projectId: input.thread.projectId,
+                      providerInstanceId: input.modelSelection.instanceId,
+                      cause,
+                    }),
+                ),
+              );
         return ProviderAdapterV2RuntimePolicy.make({
+          ...(repositoryGitHub === undefined ? {} : { repositoryGitHub }),
           runtimeMode: providerRuntimeMode(input.thread.runtimeMode, supportedRuntimeModes),
           interactionMode: input.thread.interactionMode,
           isCoordinator:
@@ -386,7 +402,9 @@ export function layerWithOverride(
             Effect.map((policy) =>
               ProviderAdapterV2RuntimePolicy.make({
                 ...policy,
-                ...(override.cwd === undefined ? {} : { cwd: override.cwd }),
+                ...(override.cwd === undefined || override.cwd === policy.cwd
+                  ? {}
+                  : { cwd: override.cwd, repositoryGitHub: undefined }),
                 ...(override.approvalPolicy === undefined
                   ? {}
                   : { approvalPolicy: override.approvalPolicy }),

@@ -176,7 +176,10 @@ import {
   mergeProviderInstanceEnvironment,
 } from "../../provider/ProviderInstanceEnvironment.ts";
 import * as McpProviderSession from "../../mcp/McpProviderSession.ts";
-import { gitHubSpawnVariables } from "../../sourceControl/gitHubSpawnEnvironment.ts";
+import {
+  gitHubSpawnVariables,
+  repositoryGitHubShellVariables,
+} from "../../sourceControl/gitHubSpawnEnvironment.ts";
 import {
   ProviderAdapterDriverCreateError,
   type ProviderAdapterDriver,
@@ -1579,10 +1582,14 @@ export function codexThreadRuntimeParams(input: {
   // can drop GH_TOKEN and GIT_CONFIG_*; `set` entries survive inheritance and the
   // default excludes. They go over the app-server's stdin, never on a command line.
   const gitHubShellVariables = Object.fromEntries(
-    Object.entries(gitHubSpawnVariables(input.environment ?? process.env)).map(([name, value]) => [
-      `shell_environment_policy.set.${name}`,
-      value,
-    ]),
+    Object.entries(
+      input.runtimePolicy?.repositoryGitHub?.token
+        ? repositoryGitHubShellVariables(
+            input.environment ?? process.env,
+            input.runtimePolicy.repositoryGitHub.token,
+          )
+        : gitHubSpawnVariables(input.environment ?? process.env),
+    ).map(([name, value]) => [`shell_environment_policy.set.${name}`, value]),
   );
   // One app-server serves every thread, so the worktree guard rides on this
   // thread's config, not the process PATH. A login shell would rebuild PATH
