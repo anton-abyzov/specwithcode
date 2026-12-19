@@ -147,7 +147,14 @@ export function pullRequestEntryViewer(
 ): string | null {
   // The environment's own answer first; a plain host key is what a single-environment listing
   // still writes, and what the snapshot from one carries.
-  return normalize(viewers[pullRequestViewerKey(entry)] ?? viewers[entry.host]);
+  const repository = entry.repository.toLowerCase();
+  const scoped = pullRequestViewerKey(entry);
+  return normalize(
+    viewers[scoped + "/" + repository] ??
+      viewers[scoped] ??
+      viewers[entry.host + "/" + repository] ??
+      viewers[entry.host],
+  );
 }
 
 /**

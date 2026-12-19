@@ -464,16 +464,20 @@ it.effect(
       let activeToken = "broad-credential";
       const requests: Array<{ readonly url: string; readonly authorization: string | undefined }> =
         [];
+      const selectors: Array<string | undefined> = [];
       const credentials = Layer.succeed(
         GitHubCredentials.GitHubCredentials,
         GitHubCredentials.GitHubCredentials.of({
-          get: (host) =>
-            Effect.sync(() => ({
-              host,
-              token: Redacted.make(activeToken),
-              source: "gh" as const,
-              fingerprint: `${host}:${activeToken.length}${activeToken.at(-1)}`,
-            })),
+          get: (host, options) =>
+            Effect.sync(() => {
+              selectors.push(options?.repository);
+              return {
+                host,
+                token: Redacted.make(activeToken),
+                source: "gh" as const,
+                fingerprint: `${host}:${activeToken.length}${activeToken.at(-1)}`,
+              };
+            }),
           invalidate: () => Effect.void,
           logins: () => Effect.succeed([]),
         }),
@@ -501,7 +505,7 @@ it.effect(
           ),
         ),
       );
-      const input = { cwd: "/repo", host: "github.com" };
+      const input = { cwd: "/repo", host: "github.com", repository: "owner/repo" };
       const first = yield* cli.withVerifiedCredential(input, (identity) =>
         Effect.gen(function* () {
           activeToken = "restricted-credential";
@@ -516,6 +520,7 @@ it.effect(
         }),
       );
       const second = yield* cli.withVerifiedCredential(input, Effect.succeed);
+      expect(selectors).toEqual(["owner/repo", "owner/repo"]);
       expect(first.accountId).toBe(second.accountId);
       expect(first.credentialFingerprint).not.toBe(second.credentialFingerprint);
       expect(encodeJson([first, second])).not.toContain("broad-credential");

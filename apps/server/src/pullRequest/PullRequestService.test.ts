@@ -1378,7 +1378,11 @@ it.effect("routing verifies the current account on the requested host without ca
       providers: [
         fakeProvider("github", {
           getRoutingIdentity: (input) => {
-            assert.deepStrictEqual(input, { cwd: "/a", host: "github.example.test" });
+            assert.deepStrictEqual(input, {
+              cwd: "/a",
+              host: "github.example.test",
+              repository: "acme/web",
+            });
             return Effect.succeed({
               viewer,
               accountId: viewer === "first-account" ? "123" : "456",
@@ -4622,6 +4626,12 @@ it.effect("keeps routed reads separate when the GitHub account changes", () =>
         ],
         providers: [
           fakeProvider("github", {
+            withVerifiedCredential: (_input, use) =>
+              use({
+                accountId: failing ? "202" : "101",
+                viewer: failing ? "second" : "first",
+                credentialFingerprint: failing ? "second-token" : "first-token",
+              }),
             capabilities: { ...fakeProvider("github").capabilities, viewedFiles: "host" },
             getFilesViewed: () =>
               read().pipe(
@@ -4660,81 +4670,94 @@ it.effect("keeps routed reads separate when the GitHub account changes", () =>
   }),
 );
 
-it.effect("isolates routed caches for two credentials belonging to the same account", () =>
-  Effect.gen(function* () {
-    for (const operation of [
-      "summary",
-      "detail",
-      "checks",
-      "diff",
-      "preview",
-      "filesViewed",
-    ] as const) {
-      let credential = "broad";
-      let calls = 0;
-      const read = () =>
-        Effect.suspend(() => {
-          calls += 1;
-          return credential === "broad"
-            ? Effect.succeed(hostedChangeRequest("private content"))
-            : Effect.fail(requestFailed);
+it.effect.each(["rpc", "background"] as const)(
+  "isolates %s caches for two credentials belonging to the same account",
+  (source) =>
+    Effect.gen(function* () {
+      for (const operation of [
+        "summary",
+        "detail",
+        "checks",
+        "diff",
+        "preview",
+        "filesViewed",
+      ] as const) {
+        let credential = "broad";
+        let calls = 0;
+        const read = () =>
+          Effect.suspend(() => {
+            calls += 1;
+            return credential === "broad"
+              ? Effect.succeed(hostedChangeRequest("private content"))
+              : Effect.fail(requestFailed);
+          });
+        const service = yield* makeService({
+          settings: {
+            ...DEFAULT_SERVER_SETTINGS,
+            github: {
+              ...DEFAULT_SERVER_SETTINGS.github,
+              hosts: {
+                "github.com": { enabled: true, repositoryAccounts: { "acme/web": "octocat" } },
+              },
+            },
+          },
+          projects: [
+            project({ id: "p1", title: "web", workspaceRoot: "/a", repository: "acme/web" }),
+          ],
+          providers: [
+            fakeProvider("github", {
+              capabilities: { ...fakeProvider("github").capabilities, viewedFiles: "host" },
+              getFilesViewed: () =>
+                read().pipe(
+                  Effect.as({
+                    files: [{ path: "private.ts", state: "viewed" as const }],
+                    truncated: false,
+                  }),
+                ),
+              withVerifiedCredential: (_, use) =>
+                Effect.suspend(() =>
+                  use({
+                    accountId: "101",
+                    viewer: "octocat",
+                    credentialFingerprint: credential,
+                  }),
+                ),
+              getChangeRequest: read,
+              getChangeRequestChecks: read,
+              getChangeRequestSummary: read,
+              getDiff: () =>
+                read().pipe(
+                  Effect.as({ patch: "private patch", truncated: false, nextCursor: null }),
+                ),
+              getChangeRequestPreview: read,
+            }),
+          ],
         });
-      const service = yield* makeService({
-        projects: [
-          project({ id: "p1", title: "web", workspaceRoot: "/a", repository: "acme/web" }),
-        ],
-        providers: [
-          fakeProvider("github", {
-            capabilities: { ...fakeProvider("github").capabilities, viewedFiles: "host" },
-            getFilesViewed: () =>
-              read().pipe(
-                Effect.as({
-                  files: [{ path: "private.ts", state: "viewed" as const }],
-                  truncated: false,
-                }),
-              ),
-            withVerifiedCredential: (_, use) =>
-              Effect.suspend(() =>
-                use({
-                  accountId: "101",
-                  viewer: "octocat",
-                  credentialFingerprint: credential,
-                }),
-              ),
-            getChangeRequest: read,
-            getChangeRequestChecks: read,
-            getChangeRequestSummary: read,
-            getDiff: () =>
-              read().pipe(
-                Effect.as({ patch: "private patch", truncated: false, nextCursor: null }),
-              ),
-            getChangeRequestPreview: read,
-          }),
-        ],
-      });
-      const readOperation = (input: Parameters<typeof service.diff>[0]) =>
-        // @effect-diagnostics-next-line unnecessaryEffectGen:off - the generator unifies the per-operation union of Effect types, which Effect.asVoid cannot infer through.
-        Effect.gen(function* () {
-          yield* service[operation](input);
-        });
-      const reference = {
-        projectId: "p1" as ProjectId,
-        repository: "acme/web",
-        number: 1,
-        host: "github.com",
-        expectedAccountId: "101",
-      };
-      yield* service.withRoutingCredential(reference, readOperation(reference));
-      credential = "restricted";
-      for (const allowStale of [false, true]) {
-        const error = yield* Effect.flip(
-          service.withRoutingCredential(reference, readOperation({ ...reference, allowStale })),
-        );
-        assert.strictEqual(error._tag, "PullRequestOperationError");
+        const readOperation = (input: Parameters<typeof service.diff>[0]) =>
+          // @effect-diagnostics-next-line unnecessaryEffectGen:off - the generator unifies the per-operation union of Effect types, which Effect.asVoid cannot infer through.
+          Effect.gen(function* () {
+            yield* service[operation](input);
+          });
+        const reference = {
+          projectId: "p1" as ProjectId,
+          repository: "acme/web",
+          number: 1,
+          host: "github.com",
+          ...(source === "rpc" ? { expectedAccountId: "101" } : {}),
+        };
+        const run = (allowStale: boolean) => {
+          const read = readOperation({ ...reference, allowStale });
+          return source === "rpc" ? service.withRoutingCredential(reference, read) : read;
+        };
+        yield* run(false);
+        credential = "restricted";
+        for (const allowStale of [false, true]) {
+          const error = yield* Effect.flip(run(allowStale));
+          assert.strictEqual(error._tag, "PullRequestOperationError");
+        }
+        assert.strictEqual(calls, 3);
       }
-      assert.strictEqual(calls, 3);
-    }
-  }),
+    }),
 );
 
 it.effect("rejects mismatched routing credentials before use and preserves action errors", () =>
@@ -7599,3 +7622,168 @@ describe("a whole diff read for the head the reader is pinned to", () => {
     }),
   );
 });
+
+it.effect("isolates repository viewers, batches, stats and failures on a shared GitHub host", () =>
+  Effect.gen(function* () {
+    const accounts: Record<string, string> = { "team/web": "alice", "team/api": "bob" };
+    const reads: string[] = [];
+    const stats: string[][] = [];
+    const projects = ["team/web", "team/api", "free/lib"].map((repository, index) =>
+      project({ id: "p" + index, title: repository, workspaceRoot: "/p" + index, repository }),
+    );
+    const service = yield* makeService({
+      projects,
+      settings: {
+        ...DEFAULT_SERVER_SETTINGS,
+        github: {
+          ...DEFAULT_SERVER_SETTINGS.github,
+          hosts: {
+            "github.com": {
+              enabled: true,
+              repositoryAccounts: { "team/*": "bob", "team/web": "alice" },
+            },
+          },
+        },
+      },
+      providers: [
+        fakeProvider("github", {
+          withVerifiedCredential: ({ repository }, use) =>
+            Effect.gen(function* () {
+              const viewer = accounts[repository ?? ""];
+              if (!viewer) return yield* requestFailed;
+              return yield* use({
+                viewer,
+                accountId: viewer,
+                credentialFingerprint: viewer + "-fixture",
+              });
+            }),
+          listChangeRequestsAcross: ({ repositories }) =>
+            Effect.sync(() => {
+              assert.deepStrictEqual(repositories, ["free/lib"]);
+              return {
+                items: [batchedChangeRequest(1, "free/lib", "2026-07-02T00:00:00Z")],
+                truncated: false,
+              };
+            }),
+          listChangeRequests: ({ viewer, repository }) =>
+            Effect.sync(() => {
+              reads.push(repository + " " + viewer);
+              return {
+                items: [changeRequest(1, "2026-07-02T00:00:00Z")],
+                truncated: false,
+                continues: true,
+              };
+            }),
+          listChangeRequestStats: ({ changeRequests }) =>
+            Effect.sync(() => {
+              stats.push(changeRequests.map((r) => r.repository));
+              return changeRequests.map((r) => ({ ...r, additions: 1, deletions: 0 }));
+            }),
+        }),
+      ],
+    });
+    const refs = Object.keys(accounts).map((repository, index) => ({
+      repository,
+      projectId: ("p" + index) as ProjectId,
+      number: 1,
+    }));
+    const [result, counts] = yield* Effect.all(
+      [service.list({ state: "open" }), service.listStats({ refs })],
+      { concurrency: 2 },
+    );
+    assert.deepStrictEqual(result.viewers, {
+      "github.com": "bilal",
+      "github.com/team/api": "bob",
+      "github.com/team/web": "alice",
+    });
+    assert.strictEqual(result.providers.length, 1);
+    assert.deepStrictEqual(reads.sort(), ["team/api bob", "team/web alice"]);
+    assert.deepStrictEqual(stats.sort(), [["team/api"], ["team/web"]]);
+    assert.strictEqual(counts.stats.length, 2);
+    accounts["team/web"] = "wrong";
+    const after = yield* service.list({ state: "open" });
+    assert.strictEqual(after.errors.length, 1);
+    assert.strictEqual(after.viewers["github.com/team/web"], undefined);
+    assert.strictEqual(after.entries.length, 2);
+    assert.strictEqual((yield* service.listStats({ refs })).stats.length, 1);
+    let writes = 0;
+    const write = Effect.sync(() => ++writes);
+    yield* service.withRoutingCredential(refs[0]!, write).pipe(Effect.flip);
+    yield* service.withRoutingCredential(refs[1]!, write);
+    assert.strictEqual(writes, 1);
+  }),
+);
+
+it.effect("preserves repository errors and the selected account's retry time for watch reads", () =>
+  Effect.gen(function* () {
+    const paused = new PullRequestProviderError({
+      provider: "github",
+      operation: "getViewer",
+      reason: "rate-limited",
+      detail: "Paused",
+      retryAt: 123456,
+    });
+    let offline = false;
+    const service = yield* makeService({
+      projects: ["team/web", "team/api"].map((repository, index) =>
+        project({ id: "p" + index, title: repository, workspaceRoot: "/p" + index, repository }),
+      ),
+      settings: {
+        ...DEFAULT_SERVER_SETTINGS,
+        github: {
+          ...DEFAULT_SERVER_SETTINGS.github,
+          hosts: { "github.com": { enabled: true, repositoryAccounts: { "team/*": "work" } } },
+        },
+      },
+      providers: [
+        fakeProvider("github", {
+          withVerifiedCredential: ({ repository }, use) =>
+            Effect.gen(function* () {
+              if (offline)
+                return yield* repository === "team/web"
+                  ? paused
+                  : unusable("github", "unauthenticated");
+              return yield* use({
+                viewer: "work",
+                accountId: "123",
+                credentialFingerprint: "work-fixture",
+              });
+            }),
+          listChangeRequests: () =>
+            Effect.succeed({
+              items: [changeRequest(1, "2026-07-02T00:00:00Z")],
+              truncated: true,
+              continues: true,
+            }),
+          getReviewThreadComments: () => Effect.die("must verify before reading comments"),
+        }),
+      ],
+    });
+    const ref = { projectId: "p0" as ProjectId, repository: "team/web", number: 1 };
+    const wrong = yield* Effect.flip(
+      service.withRoutingCredential({ ...ref, repository: "wrong/name" }, Effect.void),
+    );
+    assert.strictEqual(wrong._tag, "PullRequestOperationError");
+    if (wrong._tag === "PullRequestOperationError")
+      assert.strictEqual(wrong.operation, "resolveRepository");
+    const first = yield* service.list({ state: "open" });
+    const key = Object.keys(first.nextCursors).find((key) => key.includes("team/web"))!;
+    assert.ok(key);
+    offline = true;
+    const comments = yield* Effect.flip(
+      service.threadComments({ ...ref, threadId: "thread", cursor: "next" }),
+    );
+    assert.strictEqual(comments.cause, paused);
+    const slice = yield* Effect.flip(
+      service.list({ state: "open", cursors: { [key]: first.nextCursors[key]! } }),
+    );
+    assert.strictEqual(slice.cause, paused);
+    const missing = yield* Effect.flip(
+      service.withRoutingCredential(
+        { ...ref, projectId: "p1" as ProjectId, repository: "team/api" },
+        Effect.void,
+      ),
+    );
+    assert.strictEqual(missing._tag, "PullRequestUnavailableError");
+  }),
+);
