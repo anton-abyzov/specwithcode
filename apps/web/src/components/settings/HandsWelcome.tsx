@@ -511,7 +511,7 @@ export function HandsSteps({
   const [practicing, setPracticing] = useState(false);
   const practiceTicket = useRef(0);
   // A Try the mic click that landed while macOS was being read again: it starts when that ends.
-  const [queuedMic, setQueuedMic] = useState<{ reply: boolean } | null>(null);
+  const [queuedMic, setQueuedMic] = useState<{ reply: boolean; page: Page } | null>(null);
   const [voiceOpen, setVoiceOpen] = useState(false);
   const voicePractice = useVoicePractice(bridge);
   const [conflicts, setConflicts] = useState<string[]>([]);
@@ -1180,7 +1180,7 @@ export function HandsSteps({
         setError("");
         setSaid("");
         setPhase("preparing");
-        setQueuedMic({ reply });
+        setQueuedMic({ reply, page });
       }
       return;
     }
@@ -1684,11 +1684,18 @@ export function HandsSteps({
   );
   const voiceReady = !!report && !missingVoice.length;
   // A queued Try the mic starts once the read in progress ends.
+  // A click queued on another page is dropped: it never opens the mic where no hero shows.
   useEffect(() => {
-    if (!queuedMic || activity !== "idle") return;
+    if (!queuedMic) return;
+    if (queuedMic.page !== page) {
+      setQueuedMic(null);
+      setPhase((now) => (now === "preparing" ? null : now));
+      return;
+    }
+    if (activity !== "idle") return;
     setQueuedMic(null);
     rehearse("voiceCheck", queuedMic.reply);
-  }, [queuedMic, activity]);
+  }, [queuedMic, activity, page]);
   // "Voice is not allowed yet" goes when the missing grants arrive, so the title never goes stale.
   const voiceWasReady = useRef(voiceReady);
   useEffect(() => {
