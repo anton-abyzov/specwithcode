@@ -429,8 +429,21 @@ fn acts_in_a_scratch_window_with_the_takeover_rule() {
         "hooks: after a move {:?} (keyboard, mouse, tagged calls), reply {moved}",
         hooks.calls()
     );
-    assert_eq!(reply["outcome"], "done", "{reply}");
+    let again = act(&input, json!({"verb":"press","keys":["end"]}), None);
+    println!(
+        "hooks: after a second key {:?} (keyboard, mouse, tagged calls), reply {again}",
+        hooks.calls()
+    );
+    untagged_key(keys::VK_SHIFT);
+    std::thread::sleep(Duration::from_millis(100));
+    println!(
+        "hooks: after an untagged key {:?} (keyboard, mouse, tagged calls)",
+        hooks.calls()
+    );
+    wait_quiet(&hooks);
     assert_eq!(moved["outcome"], "done", "{moved}");
+    assert_eq!(again["outcome"], "done", "{again}");
+    assert_eq!(reply["outcome"], "done", "{reply}");
 
     // Move: 24 points inside the edit, each read back within 1 px.
     for i in 0..24 {
