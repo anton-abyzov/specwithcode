@@ -369,7 +369,9 @@ function LiveAgentControls({
   async function choosePlan(choice: LiveAgentPlanChoice) {
     if (plan.check.kind !== "read") return;
     const current = plan.check.status;
-    if (choice.model === current.model || choice.tier === current.tier) return;
+    const modelChanges = choice.model !== undefined && choice.model !== current.model;
+    const tierChanges = choice.tier !== undefined && choice.tier !== current.tier;
+    if (!modelChanges && !tierChanges) return;
     setBusy(true);
     setError(null);
     try {
@@ -1402,11 +1404,7 @@ function LiveAgentControls({
             description={
               <span className="grid gap-1">
                 {checkingVoice ? (
-                  <span>
-                    {tx(
-                      "Click Stop to finish voice practice before starting.",
-                    )}
-                  </span>
+                  <span>{tx("Click Stop to finish voice practice before starting.")}</span>
                 ) : null}
                 {blockingReason !== undefined ? (
                   <span>

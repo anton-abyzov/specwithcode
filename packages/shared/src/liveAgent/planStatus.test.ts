@@ -92,6 +92,8 @@ describe("plan status contract", () => {
     expect(planTierUsage("gpt-6.1-terra", "faster")).toBe(2.5);
     expect(planTierUsage("gpt-6.1-terra", "ultrafast")).toBeNull();
     expect(planTierUsage("gpt-6.2-sol", "ultrafast")).toBe(6);
+    expect(planTierUsage("gpt-6-luna", "faster")).toBe(2.5);
+    expect(planTierUsage("gpt-6-luna", "ultrafast")).toBeNull();
     expect(planTierUsage("gpt-unlisted", "faster")).toBeNull();
   });
 

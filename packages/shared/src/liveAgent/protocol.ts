@@ -2969,6 +2969,17 @@ export const LIVE_AGENT_VISION_MODELS = [
     stepMs: 1696,
   },
   {
+    value: "gpt-6-luna",
+    label: "GPT-6 Luna",
+    hint: "Lowest-cost screen tasks",
+    prices: { inputPerM: 0.1, outputPerM: 0.5 },
+    recommended: false,
+    retired: false,
+    effort: "none",
+    imageRule: "patch32",
+    stepMs: null,
+  },
+  {
     value: "gpt-5.4-mini",
     label: "GPT-5.4 mini",
     hint: "Fast everyday guidance",
