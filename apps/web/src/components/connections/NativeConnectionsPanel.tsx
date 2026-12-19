@@ -1,6 +1,6 @@
 import { renderRich } from "../../i18n/rich";
 import { useTx } from "../../i18n";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import {
   AuthFilesystemReadScope,
   AuthFilesystemWriteScope,
@@ -94,11 +94,12 @@ export function NativeConnectionsPanel({
   );
   const [view, setView] = useState<"list" | "compare">("list");
   const [managed, setManaged] = useState<{ name: string; request: number } | null>(null);
+  const rows = useMemo(() => (query.data ? serverListRows(query.data) : []), [query.data]);
   const signIn = useMcpSignIn({
     list: view === "list",
     environmentId,
     environmentLabel: environment?.label ?? "this machine",
-    snapshot: query.data ?? undefined,
+    rows,
     projectId,
   });
   const [proposal, setProposal] = useState<{
@@ -280,7 +281,6 @@ export function NativeConnectionsPanel({
         <AccountConnectors environmentId={environmentId} machine={machine} />
       </div>
     );
-  const rows = query.data ? serverListRows(query.data) : [];
   return (
     <div className="space-y-4">
       <p className="text-sm text-muted-foreground">

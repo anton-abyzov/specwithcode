@@ -187,6 +187,12 @@ it("opens a configured catalog entry in the list with sign-in and edit controls"
   expect(text()).not.toContain("[status higgsfield claude]");
   expect(text()).toContain("[sign-in flow]");
   expect(labelled("Remove: higgsfield")).toBeTruthy();
+  const search = renderer.root.find((n) => n.type === "input" && n.props.type === "search");
+  await act(() => search.props.onChange({ target: { value: "other" } }));
+  expect(text()).not.toContain("[check higgsfield]");
+  await act(() => labelled("Manage: Higgsfield").props.onClick());
+  expect(byTestId("server-row")).toHaveLength(1);
+  expect(text()).toContain("[check higgsfield]");
   expect(state.apply).not.toHaveBeenCalled();
 });
 

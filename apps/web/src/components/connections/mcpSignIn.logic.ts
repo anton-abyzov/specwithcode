@@ -2,9 +2,9 @@ import type {
   McpSignInEntry,
   McpSignInState,
   McpSignInTool,
-  NativeConnectionsSnapshot,
   NativeTool,
 } from "@specweave-studio/contracts";
+import type { ServerListRow } from "./serverRows";
 
 /** Sign-in applies to servers reached by web address; a local command has none. */
 const remote = (transport: string) => transport === "http" || transport === "sse";
@@ -12,22 +12,19 @@ const remote = (transport: string) => transport === "http" || transport === "sse
 export const isSignInTool = (tool: NativeTool): tool is McpSignInTool =>
   tool === "codex" || tool === "claude";
 
-/** The web-address servers each tool declares, by tool. */
+/** Use the same declaration as the list, including each tool's own transport. */
 export function remoteServers(
-  snapshot: NativeConnectionsSnapshot | undefined,
+  rows: ReadonlyArray<ServerListRow>,
 ): ReadonlyMap<NativeTool, ReadonlySet<string>> {
   const byTool = new Map<NativeTool, Set<string>>();
-  const add = (tool: NativeTool, name: string) => {
-    const names = byTool.get(tool) ?? new Set<string>();
-    names.add(name);
-    byTool.set(tool, names);
-  };
-  if (!snapshot) return byTool;
-  for (const c of snapshot.connections ?? [])
-    if (remote(c.transport) && c.state === "configured" && !c.shadowed) add(c.provider, c.name);
-  for (const inventory of snapshot.otherTools ?? [])
-    for (const c of inventory.connections ?? [])
-      if (remote(c.transport) && c.state === "configured") add(inventory.tool, c.name);
+  for (const row of rows) {
+    for (const entry of row.entries) {
+      if (entry.state !== "configured" || !remote(entry.transport)) continue;
+      const names = byTool.get(entry.tool) ?? new Set<string>();
+      names.add(row.name);
+      byTool.set(entry.tool, names);
+    }
+  }
   return byTool;
 }
 

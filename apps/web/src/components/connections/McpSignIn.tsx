@@ -5,7 +5,6 @@ import {
   type McpSignInCheckResult,
   type McpSignInFlowState,
   type McpSignInTool,
-  type NativeConnectionsSnapshot,
   type NativeTool,
   type ProjectId,
 } from "@specweave-studio/contracts";
@@ -34,6 +33,7 @@ import {
   stateLabel,
   stateTip,
 } from "./mcpSignIn.logic";
+import type { ServerListRow } from "./serverRows";
 
 const POLL_MS = 1_500;
 const IDLE_POLL_MS = 10_000;
@@ -85,14 +85,14 @@ export interface McpSignInView {
 export function useMcpSignIn({
   environmentId,
   environmentLabel,
-  snapshot,
+  rows,
   projectId,
   list = false,
 }: {
   readonly list?: boolean;
   readonly environmentId: EnvironmentId;
   readonly environmentLabel: string;
-  readonly snapshot: NativeConnectionsSnapshot | undefined;
+  readonly rows: ReadonlyArray<ServerListRow>;
   readonly projectId?: ProjectId | undefined;
 }): McpSignInView {
   const tx = useTx();
@@ -117,15 +117,15 @@ export function useMcpSignIn({
   const status = useAtomCommand(mcpSignIn.status, options);
   const submit = useAtomCommand(mcpSignIn.submit, options);
   const cancel = useAtomCommand(mcpSignIn.cancel, options);
-  const servers = useMemo(() => remoteServers(snapshot), [snapshot]);
+  const servers = useMemo(() => remoteServers(rows), [rows]);
   const targets = useMemo(() => checkTargets(servers), [servers]);
   const [last, setLast] = useState<{
-    snapshot: typeof snapshot;
+    rows: typeof rows;
     entries: McpSignInCheckResult["entries"];
     checkedAt: number | null;
   } | null>(null);
   // A refresh may replace a server with a different endpoint under the same name.
-  const result = last?.snapshot === snapshot ? last : null;
+  const result = last?.rows === rows ? last : null;
   const [checking, setChecking] = useState<string | null>(null);
   const barRef = useRef<HTMLDivElement>(null);
   const [error, setError] = useState<string | null>(null);
@@ -152,9 +152,9 @@ export function useMcpSignIn({
           input: { servers: requested, ...(projectId ? { projectId } : {}) },
         });
         setLast((previous) => ({
-          snapshot,
+          rows,
           entries: [
-            ...(name !== undefined && previous?.snapshot === snapshot
+            ...(name !== undefined && previous?.rows === rows
               ? (previous?.entries ?? []).filter((entry) => entry.name !== name)
               : []),
             ...(done._tag === "Success" ? done.value.entries : []),
@@ -167,7 +167,7 @@ export function useMcpSignIn({
         setChecking(null);
       }
     },
-    [check, enabled, environmentId, environmentLabel, projectId, servers, snapshot, targets],
+    [check, enabled, environmentId, environmentLabel, projectId, rows, servers, targets],
   );
 
   // One poll for the shared sign-in on that machine: fast while one runs, slow

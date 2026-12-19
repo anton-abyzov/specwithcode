@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
-import { act } from "react";
+import { act, useMemo } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import type { NativeConnectionsSnapshot, NativeTool } from "@specweave-studio/contracts";
 
 import { useMcpSignIn } from "./McpSignIn";
 import { checkTargets, linkParts, lookalikeHost, remoteServers } from "./mcpSignIn.logic";
+import { serverListRows } from "./serverRows";
 
 const state = vi.hoisted(() => ({
   supported: true,
@@ -108,10 +109,11 @@ const SNAPSHOT = {
 const TOOLS: ReadonlyArray<NativeTool> = ["codex", "claude", "gemini", "copilot"];
 
 function Harness({ list = false, snapshot = SNAPSHOT } = {}) {
+  const rows = useMemo(() => serverListRows(snapshot), [snapshot]);
   const view = useMcpSignIn({
     environmentId: "m1" as never,
     environmentLabel: "m1",
-    snapshot,
+    rows,
     list,
   });
   return (
@@ -176,11 +178,34 @@ afterEach(async () => {
 });
 
 it("lists only web-address servers, and only Claude Code and Codex are asked", () => {
-  const servers = remoteServers(SNAPSHOT);
+  const servers = remoteServers(serverListRows(SNAPSHOT));
   expect([...(servers.get("codex") ?? [])]).toEqual(["hf"]);
   expect(checkTargets(servers)).toEqual([
     { tool: "claude", name: "hf" },
     { tool: "codex", name: "hf" },
+  ]);
+});
+
+it("ignores remote declarations hidden by a disabled, invalid or local entry", async () => {
+  const snapshot = {
+    ...SNAPSHOT,
+    connections: [
+      { ...conn("claude", "hf", "http"), plugin: "Example" },
+      { ...conn("claude", "hf", "http"), state: "disabled", parked: true },
+      { ...conn("codex", "hf", "sse"), project: "other" },
+      conn("codex", "hf", "stdio"),
+      { ...conn("claude", "broken", "http"), state: "invalid" },
+      { ...conn("claude", "broken", "http"), project: "other" },
+      { ...conn("claude", "available", "http"), plugin: "Example" },
+      conn("codex", "available", "stdio"),
+    ],
+  } as NativeConnectionsSnapshot;
+  await act(async () => root.render(<Harness list snapshot={snapshot} />));
+  expect(container.textContent).not.toContain("Check sign-in");
+  expect(cell("hf:codex")).toBe("");
+  expect(cell("hf:claude")).toBe("");
+  expect(checkTargets(remoteServers(serverListRows(snapshot)))).toEqual([
+    { tool: "claude", name: "available" },
   ]);
 });
 
@@ -196,7 +221,7 @@ it("checks only the chosen row and drops stale status after a configuration refr
   await act(async () => root.render(<Harness list snapshot={snapshot} />));
   expect(cell("hf:codex")).toContain("Not checked");
   expect(state.calls.some((c) => c.command === "check")).toBe(false);
-  expect(remoteServers(snapshot).get("claude")?.has("off")).toBe(false);
+  expect(remoteServers(serverListRows(snapshot)).get("claude")?.has("off")).toBe(false);
   state.replies.check = [
     {
       checkedAt: 1,
