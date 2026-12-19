@@ -7,7 +7,23 @@ import { NativeConnectionsPanel } from "./NativeConnectionsPanel";
 import { ConnectionsLibrarySettings } from "../settings/ConnectionsLibrarySettings";
 // The hook tests cover the check itself. Keep the list wiring observable here.
 // The claude.ai group asks the machine on its own; AccountConnectors.test.tsx covers it.
-vi.mock("./AccountConnectors", () => ({ AccountConnectors: () => "[claude.ai group]" }));
+vi.mock("../../studio/mcpSignIn", () => ({
+  mcpSignIn: { accountConnectors: "accountConnectors" },
+  useMcpAccountConnectorsSupported: () => true,
+}));
+vi.mock("./AccountConnectors", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./AccountConnectors")>()),
+  AccountConnectors: ({
+    account,
+    review,
+  }: {
+    account: { check: (fresh: boolean) => void };
+    review?: boolean;
+  }) => {
+    state.check = () => account.check(false);
+    return review ? null : "[claude.ai group]";
+  },
+}));
 vi.mock("./McpSignIn", () => ({
   useMcpSignIn: () => ({
     bar: "[sign-in flow]",
@@ -33,6 +49,7 @@ vi.mock("../ui/tooltip", async () => {
 });
 
 const state = vi.hoisted(() => ({
+  check: () => {},
   permitted: true,
   mayWrite: true,
   mayOperate: true,
@@ -369,6 +386,58 @@ it("asks for a machine when none is connected", async () => {
   });
   expect(text()).toContain("Connect a machine to see its MCP servers.");
   expect(state.request).not.toHaveBeenCalled();
+});
+
+it("shares a checked endpoint with the list and add review, never another machine", async () => {
+  state.query.data = {
+    ...snapshot,
+    plugins: [],
+    connections: [
+      entry("codex", "renamed", { endpointId: "same" }),
+      entry("claude", "renamed", { transport: "stdio" }),
+      entry("claude", "program", { transport: "stdio" }),
+      entry("codex", "other", { endpointId: "different", state: "disabled" }),
+    ],
+  };
+  await renderTab();
+  expect(byTestId("connector-overlap")).toHaveLength(0);
+  expect(byTestId("sign-in-step")).toHaveLength(1);
+  await act(() => byTestId("sign-in-step")[0]!.props.onToggle({ currentTarget: { open: true } }));
+  expect(byTestId("sign-in-command")).toHaveLength(1);
+  expect(text()).toContain("codex mcp login renamed");
+  expect(state.apply).not.toHaveBeenCalled();
+  state.apply.mockResolvedValueOnce({
+    _tag: "Success",
+    value: {
+      status: "read",
+      checkedAt: 1,
+      connectors: [
+        {
+          name: "Unrelated name",
+          address: "https://example.com",
+          endpointId: "same",
+          state: "connected",
+        },
+      ],
+    },
+  });
+  await act(async () => state.check());
+  expect(byTestId("connector-overlap")).toHaveLength(1);
+  expect(text()).toContain("Claude Code on Mac also has this from your claude.ai account.");
+  await act(() => labelled("Add: Higgsfield").props.onClick());
+  state.apply.mockResolvedValueOnce({
+    _tag: "Success",
+    value: { change: { preview: true, review: "seen", endpointId: "same", files: [] } },
+  });
+  await act(() => named("Review").props.onClick());
+  expect(byTestId("connector-overlap")).toHaveLength(2);
+  expect(named("Add anyway")).toBeDefined();
+  expect(named("Save on Mac")).toBeUndefined();
+  await act(() =>
+    renderer.update(<NativeConnectionsPanel environmentId={EnvironmentId.make("elsewhere")} />),
+  );
+  expect(byTestId("connector-overlap")).toHaveLength(0);
+  expect(byTestId("add-review")).toHaveLength(0);
 });
 
 it("shows each tool's connection kind when the same name is both local and remote", async () => {

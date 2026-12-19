@@ -3,7 +3,7 @@
  * only: Persi repeats what Claude Code reports, with its source and time.
  * They are added and removed at claude.ai, so there is no switch and no Remove.
  */
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   AuthSettingsWriteScope,
   type EnvironmentId,
@@ -17,89 +17,143 @@ import { mcpSignIn, useMcpAccountConnectorsSupported } from "../../studio/mcpSig
 import { Button } from "../ui/button";
 import { connectorSignInCommand, connectorStateLabel } from "./accountConnectors.logic";
 
-type Read =
-  /** Nothing asked yet: the read contacts servers, so it waits for the person to ask. */
-  | { readonly kind: "idle" }
-  | { readonly kind: "checking" }
-  | { readonly kind: "failed" }
-  | {
-      readonly kind: "read";
-      /** The machine that answered: its rows are never shown under another machine's title. */
-      readonly environmentId: EnvironmentId;
-      readonly result: McpAccountConnectorsResult;
-    };
-
-export function AccountConnectors({
-  environmentId,
-  machine,
-}: {
-  readonly environmentId: EnvironmentId;
-  readonly machine: string;
-}) {
-  const tx = useTx();
+/** One explicit check, shared by the group, configured servers and add review. */
+export function useAccountConnectors(environmentId: EnvironmentId, connected = true) {
   const supported = useMcpAccountConnectorsSupported(environmentId);
-  const allowed = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
+  const allowed = useEnvironmentScope(environmentId, AuthSettingsWriteScope) && connected;
   const ask = useAtomCommand(mcpSignIn.accountConnectors, { reportFailure: false });
-  const [read, setRead] = useState<Read>({ kind: "idle" });
-  const [copied, setCopied] = useState<string | null>(null);
-  // Only the newest answer is shown: an older one may belong to another machine.
-  const latest = useRef(0);
-
-  // The command is read through a ref, so a new function for it never restarts the read.
+  // A change of machine or access invalidates even a late answer when the person
+  // switches back. Listing contacts servers, so only a button starts a new read.
+  const scope = useMemo(
+    () => ({ environmentId, supported, allowed }),
+    [environmentId, supported, allowed],
+  );
+  const [read, setRead] = useState<{
+    readonly scope: typeof scope;
+    readonly kind: "checking" | "read" | "failed";
+    readonly result?: McpAccountConnectorsResult;
+  }>();
   const asking = useRef(ask);
-  asking.current = ask;
-
+  useLayoutEffect(() => {
+    asking.current = ask;
+  }, [ask]);
   const check = useCallback(
     (fresh: boolean) => {
-      const mine = ++latest.current;
-      setRead({ kind: "checking" });
-      void asking.current({ environmentId, input: fresh ? { fresh: true } : {} }).then((done) => {
-        if (mine !== latest.current) return;
-        setRead(
-          done._tag === "Success"
-            ? { kind: "read", environmentId, result: done.value }
-            : { kind: "failed" },
-        );
-      });
+      if (!scope.supported || !scope.allowed) return;
+      const pending = { scope, kind: "checking" } as const;
+      setRead(pending);
+      void asking
+        .current({ environmentId: scope.environmentId, input: fresh ? { fresh: true } : {} })
+        .then((done) => {
+          setRead((latest) =>
+            latest !== pending
+              ? latest
+              : done._tag === "Success"
+                ? { scope, kind: "read", result: done.value }
+                : { scope, kind: "failed" },
+          );
+        });
     },
-    [environmentId],
+    [scope],
   );
-  // Listing makes Claude Code contact every server it has, so nothing is read on
-  // page open: the person asks with the button. Another machine starts unasked again.
-  useEffect(() => {
-    setRead({ kind: "idle" });
-    return () => {
-      latest.current += 1;
-    };
-  }, [environmentId, supported, allowed]);
+  const current = read?.scope === scope ? read : undefined;
+  const result = current?.result ?? null;
+  const kind = current?.kind ?? "idle";
+  return useMemo(
+    () => ({
+      environmentId,
+      supported,
+      allowed,
+      check,
+      result,
+      kind,
+      matches: (endpointId: string | undefined) =>
+        Boolean(
+          endpointId &&
+          result?.status === "read" &&
+          result.connectors.some((entry) => entry.endpointId === endpointId),
+        ),
+    }),
+    [environmentId, supported, allowed, check, result, kind],
+  );
+}
 
+export type AccountCheck = ReturnType<typeof useAccountConnectors>;
+
+export function ConnectorOverlap({ machine }: { readonly machine: string }) {
+  const tx = useTx();
+  return (
+    <p
+      role="status"
+      className="text-sm text-info-foreground [overflow-wrap:anywhere]"
+      data-testid="connector-overlap"
+    >
+      {tx("Claude Code on {machine} also has this from your claude.ai account.", { machine })}
+    </p>
+  );
+}
+
+export function AccountConnectors({
+  account,
+  machine,
+  review = false,
+  pending = false,
+}: {
+  readonly account: AccountCheck;
+  readonly machine: string;
+  readonly review?: boolean;
+  readonly pending?: boolean;
+}) {
+  const tx = useTx();
+  const { environmentId, supported, allowed, check, result, kind } = account;
+  const [copied, setCopied] = useState<string | null>(null);
   const copy = (name: string, command: string) =>
     void navigator.clipboard?.writeText(command).then(
       () => setCopied(name),
       () => setCopied(null),
     );
 
-  const result =
-    supported && allowed && read.kind === "read" && read.environmentId === environmentId
-      ? read.result
-      : null;
   const note = !supported
     ? tx("Update Persi on {machine} to see its claude.ai connectors.", { machine })
     : !allowed
       ? tx("Your sign-in cannot read the tools on {machine}.", { machine })
-      : read.kind === "idle"
+      : kind === "idle"
         ? tx("Checking asks Claude Code on {machine}, which contacts each of its servers.", {
             machine,
           })
-        : read.kind === "checking"
+        : kind === "checking"
           ? tx("Checking {machine}…", { machine })
-          : read.kind === "failed" || result?.status === "unavailable"
+          : kind === "failed" || result?.status === "unavailable"
             ? tx("Claude Code on {machine} did not answer.", { machine })
             : result?.status === "signed_out"
               ? tx("Claude Code on {machine} is not signed in to claude.ai.", { machine })
               : result?.connectors.length === 0
                 ? tx("This claude.ai account has no connectors.")
                 : null;
+
+  const controls =
+    supported && allowed ? (
+      <Button
+        size="sm"
+        variant="outline"
+        disabled={pending || kind === "checking"}
+        onClick={() => check(kind !== "idle")}
+      >
+        {kind === "idle" ? tx("Check connectors") : tx("Check again")}
+      </Button>
+    ) : null;
+  const notice = note ? (
+    <p role="status" className="text-sm text-muted-foreground" data-testid="connectors-note">
+      {note}
+    </p>
+  ) : null;
+  if (review)
+    return controls && result?.status !== "read" ? (
+      <div className="flex flex-wrap items-center gap-2">
+        {notice}
+        {controls}
+      </div>
+    ) : null;
 
   return (
     <section
@@ -113,22 +167,9 @@ export function AccountConnectors({
             {tx("From your claude.ai account ({machine})", { machine })}
           </h3>
         </div>
-        {supported && allowed ? (
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={read.kind === "checking"}
-            onClick={() => check(read.kind !== "idle")}
-          >
-            {read.kind === "idle" ? tx("Check connectors") : tx("Check again")}
-          </Button>
-        ) : null}
+        {controls}
       </div>
-      {note ? (
-        <p role="status" className="text-sm text-muted-foreground" data-testid="connectors-note">
-          {note}
-        </p>
-      ) : null}
+      {notice}
       {result?.status === "read" && result.connectors.length > 0 ? (
         <details data-testid="connectors-list">
           <summary className="cursor-pointer py-1.5 text-sm">

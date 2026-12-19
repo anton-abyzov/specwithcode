@@ -4,8 +4,20 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { EnvironmentId } from "@specweave-studio/contracts";
 
-import { AccountConnectors } from "./AccountConnectors";
+import { AccountConnectors as Group, useAccountConnectors } from "./AccountConnectors";
+import { SignInStep } from "./SignInStep";
+import { signInCommands } from "./addServer.logic";
 import { connectorSignInCommand } from "./accountConnectors.logic";
+
+function AccountConnectors({
+  environmentId,
+  machine,
+}: {
+  environmentId: EnvironmentId;
+  machine: string;
+}) {
+  return <Group account={useAccountConnectors(environmentId)} machine={machine} />;
+}
 
 const state = vi.hoisted(() => ({
   supported: true,
@@ -180,4 +192,34 @@ describe("AccountConnectors", () => {
     expect(text()).toContain("Your sign-in cannot read the tools on Desk.");
     expect(state.requests).toEqual([]);
   });
+});
+
+it("offers the same copyable lines in the details and after adding a web server", async () => {
+  const machines = [
+    {
+      id: "one",
+      machine: "Desk",
+      commands: signInCommands("work", ["codex", "claude", "gemini", "copilot", "cursor"]),
+    },
+  ];
+  await act(async () => root.render(<SignInStep details machines={machines} />));
+  const disclosure = host.querySelector("details")!;
+  await act(async () => {
+    disclosure.open = true;
+    disclosure.dispatchEvent(new Event("toggle"));
+  });
+  const lines = () =>
+    [...host.querySelectorAll('[data-testid="sign-in-command"]')].map((row) => row.textContent);
+  const expected = lines();
+  expect(expected).toHaveLength(4);
+  expect(text()).toContain("In Gemini CLI on Desk, type");
+  expect(text()).toContain("Copilot asks you to sign in the first time a thread uses it.");
+  for (const button of host.querySelectorAll("button")) await act(async () => button.click());
+  expect(state.copied).toEqual([
+    "codex mcp login work",
+    "claude mcp login work --no-browser",
+    "/mcp auth work",
+  ]);
+  await act(async () => root.render(<SignInStep key="added" machines={machines} />));
+  expect(lines()).toEqual(expected);
 });

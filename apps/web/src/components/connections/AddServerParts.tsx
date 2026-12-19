@@ -1,9 +1,8 @@
 /**
  * The parts of the guided add that follow the summary: the review of every
- * machine's files, each machine's result with its own Undo, and the step that
- * signs each tool in once.
+ * machine's files and account overlap, then each result with its own Undo.
  */
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import {
   AuthFilesystemReadScope,
   AuthFilesystemWriteScope,
@@ -20,8 +19,13 @@ import { useEnvironmentQuery } from "../../state/query";
 import { useEnvironmentScope } from "../../state/session";
 import { projectWorkspace } from "../../studio/projectWorkspace";
 import { Button } from "../ui/button";
-import { toolLabels } from "./toolLabels";
-import { machineRefusal, type MachineFacts, type SignInCommand } from "./addServer.logic";
+import {
+  AccountConnectors,
+  ConnectorOverlap,
+  useAccountConnectors,
+  type AccountCheck,
+} from "./AccountConnectors";
+import { machineRefusal, type MachineFacts } from "./addServer.logic";
 import type { Phrase } from "./serverPaste";
 
 /** One machine in the review: the files it would get, or why it gets nothing. */
@@ -31,6 +35,10 @@ export interface ReviewRow {
   readonly input: NativeConnectionApplyInput | null;
   readonly change: NativeConnectionChange | null;
   readonly refusal: Phrase | null;
+}
+
+export interface AddMachineFacts extends MachineFacts {
+  readonly account: AccountCheck;
 }
 
 /** What Save did on one machine. */
@@ -55,7 +63,7 @@ export function OtherMachineProbe({
 }: {
   readonly environmentId: EnvironmentId;
   readonly label: string;
-  readonly onFacts: (environmentId: EnvironmentId, facts: MachineFacts) => void;
+  readonly onFacts: (environmentId: EnvironmentId, facts: AddMachineFacts) => void;
 }) {
   const environment = useEnvironment(environmentId);
   const connected = environment?.connection.phase === "connected";
@@ -63,6 +71,7 @@ export function OtherMachineProbe({
   const mayWrite = useEnvironmentScope(environmentId, AuthFilesystemWriteScope);
   const mayOperate = useEnvironmentScope(environmentId, AuthTerminalOperateScope);
   const canChange = mayRead && mayWrite && mayOperate;
+  const account = useAccountConnectors(environmentId, connected && canChange);
   const query = useEnvironmentQuery(
     connected && canChange
       ? projectWorkspace.nativeConnections({ environmentId, input: {} })
@@ -71,8 +80,8 @@ export function OtherMachineProbe({
   const snapshot = query.data ?? null;
   const failed = Boolean(query.error);
   useEffect(() => {
-    onFacts(environmentId, { label, connected, canChange, snapshot, failed });
-  }, [environmentId, label, connected, canChange, snapshot, failed, onFacts]);
+    onFacts(environmentId, { label, connected, canChange, snapshot, failed, account });
+  }, [environmentId, label, connected, canChange, snapshot, failed, account, onFacts]);
   return null;
 }
 
@@ -82,18 +91,24 @@ export const machineDisabled = (facts: MachineFacts | undefined, label: string):
 /** Every ticked machine's own files before anything is written. */
 export function AddReview({
   rows,
+  accountFor,
   saveText,
   pending,
   onSave,
   onBack,
 }: {
   readonly rows: ReadonlyArray<ReviewRow>;
+  readonly accountFor: (environmentId: EnvironmentId) => AccountCheck | undefined;
   readonly saveText: string;
   readonly pending: boolean;
   readonly onSave: () => void;
   readonly onBack: () => void;
 }) {
   const tx = useTx();
+  const account = (row: ReviewRow) =>
+    row.change?.endpointId ? accountFor(row.environmentId) : undefined;
+  const overlap = (row: ReviewRow) => account(row)?.matches(row.change?.endpointId);
+  const checking = rows.some((row) => account(row)?.kind === "checking");
   const writable = rows.some((row) => row.change !== null);
   return (
     <div
@@ -116,6 +131,16 @@ export function AddReview({
             data-testid="add-review-machine"
           >
             <p className="text-sm font-medium">{row.machine}</p>
+            {overlap(row) ? (
+              <ConnectorOverlap machine={row.machine} />
+            ) : account(row) ? (
+              <AccountConnectors
+                review
+                account={account(row)!}
+                machine={row.machine}
+                pending={pending}
+              />
+            ) : null}
             {row.change ? (
               <ul className="space-y-1.5 text-sm">
                 {row.change.files.map((file) => (
@@ -150,8 +175,8 @@ export function AddReview({
         ))}
       </ul>
       <div className="flex flex-wrap gap-2">
-        <Button size="sm" disabled={pending || !writable} onClick={onSave}>
-          {pending ? tx("Saving…") : saveText}
+        <Button size="sm" disabled={pending || checking || !writable} onClick={onSave}>
+          {pending ? tx("Saving…") : rows.some(overlap) ? tx("Add anyway") : saveText}
         </Button>
         <Button size="sm" variant="outline" disabled={pending} onClick={onBack}>
           {tx("Back")}
@@ -209,86 +234,6 @@ export function AddResults({
           </li>
         ))}
       </ul>
-    </div>
-  );
-}
-
-/** The command that signs each ticked tool in, per machine, with Copy. */
-export function SignInStep({
-  server,
-  browser,
-  machines,
-}: {
-  /** The server's name as people know it. */
-  readonly server: string;
-  /** The vendor is known to open a browser window for sign-in. */
-  readonly browser: boolean;
-  readonly machines: ReadonlyArray<{
-    readonly machine: string;
-    readonly commands: ReadonlyArray<SignInCommand>;
-  }>;
-}) {
-  const tx = useTx();
-  const [copied, setCopied] = useState<string | null>(null);
-  const shown = machines.filter((entry) => entry.commands.length > 0);
-  if (shown.length === 0) return null;
-  const copy = (id: string, text: string) =>
-    void navigator.clipboard?.writeText(text).then(
-      () => setCopied(id),
-      () => setCopied(null),
-    );
-  return (
-    <div
-      className="space-y-2 rounded-lg border border-border/60 px-3 py-2"
-      data-testid="sign-in-step"
-    >
-      <div>
-        <h4 className="text-sm font-medium">{tx("One step left: sign in once in each tool")}</h4>
-        <p className="text-xs text-muted-foreground">
-          {browser
-            ? tx(
-                "{server} opens a browser window to sign in. Persi cannot see whether you are signed in, so it does not guess.",
-                { server },
-              )
-            : tx(
-                "If {server} asks for sign-in, do it once in each tool. Persi cannot see whether you are signed in, so it does not guess.",
-                { server },
-              )}
-        </p>
-      </div>
-      <ul className="space-y-1.5">
-        {shown.flatMap((entry) =>
-          entry.commands.map((item) => {
-            const id = `${entry.machine}:${item.tool}`;
-            return (
-              <li
-                key={id}
-                className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm"
-                data-testid="sign-in-command"
-              >
-                <span className="min-w-24 font-medium">{toolLabels[item.tool]}</span>
-                <span className="text-muted-foreground">
-                  {tx("In a terminal on {machine}, run", { machine: entry.machine })}
-                </span>
-                <code className="rounded-sm bg-muted px-1.5 py-0.5 text-xs [overflow-wrap:anywhere]">
-                  {item.command}
-                </code>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  aria-label={`${tx("Copy")}: ${item.command}`}
-                  onClick={() => copy(id, item.command)}
-                >
-                  {copied === id ? tx("Copied") : tx("Copy")}
-                </Button>
-              </li>
-            );
-          }),
-        )}
-      </ul>
-      <p className="text-xs text-muted-foreground">
-        {tx("Tools pick the change up when they next start.")}
-      </p>
     </div>
   );
 }

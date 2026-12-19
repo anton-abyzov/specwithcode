@@ -47,19 +47,33 @@ it("pre-ticks every installed tool that takes a web address, Antigravity include
 });
 
 it("gives the sign-in command per tool from the server's final name", () => {
-  expect(signInCommands("my-renamed-server", ["claude", "codex", "gemini", "cursor"]))
+  expect(signInCommands("my-renamed-server", ["claude", "codex", "gemini", "copilot", "cursor"]))
     .toMatchInlineSnapshot(`
       [
         {
-          "command": "claude mcp login my-renamed-server",
+          "command": "claude mcp login my-renamed-server --no-browser",
           "tool": "claude",
         },
         {
           "command": "codex mcp login my-renamed-server",
           "tool": "codex",
         },
+        {
+          "command": "/mcp auth my-renamed-server",
+          "tool": "gemini",
+        },
+        {
+          "command": null,
+          "tool": "copilot",
+        },
       ]
     `);
+  expect(signInCommands("Work chat", ["claude"])[0]?.command).toBe(
+    'claude mcp login "Work chat" --no-browser',
+  );
+  for (const name of ["-x", "x;ls", "x\ny", "Connection deadbeef", "a$var", "a!"]) {
+    expect(signInCommands(name, ["codex", "claude", "gemini", "opencode"])).toEqual([]);
+  }
   expect(needsSignInStep(web)).toBe(true);
   expect(needsSignInStep(program)).toBe(false);
   expect(needsSignInStep({ ...web, server: { ...web.server, headers: { A: "b" } } })).toBe(false);

@@ -37,8 +37,6 @@ export const guidedAddRu: PhraseCatalog = {
   "Cannot be added on {machine}": "Нельзя добавить на {machine}",
   "Not added": "Не добавлен",
   "Where it was added": "Куда добавлен",
-  "One step left: sign in once in each tool":
-    "Остался один шаг: войдите один раз в каждом инструменте",
   "If {server} asks for sign-in, do it once in each tool. Persi cannot see whether you are signed in, so it does not guess.":
     "Если {server} попросит войти, сделайте это один раз в каждом инструменте. Persi не видит, выполнен ли вход, поэтому не гадает.",
   "In a terminal on {machine}, run": "В терминале на {machine} выполните",

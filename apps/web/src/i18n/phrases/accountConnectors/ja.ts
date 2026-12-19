@@ -26,4 +26,9 @@ export const accountConnectorsJa: PhraseCatalog = {
   "Check connectors": "コネクタを確認",
   "Checking asks Claude Code on {machine}, which contacts each of its servers.":
     "確認すると {machine} の Claude Code に問い合わせ、Claude Code が各サーバーに接続します。",
+  "Claude Code on {machine} also has this from your claude.ai account.":
+    "{machine} の Claude Code では、claude.ai アカウントからもこのサーバーを利用できます。",
+  "In Gemini CLI on {machine}, type": "{machine} の Gemini CLI で次のコマンドを入力してください",
+  "Copilot asks you to sign in the first time a thread uses it.":
+    "スレッドでこのサーバーを初めて使うときに、Copilot がサインインを求めます。",
 };

@@ -3,6 +3,9 @@ import { useLayoutEffect, useRef, useState } from "react";
 import type { NativeTool } from "@specweave-studio/contracts";
 
 import { useTx } from "../../i18n";
+import { ConnectorOverlap, type AccountCheck } from "./AccountConnectors";
+import { signInCommands } from "./addServer.logic";
+import { SignInStep } from "./SignInStep";
 import type { McpSignInView } from "./McpSignIn";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
@@ -80,11 +83,15 @@ function originLines(row: ServerListRow, tx: ReturnType<typeof useTx>): Readonly
 /** One server on one or two lines: what it is and the edits that reach every tool at once. */
 function ServerRow({
   row,
+  machine,
+  account,
   signIn,
   busy,
   onAct,
 }: {
   readonly row: ServerListRow;
+  readonly machine: string;
+  readonly account: AccountCheck | undefined;
   readonly signIn?: McpSignInView | undefined;
   readonly busy: boolean;
   readonly onAct?: ((row: ServerListRow, action: ServerRowAction) => void) | undefined;
@@ -94,6 +101,15 @@ function ServerRow({
     (entry) => entry.editable && entry.state === "disabled" && !entry.canTurnOn,
   );
   const check = signIn?.rowCheck(row.name);
+  const commands = signInCommands(
+    row.name,
+    row.entries
+      .filter(
+        (entry) =>
+          entry.state === "configured" && (entry.transport === "http" || entry.transport === "sse"),
+      )
+      .map((entry) => entry.tool),
+  );
   const actions = onAct
     ? ACTIONS.filter((action) => serverRowSteps(row, action.id).length > 0)
     : [];
@@ -146,6 +162,9 @@ function ServerRow({
             ))}
           </p>
         ) : null}
+        {row.entries.some((entry) => account?.matches(entry.endpointId)) ? (
+          <ConnectorOverlap machine={machine} />
+        ) : null}
       </div>
       {check || actions.length > 0 ? (
         <div className="flex flex-wrap gap-2">
@@ -164,6 +183,7 @@ function ServerRow({
           ))}
         </div>
       ) : null}
+      <SignInStep details machines={[{ id: machine, machine, commands }]} />
     </li>
   );
 }
@@ -175,6 +195,7 @@ function ServerRow({
  */
 export function ServerList({
   rows,
+  account,
   visible,
   initialQuery = "",
   signIn,
@@ -184,6 +205,7 @@ export function ServerList({
   onAct,
 }: {
   readonly rows: ReadonlyArray<ServerListRow>;
+  readonly account?: AccountCheck;
   readonly visible: boolean;
   readonly initialQuery?: string;
   readonly signIn?: McpSignInView;
@@ -325,6 +347,8 @@ export function ServerList({
                       <ServerRow
                         key={row.name}
                         row={row}
+                        account={account}
+                        machine={machine}
                         signIn={signIn}
                         busy={busy}
                         onAct={onAct}

@@ -14,6 +14,8 @@ export const NativeConnection = Schema.Struct({
   provider: NativeConnectionProvider,
   sourceId: Schema.String,
   scope: Schema.Literals(["user", "project", "local"]),
+  /** Opaque web endpoint match within one machine process. Never a URL. */
+  endpointId: Schema.optionalKey(Schema.String),
   transport: Schema.Literals(["stdio", "http", "sse", "unknown"]),
   state: Schema.Literals(["configured", "disabled", "invalid"]),
   shadowed: Schema.Boolean,
@@ -42,6 +44,8 @@ export type NativeOtherTool = typeof NativeOtherTool.Type;
 export const NativeOtherToolConnection = Schema.Struct({
   id: Schema.String,
   name: Schema.String,
+  /** Opaque web endpoint match within one machine process. Never a URL. */
+  endpointId: Schema.optionalKey(Schema.String),
   transport: Schema.Literals(["stdio", "http", "sse", "unknown"]),
   state: Schema.Literals(["configured", "disabled", "invalid"]),
   parked: Schema.optionalKey(Schema.Boolean),
@@ -118,6 +122,8 @@ export const NativeConnectionChangeFile = Schema.Struct({
 export const NativeConnectionChange = Schema.Struct({
   /** Pass to `undo`; absent on a preview, which writes nothing. */
   id: Schema.optionalKey(Schema.String),
+  /** Opaque web endpoint match within one machine process. Never a URL. */
+  endpointId: Schema.optionalKey(Schema.String),
   preview: Schema.Boolean,
   files: Schema.Array(NativeConnectionChangeFile),
   /** On a preview: pass it back with the save, which is then refused if a file changed since. */

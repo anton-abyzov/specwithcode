@@ -193,6 +193,7 @@ describe("native connection configuration discovery", () => {
       ]);
       for (const entry of folder)
         expect(Object.keys(entry).toSorted()).toEqual([
+          ...(entry.transport === "http" ? ["endpointId"] : []),
           "id",
           "name",
           "project",
@@ -529,6 +530,7 @@ describe("plugin and other-tool discovery", () => {
             {
               id: expect.stringMatching(/^antigravity:[0-9a-f]{24}$/),
               name: "higgsfield",
+              endpointId: expect.stringMatching(/^[a-f0-9]{64}$/),
               transport: "http",
               state: "configured",
               portable: true,

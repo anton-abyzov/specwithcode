@@ -48,7 +48,7 @@ Settings > Skills manages versions and agent visibility. Claude plugin skills us
 
 A project can add local MCP servers as connections. **Check connection** discovers their tools, and you grant each tool one by one; see [project orchestration](../studio/project-orchestration.md).
 
-Search Settings for [MCP connections](../connections-library.md) to manage servers on each machine. Select **Check sign-in** on a web server’s row to see which tools need approval. Project **Environment** also shows project declarations, overrides and tool grants.
+Search Settings for [MCP connections](../connections-library.md) to manage servers on each machine. Before adding a server, select **Check connectors** to see what Claude Code already has through claude.ai. On a web server’s row, open **Sign in once** for instructions or select **Check sign-in** to see which tools need approval. Project **Environment** also shows project declarations, overrides and tool grants.
 
 ## The local service
 

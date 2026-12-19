@@ -3,9 +3,11 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { afterEach, beforeEach, describe, expect } from "vite-plus/test";
 import { it } from "@effect/vitest";
+import { isHostWindows } from "@specweave-studio/shared/hostProcess";
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import { parseAccountConnectors } from "./ClaudeAccountConnectors.ts";
 import * as Discovery from "./NativeConnectionDiscovery.ts";
 import {
   addClaudeServer,
@@ -192,7 +194,7 @@ describe("native connection apply", () => {
         env: {},
       });
       // POSIX file modes; Windows has no owner-only mode bits to check.
-      if (process.platform !== "win32") {
+      if (!(yield* isHostWindows)) {
         const mode = (yield* Effect.promise(() => NodeFSP.stat(codexFile()))).mode & 0o777;
         expect(mode).toBe(0o600);
       }
@@ -278,7 +280,18 @@ describe("managing declarations across tools", () => {
         tools: ["codex", "opencode", "windsurf"],
         server: { url: "https://search.test/mcp" },
       } as const;
+      const [account] = parseAccountConnectors(
+        "claude.ai Example: https://search.test/mcp/ - ✔ Connected",
+      );
+      const shown = yield* managed((d) => d.apply({ ...add, preview: true }));
+      expect(account?.endpointId).toBeDefined();
+      expect(shown.change?.endpointId).toBe(account?.endpointId);
       const result = yield* managed((d) => d.apply(add));
+      const added = [
+        ...result.connections,
+        ...(result.otherTools ?? []).flatMap((tool) => tool.connections),
+      ].filter((row) => row.name === "search");
+      expect(added.map((row) => row.endpointId)).toEqual(Array(3).fill(account?.endpointId));
       expect(result.change?.id).toMatch(/^\d{13}-[0-9a-f]{8}$/);
       expect(yield* readText("codex/config.toml")).toContain(
         '[mcp_servers.search]\nurl = "https://search.test/mcp"',
@@ -318,7 +331,7 @@ describe("managing declarations across tools", () => {
       expect(kept.id).toMatch(/^parked:claude:/);
       expect(JSON.stringify(off.change)).not.toContain("sk-secret");
       // POSIX file modes; Windows has no owner-only mode bits to check.
-      if (process.platform !== "win32") {
+      if (!(yield* isHostWindows)) {
         const mode = (yield* Effect.promise(() =>
           NodeFSP.stat(NodePath.join(root, "state", "connections", "parked.json")),
         )).mode;

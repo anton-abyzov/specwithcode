@@ -20,6 +20,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import { parse } from "smol-toml";
+import { endpointMatch } from "./McpEndpoint.ts";
 import { ServerConfig } from "../../config.ts";
 import {
   codexPluginName,
@@ -142,12 +143,13 @@ export const otherToolServers = (tool: NativeListedTool, data: ObjectValue): unk
  * `httpUrl` or Windsurf's `serverUrl`.
  */
 export function otherToolDeclaration(value: unknown): {
+  readonly endpointId?: string;
   readonly transport: "stdio" | "http" | "sse" | "unknown";
   readonly state: "configured" | "disabled" | "invalid";
 } {
   if (!isObject(value)) return { transport: "unknown", state: "invalid" };
   const command = text(value.command) || (Array.isArray(value.command) && text(value.command[0]));
-  const url = text(value.url) || text(value.httpUrl) || text(value.serverUrl);
+  const url = [value.url, value.httpUrl, value.serverUrl].find(text);
   const transport =
     command && !url
       ? "stdio"
@@ -159,6 +161,7 @@ export function otherToolDeclaration(value: unknown): {
   if (transport === "unknown") return { transport, state: "invalid" };
   return {
     transport,
+    ...endpointMatch(url),
     state: value.enabled === false || value.disabled === true ? "disabled" : "configured",
   };
 }
@@ -458,6 +461,7 @@ const make = Effect.gen(function* () {
             sourceId,
             scope,
             transport,
+            ...(valid && url ? endpointMatch(config.url) : {}),
             state: !valid ? "invalid" : config.enabled === false ? "disabled" : "configured",
             shadowed: false,
             ...(scope === "user" && valid && plain
@@ -763,7 +767,7 @@ const make = Effect.gen(function* () {
                 return {
                   id: parkedId(tool, digest(e.name)),
                   name: safeName(e.name),
-                  transport: declared.transport,
+                  ...declared,
                   state:
                     declared.state === "invalid" ? ("invalid" as const) : ("disabled" as const),
                   parked: true,
@@ -1028,7 +1032,15 @@ const make = Effect.gen(function* () {
       }
       const review = reviewHash.digest("hex").slice(0, 40);
       if (input.preview)
-        return { ...(yield* read()), change: { preview: true, files: summary, review } };
+        return {
+          ...(yield* read()),
+          change: {
+            preview: true,
+            files: summary,
+            review,
+            ...(input.action === "add" ? endpointMatch(input.server?.url) : {}),
+          },
+        };
       if (input.review !== undefined && input.review !== review) return yield* failure("changed");
       let id: string | undefined;
       if (paths.stateDir) {

@@ -37,8 +37,6 @@ export const guidedAddEs: PhraseCatalog = {
   "Cannot be added on {machine}": "No se puede añadir en {machine}",
   "Not added": "No añadido",
   "Where it was added": "Dónde se añadió",
-  "One step left: sign in once in each tool":
-    "Falta un paso: inicia sesión una vez en cada herramienta",
   "If {server} asks for sign-in, do it once in each tool. Persi cannot see whether you are signed in, so it does not guess.":
     "Si {server} pide iniciar sesión, hazlo una vez en cada herramienta. Persi no puede ver si has iniciado sesión, así que no lo supone.",
   "In a terminal on {machine}, run": "En una terminal de {machine}, ejecuta",
