@@ -311,11 +311,10 @@ const flush = Effect.gen(function* () {
   }
 });
 
-/** Flushes until `done` holds, bounded by wall time on busy CI runners; no test time passes. */
+/** Flushes until `done` holds; generous turn budget for real disk I/O on busy CI runners. */
 const until = (done: () => boolean) =>
   Effect.gen(function* () {
-    const deadline = performance.now() + 2_500;
-    for (let round = 0; !done() && (round < 100 || performance.now() < deadline); round += 1) {
+    for (let round = 0; round < 10_000 && !done(); round += 1) {
       yield* flush;
     }
   });
