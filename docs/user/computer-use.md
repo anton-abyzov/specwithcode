@@ -19,17 +19,19 @@ agents, Cursor, OpenCode and Pi. A computer-use skill that asks for
 
 ## Persi Jarvis in a project
 
-Open the project you want to work in. Choose the Persi mark beside the voice
-menu or **File → Persi Jarvis…** on desktop. Check the project,
-machine and model before you send anything. From the expanded Mac Live
-Control panel, **Persi Jarvis** closes local controls and opens the project
-conversation without passing along the other window or its contents.
+On Mac, **Persi Jarvis** in the sidebar, **File → Persi Jarvis…**, and the
+**Persi Jarvis** button in the expanded Mac Live Control panel all open the
+single Persi Jarvis entry point for local Mac projects (closing Live Control
+first when opened from its panel).
 
-Type a request such as “Which files handle exports?” The first message
-starts an approval-required thread with the project's tools and workspace
-settings. Follow up with “Add a regression test there.” Reopen **Persi Jarvis**
-on the same device to resume. **New conversation** leaves the old thread
-in the project. The coordinator and your private chats keep their own history.
+For remote machine projects, web, Windows, and Linux, choose the **Persi Jarvis**
+mark beside the composer voice menu (or **File → Persi Jarvis…** on non-Mac
+desktop) to open an approval-required project conversation. Check the project,
+machine and model before you send anything. Type a request such as “Which files
+handle exports?” to start a thread with the project's tools and workspace
+settings, follow up, and reopen **Persi Jarvis** on the same device to resume.
+**New conversation** leaves the old thread in the project. The coordinator and
+your private chats keep their own history.
 
 On Mac or Linux, check **Enable calls for this project on this device**,
 then choose **Call Persi**. Calls start off for each project, even if you
