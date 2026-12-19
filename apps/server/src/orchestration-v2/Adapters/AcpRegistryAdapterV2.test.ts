@@ -547,7 +547,17 @@ describe("AcpRegistryAdapterV2", () => {
     }).pipe(Effect.provide(layerTest), Effect.scoped),
   );
 
-  it.effect.each(["other", "copilot", "gemini", "unbound", "denied"])(
+  const trustScenarios = [
+    "other",
+    "copilot",
+    "gemini",
+    "unbound",
+    "denied",
+    "restricted",
+    "malformed",
+    "different",
+  ];
+  it.effect.each(trustScenarios)(
     "keeps thread variables, Gemini trust and repository login scoped (%s)",
     (scenario) =>
       Effect.gen(function* () {
@@ -556,6 +566,7 @@ describe("AcpRegistryAdapterV2", () => {
         const fs = yield* FileSystem.FileSystem;
         const home = yield* fs.makeTempDirectoryScoped();
         const rules = home + "/trustedFolders.json";
+        if (scenario === "malformed") yield* fs.writeFileString(rules, "{");
         if (scenario === "denied")
           yield* fs.writeFileString(rules, JSON.stringify({ [process.cwd()]: "DO_NOT_TRUST" }));
         const childProcessSpawner = yield* ChildProcessSpawner.ChildProcessSpawner;
@@ -590,6 +601,7 @@ describe("AcpRegistryAdapterV2", () => {
           environment: {
             HOME: home,
             GEMINI_CLI_TRUSTED_FOLDERS_PATH: rules,
+            ...(scenario === "restricted" ? { GEMINI_CLI_TRUST_WORKSPACE: "false" } : {}),
             STUDIO_ACP_SESSION_LIFECYCLE: "1",
             SPECWEAVE_STUDIO_THREAD_ID: "thread-of-the-server",
             SPECWEAVE_TOOL: "claude",
@@ -620,7 +632,9 @@ describe("AcpRegistryAdapterV2", () => {
           modelSelection: { instanceId, model: "default" },
           runtimePolicy: ProviderAdapterV2RuntimePolicy.make({
             runtimeMode: "full-access",
-            ...(scenario === "unbound" ? {} : { userProjectRoot: process.cwd() }),
+            ...(scenario === "unbound"
+              ? {}
+              : { userProjectRoot: scenario === "different" ? home : process.cwd() }),
             repositoryGitHub: { fingerprint: "repo", token: Redacted.make("fixture-repo") },
             interactionMode: "default",
             cwd: process.cwd(),
@@ -630,7 +644,7 @@ describe("AcpRegistryAdapterV2", () => {
         assert.lengthOf(spawnedEnvironments, 1);
         assert.equal(
           spawnedEnvironments[0]?.GEMINI_CLI_TRUST_WORKSPACE,
-          scenario === "gemini" ? "true" : undefined,
+          scenario === "gemini" ? "true" : scenario === "restricted" ? "false" : undefined,
         );
         for (const name of ["GH_TOKEN", "GITHUB_TOKEN"])
           assert.equal(spawnedEnvironments[0]?.[name], copilot ? undefined : "fixture-repo");
