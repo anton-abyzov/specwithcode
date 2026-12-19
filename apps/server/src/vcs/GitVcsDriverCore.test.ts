@@ -3913,7 +3913,8 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
         );
         for (const [configured, expected] of [
           ["1", "1"],
-          ["", "0"],
+          ["0", "0"],
+          ["", String(expectedWorkers)],
         ] as const) {
           yield* git(cwd, ["config", "checkout.workers", configured]);
           const configuredPath = path.join(yield* makeTmpDir("git-worktrees-"), "configured");
@@ -3921,7 +3922,7 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
             cwd,
             path: configuredPath,
             refName: initialBranch,
-            newRefName: `feature/configured-${expected}`,
+            newRefName: `feature/configured-${configured || "empty"}`,
           });
           assert.equal(
             yield* fs.readFileString(path.join(configuredPath, "checkout-workers")),
