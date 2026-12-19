@@ -441,14 +441,17 @@ describe("Unified Persi Jarvis modal (1964)", () => {
     });
     expect(authorize.mock.calls).toEqual([["Notes App"], [""]]);
     expect(mockStartTurn).not.toHaveBeenCalled();
-    const gate = Promise.withResolvers<boolean>();
+    let release!: (value: boolean) => void;
+    const gate = new Promise<boolean>((resolve) => {
+      release = resolve;
+    });
     let cancel = () => {};
     await act(async () => {
-      cancel = receive("Where do I live?", () => gate.promise, finish);
+      cancel = receive("Where do I live?", () => gate, finish);
     });
     await act(async () => {
       cancel();
-      gate.resolve(true);
+      release(true);
     });
     expect(jarvisScope.search).not.toHaveBeenCalled();
     expect(finish).not.toHaveBeenCalledWith(expect.stringContaining("York"));
