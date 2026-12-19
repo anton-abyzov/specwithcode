@@ -150,6 +150,31 @@ describe("attachment word wrap", () => {
     vi.unstubAllGlobals();
   });
 
+  it.each([
+    ["service.http", "application/octet-stream"],
+    ["build.zig.zon", ""],
+    ["script.gd", "application/x-gdscript"],
+    ["project.custom", "application/x-local"],
+  ])("reads %s as inert source after opening the attachment", async (name, mimeType) => {
+    const source = "<strong>literal</strong>";
+    const file = new Blob([source], { type: mimeType });
+    await act(async () => {
+      renderer = create(
+        <AttachmentFilePreview name={name} mimeType={mimeType} sizeBytes={file.size} file={file} />,
+      );
+    });
+    expect(renderer!.root.findByType("pre").children).toEqual([source]);
+  });
+  it("reports binary content in an unfamiliar attachment", async () => {
+    const file = new Blob([new Uint8Array([97, 0, 98])]);
+    await act(async () => {
+      renderer = create(
+        <AttachmentFilePreview name="custom.blob" mimeType="" sizeBytes={file.size} file={file} />,
+      );
+    });
+    expect(renderer!.root.findByProps({ role: "alert" }).children.join("")).toContain("binary");
+  });
+
   it("unwraps one text attachment without turning off the word wrap setting", async () => {
     const wrapsByDefault = getClientSettings().wordWrap;
     const file = new Blob(["a long line"], { type: "text/plain" });

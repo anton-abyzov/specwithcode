@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  attachmentPreviewKind,
   filePreviewKind,
   decodeFilePreviewText,
   FILE_TEXT_PREVIEW_MAX_BYTES,
@@ -65,12 +66,39 @@ describe("attachment preview classification", () => {
     ["example.json", "application/octet-stream", "text"],
     ["README.md", "text/plain", "markdown"],
     ["page.HTML", "", "html"],
+    ["data", "application/csv", "text"],
+    ["icon.APNG", "binary/octet-stream", "image"],
+    ["src/go.mod", "audio/x-mod", "text"],
+    ["music.mod", "audio/x-mod", "audio"],
     ["recording.mp3", "", "audio"],
     ["payload", "application/problem+json", "text"],
     ["misleading.json", "application/pdf", "pdf"],
     ["misleading.pdf", "application/zip", "unsupported"],
   ])("classifies %s (%s) as %s", (name, mimeType, expected) => {
     expect(filePreviewKind({ name, mimeType })).toBe(expected);
+  });
+  it("keeps unfamiliar attachments and workspace images outside host file permissions", () => {
+    expect(attachmentPreviewKind({ name: "query.bicep", mimeType: "application/x-bicep" })).toBe(
+      "text",
+    );
+    expect(attachmentPreviewKind({ name: "payload", mimeType: "application/zip" })).toBe(
+      "unsupported",
+    );
+    expect(attachmentPreviewKind({ name: "data.XLSX" })).toBe("unsupported");
+    expect(attachmentPreviewKind({ name: "data.html", mimeType: "application/unknown" })).toBe(
+      "text",
+    );
+    expect(filePreviewKind({ name: "query.bicep" })).toBe("unsupported");
+    expect(isWorkspaceImagePreviewPath("loading.APNG")).toBe(true);
+    expect(hostPreviewMimeTypeFromExtension(".APNG")).toBeNull();
+    expect(hostTextPreviewMimeTypeFromExtension(".bicep")).toBeNull();
+  });
+  it("checks only the bounded prefix for binary bytes", () => {
+    const bytes = new Uint8Array(FILE_TEXT_PREVIEW_MAX_BYTES + 1).fill(97);
+    bytes[FILE_TEXT_PREVIEW_MAX_BYTES] = 0;
+    expect(decodeFilePreviewText(bytes).truncated).toBe(true);
+    bytes[FILE_TEXT_PREVIEW_MAX_BYTES - 1] = 0;
+    expect(() => decodeFilePreviewText(bytes)).toThrow("binary");
   });
   it("rejects binary and invalid UTF-8 data", () => {
     expect(() => decodeFilePreviewText(new Uint8Array([65, 0, 66]))).toThrow("binary");
