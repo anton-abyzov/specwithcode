@@ -90,6 +90,10 @@ describe("extractTerminalLinks", () => {
     "  depends on main.tf line 4, in resource",
     "Makefile:2: warning: unused",
     "notes.md:3: draft",
+    "sh: 1: vite: not found",
+    "dash: 2: Syntax error: bad substitution",
+    "worker: 3: missing: not found",
+    "foo .sh: line 2: bad",
     "10.0.0.1:3000 ready",
     "go.work:7",
     "readme.txt:9: unrelated",
@@ -108,12 +112,37 @@ describe("extractTerminalLinks", () => {
     ["mawk: input.awk: line 5: syntax error", "input.awk", "5"],
     ["./start.sh: 8: cd: can't cd to folder", "./start.sh", "8"],
     ["./start: 9: missing: not found", "./start", "9"],
+    ["deploy.sh: 5: missing: not found", "deploy.sh", "5"],
+    ["/tmp/my scripts/task.sh: line 12: failed", "/tmp/my scripts/task.sh", "12"],
     ["./run.fish (line 14): ", "./run.fish", "14"],
     ["release jobs/build.sh: line 2: missing", "release jobs/build.sh", "2"],
   ])("uses the printed filename as the hit area for %s", (line, path, number) => {
     const start = line.indexOf(path);
     expect(extractTerminalLinks(line)).toEqual([
       { kind: "path", text: path + ":" + number, start, end: start + path.length },
+    ]);
+  });
+
+  it.each([
+    ["Error running /usr/bin/start.sh: line 2: failed", "/usr/bin/start.sh"],
+    ["warning from ./tools/run.bash: line 9: failed", "./tools/run.bash"],
+    ["Step 2 ../scripts/run.sh: line 9: failed", "../scripts/run.sh"],
+    ["using ~/scripts/task.sh: line 4: failed", "~/scripts/task.sh"],
+    ["dash: 12: cd: can't cd to /missing", "/missing"],
+    ["psql:  main file.sql:4: ERROR: failed", "main file.sql:4"],
+    ["In file included from  sub dir/api.h:4:", "sub dir/api.h:4"],
+  ])("leaves the prefix outside the link for %s", (line, text) => {
+    const start = line.indexOf(text);
+    expect(extractTerminalLinks(line)).toEqual([
+      { kind: "path", text, start, end: start + text.length },
+    ]);
+  });
+
+  it("keeps URL priority over an embedded diagnostic", () => {
+    const url = "https://example.org/(source.c:5)";
+    const prefix = "==2== at 0x9: ";
+    expect(extractTerminalLinks(prefix + url)).toEqual([
+      { kind: "url", text: url, start: prefix.length, end: prefix.length + url.length },
     ]);
   });
 

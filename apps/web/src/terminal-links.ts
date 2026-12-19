@@ -198,8 +198,11 @@ const DIAGNOSTIC_LOCATIONS = [
   /^.* at ([\w.-]+\.(?:pl|pm))(?= line (\d+)(?:, |\.$))/u,
   /^mawk: ([\w.-]+\.awk)(?=: line (\d+): )/u,
   /^([\w./~-]+\.fish)(?= \(line (\d+)\):)/u,
-  /^(?! )([\p{L}\p{M}\p{N}_./ +~-]+\.(?:sh|bash))(?=: line (\d+): )/u,
-  /^([\w./~-]+)(?=: (\d+): (?:Syntax error: |\S+: not found$|set: Illegal option |cd: can't cd to |exit: Illegal number: |shift: can't shift |arithmetic expression: |local: not in a function$|\w+: is read only$|read: arg count$|\w+: parameter not set or null$))/u,
+  // An explicit path root after whitespace belongs to the generic path
+  // matcher. Never fold the words before it into the filename.
+  /^(?! )(?![^:]* (?:\.{0,2}|~)\/)([\p{L}\p{M}\p{N}_./ +~-]+(?<! )\.(?:sh|bash))(?=: line (\d+): )/u,
+  // A bare interpreter in "sh: 1: cmd: not found" is not a script.
+  /^(?=[\w.~-]*\/|[\w.-]+\.(?:sh|bash|dash|ksh|zsh):)([\w./~-]+)(?=: (\d+): (?:Syntax error: |\S+: not found$|set: Illegal option |cd: can't cd to |exit: Illegal number: |shift: can't shift |arithmetic expression: |local: not in a function$|\w+: is read only$|read: arg count$|\w+: parameter not set or null$))/u,
 ];
 
 function diagnosticLocation(line: string): TerminalLinkMatch | undefined {
@@ -208,7 +211,7 @@ function diagnosticLocation(line: string): TerminalLinkMatch | undefined {
   if (line.length > 4096 || (!line.includes(":") && !line.includes(" line "))) return;
   for (const pattern of DIAGNOSTIC_LOCATIONS) {
     const match = pattern.exec(line);
-    const text = match?.[1];
+    const text = match?.[1]?.trimStart();
     if (match && text) {
       const end = match[0].length;
       return {
