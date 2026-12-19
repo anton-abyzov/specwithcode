@@ -401,5 +401,62 @@ describe("buildThreadDependencyGraph inactive recorded peer dependencies", () =>
         nowMs: NOW,
       }),
     ).toMatchObject({ state: "waiting", group: "Waiting" });
+
+    // 4. Resolved peer with a still-running child: peer stays "completed" with its
+    // completion time and out of activeNodes, while traversal preserves the running child.
+    const runningChildUnderResolved = makeThread({
+      id: "thread:peer-resolved-child" as ThreadId,
+      title: "Running Child Under Resolved Peer",
+      lineage: {
+        parentThreadId: "thread:peer-resolved" as ThreadId,
+        relationshipToParent: "subagent",
+        rootThreadId: "thread:peer-resolved" as ThreadId,
+      },
+      runtime: {
+        status: "running",
+        activeRunId: "run-child" as RunId,
+        providerInstanceId: "claudeAgent" as ProviderInstanceId,
+        providerName: "Claude",
+        lastError: null,
+        lastErrorClass: null,
+        updatedAt: "2026-12-18T16:59:00.000Z",
+      },
+      latestRun: {
+        runId: "run-child" as RunId,
+        status: "running",
+        requestedAt: "2026-12-18T16:55:00.000Z",
+        startedAt: "2026-12-18T16:55:00.000Z",
+        completedAt: null,
+        assistantMessageId: null,
+      },
+      updatedAt: "2026-12-18T16:59:30.000Z",
+    });
+    const graphWithChild = buildThreadDependencyGraph({
+      roots: [sourceResolved],
+      shells: [sourceResolved, resolvedPeer, runningChildUnderResolved],
+      nowMs: NOW,
+    });
+    const depResolvedWithChild = graphWithChild.get(`${ENV}:thread:src-resolved`);
+    const peerWithChildNode = depResolvedWithChild?.nodes.find(
+      (n) => n.threadId === "thread:peer-resolved",
+    );
+    const childNode = depResolvedWithChild?.nodes.find(
+      (n) => n.threadId === "thread:peer-resolved-child",
+    );
+    expect(peerWithChildNode).toMatchObject({
+      kind: "thread_wait",
+      status: "completed",
+      completedAt: "2026-12-18T16:50:00.000Z",
+      detail: "Resolved.",
+    });
+    expect(childNode).toMatchObject({
+      kind: "subagent",
+      status: "working",
+      parentKey: peerWithChildNode?.key,
+    });
+    expect(depResolvedWithChild?.activeCount).toBe(2);
+    expect(depResolvedWithChild?.activeNodes.map((n) => n.key)).not.toContain(
+      peerWithChildNode?.key,
+    );
   });
 });

@@ -976,6 +976,7 @@ export function buildThreadDependencyGraph(input: {
 
     const nodes: ThreadDependencyNode[] = [];
     const visitedThreads = new Set<string>([rootKey]);
+    const preserveInactiveNodeKeys = new Set<string>();
 
     const walk = (current: EnvironmentThreadShell, parentNodeKey: string, depth: number) => {
       if (depth > MAX_DEPENDENCY_DEPTH) return;
@@ -1214,6 +1215,7 @@ export function buildThreadDependencyGraph(input: {
                 if (!visitedThreads.has(targetKey)) {
                   visitedThreads.add(targetKey);
                   const targetNodeKey = `obligation-thread:${currentKey}:${idx}:${targetKey}`;
+                  preserveInactiveNodeKeys.add(targetNodeKey);
                   nodes.push({
                     key: targetNodeKey,
                     kind: "thread_wait",
@@ -1360,7 +1362,9 @@ export function buildThreadDependencyGraph(input: {
       activeParentKeys.size === 0
         ? nodes
         : nodes.map((node) =>
-            node.status === "completed" && activeParentKeys.has(node.key)
+            node.status === "completed" &&
+            activeParentKeys.has(node.key) &&
+            !preserveInactiveNodeKeys.has(node.key)
               ? { ...node, status: "waiting" as const, completedAt: null }
               : node,
           );
