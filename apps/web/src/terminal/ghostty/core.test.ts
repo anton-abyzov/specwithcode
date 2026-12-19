@@ -58,6 +58,13 @@ describe("GhosttyTerminalCore snapshots", () => {
     return core;
   }
 
+  it("treats a Windows clipboard line ending as one break in either paste mode", async () => {
+    const core = await createCore();
+    expect(core.encodePaste("a\r\nb\nc\r")).toBe("a\rb\rc\r");
+    core.write("\x1b[?2004h");
+    expect(core.encodePaste("a\r\nb\nc")).toBe("\x1b[200~a\nb\nc\x1b[201~");
+  });
+
   function createSession(history: string) {
     return applyTerminalAttachStreamEvent(nextTerminalAttachSeedState(), {
       type: "snapshot",

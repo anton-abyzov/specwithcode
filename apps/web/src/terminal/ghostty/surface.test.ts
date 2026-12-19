@@ -516,6 +516,92 @@ describe("GhosttyTerminalSurface visibility", () => {
     expect(surface.canvas.style.cursor).toBe("");
   });
 
+  it.each(["blur", "hide", "c", "d", "kitty"] as const)(
+    "drops late clipboard text after %s",
+    async (action) => {
+      const harness = createHarness();
+      vi.stubGlobal("navigator", { platform: "Linux" });
+      const surface = await harness.create({ beforeKey: () => true });
+      const pending = surface.pasteFromClipboard(async () => "old");
+      if (action === "blur") surface.input.dispatchEvent(new Event("blur"));
+      else if (action === "hide") {
+        surface.setVisible(false);
+        surface.setVisible(true);
+      } else {
+        if (action === "kitty") surface.write("\x1b[>1u");
+        const key = action === "kitty" ? "D" : action;
+        surface.input.dispatchEvent(
+          Object.assign(new Event("keydown"), {
+            key,
+            code: "Key" + key.toUpperCase(),
+            ctrlKey: true,
+            getModifierState: () => false,
+          }),
+        );
+      }
+      await pending;
+      await surface.pasteFromClipboard(async () => "fresh");
+      const sent = { c: "\x03", d: "\x04", kitty: "\x1b[100;5u", blur: "", hide: "" }[action];
+      expect(harness.onData.mock.calls.flat().join("")).toBe(sent + "fresh");
+    },
+  );
+
+  it("keeps a supplementary Unicode key intact", async () => {
+    const harness = createHarness();
+    vi.stubGlobal("navigator", { platform: "Linux" });
+    const surface = await harness.create({ beforeKey: () => true });
+    surface.input.dispatchEvent(
+      Object.assign(new Event("keydown"), {
+        key: "𐐀",
+        code: "KeyA",
+        getModifierState: () => false,
+      }),
+    );
+    expect(harness.onData.mock.calls).toEqual([["𐐀"]]);
+  });
+
+  it.each(["native", "blur", "hide", "fallback"])(
+    "handles Windows paste once after %s",
+    async (action) => {
+      const harness = createHarness();
+      const readText = vi.fn(async () => "fallback");
+      vi.stubGlobal("navigator", { platform: "Win32", clipboard: { readText } });
+      const surface = await harness.create({ beforeKey: () => true });
+      surface.input.dispatchEvent(
+        Object.assign(new Event("keydown"), {
+          key: "v",
+          code: "KeyV",
+          ctrlKey: true,
+          getModifierState: () => false,
+        }),
+      );
+      if (action === "native") {
+        surface.input.dispatchEvent(
+          Object.assign(new Event("paste"), {
+            clipboardData: { getData: () => "native" },
+          }),
+        );
+      } else if (action === "blur") surface.input.dispatchEvent(new Event("blur"));
+      else if (action === "hide") {
+        surface.setVisible(false);
+        surface.setVisible(true);
+      }
+      await Promise.resolve();
+      expect(readText).toHaveBeenCalledOnce();
+      expect(harness.onData.mock.calls).toEqual(
+        action === "native" || action === "fallback" ? [[action]] : [],
+      );
+    },
+  );
+
+  it("reserves Windows Ctrl+V for paste but leaves modified chords to the program", () => {
+    const event = { key: "v", ctrlKey: true, altKey: false, metaKey: false, shiftKey: false };
+    expect(isTerminalPasteShortcut(event, "Win32")).toBe(true);
+    expect(isTerminalPasteShortcut({ ...event, altKey: true }, "Win32")).toBe(false);
+    expect(isTerminalCopyShortcut({ ...event, key: "c", altKey: true }, "Linux")).toBe(false);
+    expect(isTerminalCopyShortcut({ ...event, key: "c", metaKey: true }, "MacIntel")).toBe(false);
+  });
+
   it("formats the selection once per keyboard or native copy event", async () => {
     const harness = createHarness();
     vi.stubGlobal("navigator", { platform: "MacIntel" });
@@ -880,6 +966,7 @@ describe("terminalLinkAtPositionWithRange", () => {
 
 describe("isTerminalCopyShortcut", () => {
   const event = (overrides: Partial<Parameters<typeof isTerminalCopyShortcut>[0]> = {}) => ({
+    altKey: false,
     ctrlKey: false,
     key: "c",
     metaKey: false,
@@ -995,6 +1082,7 @@ describe("primeTerminalCopyInput", () => {
 
 describe("isTerminalPasteShortcut", () => {
   const event = (overrides: Partial<Parameters<typeof isTerminalPasteShortcut>[0]> = {}) => ({
+    altKey: false,
     ctrlKey: false,
     key: "v",
     metaKey: false,
