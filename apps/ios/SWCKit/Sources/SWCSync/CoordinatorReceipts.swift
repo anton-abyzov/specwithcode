@@ -15,6 +15,12 @@ enum CoordinatorReceipt: Hashable, Sendable {
     .notice(TranscriptFolding.noticeMarkdown(text))
   }
 
+  private static func peerAction(_ text: String) -> Self {
+    let clean = text.replacingOccurrences(of: #"(?i)\bcm-[a-f0-9]{40}\b"#, with: "", options: .regularExpression)
+      .trimmingCharacters(in: .whitespacesAndNewlines)
+    return clean.isEmpty ? .hidden : titled(clean)
+  }
+
   static func clientCancelled(_ text: String) -> Bool {
     let value = text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
     return value == "the request was cancelled by the client." || value == "the request was cancelled by the client"
@@ -43,7 +49,7 @@ enum CoordinatorReceipt: Hashable, Sendable {
       guard !subject.isEmpty, outcome == .failed || outcome == .cancelled ||
         matches(subject, #"^(?:Approval required|Action required|Waiting for your approval)[.!]?$"#)
       else { return .hidden }
-      return titled(subject)
+      return peerAction(subject)
     }
     if outcome == .failed || outcome == .cancelled { return titled(text) }
     if routineStatus(text) || matches(text, #"^(?:(?:advisor|review) (?:started|queued|running|finished)|(?:\d+ (?:tools?|tool calls?|commands?|retries))(?: [·,] \d+ (?:tools?|tool calls?|commands?|retries))*)[. …]*$"#) {
@@ -92,12 +98,12 @@ enum CoordinatorReceipt: Hashable, Sendable {
     guard let header = lines.first, header.contains("This is another agent's report") else { return nil }
     for line in lines where line.hasPrefix("User step proposed by ") {
       if let start = line.range(of: ": On ") {
-        return titled(String(line[start.lowerBound...].dropFirst(2)))
+        return peerAction(String(line[start.lowerBound...].dropFirst(2)))
       }
     }
     if header.contains("'s coordinator (problem, message "), lines.count > 1,
        lines[1].hasPrefix("Subject: "), lines[1].count > "Subject: ".count {
-      return titled(String(lines[1].dropFirst("Subject: ".count)))
+      return peerAction(String(lines[1].dropFirst("Subject: ".count)))
     }
     return .hidden
   }

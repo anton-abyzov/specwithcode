@@ -36,9 +36,12 @@ object TranscriptFolding {
     private fun cancelled(text: String) = text.removeSuffix(".").equals("The request was cancelled by the client", ignoreCase = true)
     internal fun routineStatus(text: String) = cancelled(text) || queueStatus.matches(text)
     private val reportedBack = Regex("""(?:\[.+]\(studio://thread/[^)\s]+\)(?: on .+)?|Worker|Remote worker) reported back\.?""", RegexOption.IGNORE_CASE)
+    private const val report = """(?:(?:\d+ of )?\d+ )?(?:Delegated tasks?|Subagents?|Commands?|Monitors?|Background tasks?)(?: "[^"\n]*")?(?: \(exit 0\))?"""
+    private val peerId = Regex("""\bcm-[a-f0-9]{40}\b""", RegexOption.IGNORE_CASE)
+    private fun peerAction(value: String) = peerId.replace(value, "").trim().ifBlank { null }
     private val routine = Regex(
         reportedBack.pattern +
-            """|(?:(?:\d+ of )?\d+ )?(?:Delegated tasks?|Subagents?|Commands?|Monitors?|Background tasks?)(?: "[^"]*")? (?:finished|updated|reported new output)(?: \(exit 0\)|: .+)?\.?""" +
+            """|$report(?:(?:, | and )$report){0,2} (?:finished|updated|reported new output)(?: \(exit 0\)|: .+)?\.?""" +
             """|(?:View activity|Background activity updated|Worked|Working|Activity|(?:advisor|review) (?:started|queued|running|finished)|\d+ (?:tools?|tool calls?|commands?|retries)(?: [·,] \d+ (?:tools?|tool calls?|commands?|retries))*)[. …]*""",
         RegexOption.IGNORE_CASE,
     )
@@ -52,14 +55,14 @@ object TranscriptFolding {
             text.contains("This is another agent's report")) {
             val lines = text.lines()
             val step = lines.firstOrNull { it.startsWith("User step proposed by ") && it.contains(": On ") }
-            if (step != null) return step.substringAfter(": ")
+            if (step != null) return peerAction(step.substringAfter(": "))
             if (lines.first().contains("'s coordinator (problem, message ")) {
-                return lines.getOrNull(1)?.takeIf { it.startsWith("Subject: ") }?.removePrefix("Subject: ")?.ifBlank { null }
+                return lines.getOrNull(1)?.takeIf { it.startsWith("Subject: ") }?.removePrefix("Subject: ")?.let(::peerAction)
             }
             return null
         }
         if (text.startsWith("From ") && text.contains("'s coordinator: ")) {
-            return text.substringAfter("'s coordinator: ").takeIf { failure != null || legacyAction.matches(it) }
+            return text.substringAfter("'s coordinator: ").takeIf { failure != null || legacyAction.matches(it) }?.let(::peerAction)
         }
         if (failure != null) {
             if (reportedBack.matches(text)) return text.dropLastWhile { it == '.' }.dropLast("reported back".length) + "$failure."

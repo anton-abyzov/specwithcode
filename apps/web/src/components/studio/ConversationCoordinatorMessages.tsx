@@ -185,7 +185,7 @@ export function usePeerMessagePlacement(
     const earlier =
       (firstShown > 0 || moreHistory) && Number.isFinite(firstAt)
         ? (message: CoordinatorMessageView) => message.receivedAt < firstAt
-        : () => false;
+        : () => Boolean(moreHistory && shown.length === 0);
     const shownIds = new Set(shown.map((message) => message.id));
     const outgoing = {
       byRow: new Map([...placed.byRow].filter(([rowId]) => shownIds.has(rowId))),
@@ -275,7 +275,7 @@ export function CoordinatorActions({ messages }: { messages: readonly Coordinato
   const machine = useMachineNicknames();
   const tx = useTx();
   return messages.map(({ id, userStep, subject }) => (
-    <div className="project-inline-notice" role="status" key={id}>
+    <div className="project-inline-notice" role="status" key={id} data-follow-anchor={id}>
       {userStep
         ? tx("On {machine}: {step}", {
             machine: machine(userStep.environmentId),

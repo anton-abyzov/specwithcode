@@ -9,10 +9,16 @@ public enum TranscriptMapper {
   public static func rows(for projection: ThreadProjection, environmentId: String, machineLabel: ((String) -> String)? = nil) -> [TranscriptRow] {
     let requests = Dictionary(projection.runtimeRequests.map { ($0.id, $0) }, uniquingKeysWith: { _, last in last })
     let messages = Dictionary(projection.messages.map { ($0.id, $0) }, uniquingKeysWith: { _, last in last })
+    let byRun = Dictionary(projection.runs.map { ($0.id, $0.userMessageId) }, uniquingKeysWith: { _, last in last })
     let timeline = projection.visibleTurnItems
       .sorted { $0.position < $1.position }
       .compactMap { row in
-        kind(for: row.item, requests: requests, environmentId: environmentId, machineLabel: machineLabel).map { kind in
+        var item = row.item
+        if case var .userMessage(input) = item.content, input.senderThreadId == nil {
+          input.senderThreadId = messages[input.messageId]?.senderThreadId
+          item.content = .userMessage(input)
+        }
+        return kind(for: item, requests: requests, environmentId: environmentId, machineLabel: machineLabel).map { kind in
           var result = TranscriptRow(id: row.id, kind: placed(kind, visibility: row.visibility))
           switch row.item.content {
           case let .userInputRequest(request): result.questions = request.questions
@@ -23,7 +29,15 @@ public enum TranscriptMapper {
             if row.item.status == .failed { result.agentAttention = "Failed" }
             if row.item.status == .waiting { result.agentAttention = "Waiting" }
           case let .notification(note):
-            result.coordinatorReceipt = CoordinatorReceipt.classify(note.summary, outcome: note.outcome)
+            // A run can also emit unrelated failures. Only recover the receiver's own frame.
+            if note.outcome == .updated, note.summary.hasPrefix("From "), note.summary.contains("'s coordinator: "),
+               let run = row.item.runId, let id = byRun[run], id.hasPrefix("coordinator-message:"),
+               let record = messages[id], record.notification?.summary == nil || record.notification?.summary == note.summary,
+               record.text.hasPrefix("Message from ") {
+              result.coordinatorReceipt = CoordinatorReceipt.message(id: id, author: record.createdBy, text: record.text, notification: note)
+            } else {
+              result.coordinatorReceipt = CoordinatorReceipt.classify(note.summary, outcome: note.outcome)
+            }
           case let .systemNotice(note):
             result.coordinatorReceipt = CoordinatorReceipt.classify(note.message)
           case let .userMessage(message):

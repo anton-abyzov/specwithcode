@@ -86,7 +86,7 @@ object TranscriptMapper {
                 internal(it.messageId, it.createdBy) || (record != null && internal(record.id, record.createdBy))
             }?.text
             TranscriptRow(row.id, withheld(placed(kind, row.visibility), row), receipt,
-                workerMessage = (id != null && peer(id)) || (agent && note == null),
+                workerMessage = (id != null && peer(id)) || agent,
                 routedWords = user?.takeIf { !agent }?.let {
                     routedWords(it.messageId, it.senderThreadId ?: record?.senderThreadId, it.text)
                 },
