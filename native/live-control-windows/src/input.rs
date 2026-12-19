@@ -4,9 +4,12 @@
 //! The rules follow the macOS helper (LiveInput.swift):
 //!
 //! - Every event carries this helper's tag (`hooks::tag`), so the hooks never count it as the
-//!   person's input, and every step answers `done` only when the helper's own hook saw all of its
-//!   events within 400 ms. Otherwise the step is `unknown_effect` (`ack_timeout`), which the
-//!   desktop never retries. Two missed acknowledgements in a row end the session (`tap_lost`).
+//!   person's input, and every step answers `done` only when the helper's own hooks saw all of
+//!   its events within 400 ms (the low level hook, or Raw Input for keys; see hooks.rs). A typed
+//!   run, which Raw Input cannot see, may instead be confirmed by the focused field's text
+//!   changing within the same 400 ms. Otherwise the step is `unknown_effect` (`ack_timeout`),
+//!   which the desktop never retries. Two missed acknowledgements in a row end the session
+//!   (`tap_lost`).
 //! - No act posts while the person is in control: `paused` after a takeover, `person_input`
 //!   until 1.5 s of quiet.
 //! - Text goes as Unicode packets in runs of at most 16 UTF-16 units, costed first with the
