@@ -259,6 +259,19 @@ it("coaches once after the first start that runs, and not after a refused one", 
 });
 
 const text = () => JSON.stringify(tree.toJSON());
+it("dismisses first-call tips when navigating elsewhere in the app", async () => {
+  const bridge = await mount(new Map());
+  bridge.start.mockResolvedValue({ ok: true, value: { state: "started" } });
+  await act(async () => tree.root.findAllByType("button")[0]!.props.onClick());
+  expect(guide("coach")).toHaveLength(1);
+  const coach = tree.root.find(
+    (el) =>
+      el.type === "section" && el.findAll((c) => c.props["data-first-call"] === "coach").length > 0,
+  );
+  act(() => coach.props["data-change"](false, { reason: "outside-press" }));
+  expect(guide("coach")).toHaveLength(0);
+});
+
 const coachWords = () =>
   guide("coach")
     .flatMap((el) => el.findAll((c) => typeof c.children[0] === "string"))

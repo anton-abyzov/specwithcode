@@ -135,12 +135,13 @@ export type SessionServer = Pick<
   Partial<Pick<LiveAgentServer, "voiceSample" | "speechSecret">>;
 
 export interface LiveAgentSessionDeps {
+  readonly openSettings?: () => Promise<void>;
   readonly hostGranted?: (name: "accessibility" | "screen") => boolean;
   readonly host: Host;
   readonly server: SessionServer;
   readonly rehearsal?: string;
   /** A plain message for the person, for failures after the panel is up. */
-  readonly notify: (message: string) => void;
+  readonly notify: (message: string, confirmation?: boolean) => void;
   /** Where each finished request's numbers go. */
   readonly record: (row: TimingRow) => void;
   readonly open?: (host: Host, agent: AgentOverlay) => Promise<void>;
@@ -1350,6 +1351,13 @@ export class LiveAgentSessions {
             live.state = body.state;
             return pipe.notify(body);
           },
+        },
+        ...(this.#deps.openSettings ? { openSettings: this.#deps.openSettings } : {}),
+        modelChanged: (message) => {
+          if (this.#live !== live) return;
+          // Changing models revokes the grant. Keep the readback after the pill closes.
+          this.#deps.notify(message, true);
+          this.stop();
         },
         installedApp: installedMacApp,
         capabilities: live.capabilities,

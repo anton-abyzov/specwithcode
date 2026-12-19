@@ -1307,6 +1307,18 @@ private final class CompanionSurface: NSPanel {
   }
 }
 
+/// The padding for the halo and the transparent corners are outside the controls.
+/// The separate approval and handoff panels keep their own hit testing.
+final class CompanionPillRoot: NSView {
+  override func hitTest(_ point: NSPoint) -> NSView? {
+    let local = convert(point, from: superview)
+    let pill = bounds.insetBy(dx: CompanionLayout.halo, dy: CompanionLayout.halo)
+    let radius = pill.height / 2
+    guard NSBezierPath(roundedRect: pill, xRadius: radius, yRadius: radius).contains(local) else { return nil }
+    return super.hitTest(point)
+  }
+}
+
 /// A high-contrast writing surface, including over moving or brightly coloured windows. The pill
 /// is a capsule; the reply is a dark card. `warn` rings the pill in gold while it needs a click.
 private final class CompanionCard: NSView {
@@ -1333,24 +1345,26 @@ private final class CompanionCard: NSView {
       return
     }
     effectiveAppearance.performAsCurrentDrawingAppearance {
-      // The halo sits inside the window's bounds, so the shape keeps a margin for it.
+      // Keep the margin clear even during a warning. The glow and border are clipped
+      // to the interactive shape so they cannot enlarge the panel's opaque area.
       let margin = CompanionLayout.halo
       let shape = bounds.insetBy(dx: margin, dy: margin)
       let radius = shape.height / 2
-      if warn {
-        PersiPalette.halo.setFill()
-        NSBezierPath(roundedRect: shape.insetBy(dx: -margin + 0.5, dy: -margin + 0.5),
-                     xRadius: radius + margin, yRadius: radius + margin).fill()
-      }
       let path = NSBezierPath(roundedRect: shape, xRadius: radius, yRadius: radius)
+      NSGraphicsContext.saveGraphicsState()
+      defer { NSGraphicsContext.restoreGraphicsState() }
+      path.addClip()
       PersiPalette.hud.setFill()
       path.fill()
       if warn {
+        PersiPalette.halo.setStroke()
+        path.lineWidth = 2 * margin
+        path.stroke()
         PersiPalette.ringGold.setStroke()
-        path.lineWidth = 1.5
+        path.lineWidth = 3
       } else {
         PersiPalette.hudLine.setStroke()
-        path.lineWidth = 1
+        path.lineWidth = 2
       }
       path.stroke()
     }
@@ -1550,7 +1564,7 @@ private final class CompanionDisc: NSView {
 
 /// Sizes of the pill, from the design: a 48 pt capsule at 100 percent that grows with the text.
 enum CompanionLayout {
-  /// Room around the capsule for the gold halo of "Needs your click".
+  /// Transparent padding around the capsule. The warning glow stays inside the edge.
   static let halo: CGFloat = 5
   static let minimumText: CGFloat = 13
   /// The narrowest reply: room for a word between its two 16 pt insets.
@@ -1686,7 +1700,7 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
   private let detail = NSTextField(labelWithString: "")
   private let keys = CompanionKeys()
   private let textDrag = CompanionTextDrag()
-  private let root = NSView()
+  private let root = CompanionPillRoot()
   private var mode: AgentMode = .guide
   private var possible: [AgentMode] = []
   private var expanded = false
@@ -2572,7 +2586,11 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
   func setState(_ raw: String, label: String?, transcript text: String?, recipient name: String?) {
     let was = (state, override)
     state = CompanionState(rawValue: raw) ?? .idle
-    if text != nil && state == .thinking { target = nil }
+    if text != nil && state == .thinking {
+      target = nil
+      bubbleHide?.cancel()
+      bubble.orderOut(nil)
+    }
     override = label
     endNotice(on: .state(state, label: label, was: was.0, wasLabel: was.1))
     if state == .thinking || label != nil { voiceNotice = nil }

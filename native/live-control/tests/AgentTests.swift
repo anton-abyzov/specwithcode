@@ -1514,6 +1514,14 @@ struct AgentTests {
   /// point and guide clicks leave it out, it follows the recordings setting, and it never takes
   /// the keyboard. Dragging it is neither a guide hit nor the target.
   @MainActor static func textWindow() {
+    let parent = NSView(frame: CGRect(x: 0, y: 0, width: 400, height: 120))
+    let pill = CompanionPillRoot(frame: CGRect(x: 50, y: 20, width: 280, height: 64))
+    parent.addSubview(pill)
+    let control = NSView(frame: CGRect(x: 100, y: 20, width: 80, height: 24))
+    pill.addSubview(control)
+    expect(pill.hitTest(CGPoint(x: 53, y: 23)) == nil, "transparent pill corner takes no click")
+    expect(pill.hitTest(CGPoint(x: 190, y: 52)) === control, "pill control still takes a click")
+
     for speech in [false, true] {
       let offered = AgentController.helloCapabilities(speech: speech)
       expect(offered.contains("textWindow") && offered.contains("recordable"), "hello offers the text window")
@@ -1525,6 +1533,15 @@ struct AgentTests {
     let suite = "dev.persi.tests.agent.textwindow.\(getpid())"
     let window = LiveTextWindow(defaults: UserDefaults(suiteName: suite))
     defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+    window.setReply("Previous answer")
+    window.setRequest("make this")
+    expect(window.reply == "Previous answer", "partial speech keeps the previous reply")
+    window.beginRequest()
+    window.setRequest("make this bigger")
+    expect(window.reply.isEmpty && window.requestReply == "Previous answer",
+           "the displayed reply clears but the window choice can still resize it")
+    window.beginRequest()
+    expect(window.requestReply.isEmpty, "a later request cannot revive an old reply")
     let panels = NSApplication.shared.windows.filter { $0.title == "\(AgentNames.name) text" }
     expect(panels.count >= 1, "the text window is one of this helper's windows")
     for panel in panels {

@@ -163,7 +163,7 @@ interface LiveAgentNoteWindow {
 
 /**
  * What a session tells the person in words of its own: `{ note }` on the notice channel to the
- * focused app window, where it stays until closed. A window shows notes only once its page has
+ * focused app window. Only confirmations expire. A window shows notes only once its page has
  * said so (`listens`): the sign-in and pairing pages and a page from before this shape have not.
  * With no such window in front, the first one that listens keeps the note and a notification says
  * it now. Never a dialog: a message box with no parent window is app-modal on macOS, so the main
@@ -173,8 +173,8 @@ export function makeLiveAgentNote<Window extends LiveAgentNoteWindow>(options: {
   readonly windows: () => Promise<ReadonlyArray<Window>>;
   readonly listens: (window: Window) => boolean;
   readonly banner: (body: string) => void;
-}): (message: string) => void {
-  return (message) => {
+}): (message: string, confirmation?: boolean) => void {
+  return (message, confirmation) => {
     void options.windows().then(
       (windows) => {
         const listening = windows.filter(
@@ -182,7 +182,10 @@ export function makeLiveAgentNote<Window extends LiveAgentNoteWindow>(options: {
             !window.isDestroyed() && !window.webContents.isDestroyed() && options.listens(window),
         );
         const front = listening.find((window) => window.isFocused());
-        (front ?? listening[0])?.webContents.send(LIVE_AGENT_NOTICE_CHANNEL, { note: message });
+        (front ?? listening[0])?.webContents.send(LIVE_AGENT_NOTICE_CHANNEL, {
+          note: message,
+          ...(confirmation ? { confirmation: true } : {}),
+        });
         if (!front) options.banner(message);
       },
       () => options.banner(message),
@@ -225,6 +228,8 @@ export const make = Effect.gen(function* () {
         )
       : null;
   const sessions = new LiveAgentSessions({
+    openSettings: () =>
+      run(desktop.dispatchMenuAction("open-jarvis-preferences", { reveal: true, target: "main" })),
     ...(rehearsal ? { rehearsal } : {}),
     host: environment,
     hostGranted: (name) =>

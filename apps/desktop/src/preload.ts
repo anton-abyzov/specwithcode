@@ -282,7 +282,10 @@ contextBridge.exposeInMainWorld("desktopBridge", {
               else if (typeof note === "function") {
                 // A session's own words, as `{ note }`. A page from before them passes no `note`.
                 const text = (error as { note?: unknown } | null)?.note;
-                if (typeof text === "string") note(text);
+                if (typeof text === "string") {
+                  if ((error as { confirmation?: unknown }).confirmation === true) note(text, true);
+                  else note(text);
+                }
               }
             };
             ipcRenderer.on(channel, notice);

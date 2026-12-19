@@ -4687,7 +4687,7 @@ final class AgentController {
           takeover.outsidePresses == outsidePresses
     else { reply(id, "windowTargets", ["withheld": "no_frame"]); return }
     let separate = textWindow.isShown
-    let answer = separate ? textWindow.reply : companion.requestReply
+    let answer = separate ? textWindow.requestReply : companion.requestReply
     let offer = WindowOffer(ticket: id, expires: now + 60, epoch: requestEpoch, front: pid,
                             outsidePresses: outsidePresses, window: rows.first { $0.0 == pid }?.1, choices: choices,
                             answer: answer?.isEmpty == false ? answer : nil, separate: separate)
@@ -5602,6 +5602,7 @@ final class AgentController {
   /// A new request from the person: input may follow an uncertain effect again.
   private func newRequest() {
     requestEpoch += 1
+    textWindow.beginRequest()
     answeringWindow = false
     if let offer = windowOffer, requestEpoch > offer.epoch + 1 { windowOffer = nil }
     forgetLaunch()
