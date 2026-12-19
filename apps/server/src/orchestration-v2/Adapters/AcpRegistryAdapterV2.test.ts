@@ -547,10 +547,17 @@ describe("AcpRegistryAdapterV2", () => {
     }).pipe(Effect.provide(layerTest), Effect.scoped),
   );
 
-  it.effect.each([false, true])(
-    "keeps thread variables scoped and repository login separate from model auth (Copilot %s)",
-    (copilot) =>
+  it.effect.each(["other", "copilot", "gemini", "unbound", "denied"])(
+    "keeps thread variables, Gemini trust and repository login scoped (%s)",
+    (scenario) =>
       Effect.gen(function* () {
+        const copilot = scenario === "copilot";
+        const gemini = !copilot && scenario !== "other";
+        const fs = yield* FileSystem.FileSystem;
+        const home = yield* fs.makeTempDirectoryScoped();
+        const rules = home + "/trustedFolders.json";
+        if (scenario === "denied")
+          yield* fs.writeFileString(rules, JSON.stringify({ [process.cwd()]: "DO_NOT_TRUST" }));
         const childProcessSpawner = yield* ChildProcessSpawner.ChildProcessSpawner;
         const path = yield* Path.Path;
         const serverConfig = yield* ServerConfig.ServerConfig;
@@ -576,11 +583,13 @@ describe("AcpRegistryAdapterV2", () => {
           selfInvocation: yield* resolveSelfInvocation(),
           instanceId,
           settings: yield* decodeAcpRegistryAdapterSettings({
-            agentId: "fixture-agent",
+            agentId: gemini ? "gemini" : "fixture-agent",
             commandPath: process.execPath,
             authMethodId: "test",
           }),
           environment: {
+            HOME: home,
+            GEMINI_CLI_TRUSTED_FOLDERS_PATH: rules,
             STUDIO_ACP_SESSION_LIFECYCLE: "1",
             SPECWEAVE_STUDIO_THREAD_ID: "thread-of-the-server",
             SPECWEAVE_TOOL: "claude",
@@ -591,15 +600,17 @@ describe("AcpRegistryAdapterV2", () => {
           idAllocator: yield* IdAllocator.IdAllocatorV2,
           resolver: {
             resolve: (configuredSettings, cwd, environment) =>
-              resolver.resolve(configuredSettings, cwd, environment).pipe(
-                Effect.map((resolved) => ({
-                  ...resolved,
-                  ...(copilot && resolved.agent
-                    ? { agent: { ...resolved.agent, id: "github-copilot-cli" } }
-                    : {}),
-                  spawn: { ...resolved.spawn, args: [mockAgentPath] },
-                })),
-              ),
+              resolver
+                .resolve({ ...configuredSettings, agentId: "fixture-agent" }, cwd, environment)
+                .pipe(
+                  Effect.map((resolved) => ({
+                    ...resolved,
+                    ...(copilot && resolved.agent
+                      ? { agent: { ...resolved.agent, id: "github-copilot-cli" } }
+                      : {}),
+                    spawn: { ...resolved.spawn, args: [mockAgentPath] },
+                  })),
+                ),
           },
           serverConfig,
         });
@@ -609,6 +620,7 @@ describe("AcpRegistryAdapterV2", () => {
           modelSelection: { instanceId, model: "default" },
           runtimePolicy: ProviderAdapterV2RuntimePolicy.make({
             runtimeMode: "full-access",
+            ...(scenario === "unbound" ? {} : { userProjectRoot: process.cwd() }),
             repositoryGitHub: { fingerprint: "repo", token: Redacted.make("fixture-repo") },
             interactionMode: "default",
             cwd: process.cwd(),
@@ -616,13 +628,17 @@ describe("AcpRegistryAdapterV2", () => {
         });
 
         assert.lengthOf(spawnedEnvironments, 1);
+        assert.equal(
+          spawnedEnvironments[0]?.GEMINI_CLI_TRUST_WORKSPACE,
+          scenario === "gemini" ? "true" : undefined,
+        );
         for (const name of ["GH_TOKEN", "GITHUB_TOKEN"])
           assert.equal(spawnedEnvironments[0]?.[name], copilot ? undefined : "fixture-repo");
         assert.include(spawnedEnvironments[0], {
           SPECWEAVE_STUDIO_THREAD_ID: "thread-acp-registry-specweave-env",
           // An agent SpecWeave has no slug for masks the inherited "claude" with
           // "", so the CLI falls back to the agent's own markers.
-          SPECWEAVE_TOOL: "",
+          SPECWEAVE_TOOL: gemini ? "gemini" : "",
           SPECWEAVE_MODEL: "",
         });
       }).pipe(Effect.provide(layerTest), Effect.scoped),

@@ -317,6 +317,21 @@ describe("CursorAdapterV2", () => {
       let sendCalls = 0;
       const instanceId = ProviderInstanceId.make("cursor");
       const threadId = ThreadId.make("cursor-transport-error-thread");
+      const opened: string[] = [];
+      const issue = (id: string) =>
+        McpProviderSession.setMcpProviderSession({
+          environmentId: EnvironmentId.make("environment-cursor-mcp"),
+          threadId,
+          providerSessionId: id,
+          providerInstanceId: instanceId,
+          endpoint: "http://127.0.0.1:43123/mcp",
+          authorizationHeader: "Bearer " + id,
+          browserToolsAvailable: true,
+        });
+      issue("first");
+      yield* Effect.addFinalizer(() =>
+        Effect.sync(() => McpProviderSession.clearMcpProviderSession(threadId)),
+      );
       const modelSelection = { instanceId, model: "composer-2.5" };
       const runtimePolicy = ProviderAdapterV2RuntimePolicy.make({
         runtimeMode: "full-access",
@@ -337,13 +352,16 @@ describe("CursorAdapterV2", () => {
         ),
         runner: {
           assertComplete: Effect.void,
-          open: () =>
-            Effect.succeed({
+          open: ({ options }) => {
+            const server = options.mcpServers?.["studio-code"];
+            if (server && "headers" in server) opened.push(String(server.headers?.Authorization));
+            return Effect.succeed({
               agentId: "native-cursor-error",
               listMessages: Effect.succeed([]),
               close: Effect.void,
               send: (input) =>
                 Effect.sync(() => {
+                  assert.isUndefined(input.options?.mcpServers);
                   sendCalls += 1;
                   sentMessages.push(
                     typeof input.message === "string" ? input.message : input.message.text,
@@ -365,7 +383,8 @@ describe("CursorAdapterV2", () => {
                     cancel: Effect.void,
                   };
                 }),
-            }),
+            });
+          },
         },
       });
       const runtime = yield* adapter.openSession({
@@ -409,7 +428,7 @@ describe("CursorAdapterV2", () => {
         modelSelection,
         runtimePolicy,
         runId: RunId.make("cursor-error-run"),
-        runOrdinal: 1,
+        runOrdinal: 2,
         providerTurnOrdinal: 1,
         attemptId: RunAttemptId.make("cursor-error-attempt"),
         rootNodeId: NodeId.make("cursor-error-root"),
@@ -435,6 +454,8 @@ describe("CursorAdapterV2", () => {
       assert.include(sentMessages[0], '<response_style mode="detailed">');
       assert.notInclude(sentMessages[0], '<response_style mode="concise">');
 
+      assert.deepEqual(opened, ["Bearer first"]);
+      issue("rotated");
       assert.isDefined(runtime.compactThread);
       yield* runtime.compactThread!({
         threadId,
@@ -442,7 +463,7 @@ describe("CursorAdapterV2", () => {
         modelSelection,
         runtimePolicy,
         runId: RunId.make("cursor-compact-run"),
-        runOrdinal: 2,
+        runOrdinal: 3,
         providerTurnOrdinal: 2,
         attemptId: RunAttemptId.make("cursor-compact-attempt"),
         rootNodeId: NodeId.make("cursor-compact-root"),
@@ -460,6 +481,7 @@ describe("CursorAdapterV2", () => {
         Stream.runHead,
       );
       assert.equal(sentMessages[1], "/compress");
+      assert.deepEqual(opened, ["Bearer first", "Bearer rotated"]);
     }).pipe(Effect.scoped, Effect.provide(Layer.merge(NodeServices.layer, IdAllocator.layer))),
   );
 
