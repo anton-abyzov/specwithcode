@@ -42,5 +42,3 @@ export async function dismissStudioRemoteWorker() {
 export function useProjectRemoteWorkers() {
   return { workers, loaded: true, available: false, refresh: () => {} };
 }
-
-export async function dismissStudioRemoteWorker() {}
