@@ -624,7 +624,8 @@ extension LiveEngine {
     if case .thread = target {} else if SpokenSend.understood(by: entry.config?.environment.capabilities) { origin = spoken?.origin }
     let text = origin == nil ? (spoken?.written(words) ?? words) : words
     let sendId = UUID()
-    controller?.session.suggestion.begin(sendId)
+    let sendingSession = controller?.session ?? model?.cachedSession(for: target)
+    sendingSession?.suggestion.begin(sendId)
 
     do {
       switch target {
@@ -673,9 +674,9 @@ extension LiveEngine {
         }
         if let controller = controllers[target] { bind(controller, to: result.threadId) }
       }
-      controller?.session.suggestion.finish(sendId, accepted: true)
+      sendingSession?.suggestion.finish(sendId, accepted: true)
     } catch {
-      controller?.session.suggestion.finish(sendId, accepted: false)
+      sendingSession?.suggestion.finish(sendId, accepted: false)
       let error = SyncError.wrap(error)
       controllers[target]?.session.lastError = error.localizedDescription
       throw error

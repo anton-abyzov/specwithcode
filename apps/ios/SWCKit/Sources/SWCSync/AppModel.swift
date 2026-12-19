@@ -1031,6 +1031,9 @@ public final class AppModel {
     if remaining <= 0 { engine.close(session) }
   }
 
+  /// A watch send can target a closed chat. Leave unseen chats unallocated.
+  func cachedSession(for target: ChatTarget) -> ChatSession? { sessions[target] }
+
   /// The shared session for a target; views call `openSession` on appear.
   public func session(for target: ChatTarget) -> ChatSession {
     if let s = sessions[target] { return s }

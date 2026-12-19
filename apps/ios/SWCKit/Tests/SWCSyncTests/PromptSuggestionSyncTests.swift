@@ -136,6 +136,37 @@ import SWCWire
 }
 
 extension LiveEngineTests {
+  @Test func chatSessionPromptSuggestionFollowsWatchSendWhileClosed() async throws {
+    let h = try await harness()
+    #expect(await loaded(h))
+    let target = ChatTarget.thread(ThreadRef(environmentId: env, threadId: "thr_1"))
+    let session = h.model.session(for: target)
+    session.suggestion.update(runId: "before", text: "Continue")
+    try await h.engine.send("Continue", utterance: UUID().uuidString, to: target)
+    #expect(session.promptSuggestion == nil)
+    #expect(h.engine.controllers[target] == nil)
+  }
+
+  @Test func chatSessionPromptSuggestionSurvivesFailedWatchSendWithoutOpeningChat() async throws {
+    let h = try await harness()
+    #expect(await loaded(h))
+    let target = ChatTarget.thread(ThreadRef(environmentId: env, threadId: "thr_1"))
+    let archived = #"{"_tag":"OrchestrationV2DispatchCommandError","commandId":"c1","commandType":"message.dispatch","message":"Thread is archived."}"#
+    h.machine.fail("orchestration.dispatchCommand", with: archived)
+    await #expect(throws: SyncError.self) {
+      try await h.engine.send("First", utterance: UUID().uuidString, to: target)
+    }
+    #expect(h.model.cachedSession(for: target) == nil)
+    let session = h.model.session(for: target)
+    session.suggestion.update(runId: "before", text: "Retry")
+    h.machine.fail("orchestration.dispatchCommand", with: archived)
+    await #expect(throws: SyncError.self) {
+      try await h.engine.send("Retry", utterance: UUID().uuidString, to: target)
+    }
+    #expect(session.promptSuggestion == "Retry")
+    #expect(h.engine.controllers[target] == nil)
+  }
+
   @Test func chatSessionPromptSuggestionFollowsTheLatestRun() async throws {
     let h = try await harness()
     #expect(await loaded(h))
