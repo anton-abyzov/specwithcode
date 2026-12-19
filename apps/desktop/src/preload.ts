@@ -286,8 +286,14 @@ contextBridge.exposeInMainWorld("desktopBridge", {
               }
             };
             ipcRenderer.on(channel, notice);
+            // Only a page that shows notes is sent them. An app from before notes has no handler.
+            const shows = (listening: boolean) =>
+              typeof note === "function" &&
+              void ipcRenderer.invoke(channel, listening).catch(() => undefined);
+            shows(true);
             return () => {
               ipcRenderer.removeListener(channel, notice);
+              shows(false);
             };
           },
           getConfig: async () => {

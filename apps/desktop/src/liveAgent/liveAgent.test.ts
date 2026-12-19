@@ -7547,10 +7547,11 @@ describe("a session on this Mac", () => {
     );
 
     it("sends the note for a refused key to an app window as { note } and never waits for it (M3-10)", async () => {
-      const appWindow = (focused: boolean, gone = false) => {
+      const appWindow = (focused: boolean, gone = false, listens = true) => {
         const send = vi.fn();
         return {
           send,
+          listens,
           isDestroyed: () => gone,
           isFocused: () => focused,
           webContents: { isDestroyed: () => gone, send },
@@ -7559,7 +7560,11 @@ describe("a session on this Mac", () => {
       const banner = vi.fn();
       // The app's windows never answer: the note has nothing to show on, and nothing waits for it.
       notify.mockImplementationOnce(
-        makeLiveAgentNote({ windows: () => new Promise<never>(() => undefined), banner }),
+        makeLiveAgentNote({
+          windows: () => new Promise<never>(() => undefined),
+          listens: () => true,
+          banner,
+        }),
       );
       speechSecret.mockResolvedValueOnce({ ok: false, error: "no_speech_key" } as never);
       const sessions = await begin(true, ["cloudSpeech"]);
@@ -7572,16 +7577,20 @@ describe("a session on this Mac", () => {
 
       const text = speechUnavailableText("no_speech_key");
       const [closed, behind, front] = [appWindow(true, true), appWindow(false), appWindow(true)];
-      makeLiveAgentNote({ windows: async () => [closed, behind, front], banner })(text);
+      const listens = (window: { listens: boolean }) => window.listens;
+      makeLiveAgentNote({ windows: async () => [closed, behind, front], listens, banner })(text);
       await flush();
       // Not a string: a preload from before this shape passes only strings on, so it drops this.
       expect(front.send.mock.calls).toEqual([[LIVE_AGENT_NOTICE_CHANNEL, { note: text }]]);
       expect(closed.send).not.toHaveBeenCalled();
       expect(behind.send).not.toHaveBeenCalled();
       expect(banner).not.toHaveBeenCalled();
-      // No app window in front: the first one keeps the note, and a notification says it now.
-      makeLiveAgentNote({ windows: async () => [closed, behind], banner })(text);
+      // The window in front shows no notes (sign-in, pairing, an older page): the first one that
+      // does keeps the note, and a notification says it now.
+      const signIn = appWindow(true, false, false);
+      makeLiveAgentNote({ windows: async () => [closed, signIn, behind], listens, banner })(text);
       await flush();
+      expect(signIn.send).not.toHaveBeenCalled();
       expect(behind.send.mock.calls).toEqual([[LIVE_AGENT_NOTICE_CHANNEL, { note: text }]]);
       expect(banner.mock.calls).toEqual([[text]]);
     });
