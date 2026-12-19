@@ -25,17 +25,12 @@ import {
 import type { EnvironmentId } from "@specweave-studio/contracts";
 import {
   AlertCircleIcon,
-  AudioLinesIcon,
   CheckCircle2Icon,
   ChevronRightIcon,
   ChevronLeftIcon,
-  KeyboardIcon,
-  MicIcon,
-  MonitorIcon,
-  MousePointer2Icon,
   ServerIcon,
 } from "lucide-react";
-import { AccessCount, AccessRow, Tick, type AccessGroup } from "./AskPersiAccess";
+import { AccessCount, AccessRow, type AccessGroup } from "./AskPersiAccess";
 import { KeyConnectSteps, PlanConnectSteps, usePlanWatch } from "./AskPersiConnect";
 import {
   SERVER_ROUTES,
@@ -99,6 +94,12 @@ import { Dialog, DialogDescription, DialogPopup, DialogTitle } from "../ui/dialo
 import { Input } from "../ui/input";
 import { Switch } from "../ui/switch";
 import { JevConnection } from "./DecisionModelSettings";
+import { VoiceAccessRow } from "./AskPersiVoiceRow";
+import {
+  shownVoiceRows,
+  voiceRows as listVoiceRows,
+  type VoicePermission,
+} from "./askPersiVoiceRows";
 import { HearingCheckWords, hearingCheckCopy, hearingOutcome } from "./AskPersiHearingCheck";
 import { AskPersiHero, type FlightOrigin, type Listening } from "./AskPersiHero";
 import { reducedMotion, springCurve } from "./askPersiMotion";
@@ -152,26 +153,6 @@ type Spot = { readonly page: Page; readonly view: View; readonly opener?: string
 type StepBack = (how?: "close") => boolean;
 type Setup = { config: LiveAgentConfig; status: LiveAgentStatus };
 type Tx = ReturnType<typeof useTx>;
-const descriptions = {
-  accessibility: [
-    "Device Control and Data Access",
-    "Let Persi click and type when you ask.",
-    MousePointer2Icon,
-  ],
-  screen: ["Screen Recording", "Let Persi see the screen while helping you.", MonitorIcon],
-  inputMonitoring: [
-    "Input Monitoring",
-    "Pause when you take over and stop on double Esc.",
-    KeyboardIcon,
-  ],
-  microphone: ["Microphone", "Listen once after setup or when you press your shortcut.", MicIcon],
-  speech: [
-    "Speech Recognition",
-    "Use Apple speech recognition for local requests and backup.",
-    AudioLinesIcon,
-  ],
-} as const;
-
 const MODEL_NOTES: Readonly<Record<string, string>> = {
   "gpt-6.1-terra": "Best for most tasks.",
   "gpt-6.3-astra": "For complex visual tasks. About 8 times the price.",
@@ -523,6 +504,14 @@ export function HandsSteps({
   const canEditVoice = !!window.desktopBridge?.synthesizeVoice && canHostVoiceCall();
   // Rows the user had to act on stay listed, so a grant reads as "Allowed".
   const [asked, setAsked] = useState<readonly LiveAgentPermissionName[]>([]);
+  // Voice rows this window has listed, and voice permissions it has read as allowed.
+  const [voiceShown, setVoiceShown] = useState<readonly VoicePermission[]>([]);
+  const [allowedBefore, setAllowedBefore] = useState<readonly LiveAgentPermissionName[]>([]);
+  // Once the welcome page listed the voice rows they stay, also while the microphone is tried.
+  const [voiceRowsKept, setVoiceRowsKept] = useState(false);
+  useEffect(() => {
+    if (showVoiceAccess) setVoiceRowsKept(true);
+  }, [showVoiceAccess]);
   const [pendingPane, setPendingPane] = useState<LiveAgentPermissionName | null>(null);
   const [error, setError] = useState("");
   const [lostVoice, setLostVoice] = useState(false);
@@ -689,11 +678,26 @@ export function HandsSteps({
   const missingVoice = (["microphone", "speech"] as const).filter(
     (name) => !voiceGrantMet(report?.permissions[name]),
   );
-  // With the local speech model, Speech Recognition is not needed and never asked for.
-  const voiceRows = (["microphone", "speech"] as const).filter(
-    (name) =>
-      (asked.includes(name) || missingVoice.includes(name)) &&
-      report?.permissions[name] !== "notRequired",
+  // A voice row stays once shown: allowing Microphone turns its row into "Allowed", it never
+  // removes it. With the local speech model, Speech Recognition is not asked for and has no row.
+  // A pending or failed check keeps the rows without claiming the previous grants still hold.
+  const voiceRowItems = listVoiceRows({
+    shown: voiceShown,
+    report,
+    allowedBefore,
+    phase,
+  });
+  const voiceRow = (item: (typeof voiceRowItems)[number]) => (
+    <VoiceAccessRow
+      key={item.name}
+      row={item}
+      host={host}
+      busy={busy}
+      paneOpened={pendingPane === item.name}
+      // As OpenAI's backup, Speech Recognition can wait: voice runs without it.
+      optional={item.name === "speech" && speechRole === "backup"}
+      onAllow={() => void run(() => allow(item.name))}
+    />
   );
   const ready = !!status && (status.ready || status.reason === "consent_required");
   const canReview =
@@ -732,7 +736,9 @@ export function HandsSteps({
     error ||
     lostVoiceText ||
     (typeof probe !== "string" &&
-    (page === "sample" || page === "voice" || (page === "welcome" && showVoiceAccess))
+    (page === "sample" ||
+      page === "voice" ||
+      (page === "welcome" && (showVoiceAccess || voiceRowsKept)))
       ? liveAgentErrorText(probe.error, tx)
       : "");
   const fail = (code: string) => setError(liveAgentErrorText(code, tx));
@@ -911,7 +917,8 @@ export function HandsSteps({
       page !== "voice" &&
       page !== "sample" &&
       page !== "review" &&
-      !showVoiceAccess
+      !showVoiceAccess &&
+      !(page === "welcome" && voiceRowsKept)
     )
       return;
     // More options uses no permissions. The sample and summary both check on entry.
@@ -920,7 +927,7 @@ export function HandsSteps({
     const check = () => recheckSoon();
     window.addEventListener("focus", check);
     return () => window.removeEventListener("focus", check);
-  }, [bridge, page, view, voiceOpen, showVoiceAccess]);
+  }, [bridge, page, view, voiceOpen, showVoiceAccess, voiceRowsKept]);
   useEffect(() => {
     if (!report) return;
     const missing = report.required.filter((name) => report.permissions[name] !== "granted");
@@ -929,6 +936,15 @@ export function HandsSteps({
         ? previous
         : [...new Set([...previous, ...missing])],
     );
+    setVoiceShown((previous) => shownVoiceRows(previous, report));
+    // The list System Settings was opened for did its job once macOS reports the grant.
+    setPendingPane((pane) => (pane && report.permissions[pane] === "granted" ? null : pane));
+    setAllowedBefore((previous) => {
+      const now = (["microphone", "speech"] as const).filter(
+        (name) => report.permissions[name] === "granted" && !previous.includes(name),
+      );
+      return now.length ? [...previous, ...now] : previous;
+    });
   }, [report]);
   // Back from Terminal or System Settings with the plan chosen: check the plan again, unless it
   // already works. Nothing about the screen is sent by a check.
@@ -1117,7 +1133,9 @@ export function HandsSteps({
       }
       if (
         (to.page === "review" && to.view !== "more") ||
-        (backDuringCheck && to.opener === "allow-hear")
+        (backDuringCheck && to.opener === "allow-hear") ||
+        // Kept voice rows never show an earlier page's reading as today's.
+        (to.page === "welcome" && to.page !== from.page && voiceRowsKept)
       )
         recheckSoon();
     };
@@ -1580,113 +1598,6 @@ export function HandsSteps({
       onClose();
     } else fail(result.error);
   }
-  function row(name: LiveAgentPermissionName) {
-    const [title, hint, Icon] = descriptions[name];
-    const state = report?.permissions[name];
-    const granted = state === "granted";
-    const canDrag = name === "accessibility" || name === "screen";
-    const pane = pendingPane === name && (state === "missing" || state === "denied");
-    return (
-      <div
-        key={name}
-        data-granted={granted || undefined}
-        className={cn(
-          "rounded-xl border bg-background/80 px-3.5 py-3 text-left shadow-xs motion-safe:transition-colors motion-safe:duration-300",
-          granted && "border-success/30 bg-success/5",
-        )}
-      >
-        <div className="flex items-center gap-3">
-          <span
-            className={cn(
-              "grid size-9 shrink-0 place-items-center rounded-lg motion-safe:transition-colors motion-safe:duration-300",
-              granted ? "bg-success/12 text-success-foreground" : "bg-primary/10 text-primary",
-            )}
-          >
-            <Icon aria-hidden className="size-4.5" strokeWidth={1.9} />
-          </span>
-          <div className="min-w-0 flex-1">
-            <div className="text-sm font-medium">{tx(title)}</div>
-            <p className="mt-0.5 text-compact text-muted-foreground">
-              {state === "relaunch"
-                ? tx("Quit and reopen {host} to apply this change.", { host })
-                : state === "restricted"
-                  ? tx("Restricted by this Mac’s administrator.")
-                  : tx(hint)}
-            </p>
-          </div>
-          {granted ? (
-            <span
-              role="status"
-              className="flex items-center gap-1.5 text-sm font-medium text-success-foreground"
-            >
-              <Tick />
-              {tx("Allowed")}
-            </span>
-          ) : state === "relaunch" ? (
-            window.desktopBridge?.relaunchForComputerUse && (
-              <Button
-                size="sm"
-                disabled={busy}
-                onClick={() =>
-                  void run(async () => {
-                    await window.desktopBridge?.relaunchForComputerUse?.();
-                  })
-                }
-              >
-                {tx("Quit and reopen")}
-              </Button>
-            )
-          ) : (
-            <Button
-              size="sm"
-              variant="default"
-              disabled={busy || !state || state === "restricted"}
-              onClick={() => void run(() => allow(name))}
-            >
-              {tx("Allow")}
-            </Button>
-          )}
-        </div>
-        {state === "relaunch" && canDrag && (
-          <div className="flex flex-wrap gap-1">
-            <Button
-              variant="link"
-              size="sm"
-              disabled={busy}
-              onClick={() => void run(() => allow(name))}
-            >
-              {tx("Open System Settings")}
-            </Button>
-            <Button
-              variant="link"
-              size="sm"
-              disabled={busy}
-              onClick={() => void run(() => allow(name, true))}
-            >
-              {tx("Show in Finder")}
-            </Button>
-          </div>
-        )}
-        {pane && (
-          <div className="mt-3 border-t pt-3 text-sm text-muted-foreground">
-            {canDrag
-              ? tx("Drag {host} from the card into the macOS list, then switch it on.", { host })
-              : tx("Turn on {host} in System Settings.", { host })}
-            {(canDrag || name === "inputMonitoring") && (
-              <Button
-                size="sm"
-                variant="link"
-                disabled={busy}
-                onClick={() => void run(() => allow(name, true))}
-              >
-                {tx("Show in Finder")}
-              </Button>
-            )}
-          </div>
-        )}
-      </div>
-    );
-  }
   /** Act, See, Hear and, when needed, the stop keys: one row each, allowed rows stay listed. */
   const accessRow = (group: AccessGroup) => (
     <AccessRow
@@ -1742,17 +1653,19 @@ export function HandsSteps({
   // Any words will do. A plain test phrase, so it never reads as a wake word: only the shortcut
   // starts listening. The words recognized are shown under "You said", apart from this phrase.
   const phrase = tx("Can you hear me?");
+  // Keep the backup explanation stable during a recheck. Only a fresh report can confirm access.
+  const backupReport = probe === "checking" ? lastReport : report;
   const speechBackupOnly =
     speechRole === "backup" &&
-    !!report &&
-    report.permissions.microphone === "granted" &&
-    !voiceGrantMet(report.permissions.speech);
+    !!backupReport &&
+    backupReport.permissions.microphone === "granted" &&
+    !voiceGrantMet(backupReport.permissions.speech);
   const { title, hint } = hearingCheckCopy(
     {
       phase,
       page: page === "sample" ? "sample" : "welcome",
       playing,
-      needsAccess: showVoiceAccess && !voiceReady,
+      needsAccess: (showVoiceAccess || voiceRowsKept) && !voiceReady,
       localSpeech: localSpeechFlag && choosesLocalSpeech(config ?? null),
       speechBackupOnly,
       keys: config?.shortcut ? macShortcut(config.shortcut) : "",
@@ -2813,12 +2726,12 @@ export function HandsSteps({
           {!explainKey && resumeReason}
           {/* Apple speech is OpenAI's backup: say what it does before it is asked for (unless the noPermission hint already says so). */}
           {((page === "welcome" &&
-            showVoiceAccess &&
+            (showVoiceAccess || voiceRowsKept) &&
             !(phase === "noPermission" && speechBackupOnly)) ||
             (page === "sample" && !practicing)) &&
-            report &&
+            backupReport &&
             speechRole === "backup" &&
-            !voiceGrantMet(report.permissions.speech) && (
+            !voiceGrantMet(backupReport.permissions.speech) && (
               <p data-speech-backup="" className="text-compact text-muted-foreground">
                 {tx(
                   "OpenAI hears your requests. This mic check, and any request OpenAI can’t hear, use Apple speech recognition on this Mac. You can turn on Persi Jarvis without it.",
@@ -2826,9 +2739,14 @@ export function HandsSteps({
               </p>
             )}
           {page === "welcome" &&
-            showVoiceAccess &&
-            (report ? (
-              <div className="mt-2 grid w-full gap-2">{voiceRows.map(row)}</div>
+            (showVoiceAccess || voiceRowsKept) &&
+            (voiceRowItems.length > 0 ? (
+              <>
+                <div className="mt-2 grid w-full grid-cols-1 gap-2">
+                  {voiceRowItems.map(voiceRow)}
+                </div>
+                {!report && probe !== "checking" && checkAgain}
+              </>
             ) : (
               checkAgain
             ))}
@@ -2849,7 +2767,9 @@ export function HandsSteps({
               {!report ? (
                 checkAgain
               ) : missingVoice.length > 0 ? (
-                <div className="mt-2 grid w-full gap-2">{voiceRows.map(row)}</div>
+                <div className="mt-2 grid w-full grid-cols-1 gap-2">
+                  {voiceRowItems.map(voiceRow)}
+                </div>
               ) : (
                 <>
                   <div className="mt-2 flex flex-wrap justify-center gap-2">

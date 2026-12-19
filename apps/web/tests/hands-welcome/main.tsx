@@ -94,6 +94,8 @@ const chatgptPlan = {
 } as const;
 const STATES: Record<string, Partial<LiveAgentConfig>> = {
   fresh: {},
+  // OpenAI hears; Apple speech is only its backup, so Speech Recognition is optional.
+  openaispeech: { speechBackend: "openai-realtime", hasSpeechKey: true },
   access: {},
   denied: {},
   taken: {},
@@ -297,6 +299,7 @@ const report = (): LiveAgentPermissionReport => {
       // As a macOS 27 desktop reports it; &list=accessibility for an older macOS.
       controlList: params.get("list") === "accessibility" ? "accessibility" : "device_control",
       required: ["accessibility", "screen"],
+      speechBackup: params.get("state") === "openaispeech",
       ready: granted.has("accessibility") && granted.has("screen"),
       modes: [],
     } as LiveAgentPermissionReport;

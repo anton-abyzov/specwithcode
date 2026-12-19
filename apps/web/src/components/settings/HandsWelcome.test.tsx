@@ -1894,7 +1894,8 @@ it("does not suggest a System Settings list for a pending microphone prompt or I
   await openVoiceOptions();
   const prompt = deferredPromise<{ ok: false; error: "unavailable" }>();
   bridge.permissionAction.mockReturnValueOnce(prompt.promise);
-  await click("Allow");
+  // Allowed earlier in this window, so the row offers to allow it again.
+  await click("Allow again");
   expect(bridge.permissionAction).toHaveBeenCalledWith("microphone", "request");
   expect(text()).not.toContain("Open list");
   await act(async () => prompt.resolve({ ok: false, error: "unavailable" }));
@@ -3073,4 +3074,113 @@ it("keeps OpenAI Decisions first and asks no key of it beside an OpenAI key plan
   expect(cards[0]).not.toContain("Needs its own");
   // The OpenAI key pays for Same model here, so it is not called keyless.
   expect(cards.find((card) => card.startsWith("Same model"))).not.toContain("No key needed.");
+});
+
+it("keeps the Microphone row as Allowed after macOS grants it on the welcome page", async () => {
+  const { bridge, click, report } = await mount();
+  const voice = (microphone: "missing" | "granted" | "denied", speech: "missing" | "granted") =>
+    ok({ ...report, permissions: { ...report.permissions, microphone, speech } });
+  const status = (name: string) =>
+    tree.root.findAll((el) => el.props["data-voice-row"] === name && typeof el.type === "string")[0]
+      ?.props["data-status"];
+  bridge.permissions.mockResolvedValue(voice("missing", "missing"));
+  await click("Try the mic");
+  expect(status("microphone")).toBe("ask");
+  expect(status("speech")).toBe("ask");
+  // The macOS prompt was answered with Allow: the row turns to Allowed and stays listed.
+  bridge.permissionAction.mockResolvedValueOnce(voice("granted", "missing"));
+  bridge.permissions.mockResolvedValue(voice("granted", "missing"));
+  await click("Allow");
+  expect(bridge.permissionAction).toHaveBeenCalledWith("microphone", "request");
+  expect(status("microphone")).toBe("allowed");
+  expect(status("speech")).toBe("ask");
+  // Both allowed: neither row leaves.
+  bridge.permissionAction.mockResolvedValueOnce(voice("granted", "granted"));
+  bridge.permissions.mockResolvedValue(voice("granted", "granted"));
+  await click("Allow");
+  expect(status("microphone")).toBe("allowed");
+  expect(status("speech")).toBe("allowed");
+  // Turned off in System Settings while the window was away: named, with the way back.
+  bridge.permissions.mockResolvedValue(voice("denied", "granted"));
+  await act(async () => {
+    window.dispatchEvent(new Event("focus"));
+  });
+  expect(status("microphone")).toBe("off");
+  expect(text()).toContain("This was allowed and is off now");
+  expect(text()).toContain("Open System Settings");
+});
+
+it("marks Speech Recognition optional on the OpenAI speech route and required on Apple speech", async () => {
+  const speechRow = () =>
+    tree.root.findAll(
+      (el) => el.props["data-voice-row"] === "speech" && typeof el.type === "string",
+    )[0]!;
+  const missing = (report: LiveAgentPermissionReport) =>
+    ok({ ...report, permissions: { ...report.permissions, speech: "missing" as const } });
+  const openai = await mount({ speechBackend: "openai-realtime", hasSpeechKey: true });
+  const backup = { ...openai.report, speechBackup: true };
+  openai.bridge.permissions.mockResolvedValue(missing(backup));
+  await openai.click("Try the mic");
+  expect(speechRow().props["data-optional"]).toBe(true);
+  expect(textOf(speechRow())).toContain("Optional");
+  // Still offered: the row keeps its Allow.
+  expect(textOf(speechRow())).toContain("Allow");
+  // Allowed, then turned off: voice still runs on OpenAI, so nothing says talking is lost.
+  openai.bridge.permissions.mockResolvedValue(ok(backup));
+  await act(async () => {
+    window.dispatchEvent(new Event("focus"));
+  });
+  openai.bridge.permissions.mockResolvedValue(
+    ok({
+      ...backup,
+      permissions: { ...openai.report.permissions, speech: "denied" as const },
+    }),
+  );
+  await act(async () => {
+    window.dispatchEvent(new Event("focus"));
+  });
+  expect(speechRow().props["data-status"]).toBe("off");
+  expect(textOf(speechRow())).toContain("Optional");
+  expect(textOf(speechRow())).not.toContain("off now");
+  expect(String(speechRow().props.className)).not.toContain("warning");
+  act(() => tree.unmount());
+  const apple = await mount();
+  apple.bridge.permissions.mockResolvedValue(missing(apple.report));
+  await apple.click("Try the mic");
+  expect(speechRow().props["data-optional"]).toBeUndefined();
+  expect(textOf(speechRow())).not.toContain("Optional");
+});
+
+it("reads macOS again when Back returns to kept voice rows, so a revoked grant never reads Allowed", async () => {
+  const { bridge, click, report } = await mount();
+  const voice = (microphone: "missing" | "granted" | "denied") =>
+    ok({ ...report, permissions: { ...report.permissions, microphone } });
+  const row = () =>
+    tree.root.findAll(
+      (el) => el.props["data-voice-row"] === "microphone" && typeof el.type === "string",
+    )[0];
+  bridge.permissions.mockResolvedValue(voice("missing"));
+  await click("Try the mic");
+  bridge.permissionAction.mockResolvedValueOnce(voice("granted"));
+  bridge.permissions.mockResolvedValue(voice("granted"));
+  await click("Allow");
+  expect(row()?.props["data-status"]).toBe("allowed");
+  await click("Turn on Persi Jarvis");
+  expect(text()).toContain("Choose a model");
+  // Turned off in System Settings while the model page was open: no focus check runs there.
+  const pending = deferredPromise<ReturnType<typeof ok<LiveAgentPermissionReport>>>();
+  bridge.permissions.mockReturnValueOnce(pending.promise);
+  await click("Back");
+  expect(row()?.props["data-status"]).toBe("unknown");
+  await act(async () => pending.resolve(voice("denied")));
+  expect(row()?.props["data-status"]).toBe("off");
+  expect(textOf(row()!)).not.toContain("Allowed");
+  expect(textOf(row()!)).toContain("This was allowed and is off now");
+  // A read that fails keeps the rows, as not checked, with the reason and a way to retry.
+  bridge.permissions.mockResolvedValue({ ok: false, error: "busy" });
+  await act(async () => {
+    window.dispatchEvent(new Event("focus"));
+  });
+  expect(row()?.props["data-status"]).toBe("unknown");
+  expect(text()).toContain("Check again");
 });
