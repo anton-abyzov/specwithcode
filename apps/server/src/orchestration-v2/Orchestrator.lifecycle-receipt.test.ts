@@ -18,6 +18,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
+import { deferredResolutionBlocked } from "./DeferredThreadResolution.ts";
 import * as EventSink from "./EventSink.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
@@ -649,4 +650,174 @@ it.effect("settles a turn that ran last even when a higher ordinal finished firs
     assert.equal(thread.lifecycleReceipt?.runId, run.id);
     assert.equal(thread.settledOverride, "settled");
   }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("projects recorded receipt into shell snapshot lifecycleSummary", () =>
+  Effect.gen(function* () {
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const { threadId, run } = yield* completedThread("shell-summary");
+    const now = yield* DateTime.now;
+    yield* record(
+      threadId,
+      run.id,
+      "shell-summary",
+      report(now, {
+        deployment: { status: "pending", reason: "Waiting on release train" },
+        obligations: [
+          {
+            kind: "deployment",
+            reason: "Waiting on next release window",
+            owner: "thread:release-owner",
+            nextEvent: "Release verification receipt",
+            needsUserOutput: false,
+          },
+        ],
+      }),
+    );
+    const snapshot = yield* projections.getShellSnapshot({ location: "active" });
+    const shell = snapshot.threads.find((entry) => entry.id === threadId);
+    assert.isDefined(shell?.lifecycleSummary);
+    assert.equal(shell?.lifecycleSummary?.runId, run.id);
+    assert.equal(shell?.lifecycleSummary?.obligationCount, 1);
+    assert.equal(shell?.lifecycleSummary?.obligations[0]?.owner, "thread:release-owner");
+    assert.equal(shell?.lifecycleSummary?.pendingGates[0]?.gate, "deployment");
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect(
+  "archiving a subagent child disposes pending parent completionDelivery but preserves claimed delivery",
+  () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const sink = yield* EventSink.EventSinkV2;
+      const { threadId: parentThreadId, run: parentRun } = yield* completedThread("archive-parent");
+      const now = yield* DateTime.now;
+
+      const createChildAndTask = (name: string, deliveryState: "pending" | "claimed") =>
+        Effect.gen(function* () {
+          const childThreadId = ThreadId.make(`thread:receipt:child:${name}`);
+          const taskId = NodeId.make(`task:receipt:${name}`);
+          yield* sink.write({
+            events: [
+              {
+                id: EventId.make(`receipt:child:${name}:created`),
+                type: "thread.created",
+                threadId: childThreadId,
+                occurredAt: now,
+                payload: {
+                  createdBy: "agent",
+                  creationSource: "mcp",
+                  id: childThreadId,
+                  projectId,
+                  title: `Child ${name}`,
+                  providerInstanceId: instanceId,
+                  modelSelection,
+                  runtimeMode: "full-access",
+                  interactionMode: "default",
+                  branch: null,
+                  worktreePath: null,
+                  activeProviderThreadId: null,
+                  lineage: {
+                    parentThreadId,
+                    relationshipToParent: "subagent",
+                    rootThreadId: parentThreadId,
+                  },
+                  forkedFrom: {
+                    type: "node",
+                    threadId: parentThreadId,
+                    nodeId: taskId,
+                  },
+                  createdAt: now,
+                  updatedAt: now,
+                  archivedAt: null,
+                  settledOverride: null,
+                  settledAt: null,
+                  lastVisitedAt: null,
+                  deletedAt: null,
+                },
+              },
+              {
+                id: EventId.make(`receipt:child:${name}:subagent`),
+                type: "subagent.updated",
+                threadId: parentThreadId,
+                runId: parentRun.id,
+                nodeId: taskId,
+                driver: adapter.driver,
+                providerInstanceId: instanceId,
+                occurredAt: now,
+                payload: {
+                  id: taskId,
+                  threadId: parentThreadId,
+                  runId: parentRun.id,
+                  parentNodeId: parentRun.rootNodeId,
+                  origin: "app_owned",
+                  createdBy: "agent",
+                  driver: adapter.driver,
+                  providerInstanceId: instanceId,
+                  providerThreadId: null,
+                  childThreadId,
+                  nativeTaskRef: null,
+                  prompt: "Do scoped work",
+                  title: `Child ${name}`,
+                  model: modelSelection.model,
+                  completionWake: "always",
+                  completionDelivery: {
+                    state: deliveryState,
+                    observedByRunId: null,
+                    ...(deliveryState === "claimed" ? { claimedByRunId: parentRun.id } : {}),
+                  },
+                  status: "completed",
+                  result: "Done",
+                  startedAt: now,
+                  completedAt: now,
+                  updatedAt: now,
+                },
+              },
+            ],
+          });
+          return { childThreadId, taskId };
+        });
+
+      const pendingChild = yield* createChildAndTask("pending", "pending");
+      const claimedChild = yield* createChildAndTask("claimed", "claimed");
+
+      const parentBefore = yield* projections.getThreadProjection(parentThreadId);
+      assert.equal(deferredResolutionBlocked(parentBefore, parentRun.id), true);
+
+      // Archive pending child -> pending completionDelivery must be disposed.
+      yield* orchestrator.dispatch({
+        type: "thread.archive",
+        commandId: CommandId.make("receipt:archive-pending-child"),
+        threadId: pendingChild.childThreadId,
+      });
+      const afterPendingArchive = yield* projections.getThreadProjection(parentThreadId);
+      const pendingTaskAfter = afterPendingArchive.subagents.find(
+        (task) => task.id === pendingChild.taskId,
+      );
+      assert.equal(pendingTaskAfter?.completionDelivery?.state, "disposed");
+
+      // Claimed child still keeps deferredResolutionBlocked true even after archive.
+      yield* orchestrator.dispatch({
+        type: "thread.archive",
+        commandId: CommandId.make("receipt:archive-claimed-child"),
+        threadId: claimedChild.childThreadId,
+      });
+      const afterClaimedArchive = yield* projections.getThreadProjection(parentThreadId);
+      const claimedTaskAfter = afterClaimedArchive.subagents.find(
+        (task) => task.id === claimedChild.taskId,
+      );
+      assert.equal(claimedTaskAfter?.completionDelivery?.state, "claimed");
+      assert.equal(deferredResolutionBlocked(afterClaimedArchive, parentRun.id), true);
+
+      // Once claimed delivery is explicitly disposed, deferredResolutionBlocked clears.
+      yield* orchestrator.dispatch({
+        type: "delegated_task.completion-delivery.dispose",
+        commandId: CommandId.make("receipt:dispose-claimed-explicit"),
+        parentThreadId,
+        taskId: claimedChild.taskId,
+      });
+      const finalProjection = yield* projections.getThreadProjection(parentThreadId);
+      assert.equal(deferredResolutionBlocked(finalProjection, parentRun.id), false);
+    }).pipe(Effect.provide(layerTest)),
 );

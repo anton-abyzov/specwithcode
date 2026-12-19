@@ -1,4 +1,5 @@
 import { withReadSnapshot } from "@specweave-studio/shared/nodeSqliteClient";
+import { summarizeLifecycleReceipt } from "@specweave-studio/shared/threadLifecycleEvidence";
 import {
   answeredRuntimeRequestCopy,
   supersededMessageUserInputRequest,
@@ -1816,6 +1817,13 @@ function runlessSubagentActivity(projection: OrchestrationV2ThreadProjection): {
   return status === null || node === undefined ? null : { status, startedAt: node.startedAt };
 }
 
+function lifecycleSummaryField(
+  thread: Pick<OrchestrationV2ThreadProjection["thread"], "lifecycleReceipt" | "lifecycleRevision">,
+): Pick<OrchestrationV2ThreadShell, "lifecycleSummary"> {
+  const summary = summarizeLifecycleReceipt(thread.lifecycleReceipt, thread.lifecycleRevision);
+  return summary === null ? {} : { lifecycleSummary: summary };
+}
+
 export function threadShellFromProjection(
   projection: OrchestrationV2ThreadProjection,
   nativeSubagent: Pick<OrchestrationV2Subagent, "status" | "completedAt"> | null = null,
@@ -2080,6 +2088,7 @@ export function threadShellFromProjection(
     settledOverride: projection.thread.settledOverride,
     settledAt: projection.thread.settledAt,
     unsettledAt: projection.thread.unsettledAt ?? null,
+    ...lifecycleSummaryField(projection.thread),
     snoozedUntil: projection.thread.snoozedUntil ?? null,
     snoozedAt: projection.thread.snoozedAt ?? null,
     pinnedAt: projection.thread.pinnedAt ?? null,
@@ -2539,6 +2548,7 @@ function shellFromState(input: {
     settledOverride: input.state.thread.settledOverride,
     settledAt: input.state.thread.settledAt,
     unsettledAt: input.state.thread.unsettledAt ?? null,
+    ...lifecycleSummaryField(input.state.thread),
     snoozedUntil: input.state.thread.snoozedUntil ?? null,
     snoozedAt: input.state.thread.snoozedAt ?? null,
     pinnedAt: input.state.thread.pinnedAt ?? null,

@@ -1,5 +1,9 @@
 import { TeamRulesCarried } from "./teamRules.ts";
-import { LifecycleReceipt, LifecycleReceiptReport } from "./threadLifecycleEvidence.ts";
+import {
+  LifecycleReceipt,
+  LifecycleReceiptReport,
+  ThreadLifecycleSummary,
+} from "./threadLifecycleEvidence.ts";
 import { ThreadRuntimeModeSetCommand } from "./threadRuntimeModeCommand.ts";
 import { ManualCodexCreditIntent } from "./manualCodexCredits.ts";
 import {
@@ -2590,6 +2594,8 @@ export const OrchestrationV2ThreadShell = Schema.Struct({
   settledOverride: Schema.NullOr(Schema.Literals(["settled", "active"])),
   settledAt: Schema.NullOr(Schema.DateTimeUtc),
   unsettledAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
+  /** Bounded projection of persisted lifecycleReceipt; omitted when absent or on older servers. */
+  lifecycleSummary: Schema.optional(Schema.NullOr(ThreadLifecycleSummary)),
   snoozedUntil: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   snoozedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   limitRecovery: Schema.optional(Schema.NullOr(OrchestrationV2LimitRecovery)),
