@@ -22,6 +22,7 @@ import { modelSelectionsEqual } from "@specweave-studio/shared/model";
 
 import { APP_VERSION } from "../../branding";
 import {
+  readPersistedClientSetting,
   readStoredClientSetting,
   updateStoredClientSetting,
   useClientSettings,
@@ -302,25 +303,30 @@ function ProjectConversation(props: AgentProps & { close: () => void }) {
           reply = confirmation.text;
         } else {
           let applied: JarvisFontTransition = preview;
-          const effective = await updateStoredClientSetting(
-            "fontSizeInterface",
-            (storedCurrent) => {
-              signal?.throwIfAborted();
-              applied = computeFontSizeTransition(storedCurrent, intent);
-              return applied.status === "changed" ? applied.next : storedCurrent;
-            },
-          );
+          await updateStoredClientSetting("fontSizeInterface", (storedCurrent) => {
+            signal?.throwIfAborted();
+            applied = computeFontSizeTransition(storedCurrent, intent);
+            return applied.status === "changed" ? applied.next : storedCurrent;
+          });
+          signal?.throwIfAborted();
+          const verifiedSize = await readPersistedClientSetting("fontSizeInterface");
           signal?.throwIfAborted();
           const confirmation = formatFontChangeConfirmation({
             transition: applied,
-            effectiveSize: effective,
+            effectiveSize: verifiedSize,
             isMac,
           });
           reply = confirmation.text;
           if (confirmation.failed) failedMessage = confirmation.text;
         }
       } catch (err) {
-        if (signal?.aborted || (err instanceof Error && err.name === "AbortError")) throw err;
+        const isAbortError =
+          signal?.aborted ||
+          (typeof err === "object" &&
+            err !== null &&
+            "name" in err &&
+            (err as { readonly name?: unknown }).name === "AbortError");
+        if (isAbortError) throw err;
         reply = `I couldn't save Persi's interface font size. Check ${APPEARANCE_SETTINGS_PATH}.`;
         failedMessage = reply;
       }
@@ -454,11 +460,10 @@ function ProjectConversation(props: AgentProps & { close: () => void }) {
     signal.throwIfAborted();
     return submit(words, signal);
   };
-  const call = useVoiceCall(
-    voiceAsk,
-    callsEnabled ? problem : "Enable project calls first.",
-    title,
-  );
+  // Local Persi Jarvis help and settings work over voice even when no project model is selected;
+  // voiceAsk still checks latest.current.problem before routing explicit project work.
+  const callUnavailableReason = !callsEnabled ? "Enable project calls first." : blocked;
+  const call = useVoiceCall(voiceAsk, callUnavailableReason, title);
   const end = call.end;
   const cancelConsent = call.cancelConsent;
   useLayoutEffect(() => {
@@ -668,7 +673,7 @@ function ProjectConversation(props: AgentProps & { close: () => void }) {
           </Button>
         )}
         <VoiceConsentDialog
-          open={callsEnabled && !problem && call.consentOpen}
+          open={callsEnabled && !blocked && call.consentOpen}
           setupBytes={call.hostStatus?.setupBytes ?? 0}
           onCancel={call.cancelConsent}
           onAllow={call.allow}

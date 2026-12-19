@@ -832,6 +832,36 @@ describe("local Jarvis requests", () => {
     expect(setFontSizeInterface).not.toHaveBeenCalled();
   });
 
+  it("1964: answers 'what is this window?' without yielding focus or refusing on persi_front / denied_app", async () => {
+    for (const withheld of ["persi_front", "denied_app"] as const) {
+      const r = loopRig("act", {
+        answers: {
+          observe: () => ({ withheld }),
+        },
+        appControl: {
+          appVersion: "1.3.11",
+          readWindowContext: async () => ({
+            windowTitle: "Persi",
+            focused: false,
+            fontSizeInterface: 16,
+          }),
+        },
+      });
+      r.typed("what is this window?");
+      await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+      expect(r.rows[0]?.outcome).toBe("done");
+      expect(r.spoken.at(-1)).toMatchObject({ kind: "exact" });
+      expect(r.spoken.at(-1)?.text).toContain("Persi v1.3.11");
+      expect(r.spoken.at(-1)?.text).toContain("16px");
+      const observeCalls = r.sent.filter((req) => req.op === "observe");
+      expect(observeCalls.length).toBeGreaterThanOrEqual(1);
+      for (const req of observeCalls) {
+        expect("yield" in req ? req.yield : undefined).toBeUndefined();
+      }
+      expect(r.turnRequests).toHaveLength(0);
+    }
+  });
+
   it("opens local settings in Guide without checking or changing a plan", async () => {
     const openSettings = vi.fn(async () => {});
     const planStatus = vi.fn();

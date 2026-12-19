@@ -38,6 +38,10 @@ describe("parseJarvisAssistantIntent", () => {
       kind: "font_how_to",
       direction: "general",
     });
+    expect(parseJarvisAssistantIntent("how do I change interface font size?")).toEqual({
+      kind: "font_how_to",
+      direction: "general",
+    });
     expect(parseJarvisAssistantIntent("Can I make the font bigger?")).toEqual({
       kind: "font_how_to",
       direction: "bigger",

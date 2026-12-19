@@ -136,7 +136,7 @@ export function parseJarvisAssistantIntent(text: string): JarvisAssistantIntent 
     return { kind: "font_how_to", direction: "smaller" };
   }
   const howToFontGeneral =
-    /^(?:(?:how (?:do|can) (?:i|you)|where (?:do|can) (?:i|you)|can i) (?:change|adjust|resize|reset|set) (?:the )?(?:font|text|interface)(?: size)?|(?:what(?: is|'s)|where(?: is|'s)) (?:the )?(?:font|text|interface font) size(?: setting)?)(?: in persi| here)?$/.test(
+    /^(?:(?:how (?:do|can) (?:i|you)|where (?:do|can) (?:i|you)|can i) (?:change|adjust|resize|reset|set) (?:the )?(?:(?:interface|ui|app) )?(?:font|text|interface)(?: size)?|(?:what(?: is|'s)|where(?: is|'s)) (?:the )?(?:(?:interface|ui|app) )?(?:font|text) size(?: setting)?)(?: in persi| here)?$/.test(
       words,
     );
   if (howToFontGeneral) {
@@ -247,7 +247,11 @@ export function isNavigationAssistantIntent(intent: JarvisAssistantIntent): bool
 export function computeFontSizeTransition(
   current: number,
   intent:
-    | { readonly kind: "font_change"; readonly action: JarvisFontDirection }
+    | {
+        readonly kind: "font_change";
+        readonly action: JarvisFontDirection;
+        readonly bare?: boolean;
+      }
     | { readonly kind: "font_set"; readonly size: number },
 ): JarvisFontTransition {
   const safeCurrent = Number.isInteger(current)

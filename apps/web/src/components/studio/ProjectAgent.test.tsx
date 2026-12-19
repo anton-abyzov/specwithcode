@@ -19,11 +19,16 @@ import {
 const mockStartTurn = vi.fn();
 const mockInterruptTurn = vi.fn();
 let mockFontSize = 16;
+let mockPersistedFontSizeOverride: number | null | undefined = undefined;
 let mockPersistFailure: Error | null = null;
 let mockWriteGate: Promise<void> | null = null;
 let lastVoiceAsk: ((words: string, signal: AbortSignal) => Promise<string | null>) | null = null;
+let lastVoiceUnavailableReason: string | null | undefined = undefined;
 const mockSetFontSize = vi.fn();
 const mockReadStoredClientSetting = vi.fn(async () => mockFontSize);
+const mockReadPersistedClientSetting = vi.fn(async () =>
+  mockPersistedFontSizeOverride !== undefined ? mockPersistedFontSizeOverride : mockFontSize,
+);
 const mockUpdateStoredClientSetting = vi.fn(
   async (_key: string, change: (current: number) => number) => {
     if (mockWriteGate) await mockWriteGate;
@@ -39,6 +44,8 @@ vi.mock("../../hooks/useSettings", () => ({
   useClientSettings: (selector: (s: { fontSizeInterface: number }) => unknown) =>
     selector({ fontSizeInterface: mockFontSize }),
   readStoredClientSetting: (...args: unknown[]) => mockReadStoredClientSetting(...(args as [])),
+  readPersistedClientSetting: (...args: unknown[]) =>
+    mockReadPersistedClientSetting(...(args as [])),
   updateStoredClientSetting: (key: string, change: (current: number) => number) =>
     mockUpdateStoredClientSetting(key, change),
 }));
@@ -71,8 +78,12 @@ vi.mock("../../state/threads", () => ({
 }));
 
 vi.mock("./VoiceCall", () => ({
-  useVoiceCall: (ask: (words: string, signal: AbortSignal) => Promise<string | null>) => {
+  useVoiceCall: (
+    ask: (words: string, signal: AbortSignal) => Promise<string | null>,
+    unavailableReason: string | null,
+  ) => {
     lastVoiceAsk = ask;
+    lastVoiceUnavailableReason = unavailableReason;
     return {
       available: false,
       active: false,
@@ -101,6 +112,7 @@ vi.mock("../ui/dialog", () => ({
 import {
   askPersiTip,
   belongsToProject,
+  jarvisProviderLabel,
   projectAgentKey,
   projectTurn,
   watchAgentReply,
@@ -267,11 +279,14 @@ describe("Unified Persi Jarvis modal (1964)", () => {
     mockFontSize = 16;
     mockPersistFailure = null;
     mockWriteGate = null;
+    mockPersistedFontSizeOverride = undefined;
     lastVoiceAsk = null;
+    lastVoiceUnavailableReason = undefined;
     mockStartTurn.mockReset().mockResolvedValue({ _tag: "Success", value: {} });
     mockInterruptTurn.mockReset();
     mockSetFontSize.mockReset();
     mockReadStoredClientSetting.mockClear();
+    mockReadPersistedClientSetting.mockClear();
     mockUpdateStoredClientSetting.mockClear();
     localStorage.clear();
     menuListener = null;
@@ -474,5 +489,32 @@ describe("Unified Persi Jarvis modal (1964)", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("reports an unverified failure when post-write persistence readback is missing", async () => {
+    mockPersistedFontSizeOverride = null;
+    const { container } = await mountModal();
+    await openAndSend(container, "make it bigger");
+    expect(mockReadPersistedClientSetting).toHaveBeenCalled();
+    expect(container.querySelector('[role="log"]')?.textContent).toContain("couldn't confirm");
+    expect(mockStartTurn).not.toHaveBeenCalled();
+  });
+
+  it("keeps voice calls available for local help when no project model is selected and maps openai-compatible", async () => {
+    expect(jarvisProviderLabel("openai-compatible")).toBe("compatible server");
+    localStorage.setItem(
+      projectAgentKey({ projectId, environmentId, coordinator: null }) + ".calls",
+      "true",
+    );
+    const { container } = await mountModal({ model: null });
+    const trigger = container.querySelector('button[aria-label="Ask Persi"]') as HTMLButtonElement;
+    await act(async () => {
+      trigger.click();
+    });
+    expect(lastVoiceUnavailableReason).toBeNull();
+    expect(lastVoiceAsk).not.toBeNull();
+    const controller = new AbortController();
+    const result = await lastVoiceAsk!("read the project status", controller.signal);
+    expect(result).toContain("Choose a model");
   });
 });

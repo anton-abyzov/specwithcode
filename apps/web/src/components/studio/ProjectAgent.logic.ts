@@ -205,7 +205,7 @@ export function jarvisProviderLabel(provider: string | null | undefined): string
       return "Anthropic";
     case "google":
       return "Google";
-    case "compatible":
+    case "openai-compatible":
       return "compatible server";
     default:
       return null;

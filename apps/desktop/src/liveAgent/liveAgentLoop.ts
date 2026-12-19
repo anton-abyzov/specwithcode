@@ -2697,6 +2697,7 @@ export class LiveAgentLoop {
       return;
     }
     const assistantIntent = final && !split ? this.#jarvisAssistantIntent(instruction) : null;
+    const barePersiContext = assistantIntent ? this.#hasRecentFontTopic() : false;
     if (assistantIntent) {
       await this.#awaitSpeech(task, gen);
       if (this.#stale(gen) || task.finished || !(await this.#grantOk(task, gen))) return;
@@ -2716,7 +2717,6 @@ export class LiveAgentLoop {
       const canNavigate = async () =>
         (this.#mode === "act" || this.#mode === "guide") && (await stillAllowed());
       const canMutate = async () => this.#mode === "act" && (await stillAllowed());
-      const barePersiContext = this.#hasRecentFontTopic();
       const reply = await answerJarvisAssistant({
         intent: assistantIntent,
         grant,
@@ -2725,12 +2725,20 @@ export class LiveAgentLoop {
         canNavigate,
         canMutate,
         barePersiContext,
-        ...(this.#share?.kind === "screen"
+        ...(this.#share
           ? {
               readFrontApp: async () => {
+                // Side-effect-free front-app read: never yield focus, never speak withheld/error text,
+                // and never terminate the task so local Persi window context always stays available.
                 if (this.#stale(gen) || task.finished) return null;
-                const look = await this.#observe(task, gen, "persi", false).catch(() => null);
+                if (!(await this.#grantOk(task, gen))) return null;
+                if (this.#stale(gen) || task.finished) return null;
+                const look = await this.#deps.helper
+                  .request({ op: "observe", elements: false })
+                  .catch(() => null);
                 if (!look || this.#stale(gen) || task.finished) return null;
+                if ("error" in look || "withheld" in look) return null;
+                if (!this.#inScope(look.app.bundleId)) return null;
                 return look.app.name;
               },
             }

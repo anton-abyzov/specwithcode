@@ -283,15 +283,16 @@ describe("DesktopClientSettings", () => {
         const base = yield* Schema.decodeEffect(ClientSettingsSchema)({});
         yield* settings.set({ ...base, timestampFormat: "12-hour", fontSizeInterface: 16 });
 
-        const [afterUpdate] = yield* Effect.all(
+        const [, afterUpdate] = yield* Effect.all(
           [
+            settings.set({ ...base, timestampFormat: "24-hour", fontSizeInterface: 16 }),
             settings.update!((current) => {
               const value = Option.getOrElse(current, () => base);
               return { ...value, fontSizeInterface: value.fontSizeInterface + 1 };
             }),
             settings.update!((current) => {
               const value = Option.getOrElse(current, () => base);
-              return { ...value, timestampFormat: "24-hour" };
+              return { ...value, fontSizeInterface: value.fontSizeInterface + 1 };
             }),
           ],
           { concurrency: "unbounded" },
@@ -301,7 +302,7 @@ describe("DesktopClientSettings", () => {
         const final = yield* settings.get;
         assert.isTrue(Option.isSome(final));
         if (Option.isSome(final)) {
-          assert.equal(final.value.fontSizeInterface, 17);
+          assert.equal(final.value.fontSizeInterface, 18);
           assert.equal(final.value.timestampFormat, "24-hour");
         }
       }),

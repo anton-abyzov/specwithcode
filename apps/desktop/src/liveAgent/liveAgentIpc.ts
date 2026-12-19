@@ -314,22 +314,28 @@ export const make = Effect.gen(function* () {
             effectiveSize: Option.isSome(verified) ? verified.value.fontSizeInterface : null,
           };
         }
-        const broadcastTarget = Option.isSome(verified) ? verified.value : state.written;
-        if (broadcastTarget) {
-          const encoded = await run(encodeClientSettings(broadcastTarget));
+        if (Option.isSome(verified)) {
+          const encoded = await run(encodeClientSettings(verified.value));
           const appWindows = await run(electronWindow.appWindows).catch(() => []);
           const quickWindows = Option.isSome(quickEntryOpt)
             ? Option.toArray(await run(quickEntryOpt.value.window).catch(() => Option.none()))
             : [];
           for (const window of [...appWindows, ...quickWindows]) {
-            if (!window.isDestroyed() && !window.webContents.isDestroyed()) {
-              window.webContents.send(CLIENT_SETTINGS_CHANGED_CHANNEL, encoded);
-            }
+            if (window.isDestroyed() || window.webContents.isDestroyed()) continue;
+            await run(
+              Effect.sync(() => {
+                window.webContents.send(CLIENT_SETTINGS_CHANGED_CHANNEL, encoded);
+              }).pipe(
+                Effect.catch((cause) =>
+                  Effect.logWarning("Could not share client settings with a window", cause),
+                ),
+              ),
+            );
           }
+          return { transition, effectiveSize: verified.value.fontSizeInterface };
         }
-        // Treat missing post-write readback as unverified (null), never as assumed success.
-        const effectiveSize = Option.isSome(verified) ? verified.value.fontSizeInterface : null;
-        return { transition, effectiveSize };
+        // Treat missing post-write readback as unverified (null) and never broadcast unverified values.
+        return { transition, effectiveSize: null };
       },
       zoomWindow: (direction) => run(desktop.zoomMain(direction)),
       openAppearanceSettings: () =>
