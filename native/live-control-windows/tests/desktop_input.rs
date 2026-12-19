@@ -527,10 +527,14 @@ fn acts_in_a_scratch_window_with_the_takeover_rule() {
     s.set_text("");
     let text = "Persi Jarvis types é, ü, 日本 and \u{1F600}\nline two";
     s.assert_owns(s.point(0.5, 0.5));
-    let reply = act(
-        &input,
-        json!({"verb":"type","text":text}),
-        Some(&mut typing),
+    // Several runs in one act: postT is the first run and ackT the last, so it is timed apart.
+    let started = Instant::now();
+    let reply = act(&input, json!({"verb":"type","text":text}), None);
+    println!(
+        "timing: type of {} UTF-16 units in {} runs, act to done {:.1} ms",
+        text.encode_utf16().count(),
+        keys::plan(text).len(),
+        started.elapsed().as_secs_f64() * 1000.0
     );
     assert_eq!(reply["outcome"], "done", "{reply}");
     wait_until("the typed text", || s.text() == text.replace('\n', "\r\n"));
