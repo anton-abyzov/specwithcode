@@ -2727,9 +2727,7 @@ export function HandsSteps({
           <AskPersiHero
             phase={phase}
             level={level}
-            busy={
-              activity === "working" || practicing || (page === "sample" && !voiceReady)
-            }
+            busy={activity === "working" || practicing || (page === "sample" && !voiceReady)}
             playing={playing}
             phrase={phrase}
             flightFrom={page === "welcome" ? flight : null}

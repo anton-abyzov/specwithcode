@@ -868,7 +868,10 @@ it("keeps a neutral cancelling state until a cancelled welcome voice check settl
 // row and a dimmed button. Every ending of a try names what happened and the button works again.
 it("ends a welcome voice check refused for missing speech access on a visible outcome", async () => {
   const { bridge, click, report } = await mount();
-  const noSpeech = ok({ ...report, permissions: { ...report.permissions, speech: "missing" as const } });
+  const noSpeech = ok({
+    ...report,
+    permissions: { ...report.permissions, speech: "missing" as const },
+  });
   bridge.permissions.mockResolvedValue(noSpeech);
   await click("Try the mic");
   expect(bridge.permissionAction).not.toHaveBeenCalled();
@@ -907,7 +910,10 @@ it("ends a welcome voice check refused for missing speech access on a visible ou
 
 it("keeps the welcome voice check visible when the helper fails without access", async () => {
   const { bridge, click, report } = await mount();
-  const noSpeech = ok({ ...report, permissions: { ...report.permissions, speech: "missing" as const } });
+  const noSpeech = ok({
+    ...report,
+    permissions: { ...report.permissions, speech: "missing" as const },
+  });
   const pending = deferredPromise<{ ok: false; error: "unavailable" }>();
   bridge.permissionAction.mockReturnValueOnce(pending.promise);
   await click("Try the mic");
