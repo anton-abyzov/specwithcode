@@ -10,6 +10,7 @@ import * as NodeChildProcess from "node:child_process";
 
 import {
   readScreenShareUnlock,
+  SCREEN_CONTROL_LOCK,
   SCREEN_SHARE_RELOCK_CHECK_MS,
   SCREEN_SHARE_UNLOCK_RECORD_BYTES,
   type ScreenShareActionResult,
@@ -53,11 +54,13 @@ const RELOCK_MS = 2_000;
 const LOCK_STATE_MS = 1_000;
 
 /**
- * 1958: the unlock line, `{"t":"unlock","h":"` + the 256-byte record as 512 lowercase hex
+ * 1958: the unlock line, a fixed header + the 256-byte record as 512 lowercase hex
  * characters + `"}` and a newline. Fixed length and ASCII only, so the helper matches it on raw
  * bytes before anything parses it, and no byte of the password can split the line.
  */
-const UNLOCK_PREFIX = Uint8Array.from('{"t":"unlock","h":"', (char) => char.charCodeAt(0));
+const UNLOCK_PREFIX = Uint8Array.from(`{"t":"${SCREEN_CONTROL_LOCK.unlock}","h":"`, (char) =>
+  char.charCodeAt(0),
+);
 const UNLOCK_SUFFIX = Uint8Array.from('"}\n', (char) => char.charCodeAt(0));
 export const UNLOCK_LINE_BYTES =
   UNLOCK_PREFIX.length + SCREEN_SHARE_UNLOCK_RECORD_BYTES * 2 + UNLOCK_SUFFIX.length;
@@ -393,7 +396,7 @@ export function startScreenControlHelper(input: {
       lockState: () =>
         ask(
           reading,
-          { t: "lock_state" },
+          { t: SCREEN_CONTROL_LOCK.state },
           LOCK_STATE_MS,
           (answer: ScreenControlLockState | undefined) => answer ?? null,
         ),
@@ -438,7 +441,7 @@ export function startScreenControlHelper(input: {
           const raw = message.blocked;
           if (lockScreen) {
             // A future gate reason is a hard block until this host understands it.
-            input.onGate?.(raw === null || raw === "lock_screen" ? raw : "locked");
+            input.onGate?.(raw === null || raw === SCREEN_CONTROL_LOCK.gate ? raw : "locked");
             input.onBlocked(raw === null ? null : "locked");
           } else {
             input.onGate?.(raw === "locked" ? "locked" : null);
@@ -458,7 +461,7 @@ export function startScreenControlHelper(input: {
           input.onInputSource?.(message.source);
         } else if (message.t === "input_done" && started && !stopped) {
           input.onInputDone?.(message.id, message.ok, message.posted);
-        } else if (message.t === "unlock") {
+        } else if (message.t === SCREEN_CONTROL_LOCK.unlock) {
           unlockRun?.answer({
             ok: message.ok,
             ...(message.reason === undefined ? {} : { reason: message.reason }),
@@ -470,7 +473,7 @@ export function startScreenControlHelper(input: {
           unlockedHere = false;
           relockOnExit = false;
           leaving.shift()?.(true);
-        } else if (message.t === "lock_state") {
+        } else if (message.t === SCREEN_CONTROL_LOCK.state) {
           reading.shift()?.({ screenLocked: message.screenLocked, lockScreen: message.lockScreen });
         }
       }

@@ -4,6 +4,7 @@
  * `screenShareSession.logic.ts`, which exports these too.
  */
 import type {
+  SCREEN_CAPTURE_LOCK,
   ScreenShareActionResult,
   ScreenShareApp,
   ScreenShareControlBlock,
@@ -47,7 +48,7 @@ export type ScreenShareGrab =
    * an ordinary frame; the viewer reads it as the lock screen, not as the Mac being unlocked.
    */
   | {
-      readonly kind: "lock_frame";
+      readonly kind: typeof SCREEN_CAPTURE_LOCK.frame;
       readonly jpeg: Uint8Array;
       readonly width: number;
       readonly height: number;
@@ -59,7 +60,7 @@ export type ScreenShareGrab =
       readonly quality?: number;
     }
   /** 1958: the lock screen looks as it did in the lock frame sent last; nothing to send. */
-  | { readonly kind: "lock_same" }
+  | { readonly kind: typeof SCREEN_CAPTURE_LOCK.same }
   /**
    * The machine is locked, or it cannot be told that it is not.
    * `picture: false` (1958, `lockScreenView` only): a lock-screen look found no picture fit to

@@ -8,6 +8,7 @@
  * locked itself, right before each event it posts; nothing else stops input (D-17).
  */
 import {
+  SCREEN_CONTROL_LOCK,
   SCREEN_SHARE_INPUT_MAX_EVENTS,
   SCREEN_SHARE_KEY_CODES_3,
   SCREEN_SHARE_INPUT_PER_SECOND,
@@ -478,7 +479,7 @@ export class HelperRescue {
  * 1958: the helper's gate as it said it. `lock_screen` is this session's own lock screen (gate 3
  * only); `locked` is a hard lock (or any lock, from an older helper).
  */
-export type ScreenControlGate = "locked" | "lock_screen" | null;
+export type ScreenControlGate = "locked" | typeof SCREEN_CONTROL_LOCK.gate | null;
 
 /** 1958: how the helper went away. `exitedArmed`: it was to lock this Mac again as it exited. */
 export interface ScreenControlExit {
@@ -625,11 +626,15 @@ export const parseHelperLine = (
       readonly posted?: number;
     }
   /** 1958: how an Unlock run went. A reason this app does not know is dropped, never echoed. */
-  | { readonly t: "unlock"; readonly ok: boolean; readonly reason?: UnlockReason }
+  | {
+      readonly t: typeof SCREEN_CONTROL_LOCK.unlock;
+      readonly ok: boolean;
+      readonly reason?: UnlockReason;
+    }
   | { readonly t: "relocked"; readonly ok: boolean }
   | { readonly t: "left_unlocked" }
   | {
-      readonly t: "lock_state";
+      readonly t: typeof SCREEN_CONTROL_LOCK.state;
       readonly screenLocked: boolean | null;
       readonly lockScreen: boolean;
     }
@@ -684,12 +689,12 @@ export const parseHelperLine = (
   if (message.t === "gate" && (message.blocked === null || typeof message.blocked === "string"))
     return { t: "gate", blocked: message.blocked };
   if (
-    message.t === "unlock" &&
+    message.t === SCREEN_CONTROL_LOCK.unlock &&
     typeof message.ok === "boolean" &&
     (!message.ok || message.reason === undefined)
   )
     return {
-      t: "unlock",
+      t: SCREEN_CONTROL_LOCK.unlock,
       ok: message.ok,
       ...(typeof message.reason === "string" && Object.hasOwn(UNLOCK_REASONS, message.reason)
         ? { reason: message.reason as UnlockReason }
@@ -699,11 +704,15 @@ export const parseHelperLine = (
     return { t: "relocked", ok: message.ok };
   if (message.t === "left_unlocked") return { t: "left_unlocked" };
   if (
-    message.t === "lock_state" &&
+    message.t === SCREEN_CONTROL_LOCK.state &&
     (message.screenLocked === null || typeof message.screenLocked === "boolean") &&
     typeof message.lockScreen === "boolean"
   )
-    return { t: "lock_state", screenLocked: message.screenLocked, lockScreen: message.lockScreen };
+    return {
+      t: SCREEN_CONTROL_LOCK.state,
+      screenLocked: message.screenLocked,
+      lockScreen: message.lockScreen,
+    };
   return null;
 };
 
