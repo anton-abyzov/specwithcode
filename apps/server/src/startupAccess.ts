@@ -145,6 +145,30 @@ export const formatHeadlessServeOutput = (accessInfo: HeadlessServeAccessInfo): 
     "",
   ].join("\n");
 
+/**
+ * What `serve` prints under the service launcher (1736 AC-10). That output is
+ * the service log, a file, so it holds no token and no pairing URL; the owner
+ * asks the running server for a one-time link with `pair --owner` instead.
+ */
+export const formatServiceServeOutput = (connectionString: string): string =>
+  [
+    "Persi server is ready.",
+    `Connection string: ${connectionString}`,
+    "No pairing link is printed here, because this output goes to the service log.",
+    "To approve this machine's first device, run `specwithcode pair --owner` as this OS user.",
+    "",
+  ].join("\n");
+
+/** The address `serve` reports, with no credential issued. */
+export const resolveServeConnectionString = Effect.gen(function* () {
+  const serverConfig = yield* ServerConfig.ServerConfig;
+  const httpServer = yield* HttpServer.HttpServer;
+  return resolveHeadlessConnectionString(
+    serverConfig.host,
+    resolveListeningPort(httpServer.address, serverConfig.port),
+  );
+});
+
 export const issueHeadlessServeAccessInfo = Effect.fn("issueHeadlessServeAccessInfo")(function* () {
   const serverConfig = yield* ServerConfig.ServerConfig;
   const httpServer = yield* HttpServer.HttpServer;

@@ -251,6 +251,39 @@ export const makePrivateFile = (
     .writeFileString(filePath, "", { flag: "a", mode: 0o600 })
     .pipe(Effect.andThen(platform === "win32" ? Effect.void : fs.chmod(filePath, 0o600)));
 
+/** Whether a file of the instance's own is readable or writable by others (not 600 or tighter). */
+export const fileOpenToOthers = (
+  fs: FileSystem.FileSystem,
+  platform: NodeJS.Platform,
+  filePath: string,
+) =>
+  platform === "win32"
+    ? Effect.succeed(false)
+    : fs.stat(filePath).pipe(
+        Effect.map((info) => (info.mode & 0o077) !== 0),
+        Effect.orElseSucceed(() => false),
+      );
+
+/**
+ * A new mode 600 file beside the old one, holding its contents, renamed over
+ * it (1736 AC-11). Unlike a chmod, a descriptor another user opened before
+ * keeps the old inode and sees nothing written to the path from now on.
+ */
+export const replaceWithPrivateCopy = (
+  fs: FileSystem.FileSystem,
+  filePath: string,
+  directory: string,
+) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const previous = yield* fs.readFile(filePath);
+      const tempPath = yield* fs.makeTempFileScoped({ directory, prefix: ".private-copy-" });
+      yield* fs.writeFile(tempPath, previous, { mode: 0o600 });
+      yield* fs.chmod(tempPath, 0o600);
+      yield* fs.rename(tempPath, filePath);
+    }),
+  );
+
 export const ensureServerDirectories = Effect.fn(function* (derivedPaths: ServerDerivedPaths) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;

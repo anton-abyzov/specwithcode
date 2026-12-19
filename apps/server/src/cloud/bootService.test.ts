@@ -492,6 +492,41 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
     }),
   );
 
+  it.effect("replaces a log others can read while the service is stopped, once (AC-11)", () =>
+    Effect.gen(function* () {
+      const { service, fs, commands, makeService } = yield* makeHarness();
+      yield* service.install();
+      const { logPath } = yield* service.status;
+      yield* fs.writeFileString(logPath, "earlier\n");
+      yield* fs.chmod(logPath, 0o644);
+      const before = (yield* fs.stat(logPath)).ino;
+      commands.length = 0;
+
+      // Installed while running, as an update does when agents are busy: it restarts this once.
+      const newer = yield* makeService(undefined, "1.2.4");
+      yield* newer.install({ start: false });
+      const lifecycle = commands.filter((command) =>
+        / (stop|restart) studio\.service$/.test(command),
+      );
+      expect(lifecycle).toEqual([
+        "systemctl --user stop studio.service",
+        "systemctl --user restart studio.service",
+      ]);
+      // A new inode: a descriptor opened on the old log receives nothing more.
+      expect((yield* fs.stat(logPath)).ino).not.toEqual(before);
+      expect(((yield* fs.stat(logPath)).mode & 0o777).toString(8)).toBe("600");
+      expect(yield* fs.readFileString(logPath)).toBe("earlier\n");
+      expect((yield* newer.status).problems).not.toContain("restart-pending");
+
+      // Private now: the next install while running leaves the service alone.
+      commands.length = 0;
+      yield* (yield* makeService(undefined, "1.2.5")).install({ start: false });
+      expect(
+        commands.filter((command) => / (stop|restart) studio\.service$/.test(command)),
+      ).toEqual([]);
+    }),
+  );
+
   it.effect("gives systemctl and loginctl the user bus an `env -i` launcher dropped", () =>
     Effect.gen(function* () {
       const { makeService, fs, envs } = yield* makeHarness();

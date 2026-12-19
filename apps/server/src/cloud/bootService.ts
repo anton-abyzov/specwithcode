@@ -22,7 +22,12 @@ import {
   findNpmPackageRuntime,
   type NpmPackageRuntime,
 } from "../environment/ServerReleaseManifest.ts";
-import { makePrivateDirectories, makePrivateFile } from "../config.ts";
+import {
+  fileOpenToOthers,
+  makePrivateDirectories,
+  makePrivateFile,
+  replaceWithPrivateCopy,
+} from "../config.ts";
 import { INSTANCE_SETTINGS_FILE, readInstanceSettingsFile } from "../serverRuntimeState.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import { windowsPowerShellPath, windowsSystem32Path } from "../process/windowsSystemTools.ts";
@@ -1249,13 +1254,16 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
   }) {
     const manager = yield* requireManager;
     const plan = yield* readPlan;
+    // A log another user could read is replaced, not chmodded: a chmod leaves open what
+    // they already opened (1736 AC-11). Read before the folders below change.
+    const replaceLog = yield* fileOpenToOthers(fs, platform, logPath);
     // Base, state and log folders 700 and the log 600 (1736 AC-04), also when they already exist.
     yield* makePrivateDirectories(fs, platform, [
       input.baseDir,
       path.dirname(input.logsDir),
       input.logsDir,
     ]).pipe(
-      Effect.andThen(makePrivateFile(fs, platform, logPath)),
+      Effect.andThen(replaceLog ? Effect.void : makePrivateFile(fs, platform, logPath)),
       Effect.mapError((cause) => new BootServiceInstallError({ cause })),
     );
 
@@ -1328,7 +1336,9 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
     // state file itself. That case is refused below, before anything is
     // written, from the same read the downgrade check uses; the stop that
     // normally serialises against the launcher is skipped on purpose.
-    const start = options?.start !== false;
+    // The service holds its log open from its start, so the log is swapped only while it
+    // is stopped: an install that would leave it running restarts it this once.
+    const start = options?.start !== false || (installed && replaceLog);
     // Handed off, the service keeps running while its files change, exactly as
     // with start=false, and systemd restarts it once this process has returned.
     const handedOff = start && installed && handOffRestart !== undefined;
@@ -1407,6 +1417,7 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
       }
       yield* writeDurably(unitPath, manager.render(plan));
 
+      if (replaceLog) yield* replaceWithPrivateCopy(fs, logPath, input.logsDir);
       if (start) {
         yield* runSteps(activateSteps(manager));
         // The started launcher removes the marker itself after a hand-off.
