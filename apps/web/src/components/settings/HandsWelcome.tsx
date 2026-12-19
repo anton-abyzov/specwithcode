@@ -74,6 +74,7 @@ import {
 import { JarvisSpeechSetup } from "./JarvisSpeechSetup";
 import { choosesLocalSpeech, useLocalSpeechFlag, WithLocalSpeech } from "./LocalSpeechModel";
 import { appleSpeechRole, speechGrantMet, voiceGrantMet } from "./speechAccess";
+import { hasSpeechKey } from "./jarvisSpeech";
 import {
   Fragment,
   useEffect,
@@ -665,7 +666,11 @@ export function HandsSteps({
   const planBlocked = choice === PLAN && plan.supported && !planChoosable(plan.check);
   // OpenAI hears with Apple speech only as its backup, so Speech Recognition never holds it back,
   // with a helper that says so (`speechBackup`). An older helper still needs it.
-  const speechRole = appleSpeechRole(speechBackendOf(config ?? null), lastReport?.speechBackup);
+  // Without a saved OpenAI key nothing but Apple speech can hear, so it is required again.
+  const speechRole = appleSpeechRole(
+    speechBackendOf(config ?? null),
+    lastReport?.speechBackup === true && !!config && hasSpeechKey(config),
+  );
   const readiness = setupReadiness({
     report: lastReport,
     check: accessCheck,
@@ -2196,6 +2201,7 @@ export function HandsSteps({
                 )
               : friendlyModel(config.model),
           hearAllowed,
+          appleSpeech: voiceGrantMet(lastReport?.permissions.speech),
           jev: jevRecipient ?? null,
           cap: usd.format(config.capUsd),
         },

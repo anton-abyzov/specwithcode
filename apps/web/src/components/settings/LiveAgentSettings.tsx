@@ -82,7 +82,7 @@ import {
 } from "./liveAgentDeciderText";
 import { LiveAgentTextWindowRows } from "./LiveAgentTextWindowRows";
 import { JarvisSpeechWave } from "./JarvisSpeechWave";
-import { speechBilling, speechKeyFrom, speechKeySource } from "./jarvisSpeech";
+import { hasSpeechKey, speechBilling, speechKeyFrom, speechKeySource } from "./jarvisSpeech";
 import { SpeechBackendChoice } from "./SpeechBackendChoice";
 import { localSpeechOption, WithLocalSpeech } from "./LocalSpeechModel";
 import { voiceGrantMet } from "./speechAccess";
@@ -748,7 +748,11 @@ function LiveAgentControls({
           shortcut={config.shortcut}
           practice={practice}
           report={permissions}
-          speechBackup={speech === "openai-realtime" && permissions?.speechBackup === true}
+          speechBackup={
+            speech === "openai-realtime" &&
+            permissions?.speechBackup === true &&
+            hasSpeechKey(config)
+          }
           onTry={() => void tryVoice()}
           onPermission={(name, action) => void runPermissionAction(name, action)}
         />

@@ -23,6 +23,8 @@ export function modelShareText(share: LiveAgentConfig["share"] | undefined, tx: 
 interface SummaryInput {
   config: LiveAgentConfig;
   hearAllowed: boolean;
+  /** Speech Recognition is allowed, so the recognizer on this Mac can hear or back OpenAI up. */
+  appleSpeech?: boolean;
   /** Display label, including speed when the plan offers it. */
   model: string;
   /** Jev's actual destination from the server, if connected. */
@@ -32,7 +34,7 @@ interface SummaryInput {
 
 /** Display names only. Consent uses the server's exact recipient strings, including local servers. */
 export function setupSummary(
-  { config, model: label, jev, cap, hearAllowed }: SummaryInput,
+  { config, model: label, jev, cap, hearAllowed, appleSpeech = true }: SummaryInput,
   tx: Tx,
 ) {
   const route = liveAgentRoute(config);
@@ -192,7 +194,9 @@ export function setupSummary(
   const input = !hearAllowed
     ? tx("Type your request.")
     : cloud && hasSpeechKey(config)
-      ? tx("GPT-Live Transcribe, with this Mac as backup.")
+      ? appleSpeech
+        ? tx("GPT-Live Transcribe, with this Mac as backup.")
+        : tx("GPT-Live Transcribe. Speech Recognition is off, so this Mac is not a backup.")
       : tx("Speech to text on this Mac.");
   const replies = config.speak
     ? tx("Replies spoken with your Mac voice.")

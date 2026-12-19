@@ -3583,6 +3583,8 @@ final class AgentController {
     }
     // Any time after hello, before start included: the next connection uses it. Never echoed.
     if case .speechKey(let secret, let model) = request.body, phase != .hello {
+      // Before the reply: once the desktop reads ok, voice can start on OpenAI alone.
+      if cloudSpeech != nil { LiveAgentSpeech.cloudKey = true }
       cloudSpeech?.link.setKey(secret: secret, model: model)
       reply(id, op, ["ok": true])
       return
@@ -4207,6 +4209,7 @@ final class AgentController {
           LiveAgentSpeech.cloudKey = false
           self?.companion.setSpeechKeyAvailable(false)
           self?.emit(["event": "speechKeyLost", "reason": reason])
+          self?.endVoiceWithNothingToHear()
         }
       }
       cloudSpeech = backend
@@ -4219,7 +4222,9 @@ final class AgentController {
     phase = .ready
     let map = permissions.snapshot()
     lastPermissions = map
-    let capabilities = Self.helloCapabilities(speech: LiveAgentSpeech.available)
+    // The OpenAI key comes after hello: with Apple as the backup, the microphone is enough to offer voice.
+    let capabilities = Self.helloCapabilities(speech: LiveAgentSpeech.available
+      || (LiveAgentSpeech.appleRole == .backup && LiveAgentSpeech.authorized))
     reply(id, "hello", ["version": AgentWire.version, "capabilities": capabilities,
                         "permissions": AgentPermissionReport.json(map)])
     // After the reply, so the desktop knows the helper before it hears why its choice is not in use.
@@ -4295,6 +4300,13 @@ final class AgentController {
     emit(["event": "mute", "on": false])
     speech.start(playing: companion.speakingLine)
     cloudSpeech?.link.warm()
+  }
+
+  /// OpenAI lost its key while listening and no recognizer here can back it up: nothing can hear,
+  /// so the mic ends with the reason instead of listening for a request it would drop.
+  private func endVoiceWithNothingToHear() {
+    guard phase == .running, listeningEnabled, !LiveAgentSpeech.available else { return }
+    endVoice(.failure(LiveAgentSpeech.noBackup, access: permissions.snapshot()))
   }
 
   private func endVoice(_ reason: MicStatus = .off) {

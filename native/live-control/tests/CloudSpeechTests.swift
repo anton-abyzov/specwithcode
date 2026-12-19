@@ -1235,6 +1235,17 @@ struct CloudSpeechTests {
     rig.apple.available = false
     expect(rig.segment(Recorder()) == nil, "no key and no recognizer: no segment, so voice ends with the reason")
     server.stop()
+    // Mid-turn: OpenAI fails with no recognizer here. The turn fails as unavailable and is "lost",
+    // which is what makes LiveAgentSpeech end voice once the key is gone.
+    let failing = failingServer()
+    let alone = Rig(url: failing.url)
+    alone.apple.available = false
+    let lost = Recorder()
+    guard let turn = alone.segment(lost) else { failing.stop(); return expect(false, "a keyed OpenAI turn starts alone") }
+    alone.sync { for buffer in tone(rate: 48_000, seconds: 0.2) { turn.append(buffer) }; turn.endAudio() }
+    until("the lone OpenAI turn fails") { alone.sync { lost.failures } == [true] }
+    expect(alone.sync { lost.trace.fallback } == "lost", "no recognizer here: the words are lost, not served")
+    failing.stop()
   }
 
   @MainActor static func main() {

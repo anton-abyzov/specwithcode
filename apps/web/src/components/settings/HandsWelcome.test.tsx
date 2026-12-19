@@ -704,8 +704,31 @@ it("keeps Speech Recognition required for OpenAI speech with an older helper (M3
   expect(bridge.start).toHaveBeenCalledExactlyOnceWith({ listen: false });
 });
 
+it("keeps Speech Recognition required for OpenAI speech without a saved key (M3-03)", async () => {
+  const { bridge, click, report, toReview, buttons } = await mount({
+    ...chosen,
+    speak: true,
+    speechBackend: "openai-realtime",
+  });
+  const denied = ok({
+    ...report,
+    speechBackup: true,
+    permissions: { ...report.permissions, speech: "denied" as const },
+  });
+  bridge.permissions.mockResolvedValue(denied);
+  bridge.permissionAction.mockResolvedValue(denied);
+  await toReview();
+  expect(text()).not.toContain("Speech to text on this Mac.");
+  expect(buttons("Agree and listen once")).toHaveLength(0);
+  await click("Agree and start with typing");
+  expect(bridge.start).toHaveBeenCalledExactlyOnceWith({ listen: false });
+});
+
 it("says Apple speech is OpenAI's backup before asking for it, and drops it once allowed (M3-03)", async () => {
-  const { bridge, click, report } = await mount({ speechBackend: "openai-realtime" });
+  const { bridge, click, report } = await mount({
+    speechBackend: "openai-realtime",
+    hasSpeechKey: true,
+  });
   const missing = ok({
     ...report,
     speechBackup: true,
