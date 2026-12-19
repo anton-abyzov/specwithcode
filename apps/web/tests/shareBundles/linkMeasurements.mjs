@@ -2,6 +2,7 @@ import * as NodeOS from "node:os";
 import * as NodeCrypto from "node:crypto";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeAssert from "node:assert/strict";
+import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import * as NodeTimersPromises from "node:timers/promises";
@@ -310,7 +311,10 @@ export async function supervise(script, report, check) {
   const groups = platform !== "win32";
   function signalRunner(signal) {
     if (!child?.pid || exited || child.exitCode !== null || child.signalCode !== null) return;
-    if (signal === "SIGKILL") forced = true;
+    if (signal === "SIGKILL") {
+      forced = true;
+      if (chromePid) stopBrowser();
+    }
     try {
       if (groups) process.kill(-child.pid, signal);
       else child.kill(signal);
@@ -332,14 +336,14 @@ export async function supervise(script, report, check) {
       throw error;
     }
   }
-  async function stopBrowser() {
+  function stopBrowser() {
     // Chrome runs in its own group. Only stop the reported browser
     // if its profile still identifies this particular temporary home.
     const profile = "--user-data-dir=" + NodePath.join(dir, "tmp") + NodePath.sep;
     try {
       const args =
         platform === "linux"
-          ? (await NodeFSP.readFile("/proc/" + chromePid + "/cmdline", "utf8")).split("\0")
+          ? NodeFS.readFileSync("/proc/" + chromePid + "/cmdline", "utf8").split("\0")
           : platform === "darwin"
             ? NodeChildProcess.execFileSync("ps", ["-p", String(chromePid), "-o", "command="], {
                 encoding: "utf8",
@@ -348,8 +352,8 @@ export async function supervise(script, report, check) {
                 .split(" ")
             : [];
       if (args.some((arg) => arg.startsWith(profile))) process.kill(chromePid, "SIGKILL");
-    } catch (error) {
-      if (!(await chromeExited())) throw error;
+    } catch {
+      // The browser may have exited already. Without a match, never signal it.
     }
   }
   const signals = ["SIGINT", "SIGTERM", "SIGHUP"];
@@ -419,10 +423,25 @@ export async function supervise(script, report, check) {
     child = undefined;
     if (dir) {
       try {
-        if (forced && !(await chromeExited())) {
-          await stopBrowser();
-        }
         await check(chromeExited, 5000);
+        if (forced && chromePid && groups) {
+          // The network service can flush its cache after the browser exits.
+          // Observe the detached group without signalling any of its helpers.
+          await check(
+            () =>
+              !NodeChildProcess.execFileSync("ps", ["-A", "-o", "pgid=,stat="], {
+                encoding: "utf8",
+                timeout: 2000,
+              })
+                .trim()
+                .split("\n")
+                .some((line) => {
+                  const [group, status] = line.trim().split(/\s+/);
+                  return Number(group) === chromePid && !status.startsWith("Z");
+                }),
+            5000,
+          );
+        }
         await NodeFSP.rm(dir, { recursive: true, force: true, maxRetries: 3 });
       } catch (error) {
         process.exitCode = 1;
