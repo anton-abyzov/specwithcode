@@ -160,6 +160,28 @@ describe("SpeechBackendChoice", () => {
     expect(text()).not.toContain(PLANNER_KEY_LINE);
   });
 
+  // M3-06: on the plan, a saved OpenAI key is named as the one that pays, never asked for again.
+  it("names a borrowed OpenAI key on the plan and what removing speech's own key does", async () => {
+    const plan = { speechBackend: "openai-realtime", provider: "codex-plan", hasKey: false } as const;
+    await render({ ...plan, hasDecisionsKey: true, speechKeyFrom: "decisions" }, true);
+    expect(text()).toContain("Uses the OpenAI API key saved for safety checks.");
+    expect(text()).toContain("No separate key saved");
+    expect(text()).not.toContain("No key saved");
+    expect(text()).not.toContain(NO_KEY_LINE);
+    await render({ ...plan, hasEarlierOpenAIKey: true, speechKeyFrom: "model" }, true);
+    expect(text()).toContain("Uses the OpenAI API key saved earlier for an OpenAI model.");
+    await render(
+      { ...plan, hasSpeechKey: true, hasDecisionsKey: true, speechKeyFrom: "speech" },
+      true,
+    );
+    expect(text()).toContain(
+      "Removing it switches speech to the OpenAI API key saved for safety checks.",
+    );
+    // An older server names no source: the key for checks never paid there, as before.
+    await render({ ...plan, hasDecisionsKey: true }, true);
+    expect(text()).toContain(NO_KEY_LINE);
+  });
+
   it("says why speech needs a key, what the choice is and where a key is made", async () => {
     const anchors = () => hosts((node) => node.type === "a");
     const links = () => anchors().map((node) => node.props.href);

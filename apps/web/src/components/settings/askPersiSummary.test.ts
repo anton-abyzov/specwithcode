@@ -193,3 +193,16 @@ it("says one app's picture stays on this Mac with a local server, as the whole s
   expect(cloud.leaves).toContain("OpenAI gets a picture of Safari’s windows");
   expect(cloud.leaves).not.toContain("nothing off this Mac");
 });
+
+// M3-06: the review page, where consent is given, names the saved key that will pay for speech.
+it("names the borrowed OpenAI key on the consent page, beside the price outside the cap", () => {
+  const plan = { provider: "codex-plan", hasKey: false, speechBackend: "openai-realtime" } as const;
+  const checks = summary({ ...plan, hasDecisionsKey: true, speechKeyFrom: "decisions" });
+  expect(checks.voice).toContain("GPT-Live Transcribe");
+  expect(checks.voice).toContain("Uses the OpenAI API key saved for safety checks.");
+  expect(checks.cost).toContain("outside the session cap");
+  expect(summary({ ...plan, speechKeyFrom: "model" }).voice).toContain(
+    "Uses the OpenAI API key saved earlier for an OpenAI model.",
+  );
+  expect(summary(plan).voice).toContain("Speech to text on this Mac.");
+});

@@ -14,6 +14,7 @@ import { currentScreenShareHostProof } from "@specweave-studio/shared/desktopBoo
 import { DESKTOP_OWNER_PROOF_HEADER } from "@specweave-studio/shared/httpObservability";
 import {
   LIVE_AGENT_CLOUD_SPEECH_MODEL,
+  LIVE_AGENT_CONFIG_KEY_SOURCES_QUERY,
   LIVE_AGENT_CONSENT_VERSION,
   LIVE_AGENT_SHARE_SCREEN,
   LIVE_AGENT_DEFAULT_CONFIG,
@@ -4824,7 +4825,8 @@ it.effect("saves the speech choice, and loads a file written before it existed a
     let store = yield* restartedStore;
     let read = yield* store.read;
     const { hasSpeechKey: _hasSpeechKey, ...before } = ready.body;
-    const { hasSpeechKey, ...after } = read;
+    // The HTTP body leaves the key sources out for a client that did not ask for them.
+    const { hasSpeechKey, speechKeyFrom: _from, ...after } = read;
     expect(after).toEqual(before);
     expect(hasSpeechKey).toBe(false);
     expect(read).not.toHaveProperty("speechBackend");
@@ -5024,6 +5026,123 @@ it.effect(
   },
 );
 
+/** The config route as this build's desktop asks for it, with the key sources. */
+const WITH_SOURCES = `${LIVE_AGENT_ROUTES.config}?${LIVE_AGENT_CONFIG_KEY_SOURCES_QUERY}`;
+
+/** The plan with OpenAI speech chosen and agreed to, as on the owner's M3. */
+const PLAN_SPEECH = {
+  provider: "codex-plan",
+  speechBackend: "openai-realtime",
+  consent: { ...READY.consent, audio: ["OpenAI"] },
+} as const;
+
+it.effect("M3-06: an older desktop reads the config without the fields it does not know", () => {
+  const stub = planStub();
+  const h = harness({ codex: stub.open, cloudSpeech: true });
+  return Effect.gen(function* () {
+    const { json } = yield* h.client;
+    yield* json("PUT", LIVE_AGENT_ROUTES.config, READY);
+    const saved = yield* json("PUT", LIVE_AGENT_ROUTES.config, PLAN_SPEECH);
+    const read = yield* json("GET", LIVE_AGENT_ROUTES.config);
+    for (const body of [saved.body, read.body]) {
+      // 1.3.8's parser refuses any field it does not list.
+      expect(body).not.toHaveProperty("speechKeyFrom");
+      expect(body).not.toHaveProperty("hasEarlierOpenAIKey");
+      expect(parseConfig(body)).not.toBeNull();
+    }
+    // This build's desktop asks for them.
+    expect((yield* json("GET", WITH_SOURCES)).body).toMatchObject({
+      speechKeyFrom: "model",
+      hasEarlierOpenAIKey: true,
+      hasKey: false,
+    });
+  }).pipe(Effect.provide(h.socket));
+});
+
+it.effect("M3-06: on the plan the visible key for checks pays before an earlier model's key", () => {
+  const stub = planStub();
+  const h = harness({ codex: stub.open, cloudSpeech: true });
+  return Effect.gen(function* () {
+    const { json } = yield* h.client;
+    const checkKey = `sk-test-SYNTHETIC-${CANARY}-checks`;
+    yield* json("PUT", LIVE_AGENT_ROUTES.config, READY);
+    yield* json("PUT", LIVE_AGENT_ROUTES.config, {
+      ...PLAN_SPEECH,
+      decider: "openai-decisions",
+      decisionsApiKey: checkKey,
+    });
+    const store = yield* restartedStore;
+    const read = yield* store.read;
+    expect(read).toMatchObject({ speechKeyFrom: "decisions", hasEarlierOpenAIKey: true });
+    expect(Redacted.value((yield* store.speechKey(read))!)).toBe(checkKey);
+    // Removing the key for checks moves the bill to the earlier key: consent is asked again.
+    const removed = yield* json("PUT", WITH_SOURCES, { decisionsApiKey: "" });
+    expect(removed.body).toMatchObject({ speechKeyFrom: "model", consent: null });
+    // The earlier key stays visible until removed; removing it leaves nothing that pays.
+    yield* json("PUT", WITH_SOURCES, { consent: PLAN_SPEECH.consent });
+    const gone = yield* json("PUT", WITH_SOURCES, { apiKey: "" });
+    expect(gone.body).not.toHaveProperty("hasEarlierOpenAIKey");
+    expect(gone.body).not.toHaveProperty("speechKeyFrom");
+    expect(gone.body.consent).toBeNull();
+  }).pipe(Effect.provide(h.socket));
+});
+
+it.effect("M3-06: a key that does not pay for speech changes, and consent stays", () => {
+  const stub = planStub();
+  const h = harness({ codex: stub.open, cloudSpeech: true });
+  return Effect.gen(function* () {
+    const { json } = yield* h.client;
+    const checkKey = `sk-test-SYNTHETIC-${CANARY}-checks`;
+    yield* json("PUT", LIVE_AGENT_ROUTES.config, READY);
+    yield* json("PUT", LIVE_AGENT_ROUTES.config, {
+      ...PLAN_SPEECH,
+      decider: "openai-decisions",
+      decisionsApiKey: checkKey,
+      speechApiKey: SPEECH_KEY,
+    });
+    // Speech's own key pays: a new key for checks changes nobody's speech bill.
+    const checks = yield* json("PUT", WITH_SOURCES, { decisionsApiKey: `${checkKey}-2` });
+    expect(checks.body).toMatchObject({ speechKeyFrom: "speech", consent: PLAN_SPEECH.consent });
+    // Removing speech's own key moves the bill to the key for checks: asked again.
+    const removed = yield* json("PUT", WITH_SOURCES, { speechApiKey: "" });
+    expect(removed.body).toMatchObject({ speechKeyFrom: "decisions", consent: null });
+  }).pipe(Effect.provide(h.socket));
+});
+
+it.effect("M3-06: consent from 1.3.8 is asked again once when a key only pays from now on", () => {
+  const stub = planStub();
+  const h = harness({ codex: stub.open, cloudSpeech: true });
+  return Effect.gen(function* () {
+    const { json } = yield* h.client;
+    const file = yield* settingsFile;
+    /** The same settings as 1.3.8 wrote them: no agreed payer under the key references. */
+    const asWrittenBy138 = Effect.gen(function* () {
+      const saved = JSON.parse(yield* file.text) as { keyRefs: Record<string, unknown> };
+      expect(saved.keyRefs).toHaveProperty("speechAgreed");
+      delete saved.keyRefs.speechAgreed;
+      yield* file.write(JSON.stringify(saved));
+      return yield* (yield* restartedStore).read;
+    });
+    // 1.3.8's consent page said speech stayed on this Mac: the key for checks was never named.
+    yield* json("PUT", LIVE_AGENT_ROUTES.config, {
+      ...READY,
+      apiKey: "",
+      decider: "openai-decisions",
+      decisionsApiKey: SPEECH_KEY,
+    });
+    yield* json("PUT", LIVE_AGENT_ROUTES.config, PLAN_SPEECH);
+    const upgraded = yield* asWrittenBy138;
+    expect(upgraded).toMatchObject({ speechKeyFrom: "decisions", consent: null });
+    // Speech's own key paid on 1.3.8 too: that agreement stands.
+    yield* json("PUT", LIVE_AGENT_ROUTES.config, {
+      speechApiKey: SPEECH_KEY,
+      consent: PLAN_SPEECH.consent,
+    });
+    const own = yield* asWrittenBy138;
+    expect(own).toMatchObject({ speechKeyFrom: "speech", consent: PLAN_SPEECH.consent });
+  }).pipe(Effect.provide(h.socket));
+});
+
 it.effect(
   "M3-06: a key saved for checks pays for speech only once chosen and agreed, inside the cap",
   () => {
@@ -5041,9 +5160,7 @@ it.effect(
         decisionsApiKey: checkKey,
       });
       expect((yield* mint()).text).toBe('{"error":"not_configured"}');
-      const chosen = yield* json("PUT", LIVE_AGENT_ROUTES.config, {
-        speechBackend: "openai-realtime",
-      });
+      const chosen = yield* json("PUT", WITH_SOURCES, { speechBackend: "openai-realtime" });
       expect(chosen.body).toMatchObject({ speechKeyFrom: "decisions", consent: null });
       expect((yield* mint()).text).toBe('{"error":"consent_required"}');
       expect(h.provider.calls).toHaveLength(0);
@@ -5086,12 +5203,13 @@ it.effect(
       // The owner's M3 state: the plan, OpenAI speech chosen and agreed, and an OpenAI key saved
       // earlier, either for the model before the move to the plan or for safety checks. 1.3.8
       // answered 409 `no_speech_key` and every request ran on this Mac's recognizer.
-      for (const [label, first, key] of [
-        ["model key", READY, READY.apiKey],
+      for (const [label, first, key, from] of [
+        ["model key", READY, READY.apiKey, "model"],
         [
           "checks key",
           { ...READY, apiKey: "", decider: "openai-decisions", decisionsApiKey: SPEECH_KEY },
           SPEECH_KEY,
+          "decisions",
         ],
       ] as const) {
         const stub = planStub();
@@ -5099,9 +5217,12 @@ it.effect(
         yield* Effect.gen(function* () {
           const { call, json, main } = yield* h.client;
           yield* json("PUT", LIVE_AGENT_ROUTES.config, first);
-          const saved = yield* json("PUT", LIVE_AGENT_ROUTES.config, plan);
-          expect(saved.body, label).toMatchObject({ provider: "codex-plan", hasSpeechKey: false });
-          expect(saved.body.speechKeyFrom, label).toBeDefined();
+          const saved = yield* json("PUT", WITH_SOURCES, plan);
+          expect(saved.body, label).toMatchObject({
+            provider: "codex-plan",
+            hasSpeechKey: false,
+            speechKeyFrom: from,
+          });
           yield* startGrant(json, "guide");
           h.provider.onCall((upstream) => {
             upstream.push(

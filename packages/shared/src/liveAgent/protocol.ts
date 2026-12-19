@@ -3117,6 +3117,12 @@ export interface LiveAgentConfig {
    */
   readonly speechKeyFrom?: LiveAgentSpeechKeyFrom;
   /**
+   * An OpenAI API key saved for an earlier OpenAI model is still kept while the model is another
+   * one; it can pay for speech, so Settings shows it and lets the person remove it. Optional on
+   * the wire; absent means none.
+   */
+  readonly hasEarlierOpenAIKey?: boolean;
+  /**
    * Show the pill, labels, ink and request text in screen recordings and screen sharing. Off by
    * default. Optional on the wire; absent means off. It never changes what the model sees.
    */
@@ -3443,9 +3449,22 @@ const fieldCheck = (field: string): ((value: unknown) => boolean) | undefined =>
       ? DISPLAY_CHECKS[field as keyof typeof DISPLAY_CHECKS]
       : undefined;
 
-/** The saved keys that can pay for OpenAI speech, in the order the server tries them. */
+/** Where the saved OpenAI key that pays for speech was saved: speech, the model or the checks. */
 export const LIVE_AGENT_SPEECH_KEY_FROM = ["speech", "model", "decisions"] as const;
 export type LiveAgentSpeechKeyFrom = (typeof LIVE_AGENT_SPEECH_KEY_FROM)[number];
+
+/**
+ * The query a client adds to the config route to receive `speechKeyFrom` and
+ * `hasEarlierOpenAIKey`. A client without it (an older desktop, whose parser refuses fields it
+ * does not know) gets the config without them.
+ */
+export const LIVE_AGENT_CONFIG_KEY_SOURCES_QUERY = "keySources=1";
+
+/** The config as a client that did not ask for key sources reads it. */
+export function withoutKeySources(config: LiveAgentConfig): LiveAgentConfig {
+  const { speechKeyFrom: _from, hasEarlierOpenAIKey: _earlier, ...rest } = config;
+  return rest;
+}
 
 export function parseConfig(value: unknown): LiveAgentConfig | null {
   if (
@@ -3457,6 +3476,7 @@ export function parseConfig(value: unknown): LiveAgentConfig | null {
         "hasDecisionsKey",
         "hasSpeechKey",
         "speechKeyFrom",
+        "hasEarlierOpenAIKey",
         "speechBackend",
         "modeChanged",
         "visionCheck",
@@ -3472,6 +3492,7 @@ export function parseConfig(value: unknown): LiveAgentConfig | null {
     !LIVE_AGENT_SPEECH_KEY_FROM.includes(value.speechKeyFrom as LiveAgentSpeechKeyFrom)
   )
     return null;
+  if (value.hasEarlierOpenAIKey !== undefined && !bool(value.hasEarlierOpenAIKey)) return null;
   if (!optional(value.speechBackend, speechBackend)) return null;
   if (value.visionCheck !== undefined && !isVisionCheck(value.visionCheck)) return null;
   if (!int(value.version, 0, MAX_T) || !bool(value.hasKey)) return null;
