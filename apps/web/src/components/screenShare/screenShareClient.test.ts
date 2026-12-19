@@ -22,6 +22,7 @@ import {
   type ScreenViewerDeviceKey,
   type ScreenViewerSocket,
 } from "./screenShareClient";
+import { measureDesktopInput, ScreenViewerMeasure } from "./screenViewerMeasure.logic";
 import type { ScreenViewerModel } from "./screenViewer.logic";
 
 const ENV = "environment-1";
@@ -61,6 +62,7 @@ async function rig(options?: {
   let now = Date.parse("2026-11-25T12:00:00Z");
   const sent: Array<Uint8Array> = [];
   const models: Array<ScreenViewerModel> = [];
+  const observe = vi.fn((model: ScreenViewerModel) => void models.push(model));
   const drawn: Array<number> = [];
   const order: Array<string> = [];
   /** Frames whose drawing began, and who waits for one to begin. */
@@ -115,7 +117,7 @@ async function rig(options?: {
         state.ticks = null;
       };
     },
-    onModel: (model) => void models.push(model),
+    onModel: observe,
     draw: async (header) => {
       begun.add(header.seq);
       beginWaiters.get(header.seq)?.();
@@ -244,6 +246,7 @@ async function rig(options?: {
     socket,
     sent,
     models,
+    observe,
     drawn,
     drawBegan,
     order,
@@ -796,6 +799,23 @@ describe("lock-screen requests over the sealed viewer channel", () => {
     expect(bytes.every((b) => b === 0)).toBe(true);
     expect(duplicate.every((b) => b === 0)).toBe(true);
     expect(JSON.stringify(r.models)).not.toContain(marker);
+    expect(r.observe).toHaveBeenCalled();
+    const measure = new ScreenViewerMeasure(0);
+    const telemetry = vi.fn();
+    for (const [model] of r.observe.mock.calls) {
+      if (
+        model.phase.kind === "live" &&
+        model.phase.lockScreen &&
+        measureDesktopInput(model, r.session.model)
+      ) {
+        measure.keyPressed(undefined);
+        measure.input([{ t: "key", code: "KeyA", down: true }], 1);
+      }
+      telemetry({ phase: model.phase, receipt: measure.receipt("relay", "auto", 1000) });
+    }
+    expect(JSON.stringify(telemetry.mock.calls)).not.toContain(marker);
+    expect(measure.receipt("relay", "auto", 1000)).toMatchObject({ keys: 0, keysBlocked: {} });
+    expect(measure.inputTimes()).toBeUndefined();
     expect(decoder.decode(r.sent.at(-1))).not.toContain(marker);
     const [record, ...extra] = await r.machine.heardRaw();
     expect(extra).toEqual([]);

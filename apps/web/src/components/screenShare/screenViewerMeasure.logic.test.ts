@@ -1,7 +1,8 @@
 import type { ScreenShareFrameHeader } from "@specweave-studio/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { ScreenViewerMeasure, timesOf } from "./screenViewerMeasure.logic";
+import { initialScreenViewer, reduceScreenViewer } from "./screenViewer.logic";
+import { ScreenViewerMeasure, timesOf, measureDesktopInput } from "./screenViewerMeasure.logic";
 
 const header = (
   seq: number,
@@ -101,4 +102,34 @@ describe("what a view measures (1519)", () => {
       keysBlocked: {},
     });
   });
+});
+
+it("counts only desktop presses across a render racing a lock or unlock", () => {
+  const handshake = reduceScreenViewer(initialScreenViewer(0, true), {
+    t: "handshake",
+    code: "123456",
+    machineKey: "test",
+    pinned: true,
+  }).model;
+  const show = (state: unknown) => ({
+    t: "record" as const,
+    type: 32,
+    now: 1,
+    data: new TextEncoder().encode(JSON.stringify(state)),
+  });
+  const desktop = reduceScreenViewer(
+    handshake,
+    show({
+      phase: "live",
+      displayId: "d",
+      displays: [{ id: "d", label: "Display", primary: true }],
+      features: ["control", "viewport", "lock_screen"],
+      endsAt: 120000,
+    }),
+  ).model;
+  const placard = reduceScreenViewer(desktop, show({ phase: "locked" })).model;
+  expect(measureDesktopInput(desktop, desktop)).toBe(true);
+  expect(measureDesktopInput(placard, desktop)).toBe(false);
+  expect(measureDesktopInput(desktop, placard)).toBe(false);
+  expect(measureDesktopInput(placard, placard)).toBe(false);
 });

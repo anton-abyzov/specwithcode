@@ -21,6 +21,18 @@ import type {
 } from "@specweave-studio/contracts";
 
 import { holdsPress } from "./screenControlInput.logic";
+import type { ScreenViewerModel } from "./screenViewer.logic";
+
+// Input can be queued between a socket update and the next React render.
+// Both views must agree that the user is looking at a normal desktop.
+export function measureDesktopInput(rendered: ScreenViewerModel, current: ScreenViewerModel) {
+  const desktop = ({ phase, control }: ScreenViewerModel) =>
+    phase.kind === "live" &&
+    !phase.locked &&
+    phase.lockScreen === null &&
+    control.blocked !== "locked";
+  return desktop(rendered) && desktop(current);
+}
 
 /** Samples kept per measure: the latest ones, enough for an hour at 1 fps and more. */
 const KEEP = 4_096;
