@@ -35,11 +35,41 @@ function frontApp() {
   lastFrontPid = pid > 0 ? pid : -1;
   return front;
 }
+function appBundleId(app) {
+  if (!app || (typeof app.isNil === "function" && app.isNil())) return null;
+  var id = app.bundleIdentifier;
+  return id && typeof id.isNil === "function" && !id.isNil() ? String(id.js) : null;
+}
 function frontBundleId() {
-  var front = frontApp();
-  if (front === null) return null;
-  var id = front.bundleIdentifier;
-  return id && typeof id.isNil === "function" && !id.isNil() ? id.js : null;
+  return appBundleId(frontApp());
+}
+// The bundle id a process reports, read from its pid; null when it has none.
+function pidBundleId(pid) {
+  if (!(pid > 0) || !$.NSRunningApplication) return null;
+  try {
+    return appBundleId($.NSRunningApplication.runningApplicationWithProcessIdentifier(pid));
+  } catch (e) {
+    return null;
+  }
+}
+function expectsBundleId(id) {
+  return typeof id === "string" && id.trim() !== "";
+}
+// Null when no bundle id is expected or the actual one matches (bundle ids ignore case).
+function bundleIdMismatch(expectedId, actualId) {
+  if (!expectsBundleId(expectedId)) return null;
+  if (!actualId) return "bundle-missing";
+  return actualId.toLowerCase() === expectedId.trim().toLowerCase() ? null : "bundle-mismatch:" + actualId;
+}
+// Null when the hit is the expected owner: its name when one is given, its
+// process's bundle id when one is given. With neither, nothing matches.
+function ownerMismatch(hit, expected) {
+  var name = String(expected.application || "").trim();
+  if ((name !== "" || !expectsBundleId(expected.bundleId)) && hit.owner.toLowerCase() !== name.toLowerCase()) {
+    return hit.owner;
+  }
+  if (!expectsBundleId(expected.bundleId)) return null;
+  return bundleIdMismatch(expected.bundleId, pidBundleId(hit.pid));
 }
 function frontLocalizedName() {
   var front = frontApp();
@@ -90,7 +120,7 @@ function screenAreas() {
   }
   return areas;
 }
-function isDockTransparentArea(x, y, width, height, px, py, displays) {
+function displaySpanned(x, y, width, height, displays) {
   for (var d = 0; d < displays.length; d++) {
     var disp = displays[d];
     if (
@@ -99,15 +129,26 @@ function isDockTransparentArea(x, y, width, height, px, py, displays) {
       Math.abs(width - disp.frame.width) <= 2 &&
       Math.abs(height - disp.frame.height) <= 2
     ) {
-      var inVisible =
-        px >= disp.visible.x &&
-        px < disp.visible.x + disp.visible.width &&
-        py >= disp.visible.y &&
-        py < disp.visible.y + disp.visible.height;
-      return inVisible || py < disp.visible.y;
+      return disp;
     }
   }
-  return false;
+  return null;
+}
+function isDockTransparentArea(x, y, width, height, px, py, displays) {
+  var disp = displaySpanned(x, y, width, height, displays);
+  if (disp === null) return false;
+  var inVisible =
+    px >= disp.visible.x &&
+    px < disp.visible.x + disp.visible.width &&
+    py >= disp.visible.y &&
+    py < disp.visible.y + disp.visible.height;
+  return inVisible || py < disp.visible.y;
+}
+// macOS 27's display-wide see-through MenuBarAgent window, from its process's bundle id.
+function isMenuBarAgentOverlay(owner, layer, pid, x, y, width, height, displays) {
+  if (owner !== "MenuBarAgent" || layer === 0) return false;
+  if (displaySpanned(x, y, width, height, displays) === null) return false;
+  return String(pidBundleId(pid) || "").toLowerCase() === "com.apple.menubaragent";
 }
 function snapshotWindows() {
   if (typeof $.CGWindowListCopyWindowInfo !== "function") return null;
@@ -140,6 +181,7 @@ function pointOwnerFromSnapshot(snap, px, py) {
     if (owner === "Dock" && layer !== 0 && isDockTransparentArea(x, y, width, height, px, py, displays)) {
       continue;
     }
+    if (isMenuBarAgentOverlay(owner, layer, pid, x, y, width, height, displays)) continue;
     var windowId = item.kCGWindowNumber === undefined ? null : Number(item.kCGWindowNumber);
     return { owner: owner, pid: pid, windowId: windowId, bounds: { x: x, y: y, width: width, height: height } };
   }
@@ -158,9 +200,8 @@ function verifyExpectedOwner(expected, forbidPid, ignoreBounds, snap) {
   if (typeof forbidPid === "number" && forbidPid > 0 && hit.pid === forbidPid) {
     return { err: "forbidden-pid:" + forbidPid, hit: null };
   }
-  if (hit.owner.toLowerCase() !== String(expected.application || "").trim().toLowerCase()) {
-    return { err: hit.owner, hit: null };
-  }
+  var ownerErr = ownerMismatch(hit, expected);
+  if (ownerErr !== null) return { err: ownerErr, hit: null };
   if (typeof expected.windowId === "number" && expected.windowId > 0) {
     if (hit.windowId !== expected.windowId) {
       return { err: "window-changed:" + (hit.windowId === null ? "unknown" : hit.windowId), hit: null };
@@ -187,15 +228,15 @@ function checkPointOwner(opts, snap) {
 function checkDropOwner(opts, ignoreBounds, snap) {
   return verifyExpectedOwner(opts.expectedDropOwner, opts.forbidPid, Boolean(ignoreBounds), snap).err;
 }
-function matchesAllowedEndpoint(hit, expected) {
-  if (!expected) return false;
-  if (hit.owner.toLowerCase() !== String(expected.application || "").trim().toLowerCase()) {
-    return false;
-  }
+// Null when the hit is this endpoint's owner and window; otherwise why not.
+function endpointMismatch(hit, expected) {
+  if (!expected) return hit.owner;
+  var ownerErr = ownerMismatch(hit, expected);
+  if (ownerErr !== null) return ownerErr;
   if (typeof expected.windowId === "number" && expected.windowId > 0) {
-    if (hit.windowId !== expected.windowId) return false;
+    if (hit.windowId !== expected.windowId) return hit.owner;
   }
-  return true;
+  return null;
 }
 function checkDragSegmentOwner(x, y, opts, snap) {
   if (!opts.expectedPointOwner && !opts.expectedDropOwner) return null;
@@ -207,13 +248,12 @@ function checkDragSegmentOwner(x, y, opts, snap) {
   if (typeof opts.forbidPid === "number" && opts.forbidPid > 0 && hit.pid === opts.forbidPid) {
     return "forbidden-pid:" + opts.forbidPid;
   }
-  if (
-    matchesAllowedEndpoint(hit, opts.expectedPointOwner) ||
-    matchesAllowedEndpoint(hit, opts.expectedDropOwner)
-  ) {
-    return null;
-  }
-  return hit.owner;
+  var fromErr = endpointMismatch(hit, opts.expectedPointOwner);
+  if (fromErr === null) return null;
+  var toErr = endpointMismatch(hit, opts.expectedDropOwner);
+  if (toErr === null) return null;
+  if (fromErr.indexOf("bundle-") === 0) return fromErr;
+  return toErr.indexOf("bundle-") === 0 ? toErr : hit.owner;
 }
 // Mouse button down event types and the up that releases each; the dragged events in between.
 var MOUSE_UPS = { 1: 2, 3: 4, 25: 26 };
@@ -242,8 +282,13 @@ function run(argv) {
         return "not-frontmost-app: " + (actualFront || "unknown");
       }
     }
+    if (frontBundleGuarded) {
+      var frontBundleErr = bundleIdMismatch(opts.expectedFrontmostBundleId, frontBundleId());
+      if (frontBundleErr !== null) return "not-frontmost-app: " + frontBundleErr;
+    }
     return null;
   }
+  var frontBundleGuarded = expectsBundleId(opts.expectedFrontmostBundleId);
   var unicodeActive = typeof opts.unicodeText === "string" && opts.unicodeText.length > 0;
   if (opts.yieldForHumanInput) {
     var yieldWaited = 0;
@@ -421,6 +466,10 @@ function run(argv) {
         stop("not-frontmost-app: " + (faName || "unknown"));
       }
     }
+    if (frontBundleGuarded) {
+      var faBundleErr = bundleIdMismatch(opts.expectedFrontmostBundleId, appBundleId(fa));
+      if (faBundleErr !== null) stop("not-frontmost-app: " + faBundleErr);
+    }
     return faPid;
   }
   function postUnicodeText(text) {
@@ -558,6 +607,7 @@ function run(argv) {
       if (event !== null && step.flags !== undefined) $.CGEventSetFlags(event, step.flags);
       if (
         (typeof opts.expectedFrontmost === "string" && opts.expectedFrontmost.trim() !== "") ||
+        frontBundleGuarded ||
         (typeof opts.forbidPid === "number" && opts.forbidPid > 0)
       ) {
         verifiedKeyRecipientPid = verifiedFrontPid();
@@ -583,6 +633,7 @@ function run(argv) {
       step.source !== "hid" &&
       postKeyPid === null &&
       ((typeof opts.expectedFrontmost === "string" && opts.expectedFrontmost.trim() !== "") ||
+        frontBundleGuarded ||
         (typeof opts.forbidPid === "number" && opts.forbidPid > 0) ||
         guarded !== null)
     ) {
@@ -633,7 +684,10 @@ function run(argv) {
     maybeRestoreCursor();
   }
   var front = $.NSWorkspace.sharedWorkspace.frontmostApplication;
-  return JSON.stringify({ frontmostApplication: front.isNil() ? null : front.localizedName.js });
+  return JSON.stringify({
+    frontmostApplication: front.isNil() ? null : front.localizedName.js,
+    frontmostBundleId: appBundleId(front)
+  });
 }
 `;
 
@@ -996,19 +1050,39 @@ function area(rect, primaryHeight) {
     height: Number(rect.size.height)
   };
 }
+function appBundleId(app) {
+  if (!app || (typeof app.isNil === "function" && app.isNil())) return null;
+  var id = app.bundleIdentifier;
+  return id && typeof id.isNil === "function" && !id.isNil() ? String(id.js) : null;
+}
+var bundleIds = {};
+// The bundle id a window owner's process reports, read once per pid; null when it has none.
+function pidBundleId(pid) {
+  if (!(pid > 0) || !$.NSRunningApplication) return null;
+  if (bundleIds[pid] === undefined) {
+    try {
+      bundleIds[pid] = appBundleId($.NSRunningApplication.runningApplicationWithProcessIdentifier(pid));
+    } catch (e) {
+      bundleIds[pid] = null;
+    }
+  }
+  return bundleIds[pid];
+}
 function run() {
   var list = ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo(1 | 16, 0))) || [];
   var windows = [];
   for (var i = 0; i < list.length; i++) {
     var w = list[i];
     var b = w.kCGWindowBounds || {};
+    var ownerPid = w.kCGWindowOwnerPID === undefined ? undefined : Number(w.kCGWindowOwnerPID);
     windows.push({
       owner: w.kCGWindowOwnerName || null,
       layer: Number(w.kCGWindowLayer),
       alpha: w.kCGWindowAlpha === undefined ? 1 : Number(w.kCGWindowAlpha),
       x: Number(b.X), y: Number(b.Y), width: Number(b.Width), height: Number(b.Height),
       windowId: w.kCGWindowNumber === undefined ? undefined : Number(w.kCGWindowNumber),
-      pid: w.kCGWindowOwnerPID === undefined ? undefined : Number(w.kCGWindowOwnerPID),
+      pid: ownerPid,
+      bundleId: ownerPid === undefined ? null : pidBundleId(ownerPid),
       title: typeof w.kCGWindowName === "string" && w.kCGWindowName.trim() !== "" ? w.kCGWindowName.trim() : undefined
     });
   }
@@ -1024,6 +1098,7 @@ function run() {
   var front = $.NSWorkspace.sharedWorkspace.frontmostApplication;
   return JSON.stringify({
     frontmost: front.isNil() ? null : front.localizedName.js,
+    frontmostBundleId: appBundleId(front),
     windows: windows,
     screens: screens
   });
@@ -1055,5 +1130,19 @@ function run(argv) {
     }
   }
   return "";
+}
+`;
+
+/**
+ * The path of the app bundle Launch Services opens for a bundle id (argv[0]),
+ * the one `open -b` launches; an empty string when none is installed.
+ */
+export const JXA_APP_PATH_FOR_BUNDLE_ID_SCRIPT = `
+ObjC.import("AppKit");
+function run(argv) {
+  var bundleId = argv[0] || "";
+  if (bundleId === "") return "";
+  var url = $.NSWorkspace.sharedWorkspace.URLForApplicationWithBundleIdentifier(bundleId);
+  return !url || url.isNil() ? "" : url.path.js;
 }
 `;

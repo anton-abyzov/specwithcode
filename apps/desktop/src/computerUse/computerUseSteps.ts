@@ -123,11 +123,17 @@ export interface ReplayOptions {
   readonly restoreCursor?: boolean;
   /** Abort before posting any HID event if this app is not frontmost (case-insensitive). */
   readonly expectedFrontmost?: string;
-  /** Abort before posting any HID event if the topmost window at `(x, y)` is not owned by `application` (and `windowId`/`bounds` when set). */
+  /** Abort before posting any HID event unless the frontmost process reports this bundle id. */
+  readonly expectedFrontmostBundleId?: string;
+  /**
+   * Abort before posting any HID event if the topmost window at `(x, y)` is not owned by
+   * `application`, or its process does not report `bundleId` (and `windowId`/`bounds` when set).
+   */
   readonly expectedPointOwner?: {
     readonly x: number;
     readonly y: number;
-    readonly application: string;
+    readonly application?: string;
+    readonly bundleId?: string;
     readonly windowId?: number;
     readonly bounds?: {
       readonly x: number;
@@ -140,7 +146,8 @@ export interface ReplayOptions {
   readonly expectedDropOwner?: {
     readonly x: number;
     readonly y: number;
-    readonly application: string;
+    readonly application?: string;
+    readonly bundleId?: string;
     readonly windowId?: number;
     readonly bounds?: {
       readonly x: number;
@@ -546,6 +553,7 @@ export function actionSteps(action: ComputerUseAction, display: DisplayGeometry)
     case "open":
     case "appInfo":
     case "appAt":
+    case "appWindow":
       return [];
   }
 }
@@ -574,6 +582,8 @@ export interface ScreenWindow {
   readonly height: number;
   readonly windowId?: number | undefined;
   readonly pid?: number | undefined;
+  /** The bundle id read from the owner's process; null when it has none. */
+  readonly bundleId?: string | null | undefined;
   readonly title?: string | undefined;
 }
 
@@ -594,6 +604,8 @@ export interface ScreenDisplay {
 /** What `JXA_WINDOWS_SCRIPT` reports: the windows front to back, the displays and the frontmost app. */
 export interface ScreenScene {
   readonly frontmost?: string | null | undefined;
+  /** The frontmost app's bundle id; null when it has none. */
+  readonly frontmostBundleId?: string | null | undefined;
   readonly windows: ReadonlyArray<ScreenWindow>;
   readonly screens?: ReadonlyArray<ScreenDisplay> | undefined;
 }
@@ -603,6 +615,9 @@ const WINDOW_SERVER = "Window Server";
 /** kCGMainMenuWindowLevel and kCGStatusWindowLevel: the menu bar. */
 const MENU_BAR_LAYERS: ReadonlySet<number> = new Set([24, 25]);
 const DOCK = "Dock";
+/** macOS 27 draws menu bar extras from one see-through window over its whole display. */
+const MENU_BAR_AGENT = "MenuBarAgent";
+const MENU_BAR_AGENT_BUNDLE_ID = "com.apple.menubaragent";
 
 const contains = (area: ScreenArea, point: { readonly x: number; readonly y: number }) =>
   point.x >= area.x &&
@@ -626,7 +641,10 @@ const named = (name: string | null | undefined) => {
  *   so it counts as the frontmost app; other Window Server windows (the
  *   cursor, screen shields) take no clicks and are passed over;
  * - the Dock spans its whole display in one see-through window, so it counts
- *   only outside that display's visible frame, where the Dock is drawn.
+ *   only outside that display's visible frame, where the Dock is drawn;
+ * - MenuBarAgent's display-wide see-through window is passed over, so the menu
+ *   bar and the windows below it count; only one whose process reports
+ *   MenuBarAgent's bundle id, so an app that takes the name counts as itself.
  * Undefined when it cannot tell.
  */
 export function applicationAtPoint(
@@ -644,7 +662,7 @@ export function applicationAtPoint(
  * reads it: "menu-bar" for the menu bar, other Window Server windows and the
  * see-through part of the Dock's display-wide window passed over.
  */
-function windowAtPoint<W extends ScreenWindow>(
+export function windowAtPoint<W extends ScreenWindow>(
   windows: ReadonlyArray<W>,
   screens: ReadonlyArray<ScreenDisplay> | undefined,
   point: { readonly x: number; readonly y: number },
@@ -654,6 +672,14 @@ function windowAtPoint<W extends ScreenWindow>(
     const owner = named(window.owner);
     if (owner === WINDOW_SERVER) {
       if (MENU_BAR_LAYERS.has(window.layer)) return "menu-bar";
+      continue;
+    }
+    if (
+      owner === MENU_BAR_AGENT &&
+      window.layer !== 0 &&
+      window.bundleId?.toLowerCase() === MENU_BAR_AGENT_BUNDLE_ID &&
+      screens?.some((screen) => sameArea(screen.frame, window))
+    ) {
       continue;
     }
     if (owner === DOCK && window.layer !== 0) {
