@@ -1,3 +1,4 @@
+import { codeOf } from "./sharingModel";
 import {
   type AtomCommandResult,
   squashAtomCommandFailure,
@@ -60,6 +61,7 @@ import {
   removeFile,
   confirmedPreview,
 } from "./sharePreviewModel";
+import { LinkActions } from "./LinkGrantDialog";
 import { type DrawingCache, whiteboardExports } from "./whiteboardExports";
 
 type Target = { environmentId: EnvironmentId; projectId: ProjectId; workspaceRoot: string };
@@ -519,17 +521,6 @@ export function PreviewDetails({
   );
 }
 
-function codeOf(error: unknown): ShareBundleErrorCode {
-  if (
-    error &&
-    typeof error === "object" &&
-    "code" in error &&
-    typeof error.code === "string" &&
-    Object.hasOwn(errors, error.code)
-  )
-    return error.code as ShareBundleErrorCode;
-  return "failed";
-}
 function startBrowserDownload(url: string, title: string) {
   const link = document.createElement("a");
   link.href = url;
@@ -604,7 +595,8 @@ function ShareSession({
     input: typeof input;
     code: ShareBundleErrorCode;
   } | null>(null);
-  const frozen = useRef<{ receipt: Receipt; id: ShareBundleId } | null>(null);
+
+  const frozen = useRef<{ receipt: Receipt; id: ShareBundleId; rootHash: string } | null>(null);
   const [readyDownload, setReadyDownload] = useState<{
     receipt: Receipt;
     url: string;
@@ -613,7 +605,8 @@ function ShareSession({
   const current = read && result?.input === input && !result.drawing ? result.receipt : null;
   const drawings = useRef<{ selection: typeof selection; cache: DrawingCache } | null>(null);
   const titleField = useRef<HTMLInputElement>(null);
-  const connected = usePreparedConnection(environmentId)._tag === "Some";
+  const prepared = usePreparedConnection(environmentId);
+  const connected = prepared._tag === "Some";
   const desktop = !!window.desktopBridge || window.location.protocol === "studio:";
   const native =
     desktop &&
@@ -708,6 +701,33 @@ function ShareSession({
     workspaceRoot,
   ]);
   const browserDownload = !desktop && readyDownload?.receipt === current ? readyDownload : null;
+  async function freezeCurrent(receipt: Receipt) {
+    if (frozen.current?.receipt === receipt) return frozen.current;
+    const { manifest } = unwrap(
+      await freeze({ environmentId, input: confirmedPreview(receipt.input, receipt.preview) }),
+    );
+    return (frozen.current = { receipt, id: manifest.id, rootHash: manifest.rootHash });
+  }
+  async function prepareLink() {
+    if (
+      !current ||
+      !write ||
+      !readPreparedConnection(environmentId) ||
+      savePending.current ||
+      !current.preview.count ||
+      current.preview.conflict
+    )
+      throw new Error();
+    const { id, rootHash } = await freezeCurrent(current);
+    return { bundleId: id, rootHash };
+  }
+  function invalidateLinkTarget(code: "not_found" | "preview_mismatch") {
+    if (frozen.current?.receipt === current) frozen.current = null;
+    if (code === "preview_mismatch") {
+      setChanged(true);
+      setRetry((r) => r + 1);
+    }
+  }
   async function save() {
     if (
       !current ||
@@ -733,7 +753,6 @@ function ShareSession({
         return;
       }
       setReadyDownload(null);
-      const prior = frozen.current?.receipt === current ? frozen.current : null;
       const path = native
         ? await ensureLocalApi().dialogs.pickSaveFile?.(current.input.title)
         : null;
@@ -742,16 +761,8 @@ function ShareSession({
         setSaveError({ input, code: "invalid" });
         return;
       }
-      const id =
-        prior?.id ??
-        unwrap(
-          await freeze({
-            environmentId,
-            input: confirmedPreview(current.input, current.preview),
-          }),
-        ).manifest.id;
+      const { id } = await freezeCurrent(current);
       if (!mounted.current) return;
-      frozen.current = { receipt: current, id };
       if (path) unwrap(await exportZip({ environmentId, input: { id, path } }));
       else {
         const view = unwrap(await open({ environmentId, input: { id } }));
@@ -780,7 +791,10 @@ function ShareSession({
       if (code === "preview_mismatch") {
         setChanged(true);
         setRetry((r) => r + 1);
-      } else setSaveError({ input, code });
+      } else {
+        if (code === "not_found" && frozen.current?.receipt === current) frozen.current = null;
+        setSaveError({ input, code });
+      }
     } finally {
       savePending.current = false;
       if (mounted.current) setSaving(false);
@@ -896,6 +910,7 @@ function ShareSession({
             </Button>
           </p>
         )}
+
         <DialogFooter className="flex-wrap sm:justify-start">
           <Button
             disabled={
@@ -905,7 +920,23 @@ function ShareSession({
           >
             {browserDownload ? tx("Download zip") : tx("Save as zip")}
           </Button>
-          {channels.map((label) => (
+          {prepared._tag === "Some" && prepared.value && current ? (
+            <LinkActions
+              environmentId={environmentId}
+              title={current.input.title}
+              prepare={prepareLink}
+              onStale={invalidateLinkTarget}
+              disabled={saving || !write || !current.preview.count || !!current.preview.conflict}
+              onCreated={() => setChanged(false)}
+            />
+          ) : (
+            channels.slice(0, 2).map((label) => (
+              <Button key={label} variant="outline" size="sm" disabled>
+                {tx(label)}
+              </Button>
+            ))
+          )}
+          {channels.slice(2).map((label) => (
             <Button size="sm" variant="outline" key={label} disabled>
               {tx(label)}
             </Button>

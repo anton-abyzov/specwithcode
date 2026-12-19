@@ -120,12 +120,53 @@ export const unavailable = (status = 404) =>
 // Match openMediaFile's JS realpath (the native binding expands Windows
 // short names differently). Resolve only the configured root, never a member.
 const realPath = NodeUtil.promisify(NodeFS.realpath);
-const readSignature = (path: string) =>
+export type VerifiedLayouts = Map<
+  ShareBundleId,
+  { rootHash: string; title: string; stamp: string; layout: ZipLayout }
+>;
+const validEntries = (manifest: ShareBundleManifest) =>
+  manifest.entries.length <= SHARE_BUNDLE_LIMITS.maxEntries &&
+  manifest.entries.every((e) => Number.isSafeInteger(e.size) && shareBundlePath(e.path).ok) &&
+  shareBundleRootHash(manifest.entries) === manifest.rootHash;
+
+const verifiedLayout = (
+  path: string,
+  manifest: ShareBundleManifest,
+  cache?: { layouts: VerifiedLayouts; current: () => boolean },
+) =>
   Effect.scoped(
     Effect.gen(function* () {
       const signature = yield* openMediaFile(path);
       if (!signature || signature.info.size > 64n * 1024n * 1024n) return null;
-      return yield* Effect.tryPromise(() => signature.handle.readFile());
+      const { dev, ino, ctimeNs, mtimeNs, size } = signature.info;
+      const stamp = [dev, ino, ctimeNs, mtimeNs, size].join(":");
+      const hit = cache?.layouts.get(manifest.id);
+      // Serve only the previously verified layout, never members from a fresh
+      // unverified manifest. Authorization and requested blob checks stay live.
+      if (
+        hit &&
+        hit.rootHash === manifest.rootHash &&
+        hit.title === manifest.title &&
+        hit.stamp === stamp
+      )
+        return hit.layout;
+      if (!validEntries(manifest)) return null;
+      const signed = yield* Effect.tryPromise(() => signature.handle.readFile());
+      const verified = verifyManifest(signed);
+      if (!verified || canonicalJson(verified) !== canonicalJson(manifest)) return null;
+      const layout = zipLayout(manifest, signed);
+      if (cache?.current() && signed.length + 2 * layout.directory.length <= 16 * 1024 * 1024) {
+        const { layouts } = cache;
+        layouts.delete(manifest.id);
+        if (layouts.size >= 4) layouts.delete(layouts.keys().next().value!);
+        layouts.set(manifest.id, {
+          rootHash: manifest.rootHash,
+          title: manifest.title,
+          stamp,
+          layout,
+        });
+      }
+      return layout;
     }),
   );
 
@@ -232,22 +273,18 @@ export const serveBundle = (
   view: Viewing,
   parsed: NonNullable<ReturnType<typeof parseResource>>,
   allowZip?: (resume: boolean) => boolean,
+  cache?: { layouts: VerifiedLayouts; current: () => boolean },
 ) =>
   Effect.gen(function* () {
     const folder = NodePath.join(root, "bundles", manifest.id);
-    if (
-      (yield* Effect.tryPromise(() => realPath(folder))) !== folder ||
-      manifest.entries.length > SHARE_BUNDLE_LIMITS.maxEntries ||
-      manifest.entries.some((e) => !Number.isSafeInteger(e.size) || !shareBundlePath(e.path).ok) ||
-      shareBundleRootHash(manifest.entries) !== manifest.rootHash
-    )
-      return unavailable();
+    if ((yield* Effect.tryPromise(() => realPath(folder))) !== folder) return unavailable();
     if (parsed.route === "zip") {
-      const signed = yield* readSignature(NodePath.join(folder, "persi-share.json"));
-      if (!signed) return unavailable();
-      const verified = verifyManifest(signed);
-      if (!verified || canonicalJson(verified) !== canonicalJson(manifest)) return unavailable();
-      const layout = zipLayout(manifest, signed);
+      const layout = yield* verifiedLayout(
+        NodePath.join(folder, "persi-share.json"),
+        manifest,
+        cache,
+      );
+      if (!layout) return unavailable();
       if (allowZip) {
         const range = byteRange(layout.length, request.headers, '"' + manifest.rootHash + '"');
         if (!allowZip(range.status === 206 && range.start > 0)) return unavailable(429);
@@ -269,6 +306,7 @@ export const serveBundle = (
         { layout, read: readBlobs(blobPath) },
       );
     }
+    if (!validEntries(manifest)) return unavailable();
     const path = parsed.selected ?? manifest.startPage ?? manifest.entries[0]?.path;
     const entry = manifest.entries.find((e) => e.path === path);
     if (!entry) return unavailable();
@@ -279,7 +317,7 @@ export const serveBundle = (
       // the wrapper branch, after verification, never changing zip member order.
       const rows = manifest.entries as Array<(typeof manifest.entries)[number]>;
       rows.sort(byFolder);
-      // A link must reserve the entire response before headers go out. Count
+      // Check the known length against the remaining budget before headers. Count
       // without buffering a potentially large list or changing in-app headers.
       const render = () => wrapperDocument(view, manifest.title, rows, entry.path);
       if (view.appAncestors === undefined) {

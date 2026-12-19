@@ -15,6 +15,7 @@ import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Semaphore from "effect/Semaphore";
 import type * as SqlClient from "effect/sql/SqlClient";
+import type { VerifiedLayouts } from "./BundleViewHttp.ts";
 import type { BundleStore } from "./BundleStore.ts";
 import * as Schema from "effect/Schema";
 import { shareLink } from "@specweave-studio/shared/shareLink";
@@ -45,6 +46,7 @@ export function makeGrants(
   bundleFolders?: Effect.Effect<ReadonlySet<string>, ShareBundleError>,
 ) {
   const events = shareEvents(sql);
+  const zipLayouts: VerifiedLayouts = new Map();
   // Import/reconcile is outermost. Deletion never holds the grant permit
   // and the store writer together. Revocation needs only the grant permit.
   const withImportPermit = Semaphore.makeUnsafe(1).withPermits(1);
@@ -64,10 +66,17 @@ export function makeGrants(
             const [row] = yield* sql<{
               deleted_at: number | null;
             }>`SELECT deleted_at FROM share_grants WHERE grant_id=${grantId} AND bundle_id=${bundleId}`;
-            if (kind !== "bytes" && row?.deleted_at !== null) return undefined;
+            const pending = deleting.get(bundleId);
+            // Count accesses already in flight during removal. The deletion
+            // stamp follows the same rollback path as late bytes.
+            if (
+              kind !== "bytes" &&
+              row?.deleted_at !== null &&
+              !(pending && row && (kind === "open" || kind === "file" || kind === "zip"))
+            )
+              return undefined;
             yield* events.recordAccess(...args);
-            if (kind === "bytes" && row?.deleted_at !== null) {
-              const pending = deleting.get(bundleId);
+            if (row?.deleted_at !== null) {
               const deleted =
                 row?.deleted_at ??
                 pending?.at ??
@@ -196,7 +205,13 @@ export function makeGrants(
             }),
           )
           .pipe(
-            Effect.tap(() => Effect.sync(() => links.gate.invalidate(input.grantId))),
+            Effect.tap(() =>
+              Effect.sync(() => {
+                zipLayouts.delete(old.bundleId);
+                zipLayouts.delete(input.bundleId);
+                links.gate.invalidate(input.grantId);
+              }),
+            ),
             Effect.uninterruptible,
           );
       }).pipe(Effect.mapError(failure)),
@@ -247,6 +262,7 @@ export function makeGrants(
       )
       .pipe(
         Effect.map(({ stamped, targets }) => {
+          if (bundleId) zipLayouts.delete(bundleId);
           for (const row of targets) links.gate.invalidate(row.grant_id);
           return stamped;
         }),
@@ -276,6 +292,7 @@ export function makeGrants(
     }
   });
   return {
+    zipLayouts,
     grant,
     access,
     links,
