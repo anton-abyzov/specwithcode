@@ -175,4 +175,23 @@ import SWCWire
     #expect(rows(projection) == [.notice(text: warning), .notice(text: "Command \"a\" finished")])
     #expect(rows(projection, detail: .verbose).count == inputs.count)
   }
+
+  @Test func labeledDelegatedCompletionsAndLegacyRemoteRequests() throws {
+    let finished = "2 of 3 delegated tasks finished: Review src/math.ts, Write tests"
+    let failed = "2 delegated tasks failed: Review src/math.ts, Write tests"
+    let waiting = "Remote worker \(link) on m1 is waiting on the user: its run asked for an answer, a sign-in or an approval there."
+    let lost = "Lost contact with remote worker \(link) on m1 for 24 hours."
+    let inputs: [TurnItem.Content] = [
+      report(finished, source: "delegated_task"),
+      report("2 delegated tasks finished: One, Two", source: "delegated_task"),
+      report(failed, .failed, source: "delegated_task"),
+      .userMessage(.init(messageId: "remote-worker-waiting:rwt:1", text: waiting)),
+      .userMessage(.init(messageId: "remote-worker-lost:rwt:2", text: lost + " Check it with studio_thread_read internal")),
+      .userMessage(.init(messageId: "human", text: finished))
+    ]
+    var projection = try history()
+    for (i, input) in inputs.enumerated() { projection = ThreadReducer.apply(event(i, input), to: projection) }
+    #expect(rows(projection) == [.notice(text: failed), .notice(text: "\(link) on m1 needs you."), .notice(text: lost), .user(text: finished)])
+    #expect(rows(projection, detail: .verbose).count == inputs.count)
+  }
 }

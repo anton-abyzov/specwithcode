@@ -35,6 +35,8 @@ enum CoordinatorReceipt: Hashable, Sendable {
     if text.isEmpty || matches(text, back) || matches(text, #"^(View activity|Worked|Working|Activity)[. …]*$"#) {
       return .hidden
     }
+    // Batched delegated completions append task labels after the verb.
+    if matches(text, #"^(?:\d+ of )?\d+ delegated tasks finished: [^\n]+$"#) { return .hidden }
     // Notification.ts joins up to three named reports, with exit codes before
     // the final verb. Only zero exits are routine.
     let report = #"(?:(?:\d+ of )?\d+ )?(?:Delegated tasks?|Subagents?|Commands?|Monitors?|Background tasks?)(?: "[^"\n]*")?(?: \(exit 0\))?"#
@@ -67,7 +69,10 @@ enum CoordinatorReceipt: Hashable, Sendable {
   static func message(id: String, author: ActorKind, text: String, notification: ThreadNotification?) -> Self? {
     if let notification { return classify(notification.summary, outcome: notification.outcome) }
     // Old snapshots can lack createdBy. Only server-owned IDs prove a wake in that case.
-    let wake = ["remote-worker-wake:", "launched-worker-wake:", "coordinator-message:", "coordinator-message-digest:"].contains { id.hasPrefix($0) }
+    let wake = [
+      "remote-worker-wake:", "remote-worker-waiting:", "remote-worker-lost:",
+      "launched-worker-wake:", "coordinator-message:", "coordinator-message-digest:"
+    ].contains { id.hasPrefix($0) }
     guard wake || author == .agent || author == .system else { return nil }
     let display = classify(text)
     let original = titled(text.trimmingCharacters(in: .whitespacesAndNewlines))
