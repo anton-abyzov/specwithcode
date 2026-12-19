@@ -47,7 +47,7 @@ describe("ghosttyTextRunEnd", () => {
 });
 
 describe("renderGhosttySnapshot", () => {
-  it("underlines every cell in a hovered wrapped link", () => {
+  it.each([false, true])("underlines only linked glyphs across a wrap (wide gap: %s)", (gap) => {
     const fillRectCalls: number[][] = [];
     const context = {
       canvas: { width: 200, height: 80 },
@@ -75,11 +75,20 @@ describe("renderGhosttySnapshot", () => {
       cursorBlinking: false,
       cursorStyle: 1,
       dirtyRows: new Set([0, 1]),
-      rowData: [0, 1].map(() => ({
-        cells: [cell("a"), cell("b"), cell("c"), cell("d")],
-        text: "abcd",
-        isWrapContinuation: false,
-        wrapsToNext: false,
+      rowData: [0, 1].map((row) => ({
+        cells: gap
+          ? row === 0
+            ? [cell("a"), cell("b"), cell("c"), cell("", GHOSTTY_CELL_WIDE.spacerHead)]
+            : [
+                cell("界", GHOSTTY_CELL_WIDE.wide),
+                cell("", GHOSTTY_CELL_WIDE.spacerTail),
+                cell("c"),
+                cell("d"),
+              ]
+          : [cell("a"), cell("b"), cell("c"), cell("d")],
+        text: gap ? (row === 0 ? "abc" : "界cd") : "abcd",
+        isWrapContinuation: row === 1,
+        wrapsToNext: row === 0,
       })),
     };
 
@@ -97,7 +106,7 @@ describe("renderGhosttySnapshot", () => {
 
     expect(fillRectCalls.filter(([, , , height]) => height === 1)).toEqual([
       [24, 22, 10, 1],
-      [34, 22, 10, 1],
+      ...(gap ? [] : [[34, 22, 10, 1]]),
       [4, 42, 10, 1],
       [14, 42, 10, 1],
     ]);

@@ -349,9 +349,10 @@ export function terminalLinkAtPositionWithRange(
 }
 
 export function isTerminalCopyShortcut(
-  event: Pick<KeyboardEvent, "ctrlKey" | "key" | "metaKey" | "shiftKey">,
+  event: Pick<KeyboardEvent, "altKey" | "ctrlKey" | "key" | "metaKey" | "shiftKey">,
   platform = navigator.platform,
 ) {
+  if (event.altKey || (event.ctrlKey && event.metaKey)) return false;
   const key = event.key.toLowerCase();
   if (key === "insert" && !isMacPlatform(platform)) {
     return event.ctrlKey && !event.shiftKey && !event.metaKey;
@@ -402,15 +403,18 @@ export function applyTerminalCopyEvent(
 }
 
 export function isTerminalPasteShortcut(
-  event: Pick<KeyboardEvent, "ctrlKey" | "key" | "metaKey" | "shiftKey">,
+  event: Pick<KeyboardEvent, "altKey" | "ctrlKey" | "key" | "metaKey" | "shiftKey">,
   platform = navigator.platform,
 ) {
+  if (event.altKey || (event.ctrlKey && event.metaKey)) return false;
   const key = event.key.toLowerCase();
   if (key === "insert" && !isMacPlatform(platform)) {
     return event.shiftKey && !event.ctrlKey && !event.metaKey;
   }
   if (key !== "v") return false;
-  return isMacPlatform(platform) ? event.metaKey : event.ctrlKey && event.shiftKey;
+  return isMacPlatform(platform)
+    ? event.metaKey
+    : event.ctrlKey && (event.shiftKey || /^win/i.test(platform));
 }
 
 /**
@@ -774,6 +778,7 @@ export class GhosttyTerminalSurface {
     this.forceFullRender = true;
     this.scrollbarDirty = true;
     if (!visible) {
+      this.pasteShortcutToken += 1;
       this.cancelRender();
       this.setSelectionAutoscroll(0);
       return;
@@ -974,7 +979,7 @@ export class GhosttyTerminalSurface {
   ): Promise<void> {
     const token = ++this.pasteShortcutToken;
     const text = await readText();
-    if (this.disposed || this.pasteShortcutToken !== token || !isCurrent()) return;
+    if (!this.visible || this.disposed || this.pasteShortcutToken !== token || !isCurrent()) return;
     // As in every paste path, delivering bumps the token so a clipboard read
     // still in flight cannot land after this text reaches the shell.
     this.pasteShortcutToken += 1;
@@ -1165,7 +1170,7 @@ export class GhosttyTerminalSurface {
         const token = ++this.pasteShortcutToken;
         void clipboard.readText().then(
           (text) => {
-            if (this.disposed || this.pasteShortcutToken !== token) return;
+            if (!this.visible || this.disposed || this.pasteShortcutToken !== token) return;
             this.pasteShortcutToken += 1;
             if (text.length > 0) this.options.onData(this.core.encodePaste(text));
           },
@@ -1185,6 +1190,19 @@ export class GhosttyTerminalSurface {
     this.clearPrimedCopy();
     const data = this.core.encodeKey(event);
     if (data.length === 0) return;
+    // An interrupt or EOF can hand the next prompt to a different program.
+    // Kitty encodes these chords as CSI u instead of a single control byte.
+    if (
+      data === "\x03" ||
+      data === "\x04" ||
+      (event.ctrlKey &&
+        !event.altKey &&
+        !event.metaKey &&
+        !event.shiftKey &&
+        /^[cd]$/i.test(event.key))
+    ) {
+      this.pasteShortcutToken += 1;
+    }
     this.suppressedKeyCodes.delete(event.code);
     event.preventDefault();
     event.stopPropagation();
@@ -1213,6 +1231,7 @@ export class GhosttyTerminalSurface {
 
   private readonly onBlur = () => {
     this.focused = false;
+    this.pasteShortcutToken += 1;
     this.refreshHoveredLink();
     // Suppressions survive blur deliberately: a shortcut that moves focus (for
     // example terminal-toggle) must still swallow its own keyup if focus comes
