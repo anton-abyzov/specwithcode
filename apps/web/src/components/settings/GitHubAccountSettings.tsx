@@ -385,7 +385,7 @@ function RepositoryAccountRules({
         </p>
       ) : null}
       {failed ? (
-        <p role="alert" className="text-xs text-destructive">
+        <p role="alert" className="text-xs text-destructive-foreground">
           {tx("Could not save this rule. Try again.")}
         </p>
       ) : null}
