@@ -14,6 +14,10 @@ import {
 import { setConversationFindState } from "../find/conversationFindStore";
 import { COORDINATOR_MESSAGE_WINDOW } from "./CoordinatorConversation";
 
+vi.mock("../../studio/useCoordinatorMessages", () => ({
+  useCoordinatorMessages: () => ({ list: state.peerCards }),
+}));
+
 function conversation(count: number) {
   return Array.from({ length: count }, (_, index) => ({
     id: `message-${index}`,
@@ -175,6 +179,59 @@ describe("coordinator conversation rendering", () => {
       await scrollTo(height());
       return { top: () => top, height, scrollTo };
     }
+    it.each([30, 35])("anchors each server prepend after opening with %i rows", async (count) => {
+      state.timelineDetail = "concise";
+      const all = conversation(70);
+      state.messages = all.slice(-count);
+      state.history.hasMoreHistory = true;
+      state.history.historyCursor = "start";
+      const view = await scrolled();
+      await view.scrollTo(0);
+      const positions: number[] = [];
+      state.loadHistory.mockImplementation(async () => {
+        positions.push(view.top());
+        const last = positions.length === 2;
+        state.messages = last ? all : all.slice(-45);
+        state.history = { ...state.history, historyCursor: "next", hasMoreHistory: !last };
+        return { _tag: "Success", value: { _tag: "loaded" } };
+      });
+      await act(async () =>
+        container.querySelector<HTMLButtonElement>("[data-coordinator-earlier] button")!.click(),
+      );
+      expect(positions).toHaveLength(2);
+      expect(positions[1]).toBe(1500);
+      expect(view.top()).toBe(4000);
+    });
+
+    it("holds a measured row when the window already fits and a live reply arrives", async () => {
+      const all = conversation(71);
+      state.timelineDetail = "verbose";
+      state.messages = all.slice(0, 70);
+      const view = await scrolled();
+      const click = async () =>
+        act(async () =>
+          container.querySelector<HTMLButtonElement>("[data-coordinator-earlier] button")!.click(),
+        );
+      await click();
+      state.timelineDetail = "concise";
+      state.messages = all.slice(40, 70);
+      state.history.hasMoreHistory = true;
+      await render();
+      await view.scrollTo(0);
+      const anchor = container.querySelector<HTMLElement>('[data-follow-anchor="message-40"]')!;
+      vi.spyOn(anchor, "getClientRects").mockReturnValue([{}] as unknown as DOMRectList);
+      vi.spyOn(anchor, "getBoundingClientRect").mockImplementation(
+        () => new DOMRect(0, (shownMessages() === 30 ? 0 : 3900) - view.top(), 100, 100),
+      );
+      state.loadHistory.mockImplementation(async () => {
+        state.messages = all.slice(1);
+        state.history.hasMoreHistory = false;
+        return { _tag: "Success", value: { _tag: "loaded" } };
+      });
+      await click();
+      expect(view.top()).toBe(3900);
+    });
+
     const latestButton = () => container.querySelector("[data-coordinator-latest] button");
     const reply = (index: number, extra: Record<string, unknown> = {}) => ({
       ...conversation(index + 1)[index]!,
@@ -438,6 +495,64 @@ describe("visible coordinator history", () => {
         ),
       ).size,
     ).toBe(31);
+  });
+
+  it("refills a replacement snapshot with the same cursor while still live", async () => {
+    state.timelineDetail = "concise";
+    state.messages = conversation(30);
+    page(0);
+    await render();
+    expect(state.loadHistory).not.toHaveBeenCalled();
+    state.history = { ...state.history, generation: 1 };
+    state.messages = [receipt("routine")];
+    state.loadHistory.mockImplementationOnce(async () => {
+      state.messages = conversation(30);
+      return loaded;
+    });
+    await render();
+    expect(state.loadHistory).toHaveBeenCalledTimes(1);
+    expect(shownMessages()).toBe(30);
+    expect(earlier()?.disabled).toBe(false);
+  });
+
+  it("keeps peer actions at their original turn without relying on keywords", async () => {
+    state.timelineDetail = "concise";
+    const id = "cm-" + "d".repeat(40);
+    const subject = "Staging disk is at 98%, clear old builds.";
+    state.peerCards = [
+      {
+        id,
+        externalId: "ext",
+        direction: "incoming",
+        peerEnvironmentId: "env-m5",
+        kind: "problem",
+        subject,
+        text: "",
+        refs: [],
+        count: 1,
+        state: "delivered",
+        receivedAt: 123,
+        updatedAt: 123,
+      },
+    ];
+    const [first, posted, last] = conversation(3);
+    state.messages = [
+      first!,
+      {
+        ...posted!,
+        id: "coordinator-message:" + id + ":1",
+        role: "user",
+        createdBy: "system",
+        text: "From m1's coordinator: " + subject,
+      },
+      last!,
+    ];
+    await render();
+    const text = container.textContent!;
+    expect(text).toContain(subject);
+    expect(text.indexOf(subject)).toBeGreaterThan(text.indexOf("Question 0"));
+    expect(text.indexOf(subject)).toBeLessThan(text.indexOf("Question 2"));
+    expect(text.split(subject)).toHaveLength(2);
   });
 
   it("uses a legacy page head for progress without counting empty pages as answers", async () => {

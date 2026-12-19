@@ -85,7 +85,9 @@ const state = vi.hoisted(() => ({
   /** The coordinator's runtime requests; a pending user_input one with its card asks a question. */
   runtimeRequests: [] as unknown[],
   detailStatus: "live",
+  peerCards: [] as unknown[],
   history: {
+    generation: 0,
     hasMoreHistory: false,
     loading: false,
     historyCursor: null as string | null,
@@ -998,7 +1000,14 @@ beforeEach(() => {
   state.turnItems = [];
   state.runtimeRequests = [];
   state.detailStatus = "live";
-  state.history = { hasMoreHistory: false, loading: false, historyCursor: null, error: null };
+  state.peerCards = [];
+  state.history = {
+    generation: 0,
+    hasMoreHistory: false,
+    loading: false,
+    historyCursor: null,
+    error: null,
+  };
   state.loadHistory.mockReset();
   state.shellRefresh.mockReset();
   state.detailReload.mockReset();

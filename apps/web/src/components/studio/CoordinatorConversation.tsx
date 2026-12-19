@@ -111,6 +111,7 @@ import { AuthOrchestrationOperateScope } from "@specweave-studio/contracts";
 import { useEnvironmentScope } from "../../state/session";
 import { dismissStudioRemoteWorker, useProjectRemoteWorkers } from "../../studio/fleet";
 import { placeRemoteWorkers, remoteWorkerCardStatus } from "../../studio/remoteWorkerCards";
+import { coordinatorMessageRow } from "../../studio/coordinatorMessages";
 import { CoordinatorMessageCard, CoordinatorOutgoingMessages } from "./CoordinatorMessageCard";
 import {
   CoordinatorMessagesFilterSwitch,
@@ -202,22 +203,6 @@ function sameLinkThreads(
       thread.createdAt === other.createdAt
     );
   });
-}
-
-/**
- * Puts the reader back where they were, measured from the conversation's end,
- * after older messages mounted above them. Chromium keeps that place itself by
- * scroll anchoring, but never from the very top, and a browser without scroll
- * anchoring never does: the conversation would show the oldest of the new
- * messages, and its marker at the top would mount the next ones at once.
- */
-function keepDistanceFromEnd(scroller: HTMLElement, fromEnd: number): void {
-  const anchored =
-    scroller.scrollTop > 0 &&
-    typeof CSS !== "undefined" &&
-    typeof CSS.supports === "function" &&
-    CSS.supports("overflow-anchor", "auto");
-  if (!anchored) scroller.scrollTop = scroller.scrollHeight - fromEnd;
 }
 
 export function CoordinatorConversation({
@@ -556,10 +541,24 @@ export function CoordinatorConversation({
       new Set<string>((runs ?? []).filter((run) => run.status === "failed").map((run) => run.id)),
     );
   }, [concise, candidates, turnItems, runs]);
+  const peer = useConversationCoordinatorMessages(project, onOpenThread, timestampFormat, [
+    ...workers,
+    ...remoteWorkerThreads,
+    ...peerThreads,
+  ]);
+  const [peerOnly, setPeerOnly] = useState(false);
+  const { card, byId } = peer;
+  const visiblePeer = useMemo(() => {
+    if (!concise || peerOnly) return { card, byId };
+    const all = card.all.filter((entry) => entry.userStep || entry.kind === "problem");
+    return { byId: new Map(all.map((entry) => [entry.id, entry])), card: { ...card, all } };
+  }, [concise, peerOnly, card, byId]);
   const rows = useMemo(() => {
     if (!concise) return candidates;
     return candidates.filter((row) => {
       if (row.decision || row.attachments.length) return true;
+      const card = coordinatorMessageRow(row.message.id);
+      if (card && visiblePeer.byId.has(card.recordId)) return true;
       if (
         checkedWakes?.has(row.message.id) &&
         !row.announcedKey &&
@@ -569,7 +568,7 @@ export function CoordinatorConversation({
       if (activityGroups?.get(row.message.id) === null) return false;
       return !routineCoordinatorMessage(row.message);
     });
-  }, [concise, candidates, activityGroups, checkedWakes, replySources]);
+  }, [concise, candidates, activityGroups, checkedWakes, replySources, visiblePeer.byId]);
   // Separators, "Worked for" lines and action rows follow the messages that show.
   const turns = useMemo(
     () =>
@@ -602,12 +601,6 @@ export function CoordinatorConversation({
         : undefined,
     [canDismissRemoteWorkers, project.environmentId, project.id],
   );
-  const peer = useConversationCoordinatorMessages(project, onOpenThread, timestampFormat, [
-    ...workers,
-    ...remoteWorkerThreads,
-    ...peerThreads,
-  ]);
-  const [peerOnly, setPeerOnly] = useState(false);
   // Only the latest messages mount; scrolling up or "Show earlier" mounts more.
   // A find in this conversation mounts them all, so every match can be found, and
   // they stay mounted once it closes: the match it went to stays where it is.
@@ -684,11 +677,6 @@ export function CoordinatorConversation({
     thread !== null &&
     thread !== undefined &&
     !(rows.length === 0 && (status === "empty" || status === "synchronizing"));
-  const visiblePeer = useMemo(() => {
-    if (!concise || peerOnly) return peer;
-    const all = peer.card.all.filter((entry) => entry.userStep || entry.kind === "problem");
-    return { byId: new Map(all.map((entry) => [entry.id, entry])), card: { ...peer.card, all } };
-  }, [concise, peerOnly, peer]);
   const placement = usePeerMessagePlacement(
     visiblePeer,
     rows,
@@ -697,36 +685,6 @@ export function CoordinatorConversation({
     threadRowsReady,
   );
   const { cards: peerCards, outgoing, incomingRest, card: peerCard } = placement;
-  // Where the reader was, measured from the end, while older messages are on their
-  // way, and how many messages the window held when they were asked for.
-  const keptPlace = useRef<{ fromEnd: number; windowSize: number } | null>(null);
-  const showEarlier = useCallback(() => {
-    if (scope !== null)
-      keptPlace.current = {
-        fromEnd: scope.scrollHeight - scope.scrollTop,
-        windowSize: keptPlace.current?.windowSize ?? windowSize,
-      };
-    startTransition(() => setWindowSize((size) => size + COORDINATOR_MESSAGE_WINDOW_STEP));
-  }, [scope, windowSize]);
-  useEffect(() => {
-    if (scope === null) return;
-    const track = () => {
-      const kept = keptPlace.current;
-      // A hidden page's conversation reads as scrolled to the top.
-      if (scope.clientHeight === 0) return;
-      if (kept !== null)
-        keptPlace.current = { ...kept, fromEnd: scope.scrollHeight - scope.scrollTop };
-    };
-    scope.addEventListener("scroll", track, { passive: true });
-    return () => scope.removeEventListener("scroll", track);
-  }, [scope]);
-  // Older messages mounted above the reader: keep the reader's place.
-  useLayoutEffect(() => {
-    const kept = keptPlace.current;
-    if (kept === null || scope === null || windowSize <= kept.windowSize) return;
-    keptPlace.current = null;
-    keepDistanceFromEnd(scope, kept.fromEnd);
-  }, [windowSize, scope]);
   const hasEarlier = firstShown > 0;
   const loadPage = useCallback(async () => {
     const result = await load({
@@ -739,8 +697,15 @@ export function CoordinatorConversation({
     (size: number) => setWindowSize((current) => Math.max(size, current)),
     [],
   );
+  const historyScope = JSON.stringify([
+    placeKey,
+    timelineDetail,
+    Boolean(findQuery),
+    peerOnly,
+    history.generation ?? 0,
+  ]);
   const { begin, revealing } = useCoordinatorHistory({
-    scope: JSON.stringify([placeKey, timelineDetail, Boolean(findQuery), peerOnly]),
+    scope: historyScope,
     ready: threadRowsReady && !peerOnly && (status === "live" || status === "cached"),
     concise,
     rows,
@@ -752,10 +717,63 @@ export function CoordinatorConversation({
     initialSize: COORDINATOR_MESSAGE_WINDOW,
     step: COORDINATOR_MESSAGE_WINDOW_STEP,
   });
+  // One request can mount local rows and then several server pages, even
+  // without increasing windowSize. Preserve a real row so replies arriving
+  // below it do not count as prepended height. Cards can lack a DOM anchor.
+  const firstId = rows[firstShown]?.message.id;
+  const keptPlace = useRef<{
+    scope: string;
+    firstId: string | undefined;
+    anchor: HTMLElement | null;
+    top: number;
+    fromEnd: number;
+  } | null>(null);
+  const rememberPlace = useCallback(() => {
+    if (!scope) return;
+    const anchor = scope.querySelector<HTMLElement>("[data-follow-anchor]");
+    keptPlace.current = {
+      scope: historyScope,
+      firstId,
+      anchor,
+      top: anchor?.getBoundingClientRect().top ?? 0,
+      fromEnd: scope.scrollHeight - scope.scrollTop,
+    };
+  }, [scope, firstId, historyScope]);
+  const showEarlier = useCallback(() => {
+    rememberPlace();
+    startTransition(() => setWindowSize((size) => size + COORDINATOR_MESSAGE_WINDOW_STEP));
+  }, [rememberPlace]);
+  useEffect(() => {
+    if (!scope) return;
+    const track = () => {
+      const kept = keptPlace.current;
+      if (!kept || !scope.clientHeight) return;
+      kept.fromEnd = scope.scrollHeight - scope.scrollTop;
+      kept.top = kept.anchor?.getBoundingClientRect().top ?? 0;
+    };
+    scope.addEventListener("scroll", track, { passive: true });
+    return () => scope.removeEventListener("scroll", track);
+  }, [scope]);
+  useLayoutEffect(() => {
+    const kept = keptPlace.current;
+    if (!kept) return;
+    if (!scope || kept.scope !== historyScope) {
+      keptPlace.current = null;
+      return;
+    }
+    if (firstId !== kept.firstId) {
+      if (kept.anchor?.isConnected && kept.anchor.getClientRects().length) {
+        scope.scrollTop += kept.anchor.getBoundingClientRect().top - kept.top;
+      } else {
+        scope.scrollTop = scope.scrollHeight - kept.fromEnd;
+      }
+      kept.firstId = firstId;
+    }
+    if (!revealing) keptPlace.current = null;
+  }, [scope, historyScope, firstId, revealing]);
   const loadEarlierMessages = () => {
     if (hasEarlier) showEarlier();
-    else if (scope !== null)
-      keptPlace.current = { fromEnd: scope.scrollHeight - scope.scrollTop, windowSize };
+    else rememberPlace();
     if (concise || !hasEarlier) begin();
   };
   // Scrolling near the top mounts the next older messages. The marker is keyed by
@@ -876,11 +894,11 @@ export function CoordinatorConversation({
                   />
                 </>
               ) : null}
-              {group ? (
-                <CoordinatorActivityGroup {...group} onOpen={onOpenCoordinatorActivity} />
-              ) : group === null || row.decision?.folded ? null : peerCards.has(row.message.id) ? (
+              {peerCards.has(row.message.id) ? (
                 <CoordinatorMessageCard {...peerCard} messages={peerCards.get(row.message.id)!} />
-              ) : (
+              ) : group ? (
+                <CoordinatorActivityGroup {...group} onOpen={onOpenCoordinatorActivity} />
+              ) : group === null || row.decision?.folded ? null : (
                 <CoordinatorMessageRow
                   message={row.message}
                   replySources={
