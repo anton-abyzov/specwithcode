@@ -431,6 +431,50 @@ describe("the one next step", () => {
     expect(refreshLink).toHaveBeenCalledTimes(1);
   });
 
+  it("lists what to do instead under a link to another account, naming no account (1736)", () => {
+    world({ signedIn: true, link: { linked: true, managedTunnelActive: true } });
+    vi.mocked(useAuth).mockReturnValue({
+      isLoaded: true,
+      isSignedIn: true,
+      userId: "user_b",
+    } as never);
+    vi.mocked(useCloudLinkController).mockReturnValue({
+      linkState: {
+        data: { linked: true, managedTunnelActive: true, cloudUserId: "user_a" },
+        isPending: false,
+        error: null,
+        refresh: refreshLink,
+      },
+      linked: true,
+      managedTunnelActive: true,
+      publishAgentActivity: true,
+      operationError: null,
+      reconcileCloudState,
+    } as never);
+    const view = page();
+    expect(view.facts()[0]).toBe("Connect: linked to another account");
+    const block = byAttr(view.root, "data-machine-another-account")[0]!;
+    expect(
+      byAttr(block, "data-machine-another-account-choice").map(
+        (node) => node.props["data-machine-another-account-choice"],
+      ),
+    ).toEqual(["sign-in", "changed-accounts", "shared-computer"]);
+    const text = textOf(block);
+    expect(text).toContain("Sign in with that account");
+    expect(text).toContain("This is my computer and I changed accounts");
+    expect(text).toContain("Someone else uses this computer too");
+    expect(text).not.toMatch(/user_a|@/);
+    expect(block.findByType("a").props.href).toBe(
+      "https://github.com/anton-abyzov/persi/blob/main/docs/user/share-a-computer.md",
+    );
+    expect(view.step()).toBeNull();
+  });
+
+  it("lists no choices for a machine on this window's own account", () => {
+    world({ signedIn: true, link: { linked: true, managedTunnelActive: true }, phones: [{}] });
+    expect(byAttr(page().root, "data-machine-another-account")).toEqual([]);
+  });
+
   it("has no step and reads no account in a build without Persi", () => {
     world({ configured: false });
     const view = page();

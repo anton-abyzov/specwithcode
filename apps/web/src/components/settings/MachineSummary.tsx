@@ -9,6 +9,11 @@ import {
 import { CheckIcon, PlusIcon } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 
+import {
+  LINKED_TO_ANOTHER_ACCOUNT_LEAD,
+  SHARE_A_COMPUTER_GUIDE_LABEL,
+  type LinkedToAnotherAccountChoice,
+} from "../../cloud/cloudLinkAccount";
 import { useManagedRelayPhones } from "../../cloud/managedRelayState";
 import { hasCloudPublicConfig } from "../../cloud/publicConfig";
 import { useCloudLinkController } from "../../cloud/useCloudLinkController";
@@ -38,6 +43,7 @@ import { Button } from "../ui/button";
 import { formatMachineHardware, formatMachineLoad } from "./machinesSettings.logic";
 import {
   isPhoneStepDismissed,
+  machineAnotherAccountChoices,
   machineConnect,
   machineDeregisteredNote,
   machineFacts,
@@ -307,6 +313,7 @@ export function MachineSummary({
     phones: setup.phones,
     otherMachines: rows.filter((row) => row.seen.state !== "this-machine").length,
   });
+  const anotherAccountChoices = machineAnotherAccountChoices(setup.connect);
   const about = [
     tx(ENVIRONMENT_MACHINE_KIND_LABELS[kind]),
     // Named here: the computer's own name stays in view, since it no longer heads the card.
@@ -366,6 +373,7 @@ export function MachineSummary({
             </li>
           ))}
         </ul>
+        {anotherAccountChoices ? <AnotherAccountChoices choices={anotherAccountChoices} /> : null}
       </div>
       <div className="flex shrink-0 flex-col items-end gap-1 sm:flex-row sm:items-center">
         <Button type="button" variant="outline" size="xs" onClick={() => setAdding(true)}>
@@ -411,6 +419,46 @@ export function MachineSummary({
         onOpenChange={setRenaming}
       />
     </section>
+  );
+}
+
+/**
+ * Under "Connect: linked to another account": what the person can do instead,
+ * since no switch on this page can change that link (1736).
+ */
+function AnotherAccountChoices({
+  choices,
+}: {
+  readonly choices: ReadonlyArray<LinkedToAnotherAccountChoice>;
+}) {
+  const tx = useTx();
+  return (
+    <div className="mt-2 space-y-1.5 text-xs" data-machine-another-account>
+      <p className="text-muted-foreground">{tx(LINKED_TO_ANOTHER_ACCOUNT_LEAD)}</p>
+      <ul className="space-y-1.5">
+        {choices.map((choice) => (
+          <li key={choice.key} data-machine-another-account-choice={choice.key}>
+            <p className="font-medium text-foreground">{tx(choice.title)}</p>
+            <p className="text-muted-foreground">
+              {tx(choice.description)}
+              {choice.href ? (
+                <>
+                  {" "}
+                  <a
+                    className="underline underline-offset-2"
+                    href={choice.href}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    {tx(SHARE_A_COMPUTER_GUIDE_LABEL)}
+                  </a>
+                </>
+              ) : null}
+            </p>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 

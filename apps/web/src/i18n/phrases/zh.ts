@@ -28,6 +28,7 @@ import { allowedDevicesZh } from "./allowedDevices/zh";
 import { phoneInstallsZh } from "./phoneInstalls/zh";
 import { featureLoadZh } from "./featureLoad/zh";
 import { connectAdminFiltersZh } from "./connectAdminFilters/zh";
+import { anotherAccountZh } from "./anotherAccount/zh";
 import { serverListZh } from "./serverList/zh";
 import { storageReclaimZh } from "./storageReclaim/zh";
 
@@ -51,6 +52,7 @@ export const zh: PhraseCatalog = {
   ...phoneInstallsZh,
   ...featureLoadZh,
   ...connectAdminFiltersZh,
+  ...anotherAccountZh,
   ...serverListZh,
   ...storageReclaimZh,
   ...handoffZh,

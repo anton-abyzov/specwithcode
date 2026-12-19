@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   isPhoneStepDismissed,
+  machineAnotherAccountChoices,
   machineConnect,
   machineDeregisteredNote,
   machineFacts,
@@ -269,6 +270,19 @@ describe("machineVersionState", () => {
     expect(
       machineVersionLabel(machineVersionState({ serverVersion: null, mismatch: null })),
     ).toBeNull();
+  });
+});
+
+describe("machineAnotherAccountChoices (1736)", () => {
+  it("offers three choices only for a link to another account", () => {
+    expect(
+      machineAnotherAccountChoices({ kind: "on", account: null, otherAccount: true })?.map(
+        (choice) => choice.key,
+      ),
+    ).toEqual(["sign-in", "changed-accounts", "shared-computer"]);
+    expect(machineAnotherAccountChoices({ kind: "on", account: "account-a" })).toBeNull();
+    expect(machineAnotherAccountChoices({ kind: "off", account: null })).toBeNull();
+    expect(machineAnotherAccountChoices({ kind: "signed-out" })).toBeNull();
   });
 });
 

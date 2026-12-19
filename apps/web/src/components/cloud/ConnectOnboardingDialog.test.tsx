@@ -471,3 +471,65 @@ describe("Persi after sign-in", () => {
     expect(runtime.reconcile).not.toHaveBeenCalled();
   });
 });
+
+describe("a machine linked to another account (1736)", () => {
+  const linkedToA = () => {
+    runtime.linkState = { ...runtime.linkState, data: { linked: true, cloudUserId: "user_a" } };
+  };
+  const notice = () =>
+    renderer!.root.findAll(
+      (node) => node.type === "section" && node.props["data-connect-another-account"] !== undefined,
+    )[0] ?? null;
+  const choices = () =>
+    renderer!.root
+      .findAll(
+        (node) =>
+          typeof node.type === "string" && node.props["data-connect-another-account-choice"],
+      )
+      .map((node) => node.props["data-connect-another-account-choice"]);
+
+  it("shows a labelled notice with three choices, inactive switches and only Close", async () => {
+    linkedToA();
+    runtime.operationError =
+      "This machine is linked to another Persi account. Sign in with that account to change it.";
+    await signIn("user_b");
+    expect(runtime.reconcile).not.toHaveBeenCalled();
+    expect(notice()?.props["aria-labelledby"]).toBe("connect-another-account-title");
+    expect(texts()).toContain("This machine belongs to another Persi account");
+    expect(choices()).toEqual(["sign-in", "changed-accounts", "shared-computer"]);
+    expect(texts()).toContain("Sign in with that account");
+    expect(texts()).toContain("This is my computer and I changed accounts");
+    expect(texts()).toContain("Someone else uses this computer too");
+    const guide = renderer!.root.findAll((node) => node.type === "a")[0];
+    expect(guide?.props.href).toBe(
+      "https://github.com/anton-abyzov/persi/blob/main/docs/user/share-a-computer.md",
+    );
+    expect(guide?.props.target).toBe("_blank");
+    // The notice replaces the red line, and names no account.
+    expect(texts()).not.toContain("Sign in with that account to change it.");
+    expect(texts()).not.toContain("user_a");
+    expect(publishSwitch()?.props.disabled).toBe(true);
+    expect(toggle("Publish agent activity")?.props.disabled).toBe(true);
+    expect(button("Continue")).toBeNull();
+    expect(button("Not now")).toBeNull();
+    expect(button("Done")).toBeNull();
+    await act(async () => button("Close")!.props.onClick());
+    expect(renderer!.toJSON()).toBeNull();
+    expect(runtime.reconcile).not.toHaveBeenCalled();
+  });
+
+  it("stays on the notice when the link is read after the wizard opened, even without leave to manage it", async () => {
+    runtime.canManageRelay = false;
+    runtime.linkState = { ...runtime.linkState, data: null, isPending: true };
+    await signIn("user_b");
+    expect(button("Done")).not.toBeNull();
+    linkedToA();
+    runtime.linkState = { ...runtime.linkState, isPending: false };
+    await rerender();
+    await rerender();
+    expect(notice()).not.toBeNull();
+    expect(button("Done")).toBeNull();
+    expect(button("Close")).not.toBeNull();
+    expect(runtime.reconcile).not.toHaveBeenCalled();
+  });
+});

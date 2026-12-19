@@ -225,6 +225,11 @@ export function useCloudLinkController() {
     isSignedIn,
     linkState: primaryCloudLinkState,
     linked,
+    /**
+     * The machine is linked to an account other than this window's: its switches
+     * cannot work here (1652, 1736). A signed-out window still unlinks, as before.
+     */
+    linkedToAnotherAccount: isLinkedToAnotherAccount(primaryCloudLinkState.data, userId),
     managedTunnelActive,
     publishAgentActivity,
     holdWebhooksWhileOffline,

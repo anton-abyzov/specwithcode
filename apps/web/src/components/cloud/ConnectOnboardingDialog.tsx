@@ -22,11 +22,19 @@ import {
   replaceUnreadableConnectChoices,
   withConnectChoice,
 } from "~/cloud/connectOnboarding";
+import {
+  isLinkedToAnotherAccount,
+  LINKED_TO_ANOTHER_ACCOUNT_CHOICES,
+  LINKED_TO_ANOTHER_ACCOUNT_LEAD,
+  LINKED_TO_ANOTHER_ACCOUNT_TITLE,
+  SHARE_A_COMPUTER_GUIDE_LABEL,
+} from "~/cloud/cloudLinkAccount";
 import { signInDialogFollowsUp, takeConnectSignInStartedNote } from "~/cloud/connectSignInStarted";
 import { hasCloudPublicConfig } from "~/cloud/publicConfig";
 import { useCloudLinkController } from "~/cloud/useCloudLinkController";
 import { useConnectOnAtSignIn } from "~/cloud/useConnectOnAtSignIn";
 import { useLocalStorage } from "~/hooks/useLocalStorage";
+import { useTx } from "~/i18n";
 import {
   useEnvironments,
   usePrimaryEnvironment,
@@ -114,10 +122,18 @@ function ConfiguredConnectOnboardingDialog() {
     primaryEnvironmentId === null ? environmentsReady : primarySessionState._tag !== "Initial";
 
   const controller = useCloudLinkController();
-  const showPublishStep = canManageRelay && controller.linkState.target !== null;
-  const steps: ReadonlyArray<OnboardingStep> = showPublishStep
-    ? ["publish", "devices"]
-    : ["devices"];
+  // A machine linked to another account: this window can change nothing, so the
+  // wizard stays on a notice that says what to do instead and never moves on (1736).
+  const otherAccount = isLinkedToAnotherAccount(
+    controller.linkState.data,
+    isSignedIn ? userId : null,
+  );
+  const showPublishStep = (canManageRelay || otherAccount) && controller.linkState.target !== null;
+  const steps: ReadonlyArray<OnboardingStep> = otherAccount
+    ? ["publish"]
+    : showPublishStep
+      ? ["publish", "devices"]
+      : ["devices"];
 
   const [requestedAccount, setRequestedAccount] = useState<string | null>(null);
   const [openForAccount, setOpenForAccount] = useState<string | null>(null);
@@ -135,7 +151,9 @@ function ConfiguredConnectOnboardingDialog() {
     if (step === "publish" && sessionScopesKnown && !showPublishStep && !isApplying) {
       setStep("devices");
     }
-  }, [isApplying, sessionScopesKnown, showPublishStep, step]);
+    // The link may be read only after the wizard opened.
+    if (step !== "publish" && otherAccount) setStep("publish");
+  }, [isApplying, otherAccount, sessionScopesKnown, showPublishStep, step]);
 
   const optOutAccounts = optOutState.optOutAccounts;
   const turnedOffAccounts = turnedOffState.accounts;
@@ -237,11 +255,12 @@ function ConfiguredConnectOnboardingDialog() {
     );
     setPublishAgentActivity(true);
     setDontShowAgain(false);
-    setStep(canManageRelay && controller.linkState.target !== null ? "publish" : "devices");
+    setStep(showPublishStep ? "publish" : "devices");
     setOpenForAccount(requestedAccount);
   }, [
     canManageRelay,
     controller.linkState.target,
+    showPublishStep,
     openForAccount,
     optOutAccounts,
     publishStepDecided,
@@ -294,7 +313,7 @@ function ConfiguredConnectOnboardingDialog() {
   };
 
   const applyPublishSelection = async () => {
-    if (applying) return;
+    if (applying || otherAccount) return;
     if (
       primaryEnvironmentId === null ||
       !readEnvironmentScope(primaryEnvironmentId, AuthRelayReadScope) ||
@@ -377,6 +396,7 @@ function ConfiguredConnectOnboardingDialog() {
               isStepDisabled={() => applying}
               onStepChange={(index) => {
                 const next = steps[index];
+                if (otherAccount) return;
                 if (
                   next === "publish" &&
                   (primaryEnvironmentId === null ||
@@ -394,7 +414,8 @@ function ConfiguredConnectOnboardingDialog() {
             <PublishStep
               exposeEnvironment={exposeEnvironment}
               publishAgentActivity={publishAgentActivity}
-              disabled={applying || !canManageRelay || linkStateData === null}
+              disabled={applying || !canManageRelay || linkStateData === null || otherAccount}
+              otherAccount={otherAccount}
               notice={
                 turnedOnForAccount !== null && turnedOnForAccount === openForAccount
                   ? TURNED_ON_NOTICE
@@ -433,7 +454,11 @@ function ConfiguredConnectOnboardingDialog() {
             </label>
           }
         >
-          {step === "publish" ? (
+          {step === "publish" && otherAccount ? (
+            <Button disabled={applying} onClick={complete}>
+              Close
+            </Button>
+          ) : step === "publish" ? (
             <>
               {turnedOnForAccount !== null && turnedOnForAccount === openForAccount ? null : (
                 <Button
@@ -475,6 +500,7 @@ function PublishStep({
   exposeEnvironment,
   publishAgentActivity,
   disabled,
+  otherAccount,
   notice,
   operationError,
   onExposeEnvironmentChange,
@@ -483,6 +509,8 @@ function PublishStep({
   readonly exposeEnvironment: boolean;
   readonly publishAgentActivity: boolean;
   readonly disabled: boolean;
+  /** Linked to another account: a notice of what to do instead replaces the error line. */
+  readonly otherAccount: boolean;
   /** Says what the sign-in already turned on and where to turn it off. */
   readonly notice: string | null;
   readonly operationError: string | null;
@@ -512,10 +540,52 @@ function PublishStep({
           onCheckedChange={onPublishAgentActivityChange}
         />
       </div>
-      {operationError ? (
+      {otherAccount ? (
+        <AnotherAccountNotice />
+      ) : operationError ? (
         <p className="text-xs text-destructive-foreground">{operationError}</p>
       ) : null}
     </div>
+  );
+}
+
+/** Names no email address or account id (1736 D-02). */
+function AnotherAccountNotice() {
+  const tx = useTx();
+  return (
+    <section
+      aria-labelledby="connect-another-account-title"
+      data-connect-another-account
+      className="space-y-2 rounded-lg border px-4 py-3 text-xs"
+    >
+      <h3 id="connect-another-account-title" className="text-sm font-medium">
+        {tx(LINKED_TO_ANOTHER_ACCOUNT_TITLE)}
+      </h3>
+      <p className="text-muted-foreground">{tx(LINKED_TO_ANOTHER_ACCOUNT_LEAD)}</p>
+      <ul className="space-y-2">
+        {LINKED_TO_ANOTHER_ACCOUNT_CHOICES.map((choice) => (
+          <li key={choice.key} data-connect-another-account-choice={choice.key}>
+            <p className="font-medium">{tx(choice.title)}</p>
+            <p className="text-muted-foreground">
+              {tx(choice.description)}
+              {choice.href ? (
+                <>
+                  {" "}
+                  <a
+                    className="underline underline-offset-2"
+                    href={choice.href}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    {tx(SHARE_A_COMPUTER_GUIDE_LABEL)}
+                  </a>
+                </>
+              ) : null}
+            </p>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 

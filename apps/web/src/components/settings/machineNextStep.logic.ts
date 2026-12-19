@@ -6,7 +6,11 @@
 
 import type { RelayPhoneRecord } from "@specweave-studio/contracts/relay";
 
-import { isLinkedToAnotherAccount } from "../../cloud/cloudLinkAccount";
+import {
+  isLinkedToAnotherAccount,
+  LINKED_TO_ANOTHER_ACCOUNT_CHOICES,
+  type LinkedToAnotherAccountChoice,
+} from "../../cloud/cloudLinkAccount";
 import { countPhones } from "./PhoneDevices.logic";
 
 /** This machine's link to Persi. */
@@ -66,6 +70,16 @@ export function machineConnect(input: {
   if (!input.signedIn) return { kind: "signed-out", ...deregistered };
   if (input.link === null) return input.linkPending ? { kind: "loading" } : { kind: "unknown" };
   return { kind: "off", account, ...deregistered };
+}
+
+/**
+ * What to do instead when the machine is linked to another account, shown under
+ * "Connect: linked to another account"; null otherwise (1736).
+ */
+export function machineAnotherAccountChoices(
+  connect: MachineConnect,
+): ReadonlyArray<LinkedToAnotherAccountChoice> | null {
+  return connect.kind === "on" && connect.otherAccount ? LINKED_TO_ANOTHER_ACCOUNT_CHOICES : null;
 }
 
 /** Why the machine is off Connect, when someone took it off from another device; null otherwise. */
