@@ -757,8 +757,10 @@ const make = Effect.gen(function* () {
           const text = yield* fs.readFileString(homeFile).pipe(Effect.option);
           const record = Option.isSome(text) ? readJson(text.value) : null;
           const state = planVoiceHomeState(record, current.stored.consent, codexHomeNow);
-          if (state !== "moved") return state === "holds";
-          // Another Codex home may be another account, and so another payer: asked again.
+          if (state === "holds") return true;
+          if (state === "none" && current.stored.consent === null) return false;
+          // Another Codex home or a missing home binding means consent no longer holds: clear it so
+          // Settings asks again instead of staying stuck on consent_required.
           const published: Published = {
             ...current,
             stored: { ...current.stored, consent: null, version: current.stored.version + 1 },

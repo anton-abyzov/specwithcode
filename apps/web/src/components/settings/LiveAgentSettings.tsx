@@ -327,9 +327,10 @@ function LiveAgentControls({
 
   const refreshStatus = useCallback(async () => {
     const result = await bridge.status();
-    if (!alive.current) return;
+    if (!alive.current) return null;
     setStatus(result.ok ? result.value : null);
     if (!result.ok) setError(errorText(result.error));
+    return result.ok ? result.value : null;
   }, [bridge, errorText]);
 
   const receivePermissions = useCallback((report: LiveAgentPermissionReport) => {
@@ -347,7 +348,14 @@ function LiveAgentControls({
   }, [bridge, errorText, receivePermissions]);
 
   const load = useCallback(async () => {
-    const [read] = await Promise.all([bridge.getConfig(), refreshStatus()]);
+    const [initialRead, nextStatus] = await Promise.all([bridge.getConfig(), refreshStatus()]);
+    if (!alive.current) return;
+    const read =
+      initialRead.ok &&
+      initialRead.value.consent !== null &&
+      nextStatus?.reason === "consent_required"
+        ? await bridge.getConfig()
+        : initialRead;
     if (!alive.current) return;
     if (read.ok) {
       setConfig(read.value);
@@ -676,7 +684,10 @@ function LiveAgentControls({
   const speech = speechBackendOf(config, cloud, false, live, planVoice);
   const audio = speechAudioRecipients(config, cloud, live, planVoice);
   // OpenAI speech and GPT-Live also need consent that named them for the microphone audio.
-  const consented = recipients.length > 0 && consentCovers(config, recipients, audio);
+  const consented =
+    recipients.length > 0 &&
+    status?.reason !== "consent_required" &&
+    consentCovers(config, recipients, audio);
   // Replacing the model key can change the API account that pays for speech. Changing only the
   // GPT-Live model keeps the recipient and the price, so it is not a speech change.
   const saveSpeechChoice = async (patch: LiveAgentConfigPatch) => {
@@ -2192,9 +2203,9 @@ export function ConsentRow(props: {
     <SettingsRow
       id="live-agent-consent"
       title={
-        props.speech === "openai-live" || props.speech === "chatgpt-voice"
+        props.speech === "openai-live"
           ? tx("Who receives your screen, audio and replies")
-          : props.speech === "openai-realtime"
+          : props.speech === "openai-realtime" || props.speech === "chatgpt-voice"
             ? tx("Who receives your screen and audio")
             : tx("Who receives your screen")
       }

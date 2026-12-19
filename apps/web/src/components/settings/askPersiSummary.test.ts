@@ -325,3 +325,25 @@ it("says this Mac is not a backup when Speech Recognition is off", () => {
   expect(off).not.toContain("with this Mac as backup");
   expect(off).not.toContain("Speech to text on this Mac.");
 });
+
+it("asks to turn on Speech Recognition for ChatGPT voice when Speech Recognition is off", () => {
+  const config = {
+    ...LIVE_AGENT_DEFAULT_CONFIG,
+    provider: "codex-plan",
+    speechBackend: "chatgpt-voice",
+  } as const;
+  const off = setupSummary(
+    {
+      config,
+      model: "Terra",
+      cap: "$8",
+      jev: null,
+      hearAllowed: true,
+      appleSpeech: false,
+      plan: true,
+    },
+    tx,
+  ).voice;
+  expect(off).toContain("ChatGPT voice. Turn on Speech Recognition on this Mac before speaking.");
+  expect(off).not.toContain("not a backup");
+});

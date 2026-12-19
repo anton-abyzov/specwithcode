@@ -1169,7 +1169,7 @@ describe("LiveAgentSettings", () => {
       });
       setBridge(bridge);
       await render(true, false, false, true);
-      expect(text()).toContain("Who receives your screen, audio and replies");
+      expect(text()).toContain("Who receives your screen and audio");
       expect(text()).toContain(PLAN_AUDIO);
       expect(text()).not.toContain("Audio, Persi's own windows");
       expect(text()).not.toContain("OpenAI API key for speech");
@@ -1186,6 +1186,28 @@ describe("LiveAgentSettings", () => {
       // Opening Settings only reads the last check; none ran.
       expect(bridge.planVoiceCheck).toHaveBeenCalled();
       expect(bridge.planVoiceCheck.mock.calls.every(([run]) => run === false)).toBe(true);
+    });
+
+    it("asks to agree again when status reports consent_required despite stale cached consent", async () => {
+      const bridge = withCheck({
+        ...configured,
+        speechBackend: "chatgpt-voice",
+        consent: planConsent,
+      });
+      bridge.status = vi.fn(async () => ({
+        ok: true as const,
+        value: {
+          ready: false,
+          reason: "consent_required" as const,
+          recipients: ["OpenAI", PLAN_AUDIO],
+          capUsd: 8,
+          spentUsd: 0,
+        },
+      }));
+      setBridge(bridge);
+      await render(true, false, false, true);
+      expect(text()).toContain("Agree and allow");
+      expect(button("Start").props.disabled).toBe(true);
     });
 
     it("offers no check, and asks no bridge, while Settings shows another machine", async () => {

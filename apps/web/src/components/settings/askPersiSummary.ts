@@ -249,7 +249,7 @@ export function setupSummary(
       : planned
         ? appleSpeech
           ? tx("ChatGPT voice, with this Mac as backup.")
-          : tx("ChatGPT voice. Speech Recognition is off, so this Mac is not a backup.")
+          : tx("ChatGPT voice. Turn on Speech Recognition on this Mac before speaking.")
         : cloud && hasSpeechKey(config)
           ? appleSpeech
             ? tx("GPT-Live Transcribe, with this Mac as backup.")

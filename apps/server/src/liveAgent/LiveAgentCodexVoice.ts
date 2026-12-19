@@ -926,6 +926,7 @@ const make = Effect.gen(function* () {
    * close is not this session's end.
    */
   const connect = (s: PlanVoiceSession, start: Prepared, cwd: string, disabled: string[]) => {
+    if (s.finished) throw new PlanVoiceRefused("unreachable");
     const previous = s.rpc;
     s.current = null;
     if (previous !== null) {
@@ -950,6 +951,10 @@ const make = Effect.gen(function* () {
         },
       },
     );
+    if (s.finished) {
+      rpc.close();
+      throw new PlanVoiceRefused("unreachable");
+    }
     s.rpc = rpc;
     return rpc;
   };
@@ -977,11 +982,13 @@ const make = Effect.gen(function* () {
     Effect.tryPromise(async () => {
       let rpc = connect(s, start, cwd, []);
       let config = await hello(rpc, cwd);
+      if (s.finished) throw new PlanVoiceRefused("unreachable");
       const servers = mcpServerNames(config);
       if (servers === null) throw new PlanVoiceRefused("not_isolated");
       if (servers.length > 0) {
         rpc = connect(s, start, cwd, servers);
         config = await hello(rpc, cwd);
+        if (s.finished) throw new PlanVoiceRefused("unreachable");
       }
       const after = mcpServerNames(config);
       if (
@@ -992,13 +999,16 @@ const make = Effect.gen(function* () {
         throw new PlanVoiceRefused("not_isolated");
       // Only the account type is read: the email and plan name in the reply are not kept.
       const account = rec((await rpc.request("account/read", {})).account);
+      if (s.finished) throw new PlanVoiceRefused("unreachable");
       if (account === null) throw new PlanVoiceRefused("signed_out");
       if (account.type !== "chatgpt") throw new PlanVoiceRefused("not_chatgpt");
       const billing = planVoiceBilling(await rpc.request("account/rateLimits/read", null));
+      if (s.finished) throw new PlanVoiceRefused("unreachable");
       if (billing !== "free") throw new PlanVoiceRefused(billing);
       const thread = rec(
         (await rpc.request("thread/start", voiceThreadParams(cwd, servers))).thread,
       );
+      if (s.finished) throw new PlanVoiceRefused("unreachable");
       const threadId = thread?.id;
       if (typeof threadId !== "string" || threadId === "" || threadId.length > 200)
         throw new PlanVoiceRefused("invalid_response");
@@ -1008,6 +1018,7 @@ const make = Effect.gen(function* () {
       Effect.mapError((error) => new PlanVoiceRefused(reasonOf(error))),
       Effect.andThen(
         Effect.tryPromise(async () => {
+          if (s.finished) throw new PlanVoiceRefused("unreachable");
           await s
             .rpc!.request("thread/realtime/start", realtimeStartParams(s.threadId!, sdp))
             .catch(() => {
@@ -1286,8 +1297,8 @@ const make = Effect.gen(function* () {
       // A reader that goes away (the window failed, the desktop quit) is a failed connect.
       yield* Effect.addFinalizer(() =>
         Effect.gen(function* () {
-          yield* finish(s, { end: "closed" });
           yield* settle(false, "connect");
+          yield* finish(s, { end: "closed" });
         }),
       );
 

@@ -332,7 +332,7 @@ export function SpeechBackendChoice(props: {
         id="live-agent-speech"
         title={title}
         description={
-          live || plan
+          live
             ? tx("Choose how {name} hears you. Your model stays the same.", {
                 name: LIVE_AGENT_NAME,
               })
@@ -461,7 +461,11 @@ export function SpeechBackendChoice(props: {
         </div>
       ) : keyed && props.config.hasSpeechKey === true ? (
         <p className="max-w-xl px-3 pb-3 text-xs leading-normal text-muted-foreground sm:px-4">
-          {tx("Not used now: speech runs on this Mac. Remove it if you no longer need it.")}
+          {planTalking
+            ? tx(
+                "Not used now: ChatGPT voice uses your ChatGPT plan, not this OpenAI API key. Remove it if you no longer need it.",
+              )
+            : tx("Not used now: speech runs on this Mac. Remove it if you no longer need it.")}
         </p>
       ) : null}
     </>
