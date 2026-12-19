@@ -15,6 +15,7 @@ import {
   SCREEN_SHARE_RECORD,
   SCREEN_SHARE_WIRE,
   isScreenShareSessionId,
+  readScreenShareUnlock,
   type ScreenShareFrameHeader,
   type ScreenShareInputEvent,
   type ScreenShareAction,
@@ -43,6 +44,11 @@ import {
   screenViewerTextReady,
 } from "./screenViewer.logic";
 import type { TypeTextOutcome } from "./screenViewerText.logic";
+import {
+  screenViewerCanUnlock,
+  screenViewerLockScreen,
+  screenViewerRelease,
+} from "./screenViewerLock.logic";
 
 /** A WebSocket, as little of one as a view needs. Binary only on the way out. */
 export interface ScreenViewerSocket {
@@ -137,6 +143,8 @@ export class ScreenViewerSession {
   private heldFrame: Extract<ScreenViewerEvent, { readonly t: "record" }> | null = null;
   /** Input records handed over and not yet through the queue (1519): the sender waits on these. */
   private inputWaiting = 0;
+  /** One owned buffer. It is never an event, effect, model property, or JSON string. */
+  private pendingUnlock: Uint8Array | null = null;
   /** 1519 `text`: the last "Type text…" run started; runs up to `typingStopped` send nothing more. */
   private typingRun = 0;
   private typingStopped = 0;
@@ -171,7 +179,14 @@ export class ScreenViewerSession {
       if (this.key === null) return this.apply({ t: "no_device_key" });
       this.pin = this.deps.pins.read(this.deps.environmentId);
       // Before the socket: the machine names this device when the view opens.
-      await this.deps.announce?.().catch(() => undefined);
+      const link = await this.deps.announce?.().catch(() => undefined);
+      if (
+        link !== null &&
+        typeof link === "object" &&
+        "outcome" in link &&
+        link.outcome === "linked"
+      )
+        this.current = { ...this.current, installedApp: true };
       // Closed while that was out: no socket is opened for a view that is gone.
       if (this.quiet) return;
       const socket = await this.deps.open().catch(() => null);
@@ -181,8 +196,10 @@ export class ScreenViewerSession {
       this.socket = socket;
       socket.onText = (text) => this.enqueue(() => this.heardText(text));
       socket.onBinary = (bytes) => this.heard(bytes);
-      socket.onClose = (code, reason) =>
+      socket.onClose = (code, reason) => {
+        this.cancelUnlock();
         this.enqueue(() => this.apply({ t: "closed", code, reason, opened: this.opened }));
+      };
       this.stopTicks = this.deps.every(1000, () =>
         this.enqueue(() => this.apply({ t: "tick", now: this.deps.now() })),
       );
@@ -208,7 +225,37 @@ export class ScreenViewerSession {
   }
 
   stopControl(): void {
+    this.cancelUnlock();
     this.enqueue(() => this.apply({ t: "stop_control" }));
+  }
+
+  /** Takes ownership immediately, even on refusal or while a drawing is stalled. */
+  unlock(record: Uint8Array): void {
+    if (
+      this.quiet ||
+      this.inboundOverflow ||
+      this.pendingUnlock !== null ||
+      !screenViewerCanUnlock(this.current, this.deps.now()) ||
+      readScreenShareUnlock(record) === null
+    ) {
+      record.fill(0);
+      return;
+    }
+    this.pendingUnlock = record;
+    this.enqueue(async () => {
+      try {
+        if (this.pendingUnlock === record)
+          await this.apply({ t: "submit_unlock", now: this.deps.now() });
+      } finally {
+        record.fill(0);
+        if (this.pendingUnlock === record) this.pendingUnlock = null;
+      }
+    });
+  }
+
+  private cancelUnlock(): void {
+    this.pendingUnlock?.fill(0);
+    this.pendingUnlock = null;
   }
 
   /**
@@ -223,13 +270,20 @@ export class ScreenViewerSession {
     dropped?: () => void,
   ): void {
     this.inputWaiting += 1;
+    const atLock = screenViewerLockScreen(this.current) !== null;
     this.enqueue(async () => {
       try {
-        const effects = await this.step(
-          n === undefined
-            ? { t: "input", displayId, events }
-            : { t: "input", displayId, events, n },
-        );
+        // Do not deliver pending lock-screen keys into a newly unlocked app,
+        // or a desktop click into the login window.
+        const crossed = atLock !== (screenViewerLockScreen(this.current) !== null);
+        const input = crossed ? events.filter(screenViewerRelease) : events;
+        if (crossed && input.length === 0) return dropped?.();
+        const effects = await this.step({
+          t: "input",
+          displayId,
+          events: input,
+          ...(n === undefined || crossed ? {} : { n }),
+        });
         const sent = effects.some(
           (effect) => effect.t === "send" && effect.type === SCREEN_SHARE_RECORD.input,
         );
@@ -311,8 +365,11 @@ export class ScreenViewerSession {
     this.enqueue(() => this.apply({ t: "action", action }));
   }
 
-  end(): void {
-    this.enqueue(() => this.apply({ t: "end_here" }));
+  end(leaveUnlocked = false): void {
+    this.cancelUnlock();
+    this.enqueue(() =>
+      this.apply(leaveUnlocked ? { t: "end_here", leaveUnlocked: true } : { t: "end_here" }),
+    );
   }
 
   /** The surface is gone: end it, stop everything, say nothing more to anyone. */
@@ -346,10 +403,22 @@ export class ScreenViewerSession {
     if (this.disposed) return [];
     const step = reduceScreenViewer(this.current, event);
     const changed = step.model !== this.current;
+    const firstLockFrame =
+      !this.current.hasPicture &&
+      step.model.hasPicture &&
+      screenViewerLockScreen(step.model) !== null;
     this.current = step.model;
+    if (
+      this.pendingUnlock &&
+      event.t !== "submit_unlock" &&
+      !screenViewerCanUnlock(step.model, this.deps.now())
+    )
+      this.cancelUnlock();
     this.latchTyping(step.model);
-    if (changed && !this.quiet) this.deps.onModel(step.model);
+    if (changed && !this.quiet && !firstLockFrame) this.deps.onModel(step.model);
     for (const effect of step.effects) await this.run(effect);
+    // Don't expose a clickable canvas until the first lock frame was drawn and acknowledged.
+    if (firstLockFrame && !this.quiet && this.current === step.model) this.deps.onModel(step.model);
     return step.effects;
   }
 
@@ -374,6 +443,24 @@ export class ScreenViewerSession {
     // After an inbound overflow only answers to "Type text…" still reach their callers.
     if (this.inboundOverflow && effect.t !== "typed") return;
     switch (effect.t) {
+      case "send_unlock": {
+        const bytes = this.pendingUnlock;
+        if (bytes === null || this.sealer === null || this.socket === null) return;
+        // End or Stop while sealing cancels the request without skipping a counter.
+        const sealed = await this.sealer.sealRevocable(
+          SCREEN_SHARE_RECORD.unlock,
+          bytes,
+          () => this.pendingUnlock !== bytes,
+          {
+            type: SCREEN_SHARE_RECORD.frameReceived,
+            data: encoder.encode(JSON.stringify({ seq: this.current.lastSeq })),
+          },
+        );
+        if (this.inboundOverflow) return;
+        if (this.socket.send(wire(SCREEN_SHARE_WIRE.sealed, sealed.record)) === false)
+          return this.fail("closed");
+        return;
+      }
       case "typed": {
         const key = `${effect.typed.run}:${effect.typed.seq}`;
         const done = this.typingWaiting.get(key);

@@ -35,6 +35,11 @@ import {
 } from "./screenViewer.logic";
 import { ScreenViewerMeasure } from "./screenViewerMeasure.logic";
 import {
+  screenViewerLockInputReady,
+  screenViewerLockScreen,
+  screenViewerRelease,
+} from "./screenViewerLock.logic";
+import {
   readKeysMode,
   readLayoutKeys,
   writeKeysMode,
@@ -193,6 +198,10 @@ function ScreenViewerSessionRun({
   const sessionRef = useRef<ScreenViewerSession | null>(null);
   const statsRef = useRef<ScreenViewerStats>({ drawnAt: [], bytes: 0 });
   const [model, setModel] = useState<ScreenViewerModel>(() => initialScreenViewer(Date.now()));
+  const atLock = screenViewerLockScreen(model) !== null;
+  const [panelSeen, setPanelSeen] = useState(false);
+  const [typeTextOpen, setTypeTextOpen] = useState(false);
+  const boundary = useRef({ atLock: false, since: -Infinity });
   const [now, setNow] = useState(() => Date.now());
   const [picture, setPicture] = useState<ScreenSharePicture>(readPicture);
   const [showStats, setShowStats] = useState(false);
@@ -219,11 +228,23 @@ function ScreenViewerSessionRun({
       ...browserScreenViewerDeps(environmentId, (result) => {
         measure.announce = result;
       }),
-      onModel: setModel,
+      onModel: (next) => {
+        // Never auto-focus a remote app when the password field goes away.
+        const lock = screenViewerLockScreen(next) !== null;
+        if (lock) setPanelSeen(true);
+        if (lock || (next.phase.kind === "live" && next.phase.locked)) setTypeTextOpen(false);
+        if (boundary.current.atLock !== lock)
+          boundary.current = { atLock: lock, since: performance.now() };
+        setModel(next);
+      },
       draw: async (header, jpeg) => {
         const arrived = performance.now();
         // A frame that was not painted is not counted, and times no input.
-        if (!(await paintScreenFrame(canvasRef.current, header, jpeg))) return;
+        if (!(await paintScreenFrame(canvasRef.current, header, jpeg))) {
+          if (sessionRef.current && screenViewerLockScreen(sessionRef.current.model))
+            throw new Error("Could not draw the lock screen.");
+          return;
+        }
         const stats = statsRef.current;
         const at = performance.now();
         measure.frame(header, jpeg.length, at - arrived, at);
@@ -242,9 +263,9 @@ function ScreenViewerSessionRun({
   }, [environmentId, measure]);
 
   useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 15_000);
+    const timer = setInterval(() => setNow(Date.now()), atLock ? 1_000 : 15_000);
     return () => clearInterval(timer);
-  }, []);
+  }, [atLock]);
 
   useEffect(() => {
     if (!showStats) return;
@@ -317,8 +338,9 @@ function ScreenViewerSessionRun({
   // they still act here. Outside the desktop app there are no such shortcuts to move.
   // 1519 `text`: while "Type text…" is open, its text box is this window's: the window gets its
   // shortcuts back (Cmd+V pastes there) and no key goes to the machine.
-  const [typeTextOpen, setTypeTextOpen] = useState(false);
-  const wantsControl = live !== null && model.control.mode !== "viewing" && !typeTextOpen;
+  // The login field belongs to this window, including its editing shortcuts.
+  const wantsControl =
+    live !== null && model.control.mode !== "viewing" && !typeTextOpen && (!atLock || keyboardHere);
   const controlling = live !== null && model.control.mode === "controlling";
   const [shortcuts, setShortcuts] = useState<"here" | "aside" | "failed">("here");
   useEffect(() => {
@@ -357,7 +379,8 @@ function ScreenViewerSessionRun({
       send: (typing, events, done) => {
         const displayId = displayRef.current;
         const session = sessionRef.current;
-        if (displayId === null || session === null || session === undefined) return done("unsent");
+        if (displayId === null || !session || screenViewerLockScreen(session.model))
+          return done("unsent");
         const n = measure.input(events, performance.now());
         session.typeText(displayId, events, n, typing, (outcome, posted) => {
           // A record that never went is not timed.
@@ -372,10 +395,16 @@ function ScreenViewerSessionRun({
   const characters = text && keysMode === "characters";
   useScreenControlInput({
     token,
-    sendShortcuts,
+    // No native capture tap while this window offers a local password field.
+    sendShortcuts: sendShortcuts && !atLock,
+    autoFocus: !panelSeen,
     onCapture: setCaptured,
     onToggleCapture: toggleShortcuts,
-    enabled: controlling && shortcuts !== "here" && !live.locked && !typeTextOpen,
+    enabled:
+      controlling &&
+      !live.locked &&
+      !typeTextOpen &&
+      (atLock ? screenViewerLockInputReady(model) : shortcuts !== "here"),
     characters,
     canvasRef,
     focusRef: areaRef,
@@ -384,11 +413,33 @@ function ScreenViewerSessionRun({
     keys2: live?.features.includes(SCREEN_SHARE_FEATURES.keys2) === true,
     heldKeys: live?.features.includes(SCREEN_SHARE_FEATURES.heldKeys) === true,
     fn: live?.features.includes(SCREEN_SHARE_FEATURES.fn) === true,
-    edge: live?.features.includes(SCREEN_SHARE_FEATURES.actions) === true,
+    edge: !atLock && live?.features.includes(SCREEN_SHARE_FEATURES.actions) === true,
     send: (displayId, events, pressedAt) => {
+      const session = sessionRef.current;
+      if (!session) return;
+      // The keyboard pacer may flush a press on blur or hook cleanup after
+      // the screen changed. Only release events may cross that boundary.
+      if (
+        atLock !== boundary.current.atLock ||
+        (pressedAt !== undefined && pressedAt < boundary.current.since)
+      ) {
+        const releases = events.filter(screenViewerRelease);
+        if (releases.length) session.sendInput(displayId, releases);
+        return;
+      }
+      // Both the render and the session must agree it is a desktop before
+      // recording key counts or timings. The session may be one render ahead.
+      if (
+        atLock ||
+        screenViewerLockScreen(session.model) ||
+        session.model.control.blocked === "locked"
+      ) {
+        session.sendInput(displayId, events);
+        return;
+      }
       const n = measure.input(events, pressedAt ?? performance.now());
       // A record dropped unsent (control, the lock or the display changed first) is not timed.
-      sessionRef.current?.sendInput(displayId, events, n, () => measure.dropped(n));
+      session.sendInput(displayId, events, n, () => measure.dropped(n));
     },
     busy: () => sessionRef.current?.inputBusy === true,
     onKeyboard: (here) => {
@@ -398,7 +449,14 @@ function ScreenViewerSessionRun({
     },
     onKeyPress: () => {
       setUnsentKey(false);
-      measure.keyPressed(blockedRef.current);
+      const session = sessionRef.current;
+      if (
+        !atLock &&
+        session &&
+        !screenViewerLockScreen(session.model) &&
+        session.model.control.blocked !== "locked"
+      )
+        measure.keyPressed(blockedRef.current);
     },
     onUnsentKey: () => setUnsentKey(true),
   });
@@ -423,7 +481,7 @@ function ScreenViewerSessionRun({
           : undefined
       }
       unsentKey={unsentKey}
-      controlStarting={controlling && shortcuts === "here" && !typeTextOpen}
+      controlStarting={controlling && !atLock && shortcuts === "here" && !typeTextOpen}
       shortcutsHere={controlling && shortcuts === "failed"}
       picture={picture}
       onPicture={(next) => {
@@ -449,12 +507,18 @@ function ScreenViewerSessionRun({
       }}
       ownLayout={ownLayout}
       typeText={typeText}
+      typeTextOpen={typeTextOpen}
       onTypeTextOpen={setTypeTextOpen}
       onTypedCode={(code) => sessionRef.current?.typedCode(code)}
       onChooseDisplay={(displayId) => sessionRef.current?.chooseDisplay(displayId)}
-      onEnd={() => {
+      onUnlock={(record) => {
+        const session = sessionRef.current;
+        if (session) session.unlock(record);
+        else record.fill(0);
+      }}
+      onEnd={(leaveUnlocked) => {
         areaRef.current?.blur();
-        sessionRef.current?.end();
+        sessionRef.current?.end(leaveUnlocked);
       }}
       onClose={onClose}
       onRetry={onRetry}
