@@ -1,3 +1,4 @@
+import { GENERIC_MIME_TYPES } from "./image.ts";
 import { videoMimeType } from "./video.ts";
 
 export type FilePreviewKind =
@@ -19,11 +20,14 @@ export function filePreviewKind(file: {
   const name = file.name.toLowerCase();
   const extension = name.slice(name.lastIndexOf("."));
   const generic = !mime || mime === "application/octet-stream" || mime === "text/plain";
+  if (mime === "application/csv") return "text";
   if (mime === "application/pdf") return "pdf";
   if (mime === "text/html") return "html";
   if (mime === "text/markdown" || mime === "text/x-markdown") return "markdown";
   if (mime.startsWith("image/")) return "image";
   if (mime.startsWith("video/")) return "video";
+  // Desktop file pickers can mistake a Go module manifest for tracker music.
+  if (mime === "audio/x-mod" && name.split(/[\\/]/).at(-1) === "go.mod") return "text";
   if (mime.startsWith("audio/")) return "audio";
   if (generic) {
     if (extension === ".pdf") return "pdf";
@@ -53,12 +57,43 @@ export function filePreviewKind(file: {
   return "unsupported";
 }
 
+/** Only try unfamiliar files as text after the user opens an attachment.
+ * The bounded reader rejects binary data and malformed UTF-8. Artifact labels
+ * and the host file allowlist must not infer text from an unknown type. */
+export function attachmentPreviewKind(file: {
+  readonly name: string;
+  readonly mimeType?: string;
+}): FilePreviewKind {
+  // Captured bytes need no host file request. Keep APNG out of path-based
+  // media discovery until host previews support this extension.
+  const mime = file.mimeType?.split(";", 1)[0]?.trim().toLowerCase() ?? "";
+  if (
+    /\.apng$/i.test(file.name) &&
+    (!mime || mime === "text/plain" || GENERIC_MIME_TYPES.has(mime))
+  )
+    return "image";
+  const kind = filePreviewKind(file);
+  if (kind !== "unsupported") return kind;
+  // Keep the download action for known binary formats instead of offering
+  // a retry for a file the text decoder cannot read.
+  if (
+    /^(?:font\/|application\/(?:zip|gzip|x-tar|x-7z-compressed|x-rar-compressed|wasm|epub\+zip|font-woff|vnd\.openxmlformats-officedocument\.))/.test(
+      mime,
+    ) ||
+    /\.(?:zip|gz|tgz|tar|7z|rar|jar|wasm|exe|dmg|sqlite3?|db|epub|docx?|xlsx?|pptx?|woff2?|otf|ttf)$/i.test(
+      file.name,
+    )
+  )
+    return "unsupported";
+  return "text";
+}
+
 export const FILE_TEXT_PREVIEW_MAX_BYTES = 1024 * 1024;
 
 /** Reject binary data rather than displaying replacement characters as a document. */
 export function decodeFilePreviewText(bytes: Uint8Array, truncated = false) {
   const bounded = bytes.subarray(0, FILE_TEXT_PREVIEW_MAX_BYTES);
-  if (bounded.some((byte) => byte === 0))
+  if (bounded.includes(0))
     throw new Error("This file contains binary data and cannot be shown as text.");
   const decoder = new TextDecoder("utf-8", { fatal: true });
   try {

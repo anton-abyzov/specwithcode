@@ -3,6 +3,9 @@ import { filePreviewDelimiter, parseDelimitedPreview } from "./delimitedPreview.
 
 describe("delimited file previews", () => {
   it("respects a specific MIME type before the extension", () => {
+    expect(
+      filePreviewDelimiter({ name: "export", mimeType: "Application/CSV; charset=UTF-8" }),
+    ).toBe(",");
     expect(filePreviewDelimiter({ name: "data.CSV", mimeType: "text/plain" })).toBe(",");
     expect(filePreviewDelimiter({ name: "data.csv", mimeType: "application/pdf" })).toBeNull();
   });

@@ -2,7 +2,10 @@ import { filePreviewDelimiter } from "@specweave-studio/shared/delimitedPreview"
 import type { EnvironmentId } from "@specweave-studio/contracts";
 import { formatAttachmentSize } from "@specweave-studio/client-runtime/state/attachments";
 import { readFilePreviewResponse } from "@specweave-studio/client-runtime/file-preview";
-import { filePreviewKind, FILE_TEXT_PREVIEW_MAX_BYTES } from "@specweave-studio/shared/filePreview";
+import {
+  attachmentPreviewKind,
+  FILE_TEXT_PREVIEW_MAX_BYTES,
+} from "@specweave-studio/shared/filePreview";
 import { ChevronRightIcon, DownloadIcon, Trash2Icon, WrapTextIcon, XIcon } from "lucide-react";
 import { Check, Code2, Copy, Eye, Table2 } from "lucide";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
@@ -72,7 +75,7 @@ export function AttachmentFilePreview(props: {
   onRemove?: () => void;
   onClose?: () => void;
 }) {
-  const kind = filePreviewKind(props);
+  const kind = attachmentPreviewKind(props);
   const delimiter = filePreviewDelimiter(props);
   const renderedMode =
     kind === "markdown" ? "markdown" : kind === "html" ? "html" : delimiter ? "table" : null;
