@@ -175,7 +175,13 @@ describe("readIncrementReviews", () => {
       `${header("reviewer=muse-wonder-full-1.0 model=muse-wonder-full-1.0 family=meta at=2026-11-13T22:00:00Z")}Verdict: ship\n`,
       Date.parse("2026-11-13T22:00:00Z"),
     );
-    report("review.md", "# Review: 1324\nVerdict: ship\n", Date.parse("2026-11-13T20:00:00Z"));
+    // A report no record was made from still lists; one whose text a record
+    // holds is that record (1398 AC-26), so this one says something of its own.
+    report(
+      "review.md",
+      "# Review: 1324 by hand\nVerdict: ship\n",
+      Date.parse("2026-11-13T20:00:00Z"),
+    );
     // Not a review record: ignored.
     report("notes.md", "Verdict: ship\n", Date.parse("2026-11-13T23:00:00Z"));
 
