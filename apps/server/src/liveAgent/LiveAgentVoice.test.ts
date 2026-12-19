@@ -377,6 +377,9 @@ const runGuard = (
   return { played, verdicts };
 };
 
+/** The events of a guard run in time order. */
+const inOrder = (events: Parameters<typeof runGuard>[0]) => [...events].sort((a, b) => a[0] - b[0]);
+
 /** `text` said from `at`: one word every 200 ms, its audio 150 ms after its text, then quiet. */
 const said = (at: number, text: string) => {
   const out: Array<readonly [number, "text", string] | readonly [number, "audio", boolean]> = [];
@@ -694,7 +697,7 @@ it("ships the reply window, with the word matcher off", () => {
 it("plays a reworded line inside its window, and nothing before the line or after the window", () => {
   const window = () => new ReplyWindowGuard();
   const { played, verdicts } = runGuard(
-    [
+    inOrder([
       // The model talks before Persi released anything: silent.
       ...said(0, "Sure, let me look."),
       [1_000, "say", 1, "Opened main.py in VS Code."],
@@ -702,7 +705,7 @@ it("plays a reworded line inside its window, and nothing before the line or afte
       ...said(1_500, "Done, main dot py is open in Code."),
       // After the window closed the model talks on: silent again.
       ...said(1_500 + 8 * 200 + WINDOW_GAP_MS + 500, "Anything else?"),
-    ].sort((a, b) => a[0] - b[0]),
+    ]),
     window(),
   );
   expect(verdicts).toEqual([{ line: 1, spoken: true }]);
@@ -782,11 +785,11 @@ it("never plays a sentence that adds to the line: an action, a number or a not o
   const line = "pnpm install added 248 packages in 6.5 seconds.";
   // The real model on December 18, 2026: it reworded the line, then claimed a step of its own.
   const added = runGuard(
-    [
+    inOrder([
       [0, "say", 1, line],
       ...said(800, "pnpm install finished, adding 248 packages."),
       ...said(2_900, "Starting Vite now."),
-    ].sort((a, b) => a[0] - b[0]),
+    ]),
     new ReplyWindowGuard(),
   );
   expect(added.verdicts).toEqual([{ line: 1, spoken: true }]);
@@ -796,7 +799,7 @@ it("never plays a sentence that adds to the line: an action, a number or a not o
   // line: what played of it no longer says it.
   for (const reply of ["pnpm install added 300 packages.", "pnpm install did not add packages."]) {
     const wrong = runGuard(
-      [[0, "say", 1, line] as const, ...said(800, reply)].sort((a, b) => a[0] - b[0]),
+      inOrder([[0, "say", 1, line], ...said(800, reply)]),
       new ReplyWindowGuard(),
     );
     const stop = 800 + reply.split(" ").findIndex((w) => /300|not/.test(w)) * 200;
