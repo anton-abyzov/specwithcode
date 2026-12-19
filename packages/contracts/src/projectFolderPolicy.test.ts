@@ -54,10 +54,9 @@ it("explains the exact missing permission or override in plain Persi language", 
     driver: "antigravity",
     runtimePolicy: { ...full, runtimeMode: "approval-required" },
   });
-  expect(supervised).toContain("Antigravity needs Full access");
-  expect(supervised).toContain("set to Supervised");
-  expect(supervised).not.toContain("ACP");
-  expect(supervised).not.toContain("SpecWithCode");
+  expect(supervised).toBe(
+    "Antigravity needs Full access to use additional project folders, but this thread is set to Supervised. Choose Codex, Claude or Muse Code to keep these permissions.",
+  );
 
   const plan = projectFolderAccessErrorMessage({
     driver: "antigravity",
