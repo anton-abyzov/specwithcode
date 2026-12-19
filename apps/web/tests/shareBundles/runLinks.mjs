@@ -1,4 +1,10 @@
-import { supervise, makePage, slotChecks, measurements } from "./linkMeasurements.mjs";
+import {
+  checkRedaction,
+  supervise,
+  makePage,
+  slotChecks,
+  measurements,
+} from "./linkMeasurements.mjs";
 // Node 22.20, installed workspace dependencies, Chrome with PDF support, openssl,
 // ffmpeg (libx264), zip and git. No account or external service. STUDIO_CHROME
 // selects a local browser. Optional first argument is the evidence directory.
@@ -384,11 +390,19 @@ async function exercise(s) {
   const access = s.sharing.access;
   const record = access.recordAccess;
   s.pendingWrites = 0;
+  s.byteWrites = new Map();
   access.recordAccess = (...args) =>
     s.E.suspend(() => {
       s.pendingWrites++;
       return s.E.ensuring(
-        record(...args),
+        s.E.tap(record(...args), () =>
+          s.E.sync(() => {
+            if (args[3] === "bytes") {
+              const id = args[0].grantId;
+              s.byteWrites.set(id, (s.byteWrites.get(id) ?? 0) + 1);
+            }
+          }),
+        ),
         s.E.sync(() => {
           s.pendingWrites--;
         }),
@@ -475,6 +489,7 @@ async function exercise(s) {
   });
   s.sinkHits = 0;
   let browser, closing;
+  let stopping = false;
   function closeBrowser() {
     return (closing ??= (async () => {
       if (!browser) return;
@@ -484,12 +499,14 @@ async function exercise(s) {
     })());
   }
   function terminate() {
-    void closeBrowser().finally(() => process.exit(1));
+    stopping = true;
+    if (browser) void closeBrowser().finally(() => process.exit(1));
   }
   try {
     s.port = await listen(edge);
     s.site = "http://" + loop + ":" + (await listen(local));
     const { chromium } = req("playwright-core");
+    process.once("SIGTERM", terminate);
     browser = await chromium.launch({
       headless: true,
       handleSIGTERM: false,
@@ -510,11 +527,14 @@ async function exercise(s) {
           loop,
       ],
     });
-    process.once("SIGTERM", terminate);
+    if (stopping) {
+      process.exitCode = 1;
+      return;
+    }
     const session = await browser.newBrowserCDPSession();
     const { processInfo } = await session.send("SystemInfo.getProcessInfo");
     const chromePid = processInfo.find((proc) => proc.type === "browser")?.id;
-    NodeAssert.ok(Number.isSafeInteger(chromePid) && chromePid > 0);
+    NodeAssert.ok(Number.isSafeInteger(chromePid) && chromePid > 1);
     process.send?.({ chromePid });
     await session.detach();
     s.browser = browser;
@@ -839,23 +859,8 @@ async function scenarios(s) {
   await NodeFSP.writeFile(NodePath.join(report, "requests.json"), JSON.stringify(s.seen, null, 2));
   const events = await s.run(s.sql`SELECT * FROM share_events`);
   NodeAssert.ok(events.length > 0);
-  for (const grant of s.grants) if (grant.passcode) s.privateValues.add(grant.passcode);
-  for (const [label, text] of [
-    ["events", JSON.stringify(events)],
-    ...(await Promise.all(
-      ["results.json", "requests.json"].map(async (file) => [
-        file,
-        await NodeFSP.readFile(NodePath.join(report, file), "utf8"),
-      ]),
-    )),
-  ]) {
-    NodeAssert.ok(
-      ![...s.privateValues].some((value) => text.includes(value)) &&
-        !/(?:[a-f0-9]{32}|[0-9]{13})\.[a-f0-9]{64}/.test(text),
-      "private data in " + label,
-    );
-  }
-  await note("Redaction", { events: events.length, files: 2 });
+  const files = await checkRedaction(s, events, report);
+  await note("Redaction", { events: events.length, files });
   await note("Complete", true);
 }
 
@@ -1199,7 +1204,10 @@ async function locks(s) {
     s.compare = null;
     await jobs;
   }
-  for (const result of await jobs) if (result.status === "rejected") throw result.reason;
+  for (const result of await jobs) {
+    NodeAssert.equal(result.status, "fulfilled");
+    NodeAssert.equal(result.value.status, 403);
+  }
   for (let i = 0; i < 5; i++)
     NodeAssert.equal((await post(s.readerIp, "wrong")).status, i === 4 ? 429 : 403);
   NodeAssert.equal((await probe(s, link.url, { "x-fixture-recipient": s.readerIp })).status, 429);

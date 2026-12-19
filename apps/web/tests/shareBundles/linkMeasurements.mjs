@@ -182,7 +182,16 @@ async function gallery(s, m, count, mode, { issue, newPage, tally, check, shot, 
   const content = page.frames().find((f) => f.url().endsWith("/f/index.html"));
   const cdp = await page.context().newCDPSession(content);
   const rate = 1250000;
-  await check(() => s.pendingWrites === 0 && !s.gate.smallOccupied && !s.gate.occupied);
+  // Only the wrapper and index have loaded. Both must settle before
+  // taking the baseline, since releasing the slot precedes the write.
+  await check(
+    () =>
+      (s.byteWrites.get(issued.grant.grantId) ?? 0) >= 2 &&
+      s.pendingWrites === 0 &&
+      !s.gate.smallOccupied &&
+      !s.gate.occupied,
+  );
+
   const before = await tally(s, issued);
   const stats = { rows: [], active: 0, concurrent: 0 };
   s.stats = stats;
@@ -308,18 +317,27 @@ export async function supervise(script, report, check) {
     forced = false;
   // oxlint-disable-next-line studio/no-global-process-runtime -- The standalone supervisor runs before the isolated Effect runtime.
   const platform = NodeOS.platform();
-  const groups = platform !== "win32";
+  if (platform === "win32")
+    throw new Error(
+      "The share link runner requires POSIX process groups and cannot run on Windows.",
+    );
+  const liveChild = () =>
+    Number.isSafeInteger(child?.pid) &&
+    child.pid > 1 &&
+    !exited &&
+    child.exitCode === null &&
+    child.signalCode === null;
   function signalRunner(signal) {
-    if (!child?.pid || exited || child.exitCode !== null || child.signalCode !== null) return;
+    if (!liveChild()) return;
     if (signal === "SIGKILL") {
       forced = true;
       if (chromePid) stopBrowser();
     }
     try {
-      if (groups) process.kill(-child.pid, signal);
-      else child.kill(signal);
+      process.kill(-child.pid, signal);
     } catch (error) {
-      if (error.code !== "ESRCH") throw error;
+      if (!["ESRCH", "EPERM"].includes(error.code))
+        console.error("Could not signal link runner group", signal, error.message);
     }
   }
   // Playwright detaches Chrome separately. A closed debugging pipe tells it
@@ -359,7 +377,7 @@ export async function supervise(script, report, check) {
   const signals = ["SIGINT", "SIGTERM", "SIGHUP"];
   function stop() {
     process.exitCode = 1;
-    if (exited || !child?.pid || escalation) return;
+    if (!liveChild() || escalation) return;
     signalRunner("SIGTERM");
     escalation = setTimeout(() => signalRunner("SIGKILL"), 5000);
   }
@@ -376,7 +394,7 @@ export async function supervise(script, report, check) {
       process.execPath,
       ["--experimental-strip-types", "--expose-gc", script, report, dir],
       {
-        detached: groups,
+        detached: true,
         stdio: ["ignore", "inherit", "inherit", "ipc"],
         env: {
           PATH: process.env.PATH,
@@ -401,7 +419,7 @@ export async function supervise(script, report, check) {
     child.on("message", (message) => {
       if (
         message?.chromePid === null ||
-        (Number.isSafeInteger(message?.chromePid) && message.chromePid > 0)
+        (Number.isSafeInteger(message?.chromePid) && message.chromePid > 1)
       )
         chromePid = message.chromePid;
     });
@@ -424,7 +442,7 @@ export async function supervise(script, report, check) {
     if (dir) {
       try {
         await check(chromeExited, 5000);
-        if (forced && chromePid && groups) {
+        if (forced && chromePid) {
           // The network service can flush its cache after the browser exits.
           // Observe the detached group without signalling any of its helpers.
           await check(
@@ -450,4 +468,49 @@ export async function supervise(script, report, check) {
     }
     for (const signal of signals) process.off(signal, stop);
   }
+}
+
+export async function checkRedaction(s, events, report) {
+  const values = s.privateValues;
+  for (const { passcode } of s.grants) {
+    if (!passcode) continue;
+    values.add(passcode);
+    values.add(passcode.replaceAll("-", " "));
+    values.add(passcode.replaceAll("-", "+"));
+  }
+  const token = /^[a-f0-9]{32}\.([a-f0-9]{64})$/;
+  const unlock = /^\d{13}\.([a-f0-9]{64})$/;
+  const captured = [...values];
+  NodeAssert.ok(
+    captured.some((v) => token.test(v) && !v.startsWith("0".repeat(32) + ".")),
+    "missing link token",
+  );
+  NodeAssert.ok(
+    captured.some((v) => unlock.test(v)),
+    "missing unlock value",
+  );
+  NodeAssert.ok(
+    s.grants.some((g) => g.passcode && values.has(g.passcode)),
+    "missing passcode",
+  );
+  NodeAssert.ok(values.has(s.visitor), "missing visitor IP");
+  for (const value of captured) {
+    const signed = token.exec(value) ?? unlock.exec(value);
+    if (signed) values.add(signed[1]);
+  }
+  function scan(label, text) {
+    NodeAssert.ok(
+      ![...values].some((value) => text.includes(value)) &&
+        !/(?:[a-f0-9]{32}|[0-9]{13})\.[a-f0-9]{64}/.test(text),
+      "private data in " + label,
+    );
+  }
+  scan("events", JSON.stringify(events));
+  const files = (await NodeFSP.readdir(report, { recursive: true, withFileTypes: true })).filter(
+    (entry) => entry.isFile() && entry.name.endsWith(".json"),
+  );
+  for (const file of files) {
+    scan(file.name, await NodeFSP.readFile(NodePath.join(file.parentPath, file.name), "utf8"));
+  }
+  return files.length;
 }
