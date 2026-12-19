@@ -589,6 +589,35 @@ const guiding = (threadId: McpInvocationContext.McpThreadInvocationScope["thread
     return !current || guideRun(threadId) === current.id;
   });
 
+const showJarvis = (input: ChromeJarvisShowInput) =>
+  Effect.gen(function* () {
+    const scope = yield* requireChromeAccess;
+    const threadId = scope.thread.threadId;
+    if (!input.machine.trim())
+      return yield* new BrowserExtensionToolError({
+        code: "invalid_request",
+        reason: "Choose the exact machine for Jarvis.",
+      });
+    const target = yield* route(threadId, input.machine);
+    const destination =
+      target.kind === "local" ? scope.environmentId : target.machine.environmentId;
+    const settle = yield* authorizeGuide(scope, destination + "\u0000" + input.profile);
+    const result =
+      target.kind === "local"
+        ? yield* runLocal(threadId, "chrome_jarvis_show", input)
+        : yield* forward(target.machine, threadId, "chrome_jarvis_show", input);
+    if (!result.shown) {
+      settle("miss");
+      return yield* new BrowserExtensionToolError({
+        code: result.miss,
+        reason:
+          "Jarvis could not verify one safe target. No cue was shown. Confirm the tab and exact control label. Never guess.",
+      });
+    }
+    settle("shown");
+    return result;
+  });
+
 const dispatchChrome = <N extends ChromeToolName>(action: N, input: Record<string, unknown>) =>
   Effect.gen(function* () {
     const scope = yield* requireChromeAccess;
@@ -596,7 +625,6 @@ const dispatchChrome = <N extends ChromeToolName>(action: N, input: Record<strin
     const named = typeof input.machine === "string" ? input.machine : undefined;
     if (action === "chrome_profiles") return (yield* listProfiles(threadId, named)) as Answer<N>;
     if (
-      action !== "chrome_jarvis_show" &&
       !(
         action === "chrome_tabs" &&
         named?.trim() &&
@@ -620,31 +648,6 @@ const dispatchChrome = <N extends ChromeToolName>(action: N, input: Record<strin
           : yield* workers.resolveMachine(named).pipe(Effect.mapError(asToolFailure));
       if (target.kind === "remote") return yield* uploadStaysLocal;
       return yield* runLocal(threadId, action, input);
-    }
-    if (action === "chrome_jarvis_show") {
-      if (!named?.trim())
-        return yield* new BrowserExtensionToolError({
-          code: "invalid_request",
-          reason: "Choose the exact machine for Jarvis.",
-        });
-      const target = yield* route(threadId, named);
-      const destination =
-        target.kind === "local" ? scope.environmentId : target.machine.environmentId;
-      const settle = yield* authorizeGuide(scope, destination + "\u0000" + String(input.profile));
-      const result =
-        target.kind === "local"
-          ? yield* runLocal(threadId, "chrome_jarvis_show", input)
-          : yield* forward(target.machine, threadId, "chrome_jarvis_show", input);
-      if (!result.shown) {
-        settle("miss");
-        return yield* new BrowserExtensionToolError({
-          code: result.miss,
-          reason:
-            "Jarvis could not verify one safe target. No cue was shown. Confirm the tab and exact control label. Never guess.",
-        });
-      }
-      settle("shown");
-      return result as Answer<N>;
     }
     const target = yield* route(threadId, named);
     if (HELD_ACTIONS.has(action)) {
@@ -854,7 +857,7 @@ const peer = (payload: ChromePeerInput) =>
 
 const handlers = {
   chrome_profiles: McpToolAccess.readsAsCaller((input) => run("chrome_profiles", input)),
-  chrome_jarvis_show: McpToolAccess.actsAsCaller((input) => run("chrome_jarvis_show", input)),
+  chrome_jarvis_show: McpToolAccess.actsAsCaller(showJarvis),
   chrome_tabs: McpToolAccess.readsAsCaller((input) => run("chrome_tabs", input)),
   chrome_open: McpToolAccess.actsAsCaller((input) => run("chrome_open", input)),
   chrome_navigate: McpToolAccess.actsAsCaller((input) => run("chrome_navigate", input)),

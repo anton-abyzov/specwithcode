@@ -1,6 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off -- real loopback relay and a disposable Chrome for Testing profile.
 import { NodeWS } from "@effect/platform-node/NodeSocket";
-import * as NodeEvents from "node:events";
 import * as NodeURL from "node:url";
 import { chromium } from "playwright-core";
 import { expect, it } from "vite-plus/test";
@@ -20,7 +19,8 @@ it.runIf(executable)(
     const calls: string[] = [];
     const server = new NodeWS.WebSocketServer({ host: "127.0.0.1", port: 0 });
     try {
-      if (!server.address()) await NodeEvents.once(server, "listening");
+      if (!server.address())
+        await new Promise<void>((resolve) => server.once("listening", resolve));
       const address = server.address();
       if (!address || typeof address !== "object") throw new Error("Missing loopback port");
       server.on("connection", (socket) => {
