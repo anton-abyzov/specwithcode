@@ -2,9 +2,9 @@ import type {
   McpSignInEntry,
   McpSignInState,
   McpSignInTool,
-  NativeConnectionsSnapshot,
   NativeTool,
 } from "@specweave-studio/contracts";
+import type { ServerListRow } from "./serverRows";
 
 /** Sign-in applies to servers reached by web address; a local command has none. */
 const remote = (transport: string) => transport === "http" || transport === "sse";
@@ -12,22 +12,19 @@ const remote = (transport: string) => transport === "http" || transport === "sse
 export const isSignInTool = (tool: NativeTool): tool is McpSignInTool =>
   tool === "codex" || tool === "claude";
 
-/** The web-address servers each tool declares, by tool. */
+/** Use the same declaration as the list, including each tool's own transport. */
 export function remoteServers(
-  snapshot: NativeConnectionsSnapshot | undefined,
+  rows: ReadonlyArray<ServerListRow>,
 ): ReadonlyMap<NativeTool, ReadonlySet<string>> {
   const byTool = new Map<NativeTool, Set<string>>();
-  const add = (tool: NativeTool, name: string) => {
-    const names = byTool.get(tool) ?? new Set<string>();
-    names.add(name);
-    byTool.set(tool, names);
-  };
-  if (!snapshot) return byTool;
-  for (const c of snapshot.connections ?? [])
-    if (remote(c.transport) && c.state !== "invalid") add(c.provider, c.name);
-  for (const inventory of snapshot.otherTools ?? [])
-    for (const c of inventory.connections ?? [])
-      if (remote(c.transport) && c.state !== "invalid") add(inventory.tool, c.name);
+  for (const row of rows) {
+    for (const entry of row.entries) {
+      if (entry.state !== "configured" || !remote(entry.transport)) continue;
+      const names = byTool.get(entry.tool) ?? new Set<string>();
+      names.add(row.name);
+      byTool.set(entry.tool, names);
+    }
+  }
   return byTool;
 }
 
@@ -37,11 +34,15 @@ export const MAX_CHECK = 64;
 /** What the check asks: every web-address server of Claude Code and Codex, at most 64. */
 export function checkTargets(
   servers: ReadonlyMap<NativeTool, ReadonlySet<string>>,
+  only?: string,
 ): Array<{ tool: McpSignInTool; name: string }> {
   const valid = (tool: McpSignInTool) =>
-    [...(servers.get(tool) ?? [])].filter((name) =>
-      /^[A-Za-z0-9_][A-Za-z0-9_.:@-]{0,127}$/u.test(name),
-    );
+    (only === undefined
+      ? [...(servers.get(tool) ?? [])]
+      : servers.get(tool)?.has(only)
+        ? [only]
+        : []
+    ).filter((name) => /^[A-Za-z0-9_][A-Za-z0-9_.:@-]{0,127}$/u.test(name));
   const claude = valid("claude");
   const codex = valid("codex");
   // Alternating, so a long list in one tool never leaves the other unchecked.

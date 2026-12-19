@@ -125,6 +125,7 @@ const flow = (existing: ReadonlyArray<string> = []) => (
     machine="Laptop"
     snapshot={base}
     existing={existing}
+    onManage={vi.fn()}
     onChanged={onChanged}
     onByHand={onByHand}
   />
@@ -520,6 +521,7 @@ it("marks a catalog server that is already on the machine and asks GitHub for it
   const entries = rendered("catalog-entry").map(words);
   expect(entries[0]).toContain("Higgsfield");
   expect(button("Add: Higgsfield")).toBeUndefined();
+  expect(button("Manage: Higgsfield")).toBeDefined();
   expect(entries).toHaveLength(6);
   await act(() => button("Show all").props.onClick());
   expect(rendered("catalog-entry")).toHaveLength(7);

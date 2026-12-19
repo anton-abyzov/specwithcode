@@ -6113,8 +6113,8 @@ export const de: PhraseCatalog = {
   Removed: "Entfernt",
   "Some configuration files could not be read, so this list may be incomplete. “Compare by AI tool” shows which.":
     "Einige Konfigurationsdateien konnten nicht gelesen werden, die Liste ist daher vielleicht unvollständig. „Nach KI-Tool vergleichen“ zeigt, welche.",
-  "Persi reads each tool's own configuration files on {machine}. It cannot tell whether a server is signed in or running.":
-    "Persi liest die Konfigurationsdateien jedes Tools auf {machine}. Ob ein Server angemeldet ist oder läuft, ist daraus nicht zu erkennen.",
+  "Persi reads each tool's configuration files on {machine}. These files show which servers are added. Checking sign-in is a separate step.":
+    "Persi liest auf {machine} die Konfigurationsdateien der einzelnen Tools. Darin steht, welche Server hinzugefügt wurden. Die Anmeldung wird separat geprüft.",
   "Scanned {when}.": "Gescannt: {when}.",
   "No MCP servers yet.": "Noch keine MCP-Server.",
   "Where is the code?": "Wo steht der Code?",

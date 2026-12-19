@@ -167,6 +167,7 @@ describe("server groups and the state filter", () => {
         {
           tool: "codex",
           id: name,
+          transport: "http",
           state: off ? "disabled" : "configured",
           origin,
           editable: origin.kind === "own",

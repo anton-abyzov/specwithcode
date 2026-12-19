@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
-import { act } from "react";
+import { act, useMemo } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import type { NativeConnectionsSnapshot, NativeTool } from "@specweave-studio/contracts";
 
 import { useMcpSignIn } from "./McpSignIn";
 import { checkTargets, linkParts, lookalikeHost, remoteServers } from "./mcpSignIn.logic";
+import { serverListRows } from "./serverRows";
 
 const state = vi.hoisted(() => ({
   supported: true,
@@ -107,15 +108,18 @@ const SNAPSHOT = {
 } as unknown as NativeConnectionsSnapshot;
 const TOOLS: ReadonlyArray<NativeTool> = ["codex", "claude", "gemini", "copilot"];
 
-function Harness() {
+function Harness({ list = false, snapshot = SNAPSHOT } = {}) {
+  const rows = useMemo(() => serverListRows(snapshot), [snapshot]);
   const view = useMcpSignIn({
     environmentId: "m1" as never,
     environmentLabel: "m1",
-    snapshot: SNAPSHOT,
+    rows,
+    list,
   });
   return (
     <div>
       {view.bar}
+      {list ? view.rowCheck("hf") : null}
       {["hf", "local"].flatMap((name) =>
         TOOLS.map((tool) => (
           <div key={`${name}-${tool}`} data-cell={`${name}:${tool}`}>
@@ -174,12 +178,78 @@ afterEach(async () => {
 });
 
 it("lists only web-address servers, and only Claude Code and Codex are asked", () => {
-  const servers = remoteServers(SNAPSHOT);
+  const servers = remoteServers(serverListRows(SNAPSHOT));
   expect([...(servers.get("codex") ?? [])]).toEqual(["hf"]);
   expect(checkTargets(servers)).toEqual([
     { tool: "claude", name: "hf" },
     { tool: "codex", name: "hf" },
   ]);
+});
+
+it("ignores remote declarations hidden by a disabled, invalid or local entry", async () => {
+  const snapshot = {
+    ...SNAPSHOT,
+    connections: [
+      { ...conn("claude", "hf", "http"), plugin: "Example" },
+      { ...conn("claude", "hf", "http"), state: "disabled", parked: true },
+      { ...conn("codex", "hf", "sse"), project: "other" },
+      conn("codex", "hf", "stdio"),
+      { ...conn("claude", "broken", "http"), state: "invalid" },
+      { ...conn("claude", "broken", "http"), project: "other" },
+      { ...conn("claude", "available", "http"), plugin: "Example" },
+      conn("codex", "available", "stdio"),
+    ],
+  } as NativeConnectionsSnapshot;
+  await act(async () => root.render(<Harness list snapshot={snapshot} />));
+  expect(container.textContent).not.toContain("Check sign-in");
+  expect(cell("hf:codex")).toBe("");
+  expect(cell("hf:claude")).toBe("");
+  expect(checkTargets(remoteServers(serverListRows(snapshot)))).toEqual([
+    { tool: "claude", name: "available" },
+  ]);
+});
+
+it("checks only the chosen row and drops stale status after a configuration refresh", async () => {
+  const snapshot = {
+    ...SNAPSHOT,
+    connections: [
+      ...SNAPSHOT.connections,
+      conn("codex", "other", "http"),
+      { ...conn("claude", "off", "http"), state: "disabled" },
+    ],
+  } as NativeConnectionsSnapshot;
+  await act(async () => root.render(<Harness list snapshot={snapshot} />));
+  expect(cell("hf:codex")).toContain("Not checked");
+  expect(state.calls.some((c) => c.command === "check")).toBe(false);
+  expect(remoteServers(serverListRows(snapshot)).get("claude")?.has("off")).toBe(false);
+  state.replies.check = [
+    {
+      checkedAt: 1,
+      entries: [
+        { tool: "codex", name: "hf", state: "needs-sign-in" },
+        { tool: "claude", name: "hf", state: "signed-in" },
+      ],
+    },
+  ];
+  await act(async () => button("Check sign-in").click());
+  expect(state.calls.find((c) => c.command === "check")?.request).toMatchObject({
+    input: {
+      servers: [
+        { tool: "claude", name: "hf" },
+        { tool: "codex", name: "hf" },
+      ],
+    },
+  });
+  expect(cell("hf:claude")).toContain("Connected");
+  expect(cell("hf:codex")).toContain("Sign-in needed");
+  state.replies.start = [flow({ phase: "waiting", link: LINK })];
+  await act(async () => button("Sign in").click());
+  expect(document.activeElement).toBe(container.querySelector('[data-slot="mcp-sign-in-card"]'));
+  expect(button("Open link")).toBeTruthy();
+  expect(state.opened).toHaveLength(0);
+  await act(async () => root.render(<Harness list />));
+  expect(cell("hf:claude")).toContain("Not checked");
+  expect(button("Cancel")).toBeTruthy();
 });
 
 it("checks on demand and shows each tool's state, with instructions for the others", async () => {
@@ -220,6 +290,66 @@ it("checks on demand and shows each tool's state, with instructions for the othe
   expect(state.copied).toEqual(["/mcp auth hf"]);
   expect(cell("hf:copilot")).toContain("/mcp auth hf");
   expect(container.querySelector('[data-cell="hf:copilot"] button')).toBeNull();
+});
+
+it("takes the user to a delayed approval in the comparison view without opening a browser", async () => {
+  await mount();
+  state.replies.check = [
+    { checkedAt: 0, entries: [{ tool: "codex", name: "hf", state: "needs-sign-in" }] },
+  ];
+  await act(async () => button("Check sign-in").click());
+  state.replies.start = [flow({ phase: "starting" })];
+  await act(async () => button("Sign in").click());
+  const card = container.querySelector('[data-slot="mcp-sign-in-card"]');
+  expect(document.activeElement).toBe(card);
+  state.replies.status = [flow({ phase: "waiting", link: LINK })];
+  await poll();
+  expect(card?.contains(button("Open link"))).toBe(true);
+  expect(state.opened).toEqual([]);
+  button("Copy link").focus();
+  await poll();
+  expect(document.activeElement).toBe(button("Copy link"));
+});
+
+it("shows link readiness only for the active tool and lets the row return to the card after a refresh", async () => {
+  await act(async () => root.render(<Harness list />));
+  state.replies.check = [
+    { checkedAt: 0, entries: [{ tool: "codex", name: "hf", state: "needs-sign-in" }] },
+  ];
+  await act(async () => button("Check sign-in").click());
+  state.replies.start = [flow({ phase: "starting" })];
+  await act(async () => button("Sign in").click());
+  expect(cell("hf:codex")).toBe("Preparing link…");
+  expect(container.textContent).not.toContain("Approval link ready");
+  button("Cancel").focus();
+  state.replies.status = [flow({ phase: "waiting", link: LINK })];
+  await poll();
+  expect(document.activeElement).toBe(button("Cancel"));
+  const card = container.querySelector('[data-slot="mcp-sign-in-card"]');
+  expect(card?.textContent).toContain("Approval link ready");
+  await act(async () => root.render(<Harness list snapshot={{ ...SNAPSHOT }} />));
+  expect(cell("hf:codex")).toContain("Approval link ready");
+  expect(cell("hf:claude")).toBe("Not checked");
+  await act(async () => button("Show link").click());
+  expect(document.activeElement).toBe(card);
+  expect(state.opened).toEqual([]);
+  expect(state.calls.filter((c) => c.command === "start")).toHaveLength(1);
+  state.replies.status = [flow({ phase: "verifying", link: LINK })];
+  await poll();
+  expect(cell("hf:codex")).not.toContain("Show link");
+  expect(container.textContent).not.toContain("Approval link ready");
+});
+
+it("reveals an error if sign-in cannot start", async () => {
+  await mount();
+  state.replies.check = [
+    { checkedAt: 0, entries: [{ tool: "codex", name: "hf", state: "needs-sign-in" }] },
+  ];
+  await act(async () => button("Check sign-in").click());
+  state.replies.start = [new Error("Sign-in could not start.")];
+  await act(async () => button("Sign in").click());
+  expect(document.activeElement).toBe(container.querySelector('[role="alert"]'));
+  expect(document.activeElement?.textContent).toContain("Sign-in could not start.");
 });
 
 it("runs the sign-in, shows the link, opens it only on click and sends the pasted address", async () => {
@@ -270,12 +400,14 @@ it("runs the sign-in, shows the link, opens it only on click and sends the paste
 
 it("shows a sign-in another window started, and says when the machine stops answering", async () => {
   await mount();
+  const focus = document.activeElement;
   expect(container.querySelector("strong")).toBeNull();
   state.replies.status = [flow({ phase: "waiting", link: LINK })];
   await act(async () => vi.advanceTimersByTime(10_000));
   await settle();
   expect(container.querySelector("strong")?.textContent).toBe("auth.example");
   expect(button("Cancel")).toBeTruthy();
+  expect(document.activeElement).toBe(focus);
 
   state.replies.status = Array.from({ length: 5 }, () => new Error("offline"));
   for (let index = 0; index < 5; index += 1) await poll();
@@ -366,6 +498,27 @@ it("shows why the check is not offered on an older machine or without the grant"
     "Checking sign-in needs permission to change settings on m1.",
   );
   expect(state.calls).toEqual([]);
+});
+
+it("hides the approval card and drops an unsent address when the grant is lost", async () => {
+  state.server = flow({ phase: "waiting", link: LINK });
+  const renderList = () => act(async () => root.render(<Harness list />));
+  await renderList();
+  const input = container.querySelector<HTMLInputElement>("input")!;
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+  await act(async () => {
+    setter.call(input, "http://localhost:1/callback?code=unsent");
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  expect(button("Send").disabled).toBe(false);
+  state.allowed = false;
+  await renderList();
+  expect(container.querySelector('[data-slot="mcp-sign-in-card"]')).toBeNull();
+  expect(container.textContent).not.toContain("auth.example");
+  state.allowed = true;
+  await renderList();
+  expect(container.querySelector<HTMLInputElement>("input")!.value).toBe("");
+  expect(state.calls.every(({ command }) => command === "status")).toBe(true);
 });
 
 it("highlights the link's host and warns about a lookalike", () => {

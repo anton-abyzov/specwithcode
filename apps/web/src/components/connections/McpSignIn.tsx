@@ -5,12 +5,20 @@ import {
   type McpSignInCheckResult,
   type McpSignInFlowState,
   type McpSignInTool,
-  type NativeConnectionsSnapshot,
   type NativeTool,
   type ProjectId,
 } from "@specweave-studio/contracts";
-import { CopyIcon, ExternalLinkIcon, TriangleAlertIcon } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { ArrowUpIcon, CopyIcon, ExternalLinkIcon, LinkIcon, TriangleAlertIcon } from "lucide-react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+  type Ref,
+} from "react";
 
 import { useTx } from "../../i18n";
 import { writeTextToClipboard } from "../../hooks/useCopyToClipboard";
@@ -34,6 +42,7 @@ import {
   stateLabel,
   stateTip,
 } from "./mcpSignIn.logic";
+import type { ServerListRow } from "./serverRows";
 
 const POLL_MS = 1_500;
 const IDLE_POLL_MS = 10_000;
@@ -41,6 +50,11 @@ const IDLE_POLL_MS = 10_000;
 const MAX_MISSES = 5;
 const ACTIVE = new Set<McpSignInFlowState["phase"]>(["starting", "waiting", "verifying"]);
 const TOOL_NAME: Record<McpSignInTool, string> = { codex: "Codex", claude: "Claude Code" };
+
+function reveal(target: HTMLElement | null) {
+  target?.focus({ preventScroll: true });
+  target?.scrollIntoView?.({ block: "start", inline: "nearest" });
+}
 
 const reason = (value: unknown, fallback: string) => {
   const cause = squashAtomCommandFailure(value as never);
@@ -68,7 +82,9 @@ const cellClass = (state: string) =>
   `mt-0.5 flex flex-wrap items-center gap-1 text-xs ${TONE[state] ?? "text-muted-foreground"}`;
 
 export interface McpSignInView {
-  /** Above the matrix: Check sign-in, or why it is not offered. Null without web-address servers. */
+  /** Check one list row without contacting other servers. */
+  readonly rowCheck: (name: string) => ReactNode;
+  /** Above the list or matrix: Check sign-in, or why it is not offered. Null without web-address servers. */
   readonly bar: ReactNode;
   /** Inside a cell, under its mark. */
   readonly cell: (name: string, tool: NativeTool) => ReactNode;
@@ -83,12 +99,14 @@ export interface McpSignInView {
 export function useMcpSignIn({
   environmentId,
   environmentLabel,
-  snapshot,
+  rows,
   projectId,
+  list = false,
 }: {
+  readonly list?: boolean;
   readonly environmentId: EnvironmentId;
   readonly environmentLabel: string;
-  readonly snapshot: NativeConnectionsSnapshot | undefined;
+  readonly rows: ReadonlyArray<ServerListRow>;
   readonly projectId?: ProjectId | undefined;
 }): McpSignInView {
   const tx = useTx();
@@ -113,14 +131,22 @@ export function useMcpSignIn({
   const status = useAtomCommand(mcpSignIn.status, options);
   const submit = useAtomCommand(mcpSignIn.submit, options);
   const cancel = useAtomCommand(mcpSignIn.cancel, options);
-  const servers = useMemo(() => remoteServers(snapshot), [snapshot]);
+  const servers = useMemo(() => remoteServers(rows), [rows]);
   const targets = useMemo(() => checkTargets(servers), [servers]);
-  const [result, setResult] = useState<McpSignInCheckResult | null>(null);
-  const [checking, setChecking] = useState(false);
+  const [last, setLast] = useState<{
+    rows: typeof rows;
+    entries: McpSignInCheckResult["entries"];
+    checkedAt: number | null;
+  } | null>(null);
+  // A refresh may replace a server with a different endpoint under the same name.
+  const result = last?.rows === rows ? last : null;
+  const [checking, setChecking] = useState<string | null>(null);
+  const cardRef = useRef<HTMLElement>(null);
+  const errorRef = useRef<HTMLParagraphElement>(null);
+  const revealStart = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const [flow, setFlow] = useState<McpSignInFlowState | null>(null);
   const [dismissed, setDismissed] = useState<string | null>(null);
-  const [pasted, setPasted] = useState("");
   const [pasteError, setPasteError] = useState<string | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -130,27 +156,58 @@ export function useMcpSignIn({
   const unlisted = failures.filter((row) => !servers.get("copilot")?.has(row.name));
   const hasRemote = servers.size > 0;
 
-  const runCheck = useCallback(async () => {
-    if (targets.length === 0) return;
-    setChecking(true);
-    setError(null);
-    try {
-      const done = await check({
-        environmentId,
-        input: { servers: targets, ...(projectId ? { projectId } : {}) },
-      });
-      if (done._tag === "Success") setResult(done.value);
-      else setError(reason(done, `${environmentLabel} could not check sign-in.`));
-    } finally {
-      setChecking(false);
-    }
-  }, [check, environmentId, environmentLabel, projectId, targets]);
+  const runCheck = useCallback(
+    async (name?: string) => {
+      const requested = name === undefined ? targets : checkTargets(servers, name);
+      if (!enabled || requested.length === 0) return;
+      setChecking(name ?? "");
+      setError(null);
+      try {
+        const done = await check({
+          environmentId,
+          input: { servers: requested, ...(projectId ? { projectId } : {}) },
+        });
+        setLast((previous) => ({
+          rows,
+          entries: [
+            ...(name !== undefined && previous?.rows === rows
+              ? (previous?.entries ?? []).filter((entry) => entry.name !== name)
+              : []),
+            ...(done._tag === "Success" ? done.value.entries : []),
+          ],
+          checkedAt: name === undefined && done._tag === "Success" ? done.value.checkedAt : null,
+        }));
+        if (done._tag !== "Success")
+          setError(reason(done, `${environmentLabel} could not check sign-in.`));
+      } finally {
+        setChecking(null);
+      }
+    },
+    [check, enabled, environmentId, environmentLabel, projectId, rows, servers, targets],
+  );
 
   // One poll for the shared sign-in on that machine: fast while one runs, slow
   // otherwise so a sign-in started in another window shows here too, and slow
   // again once the machine stops answering.
   const phase = flow?.phase ?? "idle";
   const heldFlowId = flow?.flowId ?? null;
+  // Only a click in this window should move focus. The card is above the rows
+  // in both views and may not exist until the start response has rendered.
+  useLayoutEffect(() => {
+    if (!revealStart.current) return;
+    revealStart.current = false;
+    if (!enabled) return;
+    reveal(error ? errorRef.current : cardRef.current);
+  }, [busy, enabled, error, flow]);
+
+  // A tool may need another poll to produce its approval link. Respect a user
+  // who has already moved on instead of taking focus back.
+  useLayoutEffect(() => {
+    const card = cardRef.current;
+    if (phase === "waiting" && card && card.ownerDocument.activeElement === card)
+      card.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  }, [phase]);
+
   useEffect(() => {
     if (!enabled) return;
     let live = true;
@@ -209,7 +266,7 @@ export function useMcpSignIn({
         // from before this window opened does not: the check runs only on request.
         if (held && next.phase === "succeeded" && verified.current !== next.flowId) {
           verified.current = next.flowId;
-          void runCheck();
+          if (next.name) void runCheck(next.name);
         }
         schedule();
       });
@@ -224,21 +281,21 @@ export function useMcpSignIn({
   const begin = async (tool: McpSignInTool, name: string) => {
     setBusy(true);
     setError(null);
-    setPasted("");
     setPasteError(null);
     try {
       const done = await start({
         environmentId,
         input: { tool, name, ...(projectId ? { projectId } : {}) },
       });
+      revealStart.current = true;
       if (done._tag === "Success") setFlow(done.value);
       else setError(reason(done, `${environmentLabel} could not start the sign-in.`));
     } finally {
       setBusy(false);
     }
   };
-  const send = async () => {
-    if (!flow?.flowId) return;
+  const send = async (pasted: string) => {
+    if (!enabled || !flow?.flowId) return;
     setBusy(true);
     setPasteError(null);
     try {
@@ -249,8 +306,6 @@ export function useMcpSignIn({
       if (done._tag === "Success") setFlow(done.value);
       else setPasteError(reason(done, "The address was not sent."));
     } finally {
-      // The address carries the sign-in code: it never stays here, sent or refused.
-      setPasted("");
       setBusy(false);
     }
   };
@@ -276,18 +331,18 @@ export function useMcpSignIn({
       .catch(() => setError(tx("Could not open the link. Copy it into your browser.")));
 
   const card =
-    flow && flow.tool && flow.name && dismissed !== flow.flowId ? (
+    enabled && flow && flow.tool && flow.name && dismissed !== flow.flowId ? (
       <SignInCard
+        key={flow.flowId}
+        cardRef={cardRef}
         flow={flow}
         tool={flow.tool}
         name={flow.name}
         environmentLabel={environmentLabel}
         busy={busy}
-        pasted={pasted}
         pasteError={pasteError}
         copied={copied}
-        onPaste={setPasted}
-        onSend={() => void send()}
+        onSend={(address) => void send(address)}
         onCancel={() => void stop()}
         onClose={() => setDismissed(flow.flowId)}
         onOpen={openLink}
@@ -338,8 +393,21 @@ export function useMcpSignIn({
       </span>
     );
   };
+  const rowCheck = (name: string) =>
+    enabled && checkTargets(servers, name).length > 0 ? (
+      <Button
+        variant="outline"
+        size="sm"
+        aria-label={`${tx("Check sign-in")}: ${name}`}
+        disabled={checking !== null || busy || ACTIVE.has(phase)}
+        onClick={() => void runCheck(name)}
+      >
+        {checking === name ? tx("Checking sign-in…") : tx("Check sign-in")}
+      </Button>
+    ) : null;
+
   const bar =
-    !hasRemote && !unlisted.length ? null : (
+    !hasRemote && !unlisted.length && !card ? null : (
       <div className="grid min-w-0 gap-2 text-xs" data-slot="mcp-sign-in-bar">
         {!supported ? (
           <p className="text-muted-foreground">
@@ -355,26 +423,28 @@ export function useMcpSignIn({
           </p>
         ) : (
           <>
-            <div className="flex flex-wrap items-center gap-2">
-              <Button
-                size="xs"
-                variant="outline"
-                disabled={checking || targets.length === 0}
-                onClick={() => void runCheck()}
-              >
-                {checking ? tx("Checking sign-in…") : tx("Check sign-in")}
-              </Button>
-              {result ? (
-                <span className="text-muted-foreground" role="status">
-                  {tx("Checked at {time}", {
-                    time: new Date(result.checkedAt).toLocaleTimeString([], {
-                      hour: "numeric",
-                      minute: "2-digit",
-                    }),
-                  })}
-                </span>
-              ) : null}
-            </div>
+            {!list && (
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  size="xs"
+                  variant="outline"
+                  disabled={checking !== null || busy || ACTIVE.has(phase) || targets.length === 0}
+                  onClick={() => void runCheck()}
+                >
+                  {checking !== null ? tx("Checking sign-in…") : tx("Check sign-in")}
+                </Button>
+                {result?.checkedAt != null ? (
+                  <span className="text-muted-foreground" role="status">
+                    {tx("Checked at {time}", {
+                      time: new Date(result.checkedAt).toLocaleTimeString([], {
+                        hour: "numeric",
+                        minute: "2-digit",
+                      }),
+                    })}
+                  </span>
+                ) : null}
+              </div>
+            )}
             <p className="text-muted-foreground">
               {tx(
                 "Each AI tool signs in to a web-address server on its own. Check asks Claude Code and Codex on {machine}; each sign-in stays in that tool.",
@@ -384,7 +454,12 @@ export function useMcpSignIn({
           </>
         )}
         {error ? (
-          <p role="alert" className="text-destructive-foreground">
+          <p
+            ref={errorRef}
+            tabIndex={-1}
+            role="alert"
+            className="scroll-mt-4 text-destructive-foreground"
+          >
             {error}
           </p>
         ) : null}
@@ -436,8 +511,33 @@ export function useMcpSignIn({
       );
     }
     if (!enabled) return null;
+    // The machine can still be waiting for approval after a refresh clears the last check.
+    if (card && flow?.tool === tool && flow.name === name && ACTIVE.has(flow.phase)) {
+      if (flow.phase === "waiting" && flow.link) {
+        return (
+          <span className="mt-0.5 flex flex-wrap items-center gap-1 text-xs font-medium">
+            {tx("Approval link ready")}
+            <Button
+              size="xs"
+              variant="outline"
+              aria-label={`${tx("Show link")}: ${name}, ${TOOL_NAME[tool]}`}
+              onClick={() => reveal(cardRef.current)}
+            >
+              <ArrowUpIcon aria-hidden />
+              {tx("Show link")}
+            </Button>
+          </span>
+        );
+      }
+      return (
+        <span className="mt-0.5 text-xs text-info-foreground">
+          {flow.phase === "verifying" ? tx("Checking sign-in…") : tx("Preparing link…")}
+        </span>
+      );
+    }
     const entry = byKey.get(entryKey(tool, name));
-    if (!entry) return null;
+    if (!entry)
+      return list ? <span className={cellClass("not-checked")}>{tx("Not checked")}</span> : null;
     const running = ACTIVE.has(phase);
     return (
       <span className={cellClass(entry.state)} data-state={entry.state}>
@@ -448,7 +548,7 @@ export function useMcpSignIn({
           <Button
             size="xs"
             variant="outline"
-            disabled={busy || running}
+            disabled={busy || running || checking !== null}
             aria-label={`${tx("Sign in")}: ${name}, ${TOOL_NAME[tool]}`}
             onClick={() => void begin(tool, name)}
           >
@@ -459,47 +559,49 @@ export function useMcpSignIn({
     );
   };
 
-  return { bar, cell };
+  return { bar, cell, rowCheck };
 }
 
 function SignInCard({
+  cardRef,
   flow,
   tool,
   name,
   environmentLabel,
   busy,
-  pasted,
   pasteError,
   copied,
-  onPaste,
   onSend,
   onCancel,
   onClose,
   onOpen,
   onCopy,
 }: {
+  readonly cardRef: Ref<HTMLElement>;
   readonly flow: McpSignInFlowState;
   readonly tool: McpSignInTool;
   readonly name: string;
   readonly environmentLabel: string;
   readonly busy: boolean;
-  readonly pasted: string;
   readonly pasteError: string | null;
   readonly copied: string | null;
-  readonly onPaste: (text: string) => void;
-  readonly onSend: () => void;
+  readonly onSend: (address: string) => void;
   readonly onCancel: () => void;
   readonly onClose: () => void;
   readonly onOpen: (link: string) => void;
   readonly onCopy: (text: string, what: string) => void;
 }) {
   const tx = useTx();
+  // The address carries a sign-in code. It belongs only to this approval card.
+  const [pasted, setPasted] = useState("");
   const values = { tool: TOOL_NAME[tool], name, machine: environmentLabel };
   const parts = flow.link ? linkParts(flow.link) : null;
   return (
     <section
+      ref={cardRef}
+      tabIndex={-1}
       aria-label={tx("{tool} sign-in to {name}", values)}
-      className="grid min-w-0 gap-2 rounded-md border border-border bg-muted/30 p-3"
+      className="grid min-w-0 scroll-mt-4 gap-2 rounded-md border border-border bg-muted/30 p-3"
       data-slot="mcp-sign-in-card"
       data-phase={flow.phase}
       aria-live="polite"
@@ -512,49 +614,60 @@ function SignInCard({
       ) : null}
       {flow.phase === "waiting" && flow.link ? (
         <>
-          <p className="text-muted-foreground">
-            {tx(
-              "Open this page and approve. The sign-in is saved in {tool} on {machine} only.",
-              values,
-            )}
-          </p>
-          <code className="block max-h-24 overflow-auto break-all rounded bg-background p-2 font-mono text-2xs">
-            {parts ? (
-              <>
-                {parts.before}
-                <strong className="text-foreground">{parts.host}</strong>
-                {parts.after}
-              </>
-            ) : (
-              flow.link
-            )}
-          </code>
-          {parts && lookalikeHost(parts.host) ? (
-            <p role="alert" className="flex items-center gap-1 text-warning-foreground">
-              <TriangleAlertIcon aria-hidden className="size-3.5" />
-              {tx("This address may imitate another site. Check {host} before you sign in.", {
-                host: parts.host,
-              })}
+          <div className="grid min-w-0 gap-2 rounded-md border border-primary/60 bg-primary/8 p-3 ring-1 ring-primary/20">
+            <p className="flex items-center gap-2 text-sm font-semibold text-foreground">
+              <LinkIcon aria-hidden className="size-4 shrink-0 text-primary" />
+              {tx("Approval link ready")}
             </p>
-          ) : null}
-          <div className="flex flex-wrap items-center gap-2">
-            <Button size="xs" variant="outline" onClick={() => onOpen(flow.link ?? "")}>
-              <ExternalLinkIcon />
-              {tx("Open link")}
-            </Button>
-            <Button
-              size="xs"
-              variant="outline"
-              onClick={() => onCopy(flow.link ?? "", "Sign-in link")}
-            >
-              <CopyIcon />
-              {tx("Copy link")}
-            </Button>
-            {copied === flow.link ? (
-              <span role="status" className="text-muted-foreground">
-                {tx("Copied")}
-              </span>
+            <p>
+              {tx(
+                "Open this page and approve. The sign-in is saved in {tool} on {machine} only.",
+                values,
+              )}
+            </p>
+            {parts && lookalikeHost(parts.host) ? (
+              <p
+                role="alert"
+                className="flex items-center gap-1 text-warning-foreground [overflow-wrap:anywhere]"
+              >
+                <TriangleAlertIcon aria-hidden className="size-3.5 shrink-0" />
+                {tx("This address may imitate another site. Check {host} before you sign in.", {
+                  host: parts.host,
+                })}
+              </p>
             ) : null}
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
+              <code className="max-h-24 min-w-0 flex-[1_1_15rem] overflow-auto break-all rounded bg-background p-2 font-mono text-2xs text-muted-foreground">
+                {parts ? (
+                  <>
+                    {parts.before}
+                    <strong className="text-foreground">{parts.host}</strong>
+                    {parts.after}
+                  </>
+                ) : (
+                  flow.link
+                )}
+              </code>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button size="sm" onClick={() => onOpen(flow.link ?? "")}>
+                  <ExternalLinkIcon />
+                  {tx("Open link")}
+                </Button>
+                <Button
+                  size="xs"
+                  variant="outline"
+                  onClick={() => onCopy(flow.link ?? "", "Sign-in link")}
+                >
+                  <CopyIcon />
+                  {tx("Copy link")}
+                </Button>
+                {copied === flow.link ? (
+                  <span role="status" className="text-muted-foreground">
+                    {tx("Copied")}
+                  </span>
+                ) : null}
+              </div>
+            </div>
           </div>
           <p className="text-muted-foreground">
             {tx(
@@ -566,7 +679,8 @@ function SignInCard({
             className="flex min-w-0 flex-wrap items-center gap-2"
             onSubmit={(event) => {
               event.preventDefault();
-              onSend();
+              onSend(pasted);
+              setPasted("");
             }}
           >
             <Input
@@ -578,7 +692,7 @@ function SignInCard({
               placeholder="http://localhost:…/callback?code=…"
               aria-label={tx("Address the browser showed after approving")}
               value={pasted}
-              onChange={(event) => onPaste(event.currentTarget.value)}
+              onChange={(event) => setPasted(event.currentTarget.value)}
             />
             <Button size="xs" type="submit" disabled={busy || pasted.trim() === ""}>
               {tx("Send")}
