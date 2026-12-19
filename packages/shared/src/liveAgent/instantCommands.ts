@@ -505,19 +505,20 @@ export const ENTRY_FILE_HOSTS: ReadonlySet<string> = new Set([
 
 const PERSI_GITHUB_URL = "https://github.com/anton-abyzov/persi";
 const PERSI_RELEASES_URL = "https://github.com/anton-abyzov/persi/releases";
-const PERSI_TARGET = "(?:the )?(?:persi|persy|persie)(?: (?:jarvis|app))?(?:'s)?";
+const PERSI_TARGET = "(?:the )?persi(?: (?:jarvis|app))?(?:'s)?";
 const GITHUB_NAME = "git[\\s-]?hub";
-const PAGE_WORD = "(?:web ?)?pages?";
 const RELEASES_PHRASE = "releases?(?: notes)?";
+const FOR_PERSI = `(?:(?:(?:as|just) )?for|of) ${PERSI_TARGET}`;
 const PERSI_RELEASES_DIRECT = new RegExp(
   `^(?:(?:https?:\\/\\/)?(?:www\\.)?github\\.com\\/anton-abyzov\\/persi\\/releases\\/?$` +
-    `|${PERSI_TARGET} (?:${GITHUB_NAME} )?${RELEASES_PHRASE}(?: ${PAGE_WORD})?(?: (?:on|in) ${GITHUB_NAME})?(?: ${PAGE_WORD})?$` +
-    `|(?:the )?(?:${GITHUB_NAME} )?${RELEASES_PHRASE}(?: ${PAGE_WORD})?(?: (?:on|in) ${GITHUB_NAME})? (?:(?:as )?for|of) ${PERSI_TARGET}(?: (?:on|in) ${GITHUB_NAME})?$)`,
+    `|${PERSI_TARGET} (?:${GITHUB_NAME} )?${RELEASES_PHRASE}(?: ${WEB_WORDS})?(?: (?:on|in) ${GITHUB_NAME})?(?: ${WEB_WORDS})?$` +
+    `|(?:the )?(?:${GITHUB_NAME} )?${RELEASES_PHRASE}(?: ${WEB_WORDS})?(?: (?:on|in) ${GITHUB_NAME})? ${FOR_PERSI}(?: (?:on|in) ${GITHUB_NAME})?$)`,
 );
 const PERSI_GITHUB_DIRECT = new RegExp(
   `^(?:(?:https?:\\/\\/)?(?:www\\.)?github\\.com\\/anton-abyzov\\/persi\\/?$` +
-    `|${PERSI_TARGET} (?:on ${GITHUB_NAME}|${GITHUB_NAME}(?: (?:repo|repository|${PAGE_WORD}))?)$` +
-    `|(?:the )?${GITHUB_NAME} (?:repo|repository|${PAGE_WORD}) (?:(?:as )?for|of) ${PERSI_TARGET}$)`,
+    `|${PERSI_TARGET}(?: (?:repo|repository))? on ${GITHUB_NAME}$` +
+    `|${PERSI_TARGET} ${GITHUB_NAME}(?: (?:repo|repository|${WEB_WORDS}))?$` +
+    `|(?:the )?${GITHUB_NAME} (?:repo|repository|${WEB_WORDS}) ${FOR_PERSI}$)`,
 );
 
 function persiGitHubUrl(slot: string): string | null {
