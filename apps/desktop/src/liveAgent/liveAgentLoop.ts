@@ -409,7 +409,7 @@ const ACK_ONLY =
   /^(?:done|all done|ok|okay|sure|got it|finished|all set|there you go|here you go|it's done|that's done)[.!]*$/i;
 /** A line that only promises an answer: the answer is still to come, in the summary. */
 const STALLING =
-  /^(?:(?:ok(?:ay)?|sure|alright)[, ]+)?(?:let['’]s see|i['’]ll check|wait a second|sure thing|on it|let me (?:check|see|look|think|find out)|one (?:moment|second|sec)|just a (?:moment|second|sec)|hold on|checking|looking|here (?:it is|you go)|here's what i found)\b[^.!?]*[.!?…]*$/i;
+  /^(?:(?:ok(?:ay)?|sure|alright)[, ]+)?(?:let['’]s see|i['’]ll check(?: (?:that|this|it))?|wait a second|sure thing|on it|let me (?:check(?: (?:that|this|it))?|see|look|think|find out)|one (?:moment|second|sec)|just a (?:moment|second|sec)|hold on|checking|looking|here (?:it is|you go)|here['’]s what i found)[\s,.!?…:–—-]*$/i;
 /** Said when a request to act ends with nothing done and nothing said. */
 export const NOTHING_DONE_TEXT = "I didn't find a step to take for that. Tell me a bit more.";
 

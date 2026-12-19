@@ -10798,10 +10798,19 @@ describe("opening by name and the progress rule (t80)", () => {
     talk.typed("what else is on the page");
     await vi.waitFor(() => expect(talk.rows).toHaveLength(2));
     expect(talk.turnRequests[1]?.recent?.[0]?.said).toContain("Confirmed mic");
+    // An opening phrase can be followed by the answer in the same sentence.
+    const mixed = loopRig("act", {
+      turns: [stream(`say "Let's see, there are four files."\ndone "There are four files."\n`)],
+    });
+    mixed.typed("how many files does this folder have");
+    await vi.waitFor(() => expect(mixed.rows).toHaveLength(1));
+    expect(said(mixed)).toEqual(["Let's see, there are four files."]);
+    mixed.loop.close();
     // A filler line is no answer: the summary after it is the answer and is spoken.
     for (const line of [
       "OK.",
       "Let me check.",
+      "Let me check that.",
       "Let's see.",
       "I'll check.",
       "Wait a second.",
