@@ -57,8 +57,11 @@ fn desktop() {
         .expect("this session has no input desktop");
     // SAFETY: a handle from OpenInputDesktop.
     unsafe { CloseDesktop(input) }.expect("close the input desktop");
+    eprintln!("step: dpi awareness");
     assert!(displays::per_monitor_aware(), "not Per-Monitor V2 aware");
+    eprintln!("step: capture support");
     assert!(capture::supported(), "no Windows Graphics Capture here");
+    eprintln!("step: desktop ready");
 }
 
 /// A solid topmost window the test owns, on its own thread with its own message loop.

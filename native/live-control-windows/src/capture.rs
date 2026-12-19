@@ -202,8 +202,8 @@ mod win {
         WICBitmapDitherTypeNone, WICBitmapEncoderNoCache, WICBitmapPaletteTypeCustom,
     };
     use windows::Win32::System::Com::{
-        CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx,
-        STREAM_SEEK_CUR,
+        CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoIncrementMTAUsage,
+        CoInitializeEx, STREAM_SEEK_CUR,
     };
     use windows::Win32::System::WinRT::Direct3D11::{
         CreateDirect3D11DeviceFromDXGIDevice, IDirect3DDxgiInterfaceAccess,
@@ -216,7 +216,18 @@ mod win {
     }
 
     /// Joins the calling thread to the multithreaded apartment. Harmless when it already is.
+    ///
+    /// It also keeps the process's multithreaded apartment alive for good. The Windows crate
+    /// caches activation factories process-wide; without this, a thread that joined the
+    /// apartment and then ended can take the apartment down with it, and the next use of a cached
+    /// factory from another thread reads freed memory.
     pub fn com_init() {
+        static KEEP: std::sync::Once = std::sync::Once::new();
+        // SAFETY: no pointers; the cookie is never released, so the apartment lives as long as
+        // the process.
+        KEEP.call_once(|| {
+            let _ = unsafe { CoIncrementMTAUsage() };
+        });
         // SAFETY: no pointers; a thread already in an apartment just gets a status back.
         let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
     }
