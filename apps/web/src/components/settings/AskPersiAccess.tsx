@@ -10,6 +10,7 @@ import { useTx } from "../../i18n";
 import { cn } from "../../lib/utils";
 import { Button } from "../ui/button";
 import { reducedMotion } from "./askPersiMotion";
+import { speechGrantMet, type AppleSpeechRole } from "./speechAccess";
 
 export type AccessGroupId = "act" | "see" | "hear" | "stop";
 
@@ -79,6 +80,11 @@ export interface AccessGroup {
   } | null;
   /** Permissions in it already allowed, when it needs more than one. */
   readonly done: readonly LiveAgentPermissionName[];
+  /**
+   * Hear with OpenAI speech: Speech Recognition is only the backup, so Hear is allowed with the
+   * Microphone alone. Its state while not allowed, so the row can still offer it, marked optional.
+   */
+  readonly backup?: LiveAgentPermissionState;
 }
 
 const allowed = (state: LiveAgentPermissionState | undefined) =>
@@ -88,11 +94,18 @@ const allowed = (state: LiveAgentPermissionState | undefined) =>
  * Act, See and Hear from one reading of macOS. Without a reading nothing is allowed and nothing
  * is counted: the page never claims a permission it did not read.
  */
-export function accessSummary(report: LiveAgentPermissionReport | null) {
+export function accessSummary(
+  report: LiveAgentPermissionReport | null,
+  speechRole: AppleSpeechRole = "required",
+) {
   const group = (spec: GroupSpec): AccessGroup => {
-    const first = report
-      ? spec.names.find((name) => !allowed(report.permissions[name]))
-      : spec.names[0];
+    // As OpenAI's backup, Speech Recognition never holds Hear back.
+    const backup = spec.id === "hear" && speechRole === "backup";
+    const met = (name: LiveAgentPermissionName) =>
+      backup && name === "speech"
+        ? speechGrantMet(speechRole, report?.permissions.speech)
+        : allowed(report?.permissions[name]);
+    const first = report ? spec.names.find((name) => !met(name)) : spec.names[0];
     // The local speech model needs no Speech Recognition: the Hear row never names it then.
     const localSpeech = spec.id === "hear" && report?.permissions.speech === "notRequired";
     return {
@@ -100,17 +113,23 @@ export function accessSummary(report: LiveAgentPermissionReport | null) {
       macName:
         spec.id === "act"
           ? screenShareControlListName(report?.controlList)
-          : localSpeech
+          : localSpeech || backup
             ? "Microphone"
             : spec.macName,
-      granted: !!report && spec.names.every((name) => allowed(report.permissions[name])),
+      granted: !!report && spec.names.every(met),
       optional: !!report && !spec.names.some((name) => report.required.includes(name)),
       pending: report && first ? { name: first, state: report.permissions[first] } : null,
       done: report
         ? spec.names.filter(
-            (name) => allowed(report.permissions[name]) && !(localSpeech && name === "speech"),
+            (name) =>
+              allowed(report.permissions[name]) &&
+              !(localSpeech && name === "speech") &&
+              !(backup && name === "speech"),
           )
         : [],
+      ...(backup && report && !allowed(report.permissions.speech)
+        ? { backup: report.permissions.speech }
+        : {}),
     };
   };
   const groups = ACCESS_GROUPS.map(group);
@@ -286,6 +305,24 @@ export function AccessRow({
           </Button>
         )}
       </div>
+      {group.backup && group.backup !== "restricted" && (
+        <div
+          data-access-backup="speech"
+          className="mt-2.5 flex flex-wrap items-center gap-x-2 border-t pt-2.5 text-sm text-muted-foreground"
+        >
+          <span className="min-w-0 flex-1">
+            {tx("Speech Recognition · Optional. The backup when OpenAI can’t hear you.")}
+          </span>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={busy}
+            onClick={() => onAllow("speech")}
+          >
+            {group.backup === "denied" ? tx("Open System Settings") : tx("Allow")}
+          </Button>
+        </div>
+      )}
       {note && (
         <div
           className={cn(

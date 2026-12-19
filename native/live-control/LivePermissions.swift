@@ -279,8 +279,12 @@ private final class ChecklistPanel: NSPanel {
     let heading = NSTextField(labelWithString: voiceSetup ? "Set up voice commands" : "Set up \(AgentNames.name)")
     heading.font = .systemFont(ofSize: 18, weight: .semibold)
     place(heading, 22, 18, width - 44, 24)
+    // With OpenAI speech, Speech Recognition is only the backup: it is offered, marked optional.
+    let backup = AppleSpeechRole.current == .backup
     let detail = NSTextField(wrappingLabelWithString: voiceSetup
-      ? "Allow both to speak to Persi. You can keep typing without voice access."
+      ? (backup
+        ? "Allow the microphone to speak to Persi. OpenAI hears you, and Speech Recognition is an optional backup."
+        : "Allow both to speak to Persi. You can keep typing without voice access.")
       : "Persi does what you ask on your screen. Allow the listed permissions to begin. Use the microphone for voice. Press Esc twice to stop.")
     detail.font = .systemFont(ofSize: 13)
     detail.textColor = .secondaryLabelColor
@@ -298,12 +302,13 @@ private final class ChecklistPanel: NSPanel {
         ?? NSImage())
       icon.contentTintColor = state.met ? .systemGreen : .controlAccentColor
       place(icon, 30, y + 18, 24, 24)
-      let title = NSTextField(labelWithString: name.title)
+      let optional = backup && name == .speech && !state.met
+      let title = NSTextField(labelWithString: optional ? "\(name.title) · Optional" : name.title)
       title.font = .systemFont(ofSize: 14, weight: .semibold)
       place(title, 66, y + 9, 272, 20)
       let (label, colour) = Self.text(state)
       let problem = state == .denied || state == .restricted || state == .relaunch
-      let status = NSTextField(labelWithString: problem ? label : name.purpose)
+      let status = NSTextField(labelWithString: problem ? label : optional ? "Backup when OpenAI can't hear." : name.purpose)
       status.font = .systemFont(ofSize: 12)
       status.textColor = problem ? colour : .secondaryLabelColor
       place(status, 66, y + 31, 272, 18)

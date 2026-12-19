@@ -674,6 +674,7 @@ it("arms the mic for OpenAI speech without Speech Recognition, which is only its
   });
   const denied = ok({
     ...report,
+    speechBackup: true,
     permissions: { ...report.permissions, speech: "denied" as const },
   });
   bridge.permissions.mockResolvedValue(denied);
@@ -684,10 +685,30 @@ it("arms the mic for OpenAI speech without Speech Recognition, which is only its
   expect(bridge.start).toHaveBeenCalledExactlyOnceWith({ listen: true });
 });
 
-it("says Apple speech is OpenAI's backup before asking for it at the mic check (M3-03)", async () => {
+it("keeps Speech Recognition required for OpenAI speech with an older helper (M3-03)", async () => {
+  const { bridge, click, report, toReview } = await mount({
+    ...chosen,
+    speak: true,
+    speechBackend: "openai-realtime",
+    hasSpeechKey: true,
+  });
+  const denied = ok({
+    ...report,
+    permissions: { ...report.permissions, speech: "denied" as const },
+  });
+  bridge.permissions.mockResolvedValue(denied);
+  bridge.permissionAction.mockResolvedValue(denied);
+  await toReview();
+  expect(buttons("Agree and listen once")).toHaveLength(0);
+  await click("Agree and start with typing");
+  expect(bridge.start).toHaveBeenCalledExactlyOnceWith({ listen: false });
+});
+
+it("says Apple speech is OpenAI's backup before asking for it, and drops it once allowed (M3-03)", async () => {
   const { bridge, click, report } = await mount({ speechBackend: "openai-realtime" });
   const missing = ok({
     ...report,
+    speechBackup: true,
     permissions: { ...report.permissions, speech: "missing" as const },
   });
   bridge.permissions.mockResolvedValue(missing);
@@ -696,18 +717,10 @@ it("says Apple speech is OpenAI's backup before asking for it at the mic check (
   expect(text()).toContain("OpenAI hears your requests.");
   expect(text()).toContain("Speech Recognition");
   expect(bridge.start).not.toHaveBeenCalled();
-});
-
-it("keeps Speech Recognition required for Apple speech at the mic check (M3-03)", async () => {
-  const { bridge, click, report } = await mount();
-  const missing = ok({
-    ...report,
-    permissions: { ...report.permissions, speech: "missing" as const },
-  });
-  bridge.permissions.mockResolvedValue(missing);
-  bridge.permissionAction.mockResolvedValue(missing);
-  await click("Try the mic");
-  expect(text()).toContain("Speech Recognition");
+  const allowed = ok({ ...report, speechBackup: true });
+  bridge.permissions.mockResolvedValue(allowed);
+  bridge.permissionAction.mockResolvedValue(allowed);
+  await click("Allow");
   expect(text()).not.toContain("OpenAI hears your requests.");
 });
 

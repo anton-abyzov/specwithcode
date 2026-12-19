@@ -57,6 +57,7 @@ import {
   type LiveAgentPermissionName,
   type LiveAgentPermissionReport,
   type LiveAgentPermissions,
+  type LiveAgentPermissionState,
   type LiveAgentSpeechBackend,
   type LiveAgentSpeechFallbackReason,
   type LiveAgentSpeechKeyLostReason,
@@ -184,6 +185,8 @@ export const SPEECH_KEY_RETRY_MS = [15_000, 60_000, 5 * 60_000] as const;
 export const SPEECH_KEY_FORCED_EVERY_MS = 60_000;
 
 const ON_THIS_MAC = "Using speech recognition on this Mac.";
+/** OpenAI cannot hear and its backup, Speech Recognition, is not allowed. */
+const NO_BACKUP = "Speech Recognition is off, so voice is off. Allow it or type.";
 
 function speechRefusalReason(error: LiveAgentBridgeError): string | null {
   if (error === "no_speech_key") return "To use OpenAI speech, add an OpenAI API key in Settings.";
@@ -197,12 +200,23 @@ function speechRefusalReason(error: LiveAgentBridgeError): string | null {
   return null;
 }
 
-/** At startup there is no previous secret, so the helper is already using this Mac. */
-export function speechUnavailableText(error: LiveAgentBridgeError | "helper"): string {
-  if (error === "helper") return `OpenAI speech needs a newer Persi on this Mac. ${ON_THIS_MAC}`;
+/**
+ * At startup there is no previous secret, so the helper is already using this Mac, when Speech
+ * Recognition allows it. Without it nothing hears, and the note never claims otherwise.
+ */
+export function speechUnavailableText(
+  error: LiveAgentBridgeError | "helper",
+  appleSpeech = true,
+): string {
+  const after = appleSpeech ? ON_THIS_MAC : NO_BACKUP;
+  if (error === "helper") return `OpenAI speech needs a newer Persi on this Mac. ${after}`;
   const reason = speechRefusalReason(error) ?? "OpenAI speech is not available right now.";
-  return `${reason} ${ON_THIS_MAC}`;
+  return `${reason} ${after}`;
 }
+
+/** Speech Recognition as the helper last reported it lets the recognizer on this Mac hear. */
+const appleSpeechAllowed = (speech: LiveAgentPermissionState | undefined) =>
+  speech === undefined || speech === "granted" || speech === "notRequired";
 
 /** Speech or typing the helper sends in the moment between its start reply and the loop. */
 const MAX_EARLY_EVENTS = 32;
@@ -608,7 +622,7 @@ export class LiveAgentSessions {
         return { ok: false, error: "busy" };
       if (ask === null || !running.pipe || running.probe || running.halted)
         return ask === null
-          ? { ok: true, value: this.#report(running.mode, running.permissions) }
+          ? { ok: true, value: this.#report(running.mode, running.permissions, running.capabilities) }
           : { ok: false, error: "busy" };
       const reply = await running.pipe
         .request({ op: "permissions", action: ask.action, name: ask.name })
@@ -620,7 +634,7 @@ export class LiveAgentSessions {
         // A wider mode may have been waiting on exactly this permission (M-06).
         running.changed?.();
       }
-      return { ok: true, value: this.#report(running.mode, running.permissions) };
+      return { ok: true, value: this.#report(running.mode, running.permissions, running.capabilities) };
     }
     const owner = ask?.owner;
     if (owner?.signal.aborted) return { ok: false, error: "unavailable" };
@@ -702,7 +716,7 @@ export class LiveAgentSessions {
     await this.#exited(live);
     if (refused && !interrupted) return { ok: false, error: "bad_request" };
     return hello && !interrupted && live.permissions
-      ? { ok: true, value: this.#report(live.mode, live.permissions) }
+      ? { ok: true, value: this.#report(live.mode, live.permissions, live.capabilities) }
       : { ok: false, error: "unavailable" };
   }
 
@@ -770,7 +784,11 @@ export class LiveAgentSessions {
     return live;
   }
 
-  #report(mode: LiveAgentMode, effective: LiveAgentPermissions): LiveAgentPermissionReport {
+  #report(
+    mode: LiveAgentMode,
+    effective: LiveAgentPermissions,
+    capabilities: readonly string[],
+  ): LiveAgentPermissionReport {
     // Both reads and actions (including Finder and practice) return through here.
     // The app's grant can explain a mismatch, never authorize a session.
     const permissions = { ...effective };
@@ -781,6 +799,8 @@ export class LiveAgentSessions {
     return {
       permissions,
       ...(this.#deps.rehearsal ? { hasRehearsal: true } : {}),
+      // This helper keeps Speech Recognition only as OpenAI's backup, never a gate.
+      ...(capabilities.includes("speechBackup") ? { speechBackup: true } : {}),
       // The name this Mac's System Settings gives the Act list, so the page can point at it.
       ...(typeof process.getSystemVersion === "function"
         ? { controlList: screenShareControlListFor(process.getSystemVersion()) }
@@ -942,7 +962,7 @@ export class LiveAgentSessions {
    */
   #speechKeys(live: Live): Promise<void> {
     if (live.capabilities.includes("cloudSpeech")) return this.#speechKey(live, true);
-    this.#deps.notify(speechUnavailableText("helper"));
+    this.#deps.notify(speechUnavailableText("helper", appleSpeechAllowed(live.permissions?.speech)));
     return Promise.resolve();
   }
 
@@ -959,7 +979,10 @@ export class LiveAgentSessions {
     }
     if (sent === "over") return;
     const error = typeof sent === "number" ? null : sent;
-    if (first && error !== null) this.#deps.notify(speechUnavailableText(error));
+    if (first && error !== null)
+      this.#deps.notify(
+        speechUnavailableText(error, appleSpeechAllowed(live.permissions?.speech)),
+      );
     // Changing a key or consent ends the grant. Retry only transport and service failures.
     if (
       error !== null &&

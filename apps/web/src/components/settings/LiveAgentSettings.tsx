@@ -748,6 +748,7 @@ function LiveAgentControls({
           shortcut={config.shortcut}
           practice={practice}
           report={permissions}
+          speechBackup={speech === "openai-realtime" && permissions?.speechBackup === true}
           onTry={() => void tryVoice()}
           onPermission={(name, action) => void runPermissionAction(name, action)}
         />
@@ -1465,6 +1466,8 @@ function VoiceIntroduction(props: {
   readonly shortcut: string;
   readonly practice: "idle" | "access" | "opened";
   readonly report: LiveAgentPermissionReport | null;
+  /** OpenAI speech hears requests; Apple speech is only its backup and this practice's ear. */
+  readonly speechBackup?: boolean;
   readonly onTry: () => void;
   readonly onPermission: (name: LiveAgentPermissionName, action: "request" | "openPane") => void;
 }) {
@@ -1525,6 +1528,13 @@ function VoiceIntroduction(props: {
       {missing.length ? (
         <div className="mx-auto mt-4 grid max-w-sm gap-2 text-left text-sm">
           <p>{tx("Allow both to practice. You can also skip voice and type.")}</p>
+          {props.speechBackup && missing.includes("speech") && (
+            <p data-speech-backup="" className="text-muted-foreground">
+              {tx(
+                "This practice listens with Apple speech on this Mac. OpenAI speech hears your requests without it; Apple speech is only its backup.",
+              )}
+            </p>
+          )}
           {missing.map((name) => {
             const state = props.report!.permissions[name];
             const request = state === "missing";

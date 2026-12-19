@@ -52,7 +52,7 @@ enum AgentWire {
   static let capabilities = ["capture", "elements", "ink", "input", "speech", "voice", "takeover", "companion",
                              "handoff", "apps", "folders", "openContext", "focusFrame", "facts", "waitTarget",
                              "micWatch", "quiet", "recordable", "listen", "textWindow", "cloudSpeech",
-                             "localSpeech", "labels", "chords", "files", "showInput", "windowTargets",
+                             "localSpeech", "speechBackup", "labels", "chords", "files", "showInput", "windowTargets",
                              "talkShortcut", "confirmNote"]
   static let withheld = ["secure_input", "locked", "persi_front", "denied_app", "no_permission", "no_display",
                          "no_frame", "stopped", "other_app", "shared_app_away"]
@@ -4169,6 +4169,8 @@ final class AgentController {
     capabilities += ["recordable", "listen", "textWindow", "cloudSpeech"]
     // The local speech model is in this build. Without it the desktop never offers the choice.
     if AgentController.localSpeechBuilt { capabilities.append("localSpeech") }
+    // With OpenAI speech, Speech Recognition is only the backup and never holds voice back.
+    capabilities.append("speechBackup")
     // VS Code's own test commands: its labels, read only for that routine, and two-stroke shortcuts.
     capabilities += ["labels", "chords"]
     // files: `openFile` in a code editor, and a code editor's document in the observe window.
@@ -4195,10 +4197,14 @@ final class AgentController {
       // A preference alone cannot send audio. Show the destination while the link has
       // a credential, including when an individual transcript falls back after sending.
       backend.link.onKeyReady = { [weak self] in
-        DispatchQueue.main.async { self?.companion.setSpeechKeyAvailable(true) }
+        DispatchQueue.main.async {
+          LiveAgentSpeech.cloudKey = true
+          self?.companion.setSpeechKeyAvailable(true)
+        }
       }
       backend.link.onKeyLost = { [weak self] reason in
         DispatchQueue.main.async {
+          LiveAgentSpeech.cloudKey = false
           self?.companion.setSpeechKeyAvailable(false)
           self?.emit(["event": "speechKeyLost", "reason": reason])
         }
