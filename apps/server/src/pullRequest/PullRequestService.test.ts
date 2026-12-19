@@ -1378,7 +1378,11 @@ it.effect("routing verifies the current account on the requested host without ca
       providers: [
         fakeProvider("github", {
           getRoutingIdentity: (input) => {
-            assert.deepStrictEqual(input, { cwd: "/a", host: "github.example.test" });
+            assert.deepStrictEqual(input, {
+              cwd: "/a",
+              host: "github.example.test",
+              repository: "acme/web",
+            });
             return Effect.succeed({
               viewer,
               accountId: viewer === "first-account" ? "123" : "456",
@@ -7599,3 +7603,90 @@ describe("a whole diff read for the head the reader is pinned to", () => {
     }),
   );
 });
+
+it.effect("isolates repository viewers, batches, stats and failures on a shared GitHub host", () =>
+  Effect.gen(function* () {
+    const accounts: Record<string, string> = { "team/web": "alice", "team/api": "bob" };
+    const reads: string[] = [];
+    const stats: string[][] = [];
+    const projects = ["team/web", "team/api", "free/lib"].map((repository, index) =>
+      project({ id: "p" + index, title: repository, workspaceRoot: "/p" + index, repository }),
+    );
+    const service = yield* makeService({
+      projects,
+      settings: {
+        ...DEFAULT_SERVER_SETTINGS,
+        github: {
+          ...DEFAULT_SERVER_SETTINGS.github,
+          hosts: {
+            "github.com": {
+              enabled: true,
+              repositoryAccounts: { "team/*": "bob", "team/web": "alice" },
+            },
+          },
+        },
+      },
+      providers: [
+        fakeProvider("github", {
+          withVerifiedCredential: ({ repository }, use) =>
+            Effect.suspend(() => {
+              const viewer = accounts[repository ?? ""];
+              if (!viewer) return Effect.fail(requestFailed);
+              return use({ viewer, accountId: viewer, credentialFingerprint: viewer + "-fixture" });
+            }),
+          listChangeRequestsAcross: ({ repositories }) =>
+            Effect.sync(() => {
+              assert.deepStrictEqual(repositories, ["free/lib"]);
+              return {
+                items: [batchedChangeRequest(1, "free/lib", "2026-07-02T00:00:00Z")],
+                truncated: false,
+              };
+            }),
+          listChangeRequests: ({ viewer, repository }) =>
+            Effect.sync(() => {
+              reads.push(repository + " " + viewer);
+              return {
+                items: [changeRequest(1, "2026-07-02T00:00:00Z")],
+                truncated: false,
+                continues: true,
+              };
+            }),
+          listChangeRequestStats: ({ changeRequests }) =>
+            Effect.sync(() => {
+              stats.push(changeRequests.map((r) => r.repository));
+              return changeRequests.map((r) => ({ ...r, additions: 1, deletions: 0 }));
+            }),
+        }),
+      ],
+    });
+    const refs = Object.keys(accounts).map((repository, index) => ({
+      repository,
+      projectId: ("p" + index) as ProjectId,
+      number: 1,
+    }));
+    const [result, counts] = yield* Effect.all(
+      [service.list({ state: "open" }), service.listStats({ refs })],
+      { concurrency: 2 },
+    );
+    assert.deepStrictEqual(result.viewers, {
+      "github.com": "bilal",
+      "github.com/team/api": "bob",
+      "github.com/team/web": "alice",
+    });
+    assert.strictEqual(result.providers.length, 1);
+    assert.deepStrictEqual(reads.sort(), ["team/api bob", "team/web alice"]);
+    assert.deepStrictEqual(stats.sort(), [["team/api"], ["team/web"]]);
+    assert.strictEqual(counts.stats.length, 2);
+    accounts["team/web"] = "wrong";
+    const after = yield* service.list({ state: "open" });
+    assert.strictEqual(after.errors.length, 1);
+    assert.strictEqual(after.viewers["github.com/team/web"], undefined);
+    assert.strictEqual(after.entries.length, 2);
+    assert.strictEqual((yield* service.listStats({ refs })).stats.length, 1);
+    let writes = 0;
+    const write = Effect.sync(() => ++writes);
+    yield* service.withRoutingCredential(refs[0]!, write).pipe(Effect.flip);
+    yield* service.withRoutingCredential(refs[1]!, write);
+    assert.strictEqual(writes, 1);
+  }),
+);

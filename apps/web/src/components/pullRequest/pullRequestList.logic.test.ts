@@ -6,6 +6,7 @@ import {
   findScopedProject,
   mergePullRequestLists,
   pullRequestEntryKey,
+  pullRequestEntryViewer,
   groupPullRequestsByInvolvement,
   matchesPullRequestFilters,
   matchesPullRequestQuery,
@@ -1485,4 +1486,20 @@ describe("pull request list override settlement", () => {
     expect(swapped).not.toBe(previous);
     expect(swapped.map((row) => row.number)).toEqual([2, 1]);
   });
+});
+
+it("prefers a repository viewer on its own machine over the shared host login", () => {
+  const row = entry({ number: 1, repository: "Team/Web" });
+  const viewers = {
+    "env-1 github.com": "personal",
+    "env-1 github.com/team/web": "work",
+    "env-2 github.com": "other",
+  };
+  expect(pullRequestEntryViewer(row, viewers)).toBe("work");
+  expect(pullRequestEntryViewer({ ...row, environmentId: "env-2" as EnvironmentId }, viewers)).toBe(
+    "other",
+  );
+  expect(
+    pullRequestEntryViewer(row, { "github.com/team/web": "work", "github.com": "personal" }),
+  ).toBe("work");
 });

@@ -471,7 +471,7 @@ export class GitHubPullRequestCli extends Context.Service<
   GitHubPullRequestCli,
   {
     readonly withVerifiedCredential: <A, E, R>(
-      input: { readonly cwd: string; readonly host: string },
+      input: { readonly cwd: string; readonly host: string; readonly repository?: string },
       use: (identity: {
         readonly accountId: string;
         readonly viewer: string;
@@ -479,6 +479,7 @@ export class GitHubPullRequestCli extends Context.Service<
       }) => Effect.Effect<A, E, R>,
     ) => Effect.Effect<A, E | GitHubPullRequestCliError, R>;
     readonly getRoutingIdentity: (input: {
+      readonly repository?: string;
       readonly cwd: string;
       readonly host: string;
     }) => Effect.Effect<
@@ -1170,12 +1171,18 @@ export const make = Effect.gen(function* () {
     ),
   );
   const captureVerifiedCredential = Effect.fn("GitHubPullRequestCli.captureVerifiedCredential")(
-    function* (input: { readonly cwd: string; readonly host: string }) {
+    function* (input: {
+      readonly cwd: string;
+      readonly host: string;
+      readonly repository?: string;
+    }) {
       const unavailable = () =>
         new GitHubViewerLoginUnavailableError({ command: "gh", cwd: input.cwd });
       const host = input.host.toLowerCase();
       // A missing or signed-out credential keeps its own error, so the page can say which.
-      const { token, fingerprint: key } = yield* api.credential(host);
+      const { token, fingerprint: key } = yield* api.credential(host, {
+        repository: input.repository,
+      });
       const credential = { host, token, credentialFingerprint: key };
       // A cold page may ask several times. Wait per credential and check again after the
       // first verification; cancellation releases the next waiter without losing its request.
@@ -1580,10 +1587,15 @@ export const make = Effect.gen(function* () {
     if (job === null) return Effect.succeed(none);
     const host = input.host.trim().toLowerCase();
     return Effect.gen(function* () {
-      // The credential the rest of the app reads with, so a token saved in Settings wins over the
-      // gh login here too. Without one, gh falls back on its own.
-      const credential = yield* api.credential(host).pipe(Effect.option);
-      const token = Option.isSome(credential) ? Redacted.value(credential.value.token) : null;
+      // Only a genuinely unconfigured host may use the CLI default. A missing named
+      // login, disabled host or verification failure must never select another account.
+      const credential = yield* api.credential(host, { repository: input.repository }).pipe(
+        Effect.catchTags({
+          GitHubNotSignedInError: (error) =>
+            error.account === undefined ? Effect.succeed(null) : Effect.fail(error),
+        }),
+      );
+      const token = credential === null ? null : Redacted.value(credential.token);
       const tail = new ByteTail(CHECK_FAILURE_LOG_TAIL_BYTES);
       const output = yield* vcsProcess
         .run({
