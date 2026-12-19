@@ -57,7 +57,7 @@ const frame = (seq: number): ScreenViewerEvent => ({
     new Uint8Array([1]),
   ),
 });
-const unlock = { t: "unlock", now } as const;
+const unlock = { t: "submit_unlock", now } as const;
 const key = { t: "key", code: "KeyA", down: true } as const;
 const click = { t: "button", button: "left", x: 0.4, y: 0.6, down: true } as const;
 const input = (...events: ScreenShareInputEvent[]) =>

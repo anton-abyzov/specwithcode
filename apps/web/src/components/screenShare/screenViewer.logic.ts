@@ -285,7 +285,7 @@ export type ScreenViewerEvent =
   /** 1519 `actions`: a named action for the machine (Dock, Spotlight, an app to bring forward). */
   | { readonly t: "action"; readonly action: ScreenShareAction }
   /** No field contents enter the reducer or the model. */
-  | { readonly t: "unlock"; readonly now: number }
+  | { readonly t: "submit_unlock"; readonly now: number }
   | { readonly t: "end_here"; readonly leaveUnlocked?: true }
   | {
       readonly t: "closed";
@@ -873,7 +873,7 @@ export function reduceScreenViewer(
         effects: [...next.effects, { t: "send", type: SCREEN_SHARE_RECORD.controlEnd, body: {} }],
       };
     }
-    case "unlock":
+    case "submit_unlock":
       return screenViewerCanUnlock(model, event.now)
         ? {
             model: { ...model, unlockPending: true, unlockSentAt: event.now },
