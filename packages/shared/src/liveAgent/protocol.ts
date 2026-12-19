@@ -598,6 +598,12 @@ export const LIVE_AGENT_CAPABILITIES = [
    */
   "localSpeech",
   /**
+   * With hello `speechBackend: "openai-realtime"`, Apple's recognizer is only the backup: a denied
+   * Speech Recognition grant neither holds voice back nor ends it, and nothing listens unless
+   * OpenAI or the recognizer can hear. Without it the app keeps Speech Recognition required.
+   */
+  "speechBackup",
+  /**
    * Answers `labels`: the named nodes under the marks a local routine asks for, in an app of the
    * test host list only, with the app's accessibility switch set for that routine.
    */
@@ -1059,8 +1065,10 @@ export type HelperRequest =
   /**
    * Capability `cloudSpeech`: a short-lived OpenAI client secret, before `start` and again while
    * the session runs. Never logged, echoed in a reply, or sent in an event.
+   * Capability `speechBackup`: `{ unavailable: true }` tells the helper no key is coming right now.
    */
   | Req<"speechKey", { readonly secret: string; readonly model: string }>
+  | Req<"speechKey", { readonly unavailable: true }>
   /**
    * Capability `showInput`: an explicit "Show the bar" request. The pill opens its field on the
    * tutorial card’s display (or under the pointer when there is no card), takes the keyboard and rings
@@ -2117,11 +2125,12 @@ function readRequest(v: Rec): HelperRequest | null {
         );
       case "speechKey":
         return (
-          keys(v, ["id", "op", "secret", "model"]) &&
-          typeof v.secret === "string" &&
-          SPEECH_SECRET.test(v.secret) &&
-          typeof v.model === "string" &&
-          SPEECH_MODEL.test(v.model)
+          (keys(v, ["id", "op", "unavailable"]) && v.unavailable === true) ||
+          (keys(v, ["id", "op", "secret", "model"]) &&
+            typeof v.secret === "string" &&
+            SPEECH_SECRET.test(v.secret) &&
+            typeof v.model === "string" &&
+            SPEECH_MODEL.test(v.model))
         );
       case "permissions": {
         if (
@@ -2518,8 +2527,10 @@ function readReply(v: Rec): HelperReply | null {
           keys(v, ["id", "op", "version", "capabilities", "permissions"]) &&
           int(v.version, 1, MAX_ID) &&
           Array.isArray(v.capabilities) &&
+          // A newer helper may offer a capability this desktop does not know: it is dropped below,
+          // never a reason to refuse the helper.
           (v.capabilities as unknown[]).every(
-            (c) => oneOf(LIVE_AGENT_CAPABILITIES, c) || oneOf(LIVE_AGENT_GESTURE_CAPABILITIES, c),
+            (c) => typeof c === "string" && /^[A-Za-z]{1,64}$/.test(c),
           ) &&
           new Set(v.capabilities as unknown[]).size === (v.capabilities as unknown[]).length &&
           readPermissions(v.permissions) !== null
@@ -2660,7 +2671,15 @@ function readReply(v: Rec): HelperReply | null {
         return false;
     }
   })();
-  return ok ? (v as unknown as HelperReply) : null;
+  if (!ok) return null;
+  if (v.op === "hello")
+    return {
+      ...v,
+      capabilities: (v.capabilities as string[]).filter(
+        (c) => oneOf(LIVE_AGENT_CAPABILITIES, c) || oneOf(LIVE_AGENT_GESTURE_CAPABILITIES, c),
+      ),
+    } as unknown as HelperReply;
+  return v as unknown as HelperReply;
 }
 
 function readEvent(v: Rec): HelperEvent | null {
@@ -4381,6 +4400,11 @@ export type LiveAgentBridgeResult<T, E extends string = LiveAgentBridgeError> =
 export interface LiveAgentPermissionReport {
   /** Development only. A private offline recording is available for the mic exercise. */
   readonly hasRehearsal?: boolean;
+  /**
+   * The helper has `speechBackup`: with OpenAI speech, Speech Recognition is only the backup.
+   * Absent from an older helper, which still needs it to listen.
+   */
+  readonly speechBackup?: boolean;
   /**
    * What this Mac's System Settings calls the list behind `accessibility`: macOS 27 and later say
    * Device Control and Data Access, older macOS Accessibility. Absent from an older desktop.

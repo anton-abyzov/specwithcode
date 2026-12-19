@@ -210,3 +210,14 @@ it("names the borrowed OpenAI key on the consent page, beside the price outside 
   expect(typing.cost).toContain("Uses the OpenAI API key saved for safety checks.");
   expect(summary(plan, null, false).cost).not.toContain("Uses the OpenAI API key");
 });
+
+// M3-03: with Speech Recognition off, OpenAI hears alone and the summary never claims a backup.
+it("says this Mac is not a backup when Speech Recognition is off", () => {
+  const config = { ...LIVE_AGENT_DEFAULT_CONFIG, speechBackend: "openai-realtime", hasKey: true } as const;
+  const input = { config, model: "Vision", cap: "$8", jev: null, hearAllowed: true };
+  expect(setupSummary(input, tx).voice).toContain("GPT-Live Transcribe, with this Mac as backup.");
+  const off = setupSummary({ ...input, appleSpeech: false }, tx).voice;
+  expect(off).toContain("GPT-Live Transcribe. Speech Recognition is off, so this Mac is not a backup.");
+  expect(off).not.toContain("with this Mac as backup");
+  expect(off).not.toContain("Speech to text on this Mac.");
+});

@@ -1325,6 +1325,38 @@ describe("helper wire", () => {
     expect(helloReply?.type === "reply" && helloReply.reply).toMatchObject({
       capabilities: ["capture", "cloudSpeech"],
     });
+    // A newer helper's capability this desktop does not know is dropped, never a broken pipe.
+    const newer = message({
+      id: 1,
+      op: "hello",
+      version: LIVE_AGENT_PROTOCOL_VERSION,
+      capabilities: ["capture", "drive", "speechBackup"],
+      permissions: fixtures.modeReadiness.rows[0]!.permissions,
+    });
+    expect(newer?.type === "reply" && newer.reply).toMatchObject({
+      capabilities: ["capture", "speechBackup"],
+    });
+    expect(request({ id: 2, op: "speechKey", unavailable: true })).toEqual({
+      id: 2,
+      op: "speechKey",
+      unavailable: true,
+    });
+    expect(encodeRequest({ id: 2, op: "speechKey", unavailable: true })).not.toBeNull();
+    expect(request({ id: 2, op: "speechKey", unavailable: false })).toBeNull();
+    expect(
+      request({ id: 2, op: "speechKey", unavailable: true, secret: "ek_test_SYNTHETIC" }),
+    ).toBeNull();
+    for (const capabilities of [["capture", "capture"], ["a b"], [7]])
+      expect(
+        message({
+          id: 1,
+          op: "hello",
+          version: LIVE_AGENT_PROTOCOL_VERSION,
+          capabilities,
+          permissions: fixtures.modeReadiness.rows[0]!.permissions,
+        }),
+        JSON.stringify(capabilities),
+      ).toBeNull();
   });
 });
 

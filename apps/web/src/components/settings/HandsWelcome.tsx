@@ -8,6 +8,7 @@ import {
   LIVE_AGENT_VISION_MODELS,
   consentCovers,
   speechAudioRecipients,
+  speechBackendOf,
   parseConfigPatch,
   practicePhase,
   practiceSaid,
@@ -72,7 +73,8 @@ import {
 } from "@specweave-studio/shared/liveAgent/planStatus";
 import { JarvisSpeechSetup } from "./JarvisSpeechSetup";
 import { choosesLocalSpeech, useLocalSpeechFlag, WithLocalSpeech } from "./LocalSpeechModel";
-import { voiceGrantMet } from "./speechAccess";
+import { appleSpeechRole, speechGrantMet, voiceGrantMet } from "./speechAccess";
+import { hasSpeechKey } from "./jarvisSpeech";
 import {
   Fragment,
   useEffect,
@@ -662,7 +664,21 @@ export function HandsSteps({
   const showPlanOptions = planOptions && page === "model" && choice === PLAN && planOffersChoice;
   /** The plan is chosen but cannot be saved yet: Continue stays off and says why. */
   const planBlocked = choice === PLAN && plan.supported && !planChoosable(plan.check);
-  const readiness = setupReadiness({ report: lastReport, check: accessCheck, status, consent });
+  // OpenAI hears with Apple speech only as its backup, so Speech Recognition never holds it back,
+  // with a helper that says so (`speechBackup`). An older helper still needs it.
+  // Without a saved OpenAI key nothing but Apple speech can hear, so it is required again.
+  const localSpeechFlag = useLocalSpeechFlag();
+  const speechRole = appleSpeechRole(
+    speechBackendOf(config ?? null, undefined, localSpeechFlag),
+    lastReport?.speechBackup === true && !!config && hasSpeechKey(config),
+  );
+  const readiness = setupReadiness({
+    report: lastReport,
+    check: accessCheck,
+    status,
+    consent,
+    speechRole,
+  });
   const { access } = readiness;
   const hearAllowed = access.groups.find((g) => g.spec.id === "hear")?.granted ?? false;
   // Restored voice access ends the hold, so a later loss is named only at the next Agree.
@@ -1503,7 +1519,8 @@ export function HandsSteps({
     if (!active.current || !fresh?.ready) return;
     if (
       hearAllowed &&
-      (fresh.permissions.microphone !== "granted" || !voiceGrantMet(fresh.permissions.speech))
+      (fresh.permissions.microphone !== "granted" ||
+        !speechGrantMet(speechRole, fresh.permissions.speech))
     ) {
       setLostVoice(true);
       return;
@@ -1722,10 +1739,14 @@ export function HandsSteps({
     voiceWasReady.current = voiceReady;
     if (granted) setPhase((now) => (now === "noPermission" ? null : now));
   }, [voiceReady]);
-  const localSpeechFlag = useLocalSpeechFlag();
   // Any words will do. A plain test phrase, so it never reads as a wake word: only the shortcut
   // starts listening. The words recognized are shown under "You said", apart from this phrase.
   const phrase = tx("Can you hear me?");
+  const speechBackupOnly =
+    speechRole === "backup" &&
+    !!report &&
+    report.permissions.microphone === "granted" &&
+    !voiceGrantMet(report.permissions.speech);
   const { title, hint } = hearingCheckCopy(
     {
       phase,
@@ -1733,6 +1754,7 @@ export function HandsSteps({
       playing,
       needsAccess: showVoiceAccess && !voiceReady,
       localSpeech: localSpeechFlag && choosesLocalSpeech(config ?? null),
+      speechBackupOnly,
       keys: config?.shortcut ? macShortcut(config.shortcut) : "",
       enabled: !!config?.enabled,
       phrase,
@@ -2185,6 +2207,7 @@ export function HandsSteps({
                 )
               : friendlyModel(config.model),
           hearAllowed,
+          appleSpeech: voiceGrantMet(lastReport?.permissions.speech),
           jev: jevRecipient ?? null,
           cap: usd.format(config.capUsd),
         },
@@ -2788,6 +2811,20 @@ export function HandsSteps({
             {explainKey ? resumeReason : copy[page]}
           </DialogDescription>
           {!explainKey && resumeReason}
+          {/* Apple speech is OpenAI's backup: say what it does before it is asked for (unless the noPermission hint already says so). */}
+          {((page === "welcome" &&
+            showVoiceAccess &&
+            !(phase === "noPermission" && speechBackupOnly)) ||
+            (page === "sample" && !practicing)) &&
+            report &&
+            speechRole === "backup" &&
+            !voiceGrantMet(report.permissions.speech) && (
+              <p data-speech-backup="" className="text-compact text-muted-foreground">
+                {tx(
+                  "OpenAI hears your requests. This mic check, and any request OpenAI can’t hear, use Apple speech recognition on this Mac. You can turn on Persi Jarvis without it.",
+                )}
+              </p>
+            )}
           {page === "welcome" &&
             showVoiceAccess &&
             (report ? (

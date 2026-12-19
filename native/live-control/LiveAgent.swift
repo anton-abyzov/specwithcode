@@ -52,7 +52,7 @@ enum AgentWire {
   static let capabilities = ["capture", "elements", "ink", "input", "speech", "voice", "takeover", "companion",
                              "handoff", "apps", "folders", "openContext", "focusFrame", "facts", "waitTarget",
                              "micWatch", "quiet", "recordable", "listen", "textWindow", "cloudSpeech",
-                             "localSpeech", "labels", "chords", "files", "showInput", "windowTargets",
+                             "localSpeech", "speechBackup", "labels", "chords", "files", "showInput", "windowTargets",
                              "talkShortcut", "confirmNote"]
   static let withheld = ["secure_input", "locked", "persi_front", "denied_app", "no_permission", "no_display",
                          "no_frame", "stopped", "other_app", "shared_app_away"]
@@ -409,6 +409,33 @@ enum AgentPermissionState: String {
 
 typealias AgentPermissionMap = [AgentPermission: AgentPermissionState]
 
+extension Dictionary where Key == AgentPermission, Value == AgentPermissionState {
+  /// Voice can use Speech Recognition as it stands: granted, not needed, or only Apple's backup
+  /// under another backend, which then hears alone.
+  func speechMet(_ role: AppleSpeechRole = .current) -> Bool {
+    role == .backup || self[.speech]?.met == true
+  }
+}
+
+/// OpenAI speech keys in a session: which loss still counts, and when a press waits for the first.
+enum AgentSpeechKeys {
+  /// After hello the first key normally comes within a few seconds; a press later than this is
+  /// not held, because a refused or failed first key would never come.
+  static let firstKeyWindow: TimeInterval = 10
+
+  /// A loss reported for key `lost` (the link's count of keys set) still counts unless a newer key
+  /// was accepted since. Pure.
+  static func lossIsCurrent(lost: Int, accepted: Int) -> Bool { lost >= accepted }
+
+  /// A mic press waits for the first key only when it alone could hear: Apple is the backup but not
+  /// allowed, the microphone works, no key came yet, and it is still early in the session. Pure.
+  static func holdsForFirstKey(role: AppleSpeechRole, micReady: Bool, appleAllowed: Bool, cloudKey: Bool,
+                               accepted: Int, sinceHello: TimeInterval, unavailable: Bool = false) -> Bool {
+    !unavailable && role == .backup && micReady && !appleAllowed && !cloudKey && accepted == 0
+      && sinceHello >= 0 && sinceHello < firstKeyWindow
+  }
+}
+
 enum AgentPermissionReport {
   static func json(_ map: AgentPermissionMap) -> AgentJSONObject {
     var result = AgentJSONObject()
@@ -435,15 +462,18 @@ enum AgentPermissionReport {
     }
   }
 
-  enum Update { case keep, stopSession, disableVoice, finishVoiceSetup }
+  enum Update { case keep, stopSession, disableVoice, nothingToHear, finishVoiceSetup }
 
   /// Losing voice retires any unfinished utterance. Losing control, capture or the stop
   /// tap ends the entire session. Reauthorization alone never starts a new microphone.
+  /// `hears` is false when nothing could hear the next turn (`LiveAgentSpeech.backupHears`):
+  /// OpenAI has no key and Speech Recognition, its backup, was turned off.
   static func update(_ mode: AgentMode, _ map: AgentPermissionMap, listening: Bool,
-                     settingUp: Bool) -> Update {
+                     settingUp: Bool, role: AppleSpeechRole = .current, hears: Bool = true) -> Update {
     guard ready(mode, map) else { return .stopSession }
-    let granted = map[.microphone] == .granted && map[.speech]?.met == true
+    let granted = map[.microphone] == .granted && map.speechMet(role)
     if listening && !granted { return .disableVoice }
+    if listening && !hears { return .nothingToHear }
     if !listening && settingUp && granted { return .finishVoiceSetup }
     return .keep
   }
@@ -1140,6 +1170,8 @@ struct AgentRequest {
     case textWindow(visible: Bool, font: String, size: Int, reset: Int)
     /// Capability `cloudSpeech`: a short-lived secret for a cloud speech backend. Never logged.
     case speechKey(secret: String, model: String)
+    /// Capability `speechBackup`: desktop tells the helper no OpenAI key is coming right now.
+    case speechKeyUnavailable
     /// A "Show the bar" click in Persi: the field takes the keyboard; `hold` keeps replies up.
     case showInput(hold: Bool, card: CGRect? = nil)
     case windowTargets
@@ -1176,7 +1208,7 @@ struct AgentRequest {
     case .recordable: return "recordable"
     case .listen: return "listen"
     case .textWindow: return "textWindow"
-    case .speechKey: return "speechKey"
+    case .speechKey, .speechKeyUnavailable: return "speechKey"
     case .labels, .labelsEnd: return "labels"
     case .showInput: return "showInput"
     case .windowTargets: return "windowTargets"
@@ -1281,6 +1313,8 @@ struct AgentRequest {
     case .speechKey(let secret, let model):
       result["secret"] = secret
       result["model"] = model
+    case .speechKeyUnavailable:
+      result["unavailable"] = true
     case .labels(let marks, let flags, let skips):
       result["marks"] = marks
       result["flags"] = flags
@@ -1328,6 +1362,9 @@ struct AgentRequest {
       return make(.hello(version: version, mode: mode, speechBackend: AgentWire.speechBackend(v["speechBackend"]),
                          speechModel: AgentWire.speechModel(v["speechModel"])))
     case "speechKey":
+      if J.keys(v, ["id", "op", "unavailable"]), J.bool(v["unavailable"]) == true {
+        return make(.speechKeyUnavailable)
+      }
       // Printable ASCII without spaces, as protocol.ts `SPEECH_SECRET` and `SPEECH_MODEL` read them.
       guard J.keys(v, ["id", "op", "secret", "model"]), let secret = v["secret"] as? String,
             secret.range(of: #"^[\x21-\x7e]{1,512}\z"#, options: .regularExpression) != nil,
@@ -2957,6 +2994,14 @@ struct VoiceCheckHearing {
 @available(macOS 14, *)
 @MainActor
 final class AgentVoiceCheck {
+  /// The check listens with Apple's recognizer here, also when OpenAI hears the session with it as
+  /// the backup, so it needs Speech Recognition even then.
+  private static var allowed: Bool {
+    LiveAgentSpeech.authorized && (LiveAgentSpeech.appleRole != .backup || LiveAgentSpeech.speechStatus() == .authorized)
+  }
+  private static var canHear: Bool {
+    LiveAgentSpeech.available && (LiveAgentSpeech.appleRole != .backup || LiveAgentSpeech.appleReady)
+  }
   /// Made when first shown: a silent inline check never builds the floating bar.
   private var companion: LiveCompanion?
   private var panel: LiveCompanion {
@@ -2993,8 +3038,8 @@ final class AgentVoiceCheck {
   }
 
   private func listenInline() {
-    guard LiveAgentSpeech.available else {
-      onSignal?(LiveAgentSpeech.authorized ? "noRecognizer" : "noPermission")
+    guard Self.canHear else {
+      onSignal?(Self.allowed ? "noRecognizer" : "noPermission")
       finish()
       return
     }
@@ -3118,7 +3163,7 @@ final class AgentVoiceCheck {
     // Both the mic and the permission hint interrupt the prompt. Its didCancel
     // may arrive after the mic has already gone off again.
     promptID += 1
-    guard LiveAgentSpeech.available else {
+    guard Self.canHear else {
       panel.voiceUnavailable("Speech unavailable")
       panel.say("Check microphone and speech permissions and on-device dictation.", speak: false) { _ in }
       return
@@ -3164,7 +3209,7 @@ final class AgentVoiceCheck {
   }
 
   func tick() {
-    if mic != nil && !LiveAgentSpeech.authorized {
+    if mic != nil && !Self.allowed {
       if inline != nil {
         endMic()
         onSignal?("noPermission")
@@ -3286,12 +3331,32 @@ final class AgentController {
   private var cloudSpeech: OpenAISpeechBackend?
   /// Each utterance's trace until its final event.
   private var speechTraces: [Int: SpeechTrace] = [:]
-  /// CloudSpeechTests points the link at a local server.
+  /// CloudSpeechTests points the link at a local server and supplies permission snapshots.
   var makeSpeechLink: (DispatchQueue) -> OpenAISpeechLink = { OpenAISpeechLink(queue: $0) }
+  var permissionSnapshot: (() -> AgentPermissionMap)?
+  var listeningForTest: Bool { listeningEnabled }
+  var awaitingKeyForTest: Bool { voiceAwaitingKey }
+  var micStatusForTest: MicStatus { turn.status }
+  func simulateRunningForTest(listening: Bool) {
+    phase = .running
+    listeningEnabled = listening
+    voiceRequested = listening
+  }
+  func triggerEnableVoiceForTest() { companion.onEnableVoice?() }
+  func triggerEscapeOnceForTest() { escapeOnce() }
+  var companionAwaitingListenForTest: Bool { companion.awaitingListen }
+  var companionOverrideForTest: String? { companion.overrideForTest }
   private var turn = ListenTurn()
   /// The mic-silent warning the desktop was last told about.
   private var micSilentSent = false
   private var voiceRequested = false
+  /// A mic press waiting for OpenAI's first key; "Starting mic" shows meanwhile.
+  private var voiceAwaitingKey = false
+  /// Desktop told this helper no OpenAI key is coming right now, so presses do not wait for one.
+  private var speechKeyUnavailable = false
+  /// Keys taken by `speechKey` this session, and when hello chose OpenAI speech.
+  private var speechKeys = 0
+  private var helloAt: TimeInterval = 0
   private var listeningEnabled = false
   private let companion = LiveCompanion()
   /// The separate text window. Owned here, so the voice check's own pill never drives it.
@@ -3411,18 +3476,19 @@ final class AgentController {
     }
     companion.onEnableVoice = { [weak self] in
       guard let self, self.phase == .running else { return }
+      // A second press while the first waits for OpenAI's key cancels it.
+      if self.voiceAwaitingKey { self.endVoice(); return }
       self.lastRequest = self.now
       self.checkPermissions()
       guard self.phase == .running, !self.listeningEnabled else { return }
       self.voiceRequested = true
-      if LiveAgentSpeech.available {
-        // Only the activating panel click may be cleared. A newer input always wins.
-        self.takeover.finishDictation()
-        self.enableVoice(self.turn.clickMode)
-      } else if self.lastPermissions[.microphone] != .granted || self.lastPermissions[.speech]?.met != true {
+      if self.lastPermissions[.microphone] != .granted || !self.lastPermissions.speechMet() {
         self.permissions.showChecklist(mode: self.mode, map: self.lastPermissions)
       } else {
-        self.endVoice(.failure(LiveAgentSpeech.unavailableReason, access: self.lastPermissions))
+        // Only the activating panel click may be cleared. A newer input always wins.
+        // enableVoice either opens the mic, holds during the first-key window, or ends with the reason.
+        self.takeover.finishDictation()
+        self.enableVoice(self.turn.clickMode)
       }
     }
     companion.onTyped = { [weak self] text, hasReply in self?.typed(text, hasReply: hasReply) }
@@ -3567,8 +3633,23 @@ final class AgentController {
     }
     // Any time after hello, before start included: the next connection uses it. Never echoed.
     if case .speechKey(let secret, let model) = request.body, phase != .hello {
-      cloudSpeech?.link.setKey(secret: secret, model: model)
+      // Before the reply: once the desktop reads ok, voice can start on OpenAI alone. A loss
+      // reported for an earlier key after this one is ignored (`AgentSpeechKeys.lossIsCurrent`).
+      if cloudSpeech != nil {
+        speechKeys += 1
+        speechKeyUnavailable = false
+        LiveAgentSpeech.cloudKey = true
+        companion.setSpeechKeyAvailable(true)
+      }
+      cloudSpeech?.link.setKey(secret: secret, model: model, generation: speechKeys)
       reply(id, op, ["ok": true])
+      if cloudSpeech != nil { openVoiceAwaitingKey() }
+      return
+    }
+    if case .speechKeyUnavailable = request.body, phase != .hello {
+      if cloudSpeech != nil { speechKeyUnavailable = true }
+      reply(id, op, ["ok": true])
+      if voiceAwaitingKey { endVoice(.failure(LiveAgentSpeech.noBackup, access: lastPermissions)) }
       return
     }
     // Display only too: Settings may change the text window at any time; it shows in a session.
@@ -3628,6 +3709,12 @@ final class AgentController {
       checkPermissions()
       guard phase == .running else { fail(id, "listen", "stopped"); return }
       companion.openInput()
+      if voiceAwaitingKey {
+        // A second talk-shortcut press or turning the mic off cancels the held start.
+        endVoice()
+        reply(id, "listen", ["listening": turn.status.live])
+        return
+      }
       switch ListenTurn.request(on: on, listening: listeningEnabled, missing: MicStatus.missing(lastPermissions),
                                 draft: companion.hasDraft) {
       case .keep:
@@ -4153,6 +4240,8 @@ final class AgentController {
     capabilities += ["recordable", "listen", "textWindow", "cloudSpeech"]
     // The local speech model is in this build. Without it the desktop never offers the choice.
     if AgentController.localSpeechBuilt { capabilities.append("localSpeech") }
+    // With OpenAI speech, Speech Recognition is only the backup and never holds voice back.
+    capabilities.append("speechBackup")
     // VS Code's own test commands: its labels, read only for that routine, and two-stroke shortcuts.
     capabilities += ["labels", "chords"]
     // files: `openFile` in a code editor, and a code editor's document in the observe window.
@@ -4174,19 +4263,23 @@ final class AgentController {
     // under it, so it is not a choice that replaces Apple's.
     var fellBack: String?
     if speechBackend == OpenAISpeechBackend.id {
-      LiveAgentSpeech.choose(nil)
+      LiveAgentSpeech.choose(nil, cloud: OpenAISpeechBackend.id)
       let backend = OpenAISpeechBackend(apple: speech.apple, link: makeSpeechLink(speech.queue))
       // A preference alone cannot send audio. Show the destination while the link has
       // a credential, including when an individual transcript falls back after sending.
-      backend.link.onKeyReady = { [weak self] in
-        DispatchQueue.main.async { self?.companion.setSpeechKeyAvailable(true) }
-      }
-      backend.link.onKeyLost = { [weak self] reason in
+      backend.link.onKeyReady = { [weak self] key in
         DispatchQueue.main.async {
-          self?.companion.setSpeechKeyAvailable(false)
-          self?.emit(["event": "speechKeyLost", "reason": reason])
+          guard let self, AgentSpeechKeys.lossIsCurrent(lost: key, accepted: self.speechKeys) else { return }
+          LiveAgentSpeech.cloudKey = true
+          self.companion.setSpeechKeyAvailable(true)
         }
       }
+      backend.link.onKeyLost = { [weak self] reason, key in
+        DispatchQueue.main.async { self?.keyLost(reason, key: key) }
+      }
+      speechKeys = 0
+      speechKeyUnavailable = false
+      helloAt = now
       cloudSpeech = backend
       speech.backend = backend
     } else {
@@ -4197,7 +4290,9 @@ final class AgentController {
     phase = .ready
     let map = permissions.snapshot()
     lastPermissions = map
-    let capabilities = Self.helloCapabilities(speech: LiveAgentSpeech.available)
+    // The OpenAI key comes after hello: with Apple as the backup, the microphone is enough to offer voice.
+    let capabilities = Self.helloCapabilities(speech: LiveAgentSpeech.available
+      || (LiveAgentSpeech.appleRole == .backup && LiveAgentSpeech.authorized))
     reply(id, "hello", ["version": AgentWire.version, "capabilities": capabilities,
                         "permissions": AgentPermissionReport.json(map)])
     // After the reply, so the desktop knows the helper before it hears why its choice is not in use.
@@ -4215,8 +4310,13 @@ final class AgentController {
     capture.expireIfIdle(busy: input.inFlight > 0 || pending.values.contains(where: { $0.op == "act" }))
     if permissions.checklistVisible || phase == .running { checkPermissions() }
     if phase == .running, turn.due(at: now) {
-      turn.expire(at: now)
-      endVoice(turn.status)
+      // No key came for a held press: nothing could hear it, and the reason says so.
+      if voiceAwaitingKey {
+        endVoice(.failure(LiveAgentSpeech.noBackup, access: lastPermissions))
+      } else {
+        turn.expire(at: now)
+        endVoice(turn.status)
+      }
     }
     let handoffOpen = pending.values.contains { $0.op == "handoff" }
     let idleLimit = AgentRules.idleLimit(handoffOpen: handoffOpen, voiceSetup: permissions.checklistVisible)
@@ -4228,7 +4328,7 @@ final class AgentController {
   /// Sends the permission report when it changed. Nothing else follows from it here.
   @discardableResult
   private func reportPermissions() -> AgentPermissionMap {
-    let map = permissions.snapshot()
+    let map = permissionSnapshot?() ?? permissions.snapshot()
     if map != lastPermissions {
       lastPermissions = map
       emit(["event": "permissions", "permissions": AgentPermissionReport.json(map)])
@@ -4236,14 +4336,37 @@ final class AgentController {
     return map
   }
 
-  private func checkPermissions() {
+  /// OpenAI's key `key` was refused or expired. A loss for a key older than the latest accepted one
+  /// arrives late and changes nothing. Otherwise voice ends when nothing else can hear.
+  func keyLost(_ reason: String, key: Int) {
+    guard AgentSpeechKeys.lossIsCurrent(lost: key, accepted: speechKeys) else { return }
+    LiveAgentSpeech.cloudKey = false
+    companion.setSpeechKeyAvailable(false)
+    emit(["event": "speechKeyLost", "reason": reason])
+    checkPermissions()
+  }
+
+  func checkPermissions() {
     guard phase != .stopped else { return }
     let map = reportPermissions()
     permissions.updateChecklist(mode: mode, map: map)
     guard phase == .running else { return }
-    switch AgentPermissionReport.update(mode, map, listening: listeningEnabled, settingUp: voiceRequested && permissions.checklistVisible) {
-    case .keep: break
+    let hears = LiveAgentSpeech.appleRole != .backup
+      || LiveAgentSpeech.canHear(.backup, recognizer: map[.speech] == .granted, cloudKey: LiveAgentSpeech.cloudKey)
+    switch AgentPermissionReport.update(mode, map, listening: listeningEnabled, settingUp: voiceRequested && permissions.checklistVisible,
+                                        hears: hears) {
+    case .keep:
+      if voiceAwaitingKey {
+        if map[.microphone] != .granted {
+          endVoice(MicStatus.missing(map) ?? .failed)
+        } else if LiveAgentSpeech.available {
+          openVoiceAwaitingKey()
+        }
+      }
     case .stopSession: stop("permission_revoked")
+    case .nothingToHear:
+      // OpenAI has no key and Speech Recognition was turned off: the mic ends with the reason.
+      endVoice(.failure(LiveAgentSpeech.noBackup, access: map))
     case .disableVoice:
       endVoice(MicStatus.missing(map) ?? .failed)
     case .finishVoiceSetup:
@@ -4254,12 +4377,37 @@ final class AgentController {
   }
 
   private func enableVoice(_ mode: ListenTurn.Mode) {
-    guard phase == .running, voiceRequested, !listeningEnabled else { return }
+    guard phase == .running, voiceRequested, !listeningEnabled, !voiceAwaitingKey else { return }
     guard turn.begin(mode, at: now, access: lastPermissions) else { endVoice(turn.status); return }
+    guard LiveAgentSpeech.available else {
+      // Right after start OpenAI's first key may still be on its way, and nothing else can hear:
+      // the pill shows "Starting mic" until it comes, instead of failing a press that will work.
+      if AgentSpeechKeys.holdsForFirstKey(role: LiveAgentSpeech.appleRole, micReady: LiveAgentSpeech.authorized,
+                                          appleAllowed: LiveAgentSpeech.speechStatus() == .authorized,
+                                          cloudKey: LiveAgentSpeech.cloudKey, accepted: speechKeys,
+                                          sinceHello: now - helloAt, unavailable: speechKeyUnavailable) {
+        voiceAwaitingKey = true
+        companion.showMic(turn)
+        return
+      }
+      endVoice(.failure(LiveAgentSpeech.unavailableReason, access: lastPermissions))
+      return
+    }
+    openVoice()
+  }
+
+  /// A press held for OpenAI's first key: the key came, so the mic opens now.
+  private func openVoiceAwaitingKey() {
+    guard voiceAwaitingKey, phase == .running else { return }
+    voiceAwaitingKey = false
     guard LiveAgentSpeech.available else {
       endVoice(.failure(LiveAgentSpeech.unavailableReason, access: lastPermissions))
       return
     }
+    openVoice()
+  }
+
+  private func openVoice() {
     // The person asked to speak: Persi's line ends now, and the engine opens after its quiet
     // tail, so it never hears Persi's own voice.
     companion.yieldVoice()
@@ -4277,7 +4425,10 @@ final class AgentController {
 
   private func endVoice(_ reason: MicStatus = .off) {
     let active = listeningEnabled
+    let awaiting = voiceAwaitingKey
     if active { companion.clearNotice() }
+    voiceAwaitingKey = false
+    voiceAwaitingKey = false
     voiceRequested = false
     listeningEnabled = false
     turn.end(reason)
@@ -4285,6 +4436,8 @@ final class AgentController {
       speech.stop()
       cloudSpeech?.link.close()
       companion.voiceDisabled()
+      emit(["event": "mute", "on": true])
+    } else if awaiting {
       emit(["event": "mute", "on": true])
     }
     micSilent(false)
@@ -5296,10 +5449,16 @@ final class AgentController {
     // Esc ends listening at once, a mic kept on included, and cancels a click still waiting on a
     // permission grant. A second Esc still stops the session.
     if phase == .running, practice == nil {
+      let pending = companion.awaitingListen
       switch ListenTurn.escape(listening: listeningEnabled, requested: voiceRequested) {
       case .end: endVoice()
-      case .cancel: voiceRequested = false
-      case .none: break
+      case .cancel:
+        if voiceAwaitingKey { endVoice() } else {
+          voiceRequested = false
+          if pending { emit(["event": "mute", "on": true]) }
+        }
+      case .none:
+        if pending { emit(["event": "mute", "on": true]) }
       }
     }
     ink.clearAll()
