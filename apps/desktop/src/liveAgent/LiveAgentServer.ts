@@ -67,6 +67,18 @@ import {
   type LiveAgentTurnError,
 } from "@specweave-studio/shared/liveAgent/protocol";
 
+import {
+  LIVE_AGENT_PLAN_VOICE_MAX_LINE,
+  LIVE_AGENT_PLAN_VOICE_ROUTE,
+  LIVE_AGENT_PLAN_VOICE_SEND_ROUTE,
+  parsePlanVoiceChunk,
+  parsePlanVoiceOpen,
+  parsePlanVoiceSend,
+  type LiveAgentPlanVoiceChunk,
+  type LiveAgentPlanVoiceEndReason,
+  type LiveAgentPlanVoiceSend,
+} from "@specweave-studio/shared/liveAgent/voiceSession";
+
 import { isThisMachineServiceUrl } from "../backend/desktopServiceCredential.ts";
 
 export interface LiveAgentPlace {
@@ -126,12 +138,24 @@ export type TurnResult =
  * How a GPT-Live voice stream ended. Never a provider body: `end` names the server's reason, and
  * any other end is a fixed word the relay turns into a fallback to this Mac.
  */
-export type VoiceStreamResult =
-  | { readonly ok: true; readonly end: LiveAgentVoiceEndReason }
-  | {
-      readonly ok: false;
-      readonly error: LiveAgentBridgeError | "malformed" | "too_large" | "no_end" | "aborted";
-    };
+export type VoiceStreamResult = StreamResult<LiveAgentVoiceEndReason>;
+
+/** How a ChatGPT voice stream ended, in the same words. */
+export type PlanVoiceStreamResult = StreamResult<LiveAgentPlanVoiceEndReason>;
+
+type StreamFailure = LiveAgentBridgeError | "malformed" | "too_large" | "no_end" | "aborted";
+type StreamResult<End extends string> =
+  | { readonly ok: true; readonly end: End }
+  | { readonly ok: false; readonly error: StreamFailure };
+
+/** An answer that is exactly `{ok: true}`. */
+const parseOk = (value: unknown): { readonly ok: true } | null =>
+  value !== null &&
+  typeof value === "object" &&
+  Object.keys(value).length === 1 &&
+  (value as { ok?: unknown }).ok === true
+    ? ({ ok: true } as const)
+    : null;
 
 function usable(place: LiveAgentPlace | null, token: string): place is LiveAgentPlace {
   if (!place || !token || !place.proof) return false;
@@ -456,17 +480,69 @@ export class LiveAgentServer {
   ): Promise<VoiceStreamResult> {
     const open = parseVoiceOpen({ session });
     if (open === null) return { ok: false, error: "bad_request" };
+    return this.#ndjson(
+      LIVE_AGENT_ROUTES.voice,
+      open,
+      parseVoiceChunk,
+      LIVE_AGENT_VOICE_MAX_LINE,
+      signal,
+      onChunk,
+    );
+  }
+
+  /**
+   * Opens ChatGPT voice (1953, route B) on the live grant `session` with the voice window's SDP
+   * offer, and reads its NDJSON lines until `end`, as `voice` does. The offer and the answer are
+   * secret for the call: never logged, never put in an error.
+   */
+  async planVoice(
+    session: string,
+    sdp: string,
+    signal: AbortSignal,
+    onChunk: (chunk: LiveAgentPlanVoiceChunk) => void,
+  ): Promise<PlanVoiceStreamResult> {
+    const open = parsePlanVoiceOpen({ session, sdp });
+    if (open === null) return { ok: false, error: "bad_request" };
+    return this.#ndjson(
+      LIVE_AGENT_PLAN_VOICE_ROUTE,
+      open,
+      parsePlanVoiceChunk,
+      LIVE_AGENT_PLAN_VOICE_MAX_LINE,
+      signal,
+      onChunk,
+    );
+  }
+
+  /** One message into the open ChatGPT voice session; a body the contract refuses is never sent. */
+  planVoiceSend(
+    body: LiveAgentPlanVoiceSend,
+    signal?: AbortSignal,
+  ): Promise<Result<{ readonly ok: true }>> {
+    if (parsePlanVoiceSend(body) === null)
+      return Promise.resolve({ ok: false, error: "bad_request" });
+    return this.#json(LIVE_AGENT_PLAN_VOICE_SEND_ROUTE, { method: "POST", body }, parseOk, signal);
+  }
+
+  /**
+   * A voice stream's own reader: a voice session lasts as long as the person talks, so only each
+   * line is bounded (`maxLine`), never the whole stream's bytes, records or time. The caller ends
+   * it with `signal`. Nothing may follow `end`, and a stream that stops without it is `no_end`.
+   */
+  async #ndjson<Chunk extends { readonly t: string }, End extends string>(
+    path: string,
+    open: unknown,
+    parse: (line: string) => Chunk | null,
+    maxLine: number,
+    signal: AbortSignal,
+    onChunk: (chunk: Chunk) => void,
+  ): Promise<StreamResult<End>> {
     let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
-    const fail = async (error: Exclude<VoiceStreamResult, { ok: true }>["error"]) => {
+    const fail = async (error: StreamFailure) => {
       await reader?.cancel().catch(() => undefined);
       return { ok: false, error } as const;
     };
     try {
-      const response = await this.#send(
-        LIVE_AGENT_ROUTES.voice,
-        { method: "POST", body: open },
-        signal,
-      );
+      const response = await this.#send(path, { method: "POST", body: open }, signal);
       if (!response) return { ok: false, error: "unavailable" };
       if (!response.ok) {
         const body = await readBounded(response, MAX_JSON_BYTES, signal);
@@ -476,13 +552,13 @@ export class LiveAgentServer {
       if (!reader) return { ok: false, error: "unavailable" };
       const decoder = new TextDecoder("utf-8", { fatal: true });
       let pending = "";
-      let end: LiveAgentVoiceEndReason | null = null;
+      let end: End | null = null;
       const take = (line: string): "malformed" | null => {
         if (line.length === 0) return null;
         if (end !== null) return "malformed";
-        const chunk = parseVoiceChunk(line);
+        const chunk = parse(line);
         if (chunk === null) return "malformed";
-        if (chunk.t === "end") end = chunk.reason;
+        if (chunk.t === "end") end = (chunk as unknown as { readonly reason: End }).reason;
         onChunk(chunk);
         return null;
       };
@@ -505,7 +581,7 @@ export class LiveAgentServer {
           if (problem) return fail(problem);
           if (signal.aborted) return fail("aborted");
         }
-        if (pending.length > LIVE_AGENT_VOICE_MAX_LINE) return fail("too_large");
+        if (pending.length > maxLine) return fail("too_large");
       }
       try {
         pending += decoder.decode();
@@ -531,18 +607,7 @@ export class LiveAgentServer {
     signal?: AbortSignal,
   ): Promise<Result<{ readonly ok: true }>> {
     if (parseVoiceSend(body) === null) return Promise.resolve({ ok: false, error: "bad_request" });
-    return this.#json(
-      LIVE_AGENT_ROUTES.voiceSend,
-      { method: "POST", body },
-      (value) =>
-        value !== null &&
-        typeof value === "object" &&
-        Object.keys(value).length === 1 &&
-        (value as { ok?: unknown }).ok === true
-          ? ({ ok: true } as const)
-          : null,
-      signal,
-    );
+    return this.#json(LIVE_AGENT_ROUTES.voiceSend, { method: "POST", body }, parseOk, signal);
   }
 
   /**
