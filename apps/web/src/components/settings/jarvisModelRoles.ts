@@ -107,7 +107,15 @@ const HEARS: {
 export function jarvisModelRoles(
   config: Pick<
     LiveAgentConfig,
-    "provider" | "model" | "hasKey" | "hasSpeechKey" | "speechBackend" | "speak"
+    | "provider"
+    | "model"
+    | "hasKey"
+    | "hasSpeechKey"
+    | "speechKeyFrom"
+    | "hasDecisionsKey"
+    | "hasEarlierOpenAIKey"
+    | "speechBackend"
+    | "speak"
   >,
   options: { readonly planner?: string; readonly cloud?: boolean; readonly local?: boolean },
   tx: Tx,

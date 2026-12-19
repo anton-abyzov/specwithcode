@@ -108,6 +108,31 @@ describe("jarvisModelRoles", () => {
         "hears",
       ).payer,
     ).toBe("openai-key");
+    // A saved OpenAI key for safety checks or an earlier model also pays for speech (M3-06).
+    expect(
+      job(
+        {
+          ...openai,
+          provider: "codex-plan",
+          hasSpeechKey: false,
+          speechKeyFrom: "decisions",
+          hasDecisionsKey: true,
+        },
+        "hears",
+      ),
+    ).toMatchObject({ value: "OpenAI transcription (GPT-Live Transcribe)", payer: "openai-key" });
+    expect(
+      job(
+        {
+          ...openai,
+          provider: "codex-plan",
+          hasSpeechKey: false,
+          speechKeyFrom: "model",
+          hasEarlierOpenAIKey: true,
+        },
+        "hears",
+      ),
+    ).toMatchObject({ value: "OpenAI transcription (GPT-Live Transcribe)", payer: "openai-key" });
   });
 
   it("names what really hears you when OpenAI speech cannot run", () => {
