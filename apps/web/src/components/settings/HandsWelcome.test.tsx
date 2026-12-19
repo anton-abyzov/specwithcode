@@ -875,6 +875,7 @@ it("ends a welcome voice check refused for missing speech access on a visible ou
   expect(text()).toContain("Voice is not allowed yet");
   expect(text()).not.toContain("Welcome to Persi Jarvis");
   expect(text()).toContain("Speech Recognition");
+  expect(tree.root.findAllByProps({ "aria-label": "Try again" })[0]!.props.disabled).toBe(false);
   // Coming back from System Settings rereads macOS; a click meanwhile is kept, not dropped.
   const reread = deferredPromise<typeof noSpeech>();
   bridge.permissions.mockReturnValueOnce(reread.promise);
@@ -893,6 +894,7 @@ it("ends a welcome voice check refused for missing speech access on a visible ou
   });
   expect(text()).toContain("Getting ready");
   await act(async () => reread.resolve(granted));
+  expect(text()).not.toContain("Voice is not allowed yet");
   expect(bridge.permissionAction).toHaveBeenCalledOnce();
   const ticket = bridge.permissionAction.mock.calls[0]![2]!;
   await act(async () => {

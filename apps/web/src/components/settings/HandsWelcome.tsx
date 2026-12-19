@@ -510,6 +510,8 @@ export function HandsSteps({
   const practiceTask = useRef<Promise<void> | null>(null);
   const [practicing, setPracticing] = useState(false);
   const practiceTicket = useRef(0);
+  // A Try the mic click that landed while macOS was being read again: it starts when that ends.
+  const [queuedMic, setQueuedMic] = useState<{ reply: boolean } | null>(null);
   const [voiceOpen, setVoiceOpen] = useState(false);
   const voicePractice = useVoicePractice(bridge);
   const [conflicts, setConflicts] = useState<string[]>([]);
@@ -1170,7 +1172,19 @@ export function HandsSteps({
     action: "voiceCheck" | "elevenLabsCheck" | "rehearsalCheck" = "voiceCheck",
     reply = false,
   ) {
-    if (lock.current || practiceTask.current || (action === "elevenLabsCheck" && !paid)) return;
+    if (action === "elevenLabsCheck" && !paid) return;
+    if (practiceTask.current) return;
+    if (lock.current) {
+      // Never drop the click: show it is starting, and start once the read in progress ends.
+      if (action === "voiceCheck" && activity === "recheck") {
+        setError("");
+        setSaid("");
+        setPhase("preparing");
+        setQueuedMic({ reply });
+      }
+      return;
+    }
+    setQueuedMic(null);
     const ticket = ++practiceTicket.current;
     const current = () => active.current && practiceTicket.current === ticket;
     setPracticing(true);
@@ -1192,7 +1206,8 @@ export function HandsSteps({
           fresh.value.permissions.microphone !== "granted" ||
           !voiceGrantMet(fresh.value.permissions.speech)
         ) {
-          setPhase(null);
+          // The try ends on its own result, with the rows that fix it below.
+          setPhase("noPermission");
           setShowVoiceAccess(true);
           return;
         }
@@ -1240,9 +1255,9 @@ export function HandsSteps({
       });
       if (!current() || !result) return;
       if (!result.ok) {
-        setPhase(null);
         setSaid("");
         if (result.error === "unavailable") {
+          // Still checking while macOS is read again: never the resting screen in between.
           const latest = await bridge.permissions();
           if (!current()) return;
           if (latest.ok) {
@@ -1251,10 +1266,14 @@ export function HandsSteps({
               latest.value.permissions.microphone !== "granted" ||
               !voiceGrantMet(latest.value.permissions.speech)
             ) {
+              setPhase("noPermission");
               setShowVoiceAccess(true);
               return;
             }
           }
+        }
+        setPhase(null);
+        if (result.error === "unavailable") {
           if (action === "elevenLabsCheck") {
             setError(tx("ElevenLabs couldn’t prepare the reply. Check your voice, key and usage."));
             return;
@@ -1273,7 +1292,7 @@ export function HandsSteps({
         result.value.permissions.microphone !== "granted" ||
         !voiceGrantMet(result.value.permissions.speech)
       ) {
-        setPhase(null);
+        setPhase("noPermission");
         setSaid("");
         setShowVoiceAccess(true);
       }
@@ -1288,6 +1307,13 @@ export function HandsSteps({
       })
       .finally(() => {
         practiceTask.current = null;
+        // A try that ended with nothing to show says so, and Try again works.
+        if (current())
+          setPhase((now) =>
+            now === "preparing" || now === "listening" || now === "recognizing"
+              ? "unavailable"
+              : now,
+          );
         if (active.current) {
           setPlaying(false);
           setPracticing(false);
@@ -1657,6 +1683,19 @@ export function HandsSteps({
     </Button>
   );
   const voiceReady = !!report && !missingVoice.length;
+  // A queued Try the mic starts once the read in progress ends.
+  useEffect(() => {
+    if (!queuedMic || activity !== "idle") return;
+    setQueuedMic(null);
+    rehearse("voiceCheck", queuedMic.reply);
+  }, [queuedMic, activity]);
+  // "Voice is not allowed yet" goes when the missing grants arrive, so the title never goes stale.
+  const voiceWasReady = useRef(voiceReady);
+  useEffect(() => {
+    const granted = voiceReady && !voiceWasReady.current;
+    voiceWasReady.current = voiceReady;
+    if (granted) setPhase((now) => (now === "noPermission" ? null : now));
+  }, [voiceReady]);
   const localSpeechFlag = useLocalSpeechFlag();
   // Any words will do. A plain test phrase, so it never reads as a wake word: only the shortcut
   // starts listening. The words recognized are shown under "You said", apart from this phrase.
@@ -2688,13 +2727,20 @@ export function HandsSteps({
           <AskPersiHero
             phase={phase}
             level={level}
-            busy={busy || practicing || (page === "sample" && !voiceReady)}
+            busy={
+              activity === "working" || practicing || (page === "sample" && !voiceReady)
+            }
             playing={playing}
             phrase={phrase}
             flightFrom={page === "welcome" ? flight : null}
-            onMic={() =>
-              practicing ? void leavePractice() : rehearse("voiceCheck", page === "sample")
-            }
+            onMic={() => {
+              if (queuedMic) {
+                setQueuedMic(null);
+                return setPhase(null);
+              }
+              if (practicing) return void leavePractice();
+              rehearse("voiceCheck", page === "sample");
+            }}
           />
         ) : page === "access" ? (
           <AskPersiHero compact phase={null} pulse={grants} />
