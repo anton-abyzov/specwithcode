@@ -64,6 +64,13 @@ export const ProviderAdapterV2RuntimePolicy = Schema.Struct({
   runtimeMode: RuntimeMode,
   interactionMode: ProviderInteractionMode,
   cwd: Schema.NullOr(Schema.String),
+  /** Local only. Never serialize a checkout credential or put it in launch arguments. */
+  repositoryGitHub: Schema.optional(
+    Schema.Struct({
+      token: Schema.Redacted(Schema.String, { disallowJsonEncode: true }),
+      fingerprint: Schema.String,
+    }),
+  ),
   approvalPolicy: Schema.optional(Schema.Unknown),
   sandboxPolicy: Schema.optional(Schema.Unknown),
   reasoningEffort: Schema.optional(Schema.String),

@@ -17,6 +17,18 @@
  * Never log an environment built here.
  */
 
+import * as Redacted from "effect/Redacted";
+
+/** A checkout may select gh for its own shell, never the shared provider daemon.
+ * Leave Git transport to its destination-specific authentication. */
+export function repositoryGitHubVariables(
+  token: Redacted.Redacted<string> | undefined,
+): Record<string, string> {
+  if (!token) return {};
+  const value = Redacted.value(token);
+  return { GH_TOKEN: value, GITHUB_TOKEN: value };
+}
+
 export const GITHUB_HELPER_KEY = "credential.https://github.com.helper";
 /** Answers github.com HTTPS with the token in `GH_TOKEN`; other hosts keep their helpers. */
 export const GITHUB_HELPER_VALUE =

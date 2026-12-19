@@ -1005,10 +1005,14 @@ export function makeOpenCodeAdapterV2(
               ? { serverPassword: options.settings.serverPassword }
               : {}),
             environment: withManualWorktreeGuard(
-              withSpecweaveAgentEnvironment(options.environment, {
-                threadId: input.threadId,
-                tool: "opencode",
-              }),
+              withSpecweaveAgentEnvironment(
+                options.environment,
+                {
+                  threadId: input.threadId,
+                  tool: "opencode",
+                },
+                input.runtimePolicy.repositoryGitHub?.token,
+              ),
               input.runtimePolicy.manualWorktreesBlocked,
             ),
           })

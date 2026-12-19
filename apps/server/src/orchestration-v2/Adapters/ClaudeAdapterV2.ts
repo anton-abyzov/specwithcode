@@ -9112,11 +9112,15 @@ export function makeClaudeAdapterV2(
             // SpecWeave hooks read it: inside Studio they save a checkpoint
             // instead of asking the model to hand off.
             environment: withManualWorktreeGuard(
-              withSpecweaveAgentEnvironment(adapterOptions.environment, {
-                threadId: turnInput.threadId,
-                tool: "claude",
-                model: compiledSelection.apiModelId,
-              }),
+              withSpecweaveAgentEnvironment(
+                adapterOptions.environment,
+                {
+                  threadId: turnInput.threadId,
+                  tool: "claude",
+                  model: compiledSelection.apiModelId,
+                },
+                turnInput.runtimePolicy.repositoryGitHub?.token,
+              ),
               turnInput.runtimePolicy.manualWorktreesBlocked,
             ),
             tools: queryPolicy.tools ?? CLAUDE_CODE_PRESET_TOOLS,

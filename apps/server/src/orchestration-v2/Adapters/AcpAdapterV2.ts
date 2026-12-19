@@ -1,5 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off
 import { holdFailedStopTeardown, withStopTeardown } from "../../process/stopTeardowns.ts";
+import { repositoryGitHubVariables } from "../../sourceControl/gitHubSpawnEnvironment.ts";
 import * as NodePath from "node:path";
 
 import {
@@ -866,11 +867,13 @@ function acpAgentEnvironment(
   threadId: ThreadId | null,
   flavor: Pick<AcpAdapterV2Flavor, "driver" | "specweaveTool">,
   manualWorktreesBlocked: boolean | string | undefined,
+  repositoryGitHub: ProviderAdapter.ProviderAdapterV2RuntimePolicy["repositoryGitHub"],
 ): Readonly<Record<string, string>> | undefined {
   // The guard's PATH builds on the server's, which ACP agents inherit.
   return threadId === null
     ? undefined
     : {
+        ...repositoryGitHubVariables(repositoryGitHub?.token),
         ...specweaveAgentEnvironment({ threadId, tool: flavor.specweaveTool ?? flavor.driver }),
         ...manualWorktreeGuardPath(undefined, manualWorktreesBlocked),
       };
@@ -882,9 +885,15 @@ function acpTerminalEnvironment(
   self: SelfInvocation,
   flavor: Pick<AcpAdapterV2Flavor, "driver" | "specweaveTool">,
   manualWorktreesBlocked: boolean | string | undefined,
+  repositoryGitHub: ProviderAdapter.ProviderAdapterV2RuntimePolicy["repositoryGitHub"],
 ): NodeJS.ProcessEnv | undefined {
   const processEnvironment = acpMcpContext(threadId, self).processEnvironment;
-  const agentEnvironment = acpAgentEnvironment(threadId, flavor, manualWorktreesBlocked);
+  const agentEnvironment = acpAgentEnvironment(
+    threadId,
+    flavor,
+    manualWorktreesBlocked,
+    repositoryGitHub,
+  );
   return processEnvironment === undefined && agentEnvironment === undefined
     ? undefined
     : { ...processEnvironment, ...agentEnvironment };
@@ -1930,6 +1939,7 @@ export function makeAcpAdapterV2(
             self,
             flavor,
             input.runtimePolicy.manualWorktreesBlocked,
+            input.runtimePolicy.repositoryGitHub,
           ),
           claimUnknownSession: input.initialNativeThreadId === undefined,
           sessionId: input.initialNativeThreadId ?? null,
@@ -1944,6 +1954,7 @@ export function makeAcpAdapterV2(
               self,
               flavor,
               input.runtimePolicy.manualWorktreesBlocked,
+              input.runtimePolicy.repositoryGitHub,
             ),
             claimUnknownSession: false,
             sessionId: sessionId ?? null,
@@ -1956,6 +1967,7 @@ export function makeAcpAdapterV2(
               self,
               flavor,
               input.runtimePolicy.manualWorktreesBlocked,
+              input.runtimePolicy.repositoryGitHub,
             ),
             claimUnknownSession: true,
             sessionId: null,
@@ -1970,6 +1982,7 @@ export function makeAcpAdapterV2(
             self,
             flavor,
             input.runtimePolicy.manualWorktreesBlocked,
+            input.runtimePolicy.repositoryGitHub,
           );
           pendingTerminalEnvironment = null;
           if (environment === undefined) {
@@ -2572,6 +2585,7 @@ export function makeAcpAdapterV2(
             threadId,
             flavor,
             input.runtimePolicy.manualWorktreesBlocked,
+            input.runtimePolicy.repositoryGitHub,
           );
           const sessionAdditionalDirectories = flavor.sessionAdditionalDirectories?.(
             latestProjectAdditionalDirectories,
