@@ -230,13 +230,13 @@ func buttonsToReleaseOnLock(wasLocked: Bool, nowLocked: Bool, held: Set<String>)
   nowLocked && !wasLocked ? held.sorted() : []
 }
 
-/// Where a held button goes up: where the viewer says while the Mac reads unlocked; at the
-/// helper's last posted position once it reads locked, so a release allowed as cleanup never
-/// carries a position the viewer chose.
+/// A permitted press always uses the viewer's point. Only an up sent as cleanup
+/// while clicks are refused stays at the last position posted on this Mac.
 func buttonReleasePoint(
-  requested: (x: Double, y: Double), last: (x: Double, y: Double), locked: Bool
+  requested: (x: Double, y: Double), last: (x: Double, y: Double), locked: Bool,
+  down: Bool = false
 ) -> (x: Double, y: Double) {
-  locked ? last : requested
+  !down && locked ? last : requested
 }
 
 /// 1519 `text`: how one numbered input command (a "Type text…" record) goes. It is typed whole or

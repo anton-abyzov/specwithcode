@@ -558,6 +558,15 @@ let hardLocks = [
 ]
 
 func testLockPermissions() {
+  // A button-down can be the first event to refresh the gate. An old refusal must
+  // never send a newly permitted press to the last point, even without a prior move.
+  for refused in [true, false] {
+    let point = buttonReleasePoint(requested: (12, 45), last: (80, 90), locked: refused, down: true)
+    expect(point.x == 12 && point.y == 45, "a permitted press always lands at its requested point")
+    let up = buttonReleasePoint(requested: (12, 45), last: (80, 90), locked: refused, down: false)
+    expect(up.x == (refused ? 80 : 12) && up.y == (refused ? 90 : 45),
+           "only a cleanup release stays at the old point")
+  }
   let keys: [GateEvent] = [.keyDown, .text, .move(dragging: false), .gestureStep]
   let buttons: [GateEvent] = [.move(dragging: true), .buttonDown]
   func permits(_ event: GateEvent, _ reading: String?, _ config: LockConfig) -> Bool {
@@ -777,6 +786,18 @@ func testUnlockRun() {
   expect(success.wiped, "wipe at Return before waiting for the result")
   expect(success.advance() == .wait(0.1), "poll the lock key after Return")
   expect(success.advance(unlocked) == .success, "false lock key after Return")
+  for delay in [4.999, 5.0, 5.003] {
+    let finalPoll = SimulatedRun([0x61])
+    finalPoll.focus()
+    finalPoll.advance()
+    let sentAt = finalPoll.now
+    finalPoll.advance()
+    expect(finalPoll.posted.last == .enter && finalPoll.wiped, "Return starts the five-second wait")
+    finalPoll.now = sentAt + delay
+    let result = finalPoll.advance(unlocked)
+    expect(result == (delay <= 5 ? .success : .failure("not_lock_screen")),
+           "a late unlocked reading cannot prove success in time or count as still locked")
+  }
   let failed = SimulatedRun(Array(repeating: 0x61, count: 200))
   failed.now = 1.95
   failed.focus()
