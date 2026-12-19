@@ -612,8 +612,8 @@ export function ScreenShareSettingsView({
               {hasMoreSessions ? (
                 <Button
                   size="sm"
-                  variant="ghost"
-                  className="h-auto px-0 text-xs text-muted-foreground hover:text-foreground"
+                  variant="outline"
+                  className="self-start"
                   onClick={() => setShowAllSessions((shown) => !shown)}
                   data-screen-share-sessions-toggle=""
                 >
