@@ -110,6 +110,8 @@ enum CompanionConfirm {
   static let maxDetailLines = 10
   static let lineHeight: CGFloat = 17
 
+  static let noteGap: CGFloat = 4
+
   /// Lines the step needs, from 2 up to the most a pill shows.
   static func detailLines(_ detail: String) -> Int {
     let needed = Int((Double(detail.count) / Double(charactersPerLine)).rounded(.up))
@@ -1309,6 +1311,8 @@ private final class CompanionSurface: NSPanel {
 /// is a capsule; the reply is a dark card. `warn` rings the pill in gold while it needs a click.
 private final class CompanionCard: NSView {
   var reply = false
+  /// The reply's corners: half its height for one line of text, 18 pt for more.
+  var radius: CGFloat = 18 { didSet { if radius != oldValue { needsDisplay = true } } }
   var capsule = false
   var warn = false { didSet { if warn != oldValue { needsDisplay = true } } }
   var appearanceChanged: (() -> Void)?
@@ -1321,7 +1325,7 @@ private final class CompanionCard: NSView {
 
   override func draw(_ dirtyRect: NSRect) {
     guard capsule else {
-      let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 18, yRadius: 18)
+      let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: radius, yRadius: radius)
       (reply ? NSColor(white: 0.035, alpha: 0.97) : NSColor.textBackgroundColor).setFill()
       path.fill()
       NSColor.separatorColor.setStroke()
@@ -1549,6 +1553,8 @@ enum CompanionLayout {
   /// Room around the capsule for the gold halo of "Needs your click".
   static let halo: CGFloat = 5
   static let minimumText: CGFloat = 13
+  /// The narrowest reply: room for a word between its two 16 pt insets.
+  static let replyMinimum: CGFloat = 72
 }
 
 /// Glass in the Live Control HUD style.
@@ -2977,13 +2983,18 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     bubbleText.stringValue = text
     let font = min(30, 16 * calloutScale * answerScale)
     bubbleText.font = .systemFont(ofSize: font, weight: .medium)
-    // Close to the pill's own width, so the reply reads as part of it and not a separate slab.
-    let width = min(TextLayout.readableWidth(font: font, padding: 16, area: area.width),
-                    max(pill.width + 48, ceil(font * 18 + 32)))
+    let widest = min(TextLayout.readableWidth(font: font, padding: 16, area: area.width),
+                     max(pill.width + 48, ceil(font * 18 + 32)))
+    // A short reply gets a bubble as wide as its text. The text sits 16 pt in from each side.
+    let natural = bubbleText.sizeThatFits(CGSize(width: widest - 32, height: area.height))
+    let width = min(widest, max(CompanionLayout.replyMinimum, ceil(natural.width) + 32))
     let measured = bubbleText.sizeThatFits(CGSize(width: width - 32, height: area.height))
+    let height = max(44, ceil(measured.height) + 24)
+    let oneLine = measured.height < NSLayoutManager().defaultLineHeight(for: bubbleText.font!) * 1.5
+    (bubble.contentView as? CompanionCard)?.radius = oneLine ? height / 2 : 18
     let high = pill.midY >= area.midY
     return TextLayout.place(TextLayout.Request(
-      size: CGSize(width: width, height: max(44, ceil(measured.height) + 24)), anchor: pill, area: area, avoid: avoid,
+      size: CGSize(width: width, height: height), anchor: pill, area: area, avoid: avoid,
       prefer: high ? [.below, .above, .right, .left] : [.above, .below, .right, .left], keep: keep, gap: 8, align: .start))
   }
 
@@ -3090,29 +3101,45 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     surface.setFrame(placed.frame, display: false)
   }
 
-  /// `detail` is the exact step, from the helper's own reading of the command and its target.
-  func confirm(text: String, detail: String, seconds: Int, near: CGPoint?, around: CGRect? = nil,
-               completion: @escaping (String) -> Void) {
-    dismissConfirm()
+  /// The approval card's views, laid out and shown by no window: `confirm` orders it, and the
+  /// offscreen render draws it. `note` is one sentence under the title: what the step does, or
+  /// why the app asks. It wraps, so no word of it is cut.
+  private func confirmCard(text: String, note: String?, detail: String)
+    -> (view: CompanionGlass, hint: NSTextField, approve: LocalButton, cancel: NSButton) {
     // The pill grows so every character of the step shows (finding 24).
     let lines = CompanionConfirm.detailLines(detail)
-    let extra = CGFloat(lines - 2) * CompanionConfirm.lineHeight
-    let size = CGSize(width: 460, height: 112 + extra)
-    let surface = CompanionSurface(size: size, keyable: false)
+    let width: CGFloat = 460
+    let effect = note.flatMap { text -> NSTextField? in
+      guard !text.isEmpty else { return nil }
+      let label = NSTextField(wrappingLabelWithString: text)
+      label.font = .systemFont(ofSize: CompanionLayout.minimumText)
+      label.maximumNumberOfLines = 0
+      label.lineBreakMode = .byWordWrapping
+      label.setAccessibilityLabel(text)
+      return label
+    }
+    let noted = effect.map { label in
+      let bounds = CGSize(width: width - 32, height: CGFloat.greatestFiniteMagnitude)
+      return ceil(label.sizeThatFits(bounds).height) + CompanionConfirm.noteGap
+    } ?? 0
+    let extra = CGFloat(lines - 2) * CompanionConfirm.lineHeight + noted
+    let size = CGSize(width: width, height: 112 + extra)
     let view = CompanionGlass(size: size, radius: 16)
-    surface.contentView = view
     let label = NSTextField(labelWithString: text)
     label.font = .systemFont(ofSize: 14, weight: .semibold)
     label.lineBreakMode = .byTruncatingTail
     label.toolTip = text
     place(label, in: view, 16, 12, size.width - 32, 20)
+    if let effect {
+      place(effect, in: view, 16, 34, size.width - 32, noted - CompanionConfirm.noteGap)
+    }
     let step = NSTextField(wrappingLabelWithString: detail)
     step.font = .systemFont(ofSize: CompanionLayout.minimumText, weight: .medium)
     step.maximumNumberOfLines = lines
     step.lineBreakMode = .byCharWrapping
     step.toolTip = detail
     step.setAccessibilityLabel("Step to approve: \(detail)")
-    place(step, in: view, 16, 34, size.width - 32, 34 + extra)
+    place(step, in: view, 16, 34 + noted, size.width - 32, 34 + extra - noted)
     let hint = NSTextField(labelWithString: "")
     hint.font = .systemFont(ofSize: CompanionLayout.minimumText)
     hint.textColor = .secondaryLabelColor
@@ -3130,6 +3157,16 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
                           action: #selector(AgentClosure.fire(_:)))
     cancel.bezelStyle = .rounded
     place(cancel, in: view, size.width - 96, 74 + extra, 80, 30)
+    return (view, hint, approve, cancel)
+  }
+
+  /// `detail` is the exact step, from the helper's own reading of the command and its target.
+  func confirm(text: String, note: String? = nil, detail: String, seconds: Int, near: CGPoint?, around: CGRect? = nil,
+               completion: @escaping (String) -> Void) {
+    dismissConfirm()
+    let (view, hint, approve, _) = confirmCard(text: text, note: note, detail: detail)
+    let surface = CompanionSurface(size: view.frame.size, keyable: false)
+    surface.contentView = view
     let deadline = ProcessInfo.processInfo.systemUptime + Double(seconds)
     approve.clicked = { [weak self] in
       self?.answerConfirm(CompanionConfirm.answer(clickedAt: ProcessInfo.processInfo.systemUptime, deadline: deadline))
@@ -3273,6 +3310,8 @@ extension LiveCompanion {
     case pausedMic, timeoutWithQuestion, nextTurnReply, keepOn, nextTurnTyping, keepOnTyping, draftNotice
     case ready, listeningQuiet, listening, listeningLoud, thinking, acting, done, pointing, pointingRight, needsClick,
          escape, stopped, typing, choosing, micError, answerTopLeft, answerTopRight, answerBottomLeft, answerBottomRight, calloutCorner
+    // A reply as wide as its words, a short question, and the approval card with its effect line.
+    case replyShort, replyQuestion, confirmNote
 
     var answer: (x: Double, y: Double)? {
       switch self {
@@ -3280,6 +3319,16 @@ extension LiveCompanion {
       case .answerTopRight: return (1, 1)
       case .answerBottomLeft: return (0, 0)
       case .answerBottomRight: return (1, 0)
+      case .replyShort, .replyQuestion, .confirmNote: return (0.5, 1)
+      default: return nil
+      }
+    }
+
+    /// The reply under the bar; nil for the long answer the corner looks place.
+    var reply: String? {
+      switch self {
+      case .replyShort: return "Yes, I can hear you."
+      case .replyQuestion: return "In Safari or in Chrome?"
       default: return nil
       }
     }
@@ -3399,8 +3448,14 @@ extension LiveCompanion {
       state = .idle
       field.stringValue = "open the cal"
       flash = (ListenTurn.draftNotice, DispatchWorkItem {})
-    case .answerTopLeft, .answerTopRight, .answerBottomLeft, .answerBottomRight, .calloutCorner:
+    case .answerTopLeft, .answerTopRight, .answerBottomLeft, .answerBottomRight, .calloutCorner, .replyShort:
       state = .done
+    case .replyQuestion:
+      state = .idle
+      override = "In Safari or in Chrome?"
+    case .confirmNote:
+      state = .waiting
+      override = "Press \u{201c}Send\u{201d} in Mail"
     case .thinking:
       state = .thinking
       transcript = "Open Calendar"
@@ -3453,7 +3508,10 @@ extension LiveCompanion {
     if [.listeningQuiet, .listening, .listeningLoud].contains(look) {
       micDisc.level = look == .listeningQuiet ? 0.2 : look == .listening ? 0.6 : 1
     }
-    if let corner = look.answer { return renderAnswer(at: corner, dark: dark, appearance: appearance) }
+    if look == .confirmNote { return renderConfirm(dark: dark, appearance: appearance) }
+    if let corner = look.answer {
+      return renderAnswer(at: corner, dark: dark, appearance: appearance, text: look.reply)
+    }
     if look == .calloutCorner { return renderCalloutCorner(dark: dark, appearance: appearance, font: font) }
 
     let canvas = CGSize(width: max(860, panel.frame.width + 80), height: 440)
@@ -3570,7 +3628,8 @@ extension LiveCompanion {
   }
 
   /// The pill at a corner of the visible frame with a long answer placed by `replyPlacement`.
-  private func renderAnswer(at corner: (x: Double, y: Double), dark: Bool, appearance: NSAppearance) -> NSBitmapImageRep {
+  private func renderAnswer(at corner: (x: Double, y: Double), dark: Bool, appearance: NSAppearance,
+                            text short: String? = nil) -> NSBitmapImageRep {
     root.appearance = appearance
     bubble.contentView?.appearance = appearance
     let area = Self.visible.insetBy(dx: 8, dy: 8)
@@ -3579,7 +3638,7 @@ extension LiveCompanion {
                            y: area.minY + area.height * corner.y - size.height / 2, width: size.width, height: size.height)
     let frame = CompanionPlacement.fit(requested, inside: area, avoiding: [])
     let pill = frame.insetBy(dx: CompanionLayout.halo, dy: CompanionLayout.halo)
-    let text = "Chrome is open on the release notes. The newest entry is from today: search now finds guides by title "
+    let text = short ?? "Chrome is open on the release notes. The newest entry is from today: search now finds guides by title "
       + "and by the words inside them, results load faster on large projects, and the filter keeps your last choice. "
       + "Say \u{201c}read the next one\u{201d} to hear the entry below it."
     let placed = replyPlacement(text, pill: pill, area: area, avoid: [], keep: nil)
@@ -3594,6 +3653,40 @@ extension LiveCompanion {
     }
     precondition(area.contains(placed.frame) && !placed.frame.intersects(pill), "the answer stays visible and off the pill")
     precondition(!panel.isVisible && !bubble.isVisible, "Rendering never shows a window")
+    return rep
+  }
+
+  /// The approval card under the bar, with the line that says what the step does. No window is
+  /// ordered, no timer starts and Approve is never armed.
+  private func renderConfirm(dark: Bool, appearance: NSAppearance) -> NSBitmapImageRep {
+    root.appearance = appearance
+    let area = Self.visible.insetBy(dx: 8, dy: 8)
+    let size = panel.frame.size
+    let frame = CompanionPlacement.fit(
+      CGRect(x: area.midX - size.width / 2, y: area.maxY - size.height / 2, width: size.width, height: size.height),
+      inside: area, avoiding: [])
+    let pill = frame.insetBy(dx: CompanionLayout.halo, dy: CompanionLayout.halo)
+    let card = confirmCard(text: "Press \u{201c}Send\u{201d} in Mail", note: "This sends it now.",
+                           detail: "Press button \u{201c}Send\u{201d} in Mail")
+    card.view.appearance = appearance
+    card.hint.stringValue = "Cancels in 8 s \u{00b7} Esc cancels"
+    let placed = TextLayout.place(TextLayout.Request(
+      size: card.view.frame.size, anchor: pill, area: area, prefer: [.below, .above], gap: 12, align: .start)).frame
+    let rep = canvas(dark, appearance) { _ in
+      drawPill(at: frame)
+      // The glass itself needs a window; its tint stands in for it here.
+      NSColor(white: dark ? 0.14 : 0.98, alpha: 1).setFill()
+      NSBezierPath(roundedRect: placed, xRadius: 16, yRadius: 16).fill()
+      for view in card.view.subviews {
+        let image = view.bitmapImageRepForCachingDisplay(in: view.bounds)!
+        view.cacheDisplay(in: view.bounds, to: image)
+        image.draw(in: CGRect(x: placed.minX + view.frame.minX, y: placed.maxY - view.frame.maxY,
+                              width: view.frame.width, height: view.frame.height),
+                   from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+      }
+    }
+    precondition(area.contains(placed) && !placed.intersects(pill), "the card stays visible and off the pill")
+    precondition(!panel.isVisible && !bubble.isVisible && confirmSurface == nil, "Rendering never shows a window")
     return rep
   }
 

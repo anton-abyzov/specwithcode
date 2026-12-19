@@ -19,6 +19,30 @@ describe("quick answers", () => {
       expect(answer(text)).toEqual({ kind: "date", text: "Today is Thursday, December 17, 2026." });
   });
 
+  it("answers a mic check alone, and leaves a request that only starts like one (M3-12)", () => {
+    for (const text of [
+      "Can you hear me?",
+      "can you hear me now",
+      "Hey Persi, do you hear me?",
+      "do you hear me",
+      "is the mic working",
+      "Is the microphone on?",
+      "are you there",
+      "Are you listening?",
+    ])
+      expect(answer(text), text).toEqual({ kind: "hearing", text: "Yes, I can hear you." });
+    for (const text of [
+      "hear me",
+      "please hear me",
+      "can you hear me out on this email",
+      "open hear",
+      "is the mic app open",
+      "are you there yet with the build",
+      "can you hear the video",
+    ])
+      expect(answer(text), text).toBeNull();
+  });
+
   it("does arithmetic without eval", () => {
     expect(answer("what is 15% of 80")?.text).toBe("15% of 80 is 12.");
     expect(answer("what's 1284 times 37")?.text).toBe("1284 times 37 is 47,508.");

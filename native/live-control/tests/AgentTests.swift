@@ -2411,7 +2411,7 @@ struct AgentTests {
            !AgentVoiceCheck.answer("Find 90 minutes for us").contains("Everyone is free"), "only the sample duration matches")
     expect(AgentVoiceCheck.answer("Can you hear me?").hasPrefix("Yes"), "a real final gets an audible answer")
     expect(AgentVoiceCheck.answer("").contains("try again"), "no false positive for an empty final")
-    expect(AgentVoiceCheck.answer("How do I stop?").contains("square"), "teaches Stop")
+    expect(AgentVoiceCheck.answer("How do I stop?").contains("Click Stop"), "teaches Stop")
     expect(AgentVoiceCheck.answer("Did you hear LinkedIn?").contains("LinkedIn") &&
            !AgentVoiceCheck.answer("Did you hear Lincoln?").contains("LinkedIn"), "no silent name correction")
     expect(!AgentVoiceCheck.answer("private sample").contains("private"), "never read unknown words out loud")

@@ -9604,6 +9604,191 @@ describe("opening by name and the progress rule (t80)", () => {
     r.loop.close();
   });
 
+  const said = (r: ReturnType<typeof loopRig>) =>
+    r.sent.flatMap((body) => (body.op === "say" ? [body.text] : []));
+
+  it.each(["stable", "quiet"])("keeps a %s mic check local through the final (M3-12)", async (trigger) => {
+    const r = loopRig("act");
+    const partial = { utterance: 1, revision: 1, text: "Can you hear me" };
+    r.loop.handle({ event: "partial", ...partial });
+    if (trigger === "stable") r.advance(360);
+    else r.loop.handle({ event: "quiet", utterance: 1, revision: 1 });
+    await flush();
+    expect(r.count("observe")).toBe(0);
+    expect(r.turnRequests).toHaveLength(0);
+    r.loop.handle({
+      event: "final",
+      utterance: 1,
+      revision: 2,
+      text: trigger === "stable" ? partial.text : "Can you hear me.",
+    });
+    await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+    expect(said(r)).toEqual(["Yes, I can hear you."]);
+    expect(r.count("observe")).toBe(0);
+    expect(r.turnRequests).toHaveLength(0);
+    r.loop.close();
+  });
+
+  it("answers a mic check at once, with no screenshot and no model (M3-12)", async () => {
+    const r = loopRig("act");
+    r.loop.handle({ event: "final", utterance: 1, revision: 1, text: "Can you hear me?" });
+    await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+    r.typed("can you hear me");
+    await vi.waitFor(() => expect(r.rows).toHaveLength(2));
+    // Typed words prove nothing about the microphone, so the typed answer does not claim it.
+    expect(said(r)).toEqual(["Yes, I can hear you.", "Yes, I'm here."]);
+    expect(r.count("observe")).toBe(0);
+    expect(r.turnRequests).toHaveLength(0);
+    expect(r.rows[0]).toMatchObject({ outcome: "done", turns: 0, noAction: "talked" });
+    // A typed question about the microphone is not answered from here: nothing was heard.
+    r.typed("is the mic working");
+    await vi.waitFor(() => expect(r.rows).toHaveLength(3));
+    expect(r.turnRequests).toHaveLength(1);
+    r.loop.close();
+  });
+
+  it("says a talk-only answer once, and still says what a step did (M3-12)", async () => {
+    const talk = loopRig("act", { turns: [stream('say "Yes."\ndone "Confirmed mic"\n')] });
+    talk.typed("is this the settings page");
+    await vi.waitFor(() => expect(talk.rows).toHaveLength(1));
+    expect(said(talk)).toEqual(["Yes."]);
+    expect(talk.rows[0]).toMatchObject({ outcome: "done" });
+    talk.typed("what else is on the page");
+    await vi.waitFor(() => expect(talk.rows).toHaveLength(2));
+    expect(talk.turnRequests[1]?.recent?.[0]?.said).toContain("Confirmed mic");
+    // A filler line is no answer: the summary after it is the answer and is spoken.
+    for (const line of ["OK.", "Let me check.", "Let's see.", "I'll check.", "Wait a second.", "Sure thing.", "On it."]) {
+      const filler = loopRig("act", {
+        turns: [stream(`say "${line}"\ndone "It has four files."\n`)],
+      });
+      filler.typed("how many files does this folder have");
+      await vi.waitFor(() => expect(filler.rows).toHaveLength(1));
+      expect(said(filler), line).toEqual([line, "It has four files."]);
+      filler.loop.close();
+    }
+    // A turn that ran a step keeps its summary.
+    const acted = loopRig("act", {
+      turns: [stream("press #1\n"), stream('say "Here you go."\ndone "Pressed Search"\n')],
+    });
+    acted.typed("tidy up this page");
+    await vi.waitFor(() => expect(acted.rows).toHaveLength(1));
+    expect(acted.count("act")).toBe(1);
+    expect(said(acted)).toEqual(["Here you go.", "Pressed Search"]);
+    for (const r of [talk, acted]) r.loop.close();
+  });
+
+  describe("approval is a click on this Mac, never a spoken word (M3-12)", () => {
+    const send = { n: 2, role: "AXButton", name: "Send", x: 700, y: 600, w: 80, h: 30 };
+    const mail = () => frameBody({ elements: [...frameBody().elements, send] });
+    const acts = (r: ReturnType<typeof loopRig>) =>
+      r.sent.flatMap((body) => (body.op === "act" ? [body.command.verb] : []));
+
+    it("shows the card once for a Send the planner asked about in words", async () => {
+      const r = loopRig("act", {
+        capabilities: ["confirmNote"],
+        answers: { observe: mail },
+        turns: [stream('say "Should I send it?"\npress #2\n'), stream("done\n")],
+      });
+      r.typed("send the reply to Anna");
+      await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+      const cards = r.sent.filter((body) => body.op === "confirm");
+      expect(cards).toHaveLength(1);
+      expect(cards[0]).toMatchObject({
+        text: "Press \u201cSend\u201d in Safari",
+        note: "This sends it now.",
+        action: { verb: "pressElement", n: 2 },
+      });
+      // The card came before the step, and the step ran only on the helper's "approve".
+      expect(r.ops().indexOf("confirm")).toBeLessThan(r.ops().indexOf("act"));
+      expect(acts(r)).toEqual(["pressElement"]);
+      r.loop.close();
+    });
+
+    it("sends no note to a helper that cannot show one", async () => {
+      const r = loopRig("act", {
+        answers: { observe: mail, confirm: () => ({ answer: "cancel" }) },
+        turns: [stream("press #2\n")],
+      });
+      r.typed("send the reply to Anna");
+      await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+      expect(r.sent.find((body) => body.op === "confirm")).not.toHaveProperty("note");
+      r.loop.close();
+    });
+
+    it.each(["yes", "approve", "yes, send it"])(
+      "never takes a spoken %j as the answer to an open card",
+      async (words) => {
+        const cards: PromiseWithResolvers<object>[] = [];
+        const r = loopRig("act", {
+          answers: {
+            observe: mail,
+            confirm: () => {
+              const card = Promise.withResolvers<object>();
+              cards.push(card);
+              return card.promise;
+            },
+          },
+          turns: [stream("press #2\n"), stream("press #2\n")],
+        });
+        r.typed("send the reply to Anna");
+        await vi.waitFor(() => expect(cards).toHaveLength(1));
+        r.loop.handle({ event: "partial", utterance: 1, revision: 1, text: words });
+        r.advance(360);
+        r.loop.handle({ event: "final", utterance: 1, revision: 2, text: words });
+        // Overtaking cancels the helper synchronously. A late approval of that stale card
+        // cannot approve the replacement. If speech was ignored the original stays live.
+        const overtaken = r.count("cancel") > 0;
+        if (overtaken) {
+          await vi.waitFor(() => expect(cards).toHaveLength(2));
+          expect(r.rows[0]).toMatchObject({ ended: "overtaken", outcome: "stopped" });
+        } else {
+          expect(r.rows).toHaveLength(0);
+        }
+        expect(acts(r)).toEqual([]);
+        cards[0]!.resolve({ answer: overtaken ? "approve" : "cancel" });
+        if (overtaken) cards[1]!.resolve({ answer: "cancel" });
+        const count = overtaken ? 2 : 1;
+        await vi.waitFor(() => expect(r.rows).toHaveLength(count));
+        expect(r.turnRequests).toHaveLength(count);
+        expect(r.count("confirm")).toBe(count);
+        expect(acts(r)).toEqual([]);
+        expect(r.rows.every((row) => row.outcome === "stopped")).toBe(true);
+        r.loop.close();
+      },
+    );
+
+    it.each(["cancel", "timeout"])("ends stopped with nothing sent when the card answers %s", async (answer) => {
+      const r = loopRig("act", {
+        answers: { observe: mail, confirm: () => ({ answer }) },
+        turns: [stream("press #2\n")],
+      });
+      r.typed("send the reply to Anna");
+      await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+      expect(r.rows[0]).toMatchObject({ outcome: "stopped" });
+      expect(r.count("confirm")).toBe(1);
+      expect(acts(r)).toEqual([]);
+      r.loop.close();
+    });
+
+    it("still shows the card when a spoken yes answers a question in words", async () => {
+      const r = loopRig("act", {
+        answers: { observe: mail, confirm: () => ({ answer: "cancel" }) },
+        turns: [stream('say "Should I send it to Anna?"\n'), stream("press #2\n")],
+      });
+      r.typed("send the reply to Anna");
+      await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+      expect(r.rows[0]).toMatchObject({ outcome: "asked" });
+      expect(r.count("confirm")).toBe(0);
+      r.loop.handle({ event: "final", utterance: 1, revision: 1, text: "yes" });
+      await vi.waitFor(() => expect(r.rows).toHaveLength(2));
+      // The yes answered the question. The Send itself still waits for a click on Approve.
+      expect(r.count("confirm")).toBe(1);
+      expect(acts(r)).toEqual([]);
+      expect(r.rows[1]).toMatchObject({ outcome: "stopped" });
+      r.loop.close();
+    });
+  });
+
   it("runs a typed correction that opens with a stop word, and only stops on stop words (t98)", async () => {
     const r = loopRig("act", { turns: [stream('say "Playing d4."', "done")] });
     r.typed("wait, not that one");
