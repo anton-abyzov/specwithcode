@@ -47,7 +47,7 @@ describe("which saved key pays for OpenAI speech", () => {
 // The setup's last page shows this Voice row above "Agree and listen once" (HandsWelcome's
 // review page, `data-summary="voice"`), so the paying key is named before consent is given.
 describe("the consent page names the key that will pay for speech", () => {
-  const voice = (patch: Partial<LiveAgentConfig>) =>
+  const row = (patch: Partial<LiveAgentConfig>) =>
     setupSummary(
       {
         config: { ...plan, speechBackend: "openai-realtime", ...patch },
@@ -57,12 +57,19 @@ describe("the consent page names the key that will pay for speech", () => {
         hearAllowed: true,
       },
       tx,
-    ).voice;
+    );
+  const voice = (patch: Partial<LiveAgentConfig>) => row(patch).voice;
 
   it("names the key for safety checks, and OpenAI speech, not this Mac", () => {
     const row = voice({ hasDecisionsKey: true, speechKeyFrom: "decisions" });
     expect(row).toContain("GPT-Live Transcribe");
     expect(row).toContain("Uses the OpenAI API key saved for safety checks.");
+  });
+
+  it("keeps the audio price outside the session cap beside it, on the same page", () => {
+    expect(row({ hasDecisionsKey: true, speechKeyFrom: "decisions" }).cost).toContain(
+      "per minute, outside the session cap.",
+    );
   });
 
   it("names the OpenAI model key kept from before the plan", () => {
