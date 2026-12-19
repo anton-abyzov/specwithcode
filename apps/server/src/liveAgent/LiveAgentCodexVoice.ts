@@ -278,6 +278,8 @@ interface Utterance {
   revision: number;
   text: string;
   final: boolean;
+  /** A user final came while this was the latest utterance, bound or too late: none is left. */
+  spent: boolean;
 }
 
 interface PlanVoiceSession {
@@ -297,8 +299,10 @@ interface PlanVoiceSession {
   /** A user transcript that began bound to no utterance: its words stay dropped until done. */
   orphan: boolean;
   lines: number;
-  /** The released line whose span is playing now. */
+  /** The latest released line while its span is open, else null. */
   playing: number | null;
+  /** Released lines sent in the open span whose assistant transcript has not ended yet. */
+  pending: number;
   /** Codex turns (handoffs) interrupted, and server requests refused. */
   interrupted: number;
   refusedRequests: number;
@@ -414,8 +418,9 @@ const make = Effect.gen(function* () {
   const fail = (s: PlanVoiceSession, fallback: LiveAgentPlanVoiceFallbackReason) =>
     finish(s, { end: "fallback", fallback });
 
-  /** Closes the playing span, if any. */
+  /** Closes the open span, if any. */
   const mute = (s: PlanVoiceSession) => {
+    s.pending = 0;
     if (s.playing === null) return;
     s.emit({ t: "line", line: s.playing, on: false });
     s.playing = null;
@@ -484,14 +489,21 @@ const make = Effect.gen(function* () {
       case "thread/realtime/transcript/done": {
         const done = method.endsWith("/done");
         if (params.role !== "user") {
-          // The assistant finished the span: the window mutes again.
-          if (params.role === "assistant" && done) mute(s);
+          // The assistant finished one released line; once every line of the span is said,
+          // the window mutes again. (Its words are not compared with the lines: a reply of its
+          // own that ends inside the span counts here too.)
+          if (params.role === "assistant" && done && s.playing !== null) {
+            s.pending -= 1;
+            if (s.pending <= 0) mute(s);
+          }
           return null;
         }
         const u = s.orphan ? null : bound(s, at);
         if (u === null) {
-          // Words outside any utterance the helper opened start nothing.
+          // Words outside any utterance the helper opened start nothing. A final that does not
+          // close an earlier utterance's words was the latest one's, too late.
           s.dropped += 1;
+          if (done && !s.orphan && s.utterance !== null) s.utterance.spent = true;
           s.orphan = !done;
           return null;
         }
@@ -586,6 +598,8 @@ const make = Effect.gen(function* () {
         yield* teamRules.current,
       );
       if (choice !== null) return yield* fail(s, choice.fallback);
+      // Codex turned off in Settings: the voice stops, and the turn uses Apple.
+      if (!(yield* models.codexAvailable)) return yield* fail(s, "codex_missing");
       if (checked.config.speechBackend !== "chatgpt-voice")
         return yield* finish(s, { end: "revoked" });
       const at = now();
@@ -633,9 +647,6 @@ const make = Effect.gen(function* () {
       // ChatGPT voice gets the audio and Persi's replies as text: consent names it for both.
       const named = [LIVE_AGENT_PLAN_VOICE_AUDIO_RECIPIENT];
       if (!consentCovers(config, named, named)) return yield* refuse("consent_required");
-      // One Jarvis grant at a time: a session left on an older grant ends now.
-      for (const other of [...sessions.values()])
-        if (other.grant !== grant) yield* finish(other, { end: "revoked" });
       if ([...sessions.values()].some((other) => other.grant === grant))
         return yield* refuse("busy");
       if (!(yield* models.codexAvailable)) return yield* refuse("codex_missing");
@@ -656,6 +667,10 @@ const make = Effect.gen(function* () {
       if (Result.isFailure(made)) return yield* refuse("unreachable");
 
       const voice = `p${(yield* crypto.randomUUIDv4.pipe(Effect.orDie)).replaceAll("-", "")}`;
+      // Checked again with nothing in between the check and the claim: two opens at once on one
+      // grant never both start Codex.
+      if ([...sessions.values()].some((other) => other.grant === grant))
+        return yield* refuse("busy");
       const openedAt = now();
       const s: PlanVoiceSession = {
         voice,
@@ -673,12 +688,16 @@ const make = Effect.gen(function* () {
         orphan: false,
         lines: 0,
         playing: null,
+        pending: 0,
         interrupted: 0,
         refusedRequests: 0,
         dropped: 0,
         realtime: realtimeWaits(),
       };
       sessions.set(voice, s);
+      // One Jarvis grant at a time: a session left on an older grant ends now.
+      for (const other of [...sessions.values()])
+        if (other.grant !== grant) yield* finish(other, { end: "revoked" });
       // A reader that goes away (Stop, a dropped desktop) stops the session and kills Codex.
       yield* Effect.addFinalizer(() => finish(s, { end: "closed" }));
 
@@ -741,6 +760,10 @@ const make = Effect.gen(function* () {
           if (request.open) {
             // Utterances only move forward; a new one closes Persi's span at once.
             if (request.utterance <= s.latest) return "ok" as const;
+            // The words of an utterance with no final yet may still come: they stay dropped up to
+            // their final, so they never become the new utterance's words. If that one never had
+            // any, the new utterance's first words are dropped too and Apple serves it.
+            if (s.utterance !== null && !s.utterance.final && !s.utterance.spent) s.orphan = true;
             s.latest = request.utterance;
             s.utterance = {
               n: request.utterance,
@@ -749,6 +772,7 @@ const make = Effect.gen(function* () {
               revision: 0,
               text: "",
               final: false,
+              spent: false,
             };
             mute(s);
           } else if (s.utterance?.n === request.utterance && s.utterance.open) {
@@ -766,6 +790,7 @@ const make = Effect.gen(function* () {
           s.lines += 1;
           const line = s.lines;
           s.playing = line;
+          s.pending += 1;
           s.emit({ t: "line", line, on: true });
           s.activeAt = Math.max(s.activeAt, at);
           yield* Effect.forkIn(

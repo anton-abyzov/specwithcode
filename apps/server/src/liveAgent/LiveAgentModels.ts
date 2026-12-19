@@ -865,10 +865,10 @@ const make = Effect.gen(function* () {
         return "grant_revoked" as const;
       // The key, model or rules of the chosen check changed in the generic settings.
       if ((yield* jevReason(grant)) !== null) return "grant_revoked" as const;
-      // Codex turned off, or its home moved to another account, ends a plan grant, and a grant
-      // that hears through ChatGPT voice.
+      // Codex turned off, or its home moved to another account, ends a plan grant. With ChatGPT
+      // voice the voice falls back on its own, and a moved home clears consent (`covers`).
       if (
-        (grant.provider === "codex-plan" || onPlanVoice(config)) &&
+        grant.provider === "codex-plan" &&
         (!(yield* codexAvailable) || (yield* codexHomeNow) !== state.codexHome)
       )
         return "grant_revoked" as const;
@@ -1093,8 +1093,7 @@ const make = Effect.gen(function* () {
         grid: usesPlannerGrid(config),
         capUsd: config.capUsd,
       };
-      const codexHome =
-        config.provider === "codex-plan" || onPlanVoice(config) ? yield* codexHomeNow : null;
+      const codexHome = config.provider === "codex-plan" ? yield* codexHomeNow : null;
       grants.set(grant.session, {
         grant,
         jev,

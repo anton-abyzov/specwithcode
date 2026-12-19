@@ -162,8 +162,9 @@ export type LiveAgentPlanVoiceChunk =
     }
   /**
    * The playback gate. `on: true` just before Persi's released line `line` is sent to be spoken:
-   * the window unmutes. `on: false` when its assistant transcript is done, or a new utterance
-   * opens: the window mutes. Audio outside that span plays to nobody.
+   * the window unmutes. `on: false` once the assistant transcript of every line sent in the span
+   * is done, at the span's time cap, on an interrupt or when a new utterance opens: the window
+   * mutes. Audio outside a span plays to nobody.
    */
   | { readonly t: "line"; readonly line: number; readonly on: boolean }
   /** ChatGPT voice cannot serve this turn: the turn uses Apple, and the note shows. */

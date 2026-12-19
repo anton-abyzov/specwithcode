@@ -582,6 +582,26 @@ it.effect("binds user words only to an utterance the helper opened", () =>
       user("done", "too late");
       yield* flush;
       expect(heard()).toHaveLength(2);
+      // Utterance 3 is still waiting for its final when 4 opens: 3's late words never become 4's.
+      yield* sendTo(voice, id, { m: "utterance", utterance: 3, open: true });
+      user("delta", "rename the");
+      yield* until(() => heard().length === 3);
+      yield* sendTo(voice, id, { m: "utterance", utterance: 3, open: false });
+      yield* sendTo(voice, id, { m: "utterance", utterance: 4, open: true });
+      user("delta", " file");
+      user("done", "rename the file");
+      yield* flush;
+      expect(heard()).toHaveLength(3);
+      // After that late final, utterance 4's own words bind to it.
+      user("done", "close it");
+      yield* until(() => heard().length === 4);
+      expect(heard().at(-1)).toEqual({
+        t: "transcript",
+        utterance: 4,
+        revision: 1,
+        text: "close it",
+        final: true,
+      });
     }),
   ),
 );
@@ -612,32 +632,49 @@ it.effect("speaks only released lines for the latest utterance, inside a gated s
         () => JSON.stringify(chunks.at(-1)) === JSON.stringify({ t: "line", line: 1, on: false }),
       );
       expect(chunks.at(-1)).toEqual({ t: "line", line: 1, on: false });
+      // Two lines back to back stay audible until the second one is said.
+      const lines = () => chunks.filter((c) => c.t === "line");
+      const assistantDone = (text: string) =>
+        fake.notify("thread/realtime/transcript/done", {
+          threadId: THREAD,
+          role: "assistant",
+          text,
+        });
+      yield* sendTo(voice, id, { m: "say", utterance: 1, text: "Opened it." });
+      yield* sendTo(voice, id, { m: "say", utterance: 1, text: "It has 40 lines." });
+      assistantDone("Opened it.");
+      yield* until(() => lines().length === 4);
+      yield* flush;
+      expect(lines().slice(2)).toEqual([
+        { t: "line", line: 2, on: true },
+        { t: "line", line: 3, on: true },
+      ]);
+      assistantDone("It has forty lines.");
+      yield* until(() => lines().length === 5);
+      expect(lines().at(-1)).toEqual({ t: "line", line: 3, on: false });
       // A later utterance supersedes a line for the earlier one: Apple speaks it instead.
       yield* sendTo(voice, id, { m: "utterance", utterance: 2, open: true });
       expect(yield* sendTo(voice, id, { m: "say", utterance: 1, text: "Late line." })).toBe(
         "not_found",
       );
-      expect(
-        fake.sent.filter((m) => m.method === "thread/realtime/appendSpeech").map((m) => m.params),
-      ).toHaveLength(1);
+      expect(fake.sent.filter((m) => m.method === "thread/realtime/appendSpeech")).toHaveLength(3);
       // Interrupt closes a playing span at once.
       yield* sendTo(voice, id, { m: "say", utterance: 2, text: "Second." });
       yield* sendTo(voice, id, { m: "interrupt" });
-      yield* until(() => chunks.filter((c) => c.t === "line").length === 4);
-      expect(chunks.slice(-2)).toEqual([
-        { t: "line", line: 2, on: true },
-        { t: "line", line: 2, on: false },
+      yield* until(() => lines().length === 7);
+      expect(lines().slice(-2)).toEqual([
+        { t: "line", line: 4, on: true },
+        { t: "line", line: 4, on: false },
       ]);
       // A span the model's transcript never ends closes by itself after the line's time.
-      const off = JSON.stringify({ t: "line", line: 3, on: false });
       yield* sendTo(voice, id, { m: "say", utterance: 2, text: "Done." });
-      yield* until(() => chunks.filter((c) => c.t === "line").length === 5);
+      yield* until(() => lines().length === 8);
       yield* TestClock.adjust(spanCapMs("Done.") - 1);
       yield* flush;
-      expect(chunks.at(-1)).toEqual({ t: "line", line: 3, on: true });
+      expect(lines().at(-1)).toEqual({ t: "line", line: 5, on: true });
       yield* TestClock.adjust(1);
-      yield* until(() => JSON.stringify(chunks.at(-1)) === off);
-      expect(chunks.at(-1)).toEqual({ t: "line", line: 3, on: false });
+      yield* until(() => lines().length === 9);
+      expect(lines().at(-1)).toEqual({ t: "line", line: 5, on: false });
     }),
   ),
 );
@@ -691,7 +728,7 @@ it.effect("Stop, idle, the session cap and a revoked grant stop realtime and end
 
 it.effect("falls back on a realtime error, a refused start, no answer in time, or a crash", () =>
   Effect.gen(function* () {
-    yield* withVoice({}, ({ voice, fake }) =>
+    yield* withVoice({}, ({ voice, fake, logs }) =>
       Effect.gen(function* () {
         const { chunks } = yield* reading(voice);
         fake.notify("thread/realtime/error", { threadId: THREAD, message: "OFFERSECRET" });
@@ -700,6 +737,49 @@ it.effect("falls back on a realtime error, a refused start, no answer in time, o
           { t: "fallback", reason: "refused" },
           { t: "end", reason: "fallback" },
         ]);
+        expect(fake.closed).toBe(true);
+        // The error text is never logged: it may carry a call detail.
+        expect(logs.join("\n")).toContain("live-agent plan voice ended");
+        expect(logs.join("\n")).not.toContain("OFFERSECRET");
+      }),
+    );
+    // The plan reports its limit reached mid-session: voice past it could be paid use.
+    yield* withVoice({}, ({ voice, fake }) =>
+      Effect.gen(function* () {
+        const { chunks } = yield* reading(voice);
+        fake.notify("account/rateLimits/updated", {
+          rateLimits: {
+            ...PLAN_LIMITS.rateLimits,
+            primary: { usedPercent: 100, windowDurationMins: 10080, resetsAt: 1798130695 },
+          },
+        });
+        yield* until(() => chunks.at(-1)?.t === "end");
+        expect(chunks.slice(-2)).toEqual([
+          { t: "fallback", reason: "limit_reached" },
+          { t: "end", reason: "fallback" },
+        ]);
+        expect(fake.closed).toBe(true);
+      }),
+    );
+    // Codex off in Settings: nothing starts, and a running session stops.
+    yield* withVoice({ codexOn: false }, ({ voice, spawned }) =>
+      Effect.gen(function* () {
+        const { chunks } = yield* reading(voice);
+        expect(chunks[0]).toEqual({ t: "fallback", reason: "codex_missing" });
+        expect(spawned).toEqual([]);
+      }),
+    );
+    yield* withVoice({}, ({ voice, fake, state }) =>
+      Effect.gen(function* () {
+        const { chunks } = yield* reading(voice);
+        state.codexOn = false;
+        yield* TestClock.adjust(1_000);
+        yield* until(() => chunks.at(-1)?.t === "end");
+        expect(chunks.slice(-2)).toEqual([
+          { t: "fallback", reason: "codex_missing" },
+          { t: "end", reason: "fallback" },
+        ]);
+        expect(fake.request("thread/realtime/stop")).toBeDefined();
         expect(fake.closed).toBe(true);
       }),
     );
