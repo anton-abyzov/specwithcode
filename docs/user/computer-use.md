@@ -315,10 +315,11 @@ model, access, voice and the summary. Nothing opens Settings.
    describe the screen, go to OpenAI as text to be spoken, so you agree again
    when you choose it or change the paying key. Choose **GPT-Live 1.2**
    (Recommended) or **GPT-Live 1.1** in Settings > Persi Jarvis. Changing only
-   the model keeps your agreement. Listening pauses while it speaks. GPT-Live's
-   voice plays only while its own words match Persi's reply. When they do not,
-   the voice on this Mac reads the exact reply instead. The text in the bubble
-   is always Persi's own reply. If Speak replies is off, the setting offers to
+   the model keeps your agreement. Listening pauses while it speaks. GPT-Live
+   speaks only after Persi has a reply, and it may put the reply in its own
+   words. A reply that says a step was refused, failed or was blocked, or that
+   nothing changed, is always read by the voice on this Mac, word for word. The
+   text in the bubble is always Persi's own reply. If Speak replies is off, the setting offers to
    turn it on, and changes nothing until you click. If GPT-Live cannot run,
    Persi Jarvis uses speech recognition and the voice on this Mac for the rest
    of the session and shows a note.

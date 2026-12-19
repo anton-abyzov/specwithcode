@@ -4188,9 +4188,10 @@ export function encodeStreamChunk(chunk: LiveAgentStreamChunk): string | null {
 //
 // The transcript is shown in the bubble and enters the existing turn entry; a turn starts only
 // from the talk shortcut or the helper's own endpoint, never from GPT-Live. Only lines the planner
-// released after the turn's effects are known go up as `say`. Reply audio plays only while
-// GPT-Live's own transcript says the released line; each line then gets a `line` verdict, and a
-// line GPT-Live did not say is spoken by this Mac.
+// released after the turn's effects are known go up as `say`, and never a line that reports a
+// refusal, a failure, a blocked step or "nothing changed": this Mac speaks those. Reply audio
+// plays only inside the window a released line opened, and GPT-Live may reword the line there;
+// each line then gets a `line` verdict, and a line GPT-Live did not say is spoken by this Mac.
 
 /** Every PCM chunk on both wires: 24 kHz mono PCM16 little endian. */
 export const LIVE_AGENT_VOICE_SAMPLE_RATE = 24_000;
@@ -4291,8 +4292,8 @@ export type LiveAgentVoiceChunk =
   | { readonly t: "audio"; readonly seq: number; readonly pcm: string }
   /**
    * The verdict on released line `line` (the desktop's number from `say`): `spoken` once GPT-Live
-   * said it and its audio was sent; otherwise none of the rest of it plays and this Mac speaks the
-   * exact line. Every line taken with `ok` gets one, before `end` at the latest.
+   * said it, in its own words or Persi's, and its audio was sent; otherwise none of the rest of it
+   * plays and this Mac speaks the exact line. Every line taken with `ok` gets one, before `end` at the latest.
    */
   | { readonly t: "line"; readonly line: number; readonly spoken: boolean }
   /** Cumulative billed seconds and dollars of this voice session, counted in the session cap. */

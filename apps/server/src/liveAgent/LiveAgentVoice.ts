@@ -8,10 +8,13 @@
  * helper's own endpoint started. `session.delegation.created` starts nothing here: it is recorded
  * and nothing else. GPT-Live is asked to read only what the planner released (`say`, sent as
  * `session.commentary.append`), word for word. On the real model it also spoke words of its own and
- * reworded lines, so its audio reaches the player only through the content guard
- * (`LiveAgentVoiceGuard.ts`): a span plays only while its own output transcript says the released
- * line, and every other piece of the model's audio is dropped. Each line gets a verdict (`line`
- * chunk): `spoken` when GPT-Live said it, otherwise the desktop has this Mac speak the exact line.
+ * reworded lines, so its audio reaches the player only through a reply gate
+ * (`LiveAgentVoiceGuard.ts`). Shipped: the reply window, which plays the model's audio only
+ * inside the window a released line opened, without a word check (owner decision, December 18,
+ * 2026: GPT-Live may reword). The strict word matcher stays behind `LiveAgentVoiceWordMatch`, off.
+ * The desktop never sends a line that reports a refusal, a failure, a blocked step or "nothing
+ * changed": this Mac speaks those. Each line gets a verdict (`line` chunk): `spoken` when
+ * GPT-Live said it, otherwise the desktop has this Mac speak the exact line.
  * A line still in flight when the session ends gets `spoken: false` before the `end` line.
  *
  * Before any socket opens: the build switch and the team rule `openaiLive` (`liveVoiceChoice`),
@@ -72,10 +75,15 @@ import {
   type UplinkState,
 } from "../voice/live/liveRelay.ts";
 import * as LiveAgentConfigLayer from "./LiveAgentConfig.ts";
-import { LiveAgentLiveVoice } from "./LiveAgentLiveVoice.ts";
+import { LiveAgentLiveVoice, LiveAgentVoiceWordMatch } from "./LiveAgentLiveVoice.ts";
 import * as LiveAgentModelsLayer from "./LiveAgentModels.ts";
 import * as LiveAgentSpend from "./LiveAgentSpend.ts";
-import { ReplyGuard, type GuardOut } from "./LiveAgentVoiceGuard.ts";
+import {
+  ReplyGuard,
+  ReplyWindowGuard,
+  type GuardOut,
+  type ReplyGate,
+} from "./LiveAgentVoiceGuard.ts";
 
 /**
  * No new words for this long: the utterance settled and its transcript is final. The Live socket
@@ -268,8 +276,11 @@ interface VoiceSession {
   /** The latest delegation GPT-Live created in the current utterance; it starts nothing. */
   delegation: string | null;
   audioSeq: number;
-  /** Plays only reply audio whose own transcript says a released line (`LiveAgentVoiceGuard.ts`). */
-  readonly guard: ReplyGuard;
+  /**
+   * Plays reply audio only inside a released line's window, and settles each line
+   * (`LiveAgentVoiceGuard.ts`).
+   */
+  readonly guard: ReplyGate;
   /** When the guard's next timer is due; null when none is set. */
   guardTimerAt: number | null;
   reportedSeconds: number;
@@ -308,6 +319,7 @@ const make = Effect.gen(function* () {
   const gptLive = yield* GptLive;
   const crypto = yield* Crypto.Crypto;
   const liveVoice = yield* LiveAgentLiveVoice;
+  const wordMatch = yield* LiveAgentVoiceWordMatch;
   const teamRules = yield* TeamRules;
   const sessions = new Map<string, VoiceSession>();
 
@@ -607,7 +619,7 @@ const make = Effect.gen(function* () {
         heard: initialHeard,
         delegation: null,
         audioSeq: 0,
-        guard: new ReplyGuard(),
+        guard: wordMatch ? new ReplyGuard() : new ReplyWindowGuard(),
         guardTimerAt: null,
         reportedSeconds: 0,
         socketAt: null,

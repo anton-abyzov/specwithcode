@@ -24,7 +24,7 @@ import { TeamRules } from "../teamRules/TeamRules.ts";
 import { makeFakeGptLive } from "../voice/live/gptLive.testkit.ts";
 import type { GptLiveError } from "../voice/live/gptLivePort.ts";
 import * as LiveAgentConfigLayer from "./LiveAgentConfig.ts";
-import { LiveAgentLiveVoice } from "./LiveAgentLiveVoice.ts";
+import { LiveAgentLiveVoice, LiveAgentVoiceWordMatch } from "./LiveAgentLiveVoice.ts";
 import * as LiveAgentModels from "./LiveAgentModels.ts";
 import * as LiveAgentSpend from "./LiveAgentSpend.ts";
 import {
@@ -35,7 +35,11 @@ import {
   OWN_AUDIO_MS,
   matchLine,
   ReplyGuard,
+  ReplyWindowGuard,
+  VOICE_WORD_MATCH,
+  WINDOW_GAP_MS,
   type GuardOut,
+  type ReplyGate,
 } from "./LiveAgentVoiceGuard.ts";
 import {
   hearDelta,
@@ -88,6 +92,8 @@ interface World {
   rules: TeamRulesState;
   key: string | null;
   capUsd: number;
+  /** The strict word matcher instead of the shipped reply window. */
+  wordMatch: boolean;
 }
 
 /** The voice service with a fake port, a real spend meter, and the grant and settings stubbed. */
@@ -108,6 +114,7 @@ const withVoice = <A, E>(
       rules: TEAM_RULES_NONE,
       key: SPEECH_KEY,
       capUsd: 2,
+      wordMatch: false,
       ...world,
     };
     const fake = yield* makeFakeGptLive(refuse === undefined ? {} : { refuse });
@@ -132,6 +139,7 @@ const withVoice = <A, E>(
       Layer.provideMerge(spendLayer),
       Layer.provide(Layer.mergeAll(models, store, fake.layer)),
       Layer.provide(Layer.succeed(LiveAgentLiveVoice, true)),
+      Layer.provide(Layer.succeed(LiveAgentVoiceWordMatch, state.wordMatch)),
       Layer.provide(
         Layer.succeed(TeamRules, {
           current: Effect.sync(() => state.rules),
@@ -350,8 +358,8 @@ const runGuard = (
     | readonly [at: number, kind: "text", delta: string]
     | readonly [at: number, kind: "audio", voiced: boolean]
   >,
+  guard: ReplyGate = new ReplyGuard(),
 ) => {
-  const guard = new ReplyGuard();
   const played: Array<{ readonly at: number; readonly chunk: number }> = [];
   const verdicts: Array<{ readonly line: number; readonly spoken: boolean }> = [];
   let now = 0;
@@ -677,6 +685,126 @@ it("never takes the burst of the model's own word as the line's audio", () => {
   for (const { chunk } of played) expect(chunk).toBeGreaterThanOrEqual(line);
 });
 
+// The reply window: the shipped gate (owner decision, December 18, 2026) -----------------------
+
+it("ships the reply window, with the word matcher off", () => {
+  expect(VOICE_WORD_MATCH).toBe(false);
+});
+
+it("plays a reworded line inside its window, and nothing before the line or after the window", () => {
+  const window = () => new ReplyWindowGuard();
+  const { played, verdicts } = runGuard(
+    [
+      // The model talks before Persi released anything: silent.
+      ...said(0, "Sure, let me look."),
+      [1_000, "say", 1, "Opened main.py in VS Code."],
+      // It rewords the line: it plays, every chunk at once, with no hold.
+      ...said(1_500, "Done, main dot py is open in Code."),
+      // After the window closed the model talks on: silent again.
+      ...said(1_500 + 8 * 200 + WINDOW_GAP_MS + 500, "Anything else?"),
+    ],
+    window(),
+  );
+  expect(verdicts).toEqual([{ line: 1, spoken: true }]);
+  expect(played.length).toBeGreaterThan(0);
+  for (const { at, chunk } of played) {
+    expect(at).toBe(chunk);
+    expect(chunk).toBeGreaterThanOrEqual(1_500);
+    expect(chunk).toBeLessThan(1_500 + 8 * 200 + WINDOW_GAP_MS);
+  }
+  // Its last voiced chunk plays: nothing of the tail is cut.
+  expect(played.map(({ chunk }) => chunk)).toContain(1_500 + 7 * 200 + 250);
+});
+
+it("keeps the reply's tail across a pause longer than a burst gap", () => {
+  const { played, verdicts } = runGuard(
+    [
+      [0, "say", 1, "Opened the folder. Two files changed."],
+      [500, "audio", true],
+      [600, "audio", true],
+      // A 400 ms pause between the two sentences.
+      [700, "audio", false],
+      [800, "audio", false],
+      [900, "audio", false],
+      [1_000, "audio", false],
+      [1_100, "audio", true],
+      [1_200, "audio", true],
+      [1_300, "audio", false],
+    ],
+    new ReplyWindowGuard(),
+  );
+  expect(verdicts).toEqual([{ line: 1, spoken: true }]);
+  // Both sentences play whole; the quiet past the burst gap is only shortened.
+  expect(played.map(({ chunk }) => chunk)).toEqual([500, 600, 700, 800, 900, 1_100, 1_200, 1_300]);
+});
+
+it("keeps the model's own answer silent when it is still running as the line arrives", () => {
+  const { played, verdicts } = runGuard(
+    [
+      [0, "audio", true],
+      [100, "audio", true],
+      [150, "say", 1, "Opened main.py."],
+      // The same burst runs on: the model's own answer.
+      [200, "audio", true],
+      [300, "audio", true],
+      [400, "audio", false],
+      [500, "audio", false],
+      [600, "audio", false],
+      [700, "audio", false],
+      // A new burst after a quiet: the line's reply.
+      [800, "audio", true],
+      [900, "audio", true],
+    ],
+    new ReplyWindowGuard(),
+  );
+  expect(played.map(({ chunk }) => chunk)).toEqual([800, 900]);
+  expect(verdicts).toEqual([{ line: 1, spoken: true }]);
+});
+
+it("gives the line to this Mac when no reply starts in time", () => {
+  const guard = new ReplyWindowGuard();
+  expect(guard.say(1, "Opened main.py.", 0)).toEqual({ play: [], verdicts: [] });
+  expect(guard.pending).toBe(1);
+  expect(guard.dueAt).toBe(GUARD_START_MS + 1);
+  expect(guard.time(GUARD_START_MS)).toEqual({ play: [], verdicts: [] });
+  expect(guard.time(GUARD_START_MS + 1).verdicts).toEqual([{ line: 1, spoken: false }]);
+  expect(guard.pending).toBe(0);
+  // The window is closed: later audio stays silent.
+  expect(guard.audio({ at: GUARD_START_MS + 500, pcm: "", ms: 100, voiced: true }).play).toEqual(
+    [],
+  );
+});
+
+it("drops the rest on a talk press: a started reply was said, a line not yet started goes to this Mac", () => {
+  const started = new ReplyWindowGuard();
+  started.say(1, "Opened main.py.", 0);
+  expect(started.audio({ at: 500, pcm: "", ms: 100, voiced: true }).play).toHaveLength(1);
+  expect(started.interrupt(600).verdicts).toEqual([{ line: 1, spoken: true }]);
+  expect(started.audio({ at: 700, pcm: "", ms: 100, voiced: true }).play).toEqual([]);
+  const waiting = new ReplyWindowGuard();
+  waiting.say(1, "Opened main.py.", 0);
+  expect(waiting.close(100).verdicts).toEqual([{ line: 1, spoken: false }]);
+});
+
+it("joins a second line to an open window and stops at twice the lines' speaking time", () => {
+  const guard = new ReplyWindowGuard();
+  guard.say(1, "Done.", 0);
+  let at = 100;
+  let played = 0;
+  // Each line may play twice its speaking time (1,000 ms plus 80 ms a character).
+  for (; at <= 1_000; at += 100)
+    played += guard.audio({ at, pcm: "", ms: 100, voiced: true }).play.length;
+  guard.say(2, "Saved.", at);
+  for (; at <= 10_000; at += 100)
+    played += guard.audio({ at, pcm: "", ms: 100, voiced: true }).play.length;
+  const budget = 2 * (1_000 + 80 * "Done.".length) + 2 * (1_000 + 80 * "Saved.".length);
+  expect(played * 100).toBe(Math.floor(budget / 100) * 100);
+  expect(guard.time(at + WINDOW_GAP_MS).verdicts).toEqual([
+    { line: 1, spoken: true },
+    { line: 2, spoken: true },
+  ]);
+});
+
 it.effect("opens no socket and falls back with the reason for every refusal before it", () =>
   Effect.gen(function* () {
     const cases: Array<[Partial<World>, LiveAgentVoiceChunk]> = [
@@ -722,9 +850,9 @@ it.effect("a refused start falls back and is charged OpenAI's start minimum", ()
 );
 
 it.effect(
-  "hears on the speech key, starts nothing from a delegation and speaks only released lines",
+  "word matcher: hears on the speech key, starts nothing from a delegation and speaks only released lines",
   () =>
-    withVoice({}, ({ voice, fake }) =>
+    withVoice({ wordMatch: true }, ({ voice, fake }) =>
       Effect.gen(function* () {
         const { lines, id, send } = yield* read(voice);
         expect(lines).toEqual([{ t: "open", voice: id, model: "gpt-live-1.2" }]);
@@ -793,8 +921,38 @@ it.effect(
     ),
 );
 
-it.effect("never plays a line the model reworded, and gives it to this Mac", () =>
+it.effect("plays a line the model reworded inside its window, and nothing outside it", () =>
   withVoice({}, ({ voice, fake }) =>
+    Effect.gen(function* () {
+      const { lines, send } = yield* read(voice);
+      const [session] = fake.sessions;
+      yield* heard(session!);
+      // Its own answer before Persi released a line: silent.
+      yield* speak(session!, "Sure, opening it.");
+      yield* send({
+        m: "say",
+        item: 1,
+        line: 1,
+        text: "I opened tsconfig and turned on strict mode.",
+      });
+      // GPT-Live rewords it: the owner accepts that, so it plays.
+      yield* speak(session!, "Done, strict mode is on.");
+      yield* quiet(session!, 20);
+      const voiced = () => lines.filter((line) => line.t === "audio" && line.pcm === VOICED_REPLY);
+      expect(voiced()).toHaveLength(5);
+      expect(lines.filter((line) => line.t === "line")).toEqual([
+        { t: "line", line: 1, spoken: true },
+      ]);
+      // The window closed: the model talking on is silent again.
+      yield* speak(session!, "Anything else?");
+      yield* quiet(session!, 5);
+      expect(voiced()).toHaveLength(5);
+    }),
+  ),
+);
+
+it.effect("word matcher: never plays a line the model reworded, and gives it to this Mac", () =>
+  withVoice({ wordMatch: true }, ({ voice, fake }) =>
     Effect.gen(function* () {
       const { lines, send } = yield* read(voice);
       const [session] = fake.sessions;
@@ -819,8 +977,8 @@ it.effect("never plays a line the model reworded, and gives it to this Mac", () 
   ),
 );
 
-it.effect("a second line while the first is said joins it, and both are spoken", () =>
-  withVoice({}, ({ voice, fake }) =>
+it.effect("word matcher: a second line while the first is said joins it, and both are spoken", () =>
+  withVoice({ wordMatch: true }, ({ voice, fake }) =>
     Effect.gen(function* () {
       const { lines, send } = yield* read(voice);
       const [session] = fake.sessions;
@@ -982,8 +1140,8 @@ it.effect("Stop and a reader that goes away both close the socket and charge the
   ),
 );
 
-it.effect("a line cut short or still in flight at the end goes to this Mac", () =>
-  withVoice({}, ({ voice, fake }) =>
+it.effect("word matcher: a line cut short or still in flight at the end goes to this Mac", () =>
+  withVoice({ wordMatch: true }, ({ voice, fake }) =>
     Effect.gen(function* () {
       const { lines, send, fiber } = yield* read(voice);
       const [session] = fake.sessions;
@@ -1034,55 +1192,63 @@ it.effect("keeps the session open for a line released close to the idle limit", 
   ),
 );
 
-it.effect("keeps the session open past the idle limit while a line is still being said", () =>
-  withVoice({}, ({ voice, fake }) =>
-    Effect.gen(function* () {
-      const { lines, send } = yield* read(voice);
-      const [session] = fake.sessions;
-      yield* heard(session!);
-      // A long line whose words keep matching, none of its audio played yet.
-      const text = Array.from({ length: 40 }, (_, i) => `step${i + 1}`).join(" ");
-      yield* send({ m: "say", item: 1, line: 1, text: `${text}.` });
-      for (const [i, word] of text.split(" ").entries()) {
-        yield* session!.emit({
-          type: "session.output_transcript.delta",
-          delta: i === 0 ? word : ` ${word}`,
-        });
-        yield* TestClock.adjust("1600 millis");
-        yield* settle;
-      }
-      expect(lines.some((line) => line.t === "end")).toBe(false);
-      expect(session!.closed()).toBe(false);
-    }),
-  ),
+it.effect(
+  "word matcher: keeps the session open past the idle limit while a line is still being said",
+  () =>
+    withVoice({ wordMatch: true }, ({ voice, fake }) =>
+      Effect.gen(function* () {
+        const { lines, send } = yield* read(voice);
+        const [session] = fake.sessions;
+        yield* heard(session!);
+        // A long line whose words keep matching, none of its audio played yet.
+        const text = Array.from({ length: 40 }, (_, i) => `step${i + 1}`).join(" ");
+        yield* send({ m: "say", item: 1, line: 1, text: `${text}.` });
+        for (const [i, word] of text.split(" ").entries()) {
+          yield* session!.emit({
+            type: "session.output_transcript.delta",
+            delta: i === 0 ? word : ` ${word}`,
+          });
+          yield* TestClock.adjust("1600 millis");
+          yield* settle;
+        }
+        expect(lines.some((line) => line.t === "end")).toBe(false);
+        expect(session!.closed()).toBe(false);
+      }),
+    ),
 );
 
-it.effect("a new utterance ends the line GPT-Live was saying, and none of the rest plays", () =>
-  withVoice({}, ({ voice, fake }) =>
-    Effect.gen(function* () {
-      const { lines, send } = yield* read(voice);
-      const [session] = fake.sessions;
-      yield* heard(session!);
-      yield* send({
-        m: "say",
-        item: 1,
-        line: 1,
-        text: "I could not open main.py. The file was not found, so nothing changed.",
-      });
-      yield* speak(session!, "I could not open main dot py.");
-      // The person speaks again while the line is still being said.
-      yield* send({ m: "audio", seq: 1, pcm: VOICED });
-      yield* session!.emit({ type: "session.input_transcript.delta", event_id: "i2", delta: "No" });
-      yield* settle;
-      expect(lines.filter((line) => line.t === "line")).toEqual([
-        { t: "line", line: 1, spoken: false },
-      ]);
-      const before = lines.filter((line) => line.t === "audio").length;
-      yield* speak(session!, "The file was not found, so nothing changed.");
-      yield* quiet(session!, 5);
-      expect(lines.filter((line) => line.t === "audio")).toHaveLength(before);
-    }),
-  ),
+it.effect(
+  "word matcher: a new utterance ends the line GPT-Live was saying, and none of the rest plays",
+  () =>
+    withVoice({ wordMatch: true }, ({ voice, fake }) =>
+      Effect.gen(function* () {
+        const { lines, send } = yield* read(voice);
+        const [session] = fake.sessions;
+        yield* heard(session!);
+        yield* send({
+          m: "say",
+          item: 1,
+          line: 1,
+          text: "I could not open main.py. The file was not found, so nothing changed.",
+        });
+        yield* speak(session!, "I could not open main dot py.");
+        // The person speaks again while the line is still being said.
+        yield* send({ m: "audio", seq: 1, pcm: VOICED });
+        yield* session!.emit({
+          type: "session.input_transcript.delta",
+          event_id: "i2",
+          delta: "No",
+        });
+        yield* settle;
+        expect(lines.filter((line) => line.t === "line")).toEqual([
+          { t: "line", line: 1, spoken: false },
+        ]);
+        const before = lines.filter((line) => line.t === "audio").length;
+        yield* speak(session!, "The file was not found, so nothing changed.");
+        yield* quiet(session!, 5);
+        expect(lines.filter((line) => line.t === "audio")).toHaveLength(before);
+      }),
+    ),
 );
 
 it.effect("answers a line it cannot speak as not found, so this Mac speaks it", () =>

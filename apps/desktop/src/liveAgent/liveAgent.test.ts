@@ -8069,6 +8069,35 @@ describe("a session on this Mac", () => {
       cancel.resolve();
     });
 
+    it("never gives GPT-Live a line that reports a failure: this Mac speaks Persi's words", async () => {
+      const r = await begin(true, ["liveVoice"]);
+      server.turn.mockResolvedValueOnce({ ok: false, error: "unreachable" });
+      await r.sessions.listen(true);
+      r.emit[0]!({ t: "open", voice: "voice-1", model: "gpt-live-1.2" });
+      const push = (event: HelperEvent) => wire.socket.push(encodeHelperMessage(event)!);
+      push({ event: "partial", utterance: 1, revision: 1, text: "summarize this page" });
+      push({ event: "final", utterance: 1, revision: 2, text: "summarize this page" });
+      await flush();
+      r.emit[0]!({ t: "transcript", item: 1, text: "Summarize this page.", final: true });
+      for (let i = 0; i < 6; i++) await flush();
+      const observe = wire.received.find((request) => request.op === "observe")!;
+      wire.socket.push(encodeHelperMessage({ ...frameBody(), id: observe.id, op: "observe" })!);
+      for (let i = 0; i < 12; i++) await flush();
+      expect(server.turn).toHaveBeenCalledTimes(1);
+      const says = wire.received.filter((request) => request.op === "say");
+      expect(says).toHaveLength(1);
+      expect(says[0]).toMatchObject({
+        op: "say",
+        speak: true,
+        text: "Persi Jarvis lost the model's answer. Try again.",
+      });
+      expect(r.voiceSend.mock.calls.map(([body]) => (body as { m: string }).m)).not.toContain(
+        "say",
+      );
+      r.sessions.stop();
+      cancel.resolve();
+    });
+
     it("speaks a released line on this Mac when the server did not take it", async () => {
       const r = await begin(true, ["liveVoice"]);
       await r.sessions.listen(true);

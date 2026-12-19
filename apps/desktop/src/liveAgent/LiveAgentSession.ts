@@ -1398,13 +1398,14 @@ export class LiveAgentSessions {
             return pipe.actOpen;
           },
           // A released line GPT-Live speaks is only shown here: one voice at a time. A line the
-          // server did not take, or that GPT-Live then did not say word for word, is spoken on
-          // this Mac with its exact words, in order, so it is never lost, unless Stop came
-          // meanwhile (nothing speaks after Stop) or the person spoke again before its turn
-          // in this Mac's voice came.
-          request: async (body) => {
+          // server did not take, or that GPT-Live then did not say, is spoken on this Mac with
+          // its exact words, in order, so it is never lost, unless Stop came meanwhile (nothing
+          // speaks after Stop) or the person spoke again before its turn in this Mac's voice
+          // came. Only a `result` line goes to GPT-Live: a refusal, a failure, a blocked step or
+          // "nothing changed" (`exact`), or a line with no kind, is spoken here word for word.
+          request: async (body, said) => {
             const voice = live.voice;
-            if (body.op === "say" && body.speak && voice) {
+            if (body.op === "say" && body.speak && voice && said?.kind === "result") {
               const line = voice.say(body.text);
               const taken = await line.taken;
               if (!taken && !live.halted) return pipe.request(body);

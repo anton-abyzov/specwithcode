@@ -8,8 +8,10 @@
  *   is held here until GPT-Live's settled transcript of the same speech comes, which then gives
  *   the turn its words. Past `VOICE_FINAL_WAIT_MS`, or once GPT-Live fell back, the turn uses
  *   the words from this Mac. A GPT-Live transcript with no final from the helper starts nothing.
- * - The server forwards only reply audio whose own transcript says a released line (`say`), and
- *   sends a verdict for each line. A line GPT-Live did not say is spoken by the voice on this Mac,
+ * - The server forwards only reply audio inside the window a released line (`say`) opened, and
+ *   sends a verdict for each line; GPT-Live may reword the line there (owner decision, December
+ *   18, 2026). A line that reports a refusal, a failure, a blocked step or "nothing changed" is
+ *   never sent here (`SayKind` in the loop). A line GPT-Live did not say is spoken by the voice on this Mac,
  *   the exact words, and so is the rest of that turn; a line still waiting when the stream ends is
  *   too. After a talk press, Stop or new speech, nothing more of a waiting line is spoken, by
  *   either voice. After a talk press, what GPT-Live still sends is dropped until the next line.

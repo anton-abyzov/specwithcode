@@ -1,11 +1,21 @@
 /**
- * The content guard of GPT-Live voice for Persi Jarvis (1953), with no I/O and no clock of its
- * own: every rule is tested without a socket.
+ * The reply gates of GPT-Live voice for Persi Jarvis (1953), with no I/O and no clock of their
+ * own: every rule is tested without a socket. The service feeds one gate per session every
+ * released line (`say`), every output transcript delta, every reply audio chunk and the time; the
+ * gate answers what to play now and which lines are settled (`spoken`, or the desktop has this
+ * Mac speak the exact line). Persi's bubble text stays the record in both.
  *
- * GPT-Live speaks Persi's released lines, but on the real model it also speaks words of its own
- * (11 of 18 turns on December 18, 2026) and paraphrases (a line came out as "Done."). So reply
- * audio reaches the player only for a span whose own output transcript
- * (`session.output_transcript.delta`) says the released line:
+ * Shipped: the reply window (`ReplyWindowGuard`). Owner decision, December 18, 2026: GPT-Live may
+ * reword Persi's answers. Audio plays only inside the window a released line opened, from the
+ * first burst that began after the line went up, so the model never speaks before Persi released
+ * a line and an answer of its own still running then stays silent. Inside the window its audio
+ * plays as it comes, without a word check. Lines that report a refusal, a failure, a blocked step
+ * or "nothing changed" never reach GPT-Live: the desktop speaks them on this Mac.
+ *
+ * Kept off (`VOICE_WORD_MATCH`): the strict word matcher (`ReplyGuard`). On the real model GPT-Live
+ * also spoke words of its own (11 of 18 turns on December 18, 2026) and paraphrased (a line came
+ * out as "Done."). In that mode reply audio reaches the player only for a span whose own output
+ * transcript (`session.output_transcript.delta`) says the released line:
  *
  * - Words are normalised first (`lineTokens`): case, contractions ("couldn't" is "could not"),
  *   paths ("main.py" is "main dot py"), number words ("five" is "5") and plurals.
@@ -28,8 +38,34 @@
  * On a mismatch, no matching text in time, an extra sentence, a stop, or the end of the session,
  * the rest of that audio is dropped. A line whose words all matched before that keeps its audio
  * and the verdict `true`; each other line gets `false`, and the desktop has this Mac speak the
- * exact line. Persi's bubble text stays the record.
+ * exact line.
  */
+
+/**
+ * The strict word matcher (`ReplyGuard`) instead of the reply window (`ReplyWindowGuard`). Off:
+ * GPT-Live may reword Persi's lines (owner decision, December 18, 2026). Tests turn it on.
+ */
+export const VOICE_WORD_MATCH = false;
+
+/** What the voice service needs of a reply gate; both gates below have this shape. */
+export interface ReplyGate {
+  /** Lines still waiting for a verdict. */
+  readonly pending: number;
+  /** The next time `time` has something to do, or null. */
+  readonly dueAt: number | null;
+  /** A line the server sent as commentary. */
+  say(line: number, text: string, at: number): GuardOut;
+  /** One `session.output_transcript.delta`. */
+  transcript(delta: string, at: number): GuardOut;
+  /** One `session.output_audio.delta` chunk. */
+  audio(chunk: GuardChunk): GuardOut;
+  /** The time passed. */
+  time(at: number): GuardOut;
+  /** The person spoke again, or the talk shortcut. */
+  interrupt(at: number): GuardOut;
+  /** The session ends. */
+  close(at: number): GuardOut;
+}
 
 /** A sentence start that waits this long for its first words may be the line. */
 const SENTENCE_GAP_MS = 1_000;
@@ -399,7 +435,7 @@ const mayBeFiller = (fragment: string): boolean => {
  * transcript delta, every reply audio chunk and the time; it answers what to play now and which
  * lines are settled. Lines settle in order.
  */
-export class ReplyGuard {
+export class ReplyGuard implements ReplyGate {
   #window: ReplyWindow | null = null;
   /** Output transcript text not yet whole words. */
   #pending = "";
@@ -843,6 +879,140 @@ export class ReplyGuard {
       play: keep ? tail : [],
       verdicts: w.lines.map((line, i) => ({ line: line.line, spoken: i < said })),
     };
+  }
+}
+
+// The reply window (shipped) ----------------------------------------------------------------
+
+/**
+ * The reply window closes after this long with no voiced reply audio. Far longer than a pause
+ * between the sentences of one reply, so a pause never cuts the line's tail; a reply that ends
+ * settles this long after its last sound.
+ */
+export const WINDOW_GAP_MS = 1_500;
+
+interface OpenWindow {
+  readonly lines: number[];
+  /** When the first of its lines went up. */
+  readonly since: number;
+  /** Its reply began: a burst that started after the line went up. */
+  started: boolean;
+  /** The window's last voiced chunk; null before it started. */
+  voicedAt: number | null;
+  /** Audio forwarded so far, against `budgetMs`. */
+  playedMs: number;
+  /** Twice the time its lines take to say: past it the model is not saying them any more. */
+  budgetMs: number;
+  /** The budget ran out: nothing more plays, and the window ends at its next quiet. */
+  spent: boolean;
+}
+
+const sayMsOf = (text: string) => 1_000 + 80 * text.length;
+
+/**
+ * The shipped gate: a released line opens a window; reply audio plays only inside it, as it
+ * comes, with no word check (owner decision, December 18, 2026: GPT-Live may reword). Rules:
+ *
+ * - No window, no audio: the model never speaks before Persi released a line.
+ * - The window's audio starts with the first burst that begins after the line went up (a voiced
+ *   chunk after at least `BURST_QUIET_MS` of quiet). A burst already under way is the model's own
+ *   answer still playing: it stays silent.
+ * - Once started, every voiced chunk plays at once, with no hold, and quiet chunks play up to
+ *   `BURST_QUIET_MS` after the last voiced one (a longer pause is shortened, never cut). The
+ *   window ends `WINDOW_GAP_MS` after the last voiced chunk, or when twice the lines' speaking
+ *   time has played.
+ * - A line released while the window is open joins it. Every line of a window that played voiced
+ *   audio gets `spoken: true`; a window whose reply never started within `GUARD_START_MS` gives
+ *   each line `false`, and this Mac speaks it. A talk press, a new utterance or the end of the
+ *   session drops the rest: lines whose reply had started count as said, the others go to this Mac.
+ * - Output transcript text is not used.
+ */
+export class ReplyWindowGuard implements ReplyGate {
+  #window: OpenWindow | null = null;
+  /** The model's last voiced chunk, played or not; null before any. */
+  #voicedAt: number | null = null;
+
+  get pending(): number {
+    return this.#window?.lines.length ?? 0;
+  }
+
+  get dueAt(): number | null {
+    const w = this.#window;
+    if (w === null) return null;
+    return w.voicedAt === null ? w.since + GUARD_START_MS + 1 : w.voicedAt + WINDOW_GAP_MS + 1;
+  }
+
+  say(line: number, text: string, at: number): GuardOut {
+    const settled = this.time(at);
+    const w = this.#window;
+    if (w !== null) {
+      w.lines.push(line);
+      w.budgetMs += sayMsOf(text) * 2;
+      w.spent = false;
+      return settled;
+    }
+    this.#window = {
+      lines: [line],
+      since: at,
+      started: false,
+      voicedAt: null,
+      playedMs: 0,
+      budgetMs: sayMsOf(text) * 2,
+      spent: false,
+    };
+    return settled;
+  }
+
+  transcript(_delta: string, at: number): GuardOut {
+    return this.time(at);
+  }
+
+  audio(chunk: GuardChunk): GuardOut {
+    const at = chunk.at;
+    const previous = this.#voicedAt;
+    if (chunk.voiced) this.#voicedAt = at;
+    const settled = this.time(at);
+    const w = this.#window;
+    if (w === null) return settled;
+    if (!w.started) {
+      // Only a burst that begins after the line went up: speech running on from before it is
+      // the model's own answer. Silence before the reply is not sent.
+      const burstStarts = previous === null || at - previous >= BURST_QUIET_MS;
+      if (!chunk.voiced || !burstStarts || at < w.since) return settled;
+      w.started = true;
+    }
+    if (chunk.voiced) w.voicedAt = at;
+    else if (w.voicedAt !== null && at - w.voicedAt > BURST_QUIET_MS) return settled;
+    if (w.spent) return settled;
+    if (w.playedMs + chunk.ms > w.budgetMs) {
+      w.spent = true;
+      return settled;
+    }
+    w.playedMs += chunk.ms;
+    return merge([settled, { play: [chunk], verdicts: [] }]);
+  }
+
+  time(at: number): GuardOut {
+    const w = this.#window;
+    if (w === null) return NOTHING;
+    if (w.voicedAt === null && at - w.since > GUARD_START_MS) return this.#end(false);
+    if (w.voicedAt !== null && at - w.voicedAt > WINDOW_GAP_MS) return this.#end(true);
+    return NOTHING;
+  }
+
+  interrupt(_at: number): GuardOut {
+    return this.#end(this.#window?.voicedAt != null);
+  }
+
+  close(_at: number): GuardOut {
+    return this.#end(this.#window?.voicedAt != null);
+  }
+
+  #end(spoken: boolean): GuardOut {
+    const w = this.#window;
+    if (w === null) return NOTHING;
+    this.#window = null;
+    return { play: [], verdicts: w.lines.map((line) => ({ line, spoken })) };
   }
 }
 

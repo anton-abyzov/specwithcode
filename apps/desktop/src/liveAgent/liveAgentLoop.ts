@@ -394,10 +394,25 @@ const ACK_ONLY =
 /** Said when a request to act ends with nothing done and nothing said. */
 export const NOTHING_DONE_TEXT = "I didn't find a step to take for that. Tell me a bit more.";
 
+/**
+ * What a spoken line reports, from the code path that chose it, never from its words.
+ * - `result`: a done verdict, a plain answer, an acknowledgement or a question to the person.
+ * - `exact`: a refusal, a failure, a blocked or unverified step, or "nothing changed".
+ * A GPT-Live voice may reword a `result` line (owner decision, December 18, 2026). An `exact` line
+ * never goes to GPT-Live: the voice on this Mac speaks Persi's own words.
+ */
+export type SayKind = "result" | "exact";
+
+/** What the loop knows about a `say` request; it never goes to the helper. */
+export interface SayMeta {
+  readonly kind: SayKind;
+}
+
 export interface LoopHelper {
   readonly actOpen?: boolean;
   request<R extends Exclude<HelperRequestBody, { readonly op: "state" }>>(
     body: R,
+    say?: SayMeta,
   ): Promise<ReplyFor<R["op"]>>;
   notify(body: Extract<HelperRequestBody, { readonly op: "state" }>): boolean;
 }
@@ -1785,7 +1800,7 @@ export class LiveAgentLoop {
     const why = this.#outsideReason(reason) ?? reason;
     task.withheld = why;
     task.steps.push("refused");
-    await this.#say(withheldText(why, this.#share), gen).catch(() => null);
+    await this.#say("exact", withheldText(why, this.#share), gen).catch(() => null);
     if (!this.#stale(gen)) this.#finish(task, "refused");
   }
 
@@ -2562,14 +2577,16 @@ export class LiveAgentLoop {
       task.local = true;
       task.ended = "asked";
       this.#clocks(task, "instant");
-      await this.#say(CAPPED_TEXT, gen).catch(() => null);
+      await this.#say("exact", CAPPED_TEXT, gen).catch(() => null);
       if (!this.#stale(gen) && !task.finished) this.#finish(task, "asked");
       return;
     }
     if (task.watch) {
       this.#clocks(task, "guide");
       if (this.#deps.grants.grant?.provider !== "codex-plan") {
-        await this.#say("Watching a preview needs a ChatGPT plan session.", gen).catch(() => null);
+        await this.#say("exact", "Watching a preview needs a ChatGPT plan session.", gen).catch(
+          () => null,
+        );
         if (!this.#stale(gen)) this.#finish(task, "asked");
         return;
       }
@@ -2862,7 +2879,9 @@ export class LiveAgentLoop {
         task.local = true;
         task.ended = "asked";
         this.#clocks(task, "instant");
-        await this.#say("I couldn't finish that open. Say the name again.", gen).catch(() => null);
+        await this.#say("exact", "I couldn't finish that open. Say the name again.", gen).catch(
+          () => null,
+        );
         if (!this.#stale(gen) && !task.finished) this.#finish(task, "asked");
         return;
       }
@@ -2902,7 +2921,7 @@ export class LiveAgentLoop {
       } else if (indexed && !answer && OPEN_ALONE.test(task.text.trim())) {
         // "Open", cut off before the name: ask on this Mac, with no model.
         this.#clocks(task, "instant");
-        await this.#say("What should I open?", gen).catch(() => null);
+        await this.#say("result", "What should I open?", gen).catch(() => null);
         if (!this.#stale(gen)) this.#finish(task, "asked");
         return;
       }
@@ -2947,7 +2966,7 @@ export class LiveAgentLoop {
       if (scrollRepeat(task.text)) {
         this.#lastScroll = undefined;
         this.#clocks(task, "instant");
-        await this.#say("What should I repeat in this window?", gen).catch(() => null);
+        await this.#say("result", "What should I repeat in this window?", gen).catch(() => null);
         if (!this.#stale(gen)) this.#finish(task, "asked");
         return;
       }
@@ -3027,7 +3046,7 @@ export class LiveAgentLoop {
     task.local = true;
     task.ended = "ambiguous";
     if (!task.clocks) this.#clocks(task, "instant");
-    await this.#say(text, gen).catch(() => null);
+    await this.#say("result", text, gen).catch(() => null);
     if (this.#stale(gen) || task.finished) return;
     if (options.length === 2)
       this.#targetChoice = { request: task.text, options, at: this.#deps.now(), recentAt };
@@ -3057,7 +3076,7 @@ export class LiveAgentLoop {
       // Never accept an answer before the helper acknowledges the question.
       this.#windowChoice = retiredWindow(choice);
     }
-    const said = await this.#say(text, gen, !!choice).catch(() => null);
+    const said = await this.#say("result", text, gen, !!choice).catch(() => null);
     if (this.#stale(gen) || task.finished) return;
     if (choice && said !== null) {
       this.#windowChoice = choice;
@@ -3234,7 +3253,9 @@ export class LiveAgentLoop {
     if (this.#stale(gen) || task.finished) return;
     if (turn.halted || task.steps.at(-1) !== "proven") {
       if (!turn.said)
-        await this.#say(`I couldn't bring ${target.app} to the front.`, gen).catch(() => null);
+        await this.#say("exact", `I couldn't bring ${target.app} to the front.`, gen).catch(
+          () => null,
+        );
       if (!this.#stale(gen) && !task.finished)
         this.#finish(task, task.steps.includes("unknown") ? "unverified" : "failed");
       return;
@@ -3269,7 +3290,7 @@ export class LiveAgentLoop {
     this.#recent.splice(0);
     this.#targetChoice = null;
     this.#choice = null;
-    await this.#say("OK. I forgot the earlier requests.", gen).catch(() => null);
+    await this.#say("result", "OK. I forgot the earlier requests.", gen).catch(() => null);
     if (!this.#stale(gen) && !task.finished) this.#finish(task, "done");
   }
 
@@ -3301,7 +3322,7 @@ export class LiveAgentLoop {
     task.local = true;
     task.withheld = "denied_app";
     this.#clocks(task, "instant");
-    await this.#say(WITHHELD_TEXT.denied_app, gen).catch(() => null);
+    await this.#say("exact", WITHHELD_TEXT.denied_app, gen).catch(() => null);
     if (!this.#stale(gen) && !task.finished) this.#finish(task, "refused");
   }
 
@@ -3321,7 +3342,7 @@ export class LiveAgentLoop {
       if (!look || this.#stale(gen) || task.finished) return;
       line = frontAppAnswer(look.app.name);
     }
-    await this.#say(line, gen).catch(() => null);
+    await this.#say("result", line, gen).catch(() => null);
     if (!this.#stale(gen) && !task.finished) this.#finish(task, "done");
   }
 
@@ -3532,7 +3553,11 @@ export class LiveAgentLoop {
     task.local = true;
     if (!task.clocks) this.#clocks(task, "instant");
     if (outcome === "asked") task.ended ??= "asked";
-    await this.#say(this.#testsText(task, text), gen).catch(() => null);
+    await this.#say(
+      outcome === "done" ? "result" : "exact",
+      this.#testsText(task, text),
+      gen,
+    ).catch(() => null);
     if (!this.#stale(gen) && !task.finished) this.#finish(task, outcome);
   }
 
@@ -3549,7 +3574,7 @@ export class LiveAgentLoop {
     gen: number,
   ): Promise<void> {
     task.ended = "asked";
-    await this.#say(this.#testsText(task, text), gen).catch(() => null);
+    await this.#say("result", this.#testsText(task, text), gen).catch(() => null);
     if (this.#stale(gen) || task.finished) return;
     if (first.window !== null)
       this.#testsAsk = {
@@ -3974,7 +3999,9 @@ export class LiveAgentLoop {
       if (parsed.kind !== "place" || !("bundleId" in answer)) {
         // The helper changed since the question: never guess, and never send it to the planner.
         task.ended = "asked";
-        await this.#say("I couldn't move that window. Say it again.", gen).catch(() => null);
+        await this.#say("exact", "I couldn't move that window. Say it again.", gen).catch(
+          () => null,
+        );
         if (!this.#stale(gen) && !task.finished) this.#finish(task, "asked");
         return;
       }
@@ -4042,7 +4069,9 @@ export class LiveAgentLoop {
     this.#clocks(task, "instant");
     if (plan.kind === "ask") {
       task.ended = plan.end;
-      await this.#say(plan.text, gen).catch(() => null);
+      await this.#say(plan.end === "ambiguous" ? "result" : "exact", plan.text, gen).catch(
+        () => null,
+      );
       if (this.#stale(gen) || task.finished) return;
       if (plan.choice) this.#choice = { ...plan.choice, at: this.#deps.now() };
       return this.#finish(task, "asked");
@@ -4103,7 +4132,9 @@ export class LiveAgentLoop {
     this.#clocks(task, "instant");
     if (plan.kind === "ask") {
       task.ended = plan.end;
-      await this.#say(plan.text, gen).catch(() => null);
+      await this.#say(plan.end === "ambiguous" ? "result" : "exact", plan.text, gen).catch(
+        () => null,
+      );
       if (this.#stale(gen) || task.finished) return;
       if (plan.choice) this.#choice = { ...plan.choice, at: this.#deps.now() };
       return this.#finish(task, "asked");
@@ -4113,7 +4144,7 @@ export class LiveAgentLoop {
       const line = openLine(denied);
       this.#history(task, line, "denied", "never opens this app");
       task.steps.push("refused");
-      await this.#say(deniedText(denied.label), gen).catch(() => null);
+      await this.#say("exact", deniedText(denied.label), gen).catch(() => null);
       if (!this.#stale(gen) && !task.finished) this.#finish(task, "refused");
       return;
     }
@@ -4133,6 +4164,7 @@ export class LiveAgentLoop {
       )
         return this.#finish(task, "stopped");
       await this.#say(
+        "exact",
         reason
           ? withheldText(this.#outsideReason(reason) ?? reason, this.#share)
           : "I couldn't check whether it was safe to open that app. Try again.",
@@ -4206,9 +4238,10 @@ export class LiveAgentLoop {
     const blocker = task.refusals.length > 0 ? task.refusals[task.refusals.length - 1]! : null;
     // t106: after a step whose effect is unknown, "Nothing changed yet" may be untrue.
     const unsure = task.steps.includes("unknown") && task.proven.length === 0;
-    this.#say(unsure ? UNSURE_STOP_TEXT : stopText({ reason, proven: task.proven, blocker })).catch(
-      () => undefined,
-    );
+    this.#say(
+      "exact",
+      unsure ? UNSURE_STOP_TEXT : stopText({ reason, proven: task.proven, blocker }),
+    ).catch(() => undefined);
     this.#finish(task, "budget");
   }
 
@@ -4305,6 +4338,7 @@ export class LiveAgentLoop {
         return null;
       }
       await this.#say(
+        "exact",
         reply?.error === "no_permission" ? WITHHELD_TEXT.no_permission : WITHHELD_TEXT.no_frame,
         gen,
       ).catch(() => null);
@@ -4332,13 +4366,15 @@ export class LiveAgentLoop {
       }
       if (reply.withheld === "persi_front" && offered === undefined) {
         // The person went to Persi during the request: never pull the app back and act there.
-        await this.#say(PERSI_CHOSEN_TEXT).catch(() => undefined);
+        await this.#say("exact", PERSI_CHOSEN_TEXT).catch(() => undefined);
         this.#finish(task, "stopped");
         return null;
       }
       // Never a request to switch apps: the helper already tried to look past Persi.
       task.withheld = reply.withheld;
-      await this.#say(withheldText(reply.withheld, this.#share), gen).catch(() => undefined);
+      await this.#say("exact", withheldText(reply.withheld, this.#share), gen).catch(
+        () => undefined,
+      );
       this.#finish(task, reply.withheld === "stopped" ? "stopped" : "refused");
       return null;
     }
@@ -4612,9 +4648,11 @@ export class LiveAgentLoop {
       for (const line of results) this.#parsed(task, line);
       this.#history(task, unable, "refused", unable.reason);
       task.steps.push("refused");
-      await this.#say(`${unable.reason[0]!.toUpperCase()}${unable.reason.slice(1)}.`, gen).catch(
-        () => null,
-      );
+      await this.#say(
+        "exact",
+        `${unable.reason[0]!.toUpperCase()}${unable.reason.slice(1)}.`,
+        gen,
+      ).catch(() => null);
       if (!this.#stale(gen) && !task.finished) this.#finish(task, "refused");
       return;
     }
@@ -4636,7 +4674,7 @@ export class LiveAgentLoop {
       this.#parsed(task, window);
       this.#history(task, window, "refused", "persi_front");
       task.steps.push("refused");
-      await this.#say(yieldedWindowText(obs.app.name, window.command.action), gen).catch(
+      await this.#say("exact", yieldedWindowText(obs.app.name, window.command.action), gen).catch(
         () => null,
       );
       if (!this.#stale(gen) && !task.finished) this.#finish(task, "refused");
@@ -4667,6 +4705,7 @@ export class LiveAgentLoop {
     for (const line of results) this.#parsed(task, line);
     if (this.#mode === "guide" && results.some((r) => !allowedInMode(r, "guide").admit)) {
       await this.#say(
+        "exact",
         "This session only points the way, so I didn't click or type anything.",
       ).catch(() => undefined);
       return this.#finish(task, "refused");
@@ -4700,7 +4739,9 @@ export class LiveAgentLoop {
     // For a local Find the visible pointer is the entire result. No input
     // steps are recorded, so an empty step list alone cannot prove success.
     if (results.some((line) => line.kind === "ink") && !turn.guideMarked) {
-      await this.#say("I couldn’t find that control on the screen.", gen).catch(() => null);
+      await this.#say("exact", "I couldn’t find that control on the screen.", gen).catch(
+        () => null,
+      );
       if (!this.#stale(gen) && !task.finished) this.#finish(task, "unverified");
       return;
     }
@@ -4733,7 +4774,7 @@ export class LiveAgentLoop {
                       ? // t106: the key went out and its effect is unknown, so never "couldn't".
                         UNSURE_TEXT
                       : "I couldn’t complete that step in the window in front.";
-        await this.#say(text, gen).catch(() => null);
+        await this.#say("exact", text, gen).catch(() => null);
         if (this.#stale(gen) || task.finished) return;
       }
       return this.#finish(
@@ -4751,7 +4792,7 @@ export class LiveAgentLoop {
     // Nothing visible changed (the end of a page, a pointer already there): not proven done.
     const outcome = this.#verdict(task);
     if (outcome === "done" && task.note) {
-      await this.#say(task.note, gen).catch(() => null);
+      await this.#say("result", task.note, gen).catch(() => null);
       if (this.#stale(gen) || task.finished) return;
     }
     this.#finish(task, outcome);
@@ -4820,6 +4861,7 @@ export class LiveAgentLoop {
         (task.watch.target && task.watch.target !== key)
       ) {
         await this.#say(
+          "exact",
           "Keep the same Photo Booth window in front on the shared display.",
           gen,
         ).catch(() => null);
@@ -4985,7 +5027,7 @@ export class LiveAgentLoop {
       // A stop while the plan check was read ends the request with nothing more said. The
       // generation moved on above (`#invalidate`), so only the task itself can tell.
       if (task.finished || this.#closed) return "end";
-      await this.#say(ending).catch(() => undefined);
+      await this.#say("exact", ending).catch(() => undefined);
       this.#finish(task, outcome);
       return "end";
     }
@@ -5028,7 +5070,7 @@ export class LiveAgentLoop {
         )
           return next;
       }
-      await this.#say("I’ve stopped watching the preview.", gen).catch(() => null);
+      await this.#say("result", "I’ve stopped watching the preview.", gen).catch(() => null);
       if (!this.#stale(gen)) this.#finish(task, "done");
       return "end";
     }
@@ -5060,7 +5102,10 @@ export class LiveAgentLoop {
         const held = real(turn.held.splice(0));
         const words = held.length > 0 ? held : real(task.heldNoAction);
         if (words.length === 0) words.push(NOTHING_DONE_TEXT);
-        for (const text of words) await this.#say(text, gen).catch(() => null);
+        for (const text of words)
+          await this.#say(text === NOTHING_DONE_TEXT ? "exact" : "result", text, gen).catch(
+            () => null,
+          );
         if (!this.#stale(gen) && !task.finished) this.#finish(task, "asked");
         return "end";
       }
@@ -5096,7 +5141,7 @@ export class LiveAgentLoop {
     const spoke = turn.said || turn.held.some((text) => !ACK_ONLY.test(text.trim()));
     await this.#sayHeld(task, turn, gen);
     if (this.#stale(gen) || task.finished) return "end";
-    if (!spoke) await this.#say(partialText(task.proven), gen).catch(() => null);
+    if (!spoke) await this.#say("exact", partialText(task.proven), gen).catch(() => null);
     if (!this.#stale(gen) && !task.finished) this.#finish(task, "asked");
     return "end";
   }
@@ -5129,7 +5174,7 @@ export class LiveAgentLoop {
   async #sayHeld(task: Task, turn: Turn, gen: number): Promise<void> {
     if (this.#verdict(task) !== "done") return;
     const held = turn.held.splice(0);
-    for (const text of held) await this.#say(text, gen).catch(() => null);
+    for (const text of held) await this.#say("result", text, gen).catch(() => null);
   }
 
   /**
@@ -5152,17 +5197,17 @@ export class LiveAgentLoop {
     const nothingRan = outcome !== "done" && !refusedOnly && notRun(task);
     if (outcome === "done") {
       await this.#sayHeld(task, turn, gen);
-      await this.#say(summary, gen).catch(() => null);
+      await this.#say("result", summary, gen).catch(() => null);
     } else if (refusedOnly) {
       task.ended = "refused";
       const text =
         blocker === "denied_app"
           ? deniedText()
           : stopText({ reason: "stalled", proven: [], blocker });
-      await this.#say(text, gen).catch(() => null);
+      await this.#say("exact", text, gen).catch(() => null);
     } else if (nothingRan) {
-      await this.#say(notDoneText(blocker ?? "stale_target"), gen).catch(() => null);
-    } else await this.#say(UNSURE_TEXT, gen).catch(() => null);
+      await this.#say("exact", notDoneText(blocker ?? "stale_target"), gen).catch(() => null);
+    } else await this.#say("exact", UNSURE_TEXT, gen).catch(() => null);
     if (!this.#stale(gen) && !task.finished)
       this.#finish(task, refusedOnly ? "refused" : nothingRan ? notRunEnd(task) : outcome);
   }
@@ -5185,7 +5230,7 @@ export class LiveAgentLoop {
           : suggestion
             ? "Dry run only. No action was taken. The model suggests “" + suggestion + "”"
             : "No actions to preview.";
-    await this.#say(line, gen).catch(() => null);
+    await this.#say("exact", line, gen).catch(() => null);
     if (!this.#stale(gen)) this.#finish(task, outcome);
   }
 
@@ -5493,9 +5538,11 @@ export class LiveAgentLoop {
       return look;
     }
     if (evidence === "elsewhere") {
-      await this.#say("That doesn't look like this step yet. Here it is again.", gen).catch(
-        () => null,
-      );
+      await this.#say(
+        "result",
+        "That doesn't look like this step yet. Here it is again.",
+        gen,
+      ).catch(() => null);
       if (this.#stale(gen) || task.finished) return "end";
       await this.#showLines(lines, viewOf(shown), look, gen);
       if (!this.#stale(gen) && !task.finished) this.#finish(task, "asked");
@@ -5667,7 +5714,7 @@ export class LiveAgentLoop {
           return;
         }
         if (this.#mode === "guide") turn.step.push({ kind: "say", text: line.text });
-        const t = await this.#say(line.text, gen);
+        const t = await this.#say("result", line.text, gen);
         // A visible target already accepts clicks while narration plays. Speech alone
         // starts the wait when the instruction finishes.
         if (t !== null && !turn.guideMarked) turn.lastT = Math.max(turn.lastT, t);
@@ -5767,7 +5814,7 @@ export class LiveAgentLoop {
         task.steps.push("refused");
         turn.said = true;
         turn.halted = true;
-        await this.#say(plan.text, gen).catch(() => null);
+        await this.#say("exact", plan.text, gen).catch(() => null);
         if (plan.choice && !this.#stale(gen) && !task.finished) {
           // A tie of open apps: the next request may answer it ("the second one").
           this.#choice = { ...plan.choice, slot: "app", at: this.#deps.now() };
@@ -5838,7 +5885,7 @@ export class LiveAgentLoop {
       this.#history(task, line, "refused", folder ? "folder_not_found" : "app_not_found");
       turn.abort.abort();
       turn.halted = true;
-      await this.#say(plan.text, gen).catch(() => null);
+      await this.#say("exact", plan.text, gen).catch(() => null);
       if (this.#stale(gen) || task.finished) return null;
       if (plan.choice) this.#choice = { ...plan.choice, at: this.#deps.now() };
       this.#finish(task, "asked");
@@ -5853,18 +5900,29 @@ export class LiveAgentLoop {
     return openLine(step);
   }
 
-  /** Says one line; the helper's time when it was said, or null. */
-  async #say(text: string, gen?: number, windowQuestion = false): Promise<number | null> {
+  /**
+   * Says one line; the helper's time when it was said, or null. `kind` says what the line reports
+   * (`SayKind`): a GPT-Live voice may reword a `result` line, never an `exact` one.
+   */
+  async #say(
+    kind: SayKind,
+    text: string,
+    gen?: number,
+    windowQuestion = false,
+  ): Promise<number | null> {
     const line = toSayText(text);
     if (!line || this.#closed || (gen !== undefined && this.#stale(gen))) return null;
     this.#task?.said.push(line);
     // Only the native synthesizer knows whether this line actually plays.
-    const reply = await this.#deps.helper.request({
-      op: "say",
-      ...(windowQuestion ? { windowQuestion: true as const } : {}),
-      text: line,
-      speak: this.#deps.speak,
-    });
+    const reply = await this.#deps.helper.request(
+      {
+        op: "say",
+        ...(windowQuestion ? { windowQuestion: true as const } : {}),
+        text: line,
+        speak: this.#deps.speak,
+      },
+      { kind },
+    );
     return "t" in reply ? reply.t : null;
   }
 
@@ -5946,12 +6004,12 @@ export class LiveAgentLoop {
     task.local = true;
     this.#clocks(task, "guide");
     if (this.#lessonAt < 0) {
-      await this.#say("There is no step to show again yet.", gen).catch(() => null);
+      await this.#say("result", "There is no step to show again yet.", gen).catch(() => null);
       if (!this.#stale(gen)) this.#finish(task, "asked");
       return;
     }
     if (which === "back" && this.#lessonAt === 0) {
-      await this.#say("This is the first step.", gen).catch(() => null);
+      await this.#say("result", "This is the first step.", gen).catch(() => null);
       if (!this.#stale(gen)) this.#finish(task, "asked");
       return;
     }
@@ -5992,7 +6050,7 @@ export class LiveAgentLoop {
     for (const line of lines) {
       if (this.#stale(gen)) return last;
       if (line.kind === "say") {
-        const t = await this.#say(line.text, gen);
+        const t = await this.#say("result", line.text, gen);
         if (t !== null && !marked) last = Math.max(last, t);
         continue;
       }
@@ -6080,7 +6138,7 @@ export class LiveAgentLoop {
       return;
     }
     if (!sent.ok) {
-      await this.#say("The message could not be passed on. Try again later.").catch(
+      await this.#say("exact", "The message could not be passed on. Try again later.").catch(
         () => undefined,
       );
       return;
@@ -6104,13 +6162,13 @@ export class LiveAgentLoop {
       if (over || this.#closed) return cancel();
       if (status.state === "done") {
         cancel();
-        if (status.answer) this.#say(status.answer).catch(() => undefined);
+        if (status.answer) this.#say("result", status.answer).catch(() => undefined);
         return;
       }
       if (status.state === "failed" || this.#deps.now() - startedAt > HANDOFF_MAX_MS) {
         cancel();
         if (status.state === "failed")
-          this.#say("The Persi assistant could not finish that.").catch(() => undefined);
+          this.#say("exact", "The Persi assistant could not finish that.").catch(() => undefined);
         return;
       }
       cancelTimer = this.#deps.after(HANDOFF_POLL_MS, () => {
@@ -6123,7 +6181,7 @@ export class LiveAgentLoop {
               // A new grant (a mode change) ended the one it was sent on: stop asking.
               cancel();
               if (!this.#closed)
-                this.#say("The answer from the Persi assistant is in its chat.").catch(
+                this.#say("result", "The answer from the Persi assistant is in its chat.").catch(
                   () => undefined,
                 );
               return;
@@ -6543,7 +6601,7 @@ export class LiveAgentLoop {
     task.steps.push("refused");
     turn.halted = true;
     turn.abort.abort();
-    await this.#say(yours(reason) ?? "This one is yours.", gen).catch(() => null);
+    await this.#say("exact", yours(reason) ?? "This one is yours.", gen).catch(() => null);
     if (!this.#stale(gen) && !task.finished) this.#finish(task, "refused");
   }
 
@@ -6579,6 +6637,7 @@ export class LiveAgentLoop {
       // An earlier step may have happened after all: never risk doing it twice.
       this.#history(task, line, "refused", "an earlier step may already have happened");
       await this.#say(
+        "exact",
         "I'm not sure the last step happened, so I stopped. Check the screen and ask again.",
         gen,
       ).catch(() => null);
@@ -6614,7 +6673,9 @@ export class LiveAgentLoop {
       // instant "this window" step, so the person never chose it and nothing is resized.
       this.#history(task, line, "refused", "persi_front");
       task.steps.push("refused");
-      await this.#say(yieldedWindowText(obs.app.name, command.action), gen).catch(() => null);
+      await this.#say("exact", yieldedWindowText(obs.app.name, command.action), gen).catch(
+        () => null,
+      );
       if (!this.#stale(gen) && !task.finished) this.#finish(task, "refused");
       return;
     }
@@ -6888,7 +6949,7 @@ export class LiveAgentLoop {
               ? `No approval came in time. ${partialText(task.proven)}`
               : CONFIRM_TIMEOUT_TEXT
             : partialText(task.proven);
-          await this.#say(text, gen).catch(() => null);
+          await this.#say("exact", text, gen).catch(() => null);
           if (this.#stale(gen) || task.finished) return;
         }
         return this.#finish(task, "stopped");
@@ -7250,6 +7311,7 @@ export class LiveAgentLoop {
           // Another plan would only try the keyboard again; the holder has to let go first.
           task.steps.push("refused");
           await this.#say(
+            "exact",
             heldInputText(this.#share?.kind === "screen" ? reply.holder : undefined, command.verb),
             gen,
           ).catch(() => null);
@@ -7258,7 +7320,9 @@ export class LiveAgentLoop {
         }
         if (reply.reason !== undefined && FINAL_REFUSALS.has(reply.reason)) {
           task.steps.push("refused");
-          await this.#say(finalRefusalText(reply.reason, obs.app.name), gen).catch(() => null);
+          await this.#say("exact", finalRefusalText(reply.reason, obs.app.name), gen).catch(
+            () => null,
+          );
           if (!this.#stale(gen)) this.#finish(task, "refused");
           return;
         }
@@ -7290,6 +7354,7 @@ export class LiveAgentLoop {
           (command.verb === "window" && reply.reason !== "cancelled")
         ) {
           await this.#say(
+            "exact",
             command.verb === "window"
               ? "I couldn't verify the window size. Check it before trying again."
               : "I couldn't verify the window sizes. Check the layout before trying again.",
@@ -7305,6 +7370,7 @@ export class LiveAgentLoop {
           // The helper let go of the button where the contract says (`stopRelease`): a drag at its
           // start after Esc, a stroke where it was. Nothing more runs for this request.
           await this.#say(
+            "exact",
             reply.reason === "drop_target_changed"
               ? "What was under the drop changed, so I let go where the drag started. Check the screen."
               : "I stopped part way and let go of the mouse button. Check the screen.",
@@ -7316,6 +7382,7 @@ export class LiveAgentLoop {
         if (reply.reason === "cancelled") {
           // Cut short by a takeover or a stop: the person is in charge now, so no new plan.
           await this.#say(
+            "exact",
             "I'm not sure the last step happened, so I stopped. Check the screen and ask again.",
             gen,
           ).catch(() => null);
