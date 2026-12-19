@@ -69,6 +69,28 @@ export const SCREEN_SHARE_CODE_TRIES = 3;
 export const SCREEN_SHARE_NO_PICTURE_MS = 10_000;
 
 /**
+ * 1958: an `unlock` record's body is always this long, whatever the password,
+ * so its sealed size says nothing about the password's length.
+ */
+export const SCREEN_SHARE_UNLOCK_RECORD_BYTES = 256;
+/** 1958: the longest password, in UTF-8 bytes, an `unlock` record carries. */
+export const SCREEN_SHARE_UNLOCK_MAX_BYTES = 200;
+/** 1958: one Unlock per device in this time. */
+export const SCREEN_SHARE_UNLOCK_EVERY_MS = 10_000;
+/** 1958: failed Unlocks in a row that pause Unlock and lock-screen input for one device. */
+export const SCREEN_SHARE_UNLOCK_FAILURES = 3;
+export const SCREEN_SHARE_UNLOCK_PAUSE_MS = 15 * 60_000;
+/**
+ * 1958: after a session that unlocked the Mac ends by losing its viewer, the
+ * Mac locks again only this long later, so the same device can come back.
+ */
+export const SCREEN_SHARE_RELOCK_GRACE_MS = 45_000;
+/** 1958: how long after a re-lock the machine reads the lock again to confirm it. */
+export const SCREEN_SHARE_RELOCK_CHECK_MS = 2_000;
+/** 1958: how long after Return the Mac has to read unlocked for an Unlock to count as done. */
+export const SCREEN_SHARE_UNLOCK_RESULT_MS = 5_000;
+
+/**
  * The first byte of a binary message on the viewer socket, and after the
  * session id on the host socket. What follows it: for hello, challenge and
  * proof, the message as UTF-8 JSON; for sealed, one sealed record, whose own
@@ -124,6 +146,14 @@ export const SCREEN_SHARE_RECORD = {
    * action from a fixed list (Dock, Mission Control, an app to bring forward). Never text.
    */
   action: 24,
+  /**
+   * Viewer to machine, while controlling, 1958 `lock_screen`: the Mac's login
+   * password to type at its lock screen (`packScreenShareUnlock`). Binary, not
+   * JSON, and always `SCREEN_SHARE_UNLOCK_RECORD_BYTES` long. Sent only to a
+   * machine whose `live` state lists `lock_screen`; any other machine ends the
+   * session on it.
+   */
+  unlock: 25,
   /** Machine to viewer, only after a `controlRequest`: `ScreenShareControlState`. */
   control: 34,
   /**
@@ -195,7 +225,36 @@ export const SCREEN_SHARE_FEATURES = {
    * Fn only to a machine that names this: an older one ends the session on a key it does not know.
    */
   fn: "fn",
+  /**
+   * 1958: this viewer may work this Mac's own lock screen. The machine reads the
+   * viewport's `lockScreen` opt-in, sends `lockScreen` in its live state while
+   * it reads locked, takes keys there and reads `unlock` records. Named only to
+   * a device allowed to unlock this Mac from the installed app; a viewer sends
+   * neither the opt-in nor `unlock` to a machine that does not name this.
+   */
+  lockScreen: "lock_screen",
+  /**
+   * 1958: this machine could take Unlock, but not from this device yet (Can
+   * unlock is off for it, it has no control grant, or it is not the installed
+   * app). The viewer says where to turn it on; it sends nothing new.
+   */
+  lockScreenAvailable: "lock_screen_available",
 } as const;
+
+/**
+ * 1958: why an Unlock did not go through, one list for the helper, the host
+ * and the viewer. `not_lock_screen` and `caps_lock` do not count toward the
+ * pause (`SCREEN_SHARE_UNLOCK_FAILURES`): nothing was typed.
+ */
+export type UnlockReason =
+  | "changed"
+  | "not_lock_screen"
+  | "busy"
+  | "timeout"
+  | "malformed"
+  | "caps_lock"
+  | "still_locked"
+  | "stopping";
 
 /**
  * Why a machine that has control cannot be controlled now: the app lacks
@@ -718,6 +777,12 @@ export const ScreenShareViewerDevice = Schema.Struct({
   kind: Schema.Literals(["connect", "phone"]),
   /** The machine this device is a window of, when this machine's records say so. */
   machine: Schema.optionalKey(ScreenShareViewerMachine),
+  /**
+   * 1958: the server holds a proven link from this device to one of the
+   * owner's machines (a window that machine vouched for), whether or not its
+   * name resolved. A claimed name alone never sets it. An older server omits it.
+   */
+  linked: Schema.optionalKey(Schema.Literal(true)),
 });
 export type ScreenShareViewerDevice = typeof ScreenShareViewerDevice.Type;
 
@@ -882,6 +947,27 @@ export const ScreenShareSessionState = Schema.Union([
      * gives the app control (`ScreenShareControlList`). Absent from an older machine.
      */
     controlList: Schema.optionalKey(Schema.String),
+    /**
+     * 1958 `lock_screen`, only to a viewer that opted in, only while this Mac
+     * reads locked: its own lock screen can be worked from this viewer.
+     * `state` is a plain string so a later value never ends a session; today
+     * `locked`, `unlocking`, `still_locked` or `paused`, and a viewer reads any
+     * other as `locked`. `picture`: the frames show the lock screen; without
+     * it the viewer draws none. `pausedUntil`: epoch milliseconds, with `paused`.
+     */
+    lockScreen: Schema.optionalKey(
+      Schema.Struct({
+        state: Schema.String,
+        picture: Schema.Boolean,
+        pausedUntil: Schema.optionalKey(Schema.Number),
+      }),
+    ),
+    /**
+     * 1958 `lock_screen`: `armed` when this session unlocked the Mac and ending
+     * it locks the Mac again (the viewer offers to leave it unlocked);
+     * `failed` when a re-lock was tried and the Mac still read unlocked.
+     */
+    relock: Schema.optionalKey(Schema.Literals(["armed", "failed"])),
   }),
   Schema.Struct({ phase: Schema.Literal("locked") }),
   Schema.Struct({ phase: Schema.Literal("ended"), reason: ScreenShareEndReason }),
@@ -942,6 +1028,39 @@ export const decodeScreenShareFrame = (
   if (length > 4096 || 4 + length > body.length) throw new Error("Not a frame.");
   const header = decodeFrameHeader(JSON.parse(decoder.decode(body.subarray(4, 4 + length))));
   return { header, jpeg: body.subarray(4 + length) };
+};
+
+/**
+ * 1958: an `unlock` record's body. Byte 0 is the password's UTF-8 length, the
+ * bytes follow, the rest is zeros. Encoded straight into the record, so no
+ * other copy of the bytes is made; the caller zeroes the record once it is
+ * sealed. `empty` and `too_long` leave nothing behind.
+ */
+export const packScreenShareUnlock = (
+  value: string,
+): Uint8Array<ArrayBuffer> | "empty" | "too_long" => {
+  const out = new Uint8Array(SCREEN_SHARE_UNLOCK_RECORD_BYTES);
+  const { read, written } = encoder.encodeInto(value, out.subarray(1));
+  if (written === 0 || read < value.length || written > SCREEN_SHARE_UNLOCK_MAX_BYTES) {
+    out.fill(0);
+    return value.length === 0 ? "empty" : "too_long";
+  }
+  out[0] = written;
+  return out;
+};
+
+/**
+ * 1958, on the machine: `body` itself when it is a well-formed `unlock` body
+ * (`SCREEN_SHARE_UNLOCK_RECORD_BYTES` long, a length of 1 to
+ * `SCREEN_SHARE_UNLOCK_MAX_BYTES`, zeros after the password), else null. Never
+ * a copy, so zeroing `body` also zeroes what this returned.
+ */
+export const readScreenShareUnlock = (body: Uint8Array): Uint8Array | null => {
+  if (body.length !== SCREEN_SHARE_UNLOCK_RECORD_BYTES) return null;
+  const length = body[0]!;
+  if (length < 1 || length > SCREEN_SHARE_UNLOCK_MAX_BYTES) return null;
+  for (let i = 1 + length; i < body.length; i += 1) if (body[i] !== 0) return null;
+  return body;
 };
 
 /** One wire message: the type byte, then the body. */
@@ -1024,6 +1143,21 @@ export const ScreenShareAuditOutcome = Schema.Literals([
 ]);
 export type ScreenShareAuditOutcome = typeof ScreenShareAuditOutcome.Type;
 
+/**
+ * 1958: what happened at this Mac's lock screen. Kinds and times only: never
+ * the password, its length or how it was typed.
+ */
+export const ScreenShareAuditLockEvent = Schema.Literals([
+  "unlock_tried",
+  "unlock_ok",
+  "unlock_failed",
+  "relocked",
+  "relock_failed",
+  "unlock_grant_added",
+  "unlock_grant_removed",
+]);
+export type ScreenShareAuditLockEvent = typeof ScreenShareAuditLockEvent.Type;
+
 export const ScreenShareAuditEntry = Schema.Struct({
   id: Schema.String,
   at: Schema.String,
@@ -1048,6 +1182,14 @@ export const ScreenShareAuditEntry = Schema.Struct({
       endedAt: Schema.optionalKey(Schema.String),
     }),
   ),
+  /**
+   * 1958: the lock-screen events of this session, in order. A grant change
+   * outside a session gets an entry of its own with one event here. An optional
+   * key with no new outcome, so an older app that opens the list ignores it.
+   */
+  lock: Schema.optionalKey(
+    Schema.Array(Schema.Struct({ event: ScreenShareAuditLockEvent, at: Schema.String })),
+  ),
 });
 export type ScreenShareAuditEntry = typeof ScreenShareAuditEntry.Type;
 
@@ -1059,6 +1201,18 @@ export const ScreenShareHostLink = Schema.Literals([
   "replaced",
 ]);
 export type ScreenShareHostLink = typeof ScreenShareHostLink.Type;
+
+/**
+ * 1958: a device that may also type this Mac's login password at its lock
+ * screen. It holds only beside a control grant for the same device, which
+ * gives its name.
+ */
+export const ScreenShareUnlockGrant = Schema.Struct({
+  thumbprint: Schema.String,
+  grantedAt: Schema.String,
+  lastUsedAt: Schema.String,
+});
+export type ScreenShareUnlockGrant = typeof ScreenShareUnlockGrant.Type;
 
 export const ScreenShareLocalState = Schema.Struct({
   supported: Schema.Boolean,
@@ -1078,6 +1232,8 @@ export const ScreenShareLocalState = Schema.Struct({
   grants: Schema.Array(ScreenShareGrant),
   /** 1519: devices that may also control this screen with nobody here. */
   controlGrants: Schema.optionalKey(Schema.Array(ScreenShareGrant)),
+  /** 1958: devices among `controlGrants` that may also unlock this Mac (Can unlock). */
+  unlockGrants: Schema.optionalKey(Schema.Array(ScreenShareUnlockGrant)),
   /**
    * 1519: whether a device could control this screen now. Null when it could;
    * otherwise why not (`ScreenShareControlBlock`). Absent before the first check.
@@ -1239,6 +1395,12 @@ export interface ScreenShareBridge {
   /** Turning on asks the system for Touch ID or the password; the answer says what is true afterwards. */
   readonly setEnabled: (enabled: boolean) => Promise<ScreenShareLocalState>;
   readonly removeGrant: (thumbprint: string) => Promise<ScreenShareLocalState>;
+  /**
+   * 1958: Can unlock for one device with a control grant. Turning on asks the
+   * system for Touch ID or the password; turning off asks nothing. The answer
+   * says what is true afterwards. Absent on builds before 1958.
+   */
+  readonly setUnlock?: (thumbprint: string, on: boolean) => Promise<ScreenShareLocalState>;
   /**
    * This window starts showing another machine's screen, so computer use here
    * holds off until every view has ended. Absent on builds before 1519.
