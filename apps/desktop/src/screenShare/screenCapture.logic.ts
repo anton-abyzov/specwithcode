@@ -4,6 +4,7 @@
  * frame is, where the pointer falls in it, and the rule that no picture taken
  * across a lock ever leaves.
  */
+import { SCREEN_CAPTURE_LOCK } from "@specweave-studio/contracts";
 import type { ScreenShareGrab, ScreenShareLook } from "./screenShareSession.logic.ts";
 
 /** The size that fits within `maxEdge` on its longer side, keeping the shape. Never enlarges. */
@@ -160,7 +161,7 @@ export const makeFrameGrabber = (deps: {
     if (still === SAME_PICTURE) {
       if (!locked) return { kind: "same" };
       return look.previousDigest !== null && look.previousDigest === lockFrame.get(displayId)
-        ? { kind: "lock_same" }
+        ? { kind: SCREEN_CAPTURE_LOCK.same }
         : refused();
     }
     if (still === null || still.jpeg.length === 0) return locked ? refused() : { kind: "none" };
@@ -174,7 +175,7 @@ export const makeFrameGrabber = (deps: {
     }
     const pointer = deps.pointer(displayId, still);
     return {
-      kind: locked ? "lock_frame" : "frame",
+      kind: locked ? SCREEN_CAPTURE_LOCK.frame : "frame",
       jpeg: still.jpeg,
       width: still.width,
       height: still.height,

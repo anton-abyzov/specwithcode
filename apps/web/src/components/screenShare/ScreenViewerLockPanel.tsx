@@ -1,5 +1,5 @@
 import { packScreenShareUnlock } from "@specweave-studio/contracts";
-import { KeyboardIcon, LockKeyholeIcon } from "lucide-react";
+import { KeyboardIcon } from "lucide-react";
 import { type FormEvent, useId, useLayoutEffect, useRef, useState } from "react";
 import { useTx } from "../../i18n";
 import { Button } from "../ui/button";
@@ -82,10 +82,7 @@ export function ScreenViewerLockPanel({
         }
       >
         <div className="min-w-0">
-          <h3 className="flex items-center gap-2 text-sm font-medium">
-            <LockKeyholeIcon className="size-4 shrink-0" aria-hidden />
-            <span className="truncate">{tx(words.title, { machine })}</span>
-          </h3>
+          <h3 className="truncate text-sm font-medium">{tx(words.title, { machine })}</h3>
           <p className="mt-1 text-xs text-muted-foreground" id={statusId} role="status">
             {tx(words.status, { machine, time: words.time ?? "" })}
           </p>

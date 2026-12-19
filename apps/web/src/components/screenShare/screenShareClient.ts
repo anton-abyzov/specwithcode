@@ -244,7 +244,8 @@ export class ScreenViewerSession {
     this.pendingUnlock = record;
     this.enqueue(async () => {
       try {
-        if (this.pendingUnlock === record) await this.apply({ t: "unlock", now: this.deps.now() });
+        if (this.pendingUnlock === record)
+          await this.apply({ t: "submit_unlock", now: this.deps.now() });
       } finally {
         record.fill(0);
         if (this.pendingUnlock === record) this.pendingUnlock = null;
@@ -409,7 +410,7 @@ export class ScreenViewerSession {
     this.current = step.model;
     if (
       this.pendingUnlock &&
-      event.t !== "unlock" &&
+      event.t !== "submit_unlock" &&
       !screenViewerCanUnlock(step.model, this.deps.now())
     )
       this.cancelUnlock();
