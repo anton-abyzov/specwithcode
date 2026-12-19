@@ -86,21 +86,24 @@ jobs:
         run: |
           $files = @(Get-ChildItem native/live-control-windows/tests -Filter 'desktop_*.rs' | ForEach-Object { $_.BaseName } | Sort-Object)
           if ($files.Count -eq 0) { Write-Error 'No desktop tests found'; exit 1 }
+          # Every file runs even after one fails, so one lane's failure hides no other lane's result.
+          $failed = @()
           foreach ($t in $files) {
             "::group::$t"
             $log = Join-Path $env:RUNNER_TEMP "$t.log"
             cargo test --locked --manifest-path $env:CRATE --target x86_64-pc-windows-msvc --test $t -- --ignored --test-threads=1 --nocapture 2>&1 | Tee-Object -FilePath $log
             $code = $LASTEXITCODE
             "::endgroup::"
-            if ($code -ne 0) { Write-Error "$t failed"; exit $code }
+            if ($code -ne 0) { "::error::$t failed with exit code $code"; $failed += $t; continue }
             $result = Select-String -Path $log -Pattern 'test result: ok\. (\d+) passed; (\d+) failed; (\d+) ignored' | Select-Object -Last 1
-            if (-not $result) { Write-Error "$t printed no result"; exit 1 }
+            if (-not $result) { "::error::$t printed no result"; $failed += $t; continue }
             $passed = [int]$result.Matches[0].Groups[1].Value
             $ignored = [int]$result.Matches[0].Groups[3].Value
             "${t}: $passed passed, $ignored ignored"
-            if ($passed -lt 1 -or $ignored -ne 0) { Write-Error "$t did not run every test"; exit 1 }
-            Select-String -Path $log -Pattern '^(capture|overlay)[^:]*:' | ForEach-Object { $_.Line }
+            if ($passed -lt 1 -or $ignored -ne 0) { "::error::$t did not run every test"; $failed += $t; continue }
+            Select-String -Path $log -Pattern '^(capture|overlay|timing|desktop|element|scroll|hooks)[^:]*:' | ForEach-Object { $_.Line }
           }
+          if ($failed.Count -gt 0) { "Failed: $($failed -join ', ')"; exit 1 }
 
       - name: Build the helper
         run: cargo build --locked --release --manifest-path ${{ env.CRATE }} --target x86_64-pc-windows-msvc
