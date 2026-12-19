@@ -278,7 +278,7 @@ export function SidebarHands() {
   const what = tx("Talk to your Mac and it acts on the screen.");
   const keys = shortcut ? tx("Shortcut: {keys}", { keys: macShortcut(shortcut) }) : null;
   const stop = tx("To stop, press Esc twice.");
-  const more = tx("Right-click to change the model or the safety check.");
+  const more = tx("Right-click to change the model or the action risk check.");
   return (
     <SidebarMenuItem className="ml-auto shrink-0">
       <Tooltip onOpenChange={tooltipOpened}>

@@ -1022,7 +1022,7 @@ for (const pass of ["light", "dark", "reduced"].filter((p) => !only[0] || only.i
       "Add an OpenAI key below, or use Same model.",
       "OpenAI bills the check separately",
     ]);
-    await dialog.getByLabel("OpenAI API key for safety checks").fill("sk-fixture-not-real");
+    await dialog.getByLabel("OpenAI API key for action risk checks").fill("sk-fixture-not-real");
     await button("Save").click();
     await shot(
       "22-review-own-server-check-key-saved",
@@ -1045,12 +1045,12 @@ for (const pass of ["light", "dark", "reduced"].filter((p) => !only[0] || only.i
         "OpenAI Decisions (GPT-6 Luna)",
         "Needs an API key, not your plan. Use Same model",
         "Model: shared ChatGPT plan allowance",
-        "Safety check: billed to your OpenAI API account.",
+        "Action risk check: billed to your OpenAI API account.",
       ],
       ["OpenAI bills the check separately"],
     );
     await dialog.getByRole("button", { name: "Change" }).nth(1).click();
-    await dialog.getByRole("radiogroup", { name: "Safety check" }).waitFor();
+    await dialog.getByRole("radiogroup", { name: "Action risk check" }).waitFor();
     const planChecks = await dialog.getByRole("radio").allInnerTexts();
     if (
       !planChecks[0]?.startsWith("Same model") ||

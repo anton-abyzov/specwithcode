@@ -132,7 +132,7 @@ export function SidebarHandsMenu({
           </MenuItem>
           <MenuItem data-hands-menu="check" onClick={() => go("check")}>
             <span className="grid min-w-0 gap-0.5">
-              <span>{tx("Change safety check…")}</span>
+              <span>{tx("Change action risk check…")}</span>
               <span className="text-xs text-muted-foreground">
                 {now(check, tx(SAFETY_CHECK_ROLE_SHORT))}
               </span>

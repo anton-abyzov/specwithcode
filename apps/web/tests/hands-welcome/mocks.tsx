@@ -72,8 +72,8 @@ export const statusReasonText = (reason: string, decider?: string) =>
   ({
     no_decision_key:
       decider === "jev"
-        ? "Choose where Jev runs and add its key, or pick another safety check."
-        : "Add an OpenAI API key for OpenAI Decisions, or pick another safety check.",
+        ? "Choose where Jev runs and add its key, or pick another action risk check."
+        : "Add an OpenAI API key for OpenAI Decisions, or pick another action risk check.",
     no_model: "Choose a model.",
     no_key: "Add an API key.",
     consent_required: "Review who receives your screen, then agree.",

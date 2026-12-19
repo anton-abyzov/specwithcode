@@ -164,7 +164,7 @@ export function speechKeySource(config: SpeechKeys, tx: Tx) {
       return tx("Uses the speech key. Removing it switches speech to the model’s OpenAI API key.");
     if (next === "decisions")
       return tx(
-        "Uses the speech key. Removing it switches speech to the OpenAI API key saved for safety checks.",
+        "Uses the speech key. Removing it switches speech to the OpenAI API key saved for action risk checks.",
       );
     if (next === "earlier")
       return tx(
@@ -177,7 +177,7 @@ export function speechKeySource(config: SpeechKeys, tx: Tx) {
     return config.provider === "openai"
       ? tx("Uses the OpenAI API key saved for the model.")
       : tx("Uses the OpenAI API key saved earlier for an OpenAI model.");
-  if (from === "decisions") return tx("Uses the OpenAI API key saved for safety checks.");
+  if (from === "decisions") return tx("Uses the OpenAI API key saved for action risk checks.");
   return tx("Add an OpenAI API key for speech. Until then, speech recognition runs on this Mac.");
 }
 
