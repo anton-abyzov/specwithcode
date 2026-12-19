@@ -47,7 +47,7 @@ interface Step {
 }
 const steps = new Map<string, Step>();
 
-export const guiding = (threadId: string) => steps.has(threadId);
+export const guideRun = (threadId: string) => steps.get(threadId)?.runId;
 
 export function reserveGuideStep(run: Turn, destination: string) {
   const step = steps.get(run.threadId);
@@ -61,8 +61,8 @@ export function reserveGuideStep(run: Turn, destination: string) {
   // A timeout may have reached Chrome. Never replay it automatically.
   step.state = "claimed";
   step.destination = destination;
-  return () => {
-    step.state = "shown";
+  return (outcome: "shown" | "miss") => {
+    step.state = outcome === "shown" ? "shown" : "ready";
   };
 }
 
@@ -114,10 +114,12 @@ export function prepareGuide(
     const last = steps.get(run.threadId);
     const request = guideRequest(message) ?? (yield* forwardedRequest(message, read));
     const prior = runs.findLast((row) => row.ordinal < run.ordinal);
-    const shown =
-      prior?.status === "completed" && last?.runId === prior.id && last.state === "shown";
+    const priorGuide = prior?.status === "completed" && last?.runId === prior.id ? last : undefined;
+    const shown = priorGuide?.state === "shown";
+    const retry =
+      request === "context" && priorGuide?.state === "ready" && !!priorGuide.destination;
     const previous =
-      request === "context" && prior?.status === "completed" && !shown
+      request === "context" && prior?.status === "completed" && !shown && !retry
         ? yield* read(run.threadId, ["messages"], {
             messageRoles: ["assistant"],
             messageRunIds: [prior.id],
@@ -126,7 +128,7 @@ export function prepareGuide(
             Effect.orElseSucceed(() => ""),
           )
         : "";
-    const step = guideStep(request, previous, shown);
+    const step = retry ? "first" : guideStep(request, previous, shown);
     if (last?.runId === run.id && last.messageId === message.id) return step;
     steps.delete(run.threadId);
     if (step) {
@@ -134,7 +136,10 @@ export function prepareGuide(
         runId: run.id,
         messageId: message.id,
         state: "ready",
-        destination: step === "next" ? last?.destination : undefined,
+        destination:
+          step === "next" || retry || (shown && request === "context")
+            ? priorGuide?.destination
+            : undefined,
       });
       if (steps.size > 2048) steps.delete(steps.keys().next().value!);
     }
@@ -143,5 +148,5 @@ export function prepareGuide(
 }
 
 export function guideNote(step: "first" | "next") {
-  return `[Persi Jarvis Guide] Show only the ${step === "next" ? "next" : "requested or first unfinished"} step from this conversation. Use the earlier setup instructions to identify the machine, site, tab, control and known public value. For a paired Chrome tab use chrome_profiles, chrome_tabs with an explicit machine and profile, then chrome_jarvis_show once with that tab’s guideTarget and exact control label. Keep native help in the existing Jarvis Guide and request_access flow. Never guess, switch machines or use a screenshot, page dump, input, navigation or script as a substitute. If unclear or unavailable, ask which target. Never handle credentials or payments or make changes. After a verified cue, give the one nonsecret instruction in chat and wait for “next”.`;
+  return `[Persi Jarvis Guide] Show only the ${step === "next" ? "next" : "requested or first unfinished"} step from this conversation. Use the earlier setup instructions to identify the machine, site, tab, control and known public value. For a paired Chrome tab use chrome_profiles, chrome_tabs with an explicit machine and profile, then chrome_jarvis_show with that tab’s guideTarget and exact control label. Correct a refused target only if the conversation resolves it. Keep native help in the existing Jarvis Guide and request_access flow. Never guess, switch machines or use a screenshot, page dump, input, navigation or script as a substitute. If unclear or unavailable, ask which target. Never handle credentials or payments or make changes. After a verified cue, give the one nonsecret instruction in chat and wait for “next”.`;
 }

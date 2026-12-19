@@ -124,6 +124,9 @@ export function connectFake(
         case "chrome.tabs.remove":
           tabs.delete(params[0] as number);
           return reply(message.id, { result: {} });
+        case "persi.guideFocus":
+          return reply(message.id, { result: { focused: true } });
+        case "persi.guideAttach":
         case "chrome.debugger.attach":
         case "chrome.debugger.detach":
           return reply(message.id, { result: {} });

@@ -625,6 +625,8 @@ describe("Jarvis on another machine", () => {
               };
               expect(contextId).toBe(7);
               expect(userGesture).toBe(false);
+              if (expression.endsWith(',"Outdated name")'))
+                return Promise.resolve({ result: { value: null } });
               return Promise.resolve({
                 result: {
                   value: expression.startsWith("globalThis.persiDraw(")
@@ -636,14 +638,21 @@ describe("Jarvis on another machine", () => {
             return original(profile, method, params, ...rest);
           });
         try {
+          expect(
+            Exit.isFailure(
+              yield* a.exit(id, "chrome_jarvis_show", { ...input, control: "Outdated name" }),
+            ),
+          ).toBe(true);
+          expect(b.chrome.calls.some((c) => c.params[1] === "Page.bringToFront")).toBe(false);
           expect(yield* a.call(id, "chrome_jarvis_show", input)).toEqual({
             profile: "Work",
             tabId: 1,
             shown: true,
           });
           expect(Exit.isFailure(yield* show())).toBe(true);
-          expect(b.calls).toHaveLength(2);
+          expect(b.calls).toHaveLength(3);
           expect(b.chrome.calls.filter((c) => c.params[1] === "Page.bringToFront")).toHaveLength(1);
+          expect(b.chrome.calls.filter((c) => c.method === "persi.guideFocus")).toHaveLength(1);
           expect(a.chrome!.calls).toHaveLength(0);
           expect(b.extension.hub.profiles()[0]!.tabOwners.size).toBe(0);
         } finally {
@@ -689,7 +698,38 @@ describe("Jarvis on another machine", () => {
       expect(b.extension.hub.tabOwner(profile, 1)).toBe("other");
       b.extension.hub.releaseTab(profile, 1);
       expect(Exit.isFailure(yield* apply("private"))).toBe(true);
-      expect(b.chrome.calls.some((c) => c.method === "chrome.debugger.attach")).toBe(false);
+      expect(
+        b.chrome.calls.some(
+          (c) => c.method === "persi.guideAttach" || c.method === "chrome.debugger.attach",
+        ),
+      ).toBe(false);
+    }),
+  );
+
+  it.effect("does not replay an uncertain relay error, or keep a later run locked", () =>
+    Effect.gen(function* () {
+      const id = "guide-uncertain";
+      const { layer, active, start } = session(id);
+      const b = machineB();
+      const a = machineA(b, true, layer);
+      const base = { machine: "b", profile: "Work" };
+      expect(yield* start()).toBe("first");
+      const { tabs } = yield* a.call(id, "chrome_tabs", base);
+      const show = () =>
+        a.exit(id, "chrome_jarvis_show", {
+          ...base,
+          tabId: 1,
+          guideTarget: tabs[0]!.guideTarget,
+          control: "Site name",
+        });
+      b.chrome.failNext.set("Runtime.evaluate", "Relay timeout");
+      expect(Exit.isFailure(yield* show())).toBe(true);
+      expect(Exit.isFailure(yield* show())).toBe(true);
+      expect(b.chrome.calls.filter((c) => c.method === "persi.guideAttach")).toHaveLength(1);
+      expect(Exit.isFailure(yield* a.exit(id, "chrome_tabs", { machine: "b" }))).toBe(true);
+      active.id = "distinct-continuation";
+      expect(Exit.isSuccess(yield* a.exit(id, "chrome_tabs", { machine: "b" }))).toBe(true);
+      expect(Exit.isFailure(yield* show())).toBe(true);
     }),
   );
 });

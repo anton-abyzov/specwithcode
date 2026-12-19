@@ -86,6 +86,51 @@ function fakeSocket() {
 }
 
 describe("RelayConnection", () => {
+  it("only focuses the attached guide tab's verified window and leaves its group intact", async () => {
+    const chrome = fakeChrome();
+    chrome.debugger.parent = chrome;
+    const tab = {
+      id: 27,
+      windowId: 5,
+      url: "https://settings.example.test/",
+      title: "Site",
+      active: true,
+    };
+    chrome.tabs.get = async () => tab;
+    const focused = [];
+    chrome.windows = {
+      update: async (id, options) => {
+        focused.push([id, options]);
+        return { id, focused: true };
+      },
+    };
+    const groups = [];
+    const ws = fakeSocket();
+    const relay = new RelayConnection(ws, {
+      chrome,
+      onTabAttached: (id) => groups.push(id),
+      onTabDetached: (id) => groups.push(id),
+    });
+    const target = { tabId: tab.id, windowId: tab.windowId, url: tab.url, title: tab.title };
+    const focus = async (override = {}) => {
+      await ws.emit({ id: 1, method: "persi.guideFocus", params: [{ ...target, ...override }] });
+      return ws.sent.at(-1);
+    };
+    expect((await focus()).error).toBeTruthy();
+    await ws.emit({ id: 2, method: "persi.guideAttach", params: [target] });
+    expect(relay.attachedTabs.has(tab.id)).toBe(true);
+    expect((await focus({ windowId: 6 })).error).toBeTruthy();
+    expect((await focus({ url: "https://other.example.test/" })).error).toBeTruthy();
+    tab.active = false;
+    expect((await focus()).error).toBeTruthy();
+    tab.active = true;
+    expect((await focus()).result).toEqual({ focused: true });
+    await ws.emit({ id: 3, method: "chrome.debugger.detach", params: [{ tabId: tab.id }] });
+    expect((await focus()).error).toBeTruthy();
+    expect(focused).toEqual([[5, { focused: true }]]);
+    expect(groups).toEqual([]);
+  });
+
   it("creates a normal window when tab creation has no current window", async () => {
     const chrome = fakeChrome();
     chrome.tabs.create = async () => {

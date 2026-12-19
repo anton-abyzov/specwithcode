@@ -34,7 +34,7 @@ import { currentTeamRules } from "../../../teamRules/TeamRules.ts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
-import { guiding, reserveGuideStep } from "../../../orchestration-v2/jarvisHandoff.ts";
+import { guideRun, reserveGuideStep } from "../../../orchestration-v2/jarvisHandoff.ts";
 import {
   latestActiveRun,
   ThreadManagementService,
@@ -110,7 +110,18 @@ const toolsFor = (hub: object & ConstructorParameters<typeof ChromeTools>[0]) =>
 /** Each chrome_* action's input and answer, for checking calls that cross machines. */
 const actions = {
   chrome_profiles: { input: ChromeProfilesInput, success: ChromeProfilesResult },
-  chrome_jarvis_show: { input: ChromeJarvisShowInput, success: ChromeJarvisShowResult },
+  chrome_jarvis_show: {
+    input: ChromeJarvisShowInput,
+    // Keep a definite pre-focus refusal across the fleet hop. The public
+    // handler returns it as a tool error, never as a successful display.
+    success: Schema.Union([
+      ChromeJarvisShowResult,
+      Schema.Struct({
+        shown: Schema.Literal(false),
+        miss: Schema.Literals(["choose_profile", "tab_not_found", "element_not_found"]),
+      }),
+    ]),
+  },
   chrome_tabs: { input: ChromeTabsInput, success: ChromeTabsResult },
   chrome_open: { input: ChromeOpenInput, success: ChromePageResult },
   chrome_navigate: { input: ChromeNavigateInput, success: ChromePageResult },
@@ -559,9 +570,23 @@ const authorizeGuide = (
       )
     )
       return yield* refused;
-    const confirm = reserveGuideStep(run, destination);
-    if (!confirm) return yield* refused;
-    return confirm;
+    const settle = reserveGuideStep(run, destination);
+    if (!settle) return yield* refused;
+    return settle;
+  });
+
+// A continuation can reuse a provider session. Do not carry a completed
+// run's Chrome restrictions over to a distinct run that has already started.
+const guiding = (threadId: McpInvocationContext.McpThreadInvocationScope["thread"]["threadId"]) =>
+  Effect.gen(function* () {
+    const id = guideRun(threadId);
+    if (!id) return false;
+    const threads = yield* ThreadManagementService;
+    const records = yield* threads
+      .getThreadRecords(threadId, ["runs"])
+      .pipe(Effect.orElseSucceed(() => null));
+    const current = records && latestActiveRun(records);
+    return !current || guideRun(threadId) === current.id;
   });
 
 const dispatchChrome = <N extends ChromeToolName>(action: N, input: Record<string, unknown>) =>
@@ -571,14 +596,14 @@ const dispatchChrome = <N extends ChromeToolName>(action: N, input: Record<strin
     const named = typeof input.machine === "string" ? input.machine : undefined;
     if (action === "chrome_profiles") return (yield* listProfiles(threadId, named)) as Answer<N>;
     if (
-      guiding(threadId) &&
       action !== "chrome_jarvis_show" &&
       !(
         action === "chrome_tabs" &&
         named?.trim() &&
         typeof input.profile === "string" &&
         input.profile.trim()
-      )
+      ) &&
+      (yield* guiding(threadId))
     ) {
       return yield* new BrowserExtensionToolError({
         code: "invalid_request",
@@ -605,13 +630,21 @@ const dispatchChrome = <N extends ChromeToolName>(action: N, input: Record<strin
       const target = yield* route(threadId, named);
       const destination =
         target.kind === "local" ? scope.environmentId : target.machine.environmentId;
-      const confirm = yield* authorizeGuide(scope, destination + "\u0000" + String(input.profile));
+      const settle = yield* authorizeGuide(scope, destination + "\u0000" + String(input.profile));
       const result =
         target.kind === "local"
-          ? yield* runLocal(threadId, action, input)
-          : yield* forward(target.machine, threadId, action, input);
-      confirm();
-      return result;
+          ? yield* runLocal(threadId, "chrome_jarvis_show", input)
+          : yield* forward(target.machine, threadId, "chrome_jarvis_show", input);
+      if (!result.shown) {
+        settle("miss");
+        return yield* new BrowserExtensionToolError({
+          code: result.miss,
+          reason:
+            "Jarvis could not verify one safe target. No cue was shown. Confirm the tab and exact control label. Never guess.",
+        });
+      }
+      settle("shown");
+      return result as Answer<N>;
     }
     const target = yield* route(threadId, named);
     if (HELD_ACTIONS.has(action)) {
@@ -837,14 +870,14 @@ const handlers = {
   chrome_sign_in_needed: McpToolAccess.actsAsCaller((input) =>
     requireChromeAccess.pipe(
       Effect.flatMap((scope) =>
-        guiding(scope.thread.threadId)
-          ? Effect.fail(
-              new BrowserExtensionToolError({
-                code: "invalid_request",
-                reason: "Leave sign-in to the person during Jarvis Guide.",
-              }),
-            )
-          : signInNeeded(scope, input),
+        Effect.gen(function* () {
+          if (yield* guiding(scope.thread.threadId))
+            return yield* new BrowserExtensionToolError({
+              code: "invalid_request",
+              reason: "Leave sign-in to the person during Jarvis Guide.",
+            });
+          return yield* signInNeeded(scope, input);
+        }),
       ),
     ),
   ),

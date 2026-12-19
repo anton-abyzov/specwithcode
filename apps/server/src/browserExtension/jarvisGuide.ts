@@ -11,7 +11,7 @@ const unavailable = () =>
 // A dedicated world, apart from both page scripts and any approval state. Only the
 // geometry of one matching control leaves it. Never collect values or read the page body.
 const inspect = String.raw`(url, label) => {
-  const sensitive = /password|passcode|passkey|secret|one.time|otp|token|api.?key|security.code|card.?number|credit.?card|debit.?card|payment|checkout|billing|cvv|cvc|cc-|iban|routing.number|bank.account|expir|place.order|buy.now|pay.now|sign.in|log.in/i;
+  const sensitive = /password|passcode|passkey|secret|one.time|otp|token|api.?key|security.code|card.?number|credit.?card|debit.?card|payment|checkout|billing|cvv|cvc|\bcc-|iban|routing.number|bank.account|expir|place.order|buy.now|pay.now|sign.in|log.in/i;
   const selector = 'button,a[href],input,select,textarea,summary,[role=button],[role=link],[role=tab],[role=menuitem],[role=checkbox],[role=switch],[role=combobox],[role=textbox]';
   const clean = s => s.replace(/\s+/g, " ").trim().toLowerCase();
   const labelled = el => (el.getAttribute("aria-labelledby") || "").split(/\s+/).map(id => {
@@ -77,7 +77,9 @@ const inspect = String.raw`(url, label) => {
     document.documentElement.append(host);
     const events = new AbortController();
     const clear = () => { host.remove(); events.abort(); };
-    for (const type of ["keydown","pointerdown","blur","pagehide","visibilitychange","scroll","resize"])
+    // Removing the debugger banner can resize the viewport. The geometry check
+    // below clears a moved control without dismissing one that stayed in place.
+    for (const type of ["keydown","pointerdown","blur","pagehide","visibilitychange","scroll"])
       addEventListener(type,clear,{capture:true,passive:true,signal:events.signal});
     const check = () => {
       if (events.signal.aborted) return;

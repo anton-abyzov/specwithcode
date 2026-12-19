@@ -14,6 +14,63 @@ const request = person("Where exactly, and what to enter? Just show me.");
 const setup =
   "On Work Mac, in Chrome:\n1. In Site settings, enter the Site name.\n2. On the Integrations tab select Calendar.";
 
+it.effect(
+  "keeps a refused step grounded for Show me but never advances on an unconfirmed display",
+  () =>
+    Effect.gen(function* () {
+      const input = { ...request, threadId: "guide-retry" };
+      const first = {
+        id: "a",
+        threadId: input.threadId,
+        ordinal: 2,
+        userMessageId: input.id,
+        status: "completed",
+      };
+      const second = { ...first, id: "b", ordinal: 3, userMessageId: "repeat" };
+      const read = () => Effect.succeed({ messages: [{ text: setup }] });
+      const failure = () => Effect.succeed({ messages: [{ text: "I couldn't verify it." }] });
+      expect(
+        yield* prepareGuide(
+          ...([
+            input,
+            first,
+            [{ id: "setup", status: "completed", ordinal: 1 }],
+            read,
+          ] as unknown as Parameters<typeof prepareGuide>),
+        ),
+      ).toBe("first");
+      const settle = reserveGuideStep(first as Parameters<typeof reserveGuideStep>[0], "machine-a");
+      expect(settle).not.toBeNull();
+      settle!("miss");
+      expect(
+        yield* prepareGuide(
+          ...([
+            { ...input, id: "repeat", text: "Just show me." },
+            second,
+            [first],
+            failure,
+          ] as unknown as Parameters<typeof prepareGuide>),
+        ),
+      ).toBe("first");
+      expect(
+        reserveGuideStep(second as Parameters<typeof reserveGuideStep>[0], "machine-b"),
+      ).toBeNull();
+      expect(
+        reserveGuideStep(second as Parameters<typeof reserveGuideStep>[0], "machine-a"),
+      ).not.toBeNull();
+      expect(
+        yield* prepareGuide(
+          ...([
+            { ...input, id: "n", text: "Next" },
+            { ...second, id: "c", ordinal: 4, userMessageId: "n" },
+            [second],
+            failure,
+          ] as unknown as Parameters<typeof prepareGuide>),
+        ),
+      ).toBeNull();
+    }),
+);
+
 describe("handoff to Jarvis Guide", () => {
   it("resolves a short follow-up only against a recent manual handoff", () => {
     const intent = guideRequest(request);
@@ -83,7 +140,7 @@ it.effect(
         "machine-a",
       );
       expect(delivered).not.toBeNull();
-      delivered!();
+      delivered!("shown");
       const next = yield* prepareGuide(
         ...([
           { ...person("Next"), id: "next" },

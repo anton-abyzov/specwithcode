@@ -31,7 +31,7 @@ describe.runIf(executable)("Jarvis Guide in isolated Chrome", () => {
       commands.push(method);
       return session.send(method as never, (params ?? {}) as never);
     };
-    return { context, page, other, commands, command };
+    return { context, page, other, commands, command, session };
   }
 
   it("brings forward just the selected tab and marks the actual field without input or exposing its value", async () => {
@@ -67,11 +67,31 @@ describe.runIf(executable)("Jarvis Guide in isolated Chrome", () => {
     }
   });
 
+  it("survives detach and a stable resize, then clears when the target moves", async () => {
+    const f = await fixture('<label>Site name<input id="acc-name"></label>');
+    try {
+      await showGuide(f.command, url, "Site name", async () => true);
+      await f.session.detach();
+      const cue = f.page.locator("[data-persi-guide]");
+      await f.page.setViewportSize({ width: 900, height: 610 });
+      await f.page.evaluate(
+        "new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))",
+      );
+      expect(await cue.count()).toBe(1);
+      await f.page.evaluate("document.body.style.marginTop='100px'");
+      await cue.waitFor({ state: "detached", timeout: 2000 });
+    } finally {
+      await f.context.close();
+    }
+  });
+
   it("does not take focus for an obscured, duplicate, private or missing control", async () => {
     for (const body of [
       field + field,
       field + '<div style="position:fixed;inset:0"></div>',
       '<input type="password" aria-label="Site name">',
+      '<input type="password">' + field,
+      '<input id="cc-number" aria-label="Site name">',
       '<input autocomplete="cc-number" aria-label="Site name">',
       "<button>Something else</button>",
     ]) {

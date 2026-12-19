@@ -102,7 +102,11 @@ interface PendingCall {
  */
 export function callTabIds(method: string, params: ReadonlyArray<unknown>): number[] | null {
   const first = params[0];
-  if (method.startsWith("chrome.debugger.")) {
+  if (
+    method.startsWith("chrome.debugger.") ||
+    method === "persi.guideAttach" ||
+    method === "persi.guideFocus"
+  ) {
     const tabId = (first as { tabId?: unknown } | undefined)?.tabId;
     return typeof tabId === "number" ? [tabId] : [];
   }

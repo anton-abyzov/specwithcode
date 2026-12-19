@@ -109,6 +109,8 @@ function waitForPendingGroupWork(timeoutMs = PENDING_GROUP_WAIT_MS) {
 
 function targetTabIdsForCommand(method, args) {
   if (
+    method === "persi.guideAttach" ||
+    method === "persi.guideFocus" ||
     method === "chrome.debugger.attach" ||
     method === "chrome.debugger.detach" ||
     method === "chrome.debugger.sendCommand"

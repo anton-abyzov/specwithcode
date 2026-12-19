@@ -412,6 +412,32 @@ export class ChromeTools {
 
   /** Guide does not change the current automation tab, grant close rights or dispatch input. */
   async showJarvis(threadId: string, input: ChromeJarvisShowInput, allowed: () => boolean) {
+    let focusStarted = false;
+    try {
+      return await this.pointToControl(threadId, input, allowed, () => {
+        focusStarted = true;
+      });
+    } catch (error) {
+      // Only an explicit refusal before focus can restore a step. A lost
+      // response, timeout or exception after focus may already have shown it.
+      if (
+        !focusStarted &&
+        error instanceof BrowserRelayError &&
+        (error.code === "choose_profile" ||
+          error.code === "tab_not_found" ||
+          error.code === "element_not_found")
+      )
+        return { shown: false as const, miss: error.code };
+      throw error;
+    }
+  }
+
+  private async pointToControl(
+    threadId: string,
+    input: ChromeJarvisShowInput,
+    allowed: () => boolean,
+    onFocus: () => void,
+  ) {
     const { tabId, control } = input;
     const profiles = this.hub.profiles().filter((p) => p.label === input.profile);
     const profile = profiles[0];
@@ -447,9 +473,21 @@ export class ChromeTools {
         (found.openerTabId !== undefined && this.hub.heldForPerson(profile, found.openerTabId))
       )
         throw changed();
-      return found.url;
+      return { tabId, windowId: found.windowId, title: found.title, url: found.url };
     };
-    const url = await current();
+    const target = await current();
+    const guideCall = async (method: "persi.guideAttach" | "persi.guideFocus") => {
+      try {
+        return await this.hub.call(profile.id, method, [target]);
+      } catch (error) {
+        if (error instanceof BrowserRelayError && error.message === `Unknown method: ${method}`)
+          throw new BrowserRelayError(
+            "page_error",
+            "Update the paired Persi extension to use Jarvis Guide.",
+          );
+        throw error;
+      }
+    };
     const prior = this.hub.tabOwner(profile, tabId);
     this.hub.claimTab(profile, threadId, tabId);
     this.hub.record(profile, threadId, "chrome_jarvis_show");
@@ -462,7 +500,7 @@ export class ChromeTools {
     try {
       // No Page.enable (automatic dialog answers), synthetic user gesture or focus emulation.
       if (!attached) {
-        await this.hub.call(profile.id, "chrome.debugger.attach", [{ tabId }, "1.3"]);
+        await guideCall("persi.guideAttach");
         temporary = true;
         profile.attachedTabs.add(tabId);
       } else {
@@ -472,11 +510,15 @@ export class ChromeTools {
         async (method, params) => {
           if (method === "Page.bringToFront") await current();
           if (!held() || !profile.attachedTabs.has(tabId)) throw changed();
+          if (method === "Page.bringToFront") onFocus();
           return this.cdp(profile, tabId, method, params);
         },
-        url,
+        target.url,
         control,
         async () => {
+          if (!held() || !profile.attachedTabs.has(tabId)) return false;
+          const window = (await guideCall("persi.guideFocus")) as { focused?: boolean };
+          if (!window?.focused) return false;
           const focused = (await this.hub.call(profile.id, "chrome.tabs.query", [
             { active: true, lastFocusedWindow: true },
           ])) as ChromeTab[];

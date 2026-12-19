@@ -10,6 +10,16 @@ import {
 import { DelegateTaskTool, ScheduleTaskTool } from "../mcp/toolkits/orchestrator/tools.ts";
 
 describe("Persi orchestration provider instructions", () => {
+  it("offers manual Chrome setup guidance to both roles without treating an offer as consent", () => {
+    for (const coordinator of [true, false]) {
+      const prompt = studioOrchestrationSystemPrompt(true, coordinator) ?? "";
+      assert.match(
+        prompt,
+        /manual Chrome setup, offer “Show me” with Jarvis\. Wait for a request before pointing/,
+      );
+    }
+  });
+
   it("distinguishes delegated subagents from ordinary top-level threads", () => {
     assert.include(STUDIO_CODE_ORCHESTRATION_INSTRUCTIONS, "otherwise `delegate_task`");
     assert.include(
