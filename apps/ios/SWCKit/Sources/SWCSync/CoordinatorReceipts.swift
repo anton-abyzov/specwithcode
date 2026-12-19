@@ -35,10 +35,14 @@ enum CoordinatorReceipt: Hashable, Sendable {
         return .notice(text.replacingOccurrences(of: #"(?i)reported back\.?$"#, with: verb + ".", options: .regularExpression))
       }
     }
-    if matches(text, #"^From .+'s coordinator: "#) {
-      // Keep an actionable subject, never the transport header.
-      let subject = text.replacingOccurrences(of: #"(?i)^From .+?'s coordinator: "#, with: "", options: .regularExpression)
-      guard outcome == .failed || outcome == .cancelled || matches(subject, #"\?|\b(blocked|blocker|failed|failure|error|approval|needs? (you|your|input)|action required|permission denied|cannot|unable|sign in|please|waiting for you)\b"#) else { return .hidden }
+    if let frame = peerFrame(text) { return frame }
+    if text.hasPrefix("From "), let prefix = text.range(of: "'s coordinator: ") {
+      // Legacy notifications lack kind. A question mark or "failed" in a
+      // finding's subject does not turn it into a request for the reader.
+      let subject = String(text[prefix.upperBound...])
+      guard !subject.isEmpty, outcome == .failed || outcome == .cancelled ||
+        matches(subject, #"^(?:Approval required|Action required|Waiting for your approval)[.!]?$"#)
+      else { return .hidden }
       return titled(subject)
     }
     if outcome == .failed || outcome == .cancelled { return titled(text) }
@@ -79,17 +83,46 @@ enum CoordinatorReceipt: Hashable, Sendable {
     return nil
   }
 
+  /// CoordinatorMessageFrame quotes every sender-authored line with "> ".
+  /// Only the receiver's own line can propose a user step. Read the kind
+  /// before the notification summary, which carries only the subject.
+  private static func peerFrame(_ text: String) -> Self? {
+    guard text.hasPrefix("Message from "), text.contains("'s coordinator (") else { return nil }
+    let lines = text.split(separator: "\n")
+    guard let header = lines.first, header.contains("This is another agent's report") else { return nil }
+    for line in lines where line.hasPrefix("User step proposed by ") {
+      if let start = line.range(of: ": On ") {
+        return titled(String(line[start.lowerBound...].dropFirst(2)))
+      }
+    }
+    if header.contains("'s coordinator (problem, message "), lines.count > 1,
+       lines[1].hasPrefix("Subject: "), lines[1].count > "Subject: ".count {
+      return titled(String(lines[1].dropFirst("Subject: ".count)))
+    }
+    return .hidden
+  }
+
   static func message(id: String, author: ActorKind, text: String, notification: ThreadNotification?) -> Self? {
+    if id.hasPrefix("coordinator-message:") || id.hasPrefix("coordinator-message-digest:") {
+      return peerFrame(text) ?? .hidden
+    }
     if let notification { return classify(notification.summary, outcome: notification.outcome) }
     // Old snapshots can lack createdBy. Only server-owned IDs prove a wake in that case.
     let wake = [
       "remote-worker-wake:", "remote-worker-waiting:", "remote-worker-lost:",
-      "launched-worker-wake:", "coordinator-message:", "coordinator-message-digest:"
+      "launched-worker-wake:"
     ].contains { id.hasPrefix($0) }
     guard wake || author == .agent || author == .system else { return nil }
     let display = classify(text)
     let original = titled(text.trimmingCharacters(in: .whitespacesAndNewlines))
     return wake || display != original ? display : nil
+  }
+
+  /// Agent-authored user turns are transport, including queued worker relays.
+  /// A routed human turn has a sender thread too, so never decide by sender.
+  static func input(id: String, author: ActorKind, text: String, notification: ThreadNotification?) -> Self? {
+    message(id: id, author: author, text: text, notification: notification)
+      ?? (author == .agent ? .hidden : nil)
   }
 
   static func visible(_ rows: [TranscriptRow]) -> [TranscriptRow] {
@@ -105,7 +138,12 @@ enum CoordinatorReceipt: Hashable, Sendable {
         guard seen.insert(text).inserted else { continue }
         row.kind = .notice(text: text)
       case nil:
-        if case let .assistant(text, false) = row.kind, text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { continue }
+        if case let .user(text, _, files) = row.kind, files.isEmpty,
+           text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { continue }
+        if case let .assistant(text, _) = row.kind {
+          let body = text.trimmingCharacters(in: .whitespacesAndNewlines)
+          if body.isEmpty || body == "View activity" { continue }
+        }
         // A later occurrence after real content can represent a new incident.
         if !row.isReasoning && !row.isFoldableStep { seen.removeAll(keepingCapacity: true) }
       }

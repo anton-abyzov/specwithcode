@@ -26,11 +26,11 @@ public enum TranscriptMapper {
             result.coordinatorReceipt = CoordinatorReceipt.classify(note.summary, outcome: note.outcome)
           case let .systemNotice(note):
             result.coordinatorReceipt = CoordinatorReceipt.classify(note.message)
-          case let .userMessage(message) where message.attachments.isEmpty:
+          case let .userMessage(message):
             let record = messages[message.messageId]
-            result.coordinatorReceipt = CoordinatorReceipt.message(
-              id: message.messageId, author: message.createdBy == .user ? record?.createdBy ?? .user : message.createdBy,
-              text: message.text, notification: record?.notification)
+            let author = message.createdBy == .user ? record?.createdBy ?? .user : message.createdBy
+            result.coordinatorReceipt = CoordinatorReceipt.input(
+              id: message.messageId, author: author, text: message.text, notification: record?.notification)
           case let .commandExecution(command) where row.item.status == .completed && !result.isFailedTool:
             if command.input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                (command.output ?? "").isEmpty, command.outputOmitted != true {
@@ -63,8 +63,8 @@ public enum TranscriptMapper {
         if message?.notification != nil { return nil }
         let text = message.map { RoutedMessageDisplay.text($0.text, messageId: $0.id, createdBy: $0.createdBy, senderThreadId: $0.senderThreadId, machineLabel: machineLabel) } ?? "Queued message"
         var row = TranscriptRow(id: "queued:\(run.id)", kind: .user(text: text, state: run.queueHeld == true ? .held : .queued, attachments: (message?.attachments ?? []).map(TranscriptAttachment.init)))
-        if let message, message.attachments.isEmpty {
-          row.coordinatorReceipt = CoordinatorReceipt.message(id: message.id, author: message.createdBy, text: message.text, notification: nil)
+        if let message {
+          row.coordinatorReceipt = CoordinatorReceipt.input(id: message.id, author: message.createdBy, text: message.text, notification: nil)
         }
         return row
       }
