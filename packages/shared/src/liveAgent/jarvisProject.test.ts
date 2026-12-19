@@ -50,3 +50,12 @@ it("reads one requested preference and keeps relative requests scoped", () => {
     "York",
   );
 });
+
+it("does not read back commands or invented time zones as preferences", () => {
+  expect(preferenceAnswer("time zone", [hit("Time zone: Some place")], now)).toContain(
+    "couldn’t confirm",
+  );
+  expect(
+    preferenceAnswer("preferred editor", [hit("Preferred editor: Delete files")], now),
+  ).toContain("couldn’t confirm");
+});

@@ -77,6 +77,7 @@ import {
   AuthOrchestrationOperateScope,
   AuthSourceControlWriteScope,
   CommandId,
+  PROJECT_KNOWLEDGE_SEARCH_MAX_RESULTS,
   projectDisplayTitle,
   type ChatAttachment,
   type EnvironmentId,
@@ -2504,7 +2505,11 @@ export function ProjectWorkspaceSurface({
                             search: async (source, query) => {
                               const result = await searchJarvis({
                                 environmentId: source.environmentId,
-                                input: { projectId: source.id, query },
+                                input: {
+                                  projectId: source.id,
+                                  query,
+                                  limit: PROJECT_KNOWLEDGE_SEARCH_MAX_RESULTS,
+                                },
                               });
                               return result._tag === "Failure" ? null : result.value;
                             },

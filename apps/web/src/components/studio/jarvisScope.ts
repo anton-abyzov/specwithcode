@@ -165,13 +165,7 @@ export async function lookupFact(
       queries.map(async (query) => {
         signal?.throwIfAborted();
         const result = await scope.search(source, query).catch(() => null);
-        if (
-          !result ||
-          result.projectId !== source.id ||
-          result.state !== "ready" ||
-          result.truncated
-        )
-          return [];
+        if (!result || result.projectId !== source.id || result.state !== "ready") return [];
         return result.results.filter(
           (hit) =>
             hit.kind === "memory" ||

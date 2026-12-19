@@ -82,7 +82,7 @@ const {
   SPEECH_NOTE_MS,
   speechFallbackText,
 } = await import("./liveAgentLoop.ts");
-const { makeLiveAgentNote } = await import("./liveAgentIpc.ts");
+const { makeLiveAgentNote, makeProjectCalls } = await import("./liveAgentIpc.ts");
 const { LIVE_AGENT_NOTICE_CHANNEL } = await import("../ipc/channels.ts");
 const { makeLiveAgentSettingsBridge } = await import("./liveAgentSettingsBridge.ts");
 const { localSpeechModelFolder } = await import("./localSpeechModel.ts");
@@ -680,6 +680,41 @@ describe("local Jarvis requests", () => {
     expect(r.turnRequests).toHaveLength(0);
   });
 
+  it("binds desktop requests to one window, cancels on in-page navigation and expires unanswered calls", async () => {
+    vi.useFakeTimers();
+    try {
+      const contents = Object.assign(new NodeEvents.EventEmitter(), {
+        send: vi.fn(),
+        isDestroyed: () => false,
+      });
+      const owner = {
+        isFocused: () => true,
+        isVisible: () => true,
+        isDestroyed: () => false,
+        isMinimized: () => false,
+        webContents: contents,
+      } as unknown as import("electron").BrowserWindow;
+      const bridge = makeProjectCalls(async () => [owner]);
+      const authorize = vi.fn(async () => true);
+      const signal = new AbortController().signal;
+      const first = bridge.projectRequest("Where am I?", signal, authorize, "a");
+      await Promise.resolve();
+      expect(await bridge.reply({ id: "a", project: "Notes" }, { ...owner } as typeof owner)).toBe(
+        false,
+      );
+      expect(authorize).not.toHaveBeenCalled();
+      expect(await bridge.reply({ id: "a", project: "Notes" }, owner)).toBe(true);
+      contents.emit("did-navigate-in-page");
+      expect(await first).toContain("Focus one");
+      expect(await bridge.reply({ id: "a", project: "Notes" }, owner)).toBe(false);
+      const second = bridge.projectRequest("Where am I?", signal, authorize, "b");
+      await vi.advanceTimersByTimeAsync(4000);
+      expect(await second).toContain("Focus one");
+      expect(contents.listenerCount("did-navigate-in-page")).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
   it("parks project speech until final, requires physical review and speaks the exact answer", async () => {
     const text = "Reply to thread Launch: check tests";
     const route = vi.fn(
@@ -700,6 +735,32 @@ describe("local Jarvis requests", () => {
     expect(r.count("handoff")).toBe(1);
     expect(r.spoken.at(-1)).toMatchObject({ kind: "exact", text: "Tests passed." });
     expect(r.turnRequests).toHaveLength(0);
+  });
+  it("does not authorize a changed handoff or a grant revoked during review", async () => {
+    const text = "Reply to thread Launch: check tests";
+    for (const edited of [true, false]) {
+      let valid = true;
+      const accepted = vi.fn();
+      const r = loopRig("act", {
+        grants: () => ({ grant, check: async () => valid }),
+        appControl: {
+          projectRequest: async (_text, _signal, authorize) => {
+            if (await authorize("Notes")) accepted();
+            return "Stopped.";
+          },
+        },
+        answers: {
+          handoff: () => {
+            valid = edited;
+            return { answer: "send", text: edited ? "Different words" : text };
+          },
+        },
+      });
+      r.typed(text);
+      await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+      expect(r.count("handoff")).toBe(1);
+      expect(accepted).not.toHaveBeenCalled();
+    }
   });
   it("denies project work in Guide and cancels a late answer on Stop", async () => {
     const route = vi.fn(async () => "Wrong destination");

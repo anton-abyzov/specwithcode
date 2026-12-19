@@ -400,6 +400,7 @@ describe("Unified Persi Jarvis modal (1964)", () => {
         ? {
             projectId: source.id,
             state: "ready",
+            truncated: true,
             results: [
               {
                 kind: "artifact",
@@ -498,6 +499,49 @@ describe("Unified Persi Jarvis modal (1964)", () => {
     expect(container.textContent).toContain("can’t confirm");
     await openAndSend(container, "Reply to thread Launch: continue");
     expect(container.textContent).toContain("Which thread?");
+    expect(mockStartTurn).not.toHaveBeenCalled();
+  });
+  it("refuses a held queue, pending plan or active run even when the runtime stopped", async () => {
+    const { jarvisScope, local } = contextFixture();
+    const { container } = await mountModal({ jarvisScope });
+    for (const state of [
+      { heldQueuedCount: 1 },
+      { hasActionableProposedPlan: true },
+      { latestRun: { status: "running" } },
+    ]) {
+      currentShell.mockReturnValue({
+        ...local,
+        runtime: { status: "interrupted" },
+        ...state,
+      } as EnvironmentThreadShell);
+      await openAndSend(container, "Ask thread Launch: check tests");
+      expect(container.textContent).toContain("Open the thread to review");
+      expect(mockStartTurn).not.toHaveBeenCalled();
+    }
+  });
+  it("clarifies ambiguous voice destinations before starting the send countdown", async () => {
+    const { jarvisScope, local } = contextFixture();
+    const { container } = await mountModal({
+      jarvisScope: {
+        ...jarvisScope,
+        threads: [local, { ...local, id: ThreadId.make("duplicate") }],
+      },
+    });
+    await openAndSend(container, "Find thread Launch");
+    expect(
+      await lastVoiceAsk!("Reply to thread Launch: continue", new AbortController().signal),
+    ).toContain("Which thread?");
+    expect(mockStartTurn).not.toHaveBeenCalled();
+  });
+  it("never searches a project with assistant access switched off", async () => {
+    const { jarvisScope, search } = contextFixture();
+    const project = {
+      ...jarvisScope.project,
+      workspaceSettings: { ...jarvisScope.project.workspaceSettings!, assistantAccess: false },
+    };
+    const { container } = await mountModal({ project, jarvisScope: { ...jarvisScope, project } });
+    await openAndSend(container, "Where am I?");
+    expect(search).not.toHaveBeenCalled();
     expect(mockStartTurn).not.toHaveBeenCalled();
   });
   it("opens a unique project and sends only the message to the matching local thread", async () => {

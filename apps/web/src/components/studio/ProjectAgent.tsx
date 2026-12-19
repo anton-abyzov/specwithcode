@@ -115,8 +115,9 @@ export function ProjectAgent(props: AgentProps) {
       return () => req.controller.abort();
     });
     return () => {
-      off?.();
       current?.controller.abort();
+      current?.finish("Project changed. Request stopped.");
+      off?.();
     };
   }, [props.desktopLocal]);
   const closeDialog = () => {
@@ -567,7 +568,10 @@ function ProjectConversation(props: AgentProps & { close: () => void }) {
           !belongsToProject(scope, threadId, current) ||
           !current?.modelSelection ||
           !modelSelectionsEqual(targetModel, current.modelSelection) ||
-          running.has(current.runtime?.status ?? current.latestRun?.status ?? "") ||
+          (current.heldQueuedCount ?? 0) > 0 ||
+          current.hasActionableProposedPlan ||
+          running.has(current.runtime?.status ?? "") ||
+          running.has(current.latestRun?.status ?? "") ||
           current?.runtimeMode !== "approval-required" ||
           current.interactionMode !== "default" ||
           needsDecision(current)
@@ -626,6 +630,12 @@ function ProjectConversation(props: AgentProps & { close: () => void }) {
       voiceRoute?.kind === "send" && props.jarvisScope
         ? resolveRequest(props.jarvisScope, voiceRoute)
         : null;
+    if (voiceRoute?.kind === "send") {
+      if (props.blocked) return props.blocked;
+      if (!beforeReview) return "Project access is unavailable.";
+      if (typeof beforeReview === "string") return beforeReview;
+    }
+    if (voiceRoute?.kind === "clarify") return submit(words, signal);
     const isLocal = voiceRoute !== null || parseJarvisAssistantIntent(words) !== null;
     if (!isLocal && latest.current.problem) return latest.current.problem;
     setReview(words);

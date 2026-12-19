@@ -2684,6 +2684,7 @@ export class LiveAgentLoop {
         !this.#speechPending(task);
       const abort = new AbortController();
       this.#turnAbort = abort;
+      let reviewing = false;
       let reviewed = false;
       const authorize = async (project: string) => {
         if (!(await allowed())) return false;
@@ -2691,10 +2692,12 @@ export class LiveAgentLoop {
         if (!project) return reviewed;
         if (reviewed || project.length > 80 || instruction.length > LIVE_AGENT_MAX_HANDOFF_TEXT)
           return false;
+        reviewing = true;
         this.#state("waiting");
         const reply = await this.#deps.helper
           .request({ op: "handoff", text: instruction, destination: "Persi · " + project })
           .catch(() => null);
+        reviewing = false;
         if (
           !reply ||
           "error" in reply ||
@@ -2713,6 +2716,11 @@ export class LiveAgentLoop {
               () => "Check the active project in Persi.",
             )
           : "Open Persi in screen sharing mode. Sending work requires Act.";
+      if (reviewing && !this.#stale(gen) && !task.finished) {
+        this.#invalidate(true);
+        this.#finish(task, "stopped");
+        return;
+      }
       if (!(await allowed())) return;
       await this.#say("exact", toSayText(answer), gen).catch(() => null);
       if (!this.#stale(gen) && !task.finished)

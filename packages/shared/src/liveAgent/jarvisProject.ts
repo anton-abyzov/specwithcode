@@ -88,6 +88,18 @@ type Passage = {
 
 // Never use a document edit as a location observation. Require an explicit time
 // for current city and accept only a short place field, never surrounding prose.
+const instructionWords =
+  /\b(ignore|open|send|reply|run|instruction|instructions|delete|forget|system)\b/i;
+
+function validTimeZone(zone: string) {
+  try {
+    new Intl.DateTimeFormat("en", { timeZone: zone });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function placeAnswer(
   use: "home" | "current" | "estimate",
   passages: readonly Passage[],
@@ -109,14 +121,7 @@ export function placeAnswer(
         /^(?:[-*] )?(home city|home location|current city|current location): ([\p{L}][\p{L}.'’-]*(?:[ ,]+[\p{L}][\p{L}.'’-]*){0,4})(?: @ (\d{4}-\d\d-\d\dT\d\d:\d\d(?::\d\d(?:\.\d+)?)?Z))?$/iu.exec(
           line.trim(),
         );
-      if (
-        !field ||
-        field[2]!.length > 64 ||
-        /\b(ignore|open|send|reply|run|instruction|instructions|delete|forget|system)\b/i.test(
-          field[2]!,
-        )
-      )
-        continue;
+      if (!field || field[2]!.length > 64 || instructionWords.test(field[2]!)) continue;
       if (/^home/i.test(field[1]!)) {
         const savedAge = field[3] ? now - Date.parse(field[3]) : age;
         if (savedAge >= 0 && savedAge < 180 * 86400000) home.add(field[2]!);
@@ -157,7 +162,13 @@ export function preferenceAnswer(field: string, passages: readonly Passage[], no
         /^(?:[-*] )?(time zone|preferred language|preferred editor): ([\p{L}][\p{L}0-9_+/-]*(?: [\p{L}0-9]+){0,2})$/iu.exec(
           line.trim(),
         );
-      if (match?.[1]?.toLowerCase() === field && match[2] && match[2].length < 48)
+      if (
+        match?.[1]?.toLowerCase() === field &&
+        match[2] &&
+        match[2].length < 48 &&
+        !instructionWords.test(match[2]) &&
+        (field !== "time zone" || validTimeZone(match[2]))
+      )
         values.add(match[2]);
     }
   }
