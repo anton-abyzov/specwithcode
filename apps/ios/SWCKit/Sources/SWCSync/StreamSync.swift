@@ -40,11 +40,24 @@ actor ShellSync {
 actor ThreadSync {
   struct Update: Sendable {
     var projection: ThreadProjection?
+    var history: HistoryPosition
+    var revision: Int
     var isSynchronized: Bool
   }
 
   private(set) var threadId: String?
   private var state = ThreadState()
+  private var revision = 0
+
+  private func update() -> Update {
+    revision += 1
+    return Update(projection: state.projection, history: state.history, revision: revision, isSynchronized: state.isSynchronized)
+  }
+
+  func prepend(_ page: ThreadHistoryPage, for requested: HistoryPosition, threadId: String) -> Update? {
+    guard self.threadId == threadId, state.prepend(page, for: requested) else { return nil }
+    return update()
+  }
 
   /// Starts over when the session moves to another thread.
   func begin(threadId: String) -> Int? {
@@ -65,6 +78,6 @@ actor ThreadSync {
         ShellSync.log.error("Skipping unreadable thread item: \(String(describing: error), privacy: .public)")
       }
     }
-    return changed ? Update(projection: state.projection, isSynchronized: state.isSynchronized) : nil
+    return changed ? update() : nil
   }
 }

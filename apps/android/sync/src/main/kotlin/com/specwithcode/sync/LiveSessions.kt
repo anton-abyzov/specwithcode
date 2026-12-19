@@ -287,8 +287,9 @@ internal class SessionHub(private val engine: LiveEngine) {
             } catch (e: Exception) {
                 syncLog.log(Level.INFO, "History page failed for $threadId: ${e.message}")
                 controller.sync.failHistoryPage(threadId, request, "Earlier messages did not load. ${SyncError.wrap(e).message}".trim())
+            } finally {
+                if (controllers[session.id] === controller) render(controller)
             }
-            render(controller)
         }
     }
 
@@ -409,6 +410,9 @@ internal class SessionHub(private val engine: LiveEngine) {
                 sendBlockedReason = blockedReason(controller.target),
                 loadError = if (projection != null) null else controller.loadError,
                 hasMoreHistory = projection != null && history.canLoadEarlier,
+                historyGeneration = history.generation,
+                historyCursor = history.historyCursor,
+                historyPin = projection?.visibleTurnItems?.firstOrNull()?.takeIf { ThreadHistory.key(it) == history.windowTurnStartKey }?.id,
                 loadingEarlier = history.loading,
                 earlierError = history.error,
                 coordinatorModel = coordinatorModel,

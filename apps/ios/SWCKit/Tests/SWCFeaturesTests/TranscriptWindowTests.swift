@@ -1,7 +1,7 @@
 import Testing
 @testable import SWCFeatures
 @testable import Weave
-import SWCSync
+@testable import SWCSync
 
 @Suite("Transcript window")
 struct TranscriptWindowTests {
@@ -73,4 +73,20 @@ struct TranscriptWindowTests {
     #expect(TranscriptTail.signature(rows, showsTyping: false) != grown)
     #expect(TranscriptTail.signature(rows, showsTyping: true) != TranscriptTail.signature(rows, showsTyping: false))
   }
+
+  @MainActor @Test func modeSwitchAndReplacementSnapshotInvalidateReveal() {
+    let session = ChatSession(id: .thread(.init(environmentId: "a", threadId: "t")), title: "", subtitle: "", machineLabel: "", machineOnline: true)
+    session.isLoaded = true
+    session.history.cursor = "held"
+    let request = EarlierRequest(generation: session.historyGeneration, detail: .concise, anchor: "r1", hidden: 0)
+    let initial = EarlierLoad(session: session, request: request, detail: .concise)
+    #expect(initial.request == request)
+    #expect(EarlierLoad(session: session, request: request, detail: .verbose).request == nil)
+    session.history = HistoryPosition()
+    session.history.cursor = "held"
+    let reconnected = EarlierLoad(session: session, request: request, detail: .concise)
+    #expect(reconnected != initial)
+    #expect(reconnected.request == nil)
+  }
+
 }

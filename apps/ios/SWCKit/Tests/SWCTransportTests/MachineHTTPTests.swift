@@ -21,6 +21,18 @@ enum Captured {
 @Suite struct MachineHTTPTests {
   let base = URL(string: "http://127.0.0.1:8431/")!
 
+  @Test func historyUsesOneEncodedThreadSegmentAndOpaqueCursor() async throws {
+    let fake = FakeHTTP { _ in (200, #"{"items":[],"hasMoreHistory":false}"#) }
+    let page = try await MachineHTTP(transport: fake).threadHistory(threadId: "t/a%3Ab", cursor: "abc&d=4", credential: .bearer("fixture"), at: base)
+    #expect(page.messages == nil)
+    #expect(!page.hasMoreHistory)
+    let request = try #require(fake.requests.first)
+    #expect(request.httpMethod == "GET")
+    #expect(request.url?.absoluteString == "http://127.0.0.1:8431/api/orchestration/threads/t%2Fa%253Ab/history?cursor=abc%26d%3D4")
+    #expect(request.value(forHTTPHeaderField: "x-studio-orchestration-protocol") == "2")
+    #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer fixture")
+  }
+
   @Test func fetchesDescriptorWithAFiveSecondTimeout() async throws {
     let fake = FakeHTTP { _ in (200, Captured.descriptor) }
     let descriptor = try await MachineHTTP(transport: fake).descriptor(at: base)

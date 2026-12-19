@@ -154,6 +154,7 @@ public struct ThreadSnapshot: Codable, Hashable, Sendable {
   public var snapshotSequence: Int
   public var projection: ThreadProjection
   /// Set on bounded snapshots: the cursor for older history.
+  public var windowTurnStart: ProjectedTurnItem?
   public var historyCursor: String?
   public var hasMoreHistory: Bool?
   public var latestLocalTurnOrdinal: Int?
@@ -166,6 +167,21 @@ public struct ThreadSnapshot: Codable, Hashable, Sendable {
     self.hasMoreHistory = hasMoreHistory
     self.latestLocalTurnOrdinal = latestLocalTurnOrdinal
     self.payloadBudgetExceeded = payloadBudgetExceeded
+  }
+}
+
+/// The server may omit message metadata on older versions.
+public struct ThreadHistoryPage: Codable, Sendable {
+  public var items: [ProjectedTurnItem]
+  public var messages: [ConversationMessage]?
+  public var nextCursor: String?
+  public var hasMoreHistory: Bool
+
+  public init(items: [ProjectedTurnItem], messages: [ConversationMessage]? = nil, nextCursor: String? = nil, hasMoreHistory: Bool = false) {
+    self.items = items
+    self.messages = messages
+    self.nextCursor = nextCursor
+    self.hasMoreHistory = hasMoreHistory
   }
 }
 

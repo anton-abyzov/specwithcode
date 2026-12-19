@@ -68,6 +68,7 @@ private struct ChatScreen: View {
   /// How many of the newest transcript rows are laid out; "Show earlier"
   /// adds more.
   @State private var rowLimit = TranscriptWindow.step
+  @State private var earlier: EarlierRequest?
   /// The composer's mic; words land in the draft unsent.
   @State private var dictation = SpeechDictation()
   @State private var composerSelection: TextSelection?
@@ -219,7 +220,7 @@ private struct ChatScreen: View {
   /// default): Results only and Folded steps fold each turn's steps behind one
   /// row; Everything shows them all. A transcript cached mid-run shows settled.
   private var visibleRows: [TranscriptRow] {
-    TranscriptFolding.rows(session.rows, detail: model.timelineDetail(for: target), isRunning: session.showsRunning, expandedFolds: expandedFolds, coordinator: target.projectRef != nil || target.threadRef?.threadId.hasPrefix("project-coordinator:") == true)
+    TranscriptFolding.conversation(session.rows, detail: model.timelineDetail(for: target), isRunning: session.showsRunning, expandedFolds: expandedFolds)
   }
 
   private var transcript: some View {
@@ -240,7 +241,7 @@ private struct ChatScreen: View {
               .accessibilityLabel("Loading messages")
             recoveryButton
           }
-        } else if rows.isEmpty {
+        } else if rows.isEmpty && session.historyCursor == nil {
           if let error = session.loadError {
             loadFailedTranscript(error)
           } else {
@@ -248,19 +249,11 @@ private struct ChatScreen: View {
           }
         }
         let window = TranscriptWindow.shown(rows, limit: rowLimit)
-        if window.hidden > 0 {
-          Button("Show earlier messages") {
-            var change = Transaction()
-            change.disablesAnimations = true
-            withTransaction(change) { rowLimit += TranscriptWindow.step }
+        if window.hidden > 0 || session.historyCursor != nil {
+          EarlierMessagesButton(session: session, hidden: window.hidden) {
+            earlier = EarlierRequest(generation: session.historyGeneration, detail: model.timelineDetail(for: target), anchor: window.rows.first?.id, hidden: window.hidden)
+            rowLimit += TranscriptWindow.step
           }
-          .font(.weave(.callout))
-          .foregroundStyle(Color.weave.muted)
-          .buttonStyle(.plain)
-          .frame(maxWidth: .infinity, minHeight: WeaveSize.minTap)
-          .contentShape(Rectangle())
-          .accessibilityHint("\(window.hidden) earlier messages")
-          .accessibilityIdentifier("chat.showEarlier")
         }
         ForEach(window.rows) { row in
           TranscriptRowView(
@@ -296,6 +289,18 @@ private struct ChatScreen: View {
       .padding(.bottom, WeaveSpacing.s4)
     }
     .scrollPosition($position)
+    .onChange(of: model.timelineDetail(for: target)) {
+      earlier = nil
+      rowLimit = TranscriptWindow.step
+    }
+    .task(id: EarlierLoad(session: session, request: earlier, detail: model.timelineDetail(for: target))) {
+      let load = EarlierLoad(session: session, request: earlier, detail: model.timelineDetail(for: target))
+      await load.run(session: session, engine: model.engine, rows: { visibleRows }) { id in
+        guard !Task.isCancelled else { return }
+        rowLimit = TranscriptWindow.limit(revealing: id, in: visibleRows, current: rowLimit)
+        position.scrollTo(id: id, anchor: .top)
+      }
+    }
     .defaultScrollAnchor(rows.isEmpty ? .top : .bottom)
     .scrollDismissesKeyboard(.interactively)
     // A tap on the conversation puts the keyboard away, even when there is

@@ -237,7 +237,13 @@ enum class UserMessageState {
     Held,
 }
 
-data class TranscriptRow(val id: String, val kind: Kind) {
+data class TranscriptRow(
+    val id: String,
+    val kind: Kind,
+    /** Preserve the wire provenance of server messages without changing Everything. */
+    val receipt: String? = null,
+    val failedReceipt: Boolean = false,
+) {
     sealed interface Kind {
         data class User(
             val text: String,

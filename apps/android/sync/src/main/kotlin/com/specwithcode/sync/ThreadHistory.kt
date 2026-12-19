@@ -18,6 +18,7 @@ data class ThreadHistoryMeta(
     val error: String? = null,
     /** At least one older page was merged. */
     val expanded: Boolean = false,
+    val generation: Int = 0,
     /**
      * The turn start the server sent beside a window that opens inside one long turn. That row
      * leads the timeline; older pages go below it until a page brings it again.
@@ -132,12 +133,47 @@ object ThreadHistory {
         val key = current.windowTurnStartKey
         val gapClosed = key == null || !page.hasMoreHistory || page.items.any { key(it) == key }
         return ThreadHistoryMeta(
-            historyCursor = page.nextCursor,
+            generation = current.generation,
+            historyCursor = if (page.hasMoreHistory) page.nextCursor else null,
             hasMoreHistory = page.hasMoreHistory,
             loading = false,
             error = null,
             expanded = true,
             windowTurnStartKey = if (gapClosed) null else key,
         )
+    }
+}
+
+/** One automatic fill or explicit reveal. Only rows older than the original
+ * window count; live replies cannot satisfy a request for earlier messages. */
+class HistoryReveal(
+    rows: List<TranscriptRow> = emptyList(),
+    private val hidden: Int = 0,
+    private val target: Int = 24,
+    pin: String? = null,
+) {
+    val anchor = rows.getOrNull(hidden)?.id
+    // A pinned turn start stays above the gap. Count additions before
+    // the next held row, even when the pin remains at position zero.
+    private val boundary = rows.drop(hidden).firstOrNull { it.id != pin }?.id
+    private val previous = rows.mapTo(HashSet()) { it.id }
+    private val cursors = HashSet<String>()
+    private var restored = false
+
+    fun shouldRestore(rows: List<TranscriptRow>): Boolean {
+        if (restored || rows.firstOrNull()?.id == anchor) return false
+        restored = true
+        return true
+    }
+
+    fun more(rows: List<TranscriptRow>, cursor: String?, error: String?): Boolean {
+        if (cursor == null || cursors.size >= 32 || (error != null && cursors.isNotEmpty())) return false
+        if (hidden >= target) return false
+        var count = hidden
+        for (row in rows) {
+            if (row.id == boundary) break
+            if (row.id !in previous && ++count >= target) return false
+        }
+        return cursors.add(cursor)
     }
 }

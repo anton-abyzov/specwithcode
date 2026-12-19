@@ -248,6 +248,24 @@ public struct MachineHTTP: Sendable {
     let approvalCode: String?
   }
 
+  func threadHistory(threadId: String, cursor: String, credential: ConnectDevicesCredential, at base: URL) async throws -> ThreadHistoryPage {
+    var request = try makeRequest(base, "/api/orchestration/threads", timeout: requestTimeout)
+    guard let url = request.url, !threadId.isEmpty, threadId != ".", threadId != ".." else { throw TransportError.invalidAddress("Thread") }
+    let endpoint = url.appending(component: threadId).appending(component: "history")
+      .appending(queryItems: [URLQueryItem(name: "cursor", value: cursor)])
+    request.url = endpoint
+    request.setValue(String(OrchestrationProtocol.version), forHTTPHeaderField: OrchestrationProtocol.header)
+    switch credential {
+    case let .bearer(token):
+      request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+    case let .dpop(token, key):
+      request.setValue("DPoP \(token)", forHTTPHeaderField: "Authorization")
+      request.setValue(try DpopProof.make(key: key, method: "GET", url: endpoint, accessToken: token, now: now()), forHTTPHeaderField: "DPoP")
+    }
+    let data = try await perform(request, timeout: requestTimeout, authenticated: true)
+    return try decode(ThreadHistoryPage.self, from: data)
+  }
+
   func makeRequest(_ base: URL, _ path: String, timeout: Duration) throws -> URLRequest {
     guard var components = URLComponents(url: base, resolvingAgainstBaseURL: false) else {
       throw TransportError.invalidAddress(base.absoluteString)

@@ -15,8 +15,22 @@ enum CoordinatorReceipt: Hashable, Sendable {
     .notice(TranscriptFolding.noticeMarkdown(text))
   }
 
+  static func clientCancelled(_ text: String) -> Bool {
+    let value = text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    return value == "the request was cancelled by the client." || value == "the request was cancelled by the client"
+  }
+
+  static func routineStatus(_ text: String) -> Bool {
+    matches(text.trimmingCharacters(in: .whitespacesAndNewlines), #"^(?:(?:CI|release)(?: queue| checks?| build| pipeline)?(?: notice| update)?[: ]+(?:is |still )?(?:queued|pending|running|waiting|in progress|no change)|Waiting (?:for|on) CI|#\d+: (?:checks passed|merged, finish increment closure))[. …]*$"#)
+  }
+
+  static func isInternalAgent(_ title: String) -> Bool {
+    matches(title, #"^(?:advisor|review|reviewer|load the sw-review skill)(?:\b|:)"#)
+  }
+
   static func classify(_ summary: String, outcome: NotificationOutcome? = nil) -> Self {
     let text = summary.trimmingCharacters(in: .whitespacesAndNewlines)
+    if clientCancelled(text) { return .hidden }
     let back = #"^(?:\[.+\]\(studio://thread/[^)\s]+\)(?: on [^\n]+)?|Worker|Remote worker) reported back\.?$"#
     if outcome == .failed || outcome == .cancelled {
       let verb = outcome == .failed ? "failed" : "stopped"
@@ -32,6 +46,9 @@ enum CoordinatorReceipt: Hashable, Sendable {
       return titled(subject)
     }
     if outcome == .failed || outcome == .cancelled { return titled(text) }
+    if routineStatus(text) || matches(text, #"^(?:(?:advisor|review) (?:started|queued|running|finished)|(?:\d+ (?:tools?|tool calls?|commands?|retries))(?: [·,] \d+ (?:tools?|tool calls?|commands?|retries))*)[. …]*$"#) {
+      return .hidden
+    }
     if text.isEmpty || matches(text, back) || matches(text, #"^(View activity|Worked|Working|Activity)[. …]*$"#) {
       return .hidden
     }

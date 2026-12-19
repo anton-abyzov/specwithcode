@@ -1,5 +1,6 @@
 import Foundation
 import os
+import SWCWire
 
 /// Keeps one machine connected: picks a route, gets a ticket, opens the
 /// socket, and reconnects with backoff when it drops.
@@ -285,6 +286,21 @@ public actor MachineConnection {
       return .awaitingApproval(code: code, message: message)
     } catch {}
     return .needsRepair
+  }
+
+  /// Use the connected route, just as for the stream that issued this cursor.
+  public func threadHistory(threadId: String, cursor: String) async throws -> ThreadHistoryPage {
+    guard status.state == .connected, let route = status.route else { throw TransportError.unreachable("Offline") }
+    let auth: ConnectDevicesCredential
+    if route.issuer == ConnectAuthorizer.issuer {
+      guard let authorizer else { throw TransportError.needsRepair }
+      let (credential, key) = try await authorizer.credential(for: environmentId, at: route, refresh: false)
+      auth = .dpop(token: credential.token, key: key)
+    } else {
+      guard let credential = try credentials.credential(for: route, of: environmentId) else { throw TransportError.needsRepair }
+      auth = .bearer(credential.token)
+    }
+    return try await http.threadHistory(threadId: threadId, cursor: cursor, credential: auth, at: route.httpBase)
   }
 
   /// Posts bytes to a signed URL this machine issued, on the route in use.

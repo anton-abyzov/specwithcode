@@ -182,4 +182,22 @@ import Testing
     defaults.set("huge", forKey: TimelineDetail.defaultsKey)
     #expect(TimelineDetail.stored(in: defaults) == .normal)
   }
+
+  @Test func conversationFiltersBeforeWindowingAndKeepsActions() {
+    let cancellation = "The request was cancelled by the client."
+    let noise = (0..<1_200).map { TranscriptRow(id: "x\($0)", kind: .error(message: cancellation)) }
+    let source = [TranscriptRow(id: "user", kind: .user(text: cancellation))] + noise + [
+      command("retry", status: .failed), command("success"), command("running", status: .running),
+      TranscriptRow(id: "ci", kind: .notice(text: "CI checks queued")),
+      TranscriptRow(id: "review", kind: .subagent(title: "Review the patch", child: nil)),
+      TranscriptRow(id: "advisor", kind: .subagent(title: "Advisor", child: nil)),
+      reply("progress"), edit("edit"), command("blocked", status: .failed),
+      TranscriptRow(id: "ask", kind: .question(requestId: "q", prompt: "Proceed?", resolved: false)),
+      TranscriptRow(id: "failure", kind: .error(message: "Sign in to continue."))
+    ]
+    let shown = TranscriptFolding.conversation(source, detail: .concise, isRunning: true)
+    #expect(shown.map(\.id) == ["user", "progress", "edit", "blocked", "ask", "failure"])
+    #expect(TranscriptFolding.conversation(source, detail: .verbose, isRunning: false) == source)
+  }
+
 }

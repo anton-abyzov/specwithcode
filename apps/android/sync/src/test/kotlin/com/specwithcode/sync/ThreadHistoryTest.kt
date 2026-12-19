@@ -137,4 +137,37 @@ class ThreadHistoryTest {
         assertFalse(state.history.canLoadEarlier)
         assertNull(state.beginHistoryPage("anything"))
     }
+
+    @Test fun revealSkipsFilteredPagesAndCountsOnlyEarlierRows() {
+        fun message(id: String) = TranscriptRow(id, TranscriptRow.Kind.Assistant(id, false))
+        val held = listOf(message("oldest"), message("latest"))
+        val live = held + (1..30).map { message("new$it") }
+        val batch = HistoryReveal(held)
+        for (page in 1..12) assertTrue(batch.more(live, "cursor$page", null))
+        val added = (1..24).map { message("old$it") }
+        assertTrue(batch.more(added.drop(1) + live, "partial", null))
+        assertFalse(batch.more(added + live, "done", null))
+        assertTrue(batch.shouldRestore(added + live))
+        assertFalse(batch.shouldRestore(added + live))
+        val pinned = HistoryReveal(held, pin = "oldest")
+        assertFalse(pinned.more(listOf(held.first()) + added + held.last(), "atTarget", null))
+        val auto = HistoryReveal()
+        assertTrue(auto.more(emptyList(), "c", null))
+        assertFalse(auto.more(emptyList(), "c", null))
+        assertFalse(HistoryReveal().more(added, "atTarget", null))
+        assertFalse(HistoryReveal().more(emptyList(), null, null))
+        val limited = HistoryReveal()
+        for (n in 0..31) assertTrue(limited.more(emptyList(), "c$n", null))
+        assertFalse(limited.more(emptyList(), "c32", null))
+    }
+
+    @Test fun stalledPageStopsAndCanBeRetried() {
+        val state = ThreadState()
+        state.seed(snapshot.copy(projection = window(row("d", 4)), historyCursor = "c", hasMoreHistory = true))
+        val request = assertNotNull(state.beginHistoryPage("c"))
+        assertFalse(state.applyHistoryPage(request, ThreadHistoryPage(1, emptyList(), "c", true)))
+        assertFalse(state.history.loading)
+        assertNotNull(state.history.error)
+        assertNotNull(state.beginHistoryPage("c"))
+    }
 }

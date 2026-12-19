@@ -524,6 +524,12 @@ public final class ChatSession: Identifiable {
   public var rows: [TranscriptRow] = []
   /// True from the moment the first cached or live data arrives.
   public var isLoaded = false
+  var history = HistoryPosition()
+  public var historyPin: String? { history.turnStart }
+  public var historyGeneration: UUID { history.generation }
+  public var historyCursor: String? { history.cursor }
+  public internal(set) var loadingEarlier = false
+  public internal(set) var earlierError: String?
   /// Content came from the disk cache and is not live yet. Stop and queue stay disabled.
   public var isStale = false
   public var isRunning = false
@@ -677,6 +683,7 @@ public protocol AppEngine: AnyObject {
   func close(_ session: ChatSession)
   /// Loads an open conversation again after `loadError`.
   func reload(_ session: ChatSession)
+  func loadEarlier(_ session: ChatSession) async
   func send(_ text: String, images: [OutgoingImage], to target: ChatTarget) async throws
   /// Sends with the model and options for this message, as the desktop's composer does.
   func send(_ text: String, images: [OutgoingImage], modelSelection: ModelSelection?, to target: ChatTarget) async throws
@@ -756,6 +763,7 @@ public protocol AppEngine: AnyObject {
 }
 
 extension AppEngine {
+  public func loadEarlier(_ session: ChatSession) async {}
   public func chooseAideSeat(_ seat: ProjectRef?, link: String) {}
   public func coordinatorSettings(_ project: ProjectRef) -> ProjectSettingsDraft? { nil }
   public func reloadCoordinatorSettings(_ project: ProjectRef) async throws -> ProjectSettingsDraft {

@@ -188,6 +188,9 @@ data class ChatState(
     val loadError: String? = null,
     /** The machine holds older history than the chat has; [AppEngine.loadEarlier] asks for it. */
     val hasMoreHistory: Boolean = false,
+    val historyCursor: String? = null,
+    val historyPin: String? = null,
+    val historyGeneration: Int = 0,
     /** An older page is on its way. */
     val loadingEarlier: Boolean = false,
     /** The last older page could not be read; asking again retries it. */
