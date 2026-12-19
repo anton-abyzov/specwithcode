@@ -1,3 +1,4 @@
+import { visibleConciseStep } from "./conciseHistory";
 import { isMetadataOnlyAssistantMessage } from "../../studio/messagePresentation";
 import {
   isSettledRunStatus,
@@ -1064,16 +1065,6 @@ function isDisclosed<T>(
 ): boolean {
   const wasToggled = toggled?.has(id) ?? false;
   return detail === "verbose" ? !wasToggled : wasToggled;
-}
-
-/** Changes and failures end an activity group, even before the run settles. */
-function visibleConciseStep(entry: WorkLogEntry): boolean {
-  return (
-    workEntryShowsFailureSignal(entry) ||
-    toolGroupAction(entry) === "edit" ||
-    entry.itemType === "error" ||
-    entry.sourceActivityKind === "runtime.error"
-  );
 }
 
 interface SupersededAttemptFold {
@@ -2493,7 +2484,7 @@ export function deriveMessagesTimelineRows(input: {
           terminalMessageIds: terminalAssistantMessageIds,
           isExpanded: (groupId) => isDisclosed(input.expandedWorkGroupIds, groupId, detail),
         });
-  const attached = mergeWakeNoticesIntoTurnFolds(toolActivityRows);
+  const attached = concise ? toolActivityRows : mergeWakeNoticesIntoTurnFolds(toolActivityRows);
   const result = foldLimitHops(
     detail === "verbose"
       ? attached
