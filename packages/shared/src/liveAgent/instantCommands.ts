@@ -507,16 +507,17 @@ const PERSI_GITHUB_URL = "https://github.com/anton-abyzov/persi";
 const PERSI_RELEASES_URL = "https://github.com/anton-abyzov/persi/releases";
 const PERSI_TARGET = "(?:the )?persi(?: (?:jarvis|app))?(?:'s)?";
 const GITHUB_NAME = "git[\\s-]?hub";
+const GITHUB_HOST = `${GITHUB_NAME}(?:\\.com)?`;
 const RELEASES_PHRASE = "releases?(?: notes)?";
 const FOR_PERSI = `(?:(?:(?:as|just) )?for|of) ${PERSI_TARGET}`;
 const PERSI_RELEASES_DIRECT = new RegExp(
   `^(?:(?:https?:\\/\\/)?(?:www\\.)?github\\.com\\/anton-abyzov\\/persi\\/releases\\/?$` +
-    `|${PERSI_TARGET} (?:${GITHUB_NAME} )?${RELEASES_PHRASE}(?: ${WEB_WORDS})?(?: (?:on|in) ${GITHUB_NAME})?(?: ${WEB_WORDS})?$` +
-    `|(?:the )?(?:${GITHUB_NAME} )?${RELEASES_PHRASE}(?: ${WEB_WORDS})?(?: (?:on|in) ${GITHUB_NAME})? ${FOR_PERSI}(?: (?:on|in) ${GITHUB_NAME})?$)`,
+    `|${PERSI_TARGET} (?:${GITHUB_NAME} )?${RELEASES_PHRASE}(?: ${WEB_WORDS})?(?: (?:on|in) ${GITHUB_HOST})?(?: ${WEB_WORDS})?$` +
+    `|(?:the )?(?:${GITHUB_NAME} )?${RELEASES_PHRASE}(?: ${WEB_WORDS})?(?: (?:on|in) ${GITHUB_HOST})? ${FOR_PERSI}(?: (?:on|in) ${GITHUB_HOST})?$)`,
 );
 const PERSI_GITHUB_DIRECT = new RegExp(
   `^(?:(?:https?:\\/\\/)?(?:www\\.)?github\\.com\\/anton-abyzov\\/persi\\/?$` +
-    `|${PERSI_TARGET}(?: (?:repo|repository))? on ${GITHUB_NAME}$` +
+    `|${PERSI_TARGET}(?: (?:repo|repository|project))? on ${GITHUB_HOST}$` +
     `|${PERSI_TARGET} ${GITHUB_NAME}(?: (?:repo|repository|${WEB_WORDS}))?$` +
     `|(?:the )?${GITHUB_NAME} (?:repo|repository|${WEB_WORDS}) ${FOR_PERSI}$)`,
 );

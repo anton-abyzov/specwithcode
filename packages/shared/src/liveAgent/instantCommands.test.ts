@@ -512,7 +512,8 @@ describe("instant grammar: Persi GitHub destinations (M3-09)", () => {
   it("resolves explicit Persi GitHub repository phrasings (one row per branch)", () => {
     for (const text of [
       "Open github.com/anton-abyzov/persi",
-      "Open the Persi repo on GitHub",
+      "Open the Persi project on GitHub",
+      "Open Persi on github.com",
       "Open Persi GitHub repo",
       "Open GitHub page for Persi",
     ]) {

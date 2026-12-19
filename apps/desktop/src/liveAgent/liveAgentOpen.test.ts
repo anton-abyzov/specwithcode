@@ -236,6 +236,16 @@ describe("resolveOpen", () => {
       kind: "run",
       steps: [{ command: { verb: "openFolder", path: "/Users/someone/code/releases", app: null } }],
     });
+    const literalProject = async () => [
+      ...PROJECTS,
+      { name: "Persi GitHub", path: "/Users/someone/code/persi-github" },
+    ];
+    expect(await plan("Open Persi GitHub repo", { projects: literalProject })).toMatchObject({
+      kind: "run",
+      steps: [
+        { command: { verb: "openFolder", path: "/Users/someone/code/persi-github", app: null } },
+      ],
+    });
   });
 });
 
