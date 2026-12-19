@@ -529,9 +529,10 @@ fn acts_in_a_scratch_window_with_the_takeover_rule() {
     assert_eq!(reply["outcome"], "done", "{reply}");
     wait_until("the typed text", || s.text() == text.replace('\n', "\r\n"));
     // Each run on its own, for the per-run times.
-    for word in [
+    let words = [
         "alpha ", "beta ", "gamma ", "delta ", "epsilon ", "zeta ", "eta ", "theta ",
-    ] {
+    ];
+    for word in words {
         let reply = act(
             &input,
             json!({"verb":"type","text":word}),
@@ -539,6 +540,9 @@ fn acts_in_a_scratch_window_with_the_takeover_rule() {
         );
         assert_eq!(reply["outcome"], "done", "{reply}");
     }
+    // The hook sees a key before the edit does, so wait for the last run to land.
+    let all = format!("{}{}", text.replace('\n', "\r\n"), words.concat());
+    wait_until("the typed words", || s.text() == all);
 
     // Press: End, Backspace, then Shift+Home and Backspace clear the line.
     s.set_text("abc");
