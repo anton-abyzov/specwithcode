@@ -252,7 +252,11 @@ export function ScreenViewerView({
   onForgetKey,
 }: ScreenViewerViewProps) {
   const tx = useTx();
-  const { phase } = model;
+  // A view without a submit handler can still show the ordinary locked notice.
+  const phase =
+    model.phase.kind === "live" && model.phase.lockScreen && !onUnlock
+      ? { ...model.phase, locked: true, lockScreen: null }
+      : model.phase;
   const live = phase.kind === "live";
   const atLock = live && phase.lockScreen !== null;
   const showPicture =
@@ -495,6 +499,7 @@ export function ScreenViewerView({
       <div className="relative flex min-h-0 flex-1 flex-col">
         {atLock && onUnlock ? (
           <ScreenViewerLockPanel
+            key={screenViewerLockInputReady(model) ? "form" : "status"}
             machine={machine}
             model={model}
             now={now}

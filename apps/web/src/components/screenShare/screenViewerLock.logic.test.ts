@@ -194,6 +194,30 @@ describe("lock-screen negotiation and input", () => {
     ]);
   });
 
+  it("clears cancelled progress on either control exit without shortening the retry delay", () => {
+    const locked = control(step(start().model, state(lock(false))).model);
+    const sent = step(locked, unlock).model;
+    expect(sent.unlockPending).toBe(true);
+    for (const exit of [
+      { t: "stop_control" } as const,
+      record(records.control, { mode: "viewing" }),
+    ]) {
+      const stopped = step(sent, exit).model;
+      expect(stopped.control.mode).toBe("viewing");
+      expect(stopped.unlockPending).toBe(false);
+      const resumed = control(stopped);
+      expect(screenViewerLockWords(resumed, now)?.status).toBe(
+        "Wait a few seconds before the next try.",
+      );
+      expect(
+        step(resumed, { ...unlock, now: now + SCREEN_SHARE_UNLOCK_EVERY_MS - 1 }).effects,
+      ).toEqual([]);
+      expect(
+        screenViewerLockWords(step(resumed, state(lock(false, "unlocking"))).model, now)?.status,
+      ).toBe("Unlocking {machine}…");
+    }
+  });
+
   it("offers Leave unlocked only while armed, with a plain End by default", () => {
     const { model } = start();
     const armed = step(model, state({ ...live, relock: "armed" })).model;
@@ -241,7 +265,7 @@ it("keeps login input outside the remote keyboard area and clears the field on s
     bytes.fill(0);
   });
   const noop = () => {};
-  const render = (model: ScreenViewerModel) =>
+  const render = (model: ScreenViewerModel, withHandler = true) =>
     act(() =>
       root.render(
         createElement(ScreenViewerView, {
@@ -250,7 +274,7 @@ it("keeps login input outside the remote keyboard area and clears the field on s
           now,
           canvasRef,
           areaRef,
-          onUnlock,
+          ...(withHandler && { onUnlock }),
           onRequestControl: noop,
           onEnd: noop,
           onClose: noop,
@@ -302,6 +326,21 @@ it("keeps login input outside the remote keyboard area and clears the field on s
     render(viewing);
     expect(input.value).toBe("");
     expect(host.querySelector("input")).toBeNull();
+    render(controlling);
+    const again = host.querySelector<HTMLInputElement>('input[type="password"]')!;
+    act(() => {
+      again.form!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    });
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain("Enter a password");
+    render(viewing);
+    render(controlling);
+    expect(host.querySelector('[role="alert"]')).toBeNull();
+    expect(host.querySelector("input")?.getAttribute("aria-invalid")).toBe("false");
+    render(controlling, false);
+    expect(host.querySelector("input")).toBeNull();
+    expect(host.querySelector("[data-screen-message]")?.textContent).toContain(
+      "Office Mac is locked",
+    );
     render(step(start(false).model, state(lock(true))).model);
     expect(host.querySelector("[data-screen-lock-panel]")).toBeNull();
     expect(canvasRef.current!.classList.contains("hidden")).toBe(true);

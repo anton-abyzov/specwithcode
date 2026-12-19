@@ -834,6 +834,18 @@ describe("lock-screen requests over the sealed viewer channel", () => {
     ]);
   });
 
+  it("reports connection loss if an established socket refuses the request", async () => {
+    const r = await controlling();
+    r.state.decline = true;
+    const bytes = payload();
+    r.session.unlock(bytes);
+    await r.session.idle();
+    expect(bytes.every((byte) => byte === 0)).toBe(true);
+    expect(r.state.closed).toBe(true);
+    expect(r.state.ticks).toBeNull();
+    expect(r.session.model.phase).toEqual({ kind: "ended", end: { kind: "connection_lost" } });
+  });
+
   it("keeps the first lock frame hidden until painted and clears a pending request immediately on close", async () => {
     const r = await controlling();
     let finish!: () => void;

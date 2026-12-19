@@ -458,7 +458,7 @@ export class ScreenViewerSession {
         );
         if (this.inboundOverflow) return;
         if (this.socket.send(wire(SCREEN_SHARE_WIRE.sealed, sealed.record)) === false)
-          return this.fail("closed");
+          return this.apply({ t: "send_failed" });
         return;
       }
       case "typed": {
