@@ -1,6 +1,7 @@
 // Named actions a controlling viewer may ask for (1519 `actions`), kept free of AppKit so
 // `GateTests.swift` can check the table. Each is a fixed shortcut or a fixed system app; a
-// viewer never sends text or a path. Actions are gated like a key press (only a lock stops them).
+// viewer never sends text or a path. Actions are gated like a key press (only a lock stops them),
+// and none but `release_keys` runs at the lock screen (D-19), whatever the host allows there.
 
 /// The keys of the shortcut an action presses, modifiers first and the key last; nil when the
 /// action is not a shortcut.
@@ -92,8 +93,12 @@ func chordReleases(_ plan: [ChordStep], pressed: Int) -> [ChordStep] {
 }
 
 /// Whether a named action may run (AC-36): `release_keys` always (it only lets go); any other is
-/// gated like a key press, refused when it waited too long or the Mac reads locked.
+/// gated like a key press, refused when it waited too long or the Mac reads locked. D-19: refused
+/// at the lock screen too, said here as well as by the gate's default, so a later default never
+/// lets a shortcut or an app launch reach the lock screen (AC-60).
 func actionAllowed(_ name: String, stale: Bool, block: (_ fresh: Bool) -> String?) -> Bool {
   if name == "release_keys" { return true }
-  return gateDecision(.keyDown, stale: stale, block: block).allowed
+  guard !stale else { return false }
+  let reading = block(true)
+  return reading != "locked" && reading != "lock_screen"
 }

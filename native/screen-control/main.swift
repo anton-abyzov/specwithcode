@@ -9,13 +9,17 @@
 // It exits when stdin closes, on SIGTERM, or after two minutes without a
 // command. Before it exits it lets go of every key and button it pressed.
 //
-// Every key and click reaches this Mac, into browsers, password fields and system
-// prompts too (the owner removed 1490 D-04 on November 30, 2026). Before each key
-// or button it checks, fresh, only whether the Mac is locked: nothing is posted to
-// a locked Mac (D-02). A key or button it pressed can always be let go.
+// D-19: before each press, check the console session. Only a gate-3 host can
+// grant input at its own lock screen. Clicks need a picture too. The password
+// record requires the login window in front and the lock key set for every
+// character. macOS still authenticates the user. Releases always pass. After
+// a remote unlock, an unexpected exit locks the Mac again.
 //
 // Commands (app to helper):
-//   {"t":"config"}   (asks for the gate; anything else on the line is ignored)
+//   {"t":"config","gate":3,"lockScreen":false,"lockClicks":false,"relockOnExit":false}
+//     A gate-2 host keeps the old rule. No input at any lock.
+//   {"t":"unlock","h":"…"}  (fixed-width hex, decoded on raw bytes in Unlock.swift)
+//   {"t":"relock"} | {"t":"leave_unlocked"} | {"t":"lock_state"}
 //   {"t":"input","events":[{"t":"move","x":0,"y":0}, {"t":"button","button":"left","down":true,"x":0,"y":0},
 //                          {"t":"scroll","dx":0,"dy":-120,"x":0,"y":0}, {"t":"key","code":"KeyA","down":true}]}
 //     (x and y are global display points)
@@ -27,8 +31,8 @@
 //     fractions: what is not a whole pixel yet is added to the next event.
 //     {"t":"zoom","phase":"begin"|"change"|"end","scale":0.05,"x":0,"y":0}  (a trackpad pinch)
 //     {"t":"text","text":"й"}  (1519 `text`: 1 to 20 UTF-16 units, no control character; posted
-//     as one key-down and key-up pair with the characters set and no key code, refused on a
-//     locked Mac like a key press, the lock read for each)
+//     as one key-down and key-up pair with the characters set and no key code, gated like a
+//     key press, the lock read for each)
 //   {"t":"action","name":"show_dock"|"spotlight"|...,"bundleId":"com.apple.Notes"}  (1519 `actions`,
 //     names in Actions.swift; bundleId with "activate" only, and only an app now open)
 //     A move may carry "push":true: the pointer went past the bottom edge (posted as a push).
@@ -37,13 +41,16 @@
 //     Lets go of what this helper holds. With "rescue":true (a fresh helper started after
 //     another went away) it also lets go of the named keys and buttons.
 // Replies (helper to app):
-//   {"t":"ready","trusted":true,"gate":2,"actions":true,"text":true}   (gate 2: only a lock stops
-//                                       input; actions: runs named actions; text: posts text;
+//   {"t":"ready","trusted":true,"gate":3,"actions":true,"text":true}   (gate 3: lock-screen permissions;
+//                                       actions: runs named actions; text: posts text;
 //                                       ack: answers a line carrying "a":N with "handled")
 //   {"t":"handled","a":7}   (line 7 and every line before it are done; not sent while stopping)
 //   {"t":"input_source","name":"ABC","keys":["q","w",...]}  (at start and when it changes: the
 //     input source's name as macOS shows it, and what the layout types on each sampled key)
-//   {"t":"gate","blocked":null|"locked"}  (when it changes)
+//   {"t":"gate","blocked":null|"locked"|"lock_screen"}  (when it changes)
+//   {"t":"unlock","ok":true}  (on failure: ok false and a fixed reason)
+//   {"t":"relocked","ok":true} | {"t":"left_unlocked"}
+//   {"t":"lock_state","screenLocked":true|false|null,"lockScreen":true|false}
 //   {"t":"released"}
 //   {"t":"action_done","name":"show_dock","ok":true,"bundleId":...}
 //   {"t":"apps","apps":[{"bundleId","name","active","hidden","icon"?}]}  (after "apps", on change;
@@ -53,6 +60,7 @@ import AppKit
 import ApplicationServices
 import Carbon
 import Foundation
+import IOKit.pwr_mgt
 
 let silenceSeconds: Double = 120
 
@@ -107,14 +115,24 @@ var lastClickPoint = CGPoint.zero
 var cachedBlock: (command: Int, value: String?)? = nil
 /// Counts commands: a reading is reused only within the command it was read for.
 var commandNumber = 0
-/// The host's gate generation, from its `config` line: 2 runs D-17, anything else is older.
-var hostGate = 1
+var config = LockConfig()
+var configLine = 0
+var buttonsRefused = true
+var exitRelock = ExitRelock()
+var unlockRun: UnlockRun?
+
+func lockAccess() -> (screen: Bool, clicks: Bool) {
+  queueLock.lock()
+  defer { queueLock.unlock() }
+  return lockCutoff.permits(config, line: configLine)
+}
 
 func say(_ object: [String: Any]) {
-  guard let data = try? JSONSerialization.data(withJSONObject: object),
-    let line = String(data: data, encoding: .utf8)
-  else { return }
-  FileHandle.standardOutput.write((line + "\n").data(using: .utf8)!)
+  guard !stopping.value, var data = try? JSONSerialization.data(withJSONObject: object) else { return }
+  data.append(0x0A)
+  // A broken pipe during a host crash must not crash us before the exit re-lock.
+  do { try FileHandle.standardOutput.write(contentsOf: data) }
+  catch { finish() }
 }
 
 /// What is on screen right now, for the gate (Gate.swift decides what it means).
@@ -129,8 +147,7 @@ func screenFacts() -> ScreenFacts {
     session: session, front: front, secureInput: false, promptWindows: [], saverRunning: saver)
 }
 
-/// What stops input right now, read fresh: "locked", or nil when nothing does.
-func currentBlock() -> String? { screenBlock(screenFacts()) }
+func currentBlock() -> String? { gateReading(hostGate: config.gate, facts: screenFacts) }
 
 /// What the gate reads, fresh (every pointer move too, since the v1.1.12 security review), or
 /// for a caller that asks for less the reading taken for the same command.
@@ -140,21 +157,24 @@ func block(fresh: Bool) -> String? {
   if !fresh, let cached = cachedBlock, cached.command == commandNumber {
     return cached.value
   }
-  let value = hostGate >= 2 ? currentBlock() : "locked"
+  let facts = screenFacts()
+  let value = gateReading(hostGate: config.gate) { facts }
+  let access = lockAccess()
+  exitRelock.observe(facts, allowed: access.screen)
   cachedBlock = (commandNumber, value)
   // 1519 `text`: a lock seen takes back every "Type text…" command waiting here.
-  if value == "locked" && hostGate >= 2 {
+  if refusesTypedCommands(value) && config.gate >= 2 {
     queueLock.lock()
     typedCutoff.lockSeen()
     queueLock.unlock()
   }
   // Turning locked lets go of held buttons where the pointer already is: a drag never ends at a
   // position chosen after the lock (the cleanup path; the viewer's own up then finds nothing held).
-  for button in buttonsToReleaseOnLock(
-    wasLocked: lastGate == "locked", nowLocked: value == "locked", held: heldButtons)
-  {
+  let refuse = refusesButtons(value, lockScreen: access.screen, lockClicks: access.clicks)
+  for button in buttonsToReleaseOnLock(wasLocked: buttonsRefused, nowLocked: refuse, held: heldButtons) {
     postButton(button, down: false, at: lastPoint)
   }
+  buttonsRefused = refuse
   if value != lastGate {
     lastGate = value
     say(["t": "gate", "blocked": value.map { $0 as Any } ?? NSNull()])
@@ -479,7 +499,18 @@ var typedCommand: TypedCommand? = nil
 func handleInput(_ events: [[String: Any]], stale: Bool, line: Int = 0) {
   // The gate decides (Gate.swift); what is read and posted stays here.
   func allows(_ event: GateEvent) -> Bool {
-    let allowed = gateDecision(event, stale: stale, block: { fresh in block(fresh: fresh) }).allowed
+    let access = lockAccess()
+    let decision = gateDecision(
+      event, stale: stale || unlockRun != nil, lockScreen: access.screen && typedCommand == nil,
+      lockClicks: access.clicks, block: { fresh in block(fresh: fresh) })
+    var allowed = decision.allowed
+    if allowed, decision.readFresh == true, lastGate == "lock_screen" {
+      wakeForLockScreen()
+      // Waking can dismiss a saver. Do not deliver the triggering press to a different target.
+      let live = lockAccess()
+      allowed = !stopping.value && currentBlock() == "lock_screen" && live.screen
+        && (live.clicks || (event != .buttonDown && event != .move(dragging: true)))
+    }
     guard typedCommand != nil else { return allowed }
     // 1519 `text`: the cutoff is read again for each event; a `typing_stop` read while this
     // command runs stops the rest of it.
@@ -506,7 +537,8 @@ func handleInput(_ events: [[String: Any]], stale: Bool, line: Int = 0) {
       else { continue }
       // A release reads the lock first: a lock seen now lets go of held buttons in place (above),
       // and this up then finds nothing held. Its position is the viewer's only while unlocked.
-      let locked = down ? false : block(fresh: true) == "locked"
+      if !down { _ = block(fresh: true) }
+      let locked = buttonsRefused
       guard allows(down ? .buttonDown : .buttonUp(held: heldButtons.contains(name))) else { continue }
       let point = buttonReleasePoint(
         requested: (Double(x), Double(y)), last: (Double(lastPoint.x), Double(lastPoint.y)),
@@ -558,6 +590,9 @@ func handleInput(_ events: [[String: Any]], stale: Bool, line: Int = 0) {
       }
       guard allows(down ? .keyDown : .keyUp(held: heldKeys.contains(code))) else { continue }
       if let caps = event["caps"] as? Bool { capsOn = caps }
+      if down && lastGate == "lock_screen" && (code == "Enter" || code == "NumpadEnter") {
+        exitRelock.submittedReturn(now: ProcessInfo.processInfo.systemUptime)
+      }
       postKey(code, down: down, repeating: down && event["repeat"] as? Bool == true,
               keepPressed: !down && event["keepPressed"] as? Bool == true)
     case "text":
@@ -585,8 +620,23 @@ func handle(_ data: Data, stale: Bool, line: Int = 0) {
   commandNumber += 1
   switch command["t"] as? String {
   case "config":
-    if let gate = command["gate"] as? Int { hostGate = gate }
+    config = LockConfig(command)
+    configLine = line
+    if !lockAccess().screen { cancelUnlock() }
     _ = block(fresh: true)
+  case "relock" where config.gate == 3:
+    cancelUnlock()
+    releaseAll()
+    let ok = relock()
+    if ok { exitRelock.clear() }
+    say(["t": "relocked", "ok": ok])
+  case "leave_unlocked" where config.gate == 3:
+    cancelUnlock()
+    exitRelock.clear()
+    config = LockConfig(["gate": 3])
+    say(["t": "left_unlocked"])
+  case "lock_state" where config.gate == 3:
+    say(lockStateReply(screenFacts()))
   case "input":
     pushGeneration += 1
     // 1519 `text`: a numbered command is answered, typed whole or not; one that waited too long
@@ -614,7 +664,7 @@ func handle(_ data: Data, stale: Bool, line: Int = 0) {
   case "action":
     pushGeneration += 1
     guard let name = command["name"] as? String, actionNames.contains(name) else { return }
-    runAction(name, bundleId: command["bundleId"] as? String, stale: stale)
+    runAction(name, bundleId: command["bundleId"] as? String, stale: stale || unlockRun != nil)
   case "keep":
     // Any line renews the idle deadline (above); a keep line does nothing else.
     return
@@ -642,7 +692,7 @@ func handle(_ data: Data, stale: Bool, line: Int = 0) {
 /// Spotlight while Command is down) stays as it is: no second down and no up here, and its flag
 /// stays on every event. Each press reads the lock fresh: a Mac locked midway gets no more
 /// presses, and only the keys that went down are let go. Whether every key went down.
-func postChord(_ keys: [String]) -> Bool {
+func postChord(_ keys: [String], mayPress: () -> Bool = { block(fresh: true) == nil }) -> Bool {
   guard keys.allSatisfy({ keyCodes[$0] != nil }) else { return false }
   let plan = chordPlan(keys, held: heldKeys)
   let post = { (code: String, down: Bool, flags: UInt64) -> Bool in
@@ -654,7 +704,7 @@ func postChord(_ keys: [String]) -> Bool {
   }
   var down = 0
   for step in plan {
-    guard block(fresh: true) == nil else { break }
+    guard mayPress() else { break }
     if step.own && !post(step.code, true, step.downFlags) { break }
     down += 1
   }
@@ -748,7 +798,7 @@ func pngIcon(_ image: NSImage) -> String? {
 /// Tells the open apps when they changed since last told: one row per bundle id, and each icon
 /// once while its app stays in the list (an app that quits and comes back sends it again).
 func tellApps() {
-  guard appsWanted, currentBlock() != "locked" else { return }
+  guard appsWanted, unlockRun == nil, appsMayBeTold(currentBlock()) else { return }
   var seen: Set<String> = []
   let apps = Array(regularApps().filter { seen.insert($0.bundleIdentifier!).inserted }.prefix(40))
   sentIcons.formIntersection(apps.map { $0.bundleIdentifier! })
@@ -768,7 +818,148 @@ func tellApps() {
     }
     return item
   }
+  guard appsMayBeTold(currentBlock()) else {
+    lastApps = nil
+    sentIcons.removeAll()
+    return
+  }
   say(["t": "apps", "apps": list])
+}
+
+// MARK: Gate-3 input at this session's lock screen
+
+var wakeId: IOPMAssertionID = 0
+var lastWake = -Double.infinity
+
+func releaseWake() {
+  if wakeId != 0 { _ = IOPMAssertionRelease(wakeId); wakeId = 0 }
+}
+
+func wakeForLockScreen() {
+  let now = ProcessInfo.processInfo.systemUptime
+  guard now - lastWake >= 1 else { return }
+  lastWake = now
+  _ = IOPMAssertionDeclareUserActivity("Persi remote input" as CFString, kIOPMUserActiveRemote, &wakeId)
+  DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+    if unlockRun == nil && lastWake == now { releaseWake() }
+  }
+}
+
+/// Secure input uses an ASCII-capable layout, which can differ from the desktop's. Never use a
+/// dead key by itself. An unmapped scalar goes by Unicode instead of guessing a key combination.
+func asciiLayoutMap() -> [UInt32: UnlockKey] {
+  guard let source = TISCopyCurrentASCIICapableKeyboardLayoutInputSource()?.takeRetainedValue(),
+    let raw = TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData)
+  else { return [:] }
+  let data = Unmanaged<CFData>.fromOpaque(raw).takeUnretainedValue() as Data
+  return data.withUnsafeBytes { buffer in
+    guard let layout = buffer.baseAddress?.assumingMemoryBound(to: UCKeyboardLayout.self) else { return [:] }
+    let keyboard = UInt32(LMGetKbdType())
+    return buildUnlockMap { code, state in
+      var dead: UInt32 = 0
+      var length = 0
+      var chars = [UniChar](repeating: 0, count: 4)
+      let status = UCKeyTranslate(
+        layout, code, UInt16(kUCKeyActionDown), state, keyboard, 0, &dead, chars.count, &length, &chars)
+      guard status == noErr, dead == 0, length == 1 else { return nil }
+      return UInt32(chars[0])
+    }
+  }
+}
+
+func postUnlockStroke(_ stroke: UnlockStroke) -> Bool {
+  let key: UnlockKey
+  switch stroke {
+  case .key(let mapped): key = mapped
+  case .unicode: key = UnlockKey(code: 0, flags: 0)
+  }
+  guard let down = CGEvent(keyboardEventSource: nil, virtualKey: key.code, keyDown: true),
+    let up = CGEvent(keyboardEventSource: nil, virtualKey: key.code, keyDown: false)
+  else { return false }
+  down.flags = CGEventFlags(rawValue: key.flags)
+  up.flags = down.flags
+  if case .unicode(let value) = stroke {
+    guard let scalar = Unicode.Scalar(value) else { return false }
+    withUnsafeTemporaryAllocation(of: UInt16.self, capacity: 2) { units in
+      defer { wipeBytes(UnsafeMutableRawBufferPointer(units)) }
+      var length = 0
+      UTF16.encode(scalar) { unit in
+        units[length] = unit
+        length += 1
+      }
+      down.keyboardSetUnicodeString(stringLength: length, unicodeString: units.baseAddress)
+      up.keyboardSetUnicodeString(stringLength: length, unicodeString: units.baseAddress)
+    }
+  }
+  // Check after creating both events, immediately before the key-down. Always pair it with an up.
+  guard !stopping.value, unlockGateOpen(screenFacts()), lockAccess().screen else { return false }
+  if stroke == .enter { exitRelock.submittedReturn(now: ProcessInfo.processInfo.systemUptime) }
+  down.post(tap: .cghidEventTap)
+  up.post(tap: .cghidEventTap)
+  return true
+}
+
+func completeUnlock(_ run: UnlockRun, result: UnlockProgress) {
+  guard run === unlockRun else { return }
+  switch result {
+  case .wait(let delay):
+    DispatchQueue.main.asyncAfter(deadline: .now() + delay) { advanceUnlock(run) }
+    return
+  case .success:
+    exitRelock.unlocked()
+    say(unlockReply(ok: true))
+  case .failure(let reason):
+    say(unlockReply(ok: false, reason: reason))
+  }
+  unlockRun = nil
+  releaseWake()
+  _ = block(fresh: true)
+}
+
+func advanceUnlock(_ run: UnlockRun) {
+  guard run === unlockRun else { return }
+  if stopping.value { finish() }
+  let result = run.advance(
+    now: ProcessInfo.processInfo.systemUptime, allowed: lockAccess().screen,
+    capsLock: CGEventSource.flagsState(.hidSystemState).contains(.maskAlphaShift), facts: screenFacts(),
+    readLayout: asciiLayoutMap, post: postUnlockStroke)
+  completeUnlock(run, result: result)
+}
+
+func cancelUnlock() {
+  if let run = unlockRun { completeUnlock(run, result: run.abort("changed")) }
+}
+
+func startUnlock(_ secret: UnlockSecret, at: Double, stale: Bool) {
+  func refuse(_ reason: String) {
+    secret.wipe()
+    say(unlockReply(ok: false, reason: reason))
+  }
+  guard unlockRun == nil else { return refuse("busy") }
+  guard !stale else { return refuse("timeout") }
+  guard lockAccess().screen && currentBlock() == "lock_screen" else { return refuse("not_lock_screen") }
+  lastCommand = Date()
+  pushGeneration += 1
+  releaseAll()
+  let run = UnlockRun(secret, at: at)
+  unlockRun = run
+  wakeForLockScreen()
+  DispatchQueue.main.asyncAfter(deadline: .now() + max(0, at + 10 - ProcessInfo.processInfo.systemUptime)) {
+    [weak run] in
+    if let run, run === unlockRun { completeUnlock(run, result: run.abort("timeout")) }
+  }
+  advanceUnlock(run)
+}
+
+/// Used even after the output pipe is gone. Keep this path independent of block() and say().
+func relock() -> Bool {
+  let facts = screenFacts()
+  guard lockState(facts) != "locked", let keys = actionChord("lock") else { return false }
+  if facts.screenLocked == true { return true }
+  return postChord(keys) {
+    let live = screenFacts()
+    return unlockedNow(live) && lockState(live) != "locked"
+  }
 }
 
 /// Set off the main queue when the pipe closes or SIGTERM arrives, so an input
@@ -783,7 +974,22 @@ let stopping = Flag()
 
 func finish() -> Never {
   stopping.set()
+  unlockRun?.abort("stopping")
+  queueLock.lock()
+  for item in queued { item.secret?.wipe() }
+  queueLock.unlock()
+  releaseWake()
   releaseAll()
+  // The pipe can close right after Return, before loginwindow publishes the result. Give the
+  // session key a short chance to settle, inside the host's one-second shutdown deadline.
+  let deadline = ProcessInfo.processInfo.systemUptime + 0.6
+  var facts = screenFacts()
+  while ProcessInfo.processInfo.systemUptime < deadline,
+    exitRelock.waitingForResult(now: ProcessInfo.processInfo.systemUptime, facts: facts) {
+    usleep(25_000)
+    facts = screenFacts()
+  }
+  if exitRelock.needed(config: config, now: ProcessInfo.processInfo.systemUptime, facts: facts) { _ = relock() }
   exit(0)
 }
 
@@ -794,7 +1000,8 @@ func finish() -> Never {
 let queueLimit = 256
 let letGoLimit = 1_024
 let queueLock = NSLock()
-var queued: [(at: Date, data: Data, input: Bool, action: Bool, keep: Bool, line: Int)] = []
+var queued: [(at: Double, data: Data, secret: UnlockSecret?, action: Bool, keep: Bool, line: Int)] = []
+var lockCutoff = LockCutoff()
 /// 1519 `text`: numbered commands a lock took back (under `queueLock`).
 var typedCutoff = TypedCutoff()
 var draining = false
@@ -802,12 +1009,34 @@ var draining = false
 /// Named actions waiting at once, at most; a second request for the open apps is not queued.
 let actionLimit = 8
 
-func enqueue(_ data: Data) {
+func enqueue(_ message: ControlLine) {
+  let data: Data
+  var secret: UnlockSecret?
+  switch message {
+  case .command(let command): data = command
+  case .unlock(let record):
+    data = Data()
+    secret = record
+  case .malformed:
+    DispatchQueue.main.async { say(unlockReply(ok: false, reason: "malformed")) }
+    return
+  }
   let input = data.range(of: Data("\"t\":\"input\"".utf8)) != nil
   let action = data.range(of: Data("\"t\":\"action\"".utf8)) != nil
   let keep = data.range(of: Data("\"t\":\"keep\"".utf8)) != nil
+  let settings = data.range(of: Data("\"config\"".utf8)) != nil
+    ? (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] : nil
   queueLock.lock()
   let line = typedCutoff.arrived()
+  if let settings, settings["t"] as? String == "config" {
+    lockCutoff.received(LockConfig(settings), line: line)
+  }
+  if let secret, queued.contains(where: { $0.secret != nil }) {
+    queueLock.unlock()
+    secret.wipe()
+    DispatchQueue.main.async { say(unlockReply(ok: false, reason: "busy")) }
+    return
+  }
   // 1519 `text`: the app saw the Mac lock; everything that arrived before this line is taken
   // back. Read here, as it arrives, so it is not queued behind the commands it takes back.
   if data.range(of: Data("\"t\":\"typing_stop\"".utf8)) != nil {
@@ -841,7 +1070,7 @@ func enqueue(_ data: Data) {
     queueLock.unlock()
     return
   }
-  queued.append((Date(), data, input, action, keep, line))
+  queued.append((ProcessInfo.processInfo.systemUptime, data, secret, action, keep, line))
   let start = !draining
   draining = true
   queueLock.unlock()
@@ -860,7 +1089,12 @@ func drain() {
     }
     let next = queued.removeFirst()
     queueLock.unlock()
-    handle(next.data, stale: Date().timeIntervalSince(next.at) > staleSeconds, line: next.line)
+    let stale = ProcessInfo.processInfo.systemUptime - next.at > staleSeconds
+    if let secret = next.secret {
+      startUnlock(secret, at: next.at, stale: stale)
+    } else {
+      handle(next.data, stale: stale, line: next.line)
+    }
   }
   DispatchQueue.main.async { drain() }
 }
@@ -897,42 +1131,24 @@ appsTimer.schedule(deadline: .now() + 1, repeating: 1)
 appsTimer.setEventHandler { tellApps() }
 appsTimer.resume()
 
-/// Lines are read off the main thread in chunks, so a line over the limit is
-/// dropped as it arrives instead of being held whole first.
-let lineLimit = 128 * 1024
+// One reader owns the only raw copy of a line. Its fixed buffers are wiped on use and on EOF.
 Thread.detachNewThread {
-  var line = Data()
-  var overflow = false
-  var chunk = [UInt8](repeating: 0, count: 16 * 1024)
-  while true {
-    let count = read(0, &chunk, chunk.count)
+  let reader = ControlLineReader()
+  let chunk = UnsafeMutableRawBufferPointer.allocate(byteCount: 16 * 1024, alignment: 1)
+  defer { wipeBytes(chunk); chunk.deallocate() }
+  while !stopping.value {
+    let count = read(0, chunk.baseAddress, chunk.count)
     if count < 0 && errno == EINTR { continue }
     if count <= 0 { break }
-    var start = 0
-    for index in 0..<count where chunk[index] == 0x0A {
-      if !overflow {
-        line.append(contentsOf: chunk[start..<index])
-        if line.count <= lineLimit && !line.isEmpty { enqueue(line) }
-      }
-      line = Data()
-      overflow = false
-      start = index + 1
-    }
-    if !overflow && start < count {
-      line.append(contentsOf: chunk[start..<count])
-      if line.count > lineLimit {
-        overflow = true
-        line = Data()
-      }
-    }
+    reader.consume(UnsafeMutableRawBufferPointer(rebasing: chunk[..<count]), receive: enqueue)
   }
   stopping.set()
   DispatchQueue.main.async { finish() }
 }
 
-// `gate: 2`: only a lock stops input here (D-17); an older helper also stopped typing itself.
+// Gate 3 speaks both protocols. The lock stays closed until the host opts in for this session.
 say([
-  "t": "ready", "trusted": AXIsProcessTrusted(), "gate": 2, "actions": true, "text": true, "ack": true,
+  "t": "ready", "trusted": AXIsProcessTrusted(), "gate": 3, "actions": true, "text": true, "ack": true,
 ])
 tellInputSource()
 RunLoop.main.run()
