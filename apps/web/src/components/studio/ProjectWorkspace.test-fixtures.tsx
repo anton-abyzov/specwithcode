@@ -644,6 +644,7 @@ vi.mock("../../hooks/useMediaQuery", () => ({
 vi.mock("../../hooks/useSettings", async () => {
   const { DEFAULT_SERVER_SETTINGS } = await import("@specweave-studio/contracts");
   return {
+    useAideEnabled: () => false,
     useEnvironmentSettings: () => DEFAULT_SERVER_SETTINGS,
     mergeEnvironmentSettings: (server: object, client: object) => ({ ...client, ...server }),
     persistClientSettingsPatch: async () => {},
