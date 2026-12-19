@@ -209,6 +209,7 @@ mod windows_hooks {
     use super::{Input, Output, Takeover, helper_time, tagged};
     use std::cell::RefCell;
     use std::collections::HashSet;
+    use std::sync::atomic::{AtomicU64, Ordering};
     use std::sync::mpsc::{self, Receiver, Sender};
     use std::sync::{Arc, Condvar, Mutex};
     use std::thread::JoinHandle;
@@ -258,6 +259,11 @@ mod windows_hooks {
         events: Mutex<Sender<Event>>,
         /// Escape presses each channel saw, so Raw Input adds only what the hook missed.
         hook_escapes: Mutex<u64>,
+        /// Calls of each hook and how many carried a tag: what a missed acknowledgement is
+        /// diagnosed with. Counts only, never keys or positions.
+        keyboard_calls: AtomicU64,
+        mouse_calls: AtomicU64,
+        tagged_calls: AtomicU64,
     }
 
     impl Shared {
@@ -289,6 +295,7 @@ mod windows_hooks {
         }
 
         fn saw_tagged(&self, seq: u32) {
+            self.tagged_calls.fetch_add(1, Ordering::Relaxed);
             let t = self.now();
             if let Ok(mut ack) = self.ack.lock() {
                 if ack.seq == seq {
@@ -330,6 +337,10 @@ mod windows_hooks {
             let info = unsafe { &*(lparam.0 as *const KBDLLHOOKSTRUCT) };
             let message = wparam.0 as u32;
             with_current(|current| {
+                current
+                    .shared
+                    .keyboard_calls
+                    .fetch_add(1, Ordering::Relaxed);
                 if let Some(seq) = tagged(info.dwExtraInfo) {
                     current.shared.saw_tagged(seq);
                     current.shared.feed(Input::Tagged { x: None });
@@ -365,6 +376,7 @@ mod windows_hooks {
             let point = (f64::from(info.pt.x), f64::from(info.pt.y));
             let message = wparam.0 as u32;
             with_current(|current| {
+                current.shared.mouse_calls.fetch_add(1, Ordering::Relaxed);
                 if let Some(seq) = tagged(info.dwExtraInfo) {
                     current.shared.saw_tagged(seq);
                     let moved = message == WM_MOUSEMOVE;
@@ -480,6 +492,9 @@ mod windows_hooks {
                 ack_seen: Condvar::new(),
                 events: Mutex::new(sender),
                 hook_escapes: Mutex::new(0),
+                keyboard_calls: AtomicU64::new(0),
+                mouse_calls: AtomicU64::new(0),
+                tagged_calls: AtomicU64::new(0),
             });
             let (ready_send, ready) = mpsc::channel::<Result<(u32, bool), String>>();
             let thread_shared = shared.clone();
@@ -560,6 +575,15 @@ mod windows_hooks {
         }
 
         /// Every input of the person so far, pointer moves included.
+        /// How often each hook ran: keyboard calls, mouse calls, and calls with this helper's tag.
+        pub fn calls(&self) -> (u64, u64, u64) {
+            (
+                self.shared.keyboard_calls.load(Ordering::Relaxed),
+                self.shared.mouse_calls.load(Ordering::Relaxed),
+                self.shared.tagged_calls.load(Ordering::Relaxed),
+            )
+        }
+
         pub fn inputs(&self) -> u64 {
             self.shared.machine.lock().map(|m| m.inputs).unwrap_or(0)
         }

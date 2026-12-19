@@ -414,6 +414,24 @@ fn acts_in_a_scratch_window_with_the_takeover_rule() {
         });
     }
 
+    // First one key and one move, with the hooks' counts, so a missed acknowledgement says
+    // which hook stayed silent.
+    let reply = act(&input, json!({"verb":"press","keys":["end"]}), None);
+    println!(
+        "hooks: after a key {:?} (keyboard, mouse, tagged calls)",
+        hooks.calls()
+    );
+    let first = s.point(0.5, 0.5);
+    s.assert_owns(first);
+    let (x, y) = at(first);
+    let moved = act(&input, json!({"verb":"move","x":x,"y":y}), None);
+    println!(
+        "hooks: after a move {:?} (keyboard, mouse, tagged calls)",
+        hooks.calls()
+    );
+    assert_eq!(reply["outcome"], "done", "{reply}");
+    assert_eq!(moved["outcome"], "done", "{moved}");
+
     // Move: 24 points inside the edit, each read back within 1 px.
     for i in 0..24 {
         let p = s.point(
@@ -528,7 +546,7 @@ fn acts_in_a_scratch_window_with_the_takeover_rule() {
         persi_live_control::input::cursor().map(|(x, y)| (f64::from(x), f64::from(y))),
     );
     let posted = Instant::now();
-    untagged_move(40, 0);
+    untagged_move(100, 0);
     let seen = next_event(&events, Duration::from_millis(400));
     let confirm_ms = posted.elapsed().as_secs_f64() * 1000.0;
     assert_eq!(
