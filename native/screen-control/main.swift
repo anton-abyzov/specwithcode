@@ -536,13 +536,12 @@ func handleInput(_ events: [[String: Any]], stale: Bool, line: Int = 0) {
         let down = event["down"] as? Bool
       else { continue }
       // A release reads the lock first: a lock seen now lets go of held buttons in place (above),
-      // and this up then finds nothing held. Its position is the viewer's only while unlocked.
+      // and this up then finds nothing held. A down refreshes the gate inside allows.
       if !down { _ = block(fresh: true) }
-      let locked = buttonsRefused
       guard allows(down ? .buttonDown : .buttonUp(held: heldButtons.contains(name))) else { continue }
       let point = buttonReleasePoint(
         requested: (Double(x), Double(y)), last: (Double(lastPoint.x), Double(lastPoint.y)),
-        locked: locked)
+        locked: buttonsRefused, down: down)
       postButton(name, down: down, at: CGPoint(x: point.x, y: point.y))
     case "scroll":
       let phase = event["phase"] as? String
