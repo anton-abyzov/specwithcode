@@ -877,14 +877,14 @@ it("ends a welcome voice check refused for missing speech access on a visible ou
   expect(text()).toContain("Speech Recognition");
   expect(tree.root.findAllByProps({ "aria-label": "Try again" })[0]!.props.disabled).toBe(false);
   // Coming back from System Settings rereads macOS; a click meanwhile is kept, not dropped.
-  const reread = deferredPromise<typeof noSpeech>();
+  const reread = deferredPromise<ReturnType<typeof ok<LiveAgentPermissionReport>>>();
   bridge.permissions.mockReturnValueOnce(reread.promise);
   act(() => {
     window.dispatchEvent(new Event("focus"));
   });
   const granted = ok(report);
   bridge.permissions.mockResolvedValue(granted);
-  const pending = deferredPromise<typeof granted>();
+  const pending = deferredPromise<ReturnType<typeof ok<LiveAgentPermissionReport>>>();
   bridge.permissionAction.mockReturnValueOnce(pending.promise);
   await act(async () => {
     tree.root
@@ -911,7 +911,7 @@ it("keeps the welcome voice check visible when the helper fails without access",
   const pending = deferredPromise<{ ok: false; error: "unavailable" }>();
   bridge.permissionAction.mockReturnValueOnce(pending.promise);
   await click("Try the mic");
-  const reread = deferredPromise<typeof noSpeech>();
+  const reread = deferredPromise<ReturnType<typeof ok<LiveAgentPermissionReport>>>();
   bridge.permissions.mockReturnValueOnce(reread.promise);
   await act(async () => pending.resolve({ ok: false, error: "unavailable" }));
   // While macOS is read again the check is still in progress, never the resting welcome.
