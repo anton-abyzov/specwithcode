@@ -233,14 +233,45 @@ class Commands(unittest.TestCase):
         self.assertEqual(release_train.npm_next(releases, {'1.1.1'}, '1.1.1', {'1.1.2': 3}), ('1.1.3', ['1.1.2']))
         self.assertEqual(release_train.npm_next(releases, {'1.1.1'}, '1.1.1', {'1.1.2': 2}), ('1.1.2', []))
 
-    def npm_next_line(self, releases, runs):
+    def npm_document(self, name, version, age=1):
+        return {'name': name, 'versions': {version: {}}, 'dist-tags': {'latest': version},
+                'time': {version: at(age).replace('Z', '.000Z')}}
+
+    def test_npm_targets_ignore_the_placeholder_and_expire_after_45_days(self):
+        doc = self.npm_document('persi', '0.0.1', 2000)
+        self.assertEqual(release_train.npm_targets(doc, NOW), ['persi', 'specwithcode'])
+        doc['versions'].update({'1.3.13': {}, '1.3.14': {}})
+        doc['time'].update({'1.3.13': at(45 * 24 - 1), '1.3.14': at(1)})
+        self.assertEqual(release_train.npm_targets(doc, NOW), ['persi', 'specwithcode'])
+        doc['time']['1.3.13'] = at(45 * 24).replace('Z', '.000Z')
+        self.assertEqual(release_train.npm_targets(doc, NOW), ['persi'])
+        del doc['time']['1.3.13']
+        with self.assertRaises(ValueError):
+            release_train.npm_targets(doc, NOW)
+
+    def test_npm_bootstrap_and_partial_publications_do_not_backfill_old_releases(self):
+        releases = [release('1.3.15', 1), stable('1.3.14'), stable('1.3.13'), stable('1.1.0')]
+        for primary, legacy, expected in [('0.0.1', '1.3.13', '1.3.14'),
+                                          ('0.0.1', '1.3.14', '1.3.14'),
+                                          ('1.3.13', '1.3.14', '1.3.14'),
+                                          ('1.3.14', '1.3.13', '1.3.14'),
+                                          ('1.3.13', '1.1.0', '1.3.13')]:
+            def registry(name):
+                return self.npm_document(name, primary if name == 'persi' else legacy)
+            self.assertIn(f'npm: v{expected} is promoted', self.npm_next_line(releases, [], registry))
+        def expired(name):
+            self.assertEqual(name, 'persi')
+            return self.npm_document(name, '1.3.14', 46 * 24)
+        self.assertIn('nothing to ask for', self.npm_next_line(releases, [], expired))
+
+    def npm_next_line(self, releases, runs, registry=None):
         import contextlib
         import io
         run, _ = self.fake(releases, runs=runs)
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             self.assertEqual(release_train.main(['npm-next', '--repo', 'o/r'], run=run, now=NOW,
-                                                npm=lambda: ({'1.1.1'}, '1.1.1')), 0)
+                                                npm=registry or (lambda name: self.npm_document(name, '1.1.1'))), 0)
         return out.getvalue()
 
     def test_npm_next_counts_failures_by_run_name_and_waits_for_a_run_under_way(self):

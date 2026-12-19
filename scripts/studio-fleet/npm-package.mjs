@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 /**
- * Builds the `specwithcode` npm package from a published release's runtime
+ * Builds the Persi and legacy npm packages from a published release's runtime
  * archive (`studio-<version>-<sha12>.tar.gz`, the one the fleet installer
- * verifies), so `npm i -g specwithcode` runs the same bytes on Node 22.
+ * verifies), so `npm i -g persi` runs the same bytes on Node 22.
  *
  *   node scripts/studio-fleet/npm-package.mjs --archive <runtime.tar.gz> \
- *     --sha256 <hex from SHA256SUMS> --output-dir <new dir>
+ *     --sha256 <hex from SHA256SUMS> --output-dir <new dir> [--package persi|specwithcode]
  *
  * The runtime archive is platform independent apart from its manifest: its
  * native dependencies carry prebuilds for darwin and linux on x64 and arm64.
@@ -24,8 +24,13 @@ import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
-export const NPM_PACKAGE_NAME = "specwithcode";
-export const NPM_BINS = ["specwithcode", "specweave-studio"];
+export function npmBins(packageName) {
+  // npm links commands into one shared prefix. Neither package may own the other's links.
+  if (packageName === "persi") return ["persi"];
+  if (packageName === "specwithcode") return ["specwithcode", "specweave-studio"];
+  throw new Error(`Unknown npm package: ${packageName}`);
+}
+
 // The server's own range (apps/server/package.json), which its node:sqlite check enforces.
 // The runtime archive carries the workspace's pinned build version instead, which is
 // stricter than what users need: Node 22.19 printed EBADENGINE on install.
@@ -93,27 +98,33 @@ function copyTree(source, target) {
   }
 }
 
-function readme(version) {
-  return `# SpecWithCode
+function readme(version, packageName) {
+  const install =
+    packageName === "persi"
+      ? "Install the CLI and check its version."
+      : "This compatibility package keeps existing fleet scripts working. For new installs, use Persi.";
+  return `# Persi
 
-The SpecWithCode server and CLI (version ${version}). It needs Node.js 22.16 or newer (23.11+, or 24.10+) on macOS or Linux.
+Persi runs coding agents across your machines. This package includes the server and CLI (version ${version}) for macOS and Linux. It requires Node.js 22.16 or newer (23.11+ or 24.10+).
+
+${install}
 
 \`\`\`sh
-npm i -g specwithcode
-specwithcode --version
+npm i -g persi
+persi --version
 \`\`\`
 
-Add this machine to your existing SpecWithCode machines over Tailscale. Replace <main-machine-environment-id> with the environment ID from Settings > Machines on your main machine. This explicitly approves that machine to manage access here.
+To connect this machine over Tailscale, copy the environment ID from Settings > Machines on your main machine. The invite authorizes that machine to manage access here.
 
 \`\`\`sh
-specwithcode service install   # run the server in the background
-specwithcode fleet invite --coordinator '<main-machine-environment-id>'  # publish it on this machine's Tailscale name and print a join line
+persi service install
+persi fleet invite --coordinator '<main-machine-environment-id>'
 \`\`\`
 
-On your main machine, paste the line into Settings > Machines > Add a machine, or run
-\`specwithcode fleet add <line>\`. \`specweave-studio\` is the same command under its earlier name.
+On your main machine, paste the join line into Settings > Machines > Add a machine, or run
+\`persi fleet add <line>\`.
 
-SpecWithCode is open source under the MIT License. Third-party code keeps its own license; see THIRD_PARTY_NOTICES.md.
+Persi is open source under the MIT License. Third-party code keeps its own license. See THIRD_PARTY_NOTICES.md.
 `;
 }
 
@@ -121,7 +132,15 @@ SpecWithCode is open source under the MIT License. Third-party code keeps its ow
  * names another repository than the one the run is in, so the workflow passes its own. */
 const DEFAULT_REPOSITORY = "anton-abyzov/persi";
 
-export function build({ archive, sha256, outputDir, repository = DEFAULT_REPOSITORY }) {
+export function build({
+  archive,
+  sha256,
+  outputDir,
+  repository = DEFAULT_REPOSITORY,
+  packageName = "persi",
+  legacyDeprecated = false,
+}) {
+  const bins = npmBins(packageName);
   if (!/^[\w.-]+\/[\w.-]+$/u.test(repository))
     throw new Error(`--repository must be owner/name, not ${JSON.stringify(repository)}`);
   const digest = createHash("sha256").update(fs.readFileSync(archive)).digest("hex");
@@ -154,25 +173,29 @@ export function build({ archive, sha256, outputDir, repository = DEFAULT_REPOSIT
     path.join(pkg, "studio-manifest.json"),
     `${JSON.stringify({ schemaVersion: 1, product: release.product, version: release.version, sourceCommit: release.sourceCommit, distribution: "npm" }, null, 2)}\n`,
   );
-  fs.writeFileSync(path.join(pkg, "README.md"), readme(release.version));
+  fs.writeFileSync(path.join(pkg, "README.md"), readme(release.version, packageName));
   const manifest = {
-    name: NPM_PACKAGE_NAME,
+    name: packageName,
     version: release.version,
-    description: "SpecWithCode server and CLI: spec-driven coding agents across your machines.",
+    description: "Run coding agents across your machines with the Persi server and CLI.",
     license: "MIT",
     type: "module",
-    homepage: `https://github.com/${repository}`,
+    homepage: "https://persi.dev",
     repository: { type: "git", url: `git+https://github.com/${repository}.git` },
-    bin: Object.fromEntries(NPM_BINS.map((bin) => [bin, "bin.mjs"])),
+    bin: Object.fromEntries(bins.map((bin) => [bin, "bin.mjs"])),
     engines: { node: NPM_NODE_ENGINES },
     os: ["darwin", "linux"],
     cpu: ["x64", "arm64"],
   };
+  // npm deprecation applies to versions already published. Carry it forward only after cutover.
+  if (packageName === "specwithcode" && legacyDeprecated) {
+    manifest.deprecated = "Use 'persi' instead: npm i -g persi";
+  }
   if (runtime.version !== release.version) throw new Error("Runtime package and manifest disagree");
   fs.writeFileSync(path.join(pkg, "package.json"), `${JSON.stringify(manifest, null, 2)}\n`);
   fs.rmSync(work, { recursive: true, force: true });
 
-  const tarball = path.join(outputDir, `${NPM_PACKAGE_NAME}-${release.version}.tgz`);
+  const tarball = path.join(outputDir, `${packageName}-${release.version}.tgz`);
   // --owner/--group, unlike bsdtar's --uid/--gid, are also understood by GNU tar on Linux.
   execFileSync(
     "tar",
@@ -189,6 +212,8 @@ export function build({ archive, sha256, outputDir, repository = DEFAULT_REPOSIT
 if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const { values } = parseArgs({
     options: {
+      package: { type: "string" },
+      "legacy-deprecated": { type: "boolean" },
       archive: { type: "string" },
       sha256: { type: "string" },
       "output-dir": { type: "string" },
@@ -197,11 +222,13 @@ if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import
   });
   if (!values.archive || !values.sha256 || !values["output-dir"]) {
     console.error(
-      "usage: npm-package.mjs --archive <runtime.tar.gz> --sha256 <hex> --output-dir <new dir> [--repository <owner/name>]",
+      "usage: npm-package.mjs --archive <runtime.tar.gz> --sha256 <hex> --output-dir <new dir> [--package persi|specwithcode] [--legacy-deprecated] [--repository <owner/name>]",
     );
     process.exit(2);
   }
   const result = build({
+    packageName: values.package,
+    legacyDeprecated: values["legacy-deprecated"],
     archive: values.archive,
     sha256: values.sha256,
     outputDir: path.resolve(values["output-dir"]),

@@ -5,8 +5,8 @@
  * hold, and whether this version may go to npm.
  *
  *   node npm-release.mjs fetch --repo <owner/name> --version <X.Y.Z> --dir <new dir>
- *   node npm-release.mjs check-tarball --tarball <specwithcode-X.Y.Z.tgz> --version <X.Y.Z>
- *   node npm-release.mjs plan --version <X.Y.Z> [--dry-run]
+ *   node npm-release.mjs check-tarball --package <name> --tarball <tgz> --version <X.Y.Z>
+ *   node npm-release.mjs plan --package <name> --version <X.Y.Z> [--dry-run]
  *
  * `fetch` waits (up to an hour) for a published release to hold its runtime archive and a
  * SHA256SUMS that lists it, then downloads both. `fetch`, `check-tarball` and `plan` append
@@ -18,7 +18,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { NPM_BINS, NPM_PACKAGE_NAME } from "./npm-package.mjs";
+import { npmBins } from "./npm-package.mjs";
 
 export const REGISTRY = "https://registry.npmjs.org";
 const STABLE_VERSION = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
@@ -127,16 +127,18 @@ export async function waitForRuntimeArchive({
 }
 
 /** What is wrong with a built tarball, given its package.json and its entry names. */
-export function tarballProblems({ manifest, entries, version }) {
+export function tarballProblems({ manifest, entries, version, packageName = "persi" }) {
+  const expected = npmBins(packageName);
   const problems = [];
-  if (manifest.name !== NPM_PACKAGE_NAME) problems.push(`name is ${manifest.name}`);
+  if (manifest.name !== packageName) problems.push(`name is ${manifest.name}`);
   if (manifest.version !== version) problems.push(`version is ${manifest.version}, not ${version}`);
   const bins = manifest.bin ?? {};
-  for (const bin of NPM_BINS) {
+  for (const bin of expected) {
     if (typeof bins[bin] !== "string") problems.push(`no ${bin} command`);
     else if (!entries.includes(`package/${bins[bin]}`)) problems.push(`${bin} has no ${bins[bin]}`);
+    else if (bins[bin] !== "bin.mjs") problems.push(`${bin} must point to bin.mjs`);
   }
-  const extra = Object.keys(bins).filter((bin) => !NPM_BINS.includes(bin));
+  const extra = Object.keys(bins).filter((bin) => !expected.includes(bin));
   if (extra.length > 0) problems.push(`unexpected commands: ${extra.join(", ")}`);
   if (manifest.dependencies || manifest.scripts) {
     problems.push("package.json has dependencies or scripts; the tarball must be self-contained");
@@ -167,31 +169,39 @@ export function publishPlan({ version, versions, latest, dryRun = false }) {
 }
 
 /** npm's current versions and `latest` for the package, read past the registry's cache. */
-export async function readRegistry({ fetchImpl = fetch, attempts = 3, sleep = wait } = {}) {
+export async function readRegistry({
+  packageName = "persi",
+  fetchImpl = fetch,
+  attempts = 3,
+  sleep = wait,
+} = {}) {
+  npmBins(packageName);
   let failure;
   for (let attempt = 1; attempt <= attempts; attempt += 1) {
     try {
-      const response = await fetchImpl(
-        `${REGISTRY}/${NPM_PACKAGE_NAME}?_release_npm=${Date.now()}`,
-        {
-          headers: { accept: "application/vnd.npm.install-v1+json" },
-          cache: "no-store",
-          signal: AbortSignal.timeout(30_000),
-        },
-      );
+      const response = await fetchImpl(`${REGISTRY}/${packageName}?_release_npm=${Date.now()}`, {
+        headers: { accept: "application/vnd.npm.install-v1+json" },
+        cache: "no-store",
+        signal: AbortSignal.timeout(30_000),
+      });
       // The package exists, so anything but its document (a 404 included) is a failed read.
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const document = await response.json();
-      if (document.name !== NPM_PACKAGE_NAME || typeof document.versions !== "object") {
+      const latest = document["dist-tags"]?.latest;
+      if (
+        document.name !== packageName ||
+        !STABLE_VERSION.test(latest) ||
+        !Object.hasOwn(document.versions ?? {}, latest)
+      ) {
         throw new Error("unexpected registry document");
       }
-      return { versions: Object.keys(document.versions), latest: document["dist-tags"]?.latest };
+      return { versions: Object.keys(document.versions), latest };
     } catch (error) {
       failure = error;
       if (attempt < attempts) await sleep(5_000);
     }
   }
-  throw new Error(`Cannot read ${NPM_PACKAGE_NAME} from npm: ${failure.message}`);
+  throw new Error(`Cannot read ${packageName} from npm: ${failure.message}`);
 }
 
 function wait(ms) {
@@ -254,24 +264,24 @@ async function fetchCommand({ repo, version, dir }) {
   output({ archive: state.name, sha256: state.sha256 });
 }
 
-function checkTarballCommand({ tarball, version }) {
+function checkTarballCommand({ packageName, tarball, version }) {
   parseStableVersion(version);
   if (!fs.existsSync(tarball)) throw new Error(`${tarball} was not built`);
   const tar = (args) =>
     execFileSync("tar", args, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
   const entries = tar(["-tzf", tarball]).split("\n").filter(Boolean);
   const manifest = JSON.parse(tar(["-xzOf", tarball, "package/package.json"]));
-  const problems = tarballProblems({ manifest, entries, version });
+  const problems = tarballProblems({ packageName, manifest, entries, version });
   if (problems.length > 0) throw new Error(`${path.basename(tarball)}: ${problems.join("; ")}`);
   const sha256 = createHash("sha256").update(fs.readFileSync(tarball)).digest("hex");
   console.log(
-    `${manifest.name}@${manifest.version}: ${entries.length} entries, commands ${NPM_BINS.join(" and ")}`,
+    `${manifest.name}@${manifest.version}: ${entries.length} entries, commands ${npmBins(packageName).join(" and ")}`,
   );
-  output({ tarball_sha256: sha256 });
+  output({ [`${packageName}_sha256`]: sha256 });
 }
 
-async function planCommand({ version, dryRun }) {
-  const registry = await readRegistry();
+async function planCommand({ packageName, version, dryRun }) {
+  const registry = await readRegistry({ packageName });
   const plan = publishPlan({ version, ...registry, dryRun });
   console.log(plan.refused ? `::warning::${plan.note}` : plan.note);
   output({ publish: plan.publish, latest: plan.latest ?? "" });
@@ -282,6 +292,7 @@ async function main(argv) {
   const { values } = parseArgs({
     args: rest,
     options: {
+      package: { type: "string", default: "persi" },
       repo: { type: "string" },
       version: { type: "string" },
       dir: { type: "string" },
@@ -296,14 +307,22 @@ async function main(argv) {
       dir: path.resolve(values.dir),
     });
   } else if (command === "check-tarball" && values.tarball && values.version) {
-    checkTarballCommand({ tarball: values.tarball, version: values.version });
+    checkTarballCommand({
+      packageName: values.package,
+      tarball: values.tarball,
+      version: values.version,
+    });
   } else if (command === "plan" && values.version) {
-    await planCommand({ version: values.version, dryRun: values["dry-run"] });
+    await planCommand({
+      packageName: values.package,
+      version: values.version,
+      dryRun: values["dry-run"],
+    });
   } else {
     console.error(
       "usage: npm-release.mjs fetch --repo <owner/name> --version <X.Y.Z> --dir <new dir>\n" +
-        "       npm-release.mjs check-tarball --tarball <tgz> --version <X.Y.Z>\n" +
-        "       npm-release.mjs plan --version <X.Y.Z> [--dry-run]",
+        "       npm-release.mjs check-tarball --package <name> --tarball <tgz> --version <X.Y.Z>\n" +
+        "       npm-release.mjs plan --package <name> --version <X.Y.Z> [--dry-run]",
     );
     process.exitCode = 2;
   }
