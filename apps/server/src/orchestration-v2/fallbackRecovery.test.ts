@@ -1,3 +1,4 @@
+import * as TestClock from "effect/testing/TestClock";
 import { it } from "@effect/vitest";
 import { expect } from "vite-plus/test";
 import * as Effect from "effect/Effect";
@@ -42,5 +43,37 @@ it.effect("leaves explicit, maintenance, queued, credit and automatic messages a
       { scheduledTaskId: "r" },
     ])
       expect(eligible(special)).toBe(false);
+  }),
+);
+
+it.effect("a slow refresh outlives the send deadline and updates the shared source once", () =>
+  Effect.gen(function* () {
+    let starts = 0,
+      finished = 0;
+    const id = ProviderInstanceId.make("codex");
+    const read = makeUsageReader(() =>
+      Effect.gen(function* () {
+        starts++;
+        yield* Effect.sleep("8 seconds");
+        finished++;
+      }),
+    );
+    let released = false;
+    yield* Effect.forkChild(
+      read(id, 0).pipe(
+        Effect.tap(() =>
+          Effect.sync(() => {
+            released = true;
+          }),
+        ),
+      ),
+    );
+    yield* TestClock.adjust("4 seconds");
+    expect(released).toBe(true);
+    expect(finished).toBe(0);
+    yield* TestClock.adjust("5 seconds");
+    expect(finished).toBe(1);
+    yield* read(id, 9000);
+    expect(starts).toBe(1);
   }),
 );

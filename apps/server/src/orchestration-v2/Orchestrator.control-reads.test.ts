@@ -707,6 +707,31 @@ it.effect("ends a launch stand-in on a pick by hand, never on a server move", ()
     // A variant of the same model is no pick of another one.
     yield* setModel(threadId, "pick-variant", "gpt-6[1m]");
     assert.deepEqual(yield* standIn(threadId), standsInFor);
+    // An exact re-selection is different from toggling a context variant.
+    const pinned = ThreadId.make("thread:launch-pin");
+    yield* create("launch-pin");
+    yield* setModel(pinned, "pin-current", modelSelection.model);
+    assert.isNull(yield* standIn(pinned));
+
+    // A pick made in a busy composer can arrive with the next message.
+    const nextId = ThreadId.make("thread:launch-next");
+    yield* create("launch-next");
+    yield* orchestrator.dispatch({
+      type: "message.dispatch",
+      threadId: nextId,
+      commandId: CommandId.make("pin-on-next"),
+      messageId: MessageId.make("pin-on-next"),
+      createdBy: "user",
+      creationSource: "web",
+      text: "Stay here",
+      attachments: [],
+      modelSelection: { ...modelSelection, options: [{ id: "fastMode", value: false }] },
+      modelSelectionExplicit: true,
+      dispatchMode: { type: "start_immediately" },
+    });
+    const afterPick = yield* projections.getThread(nextId);
+    assert.isNull(afterPick.launchFallbackFrom);
+    assert.isFalse(afterPick.limitSelectionBoundary?.returned);
     // A pick of another model by hand ends it, and picking back does not restore it.
     yield* setModel(threadId, "pick-other", "gpt-6.5");
     assert.isNull(yield* standIn(threadId));

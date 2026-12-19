@@ -54,6 +54,7 @@ import { ProviderFallbackEnv } from "./AdvisorFallback.ts";
 export { ProviderFallbackEnv };
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Scope from "effect/Scope";
 import * as Layer from "effect/Layer";
 import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
@@ -1301,7 +1302,7 @@ export const makeSweep = Effect.gen(function* () {
     });
   const returnTries = yield* Ref.make(restored.retries);
   const originKeyOf = (thread: FallbackThread) =>
-    `${thread.id}:${thread.latestRunId}:${thread.providerInstanceId}:${thread.modelSelection.model}`;
+    `${thread.id}:${thread.latestRunId}:${thread.providerInstanceId}:${thread.modelSelection.model}:${epochMs(thread.updatedAt)}`;
   // Whether this thread, as given, has a way back to send. Reads only the
   // thread's runs, once per latest run and selection; never the current shell.
   const planApiCreditReturn = Effect.fn("ProviderFallbackWorker.apiCreditReturnPlan")(function* (
@@ -1349,6 +1350,13 @@ export const makeSweep = Effect.gen(function* () {
         records.runs,
         apiCredits ? API_CREDIT_MESSAGE_PREFIX : LIMIT_FALLBACK_MESSAGE_PREFIX,
       );
+      // A manual pick or an already completed return supersedes the older
+      // continuation. Drop it before refreshing or taking admission locks.
+      const boundary = records.thread?.limitSelectionBoundary;
+      if (found && boundary) {
+        const continued = records.runs.find((run) => run.id === found?.continuedByRunId);
+        if (continued && epochMs(continued.requestedAt) <= boundary.atMs) found = null;
+      }
       const stoppedResetAt = (runId: OrchestrationV2Run["id"]) =>
         projections.getThreadRecords(thread.id, ["turnItems"], { turnItemRunIds: [runId] }).pipe(
           Effect.map(({ turnItems }) => limitResetAt(runId, turnItems)),
@@ -1698,7 +1706,10 @@ export const makeSweep = Effect.gen(function* () {
   // providers it could move to; without this the thread waits for the reset
   // with another provider sitting free. Each provider at most once per read
   // lifetime, so a stop nothing can take costs one read, not one per sweep.
-  const readUsage = makeUsageReader((id) => registry.refreshInstance(id));
+  const readUsage = makeUsageReader(
+    (id) => registry.refreshInstance(id),
+    Option.getOrUndefined(yield* Effect.serviceOption(Scope.Scope)),
+  );
   const firstTargetReads = yield* Ref.make<ReadonlySet<ProviderInstanceId>>(new Set());
   const unreportedStops = yield* Ref.make<ReadonlyMap<string, number>>(restored.unreported);
   /** When each of those holds' latest limit stop happened (see `releaseRecoveredHolds`). */
@@ -1741,7 +1752,7 @@ export const makeSweep = Effect.gen(function* () {
         !canTakeTurn(provider) ||
         provider.auth.status !== "authenticated" ||
         isPerTokenProvider(provider) ||
-        provider.usageLimits?.unavailable !== undefined ||
+        provider.usageLimits?.unavailable?.reason === "unsupported" ||
         reportsNoUsage(provider)
       )
         return false;
@@ -2201,7 +2212,6 @@ export const makeSweep = Effect.gen(function* () {
       )
         return;
       const rule = projectLimitRule(yield* settings.getSettings, project);
-      if (rule.providerLimitAction !== "switch") return;
       let providers = yield* registry.getProviders;
       const now = DateTime.toEpochMillis(yield* DateTime.now);
       if (yield* refreshHome(thread, compatible(thread, project, providers), now, rule))

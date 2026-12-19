@@ -1,6 +1,7 @@
 import { assert, it } from "@effect/vitest";
 import {
   MessageId,
+  PlanId,
   ProviderInstanceId,
   ProviderThreadId,
   RunId,
@@ -31,7 +32,7 @@ function importedItem(
         readonly text: string;
         readonly ordinal: number;
       },
-): OrchestrationV2TurnItem {
+): Extract<OrchestrationV2TurnItem, { type: "user_message" | "assistant_message" }> {
   const now = DateTime.makeUnsafe("2026-01-01T00:00:00.000Z");
   const base = {
     id: TurnItemId.make(`turn-item:${input.id}`),
@@ -242,18 +243,37 @@ it.effect(
         items: [
           item(0, "user", "Keep receipts " + "x".repeat(90000)),
           item(0, "assistant", "Queued answer"),
+          {
+            ...item(0, "assistant", ""),
+            type: "proposed_plan",
+            id: TurnItemId.make("plan:later"),
+            planId: PlanId.make("later"),
+            streaming: false,
+            markdown: "- [ ] Updated steps",
+          },
           item(1, "user", "Do not merge"),
           item(1, "assistant", "Urgent answer"),
+          {
+            ...item(1, "assistant", ""),
+            type: "proposed_plan",
+            id: TurnItemId.make("plan:earlier"),
+            planId: PlanId.make("earlier"),
+            streaming: false,
+            markdown: "- [ ] Old steps",
+          },
         ],
         createdAt: DateTime.makeUnsafe(600),
       });
-      const answers = handoff.history!.messages.filter((m) => m.role === "assistant");
+      const answers = handoff.history!.messages.filter((m) => m.kind === "assistant_message");
       assert.deepEqual(
         answers.map((m) => m.text),
         ["Urgent answer", "Queued answer"],
       );
+      assert.include(handoff.history!.coverage, "Updated steps");
+      assert.notInclude(handoff.history!.coverage, "Old steps");
       assert.include(handoff.history!.coverage, "Keep receipts");
-      assert.include(handoff.history!.coverage, "Do not merge");
+      assert.include(handoff.history!.coverage, "Latest request · item turn-item:user1");
+      assert.lengthOf(handoff.summaryText.split("Do not merge"), 2);
       assert.include(handoff.summaryText, "omitted 1 items");
       assert.isBelow(Buffer.byteLength(handoff.summaryText), 16000);
     }).pipe(Effect.provide(layerTest)),

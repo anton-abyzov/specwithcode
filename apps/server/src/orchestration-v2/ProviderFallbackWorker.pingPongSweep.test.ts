@@ -477,30 +477,39 @@ describe("the last check before a handoff", () => {
   );
 });
 
-itEffect.effect("tries a stale higher track entry once even with a verified lower entry", () =>
-  Effect.gen(function* () {
-    const codex = ProviderInstanceId.make("codex");
-    const next = { instanceId: codex, model: "gpt-6" };
-    const first = { instanceId: copilotId, model: neon };
-    const third = { instanceId: claudeId, model: opus };
-    const { state, sweep } = yield* harness(
-      { ...settings, modelLanes: { routine: [first, next, third], complex: [] } },
-      [
-        withRoom(provider(copilotId, "acpRegistry", stoppedAt), neon, 100),
-        withRoom(provider(codex, "codex", stoppedAt - 301_000), next.model, 25),
-        withRoom(provider(claudeId, "claudeAgent", stoppedAt), opus, 20),
-      ],
-    );
-    const r1 = run("r1", 1, copilotId, neon, "m1", stoppedAt);
-    state.runs = [r1];
-    state.threads = [stoppedShell(r1)];
-    const reads: string[] = [];
-    state.refresh = (id) => {
-      reads.push(id);
-      state.providers[1] = withRoom(provider(codex, "codex", stoppedAt), next.model, 20);
-    };
-    yield* sweep();
-    expect(reads).toEqual([codex]);
-    expect(selection(state.dispatched[0])).toMatchObject(next);
-  }),
+itEffect.effect.each([true, false])(
+  "tries a stale higher track entry once even with a verified lower entry (prior failure %s)",
+  (failed) =>
+    Effect.gen(function* () {
+      const codex = ProviderInstanceId.make("codex");
+      const next = { instanceId: codex, model: "gpt-6" };
+      const first = { instanceId: copilotId, model: neon };
+      const third = { instanceId: claudeId, model: opus };
+      const { state, sweep } = yield* harness(
+        { ...settings, modelLanes: { routine: [first, next, third], complex: [] } },
+        [
+          withRoom(provider(copilotId, "acpRegistry", stoppedAt), neon, 100),
+          withRoom(provider(codex, "codex", stoppedAt - 301_000), next.model, 25),
+          withRoom(provider(claudeId, "claudeAgent", stoppedAt), opus, 20),
+        ],
+      );
+      if (failed) {
+        const nextSource = state.providers[1]!;
+        state.providers[1] = {
+          ...nextSource,
+          usageLimits: { ...nextSource.usageLimits!, unavailable: { reason: "probeFailed" } },
+        };
+      }
+      const r1 = run("r1", 1, copilotId, neon, "m1", stoppedAt);
+      state.runs = [r1];
+      state.threads = [stoppedShell(r1)];
+      const reads: string[] = [];
+      state.refresh = (id) => {
+        reads.push(id);
+        state.providers[1] = withRoom(provider(codex, "codex", stoppedAt), next.model, 20);
+      };
+      yield* sweep();
+      expect(reads).toEqual([codex]);
+      expect(selection(state.dispatched[0])).toMatchObject(next);
+    }),
 );

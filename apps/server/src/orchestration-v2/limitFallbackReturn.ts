@@ -451,23 +451,20 @@ export function preswitchReturnCommand(
     limits.unavailable === undefined &&
     limits.windows.length > 0 &&
     hasUsableFallbackCapacity(home, nowMs, model);
-  // A live reading decides: below the threshold goes back, at it stays, so
-  // the next turn does not move straight off again. With no live window (the
-  // one it moved in has reset and nothing has read the account since), the
-  // reset passing is enough; a stale denial must not strand the thread.
-  if (read || providerUsedPercent(home, nowMs, model) !== null) {
-    if (
-      !read ||
-      usageDeniesTurn(home, model) ||
-      reachedLimitWindow(home, nowMs, model) !== null ||
-      (rule.providerLimitAction === "switch" &&
-        usageAtThreshold({ provider: home, model, rule, nowMs }))
-    )
-      return null;
-  } else {
-    const resetMs = Date.parse(origin.resetAt ?? "");
-    if (!(Number.isFinite(resetMs) && resetMs <= nowMs)) return null;
-  }
+  // An expired session reset is evidence even if an old weekly window
+  // remains visible. A current denial or another exhausted window still wins.
+  const resetMs = Date.parse(origin.resetAt ?? "");
+  if (!read && !(Number.isFinite(resetMs) && resetMs <= nowMs)) return null;
+  if (
+    reachedLimitWindow(home, nowMs, model) !== null ||
+    (rule.providerLimitAction === "switch" &&
+      usageAtThreshold({ provider: home, model, rule, nowMs })) ||
+    (usageDeniesTurn(home, model) &&
+      (limits?.spendControlReached === true ||
+        Date.parse(limits?.nativeDenialObservedAt ?? limits?.checkedAt ?? "") >= resetMs ||
+        !Number.isFinite(resetMs)))
+  )
+    return null;
   const key = origin.commandId.slice(LIMIT_PRESWITCH_COMMAND_PREFIX.length);
   return {
     type: "thread.model-selection.set",

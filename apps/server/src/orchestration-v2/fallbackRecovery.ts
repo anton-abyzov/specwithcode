@@ -15,6 +15,8 @@ import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Ref from "effect/Ref";
+import * as Fiber from "effect/Fiber";
+import type * as Scope from "effect/Scope";
 
 /** The worker owns the return policy. Client intake only tells it about a fresh send. */
 type BeforeSend = (threadId: ThreadId, commandId: CommandId) => Effect.Effect<void>;
@@ -90,35 +92,42 @@ export function higherStaleSources(
   });
 }
 
-/** Share a bounded refresh between a send and any number of background sweeps. */
+/** Only the caller's wait is short. A slow driver can still update the
+ * shared snapshot for the next sweep or send, within the worker's lifetime. */
 export const makeUsageReader = <E>(
   refresh: (id: ProviderInstanceId) => Effect.Effect<unknown, E>,
+  scope?: Scope.Scope,
 ) => {
   const reads = new Map<ProviderInstanceId, { at: number; pending: Effect.Effect<void> | null }>();
   return (id: ProviderInstanceId, now: number) =>
     Effect.gen(function* () {
-      const read = yield* Effect.cached(
-        Effect.suspend(() => refresh(id)).pipe(
-          Effect.timeoutOption("3 seconds"),
-          Effect.asVoid,
-          Effect.catchCause(() => Effect.void),
-        ),
-      );
       const prior = reads.get(id);
-      if (prior && now - prior.at < FALLBACK_USAGE_MAX_AGE_MS) {
+      if (prior && now >= prior.at && now - prior.at < FALLBACK_USAGE_MAX_AGE_MS) {
         if (!prior.pending) return false;
-        yield* prior.pending;
+        yield* prior.pending.pipe(Effect.timeoutOption("3 seconds"));
         return true;
       }
-      const entry = { at: now, pending: read as Effect.Effect<void> | null };
-      reads.set(id, entry);
-      yield* read.pipe(
+      const entry: { at: number; pending: Effect.Effect<void> | null } = { at: now, pending: null };
+      const refreshOnce = Effect.suspend(() => refresh(id)).pipe(
+        Effect.timeoutOption("60 seconds"),
+        Effect.asVoid,
+        Effect.catchCause(() => Effect.void),
         Effect.ensuring(
           Effect.sync(() => {
             entry.pending = null;
           }),
         ),
       );
+      const start = yield* Effect.cached(
+        scope ? Effect.forkIn(refreshOnce, scope) : Effect.forkDetach(refreshOnce),
+      );
+      const wait = start.pipe(Effect.flatMap(Fiber.await), Effect.asVoid);
+      entry.pending = wait;
+      reads.set(id, entry);
+      // A sweep may visit thousands of threads using this same provider.
+      // Only concurrent callers share the wait. Later ones use the snapshot.
+      yield* wait.pipe(Effect.timeoutOption("3 seconds"));
+      entry.pending = null;
       return true;
     });
 };

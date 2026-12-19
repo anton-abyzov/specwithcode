@@ -654,7 +654,10 @@ function launchFallbackFields(
       ? {}
       : {
           launchFallbackFrom:
-            commandId !== undefined && !byServer
+            commandId !== undefined &&
+            !byServer &&
+            thread.modelSelection.instanceId === to.instanceId &&
+            thread.modelSelection.model === to.model
               ? null
               : launchFallbackAfterMove(
                   thread.launchFallbackFrom,
@@ -6777,6 +6780,43 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               payload: { ...sourcePlan, status: "completed" },
             });
 
+      // A busy composer defers its pick until send. An explicit re-selection
+      // pins the current stand-in even when the run is steered or queued.
+      // Inherited model echoes and context-window variants keep their origin.
+      if (
+        command.modelSelectionExplicit &&
+        command.modelSelection &&
+        command.createdBy === "user" &&
+        (command.creationSource === "web" || command.creationSource === "mobile") &&
+        !command.manualCodexCreditIntent &&
+        !isNativeMaintenanceCommand(command) &&
+        modelSelection.instanceId === projection.thread.modelSelection.instanceId &&
+        modelSelection.model === projection.thread.modelSelection.model
+      ) {
+        const pickedAt = yield* DateTime.now;
+        // Later option changes in this dispatch also spread the projection.
+        // They must not restore the origin just cancelled by the person.
+        projection = {
+          ...projection,
+          thread: {
+            ...projection.thread,
+            launchFallbackFrom: null,
+            limitPreswitchFrom: null,
+            limitSelectionBoundary: { atMs: DateTime.toEpochMillis(pickedAt), returned: false },
+            updatedAt: pickedAt,
+          },
+        };
+        yield* emit(
+          events,
+          command,
+        )({
+          type: "thread.model-selection-updated",
+          threadId: command.threadId,
+          providerInstanceId: projection.thread.providerInstanceId,
+          occurredAt: pickedAt,
+          payload: projection.thread,
+        });
+      }
       if (dispatchMode.type === "steer_active" || dispatchMode.type === "restart_active") {
         yield* dispatchSteerIntoRun({
           command,

@@ -22,6 +22,7 @@ it("retains facts when long history is omitted without copying private or foreig
   ].map((it, i) => ({
     ...it,
     id: "item-" + i,
+    ordinal: i + 1,
     status: "completed",
   })) as unknown as OrchestrationV2TurnItem[];
   const brief = handoffBrief(items, true);

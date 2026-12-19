@@ -18,9 +18,18 @@ function excerpt(value: string, max: number): string {
   return text.slice(0, end) + (end < text.length || value.length > max ? "…" : "");
 }
 
-export function handoffBrief(items: readonly OrchestrationV2TurnItem[], full: boolean) {
-  let first: string | undefined;
-  let last: string | undefined;
+export function handoffBrief(
+  items: readonly OrchestrationV2TurnItem[],
+  full: boolean,
+  omitted?: ReadonlySet<string>,
+) {
+  type Request = Extract<OrchestrationV2TurnItem, { type: "user_message" }>;
+  let first: Request | undefined;
+  let last: Request | undefined;
+  // A later request in a header would precede a missed earlier message. Point
+  // to the historical entry and excerpt only requests that did not fit.
+  const request = (item: Request, limit: number) =>
+    omitted && !omitted.has(item.id) ? "item " + item.id : excerpt(item.text, limit);
   let open: string[] = [];
   const files = new Set<string>();
   const decisions: string[] = [];
@@ -42,8 +51,10 @@ export function handoffBrief(items: readonly OrchestrationV2TurnItem[], full: bo
           !item.text.trim()
         )
           break;
-        first ??= item.text;
-        last = item.text;
+        // User priority follows submission, while plans and receipts below
+        // follow completion. A queued request can execute after a newer one.
+        if (!first || item.ordinal < first.ordinal) first = item;
+        if (!last || item.ordinal >= last.ordinal) last = item;
         break;
       case "user_input_request":
         if (!item.questionAnswer) break;
@@ -81,10 +92,10 @@ export function handoffBrief(items: readonly OrchestrationV2TurnItem[], full: bo
     }
   }
   const lines = [
-    full && first && first !== last && "Original request · " + excerpt(first, 300),
+    full && first && first !== last && "Original request · " + request(first, 300),
     last &&
       (full && first === last ? "Original and latest request · " : "Latest request · ") +
-        excerpt(last, 420),
+        request(last, 420),
     decisions.length && "Recorded choices · " + excerpt(decisions.slice(-3).join(" / "), 260),
     open.length &&
       "Last recorded plan, verify open work · " + excerpt(open.slice(0, 4).join(" / "), 250),

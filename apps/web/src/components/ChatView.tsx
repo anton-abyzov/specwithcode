@@ -14526,8 +14526,7 @@ export default function ChatView(props: ChatViewProps) {
       dispatchMode === "auto" &&
       !shouldQueueBehindActiveRun &&
       activeProject.workspaceSettings?.coordinatorThreadId !== threadIdForSend &&
-      !outgoingMessageText.trimStart().startsWith("/") &&
-      modelSelectionsEqual(ctxSelectedModelSelection, activeThread.modelSelection);
+      !outgoingMessageText.trimStart().startsWith("/");
     const threadCreateModelSelection = createModelSelection(
       ctxSelectedModelSelection.instanceId,
       ctxSelectedModel || activeProjectDefaultModelSelection?.model || DEFAULT_MODEL,
@@ -14652,6 +14651,7 @@ export default function ChatView(props: ChatViewProps) {
                     })(),
                   },
                   ...(followThread ? {} : { modelSelection: ctxSelectedModelSelection }),
+                  ...(pickedModel && isServerThread ? { modelSelectionExplicit: true } : {}),
                   titleSeed: title,
                   runtimeMode,
                   interactionMode: sendInteractionMode,
@@ -15638,6 +15638,7 @@ export default function ChatView(props: ChatViewProps) {
     [
       projectRouting,
       activeThread,
+      activeThreadShell?.modelIdentity?.kind,
       isServerThread,
       isWorking,
       updateThreadMetadata,
