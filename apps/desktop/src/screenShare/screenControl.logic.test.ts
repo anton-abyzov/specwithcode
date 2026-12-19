@@ -14,6 +14,8 @@ import {
   CONTROL_KEY_CODES,
   HelperRescue,
   HeldInput,
+  RELOCK_RESCUE_KEYS,
+  UNLOCK_RESCUE_KEYS,
   parseHelperLine,
   keysLetGoWithCommand,
   parseInputRecord,
@@ -31,6 +33,58 @@ const actionsSource = NodeFS.readFileSync(
   NodePath.join(import.meta.dirname, "../../../../native/screen-control/Actions.swift"),
   "utf8",
 );
+
+describe("the gate-3 helper protocol", () => {
+  it("reads only known lock replies and never echoes unrecognized data", () => {
+    for (const reply of [
+      { t: "ready", trusted: true, gate: 3 },
+      { t: "gate", blocked: "lock_screen" },
+      { t: "unlock", ok: true },
+      { t: "unlock", ok: false, reason: "changed" },
+      { t: "relocked", ok: false },
+      { t: "left_unlocked" },
+      { t: "lock_state", screenLocked: true, lockScreen: true },
+      { t: "lock_state", screenLocked: null, lockScreen: false },
+    ])
+      expect(parseHelperLine(JSON.stringify({ ...reply, extra: "ignored" }))).toEqual(reply);
+    for (const reason of ["future", "constructor", "__proto__", 7, null])
+      expect(parseHelperLine(JSON.stringify({ t: "unlock", ok: false, reason }))).toEqual({
+        t: "unlock",
+        ok: false,
+      });
+    for (const malformed of [
+      { t: "unlock", ok: true, reason: "changed" },
+      { t: "unlock", ok: 1 },
+      { t: "relocked", ok: "true" },
+      { t: "lock_state", screenLocked: "true", lockScreen: true },
+      { t: "lock_state", screenLocked: false },
+      { t: "lock_state", lockScreen: false },
+    ])
+      expect(parseHelperLine(JSON.stringify(malformed))).toBeNull();
+  });
+
+  it("tracks unnumbered runs separately until each one is answered", () => {
+    const rescue = new HelperRescue();
+    const first = rescue.pressing(UNLOCK_RESCUE_KEYS);
+    const second = rescue.pressing(RELOCK_RESCUE_KEYS);
+    rescue.handled(rescue.release({ keys: ["Enter", "KeyQ"], buttons: [] }));
+    expect(rescue.targets().keys).toEqual(
+      expect.arrayContaining([
+        "Enter",
+        "Backspace",
+        "AltLeft",
+        "ShiftLeft",
+        "ControlLeft",
+        "MetaLeft",
+        "KeyQ",
+      ]),
+    );
+    first.answered();
+    expect(rescue.targets().keys).toEqual(ACTION_CHORD_KEYS.lock);
+    second.answered();
+    expect(rescue.targets().keys).toEqual([]);
+  });
+});
 
 describe("1519 security review: rescue targets until the helper acknowledges", () => {
   it("knows exactly the shortcut each action presses, as the helper's table lists it", () => {

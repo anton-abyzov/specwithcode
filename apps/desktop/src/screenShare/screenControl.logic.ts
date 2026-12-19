@@ -8,6 +8,7 @@
  * locked itself, right before each event it posts; nothing else stops input (D-17).
  */
 import {
+  SCREEN_CONTROL_LOCK,
   SCREEN_SHARE_INPUT_MAX_EVENTS,
   SCREEN_SHARE_KEY_CODES_3,
   SCREEN_SHARE_INPUT_PER_SECOND,
@@ -18,6 +19,7 @@ import {
   type ScreenShareInputEvent,
   type ScreenShareInputRecord,
   type ScreenShareInputSource,
+  type UnlockReason,
 } from "@specweave-studio/contracts";
 
 import { parseHelperActionDone, parseHelperApps } from "./screenShareActions.logic.ts";
@@ -340,6 +342,25 @@ export const ACTION_CHORD_KEYS: Readonly<Record<string, ReadonlyArray<string>>> 
 /** The key a `text` event is posted on: the helper posts its characters on virtual key 0 (`postText`). */
 export const TEXT_EVENT_KEY = "KeyA";
 
+/**
+ * 1958: every key an Unlock run can post. The unlock line carries no number (it is a fixed 534
+ * bytes) and the host never learns which characters it types, so while a run is going every key
+ * it could hold is a rescue target: Backspace, Return, each key of the layout, Shift and Option.
+ */
+export const UNLOCK_RESCUE_KEYS: ReadonlyArray<string> = [
+  ...new Set([
+    ...[...CONTROL_KEY_CODES].filter((code) => !CONTROL_MODIFIER_CODES.has(code)),
+    "ShiftLeft",
+    "ShiftRight",
+    "AltLeft",
+    "AltRight",
+    TEXT_EVENT_KEY,
+  ]),
+];
+
+/** 1958: a re-lock posts the lock shortcut, as the `lock` action does. */
+export const RELOCK_RESCUE_KEYS: ReadonlyArray<string> = ACTION_CHORD_KEYS.lock ?? [];
+
 /** Lines kept for rescue at most; past that the oldest is folded into the held set, which only grows. */
 const RESCUE_PENDING_MAX = 4_096;
 
@@ -363,6 +384,8 @@ export class HelperRescue {
     readonly touched: Targets;
     readonly settle: (held: Targets) => void;
   }> = [];
+  /** 1958: lines with no number (unlock, relock), each a target until the helper answered it. */
+  private readonly unnumbered = new Set<ReadonlyArray<string>>();
 
   private add(touched: Targets, settle: (held: Targets) => void): number {
     this.next += 1;
@@ -428,16 +451,60 @@ export class HelperRescue {
     }
   }
 
+  /**
+   * 1958: a line with no number that presses `keys` and lets go of them before its answer (an
+   * unlock run, a re-lock). They stay targets until `answered` is called; a helper that dies or
+   * never answers leaves them targets.
+   */
+  pressing(keys: ReadonlyArray<string>): { readonly answered: () => void } {
+    const span = [...keys];
+    this.unnumbered.add(span);
+    return { answered: () => this.unnumbered.delete(span) };
+  }
+
   /** What a fresh helper lets go of if this one is gone now. */
   targets(): { readonly keys: Array<string>; readonly buttons: Array<string> } {
     const keys = new Set(this.held.keys);
     const buttons = new Set(this.held.buttons);
+    for (const span of this.unnumbered) for (const key of span) keys.add(key);
     for (const line of this.pending) {
       for (const key of line.touched.keys) keys.add(key);
       for (const button of line.touched.buttons) buttons.add(button);
     }
     return { keys: [...keys], buttons: [...buttons] };
   }
+}
+
+/**
+ * 1958: the helper's gate as it said it. `lock_screen` is this session's own lock screen (gate 3
+ * only); `locked` is a hard lock (or any lock, from an older helper).
+ */
+export type ScreenControlGate = "locked" | typeof SCREEN_CONTROL_LOCK.gate | null;
+
+/** 1958: how the helper went away. `exitedArmed`: it was to lock this Mac again as it exited. */
+export interface ScreenControlExit {
+  readonly exitedArmed: boolean;
+}
+
+/** 1958: a gate-3 `config` line. Each one is a full statement; the helper reads a missing key as false. */
+export interface ScreenControlConfig {
+  /** Keys, text, moves and gesture steps pass at this session's own lock screen. */
+  readonly lockScreen: boolean;
+  /** Button presses and drags pass there too (a lock-screen picture is shown). */
+  readonly lockClicks: boolean;
+  /** The helper locks this Mac again on stdin EOF, SIGTERM or its idle exit. */
+  readonly relockOnExit: boolean;
+}
+
+export interface ScreenControlUnlockResult {
+  readonly ok: boolean;
+  readonly reason?: UnlockReason;
+}
+
+/** 1958: the helper's own lock reading. `screenLocked` null: the session could not be read. */
+export interface ScreenControlLockState {
+  readonly screenLocked: boolean | null;
+  readonly lockScreen: boolean;
 }
 
 /** One running helper, for one control session. */
@@ -483,6 +550,24 @@ export interface ScreenControlLink {
    * starts no rescue of its own.
    */
   readonly rescues?: boolean;
+  /** 1958: the helper said gate 3 (its ready line): it knows the lock screen and Unlock. */
+  readonly lockScreen: boolean;
+  /** 1958: tells a gate-3 helper what may pass at the lock screen; nothing to an older one. */
+  readonly configure: (options: ScreenControlConfig) => void;
+  /**
+   * 1958: types the password in `record` (`SCREEN_SHARE_UNLOCK_RECORD_BYTES`, a length byte, the
+   * UTF-8 password, zero padding) at this session's lock screen. `record` is zeroed before this
+   * returns, whatever the outcome. One run at a time; a second is answered `busy`.
+   */
+  readonly unlock: (record: Uint8Array) => Promise<ScreenControlUnlockResult>;
+  /** 1958: locks this Mac (the lock shortcut); true once the helper said it did. */
+  readonly relock: () => Promise<boolean>;
+  /** 1958: the helper will not lock this Mac as it exits; true once it said so. */
+  readonly leaveUnlocked: () => Promise<boolean>;
+  /** 1958: the helper's own lock reading, or null when it gave none. */
+  readonly lockState: () => Promise<ScreenControlLockState | null>;
+  /** 1958: renews the helper's idle deadline while nothing is held (a viewer watching an unlocked Mac). */
+  readonly keepAlive: () => void;
   /**
    * Ends the helper. Its input is cut off at once, out of band from the lines still queued for it
    * (SIGTERM sets its stop flag off its input queue), and it lets go of anything still held as it
@@ -502,11 +587,23 @@ export type ScreenControlStart =
    */
   | { readonly kind: "unavailable"; readonly exited?: Promise<void> };
 
+/** Every `UnlockReason`, so a helper's reason is read only when this app knows it. */
+const UNLOCK_REASONS = {
+  changed: true,
+  not_lock_screen: true,
+  busy: true,
+  timeout: true,
+  malformed: true,
+  caps_lock: true,
+  still_locked: true,
+  stopping: true,
+} as const satisfies Record<UnlockReason, true>;
+
 /** What a helper line says, or null when it says nothing the app reads. */
 export const parseHelperLine = (
   line: string,
 ):
-  /** `gate`: 2 when only a lock stops input in the helper (D-17); absent from an older helper. */
+  /** `gate`: 3 for gated lock-screen control, 2 for D-17, absent from an older helper. */
   | {
       readonly t: "ready";
       readonly trusted: boolean;
@@ -527,6 +624,19 @@ export const parseHelperLine = (
       readonly id: number;
       readonly ok: boolean;
       readonly posted?: number;
+    }
+  /** 1958: how an Unlock run went. A reason this app does not know is dropped, never echoed. */
+  | {
+      readonly t: typeof SCREEN_CONTROL_LOCK.unlock;
+      readonly ok: boolean;
+      readonly reason?: UnlockReason;
+    }
+  | { readonly t: "relocked"; readonly ok: boolean }
+  | { readonly t: "left_unlocked" }
+  | {
+      readonly t: typeof SCREEN_CONTROL_LOCK.state;
+      readonly screenLocked: boolean | null;
+      readonly lockScreen: boolean;
     }
   | null => {
   let value: unknown;
@@ -578,6 +688,31 @@ export const parseHelperLine = (
     };
   if (message.t === "gate" && (message.blocked === null || typeof message.blocked === "string"))
     return { t: "gate", blocked: message.blocked };
+  if (
+    message.t === SCREEN_CONTROL_LOCK.unlock &&
+    typeof message.ok === "boolean" &&
+    (!message.ok || message.reason === undefined)
+  )
+    return {
+      t: SCREEN_CONTROL_LOCK.unlock,
+      ok: message.ok,
+      ...(typeof message.reason === "string" && Object.hasOwn(UNLOCK_REASONS, message.reason)
+        ? { reason: message.reason as UnlockReason }
+        : {}),
+    };
+  if (message.t === "relocked" && typeof message.ok === "boolean")
+    return { t: "relocked", ok: message.ok };
+  if (message.t === "left_unlocked") return { t: "left_unlocked" };
+  if (
+    message.t === SCREEN_CONTROL_LOCK.state &&
+    (message.screenLocked === null || typeof message.screenLocked === "boolean") &&
+    typeof message.lockScreen === "boolean"
+  )
+    return {
+      t: SCREEN_CONTROL_LOCK.state,
+      screenLocked: message.screenLocked,
+      lockScreen: message.lockScreen,
+    };
   return null;
 };
 

@@ -68,6 +68,19 @@ export const SCREEN_SHARE_CODE_TRIES = 3;
 /** With no frame for this long while live, the viewer says the display may be asleep. */
 export const SCREEN_SHARE_NO_PICTURE_MS = 10_000;
 
+/** Local desktop helper messages and gate value. These are never viewer record IDs. */
+export const SCREEN_CONTROL_LOCK = Object.freeze({
+  unlock: "unlock",
+  state: "lock_state",
+  gate: "lock_screen",
+} as const);
+
+/** Local results shared by the capture source and the session that accepts the frame. */
+export const SCREEN_CAPTURE_LOCK = Object.freeze({
+  frame: "lock_frame",
+  same: "lock_same",
+} as const);
+
 /**
  * 1958: an `unlock` record's body is always this long, whatever the password,
  * so its sealed size says nothing about the password's length.

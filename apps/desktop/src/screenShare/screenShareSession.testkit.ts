@@ -133,6 +133,7 @@ export function rig(options?: {
     bannerVisible: false,
     /** 1519 security review: the banner's page said it is drawn with a working Stop. */
     bannerReady: true,
+    lockState: "unlocked" as "unlocked" | "locked" | "unknown",
     /** When set, also asked each time readiness is read (a test that flips it at a given read). */
     readyHook: null as (() => boolean) | null,
     /** When set, the next wait for a banner to be ready waits on this. */
@@ -242,6 +243,7 @@ export function rig(options?: {
       },
     },
     capture: {
+      lockState: () => state.lockState,
       displays: () => state.displays,
       grab: (displayId, look) => {
         state.grabbed.push(displayId);
@@ -305,6 +307,17 @@ export function rig(options?: {
                   stopTyping: () => {
                     control.typingStops += 1;
                   },
+                  // 1958: a helper from before gate 3 by default: no lock screen, no Unlock.
+                  lockScreen: false,
+                  configure: () => {},
+                  unlock: (unlockRecord) => {
+                    unlockRecord.fill(0);
+                    return Promise.resolve({ ok: false, reason: "not_lock_screen" });
+                  },
+                  relock: () => Promise.resolve(false),
+                  leaveUnlocked: () => Promise.resolve(false),
+                  lockState: () => Promise.resolve(null),
+                  keepAlive: () => {},
                   stop: () => {
                     control.stops += 1;
                     const held = control.heldExit;
@@ -324,6 +337,7 @@ export function rig(options?: {
               control.orphaned.push(held);
               return control.heldOrphanRelease ?? Promise.resolve(true);
             },
+            relockOrphaned: () => Promise.resolve(null),
             controlled: (on) => {
               control.controlled = on;
             },

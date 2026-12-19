@@ -5,7 +5,7 @@
  *
  * Stills come from Electron's `desktopCapturer`. Without the grant it can hang
  * instead of failing, so a call that takes over two seconds is abandoned and
- * `/usr/sbin/screencapture` is used for the rest of the session: slower, and
+ * `/usr/sbin/screencapture` is used until unlock or the session ends: slower, and
  * through a file that lives for one read in a folder only this user can open.
  * Neither path draws the cursor; its position travels beside the picture.
  */
@@ -25,6 +25,7 @@ import {
   fitWithin,
   makeFrameGrabber,
   makeLockWatch,
+  nonBlackShare,
   pointerInFrame,
   SAME_PICTURE,
   withTimeout,
@@ -58,8 +59,10 @@ const toStill = (
   const fitted = fitWithin(size.width, size.height, target.maxEdge);
   const sized = fitted.width === size.width ? image : image.resize({ ...fitted, quality: "good" });
   const { width, height } = sized.getSize();
-  const digest = `${width}x${height}:${NodeCrypto.createHash("sha1").update(sized.toBitmap()).digest("base64")}`;
+  const bitmap = sized.toBitmap();
+  const digest = `${width}x${height}:${NodeCrypto.createHash("sha1").update(bitmap).digest("base64")}`;
   if (look !== undefined && digest === look.previousDigest) return SAME_PICTURE;
+  const nonBlack = look?.lockScreenView ? nonBlackShare(bitmap, width, height) : undefined;
   const encodeStart = performance.now();
   const encoded = encodeWithinBudget(
     (edge, quality) => {
@@ -78,6 +81,7 @@ const toStill = (
     width: out.width,
     height: out.height,
     digest,
+    ...(nonBlack === undefined ? {} : { nonBlack }),
     grabMs: Math.round(grabMs),
     prepMs: Math.round(encodeStart - prepStart),
     encodeMs: Math.round(performance.now() - encodeStart),
@@ -98,10 +102,15 @@ export type ScreenCapture = ScreenShareSessionDeps["capture"] & {
 
 export const makeScreenCapture = (): ScreenCapture => {
   const lock = makeLockWatch(() => Electron.powerMonitor.getSystemIdleState(24 * 60 * 60));
-  Electron.powerMonitor.on("lock-screen", lock.onLock);
-  Electron.powerMonitor.on("unlock-screen", lock.onUnlock);
-
   let capturerHung = false;
+  const onUnlock = () => {
+    lock.onUnlock();
+    // A timeout at the lock screen need not affect desktop capture.
+    capturerHung = false;
+  };
+  Electron.powerMonitor.on("lock-screen", lock.onLock);
+  Electron.powerMonitor.on("unlock-screen", onUnlock);
+
   let folder: string | null = null;
   let blocker: number | null = null;
 
@@ -118,11 +127,13 @@ export const makeScreenCapture = (): ScreenCapture => {
       target.maxEdge,
     );
     const grabStart = performance.now();
+    const generation = lock.generation();
     const sources = await withTimeout(
       Electron.desktopCapturer.getSources({ types: ["screen"], thumbnailSize }),
       CAPTURER_TIMEOUT_MS,
       null,
     );
+    if (lock.generation() !== generation) return null;
     if (sources === null) {
       capturerHung = true;
       return null;
@@ -177,6 +188,7 @@ export const makeScreenCapture = (): ScreenCapture => {
 
   const grab = makeFrameGrabber({
     lockState: lock.state,
+    generation: lock.generation,
     still: async (displayId, look) =>
       (capturerHung ? null : await fromCapturer(displayId, look)) ??
       (capturerHung ? await fromScreencapture(displayId, look) : null),
@@ -204,6 +216,8 @@ export const makeScreenCapture = (): ScreenCapture => {
       }));
     },
     grab,
+    lockState: lock.state,
+    generation: lock.generation,
     keepAwake: (on) => {
       if (on && blocker === null) {
         // A new session gets a fresh try at the fast path.
@@ -217,7 +231,7 @@ export const makeScreenCapture = (): ScreenCapture => {
     },
     dispose: () => {
       Electron.powerMonitor.removeListener("lock-screen", lock.onLock);
-      Electron.powerMonitor.removeListener("unlock-screen", lock.onUnlock);
+      Electron.powerMonitor.removeListener("unlock-screen", onUnlock);
       if (blocker !== null && Electron.powerSaveBlocker.isStarted(blocker))
         Electron.powerSaveBlocker.stop(blocker);
       blocker = null;
