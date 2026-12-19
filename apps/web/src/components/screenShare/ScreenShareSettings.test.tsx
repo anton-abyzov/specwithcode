@@ -12,18 +12,28 @@ import { ScreenShareSettingsView } from "./ScreenShareSettings";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const makeEntry = (index: number, overrides?: Partial<ScreenShareAuditEntry>): ScreenShareAuditEntry => ({
-  id: `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`,
-  at: `2026-12-18T12:${String(index).padStart(2, "0")}:00.000Z`,
-  label: `Laptop ${index}`,
-  shortId: `${String(index).padStart(4, "0")}`,
-  mode: "view",
-  outcome: "allowed_once",
-  startedAt: `2026-12-18T12:${String(index).padStart(2, "0")}:00.000Z`,
-  endedAt: `2026-12-18T12:${String(index).padStart(2, "0")}:30.000Z`,
-  reason: "viewer_ended",
-  ...overrides,
-});
+/** An entry with these fields replaced; a field given as undefined is left out. */
+const makeEntry = (
+  index: number,
+  overrides: {
+    readonly [K in keyof ScreenShareAuditEntry]?: ScreenShareAuditEntry[K] | undefined;
+  } = {},
+): ScreenShareAuditEntry => {
+  const entry: Record<string, unknown> = {
+    id: `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`,
+    at: `2026-12-18T12:${String(index).padStart(2, "0")}:00.000Z`,
+    label: `Laptop ${index}`,
+    shortId: `${String(index).padStart(4, "0")}`,
+    mode: "view",
+    outcome: "allowed_once",
+    startedAt: `2026-12-18T12:${String(index).padStart(2, "0")}:00.000Z`,
+    endedAt: `2026-12-18T12:${String(index).padStart(2, "0")}:30.000Z`,
+    reason: "viewer_ended",
+    ...overrides,
+  };
+  for (const key of Object.keys(entry)) if (entry[key] === undefined) delete entry[key];
+  return entry as ScreenShareAuditEntry;
+};
 
 const baseState = (audit: ReadonlyArray<ScreenShareAuditEntry>): ScreenShareLocalState => ({
   supported: true,
@@ -88,9 +98,9 @@ describe("ScreenShareSettingsView audit list (1490 AC-12)", () => {
     expect(items[1]?.querySelector("[data-screen-share-session-times]")?.textContent).toContain(
       "Started ",
     );
-    expect(items[2]?.querySelector("[data-screen-share-session-times]")?.textContent?.trim()).not.toBe(
-      "",
-    );
+    expect(
+      items[2]?.querySelector("[data-screen-share-session-times]")?.textContent?.trim(),
+    ).not.toBe("");
     expect(host.querySelector("[data-screen-share-sessions-toggle]")).toBeNull();
   });
 
