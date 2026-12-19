@@ -56,7 +56,7 @@ Open **Sharing** and look under **Mine**. If the new link is there, revoke it be
 
 Open the link in a browser. For a private link, enter the passcode and choose **Open bundle**. Use the file list to switch between pages, images, videos and other files. Persi does not save progress on interactive pages or quizzes between visits.
 
-PDF viewing was verified in Chrome and the Mac desktop renderer. Other browsers may show their own fallback. The built-in PDF viewer runs outside the HTML sandbox. A link inside a PDF can open an external site. Check the destination before clicking a PDF link.
+PDF viewing was verified in Chrome and the Mac desktop app. Other browsers may show their own fallback. The built-in PDF viewer runs outside the HTML sandbox. A link inside a PDF can open an external site. Check the destination before clicking a PDF link.
 
 If the sender allows copies, choose **Download zip** to save the signed ZIP or **Open in Persi** to review the download in the desktop app.
 
@@ -82,7 +82,7 @@ Open **Settings > Integrations > Sharing**. Under **Mine**, each link shows its 
 
 Choose **Activity** at the top for the whole machine, or beside a bundle or link to narrow the list. You can see events such as the first open of the day, failed passcode attempts, expiry and revocation.
 
-Activity records what happened and when, which bundle or link was involved and the outcome when available. For visits, Persi uses a code that changes with each link and each UTC day. Activity does not store visitor IP addresses, passcodes, link addresses or file contents.
+Activity records what happened and when, which bundle or link was involved and the outcome when available. For link visits, denied requests and passcode attempts, Persi uses a code for the visitor's network that changes with each link and each UTC day. Activity does not store visitor IP addresses, passcodes, link addresses or file contents.
 
 Persi removes a bundle’s history 90 days after you delete the bundle. Each machine keeps up to 100,000 events, so some entries may disappear sooner.
 
@@ -102,7 +102,7 @@ Import is available only in the desktop app on the local machine. In a browser, 
 
 Persi limits what bundled HTML can access. A copied or extracted HTML file opened outside Persi loses those protections.
 
-PDF viewing was verified in Chrome and the Mac desktop renderer. Other browsers may show their own fallback. The built-in PDF viewer runs outside the HTML sandbox. A link inside a PDF can open an external site. Check the destination before clicking a PDF link.
+PDF viewing was verified in Chrome and the Mac desktop app. Other browsers may show their own fallback. The built-in PDF viewer runs outside the HTML sandbox. A link inside a PDF can open an external site. Check the destination before clicking a PDF link.
 
 ## Work with a copy
 
