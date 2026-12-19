@@ -8,6 +8,8 @@ import { setConnectAccountState } from "../../cloud/connectAccountState";
 const access = vi.hoisted(() => ({
   authenticated: true as boolean | undefined,
   blocked: false,
+  reapproval: false,
+  signIn: false,
   removed: false,
   ready: true,
   relay: false,
@@ -21,7 +23,9 @@ async function render(node: ReactNode) {
   await act(async () =>
     root.render(
       <AppAtomRegistryProvider>
-        <LinkReceipts hostedStatic={access.hosted}>{node}</LinkReceipts>
+        <AuthenticatedLinkReceipts status={access.hosted ? "hosted-static" : "authenticated"}>
+          {node}
+        </AuthenticatedLinkReceipts>
       </AppAtomRegistryProvider>,
     ),
   );
@@ -38,6 +42,8 @@ afterEach(() => {
   Object.assign(access, {
     authenticated: true,
     blocked: false,
+    reapproval: false,
+    signIn: false,
     removed: false,
     ready: true,
     relay: false,
@@ -86,7 +92,7 @@ vi.mock("../../state/session", async (load) => ({
           : { authenticated: access.authenticated },
   }),
 }));
-import { QuickAskWindowLayout } from "../../routes/__root";
+import { AuthenticatedLinkReceipts, QuickAskWindowLayout } from "../../routes/__root";
 import { LinkReceipts, LinkActions } from "./LinkGrantDialog";
 const state = vi.hoisted(() => ({ phase: "connected", enabled: true, linked: true }));
 vi.mock("../../state/presentation", async (load) => ({
@@ -103,6 +109,8 @@ vi.mock("../../state/environments", async (load) => ({
           relayManaged: access.relay && id === environmentId,
           connection: {
             phase: state.phase,
+            reapprovalRequired: access.reapproval,
+            connectSignInRequired: access.signIn,
             blockedReason: access.blocked ? "authentication" : undefined,
           },
           serverConfig: { settings: { shareWebLinks: state.enabled } },
@@ -372,7 +380,7 @@ async function issue(id = environmentId) {
   await click("Private link");
   await click("Create link");
 }
-it.each(["session", "authentication block", "removed", "relay", "hosted"])(
+it.each(["session", "reapproval", "sign-in required", "removed", "relay", "hosted"])(
   "discards the receipt permanently on %s loss",
   async (reason) => {
     access.relay = reason === "relay";
@@ -380,12 +388,19 @@ it.each(["session", "authentication block", "removed", "relay", "hosted"])(
     await issue();
     expect(host.querySelector("textarea")?.value).toBe("fixture-link");
     if (reason === "session") access.authenticated = false;
-    if (reason === "authentication block") access.blocked = true;
+    if (reason === "reapproval") access.reapproval = true;
+    if (reason === "sign-in required") access.signIn = true;
     if (reason === "removed") access.removed = true;
     if (access.relay || access.hosted) act(() => setConnectAccountState("signed-out"));
     await render(null);
     expect(host.querySelector("textarea")).toBeNull();
-    Object.assign(access, { authenticated: true, blocked: false, removed: false });
+    Object.assign(access, {
+      authenticated: true,
+      blocked: false,
+      reapproval: false,
+      signIn: false,
+      removed: false,
+    });
     act(() => setConnectAccountState("signed-in"));
     await render(null);
     expect(host.querySelector("textarea")).toBeNull();
@@ -432,6 +447,8 @@ it("waits for a ready catalog before deciding a machine was removed", async () =
   await issue();
   Object.assign(access, { ready: false, removed: true });
   await render(null);
+  expect(host.querySelector("textarea")).toBeNull();
+  expect(host.textContent).not.toContain("Link created");
   Object.assign(access, { ready: true, removed: false });
   await render(null);
   expect(host.querySelector("textarea")?.value).toBe("fixture-link");
@@ -447,9 +464,34 @@ it.each(["relay", "hosted", "local"])(
       ["Private link", "Public link"].includes(b.textContent ?? ""),
     );
     expect(buttons.map((b) => b.disabled)).toEqual([kind !== "local", kind !== "local"]);
+    expect(host.textContent?.includes("Sign in to Connect to create links.")).toBe(
+      kind !== "local",
+    );
     if (kind === "local") {
       await issue();
       expect(host.querySelector("textarea")?.value).toBe("fixture-link");
     }
   },
 );
+
+it("keeps the passcode through a temporary bearer block and stale session data", async () => {
+  await issue();
+  state.phase = "blocked";
+  access.blocked = true;
+  access.authenticated = false;
+  await render(null);
+  expect(host.querySelectorAll("textarea")[1]?.value).toBe("fixture-code");
+  state.phase = "connected";
+  access.blocked = false;
+  access.authenticated = true;
+  await render(null);
+  expect(host.querySelectorAll("textarea")[1]?.value).toBe("fixture-code");
+});
+it("clears on Connect sign-out when a relay was added after issue", async () => {
+  await issue();
+  access.relay = true;
+  await render(null);
+  expect(host.querySelector("textarea")?.value).toBe("fixture-link");
+  act(() => setConnectAccountState("signed-out"));
+  expect(host.querySelector("textarea")).toBeNull();
+});

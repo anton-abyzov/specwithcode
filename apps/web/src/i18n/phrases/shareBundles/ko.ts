@@ -25,6 +25,7 @@ export const shareBundlesKo = {
   "Expired {date}": "{date}에 만료됨",
   "All active links to this bundle will stop working.":
     "이 번들의 활성 링크가 모두 작동을 멈춥니다.",
+  "Sign in to Connect to create links.": "링크를 만들려면 Connect에 로그인하세요.",
   "Turn on Web links and connect this machine to Connect.":
     "웹 링크를 켜고 이 컴퓨터를 Connect에 연결하세요.",
   "Could not copy. Try again.": "복사하지 못했습니다. 다시 시도하세요.",

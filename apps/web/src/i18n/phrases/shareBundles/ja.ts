@@ -25,6 +25,7 @@ export const shareBundlesJa = {
   "Expired {date}": "{date} に期限切れ",
   "All active links to this bundle will stop working.":
     "このバンドルへの有効なリンクはすべて使えなくなります。",
+  "Sign in to Connect to create links.": "リンクを作成するには、Connect にサインインしてください。",
   "Turn on Web links and connect this machine to Connect.":
     "ウェブリンクを有効にし、このマシンを Connect に接続してください。",
   "Could not copy. Try again.": "コピーできませんでした。もう一度お試しください。",

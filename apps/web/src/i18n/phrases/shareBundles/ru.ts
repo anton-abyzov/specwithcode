@@ -25,6 +25,7 @@ export const shareBundlesRu = {
   "Expired {date}": "Истекло {date}",
   "All active links to this bundle will stop working.":
     "Все действующие ссылки на этот пакет перестанут работать.",
+  "Sign in to Connect to create links.": "Войдите в Connect, чтобы создавать ссылки.",
   "Turn on Web links and connect this machine to Connect.":
     "Включите веб-ссылки и подключите этот компьютер к Connect.",
   "Could not copy. Try again.": "Не удалось скопировать. Повторите попытку.",

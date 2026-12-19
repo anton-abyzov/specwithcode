@@ -51,7 +51,7 @@ type Props = {
   channel: LinkChannel;
   title: string;
   enabled: boolean;
-  showConnectionHint: boolean;
+  connectionHint: string | null;
   prepare: () => Promise<{ bundleId: ShareBundleId; rootHash: string }>;
   onClose: () => void;
   onCreated: () => void;
@@ -130,8 +130,10 @@ function QueuedNotice({
   const account = useAtomValue(connectAccountStateAtom);
   const ended =
     (isReady && !environment) ||
-    environment?.connection.blockedReason === "authentication" ||
-    session.data?.authenticated === false ||
+    // Bearer rotation can briefly block authentication without ending the session.
+    environment?.connection.reapprovalRequired ||
+    environment?.connection.connectSignInRequired ||
+    (environment?.connection.phase === "connected" && session.data?.authenticated === false) ||
     (account === "signed-out" &&
       (hostedStatic || result.relayManaged || environment?.relayManaged));
   useLayoutEffect(() => {
@@ -239,7 +241,7 @@ export function LinkGrantDialog({
   channel,
   title,
   enabled,
-  showConnectionHint,
+  connectionHint,
   prepare,
   onClose,
   onCreated,
@@ -406,9 +408,7 @@ export function LinkGrantDialog({
                 </label>
               )}
             </fieldset>
-            {showConnectionHint && (
-              <p role="alert">{tx("Turn on Web links and connect this machine to Connect.")}</p>
-            )}
+            {connectionHint && <p role="alert">{connectionHint}</p>}
             {error && (
               <p role="alert" className="text-destructive-foreground">
                 {error}
@@ -460,12 +460,16 @@ export function LinkActions({
   const [channel, setChannel] = useState<LinkChannel | null>(null);
   const { environment, setting, linked, serving } = useLinkEnvironment(environmentId);
   const canGrant = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
-  const showConnectionHint = setting === false || linked === false;
   // Do not issue a one-time passcode that the queue would immediately discard.
   const receipts = useContext(ReceiptContext);
   const account = useAtomValue(connectAccountStateAtom);
   const signedOut =
     account === "signed-out" && (receipts?.hostedStatic || environment?.relayManaged);
+  const connectionHint = signedOut
+    ? tx("Sign in to Connect to create links.")
+    : setting === false || linked === false
+      ? tx("Turn on Web links and connect this machine to Connect.")
+      : null;
   const enabled = !!(
     !signedOut &&
     serving &&
@@ -491,10 +495,8 @@ export function LinkActions({
       >
         {tx("Public link")}
       </Button>
-      {!disabled && canGrant && showConnectionHint && (
-        <span className="w-full text-start text-xs text-muted-foreground">
-          {tx("Turn on Web links and connect this machine to Connect.")}
-        </span>
+      {connectionHint && (signedOut || (!disabled && canGrant)) && (
+        <span className="w-full text-start text-xs text-muted-foreground">{connectionHint}</span>
       )}
       {channel && (
         <LinkGrantDialog
@@ -504,7 +506,7 @@ export function LinkActions({
             channel,
             prepare,
             enabled,
-            showConnectionHint,
+            connectionHint,
             onCreated,
             onStale,
           }}

@@ -23,6 +23,7 @@ export const shareBundlesZh = {
   "Revoked {date}": "已于 {date} 撤销",
   "Expired {date}": "已于 {date} 到期",
   "All active links to this bundle will stop working.": "此文件包的所有有效链接都将失效。",
+  "Sign in to Connect to create links.": "请登录 Connect 以创建链接。",
   "Turn on Web links and connect this machine to Connect.":
     "请开启网页链接并将此设备连接到 Connect。",
   "Could not copy. Try again.": "复制失败，请重试。",

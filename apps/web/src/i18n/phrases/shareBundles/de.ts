@@ -25,6 +25,7 @@ export const shareBundlesDe = {
   "Expired {date}": "Abgelaufen am {date}",
   "All active links to this bundle will stop working.":
     "Alle aktiven Links zu diesem Paket funktionieren danach nicht mehr.",
+  "Sign in to Connect to create links.": "Melde dich bei Connect an, um Links zu erstellen.",
   "Turn on Web links and connect this machine to Connect.":
     "Aktiviere Weblinks und verbinde diesen Rechner mit Connect.",
   "Could not copy. Try again.": "Kopieren fehlgeschlagen. Versuche es erneut.",

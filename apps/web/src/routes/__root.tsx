@@ -437,10 +437,20 @@ function RootRouteView() {
   );
   // Page switches can unmount the dialog before a one-time passcode is copied.
   return (
-    <LinkReceipts hostedStatic={authGateState.status === "hosted-static"}>
+    <AuthenticatedLinkReceipts status={authGateState.status}>
       {authenticatedShell}
-    </LinkReceipts>
+    </AuthenticatedLinkReceipts>
   );
+}
+
+export function AuthenticatedLinkReceipts({
+  status,
+  children,
+}: {
+  status: "authenticated" | "hosted-static";
+  children: ReactNode;
+}) {
+  return <LinkReceipts hostedStatic={status === "hosted-static"}>{children}</LinkReceipts>;
 }
 
 /**
