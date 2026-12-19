@@ -438,6 +438,22 @@ fn acts_in_a_scratch_window_with_the_takeover_rule() {
         "hooks: before install, a bare keyboard hook saw {} calls for one key",
         bare_keyboard_hook_calls()
     );
+    {
+        // Diagnosis: the helper's hooks without the Raw Input channel.
+        let (plain, _events) = Hooks::install_with(false).expect("both low level hooks install");
+        std::thread::sleep(Duration::from_millis(100));
+        untagged_key(keys::VK_SHIFT);
+        std::thread::sleep(Duration::from_millis(300));
+        println!(
+            "hooks: without Raw Input {:?} (keyboard, mouse, tagged, raw calls), raw {}",
+            plain.calls(),
+            plain.raw_input()
+        );
+    }
+    println!(
+        "hooks: after those hooks, a bare keyboard hook saw {} calls for one key",
+        bare_keyboard_hook_calls()
+    );
     let (hooks, events) = Hooks::install().expect("both low level hooks install");
     let hooks = Arc::new(hooks);
     println!("hooks: raw input escape channel {}", hooks.raw_input());

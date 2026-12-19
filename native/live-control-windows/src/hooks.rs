@@ -521,6 +521,12 @@ mod windows_hooks {
         /// Installs both hooks and the Raw Input sink. Fails when either hook cannot install,
         /// which `access` reports as `inputMonitoring: restricted`.
         pub fn install() -> Result<(Hooks, Receiver<Event>), String> {
+            Self::install_with(true)
+        }
+
+        /// As `install`, with or without the Raw Input keyboard channel.
+        pub fn install_with(raw_input: bool) -> Result<(Hooks, Receiver<Event>), String> {
+            let want_raw = raw_input;
             let (sender, events) = mpsc::channel();
             let shared = Arc::new(Shared {
                 machine: Mutex::new(Takeover::new()),
@@ -542,7 +548,7 @@ mod windows_hooks {
                     .name(name.into())
                     .spawn(move || {
                         if sink {
-                            run_sink(thread_shared, ready_send)
+                            run_sink(thread_shared, ready_send, want_raw)
                         } else {
                             run_hooks(thread_shared, ready_send)
                         }
@@ -745,7 +751,7 @@ mod windows_hooks {
     }
 
     /// The sink thread: the Raw Input Escape channel and the 100 ms idle tick.
-    fn run_sink(shared: Arc<Shared>, ready: Sender<Result<(u32, bool), String>>) {
+    fn run_sink(shared: Arc<Shared>, ready: Sender<Result<(u32, bool), String>>, raw: bool) {
         // SAFETY: plain Win32 calls on this thread; the sink window lives as long as its loop.
         unsafe {
             let module = match GetModuleHandleW(None) {
@@ -787,8 +793,8 @@ mod windows_hooks {
                 dwFlags: RIDEV_INPUTSINK,
                 hwndTarget: sink,
             };
-            let raw =
-                RegisterRawInputDevices(&[device], std::mem::size_of::<RAWINPUTDEVICE>() as u32)
+            let raw = raw
+                && RegisterRawInputDevices(&[device], std::mem::size_of::<RAWINPUTDEVICE>() as u32)
                     .is_ok();
             SetTimer(Some(sink), TICK_TIMER, 100, None);
             let _ = ready.send(Ok((GetCurrentThreadId(), raw)));
