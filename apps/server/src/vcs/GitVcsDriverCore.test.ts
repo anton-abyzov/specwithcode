@@ -1,5 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off - realpathSync.native resolves Windows 8.3 short names, which the Effect realPath does not.
-import { availableParallelism } from "node:os";
+import * as NodeOS from "node:os";
 import * as NodeFS from "node:fs";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { HostProcessPlatform } from "@specweave-studio/shared/hostProcess";
@@ -3897,7 +3897,9 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
 
         assert.notInclude(yield* git(cwd, ["worktree", "list", "--porcelain"]), "locked");
         const expectedWorkers =
-          (yield* HostProcessPlatform) === "darwin" ? Math.min(6, availableParallelism()) : 0;
+          (yield* HostProcessPlatform) === "darwin"
+            ? Math.min(6, NodeOS.availableParallelism())
+            : 0;
         assert.equal(
           yield* fs.readFileString(path.join(worktreePath, "checkout-workers")),
           String(expectedWorkers) + "\n",
@@ -4047,8 +4049,9 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
       }),
     );
 
-    for (const interruptedStage of ["tracking", "checkout"] as const) {
-      it.effect(`removes the new branch when cancelled during ${interruptedStage}`, () =>
+    it.effect.each(["tracking", "checkout"] as const)(
+      "removes the new branch when cancelled during %s",
+      (interruptedStage) =>
         Effect.gen(function* () {
           const cwd = yield* makeTmpDir();
           const { initialBranch } = yield* initRepoWithCommit(cwd);
@@ -4101,8 +4104,7 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
           assert.notInclude(yield* git(cwd, ["branch", "--list"]), "feature/cancelled");
           assert.notInclude(yield* git(cwd, ["worktree", "list", "--porcelain"]), worktreePath);
         }),
-      );
-    }
+    );
 
     it.effect("creates worktrees under the configured worktrees directory", () =>
       Effect.gen(function* () {

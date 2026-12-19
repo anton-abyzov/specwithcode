@@ -1,4 +1,4 @@
-import { availableParallelism } from "node:os";
+import * as NodeOS from "node:os";
 import { resolveWorktreeLocationMode } from "@specweave-studio/contracts";
 import { validateWorktreePlacement, ignoreProjectWorktrees } from "../worktreePlacement.ts";
 import * as Cache from "effect/Cache";
@@ -4105,7 +4105,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     const checkoutWorkers =
       (yield* readConfigValue(input.cwd, "checkout.workers")) ??
       ((yield* HostProcessPlatform) === "darwin"
-        ? String(Math.min(6, availableParallelism()))
+        ? String(Math.min(6, NodeOS.availableParallelism()))
         : "0");
     let createdBranch = false;
     yield* Effect.uninterruptibleMask((restore) =>
