@@ -305,6 +305,17 @@ export function rig(options?: {
                   stopTyping: () => {
                     control.typingStops += 1;
                   },
+                  // 1958: a helper from before gate 3 by default: no lock screen, no Unlock.
+                  lockScreen: false,
+                  configure: () => {},
+                  unlock: (unlockRecord) => {
+                    unlockRecord.fill(0);
+                    return Promise.resolve({ ok: false, reason: "not_lock_screen" });
+                  },
+                  relock: () => Promise.resolve(false),
+                  leaveUnlocked: () => Promise.resolve(false),
+                  lockState: () => Promise.resolve(null),
+                  keepAlive: () => {},
                   stop: () => {
                     control.stops += 1;
                     const held = control.heldExit;
@@ -324,6 +335,7 @@ export function rig(options?: {
               control.orphaned.push(held);
               return control.heldOrphanRelease ?? Promise.resolve(true);
             },
+            relockOrphaned: () => Promise.resolve(null),
             controlled: (on) => {
               control.controlled = on;
             },
