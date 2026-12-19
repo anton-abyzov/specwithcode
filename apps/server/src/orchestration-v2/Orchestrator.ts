@@ -14339,17 +14339,32 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               task.childThreadId === childThreadId &&
               task.completionDelivery?.state === "pending",
           );
+          let lastSequence = 0;
           for (const task of pendingTasks) {
-            yield* dispatchWithReceiptEffect({
+            const disposed = yield* dispatchWithReceiptEffect({
               type: "delegated_task.completion-delivery.dispose",
               commandId: CommandId.make(`command:archive-dispose:${sourceCommandId}:${task.id}`),
               parentThreadId,
               taskId: task.id,
             });
+            lastSequence = disposed.sequence;
           }
+          return { disposedCount: pendingTasks.length, lastSequence };
         }),
       )
-      .pipe(Effect.ignore);
+      .pipe(
+        Effect.catch((cause) =>
+          isProjectionThreadNotFound(cause)
+            ? Effect.succeed({ disposedCount: 0, lastSequence: 0 })
+            : Effect.fail(
+                new OrchestratorDispatchError({
+                  commandId: sourceCommandId,
+                  commandType: "thread.archive",
+                  cause,
+                }),
+              ),
+        ),
+      );
 
   const dispatchWithoutPermissionGate = (command: OrchestrationV2ServerCommand) => {
     const dispatch = admitCreation(
@@ -14388,7 +14403,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const dispatched =
       command.type === "thread.archive"
         ? dispatch.pipe(
-            Effect.tap((result) => {
+            Effect.flatMap((result) => {
               const archivedEvent = result.storedEvents.find(
                 (stored) => stored.event.type === "thread.archived",
               );
@@ -14401,13 +14416,47 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 archivedThread.lineage.relationshipToParent !== "subagent" ||
                 archivedThread.lineage.parentThreadId === null
               ) {
-                return Effect.void;
+                return Effect.succeed(result);
               }
               return disposeArchivedChildPendingDeliveries(
                 archivedThread.lineage.parentThreadId,
                 archivedThread.id,
                 command.commandId,
-              );
+              ).pipe(Effect.as(result));
+            }),
+            Effect.catch((error) => {
+              const isAlreadyArchived =
+                error._tag === "OrchestratorDispatchError" &&
+                typeof error.cause === "string" &&
+                error.cause.includes("is already archived");
+              if (!isAlreadyArchived) {
+                return Effect.fail(error);
+              }
+              return Effect.gen(function* () {
+                const existing = yield* projectionStore
+                  .getThread(command.threadId)
+                  .pipe(Effect.catch(() => Effect.succeed(null)));
+                if (
+                  existing === null ||
+                  existing.archivedAt === null ||
+                  existing.lineage.relationshipToParent !== "subagent" ||
+                  existing.lineage.parentThreadId === null
+                ) {
+                  return yield* Effect.fail(error);
+                }
+                const cleanup = yield* disposeArchivedChildPendingDeliveries(
+                  existing.lineage.parentThreadId,
+                  existing.id,
+                  command.commandId,
+                );
+                if (cleanup.disposedCount === 0) {
+                  return yield* Effect.fail(error);
+                }
+                return {
+                  sequence: cleanup.lastSequence,
+                  storedEvents: [],
+                };
+              });
             }),
           )
         : dispatch;

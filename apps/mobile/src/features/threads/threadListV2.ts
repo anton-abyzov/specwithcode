@@ -3,7 +3,10 @@ import {
   activeDelegatedParentKeys,
   activeWatchedPullRequests,
   evaluateLifecycleSummary,
+  formatObligationDetail,
+  GATE_LABELS,
   hasReportedDependencyWait,
+  isThreadPaused,
   isThreadStopped,
   isThreadWaitingOnPeerTool,
 } from "@specweave-studio/client-runtime/state/thread-status-engine";
@@ -93,6 +96,7 @@ export type ThreadListV2Status =
   | "failed"
   | "limited"
   | "stopped"
+  | "planned"
   | "paused"
   | "unknown"
   | "ready";
@@ -207,6 +211,7 @@ export function resolveThreadListV2Status(
       readonly reportedWait?: EnvironmentThreadShell["reportedWait"] | undefined;
       readonly lifecycleSummary?: EnvironmentThreadShell["lifecycleSummary"] | undefined;
       readonly goal?: EnvironmentThreadShell["goal"] | undefined;
+      readonly snoozedUntil?: EnvironmentThreadShell["snoozedUntil"] | undefined;
       readonly hasActiveDelegatedWork?: boolean | undefined;
     },
   options?: {
@@ -293,10 +298,82 @@ export function resolveThreadListV2Status(
   if (threadBackgroundWait(thread) || hasExternalWait) {
     return "waiting";
   }
-  if (isOpen && thread.goal?.status === "paused") {
-    return "paused";
+  if (isOpen) {
+    const effectiveNowMs = options?.nowMs ?? Date.now();
+    if (
+      isThreadPaused(
+        { goal: thread.goal ?? null, snoozedUntil: thread.snoozedUntil ?? null },
+        effectiveNowMs,
+      )
+    ) {
+      return "paused";
+    }
+    if (thread.latestRun === null && thread.runtime === null) {
+      return "planned";
+    }
   }
   return "ready";
+}
+
+/**
+ * Concise canonical open-reason detail for a mobile thread row so recorded
+ * obligation reasons, owners, next events, pending gates, and expired/superseded
+ * receipts stay visible instead of collapsing to a single status word.
+ */
+export function resolveThreadListV2StatusDetail(
+  thread: Parameters<typeof resolveThreadListV2Status>[0],
+  options?: Parameters<typeof resolveThreadListV2Status>[1],
+): string | null {
+  if (thread.hasPendingApprovals || thread.hasPendingUserInput) {
+    return null;
+  }
+  if (
+    thread.runtime !== null &&
+    ["preparing", "queued", "starting", "running", "failed"].includes(thread.runtime.status)
+  ) {
+    return null;
+  }
+  const isOpen =
+    thread.archivedAt == null && thread.deletedAt == null && thread.settledOverride !== "settled";
+  if (!isOpen) return null;
+  if (
+    (thread.heldQueuedCount ?? 0) > 0 ||
+    isThreadStopped({ runtime: thread.runtime, latestRun: thread.latestRun ?? null })
+  ) {
+    return null;
+  }
+  const lifecycleEval = evaluateLifecycleSummary(
+    {
+      latestRun: thread.latestRun ?? null,
+      lifecycleSummary: thread.lifecycleSummary ?? null,
+      source: thread.source ?? undefined,
+    },
+    options?.nowMs ?? Date.now(),
+  );
+  if (lifecycleEval !== null) {
+    if (
+      lifecycleEval.kind === "needs_you" ||
+      lifecycleEval.kind === "waiting_obligation" ||
+      lifecycleEval.kind === "stopped" ||
+      lifecycleEval.kind === "unknown"
+    ) {
+      return formatObligationDetail(lifecycleEval.obligation);
+    }
+    if (lifecycleEval.kind === "waiting_gate") {
+      return `${GATE_LABELS[lifecycleEval.gate.gate]} gate pending: ${lifecycleEval.gate.reason}`;
+    }
+    if (lifecycleEval.kind === "expired") {
+      return `Recorded by ${lifecycleEval.summary.reportedBy}. Delivery evidence expired.`;
+    }
+    if (lifecycleEval.kind === "superseded") {
+      return `Recorded for an earlier turn by ${lifecycleEval.summary.reportedBy}.`;
+    }
+  }
+  const reportedWait = thread.reportedWait?.trim();
+  if (reportedWait) {
+    return reportedWait;
+  }
+  return null;
 }
 
 /** NaN-safe Date.parse for sort comparators: a malformed timestamp must not
@@ -404,6 +481,9 @@ export interface ThreadListV2ThreadListItem {
       equality only sees a change on rows that actually draw a time. Blank
       while the row renders a status label or the wake countdown instead. */
   readonly timeLabel: string;
+  /** Canonical recorded open-reason or pending gate detail precomputed against
+      the parent clock so recycled cells refresh when receipts change or expire. */
+  readonly statusDetail: string | null;
   /** Minute clock feeding the row's native snooze menu, carried only on rows
       whose menu holds snooze presets (capability-gated cards the user may
       snooze). Keeping it out of the list's `extraData` means the minute tick
@@ -510,6 +590,7 @@ export function threadListV2ListItemsAreEqual(
           (item.item.hasActiveDelegatedWork === true) &&
         previous.snoozeWakeLabelText === item.snoozeWakeLabelText &&
         previous.timeLabel === item.timeLabel &&
+        previous.statusDetail === item.statusDetail &&
         previous.snoozePresetMinute === item.snoozePresetMinute &&
         previous.showTrailingDivider === item.showTrailingDivider &&
         previous.hasQueuedMessages === item.hasQueuedMessages &&
@@ -644,6 +725,16 @@ export function buildThreadListV2ListItems(input: {
           ? parseTimestampMs(input.snoozeLabelNow) || undefined
           : undefined,
       ),
+      statusDetail:
+        item.variant === "card"
+          ? resolveThreadListV2StatusDetail(item.thread, {
+              hasActiveDelegatedWork: item.hasActiveDelegatedWork,
+              nowMs:
+                input.snoozeLabelNow !== undefined
+                  ? parseTimestampMs(input.snoozeLabelNow) || undefined
+                  : undefined,
+            })
+          : null,
       snoozePresetMinute,
       showTrailingDivider: false,
       hasQueuedMessages:

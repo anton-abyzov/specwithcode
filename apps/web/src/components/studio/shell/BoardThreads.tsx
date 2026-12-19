@@ -25,7 +25,7 @@ import {
 import { LaptopIcon, WifiOffIcon } from "lucide-react";
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
-import { useNowMinute } from "../../../hooks/useNowMinute";
+import { useLifecycleNow } from "../../../hooks/useLifecycleNow";
 import { useEnvironments } from "../../../state/environments";
 import { useMachineIdentities } from "../../../studio/machineIdentity";
 import { useMachineNicknames } from "../../../studio/machineNickname";
@@ -33,7 +33,6 @@ import { boardThreadWait, type BoardWait } from "../../../studio/boardNeedsYou";
 import { BOARD_CARD_THREADS, boardThreadOrder } from "../../../studio/projectBoardModel";
 import { threadAttentionNote } from "../../../studio/projectWorkspaceModel";
 import {
-  nowFromMinute,
   THREAD_TONE_LABELS,
   threadStatusWord,
   threadTone,
@@ -218,7 +217,7 @@ export function useBoardThreads(input: {
   readonly loaders: ReactNode;
 } {
   const { threads, allShells, machineLabels, coordinatorIds, delegation, attention } = input;
-  const now = nowFromMinute(useNowMinute());
+  const now = useLifecycleNow(allShells ?? threads);
   // The thread list is a new array on every update of any thread. A page whose
   // threads and newest change are the same keeps its object, so its loader rests.
   const held = useRef(new Map<string, BoardThreadPage>());
@@ -450,6 +449,36 @@ export function BoardMachineMark({
   );
 }
 
+const CANONICAL_BOARD_LABELS: Record<CanonicalThreadState, string> = {
+  needs_you: "Needs you",
+  working: "Working",
+  waiting: "Waiting",
+  failed: "Run failed",
+  stopped: "Stopped",
+  planned: "Planned",
+  paused: "Paused",
+  unknown: "Unknown",
+  finished: "Finished",
+  resolved: "Resolved",
+};
+
+/**
+ * Canonical status label for a board thread line. Uses the specific status word
+ * when available, otherwise falls back to the thread's canonical state so
+ * planned and unverified finished threads remain distinguishable and never
+ * regress to an opaque "Idle" label.
+ */
+export function boardThreadStatusLabel(
+  entry: Pick<BoardThread, "status" | "canonicalState" | "tone">,
+): string {
+  return (
+    entry.status ??
+    (entry.canonicalState
+      ? CANONICAL_BOARD_LABELS[entry.canonicalState]
+      : THREAD_TONE_LABELS[entry.tone])
+  );
+}
+
 /** A card's thread lines: each opens its thread. */
 export function BoardThreadLines({
   threads,
@@ -473,26 +502,32 @@ export function BoardThreadLines({
   return (
     <ul className="sws-board-threads" aria-label="Threads on this increment">
       {shown.map((entry) => {
+        const canonicalLabel = boardThreadStatusLabel(entry);
+        const visibleStatus =
+          entry.status ??
+          (entry.canonicalState && entry.canonicalState !== "resolved"
+            ? CANONICAL_BOARD_LABELS[entry.canonicalState]
+            : null);
         const statusDetail = (() => {
-          if (!entry.status) return THREAD_TONE_LABELS[entry.tone];
-          if (entry.status.startsWith("Answer needed")) {
+          const base = visibleStatus ?? canonicalLabel;
+          if (base.startsWith("Answer needed")) {
             const prompt = entry.thread.source?.pendingRuntimeRequest?.prompt
               ?.replace(/\s+/gu, " ")
               .trim();
-            return prompt ? `Answer needed · ${prompt}` : entry.status;
+            return prompt ? `Answer needed · ${prompt}` : base;
           }
-          if (entry.status.startsWith("Reply needed")) {
+          if (base.startsWith("Reply needed")) {
             const note = threadAttentionNote(entry.thread)?.trim();
-            return note ? `Reply needed · ${note}` : entry.status;
+            return note ? `Reply needed · ${note}` : base;
           }
-          if (entry.status.startsWith("Queue held")) {
+          if (base.startsWith("Queue held")) {
             const note = threadAttentionNote(entry.thread)?.trim();
-            return note ? `Queue held · ${note}` : entry.status;
+            return note ? `Queue held · ${note}` : base;
           }
-          if (entry.detail && !entry.status.includes(entry.detail)) {
-            return `${entry.status} · ${entry.detail}`;
+          if (entry.detail && !base.includes(entry.detail)) {
+            return `${base} · ${entry.detail}`;
           }
-          return entry.status;
+          return base;
         })();
         const tooltipParts = [entry.thread.title, statusDetail];
         if (entry.boundTaskId) tooltipParts.push(`Task ${entry.boundTaskId}`);
@@ -513,7 +548,7 @@ export function BoardThreadLines({
                     type="button"
                     className="sws-board-thread"
                     data-tone={entry.tone}
-                    aria-label={`Open thread ${entry.thread.title}, ${THREAD_TONE_LABELS[entry.tone]}`}
+                    aria-label={`Open thread ${entry.thread.title}, ${canonicalLabel}`}
                     onClick={() => onOpen(entry.thread)}
                   />
                 }
@@ -532,7 +567,7 @@ export function BoardThreadLines({
                 onPickMachine={canPickMachine ? onPickMachine : undefined}
               />
             ) : null}
-            {entry.status ? (
+            {visibleStatus ? (
               <Tooltip>
                 <TooltipTrigger
                   render={
@@ -540,12 +575,12 @@ export function BoardThreadLines({
                       type="button"
                       className="sws-board-thread-status"
                       data-tone={entry.tone}
-                      aria-label={`Open thread ${entry.thread.title}: ${entry.status}`}
+                      aria-label={`Open thread ${entry.thread.title}: ${visibleStatus}`}
                       onClick={() => onOpen(entry.thread)}
                     />
                   }
                 >
-                  {entry.status}
+                  {visibleStatus}
                 </TooltipTrigger>
                 <TooltipPopup side="bottom">{tooltipText}</TooltipPopup>
               </Tooltip>

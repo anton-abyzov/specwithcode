@@ -16,6 +16,7 @@ import {
 } from "@specweave-studio/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
 import { deferredResolutionBlocked } from "./DeferredThreadResolution.ts";
@@ -818,5 +819,145 @@ it.effect(
       });
       const finalProjection = yield* projections.getThreadProjection(parentThreadId);
       assert.equal(deferredResolutionBlocked(finalProjection, parentRun.id), false);
+    }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect(
+  "retries pending parent delivery disposal when a transient parent read fails without touching claimed siblings",
+  () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const sink = yield* EventSink.EventSinkV2;
+      const { threadId: parentThreadId, run: parentRun } = yield* completedThread("retry-parent");
+      const now = yield* DateTime.now;
+
+      const createChildAndTask = (name: string, deliveryState: "pending" | "claimed") =>
+        Effect.gen(function* () {
+          const childThreadId = ThreadId.make(`thread:receipt:retry-child:${name}`);
+          const taskId = NodeId.make(`task:receipt:retry:${name}`);
+          yield* sink.write({
+            events: [
+              {
+                id: EventId.make(`receipt:retry:${name}:created`),
+                type: "thread.created",
+                threadId: childThreadId,
+                occurredAt: now,
+                payload: {
+                  createdBy: "agent",
+                  creationSource: "mcp",
+                  id: childThreadId,
+                  projectId,
+                  title: `Retry Child ${name}`,
+                  providerInstanceId: instanceId,
+                  modelSelection,
+                  runtimeMode: "full-access",
+                  interactionMode: "default",
+                  branch: "main",
+                  worktreePath: null,
+                  activeProviderThreadId: null,
+                  lineage: {
+                    parentThreadId,
+                    relationshipToParent: "subagent",
+                    rootThreadId: parentThreadId,
+                  },
+                  forkedFrom: { type: "node", nodeId: taskId },
+                  createdAt: now,
+                  updatedAt: now,
+                  archivedAt: null,
+                  settledOverride: null,
+                  settledAt: null,
+                  lastVisitedAt: null,
+                  deletedAt: null,
+                },
+              },
+              {
+                id: EventId.make(`receipt:retry:${name}:subagent`),
+                type: "subagent.updated",
+                threadId: parentThreadId,
+                runId: parentRun.id,
+                nodeId: taskId,
+                driver: adapter.driver,
+                providerInstanceId: instanceId,
+                occurredAt: now,
+                payload: {
+                  id: taskId,
+                  threadId: parentThreadId,
+                  runId: parentRun.id,
+                  parentNodeId: parentRun.rootNodeId ?? NodeId.make(`receipt:retry:root:${name}`),
+                  origin: "app_owned",
+                  createdBy: "agent",
+                  driver: adapter.driver,
+                  providerInstanceId: instanceId,
+                  providerThreadId: null,
+                  childThreadId,
+                  nativeTaskRef: null,
+                  prompt: "Do scoped work",
+                  title: `Retry Child ${name}`,
+                  model: modelSelection.model,
+                  completionWake: "always",
+                  completionDelivery: {
+                    state: deliveryState,
+                    observedByRunId: null,
+                    ...(deliveryState === "claimed" ? { claimedByRunId: parentRun.id } : {}),
+                  },
+                  status: "completed",
+                  result: "Done",
+                  startedAt: now,
+                  completedAt: now,
+                  updatedAt: now,
+                },
+              },
+            ],
+          });
+          return { childThreadId, taskId };
+        });
+
+      const pendingChild = yield* createChildAndTask("pending", "pending");
+      const claimedSibling = yield* createChildAndTask("claimed", "claimed");
+
+      // Inject one transient failure when reading the parent's subagent records during archive.
+      const originalGetThreadRecords = projections.getThreadRecords;
+      let failedOnce = false;
+      (projections as { getThreadRecords: typeof projections.getThreadRecords }).getThreadRecords =
+        ((threadId: ThreadId, tables: readonly string[]) => {
+          if (!failedOnce && threadId === parentThreadId && tables.includes("subagents")) {
+            failedOnce = true;
+            return Effect.fail(new Error("transient parent read failure") as never);
+          }
+          return originalGetThreadRecords(threadId, tables as never);
+        }) as typeof projections.getThreadRecords;
+
+      // First archive persists thread.archived on child, then surfaces the disposal failure.
+      const firstExit = yield* Effect.exit(
+        orchestrator.dispatch({
+          type: "thread.archive",
+          commandId: CommandId.make("receipt:retry:archive-1"),
+          threadId: pendingChild.childThreadId,
+        }),
+      );
+      assert.equal(Exit.isFailure(firstExit), true);
+      const afterFirst = yield* projections.getThreadProjection(parentThreadId);
+      assert.equal(
+        afterFirst.subagents.find((t) => t.id === pendingChild.taskId)?.completionDelivery?.state,
+        "pending",
+      );
+
+      // Retrying thread.archive on the already-archived child disposes the pending delivery
+      // while leaving the claimed sibling claimed.
+      yield* orchestrator.dispatch({
+        type: "thread.archive",
+        commandId: CommandId.make("receipt:retry:archive-2"),
+        threadId: pendingChild.childThreadId,
+      });
+      const afterRetry = yield* projections.getThreadProjection(parentThreadId);
+      assert.equal(
+        afterRetry.subagents.find((t) => t.id === pendingChild.taskId)?.completionDelivery?.state,
+        "disposed",
+      );
+      assert.equal(
+        afterRetry.subagents.find((t) => t.id === claimedSibling.taskId)?.completionDelivery?.state,
+        "claimed",
+      );
     }).pipe(Effect.provide(layerTest)),
 );

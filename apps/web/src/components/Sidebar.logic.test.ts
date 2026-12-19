@@ -2515,15 +2515,20 @@ describe("Working shelf (beta)", () => {
         },
       };
       expect(resolveSidebarThreadStatus(waitingOb, { nowMs })).toBe("waiting");
+      const interruptedStatus = resolveSidebarThreadStatus(
+        {
+          ...waitingOb,
+          latestRun: { ...waitingOb.latestRun, status: "interrupted" as const },
+        },
+        { nowMs },
+      );
+      expect(interruptedStatus).toBe("stopped");
       expect(
-        resolveSidebarThreadStatus(
-          {
-            ...waitingOb,
-            latestRun: { ...waitingOb.latestRun, status: "interrupted" as const },
-          },
-          { nowMs },
-        ),
-      ).toBe("ready");
+        resolveSidebarV2TopStatus({ status: interruptedStatus, isUnread: true, isWoke: false }),
+      ).toBe("stopped");
+      expect(
+        resolveSidebarV2TopStatus({ status: interruptedStatus, isUnread: false, isWoke: false }),
+      ).toBe("stopped");
 
       const userOb = {
         ...waitingOb,
@@ -2542,6 +2547,61 @@ describe("Working shelf (beta)", () => {
         },
       };
       expect(resolveSidebarThreadStatus(userOb, { nowMs })).toBe("input");
+
+      const expiredReceipt = {
+        ...waitingOb,
+        lifecycleSummary: {
+          ...baseSummary,
+          validUntil: "2026-12-18T11:30:00.000Z",
+          obligationCount: 0,
+          obligations: [],
+        },
+      };
+      const expiredStatus = resolveSidebarThreadStatus(expiredReceipt, { nowMs });
+      expect(expiredStatus).toBe("unknown");
+      expect(
+        resolveSidebarV2TopStatus({ status: expiredStatus, isUnread: true, isWoke: false }),
+      ).toBe("unknown");
+      expect(
+        resolveSidebarV2TopStatus({ status: expiredStatus, isUnread: false, isWoke: false }),
+      ).toBe("unknown");
+
+      const supersededReceipt = {
+        ...waitingOb,
+        lifecycleSummary: {
+          ...baseSummary,
+          runId: "run-earlier",
+          obligationCount: 0,
+          obligations: [],
+        },
+      };
+      const supersededStatus = resolveSidebarThreadStatus(supersededReceipt, { nowMs });
+      expect(supersededStatus).toBe("unknown");
+      expect(
+        resolveSidebarV2TopStatus({ status: supersededStatus, isUnread: true, isWoke: false }),
+      ).toBe("unknown");
+
+      const stoppedObligation = {
+        ...waitingOb,
+        lifecycleSummary: {
+          ...baseSummary,
+          obligationCount: 1,
+          obligations: [
+            {
+              kind: "stopped" as const,
+              reason: "Paused awaiting manual go-ahead",
+              owner: "owner",
+              nextEvent: "Resume",
+              needsUserOutput: false,
+            },
+          ],
+        },
+      };
+      const stoppedObStatus = resolveSidebarThreadStatus(stoppedObligation, { nowMs });
+      expect(stoppedObStatus).toBe("stopped");
+      expect(
+        resolveSidebarV2TopStatus({ status: stoppedObStatus, isUnread: true, isWoke: false }),
+      ).toBe("stopped");
     });
   });
 });

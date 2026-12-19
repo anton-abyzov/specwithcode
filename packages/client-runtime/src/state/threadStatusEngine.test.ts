@@ -1336,4 +1336,79 @@ describe("threadStatusEngine", () => {
     });
     expect(timeline.minMs).toBe(Date.parse("2026-12-18T16:50:00.000Z"));
   });
+
+  it("keeps expired and superseded goal obligations visible in Waiting without summoning Needs you", () => {
+    const goalObligation = {
+      kind: "user_action" as const,
+      reason: "Approve production cutover window",
+      owner: "owner",
+      nextEvent: "Owner replies with window",
+      needsUserOutput: true,
+    };
+    const baseSummary = {
+      runId: "run-1",
+      acceptanceRevision: "run-1",
+      requestedAt: "2026-12-18T10:00:00.000Z",
+      recordedAt: "2026-12-18T10:05:00.000Z",
+      validUntil: "2026-12-18T20:00:00.000Z",
+      kind: "code" as const,
+      scope: "Rollout",
+      reportedBy: "worker",
+      gates: {
+        push: "verified" as const,
+        merge: "verified" as const,
+        deployment: "pending" as const,
+        deliverable: "verified" as const,
+        verification: "verified" as const,
+      },
+      pendingGates: [],
+      obligations: [],
+      obligationCount: 0,
+      goalObligations: [goalObligation],
+      goalObligationCount: 1,
+    };
+
+    // Current receipt -> Needs you
+    const currentThread = makeThread({
+      id: "thread:goal-current" as ThreadId,
+      latestRun: {
+        runId: "run-1" as RunId,
+        status: "completed",
+        requestedAt: "2026-12-18T10:00:00.000Z",
+        startedAt: "2026-12-18T10:00:00.000Z",
+        completedAt: "2026-12-18T10:04:00.000Z",
+        assistantMessageId: null,
+      },
+      lifecycleSummary: baseSummary,
+    });
+    expect(classifyCanonicalThreadStatus({ thread: currentThread, nowMs: NOW }).state).toBe(
+      "needs_you",
+    );
+
+    // Expired receipt -> Waiting (still visible, does NOT summon Needs you)
+    const expiredThread = makeThread({
+      id: "thread:goal-expired" as ThreadId,
+      latestRun: currentThread.latestRun,
+      lifecycleSummary: { ...baseSummary, validUntil: "2026-12-18T11:00:00.000Z" },
+    });
+    const expiredResult = classifyCanonicalThreadStatus({ thread: expiredThread, nowMs: NOW });
+    expect(expiredResult.state).toBe("waiting");
+    expect(expiredResult.group).toBe("Waiting");
+
+    // Superseded receipt (different completed run) -> Waiting (does NOT summon Needs you)
+    const supersededThread = makeThread({
+      id: "thread:goal-superseded" as ThreadId,
+      latestRun: {
+        ...currentThread.latestRun!,
+        runId: "run-2" as RunId,
+      },
+      lifecycleSummary: baseSummary,
+    });
+    const supersededResult = classifyCanonicalThreadStatus({
+      thread: supersededThread,
+      nowMs: NOW,
+    });
+    expect(supersededResult.state).toBe("waiting");
+    expect(supersededResult.group).toBe("Waiting");
+  });
 });

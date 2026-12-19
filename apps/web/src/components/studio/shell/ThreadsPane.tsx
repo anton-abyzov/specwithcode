@@ -48,7 +48,7 @@ import {
 
 import { useLocalStorage } from "../../../hooks/useLocalStorage";
 import { PULL_REQUEST_STATE_PRESENTATION } from "../../pullRequest/pullRequestIcons";
-import { useNowMinute } from "../../../hooks/useNowMinute";
+import { useLifecycleNow } from "../../../hooks/useLifecycleNow";
 import { sessionStateSince } from "../../../studio/overviewModel";
 import {
   threadAttentionNote,
@@ -82,7 +82,6 @@ import {
   threadToneShowsDot,
   compactAge,
   modelLabel,
-  nowFromMinute,
   THREAD_GROUP_PAGE,
   THREAD_GROUP_PAGE_STEP,
   type ThreadPaneGroup,
@@ -312,7 +311,7 @@ export function ThreadsPane({
   const router = useRouter();
   const say = paneWords(props.personal);
   const tx = useTx();
-  const now = nowFromMinute(useNowMinute());
+  const now = useLifecycleNow(props.allShells ?? allThreads);
   const delegation = useMemo(() => props.delegation?.(now), [props.delegation, now]);
   const [sortBy, setSortBy] = useLocalStorage<ThreadSort, ThreadSort>(
     SORT_STORAGE_KEY,

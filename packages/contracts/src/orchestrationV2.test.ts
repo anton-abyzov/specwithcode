@@ -1544,5 +1544,13 @@ describe("activity detail fields (1011)", () => {
     const encoded = Schema.encodeSync(codecJson)(withSummary);
     const decoded = Schema.decodeUnknownSync(codecJson)(encoded);
     expect(decoded.lifecycleSummary).toEqual(summary);
+
+    // Simulate a prior client decoder that does not declare lifecycleSummary at all.
+    const priorShellSchema = OrchestrationV2ThreadShell.mapFields(
+      ({ lifecycleSummary: _omitted, ...priorFields }) => priorFields,
+    );
+    const priorDecoded = Schema.decodeUnknownSync(Schema.toCodecJson(priorShellSchema))(encoded);
+    expect(priorDecoded.id).toBe(withSummary.id);
+    expect("lifecycleSummary" in priorDecoded).toBe(false);
   });
 });

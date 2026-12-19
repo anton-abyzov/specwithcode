@@ -442,9 +442,28 @@ export function summarizeLifecycleReceipt(
   };
   const pendingGates: ThreadLifecyclePendingGateSummary[] = [];
 
+  const receiptMetaComplete = [receipt.scope, receipt.scopeRevision, receipt.reportedBy].every(
+    nonempty,
+  );
+  if (!receiptMetaComplete) {
+    pendingGates.push({
+      gate: "deliverable",
+      reason: "Receipt scope, revision, or reporter metadata is incomplete",
+    });
+  }
+
   for (const gateName of GATE_NAMES) {
     const gate = receipt[gateName];
+    const isCodeOnlyGate = gateName === "push" || gateName === "merge" || gateName === "deployment";
     if (gate.status === "verified") {
+      if (receipt.kind === "no_code" && isCodeOnlyGate) {
+        gateStatuses[gateName] = "pending";
+        pendingGates.push({
+          gate: gateName,
+          reason: "Code gate must be not_applicable for no_code receipts",
+        });
+        continue;
+      }
       const observedMs = Date.parse(gate.observedAt);
       const valid =
         hasValidWindow &&
@@ -496,6 +515,8 @@ export function summarizeLifecycleReceipt(
   const orderedGoalObligations = sortObligationsByUrgency(pendingGoal);
 
   const scopedDeploymentExempt =
+    receiptMetaComplete &&
+    pendingGates.length === 0 &&
     receipt.kind === "code" &&
     gateStatuses.push === "verified" &&
     gateStatuses.merge === "verified" &&

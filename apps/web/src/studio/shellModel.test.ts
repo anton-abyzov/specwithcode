@@ -958,17 +958,22 @@ describe("a turn that ended with live background work", () => {
   });
 
   it.each([
-    ["a real blocker", { reportedBlocker: "Which channel should this go to?" }, "Needs you"],
+    [
+      "a real blocker",
+      { reportedBlocker: "Which channel should this go to?" },
+      "Needs you",
+      "ready",
+    ],
     // December 1, 2026: a held queue names itself, but no longer asks the person.
-    ["a held queue", { heldQueuedCount: 1 }, "Stopped"],
-    ["a settled mark", { settledOverride: "settled" }, "Resolved"],
-  ] as const)("lets %s outrank the wait", (_name, overrides, group) => {
+    ["a held queue", { heldQueuedCount: 1 }, "Stopped", "stopped"],
+    ["a settled mark", { settledOverride: "settled" }, "Resolved", "ready"],
+  ] as const)("lets %s outrank the wait", (_name, overrides, group, expectedSidebarStatus) => {
     const row = worker(overrides as unknown as ThreadOverrides);
     expect(
       buildThreadPaneGroups([row], "activity").find((g) => g.group === group)?.threads,
     ).toEqual([row]);
     expect(threadStatusWord(row)).not.toBe("Background command running");
-    expect(resolveSidebarThreadStatus(row)).toBe("ready");
+    expect(resolveSidebarThreadStatus(row)).toBe(expectedSidebarStatus);
     expect(resolveThreadStatusPill({ thread: row })?.label).not.toBe("Waiting");
   });
 

@@ -584,4 +584,21 @@ describe("summarizeLifecycleReceipt", () => {
     });
     expect(disallowedPushNa?.pendingGates.map((g) => g.gate)).toEqual(["push"]);
   });
+
+  it("flags verified code gates on a no_code receipt as pending to match evaluateLifecycleEvidence", () => {
+    const noCodeWithVerifiedPush: LifecycleReceipt = {
+      ...ready,
+      kind: "no_code",
+      push: evidence,
+      merge: { status: "not_applicable", rationale: "No code changes" },
+      deployment: { status: "not_applicable", rationale: "No code changes" },
+    };
+    expect(evaluateLifecycleEvidence(request, noCodeWithVerifiedPush, now)).toBe(
+      "incomplete_evidence",
+    );
+    const summary = summarizeLifecycleReceipt(noCodeWithVerifiedPush);
+    expect(summary?.gates.push).toBe("pending");
+    expect(summary?.pendingGates.map((g) => g.gate)).toEqual(["push"]);
+    expect(summary?.scopedDeploymentExempt).toBeUndefined();
+  });
 });

@@ -13,6 +13,7 @@ import * as Layer from "effect/Layer";
 
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
+import { shellStreamItemFromThreadShell } from "./ShellStream.ts";
 
 const layerSql = ProjectionStore.layer.pipe(Layer.provideMerge(SqlitePersistence.layerMemory));
 const layers = [
@@ -181,6 +182,22 @@ for (const [label, layer] of layers) {
         const afterShell = after.threads.find((entry) => entry.id === thread.id);
         assert.equal(afterShell?.lifecycleSummary?.runId, "run-1");
         assert.equal(afterShell?.lifecycleSummary?.obligationCount, 1);
+
+        // Live shell stream emits thread.updated carrying the updated lifecycleSummary directly.
+        const streamItem = shellStreamItemFromThreadShell({
+          stored: {
+            sequence: 2,
+            event: {
+              threadId: thread.id,
+            },
+          },
+          shell: afterShell!,
+        });
+        assert.equal(streamItem?.kind, "thread.updated");
+        if (streamItem?.kind === "thread.updated") {
+          assert.equal(streamItem.thread.lifecycleSummary?.runId, "run-1");
+          assert.equal(streamItem.thread.lifecycleSummary?.obligationCount, 1);
+        }
       }),
     );
   });

@@ -997,6 +997,8 @@ export type SidebarThreadStatus =
   | "waiting"
   | "failed"
   | "limited"
+  | "stopped"
+  | "unknown"
   | "ready";
 
 export function shouldRecedeSidebarThread(input: {
@@ -1115,13 +1117,16 @@ export function resolveSidebarThreadStatus(
   if (thread.runtime?.status === "failed") {
     return thread.runtime.lastErrorClass === "usage_limit" ? "limited" : "failed";
   }
-  const canEvaluateRecordedLifecycle =
-    thread.archivedAt == null &&
-    thread.deletedAt == null &&
-    thread.settledOverride !== "settled" &&
-    (thread.heldQueuedCount ?? 0) === 0 &&
-    !isThreadStopped({ runtime: thread.runtime, latestRun: thread.latestRun ?? null });
-  if (canEvaluateRecordedLifecycle) {
+  const isOpen =
+    thread.archivedAt == null && thread.deletedAt == null && thread.settledOverride !== "settled";
+  const hasBackgroundWait = threadBackgroundWait(thread) !== null;
+  if (isOpen) {
+    const stoppedRun =
+      (thread.heldQueuedCount ?? 0) > 0 ||
+      isThreadStopped({ runtime: thread.runtime, latestRun: thread.latestRun ?? null });
+    if (stoppedRun) {
+      return hasBackgroundWait ? "waiting" : "stopped";
+    }
     const lifecycleEval = evaluateLifecycleSummary(
       {
         latestRun: thread.latestRun ?? null,
@@ -1130,16 +1135,24 @@ export function resolveSidebarThreadStatus(
       },
       options?.nowMs ?? Date.now(),
     );
+    if (lifecycleEval?.kind === "stopped") {
+      return hasBackgroundWait ? "waiting" : "stopped";
+    }
     if (lifecycleEval?.kind === "needs_you") {
       return "input";
     }
     if (lifecycleEval?.kind === "waiting_obligation" || lifecycleEval?.kind === "waiting_gate") {
       return "waiting";
     }
+    if (
+      lifecycleEval?.kind === "unknown" ||
+      lifecycleEval?.kind === "expired" ||
+      lifecycleEval?.kind === "superseded"
+    ) {
+      return "unknown";
+    }
   }
-  return threadBackgroundWait(thread) || hasSidebarDependencyWait(thread, options)
-    ? "waiting"
-    : "ready";
+  return hasBackgroundWait || hasSidebarDependencyWait(thread, options) ? "waiting" : "ready";
 }
 
 export type SidebarV2TopStatusKind =
@@ -1148,6 +1161,8 @@ export type SidebarV2TopStatusKind =
   | "failed"
   | "limited"
   | "input"
+  | "stopped"
+  | "unknown"
   | "waiting"
   | "woke"
   | "working";
@@ -1169,7 +1184,12 @@ export function resolveSidebarV2TopStatus(input: {
   if (input.status === "input") {
     return "input";
   }
-  if (input.status === "failed" || input.status === "limited") {
+  if (
+    input.status === "failed" ||
+    input.status === "limited" ||
+    input.status === "stopped" ||
+    input.status === "unknown"
+  ) {
     return input.status;
   }
   if (input.isWoke) {

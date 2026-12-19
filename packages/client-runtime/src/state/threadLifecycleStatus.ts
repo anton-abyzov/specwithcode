@@ -63,6 +63,23 @@ export function evaluateLifecycleSummary(
   const summary = thread.lifecycleSummary ?? thread.source?.lifecycleSummary ?? null;
   if (summary == null) return null;
 
+  const latestCompleted = thread.latestRun !== null && thread.latestRun.status === "completed";
+  const expectedRevision = summary.threadLifecycleRevision ?? thread.latestRun?.runId;
+  const matchesCurrentRun =
+    latestCompleted &&
+    summary.runId === thread.latestRun!.runId &&
+    summary.acceptanceRevision === expectedRevision;
+  const requestedMs = Date.parse(summary.requestedAt);
+  const recordedMs = Date.parse(summary.recordedAt);
+  const validUntilMs = Date.parse(summary.validUntil);
+  const hasCurrentWindow =
+    [requestedMs, recordedMs, validUntilMs, nowMs].every(Number.isFinite) &&
+    recordedMs >= requestedMs &&
+    recordedMs <= nowMs &&
+    validUntilMs > nowMs &&
+    validUntilMs > recordedMs;
+  const isCurrentReceipt = matchesCurrentRun && hasCurrentWindow;
+
   if (summary.goalObligations.length > 0) {
     const primary = summary.goalObligations[0]!;
     if (primary.kind === "stopped") {
@@ -81,7 +98,9 @@ export function evaluateLifecycleSummary(
         count: summary.goalObligationCount,
       };
     }
-    if (primary.needsUserOutput === true) {
+    // Keep unresolved goal work visible across turns, but require current
+    // evidence before promoting a goal obligation into Needs you.
+    if (primary.needsUserOutput === true && isCurrentReceipt) {
       return {
         kind: "needs_you",
         obligation: primary,
@@ -98,25 +117,15 @@ export function evaluateLifecycleSummary(
     };
   }
 
-  if (thread.latestRun === null || thread.latestRun.status !== "completed") {
+  if (!latestCompleted) {
     return null;
   }
 
-  const expectedRevision = summary.threadLifecycleRevision ?? thread.latestRun.runId;
-  if (summary.runId !== thread.latestRun.runId || summary.acceptanceRevision !== expectedRevision) {
+  if (!matchesCurrentRun) {
     return { kind: "superseded", summary };
   }
 
-  const requestedMs = Date.parse(summary.requestedAt);
-  const recordedMs = Date.parse(summary.recordedAt);
-  const validUntilMs = Date.parse(summary.validUntil);
-  if (
-    ![requestedMs, recordedMs, validUntilMs, nowMs].every(Number.isFinite) ||
-    recordedMs < requestedMs ||
-    recordedMs > nowMs ||
-    validUntilMs <= nowMs ||
-    validUntilMs <= recordedMs
-  ) {
+  if (!hasCurrentWindow) {
     return { kind: "expired", summary };
   }
 
@@ -188,9 +197,12 @@ export function formatObligationWaitLabel(
 }
 
 export function isThreadPaused(
-  thread: Pick<EnvironmentThreadShell, "snoozedUntil">,
+  thread: Pick<EnvironmentThreadShell, "snoozedUntil"> & {
+    readonly goal?: EnvironmentThreadShell["goal"] | undefined;
+  },
   nowMs: number,
 ): boolean {
+  if (thread.goal?.status === "paused") return true;
   if (!thread.snoozedUntil) return false;
   const untilMs = Date.parse(thread.snoozedUntil);
   return Number.isFinite(untilMs) && untilMs > nowMs;
