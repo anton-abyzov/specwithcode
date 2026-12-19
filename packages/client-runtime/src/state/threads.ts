@@ -45,6 +45,7 @@ import {
   isActiveHistoryRequestCursor,
   mergeOlderHistoryIntoProjection,
   mergeOlderMessagesIntoProjection,
+  replaceHistoryMeta,
   withWindowTurnStart,
   type ThreadHistoryMeta,
 } from "./threadHistoryMerge.ts";
@@ -433,12 +434,11 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
     // state when only the projection changes. Bounded installs pass history so
     // projection + cursor persist together in one enqueue.
     const next = yield* SubscriptionRef.updateAndGet(state, (previous) => {
-      const history =
-        options?.history !== undefined
-          ? options.history
-          : options?.resetHistory === true
-            ? EMPTY_THREAD_HISTORY_META
-            : previous.history;
+      const replacement =
+        options?.history ?? (options?.resetHistory ? EMPTY_THREAD_HISTORY_META : undefined);
+      const history = replacement
+        ? replaceHistoryMeta(previous.history, replacement)
+        : previous.history;
       return {
         ...previous,
         data: Option.some(thread),
@@ -468,12 +468,6 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
       );
     }
   });
-
-  const patchHistoryMeta = (patch: (history: ThreadHistoryMeta) => ThreadHistoryMeta) =>
-    SubscriptionRef.update(state, (current) => ({
-      ...current,
-      history: patch(current.history),
-    }));
 
   const setDeleted = Effect.fn("EnvironmentThreadState.setDeleted")(function* () {
     yield* Ref.set(awaitingCompletion, false);
@@ -723,11 +717,18 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
     // Capture the cursor that initiated this request. Completions/failures must
     // no-op if a socket or new bounded snapshot replaced progressive meta mid-flight.
     const requestCursor = current.history.historyCursor;
-    yield* patchHistoryMeta((history) =>
-      isActiveHistoryRequestCursor(requestCursor, history)
-        ? { ...history, loading: true, error: null }
-        : history,
-    );
+    const requestGeneration = current.history.generation ?? 0;
+    const active = (history: ThreadHistoryMeta) =>
+      isActiveHistoryRequestCursor(requestCursor, history, requestGeneration);
+    const started = yield* SubscriptionRef.modify(state, (latest) => {
+      if (!active(latest.history) || latest.history.loading) return [false, latest] as const;
+      return [
+        true,
+        { ...latest, history: { ...latest.history, loading: true, error: null } },
+      ] as const;
+    });
+    if (!started)
+      return { _tag: "noop" } satisfies ThreadHistoryController.ThreadHistoryLoadEarlierResult;
 
     const runLoad = Effect.gen(function* () {
       const preparedOption = yield* SubscriptionRef.get(supervisor.prepared);
@@ -736,7 +737,7 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
         const stillCurrent = yield* SubscriptionRef.modify(
           state,
           (latest): readonly [boolean, EnvironmentThreadState] => {
-            if (!isActiveHistoryRequestCursor(requestCursor, latest.history)) {
+            if (!active(latest.history)) {
               return [false, latest];
             }
             return [
@@ -772,7 +773,7 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
         const stillCurrent = yield* SubscriptionRef.modify(
           state,
           (latest): readonly [boolean, EnvironmentThreadState] => {
-            if (!isActiveHistoryRequestCursor(requestCursor, latest.history)) {
+            if (!active(latest.history)) {
               return [false, latest];
             }
             return [
@@ -807,9 +808,9 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
             EnvironmentThreadState,
           ] => {
             // Stale page: socket/full snapshot or newer bounded install changed the
-            // progressive cursor while this request was in flight. Never mutate the
+            // generation or cursor while this request was in flight. Never mutate the
             // replacement meta (including deleted/empty installs).
-            if (!isActiveHistoryRequestCursor(requestCursor, latest.history)) {
+            if (!active(latest.history)) {
               return [{ _tag: "noop" }, latest];
             }
             if (Option.isNone(latest.data) || latest.status === "deleted") {
@@ -855,7 +856,7 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
       Effect.onInterrupt(() =>
         SubscriptionRef.update(state, (latest) => ({
           ...latest,
-          history: clearActiveHistoryLoading(requestCursor, latest.history),
+          history: clearActiveHistoryLoading(requestCursor, latest.history, requestGeneration),
         })),
       ),
     );

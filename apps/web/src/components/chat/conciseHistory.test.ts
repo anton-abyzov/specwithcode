@@ -263,6 +263,32 @@ describe("worker history", () => {
       await update("24", []);
       await update("25", [], { hasMoreHistory: false });
       expect(load).toHaveBeenCalledTimes(23);
+
+      // Work-only pages can fill a screen. Anchor the click on the first
+      // visible warning and ignore replies arriving after that boundary.
+      const warnings = visibleWorkerRows(
+        project(
+          Array.from({ length: 12 }, (_, i) =>
+            message("warning-" + i, "system", "Disk capacity exceeded on volume " + i),
+          ),
+        ),
+      );
+      expect(warnings.filter((row) => row.kind === "work")).toHaveLength(12);
+      await update("c1", warnings, { expanded: false, generation: 1 });
+      expect(load).toHaveBeenCalledTimes(23);
+      await act(() => earlier?.());
+      await update("c2", [...warnings, ...page("live")], { generation: 1 });
+      expect(load).toHaveBeenCalledTimes(25);
+      await update("c3", [...page("old"), ...warnings], { generation: 1 });
+      expect(load).toHaveBeenCalledTimes(25);
+
+      // A replacement can reuse the cursor before the first page arrives.
+      await update("c1", warnings, { expanded: false, generation: 2 });
+      await update("c1", [], { expanded: false, generation: 3 });
+      await update("c1", [], { expanded: false, generation: 3, loading: true });
+      await update("c1", [], { expanded: false, generation: 4 });
+      await update("c1", [], { expanded: false, generation: 4 });
+      expect(load).toHaveBeenCalledTimes(27);
     } finally {
       await act(() => renderer?.unmount());
       vi.unstubAllGlobals();

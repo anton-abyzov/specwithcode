@@ -236,6 +236,7 @@ export interface MessagesTimelineHistoryControls {
   readonly windowTurnStartKey?: string | null;
   readonly historyCursor?: string | null;
   readonly expanded?: boolean;
+  readonly generation?: number;
 }
 
 const PAGE = 12;
@@ -277,26 +278,42 @@ export function useWorkerHistory(
           return [];
         return [row.id];
       }
-      return row.kind === "proposed-plan" || row.kind === "html-render" || row.kind === "event"
+      return row.kind === "work" ||
+        row.kind === "proposed-plan" ||
+        row.kind === "html-render" ||
+        row.kind === "event"
         ? [row.id]
         : [];
     });
   }, [rows, concise, pin, history?.hasMoreHistory]);
   const state = useRef<{
     scope: string;
+    generation: number;
     expanded: boolean;
     last: string | null;
     batch: VisibleHistoryBatch | null;
   } | null>(null);
   const cursor = history?.historyCursor;
+  const generation = history?.generation ?? 0;
   useEffect(() => {
     if (!concise || !history?.hasMoreHistory || !cursor) {
       state.current = null;
       return;
     }
     const expanded = history.expanded === true;
-    if (!state.current || state.current.scope !== scope || (state.current.expanded && !expanded)) {
-      state.current = { scope, expanded, last: null, batch: new VisibleHistoryBatch(null) };
+    if (
+      !state.current ||
+      state.current.scope !== scope ||
+      state.current.generation !== generation ||
+      (state.current.expanded && !expanded)
+    ) {
+      state.current = {
+        scope,
+        generation,
+        expanded,
+        last: null,
+        batch: new VisibleHistoryBatch(null),
+      };
     }
     const page = state.current;
     page.expanded = expanded;
@@ -309,17 +326,23 @@ export function useWorkerHistory(
     }
     page.last = cursor;
     history.onLoadEarlier();
-  }, [scope, concise, cursor, history, ids]);
+  }, [scope, generation, concise, cursor, history, ids]);
 
   const onLoadEarlier = useCallback(() => {
     if (!history || history.loading) return;
     if (concise && cursor) {
       const batch = new VisibleHistoryBatch(ids[0] ?? null);
       batch.next(cursor, ids);
-      state.current = { scope, expanded: history.expanded === true, last: cursor, batch };
+      state.current = {
+        scope,
+        generation,
+        expanded: history.expanded === true,
+        last: cursor,
+        batch,
+      };
     }
     history.onLoadEarlier();
-  }, [scope, concise, cursor, ids, history]);
+  }, [scope, generation, concise, cursor, ids, history]);
   return useMemo(
     () => (history && concise && cursor ? { ...history, onLoadEarlier, managed: true } : history),
     [concise, cursor, history, onLoadEarlier],
