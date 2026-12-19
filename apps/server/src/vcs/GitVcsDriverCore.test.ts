@@ -5343,6 +5343,31 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
       }),
     );
 
+    it.effect("pushes a tracked branch to its fork without retargeting pulls", () =>
+      Effect.gen(function* () {
+        const cwd = yield* makeTmpDir();
+        const base = yield* makeTmpDir("git-upstream-");
+        const fork = yield* makeTmpDir("git-fork-");
+        yield* initRepoWithCommit(cwd);
+        const driver = yield* GitVcsDriver.GitVcsDriver;
+        yield* git(cwd, ["branch", "-M", "main"]);
+        yield* git(base, ["init", "--bare"]);
+        yield* git(fork, ["init", "--bare"]);
+        yield* git(cwd, ["remote", "add", "upstream", base]);
+        yield* git(cwd, ["remote", "add", "origin", fork]);
+        yield* git(cwd, ["push", "-u", "upstream", "main"]);
+        yield* git(cwd, ["config", "remote.pushDefault", "upstream"]);
+        yield* git(cwd, ["config", "branch.main.pushRemote", "origin"]);
+        yield* git(cwd, ["commit", "--allow-empty", "-m", "fork work"]);
+        assert.equal(yield* driver.resolvePushDestination(cwd, "main"), "origin");
+        const pushed = yield* driver.pushCurrentBranch(cwd, "main");
+        assert.equal(pushed.upstreamBranch, "origin/main");
+        assert.equal(yield* git(cwd, ["config", "branch.main.remote"]), "upstream");
+        assert.equal(yield* git(base, ["log", "-1", "--pretty=%s", "main"]), "initial commit");
+        assert.equal(yield* git(fork, ["log", "-1", "--pretty=%s", "main"]), "fork work");
+      }),
+    );
+
     it.effect("pushes to the requested remote instead of the primary remote", () =>
       Effect.gen(function* () {
         const cwd = yield* makeTmpDir();

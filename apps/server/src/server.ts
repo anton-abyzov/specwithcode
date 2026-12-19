@@ -401,6 +401,7 @@ const layerServerSettings = ServerSettings.layer.pipe(
 const layerSensitivePaths = WorkspaceSensitivePaths.layer.pipe(Layer.provide(layerServerSettings));
 
 const layerGitVcsDriver = GitVcsDriver.layer.pipe(
+  Layer.provide(GitHubCredentials.layer.pipe(Layer.provide(VcsProcess.layer))),
   Layer.provide(layerSensitivePaths),
   Layer.provide(layerServerSettings),
 );

@@ -42,6 +42,7 @@ import { decodeJsonResult } from "@specweave-studio/shared/schemaJson";
 import { parseStudioProjectFile } from "@specweave-studio/shared/studioProjectFile";
 import { resolveProjectFileBackedSetting } from "@specweave-studio/shared/projectSettings";
 import { gitCommandDuration, gitCommandsTotal, withMetrics } from "../observability/Metrics.ts";
+import { makeRepositoryPushIdentity } from "./repositoryPushIdentity.ts";
 import { pushFailureFields } from "./gitPushFailure.ts";
 import * as GitVcsDriver from "./GitVcsDriver.ts";
 import { isRegisteredWorktree, isSameOrInside } from "./worktreeRegistration.ts";
@@ -1298,16 +1299,39 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     executeGit(operation, cwd, args, options).pipe(Effect.asVoid);
 
   // A failed push carries the command the app built and what git said about it.
-  const runPush = (
+  const pushIdentity = yield* makeRepositoryPushIdentity;
+  const runPush = Effect.fn("GitVcsDriver.runPush")(function* (
     operation: string,
     cwd: string,
     args: readonly string[],
     env: NodeJS.ProcessEnv | undefined,
-  ): Effect.Effect<void, GitCommandError> =>
-    executeGitWithStableDiagnostics(operation, cwd, args, {
+    implicitBranch?: string,
+  ) {
+    const bound = yield* pushIdentity(
+      cwd,
+      () =>
+        Effect.gen(function* () {
+          const remote =
+            args[1] ?? (implicitBranch ? yield* resolvePushRemoteName(cwd, implicitBranch) : null);
+          if (!remote) return [];
+          if (remote.includes("://")) return [remote];
+          const result = yield* executeGit("GitVcsDriver.pushUrls", cwd, [
+            "remote",
+            "get-url",
+            "--push",
+            "--all",
+            "--",
+            remote,
+          ]);
+          return result.stdout.trim().split(/\r?\n/).filter(Boolean);
+        }),
+      env,
+    );
+    const pushEnv = bound ?? env;
+    yield* executeGitWithStableDiagnostics(operation, cwd, args, {
       timeoutMs: null,
       allowNonZeroExit: true,
-      ...(env === undefined ? {} : { env }),
+      ...(pushEnv === undefined ? {} : { env: pushEnv }),
     }).pipe(
       Effect.flatMap((result) =>
         result.exitCode === 0
@@ -1318,7 +1342,10 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
                 ...pushFailureFields({
                   args,
                   stderr: result.stderr,
-                  classified: classifyGitFailure(result.stderr),
+                  classified:
+                    bound && classifyGitFailure(result.stderr) === "authentication_failed"
+                      ? null
+                      : classifyGitFailure(result.stderr),
                   fatal: lastGitFatalLine(result.stderr),
                 }),
                 ...(result.exitCode === null ? {} : { exitCode: result.exitCode }),
@@ -1328,6 +1355,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
             ),
       ),
     );
+  });
 
   const runGitStdout = (
     operation: string,
@@ -1834,7 +1862,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     });
   });
 
-  const resolvePushRemoteName = Effect.fn("resolvePushRemoteName")(function* (
+  const configuredPushRemote = Effect.fn("configuredPushRemote")(function* (
     cwd: string,
     refName: string,
   ) {
@@ -1858,6 +1886,15 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       return pushDefaultRemote;
     }
 
+    return null;
+  });
+
+  const resolvePushRemoteName = Effect.fn("resolvePushRemoteName")(function* (
+    cwd: string,
+    refName: string,
+  ) {
+    const configured = yield* configuredPushRemote(cwd, refName);
+    if (configured) return configured;
     return yield* resolvePrimaryRemoteName(cwd).pipe(Effect.orElseSucceed(() => null));
   });
 
@@ -2835,21 +2872,24 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         };
       }
 
+      // In a fork the fetch upstream can be read-only. Honor the configured
+      // push target without changing which branch subsequent pulls track.
+      const target = (yield* configuredPushRemote(cwd, branch)) ?? currentUpstream.remoteName;
       yield* runPush(
         "GitVcsDriver.pushCurrentBranch.pushUpstream",
         cwd,
-        ["push", currentUpstream.remoteName, `HEAD:refs/heads/${currentUpstream.branchName}`],
+        ["push", target, `HEAD:refs/heads/${currentUpstream.branchName}`],
         options?.env,
       );
       return {
         status: "pushed" as const,
         branch,
-        upstreamBranch: currentUpstream.upstreamRef,
+        upstreamBranch: `${target}/${currentUpstream.branchName}`,
         setUpstream: false,
       };
     }
 
-    yield* runPush("GitVcsDriver.pushCurrentBranch.push", cwd, ["push"], options?.env);
+    yield* runPush("GitVcsDriver.pushCurrentBranch.push", cwd, ["push"], options?.env, branch);
     return {
       status: "pushed" as const,
       branch,
@@ -2874,7 +2914,8 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         branch === currentUpstream.branchName ||
         (branch.endsWith(`/${currentUpstream.branchName}`) &&
           currentUpstream.upstreamRef.endsWith(`/${branch}`));
-      if (isAliasOfUpstreamHead) return currentUpstream.remoteName;
+      if (isAliasOfUpstreamHead)
+        return (yield* configuredPushRemote(cwd, branch)) ?? currentUpstream.remoteName;
       const publishRemoteName = yield* resolvePushRemoteName(cwd, branch).pipe(
         Effect.orElseSucceed(() => null),
       );
