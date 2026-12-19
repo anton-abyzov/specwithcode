@@ -52,13 +52,39 @@ const exec = (cmd, args, opts) =>
   });
 const scratch = process.argv[3];
 if (scratch === undefined) {
-  let child, dir, deadline, escalation;
+  let child, dir, deadline, escalation, chromePid;
+  // oxlint-disable-next-line studio/no-global-process-runtime -- The standalone supervisor runs before the isolated Effect runtime.
+  const platform = NodeOS.platform();
+  const groups = platform !== "win32";
+  function signalRunner(signal) {
+    if (!child?.pid) return;
+    try {
+      if (groups) process.kill(-child.pid, signal);
+      else child.kill(signal);
+    } catch (error) {
+      if (error.code !== "ESRCH") throw error;
+    }
+  }
+  // Playwright detaches Chrome separately. A closed debugging pipe tells it
+  // to exit, but wait for that exit before deleting its profile.
+  async function chromeExited() {
+    if (!chromePid) return true;
+    try {
+      process.kill(chromePid, 0);
+      if (platform !== "linux") return false;
+      const stat = await NodeFSP.readFile("/proc/" + chromePid + "/stat", "utf8");
+      return stat.slice(stat.lastIndexOf(")") + 2).startsWith("Z");
+    } catch (error) {
+      if (error.code === "ESRCH" || error.code === "ENOENT") return true;
+      throw error;
+    }
+  }
   const signals = ["SIGINT", "SIGTERM", "SIGHUP"];
   function stop() {
     process.exitCode = 1;
     if (!child?.pid || escalation) return;
-    child.kill("SIGTERM");
-    escalation = setTimeout(() => child.kill("SIGKILL"), 5000);
+    signalRunner("SIGTERM");
+    escalation = setTimeout(() => signalRunner("SIGKILL"), 5000);
   }
   for (const signal of signals) process.on(signal, stop);
   try {
@@ -79,7 +105,8 @@ if (scratch === undefined) {
         dir,
       ],
       {
-        stdio: "inherit",
+        detached: groups,
+        stdio: ["ignore", "inherit", "inherit", "ipc"],
         env: {
           PATH: process.env.PATH,
           HOME: dir,
@@ -95,6 +122,10 @@ if (scratch === undefined) {
         },
       },
     );
+    child.on("message", (message) => {
+      if (Number.isSafeInteger(message?.chromePid) && message.chromePid > 0)
+        chromePid = message.chromePid;
+    });
     deadline = setTimeout(
       () => {
         console.error("Link checks exceeded 15 minutes.");
@@ -110,8 +141,18 @@ if (scratch === undefined) {
   } finally {
     clearTimeout(deadline);
     clearTimeout(escalation);
+    // The leader can exit before a helper that ignored SIGTERM.
+    if (process.exitCode) signalRunner("SIGKILL");
     child = undefined;
-    if (dir) await NodeFSP.rm(dir, { recursive: true, force: true, maxRetries: 3 });
+    if (dir) {
+      try {
+        await check(chromeExited, 5000);
+        await NodeFSP.rm(dir, { recursive: true, force: true, maxRetries: 3 });
+      } catch (error) {
+        process.exitCode = 1;
+        console.error("Link checks left a temporary home at", dir, error.message);
+      }
+    }
     for (const signal of signals) process.off(signal, stop);
   }
 } else {
@@ -141,7 +182,7 @@ if (scratch === undefined) {
   if (
     !home.isDirectory() ||
     (process.getuid && home.uid !== process.getuid()) ||
-    (await NodeFSP.readFile(marker, "utf8")) !== nonce
+    (await NodeFSP.readFile(marker, "utf8").catch(() => null)) !== nonce
   )
     throw new Error("Only the link runner can start an isolated child.");
   await NodeFSP.unlink(marker);
@@ -545,6 +586,10 @@ async function exercise(s) {
           loop,
       ],
     });
+    const session = await browser.newBrowserCDPSession();
+    const { processInfo } = await session.send("SystemInfo.getProcessInfo");
+    process.send?.({ chromePid: processInfo.find((proc) => proc.type === "browser")?.id });
+    await session.detach();
     s.browser = browser;
     await note("Chrome", browser.version());
     s.ownerPage = await ui(s, false);
