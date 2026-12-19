@@ -279,6 +279,8 @@ interface Live {
   speech: LiveAgentSpeechBackend;
   /** GPT-Live voice for this session: made with the loop, only when `speech` is `openai-live`. */
   voice: VoiceRelay | null;
+  /** Lines GPT-Live did not say, spoken on this Mac one after another. */
+  macVoice: Promise<void>;
   /** The helper's newest utterance, so the voice relay hears when a new one opens. */
   voiceUtterance: number;
   /** The local model folder sent in hello, where a model that failed to load is marked. */
@@ -769,6 +771,7 @@ export class LiveAgentSessions {
       capabilities: [],
       speech: "apple",
       voice: null,
+      macVoice: Promise.resolve(),
       voiceUtterance: 0,
       speechModel: null,
       speechWait: null,
@@ -1382,13 +1385,25 @@ export class LiveAgentSessions {
             return pipe.actOpen;
           },
           // A released line GPT-Live speaks is only shown here: one voice at a time. A line the
-          // server did not take is spoken on this Mac, so it is never lost, unless Stop came
+          // server did not take, or that GPT-Live then did not say word for word, is spoken on
+          // this Mac with its exact words, in order, so it is never lost, unless Stop came
           // meanwhile: nothing speaks after Stop.
           request: async (body) => {
             const voice = live.voice;
             if (body.op === "say" && body.speak && voice) {
-              const taken = await voice.say(body.text);
-              if (taken || live.halted) return pipe.request({ ...body, speak: false });
+              const line = voice.say(body.text);
+              const taken = await line.taken;
+              if (!taken && !live.halted) return pipe.request(body);
+              const shown = pipe.request({ ...body, speak: false });
+              if (taken)
+                void line.heard.then((heard) => {
+                  if (heard !== false) return;
+                  live.macVoice = live.macVoice.then(() =>
+                    live.halted ? undefined : pipe.request(body).then(() => undefined),
+                  );
+                  live.macVoice = live.macVoice.catch(() => undefined);
+                });
+              return shown;
             }
             return pipe.request(body);
           },

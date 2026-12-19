@@ -6,14 +6,13 @@
  * GPT-Live only hears and talks. What it heard goes to the desktop as `transcript` lines; only a
  * `final` one may enter the existing Jarvis turn entry, and only on a turn the talk shortcut or the
  * helper's own endpoint started. `session.delegation.created` starts nothing here: it is recorded
- * and nothing else. GPT-Live speaks only what the planner released (`say`, sent as
- * `session.commentary.append`): both models answered by themselves in the paid measurement, so
- * reply audio is forwarded only inside the window a released line opened, and only from a burst
- * that began after it (an answer of its own still running when the line arrives stays dropped).
- * The window is also capped at about the time the line takes to say (`sayBudgetMs`), so the model
- * cannot talk on past it as Persi's voice. Every other piece of the model's audio is dropped. What
- * the model says inside the window is its paraphrase of the line: this server bounds its length
- * but does not check its words, so the instructions keep it faithful.
+ * and nothing else. GPT-Live is asked to read only what the planner released (`say`, sent as
+ * `session.commentary.append`), word for word. On the real model it also spoke words of its own and
+ * reworded lines, so its audio reaches the player only through the content guard
+ * (`LiveAgentVoiceGuard.ts`): a span plays only while its own output transcript says the released
+ * line, and every other piece of the model's audio is dropped. Each line gets a verdict (`line`
+ * chunk): `spoken` when GPT-Live said it, otherwise the desktop has this Mac speak the exact line.
+ * A line still in flight when the session ends gets `spoken: false` before the `end` line.
  *
  * Before any socket opens: the build switch and the team rule `openaiLive` (`liveVoiceChoice`),
  * the rules and consent that name "OpenAI GPT-Live" for both the replies and the audio, a key,
@@ -23,8 +22,8 @@
  * slice that does not fit ends the session at once, so nothing bills after the limit.
  *
  * Every refusal or failure after the grant check is streamed as `fallback` then `end`: the desktop
- * serves that turn with the recognizer on this Mac and the system voice and shows the note. Input
- * is muted while reply audio plays (half duplex). The session closes after
+ * serves the rest of the session with the recognizer on this Mac and the system voice and shows
+ * the note. Input is muted while reply audio plays (half duplex). The session closes after
  * `LIVE_AGENT_VOICE_IDLE_SECONDS` with no voiced frame, released line or reply audio. No key,
  * audio or transcript text is logged.
  */
@@ -68,7 +67,6 @@ import {
   initialUplink,
   levelDbfs,
   pcmMillis,
-  SQUELCH_QUIET_MS,
   stepUplinkAudio,
   toBase64,
   type UplinkState,
@@ -77,6 +75,7 @@ import * as LiveAgentConfigLayer from "./LiveAgentConfig.ts";
 import { LiveAgentLiveVoice } from "./LiveAgentLiveVoice.ts";
 import * as LiveAgentModelsLayer from "./LiveAgentModels.ts";
 import * as LiveAgentSpend from "./LiveAgentSpend.ts";
+import { ReplyGuard, type GuardOut } from "./LiveAgentVoiceGuard.ts";
 
 /**
  * No new words for this long: the utterance settled and its transcript is final. The Live socket
@@ -99,23 +98,9 @@ const VOICE_TICK_MS = 1_000;
 const VOICE_SLICE_SECONDS = 60;
 /** The next slice is reserved once the billed time comes this close to the reserved time. */
 const VOICE_MARGIN_SECONDS = 15;
-/** A released line opens the reply window: its audio must start within this long. */
-const VOICE_SAY_START_MS = 8_000;
-/** The reply window closes after this long with no reply audio. */
-const VOICE_SAY_GAP_MS = 1_500;
-/**
- * The reply window's share of model audio for one released line: a fixed margin plus an
- * estimated slow speaking rate (80 ms a character, about 12 characters a second). The rate was
- * not measured on GPT-Live: a line full of digits or paths ("main.py") may be read slower and cut
- * short. Past it the model is no longer saying the line, so the rest is dropped.
- */
-const VOICE_SAY_BASE_MS = 1_000;
-const VOICE_SAY_MS_PER_CHAR = 80;
-export const sayBudgetMs = (text: string) =>
-  VOICE_SAY_BASE_MS + VOICE_SAY_MS_PER_CHAR * text.length;
-const SEEN_LIMIT = 512;
 /** A reply chunk at or above this level is speech; GPT-Live's silence chunks sit far below. */
 const VOICE_REPLY_DBFS = -50;
+const SEEN_LIMIT = 512;
 
 const USD_PER_SECOND = LIVE_AGENT_LIVE_USD_PER_MINUTE / 60;
 /** USD for this many billed seconds of GPT-Live. */
@@ -136,8 +121,8 @@ const billedSeconds = (socketAt: number | null, reportedSeconds: number, at: num
  */
 const JARVIS_VOICE_INSTRUCTIONS = `You are the voice of Persi Jarvis on the person's Mac. Persi hears the person through you, does the work on screen, and gives you its results as commentary.
 You have no tools. You never answer a request, do anything, or decide anything yourself.
-Stay silent while the person speaks and after they finish. Do not greet, chat, guess or say that you will do something.
-Speak only when you receive commentary. Then say that commentary briefly in plain words, in one or two short sentences, and add nothing to it.
+Stay silent while the person speaks and after they finish. Do not greet, chat, acknowledge, guess or say that you will do something. Say nothing at all until commentary arrives.
+When you receive commentary, read it aloud exactly as written, word for word. Do not shorten it, reword it, or add anything before or after it.
 Never say something was done, sent, opened or changed unless the commentary says so.
 You cannot approve or confirm anything by voice. Confirmations are clicks on screen.`;
 
@@ -283,18 +268,10 @@ interface VoiceSession {
   /** The latest delegation GPT-Live created in the current utterance; it starts nothing. */
   delegation: string | null;
   audioSeq: number;
-  /**
-   * Open from a released line until its reply stops. Audio outside it is dropped. `lastAudioAt`
-   * is the reply's last spoken chunk, null before it started.
-   */
-  speaking: {
-    readonly since: number;
-    lastAudioAt: number | null;
-    /** Model audio this window may still forward, from the lines it opened for. */
-    budgetMs: number;
-  } | null;
-  /** When the model last sent a spoken (not silent) chunk, played or dropped; null before any. */
-  modelAudioAt: number | null;
+  /** Plays only reply audio whose own transcript says a released line (`LiveAgentVoiceGuard.ts`). */
+  readonly guard: ReplyGuard;
+  /** When the guard's next timer is due; null when none is set. */
+  guardTimerAt: number | null;
   reportedSeconds: number;
   socketAt: number | null;
   reservation: LiveAgentSpend.Reservation | null;
@@ -351,6 +328,8 @@ const make = Effect.gen(function* () {
       }
       s.cancel.abort();
       sessions.delete(s.voice);
+      // A line still in flight was not spoken by GPT-Live: this Mac speaks it.
+      for (const verdict of s.guard.close(at).verdicts) s.emit({ t: "line", ...verdict });
       const seconds = billedSeconds(s.socketAt, s.reportedSeconds, at);
       if (s.reservation !== null) yield* spend.commit(s.reservation, voiceUsd(seconds));
       if (s.socketAt !== null)
@@ -407,6 +386,41 @@ const make = Effect.gen(function* () {
       }
     });
 
+  /**
+   * What the guard decided: audio to play goes to the desktop in order, and each settled line
+   * gets its verdict. A timer wakes the guard when held audio is due or a line waited too long.
+   */
+  const applyGuard = (s: VoiceSession, out: GuardOut): Effect.Effect<void> =>
+    Effect.gen(function* () {
+      for (const chunk of out.play) {
+        s.activeAt = Math.max(s.activeAt, chunk.at);
+        for (const piece of downlinkPieces(chunk.pcm)) {
+          s.audioSeq += 1;
+          s.emit({ t: "audio", seq: s.audioSeq, pcm: toBase64(piece) });
+        }
+      }
+      for (const verdict of out.verdicts) s.emit({ t: "line", ...verdict });
+      if (s.finished) return;
+      const due = s.guard.dueAt;
+      if (due === null || (s.guardTimerAt !== null && s.guardTimerAt <= due)) return;
+      s.guardTimerAt = due;
+      const at = yield* Clock.currentTimeMillis;
+      yield* Effect.forkIn(
+        Effect.sleep(Math.max(0, due - at)).pipe(
+          Effect.andThen(
+            Effect.suspend(() =>
+              Effect.gen(function* () {
+                if (s.guardTimerAt === due) s.guardTimerAt = null;
+                if (s.finished) return;
+                yield* applyGuard(s, s.guard.time(yield* Clock.currentTimeMillis));
+              }),
+            ),
+          ),
+        ),
+        s.scope,
+      );
+    });
+
   const settle = (s: VoiceSession): Effect.Effect<void> =>
     Effect.gen(function* () {
       if (s.finished) return;
@@ -437,10 +451,10 @@ const make = Effect.gen(function* () {
           const step = hearDelta(s.heard, event.delta ?? "", event.event_id, at, heardSince);
           if (step.state === s.heard) return;
           s.heard = step.state;
-          // A new utterance: an earlier released line no longer opens the reply window.
+          // A new utterance: the person spoke again, so GPT-Live no longer says an earlier line.
           if (s.heard.item !== before) {
-            s.speaking = null;
             s.delegation = null;
+            yield* applyGuard(s, s.guard.interrupt(at));
           }
           if (step.chunk === null) return;
           s.emit(step.chunk);
@@ -456,41 +470,21 @@ const make = Effect.gen(function* () {
           // GPT-Live streams audio the whole session, silence included (the real-model proof of
           // December 18, 2026: one unbroken run of chunks from the start to the close). Only a
           // chunk with sound in it is speech, so quiet is measured by level, not by arrival.
-          const voiced = levelDbfs(fromBase64(event.delta)) >= VOICE_REPLY_DBFS;
-          const previous = s.modelAudioAt;
-          if (voiced) s.modelAudioAt = at;
-          const window = s.speaking;
-          if (window === null) return;
-          if (window.lastAudioAt === null) {
-            // Audio no released line asked for (the model answering by itself) is never played.
-            if (at - window.since > VOICE_SAY_START_MS) {
-              s.speaking = null;
-              return;
-            }
-            // The reply starts with speech after a quiet: speech that runs on from before the line
-            // came is the model's own answer still playing out. Silence before it is not sent.
-            if (!voiced || (previous !== null && at - previous < SQUELCH_QUIET_MS)) return;
-          } else if (at - window.lastAudioAt > VOICE_SAY_GAP_MS) {
-            s.speaking = null;
-            return;
-          } else if (!voiced && at - window.lastAudioAt > SQUELCH_QUIET_MS) {
-            // The pause after the reply: the helper's queue drains and it unmutes.
-            return;
-          }
-          // Longer than the line takes to say: what follows is the model talking on by itself.
-          const ms = pcmMillis(fromBase64(event.delta).length);
-          if (ms > window.budgetMs) {
-            s.speaking = null;
-            return;
-          }
-          window.budgetMs -= ms;
-          if (voiced) window.lastAudioAt = at;
-          s.activeAt = Math.max(s.activeAt, at);
-          for (const piece of downlinkPieces(event.delta)) {
-            s.audioSeq += 1;
-            s.emit({ t: "audio", seq: s.audioSeq, pcm: toBase64(piece) });
-          }
-          return;
+          const pcm = fromBase64(event.delta);
+          return yield* applyGuard(
+            s,
+            s.guard.audio({
+              at,
+              pcm: event.delta,
+              ms: pcmMillis(pcm.length),
+              voiced: levelDbfs(pcm) >= VOICE_REPLY_DBFS,
+            }),
+          );
+        }
+        case "session.output_transcript.delta": {
+          // What the model says, as text: the guard plays its audio only while it is the line.
+          if (typeof event.delta !== "string") return;
+          return yield* applyGuard(s, s.guard.transcript(event.delta, at));
         }
         case "session.delegation.created": {
           // Recorded only: a turn starts from the shortcut or the helper's endpoint, never here.
@@ -535,8 +529,10 @@ const make = Effect.gen(function* () {
       if ("fallback" in choice) return yield* fail(s, choice.fallback);
       if (choice.model !== s.model) return yield* finish(s, { end: "revoked" });
       const at = yield* Clock.currentTimeMillis;
-      if (at - s.activeAt >= LIVE_AGENT_VOICE_IDLE_SECONDS * 1000)
+      // A line still in flight keeps the session open: it is spoken here or on this Mac first.
+      if (at - s.activeAt >= LIVE_AGENT_VOICE_IDLE_SECONDS * 1000 && s.guard.pending === 0)
         return yield* finish(s, { end: "idle" });
+      yield* applyGuard(s, s.guard.time(at));
       yield* keepReserved(s, at);
     });
 
@@ -611,8 +607,8 @@ const make = Effect.gen(function* () {
         heard: initialHeard,
         delegation: null,
         audioSeq: 0,
-        speaking: null,
-        modelAudioAt: null,
+        guard: new ReplyGuard(),
+        guardTimerAt: null,
         reportedSeconds: 0,
         socketAt: null,
         reservation,
@@ -720,16 +716,7 @@ const make = Effect.gen(function* () {
           if (s.finished) return "not_found" as const;
           // The reply has time to start and play: the idle close waits for it.
           s.activeAt = Math.max(s.activeAt, at);
-          // A second line of the same turn while the reply to the first still plays keeps that
-          // window open: the reply runs on into the next line with no quiet the burst rule needs.
-          const window = s.speaking;
-          if (
-            window === null ||
-            window.lastAudioAt === null ||
-            at - window.lastAudioAt > VOICE_SAY_GAP_MS
-          )
-            s.speaking = { since: at, lastAudioAt: null, budgetMs: sayBudgetMs(request.text) };
-          else window.budgetMs += sayBudgetMs(request.text);
+          yield* applyGuard(s, s.guard.say(request.line, request.text, at));
           return "ok" as const;
         }
         case "close":

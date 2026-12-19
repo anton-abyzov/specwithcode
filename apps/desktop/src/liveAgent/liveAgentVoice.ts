@@ -8,8 +8,11 @@
  *   is held here until GPT-Live's settled transcript of the same speech comes, which then gives
  *   the turn its words. Past `VOICE_FINAL_WAIT_MS`, or once GPT-Live fell back, the turn uses
  *   the words from this Mac. A GPT-Live transcript with no final from the helper starts nothing.
- * - The server forwards only reply audio a released line (`say`) asked for. After a talk press,
- *   what GPT-Live still sends of that reply is dropped here until the next released line.
+ * - The server forwards only reply audio whose own transcript says a released line (`say`), and
+ *   sends a verdict for each line. A line GPT-Live did not say is spoken by the voice on this Mac,
+ *   the exact words, and so is the rest of that turn; a line still waiting when the stream ends is
+ *   too. After a talk press, Stop or new speech, nothing more of a waiting line is spoken, by
+ *   either voice. After a talk press, what GPT-Live still sends is dropped until the next line.
  * - GPT-Live's words from before the helper's current utterance opened, or that a released final
  *   already used or passed over, never give a later turn its words.
  * - Half duplex: the helper sends no frames while reply audio plays, and its `voicePlaying`
@@ -49,6 +52,12 @@ const SECOND_BYTES = LIVE_AGENT_VOICE_SAMPLE_RATE * 2;
  * Mac are used.
  */
 export const VOICE_FINAL_WAIT_MS = 2_500;
+
+/**
+ * A line the server took and gave no verdict for by then is spoken on this Mac. The server's own
+ * guard decides within 8 s of the line for the start, then 2.5 s per word gap.
+ */
+export const VOICE_LINE_WAIT_MS = 20_000;
 
 /** No `open` and no `fallback` by then: GPT-Live is unreachable for this session. */
 export const VOICE_OPEN_WAIT_MS = 25_000;
@@ -124,6 +133,11 @@ export interface VoiceRelayServer {
   ): Promise<LiveAgentBridgeResult<{ readonly ok: true }>>;
 }
 
+/** The helper heard at least this many more words than GPT-Live's settled transcript has. */
+const VOICE_SHORT_WORDS = 2;
+
+const wordCount = (text: string): number => (text.match(/[\p{L}\p{N}]+/gu) ?? []).length;
+
 const wordsOf = (text: string): Set<string> =>
   new Set(text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []);
 
@@ -182,10 +196,28 @@ type Outgoing =
       readonly kind: "control";
       readonly m: Exclude<LiveAgentVoiceSend["m"], "audio">;
       readonly item?: number;
+      readonly line?: number;
       readonly text?: string;
       /** A released line: true once GPT-Live took it, false when this Mac must speak it. */
       readonly spoken?: (taken: boolean) => void;
     };
+
+/**
+ * A released line, in two steps. `taken`: true once the server took it for GPT-Live, so the
+ * helper only shows it; false when this Mac speaks it now. After `taken` true, `heard`: true once
+ * GPT-Live said it; false when this Mac must speak it now; null when nobody speaks it (Stop, a talk
+ * press, or the person spoke again).
+ */
+export interface VoiceLine {
+  readonly taken: Promise<boolean>;
+  readonly heard: Promise<boolean | null>;
+}
+
+interface PendingLine {
+  readonly item: number;
+  readonly resolve: (heard: boolean | null) => void;
+  readonly cancel: () => void;
+}
 
 /**
  * `closed`: none open, the next speech or talk press opens one. `opening`: asked, no `open` yet.
@@ -234,6 +266,15 @@ export class VoiceRelay {
   #playing = false;
   #playSeq = 0;
   #muted = false;
+  /** Released lines, numbered per voice session, that wait for the server's verdict. */
+  #lineSeq = 0;
+  readonly #lines = new Map<number, PendingLine>();
+  /** Lines up to this number were passed over (Stop, a talk press, new speech): nobody speaks them. */
+  #lineFloor = 0;
+  /** Verdicts that came on the stream before the server's answer to their `say` did. */
+  readonly #early = new Map<number, boolean>();
+  /** The utterance a line fell to this Mac in: its later lines go to this Mac too. */
+  #macItem: number | null = null;
 
   constructor(deps: VoiceRelayDeps) {
     this.#deps = deps;
@@ -266,6 +307,10 @@ export class VoiceRelay {
     this.#floorItem = 0;
     this.#owed = null;
     this.#owedItem = null;
+    this.#lineSeq = 0;
+    this.#lineFloor = 0;
+    this.#macItem = null;
+    this.#early.clear();
     // What was heard just before is the start of what the person says now.
     for (const pcm of this.#preroll) this.#queueAudio(pcm);
     this.#preroll = [];
@@ -308,6 +353,8 @@ export class VoiceRelay {
     // No GPT-Live wait ran out, so no slow note.
     this.#release(false);
     this.#passOver();
+    // The person is talking: a line still waiting is not spoken over them, by either voice.
+    this.#settleLines(null);
     this.open();
   }
 
@@ -335,25 +382,47 @@ export class VoiceRelay {
   }
 
   /**
-   * A line the planner released. True once the server took it for GPT-Live to speak, so the helper
-   * only shows it; false when the system voice on this Mac should speak it as before, also when
-   * the server dropped it or the session ended first.
+   * A line the planner released (`VoiceLine`). It goes to this Mac at once when GPT-Live is not
+   * serving, when the turn's words came from this Mac, or when an earlier line of the same turn
+   * already fell to this Mac (one voice, in order).
    */
-  say(text: string): Promise<boolean> {
+  say(text: string): VoiceLine {
     const line = toSayText(text).slice(0, LIVE_AGENT_MAX_SAY_TEXT);
-    if (this.#state !== "open" || this.#voice === null || this.#turnItem === null || line === "")
-      return Promise.resolve(false);
+    const item = this.#turnItem;
+    if (
+      this.#state !== "open" ||
+      this.#voice === null ||
+      item === null ||
+      line === "" ||
+      this.#macItem === item
+    )
+      return { taken: Promise.resolve(false), heard: Promise.resolve(false) };
     this.#squelched = false;
     const taken = Promise.withResolvers<boolean>();
+    const heard = Promise.withResolvers<boolean | null>();
+    const number = ++this.#lineSeq;
     this.#out.push({
       kind: "control",
       m: "say",
-      item: this.#turnItem,
+      item,
+      line: number,
       text: line,
-      spoken: taken.resolve,
+      spoken: (ok) => {
+        taken.resolve(ok);
+        if (!ok) return heard.resolve(false);
+        if (number <= this.#lineFloor) return heard.resolve(null);
+        // A verdict that never comes still ends with this Mac speaking the line.
+        const cancel = this.#deps.after(VOICE_LINE_WAIT_MS, () => this.#verdict(number, false));
+        this.#lines.set(number, { item, resolve: heard.resolve, cancel });
+        const early = this.#early.get(number);
+        if (early !== undefined) {
+          this.#early.delete(number);
+          this.#verdict(number, early);
+        }
+      },
     });
     this.#pump();
-    return taken.promise;
+    return { taken: taken.promise, heard: heard.promise };
   }
 
   /** The helper's `voicePlaying`: GPT-Live hears nothing while its reply plays on the Mac. */
@@ -370,6 +439,7 @@ export class VoiceRelay {
   interrupt(): void {
     this.#squelched = true;
     this.#play = [];
+    this.#settleLines(null);
     if (this.#state === "over") return;
     void this.#deps.helper({ op: "voiceStop" }).catch(() => undefined);
   }
@@ -382,6 +452,8 @@ export class VoiceRelay {
     const session = this.#streamSession;
     this.#state = "over";
     this.#generation++;
+    // Nothing speaks after Stop.
+    this.#settleLines(null);
     this.#release(false);
     this.#cancelOpenWait?.();
     this.#cancelOpenWait = null;
@@ -451,6 +523,9 @@ export class VoiceRelay {
         void this.#playNext();
         return;
       }
+      case "line":
+        this.#verdict(chunk.line, chunk.spoken);
+        return;
       case "spend":
         // Counted by the server inside the session cap; nothing to do here.
         return;
@@ -467,6 +542,8 @@ export class VoiceRelay {
     this.#cancelOpenWait?.();
     this.#cancelOpenWait = null;
     if (this.#state === "over" || this.#state === "fallback") return;
+    // The session ended before GPT-Live said a line it took: this Mac speaks it.
+    this.#settleLines(false);
     if (result.ok && (result.end === "idle" || result.end === "closed")) {
       // Closed for quiet: the next speech or talk press opens a new one.
       this.#state = "closed";
@@ -503,6 +580,8 @@ export class VoiceRelay {
     this.#play = [];
     this.#squelched = true;
     this.#turnItem = null;
+    // A line GPT-Live took but did not say yet goes to this Mac with the rest.
+    this.#settleLines(false);
     // A stream still open (no answer in time) is dropped; after a `fallback` line it ends anyway.
     this.#abort?.abort();
     this.#abort = null;
@@ -512,9 +591,58 @@ export class VoiceRelay {
     this.#deps.fallback(reason);
   }
 
-  /** A held final takes GPT-Live's words once every utterance it heard has settled. */
+  /**
+   * The server's verdict on line `number`. A line GPT-Live did not say goes to this Mac, and so do
+   * the later lines of its turn still waiting: their GPT-Live audio is dropped, so one voice
+   * speaks, in order.
+   */
+  #verdict(number: number, spoken: boolean): void {
+    const line = this.#lines.get(number);
+    if (line === undefined) {
+      if (number > 0 && number <= this.#lineSeq && this.#early.size < 64)
+        this.#early.set(number, spoken);
+      return;
+    }
+    if (spoken) {
+      this.#lines.delete(number);
+      line.cancel();
+      line.resolve(true);
+      return;
+    }
+    this.#macItem = line.item;
+    this.#squelched = true;
+    this.#play = [];
+    for (const [later, pending] of [...this.#lines.entries()].sort((a, b) => a[0] - b[0])) {
+      if (later < number || pending.item !== line.item) continue;
+      this.#lines.delete(later);
+      pending.cancel();
+      pending.resolve(false);
+    }
+  }
+
+  /** Every line still waiting: false, this Mac speaks it; null, nobody does. */
+  #settleLines(heard: false | null): void {
+    if (heard === null) this.#lineFloor = this.#lineSeq;
+    const lines = [...this.#lines.entries()].sort((a, b) => a[0] - b[0]);
+    this.#lines.clear();
+    for (const [, line] of lines) {
+      line.cancel();
+      line.resolve(heard);
+    }
+  }
+
+  /**
+   * A held final takes GPT-Live's words once every utterance it heard has settled, unless the
+   * helper heard clearly more: a pause mid-sentence can settle GPT-Live's words before the rest
+   * of the sentence arrives. Then it waits for them, at most until `VOICE_FINAL_WAIT_MS`, and uses
+   * the words from this Mac after that.
+   */
   #settle(): void {
-    if (this.#held && this.#settled.length > 0 && this.#unsettled.size === 0) this.#release(true);
+    const held = this.#held;
+    if (!held || this.#settled.length === 0 || this.#unsettled.size > 0) return;
+    const live = wordCount(this.#settled.map((entry) => entry.text).join(" "));
+    if (live + VOICE_SHORT_WORDS <= wordCount(held.event.text)) return;
+    this.#release(true);
   }
 
   /** Lets the held final go: with GPT-Live's settled words, or with the words from this Mac. */
@@ -625,7 +753,14 @@ export class VoiceRelay {
       this.#out.shift();
       body =
         head.m === "say"
-          ? { session, voice: this.#voice, m: "say", item: head.item!, text: head.text! }
+          ? {
+              session,
+              voice: this.#voice,
+              m: "say",
+              item: head.item!,
+              line: head.line!,
+              text: head.text!,
+            }
           : { session, voice: this.#voice, m: head.m };
     }
     const spoken = head.kind === "control" ? head.spoken : undefined;

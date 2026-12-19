@@ -12,6 +12,7 @@ import {
 } from "@specweave-studio/shared/liveAgent/protocol";
 
 import { useTx } from "../../i18n";
+import { Button } from "../ui/button";
 import {
   LIVE_MODEL_OPTIONS,
   LIVE_VOICE_DETAIL,
@@ -186,7 +187,20 @@ export function SpeechBackendChoice(props: {
           <p>{speechKeySource(props.config, tx)}</p>
           {talking ? <p>{liveVoiceMinimum(tx)}</p> : null}
           {talking && !props.config.speak ? (
-            <p>{tx("Speak replies is off, so GPT-Live only listens. Replies show as text.")}</p>
+            // Offered here, where GPT-Live was chosen, and changed only by this click.
+            <p data-speak-offer className="flex flex-wrap items-center gap-2">
+              <span>
+                {tx("Speak replies is off, so GPT-Live only listens. Replies show as text.")}
+              </span>
+              <Button
+                size="xs"
+                variant="outline"
+                disabled={props.busy}
+                onClick={() => void props.save({ speak: true })}
+              >
+                {tx("Turn on Speak replies")}
+              </Button>
+            </p>
           ) : null}
           <p>
             {talking

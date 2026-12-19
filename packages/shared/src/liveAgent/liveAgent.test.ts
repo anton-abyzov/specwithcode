@@ -1324,6 +1324,7 @@ describe("GPT-Live voice choice (1953)", () => {
       { t: "open", voice: "voice_1", model: "gpt-live-1.2" },
       { t: "transcript", item: 1, text: "open main dot py", final: true },
       { t: "audio", seq: 1, pcm: pcm(LIVE_AGENT_VOICE_MAX_CHUNK_BYTES) },
+      { t: "line", line: 1, spoken: false },
       { t: "spend", seconds: 15, usd: 0.0125 },
       { t: "fallback", reason: "team_rules" },
       { t: "end", reason: "fallback" },
@@ -1335,15 +1336,20 @@ describe("GPT-Live voice choice (1953)", () => {
       { t: "transcript", item: 1, text: "line\nbreak", final: true },
       { t: "fallback", reason: "provider said no" },
       { t: "delegation", id: "d1" },
+      { t: "line", line: 0, spoken: true },
+      { t: "line", line: 1, spoken: "yes" },
     ])
       expect(encodeVoiceChunk(bad as LiveAgentVoiceChunk)).toBeNull();
     const base = { session: "grant-1", voice: "voice_1" };
-    expect(parseVoiceSend({ ...base, m: "say", item: 1, text: "Opened main.py." })).not.toBeNull();
+    expect(
+      parseVoiceSend({ ...base, m: "say", item: 1, line: 1, text: "Opened main.py." }),
+    ).not.toBeNull();
     expect(parseVoiceSend({ ...base, m: "audio", seq: 1, pcm: pcm(960) })).not.toBeNull();
     expect(parseVoiceSend({ ...base, m: "mute" })).not.toBeNull();
     for (const bad of [
-      { ...base, m: "say", item: 1, text: "  " },
-      { ...base, m: "say", text: "no item" },
+      { ...base, m: "say", item: 1, line: 1, text: "  " },
+      { ...base, m: "say", line: 1, text: "no item" },
+      { ...base, m: "say", item: 1, text: "no line number" },
       { ...base, m: "approve" },
       { ...base, m: "close", text: "extra" },
       { session: "grant-1", m: "close" },

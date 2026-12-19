@@ -5422,6 +5422,7 @@ describe("GPT-Live voice from the helper to OpenAI and back (1953)", () => {
     Int16Array.from({ length: 480 }, (_, i) => (i % 2 === 0 ? 9000 : -9000)).buffer,
   ).toString("base64");
   const REPLY = Buffer.alloc(4_800, 1).toString("base64");
+  const SILENT_REPLY = Buffer.alloc(4_800).toString("base64");
   const CHOSEN = {
     ...READY,
     speechBackend: "openai-live",
@@ -5578,8 +5579,15 @@ describe("GPT-Live voice from the helper to OpenAI and back (1953)", () => {
           content: "Opened main.py in VS Code.",
         });
         // The server took the line, so the helper only shows it.
-        expect(yield* Effect.promise(() => said)).toBe(true);
+        expect(yield* Effect.promise(() => said.taken)).toBe(true);
+        // GPT-Live says the line: its words lead its audio, and only then does the audio play.
+        yield* socket.emit({ type: "session.output_transcript.delta", delta: "Opened main.py" });
         yield* socket.emit({ type: "session.output_audio.delta", delta: REPLY });
+        yield* socket.emit({ type: "session.output_transcript.delta", delta: " in VS Code." });
+        for (let i = 0; i < 6; i++) {
+          yield* TestClock.adjust("100 millis");
+          yield* socket.emit({ type: "session.output_audio.delta", delta: SILENT_REPLY });
+        }
         yield* until(
           () => d.helper.some((request) => request.op === "voicePlay"),
           "reply audio reached the player",
@@ -5616,7 +5624,9 @@ describe("GPT-Live voice from the helper to OpenAI and back (1953)", () => {
           () => d.chunks.some((chunk) => chunk.t === "transcript" && chunk.item === 2),
           "a newer utterance",
         );
-        expect(yield* Effect.promise(() => d.relay.say("It is open."))).toBe(false);
+        expect(yield* Effect.promise(() => d.relay.say("It is open.").taken)).toBe(false);
+        // The line GPT-Live said got its verdict: this Mac does not say it again.
+        expect(yield* Effect.promise(() => said.heard)).toBe(true);
 
         // Stop: GPT-Live closes, the session is charged, and the stream ends.
         d.relay.close();

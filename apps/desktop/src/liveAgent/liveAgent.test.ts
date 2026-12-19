@@ -8072,6 +8072,33 @@ describe("a session on this Mac", () => {
       r.sessions.stop();
       cancel.resolve();
     });
+
+    it("speaks the exact line on this Mac when GPT-Live did not say it", async () => {
+      const r = await begin(true, ["liveVoice"]);
+      await r.sessions.listen(true);
+      r.emit[0]!({ t: "open", voice: "voice-1", model: "gpt-live-1.2" });
+      const push = (event: HelperEvent) => wire.socket.push(encodeHelperMessage(event)!);
+      push({ event: "partial", utterance: 1, revision: 1, text: "what is to" });
+      push({ event: "final", utterance: 1, revision: 2, text: "what is to plus to" });
+      await flush();
+      r.emit[0]!({ t: "transcript", item: 1, text: "What is 2 + 2?", final: true });
+      for (let i = 0; i < 6; i++) await flush();
+      const says = () => wire.received.filter((request) => request.op === "say");
+      // Taken: the bubble shows it, and nobody speaks it yet.
+      expect(says()).toEqual([expect.objectContaining({ text: "2 + 2 is 4.", speak: false })]);
+      const line = (
+        r.voiceSend.mock.calls.map(([body]) => body) as Array<{ m: string; line?: number }>
+      ).find((body) => body.m === "say") as { line: number };
+      // GPT-Live reworded it: the guard gives it back, and this Mac says the exact words.
+      r.emit[0]!({ t: "line", line: line.line, spoken: false });
+      for (let i = 0; i < 6; i++) await flush();
+      expect(says()).toEqual([
+        expect.objectContaining({ text: "2 + 2 is 4.", speak: false }),
+        expect.objectContaining({ text: "2 + 2 is 4.", speak: true }),
+      ]);
+      r.sessions.stop();
+      cancel.resolve();
+    });
   });
 
   describe("the local speech model at session start", () => {
@@ -12658,13 +12685,14 @@ describe("GPT-Live voice on the desktop (1953)", () => {
     ]);
     expect(r.relay.turnItem).toBe(2);
     // Its released line goes to GPT-Live for that utterance.
-    expect(await r.relay.say("Opened main.py in VS Code.")).toBe(true);
+    expect(await r.relay.say("Opened main.py in VS Code.").taken).toBe(true);
     await flush();
     expect(r.sent.at(-1)).toEqual({
       session: grant.session,
       voice: "voice-1",
       m: "say",
       item: 2,
+      line: 1,
       text: "Opened main.py in VS Code.",
     });
   });
@@ -12683,7 +12711,7 @@ describe("GPT-Live voice on the desktop (1953)", () => {
     expect(r.delivered[0]!.speech).toBeUndefined();
     expect(r.note).toHaveBeenCalledWith(VOICE_SLOW_TEXT);
     // A reply to words GPT-Live did not hear is spoken on this Mac.
-    expect(await r.relay.say("Scrolled.")).toBe(false);
+    expect(await r.relay.say("Scrolled.").taken).toBe(false);
   });
 
   it("plays reply audio in order, and drops it after a talk press until the next line", async () => {
@@ -12692,7 +12720,7 @@ describe("GPT-Live voice on the desktop (1953)", () => {
     r.relay.utteranceOpened();
     r.take(final(1, "what is two plus two"));
     r.streams[0]!.emit({ t: "transcript", item: 1, text: "What is two plus two?", final: true });
-    expect(await r.relay.say("Four.")).toBe(true);
+    expect(await r.relay.say("Four.").taken).toBe(true);
     r.streams[0]!.emit({ t: "audio", seq: 1, pcm: pcm(4_800) });
     r.streams[0]!.emit({ t: "audio", seq: 2, pcm: pcm(4_800) });
     await flush();
@@ -12711,11 +12739,94 @@ describe("GPT-Live voice on the desktop (1953)", () => {
     expect(r.played()).toHaveLength(2);
     expect(r.helper).toHaveBeenCalledWith({ op: "voiceStop" });
     // The next released line plays again; the helper sees its own play order.
-    expect(await r.relay.say("Still four.")).toBe(true);
+    expect(await r.relay.say("Still four.").taken).toBe(true);
     r.streams[0]!.emit({ t: "audio", seq: 4, pcm: pcm(1_200) });
     await flush();
     expect(r.played().map(([request]) => (request as { seq: number }).seq)).toEqual([1, 2, 3]);
     expect(Buffer.from((r.played()[2]![0] as { pcm: string }).pcm, "base64")).toHaveLength(1_200);
+  });
+
+  it("gives each released line a verdict, in order, and one voice at a time", async () => {
+    const r = rig();
+    await r.opened();
+    r.relay.utteranceOpened();
+    r.take(final(1, "open main dot py"));
+    r.streams[0]!.emit({ t: "transcript", item: 1, text: "Open main dot py.", final: true });
+    const first = r.relay.say("Checking.");
+    const second = r.relay.say("Opened main.py.");
+    expect(await first.taken).toBe(true);
+    expect(await second.taken).toBe(true);
+    expect(
+      r.sent.filter((body) => body.m === "say").map((body) => body.m === "say" && body.line),
+    ).toEqual([1, 2]);
+    r.streams[0]!.emit({ t: "line", line: 1, spoken: true });
+    expect(await first.heard).toBe(true);
+    // GPT-Live reworded the second line: this Mac says it, and its GPT-Live audio is dropped.
+    r.streams[0]!.emit({ t: "line", line: 2, spoken: false });
+    expect(await second.heard).toBe(false);
+    r.streams[0]!.emit({ t: "audio", seq: 1, pcm: pcm(4_800) });
+    await flush();
+    expect(r.played()).toHaveLength(0);
+    // A later line of the same turn goes straight to this Mac, after the one before it.
+    expect(await r.relay.say("It is open.").taken).toBe(false);
+  });
+
+  it("speaks a taken line on this Mac when the stream ends first, and nothing after Stop", async () => {
+    const r = rig();
+    await r.opened();
+    r.relay.utteranceOpened();
+    r.take(final(1, "open main dot py"));
+    r.streams[0]!.emit({ t: "transcript", item: 1, text: "Open main dot py.", final: true });
+    const taken = r.relay.say("Opened main.py.");
+    expect(await taken.taken).toBe(true);
+    // The session closes for quiet before GPT-Live said it (no verdict came).
+    r.streams[0]!.end({ ok: true, end: "idle" });
+    await flush();
+    expect(await taken.heard).toBe(false);
+
+    // Reopened: a talk press passes over a waiting line, and so does Stop.
+    await r.opened();
+    r.relay.utteranceOpened();
+    r.take(final(2, "scroll down"));
+    r.streams[1]!.emit({ t: "transcript", item: 1, text: "Scroll down.", final: true });
+    const pressed = r.relay.say("Scrolled.");
+    expect(await pressed.taken).toBe(true);
+    r.relay.interrupt();
+    expect(await pressed.heard).toBeNull();
+    // Its verdict arriving late changes nothing.
+    r.streams[1]!.emit({ t: "line", line: 1, spoken: false });
+    expect(await pressed.heard).toBeNull();
+    const stopped = r.relay.say("Scrolled again.");
+    expect(await stopped.taken).toBe(true);
+    r.relay.close();
+    expect(await stopped.heard).toBeNull();
+  });
+
+  it("waits for GPT-Live's words when this Mac heard more, as after a pause mid-sentence", async () => {
+    const r = rig();
+    await r.opened();
+    r.relay.utteranceOpened();
+    // GPT-Live settled the words before the pause; this Mac's final has the whole sentence.
+    r.streams[0]!.emit({ t: "transcript", item: 1, text: "Set a timer for", final: true });
+    r.take(final(1, "set a timer for twenty minutes"));
+    expect(r.delivered).toEqual([]);
+    // The rest of the sentence comes as the same utterance's corrected final.
+    r.streams[0]!.emit({
+      t: "transcript",
+      item: 1,
+      text: "Set a timer for twenty minutes.",
+      final: true,
+    });
+    expect(r.delivered).toEqual([
+      expect.objectContaining({ text: "Set a timer for twenty minutes.", speech: "openai-live" }),
+    ]);
+    // When the rest never comes, the words from this Mac go, never the cut-off ones.
+    r.relay.utteranceOpened();
+    r.streams[0]!.emit({ t: "transcript", item: 2, text: "Open the", final: true });
+    r.take(final(2, "open the downloads folder"));
+    await r.advance(VOICE_FINAL_WAIT_MS);
+    expect(r.delivered.at(-1)).toMatchObject({ text: "open the downloads folder" });
+    expect(r.delivered.at(-1)!.speech).toBeUndefined();
   });
 
   it("never gives a turn the late words of an earlier utterance", async () => {
@@ -12811,7 +12922,7 @@ describe("GPT-Live voice on the desktop (1953)", () => {
     expect(r.server.voice).toHaveBeenCalledTimes(1);
     expect(r.sent).toHaveLength(before);
     expect(r.delivered.at(-1)).toMatchObject({ utterance: 2, text: "scroll down" });
-    expect(await r.relay.say("Scrolled.")).toBe(false);
+    expect(await r.relay.say("Scrolled.").taken).toBe(false);
   });
 
   it("reopens after an idle close, and falls back when no session opens in time", async () => {
@@ -12863,7 +12974,7 @@ describe("GPT-Live voice on the desktop (1953)", () => {
     expect(r.streams[0]!.signal.aborted).toBe(true);
     expect(r.helper).toHaveBeenCalledWith({ op: "voiceStop" });
     r.relay.input(pcm(960));
-    expect(await r.relay.say("Done.")).toBe(false);
+    expect(await r.relay.say("Done.").taken).toBe(false);
   });
 
   it("never runs an earlier command twice when its final went out while GPT-Live was opening", async () => {
@@ -12928,14 +13039,15 @@ describe("GPT-Live voice on the desktop (1953)", () => {
       r.sent.push(body);
       return { ok: false, error: "not_found" } as never;
     });
-    expect(await r.relay.say("Opened Safari.")).toBe(false);
+    expect(await r.relay.say("Opened Safari.").taken).toBe(false);
     // A line still queued when the session ends is spoken on this Mac too.
     r.holdSends(true);
     r.relay.input(pcm(960));
     const queued = r.relay.say("Opened it.");
     r.streams[0]!.end({ ok: true, end: "idle" });
     await flush();
-    expect(await queued).toBe(false);
+    expect(await queued.taken).toBe(false);
+    expect(await queued.heard).toBe(false);
   });
 
   it("reads a voice stream longer than a turn may be, and only up to its end line", async () => {

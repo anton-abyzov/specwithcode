@@ -4181,13 +4181,16 @@ export function encodeStreamChunk(chunk: LiveAgentStreamChunk): string | null {
 // voicePlaying on/off ->   voiceSend {m: "mute" | "unmute"} ->   input_audio.mute / unmute
 //                          voiceSend {m: "say"} (released)  ->   commentary.append
 //                          voiceSend {m: "close"} (Stop)    ->   session.close
-// voicePlay {seq,pcm} <-   chunk {t: "audio"}               <-   output_audio.delta
+// voicePlay {seq,pcm} <-   chunk {t: "audio"}               <-   output_audio.delta (guarded)
+//                          chunk {t: "line"}                <-   output_transcript.delta
 //                          chunk {t: "transcript"}          <-   input_transcript.delta
 // voiceStop {fallback} <-  chunk {t: "fallback"}            <-   refusal, limit, error
 //
 // The transcript is shown in the bubble and enters the existing turn entry; a turn starts only
 // from the talk shortcut or the helper's own endpoint, never from GPT-Live. Only lines the planner
-// released after the turn's effects are known go up as `say`.
+// released after the turn's effects are known go up as `say`. Reply audio plays only while
+// GPT-Live's own transcript says the released line; each line then gets a `line` verdict, and a
+// line GPT-Live did not say is spoken by this Mac.
 
 /** Every PCM chunk on both wires: 24 kHz mono PCM16 little endian. */
 export const LIVE_AGENT_VOICE_SAMPLE_RATE = 24_000;
@@ -4286,6 +4289,12 @@ export type LiveAgentVoiceChunk =
     }
   /** Reply audio to forward as `voicePlay`, in `seq` order (1, 2, ...). */
   | { readonly t: "audio"; readonly seq: number; readonly pcm: string }
+  /**
+   * The verdict on released line `line` (the desktop's number from `say`): `spoken` once GPT-Live
+   * said it and its audio was sent; otherwise none of the rest of it plays and this Mac speaks the
+   * exact line. Every line taken with `ok` gets one, before `end` at the latest.
+   */
+  | { readonly t: "line"; readonly line: number; readonly spoken: boolean }
   /** Cumulative billed seconds and dollars of this voice session, counted in the session cap. */
   | { readonly t: "spend"; readonly seconds: number; readonly usd: number }
   /** GPT-Live cannot serve this turn: send `voiceStop` with `fallback` and show the note. */
@@ -4310,11 +4319,12 @@ export type LiveAgentVoiceSend = {
     | { readonly m: "mute" }
     | { readonly m: "unmute" }
     /**
-     * A line the planner released for utterance `item`, after the turn's effects are known. The
-     * server drops it when a later utterance superseded `item`; a refused command is never sent as
-     * done. GPT-Live paraphrases it; the bubble text stays the record.
+     * A line the planner released for utterance `item`, after the turn's effects are known, with
+     * the desktop's own number for it (`line`, 1, 2, ... per voice session). The server answers
+     * `not_found` when a later utterance superseded `item`; a refused command is never sent as
+     * done. A line taken gets a `line` verdict later. The bubble text stays the record.
      */
-    | { readonly m: "say"; readonly item: number; readonly text: string }
+    | { readonly m: "say"; readonly item: number; readonly line: number; readonly text: string }
     /** Stop: drop queued audio and send `session.close`. */
     | { readonly m: "close" }
   );
@@ -4345,6 +4355,8 @@ function readVoiceChunk(v: unknown): LiveAgentVoiceChunk | null {
         );
       case "audio":
         return keys(v, ["t", "seq", "pcm"]) && int(v.seq, 1, MAX_ID) && isVoicePcm(v.pcm);
+      case "line":
+        return keys(v, ["t", "line", "spoken"]) && int(v.line, 1, MAX_ID) && bool(v.spoken);
       case "spend":
         return (
           keys(v, ["t", "seconds", "usd"]) &&
@@ -4392,8 +4404,9 @@ export function parseVoiceSend(value: unknown): LiveAgentVoiceSend | null {
         );
       case "say":
         return (
-          keys(value, [...base, "item", "text"]) &&
+          keys(value, [...base, "item", "line", "text"]) &&
           int(value.item, 1, MAX_ID) &&
+          int(value.line, 1, MAX_ID) &&
           label(value.text, LIVE_AGENT_MAX_SAY_TEXT) &&
           value.text.trim() !== ""
         );

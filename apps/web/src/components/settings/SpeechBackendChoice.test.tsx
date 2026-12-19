@@ -228,8 +228,15 @@ describe("SpeechBackendChoice", () => {
     expect(text()).toContain("OpenAI bills at least 15 seconds of every session.");
     expect(text()).toContain(LIVE_FALLBACK_LINE);
     expect(text()).not.toContain(FALLBACK_LINE);
-    // Speak replies is off by default: GPT-Live then only listens, and the row says so.
+    // Speak replies is off by default: GPT-Live then only listens. The row says so and offers it,
+    // and nothing turns it on but that click.
     expect(text()).toContain("Speak replies is off, so GPT-Live only listens.");
+    expect(save).toHaveBeenCalledTimes(1);
+    await click("Turn on Speak replies");
+    expect(save).toHaveBeenLastCalledWith({ speak: true });
+    expect(save).toHaveBeenCalledTimes(2);
+    expect(text()).not.toContain("Turn on Speak replies");
+    expect(text()).not.toContain("Speak replies is off");
     // No speed claim: the measurement does not back one.
     expect(text()).not.toMatch(/fast|speed|experimental|beta/i);
   });
