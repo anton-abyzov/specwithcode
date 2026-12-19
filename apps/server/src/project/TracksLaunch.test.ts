@@ -417,6 +417,53 @@ const freeLeft = (
     });
   });
 
+const busy = (percent: number) => ({
+  usageLimits: {
+    checkedAt: "2026-10-25T00:00:00.000Z",
+    windows: [
+      {
+        id: "five_hour",
+        kind: "session" as const,
+        label: "Session",
+        usedPercent: percent,
+        resetsAt: "2099-10-25T05:00:00.000Z",
+      },
+    ],
+  },
+});
+
+it.effect("skips a free Daily entry at its usage threshold or ruled out by an avoid rule", () =>
+  Effect.gen(function* () {
+    const lunaAt92 = [providers[0]!, { ...withLuna[1]!, ...busy(92) }];
+    const byLimit = yield* freeLeft(
+      { modelLanes: { complex: [], routine: [luna, opusHere], complexEmpty: true } },
+      lunaAt92,
+    );
+    assert.strictEqual(byLimit.modelSelection.model, opusHere.model);
+    assert.strictEqual(byLimit.routing?.lane, "complex");
+    assert.isNull(byLimit.refused);
+
+    const byAvoid = yield* freeLeft(
+      {
+        modelLanes: { complex: [], routine: [luna, opusHere], complexEmpty: true },
+        learnedModelPreferences: [
+          {
+            id: "avoid-luna",
+            keywords: [],
+            lane: "complex" as const,
+            action: { kind: "avoid" as const, model: luna },
+            createdAt: "2026-10-25T00:00:00.000Z",
+          },
+        ],
+      },
+      withLuna,
+    );
+    assert.strictEqual(byAvoid.modelSelection.model, opusHere.model);
+    assert.strictEqual(byAvoid.routing?.lane, "complex");
+    assert.isNull(byAvoid.refused);
+  }),
+);
+
 it.effect(
   "keeps a free model the person picked when the switch is off, and refuses a seeded draft",
   () =>

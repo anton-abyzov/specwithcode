@@ -73,7 +73,7 @@ export function tierOfModel(
   // where that is what a source lists). A Complex track emptied by choice
   // still claims its built-in models here, on purpose (1934): an unrouted
   // thread on Fable keeps reading as Complex work, so its limit fallback
-  // never drops to a free Daily model.
+  // respects the Daily fallback switch and skips open-model routes and held sources.
   const builtIn = defaultLaneOfModel({ slug: model }, (entry, slug) => {
     if (laneEntryCovers(entry, slug)) return true;
     const [a, b] = [modelFamily(slug), modelFamily(entry)];

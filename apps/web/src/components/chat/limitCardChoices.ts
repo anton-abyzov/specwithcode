@@ -158,7 +158,7 @@ export function limitCardOrder(
 /**
  * The Daily entries a card's order lists for a Complex thread, by selection
  * key: `recommendedLimitChoice` never makes one that may not take complex
- * work (free, open route or held) the main button. The menu still lists it.
+ * work (open route or held) the main button. The menu still lists it.
  */
 const CROSSED_DAILY = new WeakMap<ReadonlyArray<FallbackOrderEntry>, ReadonlySet<string>>();
 

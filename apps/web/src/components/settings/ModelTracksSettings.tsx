@@ -135,7 +135,7 @@ export const TRACK_ENTRY_REFUSALS: Record<TrackEntryRefusal, string> = {
   duplicate: "That model is already in this list.",
   full: "This list is full. Remove a model first.",
   "free-in-hard-track":
-    "Free models do not run on Review. Add it to Daily or Complex, or pick it for one thread.",
+    "A free model does not run on Review. Add it to Daily or Complex, or pick it for one thread.",
   "free-not-last":
     "A free model stays last on Daily, so it is only used when nothing else has room.",
   "open-model-review":
