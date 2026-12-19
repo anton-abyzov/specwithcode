@@ -329,3 +329,46 @@ export function reportedVoiceModel(value: unknown): string | null {
     ? value
     : null;
 }
+
+// Route B: the voice check -------------------------------------------------------------------
+
+/**
+ * What the ChatGPT voice check says for this Mac now. Only `passed` makes the choice selectable:
+ * the last check passed for the same Codex version, binary, Codex home and account type, on this
+ * revision of the check. `needed` means no check ran for that key; `failed` means the last one for
+ * it did not pass. The other states name what stops a check before it can run.
+ */
+export const LIVE_AGENT_PLAN_VOICE_CHECK_STATES = [
+  "passed",
+  "needed",
+  "failed",
+  "codex_missing",
+  "signed_out",
+  "not_chatgpt",
+  "untested_version",
+  "not_isolated",
+] as const;
+export type LiveAgentPlanVoiceCheckState = (typeof LIVE_AGENT_PLAN_VOICE_CHECK_STATES)[number];
+
+export interface LiveAgentPlanVoiceCheck {
+  readonly state: LiveAgentPlanVoiceCheckState;
+  /** The Codex release seen, for example `0.177.3`. Null when Codex was not reached. */
+  readonly version: string | null;
+  /** When the check of this key last ran, in epoch milliseconds. Null when it never ran. */
+  readonly checkedAtMs: number | null;
+}
+
+/** A plain Codex release with an optional pre-release, short enough to show. */
+const CHECK_VERSION = /^\d{1,9}\.\d{1,9}\.\d{1,9}(-[0-9A-Za-z.-]{1,20})?$/;
+
+/** The check status, or null when any field is missing, extra or malformed. */
+export function parsePlanVoiceCheck(value: unknown): LiveAgentPlanVoiceCheck | null {
+  if (!isRecord(value) || !exactly(value, ["state", "version", "checkedAtMs"])) return null;
+  const { version, checkedAtMs } = value;
+  const ok =
+    oneOf(LIVE_AGENT_PLAN_VOICE_CHECK_STATES, value.state) &&
+    (version === null || (typeof version === "string" && CHECK_VERSION.test(version))) &&
+    (checkedAtMs === null ||
+      (typeof checkedAtMs === "number" && Number.isSafeInteger(checkedAtMs) && checkedAtMs >= 0));
+  return ok ? (value as unknown as LiveAgentPlanVoiceCheck) : null;
+}

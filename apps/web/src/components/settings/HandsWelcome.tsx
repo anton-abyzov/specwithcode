@@ -10,6 +10,8 @@ import {
   LIVE_AGENT_CLOUD_SPEECH,
   LIVE_AGENT_LIVE_AUDIO_RECIPIENT,
   LIVE_AGENT_LIVE_VOICE,
+  LIVE_AGENT_PLAN_VOICE,
+  LIVE_AGENT_PLAN_VOICE_AUDIO_RECIPIENT,
   speechAudioRecipients,
   parseConfigPatch,
   practicePhase,
@@ -52,7 +54,7 @@ import { InfoTip } from "./AskPersiInfoTip";
 import { ReadinessNote } from "./AskPersiReadinessNote";
 import { canStart, mergeVoiceGrants, setupReadiness } from "./askPersiReadiness";
 import { modelShareText, setupSummary } from "./askPersiSummary";
-import { liveVoiceConsent } from "./jarvisSpeech";
+import { liveVoiceConsent, planVoiceConsent } from "./jarvisSpeech";
 import { SharePicker } from "./SharePicker";
 import { LIVE_AGENT_STARTED, nothingConnected, planWalk } from "./liveAgentGuide";
 import {
@@ -444,6 +446,7 @@ export function HandsSteps({
   flight = null,
   resume = false,
   live = LIVE_AGENT_LIVE_VOICE,
+  planVoice = LIVE_AGENT_PLAN_VOICE,
 }: {
   bridge: HandsBridge;
   onClose: () => void;
@@ -460,6 +463,11 @@ export function HandsSteps({
   resume?: boolean;
   /** Whether this build offers GPT-Live voice; tests set it so they do not depend on the build. */
   live?: boolean;
+  /**
+   * Whether this build offers ChatGPT voice; tests set it so they do not depend on the build. It
+   * is chosen only in Settings > Persi Jarvis, after its check, so setup only names a saved one.
+   */
+  planVoice?: boolean;
 }) {
   const tx = useTx();
   const startHint = useId();
@@ -597,7 +605,7 @@ export function HandsSteps({
     (chord) => setConflicts(chord ? [chord] : []),
   );
   const status = setup?.status;
-  const audio = speechAudioRecipients(config ?? null, LIVE_AGENT_CLOUD_SPEECH, live);
+  const audio = speechAudioRecipients(config ?? null, LIVE_AGENT_CLOUD_SPEECH, live, planVoice);
   const consent = !!setup && consentCovers(setup.config, setup.status.recipients, audio);
   // The ChatGPT plan is offered once this Mac can check it; a saved plan the server still lets
   // run is shown too. A build without the check never names it.
@@ -2130,6 +2138,7 @@ export function HandsSteps({
           jev: jevRecipient ?? null,
           cap: usd.format(config.capUsd),
           live,
+          plan: planVoice,
         },
         tx,
       )
@@ -2437,12 +2446,14 @@ export function HandsSteps({
                       : "") +
                     (audio.includes(LIVE_AGENT_LIVE_AUDIO_RECIPIENT)
                       ? " " + liveVoiceConsent(tx)
-                      : audio.length > 0
-                        ? " " +
-                          tx(
-                            "After setup, OpenAI receives microphone audio for spoken requests when a key is available.",
-                          )
-                        : "") +
+                      : audio.includes(LIVE_AGENT_PLAN_VOICE_AUDIO_RECIPIENT)
+                        ? " " + planVoiceConsent(tx)
+                        : audio.length > 0
+                          ? " " +
+                            tx(
+                              "After setup, OpenAI receives microphone audio for spoken requests when a key is available.",
+                            )
+                          : "") +
                     (summary.local ? " " + tx("A local server may forward data.") : "")}
                 </InfoTip>
               </>

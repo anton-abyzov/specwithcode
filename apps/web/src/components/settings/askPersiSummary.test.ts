@@ -252,3 +252,38 @@ it("describes GPT-Live voice by its own price, cap and audio, never as transcrip
   expect(off.cost).not.toContain("GPT-Live");
   expect(off.voice).toContain("Speech to text on this Mac.");
 });
+
+it("describes ChatGPT voice on the plan by its own recipient, with no key and no price", () => {
+  const voice = (patch: Partial<LiveAgentConfig>, hearAllowed = true, on = true) =>
+    setupSummary(
+      {
+        config: { ...LIVE_AGENT_DEFAULT_CONFIG, ...patch },
+        model: "Vision",
+        cap: "$8",
+        jev: null,
+        hearAllowed,
+        plan: on,
+      },
+      tx,
+    );
+  const row = voice({ provider: "codex-plan", speechBackend: "chatgpt-voice", speak: true });
+  expect(row.destinations).toEqual(["OpenAI", "OpenAI ChatGPT voice"]);
+  expect(row.leaves).toContain(
+    "Microphone audio streams to OpenAI ChatGPT voice for the whole open session",
+  );
+  expect(row.leaves).toContain("Persi uses whichever ChatGPT account Codex is signed in to.");
+  expect(row.cost).toContain("Uses your ChatGPT plan's voice allowance, not an API key.");
+  expect(row.cost).not.toMatch(/\$0\.|transcription|GPT-Live/);
+  expect(row.voice).toBe(
+    "ChatGPT voice, with this Mac as backup. ChatGPT voice speaks replies, with your Mac voice as backup.",
+  );
+  const typing = voice({ provider: "codex-plan", speechBackend: "chatgpt-voice" }, false);
+  expect(typing.cost).toContain(
+    "If you enable the microphone later, OpenAI ChatGPT voice can hear and answer you.",
+  );
+  // While the switch is off, a saved choice reads as this Mac and names no audio recipient.
+  const off = voice({ provider: "codex-plan", speechBackend: "chatgpt-voice" }, true, false);
+  expect(off.destinations).toEqual(["OpenAI"]);
+  expect(off.leaves).not.toContain("ChatGPT voice");
+  expect(off.voice).toContain("Speech to text on this Mac.");
+});

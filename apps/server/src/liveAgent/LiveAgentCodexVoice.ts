@@ -49,6 +49,9 @@ import {
   LIVE_AGENT_PLAN_VOICE_IDLE_MS,
   LIVE_AGENT_PLAN_VOICE_LIMIT_MS,
   LIVE_AGENT_PLAN_VOICE_SDP_MS,
+  parsePlanVoiceCheck,
+  type LiveAgentPlanVoiceCheck,
+  type LiveAgentPlanVoiceCheckState,
   type LiveAgentPlanVoiceChunk,
   type LiveAgentPlanVoiceEndReason,
   type LiveAgentPlanVoiceFallbackReason,
@@ -170,6 +173,94 @@ export function planVoiceBilling(read: unknown): "free" | "limit_reached" | "cre
   if (balance === null || balance === undefined) return "free";
   const amount = typeof balance === "string" ? Number(balance) : Number.NaN;
   return Number.isFinite(amount) && amount <= 0 ? "free" : "credits";
+}
+
+/**
+ * The revision of the voice check. Raise it when the voice window or this service changes what
+ * the check proves: every earlier pass then asks for a new check.
+ */
+export const PLAN_VOICE_CHECK_REVISION = 1;
+
+/**
+ * What a check result is kept for, on this Mac only. A pass covers only the same key: another
+ * Codex release, binary, Codex home, account type or check revision asks for the check again. The
+ * account type is all Persi knows of the account, so another ChatGPT account signed in to the
+ * same Codex home is not seen.
+ */
+export interface PlanVoiceCheckKey {
+  readonly revision: number;
+  readonly version: string;
+  readonly binary: string;
+  readonly home: string;
+  readonly account: string;
+}
+
+/** One kept check result. A result never holds an SDP, a transcript or an account detail. */
+export interface PlanVoiceCheckRecord {
+  readonly key: PlanVoiceCheckKey;
+  readonly passed: boolean;
+  readonly checkedAtMs: number;
+}
+
+const KEY_FIELDS = ["revision", "version", "binary", "home", "account"] as const;
+const keyText = (value: unknown, max: number) =>
+  typeof value === "string" && value !== "" && value.length <= max;
+
+/** A kept check result read back, or null for anything malformed: then the check is needed. */
+export function readPlanVoiceCheckRecord(value: unknown): PlanVoiceCheckRecord | null {
+  const record = rec(value);
+  const key = rec(record?.key);
+  if (record === null || key === null) return null;
+  if (Object.keys(record).length !== 3 || Object.keys(key).length !== KEY_FIELDS.length)
+    return null;
+  const ok =
+    Number.isSafeInteger(key.revision) &&
+    keyText(key.version, 40) &&
+    keyText(key.binary, 4096) &&
+    keyText(key.home, 4096) &&
+    keyText(key.account, 40) &&
+    typeof record.passed === "boolean" &&
+    Number.isSafeInteger(record.checkedAtMs) &&
+    (record.checkedAtMs as number) >= 0;
+  return ok ? (record as unknown as PlanVoiceCheckRecord) : null;
+}
+
+const sameKey = (a: PlanVoiceCheckKey, b: PlanVoiceCheckKey) =>
+  KEY_FIELDS.every((field) => a[field] === b[field]);
+
+/**
+ * What Settings shows for the check. `current` is this Mac's key now, or why no check can run.
+ * Only a kept pass for exactly the current key, on this revision, gives `passed`. A key can only
+ * be read for a ChatGPT sign-in on a voice-tested release, so anything else never passes.
+ */
+export function planVoiceCheckStatus(
+  kept: unknown,
+  current:
+    | { readonly key: PlanVoiceCheckKey }
+    | {
+        readonly refused: Exclude<LiveAgentPlanVoiceCheckState, "passed" | "needed" | "failed">;
+        readonly version: string | null;
+      },
+): LiveAgentPlanVoiceCheck {
+  // A version is shown only as a plain release; anything else shows none.
+  const shown = (seen: string | null) =>
+    parsePlanVoiceCheck({ state: "needed", version: seen, checkedAtMs: null })?.version ?? null;
+  if ("refused" in current)
+    return { state: current.refused, version: shown(current.version), checkedAtMs: null };
+  const { key } = current;
+  const version = shown(key.version);
+  if (key.account !== "chatgpt") return { state: "not_chatgpt", version, checkedAtMs: null };
+  if (!voiceCodexTested(key.version))
+    return { state: "untested_version", version, checkedAtMs: null };
+  const record = readPlanVoiceCheckRecord(kept);
+  // A pass from an earlier revision of the check, or for another key, covers nothing now.
+  if (record === null || key.revision !== PLAN_VOICE_CHECK_REVISION || !sameKey(record.key, key))
+    return { state: "needed", version, checkedAtMs: null };
+  return {
+    state: record.passed ? "passed" : "failed",
+    version,
+    checkedAtMs: record.checkedAtMs,
+  };
 }
 
 /** The Codex home a process with this setting reads: Settings, then `CODEX_HOME`, then `~/.codex`. */

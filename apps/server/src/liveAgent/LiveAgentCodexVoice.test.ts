@@ -39,7 +39,10 @@ import {
   LiveAgentCodexVoice,
   layer as codexVoiceLayer,
   planVoiceBilling,
+  PLAN_VOICE_CHECK_REVISION,
+  planVoiceCheckStatus,
   PLAN_VOICE_PROMPT,
+  readPlanVoiceCheckRecord,
   realtimeStartParams,
   spanCapMs,
 } from "./LiveAgentCodexVoice.ts";
@@ -823,3 +826,59 @@ it.effect("falls back on a realtime error, a refused start, no answer in time, o
     );
   }),
 );
+
+it("offers ChatGPT voice only while a kept pass covers exactly this Mac's Codex, home and account", () => {
+  const key = {
+    revision: PLAN_VOICE_CHECK_REVISION,
+    version: "0.177.3",
+    binary: "/opt/homebrew/bin/codex",
+    home: "/Users/someone/.codex",
+    account: "chatgpt",
+  };
+  const kept = (passed: boolean, over: Partial<typeof key> = {}) => ({
+    key: { ...key, ...over },
+    passed,
+    checkedAtMs: 1_000,
+  });
+  expect(planVoiceCheckStatus(kept(true), { key })).toEqual({
+    state: "passed",
+    version: "0.177.3",
+    checkedAtMs: 1_000,
+  });
+  expect(planVoiceCheckStatus(kept(false), { key }).state).toBe("failed");
+  // No check yet, a malformed file, or any change of the key asks for the check again.
+  for (const other of [
+    null,
+    "passed",
+    { ...kept(true), extra: 1 },
+    kept(true, { binary: "/usr/local/bin/codex" }),
+    kept(true, { home: "/Users/someone/other-codex" }),
+    kept(true, { revision: PLAN_VOICE_CHECK_REVISION - 1 }),
+  ])
+    expect(planVoiceCheckStatus(other, { key })).toEqual({
+      state: "needed",
+      version: "0.177.3",
+      checkedAtMs: null,
+    });
+  // A Codex update or an API key sign-in is never covered by an earlier pass.
+  expect(
+    planVoiceCheckStatus(kept(true, { version: "0.178.0" }), {
+      key: { ...key, version: "0.178.0" },
+    }).state,
+  ).toBe("untested_version");
+  expect(
+    planVoiceCheckStatus(kept(true, { account: "apiKey" }), { key: { ...key, account: "apiKey" } })
+      .state,
+  ).toBe("not_chatgpt");
+  // Before a key can be read: the reason, and a version only when it is a plain release.
+  expect(planVoiceCheckStatus(kept(true), { refused: "signed_out", version: null })).toEqual({
+    state: "signed_out",
+    version: null,
+    checkedAtMs: null,
+  });
+  expect(
+    planVoiceCheckStatus(kept(true), { refused: "untested_version", version: "<b>0.1</b>" })
+      .version,
+  ).toBeNull();
+  expect(readPlanVoiceCheckRecord(kept(true, { account: "" }))).toBeNull();
+});

@@ -44,6 +44,12 @@ type PermissionActions = {
   /** Saves the plan's speed tier or model; answers the plan status, read with `parsePlanStatus`. */
   readonly planChoose?: (choice: LiveAgentPlanChoice) => Promise<LiveAgentBridgeResult<unknown>>;
   /**
+   * The ChatGPT voice check. `run: false` reads the last result for this Mac; `run: true` runs a
+   * new check, which uses some of the plan's voice allowance, so only a click asks for it. Absent
+   * on desktop builds before it. The value is read with `parsePlanVoiceCheck`.
+   */
+  readonly planVoiceCheck?: (run: boolean) => Promise<LiveAgentBridgeResult<unknown>>;
+  /**
    * The sidebar button's start: the same activation as the File menu and the talk shortcut, in
    * the desktop's main process. Absent on desktop builds before it, which use `start`.
    */
