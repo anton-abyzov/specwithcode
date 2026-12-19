@@ -18,7 +18,11 @@ const plan: LiveAgentConfig = {
 // M3-06: on the ChatGPT plan, a key already saved in Persi Jarvis is not asked for again.
 describe("which saved key pays for OpenAI speech", () => {
   it("names the key saved for safety checks on the plan, so the key field stays away", () => {
-    const config = { ...plan, hasDecisionsKey: true, speechKeyFrom: "decisions" as const };
+    const config: LiveAgentConfig = {
+      ...plan,
+      hasDecisionsKey: true,
+      speechKeyFrom: "decisions",
+    };
     expect(hasSpeechKey(config)).toBe(true);
     expect(speechKeySource(config, tx)).toBe("Uses the OpenAI API key saved for safety checks.");
   });
@@ -39,7 +43,8 @@ describe("which saved key pays for OpenAI speech", () => {
   it("reads an older server that sends no source as before", () => {
     const older = { ...LIVE_AGENT_DEFAULT_CONFIG, provider: "openai" as const, hasKey: true };
     expect(speechKeyFrom(older)).toBe("model");
-    expect(speechKeyFrom({ ...plan, hasDecisionsKey: true })).toBeNull();
+    const checksOnly: LiveAgentConfig = { ...plan, hasDecisionsKey: true };
+    expect(speechKeyFrom(checksOnly)).toBeNull();
     expect(speechKeyFrom({ ...plan, hasSpeechKey: true })).toBe("speech");
   });
 });
