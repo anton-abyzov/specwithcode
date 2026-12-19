@@ -2932,8 +2932,8 @@ export function parseSpeechSecret(value: unknown): LiveAgentSpeechSecret | null 
 /** The lowest reasoning effort a preset accepts, for the quickest answer on a screen task. */
 export type LiveAgentReasoningEffort = "none" | "low";
 
-// Published standard input/output USD per million tokens. Terra and Astra: official model pages
-// checked December 16, 2026 (https://developers.openai.com/api/docs/models/), both take image
+// Published standard input/output USD per million tokens. Terra, Astra, and Luna: official model
+// pages checked December 19, 2026 (https://developers.openai.com/api/docs/models/), all take image
 // input. Availability depends on the API account. Keep the pair in one patch: changing a model
 // separately clears its prices and consent.
 //

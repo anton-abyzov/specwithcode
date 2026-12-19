@@ -1,19 +1,24 @@
 /**
- * Shared provider, model-by-name and speed selection contract for Persi Jarvis.
+ * Deterministic model-by-name and speed-tier selection contract for Persi Jarvis.
  *
- * Keeps voice/text requests ("use Luna", "switch to 6.2 Sol ultrafast") and settings UI aligned
- * with the server's real write routes without ever silently switching billing routes or hiding
- * unavailable speeds. Speech models (Apple Speech, OpenAI Speech, GPT-Live) are configured
- * separately from the screen-action planner model.
+ * Keeps Persi Jarvis screen-action planning strictly separated from:
+ * - Speech and voice backends (Apple Speech, Parakeet local speech, OpenAI Speech, GPT-Live 1.1/1.2)
+ * - Cross-provider billing routes (never silently switches between ChatGPT plan, OpenAI API, Claude API, or compatible endpoints)
+ * - Models excluded from ChatGPT plan screen planning (for example GPT-6 Luna, which failed accuracy testing)
+ *
+ * Returns either the exact server write contract (PUT /api/desktop/live-agent/plan-choice or
+ * PUT /api/desktop/live-agent/config) or an honest refusal listing what is actually available.
  */
 import {
   LIVE_AGENT_ANTHROPIC_MODELS,
   anthropicPrices,
+  compatibleRouteId,
+  isLocalBaseUrl,
+  isOllamaCloudModel,
   liveAgentRoute,
   type LiveAgentRouteId,
   type LiveAgentRouteModel,
 } from "./modelRoutes.ts";
-import { LIVE_AGENT_NAME } from "./names.ts";
 import {
   LIVE_AGENT_PLAN_CHOICE_ROUTE,
   LIVE_AGENT_PLAN_DEFAULT_TIER,
@@ -30,6 +35,8 @@ import {
   type LiveAgentPrices,
   type LiveAgentProvider,
 } from "./protocol.ts";
+
+const LIVE_AGENT_NAME = "Persi Jarvis";
 
 export type JarvisSpeedTier = LiveAgentPlanTier;
 
@@ -91,6 +98,7 @@ export type JarvisModelSpeedWrite =
 export type JarvisModelSpeedRefusalReason =
   | JarvisModelRefusalReason
   | "invalid_speed"
+  | "plan_unchecked"
   | "speed_unsupported_on_route"
   | "unavailable_speed";
 
@@ -162,7 +170,7 @@ export function parseJarvisSpeed(phrase: string): JarvisSpeedTier | null {
 }
 
 const SPEECH_MODEL_PATTERN =
-  /\b(gpt[\s._-]*live(?:\b|[\s._-]*1(?:\.[12])?)|gpt[\s._-]*4o[\s._-]*(?:mini[\s._-]*)?transcribe|transcribe|whisper|apple[\s._-]*speech|on[\s._-]*device[\s._-]*speech|realtime)\b/i;
+  /\b(gpt[\s._-]*live(?:\b|[\s._-]*1(?:\.[12])?)|gpt[\s._-]*4o[\s._-]*(?:mini[\s._-]*)?(?:transcribe|tts)|transcribe|tts|whisper|apple[\s._-]*speech|on[\s._-]*device[\s._-]*speech|openai[\s._-]*speech|local[\s._-]*speech|parakeet(?:[\s._-]*v\d+)?|realtime)\b/i;
 
 const CLAUDE_FAMILY_PATTERN = /\b(claude|sonnet|opus|haiku|fable|anthropic)\b/i;
 const OPENAI_FAMILY_PATTERN = /\b(gpt|terra|luna|astra|sol|openai|chatgpt)\b/i;
@@ -189,8 +197,68 @@ function normalizeKey(text: string): string {
     .trim();
 }
 
-function tokenize(text: string): readonly string[] {
-  return text.toLowerCase().match(/[a-z]+|\d+(?:\.\d+)?/g) ?? [];
+function tokenizeParts(text: string): readonly string[] {
+  return text.toLowerCase().match(/[a-z]+|\d+/g) ?? [];
+}
+
+function meaningfulTokens(tokens: readonly string[]): readonly string[] {
+  const filtered = tokens.filter((token) => !PREFIX_NOISE.has(token));
+  return filtered.length > 0 ? filtered : tokens;
+}
+
+function sameTokenSequence(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && a.every((token, index) => token === b[index]);
+}
+
+function isDigits(token: string): boolean {
+  return /^\d+$/.test(token);
+}
+
+/**
+ * Checks whether `hay` contains every token in `needle` with at least the same multiplicity
+ * and preserves contiguous numeric runs (so "5 5" or "5.5" matches 5.5 without matching a lone 5,
+ * and "1.5" never matches "5.1").
+ */
+function matchesTokens(hay: readonly string[], needle: readonly string[]): boolean {
+  if (needle.length === 0) return false;
+  const counts = new Map<string, number>();
+  for (const token of hay) counts.set(token, (counts.get(token) ?? 0) + 1);
+  for (const token of needle) {
+    const remaining = counts.get(token) ?? 0;
+    if (remaining <= 0) return false;
+    counts.set(token, remaining - 1);
+  }
+  for (let i = 0; i < needle.length;) {
+    if (!isDigits(needle[i]!)) {
+      i += 1;
+      continue;
+    }
+    let j = i;
+    while (j < needle.length && isDigits(needle[j]!)) j += 1;
+    if (j - i > 1) {
+      let found = false;
+      for (let start = 0; start <= hay.length - (j - i); start += 1) {
+        let allEqual = true;
+        for (let k = 0; k < j - i; k += 1) {
+          if (hay[start + k] !== needle[i + k]) {
+            allEqual = false;
+            break;
+          }
+        }
+        if (allEqual) {
+          found = true;
+          break;
+        }
+      }
+      if (!found) return false;
+    }
+    i = j;
+  }
+  return true;
+}
+
+function hasPositivePrices(prices: LiveAgentPrices | null): prices is LiveAgentPrices {
+  return prices !== null && prices.inputPerM > 0 && prices.outputPerM > 0;
 }
 
 function candidatesFor(context: JarvisModelSelectionContext): readonly JarvisModelCandidate[] {
@@ -207,9 +275,7 @@ function candidatesFor(context: JarvisModelSelectionContext): readonly JarvisMod
   }
   if (context.provider === "openai") {
     const allowed =
-      context.discoveredOpenAiModels && context.discoveredOpenAiModels.length > 0
-        ? new Set(context.discoveredOpenAiModels)
-        : null;
+      context.discoveredOpenAiModels !== undefined ? new Set(context.discoveredOpenAiModels) : null;
     return LIVE_AGENT_VISION_MODELS.filter(
       (model) => !model.retired && (allowed === null || allowed.has(model.value)),
     ).map((model) => ({
@@ -222,7 +288,7 @@ function candidatesFor(context: JarvisModelSelectionContext): readonly JarvisMod
   }
   if (context.provider === "anthropic") {
     const allowed =
-      context.routeModels && context.routeModels.length > 0
+      context.routeModels !== undefined
         ? new Set(
             context.routeModels
               .filter((model) => anthropicPrices(model.id) !== null)
@@ -239,8 +305,9 @@ function candidatesFor(context: JarvisModelSelectionContext): readonly JarvisMod
       prices: model.prices,
     }));
   }
+  const isOllama = compatibleRouteId(context.baseUrl ?? "") === "ollama";
   return (context.routeModels ?? [])
-    .filter((model) => model.vision !== false)
+    .filter((model) => model.vision !== false && !(isOllama && isOllamaCloudModel(model.id)))
     .map((model) => ({
       id: model.id,
       label: model.id,
@@ -322,13 +389,29 @@ export function resolveJarvisModelByName(
     context.provider === "codex-plan" &&
     (/\bluna\b/i.test(trimmed) || planModelLeftOut(trimmed.toLowerCase().replace(/\s+/g, "-")))
   ) {
+    const excludedName = /\bluna\b/i.test(trimmed) ? "GPT-6 Luna" : trimmed;
     const suffix =
       availableLabels.length > 0 ? ` Available models: ${formatList(availableLabels)}.` : "";
     return {
       ok: false,
       reason: "excluded_model",
       available: availableIds,
-      message: `GPT-6 Luna is not available for screen planning on your ChatGPT plan because it failed accuracy testing (3 of 12).${suffix}`,
+      message: `${excludedName} is not available for screen planning on your ChatGPT plan because it failed accuracy testing (3 of 12).${suffix}`,
+    };
+  }
+
+  if (
+    context.provider === "openai-compatible" &&
+    compatibleRouteId(context.baseUrl ?? "") === "ollama" &&
+    isOllamaCloudModel(trimmed)
+  ) {
+    const suffix =
+      availableLabels.length > 0 ? ` Available models: ${formatList(availableLabels)}.` : "";
+    return {
+      ok: false,
+      reason: "excluded_model",
+      available: availableIds,
+      message: `"${trimmed}" forwards requests to Ollama Cloud and cannot run under local Ollama consent.${suffix}`,
     };
   }
 
@@ -345,9 +428,8 @@ export function resolveJarvisModelByName(
     if (preferred !== undefined) return { ok: true, candidate: preferred };
   }
 
-  const rawTokens = tokenize(trimmed);
-  const meaningful = rawTokens.filter((token) => !PREFIX_NOISE.has(token));
-  const queryTokens = meaningful.length > 0 ? meaningful : rawTokens;
+  const rawTokens = tokenizeParts(trimmed);
+  const queryTokens = meaningfulTokens(rawTokens);
 
   if (queryTokens.length === 1) {
     const singlePreferred = PREFERRED_ALIASES[queryTokens[0]!];
@@ -357,17 +439,28 @@ export function resolveJarvisModelByName(
     }
   }
 
-  const labelMatched = candidates.filter((candidate) => {
-    const hay = new Set(tokenize(candidate.label));
-    return queryTokens.every((token) => hay.has(token));
-  });
+  const exactMeaningful = candidates.filter(
+    (candidate) =>
+      sameTokenSequence(meaningfulTokens(tokenizeParts(candidate.label)), queryTokens) ||
+      sameTokenSequence(meaningfulTokens(tokenizeParts(candidate.id)), queryTokens),
+  );
+  if (exactMeaningful.length === 1) return { ok: true, candidate: exactMeaningful[0]! };
+  if (exactMeaningful.length > 1) {
+    return {
+      ok: false,
+      reason: "ambiguous",
+      matches: exactMeaningful.map((candidate) => candidate.id),
+      message: `"${trimmed}" matches multiple models on ${currentRoute}: ${formatList(exactMeaningful.map((candidate) => candidate.label))}. Say the exact version.`,
+    };
+  }
+
+  const labelMatched = candidates.filter((candidate) =>
+    matchesTokens(tokenizeParts(candidate.label), queryTokens),
+  );
   const matched =
     labelMatched.length > 0
       ? labelMatched
-      : candidates.filter((candidate) => {
-          const hay = new Set([...tokenize(candidate.id), ...tokenize(candidate.label)]);
-          return queryTokens.every((token) => hay.has(token));
-        });
+      : candidates.filter((candidate) => matchesTokens(tokenizeParts(candidate.id), queryTokens));
 
   if (matched.length === 1) return { ok: true, candidate: matched[0]! };
   if (matched.length > 1) {
@@ -442,6 +535,20 @@ export function evaluateJarvisModelSpeedChange(
     target = resolved.candidate;
   } else {
     const existing = candidates.find((candidate) => candidate.id === input.currentModel);
+    if (input.provider === "codex-plan" && existing === undefined) {
+      const planUnchecked = !input.planModels || input.planModels.length === 0;
+      const availableLabels = candidates.map((candidate) => candidate.label);
+      const suffix =
+        availableLabels.length > 0 ? ` Available models: ${formatList(availableLabels)}.` : "";
+      return {
+        ok: false,
+        reason: planUnchecked ? "plan_unchecked" : "not_available",
+        availableModels: candidates.map((candidate) => candidate.id),
+        message: planUnchecked
+          ? `Check your ChatGPT plan in Settings > ${LIVE_AGENT_NAME} first so Persi knows which speeds ${input.currentModel || "your current model"} supports.`
+          : `${input.currentModel} is not listed on your current ChatGPT plan check, so Persi cannot verify its speed options.${suffix}`,
+      };
+    }
     const knownVision = LIVE_AGENT_VISION_MODELS.find((m) => m.value === input.currentModel);
     const knownClaude = LIVE_AGENT_ANTHROPIC_MODELS.find((m) => m.value === input.currentModel);
     target = existing ?? {
@@ -484,16 +591,26 @@ export function evaluateJarvisModelSpeedChange(
       };
     }
 
+    const localCompatible =
+      input.provider === "openai-compatible" && isLocalBaseUrl(input.baseUrl ?? "");
+    const positivePrices = hasPositivePrices(target.prices) ? target.prices : null;
+    const validPrices = positivePrices !== null;
     const body: { readonly model: string; readonly prices?: LiveAgentPrices } =
       input.provider === "anthropic"
         ? { model: target.id }
-        : target.prices !== null
-          ? { model: target.id, prices: target.prices }
-          : { model: target.id };
+        : input.provider === "openai"
+          ? target.prices !== null
+            ? { model: target.id, prices: target.prices }
+            : { model: target.id }
+          : positivePrices !== null
+            ? { model: target.id, prices: positivePrices }
+            : { model: target.id };
 
     const note =
-      input.provider === "openai-compatible" && target.prices === null
-        ? "Set token prices and pass the vision check in Settings if this server has not been verified yet."
+      input.provider === "openai-compatible"
+        ? !localCompatible && !validPrices
+          ? `Set positive token prices and pass the vision check in Settings > ${LIVE_AGENT_NAME} before running this model.`
+          : `Changing the model clears its saved vision check; pass the vision check in Settings > ${LIVE_AGENT_NAME} before running.`
         : undefined;
 
     return {
