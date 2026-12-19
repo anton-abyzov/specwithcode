@@ -65,6 +65,7 @@ const TIER_USAGE: Readonly<
   "gpt-6.1-terra": { faster: 2.5 },
   "gpt-6-astra": { faster: 2.5, ultrafast: 8 },
   "gpt-6-sol": { faster: 2.5 },
+  "gpt-6-luna": { faster: 2.5 },
 };
 
 /** How many times as fast as Standard a speed uses the plan on a model; null when not known. */
