@@ -1,0 +1,80 @@
+[package]
+name = "persi-live-control"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+rust-version = "1.85"
+description = "Persi Jarvis helper for Windows: the protocol version 7 peer of native/live-control"
+build = "build.rs"
+
+[lib]
+name = "persi_live_control"
+path = "src/lib.rs"
+
+[[bin]]
+name = "persi-live-control"
+path = "src/main.rs"
+
+[dependencies]
+serde_json = "1.0.157"
+
+# The full Win32 surface the helper's modules use, frozen here so later modules add no
+# dependency churn. Each group names the module that needs it.
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.101.0", features = [
+  # pipe.rs
+  "Wdk_Storage_FileSystem",
+  "Win32_Foundation",
+  "Win32_Security",
+  "Win32_Storage_FileSystem",
+  "Win32_System_IO",
+  "Win32_System_Pipes",
+  "Win32_System_Threading",
+  # capture.rs, mask.rs, displays.rs: Windows Graphics Capture, Direct3D 11, WIC
+  "Foundation",
+  "Graphics_Capture",
+  "Graphics_DirectX",
+  "Graphics_DirectX_Direct3D11",
+  "Win32_Graphics_Direct3D",
+  "Win32_Graphics_Direct3D11",
+  "Win32_Graphics_Dxgi",
+  "Win32_Graphics_Dxgi_Common",
+  "Win32_Graphics_Gdi",
+  "Win32_Graphics_Imaging",
+  "Win32_System_WinRT",
+  "Win32_System_WinRT_Direct3D11",
+  "Win32_System_WinRT_Graphics_Capture",
+  "Win32_UI_HiDpi",
+  # input.rs, hooks.rs, keys.rs, overlay/
+  "Win32_UI_Input_KeyboardAndMouse",
+  "Win32_UI_WindowsAndMessaging",
+  "Win32_Graphics_Dwm",
+  "Win32_System_LibraryLoader",
+  # uia.rs
+  "Win32_System_Com",
+  "Win32_System_Ole",
+  "Win32_System_Variant",
+  "Win32_UI_Accessibility",
+  # integrity.rs, session.rs
+  "Win32_Security_Authorization",
+  "Win32_System_Power",
+  "Win32_System_RemoteDesktop",
+  "Win32_System_StationsAndDesktops",
+  # apps.rs, winlist.rs, layout.rs
+  "Win32_System_ProcessStatus",
+  "Win32_System_Registry",
+  "Win32_UI_Shell",
+  "Win32_UI_Shell_Common",
+  "Win32_UI_Shell_PropertiesSystem",
+  # speech/: the microphone, SAPI voices
+  "Win32_Devices_FunctionDiscovery",
+  "Win32_Media_Audio",
+  "Win32_Media_Speech",
+] }
+
+[profile.release]
+codegen-units = 1
+lto = "thin"
+panic = "abort"
+strip = true

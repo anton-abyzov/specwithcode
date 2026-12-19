@@ -1,0 +1,208 @@
+name: Persi Jarvis helper on Windows
+
+# The Persi Jarvis helper for Windows (native/live-control-windows) is Rust and builds only with
+# MSVC here. x64 builds it, runs its unit and fixture tests, and has Node spawn the built exe
+# over stdio slot 3 the way Electron main does. arm64 builds it and replays the fixtures; live
+# arm64 behaviour stays unproven (increment 1954, D-13). The build switch LIVE_AGENT_WINDOWS
+# stays off, so nothing here ships the helper.
+
+on:
+  pull_request:
+    paths:
+      - "native/live-control-windows/**"
+      - "packages/shared/src/liveAgent/fixtures.json"
+      - "apps/desktop/src/liveAgent/windowsPipe.test.ts"
+      - ".github/workflows/jarvis-windows.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: jarvis-windows-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: never
+  CRATE: native/live-control-windows/Cargo.toml
+
+jobs:
+  x64:
+    name: Helper (windows-2025, x64)
+    runs-on: windows-2025
+    timeout-minutes: 40
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            /*
+            !/.repos/
+          sparse-checkout-cone-mode: false
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
+        with:
+          toolchain: stable
+          targets: x86_64-pc-windows-msvc
+          components: rustfmt, clippy
+
+      # The runner image moves its Visual Studio version; record what built this run.
+      - name: Toolchain versions
+        shell: pwsh
+        run: |
+          rustc -vV
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          & $vswhere -latest -products * -property catalog_productDisplayVersion
+          Get-ChildItem (Join-Path (& $vswhere -latest -products * -property installationPath) 'VC\Tools\MSVC') | Select-Object -ExpandProperty Name
+
+      - name: Cache cargo
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            native/live-control-windows/target
+          key: jarvis-windows-x64-${{ hashFiles('native/live-control-windows/Cargo.lock', 'native/live-control-windows/Cargo.toml') }}
+
+      - name: Format
+        run: cargo fmt --manifest-path ${{ env.CRATE }} -- --check
+
+      - name: Lint
+        run: cargo clippy --locked --manifest-path ${{ env.CRATE }} --target x86_64-pc-windows-msvc --all-targets -- -D warnings
+
+      # The desktop tests (tests/desktop_*.rs) are ignored here and run in their own step below.
+      - name: Unit and fixture tests
+        run: cargo test --locked --manifest-path ${{ env.CRATE }} --target x86_64-pc-windows-msvc --lib --bins --test fixtures
+
+      # Each tests/desktop_*.rs file needs the runner's desktop session. Its tests fail, never
+      # skip, when the flag, the session or a frame is missing (D-14), and this step fails unless
+      # every file ran at least one test and ignored none. They act only on windows they create.
+      - name: Desktop tests
+        shell: pwsh
+        env:
+          PERSI_JARVIS_DESKTOP_E2E: "1"
+        run: |
+          $files = @(Get-ChildItem native/live-control-windows/tests -Filter 'desktop_*.rs' | ForEach-Object { $_.BaseName } | Sort-Object)
+          if ($files.Count -eq 0) { Write-Error 'No desktop tests found'; exit 1 }
+          # Every file runs even after one fails, so one lane's failure hides no other lane's result.
+          $failed = @()
+          foreach ($t in $files) {
+            "::group::$t"
+            $log = Join-Path $env:RUNNER_TEMP "$t.log"
+            cargo test --locked --manifest-path $env:CRATE --target x86_64-pc-windows-msvc --test $t -- --ignored --test-threads=1 --nocapture 2>&1 | Tee-Object -FilePath $log
+            $code = $LASTEXITCODE
+            "::endgroup::"
+            if ($code -ne 0) { "::error::$t failed with exit code $code"; $failed += $t; continue }
+            $result = Select-String -Path $log -Pattern 'test result: ok\. (\d+) passed; (\d+) failed; (\d+) ignored' | Select-Object -Last 1
+            if (-not $result) { "::error::$t printed no result"; $failed += $t; continue }
+            $passed = [int]$result.Matches[0].Groups[1].Value
+            $ignored = [int]$result.Matches[0].Groups[3].Value
+            "${t}: $passed passed, $ignored ignored"
+            if ($passed -lt 1 -or $ignored -ne 0) { "::error::$t did not run every test"; $failed += $t; continue }
+            Select-String -Path $log -Pattern '^(capture|overlay|timing|desktop|element|scroll|hooks)[^:]*:' | ForEach-Object { $_.Line }
+          }
+          if ($failed.Count -gt 0) { "Failed: $($failed -join ', ')"; exit 1 }
+
+      - name: Build the helper
+        run: cargo build --locked --release --manifest-path ${{ env.CRATE }} --target x86_64-pc-windows-msvc
+
+      # build.rs embeds app.manifest: the helper runs as the person (no elevation, no uiAccess)
+      # and is aware of each monitor's scale.
+      - name: Embedded manifest
+        shell: pwsh
+        run: |
+          $exe = 'native/live-control-windows/target/x86_64-pc-windows-msvc/release/persi-live-control.exe'
+          $text = [System.Text.Encoding]::Latin1.GetString([System.IO.File]::ReadAllBytes($exe))
+          foreach ($want in @('level=.asInvoker.', 'uiAccess=.false.', '>PerMonitorV2<', '8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a')) {
+            if ($text -notmatch $want) { Write-Error "The manifest lacks $want"; exit 1 }
+          }
+          if ($text -match 'requireAdministrator|highestAvailable') { Write-Error 'The manifest asks to elevate'; exit 1 }
+          'The manifest is embedded.'
+
+      # setup-vp's own cache restores a Linux-shaped store on Windows (see windows-tests.yml).
+      - name: Setup Vite+
+        env:
+          npm_config_global_pnpmfile: ${{ github.workspace }}/scripts/studio-toolchain/bootstrap-pnpmfile.cjs
+        uses: voidzero-dev/setup-vp@cab1ab9eaff52d4857875f4f2c016e36af8f2c76 # v1.22.0
+        with:
+          node-version-file: package.json
+          cache: false
+          run-install: false
+
+      - name: Resolve package cache path
+        id: package_cache_path
+        shell: pwsh
+        run: '"path=$(vp pm cache dir)" >> $env:GITHUB_OUTPUT'
+
+      - name: Cache packages
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.package_cache_path.outputs.path }}
+          key: windows-tests-packages-v1-${{ hashFiles('pnpm-lock.yaml') }}
+
+      - name: Install
+        run: vp install
+
+      # Fails, never skips, when a test did not run: the report must list every case as passed.
+      - name: Pipe test from Node
+        shell: pwsh
+        env:
+          PERSI_JARVIS_PIPE_HELPER: ${{ github.workspace }}\native\live-control-windows\target\x86_64-pc-windows-msvc\release\persi-live-control.exe
+        run: |
+          $report = Join-Path $env:RUNNER_TEMP 'jarvis-pipe.json'
+          node node_modules/vite-plus/bin/vp test run apps/desktop/src/liveAgent/windowsPipe.test.ts --reporter=verbose --reporter=json --outputFile.json=$report
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node -e "const r=require(process.argv[1]); console.log(JSON.stringify({passed:r.numPassedTests,skipped:r.numPendingTests+r.numTodoTests,failed:r.numFailedTests})); if (r.numFailedTests||r.numPendingTests||r.numTodoTests||r.numPassedTests<5) process.exit(1)" $report
+
+  arm64:
+    name: Helper (windows-11-arm, arm64)
+    runs-on: windows-11-arm
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            native/live-control-windows
+            packages/shared/src/liveAgent
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
+        with:
+          toolchain: stable
+          targets: aarch64-pc-windows-msvc
+
+      - name: Toolchain versions
+        run: rustc -vV
+
+      - name: Cache cargo
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            native/live-control-windows/target
+          key: jarvis-windows-arm64-${{ hashFiles('native/live-control-windows/Cargo.lock', 'native/live-control-windows/Cargo.toml') }}
+
+      # The desktop tests run on x64 only (D-13: live arm64 behaviour is a proof limit).
+      - name: Unit and fixture tests
+        run: cargo test --locked --manifest-path ${{ env.CRATE }} --target aarch64-pc-windows-msvc --lib --bins --test fixtures
+
+      - name: Build the helper
+        run: cargo build --locked --release --manifest-path ${{ env.CRATE }} --target aarch64-pc-windows-msvc
+
+      # build.rs embeds app.manifest: the helper runs as the person (no elevation, no uiAccess)
+      # and is aware of each monitor's scale.
+      - name: Embedded manifest
+        shell: pwsh
+        run: |
+          $exe = 'native/live-control-windows/target/aarch64-pc-windows-msvc/release/persi-live-control.exe'
+          $text = [System.Text.Encoding]::Latin1.GetString([System.IO.File]::ReadAllBytes($exe))
+          foreach ($want in @('level=.asInvoker.', 'uiAccess=.false.', '>PerMonitorV2<', '8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a')) {
+            if ($text -notmatch $want) { Write-Error "The manifest lacks $want"; exit 1 }
+          }
+          if ($text -match 'requireAdministrator|highestAvailable') { Write-Error 'The manifest asks to elevate'; exit 1 }
+          'The manifest is embedded.'

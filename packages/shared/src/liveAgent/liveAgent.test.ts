@@ -10,6 +10,14 @@ import {
   type ParsedLine,
 } from "./commandLines.ts";
 import fixtures from "./fixtures.json" with { type: "json" };
+import { LIVE_AGENT_WINDOWS, liveAgentAvailableOn, liveAgentPlatformOf } from "./platform.ts";
+import {
+  WINDOWS_DENIED_APP_IDS,
+  WINDOWS_PERSI_APP_IDS,
+  WINDOWS_TERMINAL_APP_IDS,
+  isDeniedWindowsApp,
+  isWindowsTerminalApp,
+} from "./protectedApps.ts";
 import { LIVE_AGENT_MAX_TYPING_MS, typingBudgetMs } from "./limits.ts";
 import {
   isNonActingMatch,
@@ -42,6 +50,10 @@ import {
   isAllowedBaseUrl,
   isCompatibleHello,
   isDisplayOnlyPatch,
+  isFilePath,
+  isFolderPath,
+  missingBaseCapabilities,
+  windowsAppId,
   onlyDisplayChanged,
   isVisitUrl,
   narrowerMode,
@@ -2728,5 +2740,104 @@ describe("review neon-43 fixes in the shared rules", () => {
         reachable: [{ role: "AXButton", name: "Post" }],
       }).verdict,
     ).toBe("confirm");
+  });
+});
+
+describe("Persi Jarvis on Windows: the shared contract (increment 1954)", () => {
+  it("stays off, and opens only on macOS until the switch is on", () => {
+    expect(LIVE_AGENT_WINDOWS).toBe(false);
+    expect(liveAgentAvailableOn("darwin")).toBe(true);
+    expect(liveAgentAvailableOn("win32")).toBe(false);
+    expect(liveAgentAvailableOn("win32", true)).toBe(true);
+    expect(liveAgentAvailableOn("linux", true)).toBe(false);
+    expect(liveAgentPlatformOf("win32")).toBe("windows");
+  });
+
+  it("reads the Windows rows on both readers, and the default reader stays the macOS one", () => {
+    for (const row of fixtures.helperRequestsWindows.rows) {
+      const windows = parseHelperRequest(row.line, "windows");
+      expect(windows !== null, `windows: ${row.name}`).toBe(row.valid);
+      expect(parseHelperRequest(row.line) !== null, `macos: ${row.name}`).toBe(row.macValid);
+      if (windows)
+        expect(JSON.parse(encodeRequest(windows, "windows")!), row.name).toEqual(
+          JSON.parse(row.line),
+        );
+    }
+    for (const row of fixtures.helperMessagesWindows.rows) {
+      const windows = parseHelperMessage(row.line, "windows");
+      expect(windows?.type ?? null, `windows: ${row.name}`).toBe(row.type);
+      expect(parseHelperMessage(row.line)?.type ?? null, `macos: ${row.name}`).toBe(row.macType);
+      if (windows)
+        expect(
+          encodeHelperMessage(windows.type === "reply" ? windows.reply : windows.event, "windows"),
+          row.name,
+        ).not.toBeNull();
+    }
+    // Every macOS row reads the same way through an explicit macOS reader.
+    for (const row of [...fixtures.helperRequests, ...fixtures.helperRequestsNext])
+      expect(parseHelperRequest(row.line, "macos") !== null, row.name).toBe(row.valid);
+  });
+
+  it("pairs a hello reply with the helper of the same platform", () => {
+    const reply = (line: string, platform: "macos" | "windows") => {
+      const message = parseHelperMessage(line, platform);
+      return message?.type === "reply" ? message.reply : null;
+    };
+    const [windowsHello, , macHello] = fixtures.helperMessagesWindows.rows;
+    expect(isCompatibleHello(reply(windowsHello!.line, "windows")!, "windows")).toBe(true);
+    expect(isCompatibleHello(reply(macHello!.line, "macos")!)).toBe(true);
+    expect(isCompatibleHello(reply(macHello!.line, "macos")!, "windows")).toBe(false);
+  });
+
+  it("names Windows shares, folders and files the way the Windows helper checks them", () => {
+    for (const row of fixtures.windowsShares.rows) {
+      expect(isLiveAgentShare(row.share, "windows"), `windows: ${row.name}`).toBe(row.valid);
+      expect(isLiveAgentShare(row.share), `macos: ${row.name}`).toBe(row.macValid);
+    }
+    for (const row of fixtures.windowsFolders.rows) {
+      expect(isFolderPath(row.path, "windows"), `folder ${row.path}`).toBe(row.folder);
+      expect(isFilePath(row.path, "windows"), `file ${row.path}`).toBe(row.file);
+    }
+    expect(windowsAppId("Code.exe")).toBe("code.exe");
+    expect(windowsAppId("Persi (Nightly).exe")).toBe("persi--nightly-.exe");
+    expect(windowsAppId("_tool.exe")).toBeNull();
+    expect(windowsAppId("notes.txt")).toBeNull();
+  });
+
+  it("keeps one Windows app's chords in it, and the macOS rows unchanged", () => {
+    for (const row of fixtures.oneAppChordsWindows.rows)
+      expect(chordLeavesSharedApp(row.keys, "windows"), row.keys.join("+")).toBe(row.leaves);
+    for (const row of fixtures.oneAppChords.rows)
+      expect(chordLeavesSharedApp(row.keys), row.keys.join("+")).toBe(row.leaves);
+  });
+
+  it("keeps the Windows protected apps equal to the shared fixture", () => {
+    const { denylistWindows } = fixtures;
+    expect([...WINDOWS_DENIED_APP_IDS]).toEqual(denylistWindows.appIds);
+    expect([...WINDOWS_PERSI_APP_IDS]).toEqual(denylistWindows.persiAppIds);
+    expect([...WINDOWS_TERMINAL_APP_IDS]).toEqual(denylistWindows.terminalAppIds);
+    for (const id of [...denylistWindows.appIds, ...denylistWindows.persiAppIds])
+      expect(isDeniedWindowsApp(id.toUpperCase()), id).toBe(true);
+    for (const id of denylistWindows.terminalAppIds)
+      expect(isWindowsTerminalApp(id), id).toBe(true);
+    expect(isDeniedWindowsApp("code.exe") || isWindowsTerminalApp("code.exe")).toBe(false);
+  });
+
+  it("starts a session only with capture, input and takeover", () => {
+    expect(missingBaseCapabilities([])).toEqual(["capture", "input", "takeover"]);
+    expect(missingBaseCapabilities(["capture", "takeover", "ink"])).toEqual(["input"]);
+    // The macOS helper lists all three in every mode, so a Mac session is never refused.
+    const hello = parseHelperMessage(fixtures.helperMessages[0]!.line);
+    expect(hello?.type).toBe("reply");
+  });
+
+  it("uses the local model as the on-device voice on Windows and leaves macOS as it was", () => {
+    const parakeet = { speechBackend: "parakeet-v3" } as const;
+    const cloud = { speechBackend: "openai-realtime" } as const;
+    expect(speechBackendOf(null)).toBe("apple");
+    expect(speechBackendOf(parakeet)).toBe("apple");
+    expect(speechBackendOf(null, true, false, "windows")).toBe("parakeet-v3");
+    expect(speechBackendOf(cloud, true, false, "windows")).toBe("openai-realtime");
+    expect(speechBackendOf(cloud, false, false, "windows")).toBe("parakeet-v3");
   });
 });

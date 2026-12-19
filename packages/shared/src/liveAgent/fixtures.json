@@ -3763,5 +3763,744 @@
       { "keys": ["f12"], "leaves": false },
       { "keys": ["alt", "f5"], "leaves": false }
     ]
+  },
+  "helperRequestsWindows": {
+    "$comment": "Request lines both readers see. `valid` is the Windows reader (protocol.ts with platform windows, and native/live-control-windows); `macValid` is the default reader, which must stay as it was.",
+    "rows": [
+      {
+        "name": "hello",
+        "line": "{\"id\":1,\"op\":\"hello\",\"version\":7,\"mode\":\"act\"}",
+        "valid": true,
+        "macValid": true
+      },
+      {
+        "name": "hello with a Windows model folder",
+        "line": "{\"id\":1,\"op\":\"hello\",\"version\":7,\"mode\":\"act\",\"speechBackend\":\"parakeet-v3\",\"speechModel\":\"C:\\\\Users\\\\Ada\\\\.specwithcode\\\\voice\\\\parakeet-tdt-0.6b-v3-int8\"}",
+        "valid": true,
+        "macValid": false
+      },
+      {
+        "name": "hello with a macOS model folder on Windows",
+        "line": "{\"id\":1,\"op\":\"hello\",\"version\":7,\"mode\":\"act\",\"speechBackend\":\"parakeet-v3\",\"speechModel\":\"/Users/ada/.specwithcode/voice/parakeet-tdt-0.6b-v3-int8\"}",
+        "valid": false,
+        "macValid": true
+      },
+      {
+        "name": "hello with a model folder that climbs",
+        "line": "{\"id\":1,\"op\":\"hello\",\"version\":7,\"mode\":\"act\",\"speechModel\":\"C:\\\\Users\\\\Ada\\\\..\\\\voice\"}",
+        "valid": false,
+        "macValid": false
+      },
+      {
+        "name": "start one Windows app",
+        "line": "{\"id\":2,\"op\":\"start\",\"mode\":\"act\",\"speak\":false,\"recipients\":[\"OpenAI\"],\"share\":{\"kind\":\"app\",\"bundleId\":\"code.exe\",\"name\":\"Visual Studio Code\",\"path\":\"C:\\\\Users\\\\Ada\\\\AppData\\\\Local\\\\Programs\\\\Microsoft VS Code\\\\Code.exe\"}}",
+        "valid": true,
+        "macValid": false
+      },
+      {
+        "name": "start the whole screen",
+        "line": "{\"id\":3,\"op\":\"start\",\"mode\":\"act\",\"speak\":false,\"recipients\":[\"OpenAI\"],\"share\":{\"kind\":\"screen\"}}",
+        "valid": true,
+        "macValid": true
+      },
+      {
+        "name": "start a macOS app share on Windows",
+        "line": "{\"id\":4,\"op\":\"start\",\"mode\":\"act\",\"speak\":false,\"recipients\":[\"OpenAI\"],\"share\":{\"kind\":\"app\",\"bundleId\":\"com.microsoft.VSCode\",\"name\":\"Visual Studio Code\",\"path\":\"/Applications/Visual Studio Code.app\"}}",
+        "valid": false,
+        "macValid": true
+      },
+      {
+        "name": "start an app under C:\\Windows",
+        "line": "{\"id\":5,\"op\":\"start\",\"mode\":\"act\",\"speak\":false,\"recipients\":[\"OpenAI\"],\"share\":{\"kind\":\"app\",\"bundleId\":\"notepad.exe\",\"name\":\"Notepad\",\"path\":\"C:\\\\Windows\\\\System32\\\\notepad.exe\"}}",
+        "valid": false,
+        "macValid": false
+      },
+      {
+        "name": "start a password manager",
+        "line": "{\"id\":6,\"op\":\"start\",\"mode\":\"act\",\"speak\":false,\"recipients\":[\"OpenAI\"],\"share\":{\"kind\":\"app\",\"bundleId\":\"1password.exe\",\"name\":\"1Password\",\"path\":\"C:\\\\Program Files\\\\1Password\\\\app\\\\8\\\\1Password.exe\"}}",
+        "valid": false,
+        "macValid": false
+      },
+      {
+        "name": "start Persi itself",
+        "line": "{\"id\":7,\"op\":\"start\",\"mode\":\"act\",\"speak\":false,\"recipients\":[\"OpenAI\"],\"share\":{\"kind\":\"app\",\"bundleId\":\"specwithcode.exe\",\"name\":\"Persi\",\"path\":\"C:\\\\Users\\\\Ada\\\\AppData\\\\Local\\\\Programs\\\\SpecWithCode\\\\SpecWithCode.exe\"}}",
+        "valid": false,
+        "macValid": false
+      },
+      {
+        "name": "start an app whose id is not its file",
+        "line": "{\"id\":8,\"op\":\"start\",\"mode\":\"act\",\"speak\":false,\"recipients\":[\"OpenAI\"],\"share\":{\"kind\":\"app\",\"bundleId\":\"code.exe\",\"name\":\"Cursor\",\"path\":\"C:\\\\Users\\\\Ada\\\\AppData\\\\Local\\\\Programs\\\\cursor\\\\Cursor.exe\"}}",
+        "valid": false,
+        "macValid": false
+      },
+      {
+        "name": "start an app with a relative part",
+        "line": "{\"id\":9,\"op\":\"start\",\"mode\":\"act\",\"speak\":false,\"recipients\":[\"OpenAI\"],\"share\":{\"kind\":\"app\",\"bundleId\":\"code.exe\",\"name\":\"Code\",\"path\":\"C:\\\\Users\\\\Ada\\\\..\\\\Bob\\\\Code.exe\"}}",
+        "valid": false,
+        "macValid": false
+      },
+      {
+        "name": "start an app that is not an exe",
+        "line": "{\"id\":10,\"op\":\"start\",\"mode\":\"act\",\"speak\":false,\"recipients\":[\"OpenAI\"],\"share\":{\"kind\":\"app\",\"bundleId\":\"code.exe\",\"name\":\"Code\",\"path\":\"C:\\\\Users\\\\Ada\\\\Code.exe.lnk\"}}",
+        "valid": false,
+        "macValid": false
+      },
+      {
+        "name": "open a Windows project folder",
+        "line": "{\"id\":11,\"op\":\"act\",\"obs\":\"w1\",\"command\":{\"verb\":\"openFolder\",\"path\":\"C:\\\\Users\\\\Ada\\\\code\\\\persi\",\"app\":null},\"dryRun\":false}",
+        "valid": true,
+        "macValid": false
+      },
+      {
+        "name": "open a folder in an editor",
+        "line": "{\"id\":12,\"op\":\"act\",\"obs\":\"w1\",\"command\":{\"verb\":\"openFolder\",\"path\":\"D:\\\\work\\\\persi\",\"app\":\"code.exe\"},\"dryRun\":false}",
+        "valid": true,
+        "macValid": false
+      },
+      {
+        "name": "open C:\\Windows\\System32",
+        "line": "{\"id\":13,\"op\":\"act\",\"obs\":\"w1\",\"command\":{\"verb\":\"openFolder\",\"path\":\"C:\\\\Windows\\\\System32\",\"app\":null},\"dryRun\":false}",
+        "valid": false,
+        "macValid": false
+      },
+      {
+        "name": "open Program Files",
+        "line": "{\"id\":14,\"op\":\"act\",\"obs\":\"w1\",\"command\":{\"verb\":\"openFolder\",\"path\":\"C:\\\\Program Files\\\\Git\",\"app\":null},\"dryRun\":false}",
+        "valid": false,
+        "macValid": false
+      },
+      {
+        "name": "open AppData",
+        "line": "{\"id\":15,\"op\":\"act\",\"obs\":\"w1\",\"command\":{\"verb\":\"openFolder\",\"path\":\"C:\\\\Users\\\\Ada\\\\AppData\\\\Roaming\",\"app\":null},\"dryRun\":false}",
+        "valid": false,
+        "macValid": false
+      },
+      {
+        "name": "open a hidden folder",
+        "line": "{\"id\":16,\"op\":\"act\",\"obs\":\"w1\",\"command\":{\"verb\":\"openFolder\",\"path\":\"C:\\\\Users\\\\Ada\\\\.ssh\",\"app\":null},\"dryRun\":false}",
+        "valid": false,
+        "macValid": false
+      },
+      {
+        "name": "open node_modules",
+        "line": "{\"id\":17,\"op\":\"act\",\"obs\":\"w1\",\"command\":{\"verb\":\"openFolder\",\"path\":\"C:\\\\Users\\\\Ada\\\\code\\\\persi\\\\node_modules\",\"app\":null},\"dryRun\":false}",
+        "valid": false,
+        "macValid": false
+      },
+      {
+        "name": "open a network share",
+        "line": "{\"id\":18,\"op\":\"act\",\"obs\":\"w1\",\"command\":{\"verb\":\"openFolder\",\"path\":\"\\\\\\\\server\\\\share\\\\persi\",\"app\":null},\"dryRun\":false}",
+        "valid": false,
+        "macValid": false
+      },
+      {
+        "name": "open a path with forward slashes",
+        "line": "{\"id\":19,\"op\":\"act\",\"obs\":\"w1\",\"command\":{\"verb\":\"openFolder\",\"path\":\"C:/Users/Ada/code\",\"app\":null},\"dryRun\":false}",
+        "valid": false,
+        "macValid": false
+      },
+      {
+        "name": "open a trailing separator",
+        "line": "{\"id\":20,\"op\":\"act\",\"obs\":\"w1\",\"command\":{\"verb\":\"openFolder\",\"path\":\"C:\\\\Users\\\\Ada\\\\code\\\\\",\"app\":null},\"dryRun\":false}",
+        "valid": false,
+        "macValid": false
+      },
+      {
+        "name": "open a device name",
+        "line": "{\"id\":21,\"op\":\"act\",\"obs\":\"w1\",\"command\":{\"verb\":\"openFolder\",\"path\":\"C:\\\\Users\\\\Ada\\\\con\",\"app\":null},\"dryRun\":false}",
+        "valid": false,
+        "macValid": false
+      },
+      {
+        "name": "open a drive root",
+        "line": "{\"id\":22,\"op\":\"act\",\"obs\":\"w1\",\"command\":{\"verb\":\"openFolder\",\"path\":\"C:\\\\\",\"app\":null},\"dryRun\":false}",
+        "valid": false,
+        "macValid": false
+      },
+      {
+        "name": "open a macOS folder on Windows",
+        "line": "{\"id\":23,\"op\":\"act\",\"obs\":\"w1\",\"command\":{\"verb\":\"openFolder\",\"path\":\"/Users/ada/code\",\"app\":null},\"dryRun\":false}",
+        "valid": false,
+        "macValid": true
+      },
+      {
+        "name": "open a Windows source file",
+        "line": "{\"id\":24,\"op\":\"act\",\"obs\":\"w1\",\"command\":{\"verb\":\"openFile\",\"path\":\"C:\\\\Users\\\\Ada\\\\code\\\\persi\\\\src\\\\main.ts\",\"app\":\"code.exe\"},\"dryRun\":false}",
+        "valid": true,
+        "macValid": false
+      },
+      {
+        "name": "open a batch file",
+        "line": "{\"id\":25,\"op\":\"act\",\"obs\":\"w1\",\"command\":{\"verb\":\"openFile\",\"path\":\"C:\\\\Users\\\\Ada\\\\code\\\\run.bat\",\"app\":null},\"dryRun\":false}",
+        "valid": false,
+        "macValid": false
+      },
+      {
+        "name": "press alt+tab reads, the helper refuses it in one-app sharing",
+        "line": "{\"id\":26,\"op\":\"act\",\"obs\":\"w1\",\"command\":{\"verb\":\"press\",\"keys\":[\"alt\",\"tab\"]},\"dryRun\":false}",
+        "valid": true,
+        "macValid": true
+      },
+      {
+        "name": "open an app by its Windows id",
+        "line": "{\"id\":27,\"op\":\"facts\",\"openBundle\":\"code.exe\"}",
+        "valid": true,
+        "macValid": true
+      },
+      {
+        "name": "confirm a Windows folder",
+        "line": "{\"id\":28,\"op\":\"confirm\",\"obs\":\"w1\",\"text\":\"Open the persi folder\",\"seconds\":8,\"action\":{\"verb\":\"openFolder\",\"path\":\"C:\\\\Users\\\\Ada\\\\code\\\\persi\",\"app\":null}}",
+        "valid": true,
+        "macValid": false
+      }
+    ]
+  },
+  "helperMessagesWindows": {
+    "$comment": "Helper lines. `type` is the Windows reader, `macType` the default reader; null means rejected.",
+    "rows": [
+      {
+        "name": "hello reply from the Windows helper",
+        "line": "{\"id\":1,\"op\":\"hello\",\"version\":7,\"platform\":\"windows\",\"capabilities\":[\"capture\",\"input\",\"takeover\"],\"permissions\":{\"microphone\":\"missing\",\"speech\":\"notRequired\",\"screen\":\"granted\",\"accessibility\":\"granted\",\"inputMonitoring\":\"granted\"}}",
+        "type": "reply",
+        "macType": null
+      },
+      {
+        "name": "hello reply that serves nothing yet",
+        "line": "{\"id\":1,\"op\":\"hello\",\"version\":7,\"platform\":\"windows\",\"capabilities\":[],\"permissions\":{\"microphone\":\"missing\",\"speech\":\"notRequired\",\"screen\":\"granted\",\"accessibility\":\"granted\",\"inputMonitoring\":\"granted\"}}",
+        "type": "reply",
+        "macType": null
+      },
+      {
+        "name": "hello reply without a platform",
+        "line": "{\"id\":1,\"op\":\"hello\",\"version\":7,\"capabilities\":[\"capture\",\"input\",\"takeover\"],\"permissions\":{\"microphone\":\"missing\",\"speech\":\"notRequired\",\"screen\":\"granted\",\"accessibility\":\"granted\",\"inputMonitoring\":\"granted\"}}",
+        "type": null,
+        "macType": "reply"
+      },
+      {
+        "name": "hello reply naming macos",
+        "line": "{\"id\":1,\"op\":\"hello\",\"version\":7,\"platform\":\"macos\",\"capabilities\":[],\"permissions\":{\"microphone\":\"missing\",\"speech\":\"notRequired\",\"screen\":\"granted\",\"accessibility\":\"granted\",\"inputMonitoring\":\"granted\"}}",
+        "type": null,
+        "macType": null
+      },
+      {
+        "name": "hello reply from Windows offering recordable",
+        "line": "{\"id\":1,\"op\":\"hello\",\"version\":7,\"platform\":\"windows\",\"capabilities\":[\"capture\",\"recordable\"],\"permissions\":{\"microphone\":\"missing\",\"speech\":\"notRequired\",\"screen\":\"granted\",\"accessibility\":\"granted\",\"inputMonitoring\":\"granted\"}}",
+        "type": null,
+        "macType": null
+      },
+      {
+        "name": "observe withheld for an administrator window",
+        "line": "{\"id\":2,\"op\":\"observe\",\"withheld\":\"elevated_front\"}",
+        "type": "reply",
+        "macType": null
+      },
+      {
+        "name": "observe withheld on the secure desktop",
+        "line": "{\"id\":3,\"op\":\"observe\",\"withheld\":\"secure_desktop\"}",
+        "type": "reply",
+        "macType": null
+      },
+      {
+        "name": "facts withheld for an administrator window",
+        "line": "{\"id\":4,\"op\":\"facts\",\"withheld\":\"elevated_front\"}",
+        "type": "reply",
+        "macType": null
+      },
+      {
+        "name": "hitTest withheld on the secure desktop",
+        "line": "{\"id\":5,\"op\":\"hitTest\",\"withheld\":\"secure_desktop\"}",
+        "type": "reply",
+        "macType": null
+      },
+      {
+        "name": "labels withheld for an administrator window",
+        "line": "{\"id\":6,\"op\":\"labels\",\"withheld\":\"elevated_front\"}",
+        "type": "reply",
+        "macType": null
+      },
+      {
+        "name": "windowTargets withheld on the secure desktop",
+        "line": "{\"id\":7,\"op\":\"windowTargets\",\"withheld\":\"secure_desktop\"}",
+        "type": "reply",
+        "macType": null
+      },
+      {
+        "name": "observe withheld while locked",
+        "line": "{\"id\":8,\"op\":\"observe\",\"withheld\":\"locked\"}",
+        "type": "reply",
+        "macType": "reply"
+      },
+      {
+        "name": "observe withheld for an unknown reason",
+        "line": "{\"id\":9,\"op\":\"observe\",\"withheld\":\"elevated\"}",
+        "type": null,
+        "macType": null
+      },
+      {
+        "name": "act refused for an administrator window",
+        "line": "{\"id\":10,\"op\":\"act\",\"outcome\":\"refused\",\"reason\":\"elevated_target\",\"t\":12.5}",
+        "type": "reply",
+        "macType": "reply"
+      },
+      {
+        "name": "act refused for a cmd chord",
+        "line": "{\"id\":11,\"op\":\"act\",\"outcome\":\"refused\",\"reason\":\"no_cmd_key\",\"t\":13}",
+        "type": "reply",
+        "macType": "reply"
+      },
+      {
+        "name": "act opened a Windows app",
+        "line": "{\"id\":12,\"op\":\"act\",\"outcome\":\"done\",\"t\":14,\"opened\":{\"bundleId\":\"code.exe\",\"pid\":4242}}",
+        "type": "reply",
+        "macType": "reply"
+      },
+      {
+        "name": "folders with a Windows path",
+        "line": "{\"id\":13,\"op\":\"folders\",\"folders\":[{\"name\":\"persi\",\"path\":\"C:\\\\Users\\\\Ada\\\\code\\\\persi\"}],\"complete\":true}",
+        "type": "reply",
+        "macType": null
+      },
+      {
+        "name": "folders with a macOS path on Windows",
+        "line": "{\"id\":14,\"op\":\"folders\",\"folders\":[{\"name\":\"persi\",\"path\":\"/Users/ada/code/persi\"}],\"complete\":true}",
+        "type": null,
+        "macType": "reply"
+      },
+      {
+        "name": "folders with a Windows system path",
+        "line": "{\"id\":15,\"op\":\"folders\",\"folders\":[{\"name\":\"System32\",\"path\":\"C:\\\\Windows\\\\System32\"}],\"complete\":true}",
+        "type": null,
+        "macType": null
+      },
+      {
+        "name": "apps with Windows ids",
+        "line": "{\"id\":16,\"op\":\"apps\",\"generation\":1,\"apps\":[{\"bundleId\":\"code.exe\",\"names\":[\"Visual Studio Code\",\"Code\"],\"running\":true},{\"bundleId\":\"msedge.exe\",\"names\":[\"Microsoft Edge\"],\"running\":false}]}",
+        "type": "reply",
+        "macType": "reply"
+      },
+      {
+        "name": "unsupported until a module serves it",
+        "line": "{\"id\":17,\"op\":\"observe\",\"error\":\"unsupported\"}",
+        "type": "reply",
+        "macType": "reply"
+      },
+      {
+        "name": "stop when stdin ends",
+        "line": "{\"event\":\"stop\",\"reason\":\"pipe_closed\",\"released\":true}",
+        "type": "event",
+        "macType": "event"
+      },
+      {
+        "name": "permissions event",
+        "line": "{\"event\":\"permissions\",\"permissions\":{\"microphone\":\"missing\",\"speech\":\"notRequired\",\"screen\":\"granted\",\"accessibility\":\"granted\",\"inputMonitoring\":\"granted\"}}",
+        "type": "event",
+        "macType": "event"
+      }
+    ]
+  },
+  "denylistWindows": {
+    "$comment": "protectedApps.ts WINDOWS_* lists, as windowsAppId names them. Persi Jarvis never captures, shares or drives `appIds` and `persiAppIds`, and never types in `terminalAppIds`.",
+    "appIds": [
+      "1password.exe",
+      "bitwarden.exe",
+      "keepass.exe",
+      "keepassxc.exe",
+      "dashlane.exe",
+      "lastpass.exe",
+      "credentialuibroker.exe",
+      "consent.exe",
+      "lockapp.exe",
+      "logonui.exe",
+      "systemsettings.exe"
+    ],
+    "persiAppIds": [
+      "persi.exe",
+      "persi--nightly-.exe",
+      "specwithcode.exe",
+      "specwithcode--nightly-.exe",
+      "persi-live-control.exe"
+    ],
+    "terminalAppIds": [
+      "windowsterminal.exe",
+      "wt.exe",
+      "openconsole.exe",
+      "conhost.exe",
+      "cmd.exe",
+      "powershell.exe",
+      "pwsh.exe",
+      "wsl.exe",
+      "bash.exe"
+    ]
+  },
+  "oneAppChordsWindows": {
+    "$comment": "chordLeavesSharedApp with platform windows, and the Windows helper: true when the chord leaves the shared app or reaches the shell.",
+    "rows": [
+      {
+        "keys": ["alt", "tab"],
+        "leaves": true
+      },
+      {
+        "keys": ["alt", "shift", "tab"],
+        "leaves": true
+      },
+      {
+        "keys": ["alt", "escape"],
+        "leaves": true
+      },
+      {
+        "keys": ["alt", "f4"],
+        "leaves": true
+      },
+      {
+        "keys": ["alt", "space"],
+        "leaves": true
+      },
+      {
+        "keys": ["ctrl", "escape"],
+        "leaves": true
+      },
+      {
+        "keys": ["ctrl", "shift", "escape"],
+        "leaves": true
+      },
+      {
+        "keys": ["ctrl", "alt", "delete"],
+        "leaves": true
+      },
+      {
+        "keys": ["ctrl", "alt", "tab"],
+        "leaves": true
+      },
+      {
+        "keys": ["ctrl", "v"],
+        "leaves": true
+      },
+      {
+        "keys": ["ctrl", "shift", "v"],
+        "leaves": true
+      },
+      {
+        "keys": ["cmd"],
+        "leaves": true
+      },
+      {
+        "keys": ["cmd", "d"],
+        "leaves": true
+      },
+      {
+        "keys": ["cmd", "l"],
+        "leaves": true
+      },
+      {
+        "keys": ["fn", "f1"],
+        "leaves": true
+      },
+      {
+        "keys": ["ctrl", "c"],
+        "leaves": false
+      },
+      {
+        "keys": ["ctrl", "s"],
+        "leaves": false
+      },
+      {
+        "keys": ["ctrl", "t"],
+        "leaves": false
+      },
+      {
+        "keys": ["ctrl", "w"],
+        "leaves": false
+      },
+      {
+        "keys": ["ctrl", "tab"],
+        "leaves": false
+      },
+      {
+        "keys": ["ctrl", "shift", "t"],
+        "leaves": false
+      },
+      {
+        "keys": ["ctrl", "1"],
+        "leaves": false
+      },
+      {
+        "keys": ["ctrl", "z"],
+        "leaves": false
+      },
+      {
+        "keys": ["ctrl", "a"],
+        "leaves": false
+      },
+      {
+        "keys": ["alt", "f"],
+        "leaves": false
+      },
+      {
+        "keys": ["shift", "tab"],
+        "leaves": false
+      },
+      {
+        "keys": ["f5"],
+        "leaves": false
+      },
+      {
+        "keys": ["f11"],
+        "leaves": false
+      },
+      {
+        "keys": ["escape"],
+        "leaves": false
+      },
+      {
+        "keys": ["return"],
+        "leaves": false
+      }
+    ]
+  },
+  "windowsShares": {
+    "$comment": "isLiveAgentShare with platform windows (`valid`) and the default reader (`macValid`).",
+    "rows": [
+      {
+        "name": "start one Windows app",
+        "share": {
+          "kind": "app",
+          "bundleId": "code.exe",
+          "name": "Visual Studio Code",
+          "path": "C:\\Users\\Ada\\AppData\\Local\\Programs\\Microsoft VS Code\\Code.exe"
+        },
+        "valid": true,
+        "macValid": false
+      },
+      {
+        "name": "start the whole screen",
+        "share": {
+          "kind": "screen"
+        },
+        "valid": true,
+        "macValid": true
+      },
+      {
+        "name": "start a macOS app share on Windows",
+        "share": {
+          "kind": "app",
+          "bundleId": "com.microsoft.VSCode",
+          "name": "Visual Studio Code",
+          "path": "/Applications/Visual Studio Code.app"
+        },
+        "valid": false,
+        "macValid": true
+      },
+      {
+        "name": "start an app under C:\\Windows",
+        "share": {
+          "kind": "app",
+          "bundleId": "notepad.exe",
+          "name": "Notepad",
+          "path": "C:\\Windows\\System32\\notepad.exe"
+        },
+        "valid": false,
+        "macValid": false
+      },
+      {
+        "name": "start a password manager",
+        "share": {
+          "kind": "app",
+          "bundleId": "1password.exe",
+          "name": "1Password",
+          "path": "C:\\Program Files\\1Password\\app\\8\\1Password.exe"
+        },
+        "valid": false,
+        "macValid": false
+      },
+      {
+        "name": "start Persi itself",
+        "share": {
+          "kind": "app",
+          "bundleId": "specwithcode.exe",
+          "name": "Persi",
+          "path": "C:\\Users\\Ada\\AppData\\Local\\Programs\\SpecWithCode\\SpecWithCode.exe"
+        },
+        "valid": false,
+        "macValid": false
+      },
+      {
+        "name": "start an app whose id is not its file",
+        "share": {
+          "kind": "app",
+          "bundleId": "code.exe",
+          "name": "Cursor",
+          "path": "C:\\Users\\Ada\\AppData\\Local\\Programs\\cursor\\Cursor.exe"
+        },
+        "valid": false,
+        "macValid": false
+      },
+      {
+        "name": "start an app with a relative part",
+        "share": {
+          "kind": "app",
+          "bundleId": "code.exe",
+          "name": "Code",
+          "path": "C:\\Users\\Ada\\..\\Bob\\Code.exe"
+        },
+        "valid": false,
+        "macValid": false
+      },
+      {
+        "name": "start an app that is not an exe",
+        "share": {
+          "kind": "app",
+          "bundleId": "code.exe",
+          "name": "Code",
+          "path": "C:\\Users\\Ada\\Code.exe.lnk"
+        },
+        "valid": false,
+        "macValid": false
+      }
+    ]
+  },
+  "windowsFolders": {
+    "$comment": "isFolderPath and isFilePath with platform windows.",
+    "rows": [
+      {
+        "path": "C:\\Users\\Ada\\code\\persi",
+        "folder": true,
+        "file": false
+      },
+      {
+        "path": "C:\\Users\\Ada\\code\\persi\\src\\main.ts",
+        "folder": true,
+        "file": true
+      },
+      {
+        "path": "D:\\work\\Persi\\README.md",
+        "folder": true,
+        "file": true
+      },
+      {
+        "path": "c:\\users\\ada\\notes",
+        "folder": true,
+        "file": false
+      },
+      {
+        "path": "C:\\Users\\Ada\\code\\persi\\run.ps1",
+        "folder": true,
+        "file": false
+      },
+      {
+        "path": "C:\\",
+        "folder": false,
+        "file": false
+      },
+      {
+        "path": "C:",
+        "folder": false,
+        "file": false
+      },
+      {
+        "path": "C:\\Windows",
+        "folder": false,
+        "file": false
+      },
+      {
+        "path": "c:\\windows\\system32",
+        "folder": false,
+        "file": false
+      },
+      {
+        "path": "C:\\Program Files\\Git",
+        "folder": false,
+        "file": false
+      },
+      {
+        "path": "C:\\Program Files (x86)\\Steam",
+        "folder": false,
+        "file": false
+      },
+      {
+        "path": "C:\\ProgramData\\x",
+        "folder": false,
+        "file": false
+      },
+      {
+        "path": "C:\\Users\\Ada\\AppData\\Local\\Temp",
+        "folder": false,
+        "file": false
+      },
+      {
+        "path": "C:\\Users\\Ada\\.config",
+        "folder": false,
+        "file": false
+      },
+      {
+        "path": "C:\\Users\\Ada\\code\\persi\\node_modules\\x",
+        "folder": false,
+        "file": false
+      },
+      {
+        "path": "C:\\Users\\Ada\\a\\..\\b",
+        "folder": false,
+        "file": false
+      },
+      {
+        "path": "C:\\Users\\Ada\\a\\.\\b",
+        "folder": false,
+        "file": false
+      },
+      {
+        "path": "C:\\Users\\Ada\\a b\\c",
+        "folder": true,
+        "file": false
+      },
+      {
+        "path": "C:\\Users\\Ada\\trail.",
+        "folder": false,
+        "file": false
+      },
+      {
+        "path": "C:\\Users\\Ada\\trail ",
+        "folder": false,
+        "file": false
+      },
+      {
+        "path": "C:\\Users\\Ada\\a*b",
+        "folder": false,
+        "file": false
+      },
+      {
+        "path": "C:\\Users\\Ada\\a:b",
+        "folder": false,
+        "file": false
+      },
+      {
+        "path": "C:\\Users\\Ada\\aux.txt",
+        "folder": false,
+        "file": false
+      },
+      {
+        "path": "C:\\Users\\Ada\\code\\\\persi",
+        "folder": false,
+        "file": false
+      },
+      {
+        "path": "\\\\server\\share",
+        "folder": false,
+        "file": false
+      },
+      {
+        "path": "C:/Users/Ada",
+        "folder": false,
+        "file": false
+      },
+      {
+        "path": "/Users/ada/code",
+        "folder": false,
+        "file": false
+      },
+      {
+        "path": "C:\\Users\\Ada\\line break",
+        "folder": false,
+        "file": false
+      }
+    ]
   }
 }
