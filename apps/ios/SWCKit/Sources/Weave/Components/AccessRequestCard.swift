@@ -84,6 +84,8 @@ public struct AccessRequestCard: View {
     let label: String
     let detail: String
     let hostLabel: String?
+    /// The bundle id an app grant is kept under (`app-bundle:<id>`), shown so a renamed app is told apart.
+    let bundleId: String?
     let tag: String
     let symbol: String
     let icon: Image?
@@ -98,6 +100,9 @@ public struct AccessRequestCard: View {
       self.label = label
       self.detail = detail
       self.hostLabel = hostLabel
+      let bundlePrefix = "app-bundle:"
+      self.bundleId = kind == "app" && id.hasPrefix(bundlePrefix) && id.count > bundlePrefix.count
+        ? String(id.dropFirst(bundlePrefix.count)) : nil
       self.tag = tag
       self.symbol = AccessRequestCard.symbol(kind: kind, platform: platform, label: label)
       self.icon = iconPNG.flatMap(AccessRequestCard.image(png:))
@@ -342,6 +347,13 @@ public struct AccessRequestCard: View {
             .foregroundStyle(Color.weave.muted)
             .lineLimit(1)
         }
+        if let bundleId = subject.bundleId {
+          Text(bundleId)
+            .weaveFont(.caption)
+            .foregroundStyle(Color.weave.muted)
+            .lineLimit(1)
+            .truncationMode(.middle)
+        }
       }
       .frame(maxWidth: .infinity, alignment: .leading)
       Text(subject.tag)
@@ -583,7 +595,7 @@ public enum AccessRequestCardPreview {
   static let png = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==")
 
   static let subjects: [AccessRequestCard.Subject] = [
-    .init(id: "app:notes", kind: "app", label: "Notes", detail: "See and control its windows", iconPNG: png),
+    .init(id: "app-bundle:com.apple.notes", kind: "app", label: "Notes", detail: "See and control its windows", iconPNG: png),
   ]
 
   static let mixed: [AccessRequestCard.Subject] = [

@@ -1139,8 +1139,25 @@ and devices it will need, so you answer one card instead of several.
 
 The same card shows in the iPhone app, so you can answer it from your phone.
 Apps you allowed with **Always on this machine** are listed under **Settings →
-Integrations → Agent access → Agent computer access**; **Remove** takes one back, and the next
-agent that needs it asks again.
+Integrations → Agent access → Agent computer access**, each with its bundle id
+beneath its name; **Remove** takes one back, and the next agent that needs it
+asks again.
+
+Persi allows an app by its bundle id (such as `com.apple.notes`; Persi shows it in lowercase), read from the
+running app itself, not by its name. A renamed app, or another app that takes
+an allowed app's name, gets a new card. An app you allowed while it was closed,
+such as Visual Studio Code, stays allowed once it runs under another name, such
+as Code. The card shows the bundle id you would allow beneath the app's name,
+on the desktop, the web and the iPhone. An app that reports no bundle id is not
+controlled at all. Opening an app or a System Settings pane, clicking and
+typing need a Persi app on the Mac that checks bundle ids; if it is out of
+date, the agent asks you to update Persi on that Mac. Screenshots of the whole
+screen still work. A System Settings pane opens only once System Settings
+itself is allowed, never under another app's grant.
+
+After the update to bundle ids, each app you allowed before is asked about once
+more, on its next use. Your earlier answers stay saved on the Mac but no
+longer count, and they are not listed in Settings.
 
 ## Your iPhone
 

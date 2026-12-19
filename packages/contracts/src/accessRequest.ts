@@ -32,7 +32,10 @@ export type AccessRequestIcon = typeof AccessRequestIcon.Type;
 /** One thing the agent asks to use, with what it may do with it. */
 export const AccessRequestSubject = Schema.Struct({
   kind: AccessRequestSubjectKind,
-  /** The grant this subject is recorded under, e.g. `app:activity monitor`. */
+  /**
+   * The grant this subject is recorded under, e.g. `app-bundle:com.apple.activitymonitor`
+   * for an app (its bundle id, see `appBundleGrantKey`) or `device:local/<udid>`.
+   */
   key: TrimmedNonEmptyString,
   /** Its name, e.g. "Activity Monitor" or "iPhone 17 Pro". */
   label: TrimmedNonEmptyString,
@@ -131,6 +134,24 @@ export class AccessRequestError extends Schema.TaggedError<AccessRequestError>()
 /** The grant key of the Full Disk Access permission subject. */
 export const FULL_DISK_ACCESS_SUBJECT_KEY = "permission:full-disk-access";
 
-/** Grant keys are case-insensitive names, so "Notes" and "notes" are one app. */
+/** Grant keys are case-insensitive, so "Notes" and "notes" are one device or folder. */
 export const accessGrantKey = (kind: AccessRequestSubjectKind, id: string): string =>
   `${kind}:${id.trim().toLowerCase()}`;
+
+/**
+ * App grants are keyed by bundle id, read from the app's process, under a
+ * prefix of their own. Grants from before (1973) were keyed by the app's
+ * name (`app:<name>`); a name is whatever a process calls itself, so those
+ * keys never match and Settings does not list them.
+ */
+export const APP_BUNDLE_GRANT_KEY_PREFIX = "app-bundle:";
+
+/** The grant key of an app, `app-bundle:<lowercased bundle id>`; bundle ids ignore case. */
+export const appBundleGrantKey = (bundleId: string): string =>
+  `${APP_BUNDLE_GRANT_KEY_PREFIX}${bundleId.trim().toLowerCase()}`;
+
+/** The (lowercased) bundle id an app grant key names, or undefined for any other key. */
+export const appBundleIdOfGrantKey = (key: string): string | undefined =>
+  key.startsWith(APP_BUNDLE_GRANT_KEY_PREFIX) && key.length > APP_BUNDLE_GRANT_KEY_PREFIX.length
+    ? key.slice(APP_BUNDLE_GRANT_KEY_PREFIX.length)
+    : undefined;

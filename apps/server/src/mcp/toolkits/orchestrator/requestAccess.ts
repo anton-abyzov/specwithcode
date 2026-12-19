@@ -128,15 +128,21 @@ export const requestAccess = (
       invalid(
         `${name} cannot be granted: ${AccessGate.SELF_CONTROL_REFUSAL} Leave it out of apps; computer_open and computer_screenshot work on it without access.`,
       );
-    const named = apps.find(AccessGate.isSpecWithCodeApp);
+    const named = apps.find((app) => AccessGate.isSpecWithCodeApp(app));
     if (named !== undefined) return yield* selfApp(named);
     const subjects: Array<AccessRequestSubject> = [];
     // Reported back by the name the computer tools take, not the card's label.
     const names: Array<string> = [];
-    for (const app of apps) {
+    for (const wanted of apps) {
+      // Granted by bundle id: the running app's, read from its process, or for
+      // a closed app the installed bundle's. Never by name alone (1973).
+      const app = yield* AccessGate.resolveApp(wanted).pipe(
+        Effect.mapError((error) => invalid(error.reason)),
+      );
+      // Persi by its bundle id under any name, or by a name it goes by.
+      if (AccessGate.isSpecWithCodeApp(app)) return yield* selfApp(app.name);
       const { subject, name } = yield* AccessGate.appTarget(app);
-      const self = [name, subject.label].find(AccessGate.isSpecWithCodeApp);
-      if (self !== undefined) return yield* selfApp(self);
+      if (AccessGate.isSpecWithCodeApp(subject.label)) return yield* selfApp(subject.label);
       subjects.push(subject);
       names.push(name);
     }

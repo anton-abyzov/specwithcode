@@ -129,6 +129,34 @@ describe("AccessRequestPrompt", () => {
   });
 });
 
+describe("AccessRequestPrompt app bundle id (1973)", () => {
+  it("shows the bundle id an app grant is kept under, visible without hovering", () => {
+    const vscode = {
+      ...item(),
+      accessTitle: "Use Code",
+      subjects: [
+        {
+          kind: "app" as const,
+          key: "app-bundle:com.evil",
+          label: "Code",
+          detail: "See and control its windows (com.evil)",
+        },
+      ],
+    } as AccessRequestItem;
+    const markup = renderToStaticMarkup(
+      <AccessRequestPrompt item={vscode} agentLabel="Claude" onAnswer={noAnswer} />,
+    );
+    expect(markup).toMatch(/data-access-subject-bundle-id="true"[^>]*>com\.evil</);
+  });
+
+  it("shows no bundle id line for an app subject keyed some other way", () => {
+    const markup = renderToStaticMarkup(
+      <AccessRequestPrompt item={item()} agentLabel="Claude" onAnswer={noAnswer} />,
+    );
+    expect(markup).not.toContain("data-access-subject-bundle-id");
+  });
+});
+
 describe("AccessRequestPrompt details", () => {
   it("turns every answer off for a viewer who cannot operate the thread", () => {
     const markup = renderToStaticMarkup(

@@ -43,8 +43,18 @@ import { AccessGrantsList } from "./AccessGrantsList";
 type Tree = ReactElement<Record<string, unknown>>;
 const environmentId = EnvironmentId.make("env-m4");
 const hourAgo = new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString();
-const notes = { kind: "app", key: "app:notes", label: "Notes", grantedAt: hourAgo } as const;
-const finder = { kind: "app", key: "app:finder", label: "Finder", grantedAt: hourAgo } as const;
+const notes = {
+  kind: "app",
+  key: "app-bundle:com.apple.notes",
+  label: "Notes",
+  grantedAt: hourAgo,
+} as const;
+const finder = {
+  kind: "app",
+  key: "app-bundle:com.apple.finder",
+  label: "Finder",
+  grantedAt: hourAgo,
+} as const;
 const iphone = {
   kind: "device",
   key: "device:iphone 17 pro",
@@ -112,11 +122,30 @@ describe("AccessGrantsList", () => {
     expect(shown).toContain("Allowed 2h ago");
   });
 
+  it("AC-08 shows each app's bundle id beneath its label, and none for a device", async () => {
+    const tree = await mount("app");
+    const ids = (root: Tree) => {
+      const found: Array<unknown> = [];
+      visitElements(root, (element) => {
+        if (element.props["data-access-grant-bundle-id"] !== undefined) {
+          found.push(element.props.children);
+        }
+        return false;
+      });
+      return found;
+    };
+    expect(ids(tree)).toEqual(["com.apple.notes", "com.apple.finder"]);
+    expect(ids(await mount("device"))).toEqual([]);
+  });
+
   it("removes a grant and shows the list the machine returns", async () => {
     let tree = await mount("app");
     (button(tree, "Remove Notes").props.onClick as () => void)();
     await flush();
-    expect(commands.revoke).toHaveBeenCalledWith({ environmentId, input: { key: "app:notes" } });
+    expect(commands.revoke).toHaveBeenCalledWith({
+      environmentId,
+      input: { key: "app-bundle:com.apple.notes" },
+    });
     tree = render("app");
     expect(text(tree)).not.toContain("Notes");
     expect(text(tree)).toContain("Finder");

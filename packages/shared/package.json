@@ -380,6 +380,10 @@
       "types": "./src/liveAgent/names.ts",
       "import": "./src/liveAgent/names.ts"
     },
+    "./liveAgent/protectedApps": {
+      "types": "./src/liveAgent/protectedApps.ts",
+      "import": "./src/liveAgent/protectedApps.ts"
+    },
     "./liveAgent/quickAnswers": {
       "types": "./src/liveAgent/quickAnswers.ts",
       "import": "./src/liveAgent/quickAnswers.ts"

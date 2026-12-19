@@ -46,12 +46,48 @@ export class ComputerUseBroker extends Context.Service<
     ) => Effect.Effect<ComputerUseActionResult, ComputerUseToolError>;
     /** Whether a desktop app that can perform actions is connected. */
     readonly hasHost: Effect.Effect<boolean>;
+    /**
+     * Whether the desktop app actions go to checks bundle ids at the moment of
+     * input (its status declares `bundleIdChecks`); asks it once per connection.
+     */
+    readonly bundleIdChecks: Effect.Effect<boolean, ComputerUseToolError>;
   }
 >()("specweave-studio/computerUse/ComputerUseBroker") {}
 
 /** What the agent is told when no desktop app is hosting. */
 export const NO_HOST_REASON =
   "The Persi desktop app is not open on this machine, so there is no desktop to control. Ask the user to open the Persi app on this computer, then try again.";
+
+/** What the agent is told when the desktop app is too old to check bundle ids (1973 AC-04). */
+export const BUNDLE_ID_CHECKS_REASON =
+  "The Persi app on this Mac is out of date: it cannot check which app input reaches by bundle id, so nothing was sent. Ask the user to update Persi on this Mac, then try again.";
+
+/**
+ * Actions that name a bundle id the host must check: an older host would
+ * drop the field and act by name, so they go only to a host that declared
+ * `bundleIdChecks`. A settings-pane open is among them: it was allowed as
+ * System Settings by bundle id, which only such a host reports.
+ */
+export function carriesBundleId(action: ComputerUseAction): boolean {
+  switch (action.kind) {
+    case "appWindow":
+      return true;
+    case "open":
+      return action.bundleId !== undefined || action.url !== undefined;
+    case "screenshot":
+      return action.expectedBundleId !== undefined;
+    case "drag":
+      return action.expectedBundleId !== undefined || action.toBundleId !== undefined;
+    case "click":
+    case "move":
+    case "scroll":
+    case "type":
+    case "key":
+      return action.expectedBundleId !== undefined;
+    default:
+      return false;
+  }
+}
 
 const ACTION_TIMEOUT_MS: Record<ComputerUseAction["kind"], number> = {
   status: 10_000,
@@ -73,6 +109,8 @@ interface Host {
   readonly label: string;
   readonly platform: string;
   readonly queue: Queue.Queue<ComputerUseHostEvent>;
+  /** What this connection's status said about bundle id checks; unknown until it is asked. */
+  bundleIdChecks?: boolean;
 }
 
 interface Pending {
@@ -142,47 +180,71 @@ export const make = Effect.gen(function* () {
       }
     });
 
+  /** The newest host that can perform actions; one turn holds it until its action ends. */
+  const currentHost = Effect.gen(function* () {
+    const refused = teamRulesToolRefusal(yield* currentTeamRules, "computerUse");
+    if (refused !== null) return yield* new ComputerUseToolError({ reason: refused.message });
+    const target = hosts.findLast((entry) => isComputerUseSupportedHostPlatform(entry.platform));
+    if (target === undefined) {
+      const unsupported = hosts.at(-1);
+      return yield* new ComputerUseToolError({
+        reason:
+          unsupported === undefined
+            ? NO_HOST_REASON
+            : `${computerUseUnsupportedPlatformReason(unsupported.platform)} The desktop app is open on this machine, but it cannot take screenshots or control the mouse and keyboard here.`,
+      });
+    }
+    return target;
+  });
+
+  /** Sends one action to this host and waits for its answer; a status answer records its bundle id checks. */
+  const dispatch = (target: Host, action: ComputerUseAction, threadId: string | undefined) =>
+    Effect.gen(function* () {
+      const requestId = `computer-${++sequence}`;
+      const deferred = yield* Deferred.make<ComputerUseActionResult, ComputerUseToolError>();
+      pending.set(requestId, { hostId: target.id, deferred });
+      yield* Queue.offer(target.queue, {
+        type: "request",
+        request: { requestId, action, ...(threadId === undefined ? {} : { threadId }) },
+      });
+      const result = yield* Deferred.await(deferred).pipe(
+        Effect.timeoutOrElse({
+          // The host may hold an action while the user allows a permission.
+          duration: ACTION_TIMEOUT_MS[action.kind] + COMPUTER_USE_PERMISSION_WAIT_MS,
+          orElse: () =>
+            Effect.fail(
+              new ComputerUseToolError({
+                reason: `The desktop app did not finish the ${action.kind} action in time.`,
+              }),
+            ),
+        }),
+        Effect.ensuring(Effect.sync(() => pending.delete(requestId))),
+      );
+      if (action.kind === "status") target.bundleIdChecks = result.bundleIdChecks === true;
+      return result;
+    });
+
+  /**
+   * Whether this host checks bundle ids, asking its status the first time.
+   * Known per connection: a host that reconnects, possibly an older build, is
+   * asked again before it receives anything that names a bundle id.
+   */
+  const hostChecksBundleIds = (target: Host) =>
+    target.bundleIdChecks !== undefined
+      ? Effect.succeed(target.bundleIdChecks)
+      : dispatch(target, { kind: "status" }, undefined).pipe(
+          Effect.map(() => target.bundleIdChecks === true),
+        );
+
   const invoke = (action: ComputerUseAction, options?: { readonly threadId?: string }) =>
     turn.withPermits(1)(
       Effect.gen(function* () {
-        const refused = teamRulesToolRefusal(yield* currentTeamRules, "computerUse");
-        if (refused !== null) return yield* new ComputerUseToolError({ reason: refused.message });
-        const target = hosts.findLast((entry) =>
-          isComputerUseSupportedHostPlatform(entry.platform),
-        );
-        if (target === undefined) {
-          const unsupported = hosts.at(-1);
-          return yield* new ComputerUseToolError({
-            reason:
-              unsupported === undefined
-                ? NO_HOST_REASON
-                : `${computerUseUnsupportedPlatformReason(unsupported.platform)} The desktop app is open on this machine, but it cannot take screenshots or control the mouse and keyboard here.`,
-          });
+        const target = yield* currentHost;
+        // Checked inside the same turn as the dispatch, on the host that receives it.
+        if (carriesBundleId(action) && !(yield* hostChecksBundleIds(target))) {
+          return yield* new ComputerUseToolError({ reason: BUNDLE_ID_CHECKS_REASON });
         }
-        const requestId = `computer-${++sequence}`;
-        const deferred = yield* Deferred.make<ComputerUseActionResult, ComputerUseToolError>();
-        pending.set(requestId, { hostId: target.id, deferred });
-        yield* Queue.offer(target.queue, {
-          type: "request",
-          request: {
-            requestId,
-            action,
-            ...(options?.threadId === undefined ? {} : { threadId: options.threadId }),
-          },
-        });
-        return yield* Deferred.await(deferred).pipe(
-          Effect.timeoutOrElse({
-            // The host may hold an action while the user allows a permission.
-            duration: ACTION_TIMEOUT_MS[action.kind] + COMPUTER_USE_PERMISSION_WAIT_MS,
-            orElse: () =>
-              Effect.fail(
-                new ComputerUseToolError({
-                  reason: `The desktop app did not finish the ${action.kind} action in time.`,
-                }),
-              ),
-          }),
-          Effect.ensuring(Effect.sync(() => pending.delete(requestId))),
-        );
+        return yield* dispatch(target, action, options?.threadId);
       }),
     );
 
@@ -193,6 +255,7 @@ export const make = Effect.gen(function* () {
     hasHost: Effect.sync(() =>
       hosts.some((entry) => isComputerUseSupportedHostPlatform(entry.platform)),
     ),
+    bundleIdChecks: turn.withPermits(1)(Effect.flatMap(currentHost, hostChecksBundleIds)),
   });
 });
 

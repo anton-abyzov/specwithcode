@@ -14,6 +14,7 @@
  */
 import {
   type AccessGrantListResult,
+  APP_BUNDLE_GRANT_KEY_PREFIX,
   AccessRequestError,
   type AccessRequestAnswerInput,
   type AccessRequestScope,
@@ -88,6 +89,15 @@ export function dropExpiredThreadGrants(file: GrantsFile, nowMs: number): Grants
   }
   return changed ? { ...file, threads } : file;
 }
+
+/**
+ * An app grant from before 1973, keyed by the app's name (`app:<name>`).
+ * Nothing asks for those keys any more, so they never allow anything; they
+ * stay in the file untouched, so an older build still reads them, and
+ * Settings does not list them. Each app is asked about once more.
+ */
+export const isNameKeyedAppGrant = (grant: { readonly kind: string; readonly key: string }) =>
+  grant.kind === "app" && !grant.key.startsWith(APP_BUNDLE_GRANT_KEY_PREFIX);
 
 export class AccessRequests extends Context.Service<
   AccessRequests,
@@ -171,11 +181,16 @@ const make = Effect.gen(function* () {
       ? Effect.succeed(true)
       : Effect.map(currentThreadGrants(threadId), (list) => grantedIn(list, key));
 
+  /** Old name-keyed app grants allow nothing, so they count as no grant (1973 AC-07). */
+  const counts = (
+    grant: { readonly kind: string; readonly key: string },
+    kind: AccessRequestSubject["kind"],
+  ) => grant.kind === kind && !isNameKeyedAppGrant(grant);
   const hasAnyGrant: AccessRequests["Service"]["hasAnyGrant"] = (threadId, kind) =>
-    grants.machine.some((grant) => grant.kind === kind)
+    grants.machine.some((grant) => counts(grant, kind))
       ? Effect.succeed(true)
       : Effect.map(currentThreadGrants(threadId), (list) =>
-          list.some((grant) => grant.kind === kind),
+          list.some((grant) => counts(grant, kind)),
         );
 
   /** Adds grants; returns the keys that were new, so a failed record can take them back. */
@@ -342,6 +357,7 @@ const make = Effect.gen(function* () {
   // Who allowed a grant stays in the file; the list shows only the grant.
   const listMachineGrants = Effect.sync((): AccessGrantListResult => ({
     grants: grants.machine
+      .filter((grant) => !isNameKeyedAppGrant(grant))
       .toReversed()
       .map(({ kind, key, label, grantedAt }) => ({ kind, key, label, grantedAt })),
   }));

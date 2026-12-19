@@ -36,7 +36,7 @@ const fullAccess: CardAnswerProvenance = { presence: "system", route: "server" }
 
 const notes: AccessRequestSubject = {
   kind: "app",
-  key: accessGrantKey("app", "Notes"),
+  key: "app-bundle:com.apple.notes",
   label: "Notes",
   detail: "See and control its windows",
 };
@@ -529,7 +529,7 @@ it.effect("drops thread grants older than 30 days on load and on write; machine 
       const path = yield* Path.Path;
       const config = yield* ServerConfig.ServerConfig;
       const file = path.join(config.stateDir, AccessRequests.ACCESS_GRANTS_FILE);
-      const finder = accessGrantKey("app", "Finder");
+      const finder = "app-bundle:com.apple.finder";
       const stored = (key: string, label: string, grantedAt: string) => ({
         kind: key.startsWith("device:") ? "device" : "app",
         key,
@@ -868,6 +868,110 @@ it.effect("a grants file carrying answeredBy still decodes with the schema from 
       assert.deepEqual(
         decoded._tag === "Some" ? decoded.value.machine.map((grant) => grant.key) : [],
         [notes.key],
+      );
+    }),
+  ),
+);
+
+it.effect("AC-07 keeps old name-keyed app grants in the file, unlisted, and inert", () =>
+  withStateDir(
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const config = yield* ServerConfig.ServerConfig;
+      const file = path.join(config.stateDir, AccessRequests.ACCESS_GRANTS_FILE);
+      const at = "2026-12-01T00:00:00.000Z";
+      const legacyMachine = [
+        { kind: "app", key: "app:notes", label: "Notes", grantedAt: at },
+        { kind: "app", key: "app:bundle:com.apple.notes", label: "Notes", grantedAt: at },
+      ];
+      const legacyThread = [
+        { kind: "app", key: "app:mail", label: "Mail", grantedAt: at },
+        { kind: "app", key: "app:bundle:com.apple.mail", label: "Mail", grantedAt: at },
+      ];
+      const current = [
+        { kind: "app", key: "app-bundle:com.apple.finder", label: "Finder", grantedAt: at },
+        { kind: "device", key: iphone.key, label: "iPhone 17 Pro", grantedAt: at },
+      ];
+      yield* fs.makeDirectory(config.stateDir, { recursive: true });
+      yield* fs.writeFileString(
+        file,
+        JSON.stringify({
+          version: 1,
+          machine: [...legacyMachine, ...current],
+          threads: { [threadId]: legacyThread },
+        }),
+      );
+      yield* TestClock.setTime(Date.parse("2026-12-19T00:00:00.000Z"));
+      yield* withService(
+        ({ service }) =>
+          Effect.gen(function* () {
+            // Settings lists only bundle-keyed app grants, newest first.
+            assert.deepEqual(
+              (yield* service.listMachineGrants).grants.map((grant) => grant.key),
+              [iphone.key, "app-bundle:com.apple.finder"],
+            );
+            for (const key of ["app-bundle:com.apple.notes", "app-bundle:com.apple.mail"]) {
+              assert.isFalse(yield* service.isAllowed(threadId, key), key);
+              assert.isFalse(yield* service.isAllowed(otherThreadId, key), key);
+            }
+            assert.isTrue(yield* service.isAllowed(otherThreadId, "app-bundle:com.apple.finder"));
+            // A new grant rewrites the file and leaves the old rows as they were.
+            yield* service.answer(
+              { threadId, turnItemId, answer: { type: "allow", scope: "machine" } },
+              person,
+            );
+            assert.isTrue(yield* service.isAllowed(otherThreadId, notes.key));
+            const onDisk = JSON.parse(yield* fs.readFileString(file));
+            assert.deepEqual(onDisk.machine.slice(0, 2), legacyMachine);
+            assert.deepEqual(onDisk.threads[threadId], legacyThread);
+            assert.deepEqual(
+              (yield* service.listMachineGrants).grants.map((grant) => grant.key),
+              [notes.key, iphone.key, "app-bundle:com.apple.finder"],
+            );
+          }),
+        { subjects: [notes] },
+      );
+    }),
+  ),
+);
+
+it.effect("hasAnyGrant counts no old name-keyed app grant as an app grant", () =>
+  withStateDir(
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const config = yield* ServerConfig.ServerConfig;
+      const file = path.join(config.stateDir, AccessRequests.ACCESS_GRANTS_FILE);
+      const at = "2026-12-01T00:00:00.000Z";
+      yield* fs.makeDirectory(config.stateDir, { recursive: true });
+      yield* fs.writeFileString(
+        file,
+        JSON.stringify({
+          version: 1,
+          machine: [
+            { kind: "app", key: "app:notes", label: "Notes", grantedAt: at },
+            { kind: "app", key: "app:bundle:com.apple.notes", label: "Notes", grantedAt: at },
+          ],
+          threads: {
+            [threadId]: [{ kind: "app", key: "app:mail", label: "Mail", grantedAt: at }],
+          },
+        }),
+      );
+      yield* TestClock.setTime(Date.parse("2026-12-19T00:00:00.000Z"));
+      yield* withService(
+        ({ service }) =>
+          Effect.gen(function* () {
+            assert.isFalse(yield* service.hasAnyGrant(threadId, "app"));
+            assert.isFalse(yield* service.hasAnyGrant(otherThreadId, "app"));
+            yield* service.answer(
+              { threadId, turnItemId, answer: { type: "allow", scope: "thread" } },
+              person,
+            );
+            assert.isTrue(yield* service.hasAnyGrant(threadId, "app"));
+            assert.isFalse(yield* service.hasAnyGrant(otherThreadId, "app"));
+          }),
+        { subjects: [notes] },
       );
     }),
   ),
