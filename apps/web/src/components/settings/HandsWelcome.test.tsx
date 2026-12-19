@@ -941,21 +941,25 @@ it("cancels a Try the mic click queued behind a reread without opening the mic",
   expect(text()).not.toContain("Getting ready");
 });
 
-it("drops a Try the mic click queued on the sample page once the page is left", async () => {
-  const { bridge, click, dismiss, toReview, openVoiceOptions } = await mount(chosen);
-  await toReview();
-  await openVoiceOptions();
-  const calls = bridge.permissionAction.mock.calls.length;
+it("drops a Try the mic click queued on the welcome page once the page is left", async () => {
+  const { bridge, click, report } = await mount(chosen);
+  const noSpeech = ok({ ...report, permissions: { ...report.permissions, speech: "missing" as const } });
+  bridge.permissions.mockResolvedValue(noSpeech);
+  await click("Try the mic");
   const reread = deferredPromise<ReturnType<typeof ok<LiveAgentPermissionReport>>>();
   bridge.permissions.mockReturnValueOnce(reread.promise);
   act(() => {
     window.dispatchEvent(new Event("focus"));
   });
-  await click("Try the mic");
-  await dismiss();
-  await act(async () => reread.resolve(await bridge.permissions()));
-  expect(bridge.permissionAction.mock.calls.length).toBe(calls);
-  expect(text()).not.toContain("Getting ready");
+  await click("Try again");
+  await click("Continue");
+  expect(text()).not.toContain("Welcome to Persi Jarvis");
+  await act(async () => reread.resolve(noSpeech));
+  expect(bridge.permissionAction).not.toHaveBeenCalledWith(
+    "microphone",
+    "voiceCheck",
+    expect.anything(),
+  );
 });
 
 it("ends on a visible outcome when the helper reports access missing after the try", async () => {
