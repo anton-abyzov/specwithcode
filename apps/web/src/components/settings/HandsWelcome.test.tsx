@@ -794,6 +794,32 @@ it("waits for the native preflight and skips access when the current grants suff
   expect(bridge.permissionAction).not.toHaveBeenCalled();
 });
 
+it("keeps the practice result but hides the words when Show what Persi Jarvis heard is off", async () => {
+  const { bridge, click, report } = await mount({ showHeard: false });
+  const moment = () =>
+    tree.root.findAllByType("div").find((el) => el.props["data-moment"])?.props["data-moment"];
+  const pending = deferredPromise<ReturnType<typeof ok<LiveAgentPermissionReport>>>();
+  bridge.permissionAction.mockReturnValueOnce(pending.promise);
+  await click("Try the mic");
+  const ticket = bridge.permissionAction.mock.calls[0]![2]!;
+  act(() => {
+    ticket.onReady();
+    ticket.onSignal?.("listening");
+    ticket.onSignal?.("recognizing");
+    ticket.onSignal?.("said:open Safari at sunset");
+  });
+  expect(moment()).toBe("listening");
+  expect(text()).not.toContain("You said");
+  expect(text()).not.toContain("Safari at sunset");
+  act(() => ticket.onSignal?.("sunset"));
+  await act(async () => pending.resolve(ok(report)));
+  // The practice still passes: only the words stay hidden.
+  expect(moment()).toBe("heard");
+  expect(text()).toContain("Persi Jarvis can hear you");
+  expect(text()).not.toContain("You said");
+  expect(text()).not.toContain("Safari at sunset");
+});
+
 it("only marks the practice as heard on a spoken final, never on readiness, noise, or a successful IPC reply", async () => {
   const { bridge, click, report } = await mount();
   const moment = () =>

@@ -536,6 +536,8 @@ function loopRig(
 ) {
   const clock = { now: 1_000 };
   const sent: HelperRequestBody[] = [];
+  /** Every line said, with what it reports: a GPT-Live voice may reword only a `result`. */
+  const spoken: { text: string; kind: string | undefined }[] = [];
   const states: LiveAgentState[] = [];
   const labels: string[] = [];
   /** Every state sent to the pill with its label and when, so a label can be read per state. */
@@ -561,8 +563,9 @@ function loopRig(
   const loop = new LiveAgentLoop(
     {
       helper: {
-        request: (body) => {
+        request: (body, say) => {
           sent.push(body);
+          if (body.op === "say") spoken.push({ text: body.text, kind: say?.kind });
           const answer = options.answers?.[body.op] ?? defaults[body.op];
           return Promise.resolve(answer(body)).then(
             (value) => ({ id: sent.length, op: body.op, ...value }) as never,
@@ -617,6 +620,7 @@ function loopRig(
     loop,
     clock,
     sent,
+    spoken,
     states,
     labels,
     shown,
@@ -1262,6 +1266,20 @@ describe("the turn loop", () => {
       expect(r.sent.filter((x) => x.op === "say")).toMatchObject([{ text: NOTHING_DONE_TEXT }]);
       expect(r.count("act")).toBe(0);
     }
+  });
+
+  it("says what blocks an action that did not happen in Persi's words, never GPT-Live's", async () => {
+    const r = loopRig("act", {
+      answers: { observe: () => frameBody({ controlsComplete: false }) },
+      turns: [stream('say "The Edit button is greyed out."\ndone\n')],
+    });
+    r.typed("click Edit");
+    await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+    // A said line is the answer: no corrective turn, and nothing was pressed.
+    expect(r.server.turn).toHaveBeenCalledTimes(1);
+    expect(r.count("act")).toBe(0);
+    expect(r.rows[0]).toMatchObject({ outcome: "asked" });
+    expect(r.spoken).toEqual([{ text: "The Edit button is greyed out.", kind: "exact" }]);
   });
   it("falls through to vision for a descriptive target absent from a partial control list", async () => {
     const r = loopRig("act", {
@@ -2277,6 +2295,9 @@ describe("review round 1 fixes in the turn loop", () => {
     expect(r.rows[0]).toMatchObject({ outcome: "done" });
     expect(says(r).join(" ")).toContain(SCROLL_END_TEXT);
     expect(says(r).join(" ")).not.toContain("not sure");
+    // "Nothing more to scroll" reports less than asked: GPT-Live never rewords it.
+    expect(r.spoken.find((line) => line.text === SCROLL_END_TEXT)?.kind).toBe("exact");
+    expect(r.spoken.find((line) => line.text === "Scrolled down.")?.kind).toBe("result");
   });
 
   it("joins scrolls in a row at one point into one scroll with one proof (t98)", async () => {
@@ -7364,7 +7385,9 @@ describe("a session on this Mac", () => {
     wire = helperWire(cancel.promise, undefined, granted, { capabilities: ["heard"] });
     child.stdio[3] = wire.socket;
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-    server.turn.mockImplementation(stream("say: Hello."));
+    server.turn.mockImplementation((_request: unknown, signal: AbortSignal, onChunk: never) =>
+      stream("say: Hello.")(onChunk, signal),
+    );
     const sessions = new LiveAgentSessions({
       host: mac,
       server: server as never,
@@ -9468,6 +9491,8 @@ describe("opening by name and the progress rule (t80)", () => {
       expect(r.says()).toEqual([
         "I found Visual Studio Code and Visual Studio Code - Insiders. Which one?",
       ]);
+      // A question between two found apps may be reworded; "not found" never is.
+      expect(r.spoken.map((line) => line.kind)).toEqual(["result"]);
       expect(r.rows[0]).toMatchObject({
         outcome: "asked",
         ended: "ambiguous",
@@ -9512,6 +9537,7 @@ describe("opening by name and the progress rule (t80)", () => {
     r.typed("open Photoshop");
     await vi.waitFor(() => expect(r.rows).toHaveLength(1));
     expect(r.says()).toEqual(["I couldn't find an app called Photoshop on this Mac."]);
+    expect(r.spoken.map((line) => line.kind)).toEqual(["exact"]);
     expect(r.acts()).toHaveLength(0);
     expect(r.server.turn).not.toHaveBeenCalled();
     expect(r.rows[0]).toMatchObject({ outcome: "asked", ended: "not_found" });
@@ -10287,6 +10313,7 @@ describe("opening by name and the progress rule (t80)", () => {
       r.typed("open the main file");
       await vi.waitFor(() => expect(r.rows).toHaveLength(1));
       expect(r.says()).toEqual(["I found main.py and app.py. Which one?"]);
+      expect(r.spoken.map((line) => line.kind)).toEqual(["result"]);
       expect(r.acts()).toEqual([]);
       r.typed("the second one");
       await vi.waitFor(() => expect(r.rows).toHaveLength(2));
@@ -10299,6 +10326,7 @@ describe("opening by name and the progress rule (t80)", () => {
       missing.typed("open index.ts");
       await vi.waitFor(() => expect(missing.rows).toHaveLength(1));
       expect(missing.says()).toEqual(["I didn't find index.ts in Billing."]);
+      expect(missing.spoken.map((line) => line.kind)).toEqual(["exact"]);
       expect(missing.acts()).toEqual([]);
       onlyOpened(missing);
     });
@@ -11762,6 +11790,7 @@ describe("running tests in VS Code (1939)", () => {
       },
     ]);
     expect(said(r)).toEqual(["test_adds_two_numbers passed."]);
+    expect(r.spoken).toEqual([{ text: "test_adds_two_numbers passed.", kind: "result" }]);
     expect(r.rows.map((row) => row.outcome)).toEqual(["done"]);
     expect(r.labels).toContain("Run the test at the cursor");
     expect(r.server.turn).not.toHaveBeenCalled();
@@ -11957,6 +11986,8 @@ describe("running tests in VS Code (1939)", () => {
     expect(said(r)).toEqual([
       "VS Code's window changed while the tests ran, so I can't say how they went.",
     ]);
+    // An outcome that is not `done` is said in Persi's words, never GPT-Live's.
+    expect(r.spoken.map((line) => line.kind)).toEqual(["exact"]);
     expect(r.rows.map((row) => row.outcome)).toEqual(["unverified"]);
     r.loop.close();
   });

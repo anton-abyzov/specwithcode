@@ -698,17 +698,18 @@ it("plays a reworded line inside its window, and nothing before the line or afte
       // The model talks before Persi released anything: silent.
       ...said(0, "Sure, let me look."),
       [1_000, "say", 1, "Opened main.py in VS Code."],
-      // It rewords the line: it plays, every chunk at once, with no hold.
+      // It rewords the line: it plays once two of the line's words came ("main", "dot").
       ...said(1_500, "Done, main dot py is open in Code."),
       // After the window closed the model talks on: silent again.
       ...said(1_500 + 8 * 200 + WINDOW_GAP_MS + 500, "Anything else?"),
-    ],
+    ].sort((a, b) => a[0] - b[0]),
     window(),
   );
   expect(verdicts).toEqual([{ line: 1, spoken: true }]);
   expect(played.length).toBeGreaterThan(0);
   for (const { at, chunk } of played) {
-    expect(at).toBe(chunk);
+    // Held only until "py" came; every later chunk plays as it comes.
+    expect(at).toBe(Math.max(chunk, 1_500 + 3 * 200));
     expect(chunk).toBeGreaterThanOrEqual(1_500);
     expect(chunk).toBeLessThan(1_500 + 8 * 200 + WINDOW_GAP_MS);
   }
@@ -720,6 +721,7 @@ it("keeps the reply's tail across a pause longer than a burst gap", () => {
   const { played, verdicts } = runGuard(
     [
       [0, "say", 1, "Opened the folder. Two files changed."],
+      [450, "text", "Opened the folder."],
       [500, "audio", true],
       [600, "audio", true],
       // A 400 ms pause between the two sentences.
@@ -727,6 +729,7 @@ it("keeps the reply's tail across a pause longer than a burst gap", () => {
       [800, "audio", false],
       [900, "audio", false],
       [1_000, "audio", false],
+      [1_050, "text", " Two files changed."],
       [1_100, "audio", true],
       [1_200, "audio", true],
       [1_300, "audio", false],
@@ -738,27 +741,68 @@ it("keeps the reply's tail across a pause longer than a burst gap", () => {
   expect(played.map(({ chunk }) => chunk)).toEqual([500, 600, 700, 800, 900, 1_100, 1_200, 1_300]);
 });
 
-it("keeps the model's own answer silent when it is still running as the line arrives", () => {
+it("keeps the model's own answer silent when it is still running as the line arrives, across its pauses", () => {
+  const own: Array<Parameters<typeof runGuard>[0][number]> = [
+    [0, "text", "Which config"],
+    [50, "audio", true],
+    [100, "audio", true],
+    [150, "say", 1, "Opened main.py."],
+    // The same answer runs on, then pauses longer than a burst gap and goes on again.
+    [200, "text", " file"],
+    [200, "audio", true],
+    [300, "audio", false],
+    [400, "audio", false],
+    [500, "audio", false],
+    [600, "audio", false],
+    [650, "text", " do you mean?"],
+    [700, "audio", true],
+    [800, "audio", true],
+    [900, "audio", false],
+  ];
+  // GPT-Live never says the line: nothing plays, and this Mac speaks it.
+  const skipped = runGuard(own, new ReplyWindowGuard());
+  expect(skipped.played).toEqual([]);
+  expect(skipped.verdicts).toEqual([{ line: 1, spoken: false }]);
+  // It says the line after its own question: only the line plays.
   const { played, verdicts } = runGuard(
     [
-      [0, "audio", true],
-      [100, "audio", true],
-      [150, "say", 1, "Opened main.py."],
-      // The same burst runs on: the model's own answer.
-      [200, "audio", true],
-      [300, "audio", true],
-      [400, "audio", false],
-      [500, "audio", false],
-      [600, "audio", false],
-      [700, "audio", false],
-      // A new burst after a quiet: the line's reply.
-      [800, "audio", true],
-      [900, "audio", true],
+      ...own,
+      [1_500, "text", " I opened main dot py."],
+      [1_600, "audio", true],
+      [1_700, "audio", true],
+      [1_800, "audio", false],
     ],
     new ReplyWindowGuard(),
   );
-  expect(played.map(({ chunk }) => chunk)).toEqual([800, 900]);
+  expect(played.map(({ chunk }) => chunk)).toEqual([1_600, 1_700, 1_800]);
   expect(verdicts).toEqual([{ line: 1, spoken: true }]);
+});
+
+it("never plays a sentence that adds to the line: an action, a number or a not of its own", () => {
+  const line = "pnpm install added 248 packages in 6.5 seconds.";
+  // The real model on December 18, 2026: it reworded the line, then claimed a step of its own.
+  const added = runGuard(
+    [
+      [0, "say", 1, line],
+      ...said(800, "pnpm install finished, adding 248 packages."),
+      ...said(2_900, "Starting Vite now."),
+    ].sort((a, b) => a[0] - b[0]),
+    new ReplyWindowGuard(),
+  );
+  expect(added.verdicts).toEqual([{ line: 1, spoken: true }]);
+  expect(added.played.length).toBeGreaterThan(0);
+  for (const { chunk } of added.played) expect(chunk).toBeLessThan(2_900);
+  // A count that is not the line's stops the sentence where it came, and this Mac speaks the
+  // line: what played of it no longer says it.
+  for (const reply of ["pnpm install added 300 packages.", "pnpm install did not add packages."]) {
+    const wrong = runGuard(
+      [[0, "say", 1, line] as const, ...said(800, reply)].sort((a, b) => a[0] - b[0]),
+      new ReplyWindowGuard(),
+    );
+    const stop = 800 + reply.split(" ").findIndex((w) => /300|not/.test(w)) * 200;
+    for (const { chunk } of wrong.played) expect(chunk, reply).toBeLessThan(stop + 200);
+    expect(wrong.verdicts, reply).toEqual([{ line: 1, spoken: false }]);
+  }
 });
 
 it("gives the line to this Mac when no reply starts in time", () => {
@@ -778,6 +822,7 @@ it("gives the line to this Mac when no reply starts in time", () => {
 it("drops the rest on a talk press: a started reply was said, a line not yet started goes to this Mac", () => {
   const started = new ReplyWindowGuard();
   started.say(1, "Opened main.py.", 0);
+  started.transcript("Opened main.py.", 400);
   expect(started.audio({ at: 500, pcm: "", ms: 100, voiced: true }).play).toHaveLength(1);
   expect(started.interrupt(600).verdicts).toEqual([{ line: 1, spoken: true }]);
   expect(started.audio({ at: 700, pcm: "", ms: 100, voiced: true }).play).toEqual([]);
@@ -791,10 +836,12 @@ it("joins a second line to an open window and stops at twice the lines' speaking
   const voiced = (at: number) => guard.audio({ at, pcm: "", ms: 100, voiced: true }).play.length;
   const quiet = (at: number) => guard.audio({ at, pcm: "", ms: 100, voiced: false }).play.length;
   guard.say(1, "Done.", 0);
+  guard.transcript("Done.", 50);
   let played = 0;
   for (let at = 100; at <= 1_000; at += 100) played += voiced(at);
   for (let at = 1_100; at <= 1_400; at += 100) played += quiet(at);
   guard.say(2, "Saved.", 1_150);
+  guard.transcript(" Saved.", 1_450);
   // Each line may play twice its speaking time (1,000 ms plus 80 ms a character).
   let at = 1_500;
   for (; at <= 10_000; at += 100) played += voiced(at);
@@ -806,23 +853,86 @@ it("joins a second line to an open window and stops at twice the lines' speaking
   ]);
 });
 
+it("gives a joined line to this Mac when none of its own audio played", () => {
+  // Its reply comes only after the budget ran out: nothing of it plays, so it was not said.
+  const guard = new ReplyWindowGuard();
+  const audio = (at: number, voiced = true) => guard.audio({ at, pcm: "", ms: 100, voiced });
+  guard.say(1, "Done.", 0);
+  guard.transcript("Done.", 50);
+  for (let at = 100; at <= 2_900; at += 100) audio(at);
+  guard.say(2, "Saved.", 2_950);
+  for (let at = 3_000; at <= 6_500; at += 100) audio(at);
+  for (let at = 6_600; at <= 7_000; at += 100) audio(at, false);
+  guard.transcript(" Saved.", 7_050);
+  for (let at = 7_100; at <= 7_500; at += 100) expect(audio(at).play).toEqual([]);
+  expect(guard.time(9_500).verdicts).toEqual([
+    { line: 1, spoken: true },
+    { line: 2, spoken: false },
+  ]);
+  // A pause inside the first line's reply is not the joined line's reply.
+  const paused = runGuard(
+    [
+      [0, "say", 1, "Checking the pods."],
+      [150, "text", "Checking the pods."],
+      [200, "audio", true],
+      [300, "audio", true],
+      [350, "say", 2, "3 of 12 pods are restarting."],
+      [400, "audio", true],
+      [500, "audio", false],
+      [600, "audio", false],
+      [700, "audio", false],
+      [800, "audio", false],
+      [850, "text", " Still checking the pods."],
+      [900, "audio", true],
+      [1_000, "audio", true],
+      [1_100, "audio", false],
+    ],
+    new ReplyWindowGuard(),
+  );
+  expect(paused.verdicts).toEqual([
+    { line: 1, spoken: true },
+    { line: 2, spoken: false },
+  ]);
+});
+
 it("waits for a joined line's own reply after the first one went quiet", () => {
   const guard = new ReplyWindowGuard();
   const voiced = (at: number) => guard.audio({ at, pcm: "", ms: 100, voiced: true });
   guard.say(1, "Checking.", 0);
+  guard.transcript("Checking.", 150);
   expect(voiced(200).play).toHaveLength(1);
   expect(voiced(300).play).toHaveLength(1);
   guard.say(2, "Opened main.py.", 1_300);
   // The model starts the result 1.6 s after "Checking." ended: past the gap, inside its own time.
   expect(guard.time(1_900).verdicts).toEqual([]);
+  guard.transcript(" Opened main.py.", 1_850);
   expect(voiced(1_900).play).toHaveLength(1);
   expect(guard.time(1_900 + WINDOW_GAP_MS + 1).verdicts).toEqual([
+    { line: 1, spoken: true },
+    { line: 2, spoken: true },
+  ]);
+  // Read on with no pause, a joined line is said too: this Mac does not say it again.
+  const runOn = runGuard(
+    [
+      [0, "say", 1, "Checking."],
+      [150, "text", "Checking."],
+      [200, "audio", true],
+      [300, "audio", true],
+      [350, "say", 2, "Opened main.py."],
+      [400, "text", " Opened main.py."],
+      ...Array.from({ length: 12 }, (_, i) => [400 + i * 100, "audio", true] as const),
+      [1_600, "audio", false],
+    ],
+    new ReplyWindowGuard(),
+  );
+  expect(runOn.verdicts).toEqual([
     { line: 1, spoken: true },
     { line: 2, spoken: true },
   ]);
   // A joined line the model never starts goes to this Mac, and the first stays said.
   const skipped = new ReplyWindowGuard();
   skipped.say(1, "Checking.", 0);
+  skipped.transcript("Checking.", 150);
   skipped.audio({ at: 200, pcm: "", ms: 100, voiced: true });
   skipped.say(2, "Opened main.py.", 1_000);
   expect(skipped.dueAt).toBe(1_000 + GUARD_START_MS + 1);
@@ -1013,7 +1123,7 @@ it.effect(
         const [session] = fake.sessions;
         yield* heard(session!);
         yield* send({ m: "say", item: 1, line: 1, text: "Checking." });
-        yield* speak(session!, "One moment.");
+        yield* speak(session!, "Checking now.");
         yield* send({ m: "say", item: 1, line: 2, text: "Opened main.py." });
         yield* speak(session!, "Main dot py is open.");
         yield* quiet(session!, 20);

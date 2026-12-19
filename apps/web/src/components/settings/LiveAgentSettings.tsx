@@ -1282,7 +1282,7 @@ function LiveAgentControls({
           id="live-agent-heard"
           title={tx("Show what {name} heard", { name: LIVE_AGENT_NAME })}
           description={tx(
-            "On by default. When off, the bar and the bubble show only {name}'s replies, not your words. It changes only what shows on this Mac, for every speech choice.",
+            "On by default. When off, the bar, the bubble and the practice check show only {name}'s replies, not your words. It changes only what shows on this Mac, for every speech choice.",
             { name: LIVE_AGENT_NAME },
           )}
           control={

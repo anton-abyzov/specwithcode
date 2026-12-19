@@ -317,8 +317,11 @@ model, access, voice and the summary. Nothing opens Settings.
    (Recommended) or **GPT-Live 1.1** in Settings > Persi Jarvis. Changing only
    the model keeps your agreement. Listening pauses while it speaks. GPT-Live
    speaks only after Persi has a reply, and it may put the reply in its own
-   words. A reply that says a step was refused, failed or was blocked, or that
-   nothing changed, is always read by the voice on this Mac, word for word. The
+   words. A sentence of its own that is not part of the reply, or that adds a
+   number or a "not", is not played; the voice on this Mac then reads the
+   reply. A reply that says a step was refused, failed or was blocked, that
+   nothing was done, or that nothing changed, is always read by the voice on
+   this Mac, word for word. The
    text in the bubble is always Persi's own reply. If Speak replies is off, the setting offers to
    turn it on, and changes nothing until you click. If GPT-Live cannot run,
    Persi Jarvis uses speech recognition and the voice on this Mac for the rest
@@ -615,8 +618,8 @@ Changing provider settings ends a running session. Start it again to continue.
 
 ### Show what Persi Jarvis heard
 
-The bar, the bubble and the text window show your own words while you speak
-and while Persi Jarvis works on them. To see only Persi Jarvis's replies, open
+The bar, the bubble, the text window and the practice check show your own
+words while you speak and while Persi Jarvis works on them. To see only Persi Jarvis's replies, open
 **More options** in **Settings → Persi Jarvis** and turn off **Show what Persi
 Jarvis heard**. It works with every speech choice. The change applies at once,
 including during a session, and does not end the session.

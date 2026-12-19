@@ -14,6 +14,7 @@ import {
   parseConfigPatch,
   practicePhase,
   practiceSaid,
+  showsHeard,
   STEP_TIME_PHRASE,
   stepSeconds,
   type LiveAgentConfig,
@@ -2727,7 +2728,8 @@ export function HandsSteps({
             {titles[page]}
           </DialogTitle>
           {/* What was recognized comes first, right under the result it belongs to. */}
-          {(page === "welcome" || page === "sample") && (
+          {/* Show what Persi Jarvis heard off: the practice keeps its result, not the words. */}
+          {(page === "welcome" || page === "sample") && showsHeard(config ?? null) && (
             <HearingCheckWords phase={phase} said={said} />
           )}
           <DialogDescription

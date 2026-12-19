@@ -5105,15 +5105,13 @@ export class LiveAgentLoop {
         }
         // Never `done` for an action that did not happen: say what blocks it, or that nothing
         // was found, and end as a question to the person.
-        // "Done." for nothing done is never spoken.
+        // "Done." for nothing done is never spoken. Nothing was done, so every line is `exact`:
+        // GPT-Live never rewords what blocks it into a success.
         const real = (lines: string[]) => lines.filter((text) => !ACK_ONLY.test(text.trim()));
         const held = real(turn.held.splice(0));
         const words = held.length > 0 ? held : real(task.heldNoAction);
         if (words.length === 0) words.push(NOTHING_DONE_TEXT);
-        for (const text of words)
-          await this.#say(text === NOTHING_DONE_TEXT ? "exact" : "result", text, gen).catch(
-            () => null,
-          );
+        for (const text of words) await this.#say("exact", text, gen).catch(() => null);
         if (!this.#stale(gen) && !task.finished) this.#finish(task, "asked");
         return "end";
       }

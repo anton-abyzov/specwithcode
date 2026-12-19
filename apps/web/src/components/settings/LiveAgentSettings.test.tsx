@@ -1525,7 +1525,7 @@ describe("LiveAgentSettings", () => {
     const more = text().indexOf("More options");
     expect(text().indexOf("Show what Persi Jarvis heard")).toBeGreaterThan(more);
     expect(text()).toContain(
-      "When off, the bar and the bubble show only Persi Jarvis's replies, not your words.",
+      "When off, the bar, the bubble and the practice check show only Persi Jarvis's replies, not your words.",
     );
     const toggle = () =>
       hosts(
