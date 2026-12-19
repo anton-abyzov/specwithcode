@@ -223,7 +223,12 @@ final class UnlockRun {
     let elapsed = now - began
     guard elapsed < 10 else { return abort("timeout") }
     if stage == .checking {
-      if unlockedNow(facts) && now <= checkUntil { return finish(.success) }
+      if unlockedNow(facts) {
+        // Dispatch can deliver the last poll late. Past five seconds we cannot
+        // attribute the unlock to this submission, but the Mac is no longer
+        // locked. Report the non-counting result and let the gate report the transition.
+        return now <= checkUntil ? finish(.success) : abort("not_lock_screen")
+      }
       if lockState(facts) == "locked" { return abort("changed") }
       if now >= checkUntil { return abort("still_locked") }
       return .wait(min(0.1, checkUntil - now))
