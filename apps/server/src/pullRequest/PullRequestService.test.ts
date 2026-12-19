@@ -7713,3 +7713,77 @@ it.effect("isolates repository viewers, batches, stats and failures on a shared 
     assert.strictEqual(writes, 1);
   }),
 );
+
+it.effect("preserves repository errors and the selected account's retry time for watch reads", () =>
+  Effect.gen(function* () {
+    const paused = new PullRequestProviderError({
+      provider: "github",
+      operation: "getViewer",
+      reason: "rate-limited",
+      detail: "Paused",
+      retryAt: 123456,
+    });
+    let offline = false;
+    const service = yield* makeService({
+      projects: ["team/web", "team/api"].map((repository, index) =>
+        project({ id: "p" + index, title: repository, workspaceRoot: "/p" + index, repository }),
+      ),
+      settings: {
+        ...DEFAULT_SERVER_SETTINGS,
+        github: {
+          ...DEFAULT_SERVER_SETTINGS.github,
+          hosts: { "github.com": { enabled: true, repositoryAccounts: { "team/*": "work" } } },
+        },
+      },
+      providers: [
+        fakeProvider("github", {
+          withVerifiedCredential: ({ repository }, use) =>
+            Effect.gen(function* () {
+              if (offline)
+                return yield* repository === "team/web"
+                  ? paused
+                  : unusable("github", "unauthenticated");
+              return yield* use({
+                viewer: "work",
+                accountId: "123",
+                credentialFingerprint: "work-fixture",
+              });
+            }),
+          listChangeRequests: () =>
+            Effect.succeed({
+              items: [changeRequest(1, "2026-07-02T00:00:00Z")],
+              truncated: true,
+              continues: true,
+            }),
+          getReviewThreadComments: () => Effect.die("must verify before reading comments"),
+        }),
+      ],
+    });
+    const ref = { projectId: "p0" as ProjectId, repository: "team/web", number: 1 };
+    const wrong = yield* Effect.flip(
+      service.withRoutingCredential({ ...ref, repository: "wrong/name" }, Effect.void),
+    );
+    assert.strictEqual(wrong._tag, "PullRequestOperationError");
+    if (wrong._tag === "PullRequestOperationError")
+      assert.strictEqual(wrong.operation, "resolveRepository");
+    const first = yield* service.list({ state: "open" });
+    const key = Object.keys(first.nextCursors).find((key) => key.includes("team/web"))!;
+    assert.ok(key);
+    offline = true;
+    const comments = yield* Effect.flip(
+      service.threadComments({ ...ref, threadId: "thread", cursor: "next" }),
+    );
+    assert.strictEqual(comments.cause, paused);
+    const slice = yield* Effect.flip(
+      service.list({ state: "open", cursors: { [key]: first.nextCursors[key]! } }),
+    );
+    assert.strictEqual(slice.cause, paused);
+    const missing = yield* Effect.flip(
+      service.withRoutingCredential(
+        { ...ref, projectId: "p1" as ProjectId, repository: "team/api" },
+        Effect.void,
+      ),
+    );
+    assert.strictEqual(missing._tag, "PullRequestUnavailableError");
+  }),
+);

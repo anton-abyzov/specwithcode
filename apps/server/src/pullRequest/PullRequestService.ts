@@ -1364,11 +1364,14 @@ export const make = Effect.gen(function* () {
         // Only the hosts this request was actually going to read: a continuation that named
         // nothing has asked for nothing, and a host it never mentioned being signed out is no
         // reason to refuse it.
-        const errors = [...viewerResults, ...bound.map(({ result }) => result)].flatMap((result) =>
-          result.error === null || !selected.some(({ host }) => host === result.host)
-            ? []
-            : [result.error],
-        );
+        const errors = [
+          ...viewerResults.filter((result) =>
+            selected.some(
+              (project) => project.host === result.host && rules?.(project) === undefined,
+            ),
+          ),
+          ...bound.filter(({ project }) => selected.includes(project)).map(({ result }) => result),
+        ].flatMap((result) => (result.error === null ? [] : [result.error]));
         const blocking = errors.find(isProviderUnusable) ?? errors[0];
         if (blocking) {
           return yield* toPullRequestError("list")(blocking);
@@ -1667,7 +1670,10 @@ export const make = Effect.gen(function* () {
           operation: "routeIdentity",
           detail: "The GitHub account could not be verified before starting the operation.",
         });
-      const project = yield* requireProject(input).pipe(Effect.mapError(rejected));
+      const routed = input.expectedAccountId !== undefined;
+      const project = yield* requireProject(input).pipe(
+        Effect.mapError((error) => (routed ? rejected() : error)),
+      );
       const account = rules?.(project);
       if (input.expectedAccountId === undefined && account === undefined) return yield* operation;
       const api = project.api.kind === "github" ? registry.get("github") : null;
@@ -1685,7 +1691,12 @@ export const make = Effect.gen(function* () {
             ? operation.pipe(Effect.provideService(routingCredential, identity), Effect.result)
             : Effect.fail(rejected()),
         )
-        .pipe(Effect.catchTags({ PullRequestProviderError: () => Effect.fail(rejected()) }));
+        .pipe(
+          Effect.catchTags({
+            PullRequestProviderError: (error) =>
+              Effect.fail(routed ? rejected() : toPullRequestError("routeIdentity")(error)),
+          }),
+        );
       return yield* Effect.fromResult(result);
     });
 
@@ -3596,7 +3607,14 @@ export const make = Effect.gen(function* () {
     ),
     activity: credentialCached(activity),
     preview: credentialCached(preview),
-    threadComments,
+    threadComments: (input) =>
+      routingCredential.pipe(
+        Effect.flatMap((credential) =>
+          credential === null
+            ? withRoutingCredential(input, threadComments(input))
+            : threadComments(input),
+        ),
+      ),
     // A named commit must be one the change request lists before a host is asked for it. The
     // list is read fresh: a cached one would still name a commit a force-push just removed.
     diff: (input) =>
