@@ -9,7 +9,16 @@ import {
   type ProjectId,
 } from "@specweave-studio/contracts";
 import { CopyIcon, ExternalLinkIcon, TriangleAlertIcon } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+  type Ref,
+} from "react";
 
 import { useTx } from "../../i18n";
 import { writeTextToClipboard } from "../../hooks/useCopyToClipboard";
@@ -127,7 +136,9 @@ export function useMcpSignIn({
   // A refresh may replace a server with a different endpoint under the same name.
   const result = last?.rows === rows ? last : null;
   const [checking, setChecking] = useState<string | null>(null);
-  const barRef = useRef<HTMLDivElement>(null);
+  const cardRef = useRef<HTMLElement>(null);
+  const errorRef = useRef<HTMLParagraphElement>(null);
+  const revealStart = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const [flow, setFlow] = useState<McpSignInFlowState | null>(null);
   const [dismissed, setDismissed] = useState<string | null>(null);
@@ -175,6 +186,25 @@ export function useMcpSignIn({
   // again once the machine stops answering.
   const phase = flow?.phase ?? "idle";
   const heldFlowId = flow?.flowId ?? null;
+  // Only a click in this window should move focus. The card is above the rows
+  // in both views and may not exist until the start response has rendered.
+  useLayoutEffect(() => {
+    if (!revealStart.current) return;
+    revealStart.current = false;
+    if (!enabled) return;
+    const target = error ? errorRef.current : cardRef.current;
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView?.({ block: "start", inline: "nearest" });
+  }, [busy, enabled, error, flow]);
+
+  // A tool may need another poll to produce its approval link. Respect a user
+  // who has already moved on instead of taking focus back.
+  useLayoutEffect(() => {
+    const card = cardRef.current;
+    if (phase === "waiting" && card && card.ownerDocument.activeElement === card)
+      card.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  }, [phase]);
+
   useEffect(() => {
     if (!enabled) return;
     let live = true;
@@ -254,9 +284,9 @@ export function useMcpSignIn({
         environmentId,
         input: { tool, name, ...(projectId ? { projectId } : {}) },
       });
+      revealStart.current = true;
       if (done._tag === "Success") setFlow(done.value);
       else setError(reason(done, `${environmentLabel} could not start the sign-in.`));
-      if (list) barRef.current?.scrollIntoView?.({ block: "center" });
     } finally {
       setBusy(false);
     }
@@ -301,6 +331,7 @@ export function useMcpSignIn({
     enabled && flow && flow.tool && flow.name && dismissed !== flow.flowId ? (
       <SignInCard
         key={flow.flowId}
+        cardRef={cardRef}
         flow={flow}
         tool={flow.tool}
         name={flow.name}
@@ -374,7 +405,7 @@ export function useMcpSignIn({
 
   const bar =
     !hasRemote && !unlisted.length && !card ? null : (
-      <div ref={barRef} className="grid min-w-0 gap-2 text-xs" data-slot="mcp-sign-in-bar">
+      <div className="grid min-w-0 gap-2 text-xs" data-slot="mcp-sign-in-bar">
         {!supported ? (
           <p className="text-muted-foreground">
             {tx("Update Persi on {machine} to check sign-in from here.", {
@@ -420,7 +451,12 @@ export function useMcpSignIn({
           </>
         )}
         {error ? (
-          <p role="alert" className="text-destructive-foreground">
+          <p
+            ref={errorRef}
+            tabIndex={-1}
+            role="alert"
+            className="scroll-mt-4 text-destructive-foreground"
+          >
             {error}
           </p>
         ) : null}
@@ -500,6 +536,7 @@ export function useMcpSignIn({
 }
 
 function SignInCard({
+  cardRef,
   flow,
   tool,
   name,
@@ -513,6 +550,7 @@ function SignInCard({
   onOpen,
   onCopy,
 }: {
+  readonly cardRef: Ref<HTMLElement>;
   readonly flow: McpSignInFlowState;
   readonly tool: McpSignInTool;
   readonly name: string;
@@ -533,8 +571,10 @@ function SignInCard({
   const parts = flow.link ? linkParts(flow.link) : null;
   return (
     <section
+      ref={cardRef}
+      tabIndex={-1}
       aria-label={tx("{tool} sign-in to {name}", values)}
-      className="grid min-w-0 gap-2 rounded-md border border-border bg-muted/30 p-3"
+      className="grid min-w-0 scroll-mt-4 gap-2 rounded-md border border-border bg-muted/30 p-3"
       data-slot="mcp-sign-in-card"
       data-phase={flow.phase}
       aria-live="polite"
@@ -573,7 +613,7 @@ function SignInCard({
             </p>
           ) : null}
           <div className="flex flex-wrap items-center gap-2">
-            <Button size="xs" variant="outline" onClick={() => onOpen(flow.link ?? "")}>
+            <Button size="sm" onClick={() => onOpen(flow.link ?? "")}>
               <ExternalLinkIcon />
               {tx("Open link")}
             </Button>

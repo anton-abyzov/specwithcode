@@ -244,6 +244,7 @@ it("checks only the chosen row and drops stale status after a configuration refr
   expect(cell("hf:codex")).toContain("Sign-in needed");
   state.replies.start = [flow({ phase: "waiting", link: LINK })];
   await act(async () => button("Sign in").click());
+  expect(document.activeElement).toBe(container.querySelector('[data-slot="mcp-sign-in-card"]'));
   expect(button("Open link")).toBeTruthy();
   expect(state.opened).toHaveLength(0);
   await act(async () => root.render(<Harness list />));
@@ -289,6 +290,37 @@ it("checks on demand and shows each tool's state, with instructions for the othe
   expect(state.copied).toEqual(["/mcp auth hf"]);
   expect(cell("hf:copilot")).toContain("/mcp auth hf");
   expect(container.querySelector('[data-cell="hf:copilot"] button')).toBeNull();
+});
+
+it("takes the user to a delayed approval in the comparison view without opening a browser", async () => {
+  await mount();
+  state.replies.check = [
+    { checkedAt: 0, entries: [{ tool: "codex", name: "hf", state: "needs-sign-in" }] },
+  ];
+  await act(async () => button("Check sign-in").click());
+  state.replies.start = [flow({ phase: "starting" })];
+  await act(async () => button("Sign in").click());
+  const card = container.querySelector('[data-slot="mcp-sign-in-card"]');
+  expect(document.activeElement).toBe(card);
+  state.replies.status = [flow({ phase: "waiting", link: LINK })];
+  await poll();
+  expect(card?.contains(button("Open link"))).toBe(true);
+  expect(state.opened).toEqual([]);
+  button("Copy link").focus();
+  await poll();
+  expect(document.activeElement).toBe(button("Copy link"));
+});
+
+it("reveals an error if sign-in cannot start", async () => {
+  await mount();
+  state.replies.check = [
+    { checkedAt: 0, entries: [{ tool: "codex", name: "hf", state: "needs-sign-in" }] },
+  ];
+  await act(async () => button("Check sign-in").click());
+  state.replies.start = [new Error("Sign-in could not start.")];
+  await act(async () => button("Sign in").click());
+  expect(document.activeElement).toBe(container.querySelector('[role="alert"]'));
+  expect(document.activeElement?.textContent).toContain("Sign-in could not start.");
 });
 
 it("runs the sign-in, shows the link, opens it only on click and sends the pasted address", async () => {
@@ -339,12 +371,14 @@ it("runs the sign-in, shows the link, opens it only on click and sends the paste
 
 it("shows a sign-in another window started, and says when the machine stops answering", async () => {
   await mount();
+  const focus = document.activeElement;
   expect(container.querySelector("strong")).toBeNull();
   state.replies.status = [flow({ phase: "waiting", link: LINK })];
   await act(async () => vi.advanceTimersByTime(10_000));
   await settle();
   expect(container.querySelector("strong")?.textContent).toBe("auth.example");
   expect(button("Cancel")).toBeTruthy();
+  expect(document.activeElement).toBe(focus);
 
   state.replies.status = Array.from({ length: 5 }, () => new Error("offline"));
   for (let index = 0; index < 5; index += 1) await poll();
