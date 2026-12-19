@@ -374,6 +374,7 @@ fn a_large_display_scales_to_1280_and_keeps_its_colours() {
     assert_eq!(n, (400 + 2 * mask::MARGIN as usize).pow(2));
     let (fw, fh) = displays::frame_size(w, h);
     assert_eq!((fw, fh), (1280, 720));
+    eprintln!("step: encode the synthetic frame");
     let started = Instant::now();
     let jpeg = capture::jpeg_bgra(&bgra, w, h, stride, fw, fh).expect("encode");
     println!(
@@ -381,6 +382,7 @@ fn a_large_display_scales_to_1280_and_keeps_its_colours() {
         ms(started.elapsed()),
         jpeg.len()
     );
+    eprintln!("step: decode the synthetic frame");
     let d = decode(&jpeg);
     assert_eq!((d.width, d.height), (1280, 720));
     assert!(near(d.pixel(320, 500), RED, 24), "{:?}", d.pixel(320, 500));

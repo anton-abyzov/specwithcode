@@ -45,6 +45,67 @@ pub fn frame_value(jpeg: &[u8], width: u32, height: u32) -> serde_json::Value {
     serde_json::json!({"jpeg": base64(jpeg), "width": width, "height": height})
 }
 
+/// For each output position, the source positions it averages and their weights (a box filter
+/// that covers the source exactly once).
+fn box_weights(src: u32, dst: u32) -> Vec<Vec<(usize, f32)>> {
+    let k = f64::from(src) / f64::from(dst.max(1));
+    (0..dst)
+        .map(|d| {
+            let (a, b) = (f64::from(d) * k, f64::from(d + 1) * k);
+            let mut out = Vec::new();
+            let mut s = a.floor();
+            while s < b {
+                let w = (b.min(s + 1.0) - a.max(s)) / k;
+                if w > 0.0 && (s as u32) < src {
+                    out.push((s as usize, w as f32));
+                }
+                s += 1.0;
+            }
+            out
+        })
+        .collect()
+}
+
+/// Scales a BGRA image to `dw` by `dh` by area averaging, the right filter for shrinking a
+/// screen. Returns tightly packed BGRA with opaque alpha. Never upscales: a larger target is
+/// the caller's mistake and is clamped to the source size.
+pub fn downscale(bgra: &[u8], w: u32, h: u32, stride: usize, dw: u32, dh: u32) -> Vec<u8> {
+    let (dw, dh) = (dw.clamp(1, w.max(1)), dh.clamp(1, h.max(1)));
+    let xs = box_weights(w, dw);
+    let ys = box_weights(h, dh);
+    // Columns first, into floats, then rows.
+    let mut tmp = vec![0f32; dw as usize * h as usize * 3];
+    for y in 0..h as usize {
+        let row = &bgra[y * stride..y * stride + w as usize * 4];
+        for (dx, taps) in xs.iter().enumerate() {
+            let mut acc = [0f32; 3];
+            for &(sx, wt) in taps {
+                for c in 0..3 {
+                    acc[c] += f32::from(row[sx * 4 + c]) * wt;
+                }
+            }
+            tmp[(y * dw as usize + dx) * 3..][..3].copy_from_slice(&acc);
+        }
+    }
+    let mut out = vec![255u8; dw as usize * dh as usize * 4];
+    for (dy, taps) in ys.iter().enumerate() {
+        for dx in 0..dw as usize {
+            let mut acc = [0f32; 3];
+            for &(sy, wt) in taps {
+                let i = (sy * dw as usize + dx) * 3;
+                for c in 0..3 {
+                    acc[c] += tmp[i + c] * wt;
+                }
+            }
+            let o = (dy * dw as usize + dx) * 4;
+            for c in 0..3 {
+                out[o + c] = acc[c].round().clamp(0.0, 255.0) as u8;
+            }
+        }
+    }
+    out
+}
+
 /// Why a frame could not be had.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CaptureError {
@@ -138,8 +199,7 @@ mod win {
     use windows::Win32::Graphics::Imaging::{
         CLSID_WICImagingFactory, GUID_ContainerFormatJpeg, GUID_WICPixelFormat24bppBGR,
         GUID_WICPixelFormat32bppBGRA, IWICBitmapEncoder, IWICBitmapFrameEncode, IWICImagingFactory,
-        WICBitmapDitherTypeNone, WICBitmapEncoderNoCache, WICBitmapInterpolationModeFant,
-        WICBitmapPaletteTypeCustom,
+        WICBitmapDitherTypeNone, WICBitmapEncoderNoCache, WICBitmapPaletteTypeCustom,
     };
     use windows::Win32::System::Com::{
         CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx,
@@ -560,7 +620,7 @@ mod win {
         unsafe extern "system" fn(*mut core::ffi::c_void, *mut core::ffi::c_void) -> HRESULT;
 
     /// A masked frame as a JPEG of `width` by `height` (see `displays::frame_size`), scaled
-    /// with WIC's Fant filter.
+    /// by area averaging (`downscale`) and encoded by WIC.
     pub fn jpeg(frame: &Frame, width: u32, height: u32) -> Result<Vec<u8>, CaptureError> {
         jpeg_bgra(
             &frame.bgra,
@@ -582,6 +642,15 @@ mod win {
         height: u32,
     ) -> Result<Vec<u8>, CaptureError> {
         com_init();
+        // Never upscaled.
+        let (width, height) = (width.clamp(1, src_w.max(1)), height.clamp(1, src_h.max(1)));
+        let scaled;
+        let (pixels, stride) = if (width, height) == (src_w, src_h) {
+            (&bgra[..stride * src_h as usize], stride)
+        } else {
+            scaled = super::downscale(bgra, src_w, src_h, stride, width, height);
+            (&scaled[..], width as usize * 4)
+        };
         // SAFETY: WIC calls on objects created here; buffers outlive every call that reads or
         // writes them.
         unsafe {
@@ -590,21 +659,17 @@ mod win {
                     .map_err(api)?;
             let bitmap = factory
                 .CreateBitmapFromMemory(
-                    src_w,
-                    src_h,
+                    width,
+                    height,
                     &GUID_WICPixelFormat32bppBGRA,
                     stride as u32,
-                    &bgra[..stride * src_h as usize],
+                    pixels,
                 )
-                .map_err(api)?;
-            let scaler = factory.CreateBitmapScaler().map_err(api)?;
-            scaler
-                .Initialize(&bitmap, width, height, WICBitmapInterpolationModeFant)
                 .map_err(api)?;
             let converter = factory.CreateFormatConverter().map_err(api)?;
             converter
                 .Initialize(
-                    &scaler,
+                    &bitmap,
                     &GUID_WICPixelFormat24bppBGR,
                     WICBitmapDitherTypeNone,
                     None,
@@ -672,6 +737,35 @@ mod tests {
             assert_eq!(base64(input.as_bytes()), want);
         }
         assert_eq!(base64(&[0xff, 0xd8, 0xff]), "/9j/");
+    }
+
+    #[test]
+    fn downscale_averages_areas_and_never_upscales() {
+        // 4x2 to 2x1: each output pixel is the mean of a 2x2 block.
+        let px = |v: u8| [v, v, v, 255];
+        let mut src = Vec::new();
+        for v in [0u8, 100, 200, 250, 50, 150, 0, 0] {
+            src.extend_from_slice(&px(v));
+        }
+        let out = downscale(&src, 4, 2, 16, 2, 1);
+        assert_eq!(out, [75, 75, 75, 255, 113, 113, 113, 255]);
+        // A non-integer ratio keeps a flat colour flat and the edge between two halves sharp.
+        let (w, h) = (2560u32, 1440u32);
+        let mut big = vec![0u8; (w * h * 4) as usize];
+        for y in 0..h as usize {
+            for x in 0..w as usize {
+                let v = if x < 1280 { 40 } else { 220 };
+                big[(y * w as usize + x) * 4..][..4].copy_from_slice(&[v, v / 2, 10, 255]);
+            }
+        }
+        let small = downscale(&big, w, h, w as usize * 4, 1280, 536);
+        assert_eq!(small.len(), 1280 * 536 * 4);
+        assert_eq!(&small[0..4], &[40, 20, 10, 255]);
+        assert_eq!(&small[(1279 * 4)..(1280 * 4)], &[220, 110, 10, 255]);
+        assert_eq!(&small[(639 * 4)..(640 * 4)], &[40, 20, 10, 255]);
+        assert_eq!(&small[(640 * 4)..(641 * 4)], &[220, 110, 10, 255]);
+        // Asked to grow, it keeps the source size.
+        assert_eq!(downscale(&src, 4, 2, 16, 8, 4).len(), 4 * 2 * 4);
     }
 
     #[test]
