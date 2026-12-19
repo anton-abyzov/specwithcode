@@ -77,6 +77,26 @@ const ApplicationName = TrimmedNonEmptyString.check(Schema.isMaxLength(200)).ann
   description: 'An installed application name such as "System Settings", "Finder" or "Notes".',
 });
 
+/** The longest bundle id a host or server sends. */
+export const COMPUTER_USE_BUNDLE_ID_MAX_LENGTH = 255;
+
+/** A macOS bundle id: letters, digits, dots, hyphens and underscores, starting with a letter or digit. */
+export const COMPUTER_USE_BUNDLE_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+
+/** A bundle id as macOS reports it for a process or an installed app, such as "com.apple.Notes". */
+export const ComputerUseBundleId = Schema.String.check(
+  Schema.isMaxLength(COMPUTER_USE_BUNDLE_ID_MAX_LENGTH),
+)
+  .check(Schema.isPattern(COMPUTER_USE_BUNDLE_ID_PATTERN))
+  .annotate({ description: 'A macOS bundle id such as "com.apple.Notes".' });
+
+/**
+ * The bundle id the host must read from the target process at the moment of
+ * input. The host refuses the input when the process reports another bundle
+ * id or none. Absent, the host checks names only, as before.
+ */
+const ExpectedBundleId = Schema.optional(ComputerUseBundleId);
+
 /** The only URL scheme `computer_open` accepts: System Settings panes. */
 export const COMPUTER_USE_SETTINGS_URL_PREFIX = "x-apple.systempreferences:";
 
@@ -107,6 +127,8 @@ export const ComputerUseAction = Schema.Union([
   Schema.Struct({
     kind: Schema.Literal("screenshot"),
     application: Schema.optional(ApplicationName),
+    /** With `application`, captures only a window whose process reports this bundle id. */
+    expectedBundleId: ExpectedBundleId,
     sessionKey: Schema.optional(SessionKey),
   }),
   Schema.Struct({
@@ -117,6 +139,7 @@ export const ComputerUseAction = Schema.Union([
     count: Schema.optional(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 3 }))),
     modifiers: Schema.optional(Modifiers),
     application: Schema.optional(ApplicationName),
+    expectedBundleId: ExpectedBundleId,
     coordinateSpace: Schema.optional(CoordinateSpace),
     sessionKey: Schema.optional(SessionKey),
   }),
@@ -125,6 +148,7 @@ export const ComputerUseAction = Schema.Union([
     x: Coordinate,
     y: Coordinate,
     application: Schema.optional(ApplicationName),
+    expectedBundleId: ExpectedBundleId,
     coordinateSpace: Schema.optional(CoordinateSpace),
     sessionKey: Schema.optional(SessionKey),
   }),
@@ -136,6 +160,9 @@ export const ComputerUseAction = Schema.Union([
     toY: Coordinate,
     application: Schema.optional(ApplicationName),
     toApplication: Schema.optional(ApplicationName),
+    expectedBundleId: ExpectedBundleId,
+    /** The bundle id expected at the drop point; defaults to `expectedBundleId`. */
+    toBundleId: ExpectedBundleId,
     coordinateSpace: Schema.optional(CoordinateSpace),
     sessionKey: Schema.optional(SessionKey),
   }),
@@ -146,6 +173,7 @@ export const ComputerUseAction = Schema.Union([
     direction: Schema.Literals(["up", "down", "left", "right"]),
     amount: Schema.optional(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 50 }))),
     application: Schema.optional(ApplicationName),
+    expectedBundleId: ExpectedBundleId,
     coordinateSpace: Schema.optional(CoordinateSpace),
     sessionKey: Schema.optional(SessionKey),
   }),
@@ -153,6 +181,7 @@ export const ComputerUseAction = Schema.Union([
     kind: Schema.Literal("type"),
     text: Schema.String.check(Schema.isNonEmpty()).check(Schema.isMaxLength(10_000)),
     application: Schema.optional(ApplicationName),
+    expectedBundleId: ExpectedBundleId,
     requireBackgroundField: Schema.optional(Schema.Boolean),
     sessionKey: Schema.optional(SessionKey),
   }),
@@ -161,21 +190,39 @@ export const ComputerUseAction = Schema.Union([
     keys: KeyChord,
     repeat: Schema.optional(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 50 }))),
     application: Schema.optional(ApplicationName),
+    expectedBundleId: ExpectedBundleId,
     sessionKey: Schema.optional(SessionKey),
   }),
   Schema.Struct({
     kind: Schema.Literal("open"),
     application: Schema.optional(ApplicationName),
+    /** Opens exactly this bundle (`open -b`); wins over `application`. */
+    bundleId: Schema.optional(ComputerUseBundleId),
     url: Schema.optional(SettingsPaneUrl),
     sessionKey: Schema.optional(SessionKey),
   }),
-  /** Looks an app up without opening it: its name as macOS shows it and its icon. */
-  Schema.Struct({ kind: Schema.Literal("appInfo"), application: ApplicationName }),
+  /**
+   * Looks an app up without opening it: its name as macOS shows it and its
+   * icon. With `bundleId`, describes the installed bundle with that id.
+   */
+  Schema.Struct({
+    kind: Schema.Literal("appInfo"),
+    application: ApplicationName,
+    bundleId: Schema.optional(ComputerUseBundleId),
+  }),
   /**
    * The app that owns the topmost window under a point, in screenshot pixels
    * like a click: the app a click or drag there reaches. Changes nothing.
    */
   Schema.Struct({ kind: Schema.Literal("appAt"), x: Coordinate, y: Coordinate }),
+  /**
+   * The window an explicit app name would act on, as the input actions choose
+   * it, with the bundle id read from that window's process. Changes nothing.
+   * It is the topmost layer-0 window of that name. Display-space actions pick
+   * the window under their point instead, so when two processes share a name
+   * they may refuse on the other one's bundle id (fail-closed).
+   */
+  Schema.Struct({ kind: Schema.Literal("appWindow"), application: ApplicationName }),
 ]);
 export type ComputerUseAction = typeof ComputerUseAction.Type;
 export type ComputerUseActionKind = ComputerUseAction["kind"];
@@ -203,7 +250,13 @@ export function computerUsePermissionFor(
   kind: ComputerUseActionKind,
 ): ComputerUsePermission | undefined {
   if (kind === "screenshot") return "screen-recording";
-  if (kind === "status" || kind === "open" || kind === "appInfo" || kind === "appAt") {
+  if (
+    kind === "status" ||
+    kind === "open" ||
+    kind === "appInfo" ||
+    kind === "appAt" ||
+    kind === "appWindow"
+  ) {
     return undefined;
   }
   return "accessibility";
@@ -293,6 +346,13 @@ export const ComputerUseActionResult = Schema.Struct({
   /** The pointer after the action, in screenshot pixels. */
   cursor: Schema.optional(Schema.Struct({ x: Schema.Int, y: Schema.Int })),
   frontmostApplication: Schema.optional(Schema.String),
+  /** The frontmost app's bundle id, read from its process. */
+  frontmostBundleId: Schema.optional(ComputerUseBundleId),
+  /**
+   * For status: the host compares `expectedBundleId` and `toBundleId` with
+   * the target process at the moment of input. Older hosts leave it out.
+   */
+  bundleIdChecks: Schema.optional(Schema.Boolean),
   screenshot: Schema.optional(ComputerUseScreenshot),
   /** Whether the action ran in the background via Accessibility or fell back to foreground HID. */
   delivery: Schema.optional(ComputerUseDelivery),
@@ -304,8 +364,10 @@ export const ComputerUseActionResult = Schema.Struct({
   bounds: Schema.optional(ComputerUseWindowBounds),
   /**
    * For appInfo: the installed app, or absent when no app has that name.
-   * For appAt: the app owning the window under the point (name only), or
-   * absent when no window is there.
+   * For appAt: the app owning the window under the point, or absent when no
+   * window is there. For appWindow: the app owning the window an explicit
+   * name acts on, with its pid. For a per-window screenshot: the window's app.
+   * Outside appInfo, `bundleId` is read from the window's process.
    */
   application: Schema.optional(
     Schema.Struct({
@@ -315,7 +377,8 @@ export const ComputerUseActionResult = Schema.Struct({
        * for "Code"); see `appFullName` for what a card shows.
        */
       displayName: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(80))),
-      bundleId: Schema.optional(Schema.String),
+      bundleId: Schema.optional(ComputerUseBundleId),
+      pid: Schema.optional(Schema.Int),
       icon: Schema.optional(AccessRequestIcon),
     }),
   ),

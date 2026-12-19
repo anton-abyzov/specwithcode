@@ -65,6 +65,7 @@ const ACTION_TIMEOUT_MS: Record<ComputerUseAction["kind"], number> = {
   open: 30_000,
   appInfo: 15_000,
   appAt: 10_000,
+  appWindow: 10_000,
 };
 
 interface Host {

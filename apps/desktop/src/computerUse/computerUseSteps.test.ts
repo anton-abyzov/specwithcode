@@ -4,7 +4,6 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   actionSteps,
-  applicationAtPoint,
   applicationDisplayName,
   applicationName,
   applicationNames,
@@ -40,6 +39,7 @@ import {
   toScreenshotPoint,
   toWindowDisplayPoint,
 } from "./computerUseSteps.ts";
+import { DOCK_PATH, pidPathBridge } from "./computerUseJxaBridge.testing.ts";
 
 const laptop = { width: 1512, height: 982 };
 const wide = { width: 3136, height: 1764 };
@@ -142,78 +142,6 @@ describe("actionSteps", () => {
       [56, false],
       [55, false],
     ]);
-  });
-});
-
-describe("applicationAtPoint", () => {
-  const window = (
-    owner: string | null,
-    x: number,
-    y: number,
-    layer = 0,
-    alpha = 1,
-    width = 400,
-    height = 300,
-  ) => ({ owner, layer, alpha, x, y, width, height });
-  const at = (windows: ReadonlyArray<ReturnType<typeof window>>, x: number, y: number) =>
-    applicationAtPoint({ frontmost: "Notes", windows, screens: [laptopScreen] }, { x, y });
-  // A 1512x982 display: menu bar 0..33, Dock drawn below 930.
-  const laptopScreen = {
-    frame: { x: 0, y: 0, width: 1512, height: 982 },
-    visible: { x: 0, y: 34, width: 1512, height: 896 },
-  };
-  const menuBar = window("Window Server", 0, 0, 24, 1, 1512, 33);
-  const dock = window("Dock", 0, 0, 20, 1, 1512, 982);
-
-  it("picks the topmost visible window that contains the point", () => {
-    const windows = [
-      window("Invisible", 0, 0, 0, 0),
-      window("Notes", 500, 500),
-      window("Terminal", 0, 40),
-      window("Finder", 0, 40),
-    ];
-    expect(at(windows, 10, 50)).toBe("Terminal");
-    expect(at(windows, 600, 600)).toBe("Notes");
-    expect(at(windows, 450, 450)).toBeUndefined();
-  });
-
-  it("counts windows above the normal layer as their own app", () => {
-    const banner = window("Notification Center", 1100, 40, 23, 1, 360, 80);
-    const overlay = window("Persi", 0, 40, 1000, 1, 200, 200);
-    const windows = [overlay, banner, window("Terminal", 0, 0, 0, 1, 1512, 982)];
-    expect(at(windows, 1200, 60)).toBe("Notification Center");
-    expect(at(windows, 50, 60)).toBe("Persi");
-    expect(at(windows, 600, 600)).toBe("Terminal");
-  });
-
-  it("reads the menu bar as the frontmost app's menus", () => {
-    const windows = [menuBar, dock, window("Terminal", 0, 0, 0, 1, 1512, 982)];
-    expect(at(windows, 100, 10)).toBe("Notes");
-    expect(
-      applicationAtPoint({ windows, screens: [laptopScreen] }, { x: 100, y: 10 }),
-    ).toBeUndefined();
-  });
-
-  it("passes over other Window Server windows such as the cursor", () => {
-    const cursor = window("Window Server", 90, 90, 2147483630, 1, 32, 32);
-    expect(at([cursor, window("Terminal", 0, 40)], 100, 100)).toBe("Terminal");
-  });
-
-  it("counts the Dock only where it is drawn", () => {
-    const windows = [menuBar, dock, window("Terminal", 0, 0, 0, 1, 1512, 982)];
-    expect(at(windows, 700, 950)).toBe("Dock");
-    expect(at(windows, 700, 500)).toBe("Terminal");
-    // The row between the menu bar and the visible frame is not the Dock.
-    expect(at(windows, 700, 33)).toBe("Terminal");
-  });
-
-  it("treats the far edges as outside the window", () => {
-    expect(at([window("Notes", 0, 40)], 400, 50)).toBeUndefined();
-    expect(at([window("Notes", 0, 40)], 399, 339)).toBe("Notes");
-  });
-
-  it("does not report a window without an owner name", () => {
-    expect(at([window(null, 0, 40)], 1, 41)).toBeUndefined();
   });
 });
 
@@ -329,9 +257,20 @@ describe("iPhone Mirroring", () => {
   const fullDisplay = { x: 0, y: 0, width: 1512, height: 982 };
   const screens = [{ frame: fullDisplay, visible: { x: 0, y: 34, width: 1512, height: 896 } }];
   const systemWindows = [
-    sceneWindow("Window Server", { x: 0, y: 0, width: 1512, height: 33 }, false, 24),
-    sceneWindow("Dock", fullDisplay, false, 20),
-    sceneWindow("Window Server", { x: 700, y: 400, width: 32, height: 32 }, false, 2147483630),
+    {
+      ...sceneWindow("Window Server", { x: 0, y: 0, width: 1512, height: 33 }, false, 24),
+      pid: 88,
+    },
+    {
+      ...sceneWindow("Dock", fullDisplay, false, 20),
+      bundleId: "com.apple.dock",
+      pid: 66,
+      systemOverlay: "dock" as const,
+    },
+    {
+      ...sceneWindow("Window Server", { x: 700, y: 400, width: 32, height: 32 }, false, 2147483630),
+      pid: 88,
+    },
   ];
   const scene = (
     frontmostBundleId: string | null,
@@ -339,6 +278,7 @@ describe("iPhone Mirroring", () => {
   ): MirroringScene => ({
     frontmostBundleId,
     screens,
+    windowServerPid: 88,
     windows: [
       ...systemWindows,
       sceneWindow("iPhone Mirroring", area, true),
@@ -353,8 +293,8 @@ describe("iPhone Mirroring", () => {
     expect(mirroringWindowAt(behind, { x: 700, y: 410 })).toEqual(mirroringWindow);
     expect(mirroringWindowAt(behind, { x: 100, y: 100 })).toBeUndefined();
     const covered: MirroringScene = {
+      ...behind,
       frontmostBundleId: null,
-      screens,
       windows: [
         sceneWindow("Notes", { x: 650, y: 150, width: 100, height: 100 }),
         ...behind.windows,
@@ -1219,6 +1159,8 @@ describe("background computer use helpers", () => {
       }),
     };
     const bridge = {
+      // The Dock (pid 50) runs the Dock's system binary.
+      ...pidPathBridge({ 50: DOCK_PATH }),
       NSWorkspace: {
         sharedWorkspace: {
           frontmostApplication: {
@@ -1229,6 +1171,12 @@ describe("background computer use helpers", () => {
         },
       },
       NSScreen: { screens: nsScreens },
+      NSRunningApplication: {
+        runningApplicationWithProcessIdentifier: (pid: number) => ({
+          isNil: () => false,
+          bundleIdentifier: { isNil: () => pid !== 50, js: "com.apple.dock" },
+        }),
+      },
       CGWindowListCopyWindowInfo: () => {
         windowCall++;
         // First two calls: Dock transparent overlay above Notes -> resolves to Notes.
