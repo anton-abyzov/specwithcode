@@ -175,6 +175,7 @@ func block(fresh: Bool) -> String? {
     postButton(button, down: false, at: lastPoint)
   }
   buttonsRefused = refuse
+  if value != nil { dockPush.cancel() }
   if value != lastGate {
     lastGate = value
     say(["t": "gate", "blocked": value.map { $0 as Any } ?? NSNull()])
@@ -217,33 +218,15 @@ func postMove(_ point: CGPoint, delta: CGPoint? = nil) {
   event.post(tap: .cghidEventTap)
 }
 
-/// A pointer pushed past the bottom edge: a few moves on the last row, each pushing down, as a
-/// mouse that keeps going does (an auto-hidden Dock shows).
-///
-/// The later moves are dropped when anything newer came (input, a release) and are gated like
-/// the first: each reads the lock fresh, so none reaches a Mac locked meanwhile.
-func postPush(_ point: CGPoint) {
-  pushGeneration += 1
-  let mine = pushGeneration
-  let moves = pushMoves(x: point.x, y: point.y)
-  let post = { (move: PushMove) in
-    postMove(
-      CGPoint(x: move.x, y: move.y), delta: CGPoint(x: Double(move.deltaX), y: Double(move.deltaY)))
-  }
-  guard let first = moves.first else { return }
-  post(first)
-  for move in moves.dropFirst() {
-    DispatchQueue.main.asyncAfter(deadline: .now() + move.after) {
-      if stopping.value || !heldButtons.isEmpty || pushGeneration != mine { return }
-      guard block(fresh: true) == nil else { return }
-      post(move)
-    }
-  }
-}
-
-/// Bumped by every command and every input event: a push's later moves belong to the event that
-/// made them, and anything newer (a move, a release, a display change) drops them.
-var pushGeneration = 0
+/// Recheck the gate for each deferred step. A local user moving away takes priority too.
+let dockPush = DockPush(
+  schedule: { delay, run in DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: run) },
+  allowed: { point in
+    guard !stopping.value, heldButtons.isEmpty, block(fresh: true) == nil,
+      let cursor = CGEvent(source: nil)?.location else { return false }
+    return abs(cursor.x - point.x) < 1 && abs(cursor.y - point.y) < 1
+  },
+  post: { point, delta in postMove(point, delta: delta) })
 
 func postButton(_ name: String, down: Bool, at point: CGPoint) {
   let (type, button) = mouseType(name, down: down)
@@ -476,6 +459,7 @@ func tellInputSource() {
 }
 
 func releaseAll() {
+  dockPush.cancel()
   endScroll()
   endZoom()
   for key in heldKeys where modifierFlags[key] == nil { postKey(key, down: false) }
@@ -521,15 +505,22 @@ func handleInput(_ events: [[String: Any]], stale: Bool, line: Int = 0) {
   }
   for event in events {
     if stopping.value { return }
-    // Anything newer, even later in the same command, drops a push's remaining moves.
-    pushGeneration += 1
-    switch event["t"] as? String {
+    // A new edge sample updates the pending steps. Every other input supersedes them,
+    // even later in the same batch. A permitted lock-screen move is never a Dock push.
+    let kind = event["t"] as? String
+    let push = kind == "move" && event["push"] as? Bool == true && heldButtons.isEmpty
+    if !push { dockPush.cancel() }
+    switch kind {
     case "move":
-      guard let x = number(event["x"]), let y = number(event["y"]) else { continue }
-      // A move with a button held is a drag: it gets the same fresh check as a press.
-      guard allows(.move(dragging: !heldButtons.isEmpty)) else { continue }
-      if event["push"] as? Bool == true && heldButtons.isEmpty { postPush(CGPoint(x: x, y: y)) }
-      else { postMove(CGPoint(x: x, y: y)) }
+      guard let x = number(event["x"]), let y = number(event["y"]),
+        allows(.move(dragging: !heldButtons.isEmpty))
+      else {
+        dockPush.cancel()
+        continue
+      }
+      let point = CGPoint(x: x, y: y)
+      if push && lastGate == nil { dockPush.push(point) }
+      else { postMove(point) }
     case "button":
       guard let x = number(event["x"]), let y = number(event["y"]),
         let name = event["button"] as? String, ["left", "right", "middle"].contains(name),
@@ -637,7 +628,6 @@ func handle(_ data: Data, stale: Bool, line: Int = 0) {
   case "lock_state" where config.gate == 3:
     say(lockStateReply(screenFacts()))
   case "input":
-    pushGeneration += 1
     // 1519 `text`: a numbered command is answered, typed whole or not; one that waited too long
     // is refused like any other text, and the app hears so instead of nothing.
     let number = command["k"] as? Int
@@ -648,6 +638,8 @@ func handle(_ data: Data, stale: Bool, line: Int = 0) {
     queueLock.unlock()
     if takenBack { typedCommand?.refuse() }
     if let events = command["events"] as? [[String: Any]] {
+      // An empty input releases a pending push on a display switch or release_keys.
+      if events.isEmpty { dockPush.cancel() }
       if number != nil && events.count > 64 { typedCommand?.refuse() }
       handleInput(Array(events.prefix(64)), stale: stale, line: line)
     } else {
@@ -661,14 +653,13 @@ func handle(_ data: Data, stale: Bool, line: Int = 0) {
     }
     typedCommand = nil
   case "action":
-    pushGeneration += 1
+    dockPush.cancel()
     guard let name = command["name"] as? String, actionNames.contains(name) else { return }
     runAction(name, bundleId: command["bundleId"] as? String, stale: stale || unlockRun != nil)
   case "keep":
     // Any line renews the idle deadline (above); a keep line does nothing else.
     return
   case "release":
-    pushGeneration += 1
     // Normally only what this helper pressed is let go of. A rescue line, to a fresh helper,
     // names keys and buttons another helper pressed before it went away: those too.
     let rescue = command["rescue"] as? Bool == true
@@ -938,7 +929,6 @@ func startUnlock(_ secret: UnlockSecret, at: Double, stale: Bool) {
   guard !stale else { return refuse("timeout") }
   guard lockAccess().screen && currentBlock() == "lock_screen" else { return refuse("not_lock_screen") }
   lastCommand = Date()
-  pushGeneration += 1
   releaseAll()
   let run = UnlockRun(secret, at: at)
   unlockRun = run
