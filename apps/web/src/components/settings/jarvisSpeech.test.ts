@@ -61,9 +61,9 @@ describe("the consent page names the key that will pay for speech", () => {
   const voice = (patch: Partial<LiveAgentConfig>) => row(patch).voice;
 
   it("names the key for safety checks, and OpenAI speech, not this Mac", () => {
-    const row = voice({ hasDecisionsKey: true, speechKeyFrom: "decisions" });
-    expect(row).toContain("GPT-Live Transcribe");
-    expect(row).toContain("Uses the OpenAI API key saved for safety checks.");
+    const text = voice({ hasDecisionsKey: true, speechKeyFrom: "decisions" });
+    expect(text).toContain("GPT-Live Transcribe");
+    expect(text).toContain("Uses the OpenAI API key saved for safety checks.");
   });
 
   it("keeps the audio price outside the session cap beside it, on the same page", () => {
@@ -79,8 +79,8 @@ describe("the consent page names the key that will pay for speech", () => {
   });
 
   it("says speech runs on this Mac when no saved key can pay", () => {
-    const row = voice({});
-    expect(row).toContain("Speech to text on this Mac.");
-    expect(row).toContain("Until then, speech recognition runs on this Mac.");
+    const text = voice({});
+    expect(text).toContain("Speech to text on this Mac.");
+    expect(text).toContain("Until then, speech recognition runs on this Mac.");
   });
 });
