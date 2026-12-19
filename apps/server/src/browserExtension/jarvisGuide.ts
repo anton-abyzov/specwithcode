@@ -11,7 +11,7 @@ const unavailable = () =>
 // A dedicated world, apart from both page scripts and any approval state. Only the
 // geometry of one matching control leaves it. Never collect values or read the page body.
 const inspect = String.raw`(url, label) => {
-  const sensitive = /password|passcode|passkey|secret|one.time|otp|token|api.?key|security.code|card.?number|credit.?card|debit.?card|payment|checkout|billing|cvv|cvc|\bcc-|iban|routing.number|bank.account|expir|place.order|buy.now|pay.now|sign.in|log.in/i;
+  const sensitive = /password|passcode|passkey|secret|one[\s_-]?time|token|api[\s_-]?key|security[\s_-]?code|card[\s_-]?(?:number|expir)|credit[\s_-]?card|debit[\s_-]?card|payment|checkout|billing|cvv|cvc|(?:^|[^a-z0-9])(?:cc-|otp|iban|sign[\s_-]?in|log[\s_-]?in)|(?:^|\s)expir|routing[\s_-]?number|bank[\s_-]?account|place[\s_-]?order|buy[\s_-]?now|pay[\s_-]?now/i;
   const selector = 'button,a[href],input,select,textarea,summary,[role=button],[role=link],[role=tab],[role=menuitem],[role=checkbox],[role=switch],[role=combobox],[role=textbox]';
   const clean = s => s.replace(/\s+/g, " ").trim().toLowerCase();
   const labelled = el => (el.getAttribute("aria-labelledby") || "").split(/\s+/).map(id => {
@@ -20,7 +20,7 @@ const inspect = String.raw`(url, label) => {
   }).join(" ").trim();
   const name = el => clean(el.getAttribute("aria-label") || labelled(el) || el.labels?.[0]?.innerText ||
     el.getAttribute("placeholder") || el.getAttribute("title") ||
-    (el.matches("button,a,summary,[role=button],[role=tab],[role=menuitem]") ? el.innerText : "") || "");
+    (el.matches("button,a,summary,[role=button],[role=tab],[role=menuitem],[role=checkbox],[role=switch],[role=link]") ? el.innerText : "") || "");
   const safe = el => !el.matches(':disabled,[aria-disabled=true],[type=hidden],[type=password],[type=file]') &&
     !el.closest('[inert],[aria-hidden=true],[contenteditable]') &&
     !sensitive.test(name(el)) &&
@@ -41,7 +41,7 @@ const inspect = String.raw`(url, label) => {
   if (!match) return null;
   const { el, r } = match;
   const entry = el.matches('textarea,input:not([type=radio],[type=checkbox],[type=button],[type=submit]),[role=textbox]');
-  globalThis.persiDraw = (point, cue) => {
+  globalThis.persiDraw = (point, cue, waitForDismissal) => {
     delete globalThis.persiDraw;
     const current = locate();
     if (current?.el !== el || !document.hasFocus() || document.visibilityState !== "visible") return false;
@@ -91,7 +91,9 @@ const inspect = String.raw`(url, label) => {
     const box = host.getBoundingClientRect();
     if (!host.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}) || !stable() ||
         Math.abs(box.x-rect.x+5)>1 || Math.abs(box.y-rect.y+5)>1) { clear(); return false; }
-    return true;
+    // On an agent tab, Chrome's normal automation settings emulate focus.
+    // Defer restoring them until the real blur listener is no longer needed.
+    return waitForDismissal ? new Promise(resolve => events.signal.addEventListener("abort", () => resolve(true), {once:true})) : true;
   };
   return { x:r.x, y:r.y, w:r.width, h:r.height, width:innerWidth, height:innerHeight, entry };
 }`;
@@ -108,6 +110,7 @@ export async function showGuide(
   url: string,
   control: string,
   foreground: () => Promise<boolean>,
+  waitForDismissal = false,
 ) {
   if (!control.trim() || control.length > 80 || /[\r\n]/.test(control)) throw unavailable();
   const tree = (await cdp("Page.getFrameTree")) as { frameTree?: { frame?: { id?: string } } };
@@ -123,6 +126,7 @@ export async function showGuide(
     const reply = (await cdp("Runtime.evaluate", {
       expression,
       contextId,
+      awaitPromise: true,
       returnByValue: true,
       userGesture: false,
     })) as { result?: { value?: unknown }; exceptionDetails?: unknown };
@@ -141,6 +145,6 @@ export async function showGuide(
   if (ink?.shape !== "point") throw unavailable();
   await cdp("Page.bringToFront");
   if (!(await foreground())) throw unavailable();
-  const draw = `globalThis.persiDraw(${JSON.stringify(ink.geometry)},${JSON.stringify(ink.label)})`;
+  const draw = `globalThis.persiDraw(${JSON.stringify(ink.geometry)},${JSON.stringify(ink.label)},${waitForDismissal})`;
   if ((await evaluate(draw)) !== true) throw unavailable();
 }

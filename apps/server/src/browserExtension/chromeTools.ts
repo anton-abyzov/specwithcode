@@ -519,6 +519,10 @@ export class ChromeTools {
           if (!held() || !profile.attachedTabs.has(tabId)) return false;
           const window = (await guideCall("persi.guideFocus")) as { focused?: boolean };
           if (!window?.focused) return false;
+          // Give the window manager time to update lastFocusedWindow. Never
+          // request focus a second time if the person chose another window.
+          await sleep(SETTLE_MS);
+          if (!held() || !profile.attachedTabs.has(tabId)) return false;
           const focused = (await this.hub.call(profile.id, "chrome.tabs.query", [
             { active: true, lastFocusedWindow: true },
           ])) as ChromeTab[];
@@ -528,6 +532,7 @@ export class ChromeTools {
             guideTarget(profile, threadId, focused[0]) === input.guideTarget
           );
         },
+        attached,
       );
       return { profile: profile.label, tabId, shown: true as const };
     } finally {

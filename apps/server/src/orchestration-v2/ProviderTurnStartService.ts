@@ -118,7 +118,7 @@ import {
   verifiedTopicHint,
 } from "../project/coordinatorRouting.ts";
 import { ownerCheckWords, workerFollowUpText } from "../project/workerFollowUp.ts";
-import { guideNote, guideRequest, prepareGuide } from "./jarvisHandoff.ts";
+import { coordinatorGuideNote, guideNote, prepareGuide } from "./jarvisHandoff.ts";
 import { questionAnswerRequestId, withAskedQuestions } from "./questionAnswerText.ts";
 import * as RunExecutionService from "./RunExecutionService.ts";
 import { missedBeforeRun } from "./startOnlyDispatch.ts";
@@ -1603,14 +1603,13 @@ export const layer: Layer.Layer<
       const guide = resolvedRuntimePolicy.isCoordinator
         ? null
         : yield* prepareGuide(message, run, projection.runs, projectionStore.getThreadRecords);
-      const guideRoute =
-        resolvedRuntimePolicy.isCoordinator && guideRequest(message)
-          ? "[Persi Jarvis Guide] Respect Stop. Forward this request unchanged with forwardMessageId to the worker that gave the steps. If ambiguous, ask which worker."
-          : "";
+      const guideRoute = resolvedRuntimePolicy.isCoordinator
+        ? coordinatorGuideNote(message, routingNote)
+        : routingNote;
       const providerText = projectComposerContextForProvider({
         // Words said aloud carry one short instruction for the reply (1886).
         text: [
-          guide ? guideNote(guide) : routingNote || guideRoute,
+          guide ? guideNote(guide) : guideRoute,
           hint,
           withSpokenTurnNote(message, message.text),
         ]

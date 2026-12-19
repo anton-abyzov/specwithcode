@@ -18,11 +18,11 @@ describe.runIf(executable)("Jarvis Guide in isolated Chrome", () => {
     await browser.close();
   });
 
-  async function fixture(body: string) {
+  async function fixture(body: string, address = url) {
     const context = await browser.newContext({ viewport: { width: 900, height: 540 } });
     await context.route("**/*", (route) => route.fulfill({ contentType: "text/html", body }));
     const page = await context.newPage();
-    await page.goto(url);
+    await page.goto(address);
     const other = await context.newPage();
     await other.goto("https://other.example.test/");
     const session: CDPSession = await context.newCDPSession(page);
@@ -85,6 +85,30 @@ describe.runIf(executable)("Jarvis Guide in isolated Chrome", () => {
     }
   });
 
+  it("matches public ARIA controls and waits for dismissal before restoring focus emulation", async () => {
+    const address = "https://settings.example.test/kibana/botpress/blog/index/catalog/info";
+    const f = await fixture(
+      '<div role="switch" id="design-input" name="session_expiry">Public page</div><div role="link">Documentation</div><div role="checkbox">Visible</div>',
+      address,
+    );
+    try {
+      for (const name of ["Public page", "Documentation", "Visible"]) {
+        let settled = false;
+        const display = showGuide(f.command, address, name, async () => true, true).then(() => {
+          settled = true;
+        });
+        const cue = f.page.locator("[data-persi-guide]");
+        await cue.waitFor({ state: "attached", timeout: 2000 });
+        expect(settled).toBe(false);
+        await f.page.keyboard.press("Escape");
+        await display;
+        expect(await cue.count()).toBe(0);
+      }
+    } finally {
+      await f.context.close();
+    }
+  });
+
   it("does not take focus for an obscured, duplicate, private or missing control", async () => {
     for (const body of [
       field + field,
@@ -92,6 +116,9 @@ describe.runIf(executable)("Jarvis Guide in isolated Chrome", () => {
       '<input type="password" aria-label="Site name">',
       '<input type="password">' + field,
       '<input id="cc-number" aria-label="Site name">',
+      '<input id="otpCode" aria-label="Site name">',
+      '<input autocomplete="one-time-code" aria-label="Site name">',
+      '<input name="card_expiry" aria-label="Site name">',
       '<input autocomplete="cc-number" aria-label="Site name">',
       "<button>Something else</button>",
     ]) {

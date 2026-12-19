@@ -1,7 +1,13 @@
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import { workerFollowUpPrefix } from "../project/workerFollowUp.ts";
-import { guideRequest, guideStep, prepareGuide, reserveGuideStep } from "./jarvisHandoff.ts";
+import {
+  coordinatorGuideNote,
+  guideRequest,
+  guideStep,
+  prepareGuide,
+  reserveGuideStep,
+} from "./jarvisHandoff.ts";
 
 const person = (text: string) => ({
   id: "message-1",
@@ -72,6 +78,14 @@ it.effect(
 );
 
 describe("handoff to Jarvis Guide", () => {
+  it("uses the verified forwarding route even when the coordinator also detects a detailed request", () => {
+    expect(coordinatorGuideNote(person("Walk me through it"), "Start a worker")).toContain(
+      "forwardMessageId",
+    );
+    expect(coordinatorGuideNote(person("Explain the migration in detail"), "Start a worker")).toBe(
+      "Start a worker",
+    );
+  });
   it("resolves a short follow-up only against a recent manual handoff", () => {
     const intent = guideRequest(request);
     expect(guideStep(intent, setup, false)).toBe("first");
@@ -115,6 +129,7 @@ it.effect(
       };
       const routed = {
         ...person(request.text),
+        id: "message:mcp:fixture:thread-send:forward%3Amessage-1%3Aworker",
         threadId: "worker",
         senderThreadId: "coordinator",
         senderRunId: "origin",
@@ -125,7 +140,10 @@ it.effect(
       const read = (thread: string) =>
         Effect.succeed(
           thread === "coordinator"
-            ? { runs: [{ id: "origin", userMessageId: source.id }], messages: [source] }
+            ? {
+                runs: [{ id: "origin", userMessageId: source.id, status: "completed" }],
+                messages: [source],
+              }
             : { messages: [{ text: setup }] },
         );
       const start = (input: typeof routed) =>
@@ -155,5 +173,57 @@ it.effect(
       >[0];
       expect(reserveGuideStep(current, "machine-b")).toBeNull();
       expect(reserveGuideStep(current, "machine-a")).not.toBeNull();
+    }),
+);
+
+it.effect(
+  "requires the exact worker choice and original message after coordinator clarification",
+  () =>
+    Effect.gen(function* () {
+      const forwarded = {
+        ...request,
+        id: "message:mcp:fixture:thread-send:forward%3Amessage-1%3Adns",
+        threadId: "dns",
+        creationSource: "mcp",
+        senderThreadId: "coordinator",
+        senderRunId: "clarification",
+      };
+      const turn = { threadId: "dns", id: "guide", userMessageId: forwarded.id, ordinal: 2 };
+      const earlier = { id: "setup", ordinal: 1, status: "completed" };
+      const answer = { ...person("the DNS worker"), id: "answer" };
+      const workers = [{ title: "DNS", childThreadId: "dns", origin: "app_owned" }];
+      const prior = { ...earlier, userMessageId: request.id };
+      const read = (thread: string) =>
+        Effect.succeed(
+          thread === "dns"
+            ? { messages: [{ text: setup }] }
+            : {
+                messages: [request, answer],
+                subagents: workers,
+                runs: [
+                  prior,
+                  { id: "clarification", status: "running", ordinal: 2, userMessageId: "answer" },
+                ],
+              },
+        );
+      const start = () =>
+        prepareGuide(
+          ...([forwarded, turn, [earlier], read] as unknown as Parameters<typeof prepareGuide>),
+        );
+      expect(yield* start()).toBe("first");
+      answer.text = "Don't show me anything";
+      expect(yield* start()).toBeNull();
+      answer.text = "DNS";
+      answer.createdBy = "agent";
+      expect(yield* start()).toBeNull();
+      answer.createdBy = "user";
+      workers.push({ ...workers[0]!, childThreadId: "other" });
+      expect(yield* start()).toBeNull();
+      workers.pop();
+      prior.ordinal = 0;
+      expect(yield* start()).toBeNull();
+      prior.ordinal = 1;
+      forwarded.id += "forged";
+      expect(yield* start()).toBeNull();
     }),
 );

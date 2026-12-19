@@ -5,7 +5,11 @@ import type {
 import { parseJarvisGuideRequest } from "@specweave-studio/shared/liveAgent/jarvisAssistant";
 import * as Effect from "effect/Effect";
 import type { ProjectionStoreV2Shape } from "./ProjectionStore.ts";
-import { ownerCheckWords, type TypedMessage } from "../project/workerFollowUp.ts";
+import {
+  forwardedRequestKey,
+  ownerCheckWords,
+  type TypedMessage,
+} from "../project/workerFollowUp.ts";
 
 type Request = Omit<TypedMessage, "messageId"> & { readonly id: string; readonly role: string };
 
@@ -14,6 +18,11 @@ export function guideRequest(message: Request) {
   if (message.role !== "user" || message.text.length > 1000) return null;
   const words = ownerCheckWords({ ...message, messageId: message.id });
   return words === null ? null : parseJarvisGuideRequest(words);
+}
+
+export function coordinatorGuideNote(message: Request, fallback: string) {
+  if (!guideRequest(message)) return fallback;
+  return "[Persi Jarvis Guide] Respect Stop. Use studio_thread_send with mode=queue and forwardMessageId for the original request. Send only to the selected worker or the one that gave the steps. If ambiguous, ask for the exact worker title, then forward the original request to that worker once.";
 }
 
 export function guideStep(
@@ -83,23 +92,65 @@ function forwardedRequest(message: Message, read: ProjectionStoreV2Shape["getThr
     !parseJarvisGuideRequest(message.text)
   )
     return Effect.succeed(null);
+  const matches = (original: Message | undefined) => {
+    if (
+      !original ||
+      original.role !== "user" ||
+      (original.senderThreadId && original.senderThreadId !== message.threadId)
+    )
+      return null;
+    const key = forwardedRequestKey(original.id, message.threadId);
+    if (
+      !message.id.startsWith("message:mcp:") ||
+      !message.id.endsWith(":thread-send:" + encodeURIComponent(key))
+    )
+      return null;
+    const words = ownerCheckWords({ ...original, messageId: original.id });
+    return words?.trim() === message.text.trim() ? parseJarvisGuideRequest(words) : null;
+  };
   return read(senderThreadId, ["runs", "messages"], {
     runIds: [senderRunId],
     messageRunIds: [senderRunId],
     messageRoles: ["user"],
   }).pipe(
-    Effect.map(({ runs, messages }) => {
-      const run = runs.find((row) => row.id === senderRunId);
-      const original = messages.find((row) => row.id === run?.userMessageId);
-      if (
-        !original ||
-        original.role !== "user" ||
-        (original.senderThreadId && original.senderThreadId !== message.threadId)
-      )
-        return null;
-      const words = ownerCheckWords({ ...original, messageId: original.id });
-      return words?.trim() === message.text.trim() ? parseJarvisGuideRequest(words) : null;
-    }),
+    Effect.flatMap(({ runs, messages }) =>
+      Effect.gen(function* () {
+        const run = runs.find((row) => row.id === senderRunId);
+        const current = messages.find((row) => row.id === run?.userMessageId);
+        if (
+          !run ||
+          !current ||
+          current.role !== "user" ||
+          (run.status !== "running" && run.status !== "completed")
+        )
+          return null;
+        const direct = matches(current);
+        if (direct) return direct;
+        // A clarification can select the worker, never grant a new request.
+        // Require the immediately preceding user request, its real delivery
+        // key and an exact, unique worker title chosen in this user turn.
+        const answer = ownerCheckWords({ ...current, messageId: current.id });
+        if (!answer || current.senderThreadId || answer.length > 160) return null;
+        const { runs: history, subagents } = yield* read(senderThreadId, ["runs", "subagents"]);
+        const prior = history.find((row) => row.ordinal === run.ordinal - 1);
+        if (prior?.status !== "completed" || !prior.userMessageId) return null;
+        const choice = answer.trim().toLowerCase().replace(/[.!]$/, "");
+        const workers = subagents.filter((row) => {
+          if (row.origin !== "app_owned" || row.purpose || !row.childThreadId || !row.title)
+            return false;
+          const name = row.title.trim().toLowerCase();
+          return (
+            choice === name || choice === "the " + name || choice === "the " + name + " worker"
+          );
+        });
+        if (workers.length !== 1 || workers[0]?.childThreadId !== message.threadId) return null;
+        const source = yield* read(senderThreadId, ["messages"], {
+          messageIds: [prior.userMessageId],
+          messageRoles: ["user"],
+        });
+        return matches(source.messages.find((row) => row.id === prior.userMessageId));
+      }),
+    ),
     Effect.orElseSucceed(() => null),
   );
 }

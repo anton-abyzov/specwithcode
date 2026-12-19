@@ -1,3 +1,8 @@
+/** Stable delivery key used by studio_thread_send for the original user message. */
+export function forwardedRequestKey(messageId: string, target: string) {
+  return `forward:${messageId}:${target}`;
+}
+
 /**
  * A message typed in a worker's thread is stored on the coordinator with this
  * one-line wrapper. It names the message so the coordinator can forward it

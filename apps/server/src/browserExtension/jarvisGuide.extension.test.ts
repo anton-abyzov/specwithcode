@@ -75,6 +75,8 @@ it.runIf(executable)(
           (await tools.tabs("worker", "Work")).tabs.find((tab) => tab.url === url)!;
         const tab = await target();
         expect(tab.active).toBe(false);
+        const group = await worker.evaluate(`chrome.tabs.group({tabIds:[${tab.tabId}]})`);
+        expect(group).toBeGreaterThanOrEqual(0);
         expect(
           await tools.showJarvis(
             "worker",
@@ -91,7 +93,9 @@ it.runIf(executable)(
         expect(calls).toContain("persi.guideFocus");
         expect(calls.at(-1)).toBe("chrome.debugger.detach");
         expect((await target()).active).toBe(true);
-        expect(await worker.evaluate(`chrome.tabs.get(${tab.tabId}).then(t=>t.groupId)`)).toBe(-1);
+        expect(await worker.evaluate(`chrome.tabs.get(${tab.tabId}).then(t=>t.groupId)`)).toBe(
+          group,
+        );
         const cue = page.locator("[data-persi-guide]");
         await page.setViewportSize({ width: 1280, height: 770 });
         await page.evaluate(

@@ -287,6 +287,11 @@ const STUDIO_MCP_TOOLS: Readonly<Record<string, StudioMcpToolDefinition>> = {
     "browser",
   ),
   chrome_tabs: tool(["List", "Listing", "Listed", "tabs in Chrome"], "browser", "browser"),
+  chrome_jarvis_show: tool(
+    ["Show", "Showing", "Showed", "a step with Jarvis"],
+    "browser",
+    "browser",
+  ),
   chrome_open: tool(["Open", "Opening", "Opened", "a tab in Chrome"], "browser", "browser"),
   chrome_navigate: tool(
     ["Navigate", "Navigating", "Navigated", "a Chrome tab"],
