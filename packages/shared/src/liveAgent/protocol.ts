@@ -14,7 +14,8 @@
  * Coordinates are frame pixels of the observation they name, origin top left. Every parser here
  * fails closed: an unknown key, a wrong type or an oversized value yields null.
  */
-import { isDeniedApp } from "./protectedApps.ts";
+import { isDeniedApp, isDeniedWindowsApp } from "./protectedApps.ts";
+import type { LiveAgentPlatform } from "./platform.ts";
 import { isCanonicalKey } from "./commandLines.ts";
 import { LIVE_AGENT_HARD_TURNS } from "./progress.ts";
 import {
@@ -67,6 +68,7 @@ import {
 } from "./limits.ts";
 
 export * from "./limits.ts";
+export * from "./platform.ts";
 
 // ---------------------------------------------------------------------------------------------
 // Version and limits
@@ -691,9 +693,18 @@ export type LiveAgentShare =
 export const LIVE_AGENT_SHARE_SCREEN: LiveAgentShare = { kind: "screen" };
 export const LIVE_AGENT_SHAREABLE_APPS_MAX = 30;
 
-export function isLiveAgentShare(value: unknown): value is LiveAgentShare {
+/**
+ * A share choice. On macOS an app is a reverse-DNS bundle id and an `.app` path. On Windows it is
+ * the app id of its executable (`windowsAppId`) and the absolute `.exe` path, never under
+ * `C:\Windows`; the helper compares the whole path of each process again.
+ */
+export function isLiveAgentShare(
+  value: unknown,
+  platform: LiveAgentPlatform = "macos",
+): value is LiveAgentShare {
   if (!isRecord(value)) return false;
   if (value.kind === "screen") return keys(value, ["kind"]);
+  if (platform === "windows") return isWindowsAppShare(value);
   return (
     value.kind === "app" &&
     keys(value, ["kind", "name", "bundleId", "path"]) &&
@@ -709,6 +720,25 @@ export function isLiveAgentShare(value: unknown): value is LiveAgentShare {
   );
 }
 
+function isWindowsAppShare(value: Rec): boolean {
+  if (
+    value.kind !== "app" ||
+    !keys(value, ["kind", "name", "bundleId", "path"]) ||
+    !label(value.name, 200) ||
+    !label(value.bundleId, 255) ||
+    !isWindowsAppId(value.bundleId) ||
+    isDeniedWindowsApp(value.bundleId) ||
+    !label(value.path, 1024) ||
+    new TextEncoder().encode(value.path).length > 1024 ||
+    !WINDOWS_DRIVE_PATH.test(value.path) ||
+    !/\.exe$/i.test(value.path) ||
+    WINDOWS_SYSTEM_DIR.test(value.path)
+  )
+    return false;
+  const parts = value.path.slice(3).split("\\");
+  return parts.every(windowsPathPart) && windowsAppId(parts[parts.length - 1]!) === value.bundleId;
+}
+
 /** Bundle display names are untrusted text. Keep local paths out of provider requests. */
 export function sharedAppLabel(share: Extract<LiveAgentShare, { kind: "app" }>): string {
   return share.name.includes("/") ? "the selected app" : share.name;
@@ -720,8 +750,12 @@ export function sharedAppLabel(share: Extract<LiveAgentShare, { kind: "app" }>):
  * another app, Show Desktop, VoiceOver or a screenshot. Mirrors `AgentShare.leavesApp` in the
  * helper; both read the `oneAppChords` rows in fixtures.json.
  */
-export function chordLeavesSharedApp(keys: readonly string[]): boolean {
+export function chordLeavesSharedApp(
+  keys: readonly string[],
+  platform: LiveAgentPlatform = "macos",
+): boolean {
   const has = (key: string) => keys.includes(key);
+  if (platform === "windows") return windowsChordLeavesApp(has);
   return (
     has("fn") ||
     has("f11") ||
@@ -735,9 +769,30 @@ export function chordLeavesSharedApp(keys: readonly string[]): boolean {
   );
 }
 
+/**
+ * The Windows form of `chordLeavesSharedApp`, read against the `oneAppChordsWindows` rows: the
+ * app switcher, the Start menu, Task Manager and the secure attention keys, closing the app, the
+ * shell's own Win key chords (`cmd` stands for the Win key and is refused on Windows anyway),
+ * Paste from another app, and `fn`.
+ */
+function windowsChordLeavesApp(has: (key: string) => boolean): boolean {
+  return (
+    has("cmd") ||
+    has("fn") ||
+    (has("alt") && ["tab", "escape", "f4", "space"].some(has)) ||
+    (has("ctrl") && has("escape")) ||
+    (has("ctrl") && has("alt") && ["delete", "tab"].some(has)) ||
+    (has("ctrl") && has("v"))
+  );
+}
+
 /** A re-grant may never widen or change the helper's original capture filter. */
-export function sameLiveAgentShare(a: LiveAgentShare, b: LiveAgentShare): boolean {
-  if (!isLiveAgentShare(a) || !isLiveAgentShare(b)) return false;
+export function sameLiveAgentShare(
+  a: LiveAgentShare,
+  b: LiveAgentShare,
+  platform: LiveAgentPlatform = "macos",
+): boolean {
+  if (!isLiveAgentShare(a, platform) || !isLiveAgentShare(b, platform)) return false;
   if (a.kind === "screen") return b.kind === "screen";
   return b.kind === "app" && a.bundleId === b.bundleId && a.path === b.path && a.name === b.name;
 }
@@ -801,7 +856,7 @@ export interface FocusedElement {
  */
 export const SECURE_INPUT_HELD_REASON = "secure_input_held";
 
-/** Why no frame was returned. */
+/** Why no frame was returned. Windows adds `LIVE_AGENT_WINDOWS_WITHHELD`. */
 export const LIVE_AGENT_WITHHELD = [
   "secure_input",
   "locked",
@@ -815,6 +870,37 @@ export const LIVE_AGENT_WITHHELD = [
   "shared_app_away",
 ] as const;
 export type WithheldReason = (typeof LIVE_AGENT_WITHHELD)[number];
+
+/**
+ * Windows only: the front window runs at a higher integrity level than the helper (an
+ * administrator window), or the input desktop is not the user's (a UAC prompt or the
+ * Ctrl+Alt+Del screen). Read only from a helper whose hello said `platform: "windows"`.
+ */
+export const LIVE_AGENT_WINDOWS_WITHHELD = ["elevated_front", "secure_desktop"] as const;
+export type WindowsWithheldReason = (typeof LIVE_AGENT_WINDOWS_WITHHELD)[number];
+
+const withheldOn = (platform: LiveAgentPlatform, value: unknown) =>
+  oneOf(LIVE_AGENT_WITHHELD, value) ||
+  (platform === "windows" && oneOf(LIVE_AGENT_WINDOWS_WITHHELD, value));
+
+/**
+ * Act refusal reasons the Windows helper adds: the target window runs at a higher integrity
+ * level, or a chord names `cmd`, which Windows has no key for (the planner uses `ctrl`).
+ */
+export const LIVE_AGENT_WINDOWS_ACT_REFUSALS = ["elevated_target", "no_cmd_key"] as const;
+
+/**
+ * What a helper must list before a session starts. The macOS helper always lists all three; a
+ * Windows helper lists them only once its capture, input and stop-key modules work.
+ */
+export const LIVE_AGENT_BASE_CAPABILITIES = ["capture", "input", "takeover"] as const;
+
+/** The base capabilities a hello reply left out, in list order; empty means a session may start. */
+export function missingBaseCapabilities(
+  capabilities: readonly string[],
+): (typeof LIVE_AGENT_BASE_CAPABILITIES)[number][] {
+  return LIVE_AGENT_BASE_CAPABILITIES.filter((name) => !capabilities.includes(name));
+}
 
 export const ACT_OUTCOMES = [
   "done",
@@ -1556,9 +1642,11 @@ const FOLDER_ROOTS =
 
 /**
  * A folder path `openFolder` may carry: absolute, normalised, no hidden part, no package, cache,
- * dependency or Library part, not under a system root. The helper checks the disk again.
+ * dependency or Library part, not under a system root. The helper checks the disk again. On
+ * Windows the path is a drive path (`isWindowsFolderPath`).
  */
-export function isFolderPath(path: string): boolean {
+export function isFolderPath(path: string, platform: LiveAgentPlatform = "macos"): boolean {
+  if (platform === "windows") return isWindowsFolderPath(path);
   if (
     typeof path !== "string" ||
     path.length < 2 ||
@@ -1629,11 +1717,74 @@ export function fileExtension(name: string): string | null {
  * A file path `openFile` may carry: every part passes the folder rules (`isFolderPath`) and the
  * last part has an extension on `LIVE_AGENT_FILE_EXTENSIONS`. The helper checks the disk again.
  */
-export function isFilePath(path: string): boolean {
-  if (!isFolderPath(path)) return false;
-  const ext = fileExtension(path.slice(path.lastIndexOf("/") + 1));
+export function isFilePath(path: string, platform: LiveAgentPlatform = "macos"): boolean {
+  if (!isFolderPath(path, platform)) return false;
+  const separator = platform === "windows" ? "\\" : "/";
+  const ext = fileExtension(path.slice(path.lastIndexOf(separator) + 1));
   return ext !== null && FILE_EXTENSION_SET.has(ext);
 }
+
+/** `C:\` and a first part: Windows paths on the wire are absolute drive paths, never UNC. */
+const WINDOWS_DRIVE_PATH = /^[A-Za-z]:\\[^\\]/;
+const WINDOWS_SYSTEM_DIR = /^[A-Za-z]:\\Windows(?:\\|$)/i;
+/** System folders a folder path never opens. Program Files is skipped too: apps, not projects. */
+const WINDOWS_FOLDER_ROOTS =
+  /^[A-Za-z]:\\(?:Windows|Program Files|Program Files \(x86\)|ProgramData|\$Recycle\.Bin|System Volume Information|Recovery|PerfLogs|Config\.Msi)(?:\\|$)/i;
+/** Lower case. `AppData` holds app data and caches, as `Library` does on macOS. */
+const WINDOWS_FOLDER_SKIPPED = new Set([...FOLDER_SKIPPED, "appdata"]);
+const WINDOWS_RESERVED_NAME = /^(?:con|prn|aux|nul|com[0-9]|lpt[0-9])(?:\..*)?$/i;
+
+/** One part of a Windows path: a real name, no wildcard, separator or device name. */
+const windowsPathPart = (part: string) =>
+  part !== "" &&
+  part !== "." &&
+  part !== ".." &&
+  !/[<>:"/\\|?*]/.test(part) &&
+  !/[ .]$/.test(part) &&
+  !WINDOWS_RESERVED_NAME.test(part);
+
+/**
+ * The Windows form of `isFolderPath`: a drive path with backslashes, no trailing separator, no
+ * hidden, package, cache, dependency or AppData part, not under a system folder.
+ */
+export function isWindowsFolderPath(path: string): boolean {
+  if (
+    typeof path !== "string" ||
+    path.length > LIVE_AGENT_MAX_FOLDER_PATH ||
+    !WINDOWS_DRIVE_PATH.test(path) ||
+    path.endsWith("\\") ||
+    LABEL_CONTROL.test(path) ||
+    WINDOWS_FOLDER_ROOTS.test(path)
+  )
+    return false;
+  return path
+    .slice(3)
+    .split("\\")
+    .every(
+      (part) =>
+        windowsPathPart(part) &&
+        !part.startsWith(".") &&
+        !FOLDER_PACKAGE.test(part) &&
+        !WINDOWS_FOLDER_SKIPPED.has(part.toLowerCase()),
+    );
+}
+
+/**
+ * The app id of a Windows executable, carried where macOS carries a bundle id: the file name in
+ * lower case with every character outside `[a-z0-9.-]` turned into `-` (`msedge.exe`,
+ * `specwithcode--nightly-.exe`). Null when that is not an id.
+ */
+export function windowsAppId(fileName: string): string | null {
+  const id = fileName.toLowerCase().replace(/[^a-z0-9.-]/g, "-");
+  return isWindowsAppId(id) ? id : null;
+}
+
+/** A Windows app id: the bundle id form, ending in `.exe`. */
+export const isWindowsAppId = (value: unknown): value is string =>
+  typeof value === "string" &&
+  value.length <= 255 &&
+  /^[a-z0-9][a-z0-9.-]*\.exe$/.test(value) &&
+  BUNDLE_ID.test(value);
 const reason = (value: unknown): value is string => typeof value === "string" && REASON.test(value);
 
 function utf8Length(line: string): number {
@@ -1687,8 +1838,14 @@ const keyList = (value: unknown, max: number): boolean =>
   value.length <= max &&
   (value as unknown[]).every((key) => typeof key === "string" && isCanonicalKey(key));
 
-/** Structural check of a command on the wire; the line parser already checked the real frame. */
-export function readAgentCommand(value: unknown): AgentCommand | null {
+/**
+ * Structural check of a command on the wire; the line parser already checked the real frame.
+ * `platform` picks the path form of `openFolder` and `openFile`.
+ */
+export function readAgentCommand(
+  value: unknown,
+  platform: LiveAgentPlatform = "macos",
+): AgentCommand | null {
   if (!isRecord(value) || typeof value.verb !== "string") return null;
   const c = value;
   const ok = (() => {
@@ -1745,14 +1902,14 @@ export function readAgentCommand(value: unknown): AgentCommand | null {
         return (
           keys(c, ["verb", "path", "app"]) &&
           typeof c.path === "string" &&
-          isFolderPath(c.path) &&
+          isFolderPath(c.path, platform) &&
           (c.app === null || (label(c.app, 255) && BUNDLE_ID.test(c.app)))
         );
       case "openFile":
         return (
           keys(c, ["verb", "path", "app"]) &&
           typeof c.path === "string" &&
-          isFilePath(c.path) &&
+          isFilePath(c.path, platform) &&
           (c.app === null || (label(c.app, 255) && BUNDLE_ID.test(c.app)))
         );
       case "visit":
@@ -2096,7 +2253,7 @@ const frameSize = (width: unknown, height: unknown) =>
 const jpeg = (value: unknown): value is string =>
   typeof value === "string" && value.length <= LIVE_AGENT_MAX_FRAME_BASE64 && BASE64.test(value);
 
-function readRequest(v: Rec): HelperRequest | null {
+function readRequest(v: Rec, platform: LiveAgentPlatform): HelperRequest | null {
   if (!int(v.id, 1, MAX_ID)) return null;
   const ok = (() => {
     switch (v.op) {
@@ -2136,7 +2293,7 @@ function readRequest(v: Rec): HelperRequest | null {
         // The panel shows the active recipient while sharing, so there is always one.
         return (
           keys(v, ["id", "op", "mode", "speak", "recipients", "share"], ["talkShortcut"]) &&
-          isLiveAgentShare(v.share) &&
+          isLiveAgentShare(v.share, platform) &&
           optional(
             v.talkShortcut,
             (x) => typeof x === "string" && x.length <= 64 && SHORTCUT.test(x),
@@ -2191,7 +2348,7 @@ function readRequest(v: Rec): HelperRequest | null {
         return (
           keys(v, ["id", "op", "obs", "command", "dryRun"], ["actId", "focusObs"]) &&
           obsId(v.obs) &&
-          readAgentCommand(v.command) !== null &&
+          readAgentCommand(v.command, platform) !== null &&
           bool(v.dryRun) &&
           optional(v.actId, obsId) &&
           optional(v.focusObs, obsId)
@@ -2237,7 +2394,7 @@ function readRequest(v: Rec): HelperRequest | null {
           optional(v.x, coord) &&
           optional(v.y, coord) &&
           (v.x === undefined) === (v.y === undefined) &&
-          optional(v.action, (x) => readAgentCommand(x) !== null)
+          optional(v.action, (x) => readAgentCommand(x, platform) !== null)
         );
       case "handoff":
         return (
@@ -2342,13 +2499,13 @@ const readFrontApp = (app: unknown) =>
   label(app.bundleId, 255, true) &&
   int(app.pid, 0, MAX_ID);
 
-const readWindow = (window: unknown) =>
+const readWindow = (window: unknown, platform: LiveAgentPlatform) =>
   window === null ||
   (isRecord(window) &&
     keys(window, ["id", "title"], ["frame", "document"]) &&
     int(window.id, 0, 2 ** 32 - 1) &&
     label(window.title, 200, true) &&
-    optional(window.document, (path) => typeof path === "string" && isFolderPath(path)) &&
+    optional(window.document, (path) => typeof path === "string" && isFolderPath(path, platform)) &&
     optional(
       window.frame,
       (f) =>
@@ -2377,19 +2534,19 @@ function readAppEntry(value: unknown): boolean {
   );
 }
 
-function readFolderEntry(value: unknown): boolean {
+function readFolderEntry(value: unknown, platform: LiveAgentPlatform): boolean {
   return (
     isRecord(value) &&
     keys(value, ["name", "path"]) &&
     label(value.name, 255) &&
     typeof value.path === "string" &&
-    isFolderPath(value.path)
+    isFolderPath(value.path, platform)
   );
 }
 
-function readObserve(v: Rec): boolean {
+function readObserve(v: Rec, platform: LiveAgentPlatform): boolean {
   if (Object.hasOwn(v, "withheld"))
-    return keys(v, ["id", "op", "withheld"]) && oneOf(LIVE_AGENT_WITHHELD, v.withheld);
+    return keys(v, ["id", "op", "withheld"]) && withheldOn(platform, v.withheld);
   if (
     !keys(
       v,
@@ -2417,15 +2574,15 @@ function readObserve(v: Rec): boolean {
     num(v.t, 0, MAX_T) &&
     (cursor === null || point(cursor)) &&
     readFrontApp(app) &&
-    readWindow(window) &&
+    readWindow(window, platform) &&
     readFocused(focused) &&
     readElements(v.elements) !== null
   );
 }
 
-function readFacts(v: Rec): boolean {
+function readFacts(v: Rec, platform: LiveAgentPlatform): boolean {
   if (Object.hasOwn(v, "withheld"))
-    return keys(v, ["id", "op", "withheld"]) && oneOf(LIVE_AGENT_WITHHELD, v.withheld);
+    return keys(v, ["id", "op", "withheld"]) && withheldOn(platform, v.withheld);
   return (
     keys(
       v,
@@ -2436,7 +2593,7 @@ function readFacts(v: Rec): boolean {
     num(v.t, 0, MAX_T) &&
     (v.cursor === null || point(v.cursor)) &&
     readFrontApp(v.app) &&
-    readWindow(v.window) &&
+    readWindow(v.window, platform) &&
     readFocused(v.focused) &&
     optional(v.focusOnOtherDisplay, bool)
   );
@@ -2456,9 +2613,9 @@ function readLabelItem(value: unknown): boolean {
 }
 
 /** A labels answer: ready labels, withheld, or the end of the switch. */
-function readLabels(v: Rec): boolean {
+function readLabels(v: Rec, platform: LiveAgentPlatform): boolean {
   if (Object.hasOwn(v, "withheld"))
-    return keys(v, ["id", "op", "withheld"]) && oneOf(LIVE_AGENT_WITHHELD, v.withheld);
+    return keys(v, ["id", "op", "withheld"]) && withheldOn(platform, v.withheld);
   if (Object.hasOwn(v, "ended")) return keys(v, ["id", "op", "ended"]) && v.ended === true;
   return (
     keys(v, [
@@ -2478,7 +2635,7 @@ function readLabels(v: Rec): boolean {
     ]) &&
     num(v.t, 0, MAX_T) &&
     readFrontApp(v.app) &&
-    readWindow(v.window) &&
+    readWindow(v.window, platform) &&
     int(v.windows, 0, 1000) &&
     label(v.document, LIVE_AGENT_MAX_LABEL_DOCUMENT, true) &&
     (v.edited === null || bool(v.edited)) &&
@@ -2493,7 +2650,7 @@ function readLabels(v: Rec): boolean {
   );
 }
 
-function readReply(v: Rec): HelperReply | null {
+function readReply(v: Rec, platform: LiveAgentPlatform): HelperReply | null {
   if (!int(v.id, 1, MAX_ID)) return null;
   if (Object.hasOwn(v, "error")) {
     return keys(v, ["id", "op", "error"]) &&
@@ -2506,8 +2663,15 @@ function readReply(v: Rec): HelperReply | null {
   const ok = (() => {
     switch (v.op) {
       case "hello":
+        // The Windows helper names its platform and never offers `recordable`: one Windows flag
+        // hides the overlays from both the model's frames and recordings.
         return (
-          keys(v, ["id", "op", "version", "capabilities", "permissions"]) &&
+          (platform === "windows"
+            ? keys(v, ["id", "op", "version", "capabilities", "permissions", "platform"]) &&
+              v.platform === "windows" &&
+              Array.isArray(v.capabilities) &&
+              !v.capabilities.includes("recordable")
+            : keys(v, ["id", "op", "version", "capabilities", "permissions"])) &&
           int(v.version, 1, MAX_ID) &&
           Array.isArray(v.capabilities) &&
           (v.capabilities as unknown[]).every(
@@ -2526,7 +2690,7 @@ function readReply(v: Rec): HelperReply | null {
         return keys(v, ["id", "op", "selected"]) && bool(v.selected);
       case "windowTargets":
         if (Object.hasOwn(v, "withheld"))
-          return keys(v, ["id", "op", "withheld"]) && oneOf(LIVE_AGENT_WITHHELD, v.withheld);
+          return keys(v, ["id", "op", "withheld"]) && withheldOn(platform, v.withheld);
         return (
           keys(v, ["id", "op", "windows", "persi", "reply"]) &&
           bool(v.persi) &&
@@ -2545,11 +2709,11 @@ function readReply(v: Rec): HelperReply | null {
       case "start":
         return keys(v, ["id", "op", "started"]) && bool(v.started);
       case "observe":
-        return readObserve(v);
+        return readObserve(v, platform);
       case "facts":
-        return readFacts(v);
+        return readFacts(v, platform);
       case "labels":
-        return readLabels(v);
+        return readLabels(v, platform);
       case "act":
         return (
           keys(
@@ -2636,11 +2800,11 @@ function readReply(v: Rec): HelperReply | null {
           bool(v.complete) &&
           Array.isArray(v.folders) &&
           v.folders.length <= LIVE_AGENT_MAX_FOLDER_RESULTS &&
-          (v.folders as unknown[]).every(readFolderEntry)
+          (v.folders as unknown[]).every((entry) => readFolderEntry(entry, platform))
         );
       case "hitTest":
         if (Object.hasOwn(v, "withheld"))
-          return keys(v, ["id", "op", "withheld"]) && oneOf(LIVE_AGENT_WITHHELD, v.withheld);
+          return keys(v, ["id", "op", "withheld"]) && withheldOn(platform, v.withheld);
         return (
           keys(v, ["id", "op", "bundleId", "role", "name", "inWindow"]) &&
           label(v.bundleId, 255, true) &&
@@ -2742,32 +2906,50 @@ function readEvent(v: Rec): HelperEvent | null {
   return ok ? (v as unknown as HelperEvent) : null;
 }
 
-function readMessage(value: unknown): HelperMessage | null {
+function readMessage(value: unknown, platform: LiveAgentPlatform): HelperMessage | null {
   if (!isRecord(value)) return null;
   if (Object.hasOwn(value, "event")) {
     const event = Object.hasOwn(value, "id") ? null : readEvent(value);
     return event ? { type: "event", event } : null;
   }
-  const reply = readReply(value);
+  const reply = readReply(value, platform);
   return reply ? { type: "reply", reply } : null;
 }
 
+/**
+ * Readers below take the platform of the helper the desktop runs: macOS by default, and Windows
+ * (`platform: "windows"` in the hello reply, Windows withheld reasons and path forms) only when
+ * the desktop runs on Windows. The Swift helper and the Rust helper mirror both.
+ */
+const platformOf = (platform: unknown): LiveAgentPlatform =>
+  platform === "windows" ? "windows" : "macos";
+
 /** One line from the helper, without its newline: a reply (has `id`) or an event (has `event`). */
-export function parseHelperMessage(line: string): HelperMessage | null {
+export function parseHelperMessage(
+  line: string,
+  platform: LiveAgentPlatform = "macos",
+): HelperMessage | null {
   if (typeof line !== "string" || !recordFits(line)) return null;
-  return readMessage(parseJson(line));
+  return readMessage(parseJson(line), platformOf(platform));
 }
 
-/** One request line as the helper reads it; the Swift helper mirrors this check. */
-export function parseHelperRequest(line: string): HelperRequest | null {
+/** One request line as the helper reads it; the Swift and Rust helpers mirror this check. */
+export function parseHelperRequest(
+  line: string,
+  platform: LiveAgentPlatform = "macos",
+): HelperRequest | null {
   if (typeof line !== "string" || !recordFits(line)) return null;
   const value = parseJson(line);
-  return isRecord(value) ? readRequest(value) : null;
+  return isRecord(value) ? readRequest(value, platformOf(platform)) : null;
 }
 
 /** A newline-terminated request line, or null when the request is malformed or over the cap. */
-export function encodeRequest(request: HelperRequest): string | null {
-  if (!isRecord(request) || readRequest(request as unknown as Rec) === null) return null;
+export function encodeRequest(
+  request: HelperRequest,
+  platform: LiveAgentPlatform = "macos",
+): string | null {
+  if (!isRecord(request) || readRequest(request as unknown as Rec, platformOf(platform)) === null)
+    return null;
   const line = JSON.stringify(request);
   return recordFits(line) ? `${line}\n` : null;
 }
@@ -2777,16 +2959,25 @@ export function encodeRequest(request: HelperRequest): string | null {
  * over the cap. A helper whose observe record does not fit re-encodes the frame smaller or answers
  * `too_large`; it never writes a cut record.
  */
-export function encodeHelperMessage(message: HelperReply | HelperEvent): string | null {
-  if (!readMessage(message)) return null;
+export function encodeHelperMessage(
+  message: HelperReply | HelperEvent,
+  platform: LiveAgentPlatform = "macos",
+): string | null {
+  if (!readMessage(message, platformOf(platform))) return null;
   const line = JSON.stringify(message);
   return recordFits(line) ? `${line}\n` : null;
 }
 
-/** The hello reply speaks this protocol version. */
-export function isCompatibleHello(reply: HelperReply): boolean {
+/** The hello reply speaks this protocol version, from the helper of this platform. */
+export function isCompatibleHello(
+  reply: HelperReply,
+  platform: LiveAgentPlatform = "macos",
+): boolean {
   return (
-    reply.op === "hello" && "version" in reply && reply.version === LIVE_AGENT_PROTOCOL_VERSION
+    reply.op === "hello" &&
+    "version" in reply &&
+    reply.version === LIVE_AGENT_PROTOCOL_VERSION &&
+    ((reply as { platform?: unknown }).platform === "windows") === (platform === "windows")
   );
 }
 
@@ -3559,8 +3750,15 @@ export function speechBackendOf(
   cloud: boolean = LIVE_AGENT_CLOUD_SPEECH,
   /** Whether the local model can run here: `LIVE_AGENT_LOCAL_SPEECH` and the helper's `localSpeech`. */
   local: boolean = false,
+  /**
+   * Windows has no recognizer of its own for an unpackaged app, so the local model is the
+   * on-device choice there whatever `local` says; the helper reports `speechFallback` with
+   * `model_missing` or `not_built` until it can run it.
+   */
+  platform: LiveAgentPlatform = "macos",
 ): LiveAgentSpeechBackend {
   if (cloud && config?.speechBackend === "openai-realtime") return "openai-realtime";
+  if (platform === "windows") return LIVE_AGENT_LOCAL_SPEECH_BACKEND;
   if (local && config?.speechBackend === LIVE_AGENT_LOCAL_SPEECH_BACKEND) return "parakeet-v3";
   return "apple";
 }
