@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, type ReactNode } from "react";
+import { act, createContext, useContext, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 import { EnvironmentId } from "@specweave-studio/contracts";
@@ -15,17 +15,25 @@ const access = vi.hoisted(() => ({
   relay: false,
   hosted: false,
 }));
+const state = vi.hoisted(() => ({ phase: "connected", enabled: true, linked: true }));
+// Production hooks subscribe to machine changes. A parent rerender alone
+// does not update a receipt reused by React Compiler.
+const machineSnapshot = () => ({ ...access, ...state });
+const MachineContext = createContext(machineSnapshot());
 const environmentId = EnvironmentId.make("local");
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const host = document.createElement("div");
 let root = createRoot(host);
 async function render(node: ReactNode) {
+  const machine = machineSnapshot();
   await act(async () =>
     root.render(
       <AppAtomRegistryProvider>
-        <AuthenticatedLinkReceipts status={access.hosted ? "hosted-static" : "authenticated"}>
-          {node}
-        </AuthenticatedLinkReceipts>
+        <MachineContext.Provider value={machine}>
+          <AuthenticatedLinkReceipts status={machine.hosted ? "hosted-static" : "authenticated"}>
+            {node}
+          </AuthenticatedLinkReceipts>
+        </MachineContext.Provider>
       </AppAtomRegistryProvider>,
     ),
   );
@@ -84,43 +92,47 @@ vi.mock("../../state/use-atom-command", async (load) => ({
 vi.mock("../../state/session", async (load) => ({
   ...(await load<typeof import("../../state/session")>()),
   useEnvironmentScope: () => true,
-  useEnvironmentSessionState: (id: string) => ({
-    data:
-      id !== environmentId
-        ? { authenticated: true }
-        : access.authenticated === undefined
-          ? null
-          : { authenticated: access.authenticated },
-  }),
+  useEnvironmentSessionState(id: string) {
+    const { authenticated } = useContext(MachineContext);
+    return {
+      data:
+        id !== environmentId
+          ? { authenticated: true }
+          : authenticated === undefined
+            ? null
+            : { authenticated },
+    };
+  },
 }));
 import { AuthenticatedLinkReceipts, QuickAskWindowLayout } from "../../routes/__root";
 import { LinkReceipts, LinkActions } from "./LinkGrantDialog";
-const state = vi.hoisted(() => ({ phase: "connected", enabled: true, linked: true }));
 vi.mock("../../state/presentation", async (load) => ({
   ...(await load<typeof import("../../state/presentation")>()),
-  useEnvironmentPresentation: () => ({ isReady: access.ready }),
+  useEnvironmentPresentation: () => ({ isReady: useContext(MachineContext).ready }),
 }));
 vi.mock("../../state/environments", async (load) => ({
   ...(await load<typeof import("../../state/environments")>()),
-  useEnvironment: (id: string) =>
-    id === environmentId && access.removed
+  useEnvironment(id: string) {
+    const machine = useContext(MachineContext);
+    return id === environmentId && machine.removed
       ? null
       : {
           label: id === environmentId ? "Workshop laptop" : "Office desktop",
-          relayManaged: access.relay && id === environmentId,
+          relayManaged: machine.relay && id === environmentId,
           connection: {
-            phase: state.phase,
-            reapprovalRequired: access.reapproval,
-            connectSignInRequired: access.signIn,
-            blockedReason: access.blocked ? "authentication" : undefined,
+            phase: machine.phase,
+            reapprovalRequired: machine.reapproval,
+            connectSignInRequired: machine.signIn,
+            blockedReason: machine.blocked ? "authentication" : undefined,
           },
-          serverConfig: { settings: { shareWebLinks: state.enabled } },
-        },
+          serverConfig: { settings: { shareWebLinks: machine.enabled } },
+        };
+  },
 }));
 vi.mock("../../cloud/primaryCloudLinkState", () => ({
   usePrimaryCloudLinkState: () => ({
     target: { environmentId },
-    data: { linked: state.linked, managedTunnelActive: true },
+    data: { linked: useContext(MachineContext).linked, managedTunnelActive: true },
   }),
 }));
 const prepare = vi.fn(async () => ({
