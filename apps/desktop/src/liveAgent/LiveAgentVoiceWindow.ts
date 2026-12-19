@@ -141,8 +141,8 @@ function voiceSession(): Electron.Session {
   return session;
 }
 
-/** The options of the voice window. Exported for the test. */
-export function voiceWindowOptions(
+/** The options of the voice window. */
+function voiceWindowOptions(
   preload: string,
   session: Electron.Session,
 ): Electron.BrowserWindowConstructorOptions {
@@ -157,7 +157,6 @@ export function voiceWindowOptions(
     minimizable: false,
     maximizable: false,
     fullscreenable: false,
-    paintWhenInitiallyHidden: false,
     title: "Persi Jarvis voice",
     webPreferences: {
       preload,

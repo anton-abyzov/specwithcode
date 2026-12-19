@@ -967,7 +967,7 @@ export class LiveAgentSessions {
     // Setup and its voice check stay on this Mac, so no audio leaves it: they hear through the
     // local model when it is chosen (and Speech Recognition is then not needed), never OpenAI.
     live.speech = live.probe
-      ? speechBackendOf(saved, false, this.#localSpeech, false)
+      ? speechBackendOf(saved, false, this.#localSpeech, false, false)
       : live.config === null
         ? "apple"
         : speechBackendOf(

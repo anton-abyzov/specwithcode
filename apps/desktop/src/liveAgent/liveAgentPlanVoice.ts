@@ -3,11 +3,13 @@
  * own Codex, which posts the hidden voice window's offer with its own ChatGPT sign-in; this relay
  * joins the helper, the window and that stream, behind the same seam GPT-Live voice uses.
  *
- * - The helper keeps the microphone. Its `voiceIn` frames go to the window's outgoing track, and
- *   the audio the window lets through (only inside a Persi line) plays on the helper, so its
+ * - The helper keeps the microphone. Its `voiceIn` frames go to the window's outgoing track once
+ *   the peer is connected (frames before are dropped, as the track plays in real time), and the
+ *   audio the window lets through (only inside a Persi line) plays on the helper, so its
  *   half duplex holds as for GPT-Live: no frames and no listening while it plays.
- * - A turn starts only from the helper's own final. Each helper utterance is named to the server
- *   when it opens and when it closes; the server binds Codex's user transcript to it. The final
+ * - A turn starts only from the helper's own final. Each helper utterance that opens while the
+ *   peer is connected is named to the server when it opens and when it closes (one that began
+ *   before would be heard only in part, so this Mac's words serve it); the server binds Codex's user transcript to it. The final
  *   is held until that utterance's transcript is final, for at most
  *   `LIVE_AGENT_PLAN_VOICE_AWAIT_MS`; then the words from this Mac are used, with a note. A
  *   transcript for an utterance no final is waiting on, or one that came too late, starts nothing.
@@ -57,9 +59,6 @@ export interface LiveVoice {
 
 /** No answer, or no connected peer, by then: ChatGPT voice is unreachable for this session. */
 export const PLAN_VOICE_OPEN_WAIT_MS = 25_000;
-
-/** Microphone audio kept while the peer connects, so the first word is heard. */
-export const PLAN_VOICE_PREROLL_BYTES = 24_000 * 2;
 
 /** Remote audio waiting for the helper, at most: older blocks are dropped first. */
 const MAX_PLAY_QUEUE = 64;
@@ -179,8 +178,6 @@ export class PlanVoiceRelay implements LiveVoice {
   #voice: string | null = null;
   /** The grant the open stream belongs to; every send names it. */
   #streamSession: string | null = null;
-  #preroll: Buffer[] = [];
-  #prerollBytes = 0;
   /** Control messages in order, one send in flight. */
   #out: Control[] = [];
   #sending = false;
@@ -272,18 +269,14 @@ export class PlanVoiceRelay implements LiveVoice {
       });
   }
 
-  /** One helper `voiceIn` frame: to the window's outgoing track once the peer is connected. */
+  /**
+   * One helper `voiceIn` frame: to the window's outgoing track once the peer is connected. Earlier
+   * frames are dropped: played late, they would reach the model as words of no utterance.
+   */
   input(pcm: string): void {
-    if (this.#state === "fallback" || this.#state === "over" || !isVoicePcm(pcm)) return;
-    const bytes = Buffer.from(pcm, "base64");
-    if (this.#state === "open" && this.#connected && this.#window !== null) {
-      this.#window.pcm(bytes);
+    if (this.#state !== "open" || !this.#connected || this.#window === null || !isVoicePcm(pcm))
       return;
-    }
-    this.#preroll.push(bytes);
-    this.#prerollBytes += bytes.length;
-    while (this.#prerollBytes > PLAN_VOICE_PREROLL_BYTES && this.#preroll.length > 1)
-      this.#prerollBytes -= this.#preroll.shift()!.length;
+    this.#window.pcm(Buffer.from(pcm, "base64"));
   }
 
   /** The helper heard utterance `utterance` start (its first partial). */
@@ -294,7 +287,9 @@ export class PlanVoiceRelay implements LiveVoice {
       this.#utterance = utterance;
       this.#utteranceOpen = true;
       this.#early = null;
-      if (this.#state === "open") this.#announce(utterance, true);
+      // Only an utterance heard from its start binds: one that began before the peer was up
+      // would give the turn a fragment of what was said.
+      if (this.#state === "open" && this.#connected) this.#announce(utterance, true);
     }
     this.open();
   }
@@ -405,8 +400,6 @@ export class PlanVoiceRelay implements LiveVoice {
         this.#state = "open";
         this.#voice = chunk.voice;
         this.#window?.answer(chunk.sdp);
-        // The helper's utterance still open goes up now, so its words bind to it.
-        if (this.#utteranceOpen && this.#utterance > 0) this.#announce(this.#utterance, true);
         if (this.#connected) this.#ready();
         return;
       case "transcript": {
@@ -435,15 +428,10 @@ export class PlanVoiceRelay implements LiveVoice {
     }
   }
 
-  /** Answered and connected: the audio heard meanwhile goes to the window. */
+  /** Answered and connected: serving. The next utterance is heard from its start. */
   #ready(): void {
     this.#cancelOpenWait?.();
     this.#cancelOpenWait = null;
-    const window = this.#window;
-    if (window === null) return;
-    for (const pcm of this.#preroll) window.pcm(pcm);
-    this.#preroll = [];
-    this.#prerollBytes = 0;
   }
 
   #ended(result: PlanVoiceStreamResult): void {
@@ -516,8 +504,6 @@ export class PlanVoiceRelay implements LiveVoice {
     const window = this.#window;
     this.#window = null;
     this.#connected = false;
-    this.#preroll = [];
-    this.#prerollBytes = 0;
     window?.close();
   }
 

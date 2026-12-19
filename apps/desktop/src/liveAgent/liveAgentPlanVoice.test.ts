@@ -155,9 +155,9 @@ const rig = (session: () => string | null = () => SESSION) => {
 describe("ChatGPT voice on the desktop (1953, route B)", () => {
   it("opens a hidden window, sends its offer to the server and answers the window", async () => {
     const r = rig();
-    // Speech heard before the peer is up is kept, so the first word reaches it.
+    // Speech before the peer is up is dropped: the track plays in real time.
     r.relay.input(pcm(960));
-    r.relay.utteranceOpened(1);
+    r.relay.open();
     await flush();
     expect(r.window).toHaveBeenCalledTimes(1);
     expect(r.server.planVoice).toHaveBeenCalledWith(
@@ -169,18 +169,44 @@ describe("ChatGPT voice on the desktop (1953, route B)", () => {
     r.streams[0]!.emit({ t: "answer", voice: "voice-1", sdp: ANSWER });
     await flush();
     expect(r.windows[0]!.answer).toHaveBeenCalledWith(ANSWER);
-    // The utterance still open is named once the server answered.
-    expect(r.sent).toEqual([
-      { session: SESSION, voice: "voice-1", m: "utterance", utterance: 1, open: true },
-    ]);
+    r.relay.input(pcm(960));
     expect(r.windows[0]!.pcm).not.toHaveBeenCalled();
     r.windows[0]!.handlers.connected();
-    expect(r.windows[0]!.pcm).toHaveBeenCalledTimes(1);
     r.relay.input(pcm(960));
-    expect(r.windows[0]!.pcm).toHaveBeenCalledTimes(2);
+    expect(r.windows[0]!.pcm).toHaveBeenCalledTimes(1);
     // Opening again while open makes no second window.
     r.relay.open();
     expect(r.window).toHaveBeenCalledTimes(1);
+  });
+
+  it("serves an utterance that began before the peer connected with this Mac's words, once", async () => {
+    const r = rig();
+    r.relay.utteranceOpened(1);
+    await flush();
+    r.streams[0]!.emit({ t: "answer", voice: "voice-1", sdp: ANSWER });
+    r.windows[0]!.handlers.connected();
+    await flush();
+    // The server never hears of utterance 1, so no fragment of it can bind.
+    expect(r.sent).toEqual([]);
+    r.take(final(1, "open the downloads folder"));
+    expect(r.delivered).toEqual([expect.objectContaining({ text: "open the downloads folder" })]);
+    expect(r.delivered[0]!.speech).toBeUndefined();
+    r.streams[0]!.emit({
+      t: "transcript",
+      utterance: 1,
+      revision: 1,
+      text: "the downloads folder",
+      final: true,
+    });
+    expect(r.delivered).toHaveLength(1);
+    expect(r.note).not.toHaveBeenCalled();
+    expect(await r.relay.say("Opened Downloads.")).toBe(false);
+    // The next utterance is heard from its start and binds.
+    r.relay.utteranceOpened(2);
+    await flush();
+    expect(r.sent).toEqual([
+      { session: SESSION, voice: "voice-1", m: "utterance", utterance: 2, open: true },
+    ]);
   });
 
   it("starts a turn only from the helper's final, with ChatGPT voice's words, exactly once", async () => {

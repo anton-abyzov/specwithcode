@@ -25,22 +25,22 @@ export const VOICE_PAGE_PORT = "persi-jarvis-voice-port";
 export const VOICE_WINDOW_PORT_CHANNEL = "live-agent-voice:port";
 
 /** One block of remote audio sent up: 100 ms of 24 kHz PCM16, within the helper's chunk cap. */
-export const VOICE_PAGE_BLOCK_SAMPLES = 2_400;
+const VOICE_PAGE_BLOCK_SAMPLES = 2_400;
 
 /** Remote audio above this RMS is audible: the outgoing track is off until it falls quiet. */
-export const VOICE_PAGE_LOUD_RMS = 0.01;
+const VOICE_PAGE_LOUD_RMS = 0.01;
 
 /** The outgoing track turns back on this long after remote audio fell quiet. */
-export const VOICE_PAGE_QUIET_MS = 300;
+const VOICE_PAGE_QUIET_MS = 300;
 
 /** A span the server never closes ends here at the latest. */
-export const VOICE_PAGE_MAX_SPAN_MS = 60_000;
+const VOICE_PAGE_MAX_SPAN_MS = 60_000;
 
 /** Microphone audio the page keeps for the outgoing track, at most: older samples go first. */
-export const VOICE_PAGE_MAX_QUEUE_SAMPLES = 24_000;
+const VOICE_PAGE_MAX_QUEUE_SAMPLES = 24_000;
 
 /** How long the offer waits for ICE gathering before it goes with what it has. */
-export const VOICE_PAGE_GATHER_MS = 2_500;
+const VOICE_PAGE_GATHER_MS = 2_500;
 
 const WORKLET = String.raw`
 const BLOCK = ${VOICE_PAGE_BLOCK_SAMPLES};
