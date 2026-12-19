@@ -37,12 +37,15 @@ Tests: test-release-train.py.
 """
 import argparse
 import datetime
+import http.client
 import json
 import os
 import re
 import subprocess
 import sys
 import tempfile
+import time
+import urllib.request
 
 VERSION_RE = re.compile(r'^v?((?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*))$')
 TRAIN_SINCE = (1, 1, 0)
@@ -267,12 +270,20 @@ NPM_OVERLAP = datetime.timedelta(days=45)
 
 def read_npm(name='persi'):
     """Only the full primary document carries publication times. Both packages already exist."""
-    import urllib.request
     url = {'persi': NPM_PACKAGE_URL, 'specwithcode': NPM_LEGACY_URL}[name]
     accept = 'application/json' if name == 'persi' else 'application/vnd.npm.install-v1+json'
-    request = urllib.request.Request(url, headers={'Accept': accept, 'Cache-Control': 'no-cache'})
-    with urllib.request.urlopen(request, timeout=30) as response:
-        document = json.load(response)
+    # A cached document can miss a just-published version even with Cache-Control: no-cache.
+    for attempt in range(3):
+        request = urllib.request.Request(f'{url}?_release_npm={time.time_ns()}',
+                                         headers={'Accept': accept, 'Cache-Control': 'no-cache'})
+        try:
+            with urllib.request.urlopen(request, timeout=30) as response:
+                document = json.load(response)
+            break
+        except (OSError, http.client.HTTPException, json.JSONDecodeError):
+            if attempt == 2:
+                raise
+            time.sleep(5)
     latest = (document.get('dist-tags') or {}).get('latest')
     if (document.get('name') != name or not plain(latest) or latest != plain(latest)
             or latest not in (document.get('versions') or {})):
@@ -284,7 +295,7 @@ def npm_targets(primary, now):
     """One policy for release-npm.yml and npm-next. Placeholder dates never start the clock."""
     published = []
     for version in primary['versions']:
-        if not plain(version) or key(version) < TRAIN_SINCE:
+        if plain(version) != version or key(version) < TRAIN_SINCE:
             continue
         stamp = (primary.get('time') or {}).get(version)
         if not stamp:

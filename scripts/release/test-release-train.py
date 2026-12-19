@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Tests for release_train.py: python3 -B scripts/release/test-release-train.py"""
 import datetime
+import io
 import json
 import pathlib
 import sys
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import release_train  # noqa: E402
@@ -237,6 +239,22 @@ class Commands(unittest.TestCase):
         return {'name': name, 'versions': {version: {}}, 'dist-tags': {'latest': version},
                 'time': {version: at(age).replace('Z', '.000Z')}}
 
+    @patch('time.sleep')
+    @patch('urllib.request.urlopen')
+    def test_npm_reads_retry_with_fresh_urls_and_never_assume_a_missing_package(self, get, sleep):
+        doc = self.npm_document('persi', '1.3.13')
+        get.side_effect = [TimeoutError(), io.BytesIO(b'{'), io.BytesIO(json.dumps(doc).encode())]
+        self.assertEqual(release_train.read_npm('persi'), doc)
+        urls = [call.args[0].full_url for call in get.call_args_list]
+        self.assertEqual(len(set(urls)), 3)
+        self.assertTrue(all(url.startswith('https://registry.npmjs.org/persi?_release_npm=') for url in urls))
+        self.assertEqual(sleep.call_count, 2)
+        get.reset_mock()
+        get.side_effect = OSError('registry unavailable')
+        with self.assertRaisesRegex(OSError, 'registry unavailable'):
+            release_train.read_npm('specwithcode')
+        self.assertEqual(get.call_count, 3)
+
     def test_npm_targets_ignore_the_placeholder_and_expire_after_45_days(self):
         doc = self.npm_document('persi', '0.0.1', 2000)
         self.assertEqual(release_train.npm_targets(doc, NOW), ['persi', 'specwithcode'])
@@ -266,7 +284,6 @@ class Commands(unittest.TestCase):
 
     def npm_next_line(self, releases, runs, registry=None):
         import contextlib
-        import io
         run, _ = self.fake(releases, runs=runs)
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
