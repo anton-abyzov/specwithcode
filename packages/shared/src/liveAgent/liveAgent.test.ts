@@ -2799,7 +2799,7 @@ describe("Persi Jarvis on Windows: the shared contract (increment 1954)", () => 
       expect(isFilePath(row.path, "windows"), `file ${row.path}`).toBe(row.file);
     }
     expect(windowsAppId("Code.exe")).toBe("code.exe");
-    expect(windowsAppId("SpecWithCode (Nightly).exe")).toBe("specwithcode--nightly-.exe");
+    expect(windowsAppId("Persi (Nightly).exe")).toBe("persi--nightly-.exe");
     expect(windowsAppId("_tool.exe")).toBeNull();
     expect(windowsAppId("notes.txt")).toBeNull();
   });

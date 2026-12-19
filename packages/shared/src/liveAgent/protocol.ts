@@ -2263,7 +2263,9 @@ function readRequest(v: Rec, platform: LiveAgentPlatform): HelperRequest | null 
           int(v.version, 1, MAX_ID) &&
           oneOf(LIVE_AGENT_MODES, v.mode) &&
           optional(v.speechBackend, speechBackend) &&
-          optional(v.speechModel, speechModelFolder)
+          optional(v.speechModel, (x) =>
+            platform === "windows" ? windowsModelFolder(x) : speechModelFolder(x),
+          )
         );
       case "speechKey":
         return (
@@ -3619,6 +3621,16 @@ const speechBackend = (v: unknown) => typeof v === "string" && SPEECH_BACKEND.te
 /** An absolute folder on this Mac, with no control characters. */
 const speechModelFolder = (v: unknown) =>
   typeof v === "string" && v.length <= 1024 && /^\/[^\0-\x1f\x7f]+$/.test(v);
+/** The same on Windows: a drive path, no control characters, no `.` or `..` part. */
+const windowsModelFolder = (v: unknown) =>
+  typeof v === "string" &&
+  v.length <= 1024 &&
+  /^[A-Za-z]:\\[^\0-\x1f\x7f]+$/.test(v) &&
+  !v.endsWith("\\") &&
+  v
+    .slice(3)
+    .split("\\")
+    .every((part) => part !== "" && part !== "." && part !== "..");
 
 const fieldCheck = (field: string): ((value: unknown) => boolean) | undefined =>
   Object.hasOwn(CONFIG_CHECKS, field)

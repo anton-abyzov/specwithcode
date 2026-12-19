@@ -3774,6 +3774,24 @@
         "macValid": true
       },
       {
+        "name": "hello with a Windows model folder",
+        "line": "{\"id\":1,\"op\":\"hello\",\"version\":7,\"mode\":\"act\",\"speechBackend\":\"parakeet-v3\",\"speechModel\":\"C:\\\\Users\\\\Ada\\\\.specwithcode\\\\voice\\\\parakeet-tdt-0.6b-v3-int8\"}",
+        "valid": true,
+        "macValid": false
+      },
+      {
+        "name": "hello with a macOS model folder on Windows",
+        "line": "{\"id\":1,\"op\":\"hello\",\"version\":7,\"mode\":\"act\",\"speechBackend\":\"parakeet-v3\",\"speechModel\":\"/Users/ada/.specwithcode/voice/parakeet-tdt-0.6b-v3-int8\"}",
+        "valid": false,
+        "macValid": true
+      },
+      {
+        "name": "hello with a model folder that climbs",
+        "line": "{\"id\":1,\"op\":\"hello\",\"version\":7,\"mode\":\"act\",\"speechModel\":\"C:\\\\Users\\\\Ada\\\\..\\\\voice\"}",
+        "valid": false,
+        "macValid": false
+      },
+      {
         "name": "start one Windows app",
         "line": "{\"id\":2,\"op\":\"start\",\"mode\":\"act\",\"speak\":false,\"recipients\":[\"OpenAI\"],\"share\":{\"kind\":\"app\",\"bundleId\":\"code.exe\",\"name\":\"Visual Studio Code\",\"path\":\"C:\\\\Users\\\\Ada\\\\AppData\\\\Local\\\\Programs\\\\Microsoft VS Code\\\\Code.exe\"}}",
         "valid": true,
