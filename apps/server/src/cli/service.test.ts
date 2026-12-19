@@ -12,7 +12,9 @@ import { afterEach, vi } from "vite-plus/test";
 
 import packageJson from "../../package.json" with { type: "json" };
 import * as BootService from "../cloud/bootService.ts";
+import { INSTANCE_SETTINGS_FILE } from "../serverRuntimeState.ts";
 import {
+  formatInstanceStatus,
   formatServiceStatus,
   offerServiceDuringOnboarding,
   reconcileService,
@@ -61,6 +63,65 @@ it("reports a newer installed service and tells the CLI to catch up to it", () =
   );
   assert.include(output, "Run `specweave-studio update 0.0.32-nightly.1` to match it");
   assert.notInclude(output, "npx");
+});
+
+const instance = {
+  settings: { name: "Second desk", port: 4123 },
+  effectiveName: "Second desk",
+  runningPort: 4123,
+  linger: "on",
+  ownEnvironmentId: "env-own",
+  defaultPort: 3773,
+  defaultPortProbe: { _tag: "unreachable" },
+} as const;
+const otherDescriptor = (label: string) =>
+  ({
+    _tag: "descriptor",
+    descriptor: { environmentId: "env-other", label },
+  }) as unknown as Parameters<typeof formatInstanceStatus>[0]["defaultPortProbe"];
+
+it("reports this OS user's name, port and linger, with the administrator command when off", () => {
+  const output = formatInstanceStatus(instance);
+  expect(output).toContain("Name: Second desk (stored)");
+  expect(output).toContain("Port: 4123 (stored)");
+  expect(output).toContain("Running on: 127.0.0.1:4123");
+  expect(output).toContain("Linger: on");
+  expect(output).not.toContain("Warning");
+
+  const unset = formatInstanceStatus({
+    ...instance,
+    settings: {},
+    effectiveName: "buildbox",
+    runningPort: undefined,
+    linger: "off",
+  });
+  expect(unset).toContain("Name: buildbox (this computer's name");
+  expect(unset).toContain("Port: 3773 (default");
+  expect(unset).toContain("no running server recorded");
+  expect(unset).toContain("sudo loginctl enable-linger");
+});
+
+it("warns when another instance answers on the default port, and when it has the same name", () => {
+  const own = formatInstanceStatus({
+    ...instance,
+    defaultPortProbe: {
+      _tag: "descriptor",
+      descriptor: { environmentId: "env-own", label: "Second desk" },
+    } as unknown as Parameters<typeof formatInstanceStatus>[0]["defaultPortProbe"],
+  });
+  expect(own).not.toContain("Warning");
+
+  const other = formatInstanceStatus({ ...instance, defaultPortProbe: otherDescriptor("Desk") });
+  expect(other).toContain(
+    "another Persi instance (environment env-other) answers on 127.0.0.1:3773",
+  );
+  expect(other).not.toContain("same name");
+
+  const sameName = formatInstanceStatus({
+    ...instance,
+    defaultPortProbe: otherDescriptor("Second desk"),
+  });
+  expect(sameName).toContain('that instance has the same name, "Second desk"');
 });
 
 const newerServiceStatus = { ...status, current: false, installedVersion: "999.0.0" };
@@ -118,6 +179,50 @@ it.layer(Layer.mergeAll(NodeServices.layer, NetService.layer))("service commands
         });
         expect(installOptions).toEqual([]);
       }),
+  );
+
+  it.effect("install stores a name and port before it compares the installed service", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "studio-service-cli-test-" });
+      const settingsPath = `${baseDir}/${INSTANCE_SETTINGS_FILE}`;
+      const { service, installOptions } = makeTestService({ ...status, current: false });
+      const seenAtCompare: string[] = [];
+      vi.spyOn(BootService, "layer").mockReturnValue(
+        Layer.succeed(BootService.BootService, {
+          ...service,
+          status: fs.readFileString(settingsPath).pipe(
+            Effect.orElseSucceed(() => "missing"),
+            Effect.tap((text) => Effect.sync(() => seenAtCompare.push(text))),
+            Effect.andThen(service.status),
+          ),
+        }),
+      );
+      const run = (args: ReadonlyArray<string>) =>
+        Command.runWith(serviceCommand, { version: packageJson.version })([
+          "install",
+          "--base-dir",
+          baseDir,
+          ...args,
+        ]).pipe(
+          Effect.provideService(HostProcessEnvironment, {}),
+          Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: {} }))),
+        );
+
+      yield* run(["--name", "  Second desk ", "--port", "4123"]);
+      expect(JSON.parse(seenAtCompare[0] ?? "")).toEqual({ name: "Second desk", port: 4123 });
+      // A later port keeps the stored name.
+      yield* run(["--port", "4124"]);
+      expect(JSON.parse(yield* fs.readFileString(settingsPath))).toEqual({
+        name: "Second desk",
+        port: 4124,
+      });
+      expect(installOptions).toHaveLength(2);
+
+      const error = yield* run(["--name", "two\nlines"]).pipe(Effect.flip);
+      expect(error).toMatchObject({ _tag: "ServiceInstanceNameError" });
+      expect(installOptions).toHaveLength(2);
+    }),
   );
 
   it.effect.each(["install", "update"] as const)("%s allows an explicit downgrade", (command) =>

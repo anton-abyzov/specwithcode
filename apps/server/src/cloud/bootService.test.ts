@@ -530,6 +530,25 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
     }),
   );
 
+  it.effect("writes the stored port into the unit and keeps it through a flagless reinstall", () =>
+    Effect.gen(function* () {
+      const { service, makeService, fs, statePath } = yield* makeHarness();
+      const settingsPath = `${statePath.replace(/runtime\/service-state\.json$/, "")}instance-settings.json`;
+      yield* fs.writeFileString(settingsPath, '{"port":4123}\n');
+      const plan = yield* service.install();
+      expect(plan.port).toBe(4123);
+      expect(yield* fs.readFileString(plan.unitPath)).toContain("Environment=STUDIO_PORT=4123\n");
+      expect((yield* service.status).current).toBe(true);
+      // A new port makes the installed unit stale, so `service install` rewrites it.
+      yield* fs.writeFileString(settingsPath, '{"port":4124}\n');
+      expect((yield* service.status).current).toBe(false);
+      // `specweave-studio update` builds a fresh service and installs without flags.
+      yield* (yield* makeService()).install();
+      expect(yield* fs.readFileString(plan.unitPath)).toContain("Environment=STUDIO_PORT=4124\n");
+      expect((yield* service.status).current).toBe(true);
+    }),
+  );
+
   it.effect("installs, reports current state, and uninstalls", () =>
     Effect.gen(function* () {
       const { service, fs, statePath, timeouts, runtime } = yield* makeHarness();

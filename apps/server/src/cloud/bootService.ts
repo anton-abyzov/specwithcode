@@ -23,6 +23,7 @@ import {
   type NpmPackageRuntime,
 } from "../environment/ServerReleaseManifest.ts";
 import { makePrivateDirectories, makePrivateFile } from "../config.ts";
+import { INSTANCE_SETTINGS_FILE, readInstanceSettingsFile } from "../serverRuntimeState.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import { windowsPowerShellPath, windowsSystem32Path } from "../process/windowsSystemTools.ts";
 import { userBusCandidates, userBusEnv } from "../systemdUserBus.ts";
@@ -120,6 +121,8 @@ export interface BootServicePlan {
   readonly baseDir: string;
   readonly logPath: string;
   readonly unitPath: string;
+  /** The stored port (1736 AC-05), given to the server as STUDIO_PORT; unset keeps the default. */
+  readonly port?: number;
 }
 
 /** A 28 GB machine's largest measured checks together (9.4 + 4.8 + 3.1 GB) plus agents still fit. */
@@ -155,6 +158,7 @@ export function renderBootServiceUnit(plan: BootServicePlan): string {
     "WorkingDirectory=%h",
     `Environment=STUDIO_HOME=${quoteSystemdValue(plan.baseDir)}`,
     `Environment=${BOOT_SERVICE_UNIT_ENV}=${BOOT_SERVICE_UNIT_FILE}`,
+    ...(plan.port === undefined ? [] : [`Environment=STUDIO_PORT=${plan.port}`]),
     `ExecStart=${plan.program.map(quoteSystemdValue).join(" ")}`,
     // Let the launcher mark an explicit stop before it signals the server.
     // systemd still SIGKILLs the whole cgroup if graceful shutdown times out.
@@ -226,6 +230,9 @@ export function renderBootServicePlist(
     `    <string>${escapeXmlText(plan.baseDir)}</string>`,
     `    <key>${BOOT_SERVICE_UNIT_ENV}</key>`,
     `    <string>${BOOT_SERVICE_PLIST_FILE}</string>`,
+    ...(plan.port === undefined
+      ? []
+      : [`    <key>STUDIO_PORT</key>`, `    <string>${plan.port}</string>`]),
     `  </dict>`,
     `  <key>WorkingDirectory</key>`,
     `  <string>${escapeXmlText(options.homeDir)}</string>`,
@@ -268,6 +275,7 @@ export function renderBootServiceTaskScript(plan: BootServicePlan): string {
     "chcp 65001 >nul",
     `set "STUDIO_HOME=${escapeBatchValue(plan.baseDir)}"`,
     `set "${BOOT_SERVICE_UNIT_ENV}=${BOOT_SERVICE_TASK_FILE}"`,
+    ...(plan.port === undefined ? [] : [`set "STUDIO_PORT=${plan.port}"`]),
     `${plan.program.map(quote).join(" ")} >>${quote(plan.logPath)} 2>&1`,
     "",
   ].join("\r\n");
@@ -1079,12 +1087,22 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
     ).pipe(Effect.mapError((cause) => new BootServiceInstallError({ cause })));
   // The executable hosts the launcher as a hidden subcommand of itself, so
   // the unit runs the pinned runtime directly.
-  const plan: BootServicePlan = {
+  const basePlan: BootServicePlan = {
     program: [runtimePaths.entryPath, "__service-launcher"],
     baseDir: input.baseDir,
     logPath,
     unitPath,
   };
+  // Read at each install and status, so `service install --port` and a later
+  // `specweave-studio update` (which passes no flags) write the same unit.
+  const readPlan = readInstanceSettingsFile(
+    fs,
+    path.join(input.baseDir, INSTANCE_SETTINGS_FILE),
+  ).pipe(
+    Effect.map(({ port }): BootServicePlan =>
+      port === undefined ? basePlan : { ...basePlan, port },
+    ),
+  );
 
   const requireManager = Effect.suspend(() =>
     detectedManager === undefined
@@ -1230,6 +1248,7 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
     readonly beforeStop?: Effect.Effect<void, BootServiceError>;
   }) {
     const manager = yield* requireManager;
+    const plan = yield* readPlan;
     // Base, state and log folders 700 and the log 600 (1736 AC-04), also when they already exist.
     yield* makePrivateDirectories(fs, platform, [
       input.baseDir,
@@ -1467,6 +1486,7 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
       return { supported: true, installed: false, current: false, unitPath, logPath };
     }
     const companion = detectedManager.companion;
+    const plan = yield* readPlan;
     const [unit, companionText, runtimeEntryExists, runtimeSentinel, stateText] = yield* Effect.all(
       [
         fs.readFileString(unitPath),

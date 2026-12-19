@@ -177,6 +177,23 @@ describe("resolveServerEnvironmentLabel", () => {
     }),
   );
 
+  it.effect("prefers the stored instance name over the computer's name", () =>
+    Effect.gen(function* () {
+      const result = yield* ServerEnvironmentLabel.resolveServerEnvironmentLabel({
+        cwdBaseName: "studio",
+        storedName: "  Second desk  ",
+      }).pipe(Effect.provide(withHostPlatform(layerLinuxMachineInfo, "linux", "buildbox")));
+      expect(result).toBe("Second desk");
+      expect(runMock).not.toHaveBeenCalled();
+
+      const blank = yield* ServerEnvironmentLabel.resolveServerEnvironmentLabel({
+        cwdBaseName: "studio",
+        storedName: "   ",
+      }).pipe(Effect.provide(withHostPlatform(layerLinuxMachineInfo, "linux", "buildbox")));
+      expect(blank).toBe("Build Agent 01");
+    }),
+  );
+
   it.effect("falls back to hostnamectl pretty hostname on Linux", () =>
     Effect.gen(function* () {
       runMock.mockReturnValueOnce(
