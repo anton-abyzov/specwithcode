@@ -321,9 +321,9 @@ export const make = Effect.gen(function* () {
             ? Option.toArray(await run(quickEntryOpt.value.window).catch(() => Option.none()))
             : [];
           for (const window of [...appWindows, ...quickWindows]) {
-            if (window.isDestroyed() || window.webContents.isDestroyed()) continue;
             await run(
-              Effect.sync(() => {
+              Effect.try(() => {
+                if (window.isDestroyed() || window.webContents.isDestroyed()) return;
                 window.webContents.send(CLIENT_SETTINGS_CHANGED_CHANNEL, encoded);
               }).pipe(
                 Effect.catch((cause) =>
