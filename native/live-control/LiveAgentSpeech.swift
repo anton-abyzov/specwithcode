@@ -758,6 +758,10 @@ final class LiveAgentSpeech {
   static var usesApple: Bool { chosen == nil || fallback != nil }
   /// What Apple's recognizer is to the backend in use.
   static var appleRole: AppleSpeechRole { AppleSpeechRole.of(chosen?.id ?? cloud, fellBack: fallback != nil) }
+  /// The cloud backend holds a secret it can send audio with. Main; set from the link's key events.
+  static var cloudKey = false
+  /// Shown when OpenAI cannot hear and Speech Recognition is not allowed for its backup.
+  static let noBackup = "OpenAI speech is not available and Speech Recognition is off, so nothing can hear you. Allow Speech Recognition or type."
   /// The Speech Recognition grant. Tests replace it; nothing else does.
   static var speechStatus: () -> SFSpeechRecognizerAuthorizationStatus = { SFSpeechRecognizer.authorizationStatus() }
   /// Shown when the chosen backend was given up and Apple's recognizer is not allowed either.
@@ -768,6 +772,7 @@ final class LiveAgentSpeech {
   static func choose(_ backend: SpeechBackend?, cloud: String? = nil) {
     chosen = backend
     self.cloud = backend == nil ? cloud : nil
+    cloudKey = false
     fallback = nil
   }
 
@@ -797,10 +802,22 @@ final class LiveAgentSpeech {
     guard authorized else { return false }
     switch appleRole {
     case .required: return makeRecognizer() != nil
-    case .backup: return true
+    case .backup:
+      return backupCanHear(appleAllowed: speechStatus() == .authorized, recognizer: makeRecognizer() != nil,
+                           cloudKey: cloudKey)
     case .none: return chosen?.ready == true
     }
   }
+
+  /// With Apple as the backup, something must hear: OpenAI with a key, or the recognizer here.
+  /// Persi Jarvis never listens with neither. Pure.
+  static func backupCanHear(appleAllowed: Bool, recognizer: Bool, cloudKey: Bool) -> Bool {
+    cloudKey || (appleAllowed && recognizer)
+  }
+
+  /// A turn that found no backend to hear it. With OpenAI unable to answer and no recognizer
+  /// here, it ends voice with the reason; it is never an untraced empty final. Pure.
+  static func noHearing(cloud: Bool, appleRecognizer: Bool) -> Bool { cloud && !appleRecognizer }
 
   static var unavailableReason: String {
     if AVCaptureDevice.authorizationStatus(for: .audio) != .authorized { return "Allow microphone access or type." }
@@ -812,7 +829,9 @@ final class LiveAgentSpeech {
       return fallback == nil ? "Allow Speech Recognition or type." : noFallback
     }
     if !LiveSpeech.hostDeclaresVoice() { return "Voice is unavailable in this build. Type instead." }
-    if appleRole == .backup { return "Speech is unavailable. Try again or type." }
+    if appleRole == .backup {
+      return speechStatus() == .authorized ? "Speech is unavailable. Try again or type." : noBackup
+    }
     let options = recognizers()
     if options.isEmpty { return "Speech is unavailable for this language. Type instead." }
     if !options.contains(where: { $0.supportsOnDeviceRecognition }) {
@@ -1290,6 +1309,13 @@ final class LiveAgentSpeech {
       failed: { [weak self] unavailable in self?.segmentFailed(generation, unavailable: unavailable) })
     if let number = log.current { owners[generation] = number }
     guard let segment = backend.segment(on: queue, preroll: preroll, events: events) else {
+      if Self.noHearing(cloud: backend is OpenAISpeechBackend, appleRecognizer: apple.recognizer != nil) {
+        let source = audioGeneration
+        DispatchQueue.main.async { [weak self] in
+          guard let self, self.running, self.engineGeneration == source else { return }
+          self.onFailure?(Self.noBackup)
+        }
+      }
       owners[generation] = nil
       backendDown()
       reportRecognizerDrop()

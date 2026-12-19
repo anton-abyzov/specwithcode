@@ -659,15 +659,18 @@ export function HandsSteps({
   const showPlanOptions = planOptions && page === "model" && choice === PLAN && planOffersChoice;
   /** The plan is chosen but cannot be saved yet: Continue stays off and says why. */
   const planBlocked = choice === PLAN && plan.supported && !planChoosable(plan.check);
-  const readiness = setupReadiness({ report: lastReport, check: accessCheck, status, consent });
+  // OpenAI hears with Apple speech only as its backup, so Speech Recognition never holds it back,
+  // with a helper that says so (`speechBackup`). An older helper still needs it.
+  const speechRole = appleSpeechRole(speechBackendOf(config ?? null), lastReport?.speechBackup);
+  const readiness = setupReadiness({
+    report: lastReport,
+    check: accessCheck,
+    status,
+    consent,
+    speechRole,
+  });
   const { access } = readiness;
-  // OpenAI hears with Apple speech only as its backup, so Speech Recognition never holds it back.
-  const speechRoute = speechBackendOf(config ?? null);
-  const hearAllowed =
-    (access.groups.find((g) => g.spec.id === "hear")?.granted ?? false) ||
-    (access.read &&
-      lastReport?.permissions.microphone === "granted" &&
-      speechGrantMet(speechRoute, lastReport.permissions.speech));
+  const hearAllowed = access.groups.find((g) => g.spec.id === "hear")?.granted ?? false;
   // Restored voice access ends the hold, so a later loss is named only at the next Agree.
   useEffect(() => {
     if (hearAllowed) setLostVoice(false);
@@ -1462,7 +1465,7 @@ export function HandsSteps({
     if (
       hearAllowed &&
       (fresh.permissions.microphone !== "granted" ||
-        !speechGrantMet(speechRoute, fresh.permissions.speech))
+        !speechGrantMet(speechRole, fresh.permissions.speech))
     ) {
       setLostVoice(true);
       return;
@@ -2732,12 +2735,11 @@ export function HandsSteps({
           </DialogDescription>
           {!explainKey && resumeReason}
           {/* Apple speech is OpenAI's backup: say what it does before it is asked for. */}
-          {page === "welcome" &&
-            showVoiceAccess &&
+          {((page === "welcome" && showVoiceAccess) || (page === "sample" && !practicing)) &&
             report &&
-            appleSpeechRole(speechRoute) === "backup" &&
-            voiceRows.includes("speech") && (
-              <p className="text-compact text-muted-foreground">
+            speechRole === "backup" &&
+            !voiceGrantMet(report.permissions.speech) && (
+              <p data-speech-backup="" className="text-compact text-muted-foreground">
                 {tx(
                   "OpenAI hears your requests. This mic check, and any request OpenAI can’t hear, use Apple speech recognition on this Mac. You can turn on Persi Jarvis without it.",
                 )}

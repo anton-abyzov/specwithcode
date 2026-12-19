@@ -1176,6 +1176,7 @@ struct CloudSpeechTests {
     renew.links.first?.close()
     renew.peer.readabilityHandler = nil
     refused.stop()
+    LiveAgentSpeech.choose(nil)
   }
 
   /// M3-03: on the OpenAI route Speech Recognition is Apple's backup. It is still reported, and
@@ -1212,6 +1213,28 @@ struct CloudSpeechTests {
       == .keep, "OpenAI: denied Speech keeps voice")
     expect(AgentPermissionReport.update(.guide, denied, listening: false, settingUp: true, role: .backup)
       == .finishVoiceSetup, "OpenAI: voice setup finishes without Speech")
+    // Never listen with nothing to hear: OpenAI needs its key, the backup needs its grant.
+    expect(!LiveAgentSpeech.backupCanHear(appleAllowed: false, recognizer: true, cloudKey: false),
+           "no key and Speech denied: nothing can hear, so voice is not available")
+    expect(LiveAgentSpeech.backupCanHear(appleAllowed: false, recognizer: false, cloudKey: true),
+           "OpenAI with a key hears alone")
+    expect(LiveAgentSpeech.backupCanHear(appleAllowed: true, recognizer: true, cloudKey: false),
+           "without a key the allowed recognizer hears")
+    LiveAgentSpeech.choose(nil, cloud: OpenAISpeechBackend.id)
+    LiveAgentSpeech.cloudKey = true
+    LiveAgentSpeech.choose(nil, cloud: OpenAISpeechBackend.id)
+    expect(!LiveAgentSpeech.cloudKey, "a new choice waits for a new key")
+    let reason = LiveAgentSpeech.unavailableReason
+    expect(reason != "Allow Speech Recognition or type.", "OpenAI with Speech denied never blames Speech alone: \(reason)")
+    expect(LiveAgentSpeech.noHearing(cloud: true, appleRecognizer: false), "a turn neither can hear ends voice")
+    expect(!LiveAgentSpeech.noHearing(cloud: true, appleRecognizer: true), "the recognizer here still hears")
+    expect(!LiveAgentSpeech.noHearing(cloud: false, appleRecognizer: false), "Apple's own outage is reported as before")
+    // The OpenAI segment with no key and no recognizer here is not startable: the case above ends voice.
+    let server = MockServer()
+    let rig = Rig(url: server.url, key: false)
+    rig.apple.available = false
+    expect(rig.segment(Recorder()) == nil, "no key and no recognizer: no segment, so voice ends with the reason")
+    server.stop()
   }
 
   @MainActor static func main() {

@@ -11,14 +11,20 @@ export function voiceGrantMet(state: LiveAgentPermissionState | undefined): bool
   return state === "granted" || state === "notRequired";
 }
 
+export type AppleSpeechRole = "required" | "backup" | "none";
+
 /**
  * What Apple's recognizer is to a speech route: the one that hears, the backup under another, or
  * unused. The helper decides the same in `AppleSpeechRole.of` (native/live-control/LiveAgentSpeech.swift).
+ * `helperBackup` is the report's `speechBackup`: an older helper still needs Speech Recognition.
  */
-export function appleSpeechRole(route: LiveAgentSpeechBackend): "required" | "backup" | "none" {
+export function appleSpeechRole(
+  route: LiveAgentSpeechBackend,
+  helperBackup: boolean | undefined,
+): AppleSpeechRole {
   switch (route) {
     case "openai-realtime":
-      return "backup";
+      return helperBackup ? "backup" : "required";
     case "parakeet-v3":
       return "none";
     default:
@@ -31,8 +37,8 @@ export function appleSpeechRole(route: LiveAgentSpeechBackend): "required" | "ba
  * but never required: without it OpenAI hears alone.
  */
 export function speechGrantMet(
-  route: LiveAgentSpeechBackend,
+  role: AppleSpeechRole,
   state: LiveAgentPermissionState | undefined,
 ): boolean {
-  return appleSpeechRole(route) === "backup" || voiceGrantMet(state);
+  return role === "backup" || voiceGrantMet(state);
 }

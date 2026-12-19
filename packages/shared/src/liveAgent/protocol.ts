@@ -598,6 +598,12 @@ export const LIVE_AGENT_CAPABILITIES = [
    */
   "localSpeech",
   /**
+   * With hello `speechBackend: "openai-realtime"`, Apple's recognizer is only the backup: a denied
+   * Speech Recognition grant neither holds voice back nor ends it, and nothing listens unless
+   * OpenAI or the recognizer can hear. Without it the app keeps Speech Recognition required.
+   */
+  "speechBackup",
+  /**
    * Answers `labels`: the named nodes under the marks a local routine asks for, in an app of the
    * test host list only, with the app's accessibility switch set for that routine.
    */
@@ -4373,6 +4379,11 @@ export type LiveAgentBridgeResult<T, E extends string = LiveAgentBridgeError> =
 export interface LiveAgentPermissionReport {
   /** Development only. A private offline recording is available for the mic exercise. */
   readonly hasRehearsal?: boolean;
+  /**
+   * The helper has `speechBackup`: with OpenAI speech, Speech Recognition is only the backup.
+   * Absent from an older helper, which still needs it to listen.
+   */
+  readonly speechBackup?: boolean;
   /**
    * What this Mac's System Settings calls the list behind `accessibility`: macOS 27 and later say
    * Device Control and Data Access, older macOS Accessibility. Absent from an older desktop.
