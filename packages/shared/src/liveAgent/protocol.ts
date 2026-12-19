@@ -2921,7 +2921,7 @@ export const LIVE_AGENT_VISION_MODELS = [
   {
     value: "gpt-6.1-terra",
     label: "GPT-6.1 Terra",
-    hint: "Fast screen tasks",
+    hint: "Everyday screen tasks",
     prices: { inputPerM: 1, outputPerM: 5 },
     recommended: true,
     retired: false,

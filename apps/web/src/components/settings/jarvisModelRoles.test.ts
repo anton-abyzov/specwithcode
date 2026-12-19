@@ -42,7 +42,7 @@ describe("jarvisModelRoles", () => {
     });
     const key = job({ provider: "openai", model: "gpt-6.1-terra", hasKey: true }, "plans");
     expect(key).toMatchObject({ payer: "openai-key", mark: "recommended" });
-    expect(key.why).toBe("This job must see your screen and act.");
+    expect(key.why).toBe("This job must see your screen and act. About 1.7 s a step in testing.");
     expect(JARVIS_MARK_TEXT.recommended).toBe("Recommended for planning");
   });
 
@@ -57,7 +57,7 @@ describe("jarvisModelRoles", () => {
       expect(row.payer).toBe(payer);
       expect(row.mark).toBeNull();
       expect(row.why).toBe(
-        "This job must see your screen and act. GPT-6.1 Terra is recommended for it.",
+        "This job must see your screen and act. GPT-6.1 Terra is recommended for it. About 1.7 s a step in testing.",
       );
     }
     // GPT-6.1 Terra through a server of your own is not the preset Persi tested: no mark, and
@@ -177,7 +177,11 @@ describe("jarvisModelRoles", () => {
   it("says why a voice model is not the planner, with no product claims", () => {
     expect(JARVIS_JOBS_NOTE).toContain("The recommended model is for planning");
     expect(JARVIS_JOBS_NOTE).toContain("cannot see your screen or act");
+    expect(job({}, "plans").why).toContain("About 1.7 s a step in testing.");
+    expect(job({ provider: "anthropic", model: "claude-sonnet-5-5" }, "plans").why).toContain(
+      "About 1.7 s a step in testing.",
+    );
     const all = [JARVIS_JOBS_NOTE, ...roles({}).flatMap((row) => [row.value, row.why])].join(" ");
-    expect(all).not.toMatch(/Studio|SpecWithCode|experimental|beta|fast|—/i);
+    expect(all).not.toMatch(/Studio|SpecWithCode|experimental|beta|fast|—/i); // persi-rename-keep
   });
 });

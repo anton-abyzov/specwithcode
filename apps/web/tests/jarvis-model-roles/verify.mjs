@@ -50,7 +50,14 @@ const JOBS = ["Plans and acts", "Hears you", "Speaks", "Safety check"];
 const APPLE = "Apple speech on this Mac";
 const STATES = {
   "openai-key": {
-    expect: [NOTE, ...JOBS, "GPT-6.1 Terra with your OpenAI key", APPLE, "Off"],
+    expect: [
+      NOTE,
+      ...JOBS,
+      "GPT-6.1 Terra with your OpenAI key",
+      "About 1.7 s a step in testing.",
+      APPLE,
+      "Off",
+    ],
     marks: { model: "recommended", hears: "default", speaks: "default" },
   },
   "chatgpt-plan": {
@@ -71,7 +78,10 @@ const STATES = {
     marks: { model: null },
   },
   claude: {
-    expect: ["Claude Sonnet 5.5 with your Anthropic key", "GPT-6.1 Terra is recommended for it."],
+    expect: [
+      "Claude Sonnet 5.5 with your Anthropic key",
+      "GPT-6.1 Terra is recommended for it. About 1.7 s a step in testing.",
+    ],
     marks: { model: null },
   },
   "own-server": {
@@ -84,7 +94,7 @@ const STATES = {
 const NEVER = [
   /^Recommended$/m,
   /\bfast(est)?\b/i,
-  /Studio|SpecWithCode|experimental|beta/i,
+  /Studio|SpecWithCode|experimental|beta/i, // persi-rename-keep
   /\u2014/,
 ];
 const TAB = ["Change the planning model", "Change Safety check"];

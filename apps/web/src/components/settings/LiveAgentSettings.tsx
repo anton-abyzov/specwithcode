@@ -730,31 +730,33 @@ function LiveAgentControls({
           : tx("{model} on your own server", { model: plannerName });
   // Who does what: the three jobs, then the safety check. Only the model and the check have a
   // Change here; hearing and speaking are set in the rows right below.
-  const [plansJob, hearsJob, speaksJob] = jarvisModelRoles(
-    config,
-    { planner: modelNow, cloud },
-    tx,
-  );
-  const glanceRows: readonly JarvisGlanceRow[] = [
-    {
-      ...plansJob!,
-      id: "model",
-      changeLabel: tx("Change the planning model"),
-      onChange: () => goToStep(modelStep),
-    },
-    { ...hearsJob!, id: "hears" },
-    { ...speaksJob!, id: "speaks" },
-    {
-      id: "check",
-      label: tx("Safety check"),
-      role: tx(SAFETY_CHECK_ROLE_SHORT),
-      value: deciderTitle(config.decider, tx),
-      ...(blockingReason === "no_decision_key"
-        ? { alert: statusReasonText(blockingReason, config.decider, tx) }
-        : {}),
-      onChange: () => goToStep("decider"),
-    },
-  ];
+  const buildGlanceRows = (local: boolean): readonly JarvisGlanceRow[] => {
+    const [plansJob, hearsJob, speaksJob] = jarvisModelRoles(
+      config,
+      { planner: modelNow, cloud, local },
+      tx,
+    );
+    return [
+      {
+        ...plansJob!,
+        id: "model",
+        changeLabel: tx("Change the planning model"),
+        onChange: () => goToStep(modelStep),
+      },
+      { ...hearsJob!, id: "hears" },
+      { ...speaksJob!, id: "speaks" },
+      {
+        id: "check",
+        label: tx("Safety check"),
+        role: tx(SAFETY_CHECK_ROLE_SHORT),
+        value: deciderTitle(config.decider, tx),
+        ...(blockingReason === "no_decision_key"
+          ? { alert: statusReasonText(blockingReason, config.decider, tx) }
+          : {}),
+        onChange: () => goToStep("decider"),
+      },
+    ];
+  };
   function goToStep(id: string) {
     if (id === "setup") return showHandsWelcome();
     const row = document.getElementById("live-agent-" + id);
@@ -826,16 +828,20 @@ function LiveAgentControls({
           </Button>
         </div>
       ) : null}
-      {config.enabled ? <JarvisJobsGlance busy={busy} rows={glanceRows} /> : null}
       <WithLocalSpeech>
         {(local) => (
-          <SpeechBackendChoice
-            config={config}
-            busy={busy}
-            cloud={cloud}
-            save={saveSpeechChoice}
-            extra={local ? [localSpeechOption(local, config, tx)] : []}
-          />
+          <>
+            {config.enabled ? (
+              <JarvisJobsGlance busy={busy} rows={buildGlanceRows(Boolean(local))} />
+            ) : null}
+            <SpeechBackendChoice
+              config={config}
+              busy={busy}
+              cloud={cloud}
+              save={saveSpeechChoice}
+              extra={local ? [localSpeechOption(local, config, tx)] : []}
+            />
+          </>
         )}
       </WithLocalSpeech>
       <SettingsRow
@@ -1032,7 +1038,7 @@ function LiveAgentControls({
                           {model.label}
                           {model.value === FASTEST_VISION_MODEL ? (
                             <span className="ms-2 rounded-full bg-success/12 px-2 py-0.5 text-2xs font-medium text-success-foreground">
-                              {tx("Fastest")}
+                              {tx("Fastest for planning")}
                             </span>
                           ) : null}
                         </span>

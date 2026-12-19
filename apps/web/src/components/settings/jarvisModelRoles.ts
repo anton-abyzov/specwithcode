@@ -2,7 +2,10 @@ import {
   LIVE_AGENT_CLOUD_SPEECH,
   LIVE_AGENT_CLOUD_SPEECH_USD_PER_MINUTE,
   LIVE_AGENT_RECOMMENDED_MODEL,
+  LIVE_AGENT_VISION_MODELS,
+  STEP_TIME_PHRASE,
   speechBackendOf,
+  stepSeconds,
   type LiveAgentConfig,
   type LiveAgentProvider,
   type LiveAgentSpeechBackend,
@@ -124,6 +127,12 @@ export function jarvisModelRoles(
   // Marked only on the routes Persi tested it on; on a server of your own it is not the preset.
   const recommended =
     recommendedModel && (config.provider === "openai" || config.provider === "codex-plan");
+  const recommendedStepMs =
+    LIVE_AGENT_VISION_MODELS.find((m) => m.value === LIVE_AGENT_RECOMMENDED_MODEL)?.stepMs ?? null;
+  const stepNote =
+    recommendedStepMs === null
+      ? ""
+      : ` ${tx(STEP_TIME_PHRASE, { seconds: stepSeconds(recommendedStepMs) })}`;
   const chosen = speechBackendOf(config, options.cloud ?? LIVE_AGENT_CLOUD_SPEECH, options.local);
   const backend = chosen === "openai-realtime" && !hasSpeechKey(config) ? "apple" : chosen;
   const hears = HEARS[backend];
@@ -138,11 +147,13 @@ export function jarvisModelRoles(
       value: options.planner ?? (config.model ? friendlyModel(config.model) : tx("Not chosen yet")),
       payer: PLANNER_PAYER[config.provider],
       mark: recommended ? "recommended" : null,
-      why: recommendedModel
-        ? tx("This job must see your screen and act.")
-        : tx("This job must see your screen and act. {model} is recommended for it.", {
-            model: friendlyModel(LIVE_AGENT_RECOMMENDED_MODEL),
-          }),
+      why: recommended
+        ? `${tx("This job must see your screen and act.")}${stepNote}`
+        : recommendedModel
+          ? tx("This job must see your screen and act.")
+          : `${tx("This job must see your screen and act. {model} is recommended for it.", {
+              model: friendlyModel(LIVE_AGENT_RECOMMENDED_MODEL),
+            })}${stepNote}`,
     },
     {
       ...job("hears"),
