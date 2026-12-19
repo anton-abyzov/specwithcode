@@ -864,6 +864,70 @@ it("keeps a neutral cancelling state until a cancelled welcome voice check settl
   expect(text()).not.toContain("Cancelling voice check…");
 });
 
+// M3-01: on M3, Try the mic went straight back to the welcome title with a Speech Recognition
+// row and a dimmed button. Every ending of a try names what happened and the button works again.
+it("ends a welcome voice check refused for missing speech access on a visible outcome", async () => {
+  const { bridge, click, report } = await mount();
+  const noSpeech = ok({ ...report, permissions: { ...report.permissions, speech: "missing" } });
+  bridge.permissions.mockResolvedValue(noSpeech);
+  await click("Try the mic");
+  expect(bridge.permissionAction).not.toHaveBeenCalled();
+  expect(text()).toContain("Voice is not allowed yet");
+  expect(text()).not.toContain("Welcome to Persi Jarvis");
+  expect(text()).toContain("Speech Recognition");
+  // Coming back from System Settings rereads macOS; a click meanwhile is kept, not dropped.
+  const reread = deferredPromise<typeof noSpeech>();
+  bridge.permissions.mockReturnValueOnce(reread.promise);
+  act(() => {
+    window.dispatchEvent(new Event("focus"));
+  });
+  const granted = ok(report);
+  bridge.permissions.mockResolvedValue(granted);
+  const pending = deferredPromise<typeof granted>();
+  bridge.permissionAction.mockReturnValueOnce(pending.promise);
+  await act(async () => {
+    tree.root
+      .findAllByType("button")
+      .find((el) => el.props["aria-label"] === "Try again")!
+      .props.onClick();
+  });
+  expect(text()).toContain("Getting ready");
+  await act(async () => reread.resolve(granted));
+  expect(bridge.permissionAction).toHaveBeenCalledOnce();
+  const ticket = bridge.permissionAction.mock.calls[0]![2]!;
+  await act(async () => {
+    ticket.onSignal?.("silence");
+    pending.resolve(granted);
+  });
+  expect(text()).toContain("No sound came through");
+  await click("Try again");
+});
+
+it("keeps the welcome voice check visible when the helper fails without access", async () => {
+  const { bridge, click, report } = await mount();
+  const noSpeech = ok({ ...report, permissions: { ...report.permissions, speech: "missing" } });
+  const pending = deferredPromise<{ ok: false; error: "unavailable" }>();
+  bridge.permissionAction.mockReturnValueOnce(pending.promise);
+  await click("Try the mic");
+  const reread = deferredPromise<typeof noSpeech>();
+  bridge.permissions.mockReturnValueOnce(reread.promise);
+  await act(async () => pending.resolve({ ok: false, error: "unavailable" }));
+  // While macOS is read again the check is still in progress, never the resting welcome.
+  expect(text()).not.toContain("Welcome to Persi Jarvis");
+  await act(async () => reread.resolve(noSpeech));
+  expect(text()).toContain("Voice is not allowed yet");
+  await click("Try again");
+});
+
+it("never ends a welcome voice check on the resting screen without a word", async () => {
+  const { bridge, click } = await mount();
+  bridge.permissionAction.mockResolvedValueOnce(undefined as never);
+  await click("Try the mic");
+  expect(text()).not.toContain("Getting ready");
+  expect(text()).toContain("Speech is unavailable");
+  await click("Try again");
+});
+
 it("can continue setup during a sample without reviving a cancelled response", async () => {
   const { bridge, click, report, buttons } = await mount();
   const pending = deferredPromise<ReturnType<typeof ok<LiveAgentPermissionReport>>>();
