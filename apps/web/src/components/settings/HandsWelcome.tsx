@@ -1708,18 +1708,12 @@ export function HandsSteps({
   const voiceReady = !!report && !missingVoice.length;
   // A check still waiting for a read never opens the microphone once the window is left.
   useEffect(() => {
+    // Switching apps or hiding the window blurs it.
     const away = () => {
       if (waitingForRead.current) void leavePractice();
     };
-    const hidden = () => {
-      if (document.visibilityState === "hidden") away();
-    };
     window.addEventListener("blur", away);
-    document.addEventListener("visibilitychange", hidden);
-    return () => {
-      window.removeEventListener("blur", away);
-      document.removeEventListener("visibilitychange", hidden);
-    };
+    return () => window.removeEventListener("blur", away);
   }, [bridge]);
   // "Voice is not allowed yet" goes when the missing grants arrive, so the title never goes stale.
   const voiceWasReady = useRef(voiceReady);
