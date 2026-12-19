@@ -1,10 +1,7 @@
 import type { ResponseStyle } from "@specweave-studio/contracts";
 
 import type * as Redacted from "effect/Redacted";
-import {
-  repositoryGitHubVariables,
-  withGitHubSpawnEnvironment,
-} from "../sourceControl/gitHubSpawnEnvironment.ts";
+import { withGitHubSpawnEnvironment } from "../sourceControl/gitHubSpawnEnvironment.ts";
 
 /**
  * Set on every provider process Persi starts, so Playwright stays out of
@@ -67,7 +64,7 @@ export function withSpecweaveAgentEnvironment(
   token?: Redacted.Redacted<string>,
 ): NodeJS.ProcessEnv {
   const env = { ...environment, ...specweaveAgentEnvironment(identity) };
-  return token ? { ...env, ...repositoryGitHubVariables(token) } : withGitHubSpawnEnvironment(env);
+  return withGitHubSpawnEnvironment(env, token);
 }
 
 /** A TOML basic string: Codex parses each `-c` value as TOML. */

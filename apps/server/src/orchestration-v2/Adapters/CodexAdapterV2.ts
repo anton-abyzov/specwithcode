@@ -178,7 +178,7 @@ import {
 import * as McpProviderSession from "../../mcp/McpProviderSession.ts";
 import {
   gitHubSpawnVariables,
-  repositoryGitHubVariables,
+  repositoryGitHubShellVariables,
 } from "../../sourceControl/gitHubSpawnEnvironment.ts";
 import {
   ProviderAdapterDriverCreateError,
@@ -1584,7 +1584,10 @@ export function codexThreadRuntimeParams(input: {
   const gitHubShellVariables = Object.fromEntries(
     Object.entries(
       input.runtimePolicy?.repositoryGitHub?.token
-        ? repositoryGitHubVariables(input.runtimePolicy.repositoryGitHub?.token)
+        ? repositoryGitHubShellVariables(
+            input.environment ?? process.env,
+            input.runtimePolicy.repositoryGitHub.token,
+          )
         : gitHubSpawnVariables(input.environment ?? process.env),
     ).map(([name, value]) => [`shell_environment_policy.set.${name}`, value]),
   );

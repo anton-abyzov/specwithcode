@@ -324,10 +324,13 @@ export const AntigravityDriver: ProviderDriver<AntigravitySettings, AntigravityD
             installation: executable,
             profile,
             cwd: input.cwd,
-            baseEnv: withGitHubSpawnEnvironment({
-              ...withAgentDeviceEnvironment(processEnvironment, input),
-              ...input.agentEnvironment,
-            }),
+            baseEnv: withGitHubSpawnEnvironment(
+              {
+                ...withAgentDeviceEnvironment(processEnvironment, input),
+                ...input.agentEnvironment,
+              },
+              input.repositoryToken,
+            ),
             auth,
             runtimeTempDirectory,
           }),

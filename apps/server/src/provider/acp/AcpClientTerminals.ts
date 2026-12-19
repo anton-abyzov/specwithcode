@@ -290,9 +290,10 @@ export const makeAcpClientTerminals = (
             ]);
             // With a saved or copied GitHub token, the command gets it as it is now, over
             // the full environment so git's own GIT_CONFIG_* entries stay numbered right.
-            const environment = hasGitHubSpawnToken()
-              ? withGitHubSpawnEnvironment(layered)
-              : layered;
+            const environment =
+              !sessionEnvironment?.GH_TOKEN && hasGitHubSpawnToken()
+                ? withGitHubSpawnEnvironment(layered)
+                : layered;
             // Each terminal owns a scope so the spawned process is reliably reaped:
             // closing the scope kills a still-running command and frees the handle.
             const terminalScope = yield* Scope.make();

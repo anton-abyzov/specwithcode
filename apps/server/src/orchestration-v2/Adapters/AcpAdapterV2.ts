@@ -867,13 +867,11 @@ function acpAgentEnvironment(
   threadId: ThreadId | null,
   flavor: Pick<AcpAdapterV2Flavor, "driver" | "specweaveTool">,
   manualWorktreesBlocked: boolean | string | undefined,
-  repositoryGitHub: ProviderAdapter.ProviderAdapterV2RuntimePolicy["repositoryGitHub"],
 ): Readonly<Record<string, string>> | undefined {
   // The guard's PATH builds on the server's, which ACP agents inherit.
   return threadId === null
     ? undefined
     : {
-        ...repositoryGitHubVariables(repositoryGitHub?.token),
         ...specweaveAgentEnvironment({ threadId, tool: flavor.specweaveTool ?? flavor.driver }),
         ...manualWorktreeGuardPath(undefined, manualWorktreesBlocked),
       };
@@ -888,15 +886,14 @@ function acpTerminalEnvironment(
   repositoryGitHub: ProviderAdapter.ProviderAdapterV2RuntimePolicy["repositoryGitHub"],
 ): NodeJS.ProcessEnv | undefined {
   const processEnvironment = acpMcpContext(threadId, self).processEnvironment;
-  const agentEnvironment = acpAgentEnvironment(
-    threadId,
-    flavor,
-    manualWorktreesBlocked,
-    repositoryGitHub,
-  );
+  const agentEnvironment = acpAgentEnvironment(threadId, flavor, manualWorktreesBlocked);
   return processEnvironment === undefined && agentEnvironment === undefined
     ? undefined
-    : { ...processEnvironment, ...agentEnvironment };
+    : {
+        ...processEnvironment,
+        ...agentEnvironment,
+        ...repositoryGitHubVariables(repositoryGitHub?.token),
+      };
 }
 
 function acpMcpServers(
@@ -2585,7 +2582,6 @@ export function makeAcpAdapterV2(
             threadId,
             flavor,
             input.runtimePolicy.manualWorktreesBlocked,
-            input.runtimePolicy.repositoryGitHub,
           );
           const sessionAdditionalDirectories = flavor.sessionAdditionalDirectories?.(
             latestProjectAdditionalDirectories,

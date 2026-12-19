@@ -2481,11 +2481,11 @@ export const layerWithOptions = (
               // to another account outside it) starts none; it is replaced
               // once nothing runs on it, so other threads' work is not cut.
               // Process-backed sessions keep their launch environment until restart.
-              // Codex shares its daemon and applies the checkout choice per thread.
+              // Shared daemons never receive a thread’s repository token at launch.
               const repositoryFingerprint = input.runtimePolicy.repositoryGitHub?.fingerprint;
               const accountChanged =
                 existing &&
-                existing.runtime.driver !== "codex" &&
+                !existing.supportsMultipleProviderThreads &&
                 existing.repositoryFingerprint !== repositoryFingerprint;
               const restartReason = accountChanged
                 ? "The repository GitHub login changed."

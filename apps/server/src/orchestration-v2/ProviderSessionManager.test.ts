@@ -5811,51 +5811,63 @@ it.effect(
     }),
 );
 
-it.effect("ProviderSessionManagerV2 rotates a process when its repository account changes", () =>
-  Effect.gen(function* () {
-    const state = yield* Ref.make(emptyState);
-    yield* Effect.gen(function* () {
-      const eventSink = yield* EventSink.EventSinkV2;
-      const idAllocator = yield* IdAllocator.IdAllocatorV2;
-      const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
-      const now = yield* DateTime.now;
-      const threadId = ThreadId.make("repository-account-idle");
-      const providerSessionId = yield* idAllocator.allocate.providerSession({
-        providerInstanceId: modelSelection.instanceId,
-        threadId,
-      });
-      yield* eventSink.write({
-        events: [yield* makeThreadCreatedEvent({ idAllocator, threadId, now })],
-      });
-      const open = (fingerprint: string | null) =>
-        manager.open({
+it.effect.each([
+  { driver: "pi", capabilities: ExclusiveCapabilities, opens: 3 },
+  { driver: "opencode", capabilities: CodexCapabilities, opens: 1 },
+])(
+  "ProviderSessionManagerV2 applies repository changes to $driver without restarting shared sessions",
+  ({ driver, capabilities, opens }) =>
+    Effect.gen(function* () {
+      const state = yield* Ref.make(emptyState);
+      yield* Effect.gen(function* () {
+        const eventSink = yield* EventSink.EventSinkV2;
+        const idAllocator = yield* IdAllocator.IdAllocatorV2;
+        const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+        const now = yield* DateTime.now;
+        const threadId = ThreadId.make("repository-account-idle");
+        const providerSessionId = yield* idAllocator.allocate.providerSession({
+          providerInstanceId: modelSelection.instanceId,
           threadId,
-          providerSessionId,
-          modelSelection,
-          runtimePolicy: {
-            ...runtimePolicy,
-            ...(fingerprint
-              ? {
-                  repositoryGitHub: { fingerprint, token: Redacted.make("fixture-" + fingerprint) },
-                }
-              : {}),
-          },
         });
-      yield* open("first");
-      yield* open("first");
-      assert.equal((yield* Ref.get(state)).openCount, 1);
-      yield* open("second");
-      yield* open(null);
-      assert.equal((yield* Ref.get(state)).openCount, 3);
-      assert.equal((yield* Ref.get(state)).closeCount, 2);
-    }).pipe(
-      Effect.provide(
-        layerTest({ state, idleTimeoutMs: 60000, sessionDriver: ProviderDriverKind.make("pi") }),
-      ),
-    );
-  }),
+        yield* eventSink.write({
+          events: [yield* makeThreadCreatedEvent({ idAllocator, threadId, now })],
+        });
+        const open = (fingerprint: string | null) =>
+          manager.open({
+            threadId,
+            providerSessionId,
+            modelSelection,
+            runtimePolicy: {
+              ...runtimePolicy,
+              ...(fingerprint
+                ? {
+                    repositoryGitHub: {
+                      fingerprint,
+                      token: Redacted.make("fixture-" + fingerprint),
+                    },
+                  }
+                : {}),
+            },
+          });
+        yield* open("first");
+        yield* open("first");
+        assert.equal((yield* Ref.get(state)).openCount, 1);
+        yield* open("second");
+        yield* open(null);
+        assert.equal((yield* Ref.get(state)).openCount, opens);
+        assert.equal((yield* Ref.get(state)).closeCount, opens - 1);
+      }).pipe(
+        Effect.provide(
+          layerTest({
+            state,
+            idleTimeoutMs: 60000,
+            capabilities,
+            sessionDriver: ProviderDriverKind.make(driver),
+          }),
+        ),
+      );
+    }),
 );
-
 it.effect("ProviderSessionManagerV2 replaces an idle session when project permissions change", () =>
   Effect.gen(function* () {
     const state = yield* Ref.make(emptyState);

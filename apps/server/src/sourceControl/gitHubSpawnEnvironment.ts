@@ -100,8 +100,44 @@ export function gitHubSpawnEnvironment(
 }
 
 /** `env` with the current GitHub variables, or `env` itself when there are none. */
-export const withGitHubSpawnEnvironment = (env: NodeJS.ProcessEnv): NodeJS.ProcessEnv =>
-  gitHubSpawnEnvironment(env, spawnToken);
+export const withGitHubSpawnEnvironment = (
+  env: NodeJS.ProcessEnv,
+  repositoryToken?: Redacted.Redacted<string>,
+): NodeJS.ProcessEnv =>
+  repositoryToken
+    ? { ...env, ...repositoryGitHubShellVariables(env, repositoryToken) }
+    : gitHubSpawnEnvironment(env, spawnToken);
+
+/** Override the shared daemon's helper count, preserving caller config but
+ * dropping Persi's reset/helper pair. It would read the checkout's GH_TOKEN
+ * even for a Git destination unrelated to this repository. */
+export function repositoryGitHubShellVariables(
+  env: NodeJS.ProcessEnv,
+  token: Redacted.Redacted<string>,
+): Record<string, string> {
+  const variables = repositoryGitHubVariables(token);
+  const count = configCount(env);
+  let kept = 0;
+  for (let i = 0; i < count; i++) {
+    const key = env[`GIT_CONFIG_KEY_${i}`];
+    const value = env[`GIT_CONFIG_VALUE_${i}`];
+    if (
+      key === GITHUB_HELPER_KEY &&
+      value === "" &&
+      i + 1 < count &&
+      env[`GIT_CONFIG_KEY_${i + 1}`] === GITHUB_HELPER_KEY &&
+      env[`GIT_CONFIG_VALUE_${i + 1}`] === GITHUB_HELPER_VALUE
+    ) {
+      i++;
+      continue;
+    }
+    if (key !== undefined) variables[`GIT_CONFIG_KEY_${kept}`] = key;
+    if (value !== undefined) variables[`GIT_CONFIG_VALUE_${kept}`] = value;
+    kept++;
+  }
+  variables.GIT_CONFIG_COUNT = String(kept);
+  return variables;
+}
 
 /**
  * The variables the GitHub access adds to `env`, for a tool that filters what its
