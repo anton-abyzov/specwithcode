@@ -17,6 +17,27 @@ function createBufferLine(text: string, isWrapped = false): TerminalBufferLineLi
 }
 
 describe("extractTerminalLinks", () => {
+  it("keeps URL priority when paths start before, inside and after URLs", () => {
+    const line = "a/b /tmp/https://one.test/x src/c.ts https://two.test/y d/e";
+    const expected = ["a/b", "https://one.test/x", "src/c.ts", "https://two.test/y", "d/e"];
+    expect(extractTerminalLinks(line)).toEqual(
+      expected.map((text) => ({
+        kind: text.startsWith("https:") ? "url" : "path",
+        text,
+        start: line.indexOf(text),
+        end: line.indexOf(text) + text.length,
+      })),
+    );
+  });
+
+  it("ignores plain output and trims long unmatched tails without losing balanced pairs", () => {
+    expect(extractTerminalLinks("a".repeat(4096))).toEqual([]);
+    const url = "https://example.org/a(b)";
+    expect(extractTerminalLinks(url + ")".repeat(4096))).toEqual([
+      { kind: "url", text: url, start: 0, end: url.length },
+    ]);
+  });
+
   it("finds http urls and path tokens", () => {
     const line =
       "failed at https://example.com/docs and src/components/ThreadTerminalDrawer.tsx:42";
