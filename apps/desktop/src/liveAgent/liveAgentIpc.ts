@@ -10,8 +10,7 @@
  *   is off. A press while a session runs brings it forward; it never starts a second one.
  */
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Optional local audio, only in a development home.
-import * as NodeCrypto from "node:crypto";
-import { open as openFile, constants } from "node:fs/promises";
+import * as NodeFSP from "node:fs/promises";
 import { ClientSettingsSchema, DEFAULT_CLIENT_SETTINGS } from "@specweave-studio/contracts";
 import { computeFontSizeTransition } from "@specweave-studio/shared/liveAgent/jarvisAssistant";
 import {
@@ -146,9 +145,9 @@ const forbidden = { ok: false as const, error: "forbidden" as const };
 /** Private pre-recorded practice reply. Neither a packaged asset nor a renderer path.
  * No network fallback if playback fails, and no key in the demonstration profile. */
 async function readRehearsal(path: string): Promise<string | null> {
-  const file = await openFile(
+  const file = await NodeFSP.open(
     path,
-    constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+    NodeFSP.constants.O_RDONLY | NodeFSP.constants.O_NOFOLLOW | NodeFSP.constants.O_NONBLOCK,
   );
   try {
     const info = await file.stat();
@@ -264,7 +263,7 @@ export const make = Effect.gen(function* () {
     openSettings: () =>
       run(desktop.dispatchMenuAction("open-jarvis-preferences", { reveal: true, target: "main" })),
     appControl: {
-      projectRequest: async (text, signal, authorize) => {
+      projectRequest: async (text, signal, authorize, id) => {
         const windows = (await run(electronWindow.appWindows)).filter(
           (w) => !w.isDestroyed() && w.isVisible() && !w.isMinimized(),
         );
@@ -273,7 +272,6 @@ export const make = Effect.gen(function* () {
         const unavailable = "Focus one Persi project window and try again.";
         if (!owner || signal.aborted) return unavailable;
         const contents = owner.webContents;
-        const id = NodeCrypto.randomBytes(16).toString("hex");
         return new Promise<string>((resolve) => {
           const finish = (answer: string) => {
             if (!projectCalls.delete(id)) return;

@@ -156,6 +156,7 @@ export interface PersiAppControl {
     text: string,
     signal: AbortSignal,
     authorize: (project: string) => Promise<boolean>,
+    id: string,
   ) => Promise<string>;
   readonly appVersion?: string;
   readonly readWindowContext?: () => Promise<PersiAppWindowContext>;

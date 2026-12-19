@@ -41,6 +41,7 @@ import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import { readLiveAgentBridge } from "../settings/liveAgentBridge";
 import { PersiGlyph } from "../PersiGlyph";
 import { Dialog, DialogPopup, DialogHeader, DialogTitle, DialogDescription } from "../ui/dialog";
+import { Tooltip, TooltipTrigger, TooltipPopup } from "../ui/tooltip";
 import { Button } from "../ui/button";
 import { Checkbox } from "../ui/checkbox";
 import { useVoiceCall, VoiceCallBar, VoiceConsentDialog } from "./VoiceCall";
@@ -132,15 +133,17 @@ export function ProjectAgent(props: AgentProps) {
   );
   return (
     <>
-      <button
-        type="button"
-        className="sws-icon-button"
-        title={askPersiTip(props.title)}
-        aria-label="Ask Persi"
-        onClick={() => setOpen(true)}
-      >
-        <PersiGlyph className="size-4" />
-      </button>
+      <Tooltip>
+        <TooltipTrigger
+          render={<button type="button" />}
+          className="sws-icon-button"
+          aria-label="Ask Persi"
+          onClick={() => setOpen(true)}
+        >
+          <PersiGlyph className="size-4" />
+        </TooltipTrigger>
+        <TooltipPopup>{askPersiTip(props.title)}</TooltipPopup>
+      </Tooltip>
       {open && (
         <Dialog open onOpenChange={(next) => (next ? setOpen(true) : closeDialog())}>
           <DialogPopup className="max-w-lg" bottomStickOnMobile>
@@ -716,13 +719,17 @@ function ProjectConversation(props: AgentProps & { close: () => void }) {
   return (
     <>
       <DialogHeader>
-        <DialogTitle className="flex items-center gap-2">
-          <PersiGlyph className="size-5" />
-          {LIVE_AGENT_NAME}
+        <DialogTitle>
+          <span className="flex items-center gap-2">
+            <PersiGlyph className="size-5" />
+            {LIVE_AGENT_NAME}
+          </span>
         </DialogTitle>
-        <DialogDescription className="truncate">
-          {title} · {machine}
-          {viewLabel ? ` · ${viewLabel}` : ""}
+        <DialogDescription>
+          <span className="block truncate">
+            {title} · {machine}
+            {viewLabel ? ` · ${viewLabel}` : ""}
+          </span>
         </DialogDescription>
       </DialogHeader>
       <div className="flex min-h-0 flex-col gap-3 px-5 pb-5">

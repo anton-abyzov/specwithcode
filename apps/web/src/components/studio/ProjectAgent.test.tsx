@@ -12,6 +12,7 @@ import {
   ProjectId,
   ThreadId,
   RunId,
+  type DesktopLiveAgentBridge,
   type ModelSelection,
   type OrchestrationV2ThreadProjection,
 } from "@specweave-studio/contracts";
@@ -424,6 +425,35 @@ describe("Unified Persi Jarvis modal (1964)", () => {
     } as unknown as NonNullable<Parameters<typeof ProjectAgent>[0]["jarvisScope"]>;
     return { jarvisScope, local, search, personal, other };
   }
+  it("rechecks the desktop grant before sending and drops a cancelled lookup", async () => {
+    const { jarvisScope, local } = contextFixture();
+    const subscribe = vi.fn<NonNullable<DesktopLiveAgentBridge["onProjectRequest"]>>(
+      () => () => {},
+    );
+    Object.assign(window.desktopBridge!.liveAgent!, { onProjectRequest: subscribe });
+    await mountModal({ jarvisScope, desktopLocal: true });
+    currentShell.mockReturnValue(local);
+    const receive = subscribe.mock.calls[0]![0];
+    const finish = vi.fn();
+    const authorize = vi.fn(async (title: string) => !!title);
+    await act(async () => {
+      receive("Ask thread Launch: report", authorize, finish);
+    });
+    expect(authorize.mock.calls).toEqual([["Notes App"], [""]]);
+    expect(mockStartTurn).not.toHaveBeenCalled();
+    const gate = Promise.withResolvers<boolean>();
+    let cancel = () => {};
+    await act(async () => {
+      cancel = receive("Where do I live?", () => gate.promise, finish);
+    });
+    await act(async () => {
+      cancel();
+      gate.resolve(true);
+    });
+    expect(jarvisScope.search).not.toHaveBeenCalled();
+    expect(finish).not.toHaveBeenCalledWith(expect.stringContaining("York"));
+  });
+
   it("reads only location notes in a connected vault, ignoring paths and old notes", async () => {
     const { jarvisScope } = contextFixture();
     const vault = "/fixture/Obsidian";

@@ -2709,7 +2709,7 @@ export class LiveAgentLoop {
       };
       const answer =
         permitted && route
-          ? await route(instruction, abort.signal, authorize).catch(
+          ? await route(instruction, abort.signal, authorize, this.#deps.requestId()).catch(
               () => "Check the active project in Persi.",
             )
           : "Open Persi in screen sharing mode. Sending work requires Act.";

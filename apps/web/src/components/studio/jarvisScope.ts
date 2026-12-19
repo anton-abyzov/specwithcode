@@ -112,11 +112,7 @@ export function resolveRequest(scope: JarvisScope, request: ProjectRequest) {
 // Only explicitly connected folders named for Obsidian, never the home
 // directory or a recursively discovered vault. Read through the same host
 // filesystem grant, relative path and sensitive-file checks as the file pane.
-export async function locationNotes(
-  scope: JarvisScope,
-  source: EnvironmentProject,
-  signal?: AbortSignal,
-) {
+async function locationNotes(scope: JarvisScope, source: EnvironmentProject, signal?: AbortSignal) {
   const files = scope.noteFiles;
   if (!files || !available(source) || source.environmentId !== scope.project.environmentId)
     return [];
@@ -129,8 +125,8 @@ export async function locationNotes(
       folders.filter(
         (path): path is string =>
           !!path &&
-          !/(?:^|[\/])\./.test(path) &&
-          /(?:^|[\/])obsidian(?:[ -]vault)?[\/]?$/i.test(path),
+          !/(?:^|[\\/])\./.test(path) &&
+          /(?:^|[\\/])obsidian(?:[ -]vault)?[\\/]?$/i.test(path),
       ),
     ),
   ].slice(0, 2);
