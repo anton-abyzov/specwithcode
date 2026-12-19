@@ -23,6 +23,7 @@ import {
   retryLocalSpeech,
   type LocalSpeechModel,
 } from "./LocalSpeechModel";
+import { SpeechKeyWhy } from "./SpeechKeyWhy";
 import { MAC_SPEECH_MODEL, SpeechModelList, type SpeechModel } from "./SpeechModelList";
 
 /** Picking a recognizer saves only the preference. The review step asks for audio consent. */
@@ -75,6 +76,7 @@ export function JarvisSpeechSetup({
       {backend === "openai-realtime" && (
         <>
           <p className="text-sm text-muted-foreground">{speechKeySource(config, tx)}</p>
+          <SpeechKeyWhy config={config} />
           {!hasSpeechKey(config) && (
             <form
               className="grid gap-1.5"

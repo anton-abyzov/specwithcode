@@ -2344,6 +2344,16 @@ it("lets a plan user add a speech-only key and return to the Mac without startin
   await click("Use");
   expect(bridge.saveConfig).toHaveBeenCalledExactlyOnceWith({ speechBackend: "openai-realtime" });
   expect(text()).toContain("Until then, speech recognition runs on this Mac.");
+  // Why the plan cannot pay, what the choice is, and where a key is made.
+  const links = () => tree.root.findAllByType("a").map((el) => el.props.href);
+  expect(text()).toContain("It cannot pay for this transcription choice");
+  expect(text()).toContain("It is not a GPT-Live voice conversation");
+  expect(links()).toEqual(
+    expect.arrayContaining([
+      "https://platform.openai.com/api-keys",
+      "https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations",
+    ]),
+  );
   const input = tree.root.findByType("input");
   expect(input.props.type).toBe("password");
   await act(async () => input.props.onChange({ target: { value: "synthetic-speech-only" } }));
@@ -2351,6 +2361,7 @@ it("lets a plan user add a speech-only key and return to the Mac without startin
   expect(bridge.saveConfig).toHaveBeenLastCalledWith({ speechApiKey: "synthetic-speech-only" });
   expect(text()).not.toContain("synthetic-speech-only");
   expect(text()).toContain("Speech uses this key.");
+  expect(links()).not.toContain("https://platform.openai.com/api-keys");
   await click("Use");
   expect(bridge.saveConfig).toHaveBeenLastCalledWith({ speechBackend: "apple" });
   expect(await bridge.getConfig()).toMatchObject({
