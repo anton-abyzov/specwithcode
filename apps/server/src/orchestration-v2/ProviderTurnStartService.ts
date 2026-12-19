@@ -119,6 +119,7 @@ import {
   verifiedTopicHint,
 } from "../project/coordinatorRouting.ts";
 import { ownerCheckWords, workerFollowUpText } from "../project/workerFollowUp.ts";
+import { guideForTurn, guideNote } from "./jarvisHandoff.ts";
 import { questionAnswerRequestId, withAskedQuestions } from "./questionAnswerText.ts";
 import * as RunExecutionService from "./RunExecutionService.ts";
 import { missedBeforeRun } from "./startOnlyDispatch.ts";
@@ -1598,9 +1599,21 @@ export const layer: Layer.Layer<
             yield* projectionStore.getThreadShell(candidate).pipe(Effect.orElseSucceed(() => null)),
           )
         : "";
+      const guide = yield* guideForTurn(message, run, projection.runs, (id) =>
+        projectionStore
+          .getThreadRecords(projection.thread.id, ["messages"], {
+            messageRoles: ["assistant"],
+            messageRunIds: [id],
+          })
+          .pipe(Effect.map(({ messages }) => messages.findLast((m) => !m.streaming)?.text ?? "")),
+      );
       const providerText = projectComposerContextForProvider({
         // Words said aloud carry one short instruction for the reply (1886).
-        text: [routingNote, hint, withSpokenTurnNote(message, message.text)]
+        text: [
+          guide ? guideNote(guide) : routingNote,
+          guide ? "" : hint,
+          withSpokenTurnNote(message, message.text),
+        ]
           .filter(Boolean)
           .join("\n\n"),
         records: message.context?.records ?? [],
