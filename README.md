@@ -162,7 +162,7 @@ Open a project and choose **Ask Persi** beside the voice menu. Type a task or en
 
 When a worker gives you setup steps, reply **Show me** in that conversation. With Chrome paired and browser access allowed, Persi Jarvis brings the matching open tab forward and marks one visible control for six seconds. Press Escape to dismiss the cue. You do the step. Reply **Next** for the next one.
 
-If several tabs could match, name the machine, profile and tab. If Chrome cannot confirm focus, bring the window forward and reply **Show me** again. The paired extension needs Guide support. Keep passwords and payment details out of chat. The guide uses the paired browser without starting a microphone or screen-sharing session.
+If several tabs could match, name the machine, profile and tab. If Chrome cannot confirm focus, bring the window forward and reply **Show me** after the worker finishes replying. After Stop, an interrupted run or a service restart, name the step again. The paired extension needs Guide support. Keep passwords and payment details out of chat. The guide uses the paired browser without starting a microphone or screen-sharing session.
 
 ### Find a control on your Mac
 

@@ -523,6 +523,7 @@ async function connect() {
           token: settings.pairing.token,
           label: settings.label,
           extensionVersion: chrome.runtime.getManifest().version,
+          jarvisGuide: true,
           extensionId: chrome.runtime.id,
           instanceId: settings.instanceId,
           sessionId: currentSessionId,

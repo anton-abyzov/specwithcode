@@ -278,6 +278,7 @@ export function connectFake(
         token,
         label,
         extensionVersion: "1.0.0",
+        jarvisGuide: true,
         extensionId: `ext-${label}`,
         ...(instanceId === undefined ? {} : { instanceId }),
         userAgent: "Mozilla/5.0 Chrome/141.0.0.0 Safari/537.36",

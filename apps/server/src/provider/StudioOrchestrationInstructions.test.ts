@@ -15,7 +15,7 @@ describe("Persi orchestration provider instructions", () => {
       const prompt = studioOrchestrationSystemPrompt(true, coordinator) ?? "";
       assert.match(
         prompt,
-        /manual Chrome setup, offer “Show me” with Jarvis\. Wait for a request before pointing/,
+        /manual setup, offer Jarvis “Show me” only for tabs with `guideTarget`\. Point only on request/,
       );
     }
   });

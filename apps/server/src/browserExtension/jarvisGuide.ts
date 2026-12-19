@@ -41,63 +41,77 @@ const inspect = String.raw`(url, label) => {
     const x = Math.round(r.x + r.width/2), y = Math.round(r.y + r.height/2);
     if (r.width < 4 || r.height < 4 || x < 0 || x >= innerWidth || y < 0 || y >= innerHeight ||
         document.elementFromPoint(x,y)?.closest(selector) !== el) return;
-    return { el, r };
+    return { el, r, x, y };
   };
   const match = locate();
   if (!match) return null;
   const { el, r } = match;
-  const entry = el.matches('textarea,input:not([type=radio],[type=checkbox],[type=button],[type=submit]),[role=textbox]');
+  const isEntry = () => el.matches('textarea,input:not([type=radio],[type=checkbox],[type=button],[type=submit]),[role=textbox]');
+  const entry = isEntry();
+  let width = innerWidth, height = innerHeight;
+  const resized = () => width !== innerWidth || height !== innerHeight;
   globalThis.persiDraw = (point, cue) => {
     delete globalThis.persiDraw;
-    const current = locate();
     if (!document.hasFocus() || document.visibilityState !== "visible") return "not_foreground";
-    if (current?.el !== el) return false;
-    const rect = current.r;
+    if (document.querySelector("[data-persi-guide]")) return false;
+    let rect = r;
     const stable = () => {
       const now = el.getBoundingClientRect();
-      return el.isConnected && el.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}) && location.href === url && name(el) === clean(label) && safe(el) &&
-        now.x === r.x && now.y === r.y && now.width === r.width && now.height === r.height &&
+      return el.isConnected && el.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}) &&
+        location.href === url && name(el) === clean(label) && safe(el) && isEntry() === entry &&
+        now.x === rect.x && now.y === rect.y && now.width === rect.width && now.height === rect.height &&
         document.elementFromPoint(point.x,point.y)?.closest(selector) === el;
     };
-    if (!stable() || document.querySelector("[data-persi-guide]")) return false;
     const host = document.createElement("div");
     host.dataset.persiGuide = "";
     host.setAttribute("aria-hidden", "true");
-    host.style.cssText = "all:initial!important;position:fixed!important;pointer-events:none!important;z-index:2147483647!important;" +
-      "left:" + (rect.x-5) + "px!important;top:" + (rect.y-5) + "px!important;width:" + (rect.width+10) +
-      "px!important;height:" + (rect.height+10) + "px!important;box-sizing:border-box!important;border:3px solid #087e70!important;" +
-      "border-radius:11px!important;box-shadow:0 0 0 2px white,0 0 0 6px #00ac951f!important";
     const root = host.attachShadow({mode:"closed"});
     const pill = document.createElement("span");
     pill.textContent = "Jarvis  ·  " + cue;
-    const above = rect.top > 66 && rect.bottom + 66 > innerHeight;
-    if (!above && rect.bottom + 60 > innerHeight) return false;
-    const cx = Math.max(99,Math.min(innerWidth-99,point.x));
-    pill.style.cssText = "position:fixed;pointer-events:none;color:white;background:#075c54;font:600 15px/20px system-ui;" +
-      "white-space:nowrap;border-radius:10px;padding:10px 16px;box-shadow:0 4px 14px #092c3e30;transform:translateX(-50%);" +
-      "left:" + cx + "px;top:" + (above ? rect.top-58 : rect.bottom+18) + "px";
     const arrow = document.createElement("span");
-    arrow.style.cssText = "position:absolute;width:12px;height:12px;transform:rotate(45deg);background:#075c54;" +
-      "left:calc(50% + " + (point.x-cx-6) + "px);" + (above ? "bottom" : "top") + ":-5px";
     pill.append(arrow);
     root.append(pill);
-    document.documentElement.append(host);
+    // The debugger banner can resize the page on attach and detach. Only a
+    // viewport change permits new geometry, never a replacement control.
+    const place = () => {
+      const current = locate();
+      if (current?.el !== el) return false;
+      if (resized()) {
+        rect = current.r;
+        point = { x:current.x, y:current.y };
+        width = innerWidth;
+        height = innerHeight;
+      }
+      if (!stable()) return false;
+      const above = rect.top > 66 && rect.bottom + 66 > height;
+      if (!above && rect.bottom + 60 > height) return false;
+      const cx = Math.max(99,Math.min(width-99,point.x));
+      host.style.cssText = "all:initial!important;position:fixed!important;pointer-events:none!important;z-index:2147483647!important;" +
+        "left:" + (rect.x-5) + "px!important;top:" + (rect.y-5) + "px!important;width:" + (rect.width+10) +
+        "px!important;height:" + (rect.height+10) + "px!important;box-sizing:border-box!important;border:3px solid #087e70!important;" +
+        "border-radius:11px!important;box-shadow:0 0 0 2px white,0 0 0 6px #00ac951f!important";
+      pill.style.cssText = "position:fixed;pointer-events:none;color:white;background:#075c54;font:600 15px/20px system-ui;" +
+        "white-space:nowrap;border-radius:10px;padding:10px 16px;box-shadow:0 4px 14px #092c3e30;transform:translateX(-50%);" +
+        "left:" + cx + "px;top:" + (above ? rect.top-58 : rect.bottom+18) + "px";
+      arrow.style.cssText = "position:absolute;width:12px;height:12px;transform:rotate(45deg);background:#075c54;" +
+        "left:calc(50% + " + (point.x-cx-6) + "px);" + (above ? "bottom" : "top") + ":-5px";
+      if (!host.isConnected) document.documentElement.append(host);
+      const box = host.getBoundingClientRect();
+      return host.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}) && stable() &&
+        Math.abs(box.x-rect.x+5)<=1 && Math.abs(box.y-rect.y+5)<=1;
+    };
+    if (!place()) { host.remove(); return false; }
     const events = new AbortController();
     const clear = () => { host.remove(); events.abort(); };
-    // Removing the debugger banner can resize the viewport. The geometry check
-    // below clears a moved control without dismissing one that stayed in place.
     for (const type of ["keydown","pointerdown","blur","pagehide","visibilitychange","scroll"])
       addEventListener(type,clear,{capture:true,passive:true,signal:events.signal});
     const check = () => {
       if (events.signal.aborted) return;
-      if (!stable() || !document.hasFocus() || document.hidden) clear();
+      if (!host.isConnected || !document.hasFocus() || document.hidden || !(resized() ? place() : stable())) clear();
       else requestAnimationFrame(check);
     };
     setTimeout(clear,6000);
     requestAnimationFrame(check);
-    const box = host.getBoundingClientRect();
-    if (!host.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}) || !stable() ||
-        Math.abs(box.x-rect.x+5)>1 || Math.abs(box.y-rect.y+5)>1) { clear(); return false; }
     return true;
   };
   return { x:r.x, y:r.y, w:r.width, h:r.height, width:innerWidth, height:innerHeight, entry };

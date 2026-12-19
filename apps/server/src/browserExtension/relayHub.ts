@@ -71,6 +71,7 @@ export interface RelaySocket {
 }
 
 export interface RelayHello {
+  readonly jarvisGuide: boolean;
   readonly protocol: number;
   readonly token: string;
   readonly label: string;
@@ -151,6 +152,8 @@ export interface RelayThreadUse {
 }
 
 export interface RelayProfile {
+  /** Advertised by the connected extension. Older builds omit it. */
+  readonly jarvisGuide: boolean;
   readonly id: string;
   label: string;
   readonly extensionVersion: string;
@@ -340,6 +343,7 @@ export function parseHello(text: string): RelayHello | null {
     // Extensions from 1.0.7 never pair without a name; this only covers a missing one.
     label: str(p.label, 60) || UNNAMED_PROFILE,
     extensionVersion: str(p.extensionVersion, 20) || "unknown",
+    jarvisGuide: p.jarvisGuide === true,
     extensionId: str(p.extensionId, 64),
     instanceId: str(p.instanceId, 64),
     sessionId: str(p.sessionId, 64),
@@ -567,6 +571,7 @@ export class BrowserRelayHub {
         id: `p${++this.profileSeq}`,
         label: this.uniqueLabel(hello.label),
         extensionVersion: hello.extensionVersion,
+        jarvisGuide: hello.jarvisGuide,
         extensionId,
         instanceId: hello.instanceId,
         sessionId: hello.sessionId || null,

@@ -85,6 +85,50 @@ describe.runIf(executable)("Jarvis Guide in isolated Chrome", () => {
     }
   });
 
+  it("rechecks a centered field when the viewport changes during focus and after detach", async () => {
+    const f = await fixture(
+      "<style>body{display:grid;place-items:center;height:100vh;margin:0}</style>" + field,
+    );
+    try {
+      const cue = f.page.locator("[data-persi-guide]");
+      const fieldBox = () => f.page.locator("input").boundingBox();
+      const before = await fieldBox();
+      await showGuide(f.command, url, "Site name", async () => {
+        await f.page.setViewportSize({ width: 900, height: 502 });
+        return true;
+      });
+      const moved = await fieldBox();
+      expect(moved!.y).toBeLessThan(before!.y);
+      expect((await cue.boundingBox())?.y).toBeCloseTo(moved!.y - 5);
+      await f.session.detach();
+      await f.page.setViewportSize({ width: 900, height: 540 });
+      await expect.poll(async () => (await cue.boundingBox())?.y).toBeCloseTo(before!.y - 5);
+      await f.page.keyboard.press("Escape");
+      expect(await cue.count()).toBe(0);
+    } finally {
+      await f.context.close();
+    }
+  });
+
+  it("dismisses instead of following a replaced, ambiguous, obscured or private target on resize", async () => {
+    for (const change of [
+      "document.body.innerHTML = document.body.innerHTML",
+      "document.body.insertAdjacentHTML('beforeend', '<input aria-label=\"Site name\">')",
+      "document.body.insertAdjacentHTML('beforeend', '<div style=\"position:fixed;inset:0\"></div>')",
+      "document.body.insertAdjacentHTML('beforeend', '<input type=password>')",
+    ]) {
+      const f = await fixture(field);
+      try {
+        await showGuide(f.command, url, "Site name", async () => true);
+        await f.page.evaluate(change);
+        await f.page.setViewportSize({ width: 900, height: 502 });
+        await f.page.locator("[data-persi-guide]").waitFor({ state: "detached", timeout: 1500 });
+      } finally {
+        await f.context.close();
+      }
+    }
+  });
+
   it("returns while the public ARIA control is still marked", async () => {
     const address = "https://settings.example.test/kibana/botpress/blog/index/catalog/info";
     const f = await fixture(
@@ -133,6 +177,7 @@ describe.runIf(executable)("Jarvis Guide in isolated Chrome", () => {
       await expect(
         showGuide(f.command, url, "Site name", async () => {
           await f.page.evaluate("document.body.innerHTML = document.body.innerHTML");
+          await f.page.setViewportSize({ width: 900, height: 502 });
           return true;
         }),
       ).rejects.toMatchObject({ code: "element_not_found" });

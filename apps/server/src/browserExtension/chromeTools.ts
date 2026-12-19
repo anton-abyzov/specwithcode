@@ -88,7 +88,8 @@ interface ChromeTab {
 // A tab number alone survives navigation and can be reused in another browser.
 // Bind the listing to its live connection, window, page and calling thread.
 function guideTarget(profile: RelayProfile, threadId: string, tab: ChromeTab) {
-  if (!tab.url || tab.pendingUrl || !/^https?:\/\//i.test(tab.url)) return undefined;
+  if (!profile.jarvisGuide || !tab.url || tab.pendingUrl || !/^https?:\/\//i.test(tab.url))
+    return undefined;
   return NodeCrypto.createHash("sha256")
     .update(
       JSON.stringify([
@@ -402,22 +403,22 @@ export class ChromeTools {
     }
     return {
       profile: profile.label,
-      tabs: (Array.isArray(tabs) ? tabs : []).flatMap((tab) =>
+      tabs: (Array.isArray(tabs) ? tabs : []).flatMap((tab) => {
         // A tab held for the owner's sign-in is invisible to threads (1488).
-        tab.id === undefined || this.hub.heldForPerson(profile, tab.id)
-          ? []
-          : [
-              {
-                tabId: tab.id,
-                title: (tab.title ?? "").slice(0, 200),
-                url: (tab.url || tab.pendingUrl || "").slice(0, 500),
-                active: tab.active === true,
-                guideTarget: guideTarget(profile, threadId, tab),
-                agentTab: profile.agentTabs.has(tab.id) || profile.attachedTabs.has(tab.id),
-                ...this.ownership(profile, threadId, tab.id),
-              },
-            ],
-      ),
+        if (tab.id === undefined || this.hub.heldForPerson(profile, tab.id)) return [];
+        const ownership = this.ownership(profile, threadId, tab.id);
+        return [
+          {
+            tabId: tab.id,
+            title: (tab.title ?? "").slice(0, 200),
+            url: (tab.url || tab.pendingUrl || "").slice(0, 500),
+            active: tab.active === true,
+            guideTarget: ownership.anotherThread ? undefined : guideTarget(profile, threadId, tab),
+            agentTab: profile.agentTabs.has(tab.id) || profile.attachedTabs.has(tab.id),
+            ...ownership,
+          },
+        ];
+      }),
     };
   }
 
@@ -456,6 +457,11 @@ export class ChromeTools {
       throw new BrowserRelayError(
         "choose_profile",
         "Select one exact connected Chrome profile for Jarvis.",
+      );
+    if (!profile.jarvisGuide)
+      throw new BrowserRelayError(
+        "page_error",
+        "Update the paired Persi extension to use Jarvis Guide.",
       );
     const changed = () =>
       new BrowserRelayError(

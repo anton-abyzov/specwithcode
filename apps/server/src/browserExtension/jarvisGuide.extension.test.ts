@@ -70,7 +70,7 @@ it.runIf(executable)(
         await context.route("**/*", (route) =>
           route.fulfill({
             contentType: "text/html",
-            body: "<style>body{margin:75px}</style><label>Site name<input></label>",
+            body: "<style>body{margin:0;display:grid;height:100vh;place-items:center}</style><label>Site name<input></label>",
           }),
         );
         const page = await context.newPage();
@@ -81,6 +81,7 @@ it.runIf(executable)(
         const target = async () =>
           (await tools.tabs("worker", "Work")).tabs.find((tab) => tab.url === url)!;
         const tab = await target();
+        expect(tab.guideTarget).toBeTruthy();
         expect(tab.active).toBe(false);
         const group = await worker.evaluate(`chrome.tabs.group({tabIds:[${tab.tabId}]})`);
         expect(group).toBeGreaterThanOrEqual(0);
@@ -109,6 +110,9 @@ it.runIf(executable)(
           "new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))",
         );
         expect(await cue.count()).toBe(1);
+        expect((await cue.boundingBox())?.y).toBeCloseTo(
+          (await page.locator("input").boundingBox())!.y - 5,
+        );
         expect(await other.locator("[data-persi-guide]").count()).toBe(0);
         await page.keyboard.press("Escape");
         expect(await cue.count()).toBe(0);
