@@ -104,6 +104,7 @@ const { RecentTargets, targetOf: followUpTarget } = await import("./liveAgentFol
 const {
   VoiceRelay,
   VOICE_FINAL_WAIT_MS,
+  VOICE_LINE_WAIT_MS,
   VOICE_OPEN_WAIT_MS,
   VOICE_SLOW_TEXT,
   voiceFallbackText,
@@ -8099,6 +8100,35 @@ describe("a session on this Mac", () => {
       r.sessions.stop();
       cancel.resolve();
     });
+
+    it("drops a line meant for this Mac's voice when a talk press or Stop comes before it", async () => {
+      for (const then of ["talk", "stop"] as const) {
+        const r = await begin(true, ["liveVoice"]);
+        await r.sessions.listen(true);
+        r.emit[0]!({ t: "open", voice: "voice-1", model: "gpt-live-1.2" });
+        const push = (event: HelperEvent) => wire.socket.push(encodeHelperMessage(event)!);
+        push({ event: "partial", utterance: 1, revision: 1, text: "what is to" });
+        push({ event: "final", utterance: 1, revision: 2, text: "what is to plus to" });
+        await flush();
+        r.emit[0]!({ t: "transcript", item: 1, text: "What is 2 + 2?", final: true });
+        for (let i = 0; i < 6; i++) await flush();
+        const line = (
+          r.voiceSend.mock.calls.map(([body]) => body) as Array<{ m: string; line?: number }>
+        ).find((body) => body.m === "say") as { line: number };
+        // The verdict gives the line to this Mac, and the person acts before it is spoken.
+        r.emit[0]!({ t: "line", line: line.line, spoken: false });
+        if (then === "talk") void r.sessions.listen(true);
+        else r.sessions.stop();
+        for (let i = 0; i < 6; i++) await flush();
+        const spoken = wire.received.filter((request) => request.op === "say" && request.speak);
+        expect(spoken, then).toEqual([]);
+        r.sessions.stop();
+        cancel.resolve();
+        await flush();
+        child.emit("close", 0);
+        cancel = Promise.withResolvers<void>();
+      }
+    });
   });
 
   describe("the local speech model at session start", () => {
@@ -12769,6 +12799,90 @@ describe("GPT-Live voice on the desktop (1953)", () => {
     expect(r.played()).toHaveLength(0);
     // A later line of the same turn goes straight to this Mac, after the one before it.
     expect(await r.relay.say("It is open.").taken).toBe(false);
+  });
+
+  it("settles every waiting line: to this Mac, to nobody, or on its own after the wait", async () => {
+    const r = rig();
+    const state = (line: { heard: Promise<boolean | null> }) =>
+      Promise.race([line.heard, flush().then(() => "waiting" as const)]);
+    await r.opened();
+    r.relay.utteranceOpened();
+    r.take(final(1, "open main dot py"));
+    r.streams[0]!.emit({ t: "transcript", item: 1, text: "Open main dot py.", final: true });
+    // A verdict that comes before the server's answer to its line is kept for it.
+    r.holdSends(true);
+    const early = r.relay.say("Checking.");
+    await flush();
+    r.streams[0]!.emit({ t: "line", line: 1, spoken: true });
+    r.holdSends(false);
+    r.sends.shift()!.resolve();
+    expect(await early.taken).toBe(true);
+    expect(await state(early)).toBe(true);
+    // A line that falls to this Mac takes the later waiting lines of its turn with it.
+    const [a, b, c] = ["Opened main.py.", "Line 3 is selected.", "Done."].map((text) =>
+      r.relay.say(text),
+    );
+    for (const line of [a!, b!, c!]) expect(await line.taken).toBe(true);
+    expect(await state(b!)).toBe("waiting");
+    r.streams[0]!.emit({ t: "line", line: 2, spoken: false });
+    expect([await state(a!), await state(b!), await state(c!)]).toEqual([false, false, false]);
+
+    // New speech: a waiting line goes to nobody, and so does one whose answer comes after it.
+    r.relay.utteranceOpened();
+    r.take(final(2, "scroll down"));
+    r.streams[0]!.emit({ t: "transcript", item: 2, text: "Scroll down.", final: true });
+    const waiting = r.relay.say("Scrolled.");
+    expect(await waiting.taken).toBe(true);
+    r.holdSends(true);
+    const answered = r.relay.say("Scrolled again.");
+    await flush();
+    r.relay.utteranceOpened();
+    expect(await state(waiting)).toBeNull();
+    r.holdSends(false);
+    r.sends.shift()!.resolve();
+    expect(await answered.taken).toBe(true);
+    expect(await state(answered)).toBeNull();
+    expect(answered.passed()).toBe(true);
+
+    // No verdict at all: this Mac speaks it once the wait ran out.
+    r.take(final(3, "go to line 3"));
+    r.streams[0]!.emit({ t: "transcript", item: 3, text: "Go to line 3.", final: true });
+    const silent = r.relay.say("On line 3.");
+    expect(await silent.taken).toBe(true);
+    expect(silent.passed()).toBe(false);
+    await r.advance(VOICE_LINE_WAIT_MS - 1);
+    expect(await state(silent)).toBe("waiting");
+    await r.advance(1);
+    expect(await state(silent)).toBe(false);
+
+    // GPT-Live gives up: a waiting line goes to this Mac.
+    r.take(final(4, "go to line 4"));
+    r.streams[0]!.emit({ t: "transcript", item: 4, text: "Go to line 4.", final: true });
+    const fallen = r.relay.say("On line 4.");
+    expect(await fallen.taken).toBe(true);
+    r.streams[0]!.emit({ t: "fallback", reason: "budget" });
+    expect(await state(fallen)).toBe(false);
+  });
+
+  it("keeps the audio of a line GPT-Live said when the next line falls to this Mac", async () => {
+    const r = rig();
+    await r.opened();
+    r.relay.utteranceOpened();
+    r.take(final(1, "run the tests"));
+    r.streams[0]!.emit({ t: "transcript", item: 1, text: "Run the tests.", final: true });
+    const first = r.relay.say("Tests passed.");
+    const second = r.relay.say("The build is ready.");
+    expect(await first.taken).toBe(true);
+    expect(await second.taken).toBe(true);
+    // The server sends the end of the first line's audio, then both verdicts, at once.
+    for (let seq = 1; seq <= 3; seq++) r.streams[0]!.emit({ t: "audio", seq, pcm: pcm(4_800) });
+    r.streams[0]!.emit({ t: "line", line: 1, spoken: true });
+    r.streams[0]!.emit({ t: "line", line: 2, spoken: false });
+    r.streams[0]!.emit({ t: "audio", seq: 4, pcm: pcm(4_800) });
+    for (let i = 0; i < 6; i++) await flush();
+    expect(r.played()).toHaveLength(3);
+    expect(await first.heard).toBe(true);
+    expect(await second.heard).toBe(false);
   });
 
   it("speaks a taken line on this Mac when the stream ends first, and nothing after Stop", async () => {

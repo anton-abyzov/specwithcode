@@ -32,6 +32,7 @@ import {
   GUARD_START_MS,
   HOLD_MS,
   lineTokens,
+  OWN_AUDIO_MS,
   matchLine,
   ReplyGuard,
   type GuardOut,
@@ -325,6 +326,14 @@ it("matches a line only when its words, numbers, paths and negations were said",
     // No extra sentence.
     ["Opened main.py.", "Opened main.py. I also closed the old tab.", false],
     ["Opened main.py.", "Opened main.py now.", true],
+    // Numbers, path parts and negations are compared as written and never joined.
+    ["PR 205 was merged.", "PR twenty five was merged.", false],
+    ["Line 405 failed.", "Line forty five failed.", false],
+    ["Purged 2 caches under docs/site.", "Purged 2 caches under doc slash site.", false],
+    ["Purged 2 caches under docs/site.", "Purged two caches under docs slash site.", true],
+    ["Opened src/tests/main.py.", "Opened src slash test slash main dot py.", false],
+    ["The key is nowhere in the repo.", "The key is now here in the repo.", false],
+    ["Opened tsconfig.json.", "Opened ts config dot json.", true],
   ];
   for (const [line, said, matches] of cases)
     expect(matchLine(line, said).matches, `${line} / ${said}`).toBe(matches);
@@ -473,6 +482,180 @@ it("never plays a line from its middle when its audio began before its words", (
   const { played, verdicts } = runGuard(events.sort((a, b) => a[0] - b[0]));
   expect(played).toEqual([]);
   expect(verdicts).toEqual([{ line: 1, spoken: false }]);
+});
+
+/**
+ * `text` as the real socket sends it (run 9, December 18, 2026): one word per delta, each word's
+ * text and its first voiced chunk arriving together, 300 ms a word, a closing "." as a delta of
+ * its own, then quiet. `perDelta` words share a delta. Returns when each word's text arrived.
+ */
+const wire = (at: number, text: string, perDelta = 1) => {
+  const events: Array<readonly [number, "text", string] | readonly [number, "audio", boolean]> = [];
+  const words = text.split(" ");
+  const arrivals: number[] = [];
+  for (let i = 0; i < words.length; i += perDelta) {
+    const t = at + (i / perDelta) * 300;
+    let delta = words.slice(i, i + perDelta).join(" ");
+    const last = i + perDelta >= words.length;
+    if (last && delta.endsWith(".")) delta = delta.slice(0, -1);
+    events.push([t, "text", ` ${delta}`]);
+    for (let k = 0; k < perDelta && i + k < words.length; k += 1) arrivals.push(t);
+    if (last && delta !== words.slice(i, i + perDelta).join(" "))
+      events.push([t + 150, "text", "."]);
+  }
+  const end = at + Math.ceil(words.length / perDelta) * 300;
+  for (let t = at; t < end; t += 100) events.push([t, "audio", true]);
+  for (let t = end; t < end + 800; t += 100) events.push([t, "audio", false]);
+  return { events, arrivals };
+};
+
+it("plays no audio of a wrong word, the last one included, when text and audio arrive together", () => {
+  const cases: Array<[line: string, said: string, wrong: number]> = [
+    ["Opened main dot py in VS Codium.", "Opened main dot py in VS Code.", 6],
+    [
+      "The deploy to the production cluster was refused.",
+      "The deploy to the production cluster was approved.",
+      7,
+    ],
+    ["Opened main dot js in VS Code.", "Opened main dot py in VS Code.", 3],
+    ["Purged 2 caches under docs/web.", "Purged 2 caches under docs slash site.", 6],
+  ];
+  for (const [line, spoken, wrong] of cases) {
+    const { events, arrivals } = wire(1_000, spoken);
+    const { played, verdicts } = runGuard(
+      [[0, "say", 1, line] as const, ...events].sort((a, b) => a[0] - b[0]),
+    );
+    expect(verdicts, line).toEqual([{ line: 1, spoken: false }]);
+    expect(played.length, line).toBeGreaterThan(0);
+    for (const { chunk } of played) expect(chunk, line).toBeLessThan(arrivals[wrong]!);
+  }
+  // The same timing with the right words plays the whole line, and keeps it.
+  const { events } = wire(1_000, "Opened main dot py in VS Code.");
+  const { played, verdicts } = runGuard(
+    [[0, "say", 1, "Opened main dot py in VS Code."] as const, ...events].sort(
+      (a, b) => a[0] - b[0],
+    ),
+  );
+  expect(verdicts).toEqual([{ line: 1, spoken: true }]);
+  expect(played.map(({ chunk }) => chunk)).toEqual(
+    Array.from({ length: 21 }, (_, i) => 1_000 + i * 100),
+  );
+  // Once its first words matched (at 1,600 ms), no chunk waits much past HOLD_MS: a word whose
+  // letters already are the line's, and a last word closed by its ".", are not held for more.
+  for (const { at, chunk } of played)
+    if (chunk >= 1_600) expect(at - chunk).toBeLessThanOrEqual(HOLD_MS + 100);
+});
+
+it("keeps a line that was said when a later word ends the span, so this Mac does not repeat it", () => {
+  // Two lines in one span: the second turns wrong with no pause between them.
+  const two = wire(1_000, "Tests passed. The build is broken.");
+  const first = runGuard(
+    [
+      [0, "say", 1, "Tests passed."] as const,
+      [10, "say", 2, "The build is ready."] as const,
+      ...two.events,
+    ].sort((a, b) => a[0] - b[0]),
+  );
+  expect(first.verdicts).toEqual([
+    { line: 1, spoken: true },
+    { line: 2, spoken: false },
+  ]);
+  expect(first.played.map(({ chunk }) => chunk)).toContain(1_000);
+  for (const { chunk } of first.played) expect(chunk).toBeLessThan(two.arrivals[5]!);
+  // An extra sentence right after the line, with no quiet: the line stays said, and the extra
+  // words never play.
+  const extra = wire(1_000, "Opened main.py. The container is being killed.");
+  const second = runGuard(
+    [[0, "say", 1, "Opened main.py."] as const, ...extra.events].sort((a, b) => a[0] - b[0]),
+  );
+  expect(second.verdicts).toEqual([{ line: 1, spoken: true }]);
+  expect(second.played.map(({ chunk }) => chunk)).toContain(1_000);
+  for (const { chunk } of second.played) expect(chunk).toBeLessThan(extra.arrivals[2]!);
+});
+
+it("never takes a changed number or negation for the line, however the words are grouped", () => {
+  for (const [line, spoken] of [
+    ["PR 205 was merged.", "PR twenty five was merged."],
+    ["The key is nowhere in the repo.", "The key is now here in the repo."],
+    ["Purged 2 caches under docs/site.", "Purged 2 caches under doc slash site."],
+  ] as const)
+    for (const perDelta of [1, 2]) {
+      const { events } = wire(1_000, spoken, perDelta);
+      const { verdicts } = runGuard(
+        [[0, "say", 1, line] as const, ...events].sort((a, b) => a[0] - b[0]),
+      );
+      expect(verdicts, `${line} / ${perDelta}`).toEqual([{ line: 1, spoken: false }]);
+    }
+});
+
+it("refuses a span whose first burst begins after more than its first words were written", () => {
+  // The model's own audio runs on while the line's words are written; the next burst begins
+  // only after five of them: that audio would be the line from its middle.
+  const events: Array<Parameters<typeof runGuard>[0][number]> = [
+    [0, "say", 1, "I opened the logs of the Kubernetes pod."],
+  ];
+  for (let t = 100; t < 1_800; t += 100) events.push([t, "audio", true]);
+  ["I", " opened", " the", " logs", " of", " the", " Kubernetes"].forEach((word, i) =>
+    events.push([500 + i * 150, "text", word]),
+  );
+  for (let t = 1_800; t < 2_200; t += 100) events.push([t, "audio", false]);
+  for (let t = 2_200; t < 2_800; t += 100) events.push([t, "audio", true]);
+  events.push([2_300, "text", " pod."]);
+  for (let t = 2_800; t < 3_600; t += 100) events.push([t, "audio", false]);
+  const { played, verdicts } = runGuard(events.sort((a, b) => a[0] - b[0]));
+  expect(played).toEqual([]);
+  expect(verdicts).toEqual([{ line: 1, spoken: false }]);
+});
+
+it("plays nothing until the line's first words matched, even when they come slowly", () => {
+  // "Opened" matches, then the model says something else 600 ms later: nothing played.
+  const events: Array<Parameters<typeof runGuard>[0][number]> = [
+    [0, "say", 1, "Opened main.py."],
+    [1_000, "text", "Opened"],
+    [1_600, "text", " Safari"],
+    [2_200, "text", "."],
+  ];
+  for (let t = 1_000; t < 2_400; t += 100) events.push([t, "audio", true]);
+  for (let t = 2_400; t < 5_000; t += 100) events.push([t, "audio", false]);
+  const { played, verdicts } = runGuard(events.sort((a, b) => a[0] - b[0]));
+  expect(played).toEqual([]);
+  expect(verdicts).toEqual([{ line: 1, spoken: false }]);
+});
+
+it("stops a span that plays far longer than its line takes to say", () => {
+  // Each word matches, but slowly, under unbroken audio: the line takes 1 s plus 80 ms a letter
+  // to say, and no more than twice that plays.
+  const line = "Opened main.py.";
+  const events: Array<Parameters<typeof runGuard>[0][number]> = [[0, "say", 1, line]];
+  ["Opened", " main", " dot", " py", "."].forEach((word, i) =>
+    events.push([1_000 + i * 2_000, "text", word]),
+  );
+  for (let t = 1_000; t < 12_000; t += 100) events.push([t, "audio", true]);
+  const { played, verdicts } = runGuard(events.sort((a, b) => a[0] - b[0]));
+  expect(played.length * 100).toBeLessThanOrEqual((1_000 + 80 * line.length) * 2);
+  expect(played.length).toBeGreaterThan(0);
+  expect(verdicts).toEqual([{ line: 1, spoken: false }]);
+});
+
+it("never takes the burst of the model's own word as the line's audio", () => {
+  // "Sure." is the model's own; its audio begins right after the line's first words were
+  // written. Only the next burst, OWN_AUDIO_MS or more after it, is the line's.
+  const events: Array<Parameters<typeof runGuard>[0][number]> = [
+    [0, "say", 1, "Opened main.py."],
+    [1_000, "text", "Sure."],
+    [1_150, "text", " Opened"],
+    [1_250, "text", " main.py"],
+    [1_350, "text", "."],
+  ];
+  const line = 1_000 + OWN_AUDIO_MS + 100;
+  for (let t = 1_200; t < 1_400; t += 100) events.push([t, "audio", true]);
+  for (let t = 1_400; t < line; t += 100) events.push([t, "audio", false]);
+  for (let t = line; t < 2_300; t += 100) events.push([t, "audio", true]);
+  for (let t = 2_300; t < 3_000; t += 100) events.push([t, "audio", false]);
+  const { played, verdicts } = runGuard(events.sort((a, b) => a[0] - b[0]));
+  expect(verdicts).toEqual([{ line: 1, spoken: true }]);
+  expect(played.length).toBeGreaterThan(0);
+  for (const { chunk } of played) expect(chunk).toBeGreaterThanOrEqual(line);
 });
 
 it.effect("opens no socket and falls back with the reason for every refusal before it", () =>
@@ -828,6 +1011,57 @@ it.effect("keeps the session open for a line released close to the idle limit", 
       yield* TestClock.adjust("3 seconds");
       expect(session!.closed()).toBe(false);
       expect(lines.some((line) => line.t === "end")).toBe(false);
+    }),
+  ),
+);
+
+it.effect("keeps the session open past the idle limit while a line is still being said", () =>
+  withVoice({}, ({ voice, fake }) =>
+    Effect.gen(function* () {
+      const { lines, send } = yield* read(voice);
+      const [session] = fake.sessions;
+      yield* heard(session!);
+      // A long line whose words keep matching, none of its audio played yet.
+      const text = Array.from({ length: 40 }, (_, i) => `step${i + 1}`).join(" ");
+      yield* send({ m: "say", item: 1, line: 1, text: `${text}.` });
+      for (const [i, word] of text.split(" ").entries()) {
+        yield* session!.emit({
+          type: "session.output_transcript.delta",
+          delta: i === 0 ? word : ` ${word}`,
+        });
+        yield* TestClock.adjust("1600 millis");
+        yield* settle;
+      }
+      expect(lines.some((line) => line.t === "end")).toBe(false);
+      expect(session!.closed()).toBe(false);
+    }),
+  ),
+);
+
+it.effect("a new utterance ends the line GPT-Live was saying, and none of the rest plays", () =>
+  withVoice({}, ({ voice, fake }) =>
+    Effect.gen(function* () {
+      const { lines, send } = yield* read(voice);
+      const [session] = fake.sessions;
+      yield* heard(session!);
+      yield* send({
+        m: "say",
+        item: 1,
+        line: 1,
+        text: "I could not open main.py. The file was not found, so nothing changed.",
+      });
+      yield* speak(session!, "I could not open main dot py.");
+      // The person speaks again while the line is still being said.
+      yield* send({ m: "audio", seq: 1, pcm: VOICED });
+      yield* session!.emit({ type: "session.input_transcript.delta", event_id: "i2", delta: "No" });
+      yield* settle;
+      expect(lines.filter((line) => line.t === "line")).toEqual([
+        { t: "line", line: 1, spoken: false },
+      ]);
+      const before = lines.filter((line) => line.t === "audio").length;
+      yield* speak(session!, "The file was not found, so nothing changed.");
+      yield* quiet(session!, 5);
+      expect(lines.filter((line) => line.t === "audio")).toHaveLength(before);
     }),
   ),
 );

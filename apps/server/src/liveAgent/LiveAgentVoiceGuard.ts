@@ -18,11 +18,11 @@
  * - The span starts at a sentence start whose first words match the line. Its audio is the first
  *   burst of reply audio that begins after that text arrived, and none of it plays until
  *   `CONFIRM_WORDS` of the line matched.
- * - A word is judged once it is whole: whitespace follows it, a quiet ends it, or it ends a
- *   sentence and completes a line. On the real socket a word's text and its audio often arrive
- *   together, so audio from `TEXT_LATE_MS` before the word in flight began stays held until that
- *   word is judged, and every chunk is held at least `HOLD_MS`. A wrong word, the last one
- *   included, is dropped before any of it plays.
+ * - A word is judged once it is whole: whitespace follows it, or a quiet ends it. On the real
+ *   socket a word's text and its audio often arrive together, so audio from `TEXT_LATE_MS` before
+ *   the word in flight began stays held until that word is judged, unless its letters so far
+ *   already are the line's next word. Every chunk is held at least `HOLD_MS`. A wrong word, the
+ *   last one included, is dropped before any of it plays.
  *
  * On a mismatch, no matching text in time, an extra sentence, a stop, or the end of the session,
  * the rest of that audio is dropped. A line whose words all matched before that keeps its audio
@@ -496,13 +496,6 @@ export class ReplyGuard {
     if (cut >= 0 || this.#pending.trim() === "") this.#pendingAt = at;
     if (cut < 0) this.#pendingAt = firstAt;
     const outs = [this.#words(whole, firstAt, at)];
-    // A word that ends a sentence and completes a line is whole now: its audio need not wait
-    // for the next word or a quiet. "main." that may still become "main.py" completes nothing.
-    if (/[.!?]["')\]]*$/.test(this.#pending) && this.#completes(this.#pending)) {
-      const rest = this.#pending;
-      this.#pending = "";
-      outs.push(this.#words(`${rest} `, this.#pendingAt, at));
-    }
     // After the line's last word, any further word is extra: it ends the span now.
     const w = this.#window;
     if (w !== null && w.phase === "ending" && !mayBeFiller(this.#pending)) {
@@ -645,26 +638,6 @@ export class ReplyGuard {
   /** The first word after a matched line began at `began`: that line's audio ends there. */
   #next(w: ReplyWindow, began: number): void {
     for (const line of w.lines) if (line.matchedAt !== null) line.nextAt ??= began;
-  }
-
-  /** Whether the words of `fragment` continue the open span to the end of one of its lines. */
-  #completes(fragment: string): boolean {
-    const w = this.#window;
-    if (w === null || (w.phase !== "confirming" && w.phase !== "speaking")) return false;
-    const said = lineTokens(fragment);
-    let pos = w.pos;
-    for (let i = 0; i < said.length; i += 1) {
-      const step = stepMatch(w.expected, pos, said[i]!, said[i + 1]);
-      if (step.kind === "mismatch") return false;
-      if (step.kind === "match") {
-        pos += step.expected;
-        i += step.spoken - 1;
-      }
-    }
-    if (pos === w.pos) return false;
-    let end = pos;
-    while (end < w.expected.length && w.expected[end]!.filler) end += 1;
-    return end >= w.expected.length || w.lines.some((line) => line.end === pos);
   }
 
   /**
