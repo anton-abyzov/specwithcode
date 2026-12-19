@@ -5024,6 +5024,56 @@ it.effect(
   },
 );
 
+it.effect(
+  "M3-06: a key saved for checks pays for speech only once chosen and agreed, inside the cap",
+  () => {
+    const h = harness({ cloudSpeech: true });
+    return Effect.gen(function* () {
+      const { call, json, main } = yield* h.client;
+      const mint = () => mintRequest(call, main);
+      const checkKey = `sk-test-SYNTHETIC-${CANARY}-checks`;
+      const { consent: agreed, ...unagreed } = SPEECH_READY;
+      // The compatible server's own key never pays; the key saved for checks does, but only
+      // after OpenAI speech is chosen and agreed to. Until then nothing reaches OpenAI.
+      yield* json("PUT", LIVE_AGENT_ROUTES.config, {
+        ...unagreed,
+        speechBackend: "apple",
+        decisionsApiKey: checkKey,
+      });
+      expect((yield* mint()).text).toBe('{"error":"not_configured"}');
+      const chosen = yield* json("PUT", LIVE_AGENT_ROUTES.config, {
+        speechBackend: "openai-realtime",
+      });
+      expect(chosen.body).toMatchObject({ speechKeyFrom: "decisions", consent: null });
+      expect((yield* mint()).text).toBe('{"error":"consent_required"}');
+      expect(h.provider.calls).toHaveLength(0);
+
+      yield* json("PUT", LIVE_AGENT_ROUTES.config, { consent: agreed });
+      const session = yield* startGrant(json);
+      h.provider.onCall((upstream) => {
+        upstream.push(
+          JSON.stringify({ value: SPEECH_SECRET, expires_at: 1_900_000_000, session: {} }),
+        );
+        upstream.close();
+      });
+      expect((yield* mint()).status).toBe(200);
+      expect(h.provider.calls.map((c) => [c.url, c.auth])).toEqual([
+        [OPENAI_CLIENT_SECRETS_URL, `Bearer ${checkKey}`],
+      ]);
+
+      // The borrowed key meets the same session limit as speech's own key: once this session's
+      // spending reaches its cap, no new speech secret is minted.
+      const spend = yield* LiveAgentSpend.LiveAgentSpend;
+      const { capUsd } = (yield* json("GET", LIVE_AGENT_ROUTES.status)).body as { capUsd: number };
+      const all = yield* spend.reserve(session, capUsd, "turn");
+      yield* spend.commit(all!, capUsd);
+      expect((yield* mint()).text).toBe('{"error":"budget"}');
+      expect(h.provider.calls).toHaveLength(1);
+      expect(h.logs.join("\n")).not.toContain(CANARY);
+    }).pipe(Effect.provide(h.socket));
+  },
+);
+
 /**
  * A settings file that already names OpenAI speech, written before the server first reads it: a
  * local planner, so no key is needed, and the given consent.

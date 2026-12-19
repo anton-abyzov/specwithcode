@@ -98,7 +98,7 @@ it.effect("an OpenAI model key typed before the move to the plan still pays for 
   }).pipe(Effect.provide(fresh())),
 );
 
-it.effect("another endpoint's or Claude's key never pays for speech", () =>
+it.effect("an OpenAI-compatible own server's key never pays for speech", () =>
   Effect.gen(function* () {
     const store = yield* LiveAgentConfig.LiveAgentConfigStore;
     yield* store.save({
@@ -137,5 +137,25 @@ it.effect("changing any key that can pay for speech asks for consent again", () 
     yield* store.save({ speechBackend: "apple", consent: localConsent });
     const local = yield* store.save({ decisionsApiKey: CHECK_KEY });
     expect(local.consent).not.toBeNull();
+  }).pipe(Effect.provide(fresh())),
+);
+
+it.effect("changing a key that does not pay for speech keeps the agreement", () =>
+  Effect.gen(function* () {
+    const store = yield* LiveAgentConfig.LiveAgentConfigStore;
+    yield* store.save({
+      enabled: true,
+      provider: "codex-plan",
+      decider: "openai-decisions",
+      decisionsApiKey: CHECK_KEY,
+      speechApiKey: SPEECH_KEY,
+    });
+    yield* store.save({ speechBackend: "openai-realtime", consent });
+    // Speech's own key pays: a new key for checks changes nobody's speech bill.
+    const checks = yield* store.save({ decisionsApiKey: `${CHECK_KEY}-2` });
+    expect(checks).toMatchObject({ speechKeyFrom: "speech", consent });
+    // Removing speech's own key moves the bill to the key for checks: asked again.
+    const removed = yield* store.save({ speechApiKey: "" });
+    expect(removed).toMatchObject({ speechKeyFrom: "decisions", consent: null });
   }).pipe(Effect.provide(fresh())),
 );

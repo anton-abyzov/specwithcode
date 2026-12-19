@@ -336,17 +336,10 @@ export function applyPatch(
       : withUrl;
   const { visionCheck: _check, ...unchecked } = priced;
   const checked = repriced ? unchecked : priced;
-  // Changing or removing a key can switch which API account pays for speech. Do not
-  // start charging a newly available key under an agreement made while speech was local.
-  // Every saved OpenAI key can pay for speech now, so a change to any of them counts.
-  const speechBillingChanged =
-    checked.speechBackend === "openai-realtime" &&
-    (patch.speechApiKey !== undefined ||
-      patch.decisionsApiKey !== undefined ||
-      patch.apiKey !== undefined);
+  // A change of the key that pays for speech is checked in `save`, which can read the keys.
   // Consent names what is shared. Another choice, even one agreed to before, is agreed to again.
   const reshared = !sameLiveAgentShare(checked.share, current.share);
-  return (changed || speechBillingChanged || reshared) && patch.consent === undefined
+  return (changed || reshared) && patch.consent === undefined
     ? { ...checked, consent: null }
     : checked;
 }
@@ -477,6 +470,13 @@ const make = Effect.gen(function* () {
     });
   const speechKeyFor = (published: Published) =>
     Effect.map(speechKeyWithSource(published), (found) => found?.key ?? null);
+  /** Which saved record pays for speech: its kind and the id of that record, or null. */
+  const speechPayer = (published: Published) =>
+    Effect.map(speechKeyWithSource(published), (found) =>
+      found === null
+        ? null
+        : `${found.from}:${published.refs[found.from === "model" ? "api" : found.from]?.id ?? ""}`,
+    );
 
   const redact = (published: Published) =>
     Effect.gen(function* () {
@@ -599,8 +599,18 @@ const make = Effect.gen(function* () {
             yield* secrets.set(name, encode(bound)).pipe(Effect.catch((cause) => failed(cause)));
             refs = { ...refs, [kind]: ref };
           }
+          // Changing or removing a key can switch which API account pays for speech. Do not
+          // start charging another key under an agreement made for the one before (M3-06):
+          // any saved OpenAI key can pay, so the payer is compared, not the keys the patch names.
+          const payerChanged =
+            writes.length > 0 &&
+            next.speechBackend === "openai-realtime" &&
+            patch.consent === undefined &&
+            (yield* speechPayer(current)) !==
+              (yield* speechPayer({ ...current, stored: next, refs }));
+          const agreed = payerChanged ? { ...next, consent: null } : next;
           const published: Published = {
-            stored: checked ? { ...next, visionCheck: checked } : next,
+            stored: checked ? { ...agreed, visionCheck: checked } : agreed,
             refs,
             deciderChosen: current.deciderChosen || patch.decider !== undefined,
             // A saved change came from the settings page, where the note was shown.

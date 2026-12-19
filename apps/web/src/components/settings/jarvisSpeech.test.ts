@@ -4,6 +4,7 @@ import {
 } from "@specweave-studio/shared/liveAgent/protocol";
 import { describe, expect, it } from "vite-plus/test";
 
+import { setupSummary } from "./askPersiSummary";
 import { hasSpeechKey, speechKeyFrom, speechKeySource } from "./jarvisSpeech";
 
 const tx = (text: string) => text;
@@ -40,5 +41,39 @@ describe("which saved key pays for OpenAI speech", () => {
     expect(speechKeyFrom(older)).toBe("model");
     expect(speechKeyFrom({ ...plan, hasDecisionsKey: true })).toBeNull();
     expect(speechKeyFrom({ ...plan, hasSpeechKey: true })).toBe("speech");
+  });
+});
+
+// The setup's last page shows this Voice row above "Agree and listen once" (HandsWelcome's
+// review page, `data-summary="voice"`), so the paying key is named before consent is given.
+describe("the consent page names the key that will pay for speech", () => {
+  const voice = (patch: Partial<LiveAgentConfig>) =>
+    setupSummary(
+      {
+        config: { ...plan, speechBackend: "openai-realtime", ...patch },
+        model: "GPT-6.1 Terra",
+        cap: "$2",
+        jev: null,
+        hearAllowed: true,
+      },
+      tx,
+    ).voice;
+
+  it("names the key for safety checks, and OpenAI speech, not this Mac", () => {
+    const row = voice({ hasDecisionsKey: true, speechKeyFrom: "decisions" });
+    expect(row).toContain("GPT-Live Transcribe");
+    expect(row).toContain("Uses the OpenAI API key saved for safety checks.");
+  });
+
+  it("names the OpenAI model key kept from before the plan", () => {
+    expect(voice({ speechKeyFrom: "model" })).toContain(
+      "Uses the OpenAI API key saved for the model.",
+    );
+  });
+
+  it("says speech runs on this Mac when no saved key can pay", () => {
+    const row = voice({});
+    expect(row).toContain("Speech to text on this Mac.");
+    expect(row).toContain("Until then, speech recognition runs on this Mac.");
   });
 });
