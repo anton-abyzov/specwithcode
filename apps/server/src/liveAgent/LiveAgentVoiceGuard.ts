@@ -912,6 +912,12 @@ const PLAIN = new Set(
 
 const isNumber = (t: GuardToken) => /^\p{N}+$/u.test(t.w);
 
+/**
+ * Words of a step still to come ("I'll check", "let me", "going to"): the model's own plan, never
+ * a result Persi released, unless the line says it too.
+ */
+const INTENT = new Set(["will", "shall", "let", "going", "gonna"]);
+
 interface ReplyLine {
   readonly line: number;
   /** When it went up. */
@@ -920,6 +926,7 @@ interface ReplyLine {
   readonly facts: ReadonlySet<string>;
   readonly numbers: ReadonlySet<string>;
   readonly negations: ReadonlySet<string>;
+  readonly intents: ReadonlySet<string>;
   /**
    * Sentences that say it and whose voiced audio played. It was said (in GPT-Live's words or
    * Persi's) while one of them still says it: a sentence that then adds a number or a "not" no
@@ -934,7 +941,7 @@ interface OpenWindow {
   readonly lines: ReplyLine[];
   /** Reply audio from a burst begun after a line went up, before any sentence of its text came. */
   pre: GuardChunk[];
-  /** The last voiced chunk that was not the model's own words; null before one. */
+  /** The last voiced chunk it played; null before one. */
   voicedAt: number | null;
   /** Audio forwarded so far, against `budgetMs`. */
   playedMs: number;
@@ -947,12 +954,14 @@ interface OpenWindow {
 /** One sentence of the output transcript and its audio. */
 interface Sentence {
   text: string;
+  /** When its first text came: it may say only a line that went up before. */
+  readonly startedAt: number;
   /**
    * `open` until it says a line (`line`: its audio plays) or ends without one, began before every
    * open line went up, or adds a number or a negation no line has (`own`: its audio is dropped).
    */
   status: "open" | "line" | "own";
-  /** The lines it says. */
+  /** The one line it says, once it says one. */
   readonly lines: Set<number>;
   /** Its audio while `open`. */
   held: GuardChunk[];
@@ -970,14 +979,16 @@ const fits = (w: OpenWindow, held: ReadonlyArray<GuardChunk>, chunk: GuardChunk)
  * Rules:
  *
  * - No window, no audio: the model never speaks before Persi released a line.
- * - The output transcript is cut into sentences. A sentence says a line when it shares at least
- *   two of the line's fact words (`PLAIN` words do not count; one for a line with only one), in
- *   any order and wording. Its audio is held until then, and plays as it comes after.
+ * - The output transcript is cut into sentences. A sentence says a line that went up before it
+ *   began when it shares at least two of the line's fact words (`PLAIN` words do not count; one
+ *   for a line with only one), in any order and wording; it says one line at most, one not yet
+ *   said first. Its audio is held until then, and plays as it comes after.
  * - A sentence that ends without saying a line is the model's own ("Starting Vite now." after a
  *   line about the install): its audio is dropped. So is a sentence that began before every open
  *   line went up (an answer of its own still running then, across any pause), and one with a
- *   number or a negation no open line has. One that adds such a word after it began to play
- *   stops there. A claim added inside a sentence that does say the line still plays.
+ *   number, a negation or a step still to come (`INTENT`: "I'll", "let me") no open line has.
+ *   One that adds such a word after it began to play stops there. A claim added inside a
+ *   sentence that does say the line still plays.
  * - Audio belongs to the sentence whose text came last, except for `TEXT_LEAD_MS` after the next
  *   sentence's text came (unless a new burst begins first). Audio before any text of the reply
  *   counts only from a burst begun after the line went up.
@@ -985,8 +996,8 @@ const fits = (w: OpenWindow, held: ReadonlyArray<GuardChunk>, chunk: GuardChunk)
  *   while that sentence was not stopped. Nothing more plays once twice the lines' speaking time
  *   has played.
  * - A line released while the window is open joins it, with its own `GUARD_START_MS` to be said.
- *   The window ends `WINDOW_GAP_MS` after the last voiced reply chunk once every line was said or
- *   waited its time. Each line said gets `spoken: true`; each other line gets `false`, and this
+ *   The window ends `WINDOW_GAP_MS` after the last voiced chunk it played once every line was
+ *   said or waited its time: audio that does not play never holds a verdict back. Each line said gets `spoken: true`; each other line gets `false`, and this
  *   Mac speaks it. A talk press, a new utterance or the end of the session ends it the same way.
  */
 export class ReplyWindowGuard implements ReplyGate {
@@ -1024,6 +1035,7 @@ export class ReplyWindowGuard implements ReplyGate {
       facts: new Set(tokens.filter((t) => !t.filler && !PLAIN.has(t.w)).map((t) => t.w)),
       numbers: new Set(tokens.filter(isNumber).map((t) => t.w)),
       negations: new Set(tokens.filter((t) => NEGATION.has(t.w)).map((t) => t.w)),
+      intents: new Set(tokens.filter((t) => INTENT.has(t.w)).map((t) => t.w)),
       heardBy: new Set(),
     };
     const w = this.#window;
@@ -1066,7 +1078,7 @@ export class ReplyWindowGuard implements ReplyGate {
     }
     if (current === null) {
       if (!words) return merge(outs);
-      current = { text: "", status: "open", lines: new Set(), held: [] };
+      current = { text: "", startedAt: at, status: "open", lines: new Set(), held: [] };
       const w = this.#window;
       if (w === null) this.#own(current);
       else {
@@ -1102,14 +1114,10 @@ export class ReplyWindowGuard implements ReplyGate {
     if (between) {
       // No text of the reply yet: only a burst begun after the line went up, or after a sentence
       // of the model's own ended, may be its audio.
-      if (burstStarts || w.pre.length > 0) {
-        if (fits(w, w.pre, chunk)) w.pre.push(chunk);
-        if (chunk.voiced) w.voicedAt = at;
-      }
+      if ((burstStarts || w.pre.length > 0) && fits(w, w.pre, chunk)) w.pre.push(chunk);
       return settled;
     }
     if (s.status === "own") return settled;
-    if (chunk.voiced) w.voicedAt = at;
     if (s.status === "open") {
       if (fits(w, s.held, chunk)) s.held.push(chunk);
       return settled;
@@ -1151,25 +1159,36 @@ export class ReplyWindowGuard implements ReplyGate {
     // A word still coming is judged once it is whole.
     const text = whole || !/[\p{L}\p{N}]$/u.test(s.text) ? s.text : s.text.replace(/\S+$/, "");
     const tokens = lineTokens(text);
+    // Only a line that went up before the sentence began can be what it says.
+    const lines = w.lines.filter((line) => line.at <= s.startedAt);
     // A number still coming that no line's number begins with is not the line's already.
     const coming = text === s.text ? "" : (s.text.match(/(\p{N}+)$/u)?.[1] ?? "");
     const adds =
+      lines.length === 0 ||
       (coming !== "" &&
-        !w.lines.some((line) => [...line.numbers].some((n) => n.startsWith(coming)))) ||
+        !lines.some((line) => [...line.numbers].some((n) => n.startsWith(coming)))) ||
       tokens.some(
         (t) =>
-          (isNumber(t) && !w.lines.some((line) => line.numbers.has(t.w))) ||
-          (NEGATION.has(t.w) && !w.lines.some((line) => line.negations.has(t.w))),
+          (isNumber(t) && !lines.some((line) => line.numbers.has(t.w))) ||
+          (NEGATION.has(t.w) && !lines.some((line) => line.negations.has(t.w))) ||
+          (INTENT.has(t.w) && !lines.some((line) => line.intents.has(t.w))),
       );
     if (adds) {
       this.#own(s);
       return NOTHING;
     }
-    const words = new Set(tokens.map((t) => t.w));
-    for (const line of w.lines) {
-      let shared = 0;
-      for (const fact of line.facts) if (words.has(fact)) shared += 1;
-      if (line.facts.size > 0 && shared >= Math.min(2, line.facts.size)) s.lines.add(line.line);
+    if (s.lines.size === 0) {
+      // It says one line: one not yet said first, then the one it shares most with.
+      const words = new Set(tokens.map((t) => t.w));
+      let best: { line: ReplyLine; score: number } | null = null;
+      for (const line of lines) {
+        let shared = 0;
+        for (const fact of line.facts) if (words.has(fact)) shared += 1;
+        if (line.facts.size === 0 || shared < Math.min(2, line.facts.size)) continue;
+        const score = (heard(line) ? 0 : 1_000) + shared;
+        if (best === null || score > best.score) best = { line, score };
+      }
+      if (best !== null) s.lines.add(best.line.line);
     }
     if (s.status === "open" && s.lines.size > 0) {
       s.status = "line";
@@ -1191,8 +1210,10 @@ export class ReplyWindowGuard implements ReplyGate {
       }
       w.playedMs += chunk.ms;
       play.push(chunk);
-      // Only audio that played says the line.
-      if (chunk.voiced) for (const line of w.lines) if (s.lines.has(line.line)) line.heardBy.add(s);
+      if (!chunk.voiced) continue;
+      // Only audio that played says the line, and only it keeps the window open.
+      w.voicedAt = Math.max(w.voicedAt ?? -Infinity, chunk.at);
+      for (const line of w.lines) if (s.lines.has(line.line)) line.heardBy.add(s);
     }
     return play.length === 0 ? NOTHING : { play, verdicts: [] };
   }

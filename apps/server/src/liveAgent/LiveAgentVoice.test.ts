@@ -39,6 +39,7 @@ import {
   VOICE_WORD_MATCH,
   WINDOW_GAP_MS,
   type GuardOut,
+  type GuardVerdict,
   type ReplyGate,
 } from "./LiveAgentVoiceGuard.ts";
 import {
@@ -808,6 +809,66 @@ it("never plays a sentence that adds to the line: an action, a number or a not o
   }
 });
 
+it("never takes the model's plan of its own, or a sentence begun before a line, as that line", () => {
+  const line = "I purged the Cloudflare cache for the docs site.";
+  // "I'll check ..." shares the line's words but is a step still to come: it never plays.
+  const plan = [
+    [0, "say", 1, line],
+    ...said(500, "I'll check the Cloudflare context and the docs site cache."),
+  ] as const;
+  const planned = runGuard(inOrder(plan), new ReplyWindowGuard());
+  expect(planned.played).toEqual([]);
+  expect(planned.verdicts).toEqual([{ line: 1, spoken: false }]);
+  const { played, verdicts } = runGuard(
+    inOrder([...plan, ...said(3_500, "I purged the Cloudflare cache for the docs site.")]),
+    new ReplyWindowGuard(),
+  );
+  expect(played.length).toBeGreaterThan(0);
+  for (const { chunk } of played) expect(chunk).toBeGreaterThanOrEqual(3_500);
+  expect(verdicts).toEqual([{ line: 1, spoken: true }]);
+  // A sentence that began before the second line went up says the first one only.
+  const joined = runGuard(
+    [
+      [0, "say", 1, "Opening main.py."],
+      [100, "text", "Opening main dot"],
+      [150, "audio", true],
+      [200, "say", 2, "Opened main.py."],
+      [250, "audio", true],
+      [300, "text", " py."],
+      [350, "audio", true],
+      [450, "audio", false],
+    ],
+    new ReplyWindowGuard(),
+  );
+  expect(joined.verdicts).toEqual([
+    { line: 1, spoken: true },
+    { line: 2, spoken: false },
+  ]);
+});
+
+it("gives the line to this Mac on time while the model talks on about something else", () => {
+  const guard = new ReplyWindowGuard();
+  const verdicts: Array<{ at: number; verdict: GuardVerdict }> = [];
+  const take = (at: number, out: GuardOut) => {
+    expect(out.play).toEqual([]);
+    for (const verdict of out.verdicts) verdicts.push({ at, verdict });
+  };
+  take(0, guard.say(1, "Opened main.py.", 0));
+  for (const event of inOrder(
+    said(300, "Sure, which project do you mean? Tell me more about it."),
+  )) {
+    const at = event[0];
+    if (event[1] === "text") take(at, guard.transcript(event[2], at));
+    else if (event[1] === "audio")
+      take(at, guard.audio({ at, pcm: "", ms: 100, voiced: event[2] }));
+  }
+  for (let at = 3_000; at < 10_000; at += 100) {
+    if (at % 1_000 === 0) take(at, guard.transcript(" And more of its own", at));
+    take(at, guard.audio({ at, pcm: "", ms: 100, voiced: true }));
+  }
+  expect(verdicts).toEqual([{ at: GUARD_START_MS + 100, verdict: { line: 1, spoken: false } }]);
+});
+
 it("gives the line to this Mac when no reply starts in time", () => {
   const guard = new ReplyWindowGuard();
   expect(guard.say(1, "Opened main.py.", 0)).toEqual({ play: [], verdicts: [] });
@@ -836,8 +897,10 @@ it("drops the rest on a talk press: a started reply was said, a line not yet sta
 
 it("joins a second line to an open window and stops at twice the lines' speaking time", () => {
   const guard = new ReplyWindowGuard();
-  const voiced = (at: number) => guard.audio({ at, pcm: "", ms: 100, voiced: true }).play.length;
-  const quiet = (at: number) => guard.audio({ at, pcm: "", ms: 100, voiced: false }).play.length;
+  const verdicts: GuardVerdict[] = [];
+  const take = (out: GuardOut) => (verdicts.push(...out.verdicts), out.play.length);
+  const voiced = (at: number) => take(guard.audio({ at, pcm: "", ms: 100, voiced: true }));
+  const quiet = (at: number) => take(guard.audio({ at, pcm: "", ms: 100, voiced: false }));
   guard.say(1, "Done.", 0);
   guard.transcript("Done.", 50);
   let played = 0;
@@ -850,7 +913,9 @@ it("joins a second line to an open window and stops at twice the lines' speaking
   for (; at <= 10_000; at += 100) played += voiced(at);
   const budget = 2 * (1_000 + 80 * "Done.".length) + 2 * (1_000 + 80 * "Saved.".length);
   expect(played * 100).toBe(Math.floor(budget / 100) * 100);
-  expect(guard.time(at + WINDOW_GAP_MS).verdicts).toEqual([
+  // Audio that no longer plays does not hold the verdicts back.
+  take(guard.time(at + WINDOW_GAP_MS));
+  expect(verdicts).toEqual([
     { line: 1, spoken: true },
     { line: 2, spoken: true },
   ]);

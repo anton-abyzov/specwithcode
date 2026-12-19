@@ -317,9 +317,9 @@ model, access, voice and the summary. Nothing opens Settings.
    (Recommended) or **GPT-Live 1.1** in Settings > Persi Jarvis. Changing only
    the model keeps your agreement. Listening pauses while it speaks. GPT-Live
    speaks only after Persi has a reply, and it may put the reply in its own
-   words. A sentence of its own that is not part of the reply, or that adds a
-   number or a "not", is not played; the voice on this Mac then reads the
-   reply. A reply that says a step was refused, failed or was blocked, that
+   words. A sentence of its own that is not part of the reply is not played.
+   Neither is one that adds a number, a "not" or a step still to come. If no
+   sentence it played says the reply, the voice on this Mac reads it. A reply that says a step was refused, failed or was blocked, that
    nothing was done, or that nothing changed, is always read by the voice on
    this Mac, word for word. The
    text in the bubble is always Persi's own reply. If Speak replies is off, the setting offers to
