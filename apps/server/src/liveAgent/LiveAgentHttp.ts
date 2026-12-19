@@ -351,7 +351,10 @@ export const routeLayer = HttpRouter.use((router) =>
             return refuse("bad_request");
           // A check nobody picked follows the planner: OpenAI Decisions where the rules allow it.
           const decisionsAllowed = yield* models.decisionsAllowed;
-          const saved = yield* store.save(patch, { decisionsAllowed }).pipe(Effect.result);
+          const keySources = yield* asksKeySources;
+          const saved = yield* store
+            .save(patch, { decisionsAllowed, keySources })
+            .pipe(Effect.result);
           if (Result.isFailure(saved)) {
             // A failed write was rolled back, but a key may have changed for a moment: end every
             // grant anyway, so no session keeps running across a half-saved change.
@@ -361,7 +364,7 @@ export const routeLayer = HttpRouter.use((router) =>
           // Any other saved change bumps the version; grants pinned to the old one are over. A
           // display-only change keeps the version and every grant.
           if (!isDisplayOnlyPatch(patch)) yield* models.revokeAll;
-          return json((yield* asksKeySources) ? saved.success : withoutKeySources(saved.success));
+          return json(keySources ? saved.success : withoutKeySources(saved.success));
         }),
       ),
     );

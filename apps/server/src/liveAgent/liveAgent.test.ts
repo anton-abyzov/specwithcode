@@ -5050,12 +5050,16 @@ it.effect("M3-06: an older desktop reads the config without the fields it does n
       expect(body).not.toHaveProperty("hasEarlierOpenAIKey");
       expect(parseConfig(body)).not.toBeNull();
     }
-    // This build's desktop asks for them.
+    // Its consent page could not name the earlier model's key, so that consent is not kept.
+    expect(saved.body.consent).toBeNull();
+    // This build's desktop asks for the sources, names the key and its consent stands.
     expect((yield* json("GET", WITH_SOURCES)).body).toMatchObject({
       speechKeyFrom: "model",
       hasEarlierOpenAIKey: true,
       hasKey: false,
     });
+    const named = yield* json("PUT", WITH_SOURCES, { consent: PLAN_SPEECH.consent });
+    expect(named.body.consent).toEqual(PLAN_SPEECH.consent);
   }).pipe(Effect.provide(h.socket));
 });
 
@@ -5066,7 +5070,7 @@ it.effect("M3-06: on the plan the visible key for checks pays before an earlier 
     const { json } = yield* h.client;
     const checkKey = `sk-test-SYNTHETIC-${CANARY}-checks`;
     yield* json("PUT", LIVE_AGENT_ROUTES.config, READY);
-    yield* json("PUT", LIVE_AGENT_ROUTES.config, {
+    yield* json("PUT", WITH_SOURCES, {
       ...PLAN_SPEECH,
       decider: "openai-decisions",
       decisionsApiKey: checkKey,
@@ -5094,7 +5098,7 @@ it.effect("M3-06: a key that does not pay for speech changes, and consent stays"
     const { json } = yield* h.client;
     const checkKey = `sk-test-SYNTHETIC-${CANARY}-checks`;
     yield* json("PUT", LIVE_AGENT_ROUTES.config, READY);
-    yield* json("PUT", LIVE_AGENT_ROUTES.config, {
+    yield* json("PUT", WITH_SOURCES, {
       ...PLAN_SPEECH,
       decider: "openai-decisions",
       decisionsApiKey: checkKey,
@@ -5130,7 +5134,7 @@ it.effect("M3-06: consent from 1.3.8 is asked again once when a key only pays fr
       decider: "openai-decisions",
       decisionsApiKey: SPEECH_KEY,
     });
-    yield* json("PUT", LIVE_AGENT_ROUTES.config, PLAN_SPEECH);
+    yield* json("PUT", WITH_SOURCES, PLAN_SPEECH);
     const upgraded = yield* asWrittenBy138;
     expect(upgraded).toMatchObject({ speechKeyFrom: "decisions", consent: null });
     // Speech's own key paid on 1.3.8 too: that agreement stands.
@@ -5165,7 +5169,7 @@ it.effect(
       expect((yield* mint()).text).toBe('{"error":"consent_required"}');
       expect(h.provider.calls).toHaveLength(0);
 
-      yield* json("PUT", LIVE_AGENT_ROUTES.config, { consent: agreed });
+      yield* json("PUT", WITH_SOURCES, { consent: agreed });
       const session = yield* startGrant(json);
       h.provider.onCall((upstream) => {
         upstream.push(
@@ -5237,6 +5241,32 @@ it.effect(
       }
     }),
 );
+
+it.effect("M3-06: an agreed key that cannot be read passes no payment to the next key", () => {
+  const stub = planStub();
+  const h = harness({ codex: stub.open, cloudSpeech: true });
+  return Effect.gen(function* () {
+    const { json } = yield* h.client;
+    yield* json("PUT", LIVE_AGENT_ROUTES.config, READY);
+    yield* json("PUT", WITH_SOURCES, {
+      ...PLAN_SPEECH,
+      decider: "openai-decisions",
+      decisionsApiKey: `sk-test-SYNTHETIC-${CANARY}-checks`,
+      speechApiKey: SPEECH_KEY,
+    });
+    // Speech's own key was agreed to; its slot is damaged now.
+    const secrets = yield* ServerSecretStore.ServerSecretStore;
+    for (const slot of ["a", "b"] as const)
+      yield* secrets.set(
+        LiveAgentConfig.keySlotName("speech", slot),
+        new TextEncoder().encode("damaged"),
+      );
+    const store = yield* restartedStore;
+    const read = yield* store.read;
+    expect(read.consent).toBeNull();
+    expect(yield* store.speechKey(read)).toBeNull();
+  }).pipe(Effect.provide(h.socket));
+});
 
 /**
  * A settings file that already names OpenAI speech, written before the server first reads it: a

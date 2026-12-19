@@ -192,7 +192,18 @@ interface Published {
 export interface SaveContext {
   /** Whether the team rules allow the OpenAI Decisions model now. Absent: they do not. */
   readonly decisionsAllowed?: boolean;
+  /**
+   * Whether the client was shown which saved key pays for speech (it asked for the key sources).
+   * Absent: it was not, so its consent covers only a key that would have paid on 1.3.8 too.
+   */
+  readonly keySources?: boolean;
 }
+
+/** A payer that paid for speech before M3-06, which every consent page could have named. */
+const paidBefore = (payer: string | null, provider: string) =>
+  payer === null ||
+  payer.startsWith("speech:") ||
+  (payer.startsWith("model:") && provider === "openai");
 
 const SLOT_ID = /^[A-Za-z0-9-]{1,64}$/;
 const parseRef = (value: unknown): KeyRef | null => {
@@ -429,9 +440,7 @@ const make = Effect.gen(function* () {
       const payer = yield* speechPayer(read);
       const agreed =
         read.speechAgreed === undefined
-          ? payer === null ||
-            payer.startsWith("speech:") ||
-            (payer.startsWith("model:") && read.stored.provider === "openai")
+          ? paidBefore(payer, read.stored.provider)
           : read.speechAgreed === payer;
       return agreed
         ? { ...read, speechAgreed: payer }
@@ -509,14 +518,26 @@ const make = Effect.gen(function* () {
       if (earlier !== null) return { key: earlier, from: "model" as const };
       return null;
     });
-  const speechKeyFor = (published: Published) =>
-    Effect.map(speechKeyWithSource(published), (found) => found?.key ?? null);
-  /** Which saved record pays for speech: its kind and the id of that record, or null. */
+  /** Which saved record pays for speech: its kind and the id of that record. */
+  const payerOf = (
+    published: Published,
+    found: { readonly from: "speech" | "model" | "decisions" },
+  ) => `${found.from}:${published.refs[found.from === "model" ? "api" : found.from]?.id ?? ""}`;
   const speechPayer = (published: Published) =>
     Effect.map(speechKeyWithSource(published), (found) =>
-      found === null
+      found === null ? null : payerOf(published, found),
+    );
+  /**
+   * With OpenAI speech chosen, only the key consent was given for pays. A key that cannot be read
+   * now never passes payment to the next one in line under the same agreement.
+   */
+  const speechKeyFor = (published: Published) =>
+    Effect.map(speechKeyWithSource(published), (found) =>
+      found === null ||
+      (published.stored.speechBackend === "openai-realtime" &&
+        payerOf(published, found) !== published.speechAgreed)
         ? null
-        : `${found.from}:${published.refs[found.from === "model" ? "api" : found.from]?.id ?? ""}`,
+        : found.key,
     );
 
   const redact = (published: Published) =>
@@ -654,11 +675,14 @@ const make = Effect.gen(function* () {
             next.speechBackend === "openai-realtime" && next.consent !== null
               ? yield* speechPayer({ ...current, stored: next, refs })
               : null;
+          // New consent covers the payer the client named; a client that was not shown the
+          // payer (an older desktop) agrees only to a key that paid on 1.3.8 too.
           const kept =
             next.speechBackend !== "openai-realtime" ||
             next.consent === null ||
-            patch.consent !== undefined ||
-            payer === current.speechAgreed;
+            (patch.consent !== undefined
+              ? context.keySources === true || paidBefore(payer, next.provider)
+              : payer === current.speechAgreed);
           const agreed = kept ? next : { ...next, consent: null };
           const speechAgreed = kept && agreed.consent !== null ? payer : null;
           const published: Published = {

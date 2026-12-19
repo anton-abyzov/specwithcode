@@ -1180,7 +1180,7 @@ function LiveAgentControls({
                 ? `${tx(MISSING_DECISIONS_KEY)} `
                 : ""
             }${
-              speechKeyFrom(config) === "decisions"
+              speech === "openai-realtime" && speechKeyFrom(config) === "decisions"
                 ? tx(
                     "OpenAI Decisions needs an OpenAI API key. Kept in this Mac's secret store and sent only to OpenAI, for checks and for OpenAI speech. It is never shown again.",
                   )
@@ -1201,7 +1201,7 @@ function LiveAgentControls({
             id="live-agent-earlier-openai-key"
             title={tx("OpenAI API key from an earlier model")}
             description={
-              speechKeyFrom(config) === "model"
+              speech === "openai-realtime" && speechKeyFrom(config) === "model"
                 ? tx(
                     "Saved while the model was OpenAI and kept in this Mac's secret store. OpenAI speech uses it now, and it is sent only to OpenAI. Removing it asks you to agree again before speech uses another key.",
                   )
