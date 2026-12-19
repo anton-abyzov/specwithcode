@@ -49,6 +49,8 @@ import {
   setFilesScript,
   snapshotScript,
 } from "./pageScripts.ts";
+import { showGuide } from "./jarvisGuide.ts";
+import type { ChromeJarvisShowInput } from "@specweave-studio/contracts";
 import type { UploadPathCheck } from "./uploadPaths.ts";
 
 const LOAD_TIMEOUT_MS = 15_000;
@@ -76,10 +78,31 @@ const UPLOAD_TYPES: Readonly<Record<string, string>> = {
 interface ChromeTab {
   readonly id?: number;
   readonly openerTabId?: number;
+  readonly windowId?: number;
   readonly title?: string;
   readonly url?: string;
   readonly pendingUrl?: string;
   readonly active?: boolean;
+}
+
+// A tab number alone survives navigation and can be reused in another browser.
+// Bind the listing to its live connection, window, page and calling thread.
+function guideTarget(profile: RelayProfile, threadId: string, tab: ChromeTab) {
+  if (!tab.url || tab.pendingUrl || !/^https?:\/\//i.test(tab.url)) return undefined;
+  return NodeCrypto.createHash("sha256")
+    .update(
+      JSON.stringify([
+        profile.id,
+        profile.connectedAt,
+        threadId,
+        tab.windowId,
+        tab.id,
+        tab.url,
+        tab.title,
+      ]),
+    )
+    .digest("hex")
+    .slice(0, 24);
 }
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -378,12 +401,110 @@ export class ChromeTools {
                 title: (tab.title ?? "").slice(0, 200),
                 url: (tab.url || tab.pendingUrl || "").slice(0, 500),
                 active: tab.active === true,
+                guideTarget: guideTarget(profile, threadId, tab),
                 agentTab: profile.agentTabs.has(tab.id) || profile.attachedTabs.has(tab.id),
                 ...this.ownership(profile, threadId, tab.id),
               },
             ],
       ),
     };
+  }
+
+  /** Guide does not change the current automation tab, grant close rights or dispatch input. */
+  async showJarvis(threadId: string, input: ChromeJarvisShowInput, allowed: () => boolean) {
+    const { tabId, control } = input;
+    const profiles = this.hub.profiles().filter((p) => p.label === input.profile);
+    const profile = profiles[0];
+    if (!profile || profiles.length !== 1)
+      throw new BrowserRelayError(
+        "choose_profile",
+        "Select one exact connected Chrome profile for Jarvis.",
+      );
+    const changed = () =>
+      new BrowserRelayError(
+        "tab_not_found",
+        "The Jarvis target changed or is ambiguous. Stop and confirm the tab with the user.",
+      );
+    const tabs = (await this.tabs(threadId, profile.label)).tabs;
+    const tab = tabs.find((item) => item.tabId === tabId);
+    if (
+      !tab ||
+      tab.anotherThread ||
+      !tab.guideTarget ||
+      tab.guideTarget !== input.guideTarget ||
+      tabs.some(
+        (other) => other.tabId !== tabId && other.url === tab.url && other.title === tab.title,
+      )
+    )
+      throw changed();
+    const current = async () => {
+      const found = (await this.hub.call(profile.id, "chrome.tabs.get", [tabId])) as ChromeTab;
+      if (
+        !allowed() ||
+        !found.url ||
+        found.id !== tabId ||
+        guideTarget(profile, threadId, found) !== input.guideTarget ||
+        (found.openerTabId !== undefined && this.hub.heldForPerson(profile, found.openerTabId))
+      )
+        throw changed();
+      return found.url;
+    };
+    const url = await current();
+    const prior = this.hub.tabOwner(profile, tabId);
+    this.hub.claimTab(profile, threadId, tabId);
+    this.hub.record(profile, threadId, "chrome_jarvis_show");
+    const held = () =>
+      allowed() &&
+      this.hub.tabOwner(profile, tabId) === threadId &&
+      !this.hub.heldForPerson(profile, tabId);
+    const attached = profile.attachedTabs.has(tabId);
+    let temporary = false;
+    try {
+      // No Page.enable (automatic dialog answers), synthetic user gesture or focus emulation.
+      if (!attached) {
+        await this.hub.call(profile.id, "chrome.debugger.attach", [{ tabId }, "1.3"]);
+        temporary = true;
+        profile.attachedTabs.add(tabId);
+      } else {
+        await this.cdp(profile, tabId, "Emulation.setFocusEmulationEnabled", { enabled: false });
+      }
+      await showGuide(
+        async (method, params) => {
+          if (method === "Page.bringToFront") await current();
+          if (!held() || !profile.attachedTabs.has(tabId)) throw changed();
+          return this.cdp(profile, tabId, method, params);
+        },
+        url,
+        control,
+        async () => {
+          const focused = (await this.hub.call(profile.id, "chrome.tabs.query", [
+            { active: true, lastFocusedWindow: true },
+          ])) as ChromeTab[];
+          return (
+            focused.length === 1 &&
+            focused[0]?.id === tabId &&
+            guideTarget(profile, threadId, focused[0]) === input.guideTarget
+          );
+        },
+      );
+      return { profile: profile.label, tabId, shown: true as const };
+    } finally {
+      if (
+        temporary &&
+        (this.hub.tabOwner(profile, tabId) === threadId || !this.hub.tabOwner(profile, tabId))
+      ) {
+        await this.hub
+          .call(profile.id, "chrome.debugger.detach", [{ tabId }], 5000)
+          .catch(() => {});
+        profile.attachedTabs.delete(tabId);
+      } else if (attached && held() && profile.attachedTabs.has(tabId)) {
+        await this.cdp(profile, tabId, "Emulation.setFocusEmulationEnabled", {
+          enabled: true,
+        }).catch(() => {});
+      }
+      if (!prior && this.hub.tabOwner(profile, tabId) === threadId)
+        this.hub.releaseTab(profile, tabId);
+    }
   }
 
   private ownership(profile: RelayProfile, threadId: string, tabId: number) {

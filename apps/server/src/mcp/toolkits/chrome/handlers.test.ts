@@ -534,6 +534,145 @@ describe("a click that deletes or shuts down a cloud project (1679)", () => {
   );
 });
 
+describe("Jarvis on another machine", () => {
+  function session(threadId: string) {
+    const request = {
+      id: "request",
+      role: "user",
+      createdBy: "user",
+      creationSource: "web",
+      text: "Where exactly, and what to enter? Just show me.",
+    };
+    const active = {
+      id: "current",
+      threadId,
+      status: "running",
+      ordinal: 2,
+      providerInstanceId: "codex",
+      providerThreadId: "provider",
+      userMessageId: request.id,
+    };
+    const layer = Layer.succeed(ThreadManagementService.ThreadManagementService, {
+      getThreadShell: () => Effect.succeed({ id: threadId, title: "Guide", deletedAt: null }),
+      getThreadRecords: (_: unknown, __: unknown, filter?: { messageRunIds?: string[] }) =>
+        Effect.succeed({
+          runs: [{ id: "earlier", status: "completed", ordinal: 1 }, active],
+          providerThreads: [{ id: "provider", providerSessionId: "session" }],
+          messages:
+            filter?.messageRunIds?.[0] === "earlier"
+              ? [
+                  {
+                    role: "assistant",
+                    text: "On the Work profile, enter Site name in the Chrome tab.",
+                  },
+                ]
+              : [request],
+        }),
+    } as unknown as ThreadManagementService.ThreadManagementService["Service"]);
+    return { layer, request, active };
+  }
+
+  it.effect(
+    "requires a person's current step, pins the remote tab, and spends the step only once",
+    () =>
+      Effect.gen(function* () {
+        const id = "guide-worker";
+        const { layer, request, active } = session(id);
+        const b = machineB();
+        const a = machineA(b, true, layer);
+        const { tabs } = yield* a.call(id, "chrome_tabs", { machine: "b", profile: "Work" });
+        const input = {
+          machine: "b",
+          profile: "Work",
+          tabId: 1,
+          guideTarget: tabs[0]!.guideTarget,
+          control: "Site name",
+        };
+        const show = () => a.exit(id, "chrome_jarvis_show", input);
+        request.createdBy = "agent";
+        expect(Exit.isFailure(yield* show())).toBe(true);
+        request.createdBy = "user";
+        active.status = "interrupted";
+        expect(Exit.isFailure(yield* show())).toBe(true);
+        active.status = "running";
+        expect(b.calls).toHaveLength(1);
+        const original = b.extension.hub.call.bind(b.extension.hub);
+        const spy = vi
+          .spyOn(b.extension.hub, "call")
+          .mockImplementation((profile, method, params, ...rest) => {
+            if (method === "chrome.debugger.sendCommand" && params[1] === "Runtime.evaluate") {
+              const { expression, contextId, userGesture } = params[2] as {
+                expression: string;
+                contextId: number;
+                userGesture: boolean;
+              };
+              expect(contextId).toBe(7);
+              expect(userGesture).toBe(false);
+              return Promise.resolve({
+                result: {
+                  value: expression.startsWith("globalThis.persiDraw(")
+                    ? true
+                    : { x: 10, y: 10, w: 160, h: 48, width: 900, height: 600, entry: true },
+                },
+              });
+            }
+            return original(profile, method, params, ...rest);
+          });
+        try {
+          expect(yield* a.call(id, "chrome_jarvis_show", input)).toEqual({
+            profile: "Work",
+            tabId: 1,
+            shown: true,
+          });
+          expect(Exit.isFailure(yield* show())).toBe(true);
+          expect(b.calls).toHaveLength(2);
+          expect(b.chrome.calls.filter((c) => c.params[1] === "Page.bringToFront")).toHaveLength(1);
+          expect(a.chrome!.calls).toHaveLength(0);
+          expect(b.extension.hub.profiles()[0]!.tabOwners.size).toBe(0);
+        } finally {
+          spy.mockRestore();
+        }
+      }),
+  );
+
+  it.effect("never attaches to a changed, duplicate, private or other worker's tab", () =>
+    Effect.gen(function* () {
+      const b = machineB();
+      const a = machineA(b, true, session("stale").layer);
+      const base = { machine: "b", profile: "Work", tabId: 1, control: "Site name" };
+      const profile = b.extension.hub.profiles()[0]!;
+      const apply = (id: string) =>
+        Effect.gen(function* () {
+          const worker = machineA(b, true, session(id).layer);
+          const listed = yield* worker.call(id, "chrome_tabs", { machine: "b", profile: "Work" });
+          const guideTarget = listed.tabs[0]!.guideTarget;
+          if (id === "foreign") b.extension.hub.claimTab(profile, "other", 1);
+          if (id === "private") b.extension.hub.holdForPerson(profile, 1, "owner");
+          return yield* worker.exit(id, "chrome_jarvis_show", { ...base, guideTarget });
+        });
+      const { tabs } = yield* a.call("stale", "chrome_tabs", { machine: "b", profile: "Work" });
+      const tab = b.chrome.tabs.get(1)!;
+      tab.url = "https://different.example.test/";
+      expect(
+        Exit.isFailure(
+          yield* a.exit("stale", "chrome_jarvis_show", {
+            ...base,
+            guideTarget: tabs[0]!.guideTarget,
+          }),
+        ),
+      ).toBe(true);
+      b.chrome.tabs.set(2, { ...tab, id: 2 });
+      expect(Exit.isFailure(yield* apply("duplicate"))).toBe(true);
+      b.chrome.tabs.delete(2);
+      expect(Exit.isFailure(yield* apply("foreign"))).toBe(true);
+      expect(b.extension.hub.tabOwner(profile, 1)).toBe("other");
+      b.extension.hub.releaseTab(profile, 1);
+      expect(Exit.isFailure(yield* apply("private"))).toBe(true);
+      expect(b.chrome.calls.some((c) => c.method === "chrome.debugger.attach")).toBe(false);
+    }),
+  );
+});
+
 describe("Chrome on another machine", () => {
   it.effect("uses the connected machine's Chrome when none is paired here", () =>
     Effect.gen(function* () {

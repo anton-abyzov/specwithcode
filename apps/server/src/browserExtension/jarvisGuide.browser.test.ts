@@ -1,0 +1,100 @@
+import { chromium, type Browser, type CDPSession } from "playwright-core";
+import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
+import { showGuide } from "./jarvisGuide.ts";
+
+const executable = process.env.STUDIO_TEST_HEADLESS_SHELL;
+const url = "https://settings.example.test/site";
+const field = '<label>Site name<input type="text"></label>';
+
+describe.runIf(executable)("Jarvis Guide in isolated Chrome", () => {
+  let browser: Browser;
+  beforeAll(async () => {
+    browser = await chromium.launch({ executablePath: executable, headless: true });
+  });
+  afterAll(async () => {
+    await browser.close();
+  });
+
+  async function fixture(body: string) {
+    const context = await browser.newContext({ viewport: { width: 900, height: 540 } });
+    await context.route("**/*", (route) => route.fulfill({ contentType: "text/html", body }));
+    const page = await context.newPage();
+    await page.goto(url);
+    const other = await context.newPage();
+    await other.goto("https://other.example.test/");
+    const session: CDPSession = await context.newCDPSession(page);
+    const commands: string[] = [];
+    const command = (method: string, params?: object) => {
+      commands.push(method);
+      return session.send(method as never, (params ?? {}) as never);
+    };
+    return { context, page, other, commands, command };
+  }
+
+  it("brings forward just the selected tab and marks the actual field without input or exposing its value", async () => {
+    const f = await fixture(`<!doctype html><style>
+      body{background:#f5f6f8;color:#192740;font:17px system-ui;margin:0}
+      header{background:#172c40;padding:20px 38px;color:white;font-weight:600}
+      main{margin:42px auto;width:530px;background:white;padding:26px 42px 44px;border:1px solid #dce2ea;border-radius:16px}
+      h1{font-size:28px;margin:0 0 8px}p{margin:0 0 26px;color:#536078}
+      label{display:block;font-weight:550;margin-top:16px;font-size:15px}
+      input{display:block;margin:6px 0 12px;width:100%;border:1px solid #9faabc;border-radius:7px;padding:12px;font:16px system-ui;box-sizing:border-box}
+      </style><header>Workspace &nbsp; / &nbsp; Settings</header>
+      <main><h1>Site settings</h1><p>Choose the name people will see in their browser.</p>
+      <label>Website address<input placeholder="example.test"></label>${field}</main>
+      <script>
+      window.actions = [];
+      for(const type of ['click','input','submit','focusin']) addEventListener(type, () => actions.push(type));
+      Object.defineProperty(HTMLInputElement.prototype, 'value', {get(){throw Error('value read')}});
+      </script>`);
+    try {
+      await showGuide(f.command, url, "Site name", async () => true);
+      expect(f.commands).toContain("Page.bringToFront");
+      expect(f.commands.some((m) => m.startsWith("Input."))).toBe(false);
+      expect(await f.page.evaluate("window.actions")).toEqual([]);
+      const cue = f.page.locator("[data-persi-guide]");
+      expect(await cue.count()).toBe(1);
+      expect(await f.other.locator("[data-persi-guide]").count()).toBe(0);
+      if (process.env.JARVIS_EVIDENCE)
+        await f.page.screenshot({ path: process.env.JARVIS_EVIDENCE + "/guide.png" });
+      await f.page.keyboard.press("Escape");
+      expect(await cue.count()).toBe(0);
+    } finally {
+      await f.context.close();
+    }
+  });
+
+  it("does not take focus for an obscured, duplicate, private or missing control", async () => {
+    for (const body of [
+      field + field,
+      field + '<div style="position:fixed;inset:0"></div>',
+      '<input type="password" aria-label="Site name">',
+      '<input autocomplete="cc-number" aria-label="Site name">',
+      "<button>Something else</button>",
+    ]) {
+      const f = await fixture(body);
+      try {
+        await expect(showGuide(f.command, url, "Site name", async () => true)).rejects.toThrow();
+        expect(f.commands).not.toContain("Page.bringToFront");
+      } finally {
+        await f.context.close();
+      }
+    }
+  });
+
+  it("does not mark a replacement control or a tab that lost focus", async () => {
+    const f = await fixture(field);
+    try {
+      await expect(
+        showGuide(f.command, url, "Site name", async () => {
+          await f.page.evaluate("document.body.innerHTML = document.body.innerHTML");
+          return true;
+        }),
+      ).rejects.toThrow();
+      await expect(showGuide(f.command, url, "Site name", async () => false)).rejects.toThrow();
+      expect(await f.page.locator("[data-persi-guide]").count()).toBe(0);
+    } finally {
+      await f.context.close();
+    }
+  });
+});
