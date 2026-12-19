@@ -157,7 +157,15 @@ it.each(["offline", "denied"])(
   async (mode) => {
     state.connected = mode !== "offline";
     state.permitted = mode !== "denied";
+    const readConnections = vi.fn(() => [entry("codex", "cached")]);
+    state.query.data = {
+      ...snapshot,
+      get connections() {
+        return readConnections();
+      },
+    };
     await renderPanel();
+    expect(readConnections).not.toHaveBeenCalled();
     expect(state.request).not.toHaveBeenCalled();
     expect(state.useQuery).toHaveBeenLastCalledWith(null);
     expect(text()).not.toContain("No MCP declarations");

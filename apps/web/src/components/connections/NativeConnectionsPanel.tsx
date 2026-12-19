@@ -87,14 +87,16 @@ export function NativeConnectionsPanel({
   const [applyError, setApplyError] = useState<string | null>(null);
   const environment = useEnvironment(environmentId);
   const connected = environment?.connection.phase === "connected";
+  const canDiscover = permitted && connected;
   const query = useEnvironmentQuery(
-    permitted && connected
+    canDiscover
       ? projectWorkspace.nativeConnections({ environmentId, input: projectId ? { projectId } : {} })
       : null,
   );
+  const snapshot = canDiscover ? query.data : undefined;
   const [view, setView] = useState<"list" | "compare">("list");
   const [managed, setManaged] = useState<{ name: string; request: number } | null>(null);
-  const rows = useMemo(() => (query.data ? serverListRows(query.data) : []), [query.data]);
+  const rows = useMemo(() => (snapshot ? serverListRows(snapshot) : []), [snapshot]);
   const signIn = useMcpSignIn({
     list: view === "list",
     environmentId,
@@ -249,8 +251,7 @@ export function NativeConnectionsPanel({
     query.refresh();
   }
   // Machines that predate managing servers report no plugin list.
-  const legacy =
-    query.data !== null && query.data !== undefined && query.data.plugins === undefined;
+  const legacy = snapshot !== null && snapshot !== undefined && snapshot.plugins === undefined;
   /** Tools the Add form offers: Codex, Claude Code, and the others installed here. */
   const addTools = (data: NativeConnectionsSnapshot) =>
     (["codex", "claude"] as ReadonlyArray<NativeTool>)
@@ -295,7 +296,7 @@ export function NativeConnectionsPanel({
             {tx("Your servers on {machine}", { machine })}
           </h3>
           <div className="flex flex-wrap gap-2">
-            {query.data ? (
+            {snapshot ? (
               <Button
                 variant="outline"
                 size="xs"
@@ -317,7 +318,7 @@ export function NativeConnectionsPanel({
           <p role="alert" className="text-sm text-destructive-foreground">
             {renderRich(tx("Could not inspect connections. {error}"), { error: query.error })}
           </p>
-        ) : query.data ? (
+        ) : snapshot ? (
           <>
             {applyError ? (
               <p role="alert" className="text-sm text-destructive-foreground">
@@ -382,7 +383,7 @@ export function NativeConnectionsPanel({
               />
             ) : adding && canEdit ? (
               <ConnectionEditor
-                tools={addTools(query.data)}
+                tools={addTools(snapshot)}
                 pending={pendingId !== null}
                 onSubmit={(input) => void propose(input)}
                 onCancel={() => setAdding(false)}
@@ -390,7 +391,7 @@ export function NativeConnectionsPanel({
             ) : null}
             {view === "compare" ? (
               <ConnectionMatrix
-                snapshot={query.data}
+                snapshot={snapshot}
                 project={Boolean(projectId)}
                 pendingId={pendingId}
                 manage={!legacy}
@@ -401,7 +402,7 @@ export function NativeConnectionsPanel({
               />
             ) : (
               <>
-                {snapshotIncomplete(query.data) ? (
+                {snapshotIncomplete(snapshot) ? (
                   <p role="status" className="text-sm text-warning-foreground">
                     {tx(
                       "Some configuration files could not be read, so this list may be incomplete. “Compare by AI tool” shows which.",
@@ -441,7 +442,7 @@ export function NativeConnectionsPanel({
               <AddServerFlow
                 environmentId={environmentId}
                 machine={machine}
-                snapshot={query.data}
+                snapshot={snapshot}
                 existing={rows.map((row) => row.name)}
                 onManage={(name) => {
                   setView("list");
@@ -471,7 +472,7 @@ export function NativeConnectionsPanel({
                 ) : null}
                 <p>
                   {tx("Scanned {when}.", {
-                    when: new Date(query.data.observedAt).toLocaleString(undefined, {
+                    when: new Date(snapshot.observedAt).toLocaleString(undefined, {
                       dateStyle: "long",
                       timeStyle: "short",
                     }),
