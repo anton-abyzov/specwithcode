@@ -711,6 +711,11 @@ describe("terminalLinkAtPositionWithRange", () => {
     // The bottom row soft-wraps on below the viewport.
     const tailCut = [row("https://studio.invalid", false, true)];
     expect(terminalLinkAtPositionWithRange(tailCut, 0, 8)).toBeNull();
+    const diagnostic = "index.py:4: ValueError";
+    expect(terminalLinkAtPositionWithRange([row(diagnostic, false, true)], 0, 2)).toBeNull();
+    expect(terminalLinkAtPositionWithRange([row(diagnostic, false)], 0, 2)?.text).toBe(
+      "index.py:4",
+    );
     // A partial bottom row is provably complete and still resolves.
     const complete = [row("https://studio.invalid", false), row("", false)];
     expect(terminalLinkAtPositionWithRange(complete, 0, 8)?.text).toBe("https://studio.invalid");

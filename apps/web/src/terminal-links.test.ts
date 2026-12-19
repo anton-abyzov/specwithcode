@@ -38,6 +38,142 @@ describe("extractTerminalLinks", () => {
     ]);
   });
 
+  it.each([
+    ["server.py:48: RuntimeError: missing key", "server.py:48"],
+    ["  io_test.go:84: timeout", "io_test.go:84"],
+    ["18:33:12 log.go:3: started", "log.go:3"],
+    ["go.work:15: malformed use", "go.work:15"],
+    ["fr.po:8: invalid escape", "fr.po:8"],
+    ["guide.texi:18: unknown macro", "guide.texi:18"],
+    ["Index.java:9: warning: unchecked conversion", "Index.java:9"],
+    ["View.hx:6: missing field", "View.hx:6"],
+    ["rules.ll:38: undefined name", "rules.ll:38"],
+    ["m4:deps.m4:14: Warning: extra argument", "deps.m4:14"],
+    ["CODE.CBL:7: error: unknown name", "CODE.CBL:7"],
+    ["lua: hello.lua:7: invalid value", "hello.lua:7"],
+    ["\tfrom init.rake:8:in 'build'", "init.rake:8"],
+    ["header.erb:12: syntax error", "header.erb:12"],
+    ["run.zsh:14: command not found: xyz", "run.zsh:14"],
+    ["Makefile:9: *** target missing", "Makefile:9"],
+    ["make: *** [rules.mk:7: help] Error 2", "rules.mk:7"],
+    ["ninja: error: test.ninja:9: unexpected token", "test.ninja:9"],
+    ["Containerfile:9 DL3000 error: invalid", "Containerfile:9"],
+    ["intro.md:7: MD040 Missing language", "intro.md:7"],
+    ["notes.rst:9: (ERROR/3) Invalid block", "notes.rst:9"],
+    ["readme.txt:8: D001 Long line", "readme.txt:8"],
+    ["settings.xml:3: parser error : bad tag", "settings.xml:3"],
+    ["gawk: events.awk:7: bad syntax", "events.awk:7"],
+    ["mandoc: tool.1:5:2: ERROR: typo", "tool.1:5:2"],
+    ["worker: lib test/worker.c:6: init: Assertion 'ok' failed.", "lib test/worker.c:6"],
+    ["In file included from lib test/parser.h:2,", "lib test/parser.h:2"],
+    ["                 from include.h:3:", "include.h:3"],
+    ["psql:sql files/init.sql:8: ERROR: relation missing", "sql files/init.sql:8"],
+    ["==321== by 0xC0DE: run (input.cpp:77)", "input.cpp:77"],
+    ["reader.cc:6: warning: indent  [whitespace/indent] [3]", "reader.cc:6"],
+    ["#2  0x1234 in test () at unit test/main.c:6", "unit test/main.c:6"],
+  ])("links only the source location in %s", (line, text) => {
+    const start = line.indexOf(text);
+    const links = extractTerminalLinks(line);
+    expect(links[0]).toEqual({ kind: "path", text, start, end: start + text.length });
+    expect(resolvePathLinkTarget(text, "/repo")).toBe("/repo/" + text);
+  });
+
+  it.each([
+    "see server.py:8: details",
+    "copied from temp.h:8,",
+    "plain: notes.c:7: read later",
+    "In my script.sh line 5:",
+    "app.log: 2: not found in cache",
+    "gawk: cmd. line:1: invalid",
+    "troff:<standard input>:3: warning: invalid",
+    "a command (input.cpp:77)",
+    "  depends on main.tf line 4, in resource",
+    "Makefile:2: warning: unused",
+    "notes.md:3: draft",
+    "sh: 1: vite: not found",
+    "dash: 2: Syntax error: bad substitution",
+    "worker: 3: missing: not found",
+    "foo .sh: line 2: bad",
+    "10.0.0.1:3000 ready",
+    "go.work:7",
+    "readme.txt:9: unrelated",
+    "12:03:04 clock.py:5: hello",
+    "make[2]: *** [Makefile:2: build] Error 2",
+    "README.md:7 error in draft",
+  ])("does not turn prose or incomplete locations into links in %s", (line) =>
+    expect(extractTerminalLinks(line)).toEqual([]),
+  );
+
+  it.each([
+    ["  on state.tf line 3:", "state.tf", "3"],
+    ["│   on plan.tf line 9, in resource:", "plan.tf", "9"],
+    ["In check.sh line 8:", "check.sh", "8"],
+    ["Died at Script.pm line 17.", "Script.pm", "17"],
+    ["mawk: input.awk: line 5: syntax error", "input.awk", "5"],
+    ["./start.sh: 8: cd: can't cd to folder", "./start.sh", "8"],
+    ["./start: 9: missing: not found", "./start", "9"],
+    ["deploy.sh: 5: missing: not found", "deploy.sh", "5"],
+    ["/tmp/my scripts/task.sh: line 12: failed", "/tmp/my scripts/task.sh", "12"],
+    ["./run.fish (line 14): ", "./run.fish", "14"],
+    ["release jobs/build.sh: line 2: missing", "release jobs/build.sh", "2"],
+  ])("uses the printed filename as the hit area for %s", (line, path, number) => {
+    const start = line.indexOf(path);
+    expect(extractTerminalLinks(line)).toEqual([
+      { kind: "path", text: path + ":" + number, start, end: start + path.length },
+    ]);
+  });
+
+  it.each([
+    ["Error running /usr/bin/start.sh: line 2: failed", "/usr/bin/start.sh"],
+    ["warning from ./tools/run.bash: line 9: failed", "./tools/run.bash"],
+    ["Step 2 ../scripts/run.sh: line 9: failed", "../scripts/run.sh"],
+    ["using ~/scripts/task.sh: line 4: failed", "~/scripts/task.sh"],
+    ["dash: 12: cd: can't cd to /missing", "/missing"],
+    ["psql:  main file.sql:4: ERROR: failed", "main file.sql:4"],
+    ["In file included from  sub dir/api.h:4:", "sub dir/api.h:4"],
+  ])("leaves the prefix outside the link for %s", (line, text) => {
+    const start = line.indexOf(text);
+    expect(extractTerminalLinks(line)).toEqual([
+      { kind: "path", text, start, end: start + text.length },
+    ]);
+  });
+
+  it("keeps URL priority over an embedded diagnostic", () => {
+    const url = "https://example.org/(source.c:5)";
+    const prefix = "==2== at 0x9: ";
+    expect(extractTerminalLinks(prefix + url)).toEqual([
+      { kind: "url", text: url, start: prefix.length, end: prefix.length + url.length },
+    ]);
+  });
+
+  it("keeps a diagnostic from swallowing URLs or suffix links", () => {
+    const line = "psql:https://example.com/test.sql:4: ERROR: broken";
+    expect(extractTerminalLinks(line).map((link) => link.kind)).toEqual(["url"]);
+    expect(
+      extractTerminalLinks("psql:/tmp/data files/example.sql:6: ERROR: see src/sql.ts").map(
+        (link) => link.text,
+      ),
+    ).toEqual(["/tmp/data files/example.sql:6", "src/sql.ts"]);
+  });
+
+  it("keeps ordinary paths available on long output rows", () => {
+    const line = "log.py:2: " + "output ".repeat(600) + "src/module.ts:2";
+    expect(extractTerminalLinks(line).map((link) => link.text)).toEqual(["src/module.ts:2"]);
+  });
+
+  it("preserves links in a diagnostic message and skips incomplete diagnostic rows", () => {
+    const line = "input.py:7: see https://example.org/ref or src/run.py:9";
+    expect(extractTerminalLinks(line).map((link) => link.text)).toEqual([
+      "input.py:7",
+      "https://example.org/ref",
+      "src/run.py:9",
+    ]);
+    expect(extractTerminalLinks(line, { truncated: true }).map((link) => link.text)).toEqual([
+      "https://example.org/ref",
+      "src/run.py:9",
+    ]);
+  });
+
   it("finds http urls and path tokens", () => {
     const line =
       "failed at https://example.com/docs and src/components/ThreadTerminalDrawer.tsx:42";
