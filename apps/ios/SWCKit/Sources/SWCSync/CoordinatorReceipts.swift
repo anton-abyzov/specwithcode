@@ -12,9 +12,7 @@ enum CoordinatorReceipt: Hashable, Sendable {
   }
 
   private static func titled(_ text: String) -> Self {
-    // Keep the internal route, including its original percent encoding.
-    let links = text.replacingOccurrences(of: #"(?<!\]\()studio://thread/[^\s)\]]*[\w%-]"#, with: "[Open thread]($0)", options: .regularExpression)
-    return .notice(links)
+    .notice(TranscriptFolding.noticeMarkdown(text))
   }
 
   static func classify(_ summary: String, outcome: NotificationOutcome? = nil) -> Self {
@@ -29,14 +27,19 @@ enum CoordinatorReceipt: Hashable, Sendable {
     }
     if matches(text, #"^From .+'s coordinator: "#) {
       // Keep an actionable subject, never the transport header.
-      let subject = text.replacingOccurrences(of: #"^From .+?'s coordinator: "#, with: "", options: .regularExpression)
+      let subject = text.replacingOccurrences(of: #"(?i)^From .+?'s coordinator: "#, with: "", options: .regularExpression)
       guard outcome == .failed || outcome == .cancelled || matches(subject, #"\?|\b(blocked|blocker|failed|failure|error|approval|needs? (you|your|input)|action required|permission denied|cannot|unable|sign in|please|waiting for you)\b"#) else { return .hidden }
       return titled(subject)
     }
+    if outcome == .failed || outcome == .cancelled { return titled(text) }
     if text.isEmpty || matches(text, back) || matches(text, #"^(View activity|Worked|Working|Activity)[. …]*$"#) {
       return .hidden
     }
-    if matches(text, #"^(?:(?:\d+ of )?\d+ )?(?:Delegated tasks?|Subagents?|Commands?|Monitors?|Background tasks?)(?: ".+")? finished(?: \(exit 0\)|: .+)?\.?$"#) {
+    // Notification.ts joins up to three named reports, with exit codes before
+    // the final verb. Only zero exits are routine.
+    let report = #"(?:(?:\d+ of )?\d+ )?(?:Delegated tasks?|Subagents?|Commands?|Monitors?|Background tasks?)(?: "[^"\n]*")?(?: \(exit 0\))?"#
+    if text == "Background activity updated" ||
+       matches(text, #"^\#(report)(?:(?:, | and )\#(report)){0,2} (?:finished|updated|reported new output)(?: \(exit 0\))?\.?$"#) {
       return .hidden
     }
     if let wake = internalPrompt(text) { return wake }
@@ -53,11 +56,10 @@ enum CoordinatorReceipt: Hashable, Sendable {
     if text.hasPrefix("Delegated task"), text.contains("Use task_status with") { return .hidden }
     if matches(text, #"^(Remote )?Worker .* finished: [^.]+\. Read it with studio_thread_read "#) {
       let title = text.components(separatedBy: ". Read it with studio_thread_read ")[0]
-      if title.hasSuffix(": failed") || title.hasSuffix(": cancelled") { return .notice(title + ".") }
-      return .hidden
+      return title.hasSuffix(": completed") || title.hasSuffix(": idle") ? .hidden : titled(title + ".")
     }
     if text.hasPrefix("Lost contact with remote worker "), let end = text.range(of: " Check it with studio_thread_read ") {
-      return .notice(String(text[..<end.lowerBound]))
+      return titled(String(text[..<end.lowerBound]))
     }
     return nil
   }
@@ -65,10 +67,11 @@ enum CoordinatorReceipt: Hashable, Sendable {
   static func message(id: String, author: ActorKind, text: String, notification: ThreadNotification?) -> Self? {
     if let notification { return classify(notification.summary, outcome: notification.outcome) }
     // Old snapshots can lack createdBy. Only server-owned IDs prove a wake in that case.
-    let wake = ["remote-worker-wake:", "launched-worker-wake:", "message:delegated-completion:"].contains { id.hasPrefix($0) }
+    let wake = ["remote-worker-wake:", "launched-worker-wake:", "coordinator-message:", "coordinator-message-digest:"].contains { id.hasPrefix($0) }
     guard wake || author == .agent || author == .system else { return nil }
     let display = classify(text)
-    return wake || display != .notice(text) ? display : nil
+    let original = titled(text.trimmingCharacters(in: .whitespacesAndNewlines))
+    return wake || display != original ? display : nil
   }
 
   static func visible(_ rows: [TranscriptRow]) -> [TranscriptRow] {
@@ -84,11 +87,20 @@ enum CoordinatorReceipt: Hashable, Sendable {
         guard seen.insert(text).inserted else { continue }
         row.kind = .notice(text: text)
       case nil:
+        if case let .assistant(text, false) = row.kind, text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { continue }
         // A later occurrence after real content can represent a new incident.
         if !row.isReasoning && !row.isFoldableStep { seen.removeAll(keepingCapacity: true) }
       }
       result.append(row)
     }
     return result
+  }
+}
+
+extension TranscriptFolding {
+  /// Give bare routes a title in every detail mode without changing stored rows.
+  public static func noticeMarkdown(_ text: String) -> String {
+    guard text.contains("studio://thread/") else { return text }
+    return text.replacingOccurrences(of: #"(?<!\]\()studio://thread/[^\s)\]]*[\w%-]"#, with: "[Open thread]($0)", options: .regularExpression)
   }
 }

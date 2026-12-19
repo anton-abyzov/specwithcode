@@ -23,7 +23,7 @@ public enum TranscriptMapper {
           case let .userMessage(message) where message.attachments.isEmpty:
             let record = messages[message.messageId]
             result.coordinatorReceipt = CoordinatorReceipt.message(
-              id: message.messageId, author: record?.createdBy ?? message.createdBy,
+              id: message.messageId, author: message.createdBy == .user ? record?.createdBy ?? .user : message.createdBy,
               text: message.text, notification: record?.notification)
           case let .commandExecution(command) where row.item.status == .completed && !result.isFailedTool:
             if command.input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,

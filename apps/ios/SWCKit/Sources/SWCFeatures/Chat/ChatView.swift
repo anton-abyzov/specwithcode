@@ -219,11 +219,13 @@ private struct ChatScreen: View {
   /// default): Results only and Folded steps fold each turn's steps behind one
   /// row; Everything shows them all. A transcript cached mid-run shows settled.
   private var visibleRows: [TranscriptRow] {
-    TranscriptFolding.rows(session.rows, detail: model.timelineDetail(for: target), isRunning: session.showsRunning, expandedFolds: expandedFolds, coordinator: target.projectRef != nil)
+    TranscriptFolding.rows(session.rows, detail: model.timelineDetail(for: target), isRunning: session.showsRunning, expandedFolds: expandedFolds, coordinator: target.projectRef != nil || target.threadRef?.threadId.hasPrefix("project-coordinator:") == true)
   }
 
   private var transcript: some View {
-    ScrollView {
+    let rows = visibleRows
+    let typing = showsTyping(in: rows)
+    return ScrollView {
       LazyVStack(alignment: .leading, spacing: WeaveSpacing.s4) {
         if case let .project(project) = target {
           LinkedCoordinatorBanner(project: project, coveredMachine: connectionNotice?.coveredMachine)
@@ -238,14 +240,14 @@ private struct ChatScreen: View {
               .accessibilityLabel("Loading messages")
             recoveryButton
           }
-        } else if session.rows.isEmpty {
+        } else if rows.isEmpty {
           if let error = session.loadError {
             loadFailedTranscript(error)
           } else {
             emptyTranscript
           }
         }
-        let window = TranscriptWindow.shown(visibleRows, limit: rowLimit)
+        let window = TranscriptWindow.shown(rows, limit: rowLimit)
         if window.hidden > 0 {
           Button("Show earlier messages") {
             var change = Transaction()
@@ -278,7 +280,7 @@ private struct ChatScreen: View {
           )
           .id(row.id)
         }
-        if showsTyping {
+        if typing {
           TypingIndicator()
             .padding(.leading, WeaveSpacing.contentInset - WeaveSpacing.gutter)
             .id(Self.typingId)
@@ -294,7 +296,7 @@ private struct ChatScreen: View {
       .padding(.bottom, WeaveSpacing.s4)
     }
     .scrollPosition($position)
-    .defaultScrollAnchor(session.rows.isEmpty ? .top : .bottom)
+    .defaultScrollAnchor(rows.isEmpty ? .top : .bottom)
     .scrollDismissesKeyboard(.interactively)
     // A tap on the conversation puts the keyboard away, even when there is
     // too little to scroll.
@@ -314,7 +316,7 @@ private struct ChatScreen: View {
       // The thread's model changed: a sent model is now either applied or overruled.
       router.sentModels[target] = nil
     }
-    .onChange(of: tailSignature) {
+    .onChange(of: TranscriptTail.signature(rows, showsTyping: typing)) {
       guard isNearBottom else { return }
       withTransaction(TranscriptTail.follow) { position.scrollTo(edge: .bottom) }
     }
@@ -591,15 +593,10 @@ private struct ChatScreen: View {
 
   /// Typing dots while a run is active and no reply is streaming yet; never
   /// over a transcript cached mid-run.
-  private var showsTyping: Bool {
+  private func showsTyping(in rows: [TranscriptRow]) -> Bool {
     guard session.showsRunning else { return false }
-    if case let .assistant(_, streaming) = session.rows.last?.kind, streaming { return false }
+    if case let .assistant(_, streaming) = rows.last?.kind, streaming { return false }
     return true
-  }
-
-  /// Changes whenever the bottom of the transcript changes.
-  private var tailSignature: String {
-    TranscriptTail.signature(session.rows, showsTyping: showsTyping)
   }
 
   // MARK: Header
