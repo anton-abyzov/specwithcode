@@ -8049,6 +8049,26 @@ describe("a session on this Mac", () => {
       cancel.resolve();
     });
 
+    it("keeps a held final when the helper mutes right after it", async () => {
+      const r = await begin(true, ["liveVoice"]);
+      await r.sessions.listen(true);
+      r.emit[0]!({ t: "open", voice: "voice-1", model: "gpt-live-1.2" });
+      const push = (event: HelperEvent) => wire.socket.push(encodeHelperMessage(event)!);
+      push({ event: "partial", utterance: 1, revision: 1, text: "what is to" });
+      // A single press: the helper sends its final, then mutes at once.
+      push({ event: "final", utterance: 1, revision: 2, text: "what is to plus to" });
+      push({ event: "mute", on: true });
+      await flush();
+      r.emit[0]!({ t: "transcript", item: 1, text: "What is 2 + 2?", final: true });
+      for (let i = 0; i < 6; i++) await flush();
+      expect(wire.received.find((request) => request.op === "say")).toMatchObject({
+        op: "say",
+        text: "2 + 2 is 4.",
+      });
+      r.sessions.stop();
+      cancel.resolve();
+    });
+
     it("speaks a released line on this Mac when the server did not take it", async () => {
       const r = await begin(true, ["liveVoice"]);
       await r.sessions.listen(true);

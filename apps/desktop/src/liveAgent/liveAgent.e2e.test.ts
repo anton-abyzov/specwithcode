@@ -78,9 +78,11 @@ const LiveAgentDecider = await load("liveAgent/LiveAgentDecider.ts");
 const { routeLayer } = await load("liveAgent/LiveAgentHttp.ts");
 const LiveAgentModels = await load("liveAgent/LiveAgentModels.ts");
 const LiveAgentSpend = await load("liveAgent/LiveAgentSpend.ts");
+const LiveAgentVoice = await load("liveAgent/LiveAgentVoice.ts");
 const SqlitePersistence = await load("persistence/Sqlite.ts");
 const ServerSettings = await load("serverSettings.ts");
 const { TeamRules } = await load("teamRules/TeamRules.ts");
+const { GptLive, GptLiveError } = await load("voice/live/gptLivePort.ts");
 
 const { LiveAgentServer } = await import("./LiveAgentServer.ts");
 const { LiveAgentSessions } = await import("./LiveAgentSession.ts");
@@ -183,6 +185,14 @@ function serverLayer(
   const services = Layer.mergeAll(
     LiveAgentDecider.layer,
     Layer.effect(LiveAgentAsk, makeAsk(port)),
+    // GPT-Live voice is off here: its port never reaches the network.
+    LiveAgentVoice.layer.pipe(
+      Layer.provide(
+        Layer.succeed(GptLive)({
+          connect: () => Effect.fail(new GptLiveError({ reason: "unreachable" })),
+        }),
+      ),
+    ),
   ).pipe(
     Layer.provideMerge(LiveAgentModels.layer),
     Layer.provideMerge(Layer.mergeAll(LiveAgentConfig.layer, LiveAgentSpend.layer)),
