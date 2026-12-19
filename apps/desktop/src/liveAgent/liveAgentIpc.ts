@@ -248,6 +248,8 @@ export const make = Effect.gen(function* () {
     // The pill or the text window's close button: saved like a Settings change, display only.
     saveDisplay: (patch) => settings.saveConfig(patch),
     record: timingLog(environment.path.join(environment.logDir, LIVE_AGENT_TIMING_FILE)),
+    // The pill names the talk shortcut only while this app holds it (M3-07).
+    talkShortcut: () => shortcut.retained(),
   });
 
   // Never start on the transient enabled state between a write and a shortcut rollback.

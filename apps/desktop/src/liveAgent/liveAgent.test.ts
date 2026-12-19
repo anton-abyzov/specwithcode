@@ -6990,6 +6990,26 @@ describe("a session on this Mac", () => {
     cancel.resolve();
   });
 
+  it.each([
+    ["held", "Control+Alt+H", "Control+Alt+H"],
+    ["taken by another app", null, null],
+  ])("names the talk shortcut in start only while this app holds it (%s)", async (_, held, sent) => {
+    wire = helperWire(cancel.promise, undefined, granted, { capabilities: ["talkShortcut"] });
+    child.stdio[3] = wire.socket;
+    const sessions = new LiveAgentSessions({
+      host: mac,
+      server: server as never,
+      notify,
+      record: () => undefined,
+      talkShortcut: () => held,
+    });
+    expect((await sessions.startForPanel()).ok).toBe(true);
+    const start = wire.received.find((r) => r.op === "start") as Record<string, unknown>;
+    expect(start.talkShortcut).toBe(sent ?? undefined);
+    sessions.stop();
+    cancel.resolve();
+  });
+
   it("forgets a queued turn if Stop wins the grant race", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const pending = Promise.withResolvers<Awaited<ReturnType<typeof server.startSession>>>();
@@ -8156,6 +8176,44 @@ describe("a session on this Mac", () => {
         /Permission for this session ended.*OpenAI speech access/,
       );
       expect(notify.mock.calls[1]?.[0]).not.toContain("renew");
+      sessions.stop();
+      cancel.resolve();
+    });
+
+    it.each([
+      [["cloudSpeech", "micStop"] as LiveAgentCapability[], true],
+      [["cloudSpeech"] as LiveAgentCapability[], false],
+    ])("a later refusal turns a mic that stays on off with the reason (%j)", async (caps, stops) => {
+      speechSecret
+        .mockResolvedValueOnce(secretOf(SECRET))
+        .mockResolvedValueOnce({ ok: false, error: "budget" });
+      const sessions = await begin(true, caps);
+      await fire(SPEECH_KEY_REFRESH_MS);
+      const offs = wire.received.filter((r) => r.op === "listen");
+      expect(offs).toEqual(
+        stops
+          ? [
+              expect.objectContaining({
+                on: false,
+                reason:
+                  "OpenAI speech stopped. This session reached its spending limit. Turn the mic on again or type.",
+              }),
+            ]
+          : [],
+      );
+      sessions.stop();
+      cancel.resolve();
+    });
+
+    it.each([
+      ["a first refusal", "budget", false],
+      ["a transient error", "timeout", true],
+    ])("leaves the mic alone on %s", async (_, error, later) => {
+      if (later) speechSecret.mockResolvedValueOnce(secretOf(SECRET));
+      speechSecret.mockResolvedValueOnce({ ok: false, error });
+      const sessions = await begin(true, ["cloudSpeech", "micStop"]);
+      if (later) await fire(SPEECH_KEY_REFRESH_MS);
+      expect(wire.ops()).not.toContain("listen");
       sessions.stop();
       cancel.resolve();
     });
@@ -10359,7 +10417,7 @@ describe("opening by name and the progress rule (t80)", () => {
     await vi.waitFor(() => expect(r.rows).toHaveLength(2));
     expect(r.server.turn).not.toHaveBeenCalled();
     expect(r.acts()).toHaveLength(0);
-    expect(r.says().at(-1)).toBe("I couldn't finish that open. Say the name again.");
+    expect(r.says().at(-1)).toBe("I couldn't finish that open. Try the name again.");
     expect(r.rows[1]).toMatchObject({ outcome: "asked" });
   });
 

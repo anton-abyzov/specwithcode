@@ -162,6 +162,11 @@ export interface LiveAgentSessionDeps {
   readonly followUp?: RecentTargets;
   /** The local model's absolute folder (`localSpeechModel.ts`), resolved in main for the server's home. */
   readonly speechModelFolder?: () => string | null | Promise<string | null>;
+  /**
+   * The talk shortcut this app holds now, or null when another app or feature has it. Left out,
+   * the saved one is assumed held. The pill names it only while a press reaches Persi Jarvis.
+   */
+  readonly talkShortcut?: () => string | null;
 }
 
 /** Shown when the helper refuses start although the permission checklist looked complete. */
@@ -1026,10 +1031,14 @@ export class LiveAgentSessions {
       !["speech_unavailable", "unavailable", "timeout", "busy", "internal"].includes(error)
     ) {
       live.speechMint = "refused";
-      if (!first)
+      if (!first) {
+        const reason = SPEECH_REFUSALS[error] ?? "Check Settings before your next session.";
         this.#deps.notify(
-          `${SPEECH_REFUSALS[error] ?? "Check Settings before your next session."} Jarvis won't request OpenAI speech access again this session.`,
+          `${reason} Jarvis won't request OpenAI speech access again this session.`,
         );
+        // A mic that stays on never moves to Apple speech quietly: it turns off and says why.
+        void this.#micStop(live, `OpenAI speech stopped. ${reason} Turn the mic on again or type.`);
+      }
       return false;
     }
     // Renew at 45 min (or 75% of remaining TTL, >= 60 s); retry transient failures on the backoff ladder.
@@ -1046,6 +1055,14 @@ export class LiveAgentSessions {
       if (!live.halted && this.#live === live) void this.#speechKey(live, false);
     });
     return error === null;
+  }
+
+  /** Turns the helper's mic off with the reason the pill shows. Older helpers keep listening. */
+  async #micStop(live: Live, reason: string): Promise<void> {
+    if (live.halted || !live.pipe || !live.capabilities.includes("micStop")) return;
+    await live.pipe
+      .request({ op: "listen", on: false, reason: reason.slice(0, 160) })
+      .catch(() => null);
   }
 
   /** When the helper took a new secret, its expiry; "over" when the session ended meanwhile. */
@@ -1411,9 +1428,10 @@ export class LiveAgentSessions {
 
   /** `start` with the grant's mode and recipients; a running helper takes it as a mode change. */
   async #startHelper(live: Live, pipe: LiveAgentPipe, grant: LiveAgentGrant): Promise<boolean> {
+    const held = this.#deps.talkShortcut ? this.#deps.talkShortcut() : live.config?.shortcut;
     const talkShortcut =
-      live.capabilities.includes("talkShortcut") && live.config
-        ? canonicalAccelerator(live.config.shortcut, "darwin")
+      live.capabilities.includes("talkShortcut") && live.config && held
+        ? canonicalAccelerator(held, "darwin")
         : null;
     const started = await pipe
       .request({

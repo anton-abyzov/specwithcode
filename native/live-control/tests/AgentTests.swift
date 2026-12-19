@@ -1327,6 +1327,13 @@ struct AgentTests {
     expect(AgentWire.parseRequest(#"{"id":4,"op":"listen","on":true,"shortcut":true}"#) != nil &&
            AgentWire.parseRequest(#"{"id":4,"op":"listen","on":false,"shortcut":true}"#) == nil,
            "only a microphone request can confirm a talk key")
+    // M3-07 micStop: the desktop may say why it turns the mic off; never with on, never empty.
+    expect(AgentWire.parseRequest(#"{"id":5,"op":"listen","on":false,"reason":"OpenAI speech stopped. Turn the mic on again or type."}"#) != nil
+           && AgentWire.parseRequest(#"{"id":5,"op":"listen","on":true,"reason":"x"}"#) == nil
+           && AgentWire.parseRequest(#"{"id":5,"op":"listen","on":false,"reason":""}"#) == nil
+           && AgentWire.parseRequest(#"{"id":5,"op":"listen","on":false,"reason":7}"#) == nil,
+           "listen off carries a short reason only")
+    expect(AgentWire.capabilities.contains("micStop"), "the contract lists micStop")
     for (chord,code,mods) in [("Control+Alt+H", Int64(4), CGEventFlags([.maskControl, .maskAlternate])),
                                ("Alt+Space", 49, [.maskAlternate]), ("Command+Shift+Space", 49, [.maskCommand, .maskShift])] {
       var answer = TakeoverMachine()

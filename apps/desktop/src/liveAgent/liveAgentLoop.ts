@@ -1012,7 +1012,7 @@ const ENDING_MAX = 110;
 export const ENDING_FALLBACK: Readonly<Record<ActionOutcome, string>> = {
   done: "Done.",
   simulated: "Shown only. Nothing was changed.",
-  asked: "Say or type that another way.",
+  asked: "Try that another way, or type it.",
   stopped: "Stopped.",
   failed: "That didn't work. Try again.",
   unverified: "I couldn't confirm that worked. Check the screen.",
@@ -2932,7 +2932,7 @@ export class LiveAgentLoop {
         task.local = true;
         task.ended = "asked";
         this.#clocks(task, "instant");
-        await this.#say("I couldn't finish that open. Say the name again.", gen).catch(() => null);
+        await this.#say("I couldn't finish that open. Try the name again.", gen).catch(() => null);
         if (!this.#stale(gen) && !task.finished) this.#finish(task, "asked");
         return;
       }
