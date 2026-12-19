@@ -5074,6 +5074,49 @@ it.effect(
   },
 );
 
+it.effect(
+  "M3-06 on 1.3.8: the ChatGPT plan with OpenAI speech mints with a key saved before, no 409",
+  () =>
+    Effect.gen(function* () {
+      const plan = {
+        provider: "codex-plan",
+        speechBackend: "openai-realtime",
+        consent: { ...READY.consent, audio: ["OpenAI"] },
+      } as const;
+      // The owner's M3 state: the plan, OpenAI speech chosen and agreed, and an OpenAI key saved
+      // earlier, either for the model before the move to the plan or for safety checks. 1.3.8
+      // answered 409 `no_speech_key` and every request ran on this Mac's recognizer.
+      for (const [label, first, key] of [
+        ["model key", READY, READY.apiKey],
+        [
+          "checks key",
+          { ...READY, apiKey: "", decider: "openai-decisions", decisionsApiKey: SPEECH_KEY },
+          SPEECH_KEY,
+        ],
+      ] as const) {
+        const stub = planStub();
+        const h = harness({ codex: stub.open, cloudSpeech: true });
+        yield* Effect.gen(function* () {
+          const { call, json, main } = yield* h.client;
+          yield* json("PUT", LIVE_AGENT_ROUTES.config, first);
+          const saved = yield* json("PUT", LIVE_AGENT_ROUTES.config, plan);
+          expect(saved.body, label).toMatchObject({ provider: "codex-plan", hasSpeechKey: false });
+          expect(saved.body.speechKeyFrom, label).toBeDefined();
+          yield* startGrant(json, "guide");
+          h.provider.onCall((upstream) => {
+            upstream.push(
+              JSON.stringify({ value: SPEECH_SECRET, expires_at: 1_900_000_000, session: {} }),
+            );
+            upstream.close();
+          });
+          const minted = yield* mintRequest(call, main);
+          expect(minted.status, label).toBe(200);
+          expect(h.provider.calls.map((c) => c.auth), label).toEqual([`Bearer ${key}`]);
+        }).pipe(Effect.provide(h.socket));
+      }
+    }),
+);
+
 /**
  * A settings file that already names OpenAI speech, written before the server first reads it: a
  * local planner, so no key is needed, and the given consent.
