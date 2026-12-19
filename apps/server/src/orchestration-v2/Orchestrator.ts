@@ -14414,7 +14414,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               if (
                 archivedThread === null ||
                 archivedThread.lineage.relationshipToParent !== "subagent" ||
-                archivedThread.lineage.parentThreadId === null
+                archivedThread.lineage.parentThreadId === null ||
+                archivedThread.creationSource === "provider"
               ) {
                 return Effect.succeed(result);
               }
@@ -14440,7 +14441,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                   existing === null ||
                   existing.archivedAt === null ||
                   existing.lineage.relationshipToParent !== "subagent" ||
-                  existing.lineage.parentThreadId === null
+                  existing.lineage.parentThreadId === null ||
+                  existing.creationSource === "provider"
                 ) {
                   return yield* Effect.fail(error);
                 }
