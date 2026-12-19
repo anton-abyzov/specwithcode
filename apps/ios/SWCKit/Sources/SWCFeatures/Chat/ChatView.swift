@@ -219,7 +219,7 @@ private struct ChatScreen: View {
   /// default): Results only and Folded steps fold each turn's steps behind one
   /// row; Everything shows them all. A transcript cached mid-run shows settled.
   private var visibleRows: [TranscriptRow] {
-    TranscriptFolding.rows(session.rows, detail: model.timelineDetail(for: target), isRunning: session.showsRunning, expandedFolds: expandedFolds)
+    TranscriptFolding.rows(session.rows, detail: model.timelineDetail(for: target), isRunning: session.showsRunning, expandedFolds: expandedFolds, coordinator: target.projectRef != nil)
   }
 
   private var transcript: some View {
@@ -1156,7 +1156,7 @@ private struct ChatScreen: View {
   private func openThreadLink(_ url: URL, in row: TranscriptRow) {
     let markdown: String? = switch row.kind {
     case let .user(text, _, _): text
-    case let .assistant(text, _): text
+    case let .assistant(text, _), let .notice(text): text
     default: nil
     }
     openThreadLink(url, markdown: markdown)

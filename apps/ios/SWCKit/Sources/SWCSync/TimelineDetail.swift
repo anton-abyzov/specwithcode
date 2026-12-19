@@ -49,9 +49,11 @@ public enum TranscriptFolding {
     _ rows: [TranscriptRow],
     detail: TimelineDetail,
     isRunning: Bool,
-    expandedFolds: Set<String> = []
+    expandedFolds: Set<String> = [],
+    coordinator: Bool = false
   ) -> [TranscriptRow] {
     guard detail != .verbose else { return rows }
+    let rows = coordinator && detail == .concise ? CoordinatorReceipt.visible(rows) : rows
     var segments: [[TranscriptRow]] = [[]]
     for row in rows {
       if row.isUser { segments.append([row]) } else { segments[segments.count - 1].append(row) }

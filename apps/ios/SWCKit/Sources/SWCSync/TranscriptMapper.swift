@@ -8,32 +8,59 @@ public enum TranscriptMapper {
   /// its environment id, for routed messages that carry one.
   public static func rows(for projection: ThreadProjection, environmentId: String, machineLabel: ((String) -> String)? = nil) -> [TranscriptRow] {
     let requests = Dictionary(projection.runtimeRequests.map { ($0.id, $0) }, uniquingKeysWith: { _, last in last })
+    let messages = Dictionary(projection.messages.map { ($0.id, $0) }, uniquingKeysWith: { _, last in last })
     let timeline = projection.visibleTurnItems
       .sorted { $0.position < $1.position }
       .compactMap { row in
         kind(for: row.item, requests: requests, environmentId: environmentId, machineLabel: machineLabel).map { kind in
           var result = TranscriptRow(id: row.id, kind: placed(kind, visibility: row.visibility))
-          if case let .userInputRequest(request) = row.item.content { result.questions = request.questions }
+          switch row.item.content {
+          case let .userInputRequest(request): result.questions = request.questions
+          case let .notification(note):
+            result.coordinatorReceipt = CoordinatorReceipt.classify(note.summary, outcome: note.outcome)
+          case let .systemNotice(note):
+            result.coordinatorReceipt = CoordinatorReceipt.classify(note.message)
+          case let .userMessage(message) where message.attachments.isEmpty:
+            let record = messages[message.messageId]
+            result.coordinatorReceipt = CoordinatorReceipt.message(
+              id: message.messageId, author: record?.createdBy ?? message.createdBy,
+              text: message.text, notification: record?.notification)
+          case let .commandExecution(command) where row.item.status == .completed && !result.isFailedTool:
+            if command.input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+               (command.output ?? "").isEmpty, command.outputOmitted != true {
+              result.coordinatorReceipt = .hidden
+            }
+          case let .dynamicTool(tool) where row.item.status == .completed && !result.isFailedTool:
+            let name = tool.toolName ?? row.item.title ?? row.item.toolSource?.name ?? ""
+            if name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+               tool.input == .null, tool.output == nil, tool.outputOmitted != true, tool.viewedImagePath == nil {
+              result.coordinatorReceipt = .hidden
+            }
+          default: break
+          }
           return result
         }
       }
-    return timeline + queuedRows(projection, machineLabel: machineLabel)
+    return timeline + queuedRows(projection, messages: messages, machineLabel: machineLabel)
   }
 
   /// Messages you queued behind the active run. They have no turn item until
   /// their run starts, so they come from the runs and messages, in queue order,
   /// as the web client lists them. Automatic notification runs are left out.
-  static func queuedRows(_ projection: ThreadProjection, machineLabel: ((String) -> String)? = nil) -> [TranscriptRow] {
+  static func queuedRows(_ projection: ThreadProjection, messages: [String: ConversationMessage], machineLabel: ((String) -> String)? = nil) -> [TranscriptRow] {
     let inTimeline = Set(userMessages(projection).map(\.messageId))
-    let messages = Dictionary(projection.messages.map { ($0.id, $0) }, uniquingKeysWith: { _, last in last })
     return projection.runs
       .filter { $0.status == .queued && !inTimeline.contains($0.userMessageId) }
       .sorted { ($0.queuePosition ?? $0.ordinal, $0.ordinal) < ($1.queuePosition ?? $1.ordinal, $1.ordinal) }
-      .compactMap { run in
+      .compactMap { run -> TranscriptRow? in
         let message = messages[run.userMessageId]
         if message?.notification != nil { return nil }
         let text = message.map { RoutedMessageDisplay.text($0.text, messageId: $0.id, createdBy: $0.createdBy, senderThreadId: $0.senderThreadId, machineLabel: machineLabel) } ?? "Queued message"
-        return TranscriptRow(id: "queued:\(run.id)", kind: .user(text: text, state: run.queueHeld == true ? .held : .queued, attachments: (message?.attachments ?? []).map(TranscriptAttachment.init)))
+        var row = TranscriptRow(id: "queued:\(run.id)", kind: .user(text: text, state: run.queueHeld == true ? .held : .queued, attachments: (message?.attachments ?? []).map(TranscriptAttachment.init)))
+        if let message, message.attachments.isEmpty {
+          row.coordinatorReceipt = CoordinatorReceipt.message(id: message.id, author: message.createdBy, text: message.text, notification: nil)
+        }
+        return row
       }
   }
 

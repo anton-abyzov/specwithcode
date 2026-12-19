@@ -93,7 +93,13 @@ struct TranscriptRowView: View {
       ChatErrorBanner(message: message, limited: limited, resetAt: resetAt, changeModel: changeModel)
 
     case let .notice(text):
-      Text(text)
+      Group {
+        if text.contains("studio://thread/") || text.contains("](") {
+          MarkdownText(text, onOpenLink: onOpenLink)
+        } else {
+          Text(text)
+        }
+      }
         .weaveFont(.caption)
         .foregroundStyle(Color.weave.muted)
         .multilineTextAlignment(.center)
