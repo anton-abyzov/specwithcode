@@ -21,8 +21,8 @@ static STOPPING: AtomicBool = AtomicBool::new(false);
 
 struct Options {
     parent_pid: Option<u32>,
-    /// Test only: one `permissions` event a moment after the hello reply, written while the
-    /// reader waits, to prove both directions run at once.
+    /// Test only: names the slot 3 transport on stderr, and writes one `permissions` event a
+    /// moment after the hello reply while the reader waits, to prove both directions run at once.
     pipe_probe: bool,
 }
 
@@ -87,10 +87,14 @@ fn main() {
     let Some(options) = options() else {
         std::process::exit(2)
     };
-    let (mut reader, writer) = match pipe::open_from_env() {
-        Ok(pair) => pair,
+    let (mut reader, writer, transport) = match pipe::open_from_env() {
+        Ok(opened) => opened,
         Err(_) => std::process::exit(2),
     };
+    if options.pipe_probe {
+        use std::io::Write;
+        let _ = writeln!(std::io::stderr(), "slot3: {}", transport.name());
+    }
     {
         let writer = writer.clone();
         pipe::watch_liveness(move || stop("pipe_closed", &writer));

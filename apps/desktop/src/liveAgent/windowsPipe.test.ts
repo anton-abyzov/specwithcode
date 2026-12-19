@@ -40,7 +40,7 @@ function spawnHelper(
   env: Record<string, string> = { PERSI_AGENT_PIPE: "3" },
 ) {
   const child = NodeChildProcess.spawn(helper!, ["--agent", ...args], {
-    stdio: ["pipe", "ignore", "ignore", slot3],
+    stdio: ["pipe", "ignore", "pipe", slot3],
     env: { ...(process.env.SystemRoot ? { SystemRoot: process.env.SystemRoot } : {}), ...env },
     windowsHide: true,
   });
@@ -68,6 +68,21 @@ function pipeOf(child: NodeChildProcess.ChildProcess) {
 
 const HELLO = { id: 1, op: "hello", version: 7, mode: "act" };
 
+/** What `--pipe-probe` says the helper found in slot 3. */
+async function transportOf(child: NodeChildProcess.ChildProcess): Promise<string> {
+  const lines = NodeReadline.createInterface({ input: child.stderr!, crlfDelay: Infinity })[
+    Symbol.asyncIterator
+  ]();
+  const line = await within(lines.next(), 5000, "transport line on stderr");
+  return line.done ? "" : line.value;
+}
+
+/** On Windows plain `"pipe"` arrives synchronous and `"overlapped"` overlapped; elsewhere fd 3. */
+const EXPECTED_TRANSPORT = {
+  pipe: windows ? "slot3: synchronous" : "slot3: fd3",
+  overlapped: windows ? "slot3: overlapped" : "slot3: fd3",
+} as const;
+
 describe.skipIf(!windows && helper === undefined)("Persi Jarvis helper pipe", () => {
   it("has the built helper", () => {
     expect(helper, "PERSI_JARVIS_PIPE_HELPER names persi-live-control.exe").toBeTruthy();
@@ -77,6 +92,7 @@ describe.skipIf(!windows && helper === undefined)("Persi Jarvis helper pipe", ()
     it("answers hello, writes while it waits to read, and stops when stdin ends", async () => {
       const { child, exited } = spawnHelper(slot3, ["--pipe-probe"]);
       const pipe = pipeOf(child);
+      expect(await transportOf(child)).toBe(EXPECTED_TRANSPORT[slot3]);
 
       pipe.send(HELLO);
       const hello = await pipe.next(5000);

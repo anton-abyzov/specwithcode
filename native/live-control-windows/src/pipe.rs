@@ -165,13 +165,39 @@ impl PipeWriter {
     }
 }
 
+/// How slot 3 arrived. The desktop spawns with `"overlapped"` on Windows; `Synchronous` is what
+/// plain `"pipe"` gives, and is served by peeking instead of a blocking read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Transport {
+    #[cfg(windows)]
+    Overlapped,
+    #[cfg(windows)]
+    Synchronous,
+    /// Not Windows: fd 3.
+    #[cfg(not(windows))]
+    Fd3,
+}
+
+impl Transport {
+    pub fn name(self) -> &'static str {
+        match self {
+            #[cfg(windows)]
+            Transport::Overlapped => "overlapped",
+            #[cfg(windows)]
+            Transport::Synchronous => "synchronous",
+            #[cfg(not(windows))]
+            Transport::Fd3 => "fd3",
+        }
+    }
+}
+
 /// Opens the pipe `PERSI_AGENT_PIPE` names. Only `3` is read today.
-pub fn open_from_env() -> Result<(PipeReader, PipeWriter), OpenError> {
+pub fn open_from_env() -> Result<(PipeReader, PipeWriter, Transport), OpenError> {
     match std::env::var("PERSI_AGENT_PIPE") {
         Ok(value) if value == "3" => {}
         _ => return Err(OpenError::NoEnv),
     }
-    let (reader, writer) = imp::open_slot3()?;
+    let (reader, writer, transport) = imp::open_slot3()?;
     Ok((
         PipeReader {
             inner: reader,
@@ -179,6 +205,7 @@ pub fn open_from_env() -> Result<(PipeReader, PipeWriter), OpenError> {
             ready: Default::default(),
         },
         PipeWriter::start(writer),
+        transport,
     ))
 }
 
@@ -346,7 +373,7 @@ mod imp {
         mode: Mode,
     }
 
-    pub fn open_slot3() -> Result<(Reader, Writer), OpenError> {
+    pub fn open_slot3() -> Result<(Reader, Writer, super::Transport), OpenError> {
         let handle = Handle(slot3_handle()?);
         if is_synchronous(handle.0)? {
             let lock = Arc::new(Mutex::new(()));
@@ -359,6 +386,7 @@ mod imp {
                     handle,
                     mode: Mode::Synchronous(lock),
                 },
+                super::Transport::Synchronous,
             ))
         } else {
             Ok((
@@ -370,6 +398,7 @@ mod imp {
                     handle,
                     mode: Mode::Overlapped(Event::new().map_err(OpenError::Io)?),
                 },
+                super::Transport::Overlapped,
             ))
         }
     }
@@ -508,7 +537,7 @@ mod imp {
     pub struct Reader(File);
     pub struct Writer(File);
 
-    pub fn open_slot3() -> Result<(Reader, Writer), OpenError> {
+    pub fn open_slot3() -> Result<(Reader, Writer, super::Transport), OpenError> {
         // SAFETY: fd 3 is checked before use; a closed descriptor fails `metadata`.
         let file = unsafe { File::from_raw_fd(3) };
         if file.metadata().is_err() {
@@ -516,7 +545,7 @@ mod imp {
             return Err(OpenError::NoPipe("fd 3 is closed"));
         }
         let writer = file.try_clone().map_err(OpenError::Io)?;
-        Ok((Reader(file), Writer(writer)))
+        Ok((Reader(file), Writer(writer), super::Transport::Fd3))
     }
 
     impl Reader {
