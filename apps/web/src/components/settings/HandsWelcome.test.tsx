@@ -705,8 +705,12 @@ it("keeps Speech Recognition required for OpenAI speech with an older helper (M3
 });
 
 it("keeps Speech Recognition required for OpenAI speech without a saved key (M3-03)", async () => {
+  // A ChatGPT plan pays for no transcription: no OpenAI API key is saved for speech.
   const { bridge, click, report, toReview, buttons } = await mount({
     ...chosen,
+    provider: "codex-plan",
+    model: "gpt-6.1-terra",
+    prices: null,
     speak: true,
     speechBackend: "openai-realtime",
   });
