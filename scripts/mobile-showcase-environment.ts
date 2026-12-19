@@ -100,7 +100,7 @@ export function RemoteHandoffCard(props: { machine: string; latencyMs: number })
 `;
 
 const PROJECT_FAVICONS = {
-  studio: `<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 1024 1024"><title>SpecWithCode</title><defs><linearGradient id="specwithcode-tile" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#6E7DFF"/><stop offset="1" stop-color="#4A58E8"/></linearGradient></defs><rect width="1024" height="1024" rx="230.4" fill="url(#specwithcode-tile)"/><path fill="#FFFFFF" d="M318.38 331.459L484.38 477.459A46 46 0 0 1 484.38 546.541L318.38 692.541A46 46 0 0 1 257.62 623.459L384.348 512L257.62 400.541A46 46 0 0 1 318.38 331.459ZM544 506H756A42 42 0 0 1 756 590H544A42 42 0 0 1 544 506ZM544 630H692A42 42 0 0 1 692 714H544A42 42 0 0 1 544 630Z"/></svg>`,
+  studio: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="64" height="64"><title>Persi</title><defs><linearGradient id="persi-tab-tile" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#8E72E6"/><stop offset=".5" stop-color="#5E3FB6"/><stop offset="1" stop-color="#28106A"/></linearGradient></defs><rect width="512" height="512" rx="115.2" fill="url(#persi-tab-tile)"/><path fill="#FFD15C" transform="translate(63.31 40.02) scale(4.03702)" d="M6.85 92.21L25.55 17.21A5 5 0 0 0 15.85 14.79L-2.85 89.79A5 5 0 0 0 6.85 92.21ZM53.51 91.27L53.51 91.27Q43.46 91.27 36.89 86.68Q30.32 82.09 29.64 73.79L29.64 73.79L43.80 73.79Q44.19 77.16 46.63 79.06Q49.07 80.97 53.27 80.97L53.27 80.97Q57.27 80.97 59.57 79.45Q61.86 77.94 61.86 75.55L61.86 75.55Q61.86 73.50 60.08 72.25Q58.30 71.01 55.17 70.37L55.17 70.37L46.14 68.61Q30.81 65.68 30.81 53.57L30.81 53.57Q30.81 46.25 36.72 41.81Q42.63 37.36 52.68 37.36L52.68 37.36Q62.69 37.36 68.80 42.05Q74.90 46.74 75.10 54.79L75.10 54.79L61.77 54.79Q61.72 51.72 59.30 49.64Q56.88 47.57 53.07 47.57L53.07 47.57Q49.36 47.57 47.26 49.16Q45.16 50.74 45.16 53.04L45.16 53.04Q45.16 55.04 46.80 56.31Q48.44 57.58 51.41 58.21L51.41 58.21L61.18 60.12Q68.99 61.63 72.68 65.07Q76.37 68.52 76.37 74.23L76.37 74.23Q76.37 79.36 73.46 83.19Q70.55 87.02 65.40 89.15Q60.25 91.27 53.51 91.27ZM97.48 90L83.08 90L83.08 38.44L97.48 38.44L97.48 90ZM90.26 31.94L90.26 31.94Q86.69 31.94 84.35 29.77Q82.01 27.60 82.01 24.28L82.01 24.28Q82.01 20.96 84.35 18.78Q86.69 16.61 90.26 16.61L90.26 16.61Q93.77 16.61 96.12 18.78Q98.46 20.96 98.46 24.28L98.46 24.28Q98.46 27.60 96.12 29.77Q93.77 31.94 90.26 31.94Z"/></svg>`,
   react: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <rect width="64" height="64" rx="15" fill="#20232a"/>
   <g fill="none" stroke="#61dafb" stroke-width="2.8"><ellipse cx="32" cy="32" rx="25" ry="9"/><ellipse cx="32" cy="32" rx="25" ry="9" transform="rotate(60 32 32)"/><ellipse cx="32" cy="32" rx="25" ry="9" transform="rotate(120 32 32)"/></g>
@@ -166,9 +166,9 @@ export const SHOWCASE_THREADS = [
     branch: "feat/remote-command-center",
     minutesAgo: 3,
     request:
-      "Give SpecWithCode a remote-first command center. Make three machines feel one tap away, keep agent work in sync, and make every handoff feel instant.",
+      "Give Persi a remote-first command center. Make three machines feel one tap away, keep agent work in sync, and make every handoff feel instant.",
     response:
-      "SpecWithCode now treats every machine like it is right here in the room. ✦\n\n- Moonbase, Suspense Station, and Kernel Cabin stay live together\n- Terminal state follows you without losing a single line\n- Agent work remains perfectly in sync across devices\n- Handoffs land before your train of thought can wander\n\nI also ran the changed workspace: **612 tests passed**.",
+      "Persi now treats every machine like it is right here in the room. ✦\n\n- Moonbase, Suspense Station, and Kernel Cabin stay live together\n- Terminal state follows you without losing a single line\n- Agent work remains perfectly in sync across devices\n- Handoffs land before your train of thought can wander\n\nI also ran the changed workspace: **612 tests passed**.",
   },
   {
     id: "pocket-command-center",
@@ -333,7 +333,7 @@ async function seedCompanionWorkspace(input: {
   await NodeFSP.writeFile(NodePath.join(input.workspaceRoot, "favicon.svg"), input.favicon);
   await NodeFSP.writeFile(
     NodePath.join(input.workspaceRoot, "README.md"),
-    `# ${input.title}\n\nSeeded by the SpecWithCode mobile screenshot harness.\n`,
+    `# ${input.title}\n\nSeeded by the Persi mobile screenshot harness.\n`,
   );
   await initializeRepository({
     workspaceRoot: input.workspaceRoot,
