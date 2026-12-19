@@ -5747,25 +5747,25 @@ describe("GPT-Live voice from the helper to OpenAI and back (1953)", () => {
       for (const wake of [...waiters]) wake();
     };
     const until = (ready: () => boolean, what: string) =>
-      Effect.promise(
-        () =>
-          new Promise<void>((resolve, reject) => {
-            if (ready()) {
-              resolve();
-              return;
-            }
-            const timer = setTimeout(() => {
-              waiters.delete(check);
-              reject(new Error(`never happened: ${what}`));
-            }, 10_000);
-            const check = () => {
-              if (!ready()) return;
-              clearTimeout(timer);
-              waiters.delete(check);
-              resolve();
-            };
-            waiters.add(check);
-          }),
+      Effect.callback<void>((resume) => {
+        if (ready()) {
+          resume(Effect.void);
+          return;
+        }
+        const check = () => {
+          if (!ready()) return;
+          waiters.delete(check);
+          resume(Effect.void);
+        };
+        waiters.add(check);
+        return Effect.sync(() => {
+          waiters.delete(check);
+        });
+      }).pipe(
+        Effect.timeoutOption("10 seconds"),
+        Effect.flatMap((done) =>
+          done._tag === "Some" ? Effect.void : Effect.die(`never happened: ${what}`),
+        ),
       );
     return { notify, until };
   };
