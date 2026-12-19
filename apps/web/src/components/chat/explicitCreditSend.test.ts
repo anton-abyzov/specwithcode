@@ -480,6 +480,7 @@ describe("actual callback integration", () => {
       projectDraftSendGuard: { preventSend: () => false },
       usageLimitsOffered: false,
       appCommandsOffered: false,
+      forkContext: false,
       composerHasNonPromptContent: false,
       parseAwayAppCommand: () => null,
       openComposerAppDialog: vi.fn(),
