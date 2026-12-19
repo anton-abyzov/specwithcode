@@ -308,7 +308,7 @@ describe("coordinator reply sources", () => {
   });
 });
 
-it("groups six routine runs, preserves the finding and keeps live and restored rows in order", async () => {
+it("omits six routine runs, preserves the finding and keeps live and restored rows in order", async () => {
   state.timelineDetail = "concise";
   const messages = Array.from({ length: 9 }, (_, index) => ({
     id: "reply-" + index,
@@ -334,23 +334,18 @@ it("groups six routine runs, preserves the finding and keeps live and restored r
         "details.sws-run-activity:not([data-run-activity])",
       ),
     );
-  expect(groups()).toHaveLength(1);
-  groups()[0]!.open = true;
+  expect(groups()).toHaveLength(0);
   state.messages = messages;
   await render();
-  expect(groups()[0]!.open).toBe(true);
-  expect(groups()[0]!.querySelectorAll("[data-run-activity]")).toHaveLength(6);
-  expect(groups()[0]!.querySelector("summary")?.textContent).toContain("6 runs");
-  expect(groups()).toHaveLength(2);
+  expect(groups()).toHaveLength(0);
   expect(container.textContent).toContain("Coordinator found a missing receipt.");
   expect(container.querySelector("[data-metadata-only-activity]")).toBeNull();
   await act(async () => root.unmount());
   recreateRoot();
   state.messages = structuredClone(messages);
   await render();
-  expect(groups()).toHaveLength(2);
-  expect(groups()[0]!.open).toBe(false);
-  expect(groups()[0]!.nextElementSibling?.textContent).toContain("missing receipt");
+  expect(groups()).toHaveLength(0);
+  expect(container.textContent).toContain("Coordinator found a missing receipt.");
   state.timelineDetail = "verbose";
   await render();
   expect(container.querySelectorAll("[data-metadata-only-activity]")).toHaveLength(8);
@@ -387,4 +382,141 @@ it("does not replay activity after an attachment-only reply", async () => {
   await render();
   expect(container.querySelector('[data-follow-anchor="result"]')).not.toBeNull();
   expect(container.querySelector("details.sws-run-activity")).toBeNull();
+});
+
+describe("visible coordinator history", () => {
+  const receipt = (id: string) => ({
+    id,
+    text: "The request was cancelled by the client.",
+    role: "assistant",
+    createdBy: "agent",
+    streaming: false,
+    attachments: [],
+  });
+  const page = (index: number) => {
+    state.history = { ...state.history, hasMoreHistory: true, historyCursor: String(index) };
+  };
+  const loaded = { _tag: "Success", value: { _tag: "loaded" } };
+  const earlier = () =>
+    container.querySelector<HTMLButtonElement>("[data-coordinator-earlier] button");
+
+  it("fills on open and crosses twelve hidden pages on one click, without swallowing human text", async () => {
+    state.timelineDetail = "concise";
+    state.messages = [receipt("a"), receipt("b"), receipt("c")];
+    page(0);
+    let calls = 0;
+    state.loadHistory.mockImplementation(async () => {
+      const n = ++calls;
+      page(n);
+      if (n === 2) state.messages = [...conversation(30), ...state.messages];
+      else if (n === 15) {
+        state.messages = [
+          { ...receipt("person"), role: "user", createdBy: "user" },
+          ...state.messages,
+        ];
+        state.history.hasMoreHistory = false;
+      } else state.messages = [receipt("internal-" + n), ...state.messages];
+      return loaded;
+    });
+    await render();
+    expect(calls).toBe(2);
+    expect(shownMessages()).toBe(30);
+    expect(container.querySelector("[data-request-execution]")).toBeNull();
+    expect(container.textContent).not.toContain("Worked for");
+    expect(container.textContent).not.toContain("cancelled by the client");
+    await act(async () => earlier()!.click());
+    expect(calls).toBe(15);
+    expect(earlier()).toBeNull();
+    expect(shownMessages()).toBe(31);
+    expect(container.querySelector(".project-message")?.textContent).toContain(
+      "cancelled by the client",
+    );
+    expect(
+      new Set(
+        [...container.querySelectorAll(".project-message")].map((row) =>
+          row.getAttribute("data-follow-anchor"),
+        ),
+      ).size,
+    ).toBe(31);
+  });
+
+  it("uses a legacy page head for progress without counting empty pages as answers", async () => {
+    state.timelineDetail = "concise";
+    state.messages = [receipt("first")];
+    state.history.hasMoreHistory = true;
+    state.loadHistory
+      .mockImplementationOnce(async () => {
+        state.messages = [receipt("second"), ...state.messages];
+        return loaded;
+      })
+      .mockImplementationOnce(async () => {
+        state.messages = [...conversation(3), ...state.messages];
+        state.history.hasMoreHistory = false;
+        return loaded;
+      });
+    await render();
+    expect(state.loadHistory).toHaveBeenCalledTimes(2);
+    expect(shownMessages()).toBe(3);
+    expect(earlier()).toBeNull();
+  });
+
+  it("clears the busy state on rejection and retries a partial local page with one click", async () => {
+    state.timelineDetail = "concise";
+    state.messages = conversation(35);
+    page(0);
+    state.loadHistory
+      .mockRejectedValueOnce(new Error("Disconnected"))
+      .mockImplementationOnce(async () => {
+        state.messages = [{ ...receipt("older"), text: "Oldest answer" }, ...state.messages];
+        state.history.hasMoreHistory = false;
+        return loaded;
+      });
+    await render();
+    expect(state.loadHistory).not.toHaveBeenCalled();
+    await act(async () => earlier()!.click());
+    expect(state.loadHistory).toHaveBeenCalledTimes(1);
+    expect(shownMessages()).toBe(35);
+    expect(earlier()?.disabled).toBe(false);
+    await act(async () => earlier()!.click());
+    expect(shownMessages()).toBe(36);
+    expect(earlier()).toBeNull();
+  });
+
+  it("stops at a stalled cursor and retries after reconnect", async () => {
+    state.timelineDetail = "concise";
+    state.messages = [receipt("noise")];
+    page(0);
+    state.loadHistory.mockResolvedValue(loaded);
+    await render();
+    expect(state.loadHistory).toHaveBeenCalledTimes(1);
+    expect(earlier()?.disabled).toBe(false);
+    state.detailStatus = "synchronizing";
+    await render();
+    state.detailStatus = "live";
+    page(1);
+    await render();
+    expect(state.loadHistory).toHaveBeenCalledTimes(2);
+    expect(earlier()?.disabled).toBe(false);
+  });
+
+  it("stops an in-flight reveal when the reader changes modes", async () => {
+    state.timelineDetail = "concise";
+    state.messages = [receipt("noise")];
+    page(0);
+    let finish!: (value: typeof loaded) => void;
+    state.loadHistory.mockReturnValue(
+      new Promise<typeof loaded>((resolve) => {
+        finish = resolve;
+      }),
+    );
+    await render();
+    expect(earlier()?.disabled).toBe(true);
+    state.timelineDetail = "verbose";
+    await render();
+    page(1);
+    await act(async () => finish(loaded));
+    expect(state.loadHistory).toHaveBeenCalledTimes(1);
+    expect(earlier()?.disabled).toBe(false);
+    expect(container.textContent).toContain("cancelled by the client");
+  });
 });

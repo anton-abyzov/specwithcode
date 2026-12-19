@@ -663,3 +663,10 @@ export function conciseActivityGroups(
   }
   return groups;
 }
+
+/** Keep actual changes and questions. Raw tool attempts and retry counts are
+ * available in Everything, even when a command retried before the answer. */
+export function coordinatorResultStep(item: ActivityItem): boolean {
+  const category = categorize(item);
+  return category === "edit" || category === "question" || category === "approval";
+}

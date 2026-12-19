@@ -85,6 +85,13 @@ const state = vi.hoisted(() => ({
   /** The coordinator's runtime requests; a pending user_input one with its card asks a question. */
   runtimeRequests: [] as unknown[],
   detailStatus: "live",
+  history: {
+    hasMoreHistory: false,
+    loading: false,
+    historyCursor: null as string | null,
+    error: null as string | null,
+  },
+  loadHistory: vi.fn<FixtureProcedure>(),
   shellRefresh: vi.fn<FixtureProcedure>(),
   detailReload: vi.fn<FixtureProcedure>(),
   coordinatorId: "coord" as string | null,
@@ -278,7 +285,7 @@ vi.mock("../../state/entities", () => ({
   },
   useThreadShell: (ref: { threadId: string } | null) =>
     ref === null ? null : (state.shells.find((shell) => shell.id === ref.threadId) ?? null),
-  useThreadHistory: () => ({ hasMoreHistory: false }),
+  useThreadHistory: () => state.history,
   useThreadStatus: () => state.detailStatus,
   // The More menu reads each machine's scratch folder to leave Design off "No project".
   // Resolve reads each machine's version: one that predates it cannot resolve threads.
@@ -539,13 +546,15 @@ vi.mock("../design/useProjectDesigns", () => ({
     error: null,
   }),
 }));
-vi.mock("../../state/use-atom-command", () => ({ useAtomCommand: () => state.send }));
+vi.mock("../../state/use-atom-command", () => ({
+  useAtomCommand: (command: unknown) => (command === "history" ? state.loadHistory : state.send),
+}));
 vi.mock("../../state/assets", () => ({ assetEnvironment: { createUrl: {} } }));
 vi.mock("../../state/use-atom-query-runner", () => ({
   useAtomQueryRunner: () => async () => ({ _tag: "Failure" }),
 }));
 vi.mock("../../state/threads", () => ({
-  threadEnvironment: { loadEarlierHistory: {}, updateMetadata: {}, startTurn: {} },
+  threadEnvironment: { loadEarlierHistory: "history", updateMetadata: {}, startTurn: {} },
   useReloadEnvironmentThread: () => state.detailReload,
 }));
 /** The failure unsettleThread answers with, in the shape this file's squash mock reads. */
@@ -989,6 +998,8 @@ beforeEach(() => {
   state.turnItems = [];
   state.runtimeRequests = [];
   state.detailStatus = "live";
+  state.history = { hasMoreHistory: false, loading: false, historyCursor: null, error: null };
+  state.loadHistory.mockReset();
   state.shellRefresh.mockReset();
   state.detailReload.mockReset();
   state.send.mockReset();

@@ -446,3 +446,65 @@ export function projectReportMessageIds(
   }
   return ids;
 }
+
+/** Exact transport cancellation, never a sentence embedded in an answer. */
+export function isClientCancellation(text: string): boolean {
+  return /^The request was cancelled by the client\.?$/i.test(text.trim());
+}
+
+const ACTIONABLE =
+  /\?|\b(?:blocked|blocker|failed|failure|error|approval|needs? (?:you|your|input)|action required|denied|cannot|unable|sign in|please|waiting for you|lost contact|permission|device access|interrupted|rolled.back)\b/i;
+
+/** Human messages are never classified by their words. Match the envelopes
+ * emitted by the coordinator receiver, task completion and notification paths. */
+export function routineCoordinatorMessage(message: {
+  readonly id: string;
+  readonly role: string;
+  readonly createdBy: string;
+  readonly text: string;
+  readonly notification?:
+    | { readonly summary: string; readonly outcome?: string | undefined }
+    | undefined;
+}): boolean {
+  const note = message.notification;
+  const peer = /^coordinator-message(?:-digest)?:/.test(message.id);
+  if (!note && !peer && message.role === "user" && message.createdBy === "user") return false;
+  const text = (note?.summary ?? message.text).trim();
+  if (isClientCancellation(text)) return true;
+  if (note?.outcome === "failed" || note?.outcome === "cancelled") return false;
+  if (
+    message.role !== "assistant" &&
+    !note &&
+    (/^(?:The advisor you consulted earlier \(task |Delegated task .+ reached a terminal state\. Use task_status)/.test(
+      text,
+    ) ||
+      /^(?:Remote )?Worker .+ finished: (?:completed|idle)\. Read it with studio_thread_read /i.test(
+        text,
+      ))
+  )
+    return true;
+  if (ACTIONABLE.test(text)) return false;
+  if (/^#\d+: (?:checks passed|merged, finish increment closure)$/i.test(text)) return true;
+  if (
+    /^(?:CI|release)(?: queue| checks?| build| pipeline)?(?: notice| update)?(?:[: ]+)(?:is |still )?(?:queued|pending|waiting|in progress|running|no change)[. …]*$/i.test(
+      text,
+    )
+  )
+    return true;
+  if (peer || /^From .+'s coordinator: /i.test(text)) return true;
+  if (message.role === "assistant" && !note) return false;
+  return (
+    /^(?:(?:advisor|review) (?:started|queued|running|finished)|(?:\d+ (?:tools?|tool calls?|commands?|retries))(?: [·,] \d+ (?:tools?|tool calls?|commands?|retries))*)[. …]*$/i.test(
+      text,
+    ) ||
+    /^(?:View activity|Background activity updated|(?:\d+ of )?\d+ delegated tasks finished(?:: .+)?|(?:Worker|Remote worker|\[.+\]\(studio:\/\/thread\/[^)]+\)(?: on .+)?) reported back)\.?$/i.test(
+      text,
+    ) ||
+    /^(?:\d+ )?(?:Delegated tasks?|Subagents?|Commands?|Monitors?|Background tasks?)(?: ".+")? (?:finished|updated|reported new output)(?: \(exit 0\))?\.?$/i.test(
+      text,
+    ) ||
+    /^(?:CI(?: queue)?|Release(?: queue)?|Review|Advisor)(?: notice| update)?[: ]+.*\b(?:queued|pending|waiting|in progress|running|no change)\.?$/i.test(
+      text,
+    )
+  );
+}
