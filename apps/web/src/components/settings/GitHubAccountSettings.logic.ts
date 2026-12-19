@@ -47,6 +47,15 @@ export function nextGitHubHosts(
   const enabled = change.enabled ?? previous?.enabled ?? true;
   const account = change.account === undefined ? previous?.account : (change.account ?? undefined);
   const { [host]: _replaced, ...rest } = current;
-  if (enabled && account === undefined) return rest;
-  return { ...rest, [host]: { enabled, ...(account === undefined ? {} : { account }) } };
+  const repositoryAccounts = previous?.repositoryAccounts;
+  const hasBindings = repositoryAccounts && Object.keys(repositoryAccounts).length > 0;
+  if (enabled && account === undefined && !hasBindings) return rest;
+  return {
+    ...rest,
+    [host]: {
+      enabled,
+      ...(hasBindings ? { repositoryAccounts } : {}),
+      ...(account === undefined ? {} : { account }),
+    },
+  };
 }

@@ -40,6 +40,19 @@ describe("groupGitHubAccounts", () => {
 });
 
 describe("nextGitHubHosts", () => {
+  it("retains repository choices through host toggles and clearing the default", () => {
+    const repositoryAccounts = { "team/web": "work" };
+    const current = { "github.com": { enabled: true, repositoryAccounts } };
+    const disabled = nextGitHubHosts(current, "github.com", {
+      enabled: false,
+      account: "personal",
+    });
+    expect(disabled["github.com"]?.repositoryAccounts).toEqual(repositoryAccounts);
+    expect(nextGitHubHosts(disabled, "github.com", { enabled: true, account: null })).toEqual(
+      current,
+    );
+  });
+
   it("pins an account, keeps other hosts, and drops a host back on gh's defaults", () => {
     const other = { "ghe.acme.test": { enabled: false } };
     const pinned = nextGitHubHosts(other, "github.com", { account: "work" });

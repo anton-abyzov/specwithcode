@@ -36,7 +36,8 @@ export interface GitHubCredential {
   readonly source: GitHubCredentialSource;
   /** A digest of host and token: safe for cache keys and rate-limit scopes, never the token. */
   readonly fingerprint: string;
-  /** The gh login the token belongs to, set only when it was picked for a repository's owner. */
+  readonly repositoryBound?: boolean;
+  /** The gh login chosen for an owner or an explicit repository binding. */
   readonly account?: string;
   /**
    * The gh login the token belongs to whenever it is known: the owner-named login or the account
@@ -54,7 +55,18 @@ export interface GitHubLogin {
   readonly active: boolean;
 }
 
+export function repositoryAccount(
+  bindings: Readonly<Record<string, string>> | undefined,
+  repository: string,
+) {
+  const key = repository.trim().toLowerCase();
+  if (!bindings || !/^[\w-]+\/[\w.-]+$/.test(key)) return undefined;
+  return bindings[key] ?? bindings[key.split("/")[0] + "/*"];
+}
+
 export interface GitHubCredentialOptions {
+  /** Canonical owner/name, independent of the local checkout path. */
+  readonly repository?: string | undefined;
   /**
    * The owner of the repository the request is about. A gh login with that name (any letter case)
    * is used ahead of the pinned account and the active login, never ahead of a token saved in
@@ -225,6 +237,8 @@ export const make = Effect.gen(function* () {
         env: {
           GH_DEBUG: "",
           GH_PROMPT_DISABLED: "1",
+          GH_TOKEN: "",
+          GITHUB_TOKEN: "",
           GH_ENTERPRISE_TOKEN: "",
           GITHUB_ENTERPRISE_TOKEN: "",
         },
@@ -248,30 +262,44 @@ export const make = Effect.gen(function* () {
         ),
       );
 
-  /** The Settings choice for a host; unreadable settings fall back to gh's own choice. */
-  const hostChoice = (host: string) =>
-    serverSettings.getSettings.pipe(
-      Effect.map((settings) => settings.github.hosts[host]),
-      Effect.orElseSucceed(() => undefined),
-    );
-
-  /** A token saved in Settings for the host, read fresh so a saved or removed one applies at once. */
-  const savedToken = (host: string) =>
-    serverSettings.getSettings.pipe(
-      Effect.map((settings) => settings.github.tokens[host]?.trim() || null),
-      Effect.orElseSucceed(() => null),
-    );
-
   /** Cache key: the host plus its pinned account, so a changed pin misses the cache. */
   const cacheKey = (host: string, account: string | undefined) =>
     account === undefined ? host : `${host}\u0000${account}`;
   /** Cache key for a login picked for a repository's owner: that login's token or nothing. */
-  const ownerCacheKey = (host: string, login: string) => `${host}\u0000${login}\u0000owner`;
+  const ownerCacheKey = (host: string, login: string, explicit: boolean) =>
+    `${host}\u0000${login}\u0000${explicit ? "bound" : "owner"}`;
 
   const lookup = Effect.fn("GitHubCredentials.lookup")(function* (key: string) {
     const [host = key, choice, owner] = key.split("\u0000");
     if (owner !== undefined && choice !== undefined) {
       const token = yield* fromGh(host, choice);
+      if (owner === "bound") {
+        // Verify the exact token before its first use, including pushes. A stale keyring
+        // entry or a CLI ignoring --user must never turn a pin into a different login.
+        const login = yield* process
+          .run({
+            operation: "GitHubCredentials.verifyRepositoryAccount",
+            command: "gh",
+            args: ["api", "--hostname", host, "user", "--jq", ".login"],
+            cwd: workingDirectory,
+            env: {
+              GH_DEBUG: "",
+              GH_PROMPT_DISABLED: "1",
+              GITHUB_TOKEN: "",
+              GITHUB_ENTERPRISE_TOKEN: "",
+              GH_TOKEN: isGitHubDotCom(host) ? token : "",
+              GH_ENTERPRISE_TOKEN: isGitHubDotCom(host) ? "" : token,
+            },
+            timeoutMs: 10_000,
+          })
+          .pipe(
+            Effect.map((output) => output.stdout.trim()),
+            Effect.orElseSucceed(() => ""),
+          );
+        if (login.toLowerCase() !== choice.toLowerCase()) {
+          return yield* new GitHubNotSignedInError({ host, account: choice });
+        }
+      }
       return {
         host,
         token: Redacted.make(token),
@@ -364,16 +392,20 @@ export const make = Effect.gen(function* () {
   // Owner keys read per host, so a refused token drops them along with the host's own.
   const ownerKeys = new Map<string, Set<string>>();
 
-  /** The token of the gh login named like `owner`, or null: every failure falls back. */
-  const forOwner = Effect.fn("GitHubCredentials.forOwner")(function* (host: string, owner: string) {
+  /** Resolve a held login. Only the implicit owner heuristic may fall back. */
+  const namedLogin = Effect.fn("GitHubCredentials.namedLogin")(function* (
+    host: string,
+    owner: string,
+    explicit = false,
+  ) {
     const wanted = owner.trim().toLowerCase();
-    if (wanted === "" || environmentToken(host, environment) !== null) return null;
+    if (wanted === "" || (!explicit && environmentToken(host, environment) !== null)) return null;
     const held = (yield* Cache.get(loginCache, host)).find(
       (entry) => entry.login.toLowerCase() === wanted,
     );
     if (held === undefined) return null;
     // gh's own spelling of the login, never text taken from a URL or a path.
-    const key = ownerCacheKey(host, held.login);
+    const key = ownerCacheKey(host, held.login, explicit);
     let keys = ownerKeys.get(host);
     if (keys === undefined) {
       keys = new Set();
@@ -387,13 +419,27 @@ export const make = Effect.gen(function* () {
     get: Effect.fn("GitHubCredentials.get")(function* (rawHost, options) {
       const host = normalizeHost(rawHost);
       if (!isGitHubHost(host)) return yield* new GitHubNotSignedInError({ host });
-      const choice = yield* hostChoice(host);
+      // Resolve the rule and host defaults from one snapshot, even during settings edits.
+      const settings = yield* serverSettings.getSettings.pipe(
+        Effect.mapError((cause) => new GitHubCliFailedError({ host, cause })),
+      );
+      const choice = settings.github.hosts[host];
       if (choice?.enabled === false) {
         return yield* new GitHubHostDisabledError({ host });
       }
-      // A token saved in Settings is the most deliberate choice, so it comes before the
-      // environment and gh. It is read from the secret store each time, so it needs no cache.
-      const saved = yield* savedToken(host);
+      // An explicit rule is scoped to this repository. Unbound requests retain the
+      // machine's saved token, environment, owner and host precedence.
+      const repository = options?.repository?.trim().toLowerCase();
+      const bindings = choice?.repositoryAccounts;
+      if (repository && bindings) {
+        const selected = repositoryAccount(bindings, repository);
+        if (selected !== undefined) {
+          const held = yield* namedLogin(host, selected, true);
+          if (!held) return yield* new GitHubNotSignedInError({ host, account: selected });
+          return { ...held, repositoryBound: true };
+        }
+      }
+      const saved = settings.github.tokens[host]?.trim() || null;
       if (saved !== null) {
         return {
           host,
@@ -403,7 +449,7 @@ export const make = Effect.gen(function* () {
         } satisfies GitHubCredential;
       }
       if (options?.owner !== undefined) {
-        const owned = yield* forOwner(host, options.owner);
+        const owned = yield* namedLogin(host, options.owner);
         if (owned !== null) return owned;
       }
       return yield* Cache.get(cache, cacheKey(host, choice?.account));
@@ -412,7 +458,9 @@ export const make = Effect.gen(function* () {
       const host = normalizeHost(rawHost);
       const owned = [...(ownerKeys.get(host) ?? [])];
       ownerKeys.delete(host);
-      return hostChoice(host).pipe(
+      return serverSettings.getSettings.pipe(
+        Effect.map((settings) => settings.github.hosts[host]),
+        Effect.orElseSucceed(() => undefined),
         Effect.flatMap((choice) => Cache.invalidate(cache, cacheKey(host, choice?.account))),
         Effect.andThen(Effect.forEach(owned, (key) => Cache.invalidate(cache, key))),
         Effect.andThen(Cache.invalidate(loginCache, host)),

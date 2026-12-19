@@ -17,7 +17,14 @@ const TOKEN_VARIABLES = [
 ] as const;
 
 function harness(
-  hosts: Record<string, { readonly account?: string; readonly enabled?: boolean }> = {},
+  hosts: Record<
+    string,
+    {
+      readonly account?: string;
+      readonly enabled?: boolean;
+      readonly repositoryAccounts?: Record<string, string>;
+    }
+  > = {},
   signedOut: ReadonlyArray<string> = [],
   tokens: Record<string, string> = {},
   reply?: (input: VcsProcess.VcsProcessInput) => string | undefined,
@@ -29,7 +36,9 @@ function harness(
     run: (input) =>
       Effect.sync(() => {
         calls.push(input.args);
-        const replied = reply?.(input);
+        const replied =
+          reply?.(input) ??
+          (input.args[0] === "api" ? input.env?.GH_TOKEN?.replace(/^token-for-/, "") : undefined);
         if (replied !== undefined) {
           return {
             exitCode: ChildProcessSpawner.ExitCode(0),
@@ -103,6 +112,90 @@ describe("GitHubCredentials", () => {
   });
   afterEach(() => {
     vi.unstubAllEnvs();
+  });
+
+  it.effect("keeps concurrent repository, owner and unbound credentials separate", () => {
+    const { layer, calls } = harness(
+      {
+        "github.com": {
+          repositoryAccounts: {
+            "Team/*": "WORK",
+            "Team/Personal": "home",
+          },
+        },
+      },
+      [],
+      {},
+      undefined,
+      ["active", "Work", "Home"],
+    );
+    return Effect.gen(function* () {
+      const credentials = yield* GitHubCredentials.GitHubCredentials;
+      const [personal, work, other, linked] = yield* Effect.all(
+        [
+          credentials.get("github.com", { repository: "team/personal" }),
+          credentials.get("github.com", { repository: "TEAM/service" }),
+          credentials.get("github.com", { repository: "another/service" }),
+          credentials.get("GitHub.COM", { repository: "Team/Personal" }),
+        ],
+        { concurrency: "unbounded" },
+      );
+      expect(personal.login).toBe("Home");
+      expect(work.login).toBe("Work");
+      expect(work.fingerprint).not.toBe(personal.fingerprint);
+      expect(linked.fingerprint).toBe(personal.fingerprint);
+      expect(Redacted.value(other.token)).toBe("active-token");
+      expect(calls.some((args) => args.includes("switch"))).toBe(false);
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("checks the token identity before using a named login", () => {
+    const { layer, calls } = harness(
+      { "github.com": { repositoryAccounts: { "team/*": "work" } } },
+      [],
+      {},
+      (input) => (input.args[0] === "api" ? "personal" : undefined),
+      ["personal", "work"],
+    );
+    return Effect.gen(function* () {
+      const credentials = yield* GitHubCredentials.GitHubCredentials;
+      const error = yield* Effect.flip(credentials.get("github.com", { repository: "team/web" }));
+      expect(error._tag).toBe("GitHubNotSignedInError");
+      expect(calls.at(-1)).toEqual(["api", "--hostname", "github.com", "user", "--jq", ".login"]);
+      expect(JSON.stringify(error)).not.toContain("token-for-");
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("never falls back from a missing or expired repository login", () => {
+    const { layer, calls } = harness(
+      {
+        "github.com": {
+          account: "active",
+          repositoryAccounts: {
+            "org/missing": "missing",
+            "org/expired": "expired",
+          },
+        },
+      },
+      ["expired"],
+      {},
+      undefined,
+      ["active", "org", "expired"],
+    );
+    return Effect.gen(function* () {
+      const credentials = yield* GitHubCredentials.GitHubCredentials;
+      const missing = yield* Effect.flip(
+        credentials.get("github.com", { repository: "org/missing", owner: "org" }),
+      );
+      const expired = yield* Effect.flip(
+        credentials.get("github.com", { repository: "org/expired", owner: "org" }),
+      );
+      expect(missing._tag).toBe("GitHubNotSignedInError");
+      expect(expired._tag).toBe("GitHubNotSignedInError");
+      expect(calls.filter((args) => args.includes("token"))).toEqual([
+        ["auth", "token", "--hostname", "github.com", "--user", "expired"],
+      ]);
+    }).pipe(Effect.provide(layer));
   });
 
   it.effect("asks gh for the active login when Settings pin nothing", () => {

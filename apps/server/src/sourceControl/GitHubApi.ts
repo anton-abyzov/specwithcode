@@ -83,6 +83,7 @@ const refusalFields = {
   repository: Schema.optionalKey(Schema.String),
   /** The gh login, `Settings` for a token saved there, or the environment variable's name. */
   account: Schema.optionalKey(Schema.String),
+  repositoryBound: Schema.optionalKey(Schema.Boolean),
   credentialSource: Schema.optionalKey(GitHubCredentials.GitHubCredentialSource),
 } as const;
 
@@ -450,6 +451,7 @@ export const make = Effect.gen(function* () {
       return {
         token: pinned.token,
         fingerprint: pinned.credentialFingerprint,
+        repositoryBound: undefined,
         source: undefined,
         login: undefined,
         environmentVariable: undefined,
@@ -459,6 +461,7 @@ export const make = Effect.gen(function* () {
     return {
       token: found.token,
       fingerprint: found.fingerprint,
+      repositoryBound: found.repositoryBound,
       source: found.source,
       login: found.login,
       environmentVariable: found.environmentVariable,
@@ -512,6 +515,7 @@ export const make = Effect.gen(function* () {
     readonly acceptNotModified: boolean;
     /** Reads the body for GraphQL `errors`, which GitHub sends with HTTP 200. */
     readonly graphql?: boolean;
+    readonly selected?: Effect.Success<ReturnType<typeof held>>;
     /** The repository owner from the REST path or GraphQL variables. */
     readonly owner?: string | undefined;
     /** `owner/name` of the repository a REST path names, for refusal messages. */
@@ -526,7 +530,8 @@ export const make = Effect.gen(function* () {
       "http.request.method": input.request.method,
       "url.path": new URL(input.request.url).pathname,
     });
-    const found = yield* held(host, input.owner === undefined ? undefined : { owner: input.owner });
+    const found =
+      input.selected ?? (yield* held(host, { owner: input.owner, repository: input.repository }));
     const { token, fingerprint } = found;
     /** What a refusal records about where it was sent and as whom. */
     const refusal = () =>
@@ -534,6 +539,7 @@ export const make = Effect.gen(function* () {
         Effect.map((who) => ({
           ...(input.repository === undefined ? {} : { repository: input.repository }),
           ...who,
+          ...(found.repositoryBound ? { repositoryBound: true } : {}),
         })),
       );
     const scope = yield* SourceControlRateLimit.CredentialScope;
@@ -697,6 +703,7 @@ export const make = Effect.gen(function* () {
         (error): error is GitHubApiResponseError | GitHubApiNotFoundError =>
           (error._tag === "GitHubApiNotFoundError" ||
             (error._tag === "GitHubApiResponseError" && isWriteRefusal(error))) &&
+          !error.repositoryBound &&
           error.credentialSource === "gh" &&
           error.account?.toLowerCase() !== ownerLogin,
         (refused) =>
@@ -732,7 +739,11 @@ export const make = Effect.gen(function* () {
     function* (input) {
       const host = normalizeHost(input.host);
       const owner = typeof input.variables?.owner === "string" ? input.variables.owner : undefined;
-      const { fingerprint } = yield* credential(host, owner === undefined ? undefined : { owner });
+      const name = input.variables?.name;
+      const repository =
+        owner && typeof name === "string" && name.length > 0 ? owner + "/" + name : undefined;
+      const selected = yield* held(host, { owner, repository });
+      const { fingerprint } = selected;
       const scope = (yield* SourceControlRateLimit.CredentialScope) || fingerprint;
       const allowReserve = input.allowReserve ?? (yield* AllowGitHubReserve);
       // The document, never its variables: user text (bodies, search terms) travels as variables.
@@ -761,6 +772,8 @@ export const make = Effect.gen(function* () {
           allowReserve,
           acceptNotModified: false,
           graphql: true,
+          selected,
+          repository,
           owner,
         });
         // A body cut at the byte cap hides any `errors` past the cut and cannot be decoded.

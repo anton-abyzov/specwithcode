@@ -1544,7 +1544,13 @@ export const GitHubHost = TrimmedNonEmptyString.pipe(
   Schema.decodeTo(Schema.String, SchemaTransformation.toLowerCase()),
 );
 
+/** A repository or owner-wide selection. Only the login is stored, never a token. */
+const GitHubAccountTarget = TrimmedNonEmptyString.check(
+  Schema.isPattern(/^[a-zA-Z0-9_-]+\/(?:[a-zA-Z0-9_.-]+|\*)$/),
+).pipe(Schema.decodeTo(Schema.String, SchemaTransformation.toLowerCase()));
+
 export const GitHubHostSettings = Schema.Struct({
+  repositoryAccounts: Schema.optionalKey(Schema.Record(GitHubAccountTarget, TrimmedNonEmptyString)),
   account: Schema.optionalKey(TrimmedNonEmptyString),
   enabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
 });

@@ -44,6 +44,7 @@ const NOW = Date.parse("2026-10-05T12:00:00.000Z");
 function harness(
   respond: (request: HttpClientRequest.HttpClientRequest) => Response,
   ownerLogin?: string,
+  boundRepository?: string,
 ) {
   const requests: Array<HttpClientRequest.HttpClientRequest> = [];
   let tokens = ["first", "second"];
@@ -55,15 +56,21 @@ function harness(
       get: (host, options) =>
         Effect.sync(() => {
           owners.push(options?.owner);
-          const token = ownerLogin && options?.owner === ownerLogin ? "owner-token" : tokens[0]!;
+          const bound = boundRepository !== undefined && boundRepository === options?.repository;
+          const token = bound
+            ? "bound-token"
+            : ownerLogin && options?.owner === ownerLogin
+              ? "owner-token"
+              : tokens[0]!;
           return {
             host,
             token: Redacted.make(token),
             source: "gh" as const,
             fingerprint: `${host}:${token}`,
+            ...(bound ? { repositoryBound: true, login: "work" } : {}),
           };
         }),
-      logins: () => Effect.succeed([]),
+      logins: () => Effect.succeed(boundRepository ? [{ login: "acme", active: true }] : []),
       invalidate: () =>
         Effect.sync(() => {
           invalidations++;
@@ -141,6 +148,42 @@ describe("repositoryOwnerOfPath", () => {
 });
 
 describe("GitHubApi", () => {
+  it.effect(
+    "uses one repository credential for GraphQL and never retries a refused bound write as owner",
+    () => {
+      const { layer, requests } = harness(
+        (request) =>
+          request.url.endsWith("/graphql")
+            ? json({ data: { ok: true } })
+            : json({ message: "Not Found" }, { status: 404 }),
+        "acme",
+        "acme/web",
+      );
+      return Effect.gen(function* () {
+        const api = yield* GitHubApi.GitHubApi;
+        yield* api.graphql({
+          host: "github.com",
+          operation: "read",
+          query: "query { viewer { login } }",
+          variables: { owner: "acme", name: "web" },
+        });
+        const refused = yield* Effect.flip(
+          api.rest({
+            host: "github.com",
+            operation: "write",
+            method: "POST",
+            path: "repos/acme/web/pulls",
+          }),
+        );
+        expect(refused._tag).toBe("GitHubApiNotFoundError");
+        expect(requests.map((r) => r.headers.authorization)).toEqual([
+          "Bearer bound-token",
+          "Bearer bound-token",
+        ]);
+      }).pipe(Effect.provide(layer));
+    },
+  );
+
   it.effect("asks for the repository owner's credential on repository REST paths only", () => {
     const { layer, owners } = harness(() => json({ ok: true }));
     return Effect.gen(function* () {
@@ -186,7 +229,7 @@ describe("GitHubApi", () => {
             "query PullRequestsByHead($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { name } }",
           variables: { owner: "acme", name: "web" },
         });
-        expect(owners).toEqual(["acme", "acme"]);
+        expect(owners).toEqual(["acme"]);
         expect(JSON.parse(body).data.repository).toEqual({ name: "web" });
       }).pipe(Effect.provide(layer));
     },

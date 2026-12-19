@@ -31,6 +31,7 @@ import {
   type WorktreeSubmodules,
 } from "@specweave-studio/contracts";
 import * as ServerConfig from "../config.ts";
+import { ServerSettingsService } from "../serverSettings.ts";
 import * as WorkspaceSensitivePaths from "../workspace/WorkspaceSensitivePaths.ts";
 import { gitCommandDuration } from "../observability/Metrics.ts";
 import {
@@ -5340,6 +5341,57 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
           yield* git(remote, ["log", "-1", "--pretty=%s", "effect-atom"]),
           "Add alias update",
         );
+      }),
+    );
+
+    it.effect("keeps a direct local push destination when an unrelated account is bound", () =>
+      Effect.gen(function* () {
+        const cwd = yield* makeTmpDir();
+        const bare = yield* makeTmpDir("direct-push-");
+        const { initialBranch } = yield* initRepoWithCommit(cwd);
+        yield* git(bare, ["init", "--bare"]);
+        yield* git(cwd, ["config", "branch." + initialBranch + ".pushRemote", bare]);
+        const driver = yield* makeGitVcsDriverCore().pipe(
+          Effect.provide(
+            ServerSettingsService.layerTest({
+              github: {
+                hosts: {
+                  "github.com": { enabled: true, repositoryAccounts: { "team/web": "work" } },
+                },
+              },
+            }).pipe(Layer.provideMerge(layerServerConfig)),
+          ),
+        );
+        yield* driver.pushCurrentBranch(cwd, initialBranch);
+        assert.equal(
+          yield* git(bare, ["rev-parse", "refs/heads/" + initialBranch]),
+          yield* git(cwd, ["rev-parse", "HEAD"]),
+        );
+      }),
+    );
+
+    it.effect("pushes a tracked branch to its fork without retargeting pulls", () =>
+      Effect.gen(function* () {
+        const cwd = yield* makeTmpDir();
+        const base = yield* makeTmpDir("git-upstream-");
+        const fork = yield* makeTmpDir("git-fork-");
+        yield* initRepoWithCommit(cwd);
+        const driver = yield* GitVcsDriver.GitVcsDriver;
+        yield* git(cwd, ["branch", "-M", "main"]);
+        yield* git(base, ["init", "--bare"]);
+        yield* git(fork, ["init", "--bare"]);
+        yield* git(cwd, ["remote", "add", "upstream", base]);
+        yield* git(cwd, ["remote", "add", "origin", fork]);
+        yield* git(cwd, ["push", "-u", "upstream", "main"]);
+        yield* git(cwd, ["config", "remote.pushDefault", "upstream"]);
+        yield* git(cwd, ["config", "branch.main.pushRemote", "origin"]);
+        yield* git(cwd, ["commit", "--allow-empty", "-m", "fork work"]);
+        assert.equal(yield* driver.resolvePushDestination(cwd, "main"), "origin");
+        const pushed = yield* driver.pushCurrentBranch(cwd, "main");
+        assert.equal(pushed.upstreamBranch, "origin/main");
+        assert.equal(yield* git(cwd, ["config", "branch.main.remote"]), "upstream");
+        assert.equal(yield* git(base, ["log", "-1", "--pretty=%s", "main"]), "initial commit");
+        assert.equal(yield* git(fork, ["log", "-1", "--pretty=%s", "main"]), "fork work");
       }),
     );
 
