@@ -87,7 +87,7 @@ const STATES = {
   "openai-on-plan": {
     expect: [
       NO_KEY,
-      "Your ChatGPT plan keeps running the model. It cannot pay for speech",
+      "Your ChatGPT plan keeps running the model. It cannot pay for this transcription choice",
       "It is not a GPT-Live voice conversation",
       "Create an OpenAI API key",
       "What a ChatGPT plan covers in other apps",

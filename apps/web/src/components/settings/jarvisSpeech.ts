@@ -50,7 +50,7 @@ export function speechKeyReasons(config: SpeechKeys, tx: Tx): string[] {
     ),
     onPlan
       ? tx(
-          "Your ChatGPT plan keeps running the model. It cannot pay for speech: OpenAI does not offer transcription on a ChatGPT plan in other apps, so speech needs an OpenAI API key, billed separately.",
+          "Your ChatGPT plan keeps running the model. It cannot pay for this transcription choice, because OpenAI does not include transcription on a ChatGPT plan in other apps. This choice needs an OpenAI API key, billed separately.",
         )
       : tx("OpenAI bills transcription to an API key, separately from any ChatGPT plan."),
   ];

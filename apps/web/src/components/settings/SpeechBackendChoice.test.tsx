@@ -161,15 +161,34 @@ describe("SpeechBackendChoice", () => {
   });
 
   it("says why speech needs a key, what the choice is and where a key is made", async () => {
-    const links = () => hosts((node) => node.type === "a").map((node) => node.props.href);
+    const anchors = () => hosts((node) => node.type === "a");
+    const links = () => anchors().map((node) => node.props.href);
     await render({ provider: "codex-plan", hasKey: true }, true);
     expect(text()).not.toContain("GPT-Live voice conversation");
     expect(links()).toEqual([]);
     await choose("openai-realtime");
-    expect(text()).toContain("Your ChatGPT plan keeps running the model. It cannot pay for speech");
+    expect(text()).toContain(
+      "Your ChatGPT plan keeps running the model. It cannot pay for this transcription choice",
+    );
+    expect(text()).toContain("This choice needs an OpenAI API key, billed separately.");
     expect(text()).toContain("It is not a GPT-Live voice conversation");
     expect(text()).toContain(NO_KEY_LINE);
     expect(links()).toEqual([OPENAI_KEYS_URL, OPENAI_PLAN_LIMITS_URL]);
+    for (const anchor of anchors())
+      expect(anchor.props).toMatchObject({ target: "_blank", rel: "noopener noreferrer" });
+    // On the plan with a speech key saved: the reason stays, the link to make a key goes.
+    await render(
+      {
+        speechBackend: "openai-realtime",
+        provider: "codex-plan",
+        hasKey: true,
+        hasSpeechKey: true,
+      },
+      true,
+    );
+    expect(text()).toContain("Speech uses this key.");
+    expect(text()).toContain("It cannot pay for this transcription choice");
+    expect(links()).toEqual([OPENAI_PLAN_LIMITS_URL]);
     // A key that can pay is named before any audio is sent, and the link to make one goes away.
     await render({ speechBackend: "openai-realtime", provider: "openai", hasKey: true }, true);
     expect(text()).toContain(PLANNER_KEY_LINE);
