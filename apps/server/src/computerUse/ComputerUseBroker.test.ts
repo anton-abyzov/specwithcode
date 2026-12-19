@@ -344,3 +344,42 @@ it.effect("checks a host that connected after the last check again", () =>
     yield* Fiber.interrupt(older.fiber);
   }),
 );
+
+it.effect(
+  "refuses a per-window screenshot and a settings-pane open on a host that reconnected without bundle id checks",
+  () =>
+    Effect.gen(function* () {
+      const broker = yield* ComputerUseBroker.make;
+      const updated = yield* connectHost(broker);
+      const status = yield* broker.invoke({ kind: "status" }).pipe(Effect.forkChild);
+      yield* answerNext(broker, updated, "status", checksBundleIds);
+      yield* Fiber.join(status);
+      yield* Fiber.interrupt(updated.fiber);
+      const older = yield* connectHost(broker);
+      const actions = [
+        {
+          kind: "screenshot",
+          application: "Notes",
+          expectedBundleId: "com.apple.Notes",
+        } as const,
+        {
+          kind: "open",
+          url: "x-apple.systempreferences:com.apple.LoginItems-Settings.extension",
+        } as const,
+      ];
+      for (const [index, action] of actions.entries()) {
+        const pending = yield* broker.invoke(action).pipe(Effect.forkChild);
+        // The new connection is asked for its status once, before anything is sent.
+        if (index === 0) yield* answerNext(broker, older, "status");
+        const exit = yield* Fiber.await(pending);
+        expect(Exit.isFailure(exit), action.kind).toBe(true);
+        expect(JSON.stringify(exit), action.kind).toMatch(/update Persi on this Mac/i);
+      }
+      expect(yield* Queue.size(older.events)).toBe(0);
+      // A whole-screen screenshot names no bundle id and still goes out.
+      const plain = yield* broker.invoke({ kind: "screenshot" }).pipe(Effect.forkChild);
+      yield* answerNext(broker, older, "screenshot");
+      yield* Fiber.join(plain);
+      yield* Fiber.interrupt(older.fiber);
+    }),
+);

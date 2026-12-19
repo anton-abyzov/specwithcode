@@ -935,3 +935,44 @@ it.effect("AC-07 keeps old name-keyed app grants in the file, unlisted, and iner
     }),
   ),
 );
+
+it.effect("hasAnyGrant counts no old name-keyed app grant as an app grant", () =>
+  withStateDir(
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const config = yield* ServerConfig.ServerConfig;
+      const file = path.join(config.stateDir, AccessRequests.ACCESS_GRANTS_FILE);
+      const at = "2026-12-01T00:00:00.000Z";
+      yield* fs.makeDirectory(config.stateDir, { recursive: true });
+      yield* fs.writeFileString(
+        file,
+        JSON.stringify({
+          version: 1,
+          machine: [
+            { kind: "app", key: "app:notes", label: "Notes", grantedAt: at },
+            { kind: "app", key: "app:bundle:com.apple.notes", label: "Notes", grantedAt: at },
+          ],
+          threads: {
+            [threadId]: [{ kind: "app", key: "app:mail", label: "Mail", grantedAt: at }],
+          },
+        }),
+      );
+      yield* TestClock.setTime(Date.parse("2026-12-19T00:00:00.000Z"));
+      yield* withService(
+        ({ service }) =>
+          Effect.gen(function* () {
+            assert.isFalse(yield* service.hasAnyGrant(threadId, "app"));
+            assert.isFalse(yield* service.hasAnyGrant(otherThreadId, "app"));
+            yield* service.answer(
+              { threadId, turnItemId, answer: { type: "allow", scope: "thread" } },
+              person,
+            );
+            assert.isTrue(yield* service.hasAnyGrant(threadId, "app"));
+            assert.isFalse(yield* service.hasAnyGrant(otherThreadId, "app"));
+          }),
+        { subjects: [notes] },
+      );
+    }),
+  ),
+);

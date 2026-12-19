@@ -1152,7 +1152,8 @@ on the desktop, the web and the iPhone. An app that reports no bundle id is not
 controlled at all. Opening an app or a System Settings pane, clicking and
 typing need a Persi app on the Mac that checks bundle ids; if it is out of
 date, the agent asks you to update Persi on that Mac. Screenshots of the whole
-screen still work.
+screen still work. A System Settings pane opens only once System Settings
+itself is allowed, never under another app's grant.
 
 After the update to bundle ids, each app you allowed before is asked about once
 more, on its next use. Your earlier answers stay saved on the Mac but no

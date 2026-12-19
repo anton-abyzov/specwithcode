@@ -493,7 +493,12 @@ it.effect(
       expect(asked).toHaveLength(0);
       // Each named app is read from its window first (appWindow), then acted on.
       expect(actions.filter((action) => action.kind !== "appWindow")).toEqual([
-        { kind: "screenshot", application: "Notes", sessionKey: "thread-computer-test" },
+        {
+          kind: "screenshot",
+          application: "Notes",
+          expectedBundleId: bundleOf("Notes"),
+          sessionKey: "thread-computer-test",
+        },
         {
           kind: "click",
           x: 20,

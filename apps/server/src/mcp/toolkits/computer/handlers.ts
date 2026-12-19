@@ -39,6 +39,8 @@ const INPUT_ACTIONS: ReadonlySet<ComputerUseAction["kind"]> = new Set([
 
 /** System Settings panes open by URL, in System Settings. */
 const SYSTEM_SETTINGS = "System Settings";
+/** The bundle macOS opens a settings-pane URL in, whatever app the call names. */
+const SYSTEM_SETTINGS_BUNDLE_ID = "com.apple.systempreferences";
 
 type Broker = ComputerUseBroker.ComputerUseBroker["Service"];
 type AppIdentity = AccessGate.AppIdentity;
@@ -166,6 +168,34 @@ const withBundleId = (broker: Broker, app: ReadApp) =>
         ),
       );
 
+/**
+ * System Settings, where a settings-pane URL opens, looked up by its bundle
+ * id: an app that only takes its name is not it. A url open never names
+ * another app, so another app's grant never covers it.
+ */
+const systemSettingsApp = (broker: Broker, threadId: string, application: string | undefined) =>
+  Effect.gen(function* () {
+    if (application !== undefined && !sameAppName(application, SYSTEM_SETTINGS)) {
+      return yield* new ComputerUseToolError({
+        reason: `A settings url opens in System Settings, not in "${application.trim()}", so nothing was opened. Pass the url alone, or the application alone.`,
+      });
+    }
+    const result = yield* broker.invoke(
+      { kind: "appInfo", application: SYSTEM_SETTINGS, bundleId: SYSTEM_SETTINGS_BUNDLE_ID },
+      { threadId },
+    );
+    const reported = result.application?.bundleId;
+    if (reported === undefined && !(yield* broker.bundleIdChecks)) {
+      return yield* new ComputerUseToolError({ reason: ComputerUseBroker.BUNDLE_ID_CHECKS_REASON });
+    }
+    if (!AccessGate.sameBundleId(reported, SYSTEM_SETTINGS_BUNDLE_ID)) {
+      return yield* new ComputerUseToolError({
+        reason: `Could not find System Settings (${SYSTEM_SETTINGS_BUNDLE_ID}) on this Mac, so the settings pane was not opened.`,
+      });
+    }
+    return { name: SYSTEM_SETTINGS, bundleId: SYSTEM_SETTINGS_BUNDLE_ID } satisfies AppIdentity;
+  });
+
 /** The app an explicit name acts on: the window input would reach, with the bundle id of its process. */
 const explicitApp = (broker: Broker, threadId: string, name: string) =>
   Effect.gen(function* () {
@@ -188,24 +218,31 @@ const explicitApp = (broker: Broker, threadId: string, name: string) =>
  * an explicit app, the window that name acts on. Screenshots and pointer
  * moves change nothing, so they reach no app. Input whose app cannot be told
  * is refused, never run unchecked, and a name alone is never enough.
+ * `capturedBundleId` is the captured window an explicit click, scroll or drag
+ * names: another bundle under that name is refused here, before any card.
  */
-const targetApps = (action: ComputerUseAction, broker: Broker, threadId: string) =>
+const targetApps = (
+  action: ComputerUseAction,
+  broker: Broker,
+  threadId: string,
+  capturedBundleId?: string,
+) =>
   Effect.gen(function* () {
     if (action.kind === "open") {
+      // The host opens a url and ignores the application, so a url open is
+      // gated on System Settings, where the pane opens.
+      if (action.url !== undefined) {
+        return [yield* systemSettingsApp(broker, threadId, action.application)];
+      }
       // Opened by bundle id (`open -b`), a running app the thread already holds
-      // needs no installed lookup. A settings pane opens by URL, so it gets one.
+      // needs no installed lookup.
       const access = yield* AccessRequests.AccessRequests;
       const held = (app: AppIdentity) =>
         access.isAllowed(
           threadId as Parameters<typeof access.isAllowed>[0],
           AccessGate.appBundleGrantKey(app.bundleId),
         );
-      return [
-        yield* AccessGate.resolveApp(
-          action.application ?? SYSTEM_SETTINGS,
-          action.url === undefined ? { held } : undefined,
-        ),
-      ];
+      return [yield* AccessGate.resolveApp(action.application ?? SYSTEM_SETTINGS, { held })];
     }
     if (action.kind === "screenshot") {
       return action.application === undefined
@@ -220,7 +257,14 @@ const targetApps = (action: ComputerUseAction, broker: Broker, threadId: string)
         action.kind === "drag") &&
       action.application !== undefined
     ) {
-      return [yield* explicitApp(broker, threadId, action.application)];
+      const app = yield* explicitApp(broker, threadId, action.application);
+      if (
+        capturedBundleId !== undefined &&
+        !AccessGate.sameBundleId(app.bundleId, capturedBundleId)
+      ) {
+        return yield* new ComputerUseToolError({ reason: CAPTURE_MISMATCH_REFUSAL });
+      }
+      return [app];
     }
     if (action.kind === "click" || action.kind === "scroll" || action.kind === "drag") {
       const capturedApp = capturedApplicationByThread.get(threadId);
@@ -284,12 +328,14 @@ const targetApps = (action: ComputerUseAction, broker: Broker, threadId: string)
  * access request card. An Allow lasts for the thread or the machine. Input
  * never reaches Persi itself, where the cards are answered, and after
  * a card the target is read again: the user answered in Persi, so the
- * app in front may have changed.
+ * app in front may have changed. `capturedBundleId` is passed on to
+ * `targetApps`, so a mismatch with the captured window refuses before a card.
  */
 const requireAppAccess = (
   action: ComputerUseAction,
   scope: McpInvocationContext.McpThreadInvocationScope,
   broker: Broker,
+  capturedBundleId?: string,
 ) =>
   Effect.gen(function* () {
     const threadId = scope.thread.threadId;
@@ -302,7 +348,7 @@ const requireAppAccess = (
       action.kind === "drag"
         ? action.application
         : undefined;
-    const apps = yield* targetApps(action, broker, threadId);
+    const apps = yield* targetApps(action, broker, threadId, capturedBundleId);
     if (
       (input || (action.kind === "screenshot" && explicitApp !== undefined)) &&
       apps.some(AccessGate.isSpecWithCodeApp)
@@ -310,8 +356,15 @@ const requireAppAccess = (
       return yield* new ComputerUseToolError({ reason: AccessGate.SELF_CONTROL_REFUSAL });
     }
     // Bringing Persi forward changes nothing in it; input there is refused above.
-    // Only its own bundle id exempts it: an app that only takes its name asks.
-    if (action.kind === "open" && apps.every((app) => isPersiBundleId(app.bundleId))) return apps;
+    // Only its own bundle id exempts it: an app that only takes its name is
+    // refused below. A url open is never exempt: it opens System Settings.
+    if (
+      action.kind === "open" &&
+      action.url === undefined &&
+      apps.every((app) => isPersiBundleId(app.bundleId))
+    ) {
+      return apps;
+    }
     // An app that takes Persi's name without its bundle id is never put on a card as "Persi".
     if (
       apps.some((app) => AccessGate.isSpecWithCodeApp(app.name) && !isPersiBundleId(app.bundleId))
@@ -455,17 +508,16 @@ const run = (action: ComputerUseAction) =>
     ) {
       return yield* new ComputerUseToolError({ reason: CAPTURE_MISMATCH_REFUSAL });
     }
-    const apps = yield* requireAppAccess(action, scope, broker);
-    // The same name is not enough: the app it names now must be the captured window's.
-    if (
+    // The same name is not enough: the app it names now must be the captured
+    // window's, checked before any card, so a same-named app is never asked about.
+    const capturedBundleId =
       hasWindowCapture &&
       capturedApp !== undefined &&
       (action.kind === "click" || action.kind === "scroll" || action.kind === "drag") &&
-      action.application !== undefined &&
-      !AccessGate.sameBundleId(apps[0]?.bundleId, capturedApp.bundleId)
-    ) {
-      return yield* new ComputerUseToolError({ reason: CAPTURE_MISMATCH_REFUSAL });
-    }
+      action.application !== undefined
+        ? capturedApp.bundleId
+        : undefined;
+    const apps = yield* requireAppAccess(action, scope, broker, capturedBundleId);
     if (
       (action.kind === "click" ||
         action.kind === "move" ||
@@ -562,14 +614,23 @@ const run = (action: ComputerUseAction) =>
               expectedBundleId: only.bundleId,
             };
       }
+      // A per-window screenshot captures only a window of the allowed bundle.
+      if (action.kind === "screenshot" && action.application !== undefined) {
+        return only === undefined ? action : { ...action, expectedBundleId: only.bundleId };
+      }
+      // A settings pane opens by its url alone, in System Settings.
+      if (action.kind === "open" && action.url !== undefined) {
+        return { kind: "open", url: action.url };
+      }
       // computer_open launches exactly the bundle that was allowed (`open -b`).
-      if (action.kind === "open" && action.url === undefined && only !== undefined) {
+      if (action.kind === "open" && only !== undefined) {
         return { ...action, bundleId: only.bundleId };
       }
       return action;
     })();
     if (
-      INPUT_ACTIONS.has(withApp.kind) &&
+      (INPUT_ACTIONS.has(withApp.kind) ||
+        (withApp.kind === "screenshot" && withApp.application !== undefined)) &&
       !("expectedBundleId" in withApp && withApp.expectedBundleId)
     ) {
       return yield* new ComputerUseToolError({ reason: UNKNOWN_TARGET_REFUSAL });
@@ -593,20 +654,18 @@ const run = (action: ComputerUseAction) =>
     if (action.kind === "screenshot") {
       const captured = apps[0];
       if (action.application !== undefined && captured !== undefined) {
-        // The window captured must belong to the app that was allowed.
+        // The window captured must belong to the app that was allowed; a
+        // window that names no bundle id is refused, never bound by name.
         const reported = result.application?.bundleId;
-        if (reported !== undefined && !AccessGate.sameBundleId(reported, captured.bundleId)) {
+        if (reported === undefined || !AccessGate.sameBundleId(reported, captured.bundleId)) {
           capturedApplicationByThread.delete(threadId);
           windowCaptureThreads.delete(threadId);
           bumpCaptureContextVersion(threadId);
           return yield* new ComputerUseToolError({
-            reason: `The window captured belongs to ${reported}, not ${captured.bundleId}, so it is not shown. Take a fresh computer_screenshot.`,
+            reason: `The window captured belongs to ${reported ?? "an app that reports no bundle id"}, not ${captured.bundleId}, so it is not shown. Take a fresh computer_screenshot.`,
           });
         }
-        setCapturedApplication(threadId, {
-          name: action.application,
-          bundleId: reported ?? captured.bundleId,
-        });
+        setCapturedApplication(threadId, { name: action.application, bundleId: reported });
         windowCaptureThreads.add(threadId);
         bumpCaptureContextVersion(threadId);
       } else {

@@ -181,11 +181,16 @@ const make = Effect.gen(function* () {
       ? Effect.succeed(true)
       : Effect.map(currentThreadGrants(threadId), (list) => grantedIn(list, key));
 
+  /** Old name-keyed app grants allow nothing, so they count as no grant (1973 AC-07). */
+  const counts = (
+    grant: { readonly kind: string; readonly key: string },
+    kind: AccessRequestSubject["kind"],
+  ) => grant.kind === kind && !isNameKeyedAppGrant(grant);
   const hasAnyGrant: AccessRequests["Service"]["hasAnyGrant"] = (threadId, kind) =>
-    grants.machine.some((grant) => grant.kind === kind)
+    grants.machine.some((grant) => counts(grant, kind))
       ? Effect.succeed(true)
       : Effect.map(currentThreadGrants(threadId), (list) =>
-          list.some((grant) => grant.kind === kind),
+          list.some((grant) => counts(grant, kind)),
         );
 
   /** Adds grants; returns the keys that were new, so a failed record can take them back. */

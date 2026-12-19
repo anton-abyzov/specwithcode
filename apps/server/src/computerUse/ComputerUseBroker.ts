@@ -65,14 +65,17 @@ export const BUNDLE_ID_CHECKS_REASON =
 /**
  * Actions that name a bundle id the host must check: an older host would
  * drop the field and act by name, so they go only to a host that declared
- * `bundleIdChecks`.
+ * `bundleIdChecks`. A settings-pane open is among them: it was allowed as
+ * System Settings by bundle id, which only such a host reports.
  */
 export function carriesBundleId(action: ComputerUseAction): boolean {
   switch (action.kind) {
     case "appWindow":
       return true;
     case "open":
-      return action.bundleId !== undefined;
+      return action.bundleId !== undefined || action.url !== undefined;
+    case "screenshot":
+      return action.expectedBundleId !== undefined;
     case "drag":
       return action.expectedBundleId !== undefined || action.toBundleId !== undefined;
     case "click":

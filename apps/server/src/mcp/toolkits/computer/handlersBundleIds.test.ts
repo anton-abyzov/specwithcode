@@ -71,11 +71,8 @@ const RENAMED_PERSI: App = { name: "Helper", bundleId: "com.specweave.studio" };
 /** The reason the broker refuses an older host with. */
 const outdatedReason = () => ComputerUseBroker.BUNDLE_ID_CHECKS_REASON;
 
-const carriesBundleId = (action: ComputerUseAction) =>
-  action.kind === "appWindow" ||
-  (action.kind === "open" && action.bundleId !== undefined) ||
-  ("expectedBundleId" in action && action.expectedBundleId !== undefined) ||
-  (action.kind === "drag" && action.toBundleId !== undefined);
+/** What the broker refuses to send to a host that never declared `bundleIdChecks`. */
+const carriesBundleId = ComputerUseBroker.carriesBundleId;
 
 const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
@@ -84,7 +81,8 @@ const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().t
  * status read reports in turn, advancing after each answered card; `appAt`
  * gives the app under a point (the frontmost app by default); `windows` are
  * the running apps `appWindow` finds by name; `installed` are the bundles
- * `appInfo` finds. An `oldHost` reports names only and refuses anything that
+ * `appInfo` finds; `captured` overrides the window a per-window screenshot
+ * reports. An `oldHost` reports names only and refuses anything that
  * carries a bundle id, as the broker does for a host that never declared
  * `bundleIdChecks`.
  */
@@ -95,6 +93,7 @@ const harness = (input: {
   readonly appAt?: (x: number, y: number, frontmost: App) => App | undefined;
   readonly windows?: ReadonlyArray<App>;
   readonly installed?: ReadonlyArray<App>;
+  readonly captured?: App;
   readonly oldHost?: boolean;
   readonly delivery?: ComputerUseActionResult["delivery"];
   readonly backgroundFieldSelected?: boolean;
@@ -162,7 +161,8 @@ const harness = (input: {
           const app =
             action.application === undefined
               ? undefined
-              : (input.windows ?? []).find((window) => sameName(window.name, action.application!));
+              : (input.captured ??
+                (input.windows ?? []).find((window) => sameName(window.name, action.application!)));
           return Effect.succeed({
             ...result,
             screenshot: { mimeType: "image/png" as const, data: "AAAA", width: 10, height: 10 },
@@ -322,6 +322,10 @@ it.effect(
         ["computer_click", { x: 1, y: 1, application: "Notes" }],
         ["computer_screenshot", { application: "Notes" }],
         ["computer_open", { application: "Notes" }],
+        [
+          "computer_open",
+          { url: "x-apple.systempreferences:com.apple.Trackpad-Settings.extension" },
+        ],
       ] as const) {
         const result = yield* call(tool, args);
         expect(result.isError, tool).toBe(true);
@@ -501,7 +505,12 @@ it.effect("binds a captured window by the bundle id the host reported for it", (
     expect((yield* call("computer_screenshot", { application: "Notes" })).isError).toBe(false);
     expect(actions.slice(0, 2)).toEqual([
       { kind: "appWindow", application: "Notes" },
-      { kind: "screenshot", application: "Notes", sessionKey },
+      {
+        kind: "screenshot",
+        application: "Notes",
+        expectedBundleId: "com.apple.Notes",
+        sessionKey,
+      },
     ]);
     expect((yield* call("computer_click", { x: 20, y: 30 })).isError).toBe(false);
     expect(actions.at(-1)).toEqual({
@@ -610,20 +619,117 @@ it.effect("opens a running app the thread already holds with no installed lookup
   }).pipe(Effect.scoped, Effect.provide(layer));
 });
 
-it.effect("still checks a settings-pane open by name, which is not pinned to a bundle", () => {
+const SETTINGS_URL = "x-apple.systempreferences:com.apple.LoginItems-Settings.extension";
+const SYSTEM_SETTINGS: App = { name: "System Settings", bundleId: "com.apple.systempreferences" };
+
+it.effect("gates a settings-pane open on System Settings by its bundle id, not by name", () => {
   const fake: App = { name: "System Settings", bundleId: "com.example.settings" };
-  const { layer, call, actions } = harness({
+  const { layer, call, actions, asked } = harness({
     allowed: ["app-bundle:com.example.settings"],
-    answer: "allowed",
+    answer: "denied",
     windows: [fake],
-    installed: [{ name: "System Settings", bundleId: "com.apple.systempreferences" }],
+    installed: [SYSTEM_SETTINGS],
   });
   return Effect.gen(function* () {
-    const result = yield* call("computer_open", {
-      url: "x-apple.systempreferences:com.apple.preference.security",
-    });
+    const result = yield* call("computer_open", { url: SETTINGS_URL });
     expect(result.isError).toBe(true);
-    expect(text(result)).toContain("Two apps go by");
+    expect(text(result)).toContain("The user did not allow this");
+    expect(asked).toHaveLength(1);
+    expect(asked[0]!.subjects.map((subject) => subject.key)).toEqual([
+      "app-bundle:com.apple.systempreferences",
+    ]);
     expect(dispatched(actions)).toEqual([]);
+  }).pipe(Effect.scoped, Effect.provide(layer));
+});
+
+it.effect("opens a settings pane by url alone once System Settings is allowed", () => {
+  const { layer, call, actions, asked } = harness({
+    allowed: ["app-bundle:com.apple.systempreferences"],
+    answer: "denied",
+    installed: [SYSTEM_SETTINGS],
+  });
+  return Effect.gen(function* () {
+    for (const args of [
+      { url: SETTINGS_URL },
+      { application: "System Settings", url: SETTINGS_URL },
+    ]) {
+      expect((yield* call("computer_open", args)).isError).toBe(false);
+    }
+    expect(asked).toHaveLength(0);
+    expect(dispatched(actions)).toEqual([
+      { kind: "open", url: SETTINGS_URL, sessionKey },
+      { kind: "open", url: SETTINGS_URL, sessionKey },
+    ]);
+  }).pipe(Effect.scoped, Effect.provide(layer));
+});
+
+it.effect("refuses a settings url sent with another app's name, Persi included", () => {
+  const { layer, call, actions, asked } = harness({
+    allowed: ["app-bundle:com.apple.notes"],
+    answer: "allowed",
+    windows: [NOTES],
+    installed: [SYSTEM_SETTINGS, { name: "Persi", bundleId: "com.specweave.studio" }],
+  });
+  return Effect.gen(function* () {
+    for (const application of ["Persi", "Notes"]) {
+      const result = yield* call("computer_open", { application, url: SETTINGS_URL });
+      expect(result.isError, application).toBe(true);
+      expect(text(result), application).toContain("opens in System Settings");
+    }
+    expect(asked).toHaveLength(0);
+    expect(dispatched(actions)).toEqual([]);
+  }).pipe(Effect.scoped, Effect.provide(layer));
+});
+
+it.effect(
+  "refuses a per-window screenshot whose window reports no bundle id, and binds nothing",
+  () => {
+    const { layer, call, actions } = harness({
+      allowed: ["app-bundle:com.apple.notes"],
+      answer: "denied",
+      windows: [NOTES],
+      captured: { name: "Notes" },
+    });
+    return Effect.gen(function* () {
+      const shot = yield* call("computer_screenshot", { application: "Notes" });
+      expect(shot.isError).toBe(true);
+      expect(text(shot)).toContain("is not shown");
+      expect(JSON.stringify(shot.content)).not.toContain("AAAA");
+      // Nothing was bound: the next click is gated on the app under the point, in display space.
+      expect((yield* call("computer_click", { x: 20, y: 30 })).isError).toBe(false);
+      expect(actions.at(-1)).toEqual({
+        kind: "click",
+        x: 20,
+        y: 30,
+        application: "Notes",
+        expectedBundleId: "com.apple.Notes",
+        sessionKey,
+      });
+    }).pipe(Effect.scoped, Effect.provide(layer));
+  },
+);
+
+it.effect("refuses a click on a same-named window of another bundle before any card", () => {
+  const windows: Array<App> = [NOTES];
+  const { layer, call, actions, asked } = harness({
+    allowed: ["app-bundle:com.apple.notes"],
+    answer: "allowed",
+    windows,
+  });
+  return Effect.gen(function* () {
+    expect((yield* call("computer_screenshot", { application: "Notes" })).isError).toBe(false);
+    windows[0] = RENAMED_NOTES;
+    for (const [tool, args] of [
+      ["computer_click", { x: 20, y: 30, application: "Notes" }],
+      ["computer_scroll", { x: 20, y: 30, direction: "down", application: "Notes" }],
+    ] as const) {
+      const result = yield* call(tool, args);
+      expect(result.isError, tool).toBe(true);
+      expect(text(result), tool).toContain("captured window");
+    }
+    expect(asked).toHaveLength(0);
+    expect(actions.some((action) => action.kind === "click" || action.kind === "scroll")).toBe(
+      false,
+    );
   }).pipe(Effect.scoped, Effect.provide(layer));
 });
