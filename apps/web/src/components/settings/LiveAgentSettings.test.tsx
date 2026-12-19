@@ -1668,6 +1668,7 @@ describe("LiveAgentSettings", () => {
     await pick("Faster");
     expect(planChoose).toHaveBeenLastCalledWith({ tier: "faster" });
     expect(base.getConfig).toHaveBeenCalledTimes(1);
+    expect(text()).not.toContain("Fastest answers");
     await pick("Uses your plan fastest");
     expect(planChoose).toHaveBeenLastCalledWith({ tier: "ultrafast" });
     // The glance says what really runs, and the speed alone was sent.
@@ -1678,7 +1679,7 @@ describe("LiveAgentSettings", () => {
     );
     // Settings names the recommended speed but never picks it.
     expect(textOf(hosts((node) => node.props["data-plan-recommended-tier"] === true)[0]!)).toBe(
-      "Recommended for Terra: Faster",
+      "Recommended speed for Terra: Faster",
     );
     // Terra lists Faster but not Ultrafast: the copy names what its steps run at.
     expect(text()).toContain(

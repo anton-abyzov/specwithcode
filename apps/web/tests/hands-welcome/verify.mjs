@@ -1203,7 +1203,7 @@ for (const pass of ["light", "dark", "reduced"].filter((p) => !only[0] || only.i
     await shot(
       "35b-plan-choice-sol-ultrafast",
       ["Uses your plan fastest"],
-      ["has no Ultrafast tier"],
+      ["has no Ultrafast tier", "Fastest answers"],
     );
     // Ultrafast on a model that lists only Faster: the note names the speed its steps run at.
     await choice.getByRole("radio", { name: /^GPT-6.1 Terra/ }).click();

@@ -327,7 +327,7 @@ export function PlanChoicePanel({
               className="ml-auto text-xs font-normal text-muted-foreground"
               data-plan-recommended-tier
             >
-              {tx("Recommended for {model}: {tier}", {
+              {tx("Recommended speed for {model}: {tier}", {
                 model: chosen.label,
                 tier: tx(LIVE_AGENT_PLAN_TIER_TEXT[recommended].label),
               })}

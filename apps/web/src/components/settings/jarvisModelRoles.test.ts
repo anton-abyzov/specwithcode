@@ -52,8 +52,6 @@ describe("jarvisModelRoles", () => {
       [{ provider: "codex-plan", model: "gpt-6.2-sol" }, "chatgpt-plan"],
       [{ provider: "anthropic", model: "claude-sonnet-5-5" }, "anthropic-key"],
       [{ provider: "openai-compatible", model: "llava" }, "own-server"],
-      // GPT-6.1 Terra through a server of your own is not the preset Persi tested.
-      [{ provider: "openai-compatible", model: "gpt-6.1-terra" }, "own-server"],
     ] as const) {
       const row = job(patch, "plans");
       expect(row.payer).toBe(payer);
@@ -62,6 +60,13 @@ describe("jarvisModelRoles", () => {
         "This job must see your screen and act. GPT-6.1 Terra is recommended for it.",
       );
     }
+    // GPT-6.1 Terra through a server of your own is not the preset Persi tested: no mark, and
+    // the row does not tell you to pick the model you already run.
+    expect(job({ provider: "openai-compatible", model: "gpt-6.1-terra" }, "plans")).toMatchObject({
+      payer: "own-server",
+      mark: null,
+      why: "This job must see your screen and act.",
+    });
     expect(job({ provider: "anthropic", model: "claude-sonnet-5-5" }, "plans").value).toBe(
       "Claude Sonnet 5.5",
     );

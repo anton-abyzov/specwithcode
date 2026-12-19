@@ -2065,6 +2065,8 @@ it("picks the plan's model and speed on the model page, Terra first, and saves t
   expect(planChoose).not.toHaveBeenCalled();
   expect(text()).toContain("each step uses more of your plan");
   // Ultrafast on a model that lists only Faster: the panel and the summary say it runs at Faster.
+  // Ultrafast says how it uses the plan; no measurement backs "Fastest answers".
+  expect(text()).not.toContain("Fastest answers");
   await choose("Uses your plan fastest");
   expect(text()).toContain("Astra has no Ultrafast tier on your plan, so its steps run at Faster.");
   await click("Done");
@@ -2155,7 +2157,7 @@ it("starts a first plan setup on the recommended Faster speed and saves it on Co
   expect(card("Faster").props["aria-checked"]).toBe(true);
   const recommended = () =>
     textOf(panel().findAll((el) => el.props["data-plan-recommended-tier"] === true)[0]!);
-  expect(recommended()).toBe("Recommended for Terra: Faster");
+  expect(recommended()).toBe("Recommended speed for Terra: Faster");
   // Back here only closes Model and speed, so it does not claim to go to the summary.
   const back = tree.root
     .findAll((el) => el.props["data-slot"] === "hands-footer")[0]!
@@ -2174,7 +2176,7 @@ it("starts a first plan setup on the recommended Faster speed and saves it on Co
   // A model without Faster: Standard is recommended, and the line says Faster runs at Standard.
   await act(async () => card("Astra").props.onClick());
   await act(async () => card("Faster").props.onClick());
-  expect(recommended()).toBe("Recommended for Astra: Standard");
+  expect(recommended()).toBe("Recommended speed for Astra: Standard");
   expect(textOf(panel())).toContain(
     "Astra has no faster tier on your plan, so its steps run at Standard. On any speed",
   );
