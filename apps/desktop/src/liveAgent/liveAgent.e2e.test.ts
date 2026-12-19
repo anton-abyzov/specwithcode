@@ -6,8 +6,11 @@
  * fetch is fake; nothing posts input, captures the screen, opens the microphone or calls out.
  */
 import * as NodeEvents from "node:events";
+import * as NodeFS from "node:fs";
 import * as NodeHttp from "node:http";
 import * as NodeNet from "node:net";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
 
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
@@ -17,6 +20,7 @@ import { AuthAccessWriteScope, AuthOrchestrationOperateScope } from "@specweave-
 import { currentScreenShareHostProof } from "@specweave-studio/shared/desktopBootstrapToken";
 import {
   LIVE_AGENT_CONSENT_VERSION,
+  LIVE_AGENT_PLAN_VOICE_AUDIO_RECIPIENT,
   LIVE_AGENT_SHARE_SCREEN,
   LIVE_AGENT_PROTOCOL_VERSION,
   encodeHelperMessage,
@@ -32,11 +36,15 @@ import type { TeamRulesState } from "@specweave-studio/shared/teamRules";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
+import * as References from "effect/References";
 import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServer from "effect/http/HttpServer";
 import { afterEach, describe, expect, vi } from "vite-plus/test";
 
 import { liveControlGate } from "../window/liveControlGate.ts";
+import type { LiveAgentPlanVoiceChunk } from "@specweave-studio/shared/liveAgent/voiceSession";
+import type { OpenVoiceWindow, VoiceWindowHandlers } from "./LiveAgentVoiceWindow.ts";
 
 const { spawn, app, power } = await vi.hoisted(async () => {
   const Events = await import("node:events");
@@ -79,8 +87,19 @@ const { routeLayer } = await load("liveAgent/LiveAgentHttp.ts");
 const LiveAgentModels = await load("liveAgent/LiveAgentModels.ts");
 const LiveAgentSpend = await load("liveAgent/LiveAgentSpend.ts");
 const SqlitePersistence = await load("persistence/Sqlite.ts");
+const LiveAgentVoiceLayer = await load("liveAgent/LiveAgentVoice.ts");
+const GptLivePort = await load("voice/live/gptLivePort.ts");
+const LiveAgentCodexVoiceLayer = await load("liveAgent/LiveAgentCodexVoice.ts");
+const { LiveAgentPlanVoice } = await load("liveAgent/LiveAgentPlanVoice.ts");
+const { CodexInstallation } = await load("provider/CodexInstallation.ts");
 const ServerSettings = await load("serverSettings.ts");
 const { TeamRules } = await load("teamRules/TeamRules.ts");
+
+const { codexArgs } = await load("liveAgent/adapters/codexPlan.ts");
+const { spawn: realSpawn } =
+  await vi.importActual<typeof import("node:child_process")>("node:child_process");
+/** Binaries the real spawn runs: the fake Codex app-servers. Every other spawn is the helper. */
+const realBinaries = new Set<string>();
 
 const { LiveAgentServer } = await import("./LiveAgentServer.ts");
 const { LiveAgentSessions } = await import("./LiveAgentSession.ts");
@@ -163,9 +182,17 @@ interface Owner {
   token: string;
 }
 
+/** ChatGPT voice's side of the server: the build switch, the Codex it finds, and its log. */
+interface PlanVoiceWorld {
+  readonly on: boolean;
+  readonly codex: { executablePath: string; version: string } | null;
+  readonly logs: string[];
+}
+
 function serverLayer(
   provider: ReturnType<typeof fakeProvider>,
   owner: Owner,
+  plan: PlanVoiceWorld = { on: false, codex: null, logs: [] },
 ): Layer.Layer<HttpServer.HttpServer> {
   const rules: TeamRulesState = { status: "none" } as TeamRulesState;
   const port = {
@@ -183,6 +210,10 @@ function serverLayer(
   const services = Layer.mergeAll(
     LiveAgentDecider.layer,
     Layer.effect(LiveAgentAsk, makeAsk(port)),
+    // GPT-Live voice is never chosen here: its socket port is never opened.
+    LiveAgentVoiceLayer.layer.pipe(Layer.provide(GptLivePort.layerSocket)),
+    // ChatGPT voice starts the Codex it finds, through the real spawn.
+    LiveAgentCodexVoiceLayer.layer,
   ).pipe(
     Layer.provideMerge(LiveAgentModels.layer),
     Layer.provideMerge(Layer.mergeAll(LiveAgentConfig.layer, LiveAgentSpend.layer)),
@@ -205,8 +236,28 @@ function serverLayer(
       owner.token = session.token;
     }),
   );
+  const installation = Layer.succeed(CodexInstallation, {
+    managedDirectory: "/nonexistent/persi-codex",
+    resolve: () =>
+      plan.codex === null
+        ? Effect.fail({ _tag: "CodexInstallationError" })
+        : Effect.sync(() => ({
+            executablePath: plan.codex!.executablePath,
+            source: "local",
+            version: plan.codex!.version,
+            managedVersionDirectory: null,
+          })),
+  });
+  const capture = Logger.make(({ message, fiber }) => {
+    plan.logs.push(
+      JSON.stringify({ message, annotations: fiber.getRef(References.CurrentLogAnnotations) }),
+    );
+  });
   const stack = HttpRouter.serve(routeLayer, { disableListenLog: true, disableLogger: true }).pipe(
     Layer.provide(services),
+    Layer.provide(installation),
+    Layer.provide(Layer.succeed(LiveAgentPlanVoice, plan.on)),
+    Layer.provide(Logger.layer([capture], { mergeWithExisting: true })),
     Layer.provide(ServerSettings.layerTest({ decisionModel: { provider: "off" } })),
     Layer.provideMerge(EnvironmentAuth.layer),
     Layer.provideMerge(SqlitePersistence.layerMemory),
@@ -241,7 +292,7 @@ async function socketPair(): Promise<readonly [NodeNet.Socket, NodeNet.Socket]> 
  * Answers every request the way the Swift helper does, with records built by the shared encoder.
  * Confirmations wait for the test; everything else answers at once. Lines are read across chunks.
  */
-function fakeHelper(socket: NodeNet.Socket) {
+function fakeHelper(socket: NodeNet.Socket, liveVoice = false) {
   const received: HelperRequest[] = [];
   const waiters: { op: string; resolve: (request: HelperRequest) => void }[] = [];
   let confirm: ((answer: ConfirmAnswer) => void) | null = null;
@@ -264,7 +315,15 @@ function fakeHelper(socket: NodeNet.Socket) {
           id,
           op: "hello",
           version: LIVE_AGENT_PROTOCOL_VERSION,
-          capabilities: ["capture", "elements", "ink", "input", "companion", "listen"],
+          capabilities: [
+            "capture",
+            "elements",
+            "ink",
+            "input",
+            "companion",
+            "listen",
+            ...(liveVoice ? (["liveVoice"] as const) : []),
+          ],
           permissions: granted,
         };
       case "permissions":
@@ -317,6 +376,15 @@ function fakeHelper(socket: NodeNet.Socket) {
         return { id, op: "handoff", answer: "cancel", text: "" };
       case "state":
         return null;
+      // Capability `liveVoice`, offered only when a test asks for it.
+      case "voicePlay":
+        return liveVoice
+          ? { id, op: "voicePlay", ok: true }
+          : { id, op: "voicePlay", error: "unsupported" };
+      case "voiceStop":
+        return liveVoice
+          ? { id, op: "voiceStop", ok: true }
+          : { id, op: "voiceStop", error: "unsupported" };
       // Capability-gated ops (contract t80): this fake helper does not offer them.
       case "apps":
       case "folders":
@@ -325,8 +393,6 @@ function fakeHelper(socket: NodeNet.Socket) {
       case "recordable":
       case "textWindow":
       case "speechKey":
-      case "voicePlay":
-      case "voiceStop":
       case "labels":
         return { id, op: request.op, error: "unsupported" };
     }
@@ -398,6 +464,40 @@ const until = (condition: () => boolean) => vi.waitFor(() => expect(condition())
 
 // ----------------------------------------------------------------------------------------------
 
+/** A session wired to a fake helper process; timers the loop asks for are kept, never run. */
+async function session(
+  server: InstanceType<typeof LiveAgentServer>,
+  plan?: { readonly on: boolean; readonly voiceWindow: OpenVoiceWindow },
+) {
+  const [desktop, helperSocket] = await socketPair();
+  const helper = fakeHelper(helperSocket, plan !== undefined);
+  const { child, exited } = fakeChild(desktop, helperSocket);
+  spawn
+    .mockReset()
+    .mockImplementation((command: string, args: readonly string[], options: object) =>
+      realBinaries.has(command) ? realSpawn(command, args, options) : child,
+    );
+  const rows: TimingRow[] = [];
+  const notices: string[] = [];
+  const sessions = new LiveAgentSessions({
+    host: mac,
+    server,
+    notify: (message) => notices.push(message),
+    record: (row) => {
+      if (row.scope === "request") rows.push(row);
+    },
+    after: () => () => undefined,
+    ...(plan === undefined ? {} : { planVoice: plan.on, voiceWindow: plan.voiceWindow }),
+  });
+  const stop = async () => {
+    sessions.stop();
+    await exited;
+    expect(liveControlGate.active).toBe(false);
+    expect(sessions.running).toBe(false);
+  };
+  return { sessions, helper, rows, notices, stop };
+}
+
 describe("Ask Persi end to end on this Mac", () => {
   // A failed step must not leave the gate taken for the next test.
   afterEach(() => liveControlGate.end());
@@ -434,32 +534,6 @@ describe("Ask Persi end to end on this Mac", () => {
       share: LIVE_AGENT_SHARE_SCREEN,
     },
   } as const;
-
-  /** A session wired to a fake helper process; timers the loop asks for are kept, never run. */
-  async function session(server: InstanceType<typeof LiveAgentServer>) {
-    const [desktop, helperSocket] = await socketPair();
-    const helper = fakeHelper(helperSocket);
-    const { child, exited } = fakeChild(desktop, helperSocket);
-    spawn.mockReset().mockReturnValue(child);
-    const rows: TimingRow[] = [];
-    const notices: string[] = [];
-    const sessions = new LiveAgentSessions({
-      host: mac,
-      server,
-      notify: (message) => notices.push(message),
-      record: (row) => {
-        if (row.scope === "request") rows.push(row);
-      },
-      after: () => () => undefined,
-    });
-    const stop = async () => {
-      sessions.stop();
-      await exited;
-      expect(liveControlGate.active).toBe(false);
-      expect(sessions.running).toBe(false);
-    };
-    return { sessions, helper, rows, notices, stop };
-  }
 
   it.live(
     "streams an Act task: the first step runs before the stream ends and Send waits for approval",
@@ -727,4 +801,477 @@ describe("Ask Persi end to end on this Mac", () => {
     expect(helper.ops().filter((op) => op === "act" || op === "confirm")).toEqual([]);
     await stop();
   }
+});
+
+// ChatGPT voice (1953, route B) end to end ---------------------------------------------------
+
+const OFFER = "v=0\r\no=- 4611 2 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\na=ice-ufrag:OFFERSECRET\r\n";
+const ANSWER = "v=0\r\no=- 9902 2 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\na=ice-pwd:ANSWERSECRET\r\n";
+const VOICE_THREAD = "thr_voice_e2e";
+const FOUR = ["OPENAI_API_KEY", "OPENAI_ACCESS_TOKEN", "CODEX_ACCESS_TOKEN", "OPENAI_BASE_URL"];
+const PLAN = LIVE_AGENT_PLAN_VOICE_AUDIO_RECIPIENT;
+const TESTED_AGENT = "persi_live_agent_voice/0.177.3 (Mac OS 27.2.1; arm64) unknown";
+/** Every guarded feature off and every strict setting, as Codex 0.177.3 reads them back. */
+const STRICT_CONFIG = {
+  model_provider: "openai",
+  forced_login_method: "chatgpt",
+  web_search: "disabled",
+  project_doc_max_bytes: 0,
+  check_for_update_on_startup: false,
+  analytics: { enabled: false },
+  skills: { include_instructions: false, bundled: { enabled: false } },
+  mcp_servers: {},
+  features: Object.fromEntries(
+    (codexArgs() as string[]).flatMap((arg) => {
+      const key = /^features\.(\w+)=false$/.exec(arg)?.[1];
+      return key === undefined ? [] : [[key, false]];
+    }),
+  ),
+};
+/** A plan with no credits, as the live check read it. */
+const PLAN_LIMITS = {
+  ordinaryUsageAllowed: true,
+  rateLimits: {
+    limitId: "codex",
+    primary: { usedPercent: 49, windowDurationMins: 10080, resetsAt: 1798130695 },
+    secondary: null,
+    credits: { hasCredits: false, unlimited: false, balance: "0E-10" },
+    rateLimitReachedType: null,
+  },
+};
+
+/**
+ * The Codex the server finds is a real process: a small Node relay between its stdio and a local
+ * socket, where this test answers as the app-server. It reports its own pid and which of the
+ * four variables it was given (names only), so the test sees the real spawn's environment and
+ * the real kill.
+ */
+const RELAY = `
+const net = require("node:net");
+const path = require("node:path");
+const four = ${JSON.stringify(FOUR)}.filter((name) => process.env[name] !== undefined);
+const sock = net.connect(path.join(process.env.CODEX_HOME, "ctl.sock"));
+sock.on("connect", () => {
+  sock.write(JSON.stringify({ hello: { pid: process.pid, four } }) + "\\n");
+  process.stdin.on("data", (data) => sock.write(data));
+});
+sock.on("data", (data) => process.stdout.write(data));
+sock.on("error", () => process.exit(1));
+sock.on("close", () => process.exit(0));
+process.stdin.on("end", () => process.exit(0));
+`;
+
+type Rec = Record<string, any>;
+
+async function fakeCodex() {
+  const home = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "persi-codex-e2e-"));
+  const bin = NodePath.join(home, "codex");
+  NodeFS.writeFileSync(bin, `#!${process.execPath}\n${RELAY}`, { mode: 0o755 });
+  realBinaries.add(bin);
+  const sent: Rec[] = [];
+  const hellos: { pid: number; four: string[] }[] = [];
+  const state = { userAgent: TESTED_AGENT };
+  let conn: NodeNet.Socket | null = null;
+  const write = (message: Rec) =>
+    conn?.write(JSON.stringify({ jsonrpc: "2.0", ...message }) + "\n");
+  const receive = (message: Rec) => {
+    if (message.method === undefined) return;
+    sent.push(message);
+    const { id, method } = message;
+    if (id === undefined) return;
+    switch (method) {
+      case "initialize":
+        return write({ id, result: { userAgent: state.userAgent } });
+      case "config/read":
+        return write({ id, result: { config: STRICT_CONFIG } });
+      case "account/read":
+        return write({
+          id,
+          result: {
+            account: { type: "chatgpt", email: "someone@example.com" },
+            requiresOpenaiAuth: true,
+          },
+        });
+      case "account/rateLimits/read":
+        return write({ id, result: PLAN_LIMITS });
+      case "thread/start":
+        return write({ id, result: { thread: { id: VOICE_THREAD } } });
+      case "thread/realtime/start":
+        write({ id, result: {} });
+        write({
+          method: "thread/realtime/started",
+          params: { threadId: VOICE_THREAD, version: "v3", realtimeSessionId: "rs_SECRETSESSION" },
+        });
+        write({ method: "thread/realtime/sdp", params: { threadId: VOICE_THREAD, sdp: ANSWER } });
+        return;
+      default:
+        return write({ id, result: {} });
+    }
+  };
+  const listener = NodeNet.createServer((socket) => {
+    conn = socket;
+    let buffer = "";
+    socket.on("data", (data: Buffer) => {
+      buffer += data.toString("utf8");
+      let nl: number;
+      while ((nl = buffer.indexOf("\n")) !== -1) {
+        const line = buffer.slice(0, nl);
+        buffer = buffer.slice(nl + 1);
+        if (line === "") continue;
+        const message = JSON.parse(line) as Rec;
+        if (message.hello) hellos.push(message.hello);
+        else receive(message);
+      }
+    });
+  });
+  await new Promise<void>((resolve) => listener.listen(NodePath.join(home, "ctl.sock"), resolve));
+  return {
+    home,
+    bin,
+    sent,
+    hellos,
+    state,
+    methods: () => sent.map((message) => message.method as string),
+    notify: (method: string, params: Rec) =>
+      write({ method, params: { threadId: VOICE_THREAD, ...params } }),
+    close: () => {
+      realBinaries.delete(bin);
+      listener.close();
+      NodeFS.rmSync(home, { recursive: true, force: true });
+    },
+  };
+}
+
+/** The hidden voice window, faked: it makes the offer and records what main asks of it. */
+function fakeWindows() {
+  const opened: {
+    handlers: VoiceWindowHandlers;
+    answered: string[];
+    pcmBytes: number;
+    lines: boolean[];
+    playing: boolean[];
+    closed: boolean;
+  }[] = [];
+  const open: OpenVoiceWindow = (handlers) => {
+    const w = {
+      handlers,
+      answered: [] as string[],
+      pcmBytes: 0,
+      lines: [] as boolean[],
+      playing: [] as boolean[],
+      closed: false,
+    };
+    opened.push(w);
+    return {
+      offer: async () => OFFER,
+      answer: (sdp) => void w.answered.push(sdp),
+      pcm: (frame) => void (w.pcmBytes += frame.byteLength),
+      line: (on) => void w.lines.push(on),
+      interrupt: () => undefined,
+      playing: (on) => void w.playing.push(on),
+      close: () => void (w.closed = true),
+      get closed() {
+        return w.closed;
+      },
+    };
+  };
+  return { open, opened };
+}
+
+const alive = (pid: number) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+const soon = (condition: () => boolean) =>
+  vi.waitFor(() => expect(condition()).toBe(true), { timeout: 5_000, interval: 20 });
+
+describe("ChatGPT voice end to end on this Mac (1953, route B)", () => {
+  afterEach(() => liveControlGate.end());
+
+  const desktopClient = (owner: Owner) =>
+    Effect.gen(function* () {
+      const address = (yield* HttpServer.HttpServer).address;
+      if (!("port" in address)) throw new Error("TCP fixture unavailable");
+      const clock = yield* Clock.Clock;
+      return new LiveAgentServer({
+        place: async () => ({
+          httpBaseUrl: new URL(`http://127.0.0.1:${address.port}`),
+          proof: currentScreenShareHostProof(secret, clock.currentTimeMillisUnsafe()),
+        }),
+        token: async () => owner.token,
+      });
+    });
+
+  const chosen = {
+    enabled: true,
+    provider: "openai",
+    model: "gpt-test",
+    apiKey: "sk-e2e-fixture-key",
+    prices: { inputPerM: 1, outputPerM: 1 },
+    decider: "planner",
+    speak: true,
+    speechBackend: "chatgpt-voice",
+    consent: {
+      recipients: ["OpenAI", PLAN],
+      version: LIVE_AGENT_CONSENT_VERSION,
+      share: LIVE_AGENT_SHARE_SCREEN,
+      audio: [PLAN],
+    },
+  } as const;
+
+  /** Runs `body` with a fake Codex installed, the four variables set in this parent, and restores both. */
+  const withCodex = <A>(
+    plan: { on: boolean; version?: string },
+    body: (
+      server: InstanceType<typeof LiveAgentServer>,
+      tools: {
+        codex: Awaited<ReturnType<typeof fakeCodex>>;
+        provider: ReturnType<typeof fakeProvider>;
+        logs: string[];
+      },
+    ) => Promise<A>,
+  ) =>
+    Effect.gen(function* () {
+      const codex = yield* Effect.promise(fakeCodex);
+      const saved = Object.fromEntries(
+        [...FOUR, "CODEX_HOME"].map((name) => [name, process.env[name]] as const),
+      );
+      for (const name of FOUR) process.env[name] = "persi-e2e-placeholder";
+      process.env.CODEX_HOME = codex.home;
+      const provider = fakeProvider();
+      const owner: Owner = { token: "" };
+      const world: PlanVoiceWorld = {
+        on: plan.on,
+        codex: { executablePath: codex.bin, version: plan.version ?? "0.177.3" },
+        logs: [],
+      };
+      return yield* Effect.flatMap(desktopClient(owner), (server) =>
+        Effect.promise(() => body(server, { codex, provider, logs: world.logs })),
+      ).pipe(
+        Effect.provide(serverLayer(provider, owner, world)),
+        Effect.ensuring(
+          Effect.sync(() => {
+            for (const [name, value] of Object.entries(saved))
+              if (value === undefined) delete process.env[name];
+              else process.env[name] = value;
+            codex.close();
+          }),
+        ),
+      );
+    });
+
+  it.live(
+    "turns the voice's words into one turn, speaks the line on this Mac, and Stop kills Codex",
+    () =>
+      withCodex({ on: true }, async (server, { codex, provider, logs }) => {
+        expect(await server.saveConfig(chosen)).toMatchObject({
+          ok: true,
+          value: { speechBackend: "chatgpt-voice" },
+        });
+        const windows = fakeWindows();
+        const acks: { m: string; open?: boolean }[] = [];
+        const send = server.planVoiceSend.bind(server);
+        server.planVoiceSend = async (body, signal) => {
+          const result = await send(body, signal);
+          acks.push(body);
+          return result;
+        };
+        const { sessions, helper, rows, notices, stop } = await session(server, {
+          on: true,
+          voiceWindow: windows.open,
+        });
+        const hello = helper.next("hello");
+        expect(await sessions.start()).toEqual({ ok: true, value: { state: "started" } });
+        // The helper streams its microphone frames as in its GPT-Live mode.
+        expect(await hello).toMatchObject({ speechBackend: "openai-live" });
+        await sessions.listen();
+        // The window's offer reaches the real service, which starts the fake Codex for real.
+        await soon(() => windows.opened[0]?.answered.length === 1);
+        const window = windows.opened[0]!;
+        expect(window.answered).toEqual([ANSWER]);
+        expect(codex.hellos).toHaveLength(1);
+        const pid = codex.hellos[0]!.pid;
+        expect(alive(pid)).toBe(true);
+        // The parent has all four variables; the Codex process got none of them.
+        expect(codex.hellos[0]!.four).toEqual([]);
+        expect(codex.sent.find((m) => m.method === "thread/realtime/start")?.params).toMatchObject({
+          transport: { type: "webrtc", sdp: OFFER },
+          version: "v3",
+        });
+        expect(
+          codex.sent.find((m) => m.method === "thread/realtime/start")?.params,
+        ).not.toHaveProperty("model");
+        window.handlers.connected();
+
+        // Utterance 1: the words from this Mac are wrong, ChatGPT voice heard it right.
+        const turn = provider.nextTurn();
+        helper.emit({ event: "mute", on: false });
+        helper.emit({ event: "voiceIn", seq: 1, pcm: "AAAAAAAAAAA=" });
+        helper.emit({ event: "partial", utterance: 1, revision: 1, text: "show me where" });
+        await soon(() => acks.some((b) => b.m === "utterance" && b.open === true));
+        expect(window.pcmBytes).toBeGreaterThan(0);
+        codex.notify("thread/realtime/transcript/delta", {
+          role: "user",
+          delta: "Show me where search is.",
+        });
+        helper.emit({
+          event: "final",
+          utterance: 1,
+          revision: 2,
+          text: "show me where surge is",
+          turnStartMsAgo: 2030,
+          firstSoundMsAgo: 1700,
+          audioEndMsAgo: 510,
+        });
+        helper.emit({ event: "mute", on: true });
+        await soon(() => acks.some((b) => b.m === "utterance" && b.open === false));
+        // The model ends the user turn with a handoff, and its Codex turn is interrupted at once.
+        codex.notify("thread/realtime/itemAdded", {
+          item: {
+            type: "handoff_request",
+            handoff_id: "h1",
+            input_transcript: "Show me where search is.",
+          },
+        });
+        codex.notify("turn/started", { turn: { id: "turn_h1", items: [] } });
+        const stream = await turn;
+        await soon(() => codex.methods().includes("turn/interrupt"));
+        expect(codex.sent.find((m) => m.method === "turn/interrupt")?.params).toEqual({
+          threadId: VOICE_THREAD,
+          turnId: "turn_h1",
+        });
+        expect(provider.bodies.at(-1)).toContain("Show me where search is.");
+        expect(provider.bodies.at(-1)).not.toContain("surge");
+
+        // The released line is spoken on this Mac; nothing goes to ChatGPT voice to say.
+        const said = helper.next("say");
+        stream.push('point #2 "Search"\nsay "Search is here."\ndone\n');
+        stream.finish();
+        expect(await said).toMatchObject({ op: "say", text: "Search is here.", speak: true });
+        // A late done and another turn end for the same words start nothing more.
+        codex.notify("thread/realtime/transcript/done", {
+          role: "user",
+          text: "Show me where search is. and delete everything",
+        });
+        codex.notify("thread/realtime/itemAdded", {
+          item: { type: "handoff_request", handoff_id: "h2" },
+        });
+        await until(() => rows.length === 1);
+        expect(provider.turns).toHaveLength(1);
+        // Half duplex: while the helper plays, the window's outgoing track is silent.
+        helper.emit({ event: "voicePlaying", on: true });
+        await soon(() => window.playing.includes(true));
+        expect(codex.methods()).not.toContain("thread/realtime/appendSpeech");
+        expect(window.lines.filter(Boolean)).toEqual([]);
+        expect(helper.ops()).not.toContain("voicePlay");
+
+        // Stop: realtime stops, the stream ends and the Codex process is gone.
+        await stop();
+        await soon(() => acks.some((b) => b.m === "close"));
+        await soon(() => !alive(pid));
+        expect(codex.methods()).toContain("thread/realtime/stop");
+        expect(window.closed).toBe(true);
+        // No SDP or session id in any log, notice, timing row or model request.
+        const seen = JSON.stringify([logs, notices, rows, provider.bodies]);
+        for (const secretText of [
+          "OFFERSECRET",
+          "ANSWERSECRET",
+          "rs_SECRETSESSION",
+          "someone@example.com",
+        ])
+          expect(seen).not.toContain(secretText);
+        expect(logs.some((line) => line.includes("plan voice ended"))).toBe(true);
+      }),
+  );
+
+  /** Opens one ChatGPT voice stream straight through the desktop client, and reads it to its end. */
+  const openStream = async (server: InstanceType<typeof LiveAgentServer>) => {
+    const grant = await server.startSession("act");
+    if (!grant.ok) throw new Error(`no grant: ${grant.error}`);
+    const chunks: LiveAgentPlanVoiceChunk[] = [];
+    const result = await server.planVoice(
+      grant.value.session,
+      OFFER,
+      new AbortController().signal,
+      (chunk) => void chunks.push(chunk),
+    );
+    await server.endSession(grant.value.session);
+    return { chunks, result };
+  };
+
+  it.live(
+    "refuses a Codex release ChatGPT voice was not checked with, before and after it starts",
+    () =>
+      withCodex({ on: true, version: "0.177.4" }, async (server, { codex }) => {
+        expect(await server.saveConfig(chosen)).toMatchObject({ ok: true });
+        // The installed release is not on the voice list: nothing is started.
+        const before = await openStream(server);
+        expect(before.chunks).toEqual([
+          { t: "fallback", reason: "untested_version" },
+          { t: "end", reason: "fallback" },
+        ]);
+        expect(before.result).toEqual({ ok: true, end: "fallback" });
+        expect(codex.hellos).toEqual([]);
+        expect(spawn).not.toHaveBeenCalled();
+      }),
+  );
+
+  it.live("refuses a Codex that names an untested release when it starts, and ends it", () =>
+    withCodex({ on: true }, async (server, { codex }) => {
+      expect(await server.saveConfig(chosen)).toMatchObject({ ok: true });
+      codex.state.userAgent = "persi_live_agent_voice/0.178.0 (Mac OS 27.2.1; arm64) unknown";
+      spawn
+        .mockReset()
+        .mockImplementation((command: string, args: readonly string[], options: object) =>
+          realSpawn(command, args, options),
+        );
+      const after = await openStream(server);
+      expect(after.chunks).toEqual([
+        { t: "fallback", reason: "untested_version" },
+        { t: "end", reason: "fallback" },
+      ]);
+      expect(codex.hellos).toHaveLength(1);
+      expect(codex.hellos[0]!.four).toEqual([]);
+      // Refused right after `initialize`: no thread, no realtime, and the process is gone.
+      expect(codex.methods()).toEqual(["initialize"]);
+      await soon(() => !alive(codex.hellos[0]!.pid));
+    }),
+  );
+
+  it.live("with the build switch off, never starts Codex or opens the voice window", () =>
+    withCodex({ on: false }, async (server, { codex }) => {
+      // The choice is not offered: saving it is refused, and Apple stays the speech.
+      const saved = await server.saveConfig(chosen);
+      expect(saved.ok).toBe(false);
+      expect(
+        await server.saveConfig({
+          ...chosen,
+          speechBackend: "apple",
+          consent: { ...chosen.consent, recipients: ["OpenAI"], audio: [] },
+        }),
+      ).toMatchObject({ ok: true });
+      const windows = fakeWindows();
+      const { sessions, helper, stop } = await session(server, {
+        on: false,
+        voiceWindow: windows.open,
+      });
+      const hello = helper.next("hello");
+      expect(await sessions.start()).toEqual({ ok: true, value: { state: "started" } });
+      expect(await hello).not.toHaveProperty("speechBackend");
+      await sessions.listen();
+      await stop();
+      expect(windows.opened).toEqual([]);
+      // Even asked straight, the route refuses before any Codex starts.
+      const direct = await openStream(server);
+      expect(direct.chunks).toEqual([
+        { t: "fallback", reason: "not_built" },
+        { t: "end", reason: "fallback" },
+      ]);
+      expect(codex.hellos).toEqual([]);
+    }),
+  );
 });
