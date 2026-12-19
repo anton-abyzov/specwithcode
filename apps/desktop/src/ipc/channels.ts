@@ -198,6 +198,8 @@ export const TAKE_OPEN_REQUESTS_CHANNEL = "desktop:take-open-requests";
 export const SCREEN_SHARE_GET_STATE_CHANNEL = "desktop:screen-share-get-state";
 export const SCREEN_SHARE_SET_ENABLED_CHANNEL = "desktop:screen-share-set-enabled";
 export const SCREEN_SHARE_REMOVE_GRANT_CHANNEL = "desktop:screen-share-remove-grant";
+/** 1958: Can unlock on or off for one device in this Mac's own Settings. */
+export const SCREEN_SHARE_SET_UNLOCK_CHANNEL = "desktop:screen-share-set-unlock";
 export const SCREEN_SHARE_BEGIN_VIEW_CHANNEL = "desktop:screen-share-begin-view";
 export const SCREEN_SHARE_END_VIEW_CHANNEL = "desktop:screen-share-end-view";
 export const SCREEN_SHARE_NOTE_VIEW_CHANNEL = "desktop:screen-share-note-view";

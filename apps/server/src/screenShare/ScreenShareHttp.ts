@@ -372,6 +372,9 @@ const makeHandler = ({ relay, trust, environment, secrets, launchSecret, machine
                   shortId: viewer.shortId,
                   kind: viewer.kind,
                   ...(machine === null ? {} : { machine }),
+                  // 1958: the approved list holds a link a machine vouched for (a window of
+                  // it), named here or not. What the sign-in calls itself never sets this.
+                  ...(linked?.trim() && viewer.kind === "connect" ? { linked: true as const } : {}),
                 },
                 environmentId,
               );

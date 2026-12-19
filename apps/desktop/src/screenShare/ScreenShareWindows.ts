@@ -22,12 +22,13 @@ import {
   bannerPosition,
   parseWindowAction,
   promptHtml,
+  promptSize,
   SCREEN_SHARE_BANNER_SIZE,
-  SCREEN_SHARE_PROMPT_SIZE,
 } from "./screenShareWindows.logic.ts";
 
 export interface ScreenShareWindowHandlers {
-  readonly answer: (sid: string, answer: "deny" | "once" | "always") => void;
+  /** 1958: `unlock` is true only for Always allow with Can unlock ticked. */
+  readonly answer: (sid: string, answer: "deny" | "once" | "always", unlock: boolean) => void;
   readonly stop: () => void;
   /** A banner went away without this code closing it. */
   readonly bannerLost: () => void;
@@ -85,7 +86,8 @@ export class ScreenShareWindows {
         event.sender === window.webContents &&
         event.senderFrame === window.webContents.mainFrame;
       if (action.window === "prompt") {
-        if (from(this.prompt)) this.handlers.answer(action.sid, action.answer);
+        if (from(this.prompt))
+          this.handlers.answer(action.sid, action.answer, action.unlock === true);
       } else if (action.action === "ready") {
         const window = this.banners.find(from);
         if (window !== undefined) this.markReady(window);
@@ -102,11 +104,12 @@ export class ScreenShareWindows {
 
   showPrompt(view: ScreenSharePromptView): void {
     let window = this.prompt;
+    const size = promptSize(view.kind);
     if (window === undefined || window.isDestroyed()) {
       const area = Electron.screen.getPrimaryDisplay().workArea;
       window = createDesktopBrowserWindow({
-        ...SCREEN_SHARE_PROMPT_SIZE,
-        x: Math.round(area.x + (area.width - SCREEN_SHARE_PROMPT_SIZE.width) / 2),
+        ...size,
+        x: Math.round(area.x + (area.width - size.width) / 2),
         y: Math.round(area.y + area.height / 5),
         show: false,
         frame: false,
@@ -128,6 +131,9 @@ export class ScreenShareWindows {
         if (this.prompt === created) this.prompt = undefined;
       });
       this.prompt = window;
+    } else {
+      // 1958: one window shows both kinds, and the control prompt is taller.
+      window.setSize(size.width, size.height);
     }
     const shown = window;
     void shown.loadURL(dataUrl(promptHtml(view))).then(

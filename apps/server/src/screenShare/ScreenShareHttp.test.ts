@@ -7,7 +7,7 @@
  * proves the glue between a socket and those rules runs.
  */
 import * as NodeHttp from "node:http";
-import * as Net from "node:net";
+import * as NodeNet from "node:net";
 
 import { NodeHttpServer } from "@effect/platform-node";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -305,7 +305,7 @@ const upgradeStatus = (url: string) =>
     () =>
       new Promise<number>((resolve, reject) => {
         const { hostname, port, pathname, search } = new URL(url);
-        const socket = Net.connect(Number(port), hostname, () => {
+        const socket = NodeNet.connect(Number(port), hostname, () => {
           socket.write(
             [
               `GET ${pathname}${search} HTTP/1.1`,
@@ -521,6 +521,8 @@ describe("the viewer socket", () => {
         assert.strictEqual(named.kind, "connect");
         // Not linked to a machine: it is named as it was approved, and no more.
         assert.isFalse("machine" in named);
+        // 1958: and the host does not read it as a proven machine link.
+        assert.isFalse("linked" in named);
       }),
     ),
   );
@@ -550,10 +552,15 @@ describe("the viewer socket", () => {
         assert.include(MACHINE_COLOR_IDS as ReadonlyArray<string>, machine.color);
         assert.strictEqual(named.label, "Work laptop");
         assert.strictEqual(named.claimedLabel, "Renamed laptop");
+        // 1958: a proven link the host can gate the lock screen on.
+        assert.strictEqual(named.linked, true);
 
-        // Linked to a machine this machine's records do not name: no machine name.
+        // Linked to a machine this machine's records do not name: no machine name,
+        // and still a proven link (1958).
         assert.isTrue(yield* server.linkTo("env-nobody-listed"));
-        assert.isFalse("machine" in (yield* openedAs));
+        const unnamed = yield* openedAs;
+        assert.isFalse("machine" in unnamed);
+        assert.strictEqual(unnamed.linked, true);
       }),
     ),
   );

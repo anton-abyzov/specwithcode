@@ -78,6 +78,7 @@ import {
   SCREEN_SHARE_GET_STATE_CHANNEL,
   SCREEN_SHARE_REMOVE_GRANT_CHANNEL,
   SCREEN_SHARE_SET_ENABLED_CHANNEL,
+  SCREEN_SHARE_SET_UNLOCK_CHANNEL,
   SCREEN_SHARE_BEGIN_VIEW_CHANNEL,
   SCREEN_SHARE_END_VIEW_CHANNEL,
   SCREEN_SHARE_NOTE_VIEW_CHANNEL,
@@ -414,7 +415,11 @@ export const installScreenShare = Effect.fn("desktop.ipc.installScreenShare")(fu
 
   if (environment.platform !== "darwin") {
     // Other systems cannot show their screen yet. The window still asks, and hears "not here".
-    for (const channel of [SCREEN_SHARE_SET_ENABLED_CHANNEL, SCREEN_SHARE_REMOVE_GRANT_CHANNEL])
+    for (const channel of [
+      SCREEN_SHARE_SET_ENABLED_CHANNEL,
+      SCREEN_SHARE_REMOVE_GRANT_CHANNEL,
+      SCREEN_SHARE_SET_UNLOCK_CHANNEL,
+    ])
       yield* ipc.handle(
         DesktopIpc.makeIpcMethod({
           channel,
@@ -536,7 +541,7 @@ export const installScreenShare = Effect.fn("desktop.ipc.installScreenShare")(fu
   const windows: ScreenShareWindows = new ScreenShareWindows(
     environment.path.join(environment.dirname, "screen-share-preload.cjs"),
     {
-      answer: (sid, answer) => void sessions.answerPrompt(sid, answer),
+      answer: (sid, answer, unlock) => void sessions.answerPrompt(sid, answer, unlock === true),
       stop: () => sessions.stop(),
       bannerLost: () => sessions.bannerLost(),
     },
@@ -662,7 +667,6 @@ export const installScreenShare = Effect.fn("desktop.ipc.installScreenShare")(fu
   let recordingPending = false;
   const readRecordingPending = coalescedProbe(async () => {
     recordingPending =
-      process.platform === "darwin" &&
       !screenRecordingGranted() &&
       (await currentPermissions().then(
         (fresh) => fresh.screenRecording,
@@ -679,10 +683,11 @@ export const installScreenShare = Effect.fn("desktop.ipc.installScreenShare")(fu
     storeWritable: store.storeWritable,
     grants: [...store.grants],
     controlGrants: [...store.controlGrants],
+    unlockGrants: [...store.unlockGrants],
     ...(controlDeps.last() === undefined ? {} : { controlBlocked: controlDeps.last() ?? null }),
     controlList: controlDeps.list,
     controlWasAllowed: readiness.current()?.controlWasAllowed === true,
-    audit: [...store.audit].reverse(),
+    audit: store.audit.toReversed(),
     active: sessions.active(),
   });
 
@@ -722,6 +727,21 @@ export const installScreenShare = Effect.fn("desktop.ipc.installScreenShare")(fu
           sessions.removeGrant(thumbprint);
           return state();
         }),
+    }),
+  );
+  yield* ipc.handle(
+    DesktopIpc.makeIpcMethod({
+      channel: SCREEN_SHARE_SET_UNLOCK_CHANNEL,
+      payload: Schema.Struct({ thumbprint: Schema.String, on: Schema.Boolean }),
+      result: ScreenShareLocalState,
+      // 1958: the store is never written from here. The sessions ask for Touch ID or the password
+      // to turn Can unlock on (the one dialog at a time every other choice shares) and not to turn
+      // it off, and record the change in the session list.
+      handler: ({ thumbprint, on }) =>
+        Effect.promise(() => sessions.setUnlockGrant(thumbprint, on)).pipe(
+          Effect.tap((saved) => Effect.logInfo("Screen sharing Can unlock.", { asked: on, saved })),
+          Effect.map(state),
+        ),
     }),
   );
 

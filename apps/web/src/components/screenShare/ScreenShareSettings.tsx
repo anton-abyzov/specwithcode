@@ -52,14 +52,55 @@ const REASON_HERE: Readonly<Partial<Record<ScreenShareEndReason, string>>> = {
   host_replaced: "another program took the link",
 };
 
+/**
+ * 1958 (AC-76): what Can unlock means, word for word as the consent prompt at
+ * this Mac says it.
+ */
+export const SCREEN_SHARE_UNLOCK_SENTENCE =
+  "It can also type this Mac's login password at the lock screen to unlock it. That password also opens the keychain and FileVault. Persi never keeps it.";
+
+/** 1958: a Can unlock change made here, outside any session, has an entry of its own. */
+const isUnlockGrantEntry = (entry: ScreenShareAuditEntry): boolean =>
+  entry.id.startsWith("unlock-grant-") && entry.lock !== undefined;
+
+/**
+ * 1958: what happened at the lock screen in one session, in a few words. Kinds
+ * only: the list never holds anything about the password. `warn` when the Mac
+ * was meant to lock again and did not.
+ */
+const lockSummary = (
+  entry: ScreenShareAuditEntry,
+): { readonly parts: ReadonlyArray<string>; readonly warn: boolean } | null => {
+  const events = new Set((entry.lock ?? []).map((item) => item.event));
+  const parts = [
+    events.has("unlock_grant_added") ? "Can unlock turned on" : undefined,
+    events.has("unlock_grant_removed") ? "Can unlock turned off" : undefined,
+    events.has("unlock_ok")
+      ? "unlocked this Mac"
+      : events.has("unlock_failed")
+        ? "could not unlock this Mac"
+        : undefined,
+    events.has("relock_failed")
+      ? "could not lock this Mac again"
+      : events.has("relocked")
+        ? "locked this Mac again"
+        : undefined,
+  ].filter((part): part is string => part !== undefined);
+  return parts.length === 0 ? null : { parts, warn: events.has("relock_failed") };
+};
+
 const sessionOutcome = (entry: ScreenShareAuditEntry): string =>
-  entry.outcome === "refused"
-    ? "Not shown"
-    : entry.outcome === "allowed_once"
-      ? "Allowed once"
-      : entry.outcome === "allowed_always"
-        ? "Allowed, now always"
-        : "Always allowed";
+  isUnlockGrantEntry(entry)
+    ? entry.outcome === "refused"
+      ? "Can unlock turned off here"
+      : "Can unlock turned on here"
+    : entry.outcome === "refused"
+      ? "Not shown"
+      : entry.outcome === "allowed_once"
+        ? "Allowed once"
+        : entry.outcome === "allowed_always"
+          ? "Allowed, now always"
+          : "Always allowed";
 
 function Notice({ children }: { children: ReactNode }) {
   return (
@@ -90,6 +131,11 @@ export interface ScreenShareSettingsViewProps {
   busy: boolean;
   onSetEnabled: (enabled: boolean) => void;
   onRemoveGrant: (thumbprint: string) => void;
+  /**
+   * 1958: Can unlock on or off for a device that may control this screen.
+   * Turning it on asks for Touch ID or the password. Absent on an app without it.
+   */
+  onSetUnlock?: ((thumbprint: string, on: boolean) => void) | undefined;
   /** Opens macOS's list that gives the app control, asking first where the system prompt has not been answered. */
   onOpenAccessibility?: (() => void) | undefined;
   /**
@@ -323,6 +369,7 @@ export function ScreenShareSettingsView({
   busy,
   onSetEnabled,
   onRemoveGrant,
+  onSetUnlock,
   onOpenAccessibility,
   onResetAccessibility,
   onOpenScreenRecording,
@@ -367,6 +414,7 @@ export function ScreenShareSettingsView({
       grant,
       view: state.grants.find((other) => other.thumbprint === grant.thumbprint),
       control: state.controlGrants?.find((other) => other.thumbprint === grant.thumbprint),
+      unlock: state.unlockGrants?.find((other) => other.thumbprint === grant.thumbprint),
     }));
   return (
     <SettingsSection
@@ -480,7 +528,7 @@ export function ScreenShareSettingsView({
             </p>
           ) : (
             <ul className="space-y-2">
-              {devices.map(({ grant, view, control }) => (
+              {devices.map(({ grant, view, control, unlock }) => (
                 <li
                   key={grant.thumbprint}
                   className="flex items-start gap-3"
@@ -510,6 +558,42 @@ export function ScreenShareSettingsView({
                         )}
                       </p>
                     ) : null}
+                    {control ? (
+                      <div className="mt-2 flex items-start gap-3" data-screen-share-unlock-row="">
+                        <div className="min-w-0 flex-1">
+                          <p
+                            className="text-xs font-medium text-foreground"
+                            id={`screen-share-unlock-${grant.thumbprint}`}
+                          >
+                            {tx("Can unlock this Mac")}
+                          </p>
+                          <p
+                            className="text-xs text-muted-foreground"
+                            id={`screen-share-unlock-note-${grant.thumbprint}`}
+                          >
+                            {tx(SCREEN_SHARE_UNLOCK_SENTENCE)}
+                          </p>
+                          {unlock ? (
+                            <p
+                              className="text-xs text-muted-foreground"
+                              data-screen-share-unlock-used=""
+                            >
+                              {tx("Last used {used}. Ends after 30 days unused.", {
+                                used: formatRelativeTimeLabel(unlock.lastUsedAt),
+                              })}
+                            </p>
+                          ) : null}
+                        </div>
+                        <Switch
+                          aria-labelledby={`screen-share-unlock-${grant.thumbprint}`}
+                          aria-describedby={`screen-share-unlock-note-${grant.thumbprint}`}
+                          checked={unlock !== undefined}
+                          disabled={busy || onSetUnlock === undefined}
+                          onCheckedChange={(on) => onSetUnlock?.(grant.thumbprint, on)}
+                          data-screen-share-unlock-grant=""
+                        />
+                      </div>
+                    ) : null}
                   </div>
                   <Button
                     size="sm"
@@ -533,6 +617,7 @@ export function ScreenShareSettingsView({
             <ul className="space-y-1.5">
               {sessions.map((entry) => {
                 const reason = entry.reason === undefined ? undefined : REASON_HERE[entry.reason];
+                const lock = isUnlockGrantEntry(entry) ? null : lockSummary(entry);
                 return (
                   <li
                     key={entry.id}
@@ -555,6 +640,14 @@ export function ScreenShareSettingsView({
                     </span>
                     {reason ? (
                       <span className="text-xs text-muted-foreground">{tx(reason)}</span>
+                    ) : null}
+                    {lock ? (
+                      <span
+                        className={`text-xs ${lock.warn ? "text-warning-foreground" : "text-muted-foreground"}`}
+                        data-screen-share-lock=""
+                      >
+                        {lock.parts.map((part) => tx(part)).join(", ")}
+                      </span>
                     ) : null}
                     <span className="ml-auto text-xs text-muted-foreground tabular-nums">
                       {formatRelativeTimeLabel(entry.at)}
@@ -638,6 +731,8 @@ export function ScreenShareSettings({ otherMachine = false }: { readonly otherMa
         onRemoveGrant={() => {}}
       />
     );
+  // 1958: an app from before Can unlock has no such call; the switch then stays off and disabled.
+  const setUnlock = bridge.setUnlock;
   const change = (ask: Promise<ScreenShareLocalState>) => {
     setBusy(true);
     void ask
@@ -655,6 +750,9 @@ export function ScreenShareSettings({ otherMachine = false }: { readonly otherMa
       // The app's main process asks the system for Touch ID or the password; the answer says what is true afterwards.
       onSetEnabled={(enabled) => change(bridge.setEnabled(enabled))}
       onRemoveGrant={(thumbprint) => change(bridge.removeGrant(thumbprint))}
+      onSetUnlock={
+        setUnlock === undefined ? undefined : (thumbprint, on) => change(setUnlock(thumbprint, on))
+      }
       onOpenScreenRecording={
         requestPermission === undefined
           ? undefined

@@ -194,6 +194,26 @@ describe("ScreenShareHost", () => {
     });
   });
 
+  it("keeps the server's proven machine link only as true, with or without a machine name (1958)", async () => {
+    const r = rig();
+    await r.attached();
+    const socket = r.sockets[0]!;
+    const open = (device: unknown) =>
+      socket.onMessage?.(JSON.stringify({ t: "open", sid: SID, environmentId: "env", device }));
+    open({ ...DEVICE, linked: true });
+    expect(r.devices[0]).toEqual({ ...DEVICE, linked: true });
+    open({ ...DEVICE, linked: true, machine: { environmentId: "env-office", name: "Desk" } });
+    expect(r.devices[1]).toEqual({
+      ...DEVICE,
+      linked: true,
+      machine: { environmentId: "env-office", name: "Desk" },
+    });
+    // Anything but `true` is no link, and the session still opens.
+    for (const bad of [false, "true", 1, null, {}]) open({ ...DEVICE, linked: bad });
+    expect(r.devices).toHaveLength(7);
+    for (const device of r.devices.slice(2)) expect(device).not.toHaveProperty("linked");
+  });
+
   it("drops what is not a message it knows", async () => {
     const r = rig();
     await r.attached();
