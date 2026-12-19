@@ -168,7 +168,7 @@ uses credits. **Connect ElevenLabs** offers named voices. Advanced settings
 include custom voice IDs and vocabulary. You can skip this whole step.
 
 The longer walkthrough in Settings uses the floating bar. Click its mic
-and say **“Show me Stop”** or **“Make the reply bigger”**. The square ends
+and say **“Show me Stop”** or **“Make the reply bigger”**. **Stop** ends
 practice. Appearance changes in practice last until the walkthrough closes.
 
 ### Set it up
@@ -589,8 +589,14 @@ Persi moves clear of a target temporarily. **Reset appearance** restores
 the defaults. Choosing an app uses the Mac's installed and running apps.
 It does not require a browser connection.
 
-Click the **square in the black circle** to stop, or press **Escape** twice.
+Click **Stop** to stop, or press **Escape** twice.
 Changing provider settings ends a running session. Start it again to continue.
+
+A simple question gets a one-line reply under the bar. When Persi Jarvis asks
+you a question, answer by speaking or typing. A step that sends, pays, deletes
+or similar always shows a separate card. The card names the step and, when it
+is known, what the step does. Only a click on **Approve** on this Mac runs it:
+saying "yes" never does.
 
 ### Show Persi Jarvis in screen recordings
 

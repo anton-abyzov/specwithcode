@@ -258,7 +258,7 @@ export function liveAgentErrorText(error: string, tx: ReturnType<typeof useTx>):
     case "showing_remote":
       return tx("Close the window that shows another machine's screen first.");
     case "voice_check_open":
-      return tx("Click the square to finish the voice check, then start {name}.", { name });
+      return tx("Click Stop to finish the voice check, then start {name}.", { name });
     case "live_control_on":
       return tx("Live Control is open. Wait for it to close, then try again.");
     case "project_call_on":

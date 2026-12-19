@@ -618,6 +618,8 @@ export const LIVE_AGENT_CAPABILITIES = [
   "windowTargets",
   /** Match the registered talk chord to the desktop callback without exempting other input. */
   "talkShortcut",
+  /** Shows `confirm`'s `note` on its own line under the step. Without it the desktop sends none. */
+  "confirmNote",
 ] as const;
 /**
  * Capabilities of the t83 gestures, kept in their own list until the helper lane joins the two:
@@ -983,6 +985,11 @@ export type HelperRequest =
          * without it, and accepts only this command as the next act on `obs` after approval.
          */
         readonly action?: AgentCommand;
+        /**
+         * Capability `confirmNote`: one sentence under the title, what the step does or why the
+         * app asks. Text only: it changes no timer, binding or answer.
+         */
+        readonly note?: string;
       }
     >
   | Req<"handoff", { readonly text: string; readonly destination: string }>
@@ -2230,9 +2237,10 @@ function readRequest(v: Rec): HelperRequest | null {
         return obsId(v.obs) && readInkWire(v, ["id", "op", "obs"]);
       case "confirm":
         return (
-          keys(v, ["id", "op", "obs", "text", "seconds"], ["x", "y", "action"]) &&
+          keys(v, ["id", "op", "obs", "text", "seconds"], ["x", "y", "action", "note"]) &&
           obsId(v.obs) &&
           label(v.text, 200) &&
+          optional(v.note, (x) => label(x, 120)) &&
           int(v.seconds, 3, 30) &&
           optional(v.x, coord) &&
           optional(v.y, coord) &&

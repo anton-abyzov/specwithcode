@@ -415,6 +415,16 @@
       "valid": true
     },
     {
+      "name": "confirm with a note",
+      "line": "{\"id\":9,\"op\":\"confirm\",\"obs\":\"o1\",\"text\":\"Press \\u201cSend\\u201d\",\"seconds\":8,\"x\":10,\"y\":20,\"action\":{\"verb\":\"pressElement\",\"n\":3},\"note\":\"This sends it now.\"}",
+      "valid": true
+    },
+    {
+      "name": "confirm with a note on two lines",
+      "line": "{\"id\":9,\"op\":\"confirm\",\"obs\":\"o1\",\"text\":\"Press \\u201cSend\\u201d\",\"seconds\":8,\"note\":\"This sends it now.\\nApprove.\"}",
+      "valid": false
+    },
+    {
       "name": "confirm with its action",
       "line": "{\"id\":9,\"op\":\"confirm\",\"obs\":\"o1\",\"text\":\"Press \\u201cSend\\u201d\",\"seconds\":8,\"x\":10,\"y\":20,\"action\":{\"verb\":\"pressElement\",\"n\":3}}",
       "valid": true

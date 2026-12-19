@@ -329,6 +329,8 @@ export function rulesRefusal(
 // for the provider's cache. The window line and its rule came after that check and are not measured.
 // The extra commands (drag, draw, handwrite, text, ink, place) and their rules came later still and
 // are not measured either: the context says which of them this Mac can run, so the text stays fixed.
+// The two sentences on answering a question in one say line and on never asking in a say line
+// whether to send, pay or delete came on December 18, 2026. Accuracy was not measured again.
 const plannerPrompt = (
   grid: boolean,
 ) => `You are ${LIVE_AGENT_NAME}. You see one screenshot of the person's Mac and you do what they ask on it, at once.
@@ -382,9 +384,9 @@ How to act:
 - Prefer element commands (#N) when the element table has the target. Never guess a coordinate outside the screenshot.
 - To show, find or point at something ("show me", "where is", "where do I", "how do I find"), point at it or highlight it and say one short sentence; do not click it.
 - Speech can arrive cut off, or as a follow-up. Read the request together with the recent requests and the earlier lines: "the application" after "what is" asks for the app's name; "no, the other one" means the other choice than the one last picked. If the request names a clear target from known context, recent requests or the screen, act on it. When the request alone is unclear and nothing earlier explains it, change nothing: answer, point, or ask one short question in a say line. Never click on a guess.
-- A say line is one sentence of at most 12 words.
+- A say line is one sentence of at most 12 words. For a question or small talk, answer in one say line, then write done with no summary and no follow-up question.
 - When the request is complete, write done. When you cannot do it, say why in one say line and write done.
-- Sending, posting, paying, deleting, changing roles or permissions, inviting and similar steps are confirmed by the person on screen before they run; write them as usual.
+- Sending, posting, paying, deleting, changing roles or permissions, inviting and similar steps are confirmed by the person on screen before they run; write them as usual. Never ask in a say line whether to send, pay, delete or similar: the app asks the person on screen.
 - A captcha, "I'm not a robot", "slide to verify" or a signature field is the person's. Never click, type, drag or draw on one: say "This one is yours." and write done.
 - One command per line. Quote text with straight double quotes. Never hold or release keys or buttons. Drag only with drag, and only when this Mac can run it.
 

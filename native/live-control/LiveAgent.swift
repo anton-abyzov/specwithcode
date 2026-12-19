@@ -53,7 +53,7 @@ enum AgentWire {
                              "handoff", "apps", "folders", "openContext", "focusFrame", "facts", "waitTarget",
                              "micWatch", "quiet", "recordable", "listen", "textWindow", "cloudSpeech",
                              "localSpeech", "labels", "chords", "files", "showInput", "windowTargets",
-                             "talkShortcut"]
+                             "talkShortcut", "confirmNote"]
   static let withheld = ["secure_input", "locked", "persi_front", "denied_app", "no_permission", "no_display",
                          "no_frame", "stopped", "other_app", "shared_app_away"]
   static let actOutcomes = ["done", "refused", "stale_target", "unknown_effect", "stopped"]
@@ -1124,7 +1124,7 @@ struct AgentRequest {
     case fly(obs: String, x: Int, y: Int, label: String?)
     /// `colour`: the ink set colour of a point, highlight, circle or arrow; text and path carry their own.
     case ink(obs: String, ink: AgentInk, target: Int?, colour: String? = nil)
-    case confirm(obs: String, text: String, seconds: Int, x: Int?, y: Int?, action: AgentCommand?)
+    case confirm(obs: String, text: String, seconds: Int, x: Int?, y: Int?, action: AgentCommand?, note: String? = nil)
     case handoff(text: String, destination: String)
     case say(text: String, speak: Bool, windowQuestion: Bool = false)
     case state(state: String, label: String?, transcript: String?, recipient: String?)
@@ -1235,7 +1235,7 @@ struct AgentRequest {
       if let label = ink.label { result["label"] = label }
       if let colour { result["colour"] = colour }
       result.merge(ink.extra) { $1 }
-    case .confirm(let obs, let text, let seconds, let x, let y, let action):
+    case .confirm(let obs, let text, let seconds, let x, let y, let action, let note):
       result["obs"] = obs
       result["text"] = text
       result["seconds"] = seconds
@@ -1244,6 +1244,7 @@ struct AgentRequest {
         result["y"] = y
       }
       if let action { result["action"] = action.json }
+      if let note { result["note"] = note }
     case .handoff(let text, let destination):
       result["text"] = text
       result["destination"] = destination
@@ -1402,13 +1403,14 @@ struct AgentRequest {
       let colour = ink.ownColour == nil ? J.oneOf(AgentWire.inkColours, v["colour"]) : nil
       return make(.ink(obs: obs, ink: ink, target: target, colour: colour))
     case "confirm":
-      guard J.keys(v, ["id", "op", "obs", "text", "seconds"], ["x", "y", "action"]), let obs = obsID(v["obs"]),
+      guard J.keys(v, ["id", "op", "obs", "text", "seconds"], ["x", "y", "action", "note"]), let obs = obsID(v["obs"]),
             let text = J.label(v["text"], 200), let seconds = J.int(v["seconds"], 3, 30),
+            J.optional(v["note"], { J.label($0, 120) != nil }),
             J.optional(v["x"], { coord($0) != nil }), J.optional(v["y"], { coord($0) != nil }),
             (v["x"] == nil) == (v["y"] == nil), J.optional(v["action"], { AgentCommand.read($0) != nil })
       else { return nil }
       return make(.confirm(obs: obs, text: text, seconds: seconds, x: coord(v["x"]), y: coord(v["y"]),
-                           action: AgentCommand.read(v["action"])))
+                           action: AgentCommand.read(v["action"]), note: v["note"] as? String))
     case "handoff":
       guard J.keys(v, ["id", "op", "text", "destination"]),
             let text = J.prose(v["text"], AgentWire.maxHandoffText),
@@ -3049,7 +3051,7 @@ final class AgentVoiceCheck {
     input.start()
   }
 
-  nonisolated static let heardReply = "Yes, I can hear you. Click the square to finish."
+  nonisolated static let heardReply = "Yes, I can hear you. Click Stop to finish."
   private var mic: LiveAgentSpeech?
   private var promptID = 0
   private var done: (() -> Void)?
@@ -3058,7 +3060,7 @@ final class AgentVoiceCheck {
   private var listenUntil: TimeInterval = 0
   private var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
 
-  nonisolated static let stopTip = "Click the square. During a session you can also press Escape twice."
+  nonisolated static let stopTip = "Click Stop. During a session you can also press Escape twice."
 
   nonisolated static func answer(_ words: String) -> String {
     let heard = words.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber }).joined(separator: " ")
@@ -3758,7 +3760,7 @@ final class AgentController {
         takeover.watchGuide(visible.map { observation.map.quartz($0) })
       }
       reply(id, "ink", ["drawn": drawn, "t": helperTime])
-    case .confirm(let obs, let text, let seconds, let x, let y, let action):
+    case .confirm(let obs, let text, let seconds, let x, let y, let action, let note):
       guard let observation = current(id, "confirm", obs) else { return }
       // Never a pill without the exact step it approves.
       guard let action, action.element.map({ observation.element($0) != nil }) ?? true else {
@@ -3814,7 +3816,7 @@ final class AgentController {
       }
       pending[id] = Pending(op: "confirm") { [weak self] in self?.companion.dismissConfirm() }
       confirmPid = observation.pid
-      companion.confirm(text: text, detail: preview, seconds: seconds, near: near, around: around) { [weak self] answer in
+      companion.confirm(text: text, note: note, detail: preview, seconds: seconds, near: near, around: around) { [weak self] answer in
         guard let self else { return }
         self.confirmPid = nil
         if answer == "approve" {
@@ -4158,7 +4160,8 @@ final class AgentController {
     capabilities += ["labels", "chords"]
     // files: `openFile` in a code editor, and a code editor's document in the observe window.
     capabilities.append("files")
-    capabilities += ["showInput", "windowTargets", "talkShortcut"]
+    // confirmNote: the approval card shows what the step does, or why it asks, under its title.
+    capabilities += ["showInput", "windowTargets", "talkShortcut", "confirmNote"]
     // t83: drag, draw, text and path ink that can stay, window places, the drop hit test and the
     // window frame. Held keys, insert and zoom are not in this helper.
     return capabilities + AgentWire.gestureCapabilities
