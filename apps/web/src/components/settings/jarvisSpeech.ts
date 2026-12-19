@@ -65,13 +65,14 @@ export function liveVoiceFallback(tx: Tx) {
 }
 
 /**
- * ChatGPT voice (1953, route B): the person's own Codex sign-in hears them and speaks the lines
- * Persi released, on their ChatGPT plan's voice allowance. No API key, no price in dollars, no
- * model name: nothing reports one.
+ * ChatGPT voice (1953, route B): the person's own Codex sign-in hears them, on their ChatGPT
+ * plan's voice allowance. It only listens: the voice on this Mac speaks Persi's lines, since the
+ * live check heard it say words of its own for a line it was given. No API key, no price in
+ * dollars, no model name: nothing reports one.
  */
 export const PLAN_VOICE_LABEL = "ChatGPT voice, on your ChatGPT plan";
 export const PLAN_VOICE_DETAIL =
-  "ChatGPT voice hears you and speaks Persi's answers. It uses your ChatGPT sign-in in Codex. Persi still plans and acts.";
+  "ChatGPT voice hears you, and the voice on this Mac speaks Persi's answers. It uses your ChatGPT sign-in in Codex. Persi still plans and acts.";
 
 /** The plan line, always shown with ChatGPT voice. */
 export function planVoiceBilling(tx: Tx) {
@@ -93,7 +94,6 @@ export function planVoiceConsent(tx: Tx) {
     tx(
       "Microphone audio streams to OpenAI ChatGPT voice for the whole open session, not only during requests.",
     ),
-    tx("Persi's spoken replies, which can describe your screen, go to OpenAI as text."),
     tx("Persi uses whichever ChatGPT account Codex is signed in to."),
   ].join(" ");
 }

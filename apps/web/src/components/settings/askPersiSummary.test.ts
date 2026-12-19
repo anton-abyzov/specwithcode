@@ -275,11 +275,11 @@ it("describes ChatGPT voice on the plan by its own recipient, with no key and no
   expect(row.cost).toContain("Uses your ChatGPT plan's voice allowance, not an API key.");
   expect(row.cost).not.toMatch(/\$0\.|transcription|GPT-Live/);
   expect(row.voice).toBe(
-    "ChatGPT voice, with this Mac as backup. ChatGPT voice speaks replies, with your Mac voice as backup.",
+    "ChatGPT voice, with this Mac as backup. Replies spoken with your Mac voice.",
   );
   const typing = voice({ provider: "codex-plan", speechBackend: "chatgpt-voice" }, false);
   expect(typing.cost).toContain(
-    "If you enable the microphone later, OpenAI ChatGPT voice can hear and answer you.",
+    "If you enable the microphone later, OpenAI ChatGPT voice can hear you.",
   );
   // While the switch is off, a saved choice reads as this Mac and names no audio recipient.
   const off = voice({ provider: "codex-plan", speechBackend: "chatgpt-voice" }, true, false);

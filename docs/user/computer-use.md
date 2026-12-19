@@ -320,8 +320,9 @@ model, access, voice and the summary. Nothing opens Settings.
    this Mac for the rest of the session and shows a note.
 
    **ChatGPT voice, on your ChatGPT plan** appears only in builds that offer
-   it, and Persi never picks it for you. ChatGPT voice hears you and speaks
-   Persi's answers through your ChatGPT sign-in in Codex. It uses your ChatGPT
+   it, and Persi never picks it for you. ChatGPT voice hears you through your
+   ChatGPT sign-in in Codex, and the voice on this Mac speaks Persi's answers.
+   It uses your ChatGPT
    plan's voice allowance, not an API key, and Persi cannot see how much is
    left. Persi still plans and acts, and confirmations stay clicks. It needs
    the Codex CLI on this Mac, signed in with ChatGPT, on a Codex version that
@@ -335,8 +336,8 @@ model, access, voice and the summary. Nothing opens Settings.
    that changes how voice works.
 
    Microphone audio streams to OpenAI ChatGPT voice for the whole open
-   session, and Persi's spoken replies, which can describe your screen, go to
-   OpenAI as text. Persi uses whichever ChatGPT account Codex is signed in to,
+   session. Persi's replies stay on this Mac. Persi uses whichever ChatGPT
+   account Codex is signed in to,
    so you agree again when you choose it or change the Codex home folder. An
    agreement to GPT-Live voice does not cover it. When ChatGPT voice cannot
    serve a request, Persi Jarvis uses speech recognition and the voice on this

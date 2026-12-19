@@ -22,9 +22,19 @@
  * Nothing the voice model does starts anything. Any Codex turn on the thread (a handoff) is
  * interrupted at once and never read; every server request is answered with an error, unread.
  * User transcripts bind only to an utterance the helper opened, while open and for
- * `LIVE_AGENT_PLAN_VOICE_AWAIT_MS` after it closed; any other is dropped. Only lines the desktop
- * sends as released go to `thread/realtime/appendSpeech`, each after a `line` on chunk so the
- * window plays only that span.
+ * `LIVE_AGENT_PLAN_VOICE_AWAIT_MS` after it closed; any other is dropped.
+ *
+ * ChatGPT voice only listens. The live check on Codex 0.177.3 (December 18, 2026) sent
+ * `thread/realtime/appendSpeech` with "Persi Jarvis voice check." twice: both times the model
+ * said words of its own instead ("Opening main dot py in VS Code.", "Got it. Turning on strict
+ * mode in the config file."), claiming actions Persi never took. So no released line is ever
+ * sent to it: `say` is refused, and this Mac speaks every line.
+ *
+ * The user `transcript/done` is not a turn end either: live, it came only when the model
+ * answered, up to 4 s late, and it could join several utterances in one text. The end of a user
+ * turn is the model's own handoff request (`thread/realtime/itemAdded`, `handoff_request`), about
+ * 1 s after the speech ended in every live run, or a user `transcript/done`; the words are the
+ * deltas that came while the utterance was bound, never the done text.
  *
  * The session ends on Stop, `LIVE_AGENT_PLAN_VOICE_IDLE_MS` of nothing, the
  * `LIVE_AGENT_PLAN_VOICE_LIMIT_MS` cap, a reached plan limit, a revoked grant or a realtime
@@ -93,11 +103,6 @@ const VOICE_TICK_MS = 1_000;
 const HANDSHAKE_MS = 15_000;
 /** `thread/realtime/stop` gets this long before the process is killed anyway. */
 const STOP_MS = 500;
-/**
- * The longest a released line's span stays open: 2 s plus 80 ms a character. Past it, audio plays
- * to nobody, so the model cannot talk on as Persi's voice.
- */
-export const spanCapMs = (text: string) => 2_000 + 80 * text.length;
 /** The working folder under the state directory: private, and never a project. */
 const LIVE_AGENT_PLAN_VOICE_DIR = "live-agent-voice";
 
@@ -369,8 +374,16 @@ interface Utterance {
   revision: number;
   text: string;
   final: boolean;
-  /** A user final came while this was the latest utterance, bound or too late: none is left. */
+  /** A user turn ended while this was the latest utterance, bound or too late: none is left. */
   spent: boolean;
+  /**
+   * Some of its words were dropped, because they began among words of no utterance: its text is a
+   * fragment, so its final carries no words and the words from this Mac serve it.
+   */
+  clipped: boolean;
+  /** The voice model ended a user turn while this was still open, and when its last word came. */
+  endedOpenAt: number | null;
+  lastWordAt: number | null;
 }
 
 interface PlanVoiceSession {
@@ -387,13 +400,8 @@ interface PlanVoiceSession {
   /** The highest utterance the helper opened. */
   latest: number;
   utterance: Utterance | null;
-  /** A user transcript that began bound to no utterance: its words stay dropped until done. */
+  /** User words that began bound to no utterance: they stay dropped up to the turn's end. */
   orphan: boolean;
-  lines: number;
-  /** The latest released line while its span is open, else null. */
-  playing: number | null;
-  /** Released lines sent in the open span whose assistant transcript has not ended yet. */
-  pending: number;
   /** Codex turns (handoffs) interrupted, and server requests refused. */
   interrupted: number;
   refusedRequests: number;
@@ -490,8 +498,6 @@ const make = Effect.gen(function* () {
         }
         rpc.close();
       }
-      if (s.playing !== null) s.emit({ t: "line", line: s.playing, on: false });
-      s.playing = null;
       if (outcome.fallback !== undefined) s.emit({ t: "fallback", reason: outcome.fallback });
       s.emit({ t: "end", reason: outcome.end });
       yield* Effect.logInfo("live-agent plan voice ended").pipe(
@@ -509,14 +515,6 @@ const make = Effect.gen(function* () {
   const fail = (s: PlanVoiceSession, fallback: LiveAgentPlanVoiceFallbackReason) =>
     finish(s, { end: "fallback", fallback });
 
-  /** Closes the open span, if any. */
-  const mute = (s: PlanVoiceSession) => {
-    s.pending = 0;
-    if (s.playing === null) return;
-    s.emit({ t: "line", line: s.playing, on: false });
-    s.playing = null;
-  };
-
   /** The utterance a user transcript arriving now belongs to, or null. */
   const bound = (s: PlanVoiceSession, at: number): Utterance | null => {
     const u = s.utterance;
@@ -531,9 +529,36 @@ const make = Effect.gen(function* () {
       t: "transcript",
       utterance: u.n,
       revision: u.revision,
-      text: u.text.trim().slice(0, LIVE_AGENT_MAX_TEXT),
+      // A fragment gives no words: the words from this Mac serve that utterance.
+      text: u.clipped ? "" : u.text.trim().slice(0, LIVE_AGENT_MAX_TEXT),
       final: u.final,
     });
+  };
+
+  /** Utterance `u` is over: its final goes out with the words heard while it was bound. */
+  const settle = (s: PlanVoiceSession, u: Utterance) => {
+    u.final = true;
+    u.spent = true;
+    transcript(s, u);
+  };
+
+  /**
+   * The voice model ended a user turn: a handoff request, or a user `transcript/done`. Words that
+   * belonged to no utterance end here. A closed utterance still bound gets its final now; an open
+   * one keeps listening, since the helper decides where it ends.
+   */
+  const turnEnded = (s: PlanVoiceSession, at: number) => {
+    const u = bound(s, at);
+    s.orphan = false;
+    if (u === null) {
+      if (s.utterance !== null) s.utterance.spent = true;
+      return;
+    }
+    if (u.open) {
+      u.endedOpenAt = at;
+      return;
+    }
+    settle(s, u);
   };
 
   /**
@@ -576,36 +601,32 @@ const make = Effect.gen(function* () {
         s.realtime.fail("unreachable");
         return s.closeSent ? null : "unreachable";
       }
+      case "thread/realtime/itemAdded": {
+        // Its words are never read: only that the model ended a user turn.
+        if (rec(params.item)?.type === "handoff_request") turnEnded(s, at);
+        return null;
+      }
       case "thread/realtime/transcript/delta":
       case "thread/realtime/transcript/done": {
-        const done = method.endsWith("/done");
-        if (params.role !== "user") {
-          // The assistant finished one released line; once every line of the span is said,
-          // the window mutes again. (Its words are not compared with the lines: a reply of its
-          // own that ends inside the span counts here too.)
-          if (params.role === "assistant" && done && s.playing !== null) {
-            s.pending -= 1;
-            if (s.pending <= 0) mute(s);
-          }
+        // The model's own words are never read: it only listens.
+        if (params.role !== "user") return null;
+        if (method.endsWith("/done")) {
+          // Its text can join several utterances: only the turn's end is used.
+          turnEnded(s, at);
           return null;
         }
-        const u = s.orphan ? null : bound(s, at);
-        if (u === null) {
-          // Words outside any utterance the helper opened start nothing. A final that does not
-          // close an earlier utterance's words was the latest one's, too late.
+        if (typeof params.delta !== "string") return null;
+        const u = bound(s, at);
+        if (u === null || s.orphan) {
+          // Words outside any utterance the helper opened start nothing, and so does the rest of
+          // them up to the turn's end. An utterance they run into is a fragment.
           s.dropped += 1;
-          if (done && !s.orphan && s.utterance !== null) s.utterance.spent = true;
-          s.orphan = !done;
+          if (u !== null) u.clipped = true;
+          else s.orphan = true;
           return null;
         }
-        if (done) {
-          if (typeof params.text !== "string") return null;
-          u.text = params.text;
-          u.final = true;
-        } else {
-          if (typeof params.delta !== "string") return null;
-          u.text = (u.text + params.delta).slice(0, LIVE_AGENT_MAX_TEXT * 2);
-        }
+        u.text = (u.text + params.delta).slice(0, LIVE_AGENT_MAX_TEXT * 2);
+        u.lastWordAt = at;
         s.activeAt = Math.max(s.activeAt, at);
         transcript(s, u);
         return null;
@@ -777,9 +798,6 @@ const make = Effect.gen(function* () {
         latest: 0,
         utterance: null,
         orphan: false,
-        lines: 0,
-        playing: null,
-        pending: 0,
         interrupted: 0,
         refusedRequests: 0,
         dropped: 0,
@@ -864,48 +882,26 @@ const make = Effect.gen(function* () {
               text: "",
               final: false,
               spent: false,
+              clipped: false,
+              endedOpenAt: null,
+              lastWordAt: null,
             };
-            mute(s);
           } else if (s.utterance?.n === request.utterance && s.utterance.open) {
-            s.utterance.open = false;
-            s.utterance.closedAt = at;
+            const u = s.utterance;
+            u.open = false;
+            u.closedAt = at;
+            // The model ended the turn before the helper did, and no word came after: it is over.
+            if (u.endedOpenAt !== null && (u.lastWordAt ?? 0) <= u.endedOpenAt) settle(s, u);
           }
           s.activeAt = Math.max(s.activeAt, at);
           return "ok" as const;
         }
-        case "say": {
-          // Only for the latest utterance: a later one superseded it, and Apple speaks the line.
-          const rpc = s.rpc;
-          if (request.utterance !== s.latest || rpc === null || s.threadId === null)
-            return "not_found" as const;
-          s.lines += 1;
-          const line = s.lines;
-          s.playing = line;
-          s.pending += 1;
-          s.emit({ t: "line", line, on: true });
-          s.activeAt = Math.max(s.activeAt, at);
-          yield* Effect.forkIn(
-            Effect.sleep(spanCapMs(request.text)).pipe(
-              Effect.andThen(
-                Effect.sync(() => {
-                  if (s.playing === line) mute(s);
-                }),
-              ),
-            ),
-            s.scope,
-          );
-          const spoken = yield* Effect.tryPromise(() =>
-            rpc.request("thread/realtime/appendSpeech", {
-              threadId: s.threadId,
-              text: request.text,
-            }),
-          ).pipe(Effect.timeout(HANDSHAKE_MS), Effect.result);
-          if (Result.isSuccess(spoken) && !s.finished) return "ok" as const;
-          mute(s);
+        case "say":
+          // ChatGPT voice only listens: it said its own words for a released line in the live
+          // check, so no line is ever sent to it. This Mac speaks the line.
           return "not_found" as const;
-        }
         case "interrupt":
-          mute(s);
+          // Nothing of it plays: the window's gate never opens.
           return "ok" as const;
         case "close":
           yield* finish(s, { end: "closed" });

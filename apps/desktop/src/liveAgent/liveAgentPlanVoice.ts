@@ -13,15 +13,13 @@
  *   is held until that utterance's transcript is final, for at most
  *   `LIVE_AGENT_PLAN_VOICE_AWAIT_MS`; then the words from this Mac are used, with a note. A
  *   transcript for an utterance no final is waiting on, or one that came too late, starts nothing.
- * - Only lines the planner released are said, each for the utterance its turn came from. The
- *   server opens the window's gate just before Codex speaks it.
+ * - ChatGPT voice only listens: this Mac speaks every line the planner released. In the live
+ *   check on Codex 0.177.3 the model said words of its own for a line it was given, claiming
+ *   actions Persi never took, so no line is sent to it and the window's gate never opens.
  * - Any refusal, a stream that drops, or a window that fails falls back to this Mac for the rest
  *   of the session.
  */
-import {
-  LIVE_AGENT_MAX_SAY_TEXT,
-  LIVE_AGENT_MAX_TEXT,
-} from "@specweave-studio/shared/liveAgent/limits";
+import { LIVE_AGENT_MAX_TEXT } from "@specweave-studio/shared/liveAgent/limits";
 import {
   LIVE_AGENT_PLAN_VOICE_BACKEND,
   isVoicePcm,
@@ -62,9 +60,6 @@ export const PLAN_VOICE_OPEN_WAIT_MS = 25_000;
 
 /** Remote audio waiting for the helper, at most: older blocks are dropped first. */
 const MAX_PLAY_QUEUE = 64;
-
-/** The window's own cap on one span, as the server's: 2 s plus 80 ms a character. */
-export const planSpanCapMs = (text: string) => 2_000 + 80 * text.length;
 
 type FallbackReason = LiveAgentPlanVoiceFallbackReason;
 
@@ -154,17 +149,10 @@ interface Held {
  */
 export type PlanVoiceRelayState = "closed" | "opening" | "open" | "fallback" | "over";
 
-/** What goes up, in order, one send in flight: a line never overtakes its utterance. */
+/** What goes up, in order, one send in flight. */
 type Control =
   | { readonly m: "utterance"; readonly utterance: number; readonly open: boolean }
-  | { readonly m: "interrupt" }
-  | {
-      readonly m: "say";
-      readonly utterance: number;
-      readonly text: string;
-      /** True once the server took the line, false when this Mac must speak it. */
-      readonly taken: (taken: boolean) => void;
-    };
+  | { readonly m: "interrupt" };
 
 export class PlanVoiceRelay implements LiveVoice {
   readonly #deps: PlanVoiceRelayDeps;
@@ -190,10 +178,6 @@ export class PlanVoiceRelay implements LiveVoice {
   /** The newest utterance a turn already went out for: later words for it start nothing. */
   #released = 0;
   #held: Held | null = null;
-  /** The utterance the newest turn came from; null for a typed request. */
-  #turnUtterance: number | null = null;
-  /** The line sent last: the window's span cap is counted from it. */
-  #sayText = "";
   /** After a talk press: remote audio is dropped until the next line opens the gate. */
   #squelched = false;
   #play: Buffer[] = [];
@@ -314,7 +298,6 @@ export class PlanVoiceRelay implements LiveVoice {
       deliver(event);
       return;
     }
-    this.#turnUtterance = known ? utterance : null;
     if (!known) {
       this.#released = Math.max(this.#released, utterance);
       deliver(event);
@@ -328,29 +311,12 @@ export class PlanVoiceRelay implements LiveVoice {
     if (early !== null && early.utterance === utterance) this.#release(early.text);
   }
 
-  /** A typed request: its replies belong to no utterance, so this Mac speaks them. */
-  typed(): void {
-    this.#turnUtterance = null;
-  }
+  /** A typed request: nothing to bind, and this Mac speaks its replies as every other. */
+  typed(): void {}
 
-  /**
-   * A line the planner released. True once the server took it for ChatGPT voice to say, so the
-   * helper only shows it; false when this Mac should speak it, also when the server dropped it.
-   */
-  say(text: string): Promise<boolean> {
-    const line = toSayText(text).slice(0, LIVE_AGENT_MAX_SAY_TEXT);
-    const utterance = this.#turnUtterance;
-    if (
-      this.#state !== "open" ||
-      this.#voice === null ||
-      utterance === null ||
-      utterance !== this.#utterance ||
-      line.trim() === ""
-    )
-      return Promise.resolve(false);
-    const taken = Promise.withResolvers<boolean>();
-    this.#queue({ m: "say", utterance, text: line, taken: taken.resolve });
-    return taken.promise;
+  /** A line the planner released: always false, so this Mac speaks it. ChatGPT voice only listens. */
+  say(_text: string): Promise<boolean> {
+    return Promise.resolve(false);
   }
 
   /** The helper's `voicePlaying`: the outgoing track sends silence while it plays. */
@@ -415,10 +381,8 @@ export class PlanVoiceRelay implements LiveVoice {
         return;
       }
       case "line":
-        if (chunk.on) {
-          this.#squelched = false;
-          this.#window?.line(true, planSpanCapMs(this.#sayText));
-        } else this.#window?.line(false);
+        // No line is ever sent to be spoken, so the gate stays shut whatever this says.
+        this.#window?.line(false);
         return;
       case "fallback":
         this.#fallBack(chunk.reason);
@@ -479,7 +443,6 @@ export class PlanVoiceRelay implements LiveVoice {
     this.#dropOut();
     this.#play = [];
     this.#squelched = true;
-    this.#turnUtterance = null;
     this.#shutWindow();
     const abort = this.#abort;
     this.#abort = null;
@@ -495,9 +458,9 @@ export class PlanVoiceRelay implements LiveVoice {
     this.#deps.fallback(reason);
   }
 
-  /** Nothing queued goes up: a line still waiting is spoken on this Mac. */
+  /** Nothing queued goes up. */
   #dropOut(): void {
-    for (const control of this.#out.splice(0)) if (control.m === "say") control.taken(false);
+    this.#out.length = 0;
   }
 
   #shutWindow(): void {
@@ -559,31 +522,17 @@ export class PlanVoiceRelay implements LiveVoice {
     const head = this.#out.shift();
     if (session === null || head === undefined) return;
     const voice = this.#voice;
-    let body: LiveAgentPlanVoiceSend;
-    if (head.m === "say") {
-      // A later utterance opened while this line waited: this Mac speaks it.
-      if (head.utterance !== this.#utterance) {
-        head.taken(false);
-        return this.#pump();
-      }
-      this.#sayText = head.text;
-      body = { session, voice, m: "say", utterance: head.utterance, text: head.text };
-    } else
-      body =
-        head.m === "utterance"
-          ? { session, voice, m: "utterance", utterance: head.utterance, open: head.open }
-          : { session, voice, m: "interrupt" };
+    const body: LiveAgentPlanVoiceSend =
+      head.m === "utterance"
+        ? { session, voice, m: "utterance", utterance: head.utterance, open: head.open }
+        : { session, voice, m: "interrupt" };
     const generation = this.#generation;
     this.#sending = true;
     void this.#deps.server
       .planVoiceSend(body, this.#abort?.signal)
       .catch(() => null)
-      .then((result) => {
+      .then(() => {
         this.#sending = false;
-        if (head.m === "say")
-          head.taken(
-            result?.ok === true && this.#generation === generation && this.#state === "open",
-          );
         if (this.#generation === generation) this.#pump();
       });
   }

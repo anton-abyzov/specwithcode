@@ -12,13 +12,17 @@
  *                     <-     chunk {t:"answer"}    <-    thread/realtime/sdp    <-
  *                            chunk {t:"transcript"} <-   transcript/delta|done (role user)
  *                            POST planVoiceSend utterance open/close (helper's own endpoint)
- *  unmute line N      <-     chunk {t:"line", on}  <-    before appendSpeech; on its transcript/done
- *                            POST planVoiceSend say ->   thread/realtime/appendSpeech
+ *                            chunk {t:"transcript", final} <- the model's handoff request ends the turn
+ *
+ * ChatGPT voice only listens: this Mac speaks every released line. The live check on Codex 0.177.3
+ * (December 18, 2026) gave `thread/realtime/appendSpeech` a fixed line twice, and both times the
+ * model said words of its own, claiming actions Persi never took. So the server refuses `say`, and
+ * no `line` span ever opens; both stay on the wire only so an older desktop is refused plainly.
  *
  * Nothing on this wire starts or approves an action. A turn starts only from an utterance the
  * helper opened (the talk shortcut or its own endpoint). A handoff, a Codex turn or an assistant
- * transcript starts nothing; the server interrupts any Codex turn at once. Only released lines go
- * up as `say`. No SDP, session id, key or token is ever logged; the SDPs live only for one call.
+ * transcript starts nothing; the server interrupts any Codex turn at once. No SDP, session id, key
+ * or token is ever logged; the SDPs live only for one call.
  */
 import { LIVE_AGENT_MAX_SAY_TEXT, LIVE_AGENT_MAX_TEXT } from "./limits.ts";
 import { LIVE_AGENT_ROUTE_PREFIX } from "./protocol.ts";

@@ -250,7 +250,7 @@ describe("SpeechBackendChoice", () => {
   describe("ChatGPT voice", () => {
     const LABEL = "ChatGPT voice, on your ChatGPT plan";
     const DETAIL =
-      "ChatGPT voice hears you and speaks Persi's answers. It uses your ChatGPT sign-in in Codex. Persi still plans and acts.";
+      "ChatGPT voice hears you, and the voice on this Mac speaks Persi's answers. It uses your ChatGPT sign-in in Codex. Persi still plans and acts.";
     const PLAN_LINE =
       "Uses your ChatGPT plan's voice allowance, not an API key. Persi cannot see how much is left.";
     const status = (
@@ -304,7 +304,7 @@ describe("SpeechBackendChoice", () => {
       expect(text()).toContain(
         "When ChatGPT voice cannot serve a request, Persi Jarvis uses speech recognition and the voice on this Mac for it and shows a note.",
       );
-      expect(text()).toContain("Speak replies is off, so ChatGPT voice only listens.");
+      expect(text()).toContain("Speak replies is off, so replies show as text.");
       // No API key, no GPT-Live model and no price: the plan pays.
       expect(text()).not.toContain("OpenAI API key for speech");
       expect(groupNamed("GPT-Live model")).toBeUndefined();
@@ -451,7 +451,7 @@ describe("SpeechBackendChoice", () => {
       }
       // The consent names its own recipient, and says the account is whichever Codex uses.
       expect(jarvisSpeech.planVoiceConsent(tx)).toBe(
-        "Microphone audio streams to OpenAI ChatGPT voice for the whole open session, not only during requests. Persi's spoken replies, which can describe your screen, go to OpenAI as text. Persi uses whichever ChatGPT account Codex is signed in to.",
+        "Microphone audio streams to OpenAI ChatGPT voice for the whole open session, not only during requests. Persi uses whichever ChatGPT account Codex is signed in to.",
       );
     });
   });

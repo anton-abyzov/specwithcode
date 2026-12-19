@@ -868,13 +868,9 @@ function LiveAgentControls({
             ? tx(
                 "Off by default. GPT-Live reads short replies aloud. Listening pauses while it speaks.",
               )
-            : speech === "chatgpt-voice"
-              ? tx(
-                  "Off by default. ChatGPT voice reads short replies aloud. Listening pauses while it speaks.",
-                )
-              : tx(
-                  "Off by default. Reads short replies aloud with your Mac voice. Listening pauses while it speaks.",
-                )
+            : tx(
+                "Off by default. Reads short replies aloud with your Mac voice. Listening pauses while it speaks.",
+              )
         }
         control={
           <Switch

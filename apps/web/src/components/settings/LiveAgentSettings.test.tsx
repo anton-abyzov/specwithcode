@@ -1142,7 +1142,7 @@ describe("LiveAgentSettings", () => {
   });
 
   describe("ChatGPT voice", () => {
-    const PLAN_AUDIO = `${SENT} ${CHECKS} Microphone audio streams to OpenAI ChatGPT voice for the whole open session, not only during requests. Persi's spoken replies, which can describe your screen, go to OpenAI as text. Persi uses whichever ChatGPT account Codex is signed in to. Persi's own windows and password fields are never sent. Uses your ChatGPT plan's voice allowance, not an API key. Persi cannot see how much is left.`;
+    const PLAN_AUDIO = `${SENT} ${CHECKS} Microphone audio streams to OpenAI ChatGPT voice for the whole open session, not only during requests. Persi uses whichever ChatGPT account Codex is signed in to. Persi's own windows and password fields are never sent. Uses your ChatGPT plan's voice allowance, not an API key. Persi cannot see how much is left.`;
     const planConsent = {
       recipients: ["OpenAI", "OpenAI ChatGPT voice"],
       audio: ["OpenAI ChatGPT voice"],
@@ -1173,7 +1173,7 @@ describe("LiveAgentSettings", () => {
       expect(text()).not.toContain("Audio, Persi's own windows");
       expect(text()).not.toContain("OpenAI API key for speech");
       expect(text()).toContain(
-        "Off by default. ChatGPT voice reads short replies aloud. Listening pauses while it speaks.",
+        "Off by default. Reads short replies aloud with your Mac voice. Listening pauses while it speaks.",
       );
       expect(button("Start").props.disabled).toBe(true);
       await click("Agree and allow");

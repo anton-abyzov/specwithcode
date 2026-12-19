@@ -313,9 +313,7 @@ export function SpeechBackendChoice(props: {
           ) : null}
           {planTalking ? <p>{planVoiceFallback(tx)}</p> : null}
           {planTalking && !props.config.speak ? (
-            <p>
-              {tx("Speak replies is off, so ChatGPT voice only listens. Replies show as text.")}
-            </p>
+            <p>{tx("Speak replies is off, so replies show as text.")}</p>
           ) : null}
           {props.planCheck && checkView?.kind !== "unsupported" ? (
             <Button

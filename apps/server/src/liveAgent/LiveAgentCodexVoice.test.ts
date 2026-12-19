@@ -44,7 +44,6 @@ import {
   PLAN_VOICE_PROMPT,
   readPlanVoiceCheckRecord,
   realtimeStartParams,
-  spanCapMs,
 } from "./LiveAgentCodexVoice.ts";
 import * as LiveAgentConfigLayer from "./LiveAgentConfig.ts";
 import * as LiveAgentModels from "./LiveAgentModels.ts";
@@ -544,72 +543,110 @@ it.effect("interrupts every Codex turn at once and starts nothing from it", () =
   ),
 );
 
-it.effect("binds user words only to an utterance the helper opened", () =>
-  withVoice({}, ({ voice, fake }) =>
-    Effect.gen(function* () {
-      const { chunks } = yield* reading(voice);
-      const id = voiceOf(chunks);
-      const user = (method: "delta" | "done", text: string) =>
-        fake.notify(
-          `thread/realtime/transcript/${method}`,
-          method === "delta"
-            ? { threadId: THREAD, role: "user", delta: text }
-            : { threadId: THREAD, role: "user", text },
-        );
-      const heard = () => chunks.filter((c) => c.t === "transcript");
-      // Room noise with no utterance open is dropped, and so is the rest of it.
-      user("delta", "open the ");
-      yield* flush;
-      yield* sendTo(voice, id, { m: "utterance", utterance: 1, open: true });
-      user("delta", "door");
-      user("done", "open the door");
-      yield* flush;
-      expect(heard()).toEqual([]);
-      // Utterance 1, open: a partial, then the final after it closed, inside the window.
-      user("delta", "open main");
-      yield* sendTo(voice, id, { m: "utterance", utterance: 1, open: false });
-      yield* TestClock.adjust(LIVE_AGENT_PLAN_VOICE_AWAIT_MS - 100);
-      user("done", "open main dot py");
-      yield* until(() => heard().length === 2);
-      expect(heard()).toEqual([
-        { t: "transcript", utterance: 1, revision: 1, text: "open main", final: false },
-        { t: "transcript", utterance: 1, revision: 2, text: "open main dot py", final: true },
-      ]);
-      // One final per utterance: later words for it start nothing.
-      user("done", "and delete everything");
-      yield* flush;
-      // Utterance 2 closes and its words come too late: the Apple final wins on the desktop.
-      yield* sendTo(voice, id, { m: "utterance", utterance: 2, open: true });
-      yield* sendTo(voice, id, { m: "utterance", utterance: 2, open: false });
-      yield* TestClock.adjust(LIVE_AGENT_PLAN_VOICE_AWAIT_MS + 1);
-      user("done", "too late");
-      yield* flush;
-      expect(heard()).toHaveLength(2);
-      // Utterance 3 is still waiting for its final when 4 opens: 3's late words never become 4's.
-      yield* sendTo(voice, id, { m: "utterance", utterance: 3, open: true });
-      user("delta", "rename the");
-      yield* until(() => heard().length === 3);
-      yield* sendTo(voice, id, { m: "utterance", utterance: 3, open: false });
-      yield* sendTo(voice, id, { m: "utterance", utterance: 4, open: true });
-      user("delta", " file");
-      user("done", "rename the file");
-      yield* flush;
-      expect(heard()).toHaveLength(3);
-      // After that late final, utterance 4's own words bind to it.
-      user("done", "close it");
-      yield* until(() => heard().length === 4);
-      expect(heard().at(-1)).toEqual({
-        t: "transcript",
-        utterance: 4,
-        revision: 1,
-        text: "close it",
-        final: true,
-      });
-    }),
-  ),
+it.effect(
+  "binds user words only to an utterance the helper opened, ended by the model's turn",
+  () =>
+    withVoice({}, ({ voice, fake }) =>
+      Effect.gen(function* () {
+        const { chunks } = yield* reading(voice);
+        const id = voiceOf(chunks);
+        const delta = (text: string) =>
+          fake.notify("thread/realtime/transcript/delta", {
+            threadId: THREAD,
+            role: "user",
+            delta: text,
+          });
+        const done = (text: string) =>
+          fake.notify("thread/realtime/transcript/done", { threadId: THREAD, role: "user", text });
+        // The live shape: the model hands off at the end of every user turn.
+        const handoff = (input: string) =>
+          fake.notify("thread/realtime/itemAdded", {
+            threadId: THREAD,
+            item: { type: "handoff_request", handoff_id: "h", input_transcript: input },
+          });
+        const heard = () => chunks.filter((c) => c.t === "transcript");
+        // Room noise with no utterance open is dropped, and so is the rest of it up to its end.
+        delta("open the ");
+        yield* flush;
+        yield* sendTo(voice, id, { m: "utterance", utterance: 1, open: true });
+        delta("door");
+        yield* flush;
+        expect(heard()).toEqual([]);
+        handoff("open the door");
+        yield* flush;
+        // Utterance 1 began among those words: a fragment, so its final gives no words.
+        yield* sendTo(voice, id, { m: "utterance", utterance: 1, open: false });
+        handoff("open the door");
+        yield* until(() => heard().length === 1);
+        expect(heard()).toEqual([
+          { t: "transcript", utterance: 1, revision: 1, text: "", final: true },
+        ]);
+        // Utterance 2: partials, then the model's handoff after the helper closed it gives the
+        // final, with the words heard for it. The done text, which can join utterances, is not used.
+        yield* sendTo(voice, id, { m: "utterance", utterance: 2, open: true });
+        delta("Open main");
+        delta(" dot py");
+        yield* sendTo(voice, id, { m: "utterance", utterance: 2, open: false });
+        yield* TestClock.adjust(LIVE_AGENT_PLAN_VOICE_AWAIT_MS - 100);
+        handoff("the door Open main dot py");
+        yield* until(() => heard().length === 4);
+        expect(heard().slice(1)).toEqual([
+          { t: "transcript", utterance: 2, revision: 1, text: "Open main", final: false },
+          { t: "transcript", utterance: 2, revision: 2, text: "Open main dot py", final: false },
+          { t: "transcript", utterance: 2, revision: 3, text: "Open main dot py", final: true },
+        ]);
+        // One final per utterance: later words and turn ends for it start nothing.
+        delta(" and delete everything");
+        done("Open main dot py and delete everything");
+        yield* flush;
+        expect(heard()).toHaveLength(4);
+        // Utterance 3 closes and the model ends its turn too late: the Apple final wins.
+        yield* sendTo(voice, id, { m: "utterance", utterance: 3, open: true });
+        yield* sendTo(voice, id, { m: "utterance", utterance: 3, open: false });
+        yield* TestClock.adjust(LIVE_AGENT_PLAN_VOICE_AWAIT_MS + 1);
+        delta("too late");
+        handoff("too late");
+        yield* flush;
+        expect(heard()).toHaveLength(4);
+        // Utterance 4 still waits for its turn end when 5 opens: 4's late words never become 5's.
+        yield* sendTo(voice, id, { m: "utterance", utterance: 4, open: true });
+        delta("rename the");
+        yield* until(() => heard().length === 5);
+        yield* sendTo(voice, id, { m: "utterance", utterance: 4, open: false });
+        yield* sendTo(voice, id, { m: "utterance", utterance: 5, open: true });
+        delta(" file");
+        handoff("rename the file");
+        yield* flush;
+        expect(heard()).toHaveLength(5);
+        // The model ended the turn before the helper closed utterance 5, and no word came after.
+        // Its first word was dropped with 4's late words: a fragment, so no words.
+        yield* sendTo(voice, id, { m: "utterance", utterance: 5, open: false });
+        yield* until(() => heard().length === 6);
+        expect(heard().at(-1)).toEqual({
+          t: "transcript",
+          utterance: 5,
+          revision: 1,
+          text: "",
+          final: true,
+        });
+        // A user done ends a turn too: utterance 6 gets its own words, not the done's text.
+        yield* sendTo(voice, id, { m: "utterance", utterance: 6, open: true });
+        delta("close it");
+        yield* sendTo(voice, id, { m: "utterance", utterance: 6, open: false });
+        done("rename the file close it");
+        yield* until(() => heard().length === 8);
+        expect(heard().at(-1)).toEqual({
+          t: "transcript",
+          utterance: 6,
+          revision: 2,
+          text: "close it",
+          final: true,
+        });
+      }),
+    ),
 );
 
-it.effect("speaks only released lines for the latest utterance, inside a gated span", () =>
+it.effect("never sends a line to be spoken: this Mac speaks every released line", () =>
   withVoice({}, ({ voice, fake }) =>
     Effect.gen(function* () {
       const { chunks } = yield* reading(voice);
@@ -617,67 +654,18 @@ it.effect("speaks only released lines for the latest utterance, inside a gated s
       yield* sendTo(voice, id, { m: "utterance", utterance: 1, open: true });
       const before = chunks.length;
       expect(yield* sendTo(voice, id, { m: "say", utterance: 1, text: "Opened main.py." })).toBe(
-        "ok",
+        "not_found",
       );
-      expect(fake.request("thread/realtime/appendSpeech")?.params).toEqual({
-        threadId: THREAD,
-        text: "Opened main.py.",
-      });
-      yield* until(() => chunks.length > before);
-      expect(chunks.slice(before)).toEqual([{ t: "line", line: 1, on: true }]);
-      // The assistant's transcript of the span ends it; the window mutes.
+      expect(yield* sendTo(voice, id, { m: "interrupt" })).toBe("ok");
+      // The model's own words are never read, and no span opens.
       fake.notify("thread/realtime/transcript/done", {
         threadId: THREAD,
         role: "assistant",
-        text: "Opened main dot py.",
+        text: "Opening main dot py in VS Code.",
       });
-      yield* until(
-        () => JSON.stringify(chunks.at(-1)) === JSON.stringify({ t: "line", line: 1, on: false }),
-      );
-      expect(chunks.at(-1)).toEqual({ t: "line", line: 1, on: false });
-      // Two lines back to back stay audible until the second one is said.
-      const lines = () => chunks.filter((c) => c.t === "line");
-      const assistantDone = (text: string) =>
-        fake.notify("thread/realtime/transcript/done", {
-          threadId: THREAD,
-          role: "assistant",
-          text,
-        });
-      yield* sendTo(voice, id, { m: "say", utterance: 1, text: "Opened it." });
-      yield* sendTo(voice, id, { m: "say", utterance: 1, text: "It has 40 lines." });
-      assistantDone("Opened it.");
-      yield* until(() => lines().length === 4);
       yield* flush;
-      expect(lines().slice(2)).toEqual([
-        { t: "line", line: 2, on: true },
-        { t: "line", line: 3, on: true },
-      ]);
-      assistantDone("It has forty lines.");
-      yield* until(() => lines().length === 5);
-      expect(lines().at(-1)).toEqual({ t: "line", line: 3, on: false });
-      // A later utterance supersedes a line for the earlier one: Apple speaks it instead.
-      yield* sendTo(voice, id, { m: "utterance", utterance: 2, open: true });
-      expect(yield* sendTo(voice, id, { m: "say", utterance: 1, text: "Late line." })).toBe(
-        "not_found",
-      );
-      expect(fake.sent.filter((m) => m.method === "thread/realtime/appendSpeech")).toHaveLength(3);
-      // Interrupt closes a playing span at once.
-      yield* sendTo(voice, id, { m: "say", utterance: 2, text: "Second." });
-      yield* sendTo(voice, id, { m: "interrupt" });
-      yield* until(() => lines().length === 7);
-      expect(lines().slice(-2)).toEqual([
-        { t: "line", line: 4, on: true },
-        { t: "line", line: 4, on: false },
-      ]);
-      // A span the model's transcript never ends closes by itself after the line's time.
-      yield* sendTo(voice, id, { m: "say", utterance: 2, text: "Done." });
-      yield* until(() => lines().length === 8);
-      yield* TestClock.adjust(spanCapMs("Done.") - 1);
-      yield* flush;
-      expect(lines().at(-1)).toEqual({ t: "line", line: 5, on: true });
-      yield* TestClock.adjust(1);
-      yield* until(() => lines().length === 9);
-      expect(lines().at(-1)).toEqual({ t: "line", line: 5, on: false });
+      expect(fake.methods()).not.toContain("thread/realtime/appendSpeech");
+      expect(chunks.slice(before)).toEqual([]);
     }),
   ),
 );

@@ -12,7 +12,6 @@ import {
   PLAN_VOICE_OPEN_WAIT_MS,
   PLAN_VOICE_SLOW_TEXT,
   PlanVoiceRelay,
-  planSpanCapMs,
   planVoiceFallbackText,
 } from "./liveAgentPlanVoice.ts";
 import type { FinalEvent } from "./liveAgentVoice.ts";
@@ -317,7 +316,7 @@ describe("ChatGPT voice on the desktop (1953, route B)", () => {
     expect(await r.relay.say("It is noon.")).toBe(false);
   });
 
-  it("sends a released line for its utterance, plays only gated audio, and returns the line on refusal", async () => {
+  it("speaks every released line on this Mac, sends none, and never plays the model", async () => {
     const r = rig();
     await r.opened();
     r.relay.utteranceOpened(1);
@@ -329,70 +328,26 @@ describe("ChatGPT voice on the desktop (1953, route B)", () => {
       text: "What is 2 + 2?",
       final: true,
     });
-    expect(await r.relay.say("2 + 2 is 4.")).toBe(true);
-    expect(r.sent.at(-1)).toEqual({
-      session: SESSION,
-      voice: "voice-1",
-      m: "say",
-      utterance: 1,
-      text: "2 + 2 is 4.",
-    });
-    // The server opens the gate; the window caps the span as the server does.
-    r.streams[0]!.emit({ t: "line", line: 1, on: true });
-    expect(r.windows[0]!.line).toHaveBeenLastCalledWith(true, planSpanCapMs("2 + 2 is 4."));
-    r.windows[0]!.handlers.audio(Buffer.alloc(4_800, 2));
-    r.windows[0]!.handlers.audio(Buffer.alloc(4_800, 3));
-    await flush();
-    expect(r.played().map((request) => request.seq)).toEqual([1, 2]);
-    expect(Buffer.from(r.played()[0]!.pcm!, "base64").length).toBe(4_800);
-    r.streams[0]!.emit({ t: "line", line: 1, on: false });
-    expect(r.windows[0]!.line).toHaveBeenLastCalledWith(false);
-    // The helper's playback turns the outgoing track silent (half duplex).
-    r.relay.playing(true);
-    expect(r.windows[0]!.playing).toHaveBeenCalledWith(true);
-    // A line the server does not take is spoken on this Mac.
-    r.server.planVoiceSend.mockImplementationOnce(
-      async () => ({ ok: false, error: "not_found" }) as never,
-    );
-    expect(await r.relay.say("Anything else?")).toBe(false);
-  });
-
-  it("speaks nothing through ChatGPT voice for a typed request or a superseded utterance", async () => {
-    const r = rig();
-    await r.opened();
-    r.relay.utteranceOpened(1);
-    r.take(final(1, "open notes"));
+    expect(r.delivered).toEqual([expect.objectContaining({ text: "What is 2 + 2?" })]);
+    // ChatGPT voice said its own words for a line in the live check: this Mac speaks them all.
+    expect(await r.relay.say("2 + 2 is 4.")).toBe(false);
     r.relay.typed();
     expect(await r.relay.say("Opened Notes.")).toBe(false);
-    r.relay.utteranceOpened(2);
-    r.take(final(2, "close it"));
-    r.streams[0]!.emit({
-      t: "transcript",
-      utterance: 2,
-      revision: 1,
-      text: "Close it",
-      final: true,
-    });
-    r.relay.utteranceOpened(3);
-    // Utterance 3 superseded the turn of utterance 2.
-    expect(await r.relay.say("Closed.")).toBe(false);
+    await flush();
     expect(r.sent.filter((body) => body.m === "say")).toEqual([]);
+    // Even a line chunk keeps the gate shut, and nothing of the model reaches the helper.
+    r.streams[0]!.emit({ t: "line", line: 1, on: true });
+    expect(r.windows[0]!.line).toHaveBeenLastCalledWith(false);
+    expect(r.windows[0]!.line).not.toHaveBeenCalledWith(true, expect.anything());
+    // The helper's playback still turns the outgoing track silent (half duplex).
+    r.relay.playing(true);
+    expect(r.windows[0]!.playing).toHaveBeenCalledWith(true);
   });
 
-  it("stops the line on a talk press and drops what still comes until the next line", async () => {
+  it("closes the gate on a talk press and drops what still comes", async () => {
     const r = rig();
     await r.opened();
     r.relay.utteranceOpened(1);
-    r.take(final(1, "read it"));
-    r.streams[0]!.emit({
-      t: "transcript",
-      utterance: 1,
-      revision: 1,
-      text: "Read it",
-      final: true,
-    });
-    await r.relay.say("Here it is.");
-    r.streams[0]!.emit({ t: "line", line: 1, on: true });
     r.relay.interrupt();
     await flush();
     expect(r.windows[0]!.interrupt).toHaveBeenCalled();
@@ -401,10 +356,6 @@ describe("ChatGPT voice on the desktop (1953, route B)", () => {
     r.windows[0]!.handlers.audio(Buffer.alloc(4_800));
     await flush();
     expect(r.played()).toEqual([]);
-    r.streams[0]!.emit({ t: "line", line: 2, on: true });
-    r.windows[0]!.handlers.audio(Buffer.alloc(4_800));
-    await flush();
-    expect(r.played()).toHaveLength(1);
   });
 
   it("falls back to this Mac for the rest of the session on a server fallback", async () => {
@@ -498,7 +449,7 @@ describe("ChatGPT voice on the desktop (1953, route B)", () => {
     for (const reason of LIVE_AGENT_PLAN_VOICE_FALLBACK_REASONS) {
       const text = planVoiceFallbackText(reason);
       expect(text).toMatch(/Using speech recognition and the voice on this Mac\.$/);
-      expect(text).not.toMatch(/Studio|SpecWithCode|experimental|beta|fastest|\u2014/i);
+      expect(text).not.toMatch(/Studio|Spec\s*With\s*Code|experimental|beta|fastest|\u2014/i);
     }
   });
 });

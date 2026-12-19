@@ -218,9 +218,8 @@ export function setupSummary(
       : planned
         ? (hearAllowed
             ? ""
-            : tx(
-                "If you enable the microphone later, OpenAI ChatGPT voice can hear and answer you.",
-              ) + " ") + planVoiceBilling(tx)
+            : tx("If you enable the microphone later, OpenAI ChatGPT voice can hear you.") + " ") +
+          planVoiceBilling(tx)
         : cloud
           ? (hearAllowed
               ? ""
@@ -247,11 +246,9 @@ export function setupSummary(
     // Speak replies stays the person's choice: with it off, GPT-Live only listens.
     talking && hearAllowed && hasSpeechKey(config) && config.speak
       ? tx("GPT-Live speaks replies, with your Mac voice as backup.")
-      : planned && hearAllowed && config.speak
-        ? tx("ChatGPT voice speaks replies, with your Mac voice as backup.")
-        : config.speak
-          ? tx("Replies spoken with your Mac voice.")
-          : tx("Text replies only.");
+      : config.speak
+        ? tx("Replies spoken with your Mac voice.")
+        : tx("Text replies only.");
   const voice = [
     input,
     hearAllowed && cloud && !planned ? speechKeySource(config, tx) : "",

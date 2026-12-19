@@ -8179,7 +8179,7 @@ describe("a session on this Mac", () => {
       cancel.resolve();
     });
 
-    it("runs a turn on its words, says the released line through it once, and closes on Stop", async () => {
+    it("runs a turn on its words, speaks the released line on this Mac, and closes on Stop", async () => {
       const r = await begin(true, ["liveVoice"]);
       expect(r.result).toEqual({ ok: true, value: { state: "started" } });
       // The helper streams and plays audio as in its GPT-Live mode; only the desktop knows more.
@@ -8211,12 +8211,10 @@ describe("a session on this Mac", () => {
         expect.objectContaining({ m: "utterance", utterance: 1, open: true }),
         expect.objectContaining({ m: "utterance", utterance: 1, open: false }),
       ]);
-      // The answer is shown by the helper and said by ChatGPT voice, never by both.
+      // ChatGPT voice only listens: the voice on this Mac says the answer, and no line goes up.
       const say = wire.received.find((request) => request.op === "say");
-      expect(say).toMatchObject({ op: "say", text: "2 + 2 is 4.", speak: false });
-      expect(sent).toContainEqual(
-        expect.objectContaining({ m: "say", utterance: 1, text: "2 + 2 is 4." }),
-      );
+      expect(say).toMatchObject({ op: "say", text: "2 + 2 is 4.", speak: true });
+      expect(sent.filter((body) => body.m === "say")).toEqual([]);
       push({ event: "voicePlaying", on: true });
       await flush();
       expect(r.windows[0]!.playing).toHaveBeenCalledWith(true);
