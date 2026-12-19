@@ -1,0 +1,44 @@
+import {
+  LIVE_AGENT_DEFAULT_CONFIG,
+  type LiveAgentConfig,
+} from "@specweave-studio/shared/liveAgent/protocol";
+import { describe, expect, it } from "vite-plus/test";
+
+import { hasSpeechKey, speechKeyFrom, speechKeySource } from "./jarvisSpeech";
+
+const tx = (text: string) => text;
+const plan: LiveAgentConfig = {
+  ...LIVE_AGENT_DEFAULT_CONFIG,
+  provider: "codex-plan",
+  hasKey: false,
+  hasSpeechKey: false,
+};
+
+// M3-06: on the ChatGPT plan, a key already saved in Persi Jarvis is not asked for again.
+describe("which saved key pays for OpenAI speech", () => {
+  it("names the key saved for safety checks on the plan, so the key field stays away", () => {
+    const config = { ...plan, hasDecisionsKey: true, speechKeyFrom: "decisions" as const };
+    expect(hasSpeechKey(config)).toBe(true);
+    expect(speechKeySource(config, tx)).toBe("Uses the OpenAI API key saved for safety checks.");
+  });
+
+  it("names the OpenAI model key kept from before the move to the plan", () => {
+    const config = { ...plan, speechKeyFrom: "model" as const };
+    expect(hasSpeechKey(config)).toBe(true);
+    expect(speechKeySource(config, tx)).toBe("Uses the OpenAI API key saved for the model.");
+  });
+
+  it("asks for a key and says speech stays on this Mac when none can pay", () => {
+    expect(hasSpeechKey(plan)).toBe(false);
+    expect(speechKeySource(plan, tx)).toBe(
+      "Add an OpenAI API key for speech. Until then, speech recognition runs on this Mac.",
+    );
+  });
+
+  it("reads an older server that sends no source as before", () => {
+    const older = { ...LIVE_AGENT_DEFAULT_CONFIG, provider: "openai" as const, hasKey: true };
+    expect(speechKeyFrom(older)).toBe("model");
+    expect(speechKeyFrom({ ...plan, hasDecisionsKey: true })).toBeNull();
+    expect(speechKeyFrom({ ...plan, hasSpeechKey: true })).toBe("speech");
+  });
+});

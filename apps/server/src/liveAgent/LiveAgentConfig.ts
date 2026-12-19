@@ -129,7 +129,10 @@ export class LiveAgentConfigError extends Schema.TaggedError<LiveAgentConfigErro
   }
 }
 
-type Stored = Omit<LiveAgentConfig, "hasKey" | "hasDecisionsKey" | "hasSpeechKey">;
+type Stored = Omit<
+  LiveAgentConfig,
+  "hasKey" | "hasDecisionsKey" | "hasSpeechKey" | "speechKeyFrom"
+>;
 
 /** Where the key may be sent; null when the provider uses no key. */
 export function keyOrigin(config: Pick<LiveAgentConfig, "provider" | "baseUrl">): string | null {
@@ -211,6 +214,7 @@ function parsePublished(text: string): Published | null {
       hasKey: _hasKey,
       hasDecisionsKey: _hasDecisionsKey,
       hasSpeechKey: _hasSpeechKey,
+      speechKeyFrom: _speechKeyFrom,
       ...saved
     } = parsed;
     const stored: Stored = {
@@ -334,10 +338,12 @@ export function applyPatch(
   const checked = repriced ? unchecked : priced;
   // Changing or removing a key can switch which API account pays for speech. Do not
   // start charging a newly available key under an agreement made while speech was local.
+  // Every saved OpenAI key can pay for speech now, so a change to any of them counts.
   const speechBillingChanged =
     checked.speechBackend === "openai-realtime" &&
     (patch.speechApiKey !== undefined ||
-      (checked.provider === "openai" && patch.apiKey !== undefined));
+      patch.decisionsApiKey !== undefined ||
+      patch.apiKey !== undefined);
   // Consent names what is shared. Another choice, even one agreed to before, is agreed to again.
   const reshared = !sameLiveAgentShare(checked.share, current.share);
   return (changed || speechBillingChanged || reshared) && patch.consent === undefined
@@ -369,8 +375,9 @@ export class LiveAgentConfigStore extends Context.Service<
       config: LiveAgentConfig,
     ) => Effect.Effect<Redacted.Redacted<string> | null>;
     /**
-     * The OpenAI key for real-time transcription: its own slot, else the planner's key when the
-     * planner is OpenAI itself. Never another endpoint's key. Only the speech secret route reads it.
+     * The OpenAI key for real-time transcription: its own slot, else the OpenAI key saved for the
+     * model (also once the model moved to a plan), else the one saved for safety checks. Never
+     * another endpoint's key. Only the speech secret route reads it.
      */
     readonly speechKey: (
       config: LiveAgentConfig,
@@ -445,23 +452,43 @@ const make = Effect.gen(function* () {
     );
   const ownSpeechKey = (published: Published) =>
     keyIn("speech", published.refs.speech, OPENAI_ONLY);
+  /**
+   * The OpenAI key saved for the model, read as an OpenAI key whatever the model is now. It stays
+   * on disk when the model moves to a plan or another provider, bound to OpenAI's address, so a
+   * key the person already gave is not asked for again (M3-06). A key saved for another endpoint
+   * is bound there and never reads here.
+   */
+  const openAIModelKey = (published: Published) =>
+    keyIn("api", published.refs.api, OPENAI_ONLY);
+  /**
+   * The key that pays for speech, and where it was saved: speech's own key, then the OpenAI key
+   * saved for the model, then the one saved for safety checks. Every one is an OpenAI API key
+   * bound to `OPENAI_ORIGIN`; a plan, Claude or compatible-server credential never pays.
+   */
+  const speechKeyWithSource = (published: Published) =>
+    Effect.gen(function* () {
+      const own = yield* ownSpeechKey(published);
+      if (own !== null) return { key: own, from: "speech" as const };
+      const model = yield* openAIModelKey(published);
+      if (model !== null) return { key: model, from: "model" as const };
+      const decisions = yield* ownDecisionsKey(published);
+      if (decisions !== null) return { key: decisions, from: "decisions" as const };
+      return null;
+    });
   const speechKeyFor = (published: Published) =>
-    Effect.flatMap(ownSpeechKey(published), (own) =>
-      own !== null || published.stored.provider !== "openai"
-        ? Effect.succeed(own)
-        : planKey(published),
-    );
+    Effect.map(speechKeyWithSource(published), (found) => found?.key ?? null);
 
   const redact = (published: Published) =>
     Effect.gen(function* () {
       const key = yield* planKey(published);
       const decisions = yield* ownDecisionsKey(published);
-      const speech = yield* ownSpeechKey(published);
+      const speech = yield* speechKeyWithSource(published);
       return {
         ...published.stored,
         hasKey: key !== null,
         hasDecisionsKey: decisions !== null,
-        hasSpeechKey: speech !== null,
+        hasSpeechKey: speech?.from === "speech",
+        ...(speech !== null ? { speechKeyFrom: speech.from } : {}),
         ...(published.modeChanged ? { modeChanged: true } : {}),
       } satisfies LiveAgentConfig;
     });

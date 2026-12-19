@@ -3110,6 +3110,13 @@ export interface LiveAgentConfig {
    */
   readonly hasSpeechKey?: boolean;
   /**
+   * Which saved OpenAI key pays for speech: its own (`speech`), the OpenAI key saved for the model
+   * (`model`, also after the model moved to a plan) or the one saved for safety checks
+   * (`decisions`). Absent when no saved key can pay. Optional on the wire; an older server leaves
+   * it out, and then only `hasSpeechKey` and an OpenAI model key count.
+   */
+  readonly speechKeyFrom?: LiveAgentSpeechKeyFrom;
+  /**
    * Show the pill, labels, ink and request text in screen recordings and screen sharing. Off by
    * default. Optional on the wire; absent means off. It never changes what the model sees.
    */
@@ -3436,6 +3443,10 @@ const fieldCheck = (field: string): ((value: unknown) => boolean) | undefined =>
       ? DISPLAY_CHECKS[field as keyof typeof DISPLAY_CHECKS]
       : undefined;
 
+/** The saved keys that can pay for OpenAI speech, in the order the server tries them. */
+export const LIVE_AGENT_SPEECH_KEY_FROM = ["speech", "model", "decisions"] as const;
+export type LiveAgentSpeechKeyFrom = (typeof LIVE_AGENT_SPEECH_KEY_FROM)[number];
+
 export function parseConfig(value: unknown): LiveAgentConfig | null {
   if (
     !isRecord(value) ||
@@ -3445,6 +3456,7 @@ export function parseConfig(value: unknown): LiveAgentConfig | null {
       [
         "hasDecisionsKey",
         "hasSpeechKey",
+        "speechKeyFrom",
         "speechBackend",
         "modeChanged",
         "visionCheck",
@@ -3455,6 +3467,11 @@ export function parseConfig(value: unknown): LiveAgentConfig | null {
     return null;
   if (value.provider === "anthropic" && value.baseUrl !== "") return null;
   if (value.hasSpeechKey !== undefined && !bool(value.hasSpeechKey)) return null;
+  if (
+    value.speechKeyFrom !== undefined &&
+    !LIVE_AGENT_SPEECH_KEY_FROM.includes(value.speechKeyFrom as LiveAgentSpeechKeyFrom)
+  )
+    return null;
   if (!optional(value.speechBackend, speechBackend)) return null;
   if (value.visionCheck !== undefined && !isVisionCheck(value.visionCheck)) return null;
   if (!int(value.version, 0, MAX_T) || !bool(value.hasKey)) return null;
