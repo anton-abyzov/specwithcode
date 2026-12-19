@@ -257,6 +257,23 @@ describe("screen control rules", () => {
     ]);
   });
 
+  it("maps a Dock push to the chosen display's last global point, even above the main screen", () => {
+    const bounds = { x: -400, y: -982, width: 1512, height: 982 };
+    const input = parseInputRecord({
+      displayId: "2",
+      events: [
+        { t: "move", x: 0.5, y: 1 },
+        { t: "move", x: 0.75, y: 1.05 },
+        { t: "button", button: "left", down: true, x: 0.75, y: 1.05 },
+      ],
+    });
+    expect(toHelperEvents(bounds, input!.events)).toEqual([
+      { t: "move", x: 356, y: -1 },
+      { t: "move", x: 734, y: -1, push: true },
+      { t: "button", button: "left", down: true, x: 734, y: -1 },
+    ]);
+  });
+
   it("remembers what is held until it is let go or taken", () => {
     const held = new HeldInput();
     held.note([

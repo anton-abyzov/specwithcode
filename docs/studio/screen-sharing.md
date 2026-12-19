@@ -397,9 +397,12 @@ Apps, Spotlight and Desktop, a **Keys** menu (switch app, Force Quit, Screenshot
 Control+Option+Escape, Lock screen, let go of all keys), and the Mac's open apps as icons, the front
 one marked. Each sends one named action, refused on a locked Mac (each press reads the lock): the Mac presses its own shortcut (Control+F3 for the Dock,
 Control+F2 for the menu bar) or opens Mission Control or Apps; nothing changes a setting there. A
-click on an app brings it forward, and the bar says so when it did not come forward. Moving the
-pointer below the picture pushes past the Mac's bottom edge, so an auto-hidden Dock shows. When a
-display is added or removed on the Mac, the viewer's display list follows within a second.
+click on an app brings it forward, and the bar says so when it did not come forward.
+
+To reveal an auto-hidden Dock at the bottom of the Mac's display, move the pointer to the bottom
+edge of the picture. This also works when the picture fills the window. Move up to point at an icon.
+
+When a display is added or removed on the Mac, the viewer's display list follows within a second.
 
 ## How it is protected
 

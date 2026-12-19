@@ -394,7 +394,8 @@ export class ScreenShareLock {
         if (e.repeat) continue;
         this.returned(s);
       }
-      out.push(e);
+      // Even an older viewer can send y > 1 on pointerleave. Only desktop moves push the Dock.
+      out.push(e.t === "move" && e.push ? { t: "move", x: e.x, y: e.y } : e);
     }
     return out;
   }
