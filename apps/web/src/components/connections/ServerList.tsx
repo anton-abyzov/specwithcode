@@ -97,8 +97,9 @@ function ServerRow({
   const actions = onAct
     ? ACTIONS.filter((action) => serverRowSteps(row, action.id).length > 0)
     : [];
+  const mixed = row.entries.some((entry) => entry.transport !== row.kind);
   const details = [
-    tx(KIND_LABEL[row.kind]),
+    ...(mixed ? [] : [tx(KIND_LABEL[row.kind])]),
     ...originLines(row, tx),
     ...manualEnable.map((entry) => tx("Turn it on in {tool}.", { tool: toolLabel(entry.tool) })),
   ];
@@ -125,19 +126,26 @@ function ServerRow({
                       ? tx("{tool}, broken entry", { tool: toolLabel(entry.tool) })
                       : toolLabel(entry.tool)}
                 </Badge>
+                {mixed ? (
+                  <span className="text-xs text-muted-foreground">
+                    {tx(KIND_LABEL[entry.transport])}
+                  </span>
+                ) : null}
                 {entry.state === "configured" ? signIn?.cell(row.name, entry.tool) : null}
               </li>
             ))}
           </ul>
         </div>
-        <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">
-          {details.map((line, index) => (
-            <span key={line}>
-              {index > 0 ? <span aria-hidden> · </span> : null}
-              {line}
-            </span>
-          ))}
-        </p>
+        {details.length > 0 ? (
+          <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">
+            {details.map((line, index) => (
+              <span key={line}>
+                {index > 0 ? <span aria-hidden> · </span> : null}
+                {line}
+              </span>
+            ))}
+          </p>
+        ) : null}
       </div>
       {check || actions.length > 0 ? (
         <div className="flex flex-wrap gap-2">

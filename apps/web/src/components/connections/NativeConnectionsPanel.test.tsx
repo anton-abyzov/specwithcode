@@ -338,6 +338,20 @@ it("asks for a machine when none is connected", async () => {
   expect(state.request).not.toHaveBeenCalled();
 });
 
+it("shows each tool's connection kind when the same name is both local and remote", async () => {
+  state.query.data = {
+    ...snapshot,
+    plugins: [],
+    connections: [entry("codex", "mixed", { transport: "stdio" }), entry("claude", "mixed")],
+  };
+  await renderTab();
+  const tools = byTestId("server-row")[0]!.findByType("ul").findAllByType("li");
+  expect(
+    tools[0]!.findAll((node) => node.children.includes("Program on this machine")),
+  ).toHaveLength(1);
+  expect(tools[1]!.findAll((node) => node.children.includes("Web address"))).toHaveLength(1);
+});
+
 it("lists a server once with its kind, its tools and where other entries come from", async () => {
   state.query.data = {
     ...snapshot,
