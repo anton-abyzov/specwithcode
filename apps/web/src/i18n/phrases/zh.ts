@@ -1599,8 +1599,21 @@ export const zh: PhraseCatalog = {
     "所选登录已不再有效，因此使用当前的 gh 登录。",
   "Use active login": "使用当前登录",
   "can't be used: {value}": "无法使用：{value}",
-  "{environmentVariable} is set on the server, so it overrides the account chosen here until it is unset.":
-    "服务器上设置了 {environmentVariable}，因此在取消设置之前，它会覆盖这里选择的账户。",
+  "{environmentVariable} is set on the server, so it overrides the host default. Repository rules still apply.":
+    "服务器上设置了 {environmentVariable}，它会覆盖主机的默认账户。仓库规则仍然生效。",
+  "Repository accounts": "仓库账户",
+  "Use owner/repo for one repository or owner/* for all its repositories. A repository rule takes priority across all worktrees.":
+    "使用 owner/repo 指定单个仓库，或使用 owner/* 指定该所有者的所有仓库。单个仓库的规则在所有工作树中优先。",
+  "Login unavailable": "账户不可用",
+  "Remove rule for {target}": "移除 {target} 的规则",
+  "Repository or owner": "仓库或所有者",
+  "Repository account": "仓库账户",
+  "Choose login": "选择账户",
+  "Account {number}": "账户 {number}",
+  "Update rule": "更新规则",
+  "Add rule": "添加规则",
+  "Enter owner/repo or owner/* without a URL.": "请输入 owner/repo 或 owner/*，不要包含网址。",
+  "Could not save this rule. Try again.": "无法保存此规则。请重试。",
   "When adding a machine, copy this machine's GitHub sign-in":
     "添加电脑时，复制这台电脑的 GitHub 登录",
   "The token goes to that machine's secret store over the tailnet and is used by Persi only. Off: a one-time code is offered first.":

@@ -1664,8 +1664,21 @@ export const es: PhraseCatalog = {
     "El inicio de sesión elegido ya no está activo, así que se usa el inicio de sesión activo de gh.",
   "Use active login": "Usar el inicio de sesión activo",
   "can't be used: {value}": "no se puede usar: {value}",
-  "{environmentVariable} is set on the server, so it overrides the account chosen here until it is unset.":
-    "{environmentVariable} está definida en el servidor, así que anula la cuenta elegida aquí hasta que se quite.",
+  "{environmentVariable} is set on the server, so it overrides the host default. Repository rules still apply.":
+    "{environmentVariable} está definida en el servidor y tiene prioridad sobre la cuenta predeterminada del host. Las reglas de los repositorios siguen vigentes.",
+  "Repository accounts": "Cuentas de repositorios",
+  "Use owner/repo for one repository or owner/* for all its repositories. A repository rule takes priority across all worktrees.":
+    "Usa owner/repo para un repositorio u owner/* para todos los del mismo propietario. La regla del repositorio tiene prioridad en todos los árboles de trabajo.",
+  "Login unavailable": "Cuenta no disponible",
+  "Remove rule for {target}": "Eliminar regla de {target}",
+  "Repository or owner": "Repositorio o propietario",
+  "Repository account": "Cuenta del repositorio",
+  "Choose login": "Elegir cuenta",
+  "Account {number}": "Cuenta {number}",
+  "Update rule": "Actualizar regla",
+  "Add rule": "Añadir regla",
+  "Enter owner/repo or owner/* without a URL.": "Introduce owner/repo u owner/* sin URL.",
+  "Could not save this rule. Try again.": "No se pudo guardar la regla. Inténtalo de nuevo.",
   "When adding a machine, copy this machine's GitHub sign-in":
     "Al añadir un equipo, copiar el inicio de sesión de GitHub de este equipo",
   "The token goes to that machine's secret store over the tailnet and is used by Persi only. Off: a one-time code is offered first.":

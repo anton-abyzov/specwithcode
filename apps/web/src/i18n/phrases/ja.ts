@@ -1658,8 +1658,22 @@ export const ja: PhraseCatalog = {
     "選んだログインはサインインが切れているため、アクティブな gh ログインを使います。",
   "Use active login": "アクティブなログインを使う",
   "can't be used: {value}": "使用できません: {value}",
-  "{environmentVariable} is set on the server, so it overrides the account chosen here until it is unset.":
-    "サーバーで {environmentVariable} が設定されているため、解除されるまでここで選んだアカウントより優先されます。",
+  "{environmentVariable} is set on the server, so it overrides the host default. Repository rules still apply.":
+    "サーバーに {environmentVariable} が設定されているため、ホストの既定のアカウントより優先されます。リポジトリのルールは引き続き適用されます。",
+  "Repository accounts": "リポジトリのアカウント",
+  "Use owner/repo for one repository or owner/* for all its repositories. A repository rule takes priority across all worktrees.":
+    "特定のリポジトリには owner/repo を、同じ所有者の全リポジトリには owner/* を使います。すべてのワークツリーで個別のリポジトリのルールが優先されます。",
+  "Login unavailable": "アカウントを利用できません",
+  "Remove rule for {target}": "{target} のルールを削除",
+  "Repository or owner": "リポジトリまたは所有者",
+  "Repository account": "リポジトリのアカウント",
+  "Choose login": "アカウントを選択",
+  "Account {number}": "アカウント {number}",
+  "Update rule": "ルールを更新",
+  "Add rule": "ルールを追加",
+  "Enter owner/repo or owner/* without a URL.":
+    "URL を含めずに owner/repo または owner/* を入力してください。",
+  "Could not save this rule. Try again.": "ルールを保存できませんでした。もう一度お試しください。",
   "When adding a machine, copy this machine's GitHub sign-in":
     "マシンを追加するときに、このマシンの GitHub サインインをコピーする",
   "The token goes to that machine's secret store over the tailnet and is used by Persi only. Off: a one-time code is offered first.":

@@ -1656,8 +1656,21 @@ export const ru: PhraseCatalog = {
     "Выбранный вход больше не активен, поэтому используется активный вход gh.",
   "Use active login": "Использовать активный вход",
   "can't be used: {value}": "нельзя использовать: {value}",
-  "{environmentVariable} is set on the server, so it overrides the account chosen here until it is unset.":
-    "На сервере задана {environmentVariable}, поэтому она переопределяет выбранный здесь аккаунт, пока её не уберут.",
+  "{environmentVariable} is set on the server, so it overrides the host default. Repository rules still apply.":
+    "Переменная {environmentVariable} задана на сервере и имеет приоритет над учётной записью хоста по умолчанию. Правила репозиториев по-прежнему действуют.",
+  "Repository accounts": "Учётные записи репозиториев",
+  "Use owner/repo for one repository or owner/* for all its repositories. A repository rule takes priority across all worktrees.":
+    "Укажите owner/repo для одного репозитория или owner/* для всех репозиториев владельца. Правило отдельного репозитория имеет приоритет во всех рабочих деревьях.",
+  "Login unavailable": "Учётная запись недоступна",
+  "Remove rule for {target}": "Удалить правило для {target}",
+  "Repository or owner": "Репозиторий или владелец",
+  "Repository account": "Учётная запись репозитория",
+  "Choose login": "Выбрать учётную запись",
+  "Account {number}": "Учётная запись {number}",
+  "Update rule": "Обновить правило",
+  "Add rule": "Добавить правило",
+  "Enter owner/repo or owner/* without a URL.": "Введите owner/repo или owner/* без URL.",
+  "Could not save this rule. Try again.": "Не удалось сохранить правило. Повторите попытку.",
   "When adding a machine, copy this machine's GitHub sign-in":
     "При добавлении машины копировать вход GitHub с этой машины",
   "The token goes to that machine's secret store over the tailnet and is used by Persi only. Off: a one-time code is offered first.":
