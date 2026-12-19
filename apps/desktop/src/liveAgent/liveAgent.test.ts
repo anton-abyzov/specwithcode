@@ -684,6 +684,7 @@ describe("local Jarvis requests", () => {
     vi.useFakeTimers();
     try {
       const contents = Object.assign(new NodeEvents.EventEmitter(), {
+        getURL: () => "https://example.invalid/projects/a",
         send: vi.fn(),
         isDestroyed: () => false,
       });
@@ -704,7 +705,15 @@ describe("local Jarvis requests", () => {
       );
       expect(authorize).not.toHaveBeenCalled();
       expect(await bridge.reply({ id: "a", project: "Notes" }, owner)).toBe(true);
-      contents.emit("did-navigate-in-page");
+      contents.emit("did-navigate-in-page", {}, "https://example.invalid/frame", false);
+      contents.emit(
+        "did-navigate-in-page",
+        {},
+        "https://example.invalid/projects/a?thread=next",
+        true,
+      );
+      expect(await bridge.reply({ id: "a", project: "Notes" }, owner)).toBe(true);
+      contents.emit("did-navigate-in-page", {}, "https://example.invalid/projects/b", true);
       expect(await first).toContain("Focus one");
       expect(await bridge.reply({ id: "a", project: "Notes" }, owner)).toBe(false);
       const second = bridge.projectRequest("Where am I?", signal, authorize, "b");
@@ -714,6 +723,26 @@ describe("local Jarvis requests", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+  it("dismisses an outstanding review when the project window leaves", async () => {
+    const pending = Promise.withResolvers<{ answer: "cancel"; text: string }>();
+    const left = Promise.withResolvers<string>();
+    const r = loopRig("act", {
+      appControl: {
+        projectRequest: async (_text, _signal, authorize) => {
+          void authorize("Notes");
+          return left.promise;
+        },
+      },
+      answers: { handoff: () => pending.promise },
+    });
+    r.typed("Ask project Notes: run tests");
+    await vi.waitFor(() => expect(r.count("handoff")).toBe(1));
+    left.resolve("Project changed.");
+    await vi.waitFor(() => expect(r.count("cancel")).toBeGreaterThan(0));
+    pending.resolve({ answer: "cancel", text: "" });
+    await flush();
+    expect(r.spoken).toHaveLength(0);
   });
   it("parks project speech until final, requires physical review and speaks the exact answer", async () => {
     const text = "Reply to thread Launch: check tests";

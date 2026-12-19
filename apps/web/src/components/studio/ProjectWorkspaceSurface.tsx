@@ -2513,7 +2513,7 @@ export function ProjectWorkspaceSurface({
                               });
                               return result._tag === "Failure" ? null : result.value;
                             },
-                            openProject: (source) => {
+                            prepareProject: (source) => {
                               const group = groupsForJarvis.find(
                                 (g) =>
                                   g.memberProjects.length === 1 &&
@@ -2523,12 +2523,12 @@ export function ProjectWorkspaceSurface({
                                       m.id === source.id,
                                   ),
                               );
-                              if (!group) return false;
-                              void navigate({
-                                to: "/projects/$projectKey",
-                                params: { projectKey: group.projectKey },
-                              });
-                              return true;
+                              if (!group) return null;
+                              return () =>
+                                void navigate({
+                                  to: "/projects/$projectKey",
+                                  params: { projectKey: group.projectKey },
+                                });
                             },
                           }}
                           desktopLocal={project.environmentId === primaryEnvironmentId}

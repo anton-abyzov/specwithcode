@@ -225,6 +225,7 @@ export function makeProjectCalls(list: () => Promise<readonly Electron.BrowserWi
     const unavailable = "Focus one Persi project window and try again.";
     if (!owner || signal.aborted) return unavailable;
     const contents = owner.webContents;
+    const initial = URL.parse(contents.getURL());
     return new Promise<string>((resolve) => {
       const finish = (answer: string) => {
         if (!projectCalls.delete(id)) return;
@@ -232,13 +233,24 @@ export function makeProjectCalls(list: () => Promise<readonly Electron.BrowserWi
         signal.removeEventListener("abort", stop);
         contents.removeListener("destroyed", stop);
         contents.removeListener("did-navigate", stop);
-        contents.removeListener("did-navigate-in-page", stop);
+        contents.removeListener("did-navigate-in-page", onInPage);
         contents.removeListener("render-process-gone", stop);
         resolve(answer);
       };
       const stop = () => {
         finish(unavailable);
         if (!contents.isDestroyed()) contents.send(LIVE_AGENT_PROJECT_CHANNEL, id);
+      };
+      const onInPage = (_event: unknown, url: string, isMainFrame: boolean) => {
+        if (!isMainFrame) return;
+        const next = URL.parse(url);
+        if (
+          !next ||
+          !initial ||
+          next.origin !== initial.origin ||
+          next.pathname !== initial.pathname
+        )
+          stop();
       };
       const timer = setTimeout(stop, 4000);
       projectCalls.set(id, {
@@ -252,7 +264,7 @@ export function makeProjectCalls(list: () => Promise<readonly Electron.BrowserWi
       signal.addEventListener("abort", stop, { once: true });
       contents.once("destroyed", stop);
       contents.once("did-navigate", stop);
-      contents.once("did-navigate-in-page", stop);
+      contents.on("did-navigate-in-page", onInPage);
       contents.once("render-process-gone", stop);
       contents.send(LIVE_AGENT_PROJECT_CHANNEL, id, text);
     });
@@ -264,7 +276,10 @@ export function makeProjectCalls(list: () => Promise<readonly Electron.BrowserWi
     if (!call || call.owner !== owner) return false;
     if ("project" in input && typeof input.project === "string")
       return call.authorize(input.project);
-    if ("answer" in input && typeof input.answer === "string") call.finish(input.answer);
+    if ("answer" in input && typeof input.answer === "string") {
+      call.finish(input.answer);
+      return true;
+    }
     return false;
   };
   return { projectRequest, reply };

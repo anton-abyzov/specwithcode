@@ -292,9 +292,11 @@ contextBridge.exposeInMainWorld("desktopBridge", {
                 text,
                 async (project) =>
                   (await ipcRenderer.invoke(channel, { id, project }).catch(() => false)) === true,
-                (answer) => {
-                  active.delete(id);
-                  void ipcRenderer.invoke(channel, { id, answer }).catch(() => undefined);
+                async (answer) => {
+                  if (!active.delete(id)) return false;
+                  return (
+                    (await ipcRenderer.invoke(channel, { id, answer }).catch(() => false)) === true
+                  );
                 },
               );
               active.set(id, cancel);

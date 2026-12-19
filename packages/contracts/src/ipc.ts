@@ -1280,7 +1280,7 @@ export interface DesktopLiveAgentBridge {
     listener: (
       text: string,
       authorize: (project: string) => Promise<boolean>,
-      finish: (answer: string) => void,
+      finish: (answer: string) => Promise<boolean>,
     ) => () => void,
   ) => () => void;
   /**

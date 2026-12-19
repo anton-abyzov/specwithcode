@@ -42,7 +42,7 @@ export interface JarvisScope {
         read: (cwd: string, relativePath: string) => Promise<string | null>;
       }
     | undefined;
-  openProject: (source: EnvironmentProject) => boolean;
+  prepareProject: (source: EnvironmentProject) => (() => void) | null;
   openThread: (id: ThreadId) => void;
 }
 
@@ -83,14 +83,11 @@ export function resolveRequest(scope: JarvisScope, request: ProjectRequest) {
       return target.id === projectId
         ? { message: request.message, thread: null }
         : "Open that project first, then repeat the request there.";
-    return {
-      navigate: () =>
-        request.kind === "find"
-          ? "I found that project."
-          : scope.openProject(target)
-            ? "Opening the project."
-            : "Choose its machine in Projects.",
-    };
+    if (request.kind === "find") return "I found that project.";
+    const navigate = scope.prepareProject(target);
+    return navigate
+      ? { navigate, answer: "Opening the project." }
+      : "Choose its machine in Projects.";
   }
   const threads = scope.threads.filter((t) =>
     belongsToProject({ projectId, environmentId, coordinator }, t.id, t),
@@ -100,13 +97,8 @@ export function resolveRequest(scope: JarvisScope, request: ProjectRequest) {
     : destination(threads, (t) => t.title, request.name);
   if (!target) return "Which thread? Use a unique full title in the active project.";
   if (request.kind === "send") return { message: request.message, thread: target };
-  return {
-    navigate: () => {
-      if (request.kind === "find") return "I found that thread in this project.";
-      scope.openThread(target.id);
-      return "Opening the thread.";
-    },
-  };
+  if (request.kind === "find") return "I found that thread in this project.";
+  return { navigate: () => scope.openThread(target.id), answer: "Opening the thread." };
 }
 
 // Only explicitly connected folders named for Obsidian, never the home

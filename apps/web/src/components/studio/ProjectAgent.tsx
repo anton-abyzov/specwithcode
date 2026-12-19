@@ -63,7 +63,7 @@ type DesktopRequest = {
   text: string;
   controller: AbortController;
   authorize: (project: string) => Promise<boolean>;
-  finish: (answer: string) => void;
+  finish: (answer: string) => Promise<boolean>;
   started: boolean;
 };
 type AgentProps = {
@@ -102,11 +102,11 @@ export function ProjectAgent(props: AgentProps) {
         authorize,
         controller: new AbortController(),
         started: false,
-        finish: (answer) => {
-          if (current !== req) return;
+        finish: async (answer) => {
+          if (current !== req) return false;
           current = null;
           setIncoming(null);
-          finish(answer);
+          return finish(answer);
         },
       };
       current = req;
@@ -116,13 +116,13 @@ export function ProjectAgent(props: AgentProps) {
     });
     return () => {
       current?.controller.abort();
-      current?.finish("Project changed. Request stopped.");
+      void current?.finish("Project changed. Request stopped.");
       off?.();
     };
   }, [props.desktopLocal]);
   const closeDialog = () => {
     incoming?.controller.abort();
-    incoming?.finish("Request stopped.");
+    void incoming?.finish("Request stopped.");
     setOpen(false);
   };
   useEffect(
@@ -479,9 +479,13 @@ function ProjectConversation(props: AgentProps & { close: () => void }) {
           return respond(answer);
         }
         if (fresh.navigate) {
-          const answer = fresh.navigate();
-          if (answer.startsWith("Opening ") && !desktop && !signal) close();
-          return respond(answer);
+          // A route change can tear down this page before its reply reaches the desktop.
+          if (desktop && !(await desktop.finish(fresh.answer))) return "Request stopped.";
+          signal?.throwIfAborted();
+          if (!mounted.current) return "Request stopped.";
+          fresh.navigate();
+          if (!signal || desktop) close();
+          return fresh.answer;
         }
         if (!fresh.message || fresh.thread?.id !== action.thread?.id)
           return respond("The destination changed. Try again.");
@@ -712,7 +716,7 @@ function ProjectConversation(props: AgentProps & { close: () => void }) {
     if (!req || req.started) return;
     req.started = true;
     if (call.active || pending.current || req.controller.signal.aborted) {
-      req.finish("Finish the current request first.");
+      void req.finish("Finish the current request first.");
       return;
     }
     void submit(req.text, req.controller.signal, req).then(

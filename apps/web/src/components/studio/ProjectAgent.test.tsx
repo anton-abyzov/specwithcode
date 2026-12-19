@@ -420,12 +420,47 @@ describe("Unified Persi Jarvis modal (1964)", () => {
       coordinator: null,
       selected: null,
       personal: true,
-      openProject: vi.fn(),
+      prepareProject: vi.fn(() => vi.fn()),
       openThread: vi.fn(),
       search,
     } as unknown as NonNullable<Parameters<typeof ProjectAgent>[0]["jarvisScope"]>;
     return { jarvisScope, local, search, personal, other };
   }
+  it.each(["project Other", "thread Launch"])(
+    "waits for desktop acknowledgement before opening %s",
+    async (target) => {
+      const { jarvisScope } = contextFixture();
+      const navigate = vi.fn();
+      const subscribe = vi.fn<NonNullable<DesktopLiveAgentBridge["onProjectRequest"]>>(
+        () => () => {},
+      );
+      Object.assign(window.desktopBridge!.liveAgent!, { onProjectRequest: subscribe });
+      await mountModal({
+        jarvisScope: { ...jarvisScope, prepareProject: () => navigate, openThread: navigate },
+        desktopLocal: true,
+      });
+      const receive = subscribe.mock.calls[0]![0];
+      let release!: (accepted: boolean) => void;
+      const answer = vi.fn(
+        () =>
+          new Promise<boolean>((resolve) => {
+            release = resolve;
+          }),
+      );
+      await act(async () => {
+        receive("Open " + target, async () => true, answer);
+      });
+      expect(answer).toHaveBeenCalledWith(
+        target.startsWith("project") ? "Opening the project." : "Opening the thread.",
+      );
+      expect(navigate).not.toHaveBeenCalled();
+      await act(async () => {
+        release(true);
+      });
+      expect(navigate).toHaveBeenCalledOnce();
+      expect(answer).toHaveBeenCalledOnce();
+    },
+  );
   it("rechecks the desktop grant before sending and drops a cancelled lookup", async () => {
     const { jarvisScope, local } = contextFixture();
     const subscribe = vi.fn<NonNullable<DesktopLiveAgentBridge["onProjectRequest"]>>(
@@ -548,7 +583,7 @@ describe("Unified Persi Jarvis modal (1964)", () => {
     const { jarvisScope, local } = contextFixture();
     const { container } = await mountModal({ jarvisScope });
     await openAndSend(container, "Open project Other");
-    expect(jarvisScope.openProject).toHaveBeenCalledWith(jarvisScope.projects[2]);
+    expect(jarvisScope.prepareProject).toHaveBeenCalledWith(jarvisScope.projects[2]);
     currentShell.mockReturnValue(local);
     await openAndSend(container, "Reply to thread Launch: check tests");
     expect(mockStartTurn).toHaveBeenCalledWith({
