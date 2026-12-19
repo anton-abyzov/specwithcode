@@ -925,7 +925,10 @@ it("keeps the welcome voice check visible when the helper fails without access",
 
 it("cancels a Try the mic click queued behind a reread without opening the mic", async () => {
   const { bridge, click, report } = await mount();
-  const noSpeech = ok({ ...report, permissions: { ...report.permissions, speech: "missing" as const } });
+  const noSpeech = ok({
+    ...report,
+    permissions: { ...report.permissions, speech: "missing" as const },
+  });
   bridge.permissions.mockResolvedValue(noSpeech);
   await click("Try the mic");
   const reread = deferredPromise<ReturnType<typeof ok<LiveAgentPermissionReport>>>();
