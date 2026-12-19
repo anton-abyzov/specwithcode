@@ -150,10 +150,11 @@ const help = execFileSync(process.execPath, [join(root, "bin.mjs"), "--help"], {
 });
 assert.ok(help.includes("specweave-studio") && help.includes("start"));
 // The helper as it sits in the extracted tree: tar must have kept its place and its mode. A
-// Linux bundle always has one; the macOS bundle has none yet (see bundle.mjs).
+// bundle always has one (see bundle.mjs): every archive, and every directory whose manifest names
+// a platform.
 assert.ok(
-  manifest.platform !== "linux" || manifest.resourceMonitor,
-  "A Linux bundle names no resource monitor",
+  (!archive && manifest.platform === undefined) || manifest.resourceMonitor,
+  "The bundle names no resource monitor",
 );
 let resourceMonitor = { bundled: false };
 if (manifest.resourceMonitor) {
@@ -177,8 +178,8 @@ if (manifest.resourceMonitor) {
     "The resource monitor is not executable in the extracted bundle",
   );
   assertHelperFor(readFileSync(helperFile), manifest.platform, manifest.arch);
-  // A Mac checks the Linux archives it builds by their headers only; the Linux reading is taken
-  // where Linux runs (the Linux worker rollout gate in checks.yml builds and probes the target).
+  // A Mac takes a reading from its own archive and checks the Linux ones it builds by their
+  // headers only; the Linux reading is taken where Linux runs (the Linux worker rollout gate in checks.yml builds and probes the target).
   resourceMonitor = {
     bundled: true,
     path: helperPath,

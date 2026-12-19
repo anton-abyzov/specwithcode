@@ -138,6 +138,15 @@ test("standalone verification checks emitted CLI version and file digests, witho
     const success = verify();
     assert.equal(success.status, 0, success.stderr);
     assert.equal(JSON.parse(success.stdout).version, "specweave-studio v0.2.0");
+    // A bundle built for a platform must name its resource monitor.
+    writeFileSync(
+      join(temp, "studio-manifest.json"),
+      JSON.stringify({ ...manifest, platform: "darwin", arch: "arm64" }),
+    );
+    const noMonitor = verify();
+    assert.notEqual(noMonitor.status, 0);
+    assert.match(noMonitor.stderr, /The bundle names no resource monitor/);
+    writeFileSync(join(temp, "studio-manifest.json"), JSON.stringify(manifest));
     const singleBin = {
       name: "specweave-studio",
       version: "0.2.0",

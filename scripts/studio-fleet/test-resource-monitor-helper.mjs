@@ -101,11 +101,11 @@ test("the bundle, its check and the release all carry the helper", () => {
   const verify = readFileSync(join(HERE, "verify-bundle.mjs"), "utf8");
   const release = readFileSync(join(HERE, "../release/release.sh"), "utf8");
   assert.match(bundle, /option\("--resource-monitor"\)/);
-  assert.match(bundle, /A Linux bundle carries its resource monitor/);
+  assert.match(bundle, /Pass --resource-monitor <file>/);
   assert.match(bundle, /chmodSync\(join\(output, resourceMonitorPath\), 0o755\)/);
   // Installers already on machines index this manifest key without a default.
-  assert.match(bundle, /resourceTelemetry: resourceMonitorBytes \? "bundled" : /);
-  assert.match(verify, /A Linux bundle names no resource monitor/);
+  assert.match(bundle, /resourceTelemetry: "bundled",/);
+  assert.match(verify, /The bundle names no resource monitor/);
   assert.match(verify, /Resource monitor missing from the bundle/);
   assert.match(verify, /not executable in the extracted bundle/);
   const linux = release.slice(
@@ -120,11 +120,16 @@ test("the bundle, its check and the release all carry the helper", () => {
     loop,
     /--platform linux --arch "\$target" --resource-monitor "\$helpers\/linux-\$target\//,
   );
-  // The macOS archive says aloud that it has none (bundle.mjs explains why).
+  // The macOS archive carries the helper built for the release Mac, and no bundle goes without.
   assert.match(
     release,
-    /bundle\.mjs --out "\$runtime" --archive "\$archive" \\\n\s+--no-resource-monitor/,
+    /resource-monitor-helper\.mjs build \\\n\s+--platform darwin --arch arm64 --out "\$helpers\/darwin-arm64\//,
   );
+  assert.match(
+    release,
+    /--platform darwin --arch arm64 --resource-monitor "\$helpers\/darwin-arm64\//,
+  );
+  assert.doesNotMatch(release + bundle, /--no-resource-monitor/);
 });
 
 test(

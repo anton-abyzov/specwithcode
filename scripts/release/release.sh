@@ -855,17 +855,18 @@ verify_bundle() {
 # fleet (docs/user/linux-worker.md). Built here because every native dependency ships all targets.
 LINUX_ARCHS="x64 arm64"
 
-# Each Linux archive carries the resource monitor built for its target: static, so this Mac links
-# it with the linker Rust ships (resource-monitor-helper.mjs). The macOS archive has none until
-# the Mac update agent on every fleet machine knows the helper (bundle.mjs says why).
+# Each archive carries the resource monitor built for its target (resource-monitor-helper.mjs):
+# native for this Mac, and static for Linux, so this Mac links it with the linker Rust ships.
 stage_bundle() {
   local archive="$ASSETS/studio-$VERSION-$SHA12.tar.gz" runtime="$STAGE/runtime-$SHA12"
   local verify="$STAGE/google-verify-$SHA12" fresh="$STAGE/verify-runtime-$SHA12" target
   local helpers="$STAGE/resource-monitor-$SHA12"
   ensure_dir "$ASSETS"
   remove_owned "$runtime" "$archive" "$archive.receipt.json" "$verify" "$fresh" "$helpers"
+  x resource-monitor -C "$BUILD" -- node scripts/studio-fleet/resource-monitor-helper.mjs build \
+    --platform darwin --arch arm64 --out "$helpers/darwin-arm64/studio-resource-monitor"
   x bundle -C "$BUILD" -- node scripts/studio-fleet/bundle.mjs --out "$runtime" --archive "$archive" \
-    --no-resource-monitor
+    --platform darwin --arch arm64 --resource-monitor "$helpers/darwin-arm64/studio-resource-monitor"
   verify_bundle verify-bundle "$archive" "$fresh"
   for target in $LINUX_ARCHS; do
     remove_owned "$STAGE/runtime-linux-$target-$SHA12" "$ASSETS/studio-$VERSION-linux-$target-$SHA12.tar.gz" \
