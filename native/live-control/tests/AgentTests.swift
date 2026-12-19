@@ -107,6 +107,7 @@ struct AgentTests {
       markMotion()
       textLayout()
       channel()
+      nestedClick()
       rules()
       keys()
       permissions()
@@ -3593,6 +3594,41 @@ struct AgentTests {
   }
 
   // MARK: Rules
+
+  // A modal button whose visible caption sits under six non-interactive wrappers.
+  static func nestedClick() {
+    let plain = AgentHitFacts(roleControl: false, pressable: false, secure: false, isTarget: false)
+    let button = AgentHitFacts(roleControl: true, pressable: true, secure: false, isTarget: true, name: "Continue")
+    let path = Array(repeating: plain, count: 7) + [button, plain]
+    func reaches(_ click: Bool, _ target: Int, end: Int = 8) -> Bool {
+      LiveElements.reachesTarget(0, click: click, matches: { $0 == target }, parent: { $0 < end ? $0 + 1 : nil })
+    }
+    expect(reaches(true, 7) && !reaches(false, 7), "only click coverage follows the full hit path")
+    expect(reaches(true, 6) && reaches(true, 62, end: 63), "first deep hit and last hit with room for a window")
+    expect(!reaches(true, 7, end: 5) && !reaches(true, 64, end: 70), "missing and overlong paths fail closed")
+    func pixel(_ chain: [AgentHitFacts]) -> String? {
+      AgentRules.pointerHit(chain, click: true, scroll: false, listed: true, targetName: "Continue")
+    }
+    func press(_ chain: [AgentHitFacts]) -> String? {
+      AgentRules.elementClickPath(chain, targetName: "Continue", directPress: true)
+    }
+    expect(pixel(path) == nil && press(path) == nil, "the observed control accepts either click route")
+    let frame = CGRect(x: 90, y: 80, width: 110, height: 30)
+    let current = LiveElements.Reading(role: "AXButton", name: "Continue", frame: frame, pid: 123, secure: false)
+    expect(!LiveElements.matches(current, role: "AXButton", name: "Continue",
+                                 frame: frame.offsetBy(dx: 3, dy: 0), pid: 123),
+           "even an exact nested hit cannot authorize a moved button")
+    var changed = path
+    changed[7].name = "Delete"
+    expect(pixel(changed) == "stale_target" && press(changed) == "stale_target", "hover changed the control")
+    let nested = AgentHitFacts(roleControl: true, pressable: true, secure: false, isTarget: false, name: "Other")
+    let hidden = AgentHitFacts(roleControl: false, pressable: false, secure: true, isTarget: false)
+    for (node, reason) in [(nested, "unjudged_control"), (hidden, "secure_field")] {
+      var blocked = path
+      blocked[6] = node
+      expect(pixel(blocked) == reason && press(blocked) == reason, "deep path blocked: \(reason)")
+    }
+  }
 
   static func rules() {
     expect(AgentRules.admitAct(mode: .guide, dryRun: false) == (false, true), "Guide refuses")
