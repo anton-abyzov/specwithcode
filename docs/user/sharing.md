@@ -48,14 +48,18 @@ If the sender allows copies, choose **Download zip** to save the signed ZIP or *
 
 ### Receive a copy in Persi
 
+You need a link that allows copies. If you have a view-only link, ask the sender for a new link with **Allow copies** selected.
+
 1. Choose **Open in Persi** in the browser. Or, in the desktop app on your local machine, open **Settings > Integrations > Sharing > Receive from a link**, paste the link and choose **Check host**.
 2. Check the host under **Download from**. If you do not recognize it, confirm it with the sender before continuing. For a private link, enter the passcode even if you already entered it in your browser.
 3. Choose **Download bundle**. Persi verifies the ZIP and adds the bundle to **Received**. Compare the signing key fingerprint with the sender as described below, then choose **Open bundle**. Imported copies open with scripts off.
 
 ### If a link stops working
 
-- **This share is busy. Try again later.** The desktop app retries automatically after short waits. If the message remains, wait before trying again. Everyone using the link shares a transfer limit of 5 GiB per day, including browsing and downloads. If the limit is reached, wait until midnight UTC.
-- **Too many attempts. Try again later.** Five wrong passcodes in an hour block new attempts from the same network address for 15 minutes. After 100 wrong attempts in an hour across the link, everyone must wait 15 minutes to unlock it. Check the passcode with the sender before trying again.
+Everyone using a link shares a transfer limit of 5 GiB per day, including browsing and downloads. The limit resets at midnight UTC. If you reach it, the browser may show a blank page or a download error. The desktop app may show the busy message below.
+
+- **This share is busy. Try again later.** The desktop app retries automatically after short waits. If the message remains, try again later.
+- **Too many attempts. Try again later.** Five wrong passcodes in an hour block new attempts from the same network address for 15 minutes. After 100 wrong attempts in an hour across the link, everyone must wait 15 minutes to unlock it. Check the passcode with the sender before trying again. Another wrong attempt within the same hour can start a new 15-minute lock.
 
 ## Check activity or stop sharing
 
