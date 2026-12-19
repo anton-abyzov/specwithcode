@@ -538,7 +538,7 @@ enum LiveElements {
   /// The hit and every ancestor up to its window, nearest first. Nil when the walk cannot prove
   /// the whole path: a parent that cannot be read, too many levels or the AX deadline. Callers
   /// treat nil as unknown and withhold input and names (round 2, H12).
-  static func chain(from hit: AXUIElement, _ ax: AgentAX, levels: Int = 64) -> [AXUIElement]? {
+  static func chain(from hit: AXUIElement, _ ax: AgentAX, levels: Int = pathLimit) -> [AXUIElement]? {
     var path: [AXUIElement] = []
     var item = hit
     for _ in 0..<levels {
@@ -638,13 +638,22 @@ enum LiveElements {
     }
   }
 
-  /// The hit is the target or sits inside it, a few levels down at most.
-  static func covers(_ hit: AXUIElement, target: AXUIElement, _ ax: AgentAX, levels: Int = 6) -> Bool {
-    var item: AXUIElement? = hit
-    for _ in 0..<levels {
+  static let pathLimit = 64
+
+  // Only clicks get the full depth. Their mandatory hitChain check still verifies the
+  // entire path to the window, including any intervening control or secure element.
+  static func covers(_ hit: AXUIElement, target: AXUIElement, _ ax: AgentAX, click: Bool = false) -> Bool {
+    reachesTarget(hit, click: click, matches: { CFEqual($0, target) },
+                  parent: { ax.element($0, kAXParentAttribute) })
+  }
+
+  static func reachesTarget<Node>(_ hit: Node, click: Bool, matches: (Node) -> Bool,
+                                  parent: (Node) -> Node?) -> Bool {
+    var item: Node? = hit
+    for _ in 0..<(click ? pathLimit : 6) {
       guard let current = item else { return false }
-      if CFEqual(current, target) { return true }
-      item = ax.element(current, kAXParentAttribute)
+      if matches(current) { return true }
+      item = parent(current)
     }
     return false
   }

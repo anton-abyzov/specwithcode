@@ -1418,7 +1418,11 @@ final class LiveInput {
     // The element the desktop judged at this pixel, picked the way it picks it.
     let under = AgentRules.elementAt(observation.elements.map(\.pixels), x: x, y: y).map { observation.elements[$0] }
     if let under {
-      guard LiveElements.covers(hit, target: under.element, ax), let reading = LiveElements.read(under.element, ax),
+      guard LiveElements.covers(hit, target: under.element, ax, click: isClick) else {
+        if isClick && ax.expired { return ("refused", "unknown_target") }
+        return ("stale_target", "target_not_hit")
+      }
+      guard let reading = LiveElements.read(under.element, ax),
             LiveElements.matches(reading, role: under.role, name: under.name, frame: under.frame, pid: under.pid)
       else { return ("stale_target", "element_changed") }
     } else {
@@ -1482,7 +1486,7 @@ final class LiveInput {
         return ("refused", reason)
       }
       guard permitsHit(AgentAX.pid(element.element)) else { return ("refused", "other_app") }
-      guard let reading = LiveElements.read(element.element, ax) else { return ("stale_target", nil) }
+      guard let reading = LiveElements.read(element.element, ax) else { return ("stale_target", "element_changed") }
       if let reason = AgentRules.elementHoldRefusal(SecureInputHold.now(), pid: reading.pid) {
         return ("refused", reason)
       }
@@ -1492,7 +1496,9 @@ final class LiveInput {
       }
       if host(reading.pid) { return ("refused", "persi_target") }
       guard LiveElements.matches(reading, role: element.role, name: element.name, frame: element.frame,
-                                 pid: element.pid) else { return ("stale_target", nil) }
+                                 pid: element.pid) else {
+        return ("stale_target", reading.name == element.name ? "element_changed" : "target_renamed")
+      }
       // An editor's integrated terminal: the element or any ancestor to its window.
       if AgentRules.terminalPath(host: terminalHost, terminalHost ? LiveElements.pathLabels(element.element, AgentAX(budget: 0.3)) : []) {
         return ("refused", "terminal")
@@ -1501,7 +1507,7 @@ final class LiveInput {
       guard let centre = AgentRules.pressPoint(frame: reading.frame,
                                                display: CGRect(origin: observation.map.origin,
                                                                size: observation.map.size)) else {
-        return ("stale_target", nil)
+        return ("stale_target", "outside_window")
       }
       // The holder's window at the point is named by the window server before any hit test there.
       let pointHold = { () -> String? in
@@ -1510,17 +1516,24 @@ final class LiveInput {
           ?? AgentRules.pointHoldRefusal(hold) { SecureInputHold.holderOwns(centre, holder: $0) }
       }
       if let reason = pointHold() { return ("refused", reason) }
-      guard let hit = LiveElements.hit(at: centre, ax), LiveElements.covers(hit, target: element.element, ax) else {
-        return ("stale_target", nil)
+      guard let hit = LiveElements.hit(at: centre, ax) else { return ("stale_target", "no_hit") }
+      let pressing: Bool
+      if case .pressElement = command { pressing = true } else { pressing = false }
+      guard LiveElements.covers(hit, target: element.element, ax, click: pressing) else {
+        if pressing && ax.expired { return ("refused", "unknown_target") }
+        return ("stale_target", "target_not_hit")
       }
       if case .typeElement = command,
          let reason = AgentRules.credentialGate(typing: true, keys: [], names: [element.name], approved: approved,
                                                 unknownField: !reading.nameKnown && LiveElements.singleLine(role: reading.role)) {
         return ("refused", reason)
       }
+      // A slow ancestry walk must never turn an unreadable AXPress into a pixel click.
+      let actions = ax.knownActions(element.element)
+      if pressing && (actions == nil || ax.expired) { return ("refused", "unknown_target") }
       let choice = AgentRules.elementDelivery(
         command, role: reading.role, subrole: ax.string(element.element, kAXSubroleAttribute),
-        canPress: ax.actions(element.element).contains(kAXPressAction),
+        canPress: actions?.contains(kAXPressAction) == true,
         canFocus: ax.settable(element.element, kAXFocusedAttribute),
         canInsert: ax.settable(element.element, kAXSelectedTextAttribute))
       guard let raw = choice.delivery, let delivery = Delivery(rawValue: raw) else {
@@ -1537,14 +1550,17 @@ final class LiveInput {
       let clickCheck = { () -> (String, String?)? in
         if let reason = pointHold() { return ("refused", reason) }
         let check = AgentAX(budget: 0.4)
-        guard let now = LiveElements.hit(at: centre, check) else { return ("stale_target", nil) }
+        guard let now = LiveElements.hit(at: centre, check) else { return ("stale_target", "no_hit") }
         guard self.permitsHit(AgentAX.pid(now)) else { return ("refused", "other_app") }
         let chain = LiveElements.hitChain(now, target: element.element, check)
         if let reason = AgentRules.elementClickPath(chain, targetName: element.name, directPress: delivery == .axPress) {
+          if reason == "stale_target" {
+            return (reason, chain?.contains(where: \.isTarget) == true ? "target_renamed" : "target_not_hit")
+          }
           return Self.refusal(reason)
         }
         // A reused AX object may have changed label or bounds on hover.
-        guard sameTarget(), !self.secureStops(command) else { return ("stale_target", nil) }
+        guard sameTarget(), !self.secureStops(command) else { return ("stale_target", "element_changed") }
         if let reason = self.pasteRefusal(names: (chain ?? []).map(\.name) + [element.name]) {
           return ("refused", reason)
         }

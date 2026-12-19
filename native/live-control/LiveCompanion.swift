@@ -100,6 +100,10 @@ enum CompanionConfirm {
     max(0, Int((deadline - now).rounded(.up)))
   }
 
+  static func countdown(_ seconds: Int) -> String {
+    "Cancels in \(seconds) s · Esc cancels"
+  }
+
   /// A click that lands after the deadline is a timeout, not an approval.
   static func answer(clickedAt now: TimeInterval, deadline: TimeInterval) -> String {
     now < deadline ? "approve" : "timeout"
@@ -3459,7 +3463,7 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
   /// offscreen render draws it. `note` is one sentence under the title: what the step does, or
   /// why the app asks. It wraps, so no word of it is cut.
   private func confirmCard(text: String, note: String?, detail: String)
-    -> (view: CompanionGlass, hint: NSTextField, approve: LocalButton, cancel: NSButton) {
+    -> (view: CompanionGlass, countdown: NSTextField, approve: LocalButton, cancel: NSButton) {
     // The pill grows so every character of the step shows (finding 24).
     let lines = CompanionConfirm.detailLines(detail)
     let width: CGFloat = 460
@@ -3494,10 +3498,13 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     step.toolTip = detail
     step.setAccessibilityLabel("Step to approve: \(detail)")
     place(step, in: view, 16, 34 + noted, size.width - 32, 34 + extra - noted)
-    let hint = NSTextField(labelWithString: "")
+    let hint = NSTextField(labelWithString: "Click Approve on this Mac.")
     hint.font = .systemFont(ofSize: CompanionLayout.minimumText)
-    hint.textColor = .secondaryLabelColor
-    place(hint, in: view, 16, 81 + extra, 230, 18)
+    place(hint, in: view, 16, 71 + extra, 240, 18)
+    let countdown = NSTextField(labelWithString: "")
+    countdown.font = hint.font
+    countdown.textColor = .secondaryLabelColor
+    place(countdown, in: view, 16, 89 + extra, 240, 18)
     let approve = LocalButton()
     approve.title = "Approve"
     approve.bezelStyle = .rounded
@@ -3511,21 +3518,21 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
                           action: #selector(AgentClosure.fire(_:)))
     cancel.bezelStyle = .rounded
     place(cancel, in: view, size.width - 96, 74 + extra, 80, 30)
-    return (view, hint, approve, cancel)
+    approve.rejected = { hint.stringValue = "Click Approve again on this Mac." }
+    return (view, countdown, approve, cancel)
   }
 
   /// `detail` is the exact step, from the helper's own reading of the command and its target.
   func confirm(text: String, note: String? = nil, detail: String, seconds: Int, near: CGPoint?, around: CGRect? = nil,
                completion: @escaping (String) -> Void) {
     dismissConfirm()
-    let (view, hint, approve, _) = confirmCard(text: text, note: note, detail: detail)
+    let (view, countdown, approve, _) = confirmCard(text: text, note: note, detail: detail)
     let surface = CompanionSurface(size: view.frame.size, keyable: false)
     surface.contentView = view
     let deadline = ProcessInfo.processInfo.systemUptime + Double(seconds)
     approve.clicked = { [weak self] in
       self?.answerConfirm(CompanionConfirm.answer(clickedAt: ProcessInfo.processInfo.systemUptime, deadline: deadline))
     }
-    approve.rejected = { hint.stringValue = "Click Approve directly on this Mac." }
     confirmSurface = surface
     confirmDone = completion
     // "Needs your click" and its warning are newer than a mic notice.
@@ -3534,11 +3541,11 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     render()
     surface.orderFrontRegardless()
     approve.arm()
-    hint.stringValue = "Cancels in \(seconds) s · Esc cancels"
+    countdown.stringValue = CompanionConfirm.countdown(seconds)
     let timer = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in
       MainActor.assumeIsolated {
         let left = CompanionConfirm.remaining(now: ProcessInfo.processInfo.systemUptime, deadline: deadline)
-        if left <= 0 { self?.answerConfirm("timeout") } else { hint.stringValue = "Cancels in \(left) s · Esc cancels" }
+        if left <= 0 { self?.answerConfirm("timeout") } else { countdown.stringValue = CompanionConfirm.countdown(left) }
       }
     }
     confirmTimer = timer
@@ -3552,7 +3559,11 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     confirmTimer = nil
     confirmSurface?.orderOut(nil)
     confirmSurface = nil
-    if answer == "approve" { showFlash("Approved by you") } else { render() }
+    switch answer {
+    case "approve": showFlash("Approved by you")
+    case "timeout": showFlash("Approval expired. No action taken.")
+    default: render()
+    }
     done(answer)
   }
 
@@ -4053,7 +4064,14 @@ extension LiveCompanion {
     let card = confirmCard(text: "Press \u{201c}Send\u{201d} in Mail", note: "This sends it now.",
                            detail: "Press button \u{201c}Send\u{201d} in Mail")
     card.view.appearance = appearance
-    card.hint.stringValue = "Cancels in 8 s \u{00b7} Esc cancels"
+    card.countdown.stringValue = CompanionConfirm.countdown(8)
+    card.approve.rejected?()
+    card.countdown.stringValue = CompanionConfirm.countdown(7)
+    let feedback = card.view.subviews.compactMap { $0 as? NSTextField }.first {
+      $0.stringValue == "Click Approve again on this Mac."
+    }
+    precondition(feedback.map { $0.intrinsicContentSize.width <= $0.bounds.width } == true,
+                 "A countdown tick must leave the local retry instruction visible")
     let placed = TextLayout.place(TextLayout.Request(
       size: card.view.frame.size, anchor: pill, area: area, prefer: [.below, .above], gap: 12, align: .start)).frame
     let rep = canvas(dark, appearance) { _ in
