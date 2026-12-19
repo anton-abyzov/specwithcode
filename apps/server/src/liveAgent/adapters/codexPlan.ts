@@ -305,7 +305,10 @@ export function spawnCodex(
       open = false;
       lines.close();
       // Its own children go with it: none of them may outlive the process Persi started.
-      started = options.reap === true && child.pid !== undefined ? freezeTree(child.pid) : [];
+      // A process that already ended left its children to launchd: its PID may name another now.
+      const running = child.exitCode === null && child.signalCode === null;
+      started =
+        options.reap === true && running && child.pid !== undefined ? freezeTree(child.pid) : [];
       child.kill("SIGKILL");
       for (const pid of started) {
         try {

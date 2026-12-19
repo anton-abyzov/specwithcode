@@ -609,7 +609,7 @@ it("also kills a process the voice Codex starts while it is being closed", async
     [
       "#!/bin/sh",
       // Its line comes from the child, a few processes in, so the close meets it mid-run.
-      `/bin/sh -c 'i=0; while [ $i -lt 400 ]; do ${marker} & i=$((i+1)); [ $i -eq 5 ] && echo ready; done' &`,
+      `/bin/sh -c 'i=0; while [ $i -lt 400 ]; do ${marker} & i=$((i+1)); [ $i -eq 5 ] && echo ready; done; wait' &`,
       "exec /bin/cat > /dev/null",
       "",
     ].join("\n"),
