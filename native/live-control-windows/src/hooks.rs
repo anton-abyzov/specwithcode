@@ -10,18 +10,22 @@
 //! - This helper's own events carry a tag in `dwExtraInfo` and never count as the person's.
 //!
 //! On Windows, [`Hooks`] runs `WH_KEYBOARD_LL` and `WH_MOUSE_LL` on a thread of their own with a
-//! message loop, and a Raw Input keyboard sink on a second thread, because Windows removes a slow
-//! low level hook silently, and on some desktops (the hosted CI runner) never calls a keyboard
-//! hook at all while Raw Input still sees every key. Raw Input adds only the key presses the hook
-//! missed, so a press is never counted twice.
+//! message loop, and the 100 ms idle tick on a second thread, so a slow message never delays a
+//! hook call. Windows removes a slow low level hook silently; a step's missing acknowledgement is
+//! how the helper notices, and two in a row stop the session with `tap_lost`.
 //!
-//! Only an Escape that is neither tagged nor injected counts toward a stop (Raw Input has no
-//! injected flag; an event with no device counts as injected). Untagged injected input still
-//! pauses work, so another program's input is never mistaken for silence.
+//! The Raw Input keyboard channel (`install_with(true)`) is off. On the windows-2025 runner,
+//! registering keyboard Raw Input with `RIDEV_INPUTSINK` in this process stopped Windows from
+//! calling every keyboard hook of the process, while a hook installed before it, or in the same
+//! process without it, saw each key (CI run 50443833098). The code stays for a separate process,
+//! where it cannot silence the hook. When it runs, it adds only the key presses the hook missed.
 //!
-//! Each tagged step is acknowledged when either channel saw all of its events: the hook through
-//! `dwExtraInfo`, Raw Input through `ExtraInformation`, which carries the same value in 32 bits.
-//! That sighting is the only proof Windows gives that an injected event was delivered.
+//! Only an Escape that is neither tagged nor injected counts toward a stop. Untagged injected
+//! input still pauses work, so another program's input is never mistaken for silence.
+//!
+//! Each tagged step is acknowledged when the hook saw all of its events through `dwExtraInfo`
+//! (or Raw Input through `ExtraInformation`, the same value in 32 bits). That sighting is the
+//! only proof Windows gives that an injected event was delivered.
 
 /// The hello capabilities this module serves. dispatch.rs lists only what a module names here.
 pub const CAPABILITIES: &[&str] = &[];
@@ -349,12 +353,7 @@ mod windows_hooks {
         });
     }
 
-    /// Every call of the keyboard hook, before any check: tells "never called" from "called with
-    /// another code".
-    static KEYBOARD_ENTRIES: AtomicU64 = AtomicU64::new(0);
-
     unsafe extern "system" fn keyboard_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
-        KEYBOARD_ENTRIES.fetch_add(1, Ordering::Relaxed);
         if code == HC_ACTION as i32 {
             // SAFETY: for HC_ACTION, lparam points to a KBDLLHOOKSTRUCT for this call.
             let info = unsafe { &*(lparam.0 as *const KBDLLHOOKSTRUCT) };
@@ -518,10 +517,11 @@ mod windows_hooks {
     }
 
     impl Hooks {
-        /// Installs both hooks and the Raw Input sink. Fails when either hook cannot install,
-        /// which `access` reports as `inputMonitoring: restricted`.
+        /// Installs both hooks and the idle tick, without Raw Input (see the module notes).
+        /// Fails when either hook cannot install, which `access` reports as
+        /// `inputMonitoring: restricted`.
         pub fn install() -> Result<(Hooks, Receiver<Event>), String> {
-            Self::install_with(true)
+            Self::install_with(false)
         }
 
         /// As `install`, with or without the Raw Input keyboard channel.
@@ -651,11 +651,6 @@ mod windows_hooks {
                 self.shared.tagged_calls.load(Ordering::Relaxed),
                 self.shared.raw_calls.load(Ordering::Relaxed),
             )
-        }
-
-        /// Calls of the keyboard hook procedure in this process, whatever their code.
-        pub fn keyboard_entries() -> u64 {
-            KEYBOARD_ENTRIES.load(Ordering::Relaxed)
         }
 
         pub fn inputs(&self) -> u64 {

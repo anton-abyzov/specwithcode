@@ -438,25 +438,12 @@ fn acts_in_a_scratch_window_with_the_takeover_rule() {
         "hooks: before install, a bare keyboard hook saw {} calls for one key",
         bare_keyboard_hook_calls()
     );
-    {
-        // Diagnosis: the helper's hooks without the Raw Input channel.
-        let (plain, _events) = Hooks::install_with(false).expect("both low level hooks install");
-        std::thread::sleep(Duration::from_millis(100));
-        untagged_key(keys::VK_SHIFT);
-        std::thread::sleep(Duration::from_millis(300));
-        println!(
-            "hooks: without Raw Input {:?} (keyboard, mouse, tagged, raw calls), raw {}",
-            plain.calls(),
-            plain.raw_input()
-        );
-    }
-    println!(
-        "hooks: after those hooks, a bare keyboard hook saw {} calls for one key",
-        bare_keyboard_hook_calls()
-    );
     let (hooks, events) = Hooks::install().expect("both low level hooks install");
     let hooks = Arc::new(hooks);
-    println!("hooks: raw input escape channel {}", hooks.raw_input());
+    assert!(
+        !hooks.raw_input(),
+        "keyboard Raw Input in this process silences every keyboard hook of it"
+    );
     let input = Arc::new(Input::new(hooks.clone()));
     input.set_field_reader(Box::new(persi_live_control::uia::focused_text_len));
     let mut moves = Timings::new("move");
@@ -479,41 +466,21 @@ fn acts_in_a_scratch_window_with_the_takeover_rule() {
         });
     }
 
-    // First one key and one move, with the hooks' counts, so a missed acknowledgement says
-    // which hook stayed silent.
+    // First one key and one move: each must be seen by the helper's own hook.
     let reply = act(&input, json!({"verb":"press","keys":["end"]}), None);
-    println!(
-        "hooks: after a key {:?} (keyboard, mouse, tagged, raw calls), reply {reply}",
-        hooks.calls()
-    );
     let first = s.point(0.5, 0.5);
     s.assert_owns(first);
     let (x, y) = at(first);
     let moved = act(&input, json!({"verb":"move","x":x,"y":y}), None);
-    println!(
-        "hooks: after a move {:?} (keyboard, mouse, tagged, raw calls), reply {moved}",
-        hooks.calls()
-    );
-    let again = act(&input, json!({"verb":"press","keys":["end"]}), None);
-    println!(
-        "hooks: after a second key {:?} (keyboard, mouse, tagged, raw calls), reply {again}",
-        hooks.calls()
-    );
-    untagged_key(keys::VK_SHIFT);
-    std::thread::sleep(Duration::from_millis(100));
-    println!(
-        "hooks: after an untagged key {:?} (keyboard, mouse, tagged, raw calls)",
-        hooks.calls()
-    );
-    println!(
-        "hooks: keyboard procedure entries {}; a second, bare keyboard hook saw {}",
-        Hooks::keyboard_entries(),
-        bare_keyboard_hook_calls()
-    );
-    wait_quiet(&hooks);
-    assert_eq!(moved["outcome"], "done", "{moved}");
-    assert_eq!(again["outcome"], "done", "{again}");
+    let calls = hooks.calls();
+    println!("hooks: after a key and a move {calls:?} (keyboard, mouse, tagged, raw calls)");
     assert_eq!(reply["outcome"], "done", "{reply}");
+    assert_eq!(moved["outcome"], "done", "{moved}");
+    assert!(
+        calls.0 >= 2 && calls.1 >= 1,
+        "a hook stayed silent: {calls:?}"
+    );
+    assert_eq!(calls.3, 0, "no Raw Input record may confirm a step");
 
     // Move: 24 points inside the edit, each read back within 1 px.
     for i in 0..24 {
