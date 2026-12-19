@@ -17,7 +17,11 @@ import {
   type ProjectAttention,
 } from "@specweave-studio/client-runtime/state/projectAttention";
 import type { EnvironmentThreadShell } from "@specweave-studio/client-runtime/state/shell";
-import { buildThreadDependencyGraph } from "@specweave-studio/client-runtime/state/thread-status-engine";
+import {
+  buildThreadDependencyGraph,
+  classifyCanonicalThreadStatus,
+  type CanonicalThreadState,
+} from "@specweave-studio/client-runtime/state/thread-status-engine";
 import { LaptopIcon, WifiOffIcon } from "lucide-react";
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
@@ -27,7 +31,7 @@ import { useMachineIdentities } from "../../../studio/machineIdentity";
 import { useMachineNicknames } from "../../../studio/machineNickname";
 import { boardThreadWait, type BoardWait } from "../../../studio/boardNeedsYou";
 import { BOARD_CARD_THREADS, boardThreadOrder } from "../../../studio/projectBoardModel";
-import { projectThreadGroup, threadAttentionNote } from "../../../studio/projectWorkspaceModel";
+import { threadAttentionNote } from "../../../studio/projectWorkspaceModel";
 import {
   nowFromMinute,
   THREAD_TONE_LABELS,
@@ -51,6 +55,10 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "../../ui/tooltip";
 export interface BoardThread {
   readonly thread: EnvironmentThreadShell;
   readonly tone: ThreadTone;
+  /** Canonical status from the shared engine. */
+  readonly canonicalState?: CanonicalThreadState | undefined;
+  /** Optional recorded open-reason or failure detail for hover tooltips. */
+  readonly detail?: string | null | undefined;
   /** True when the Threads pane groups this thread in "Needs you". */
   readonly needsYou?: boolean;
   /** What it waits on the person for and how to resolve it; null when it waits for nothing. */
@@ -334,13 +342,22 @@ export function useBoardThreads(input: {
         attentionRoot,
         delegation: delegationMap?.get(key),
         dependencies: dependencies.get(key),
+        nowMs: now,
       };
+      const canonical = classifyCanonicalThreadStatus({
+        thread,
+        hostOffline: offline,
+        ...statusContext,
+      });
+      const needsYou = canonical.group === "Needs you";
       const held = grouped.get(incrementId) ?? [];
       held.push({
         thread,
         tone: threadTone(thread, offline, statusContext),
-        needsYou: projectThreadGroup(thread, offline, statusContext) === "Needs you",
-        wait: boardThreadWait(thread, offline, { lead, coordinatorThreadId }),
+        canonicalState: canonical.state,
+        detail: canonical.detail,
+        needsYou,
+        wait: needsYou ? boardThreadWait(thread, offline, { lead, coordinatorThreadId }) : null,
         status: threadStatusWord(
           thread,
           offline,
@@ -374,6 +391,7 @@ export function useBoardThreads(input: {
     machineLabels,
     nickname,
     notes,
+    now,
     reachStates,
     threads,
     unreachable,
@@ -470,6 +488,9 @@ export function BoardThreadLines({
           if (entry.status.startsWith("Queue held")) {
             const note = threadAttentionNote(entry.thread)?.trim();
             return note ? `Queue held · ${note}` : entry.status;
+          }
+          if (entry.detail && !entry.status.includes(entry.detail)) {
+            return `${entry.status} · ${entry.detail}`;
           }
           return entry.status;
         })();

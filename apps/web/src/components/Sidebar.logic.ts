@@ -2,6 +2,7 @@ import { resolveThreadWorkingStartedAt } from "@specweave-studio/client-runtime/
 import { threadBackgroundWait } from "@specweave-studio/client-runtime/state/projectAttention";
 import {
   activeWatchedPullRequests,
+  evaluateLifecycleSummary,
   hasReportedDependencyWait,
   isThreadStopped,
   isThreadWaitingOnPeerTool,
@@ -1026,6 +1027,7 @@ type SidebarThreadStatusInput = Pick<
     readonly deletedAt?: SidebarThreadSummary["deletedAt"] | undefined;
     readonly latestRun?: SidebarThreadSummary["latestRun"] | undefined;
     readonly reportedWait?: SidebarThreadSummary["reportedWait"] | undefined;
+    readonly lifecycleSummary?: SidebarThreadSummary["lifecycleSummary"] | undefined;
     readonly hasActiveDelegatedWork?: boolean | undefined;
   };
 
@@ -1087,7 +1089,10 @@ export function resolveThreadAlertStatus(thread: SidebarThreadStatusInput): Side
 
 export function resolveSidebarThreadStatus(
   thread: SidebarThreadStatusInput,
-  options?: { readonly hasActiveDelegatedWork?: boolean | undefined },
+  options?: {
+    readonly hasActiveDelegatedWork?: boolean | undefined;
+    readonly nowMs?: number | undefined;
+  },
 ): SidebarThreadStatus {
   if (thread.hasPendingApprovals) {
     return "approval";
@@ -1109,6 +1114,28 @@ export function resolveSidebarThreadStatus(
   }
   if (thread.runtime?.status === "failed") {
     return thread.runtime.lastErrorClass === "usage_limit" ? "limited" : "failed";
+  }
+  const canEvaluateRecordedLifecycle =
+    thread.archivedAt == null &&
+    thread.deletedAt == null &&
+    thread.settledOverride !== "settled" &&
+    (thread.heldQueuedCount ?? 0) === 0 &&
+    !isThreadStopped({ runtime: thread.runtime, latestRun: thread.latestRun ?? null });
+  if (canEvaluateRecordedLifecycle) {
+    const lifecycleEval = evaluateLifecycleSummary(
+      {
+        latestRun: thread.latestRun ?? null,
+        lifecycleSummary: thread.lifecycleSummary ?? null,
+        source: thread.source ?? null,
+      },
+      options?.nowMs ?? Date.now(),
+    );
+    if (lifecycleEval?.kind === "needs_you") {
+      return "input";
+    }
+    if (lifecycleEval?.kind === "waiting_obligation" || lifecycleEval?.kind === "waiting_gate") {
+      return "waiting";
+    }
   }
   return threadBackgroundWait(thread) || hasSidebarDependencyWait(thread, options)
     ? "waiting"

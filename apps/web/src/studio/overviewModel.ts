@@ -200,7 +200,7 @@ export function deriveSessions(
       const dependencies = dependencyGraph.get(`${thread.environmentId}:${thread.id}`);
       const hasActiveDelegatedWork =
         dependencies?.activeNodes.some((node) => node.kind === "subagent") === true;
-      const status = resolveSidebarThreadStatus(thread, { hasActiveDelegatedWork });
+      const status = resolveSidebarThreadStatus(thread, { hasActiveDelegatedWork, nowMs });
       const observedWorking = threadRuntimeIsActive(thread.runtime);
       // Disconnected shells cannot prove activity, so they cannot prove a stall.
       const health = connectedEnvironmentIds.has(thread.environmentId)
@@ -220,6 +220,7 @@ export function deriveSessions(
         lead,
         coordinatorThreadId,
         dependencies,
+        nowMs,
       });
       const observedReason =
         classifyProjectActions(observeProjectThread(thread, "live", questionGoesToLead))[0]
@@ -243,26 +244,35 @@ export function deriveSessions(
               [`${heldQueueCountLabel(thread.heldQueuedCount ?? 0)} · Resume or discard`, null]
             : observedAttention
               ? [sessionAttentionLabel(observedAttention, thread), null]
-              : canonical.group === "Waiting" || status === "waiting"
-                ? waitingOnStep !== null && stepPhrase !== null
-                  ? [
-                      `${dependencies?.summaryLabel ?? stepPhrase} · ${formatMinutes(waitingOnStep.waitingMs)}`,
-                      waitingOnStep.label,
-                    ]
-                  : [canonical.waitLabel ?? "Waiting for background work", null]
-                : waitingOnStep !== null && stepPhrase !== null
-                  ? [
-                      `${stepPhrase} · ${formatMinutes(waitingOnStep.waitingMs)}`,
-                      waitingOnStep.label,
-                    ]
-                  : observedWorking
-                    ? ["Working", null]
-                    : settled
-                      ? [THREAD_LIFECYCLE_LABELS.resolved, null]
-                      : canonical.idleReason?.kind === "failed" ||
-                          canonical.idleReason?.kind === "stopped"
-                        ? [canonical.idleReason.label, canonical.idleReason.detail]
-                        : ["Ready", null];
+              : canonical.group === "Needs you"
+                ? [canonical.label, canonical.detail]
+                : canonical.group === "Waiting" || status === "waiting"
+                  ? waitingOnStep !== null && stepPhrase !== null
+                    ? [
+                        `${dependencies?.summaryLabel ?? stepPhrase} · ${formatMinutes(waitingOnStep.waitingMs)}`,
+                        waitingOnStep.label,
+                      ]
+                    : [canonical.waitLabel ?? "Waiting for background work", canonical.detail]
+                  : waitingOnStep !== null && stepPhrase !== null
+                    ? [
+                        `${stepPhrase} · ${formatMinutes(waitingOnStep.waitingMs)}`,
+                        waitingOnStep.label,
+                      ]
+                    : observedWorking
+                      ? ["Working", null]
+                      : settled
+                        ? [THREAD_LIFECYCLE_LABELS.resolved, null]
+                        : canonical.group === "Failed" ||
+                            canonical.group === "Stopped" ||
+                            canonical.group === "Unknown" ||
+                            canonical.group === "Planned"
+                          ? [
+                              canonical.idleReason?.label ?? canonical.label,
+                              canonical.idleReason?.detail ?? canonical.detail,
+                            ]
+                          : canonical.readyToResolve
+                            ? [canonical.label, canonical.detail]
+                            : ["Ready", null];
       // Disconnected shells retain navigation and history, but cannot prove current activity.
       const connected = connectedEnvironmentIds.has(thread.environmentId);
       return {

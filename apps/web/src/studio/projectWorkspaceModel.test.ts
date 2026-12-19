@@ -45,8 +45,13 @@ function thread(overrides: Partial<EnvironmentThreadShell> = {}): EnvironmentThr
 const projectId = ProjectId.make("project-1");
 const coordinator = ThreadId.make("coordinator");
 describe("Project thread lifecycle", () => {
-  it("retains idle and resolved workers for later routing", () => {
-    expect(projectThreadGroup(thread())).toBe("Idle");
+  it("retains planned, finished, and resolved workers for later routing", () => {
+    expect(projectThreadGroup(thread())).toBe("Planned");
+    expect(
+      projectThreadGroup(
+        thread({ latestRun: { status: "completed" } as EnvironmentThreadShell["latestRun"] }),
+      ),
+    ).toBe("Finished");
     expect(projectThreadGroup(thread({ settledOverride: "settled" }))).toBe("Resolved");
     expect(
       projectThreadGroup(
@@ -56,12 +61,12 @@ describe("Project thread lifecycle", () => {
   });
   it.each([
     ["usage_limit", "Needs you"],
-    ["provider_error", "Idle"],
+    ["provider_error", "Failed"],
   ] as const)("resolves historical %s failures until reopened", (lastErrorClass, open) => {
     const failed = thread({
       runtime: { status: "failed", lastErrorClass } as EnvironmentThreadShell["runtime"],
     });
-    // November 30, 2026: a usage-limit stop waits on the person; other failures stay Idle.
+    // Usage-limit stops wait on the person; other failures sit in Failed.
     expect(projectThreadGroup(failed)).toBe(open);
     expect(projectThreadGroup({ ...failed, settledOverride: "settled" })).toBe("Resolved");
     expect(projectThreadGroup({ ...failed, settledOverride: "active" })).toBe(open);
@@ -70,7 +75,7 @@ describe("Project thread lifecycle", () => {
   it("names a quiet thread's held queue without putting it under Needs you", () => {
     const held = thread({ heldQueuedCount: 13, settledOverride: "settled" });
     expect(projectThreadGroup(held)).toBe("Resolved");
-    expect(projectThreadGroup({ ...held, settledOverride: null })).toBe("Idle");
+    expect(projectThreadGroup({ ...held, settledOverride: null })).toBe("Stopped");
     // A running thread is working; the hold shows once it stops.
     const working = thread({
       heldQueuedCount: 2,
@@ -92,13 +97,16 @@ describe("Project thread lifecycle", () => {
       ),
     ).toBe("Working");
   });
-  it("exposes all 6 canonical groups and separates Waiting from Working and Idle", () => {
+  it("exposes all 9 canonical groups and separates explicit open states without Idle", () => {
     expect(PROJECT_THREAD_GROUPS).toEqual([
       "Needs you",
       "Working",
       "Waiting",
-      "Offline",
-      "Idle",
+      "Failed",
+      "Stopped",
+      "Planned",
+      "Unknown",
+      "Finished",
       "Resolved",
     ]);
     expect(
@@ -109,7 +117,7 @@ describe("Project thread lifecycle", () => {
     expect(projectThreadGroup(thread({ reportedWait: "Waiting for CI" }))).toBe("Waiting");
     expect(projectThreadGroup(thread(), false, { runningSubagents: 2 })).toBe("Waiting");
     expect(projectThreadGroup(thread({ heldQueuedCount: 2, reportedWait: "Waiting for CI" }))).toBe(
-      "Idle",
+      "Stopped",
     );
   });
   it("includes archived history but never another project, host, deleted worker or coordinator", () => {

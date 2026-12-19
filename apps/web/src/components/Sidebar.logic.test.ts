@@ -2470,5 +2470,78 @@ describe("Working shelf (beta)", () => {
       };
       expect(resolveSidebarThreadStatus(finishedSubagentWithStaleWait)).toBe("ready");
     });
+
+    it("surfaces recorded lifecycle obligations while respecting Stop holds and expiry", () => {
+      const nowMs = Date.parse("2026-12-18T12:00:00.000Z");
+      const baseSummary = {
+        threadLifecycleRevision: "rev-1",
+        runId: "run-1",
+        acceptanceRevision: "rev-1",
+        requestedAt: "2026-12-18T11:00:00.000Z",
+        recordedAt: "2026-12-18T11:05:00.000Z",
+        validUntil: "2026-12-19T00:00:00.000Z",
+        kind: "code" as const,
+        scope: "Rollout",
+        reportedBy: "coordinator",
+        goalObligationCount: 0,
+        goalObligations: [],
+        gates: {
+          push: "passed" as const,
+          merge: "passed" as const,
+          deployment: "passed" as const,
+          deliverable: "passed" as const,
+          verification: "passed" as const,
+        },
+        pendingGates: [],
+        scopedDeploymentExempt: false,
+      };
+      const waitingOb = {
+        hasPendingApprovals: false,
+        hasPendingUserInput: false,
+        runtime: null,
+        latestRun: { ...makeLatestRun(), runId: RunId.make("run-1"), status: "completed" as const },
+        lifecycleSummary: {
+          ...baseSummary,
+          obligationCount: 1,
+          obligations: [
+            {
+              kind: "waiting" as const,
+              reason: "Await release verification",
+              owner: "release-bot",
+              nextEvent: "Release verified",
+              needsUserOutput: false,
+            },
+          ],
+        },
+      };
+      expect(resolveSidebarThreadStatus(waitingOb, { nowMs })).toBe("waiting");
+      expect(
+        resolveSidebarThreadStatus(
+          {
+            ...waitingOb,
+            latestRun: { ...waitingOb.latestRun, status: "stopped" as const },
+          },
+          { nowMs },
+        ),
+      ).toBe("ready");
+
+      const userOb = {
+        ...waitingOb,
+        lifecycleSummary: {
+          ...baseSummary,
+          obligationCount: 1,
+          obligations: [
+            {
+              kind: "waiting" as const,
+              reason: "Approve production cutover",
+              owner: "owner",
+              nextEvent: "Owner approval",
+              needsUserOutput: true,
+            },
+          ],
+        },
+      };
+      expect(resolveSidebarThreadStatus(userOb, { nowMs })).toBe("input");
+    });
   });
 });

@@ -849,7 +849,7 @@ describe("a row's own menu and pin", () => {
     expect(onOpen).toHaveBeenCalledWith("sub-c", "host");
   });
 
-  it("shows OOM failure, ready-to-resolve cue, and non-intrusive Idle triage pills", () => {
+  it("separates OOM failures into Failed and shows Finished triage pills for Ready vs Unverified", () => {
     const oom = {
       ...thread("oom", "Heavy build"),
       runtime: {
@@ -865,23 +865,134 @@ describe("a row's own menu and pin", () => {
         { number: 42, state: "merged", snapshot: { state: "merged", isDraft: false } },
       ],
     } as unknown as EnvironmentThreadShell;
-    const quiet = thread("quiet", "Notes");
+    const finishedQuiet = {
+      ...thread("quiet", "Notes"),
+      latestRun: { status: "completed" },
+    } as unknown as EnvironmentThreadShell;
 
-    render(false, [oom, merged, quiet]);
+    render(false, [oom, merged, finishedQuiet]);
 
-    const idleSection = container.querySelector('[data-group="Idle"]')!;
-    expect(idleSection.textContent).toContain("Out of memory");
-    expect(idleSection.textContent).toContain("Ready to resolve · PR #42 merged");
+    const failedSection = container.querySelector('[data-group="Failed"]')!;
+    expect(failedSection.textContent).toContain("Out of memory");
 
-    const triage = idleSection.querySelector("[data-idle-triage]");
+    const finishedSection = container.querySelector('[data-group="Finished"]')!;
+    expect(finishedSection.textContent).toContain("Ready to resolve · PR #42 merged");
+
+    const triage = finishedSection.querySelector("[data-idle-triage]");
     expect(triage).not.toBeNull();
     const readyPill = triage!.querySelector<HTMLButtonElement>(
       '[data-idle-triage-choice="ready"]',
     )!;
     act(() => readyPill.click());
-    expect(idleSection.querySelector('[data-thread-id="merged"]')).not.toBeNull();
-    expect(idleSection.querySelector('[data-thread-id="oom"]')).toBeNull();
-    expect(idleSection.querySelector('[data-thread-id="quiet"]')).toBeNull();
+    expect(finishedSection.querySelector('[data-thread-id="merged"]')).not.toBeNull();
+    expect(finishedSection.querySelector('[data-thread-id="quiet"]')).toBeNull();
+  });
+
+  it("places recorded lifecycle obligations in Waiting or Needs you and shows scoped deployment N/A ready cue", () => {
+    const cleanGates = {
+      push: "passed",
+      merge: "passed",
+      deployment: "passed",
+      deliverable: "passed",
+      verification: "passed",
+    } as const;
+    const waitingObligation = {
+      ...thread("ob-wait", "Coordinator rollout"),
+      latestRun: { runId: "run-1", status: "completed", requestedAt: "2026-10-08T00:00:00Z" },
+      lifecycleSummary: {
+        threadLifecycleRevision: "rev-1",
+        runId: "run-1",
+        acceptanceRevision: "rev-1",
+        requestedAt: "2026-10-08T00:00:00Z",
+        recordedAt: "2026-10-08T01:00:00Z",
+        validUntil: "2099-01-01T00:00:00Z",
+        kind: "code",
+        scope: "Rollout",
+        reportedBy: "coordinator",
+        obligationCount: 1,
+        obligations: [
+          {
+            kind: "waiting",
+            reason: "Wait for merge queue verification",
+            owner: "release-bot",
+            nextEvent: "CI passes",
+            needsUserOutput: false,
+          },
+        ],
+        goalObligationCount: 0,
+        goalObligations: [],
+        gates: cleanGates,
+        pendingGates: [],
+        scopedDeploymentExempt: false,
+      },
+    } as unknown as EnvironmentThreadShell;
+    const userObligation = {
+      ...thread("ob-user", "Billing confirmation"),
+      latestRun: { runId: "run-2", status: "completed", requestedAt: "2026-10-08T00:00:00Z" },
+      lifecycleSummary: {
+        threadLifecycleRevision: "rev-2",
+        runId: "run-2",
+        acceptanceRevision: "rev-2",
+        requestedAt: "2026-10-08T00:00:00Z",
+        recordedAt: "2026-10-08T01:00:00Z",
+        validUntil: "2099-01-01T00:00:00Z",
+        kind: "no_code",
+        scope: "DNS cutover",
+        reportedBy: "worker",
+        obligationCount: 1,
+        obligations: [
+          {
+            kind: "waiting",
+            reason: "Confirm DNS cutover window",
+            owner: "owner",
+            nextEvent: "User reply",
+            needsUserOutput: true,
+          },
+        ],
+        goalObligationCount: 0,
+        goalObligations: [],
+        gates: cleanGates,
+        pendingGates: [],
+        scopedDeploymentExempt: false,
+      },
+    } as unknown as EnvironmentThreadShell;
+    const scopedWorker = {
+      ...thread("scoped-1", "Docs-only worker"),
+      latestRun: { runId: "run-3", status: "completed", requestedAt: "2026-10-08T00:00:00Z" },
+      lifecycleSummary: {
+        threadLifecycleRevision: "rev-3",
+        runId: "run-3",
+        acceptanceRevision: "rev-3",
+        requestedAt: "2026-10-08T00:00:00Z",
+        recordedAt: "2026-10-08T01:00:00Z",
+        validUntil: "2099-01-01T00:00:00Z",
+        kind: "no_code",
+        scope: "Scoped docs",
+        reportedBy: "worker",
+        obligationCount: 0,
+        obligations: [],
+        goalObligationCount: 0,
+        goalObligations: [],
+        gates: { ...cleanGates, deployment: "not_applicable" },
+        pendingGates: [],
+        scopedDeploymentExempt: true,
+      },
+    } as unknown as EnvironmentThreadShell;
+
+    render(false, [waitingObligation, userObligation, scopedWorker]);
+
+    const waitingSection = container.querySelector('[data-group="Waiting"]')!;
+    expect(waitingSection.querySelector('[data-thread-id="ob-wait"]')).not.toBeNull();
+    expect(waitingSection.textContent).toContain("release-bot");
+
+    const needsYouSection = container.querySelector('[data-group="Needs you"]')!;
+    expect(needsYouSection.querySelector('[data-thread-id="ob-user"]')).not.toBeNull();
+    expect(needsYouSection.textContent).toContain("Confirm DNS cutover window");
+
+    const finishedSection = container.querySelector('[data-group="Finished"]')!;
+    expect(finishedSection.querySelector('[data-thread-id="scoped-1"]')).not.toBeNull();
+    expect(finishedSection.textContent).toContain("Ready to resolve · deployment N/A");
+    expect(finishedSection.textContent).not.toContain("Ready to resolve · Ready to resolve");
   });
 
   it("toggles opt-in Dependency Timeline view from the pane toolbar", () => {
@@ -907,7 +1018,7 @@ describe("a row's own menu and pin", () => {
     expect(container.querySelector('[data-group="Working"]')).not.toBeNull();
   });
 
-  it("resets idleTriage back to all when the selected triage bucket becomes empty", () => {
+  it("resets finished triage back to all when the selected triage bucket becomes empty", () => {
     const merged = {
       ...thread("merged", "Ship fix"),
       latestRun: { status: "completed" },
@@ -915,21 +1026,24 @@ describe("a row's own menu and pin", () => {
         { number: 42, state: "merged", snapshot: { state: "merged", isDraft: false } },
       ],
     } as unknown as EnvironmentThreadShell;
-    const quiet = thread("quiet", "Notes");
+    const finishedQuiet = {
+      ...thread("quiet", "Notes"),
+      latestRun: { status: "completed" },
+    } as unknown as EnvironmentThreadShell;
 
-    render(false, [merged, quiet]);
+    render(false, [merged, finishedQuiet]);
     const readyPill = container.querySelector<HTMLButtonElement>(
       '[data-idle-triage-choice="ready"]',
     )!;
     act(() => readyPill.click());
     expect(container.querySelector('[data-thread-id="quiet"]')).toBeNull();
 
-    // Merged thread leaves Idle -> filter resets to "all"
-    render(false, [quiet]);
+    // Merged thread leaves Finished -> filter resets to "all"
+    render(false, [finishedQuiet]);
     expect(container.querySelector('[data-thread-id="quiet"]')).not.toBeNull();
 
     // Another merged thread appears later -> filter must stay "all", not silently re-filter!
-    render(false, [merged, quiet]);
+    render(false, [merged, finishedQuiet]);
     expect(container.querySelector('[data-thread-id="merged"]')).not.toBeNull();
     expect(container.querySelector('[data-thread-id="quiet"]')).not.toBeNull();
   });

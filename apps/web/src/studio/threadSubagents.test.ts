@@ -389,7 +389,7 @@ describe("thread subagents", () => {
           new Map([[`env:${name}`, count]]),
         );
         expect(groups.find((group) => group.threads.length > 0)?.group).toBe(
-          count > 0 ? "Waiting" : "Idle",
+          count > 0 ? "Waiting" : "Planned",
         );
       },
     );
@@ -699,7 +699,7 @@ describe("a listed thread whose own run is over", () => {
   it("reads a child whose heartbeat stopped as stalled, in the thread's own group", () => {
     const parent = shell("brand", COORDINATOR, ran(120, 90));
     expect(row(parent, [shell("Data folder retention", "brand", live(45))])).toEqual({
-      group: "Idle",
+      group: "Failed",
       word: "Stalled: Data folder retention",
       tone: "failed",
       tip: "Stalled: Data folder retention",
@@ -884,7 +884,7 @@ describe("a listed thread whose own run is over", () => {
   it("names a child's result the thread has not read, and leaves it idle", () => {
     const parent = shell("brand", COORDINATOR, ran(120, 90));
     expect(row(parent, [shell("Wordmark", "brand", ran(100, 60))])).toEqual({
-      group: "Idle",
+      group: "Finished",
       word: "Result not read: Wordmark",
       tone: "idle",
       tip: "Results not read: Wordmark",

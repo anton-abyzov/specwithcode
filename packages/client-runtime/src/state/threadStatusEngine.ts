@@ -35,7 +35,7 @@ import {
   isThreadPaused,
 } from "./threadLifecycleStatus.ts";
 
-export { extractLifecycleThreadRefs } from "./threadLifecycleStatus.ts";
+export { evaluateLifecycleSummary, extractLifecycleThreadRefs } from "./threadLifecycleStatus.ts";
 
 export const CANONICAL_THREAD_STATES = [
   "needs_you",
