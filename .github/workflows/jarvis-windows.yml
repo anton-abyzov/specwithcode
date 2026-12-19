@@ -46,7 +46,7 @@ jobs:
         with:
           toolchain: stable
           targets: x86_64-pc-windows-msvc
-          components: rustfmt
+          components: rustfmt, clippy
 
       # The runner image moves its Visual Studio version; record what built this run.
       - name: Toolchain versions
@@ -69,11 +69,27 @@ jobs:
       - name: Format
         run: cargo fmt --manifest-path ${{ env.CRATE }} -- --check
 
+      - name: Lint
+        run: cargo clippy --locked --manifest-path ${{ env.CRATE }} --target x86_64-pc-windows-msvc --all-targets -- -D warnings
+
       - name: Unit and fixture tests
         run: cargo test --locked --manifest-path ${{ env.CRATE }} --target x86_64-pc-windows-msvc
 
       - name: Build the helper
         run: cargo build --locked --release --manifest-path ${{ env.CRATE }} --target x86_64-pc-windows-msvc
+
+      # build.rs embeds app.manifest: the helper runs as the person (no elevation, no uiAccess)
+      # and is aware of each monitor's scale.
+      - name: Embedded manifest
+        shell: pwsh
+        run: |
+          $exe = 'native/live-control-windows/target/x86_64-pc-windows-msvc/release/persi-live-control.exe'
+          $text = [System.Text.Encoding]::Latin1.GetString([System.IO.File]::ReadAllBytes($exe))
+          foreach ($want in @('level=.asInvoker.', 'uiAccess=.false.', '>PerMonitorV2<', '8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a')) {
+            if ($text -notmatch $want) { Write-Error "The manifest lacks $want"; exit 1 }
+          }
+          if ($text -match 'requireAdministrator|highestAvailable') { Write-Error 'The manifest asks to elevate'; exit 1 }
+          'The manifest is embedded.'
 
       # setup-vp's own cache restores a Linux-shaped store on Windows (see windows-tests.yml).
       - name: Setup Vite+
@@ -146,3 +162,16 @@ jobs:
 
       - name: Build the helper
         run: cargo build --locked --release --manifest-path ${{ env.CRATE }} --target aarch64-pc-windows-msvc
+
+      # build.rs embeds app.manifest: the helper runs as the person (no elevation, no uiAccess)
+      # and is aware of each monitor's scale.
+      - name: Embedded manifest
+        shell: pwsh
+        run: |
+          $exe = 'native/live-control-windows/target/aarch64-pc-windows-msvc/release/persi-live-control.exe'
+          $text = [System.Text.Encoding]::Latin1.GetString([System.IO.File]::ReadAllBytes($exe))
+          foreach ($want in @('level=.asInvoker.', 'uiAccess=.false.', '>PerMonitorV2<', '8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a')) {
+            if ($text -notmatch $want) { Write-Error "The manifest lacks $want"; exit 1 }
+          }
+          if ($text -match 'requireAdministrator|highestAvailable') { Write-Error 'The manifest asks to elevate'; exit 1 }
+          'The manifest is embedded.'

@@ -96,7 +96,7 @@ describe.skipIf(!windows && helper === undefined)("Persi Jarvis helper pipe", ()
 
       pipe.send(HELLO);
       const hello = await pipe.next(5000);
-      expect(hello).toMatchObject({ id: 1, op: "hello", version: 7 });
+      expect(hello).toMatchObject({ id: 1, op: "hello", version: 7, platform: "windows" });
       expect(hello.capabilities).toEqual([]);
 
       // Nothing is asked now, so the helper's reader is waiting in a read while it writes.
