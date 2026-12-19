@@ -5,7 +5,11 @@ import { useTx } from "../../i18n";
  *
  * @module AccessGrantsList
  */
-import type { AccessGrant, EnvironmentId } from "@specweave-studio/contracts";
+import {
+  type AccessGrant,
+  appBundleIdOfGrantKey,
+  type EnvironmentId,
+} from "@specweave-studio/contracts";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -119,23 +123,35 @@ export function AccessGrantsList({
           id={`access-grants-${kind}-list`}
           className="divide-y divide-border/50 rounded-md border border-border/60"
         >
-          {(visible ?? shown).map((grant) => (
-            <li key={grant.key} className="flex min-w-0 items-center gap-3 px-3 py-2">
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-sm text-foreground">{grant.label}</p>
-                <p className="text-xs text-muted-foreground">{allowedLabel(grant.grantedAt)}</p>
-              </div>
-              <Button
-                size="xs"
-                variant="outline"
-                aria-label={`Remove ${grant.label}`}
-                disabled={removingKey !== null}
-                onClick={() => void remove(grant)}
-              >
-                {removingKey === grant.key ? tx("Removing…") : tx("Remove")}
-              </Button>
-            </li>
-          ))}
+          {(visible ?? shown).map((grant) => {
+            // An app is allowed by bundle id; it tells two apps with one name apart.
+            const bundleId = grant.kind === "app" ? appBundleIdOfGrantKey(grant.key) : undefined;
+            return (
+              <li key={grant.key} className="flex min-w-0 items-center gap-3 px-3 py-2">
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm text-foreground">{grant.label}</p>
+                  {bundleId === undefined ? null : (
+                    <p
+                      className="truncate text-xs text-muted-foreground"
+                      data-access-grant-bundle-id
+                    >
+                      {bundleId}
+                    </p>
+                  )}
+                  <p className="text-xs text-muted-foreground">{allowedLabel(grant.grantedAt)}</p>
+                </div>
+                <Button
+                  size="xs"
+                  variant="outline"
+                  aria-label={`Remove ${grant.label}`}
+                  disabled={removingKey !== null}
+                  onClick={() => void remove(grant)}
+                >
+                  {removingKey === grant.key ? tx("Removing…") : tx("Remove")}
+                </Button>
+              </li>
+            );
+          })}
         </ul>
       )}
       {shown !== null && shown.length > ACCESS_GRANTS_SHOWN && !locked ? (

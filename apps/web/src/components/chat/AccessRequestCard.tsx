@@ -24,6 +24,7 @@ import {
   PROVIDER_DISPLAY_NAMES,
   type AccessRequestScope,
   type AccessRequestSubject,
+  appBundleIdOfGrantKey,
   type EnvironmentId,
   type OrchestrationV2ProjectedTurnItem,
   type ServerProvider,
@@ -504,6 +505,8 @@ function AccessSubjectChip({ subject }: { readonly subject: AccessRequestSubject
   const detail = subject.detail.trim();
   // An app's detail stays a tooltip; a device, folder or machine shows it, often a path or model.
   const showDetail = subject.kind !== "app" && detail.length > 0;
+  // An app shows the bundle id its grant is kept under, so a renamed app is told apart at a glance.
+  const bundleId = subject.kind === "app" ? appBundleIdOfGrantKey(subject.key) : undefined;
   return (
     <AccessChip
       data-access-subject={subject.key}
@@ -526,6 +529,14 @@ function AccessSubjectChip({ subject }: { readonly subject: AccessRequestSubject
               {renderRich(tx("on {hostLabel}"), { hostLabel: subject.hostLabel })}
             </span>
           ) : null}
+          {bundleId === undefined ? null : (
+            <span
+              className="block text-xs font-normal text-muted-foreground wrap-anywhere"
+              data-access-subject-bundle-id
+            >
+              {bundleId}
+            </span>
+          )}
           {showDetail ? (
             <span
               className="block text-xs font-normal text-muted-foreground wrap-anywhere"
