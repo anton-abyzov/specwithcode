@@ -1,4 +1,4 @@
-import { slotChecks, measurements } from "./linkMeasurements.mjs";
+import { supervise, makePage, slotChecks, measurements } from "./linkMeasurements.mjs";
 // Node 22.20, installed workspace dependencies, Chrome with PDF support, openssl,
 // ffmpeg (libx264), zip and git. No account or external service. STUDIO_CHROME
 // selects a local browser. Optional first argument is the evidence directory.
@@ -52,109 +52,7 @@ const exec = (cmd, args, opts) =>
   });
 const scratch = process.argv[3];
 if (scratch === undefined) {
-  let child, dir, deadline, escalation, chromePid;
-  // oxlint-disable-next-line studio/no-global-process-runtime -- The standalone supervisor runs before the isolated Effect runtime.
-  const platform = NodeOS.platform();
-  const groups = platform !== "win32";
-  function signalRunner(signal) {
-    if (!child?.pid) return;
-    try {
-      if (groups) process.kill(-child.pid, signal);
-      else child.kill(signal);
-    } catch (error) {
-      if (error.code !== "ESRCH") throw error;
-    }
-  }
-  // Playwright detaches Chrome separately. A closed debugging pipe tells it
-  // to exit, but wait for that exit before deleting its profile.
-  async function chromeExited() {
-    if (!chromePid) return true;
-    try {
-      process.kill(chromePid, 0);
-      if (platform !== "linux") return false;
-      const stat = await NodeFSP.readFile("/proc/" + chromePid + "/stat", "utf8");
-      return stat.slice(stat.lastIndexOf(")") + 2).startsWith("Z");
-    } catch (error) {
-      if (error.code === "ESRCH" || error.code === "ENOENT") return true;
-      throw error;
-    }
-  }
-  const signals = ["SIGINT", "SIGTERM", "SIGHUP"];
-  function stop() {
-    process.exitCode = 1;
-    if (!child?.pid || escalation) return;
-    signalRunner("SIGTERM");
-    escalation = setTimeout(() => signalRunner("SIGKILL"), 5000);
-  }
-  for (const signal of signals) process.on(signal, stop);
-  try {
-    const parentTmp = await NodeFSP.realpath(NodeOS.tmpdir());
-    dir = await NodeFSP.mkdtemp(NodePath.join(parentTmp, "persi-links-"));
-    const tmp = NodePath.join(dir, "tmp");
-    await NodeFSP.mkdir(tmp, { mode: 0o700 });
-    const nonce = NodeCrypto.randomBytes(24).toString("hex");
-    await NodeFSP.writeFile(NodePath.join(dir, ".child"), nonce, { flag: "wx", mode: 0o600 });
-    if (process.exitCode) throw new Error("Interrupted during setup");
-    child = NodeChildProcess.spawn(
-      process.execPath,
-      [
-        "--experimental-strip-types",
-        "--expose-gc",
-        NodeURL.fileURLToPath(import.meta.url),
-        report,
-        dir,
-      ],
-      {
-        detached: groups,
-        stdio: ["ignore", "inherit", "inherit", "ipc"],
-        env: {
-          PATH: process.env.PATH,
-          HOME: dir,
-          TMPDIR: tmp,
-          TEMP: tmp,
-          TMP: tmp,
-          PERSI_LINKS_PARENT_TMP: parentTmp,
-          PERSI_LINKS_CHILD: nonce,
-          GIT_CONFIG_NOSYSTEM: "1",
-          PWDEBUG: "0",
-          STUDIO_CHROME: process.env.STUDIO_CHROME,
-          LANG: "C.UTF-8",
-        },
-      },
-    );
-    child.on("message", (message) => {
-      if (Number.isSafeInteger(message?.chromePid) && message.chromePid > 0)
-        chromePid = message.chromePid;
-    });
-    deadline = setTimeout(
-      () => {
-        console.error("Link checks exceeded 15 minutes.");
-        stop();
-      },
-      15 * 60 * 1000,
-    );
-    const status = await new Promise((resolve, reject) => {
-      child.once("error", reject);
-      child.once("close", resolve);
-    });
-    process.exitCode ||= status ?? 1;
-  } finally {
-    clearTimeout(deadline);
-    clearTimeout(escalation);
-    // The leader can exit before a helper that ignored SIGTERM.
-    if (process.exitCode) signalRunner("SIGKILL");
-    child = undefined;
-    if (dir) {
-      try {
-        await check(chromeExited, 5000);
-        await NodeFSP.rm(dir, { recursive: true, force: true, maxRetries: 3 });
-      } catch (error) {
-        process.exitCode = 1;
-        console.error("Link checks left a temporary home at", dir, error.message);
-      }
-    }
-    for (const signal of signals) process.off(signal, stop);
-  }
+  await supervise(NodeURL.fileURLToPath(import.meta.url), report, check);
 } else {
   // The child's own tmpdir is inside its home. Check against the parent's
   // original temp root and consume the marker before launching any tools.
@@ -483,6 +381,19 @@ async function listen(server) {
 }
 async function exercise(s) {
   const { run } = s;
+  const access = s.sharing.access;
+  const record = access.recordAccess;
+  s.pendingWrites = 0;
+  access.recordAccess = (...args) =>
+    s.E.suspend(() => {
+      s.pendingWrites++;
+      return s.E.ensuring(
+        record(...args),
+        s.E.sync(() => {
+          s.pendingWrites--;
+        }),
+      );
+    });
   const small = await s.freeze("course-small"),
     large = await s.freeze("course-large");
   await note(
@@ -498,6 +409,7 @@ async function exercise(s) {
     small,
     large,
     seen: [],
+    privateValues: new Set([loop, "8.8.8.8"]),
     grants: [],
     sessions: new Set(),
     visitor: "192.0.2.10",
@@ -562,13 +474,25 @@ async function exercise(s) {
     }
   });
   s.sinkHits = 0;
-  let browser;
+  let browser, closing;
+  function closeBrowser() {
+    return (closing ??= (async () => {
+      if (!browser) return;
+      await browser.close();
+      if (process.connected)
+        await new Promise((resolve) => process.send({ chromePid: null }, resolve));
+    })());
+  }
+  function terminate() {
+    void closeBrowser().finally(() => process.exit(1));
+  }
   try {
     s.port = await listen(edge);
     s.site = "http://" + loop + ":" + (await listen(local));
     const { chromium } = req("playwright-core");
     browser = await chromium.launch({
       headless: true,
+      handleSIGTERM: false,
       ...(process.env.STUDIO_CHROME
         ? { executablePath: process.env.STUDIO_CHROME }
         : { channel: "chrome" }),
@@ -586,9 +510,12 @@ async function exercise(s) {
           loop,
       ],
     });
+    process.once("SIGTERM", terminate);
     const session = await browser.newBrowserCDPSession();
     const { processInfo } = await session.send("SystemInfo.getProcessInfo");
-    process.send?.({ chromePid: processInfo.find((proc) => proc.type === "browser")?.id });
+    const chromePid = processInfo.find((proc) => proc.type === "browser")?.id;
+    NodeAssert.ok(Number.isSafeInteger(chromePid) && chromePid > 0);
+    process.send?.({ chromePid });
     await session.detach();
     s.browser = browser;
     await note("Chrome", browser.version());
@@ -613,7 +540,9 @@ async function exercise(s) {
     });
     await scenarios(s);
   } finally {
-    await browser?.close();
+    access.recordAccess = record;
+    await closeBrowser();
+    process.off("SIGTERM", terminate);
     for (const session of s.sessions) session.destroy();
     for (const server of [edge, local]) {
       server.close();
@@ -623,6 +552,9 @@ async function exercise(s) {
 }
 async function forward(s, request, res) {
   const url = request.url;
+  const match = /^\/s\/([^/?]+)(?:\/u\/([^/?]+))?/.exec(url);
+  if (match?.[1]) s.privateValues.add(match[1]);
+  if (match?.[2]) s.privateValues.add(match[2]);
   const headers = new Headers({
     host,
     "cf-connecting-ip": request.headers["x-fixture-recipient"] ?? s.visitor,
@@ -658,9 +590,12 @@ async function forward(s, request, res) {
       ...(chunks.length ? { body: Buffer.concat(chunks) } : {}),
     }),
   );
+  s.privateValues.add(headers.get("cf-connecting-ip"));
+  const cookie = response.headers.get("set-cookie")?.split(";")[0].split("=")[1];
+  if (cookie) s.privateValues.add(cookie);
   const event = {
     method: request.method,
-    resource: url.replace(/^\/s\/[^/]+\/(u\/[^/]+\/)?/, "/").split("?")[0],
+    resource: url.split("?")[0].replace(/^\/s\/[^/]+(?:\/u\/[^/]+)?(?:\/|$)/, "/"),
     status: response.status,
     bytes: 0,
     range: headers.get("range"),
@@ -713,20 +648,56 @@ function dial(s, path, headers = {}, method = "GET", onResponse) {
     onResponse,
   );
 }
+async function bounded(req, body, consume) {
+  const label = stage;
+  const failure = Promise.withResolvers();
+  let intentional = false;
+  const abort = () => {
+    if (!intentional) failure.reject(new Error(label + ": premature HTTP close"));
+  };
+  const timeout = setTimeout(
+    () => failure.reject(new Error(label + ": HTTP deadline exceeded")),
+    30000,
+  );
+  try {
+    const response = Promise.withResolvers();
+    req.once("error", abort);
+    req.once("close", abort);
+    req.once("response", (res) => {
+      req.off("close", abort);
+      res.on("error", abort);
+      res.once("close", () => {
+        if (!res.complete) abort();
+      });
+      response.resolve(res);
+    });
+    req.end(body);
+    const res = await Promise.race([response.promise, failure.promise]);
+    return await Promise.race([
+      consume(res, () => {
+        intentional = true;
+      }),
+      failure.promise,
+    ]);
+  } finally {
+    clearTimeout(timeout);
+    req.destroy();
+  }
+}
 function probe(s, url, headers = {}, method = "GET", body) {
   NodeAssert.equal(new URL(url).origin, origin);
-  return new Promise((ok, fail) => {
-    const r = dial(s, new URL(url).pathname, headers, method, (res) => {
-      let bytes = 0;
-      res.on("data", (part) => {
-        bytes += part.length;
-      });
-      res.on("error", fail);
-      res.on("end", () => ok({ status: res.statusCode, bytes, headers: res.headers }));
-    });
-    r.on("error", fail);
-    r.end(body);
-  });
+  return bounded(
+    dial(s, new URL(url).pathname, headers, method),
+    body,
+    (res) =>
+      new Promise((ok) => {
+        let bytes = 0;
+        res.on("data", (part) => {
+          bytes += part.length;
+        });
+        res.once("end", () => ok({ status: res.statusCode, bytes, headers: res.headers }));
+      }),
+  );
 }
 function button(page, name) {
   return page.getByRole("button", { name, exact: true });
@@ -855,6 +826,8 @@ async function scenarios(s) {
   const other = await newPage(s);
   await other.goto(s.view.url);
   await viewer(s, other, false);
+  await probe(s, s.view.url.slice(0, -1));
+  NodeAssert.equal(s.seen.at(-1).resource, "/");
   await isolation(s);
   await slotChecks(s, { dep, issue, check, probe, note });
   await deleteRace(s);
@@ -864,6 +837,25 @@ async function scenarios(s) {
   await measurements(s, { issue, newPage, tally, check, shot, report, note });
   await stops(s);
   await NodeFSP.writeFile(NodePath.join(report, "requests.json"), JSON.stringify(s.seen, null, 2));
+  const events = await s.run(s.sql`SELECT * FROM share_events`);
+  NodeAssert.ok(events.length > 0);
+  for (const grant of s.grants) if (grant.passcode) s.privateValues.add(grant.passcode);
+  for (const [label, text] of [
+    ["events", JSON.stringify(events)],
+    ...(await Promise.all(
+      ["results.json", "requests.json"].map(async (file) => [
+        file,
+        await NodeFSP.readFile(NodePath.join(report, file), "utf8"),
+      ]),
+    )),
+  ]) {
+    NodeAssert.ok(
+      ![...s.privateValues].some((value) => text.includes(value)) &&
+        !/(?:[a-f0-9]{32}|[0-9]{13})\.[a-f0-9]{64}/.test(text),
+      "private data in " + label,
+    );
+  }
+  await note("Redaction", { events: events.length, files: 2 });
   await note("Complete", true);
 }
 
@@ -885,8 +877,14 @@ async function viewer(s, page, copy) {
     content = page.frameLocator("iframe");
   const select = (name) => page.locator("nav").getByText(name, { exact: true }).click();
   await page.locator("iframe").waitFor();
-  for (const name of ["Download zip", "Open in Persi"])
-    NodeAssert.equal(await page.getByText(name, { exact: true }).count(), Number(copy));
+  for (const name of ["Download zip", "Open in Persi"]) {
+    const action = page.getByText(name, { exact: true });
+    NodeAssert.equal(await action.count(), Number(copy));
+    if (copy) {
+      const href = await action.getAttribute("href");
+      NodeAssert.ok(href && !decodeURIComponent(href).includes("/u/"), name);
+    }
+  }
   await shot(page, label + "-wrapper");
   await select("1.html");
   await content.getByText("Which trail is shorter?").waitFor();
@@ -1143,12 +1141,18 @@ async function receiveTests(s) {
   NodeAssert.equal(moved.rootHash, s.replacement.rootHash);
   await dialog(s, { url: s.moving.url, grant: moved }, "reconfirmed");
   const clean = await issue(s, await s.freeze("course-large"));
-  const start = performance.now();
   await dialog(s, clean, "clean");
-  const counts = await tally(s, clean);
+  const largeCounts = await tally(s, clean);
+  NodeAssert.equal(largeCounts.zips, 1);
+  await note("Large receive", largeCounts);
+  const sample = await issue(s, await makePage(s, 2, 9 * MiB));
+  const start = performance.now();
+  await dialog(s, sample, "multi-range");
+  NodeAssert.ok(s.trace.length > 1 && s.trace.every((r) => r.status === 206));
+  const counts = await tally(s, sample);
   let spare = 0;
   while (spare <= 120) {
-    const { status } = await probe(s, clean.url, {}, "HEAD");
+    const { status } = await probe(s, sample.url, {}, "HEAD");
     if (status === 429) break;
     NodeAssert.equal(status, 200);
     spare++;
@@ -1176,7 +1180,7 @@ async function locks(s) {
     occupied++;
     await release.promise;
   };
-  const jobs = [post("192.0.2.22", "wrong"), post("192.0.2.23", "wrong")];
+  const jobs = Promise.allSettled([post("192.0.2.22", "wrong"), post("192.0.2.23", "wrong")]);
   try {
     await check(() => occupied === 2, 15000);
     const browser = await newPage(s);
@@ -1193,8 +1197,9 @@ async function locks(s) {
   } finally {
     release.resolve();
     s.compare = null;
-    await Promise.all(jobs);
+    await jobs;
   }
+  for (const result of await jobs) if (result.status === "rejected") throw result.reason;
   for (let i = 0; i < 5; i++)
     NodeAssert.equal((await post(s.readerIp, "wrong")).status, i === 4 ? 429 : 403);
   NodeAssert.equal((await probe(s, link.url, { "x-fixture-recipient": s.readerIp })).status, 429);
@@ -1221,34 +1226,32 @@ async function locks(s) {
 async function cut(s, issued, name, act, cookie) {
   await note("Start " + name);
   const req = dial(s, new URL(issued.url).pathname + "zip", cookie ? { cookie } : {});
-  const ready = Promise.withResolvers(),
-    closed = Promise.withResolvers();
-  req.on("error", ready.reject);
-  req.on("response", ready.resolve);
-  req.end();
-  const res = await ready.promise;
-  NodeAssert.equal(res.statusCode, 200);
-  const total = Number(res.headers["content-length"]);
-  let bytes = 0;
-  res.on("error", () => {});
-  res.on("close", closed.resolve);
-  await new Promise((ok) =>
-    res.on("data", (part) => {
-      if (!bytes) {
-        res.pause();
-        ok();
-      }
-      bytes += part.length;
-    }),
-  );
-  NodeAssert.equal(s.gate.occupied, 1);
-  await act();
-  res.resume();
-  await closed.promise;
-  NodeAssert.ok(!res.complete && bytes > 0 && bytes < total);
-  await check(() => s.gate.occupied === 0);
-  NodeAssert.equal((await probe(s, issued.url)).status, 404);
-  await note(name, { bytes, total, next: 404, slots: s.gate.occupied });
+  await bounded(req, undefined, async (res, expectCut) => {
+    const closed = Promise.withResolvers();
+    NodeAssert.equal(res.statusCode, 200);
+    const total = Number(res.headers["content-length"]);
+    let bytes = 0;
+    res.on("error", () => {});
+    res.on("close", closed.resolve);
+    await new Promise((ok) =>
+      res.on("data", (part) => {
+        if (!bytes) {
+          res.pause();
+          ok();
+        }
+        bytes += part.length;
+      }),
+    );
+    NodeAssert.equal(s.gate.occupied, 1);
+    expectCut();
+    await act();
+    res.resume();
+    await closed.promise;
+    NodeAssert.ok(!res.complete && bytes > 0 && bytes < total);
+    await check(() => s.gate.occupied === 0);
+    NodeAssert.equal((await probe(s, issued.url)).status, 404);
+    await note(name, { bytes, total, next: 404, slots: s.gate.occupied });
+  });
 }
 async function stops(s) {
   const page = s.ownerPage;
@@ -1315,8 +1318,28 @@ async function stops(s) {
 }
 
 async function isolation(s) {
+  const excluded = [
+    ".env",
+    "outside",
+    "alias",
+    "hard",
+    "tracked.txt",
+    "late.txt",
+    "nested/.GIT/config",
+    "build/output.txt",
+    ".git/HEAD",
+    "poll-responses.sheet.json",
+  ];
+  for (const path of excluded)
+    await NodeFSP.lstat(NodePath.join(s.project, "course-large", "source", path));
+  await NodeFSP.lstat(NodePath.join(s.project, "course-small/source/poll-responses.sheet.json"));
+  for (const path of excluded) NodeAssert.ok(!s.large.entries.some((e) => e.path === path), path);
+  const large = await issue(s, s.large, "view");
   const url = s.view.url,
     dest = { "sec-fetch-dest": "iframe" };
+  NodeAssert.equal((await probe(s, large.url + "f/guide3.pdf", dest)).status, 200);
+  for (const path of excluded)
+    NodeAssert.equal((await probe(s, large.url + "f/" + path, dest)).status, 404, path);
   const denied = await s.run(
     s.E.flip(s.sharing.grant({ ...target(s.small), channel: "account", permission: "copy" })),
   );
@@ -1325,9 +1348,7 @@ async function isolation(s) {
     ["zip", 403],
     ["f/notes.docx", 403],
     ["f/guide3.pdf", 404],
-    ["f/.env", 404],
-    ["f/outside", 404],
-    ["f/hard", 404],
+    ["f/poll-responses.sheet.json", 404],
   ])
     NodeAssert.equal((await probe(s, url + path, dest)).status, status);
   const page = await newPage(s);
@@ -1351,6 +1372,8 @@ async function isolation(s) {
   await page.frameLocator("iframe").getByText("Which trail is shorter?").waitFor();
   await page.close();
   await note("Isolation", {
+    excludedOnLarge: excluded.length,
+    smallPoll: 404,
     account: denied.code,
     viewZip: 403,
     attachment: 403,
@@ -1369,20 +1392,33 @@ async function deleteRace(s) {
     access = s.sharing.access;
   const original = access.recordAccess,
     calls = [];
-  access.recordAccess = (...args) => {
-    if (args[0].grantId === issued.grant.grantId) calls.push(args);
-    return original(...args);
-  };
-  const page = await newPage(s);
+  access.recordAccess = (...args) =>
+    s.E.tap(original(...args), () =>
+      s.E.sync(() => {
+        if (args[0].grantId === issued.grant.grantId) calls.push(args);
+      }),
+    );
   try {
-    await page.goto(issued.url);
-    await page.frameLocator("iframe").locator("body").waitFor();
+    const page = await newPage(s);
+    try {
+      await page.goto(issued.url);
+      await page.frameLocator("iframe").locator("body").waitFor();
+    } finally {
+      await page.close();
+    }
+    await check(
+      () =>
+        !s.gate.occupied &&
+        !s.gate.smallOccupied &&
+        !s.gate.waiting &&
+        s.pendingWrites === 0 &&
+        calls.filter((args) => args[3] === "bytes").length >= 2,
+    );
   } finally {
-    await page.close();
     access.recordAccess = original;
   }
   const before = await tally(s, issued);
-  NodeAssert.ok(before.opens && before.files);
+  NodeAssert.ok(before.opens && before.files && before.bytes > 0);
   const failure = await s.run(
     s.E.flip(
       s.sharing.remove(m.id, () =>
@@ -1394,6 +1430,11 @@ async function deleteRace(s) {
     ),
   );
   NodeAssert.equal(failure.code, "failed");
+  const id = issued.grant.grantId;
+  const grants = await s.run(s.sql`SELECT deleted_at FROM share_grants WHERE grant_id=${id}`);
+  const rows = await s.run(s.sql`SELECT deleted_at FROM share_access_rollup WHERE grant_id=${id}`);
+  NodeAssert.equal(grants.length, 1);
+  NodeAssert.ok(rows.length > 0 && [...grants, ...rows].every((row) => row.deleted_at === null));
   const after = await tally(s, issued);
   NodeAssert.equal(after.bytes, 2 * before.bytes);
   NodeAssert.equal(after.opens, 2 * before.opens);

@@ -1,3 +1,6 @@
+import * as NodeOS from "node:os";
+import * as NodeCrypto from "node:crypto";
+import * as NodeChildProcess from "node:child_process";
 import * as NodeAssert from "node:assert/strict";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
@@ -150,7 +153,7 @@ function png(bytes) {
     end,
   ]);
 }
-async function makePage(s, count, size) {
+export async function makePage(s, count, size) {
   const name = "gallery-" + count + "-" + size;
   const dir = NodePath.join(s.project, name, "source");
   await NodeFSP.mkdir(dir, { recursive: true });
@@ -178,6 +181,7 @@ async function gallery(s, m, count, mode, { issue, newPage, tally, check, shot, 
   const content = page.frames().find((f) => f.url().endsWith("/f/index.html"));
   const cdp = await page.context().newCDPSession(content);
   const rate = 1250000;
+  await check(() => s.pendingWrites === 0 && !s.gate.smallOccupied && !s.gate.occupied);
   const before = await tally(s, issued);
   const stats = { rows: [], active: 0, concurrent: 0 };
   s.stats = stats;
@@ -237,7 +241,12 @@ async function gallery(s, m, count, mode, { issue, newPage, tally, check, shot, 
     await page.close();
     s.pace = null;
     await check(
-      () => stats.active === 0 && !s.gate.occupied && !s.gate.smallOccupied && !s.gate.waiting,
+      () =>
+        stats.active === 0 &&
+        s.pendingWrites === 0 &&
+        !s.gate.occupied &&
+        !s.gate.smallOccupied &&
+        !s.gate.waiting,
     );
     s.stats = null;
   }
@@ -289,5 +298,137 @@ export async function measurements(s, helpers) {
     if (n === 12) for (let trial = 1; trial <= 3; trial++) await run(m, n, "paced-" + trial);
     if (n === 24) await run(m, n, "paced-1");
     if (n === 24 || n === 40) await run(m, n, "cancel");
+  }
+}
+
+export async function supervise(script, report, check) {
+  let child, dir, deadline, escalation, chromePid;
+  let exited = false,
+    forced = false;
+  // oxlint-disable-next-line studio/no-global-process-runtime -- The standalone supervisor runs before the isolated Effect runtime.
+  const platform = NodeOS.platform();
+  const groups = platform !== "win32";
+  function signalRunner(signal) {
+    if (!child?.pid || exited || child.exitCode !== null || child.signalCode !== null) return;
+    if (signal === "SIGKILL") forced = true;
+    try {
+      if (groups) process.kill(-child.pid, signal);
+      else child.kill(signal);
+    } catch (error) {
+      if (error.code !== "ESRCH") throw error;
+    }
+  }
+  // Playwright detaches Chrome separately. A closed debugging pipe tells it
+  // to exit, but wait for that exit before deleting its profile.
+  async function chromeExited() {
+    if (!chromePid) return true;
+    try {
+      process.kill(chromePid, 0);
+      if (platform !== "linux") return false;
+      const stat = await NodeFSP.readFile("/proc/" + chromePid + "/stat", "utf8");
+      return stat.slice(stat.lastIndexOf(")") + 2).startsWith("Z");
+    } catch (error) {
+      if (["ESRCH", "ENOENT", "EPERM"].includes(error.code)) return true;
+      throw error;
+    }
+  }
+  async function stopBrowser() {
+    // Chrome runs in its own group. Only stop the reported browser
+    // if its profile still identifies this particular temporary home.
+    const profile = "--user-data-dir=" + NodePath.join(dir, "tmp") + NodePath.sep;
+    try {
+      const args =
+        platform === "linux"
+          ? (await NodeFSP.readFile("/proc/" + chromePid + "/cmdline", "utf8")).split("\0")
+          : platform === "darwin"
+            ? NodeChildProcess.execFileSync("ps", ["-p", String(chromePid), "-o", "command="], {
+                encoding: "utf8",
+              })
+                .trim()
+                .split(" ")
+            : [];
+      if (args.some((arg) => arg.startsWith(profile))) process.kill(chromePid, "SIGKILL");
+    } catch (error) {
+      if (!(await chromeExited())) throw error;
+    }
+  }
+  const signals = ["SIGINT", "SIGTERM", "SIGHUP"];
+  function stop() {
+    process.exitCode = 1;
+    if (exited || !child?.pid || escalation) return;
+    signalRunner("SIGTERM");
+    escalation = setTimeout(() => signalRunner("SIGKILL"), 5000);
+  }
+  for (const signal of signals) process.on(signal, stop);
+  try {
+    const parentTmp = await NodeFSP.realpath(NodeOS.tmpdir());
+    dir = await NodeFSP.mkdtemp(NodePath.join(parentTmp, "persi-links-"));
+    const tmp = NodePath.join(dir, "tmp");
+    await NodeFSP.mkdir(tmp, { mode: 0o700 });
+    const nonce = NodeCrypto.randomBytes(24).toString("hex");
+    await NodeFSP.writeFile(NodePath.join(dir, ".child"), nonce, { flag: "wx", mode: 0o600 });
+    if (process.exitCode) throw new Error("Interrupted during setup");
+    child = NodeChildProcess.spawn(
+      process.execPath,
+      ["--experimental-strip-types", "--expose-gc", script, report, dir],
+      {
+        detached: groups,
+        stdio: ["ignore", "inherit", "inherit", "ipc"],
+        env: {
+          PATH: process.env.PATH,
+          HOME: dir,
+          TMPDIR: tmp,
+          TEMP: tmp,
+          TMP: tmp,
+          PERSI_LINKS_PARENT_TMP: parentTmp,
+          PERSI_LINKS_CHILD: nonce,
+          GIT_CONFIG_NOSYSTEM: "1",
+          PWDEBUG: "0",
+          STUDIO_CHROME: process.env.STUDIO_CHROME,
+          LANG: "C.UTF-8",
+        },
+      },
+    );
+    child.once("exit", () => {
+      exited = true;
+      clearTimeout(escalation);
+      clearTimeout(deadline);
+    });
+    child.on("message", (message) => {
+      if (
+        message?.chromePid === null ||
+        (Number.isSafeInteger(message?.chromePid) && message.chromePid > 0)
+      )
+        chromePid = message.chromePid;
+    });
+    deadline = setTimeout(
+      () => {
+        console.error("Link checks exceeded 15 minutes.");
+        stop();
+      },
+      15 * 60 * 1000,
+    );
+    const status = await new Promise((resolve, reject) => {
+      child.once("error", reject);
+      child.once("close", resolve);
+    });
+    process.exitCode ||= status ?? 1;
+  } finally {
+    clearTimeout(deadline);
+    clearTimeout(escalation);
+    child = undefined;
+    if (dir) {
+      try {
+        if (forced && !(await chromeExited())) {
+          await stopBrowser();
+        }
+        await check(chromeExited, 5000);
+        await NodeFSP.rm(dir, { recursive: true, force: true, maxRetries: 3 });
+      } catch (error) {
+        process.exitCode = 1;
+        console.error("Link checks left a temporary home at", dir, error.message);
+      }
+    }
+    for (const signal of signals) process.off(signal, stop);
   }
 }
