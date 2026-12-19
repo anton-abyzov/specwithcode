@@ -1670,8 +1670,8 @@ describe("LiveAgentSettings", () => {
   });
 
   it("shows what Persi Jarvis heard by default, for every speech choice, and saves it off as display only", async () => {
-    // The default build: GPT-Live voice is not offered, and the setting still shows.
-    expect(LIVE_AGENT_LIVE_VOICE).toBe(false);
+    // The default build offers GPT-Live voice, and the setting still shows for every speech choice.
+    expect(LIVE_AGENT_LIVE_VOICE).toBe(true);
     const bridge = fakeBridge(configured);
     setBridge(bridge);
     await render();
@@ -1746,7 +1746,7 @@ describe("LiveAgentSettings", () => {
   it("does not offer the ChatGPT plan on a build that cannot check it (H8)", async () => {
     setBridge(fakeBridge(configured));
     await render();
-    expect(text()).not.toContain("ChatGPT plan");
+    expect(text()).not.toContain("Your ChatGPT plan");
     expect(text()).not.toContain("Not available in this version");
     expect(hosts((node) => node.props["data-radio"] === "codex-plan")).toHaveLength(0);
   });

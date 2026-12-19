@@ -116,9 +116,9 @@ describe("ChatGPT voice in the Persi Jarvis settings (1953, route B)", () => {
 
   it("cannot be saved while its own switch is off, and choosing it asks for consent again", () => {
     const live = { ...base, speechBackend: "openai-live", consent: agreed };
-    // The GPT-Live switch does not turn it on.
+    // The GPT-Live switch does not turn it on when its own switch is off.
     expect(applyPatch(live, { speechBackend: "chatgpt-voice" }, null, true, false)).toBeNull();
-    expect(applyPatch(live, { speechBackend: "chatgpt-voice" }, null, true)).toBeNull();
+    expect(applyPatch(live, { speechBackend: "chatgpt-voice" }, null, false, false)).toBeNull();
     expect(applyPatch(live, { speechBackend: "chatgpt-voice" }, null, false, true)).toMatchObject({
       speechBackend: "chatgpt-voice",
       consent: null,

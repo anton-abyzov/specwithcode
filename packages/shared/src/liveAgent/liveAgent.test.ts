@@ -1392,10 +1392,11 @@ describe("GPT-Live voice choice (1953)", () => {
   const pcm = (bytes: number) => Buffer.from(new Uint8Array(bytes)).toString("base64");
 
   it("runs only while its switch is on, and is never offered or saved while it is off", () => {
-    expect(speechBackendOf(live)).toBe("apple");
+    expect(speechBackendOf(live)).toBe("openai-live");
     expect(speechBackendOf(live, true, true, false)).toBe("apple");
     expect(speechBackendOf(live, false, false, true)).toBe("openai-live");
-    expect(speechAudioRecipients(live)).toEqual([]);
+    expect(speechAudioRecipients(live)).toEqual([LIVE_AGENT_LIVE_AUDIO_RECIPIENT]);
+    expect(speechAudioRecipients(live, true, false)).toEqual([]);
     expect(speechAudioRecipients(live, true, true)).toEqual([LIVE_AGENT_LIVE_AUDIO_RECIPIENT]);
     const off = { cloud: true, local: true, live: false };
     expect(speechChoiceOffered("openai-live", off)).toBe(false);

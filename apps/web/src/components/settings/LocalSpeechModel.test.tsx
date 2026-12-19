@@ -115,6 +115,8 @@ async function render(available: boolean, initial: Partial<LiveAgentConfig> = {}
             config={config}
             busy={false}
             cloud={false}
+            live={false}
+            plan={false}
             save={async (patch) => {
               await save(patch);
               setConfig((current) => ({ ...current, ...patch }));
