@@ -166,6 +166,7 @@ import {
   LIMIT_PRESWITCH_COMMAND_PREFIX,
   launchFallbackAfterMove,
   limitPreswitchAfterMove,
+  sameRunModel,
 } from "@specweave-studio/shared/threadModelIdentity";
 import {
   derivePendingBackgroundWork,
@@ -622,6 +623,11 @@ function limitStopStillHolds(projection: OrchestrationV2ThreadProjection, nowMs:
   return !Number.isFinite(resetMs) || resetMs > nowMs;
 }
 
+// A context-window suffix changes the variant, not the selected model.
+// Re-selecting the exact same fallback is a deliberate choice to keep it.
+const variantOnly = (from: ModelSelection, to: ModelSelection) =>
+  from.model !== to.model && sameRunModel(from, to);
+
 /**
  * The `launchFallbackFrom` and `limitPreswitchFrom` a selection move writes,
  * each present only when the thread stands in for a model, so other thread
@@ -640,7 +646,10 @@ function launchFallbackFields(
   // Only explicit selection commands pass an id. Choosing the current fallback
   // is still a pick; routine sends carry no id and retain their origin.
   const preswitch =
-    commandId !== undefined && !byServer && thread.limitPreswitchFrom != null
+    commandId !== undefined &&
+    !byServer &&
+    thread.limitPreswitchFrom != null &&
+    !variantOnly(thread.modelSelection, to)
       ? null
       : limitPreswitchAfterMove(
           thread.limitPreswitchFrom,
@@ -4528,7 +4537,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             ...thread,
             providerInstanceId: command.modelSelection.instanceId,
             modelSelection: command.modelSelection,
-            ...(!isServerSelectionMove(command.commandId) || isLimitWayBack(command.commandId)
+            ...((!isServerSelectionMove(command.commandId) &&
+              !variantOnly(thread.modelSelection, command.modelSelection)) ||
+            isLimitWayBack(command.commandId)
               ? {
                   limitSelectionBoundary: {
                     atMs: DateTime.toEpochMillis(now),
@@ -6780,8 +6791,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               payload: { ...sourcePlan, status: "completed" },
             });
 
-      // A busy composer defers its pick until send. An explicit re-selection
-      // pins the current stand-in even when the run is steered or queued.
+      // A busy composer defers its pick until send. Record the choice even
+      // when the person re-selects the stand-in, steers or queues the run.
       // Inherited model echoes and context-window variants keep their origin.
       if (
         command.modelSelectionExplicit &&
@@ -6790,8 +6801,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         (command.creationSource === "web" || command.creationSource === "mobile") &&
         !command.manualCodexCreditIntent &&
         !isNativeMaintenanceCommand(command) &&
-        modelSelection.instanceId === projection.thread.modelSelection.instanceId &&
-        modelSelection.model === projection.thread.modelSelection.model
+        !variantOnly(projection.thread.modelSelection, modelSelection)
       ) {
         const pickedAt = yield* DateTime.now;
         // Later option changes in this dispatch also spread the projection.

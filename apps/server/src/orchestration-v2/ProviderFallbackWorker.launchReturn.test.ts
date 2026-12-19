@@ -117,6 +117,7 @@ interface World {
   launch: typeof pick | null;
   refresh?: () => void;
   pinnedAt?: number;
+  hidden?: boolean;
   claude: ServerProvider;
   settings: ServerSettings;
   /** A person's Stop on the latest run. */
@@ -168,7 +169,8 @@ function layers(state: World) {
       getInstance: () => Effect.succeed(undefined),
     }),
     Layer.mock(ProjectionStore.ProjectionStoreV2)({
-      getShellSnapshot: () => Effect.sync(() => ({ threads: [shellOf(state)] }) as never),
+      getShellSnapshot: () =>
+        Effect.sync(() => ({ threads: state.hidden ? [] : [shellOf(state)] }) as never),
       getThreadShell: () => Effect.sync(() => shellOf(state) as never),
       getThreadRecords: (_threadId, _fields, filter) =>
         Effect.sync(
@@ -307,6 +309,34 @@ describe("the way back from a launch fallback", () => {
         expect(reads).toBe(1);
         expect(state.dispatched).toEqual([]);
       }).pipe(Effect.provide(layers(state)), Effect.provideService(ProviderFallbackEnv, {}));
+      // A restarted worker sees the same boundary from the thread record.
+      expect(yield* sweepAt(state, later + 7 * 60_000)).toEqual([]);
+      expect(reads).toBe(1);
+    }),
+  );
+
+  it.effect("forgets a cached origin when its shell leaves the active set", () =>
+    Effect.gen(function* () {
+      const state = world(95);
+      let reads = 0;
+      state.refresh = () => {
+        reads++;
+      };
+      yield* Effect.gen(function* () {
+        yield* TestClock.setTime(later);
+        const sweep = yield* makeSweep;
+        yield* sweep();
+        state.hidden = true;
+        yield* TestClock.adjust("1 minute");
+        yield* sweep();
+        // Same run and selection, but the origin was cleared while hidden.
+        state.hidden = false;
+        state.launch = null;
+        yield* TestClock.adjust("6 minutes");
+        yield* sweep();
+      }).pipe(Effect.provide(layers(state)), Effect.provideService(ProviderFallbackEnv, {}));
+      expect(reads).toBe(0);
+      expect(state.dispatched).toEqual([]);
     }),
   );
 

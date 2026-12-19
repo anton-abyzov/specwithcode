@@ -1763,9 +1763,10 @@ export const makeSweep = Effect.gen(function* () {
     if (stale.length === 0) return false;
     const refreshed = yield* Effect.forEach(
       stale,
-      (provider) => readUsage(provider.instanceId, nowMs),
+      (provider) => readUsage(provider.instanceId, nowMs, Ref.set(woken, true)),
       { concurrency: "unbounded" },
     );
+    if (refreshed.includes("pending")) return "pending" as const;
     if (!refreshed.some(Boolean)) return false;
     yield* Effect.logInfo("orchestration-v2.provider-fallback.targets-read", {
       threadId: thread.id,
@@ -2245,6 +2246,19 @@ export const makeSweep = Effect.gen(function* () {
       maxAgeMs: wake ? 0 : SWEEP_SHELL_SNAPSHOT_MAX_AGE_MS,
     });
     requestDetails.retain(snapshot.threads.map((thread) => thread.id));
+    // Selection changes and new runs invalidate old keys. Keep at most the
+    // current origin per active thread, including cached negative results.
+    yield* Ref.update(origins, (current) => {
+      if (current.size === 0) return current;
+      const active = new Set(snapshot.threads.map(originKeyOf));
+      let retained = current;
+      for (const key of current.keys()) {
+        if (active.has(key)) continue;
+        if (retained === current) retained = new Map(current);
+        retained.delete(key);
+      }
+      return retained;
+    });
     const outlived = new Set<string>();
     for (const thread of snapshot.threads)
       if (yield* planLimitOutlived(thread, providers)) outlived.add(thread.id);
@@ -2659,26 +2673,32 @@ export const makeSweep = Effect.gen(function* () {
               : undefined;
           },
         );
-        if (skipped.length && (yield* refreshStaleTargets(thread, skipped, resolved, now))) {
+        if (skipped.length) {
+          const read = yield* refreshStaleTargets(thread, skipped, resolved, now);
+          // A slow probe wakes a fresh sweep. Never commit the lower choice
+          // while it is pending, nor make unrelated threads wait for it.
+          if (read === "pending") continue;
+          // A shared read may have finished since this sweep's snapshot.
           yield* rereadProviders;
           step = stepFor(thread, DateTime.toEpochMillis(yield* DateTime.now));
         }
       }
       // A context stop reads stale providers before it moves, even when a
       // target is found: home with an old reading may have room again.
-      if (
-        (step === null || failedOpen?.cause === "context") &&
-        (yield* refreshStaleTargets(
+      if (step === null || failedOpen?.cause === "context") {
+        const read = yield* refreshStaleTargets(
           thread,
           providersFor(thread),
           resolved,
           now,
           failedOpen,
           idleWithoutTarget,
-        ))
-      ) {
-        yield* rereadProviders;
-        step = stepFor(thread, DateTime.toEpochMillis(yield* DateTime.now));
+        );
+        if (read === "pending") continue;
+        if (read) {
+          yield* rereadProviders;
+          step = stepFor(thread, DateTime.toEpochMillis(yield* DateTime.now));
+        }
       }
       if (
         step?.type === "switch" &&

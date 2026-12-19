@@ -142,6 +142,7 @@ function harness(
 ) {
   const state = {
     providers,
+    beforeRefresh: Effect.void,
     refresh: (id: string) => {
       void id;
     },
@@ -161,10 +162,12 @@ function harness(
     Layer.mock(Providers.ProviderRegistry)({
       getProviders: Effect.sync(() => state.providers),
       refreshInstance: (id) =>
-        Effect.sync(() => {
-          state.refresh(id);
-          return state.providers;
-        }),
+        state.beforeRefresh.pipe(
+          Effect.map(() => {
+            state.refresh(id);
+            return state.providers;
+          }),
+        ),
     }),
     Layer.mock(Instances.ProviderInstanceRegistry)({
       getInstance: () => Effect.succeed(undefined),
@@ -511,5 +514,61 @@ itEffect.effect.each([true, false])(
       yield* sweep();
       expect(reads).toEqual([codex]);
       expect(selection(state.dispatched[0])).toMatchObject(next);
+    }),
+);
+
+itEffect.effect.each([true, false])(
+  "lets a slow higher entry finish before falling through, without blocking the sweep (room %s)",
+  (room) =>
+    Effect.gen(function* () {
+      const codex = ProviderInstanceId.make("codex");
+      const second = { instanceId: codex, model: "gpt-6" };
+      const third = { instanceId: claudeId, model: opus };
+      const first = { instanceId: copilotId, model: neon };
+      const { state, sweep } = yield* harness(
+        { ...settings, modelLanes: { routine: [first, second, third], complex: [] } },
+        [
+          withRoom(provider(copilotId, "acpRegistry", stoppedAt), neon, 100),
+          withRoom(provider(codex, "codex", stoppedAt - 301_000), second.model, 25),
+          withRoom(provider(claudeId, "claudeAgent", stoppedAt), opus, 20),
+        ],
+      );
+      const r1 = run("r1", 1, copilotId, neon, "m1", stoppedAt);
+      state.runs = [r1];
+      state.threads = [stoppedShell(r1)];
+      const reads: string[] = [];
+      state.beforeRefresh = Effect.sleep("8 seconds");
+      state.refresh = (id) => {
+        reads.push(id);
+        if (room)
+          state.providers[1] = withRoom(
+            provider(codex, "codex", stoppedAt + 13_000),
+            second.model,
+            20,
+          );
+      };
+      let ended = false;
+      yield* Effect.forkChild(
+        sweep().pipe(
+          Effect.tap(() =>
+            Effect.sync(() => {
+              ended = true;
+            }),
+          ),
+        ),
+      );
+      yield* TestClock.adjust("4 seconds");
+      expect(ended).toBe(true);
+      expect(state.dispatched).toHaveLength(0);
+      expect(state.considered).toHaveLength(0);
+      // Another thread fails while the same usage check is in flight.
+      yield* sweep.wake;
+      yield* sweep();
+      expect(state.dispatched).toHaveLength(0);
+      yield* TestClock.adjust("5 seconds");
+      yield* sweep();
+      expect(reads).toEqual([codex]);
+      expect(state.dispatched).toHaveLength(1);
+      expect(selection(state.dispatched[0])).toMatchObject(room ? second : third);
     }),
 );

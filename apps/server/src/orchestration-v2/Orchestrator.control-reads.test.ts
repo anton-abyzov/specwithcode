@@ -747,6 +747,7 @@ it.effect("ends a launch stand-in on a pick by hand, never on a server move", ()
       threadId: sentId,
       messageId: MessageId.make("message:launch-sent"),
       text: "Go on another model",
+      modelSelectionExplicit: true,
       attachments: [],
       modelSelection: { ...modelSelection, model: "gpt-6.5" },
       dispatchMode: { type: "start_immediately" },
@@ -754,6 +755,7 @@ it.effect("ends a launch stand-in on a pick by hand, never on a server move", ()
       creationSource: "web",
     });
     assert.isNull(yield* standIn(sentId));
+    assert.isFalse((yield* projections.getThread(sentId)).limitSelectionBoundary?.returned);
 
     // A delegated child on a model of its own stands in for nothing its parent did.
     const parentId = ThreadId.make("thread:launch-parent");

@@ -27,7 +27,10 @@ import {
 } from "@specweave-studio/contracts";
 import { safeErrorLogAttributes } from "@specweave-studio/client-runtime/errors";
 import { clampFileAttachmentUploadBytes } from "@specweave-studio/client-runtime/state/attachments";
-import { nextPastedTextFileName, pastedTextDisposition } from "@specweave-studio/client-runtime/text-paste";
+import {
+  nextPastedTextFileName,
+  pastedTextDisposition,
+} from "@specweave-studio/client-runtime/text-paste";
 import {
   parseCodexFeedbackCommand,
   submitCodexFeedback,
@@ -698,6 +701,11 @@ export function useThreadComposerState() {
         attachments,
         context: draft.context,
         modelSelection,
+        ...(draft.modelSelection !== undefined
+          ? { modelSelectionExplicit: true }
+          : activeThreadBusy
+            ? {}
+            : { modelSelectionExplicit: false }),
         runtimeMode: draft.runtimeMode ?? thread.runtimeMode,
         interactionMode: resolveProviderInteractionMode(
           provider,

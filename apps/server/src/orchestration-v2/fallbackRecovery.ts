@@ -98,23 +98,40 @@ export const makeUsageReader = <E>(
   refresh: (id: ProviderInstanceId) => Effect.Effect<unknown, E>,
   scope?: Scope.Scope,
 ) => {
-  const reads = new Map<ProviderInstanceId, { at: number; pending: Effect.Effect<void> | null }>();
-  return (id: ProviderInstanceId, now: number) =>
+  type Read = {
+    at: number;
+    running: boolean;
+    wait: Effect.Effect<void> | null;
+    wake?: Effect.Effect<void>;
+  };
+  const reads = new Map<ProviderInstanceId, Read>();
+  // A send can proceed on its current model after the short wait. A stopped
+  // thread choosing between targets needs a fresh sweep once the read ends.
+  const result = (entry: Read, wake?: Effect.Effect<void>) => {
+    if (entry.running && wake) {
+      entry.wake = wake;
+      return "pending" as const;
+    }
+    return true;
+  };
+  return (id: ProviderInstanceId, now: number, wake?: Effect.Effect<void>) =>
     Effect.gen(function* () {
       const prior = reads.get(id);
       if (prior && now >= prior.at && now - prior.at < FALLBACK_USAGE_MAX_AGE_MS) {
-        if (!prior.pending) return false;
-        yield* prior.pending.pipe(Effect.timeoutOption("3 seconds"));
-        return true;
+        if (!prior.running || (!prior.wait && !wake)) return false;
+        if (prior.wait) yield* prior.wait.pipe(Effect.timeoutOption("3 seconds"));
+        return result(prior, wake);
       }
-      const entry: { at: number; pending: Effect.Effect<void> | null } = { at: now, pending: null };
+      const entry: Read = { at: now, running: true, wait: null };
       const refreshOnce = Effect.suspend(() => refresh(id)).pipe(
         Effect.timeoutOption("60 seconds"),
         Effect.asVoid,
         Effect.catchCause(() => Effect.void),
         Effect.ensuring(
-          Effect.sync(() => {
-            entry.pending = null;
+          Effect.suspend(() => {
+            entry.running = false;
+            entry.wait = null;
+            return entry.wake ?? Effect.void;
           }),
         ),
       );
@@ -122,12 +139,12 @@ export const makeUsageReader = <E>(
         scope ? Effect.forkIn(refreshOnce, scope) : Effect.forkDetach(refreshOnce),
       );
       const wait = start.pipe(Effect.flatMap(Fiber.await), Effect.asVoid);
-      entry.pending = wait;
+      entry.wait = wait;
       reads.set(id, entry);
       // A sweep may visit thousands of threads using this same provider.
       // Only concurrent callers share the wait. Later ones use the snapshot.
       yield* wait.pipe(Effect.timeoutOption("3 seconds"));
-      entry.pending = null;
-      return true;
+      entry.wait = null;
+      return result(entry, wake);
     });
 };

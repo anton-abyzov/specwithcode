@@ -77,3 +77,28 @@ it.effect("a slow refresh outlives the send deadline and updates the shared sour
     expect(starts).toBe(1);
   }),
 );
+
+it.effect("a target joins a slow send read and wakes the sweep even on timeout", () =>
+  Effect.gen(function* () {
+    const id = ProviderInstanceId.make("codex");
+    let calls = 0;
+    let wakes = 0;
+    const wake = Effect.sync(() => {
+      wakes++;
+    });
+    const read = makeUsageReader(() =>
+      Effect.sync(() => {
+        calls++;
+      }).pipe(Effect.andThen(Effect.never)),
+    );
+    yield* Effect.forkChild(read(id, 0));
+    yield* TestClock.adjust("4 seconds");
+    expect(yield* read(id, 4000, wake)).toBe("pending");
+    expect(yield* read(id, 4100, wake)).toBe("pending");
+    expect(wakes).toBe(0);
+    yield* TestClock.adjust("57 seconds");
+    expect(wakes).toBe(1);
+    expect(yield* read(id, 61000, wake)).toBe(false);
+    expect(calls).toBe(1);
+  }),
+);
