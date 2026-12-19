@@ -891,11 +891,17 @@ export class ReplyGuard implements ReplyGate {
  */
 export const WINDOW_GAP_MS = 1_500;
 
+interface ReplyLine {
+  readonly line: number;
+  /** When it went up. */
+  readonly at: number;
+  /** A burst of reply audio began after it went up: GPT-Live said it, in its words or Persi's. */
+  heard: boolean;
+}
+
 interface OpenWindow {
-  readonly lines: number[];
-  /** When the first of its lines went up. */
-  readonly since: number;
-  /** Its reply began: a burst that started after the line went up. */
+  readonly lines: ReplyLine[];
+  /** Its reply began: a burst that started after one of its lines went up. */
   started: boolean;
   /** The window's last voiced chunk; null before it started. */
   voicedAt: number | null;
@@ -903,7 +909,7 @@ interface OpenWindow {
   playedMs: number;
   /** Twice the time its lines take to say: past it the model is not saying them any more. */
   budgetMs: number;
-  /** The budget ran out: nothing more plays, and the window ends at its next quiet. */
+  /** The budget ran out: nothing more plays until another line joins. */
   spent: boolean;
 }
 
@@ -914,17 +920,16 @@ const sayMsOf = (text: string) => 1_000 + 80 * text.length;
  * comes, with no word check (owner decision, December 18, 2026: GPT-Live may reword). Rules:
  *
  * - No window, no audio: the model never speaks before Persi released a line.
- * - The window's audio starts with the first burst that begins after the line went up (a voiced
- *   chunk after at least `BURST_QUIET_MS` of quiet). A burst already under way is the model's own
- *   answer still playing: it stays silent.
+ * - A line counts as said once a burst of reply audio (a voiced chunk after at least
+ *   `BURST_QUIET_MS` of quiet) begins after it went up. A burst already under way is the model's
+ *   own answer still playing: it stays silent. The window's audio starts with the first such burst.
  * - Once started, every voiced chunk plays at once, with no hold, and quiet chunks play up to
- *   `BURST_QUIET_MS` after the last voiced one (a longer pause is shortened, never cut). The
- *   window ends `WINDOW_GAP_MS` after the last voiced chunk, or when twice the lines' speaking
- *   time has played.
- * - A line released while the window is open joins it. Every line of a window that played voiced
- *   audio gets `spoken: true`; a window whose reply never started within `GUARD_START_MS` gives
- *   each line `false`, and this Mac speaks it. A talk press, a new utterance or the end of the
- *   session drops the rest: lines whose reply had started count as said, the others go to this Mac.
+ *   `BURST_QUIET_MS` after the last voiced one (a longer pause is shortened, never cut). Nothing
+ *   more plays once twice the lines' speaking time has played.
+ * - A line released while the window is open joins it, with its own `GUARD_START_MS` to be said.
+ *   The window ends `WINDOW_GAP_MS` after the last voiced chunk once every line was said or waited
+ *   its time. Each line said gets `spoken: true`; each other line gets `false`, and this Mac
+ *   speaks it. A talk press, a new utterance or the end of the session ends it the same way.
  * - Output transcript text is not used.
  */
 export class ReplyWindowGuard implements ReplyGate {
@@ -939,21 +944,20 @@ export class ReplyWindowGuard implements ReplyGate {
   get dueAt(): number | null {
     const w = this.#window;
     if (w === null) return null;
-    return w.voicedAt === null ? w.since + GUARD_START_MS + 1 : w.voicedAt + WINDOW_GAP_MS + 1;
+    return this.#endsAt(w) + 1;
   }
 
   say(line: number, text: string, at: number): GuardOut {
     const settled = this.time(at);
     const w = this.#window;
     if (w !== null) {
-      w.lines.push(line);
+      w.lines.push({ line, at, heard: false });
       w.budgetMs += sayMsOf(text) * 2;
       w.spent = false;
       return settled;
     }
     this.#window = {
-      lines: [line],
-      since: at,
+      lines: [{ line, at, heard: false }],
       started: false,
       voicedAt: null,
       playedMs: 0,
@@ -974,15 +978,19 @@ export class ReplyWindowGuard implements ReplyGate {
     const settled = this.time(at);
     const w = this.#window;
     if (w === null) return settled;
-    if (!w.started) {
-      // Only a burst that begins after the line went up: speech running on from before it is
-      // the model's own answer. Silence before the reply is not sent.
-      const burstStarts = previous === null || at - previous >= BURST_QUIET_MS;
-      if (!chunk.voiced || !burstStarts || at < w.since) return settled;
-      w.started = true;
-    }
+    // Only a burst that begins after a line went up is that line's reply: speech running on from
+    // before it is the model's own answer.
+    const burstStarts = chunk.voiced && (previous === null || at - previous >= BURST_QUIET_MS);
+    if (burstStarts)
+      for (const line of w.lines)
+        if (line.at <= at) {
+          line.heard = true;
+          w.started = true;
+        }
+    // Silence before the reply is not sent.
+    if (!w.started) return settled;
     if (chunk.voiced) w.voicedAt = at;
-    else if (w.voicedAt !== null && at - w.voicedAt > BURST_QUIET_MS) return settled;
+    else if (w.voicedAt === null || at - w.voicedAt > BURST_QUIET_MS) return settled;
     if (w.spent) return settled;
     if (w.playedMs + chunk.ms > w.budgetMs) {
       w.spent = true;
@@ -994,25 +1002,33 @@ export class ReplyWindowGuard implements ReplyGate {
 
   time(at: number): GuardOut {
     const w = this.#window;
-    if (w === null) return NOTHING;
-    if (w.voicedAt === null && at - w.since > GUARD_START_MS) return this.#end(false);
-    if (w.voicedAt !== null && at - w.voicedAt > WINDOW_GAP_MS) return this.#end(true);
-    return NOTHING;
+    if (w === null || at <= this.#endsAt(w)) return NOTHING;
+    return this.#end();
   }
 
   interrupt(_at: number): GuardOut {
-    return this.#end(this.#window?.voicedAt != null);
+    return this.#end();
   }
 
   close(_at: number): GuardOut {
-    return this.#end(this.#window?.voicedAt != null);
+    return this.#end();
   }
 
-  #end(spoken: boolean): GuardOut {
+  /** The window ends after this: its reply went quiet, and no line still has time to be said. */
+  #endsAt(w: OpenWindow): number {
+    let due = w.voicedAt === null ? -Infinity : w.voicedAt + WINDOW_GAP_MS;
+    for (const line of w.lines) if (!line.heard) due = Math.max(due, line.at + GUARD_START_MS);
+    return due;
+  }
+
+  #end(): GuardOut {
     const w = this.#window;
     if (w === null) return NOTHING;
     this.#window = null;
-    return { play: [], verdicts: w.lines.map((line) => ({ line, spoken })) };
+    return {
+      play: [],
+      verdicts: w.lines.map((line) => ({ line: line.line, spoken: line.heard })),
+    };
   }
 }
 

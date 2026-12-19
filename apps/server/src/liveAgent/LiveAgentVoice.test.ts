@@ -788,20 +788,47 @@ it("drops the rest on a talk press: a started reply was said, a line not yet sta
 
 it("joins a second line to an open window and stops at twice the lines' speaking time", () => {
   const guard = new ReplyWindowGuard();
+  const voiced = (at: number) => guard.audio({ at, pcm: "", ms: 100, voiced: true }).play.length;
+  const quiet = (at: number) => guard.audio({ at, pcm: "", ms: 100, voiced: false }).play.length;
   guard.say(1, "Done.", 0);
-  let at = 100;
   let played = 0;
+  for (let at = 100; at <= 1_000; at += 100) played += voiced(at);
+  for (let at = 1_100; at <= 1_400; at += 100) played += quiet(at);
+  guard.say(2, "Saved.", 1_150);
   // Each line may play twice its speaking time (1,000 ms plus 80 ms a character).
-  for (; at <= 1_000; at += 100)
-    played += guard.audio({ at, pcm: "", ms: 100, voiced: true }).play.length;
-  guard.say(2, "Saved.", at);
-  for (; at <= 10_000; at += 100)
-    played += guard.audio({ at, pcm: "", ms: 100, voiced: true }).play.length;
+  let at = 1_500;
+  for (; at <= 10_000; at += 100) played += voiced(at);
   const budget = 2 * (1_000 + 80 * "Done.".length) + 2 * (1_000 + 80 * "Saved.".length);
   expect(played * 100).toBe(Math.floor(budget / 100) * 100);
   expect(guard.time(at + WINDOW_GAP_MS).verdicts).toEqual([
     { line: 1, spoken: true },
     { line: 2, spoken: true },
+  ]);
+});
+
+it("waits for a joined line's own reply after the first one went quiet", () => {
+  const guard = new ReplyWindowGuard();
+  const voiced = (at: number) => guard.audio({ at, pcm: "", ms: 100, voiced: true });
+  guard.say(1, "Checking.", 0);
+  expect(voiced(200).play).toHaveLength(1);
+  expect(voiced(300).play).toHaveLength(1);
+  guard.say(2, "Opened main.py.", 1_300);
+  // The model starts the result 1.6 s after "Checking." ended: past the gap, inside its own time.
+  expect(guard.time(1_900).verdicts).toEqual([]);
+  expect(voiced(1_900).play).toHaveLength(1);
+  expect(guard.time(1_900 + WINDOW_GAP_MS + 1).verdicts).toEqual([
+    { line: 1, spoken: true },
+    { line: 2, spoken: true },
+  ]);
+  // A joined line the model never starts goes to this Mac, and the first stays said.
+  const skipped = new ReplyWindowGuard();
+  skipped.say(1, "Checking.", 0);
+  skipped.audio({ at: 200, pcm: "", ms: 100, voiced: true });
+  skipped.say(2, "Opened main.py.", 1_000);
+  expect(skipped.dueAt).toBe(1_000 + GUARD_START_MS + 1);
+  expect(skipped.time(1_000 + GUARD_START_MS + 1).verdicts).toEqual([
+    { line: 1, spoken: true },
+    { line: 2, spoken: false },
   ]);
 });
 
@@ -975,6 +1002,29 @@ it.effect("word matcher: never plays a line the model reworded, and gives it to 
       ]);
     }),
   ),
+);
+
+it.effect(
+  "a second line in the reply window joins it, and both are spoken in GPT-Live's words",
+  () =>
+    withVoice({}, ({ voice, fake }) =>
+      Effect.gen(function* () {
+        const { lines, send } = yield* read(voice);
+        const [session] = fake.sessions;
+        yield* heard(session!);
+        yield* send({ m: "say", item: 1, line: 1, text: "Checking." });
+        yield* speak(session!, "One moment.");
+        yield* send({ m: "say", item: 1, line: 2, text: "Opened main.py." });
+        yield* speak(session!, "Main dot py is open.");
+        yield* quiet(session!, 20);
+        const voiced = lines.filter((line) => line.t === "audio" && line.pcm === VOICED_REPLY);
+        expect(voiced).toHaveLength(2 + 5);
+        expect(lines.filter((line) => line.t === "line")).toEqual([
+          { t: "line", line: 1, spoken: true },
+          { t: "line", line: 2, spoken: true },
+        ]);
+      }),
+    ),
 );
 
 it.effect("word matcher: a second line while the first is said joins it, and both are spoken", () =>

@@ -435,6 +435,18 @@ export class VoiceRelay {
     return { taken: taken.promise, heard: heard.promise, passed };
   }
 
+  /**
+   * A line of the current turn that this Mac speaks with Persi's exact words (an `exact` line:
+   * a refusal, a failure, a blocked step, "nothing changed"). It never goes to GPT-Live, and the
+   * rest of the turn speaks on this Mac too, one voice in order. The answer tells whether a talk
+   * press, Stop or new speech came since.
+   */
+  macLine(): () => boolean {
+    if (this.#turnItem !== null) this.#macItem = this.#turnItem;
+    const passes = this.#passes;
+    return () => this.#passes !== passes;
+  }
+
   /** The helper's `voicePlaying`: GPT-Live hears nothing while its reply plays on the Mac. */
   playing(on: boolean): void {
     if (this.#muted === on) return;

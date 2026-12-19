@@ -8143,6 +8143,47 @@ describe("a session on this Mac", () => {
       cancel.resolve();
     });
 
+    it("speaks an exact line on this Mac only after GPT-Live said the line before it", async () => {
+      const r = await begin(true, ["liveVoice"]);
+      server.turn.mockResolvedValueOnce({ ok: false, error: "unreachable" });
+      await r.sessions.listen(true);
+      r.emit[0]!({ t: "open", voice: "voice-1", model: "gpt-live-1.2" });
+      const push = (event: HelperEvent) => wire.socket.push(encodeHelperMessage(event)!);
+      push({ event: "partial", utterance: 1, revision: 1, text: "what is to" });
+      push({ event: "final", utterance: 1, revision: 2, text: "what is to plus to" });
+      await flush();
+      r.emit[0]!({ t: "transcript", item: 1, text: "What is 2 + 2?", final: true });
+      for (let i = 0; i < 6; i++) await flush();
+      // GPT-Live took the answer and is still saying it when a typed request fails.
+      push({ event: "typed", text: "summarize this page" });
+      for (let i = 0; i < 6; i++) await flush();
+      const observe = wire.received.find((request) => request.op === "observe")!;
+      wire.socket.push(encodeHelperMessage({ ...frameBody(), id: observe.id, op: "observe" })!);
+      for (let i = 0; i < 12; i++) await flush();
+      const says = () =>
+        wire.received.flatMap((request) =>
+          request.op === "say" ? [{ text: request.text, speak: request.speak }] : [],
+        );
+      const failure = "Persi Jarvis lost the model's answer. Try again.";
+      // The failure shows at once and waits for this Mac's voice: the two never overlap.
+      expect(says()).toEqual([
+        { text: "2 + 2 is 4.", speak: false },
+        { text: failure, speak: false },
+      ]);
+      const sent = r.voiceSend.mock.calls.map(([body]) => body as { m: string; line?: number });
+      expect(sent.filter((body) => body.m === "say")).toHaveLength(1);
+      // GPT-Live said its line: only now does this Mac speak the failure, in Persi's words.
+      r.emit[0]!({ t: "line", line: sent.find((body) => body.m === "say")!.line!, spoken: true });
+      for (let i = 0; i < 6; i++) await flush();
+      expect(says()).toEqual([
+        { text: "2 + 2 is 4.", speak: false },
+        { text: failure, speak: false },
+        { text: failure, speak: true },
+      ]);
+      r.sessions.stop();
+      cancel.resolve();
+    });
+
     it("speaks a released line on this Mac when the server did not take it", async () => {
       const r = await begin(true, ["liveVoice"]);
       await r.sessions.listen(true);

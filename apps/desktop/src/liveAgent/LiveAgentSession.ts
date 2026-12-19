@@ -280,8 +280,13 @@ interface Live {
   speech: LiveAgentSpeechBackend;
   /** GPT-Live voice for this session: made with the loop, only when `speech` is `openai-live`. */
   voice: VoiceRelay | null;
-  /** Lines GPT-Live did not say, spoken on this Mac one after another. */
+  /**
+   * The released lines of GPT-Live voice in order: each line GPT-Live took waits for its verdict
+   * here, and a line for this Mac speaks only after the lines before it, one voice at a time.
+   */
   macVoice: Promise<void>;
+  /** Lines still in `macVoice`; 0 when a line for this Mac may speak at once. */
+  macQueued: number;
   /** The helper's newest utterance, so the voice relay hears when a new one opens. */
   voiceUtterance: number;
   /**
@@ -790,6 +795,7 @@ export class LiveAgentSessions {
       speech: "apple",
       voice: null,
       macVoice: Promise.resolve(),
+      macQueued: 0,
       voiceUtterance: 0,
       afterFinal: null,
       speechModel: null,
@@ -1436,24 +1442,37 @@ export class LiveAgentSessions {
           // "nothing changed" (`exact`), or a line with no kind, is spoken here word for word.
           request: async (body, said) => {
             const voice = live.voice;
-            if (body.op === "say" && body.speak && voice && said?.kind === "result") {
-              const line = voice.say(body.text);
-              const taken = await line.taken;
-              if (!taken && !live.halted) return pipe.request(body);
-              const shown = pipe.request({ ...body, speak: false });
-              if (taken)
-                void line.heard.then((heard) => {
-                  if (heard !== false) return;
-                  live.macVoice = live.macVoice.then(() =>
-                    live.halted || line.passed()
-                      ? undefined
-                      : pipe.request(body).then(() => undefined),
-                  );
-                  live.macVoice = live.macVoice.catch(() => undefined);
+            if (body.op !== "say" || !body.speak || !voice) return pipe.request(body);
+            const queue = (speak: () => Promise<unknown> | undefined) => {
+              live.macQueued += 1;
+              live.macVoice = live.macVoice
+                .then(() => (live.halted ? undefined : speak()))
+                .then(
+                  () => undefined,
+                  () => undefined,
+                )
+                .finally(() => {
+                  live.macQueued -= 1;
                 });
+            };
+            // This Mac speaks a line after the lines before it, so the two voices never overlap.
+            const onMac = (passed: () => boolean) => {
+              if (live.macQueued === 0) return pipe.request(body);
+              const shown = pipe.request({ ...body, speak: false });
+              queue(() => (passed() ? undefined : pipe.request(body)));
               return shown;
-            }
-            return pipe.request(body);
+            };
+            if (said?.kind !== "result") return onMac(voice.macLine());
+            const line = voice.say(body.text);
+            const taken = await line.taken;
+            if (!taken && !live.halted) return onMac(line.passed);
+            const shown = pipe.request({ ...body, speak: false });
+            if (taken)
+              queue(async () => {
+                if ((await line.heard) === false && !live.halted && !line.passed())
+                  await pipe.request(body);
+              });
+            return shown;
           },
           // "Show what Persi Jarvis heard" off: the bubble gets the state without the person's
           // words. The loop still has them, and so do the planner and the log.

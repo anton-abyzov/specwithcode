@@ -426,6 +426,22 @@ extension AgentTests {
     draft.showMic(ListenTurn())
     expect(draft.line.detail != ListenTurn.draftNotice, "the next render drops the ended typed-words line")
 
+    // "Show what Persi Jarvis heard" off: the person's words never show, partial or sent back.
+    let shown = LiveCompanion()
+    shown.setState("thinking", label: nil, transcript: "Open Calendar", recipient: nil)
+    expect(shown.line.detail.contains("Open Calendar"), "the words show by default: \(shown.line.detail)")
+    shown.setShowsHeard(false)
+    expect(!shown.line.detail.contains("Open Calendar"), "turning it off clears the words shown")
+    let hidden = LiveCompanion()
+    hidden.setShowsHeard(false)
+    hidden.setPartial("Open Calendar", utterance: 1)
+    hidden.setState("thinking", label: nil, transcript: nil, recipient: nil)
+    expect(!hidden.line.detail.contains("Open Calendar"), "a partial stays hidden: \(hidden.line.detail)")
+    let sent = LiveCompanion()
+    sent.setShowsHeard(false)
+    sent.setState("thinking", label: nil, transcript: "Open Calendar", recipient: nil)
+    expect(!sent.line.detail.contains("Open Calendar"), "a request sent back stays hidden")
+
     // A mic warning is newer than a mic notice: it shows with its tone, never behind the notice.
     let access: AgentPermissionMap = [.microphone: .granted, .speech: .granted]
     let silent = LiveCompanion()

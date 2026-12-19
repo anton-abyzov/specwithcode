@@ -401,10 +401,10 @@ export const NOTHING_DONE_TEXT = "I didn't find a step to take for that. Tell me
  * A GPT-Live voice may reword a `result` line (owner decision, December 18, 2026). An `exact` line
  * never goes to GPT-Live: the voice on this Mac speaks Persi's own words.
  */
-export type SayKind = "result" | "exact";
+type SayKind = "result" | "exact";
 
 /** What the loop knows about a `say` request; it never goes to the helper. */
-export interface SayMeta {
+interface SayMeta {
   readonly kind: SayKind;
 }
 
@@ -829,6 +829,11 @@ interface Turn {
   summary: string;
   /** `say` lines after this turn's input: a claim about the effect waits until it is seen. */
   held: string[];
+  /**
+   * Held lines this loop wrote, not the planner: the end of a page, a window step that changed
+   * nothing or less than asked. They report "nothing changed", so they are `exact` (`SayKind`).
+   */
+  exactHeld: Set<string>;
   /** A model turn, not an instant command: its acts ask the server about the grant first. */
   planned: boolean;
   asked: boolean;
@@ -4792,7 +4797,9 @@ export class LiveAgentLoop {
     // Nothing visible changed (the end of a page, a pointer already there): not proven done.
     const outcome = this.#verdict(task);
     if (outcome === "done" && task.note) {
-      await this.#say("result", task.note, gen).catch(() => null);
+      // A note reports less than asked ("isn't on this Mac, so I opened it in the browser") or a
+      // window that went another way: Persi's own words.
+      await this.#say("exact", task.note, gen).catch(() => null);
       if (this.#stale(gen) || task.finished) return;
     }
     this.#finish(task, outcome);
@@ -4823,6 +4830,7 @@ export class LiveAgentLoop {
       done: false,
       summary: "",
       held: [],
+      exactHeld: new Set(),
       planned: true,
       asked: false,
       rejected: false,
@@ -5174,7 +5182,8 @@ export class LiveAgentLoop {
   async #sayHeld(task: Task, turn: Turn, gen: number): Promise<void> {
     if (this.#verdict(task) !== "done") return;
     const held = turn.held.splice(0);
-    for (const text of held) await this.#say("result", text, gen).catch(() => null);
+    for (const text of held)
+      await this.#say(turn.exactHeld.has(text) ? "exact" : "result", text, gen).catch(() => null);
   }
 
   /**
@@ -5437,6 +5446,7 @@ export class LiveAgentLoop {
       task.steps[index] = "proven";
       turn.scrollEnd = scrollWay(command);
       if (!turn.held.includes(SCROLL_END_TEXT)) turn.held.push(SCROLL_END_TEXT);
+      turn.exactHeld.add(SCROLL_END_TEXT);
       return;
     }
     if (at === null) {
@@ -5539,7 +5549,7 @@ export class LiveAgentLoop {
     }
     if (evidence === "elsewhere") {
       await this.#say(
-        "result",
+        "exact",
         "That doesn't look like this step yet. Here it is again.",
         gen,
       ).catch(() => null);
@@ -6004,12 +6014,12 @@ export class LiveAgentLoop {
     task.local = true;
     this.#clocks(task, "guide");
     if (this.#lessonAt < 0) {
-      await this.#say("result", "There is no step to show again yet.", gen).catch(() => null);
+      await this.#say("exact", "There is no step to show again yet.", gen).catch(() => null);
       if (!this.#stale(gen)) this.#finish(task, "asked");
       return;
     }
     if (which === "back" && this.#lessonAt === 0) {
-      await this.#say("result", "This is the first step.", gen).catch(() => null);
+      await this.#say("exact", "This is the first step.", gen).catch(() => null);
       if (!this.#stale(gen)) this.#finish(task, "asked");
       return;
     }
@@ -6181,7 +6191,7 @@ export class LiveAgentLoop {
               // A new grant (a mode change) ended the one it was sent on: stop asking.
               cancel();
               if (!this.#closed)
-                this.#say("result", "The answer from the Persi assistant is in its chat.").catch(
+                this.#say("exact", "The answer from the Persi assistant is in its chat.").catch(
                   () => undefined,
                 );
               return;
@@ -6372,6 +6382,7 @@ export class LiveAgentLoop {
     turn.acted ||= retry.acted;
     turn.said ||= retry.said;
     turn.held.push(...retry.held.splice(0));
+    for (const text of retry.exactHeld) turn.exactHeld.add(text);
     if (retry.halted || turn.planned) {
       // The rest of a plan was made on the old look: the next turn plans on the new one. A
       // failed retry already said why in its own halt.
@@ -7098,11 +7109,16 @@ export class LiveAgentLoop {
           if (note) {
             // A no-op or a fallback is never followed by a claim that the requested change ran.
             task.note = undefined;
-            turn.held.push(task.yieldedTo ? spokenName(obs.app.name) + ". " + note : note);
+            const held = task.yieldedTo ? spokenName(obs.app.name) + ". " + note : note;
+            turn.held.push(held);
+            turn.exactHeld.add(held);
           }
         }
-        if (command.verb === "place" && reply.reason === "layout_clamped")
-          turn.held.push("One app keeps a minimum size, so its window is as close as it allows.");
+        if (command.verb === "place" && reply.reason === "layout_clamped") {
+          const held = "One app keeps a minimum size, so its window is as close as it allows.";
+          turn.held.push(held);
+          turn.exactHeld.add(held);
+        }
         if (real && command.verb === "draw") turn.drewInApp = true;
         if (real) {
           // Only input that really posted is timed; a refusal or a simulation is not an action.
