@@ -1,6 +1,6 @@
 import { ProjectAgent } from "./ProjectAgent";
 import { showProjectAgentFallback } from "./ProjectAgent.logic";
-import { useHandsOnThisMac } from "../sidebar/SidebarHands";
+import { useHandsOnThisMac } from "../sidebar/useHandsOnThisMac";
 import { handsSettingsLocation } from "../settings/settingsScopeNavigation";
 import { ComposerVoiceMenu } from "./ComposerVoiceMenu";
 import { needsYouLabel } from "@specweave-studio/client-runtime/state/projectAttention";

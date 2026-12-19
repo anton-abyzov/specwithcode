@@ -131,26 +131,31 @@ const configureMenu = (
   applicationMenuTemplate: Deferred.Deferred<readonly Electron.MenuItemConstructorOptions[]>,
   platform: "darwin" | "linux" = "linux",
   ask: DesktopLiveSelection["Service"]["ask"] = async () => null,
+  includeLiveAgent = true,
 ) =>
   Effect.gen(function* () {
     const menu = yield* DesktopApplicationMenu.DesktopApplicationMenu;
     yield* menu.configure;
   }).pipe(
     Effect.provide(
-      DesktopApplicationMenu.layer.pipe(
+      (includeLiveAgent
+        ? DesktopApplicationMenu.layer.pipe(
+            Layer.provide(
+              Layer.succeed(
+                DesktopLiveAgent,
+                DesktopLiveAgent.of({
+                  open: async (setup) => {
+                    setup?.();
+                    return { ok: false as const, error: "disabled" as const };
+                  },
+                  start: async () => ({ ok: false as const, error: "disabled" as const }),
+                }),
+              ),
+            ),
+          )
+        : DesktopApplicationMenu.layer
+      ).pipe(
         Layer.provide(Layer.succeed(DesktopLiveSelection, { ask })),
-        Layer.provide(
-          Layer.succeed(
-            DesktopLiveAgent,
-            DesktopLiveAgent.of({
-              open: async (setup) => {
-                setup?.();
-                return { ok: false as const, error: "disabled" as const };
-              },
-              start: async () => ({ ok: false as const, error: "disabled" as const }),
-            }),
-          ),
-        ),
         Layer.provideMerge(layerElectronMenu(applicationMenuTemplate)),
         Layer.provideMerge(layerDesktopWindow(selectedAction)),
         Layer.provideMerge(layerDesktopUpdates),
@@ -206,6 +211,49 @@ describe("DesktopApplicationMenu", () => {
       item.click({} as Electron.MenuItem, {} as Electron.BrowserWindow, {} as KeyboardEvent);
       assert.equal(yield* Deferred.await(selected), "open-live-agent-settings");
     }),
+  );
+  it.effect(
+    "falls back to project Persi Jarvis and Live Control exit 42 when DesktopLiveAgent is absent on Mac",
+    () =>
+      Effect.gen(function* () {
+        openPilot.mockClear();
+        const selected = yield* Deferred.make<string>();
+        const menu = yield* Deferred.make<readonly Electron.MenuItemConstructorOptions[]>();
+        yield* configureMenu(selected, menu, "darwin", async () => null, false);
+        const file = (yield* Deferred.await(menu)).find((item) => item.label === "File");
+        if (!Array.isArray(file?.submenu)) throw new Error("Missing Mac file menu");
+        assert.isUndefined(file.submenu.find((entry) => entry.label === "Ask Persi in Project…"));
+        const jarvisItems = file.submenu.filter((entry) => entry.label === "Persi Jarvis…");
+        assert.equal(jarvisItems.length, 1);
+        const jarvisItem = jarvisItems[0];
+        if (!jarvisItem?.click) throw new Error("Missing Persi Jarvis fallback item");
+        jarvisItem.click(
+          {} as Electron.MenuItem,
+          {} as Electron.BrowserWindow,
+          {} as KeyboardEvent,
+        );
+        assert.equal(yield* Deferred.await(selected), "ask-project-persi");
+
+        const selectedFromExit = yield* Deferred.make<string>();
+        const menuForExit = yield* Deferred.make<readonly Electron.MenuItemConstructorOptions[]>();
+        yield* configureMenu(selectedFromExit, menuForExit, "darwin", async () => null, false);
+        const fileForExit = (yield* Deferred.await(menuForExit)).find(
+          (item) => item.label === "File",
+        );
+        if (!Array.isArray(fileForExit?.submenu)) throw new Error("Missing Mac file menu");
+        const liveControl = fileForExit.submenu.find((entry) => entry.label === "Live Control…");
+        liveControl?.click?.(
+          {} as Electron.MenuItem,
+          {} as Electron.BrowserWindow,
+          {} as KeyboardEvent,
+        );
+        const onExit = openPilot.mock.calls.at(-1)?.[3] as (() => void) | undefined;
+        if (typeof onExit !== "function") {
+          throw new Error("Expected Live Control exit-42 fallback callback");
+        }
+        onExit();
+        assert.equal(yield* Deferred.await(selectedFromExit), "ask-project-persi");
+      }),
   );
   it.effect("installs the native menu and routes Settings through DesktopWindow", () =>
     Effect.gen(function* () {
