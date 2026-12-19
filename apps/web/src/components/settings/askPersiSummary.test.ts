@@ -287,3 +287,41 @@ it("describes ChatGPT voice on the plan by its own recipient, with no key and no
   expect(off.leaves).not.toContain("ChatGPT voice");
   expect(off.voice).toContain("Speech to text on this Mac.");
 });
+
+// M3-06: the review page, where consent is given, names the saved key that will pay for speech.
+it("names the borrowed OpenAI key on the consent page, beside the price outside the cap", () => {
+  const plan = { provider: "codex-plan", hasKey: false, speechBackend: "openai-realtime" } as const;
+  const checks = summary({ ...plan, hasDecisionsKey: true, speechKeyFrom: "decisions" });
+  expect(checks.voice).toContain("GPT-Live Transcribe");
+  expect(checks.voice).toContain("Uses the OpenAI API key saved for safety checks.");
+  expect(checks.cost).toContain("outside the session cap");
+  expect(summary({ ...plan, speechKeyFrom: "model" }).voice).toContain(
+    "Uses the OpenAI API key saved earlier for an OpenAI model.",
+  );
+  expect(summary(plan).voice).toContain("Speech to text on this Mac.");
+  // Typing only: the agreement still names the key that pays once the microphone is allowed.
+  const typing = summary(
+    { ...plan, hasDecisionsKey: true, speechKeyFrom: "decisions" },
+    null,
+    false,
+  );
+  expect(typing.cost).toContain("Uses the OpenAI API key saved for safety checks.");
+  expect(summary(plan, null, false).cost).not.toContain("Uses the OpenAI API key");
+});
+
+// M3-03: with Speech Recognition off, OpenAI hears alone and the summary never claims a backup.
+it("says this Mac is not a backup when Speech Recognition is off", () => {
+  const config = {
+    ...LIVE_AGENT_DEFAULT_CONFIG,
+    speechBackend: "openai-realtime",
+    hasKey: true,
+  } as const;
+  const input = { config, model: "Vision", cap: "$8", jev: null, hearAllowed: true };
+  expect(setupSummary(input, tx).voice).toContain("GPT-Live Transcribe, with this Mac as backup.");
+  const off = setupSummary({ ...input, appleSpeech: false }, tx).voice;
+  expect(off).toContain(
+    "GPT-Live Transcribe. Speech Recognition is off, so this Mac is not a backup.",
+  );
+  expect(off).not.toContain("with this Mac as backup");
+  expect(off).not.toContain("Speech to text on this Mac.");
+});

@@ -60,6 +60,7 @@ vi.mock("../ui/radio-group", () => ({
 import type { LiveAgentPlanVoiceCheck } from "@specweave-studio/shared/liveAgent/voiceSession";
 
 import * as jarvisSpeech from "./jarvisSpeech";
+import { OPENAI_KEYS_URL, OPENAI_PLAN_LIMITS_URL } from "./jarvisSpeech";
 import type { HandsBridge } from "./liveAgentBridge";
 import { planVoiceCheckNote, SpeechBackendChoice, usePlanVoiceCheck } from "./SpeechBackendChoice";
 
@@ -183,6 +184,70 @@ describe("SpeechBackendChoice", () => {
     expect(text()).not.toContain(PLANNER_KEY_LINE);
   });
 
+  // M3-06: on the plan, a saved OpenAI key is named as the one that pays, never asked for again.
+  it("names a borrowed OpenAI key on the plan and what removing speech's own key does", async () => {
+    const plan = {
+      speechBackend: "openai-realtime",
+      provider: "codex-plan",
+      hasKey: false,
+    } as const;
+    await render({ ...plan, hasDecisionsKey: true, speechKeyFrom: "decisions" }, true);
+    expect(text()).toContain("Uses the OpenAI API key saved for safety checks.");
+    expect(text()).toContain("No separate key saved");
+    expect(text()).not.toContain("No key saved");
+    expect(text()).not.toContain(NO_KEY_LINE);
+    await render({ ...plan, hasEarlierOpenAIKey: true, speechKeyFrom: "model" }, true);
+    expect(text()).toContain("Uses the OpenAI API key saved earlier for an OpenAI model.");
+    await render(
+      { ...plan, hasSpeechKey: true, hasDecisionsKey: true, speechKeyFrom: "speech" },
+      true,
+    );
+    expect(text()).toContain(
+      "Removing it switches speech to the OpenAI API key saved for safety checks.",
+    );
+    // An older server names no source: the key for checks never paid there, as before.
+    await render({ ...plan, hasDecisionsKey: true }, true);
+    expect(text()).toContain(NO_KEY_LINE);
+  });
+
+  it("says why speech needs a key, what the choice is and where a key is made", async () => {
+    const anchors = () => hosts((node) => node.type === "a");
+    const links = () => anchors().map((node) => node.props.href);
+    await render({ provider: "codex-plan", hasKey: true }, true);
+    expect(text()).not.toContain("GPT-Live voice conversation");
+    expect(links()).toEqual([]);
+    await choose("openai-realtime");
+    expect(text()).toContain(
+      "Your ChatGPT plan keeps running the model. It cannot pay for this transcription choice",
+    );
+    expect(text()).toContain("This choice needs an OpenAI API key, billed separately.");
+    expect(text()).toContain("It is not a GPT-Live voice conversation");
+    expect(text()).toContain(NO_KEY_LINE);
+    expect(links()).toEqual([OPENAI_KEYS_URL, OPENAI_PLAN_LIMITS_URL]);
+    for (const anchor of anchors())
+      expect(anchor.props).toMatchObject({ target: "_blank", rel: "noopener noreferrer" });
+    // On the plan with a speech key saved: the reason stays, the link to make a key goes.
+    await render(
+      {
+        speechBackend: "openai-realtime",
+        provider: "codex-plan",
+        hasKey: true,
+        hasSpeechKey: true,
+      },
+      true,
+    );
+    expect(text()).toContain("Speech uses this key.");
+    expect(text()).toContain("It cannot pay for this transcription choice");
+    expect(links()).toEqual([OPENAI_PLAN_LIMITS_URL]);
+    // A key that can pay is named before any audio is sent, and the link to make one goes away.
+    await render({ speechBackend: "openai-realtime", provider: "openai", hasKey: true }, true);
+    expect(text()).toContain(PLANNER_KEY_LINE);
+    expect(text()).toContain(PRICE_LINE);
+    expect(text()).toContain("separately from any ChatGPT plan");
+    expect(text()).not.toContain("Your ChatGPT plan keeps running the model");
+    expect(links()).toEqual([OPENAI_PLAN_LIMITS_URL]);
+  });
+
   it("keeps a saved speech key removable after switching back to this Mac", async () => {
     const save = await render({ speechBackend: "apple", hasSpeechKey: true }, true);
     expect(group().props["data-value"]).toBe("apple");
@@ -241,8 +306,15 @@ describe("SpeechBackendChoice", () => {
     expect(text()).toContain("OpenAI bills at least 15 seconds of every session.");
     expect(text()).toContain(LIVE_FALLBACK_LINE);
     expect(text()).not.toContain(FALLBACK_LINE);
-    // Speak replies is off by default: GPT-Live then only listens, and the row says so.
+    // Speak replies is off by default: GPT-Live then only listens. The row says so and offers it,
+    // and nothing turns it on but that click.
     expect(text()).toContain("Speak replies is off, so GPT-Live only listens.");
+    expect(save).toHaveBeenCalledTimes(1);
+    await click("Turn on Speak replies");
+    expect(save).toHaveBeenLastCalledWith({ speak: true });
+    expect(save).toHaveBeenCalledTimes(2);
+    expect(text()).not.toContain("Turn on Speak replies");
+    expect(text()).not.toContain("Speak replies is off");
     // No speed claim: the measurement does not back one.
     expect(text()).not.toMatch(/fast|speed|experimental|beta/i);
   });

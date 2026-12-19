@@ -36,6 +36,8 @@ export function modelShareText(share: LiveAgentConfig["share"] | undefined, tx: 
 interface SummaryInput {
   config: LiveAgentConfig;
   hearAllowed: boolean;
+  /** Speech Recognition is allowed, so the recognizer on this Mac can hear or back OpenAI up. */
+  appleSpeech?: boolean;
   /** Display label, including speed when the plan offers it. */
   model: string;
   /** Jev's actual destination from the server, if connected. */
@@ -57,6 +59,7 @@ export function setupSummary(
     hearAllowed,
     live = LIVE_AGENT_LIVE_VOICE,
     plan = LIVE_AGENT_PLAN_VOICE,
+    appleSpeech = true,
   }: SummaryInput,
   tx: Tx,
 ) {
@@ -214,7 +217,9 @@ export function setupSummary(
       ? (hearAllowed
           ? ""
           : tx("If you enable the microphone later, OpenAI GPT-Live can hear and answer you.") +
-            " ") + liveVoiceBilling(tx)
+            " ") +
+        liveVoiceBilling(tx) +
+        (!hearAllowed && hasSpeechKey(config) ? " " + speechKeySource(config, tx) : "")
       : planned
         ? (hearAllowed
             ? ""
@@ -227,7 +232,9 @@ export function setupSummary(
                 " ") +
             speechBilling(tx) +
             " " +
-            tx("Your ChatGPT subscription does not cover transcription.")
+            tx("Your ChatGPT subscription does not cover transcription.") +
+            // Typing now: the key that will pay once the microphone is allowed is named here.
+            (!hearAllowed && hasSpeechKey(config) ? " " + speechKeySource(config, tx) : "")
           : "",
   ]
     .filter(Boolean)
@@ -236,11 +243,17 @@ export function setupSummary(
   const input = !hearAllowed
     ? tx("Type your request.")
     : talking && hasSpeechKey(config)
-      ? tx("GPT-Live voice, with this Mac as backup.")
+      ? appleSpeech
+        ? tx("GPT-Live voice, with this Mac as backup.")
+        : tx("GPT-Live voice. Speech Recognition is off, so this Mac is not a backup.")
       : planned
-        ? tx("ChatGPT voice, with this Mac as backup.")
+        ? appleSpeech
+          ? tx("ChatGPT voice, with this Mac as backup.")
+          : tx("ChatGPT voice. Speech Recognition is off, so this Mac is not a backup.")
         : cloud && hasSpeechKey(config)
-          ? tx("GPT-Live Transcribe, with this Mac as backup.")
+          ? appleSpeech
+            ? tx("GPT-Live Transcribe, with this Mac as backup.")
+            : tx("GPT-Live Transcribe. Speech Recognition is off, so this Mac is not a backup.")
           : tx("Speech to text on this Mac.");
   const replies =
     // Speak replies stays the person's choice: with it off, GPT-Live only listens.

@@ -34,6 +34,8 @@ import {
   type LiveAgentMode,
   type LiveAgentProject,
   type LiveAgentRouteError,
+  LIVE_AGENT_CONFIG_KEY_SOURCES_QUERY,
+  withoutKeySources,
 } from "@specweave-studio/shared/liveAgent/protocol";
 import {
   encodePlanTurnHeader,
@@ -206,6 +208,12 @@ export const routeLayer = HttpRouter.use((router) =>
       return null;
     });
 
+    /** Whether the client asked for the key source fields an older desktop does not parse. */
+    const asksKeySources = Effect.map(HttpServerRequest.HttpServerRequest, (request) => {
+      const [name, value] = LIVE_AGENT_CONFIG_KEY_SOURCES_QUERY.split("=");
+      return new URLSearchParams(request.url.split("?")[1] ?? "").get(name!) === value;
+    });
+
     /** The JSON body, after authorization, within the route's cap; a code on refusal. */
     const body = (cap: number) =>
       Effect.gen(function* () {
@@ -249,7 +257,16 @@ export const routeLayer = HttpRouter.use((router) =>
       ),
     );
 
-    yield* router.add("GET", LIVE_AGENT_ROUTES.config, route(Effect.map(store.read, json)));
+    yield* router.add(
+      "GET",
+      LIVE_AGENT_ROUTES.config,
+      route(
+        Effect.gen(function* () {
+          const config = yield* store.read;
+          return json((yield* asksKeySources) ? config : withoutKeySources(config));
+        }),
+      ),
+    );
 
     // The ChatGPT plan check. It starts the installed Codex CLI and asks it about the sign-in,
     // models and limits; no screen, request or credential passes. POST "recheck" runs it again.
@@ -362,8 +379,9 @@ export const routeLayer = HttpRouter.use((router) =>
           const decisionsAllowed = yield* models.decisionsAllowed;
           // A consent on ChatGPT voice is bound to the Codex home Settings name now.
           const codexHome = yield* models.codexHome;
+          const keySources = yield* asksKeySources;
           const saved = yield* store
-            .save(patch, { decisionsAllowed, codexHome })
+            .save(patch, { decisionsAllowed, codexHome, keySources })
             .pipe(Effect.result);
           if (Result.isFailure(saved)) {
             // A failed write was rolled back, but a key may have changed for a moment: end every
@@ -374,7 +392,7 @@ export const routeLayer = HttpRouter.use((router) =>
           // Any other saved change bumps the version; grants pinned to the old one are over. A
           // display-only change keeps the version and every grant.
           if (!isDisplayOnlyPatch(patch)) yield* models.revokeAll;
-          return json(saved.success);
+          return json(keySources ? saved.success : withoutKeySources(saved.success));
         }),
       ),
     );

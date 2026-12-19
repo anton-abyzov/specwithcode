@@ -86,6 +86,7 @@ const LiveAgentDecider = await load("liveAgent/LiveAgentDecider.ts");
 const { routeLayer } = await load("liveAgent/LiveAgentHttp.ts");
 const LiveAgentModels = await load("liveAgent/LiveAgentModels.ts");
 const LiveAgentSpend = await load("liveAgent/LiveAgentSpend.ts");
+const LiveAgentVoice = await load("liveAgent/LiveAgentVoice.ts");
 const SqlitePersistence = await load("persistence/Sqlite.ts");
 const LiveAgentVoiceLayer = await load("liveAgent/LiveAgentVoice.ts");
 const GptLivePort = await load("voice/live/gptLivePort.ts");
@@ -94,6 +95,7 @@ const { LiveAgentPlanVoice } = await load("liveAgent/LiveAgentPlanVoice.ts");
 const { CodexInstallation } = await load("provider/CodexInstallation.ts");
 const ServerSettings = await load("serverSettings.ts");
 const { TeamRules } = await load("teamRules/TeamRules.ts");
+const { GptLive, GptLiveError } = await load("voice/live/gptLivePort.ts");
 
 const { codexArgs } = await load("liveAgent/adapters/codexPlan.ts");
 const { spawn: realSpawn } =
@@ -210,8 +212,14 @@ function serverLayer(
   const services = Layer.mergeAll(
     LiveAgentDecider.layer,
     Layer.effect(LiveAgentAsk, makeAsk(port)),
-    // GPT-Live voice is never chosen here: its socket port is never opened.
-    LiveAgentVoiceLayer.layer.pipe(Layer.provide(GptLivePort.layerSocket)),
+    // GPT-Live voice is off here: its port never reaches the network.
+    LiveAgentVoiceLayer.layer.pipe(
+      Layer.provide(
+        Layer.succeed(GptLivePort.GptLive)({
+          connect: () => Effect.fail(new GptLivePort.GptLiveError({ reason: "unreachable" })),
+        }),
+      ),
+    ),
     // ChatGPT voice starts the Codex it finds, through the real spawn.
     LiveAgentCodexVoiceLayer.layer,
   ).pipe(
@@ -421,6 +429,7 @@ function fakeHelper(socket: NodeNet.Socket, liveVoice = false) {
       case "hitTest":
       case "recordable":
       case "textWindow":
+      case "heard":
       case "speechKey":
       case "labels":
         return { id, op: request.op, error: "unsupported" };

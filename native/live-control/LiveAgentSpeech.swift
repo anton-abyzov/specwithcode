@@ -281,7 +281,16 @@ struct SpeechUtterances {
     return [.startSegment(generation)]
   }
 
+  /// A stop is owed: the open utterances finish and no new one opens.
+  private(set) var closing = false
+
+  mutating func finish() -> [Action] {
+    closing = true
+    return speechEnded()
+  }
+
   mutating func speechStarted() -> [Action] {
+    guard !closing else { return [] }
     if let current, open[current] != nil { return [] }
     utterances += 1
     open[utterances] = Logical(number: utterances)
@@ -366,6 +375,7 @@ struct SpeechUtterances {
   }
 
   mutating func cancelAll() -> [Action] {
+    closing = false
     current = nil
     return open.keys.sorted().flatMap { close($0, cancel: true) }
   }
@@ -522,6 +532,35 @@ struct SpeechTrace: Equatable {
   }
 }
 
+/// What Apple's recognizer, and so the Speech Recognition grant, is to a speech backend.
+enum AppleSpeechRole: Equatable {
+  /// Apple's recognizer hears every request: without the grant there is no voice.
+  case required
+  /// Another backend hears; Apple's recognizer stands in only for a turn it cannot serve. The
+  /// grant is still reported and offered, as the backup, but voice runs without it.
+  case backup
+  /// The backend replaces Apple's recognizer: the grant is neither reported nor asked for.
+  case none
+
+  /// The one decision, keyed on the speech backend id the desktop sent in hello. `fellBack` is
+  /// true once a chosen backend was given up for Apple's recognizer. Pure; CloudSpeechTests pins it.
+  static func of(_ backend: String?, fellBack: Bool) -> AppleSpeechRole {
+    if fellBack { return .required }
+    switch backend {
+    case nil, "apple": return .required
+    case "openai-realtime": return .backup
+    // A backend chosen to replace Apple's recognizer, such as the local speech model.
+    default: return .none
+    }
+  }
+
+  /// The role for the backend the desktop chose in hello.
+  static var current: AppleSpeechRole {
+    if #available(macOS 14, *) { return LiveAgentSpeech.appleRole }
+    return .required
+  }
+}
+
 /// The on-device recognizer. Its recognizer delivers on the speech queue, so segments need no hop.
 @available(macOS 14, *)
 final class AppleSpeechBackend: SpeechBackend {
@@ -613,6 +652,8 @@ final class LiveAgentSpeech {
   var onLevel: ((Float) -> Void)?
   /// Speech started: the screen stream can warm up while the person talks.
   var onSpeechStart: (() -> Void)?
+  /// After `finishOpen`: every open utterance gave its final.
+  var onDrained: (() -> Void)?
   /// Fix 4: the first quiet after speech, with the utterance and its last partial revision.
   var onQuiet: ((Int, Int) -> Void)?
   /// Why an utterance ended, just before its final: `silence`, `noise`, `cap` or `finish`.
@@ -648,6 +689,8 @@ final class LiveAgentSpeech {
   private var muted = false
   private var speaking = false
   private var resumeWork: DispatchWorkItem?
+  /// Speech queue: the drain after `finishOpen` was reported.
+  private var drainSent = false
   private var retryWork: DispatchWorkItem?
   private var route = MicRoute.other
   private var recovery = MicRecovery()
@@ -727,15 +770,27 @@ final class LiveAgentSpeech {
   private(set) static var fallback: String?
   /// The chosen backend was given up: its id and the reason. Called once per choice.
   static var onFallback: ((String, String) -> Void)?
-  /// Apple's recognizer does the work: it is the choice, or the choice could not run.
+  /// A cloud backend that hears with Apple's recognizer under it as the backup, by id; nil otherwise.
+  private(set) static var cloud: String?
+  /// Apple's recognizer does the work or backs it up: it is the choice, or the choice could not run.
   static var usesApple: Bool { chosen == nil || fallback != nil }
+  /// What Apple's recognizer is to the backend in use.
+  static var appleRole: AppleSpeechRole { AppleSpeechRole.of(chosen?.id ?? cloud, fellBack: fallback != nil) }
+  /// The cloud backend holds a secret it can send audio with. Main; set from the link's key events.
+  static var cloudKey = false
+  /// Shown when OpenAI cannot hear and Speech Recognition is not allowed for its backup.
+  static let noBackup = "OpenAI speech is not available and Speech Recognition is off, so nothing can hear you. Allow Speech Recognition or type."
+  /// The Speech Recognition grant. Tests replace it; nothing else does.
+  static var speechStatus: () -> SFSpeechRecognizerAuthorizationStatus = { SFSpeechRecognizer.authorizationStatus() }
   /// Shown when the chosen backend was given up and Apple's recognizer is not allowed either.
   static let noFallback = "The local speech model could not start. Allow Speech Recognition or type."
   static let localNotReady = "The local speech model is not ready. Type instead."
   static let fallbackNote = "The local speech model could not start. Using Apple speech on this Mac."
 
-  static func choose(_ backend: SpeechBackend?) {
+  static func choose(_ backend: SpeechBackend?, cloud: String? = nil) {
     chosen = backend
+    self.cloud = backend == nil ? cloud : nil
+    cloudKey = false
     fallback = nil
   }
 
@@ -747,30 +802,73 @@ final class LiveAgentSpeech {
     onFallback?(chosen.id, reason)
   }
 
-  /// Speech Recognition is asked for only when Apple's recognizer does the work.
-  static var speechAccess: Bool { !usesApple || SFSpeechRecognizer.authorizationStatus() == .authorized }
-  static var appleReady: Bool { SFSpeechRecognizer.authorizationStatus() == .authorized && makeRecognizer() != nil }
+  /// Speech Recognition is required only when Apple's recognizer does the work. As a backup it
+  /// helps when allowed and never stops voice when it is not.
+  static var speechAccess: Bool { appleRole != .required || speechStatus() == .authorized }
+  static var appleReady: Bool { speechStatus() == .authorized && makeRecognizer() != nil }
+
+  /// Replaced in CloudSpeechTests to exercise the real listen() gate without touching audio hardware.
+  static var micAuthorized: () -> Bool = {
+    AVCaptureDevice.authorizationStatus(for: .audio) == .authorized && LiveSpeech.hostDeclaresVoice()
+  }
 
   static var authorized: Bool {
     #if LIVE_SPEECH_FIXTURE
     if fixtureAudio != nil { return speechAccess }
     #endif
-    return speechAccess
-      && AVCaptureDevice.authorizationStatus(for: .audio) == .authorized && LiveSpeech.hostDeclaresVoice()
+    return speechAccess && micAuthorized()
   }
 
-  static var available: Bool { authorized && (usesApple ? makeRecognizer() != nil : chosen?.ready == true) }
+  /// With Apple as the backup, a turn neither OpenAI nor the recognizer here can serve fails on its own.
+  static var available: Bool {
+    guard authorized else { return false }
+    switch appleRole {
+    case .required: return makeRecognizer() != nil
+    case .backup:
+      // The recognizer is looked for only when nothing else can hear.
+      return cloudKey || canHear(.backup, recognizer: speechStatus() == .authorized && makeRecognizer() != nil,
+                                 cloudKey: false)
+    case .none: return chosen?.ready == true
+    }
+  }
+
+  /// On OpenAI speech, whether the next turn has something to hear it, read every second while
+  /// listening: a key, or Speech Recognition allowed for the recognizer here. Cheap: no recognizer
+  /// is made; `listen()` checks the recognizer itself.
+  static var backupHears: Bool { canHear(.backup, recognizer: speechStatus() == .authorized, cloudKey: cloudKey) }
+
+  /// The one check before anything listens: something must hear. As the backup, that is OpenAI with
+  /// a key or an allowed recognizer here; when Apple is required, only the recognizer. Persi Jarvis
+  /// never opens the microphone with neither. Pure.
+  static func canHear(_ role: AppleSpeechRole, recognizer: Bool, cloudKey: Bool) -> Bool {
+    switch role {
+    case .required: return recognizer
+    case .backup: return cloudKey || recognizer
+    case .none: return true
+    }
+  }
+
+  /// A turn OpenAI could not serve, with no recognizer here and no key for the next turn: nothing
+  /// can hear, so voice ends with the reason; it is never an untraced empty final. Pure.
+  static func noHearing(cloud: Bool, appleRecognizer: Bool, cloudKey: Bool) -> Bool {
+    cloud && !canHear(.backup, recognizer: appleRecognizer, cloudKey: cloudKey)
+  }
 
   static var unavailableReason: String {
-    if AVCaptureDevice.authorizationStatus(for: .audio) != .authorized { return "Allow microphone access or type." }
+    if !micAuthorized() && AVCaptureDevice.authorizationStatus(for: .audio) != .authorized {
+      return "Allow microphone access or type."
+    }
     if !usesApple {
-      if !LiveSpeech.hostDeclaresVoice() { return "Voice is unavailable in this build. Type instead." }
+      if !micAuthorized() { return "Voice is unavailable in this build. Type instead." }
       return localNotReady
     }
-    if SFSpeechRecognizer.authorizationStatus() != .authorized {
+    if speechStatus() != .authorized && appleRole == .required {
       return fallback == nil ? "Allow Speech Recognition or type." : noFallback
     }
-    if !LiveSpeech.hostDeclaresVoice() { return "Voice is unavailable in this build. Type instead." }
+    if !micAuthorized() { return "Voice is unavailable in this build. Type instead." }
+    if appleRole == .backup {
+      return speechStatus() == .authorized ? "Speech is unavailable. Try again or type." : noBackup
+    }
     let options = recognizers()
     if options.isEmpty { return "Speech is unavailable for this language. Type instead." }
     if !options.contains(where: { $0.supportsOnDeviceRecognition }) {
@@ -779,7 +877,8 @@ final class LiveAgentSpeech {
     return "Speech is unavailable. Try again or type."
   }
 
-  /// Spelling hints for both recognizers. Never substitute text or expand a command in dictation.
+  /// Spelling hints for both recognizers. Never substitute text or expand a command in dictation;
+  /// `JarvisTerms` fixes only the command shapes it lists.
   static let vocabulary = ["Persi", "Jarvis", "Persi Jarvis", "LinkedIn", "Google Chrome", "Safari", "TextEdit", "Finder",
                            "GitHub", "Gmail", "Slack", "YouTube", "Zoom", "Keynote", "Numbers",
                            "Cloudflare", "Kubernetes", "SpecWeave", "Higgsfield", "OpenAI", "VS Code"]
@@ -853,7 +952,7 @@ final class LiveAgentSpeech {
     }
     #if LIVE_SPEECH_FIXTURE
     if let clip = Self.fixtureAudio {
-      recognizer = Self.usesApple ? Self.makeRecognizer() : nil
+      recognizer = Self.usesApple && Self.speechStatus() == .authorized ? Self.makeRecognizer() : nil
       recognizer?.queue = operations
       let recognizer = self.recognizer
       queue.async { [weak self] in self?.apple.recognizer = recognizer }
@@ -871,7 +970,10 @@ final class LiveAgentSpeech {
   static var fixtureAudio: [AVAudioPCMBuffer]?
 
   private func feed(_ clip: [AVAudioPCMBuffer]) {
-    guard !Self.usesApple || recognizer?.isAvailable == true else { onFailure?(Self.noRecognizer); return }
+    guard Self.canHear(Self.appleRole, recognizer: recognizer?.isAvailable == true, cloudKey: Self.cloudKey) else {
+      onFailure?(Self.appleRole == .backup ? Self.noBackup : Self.noRecognizer)
+      return
+    }
     guard let first = clip.first, let quiet = AVAudioPCMBuffer(pcmFormat: first.format, frameCapacity: 1024) else {
       onFailure?(Self.noInput)
       return
@@ -933,6 +1035,9 @@ final class LiveAgentSpeech {
   static func staleHold(speaking: Bool, tailPending: Bool, playing: Bool) -> Bool {
     speaking && !tailPending && !playing
   }
+
+  /// Persi's line has ended and the engine waits out its short tail.
+  var tailPending: Bool { resumeWork != nil }
 
   /// Back on after the voice stops plus a short tail, so its echo is never heard as a request.
   func resume(after tail: TimeInterval) {
@@ -1003,13 +1108,19 @@ final class LiveAgentSpeech {
     guard Self.authorized else { onFailure?(Self.unavailableReason); return }
     let source = engineGeneration
     if Self.usesApple {
-      if recognizer?.isAvailable != true {
-        recognizer = Self.makeRecognizer()
+      // As the backup, the recognizer runs only when allowed; without it OpenAI hears alone.
+      // A grant revoked since the last turn drops the cached recognizer too.
+      if recognizer?.isAvailable != true || Self.speechStatus() != .authorized {
+        recognizer = Self.speechStatus() == .authorized ? Self.makeRecognizer() : nil
         recognizer?.queue = operations
         let recognizer = self.recognizer
         queue.async { [weak self] in self?.apple.recognizer = recognizer }
       }
-      guard recognizer != nil else { recover(source, "recognizer", recognition: true); return }
+      // Every engine open and resume (start, unmute, after Persi speaks, route recovery) comes here.
+      guard Self.canHear(Self.appleRole, recognizer: recognizer != nil, cloudKey: Self.cloudKey) else {
+        if Self.appleRole == .backup { onFailure?(Self.noBackup) } else { recover(source, "recognizer", recognition: true) }
+        return
+      }
     }
     startedAt = ProcessInfo.processInfo.systemUptime
     let engine = AVAudioEngine()
@@ -1094,6 +1205,7 @@ final class LiveAgentSpeech {
     }
     queue.async { [weak self] in
       self?.cancelAll()
+      self?.drainSent = false
       self?.audioGeneration = next
       self?.reportedRecognizerFailure = false
       // A deliberate stop owes no warning; listening again starts the clock again.
@@ -1144,7 +1256,7 @@ final class LiveAgentSpeech {
     }
     let event = endpoint.feed(level, at: t) { Self.onsetSlices(buffer) }
     switch event {
-    case .start(let onset):
+    case .start(let onset) where !log.closing:
       speechBegan = onset
       waitingForSpeech = false
       apply(log.speechStarted())
@@ -1173,6 +1285,29 @@ final class LiveAgentSpeech {
       while prerollFrames > limit, !preroll.isEmpty { prerollFrames -= preroll.removeFirst().frameLength }
     }
     if case .end = event { endAudio(until: endpoint.spokeUntil, reason: endpoint.lastEnd) }
+  }
+
+  /// The mic is about to turn off: the open utterance's audio ends now, every utterance still
+  /// open gives its final, no new one opens, and `onDrained` says when none is left.
+  func finishOpen() {
+    queue.async { [weak self] in
+      guard let self else { return }
+      self.endpoint.reset()
+      if self.log.current != nil { self.endAudio(until: nil, reason: "finish") }
+      self.apply(self.log.finish())
+      self.drainCheck()
+    }
+  }
+
+  /// Speech queue. Main hops run in order, so every final reaches main before the drain does.
+  private func drainCheck() {
+    guard log.closing, log.isEmpty, !drainSent else { return }
+    drainSent = true
+    let source = audioGeneration
+    DispatchQueue.main.async { [weak self] in
+      guard let self, self.engineGeneration == source else { return }
+      self.onDrained?()
+    }
   }
 
   /// A deliberate click ends audio for the displayed utterance only. The
@@ -1235,6 +1370,7 @@ final class LiveAgentSpeech {
         }
       }
     }
+    drainCheck()
   }
 
   private func reportRecognizerDrop() {
@@ -1253,6 +1389,14 @@ final class LiveAgentSpeech {
       failed: { [weak self] unavailable in self?.segmentFailed(generation, unavailable: unavailable) })
     if let number = log.current { owners[generation] = number }
     guard let segment = backend.segment(on: queue, preroll: preroll, events: events) else {
+      // The segment had no key to use, so the key does not count here.
+      if Self.noHearing(cloud: backend is OpenAISpeechBackend, appleRecognizer: apple.recognizer != nil, cloudKey: false) {
+        let source = audioGeneration
+        DispatchQueue.main.async { [weak self] in
+          guard let self, self.running, self.engineGeneration == source else { return }
+          self.onFailure?(Self.noBackup)
+        }
+      }
       owners[generation] = nil
       backendDown()
       reportRecognizerDrop()
@@ -1277,10 +1421,33 @@ final class LiveAgentSpeech {
       backendDown()
       reportRecognizerDrop()
     }
+    // OpenAI failed this turn with no recognizer here under it. With its key gone nothing can hear
+    // the next turn either, so voice ends with the reason; a passing failure keeps the mic on.
+    if unavailable {
+      let cloud = backend is OpenAISpeechBackend, appleRecognizer = apple.recognizer != nil
+      let source = audioGeneration
+      DispatchQueue.main.async { [weak self] in
+        guard let self, self.running, self.engineGeneration == source,
+              Self.noHearing(cloud: cloud, appleRecognizer: appleRecognizer, cloudKey: Self.cloudKey) else { return }
+        self.onFailure?(Self.noBackup)
+      }
+    }
     note(generation)
     apply(log.failed(generation))
     segments[generation]?.cancel()
     segments[generation] = nil
+  }
+
+  /// CloudSpeechTests: exercises the real `segmentFailed` path without opening a microphone.
+  func simulateSegmentFailedForTest(backend: SpeechBackend, segment: SpeechSegment, unavailable: Bool) {
+    running = true
+    queue.sync {
+      self.backend = backend
+      self.apple.recognizer = nil
+      self.audioGeneration = self.engineGeneration
+      self.segments[1] = segment
+      self.segmentFailed(1, unavailable: unavailable)
+    }
   }
 
   /// Main thread, after `fallBack`. The chosen backend could not start: a session that is already
@@ -1312,5 +1479,118 @@ final class LiveAgentSpeech {
     guard let number = owners.removeValue(forKey: generation) else { return }
     guard let segment = segments[generation] as? SpeechSegmentTrace else { return }
     traces[number, default: SpeechTrace()].note(segment)
+  }
+}
+
+/// Fixes "GitHub" and "Persi" in the few spoken command shapes where recognizers were measured to
+/// mishear them (171 generated clips, 9 voices; M3-08). Apple writes "Open the hub releases page
+/// for Persi" and "Open up releases page for person"; the local model writes "for Percy" and
+/// "Percy Jarvis". A change that alters what the person said is worse than a miss, so each shape
+/// below is one measured pattern:
+/// - it starts the request, after an optional "<wake> Jarvis" closed by nothing or one comma, so a
+///   later sentence, a clause after a colon or text dictated into an app is never touched. After
+///   one ".", "!" or "?" only the wake word itself is fixed; after any other mark, nothing is;
+/// - its words follow each other across plain spaces only, with no punctuation between them;
+/// - a shape that must end the request ends at one ".", "!" or "?", or, on a final only, at the last
+///   word: a partial's last word is not yet the end, so a partial never shows a fix a later word
+///   takes back;
+/// - only the misheard word is replaced, and a word joined to anything else (`person’s`,
+///   `github_token`, a URL) never matches.
+/// Everything else in the text stays byte for byte. Pure.
+enum JarvisTerms {
+  /// Wake words heard for "Persi" directly before "Jarvis" at the start. "Press" was heard too,
+  /// but "Press Jarvis" is also a command to press a control, so it stays.
+  static let wakeHeard: Set<String> = ["percy", "hercy", "pressy", "firsi"]
+  /// "Persi" as heard at the end of "releases page(s) for ...": Percy, Pessy and person.
+  static let releasesFor: Set<String> = ["percy", "pessy", "person"]
+
+  private struct Token {
+    /// The word without the punctuation that ends it.
+    let core: Range<String.Index>
+    let key: String
+    /// The punctuation that ends it, empty when none: it ends the run of words a shape can match.
+    let trail: Substring
+    /// The text after it, up to the next token, is plain spaces.
+    let spaced: Bool
+  }
+
+  private static let enders: Set<Character> = [".", ",", "!", "?", ";", ":"]
+  private static let stops: Set<Character> = [".", "!", "?"]
+
+  private static func tokens(_ text: String) -> [Token] {
+    var found: [Token] = []
+    var index = text.startIndex
+    while index < text.endIndex {
+      guard !text[index].isWhitespace else { index = text.index(after: index); continue }
+      let start = index
+      while index < text.endIndex, !text[index].isWhitespace { index = text.index(after: index) }
+      var end = index
+      while end > start, enders.contains(text[text.index(before: end)]) { end = text.index(before: end) }
+      var gap = index
+      while gap < text.endIndex, text[gap] == " " { gap = text.index(after: gap) }
+      found.append(Token(core: start..<end, key: text[start..<end].lowercased(), trail: text[end..<index],
+                         spaced: gap == text.endIndex || !text[gap].isWhitespace))
+    }
+    return found
+  }
+
+  /// `final`: the recognizer's last word for this utterance. On a partial, more words may follow.
+  static func correct(_ text: String, final: Bool) -> String {
+    let all = tokens(text)
+    var edits: [(Range<String.Index>, String)] = []
+    func key(_ i: Int) -> String? { i < all.count ? all[i].key : nil }
+    /// Token `i` runs on into token `i + 1`: plain spaces between them and no punctuation.
+    func runs(_ i: Int) -> Bool { i + 1 < all.count && all[i].trail.isEmpty && all[i].spaced }
+    /// Token `i` ends the request or its sentence.
+    func ends(_ i: Int) -> Bool {
+      guard i < all.count else { return false }
+      if !all[i].trail.isEmpty { return all[i].trail.count == 1 && stops.contains(all[i].trail.first!) }
+      return final && i == all.count - 1
+    }
+    var at = 0
+    var wake = false
+    if key(1) == "jarvis", runs(0), let first = key(0), first == "persi" || wakeHeard.contains(first) {
+      wake = first != "persi"
+      at = 2
+    } else if key(0) == "jarvis" {
+      at = 1
+    }
+    if at > 0 {
+      // The wake ends at plain spaces, after nothing or one comma. One stop ends the request
+      // there: the wake word is still fixed, the next sentence is not. Any other mark, or a tab,
+      // leaves the text as said.
+      let jarvis = all[at - 1]
+      guard jarvis.spaced else { return text }
+      if wake { edits.append((all[0].core, "Persi")) }
+      if jarvis.trail.count == 1, stops.contains(jarvis.trail.first!) { return apply(text, edits) }
+      guard jarvis.trail.isEmpty || jarvis.trail == "," else { return text }
+    }
+    // "Open|Show (the) <GitHub|hub|up> releases page(s) ((as|just) for <Persi>)".
+    if let verb = key(at), verb == "open" || verb == "show" {
+      var i = at
+      if runs(i), key(i + 1) == "the" { i += 1 }
+      if runs(i), let name = key(i + 1), name == "github" || name == "hub" || (name == "up" && i == at && verb == "open"),
+         runs(i + 1), key(i + 2) == "releases", runs(i + 2), let page = key(i + 3), page == "page" || page == "pages" {
+        var j = i + 3
+        if runs(j), let filler = key(j + 1), filler == "as" || filler == "just" { j += 1 }
+        var target: Int?
+        if runs(j), key(j + 1) == "for", runs(j + 1), let heard = key(j + 2),
+           heard == "persi" || releasesFor.contains(heard), ends(j + 2) {
+          target = j + 2
+        }
+        // "hub" and "up" are ordinary words: only the measured whole request "... releases page for Persi".
+        if name != "github", target != nil { edits.append((all[i + 1].core, "GitHub")) }
+        if let target, key(target) != "persi" { edits.append((all[target].core, "Persi")) }
+      }
+    }
+    return apply(text, edits)
+  }
+
+  private static func apply(_ text: String, _ edits: [(Range<String.Index>, String)]) -> String {
+    var result = text
+    for (range, word) in edits.sorted(by: { $0.0.lowerBound > $1.0.lowerBound }) {
+      result.replaceSubrange(range, with: word)
+    }
+    return result
   }
 }

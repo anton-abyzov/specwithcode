@@ -76,6 +76,7 @@ import {
   requiredPermissions,
   riskConfirmFor,
   showsInRecordings,
+  showsHeard,
   speechAudioRecipients,
   speechBackendOf,
   textWindowOf,
@@ -195,7 +196,7 @@ describe("command lines", () => {
   });
 
   it("keeps say and done to one line so the helper can encode what parsed", () => {
-    for (const line of ['say "one\\ntwo"', 'say "tab\\there"', 'done "a\\nb"'])
+    for (const line of ['say "   "', 'say "one\\ntwo"', 'say "tab\\there"', 'done "a\\nb"'])
       expect(parseCommandLine(line, frame).kind, line).toBe("reject");
     const said = parseCommandLine('say "Opening Safari"', frame);
     expect(
@@ -726,6 +727,114 @@ describe("safety rules", () => {
     expect(mergeRisk(denied, 0).verdict).toBe("deny");
   });
 
+  it("says what a step does only when the control itself says so (M3-12)", () => {
+    const pressed: AgentCommand = { verb: "pressElement", n: 1 };
+    const button = (name: string, role = "AXButton") => ({ target: control(role, name) });
+    const note = (c: AgentCommand, over: Partial<SafetyContext> = {}) => {
+      const result = assess(c, over);
+      expect(result.verdict, JSON.stringify([c, over.target ?? over.focused])).toBe("confirm");
+      return result.note;
+    };
+    for (const [name, sentence] of [
+      ["Send", "This sends it now."],
+      ["Place order", "This may charge you."],
+      ["Delete", "This deletes it."],
+      ["Make admin", "This changes who has access."],
+      ["Confirm merge", "This merges it."],
+      ["Deploy now", "This deploys it."],
+      ["Revoke", "This revokes it."],
+      ["Uninstall", "This uninstalls it."],
+      ["Reset", "This resets it."],
+      ["Log out", "This signs you out."],
+      ["Shut Down", "Unsaved work may be lost."],
+      ["Quit", "Unsaved work may be lost."],
+    ] as const) {
+      expect(note(pressed, button(name)), name).toBe(sentence);
+      expect(note(click, button(name)), name).toBe(sentence);
+    }
+    // Cmd+Q and a Close button the request never asked for; a password typed into its field.
+    for (const keys of [
+      ["cmd", "q"],
+      ["cmd", "w"],
+      ["cmd", "shift", "w"],
+      ["cmd", "alt", "w"],
+    ])
+      expect(note(press(...keys))).toBe("Unsaved work may be lost.");
+    expect(note(pressed, button("Quit Safari", "AXMenuItem"))).toBe("Unsaved work may be lost.");
+    expect(note(pressed, button("Close", "AXCloseButton"))).toBe("Unsaved work may be lost.");
+    expect(note(type("hunter2"), { focused: textField("Password") })).toBe(
+      "This types into a password field.",
+    );
+
+    // The effect is not known: no sentence, and the question is still asked.
+    const send = button("Send");
+    const none: ReadonlyArray<readonly [AgentCommand, Partial<SafetyContext>]> = [
+      // Focus alone sends nothing; a right click opens a menu; a link or "Delete…" opens a page
+      // or a dialog first; a drag or a drawing that starts on Send is not a press of it.
+      [{ verb: "focusElement", n: 1 }, send],
+      [{ verb: "click", x: 1, y: 1, button: "right", count: 1 }, send],
+      [pressed, button("Delete account", "AXLink")],
+      [pressed, button("Delete…")],
+      // The word is in the name, but the name is not the action, or the control only selects
+      // or toggles: a false sentence here would be false consent.
+      [pressed, button("Delete post")],
+      // These open a box, a composer or a form first; the press that follows does the thing.
+      [pressed, button("Merge pull request")],
+      [pressed, button("Reply all")],
+      [pressed, button("Post")],
+      [pressed, button("Transfer")],
+      [pressed, button("Close account")],
+      [pressed, button("Cancel order")],
+      [pressed, button("Send later")],
+      [pressed, button("Send message")],
+      [pressed, button("Send email")],
+      [pressed, button("Quit Safari…", "AXMenuItem")],
+      [pressed, button("Quit Safari...", "AXMenuItem")],
+      [pressed, button("Quit setup", "AXMenuItem")],
+      [press("cmd", "ctrl", "q"), {}],
+      [press("cmd", "shift", "q"), {}],
+      [pressed, button("Change role")],
+      [pressed, button("Can you send me the deck?", "AXRow")],
+      [pressed, button("Delete messages after 30 days", "AXCheckBox")],
+      // Judged by the group around it, which may or may not take the click.
+      [
+        click,
+        { target: control("AXButton", "Like"), reachable: [control("AXGroup", "Post by Anna")] },
+      ],
+      [press("cmd", "alt", "escape"), {}],
+      [press("cmd", "shift", "d"), mail],
+      [type("my first pet"), { focused: textField("Password hint") }],
+      [{ verb: "drag", x1: 1, y1: 1, x2: 9, y2: 9, button: "left" } as AgentCommand, send],
+      // A generic button under a request to send: the kind is the request's, not the control's.
+      [pressed, { ...button("OK"), task: "send the email" }],
+      // Keys whose landing place decides what they do.
+      [press("return"), slack],
+      [press("return"), {}],
+      [press("return"), { focused: textField("Password") }],
+      [press("return"), { focused: textField("Subject"), task: "send this draft" }],
+      [type("one\ntwo"), { focused: textField("Message", "AXTextArea") }],
+      [type("hello"), {}],
+      // Another secret field is not a password field.
+      [type("4242"), { focused: textField("Card number") }],
+    ];
+    for (const [command, over] of none) expect(note(command, over)).toBeUndefined();
+
+    // Routine steps get no question at all, and a step the request asked for gets none either.
+    for (const [command, over] of [
+      [{ verb: "open", name: "Notes" } as AgentCommand, {}],
+      [{ verb: "scroll", x: 1, y: 1, dx: 0, dy: -3 } as AgentCommand, {}],
+      [type("flights to Lisbon"), { focused: textField("Search") }],
+      [press("cmd", "w"), { task: "close this tab" }],
+    ] as const)
+      expect(verdict(command, over), JSON.stringify(command)).toBe("allow");
+
+    // A high score says why it asks, and never rewrites a sentence the rules already gave.
+    expect(mergeRisk(assess(click), 0.9)).toMatchObject({
+      note: "Asking because this step looks sensitive.",
+    });
+    expect(mergeRisk(assess(pressed, send), 0.9).note).toBe("This sends it now.");
+  });
+
   it("gives each check its own confirm threshold, 0.6 for all until measured otherwise", () => {
     const allowed = assess(click);
     // 0.5 for OpenAI Decisions stopped two ordinary new steps (t94), so it stays at 0.6.
@@ -1231,6 +1340,38 @@ describe("helper wire", () => {
     expect(helloReply?.type === "reply" && helloReply.reply).toMatchObject({
       capabilities: ["capture", "cloudSpeech"],
     });
+    // A newer helper's capability this desktop does not know is dropped, never a broken pipe.
+    const newer = message({
+      id: 1,
+      op: "hello",
+      version: LIVE_AGENT_PROTOCOL_VERSION,
+      capabilities: ["capture", "drive", "speechBackup"],
+      permissions: fixtures.modeReadiness.rows[0]!.permissions,
+    });
+    expect(newer?.type === "reply" && newer.reply).toMatchObject({
+      capabilities: ["capture", "speechBackup"],
+    });
+    expect(request({ id: 2, op: "speechKey", unavailable: true })).toEqual({
+      id: 2,
+      op: "speechKey",
+      unavailable: true,
+    });
+    expect(encodeRequest({ id: 2, op: "speechKey", unavailable: true })).not.toBeNull();
+    expect(request({ id: 2, op: "speechKey", unavailable: false })).toBeNull();
+    expect(
+      request({ id: 2, op: "speechKey", unavailable: true, secret: "ek_test_SYNTHETIC" }),
+    ).toBeNull();
+    for (const capabilities of [["capture", "capture"], ["a b"], [7]])
+      expect(
+        message({
+          id: 1,
+          op: "hello",
+          version: LIVE_AGENT_PROTOCOL_VERSION,
+          capabilities,
+          permissions: fixtures.modeReadiness.rows[0]!.permissions,
+        }),
+        JSON.stringify(capabilities),
+      ).toBeNull();
   });
 });
 
@@ -1324,6 +1465,7 @@ describe("GPT-Live voice choice (1953)", () => {
       { t: "open", voice: "voice_1", model: "gpt-live-1.2" },
       { t: "transcript", item: 1, text: "open main dot py", final: true },
       { t: "audio", seq: 1, pcm: pcm(LIVE_AGENT_VOICE_MAX_CHUNK_BYTES) },
+      { t: "line", line: 1, spoken: false },
       { t: "spend", seconds: 15, usd: 0.0125 },
       { t: "fallback", reason: "team_rules" },
       { t: "end", reason: "fallback" },
@@ -1335,15 +1477,20 @@ describe("GPT-Live voice choice (1953)", () => {
       { t: "transcript", item: 1, text: "line\nbreak", final: true },
       { t: "fallback", reason: "provider said no" },
       { t: "delegation", id: "d1" },
+      { t: "line", line: 0, spoken: true },
+      { t: "line", line: 1, spoken: "yes" },
     ])
       expect(encodeVoiceChunk(bad as LiveAgentVoiceChunk)).toBeNull();
     const base = { session: "grant-1", voice: "voice_1" };
-    expect(parseVoiceSend({ ...base, m: "say", item: 1, text: "Opened main.py." })).not.toBeNull();
+    expect(
+      parseVoiceSend({ ...base, m: "say", item: 1, line: 1, text: "Opened main.py." }),
+    ).not.toBeNull();
     expect(parseVoiceSend({ ...base, m: "audio", seq: 1, pcm: pcm(960) })).not.toBeNull();
     expect(parseVoiceSend({ ...base, m: "mute" })).not.toBeNull();
     for (const bad of [
-      { ...base, m: "say", item: 1, text: "  " },
-      { ...base, m: "say", text: "no item" },
+      { ...base, m: "say", item: 1, line: 1, text: "  " },
+      { ...base, m: "say", line: 1, text: "no item" },
+      { ...base, m: "say", item: 1, text: "no line number" },
       { ...base, m: "approve" },
       { ...base, m: "close", text: "extra" },
       { session: "grant-1", m: "close" },
@@ -1401,6 +1548,17 @@ describe("server routes", () => {
     expect(isDisplayOnlyPatch({ showInRecordings: true })).toBe(true);
     expect(isDisplayOnlyPatch({ showInRecordings: true, speak: false })).toBe(false);
     expect(isDisplayOnlyPatch({ consent: null })).toBe(false);
+  });
+
+  it("reads Show what Persi Jarvis heard as optional and on, and display-only", () => {
+    expect(showsHeard(parseConfig(LIVE_AGENT_DEFAULT_CONFIG))).toBe(true);
+    expect(showsHeard(null)).toBe(true);
+    expect(showsHeard(parseConfig({ ...LIVE_AGENT_DEFAULT_CONFIG, showHeard: false }))).toBe(false);
+    expect(parseConfig({ ...LIVE_AGENT_DEFAULT_CONFIG, showHeard: "no" })).toBeNull();
+    expect(parseConfigPatch({ showHeard: 0 })).toBeNull();
+    expect(isDisplayOnlyPatch({ showHeard: false })).toBe(true);
+    const before = { ...LIVE_AGENT_DEFAULT_CONFIG, version: 4 };
+    expect(onlyDisplayChanged(before, { ...before, showHeard: false })).toBe(true);
   });
 
   it("reads the text window settings as optional, display-only and defaulted", () => {

@@ -15,6 +15,7 @@ const FROM_OUTSIDE: ReadonlySet<string> = new Set([
   DESKTOP_AWAY_START_ACTION,
   DESKTOP_AWAY_BACK_ACTION,
   "open-screen-share-settings",
+  "open-jarvis-preferences",
 ]);
 
 export function onDesktopMenuAction(

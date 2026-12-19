@@ -1,3 +1,5 @@
+import { RegistryContext } from "@effect/atom-react";
+import { shareBundles } from "../../studio/shareBundles";
 /**
  * Opens what the operating system handed to the desktop app (1728): a board
  * double-clicked in Finder, or a `studio://app/artifact` link.
@@ -13,12 +15,13 @@
  */
 import { squashAtomCommandFailure } from "@specweave-studio/client-runtime/state/runtime";
 import type { DesktopOpenRequest, EnvironmentId } from "@specweave-studio/contracts";
+import { incomingShare } from "../shareBundles/sharingModel";
 import { parseArtifactLink } from "@specweave-studio/shared/artifactLink";
 import { NEW_FILE_REVISION } from "@specweave-studio/shared/officeSheet";
 import { WHITEBOARD_LIMITS, parseWhiteboard } from "@specweave-studio/shared/officeWhiteboard";
 import { useNavigate } from "@tanstack/react-router";
 import * as Cause from "effect/Cause";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useContext, useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { useClientSettings } from "../../hooks/useSettings";
 import {
@@ -48,6 +51,10 @@ import { Button } from "../ui/button";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { toastManager } from "../ui/toast";
 
+const ReceiveLinkDialog = lazyFeature(() =>
+  import("../shareBundles/ReceiveLinkDialog").then((module) => module.ReceiveLinkDialog),
+);
+
 const LibraryFileViewer = lazyFeature(() =>
   import("../studio/shell/LibraryFileViewer").then((module) => module.LibraryFileViewer),
 );
@@ -59,6 +66,7 @@ const refused = (title: string, description: string) =>
   toastManager.add({ type: "error", title, description });
 
 export function DesktopOpenFileCoordinator() {
+  const registry = useContext(RegistryContext);
   const primaryEnvironment = usePrimaryEnvironment();
   const navigate = useNavigate();
   const grouping = useClientSettings(selectProjectGroupingSettings);
@@ -72,6 +80,11 @@ export function DesktopOpenFileCoordinator() {
     /** Only for a file the desktop app's own process got a grant for; never stored anywhere. */
     grantId: string | null;
   } | null>(null);
+  // A later OS event must not replace the host awaiting confirmation.
+  const [incoming, setIncoming] = useState<
+    readonly { machine: EnvironmentId; link: string; id: number }[]
+  >([]);
+  const nextId = useRef(0);
   const queueRef = useRef(Promise.resolve());
   const bridge = typeof window === "undefined" ? undefined : window.desktopBridge;
   const take = bridge?.takeOpenRequests;
@@ -137,6 +150,12 @@ export function DesktopOpenFileCoordinator() {
   };
 
   const openLink = (machine: EnvironmentId, url: string) => {
+    const linkToReceive = incomingShare(url);
+    if (linkToReceive) {
+      const item = { machine, link: linkToReceive, id: ++nextId.current };
+      setIncoming((queue) => (queue.length < 32 ? [...queue, item] : queue));
+      return;
+    }
     const parsed = parseArtifactLink(url);
     if (!parsed.ok) return refused("Could not open the link", parsed.reason);
     const { link } = parsed;
@@ -186,23 +205,47 @@ export function DesktopOpenFileCoordinator() {
     };
   }, [environmentId, subscribe, take]);
 
-  if (loose === null) return null;
+  const next = incoming.find((item) => item.machine === primaryEnvironment?.environmentId);
   return (
-    <LooseFile
-      key={loose.path}
-      environmentId={loose.environmentId}
-      path={loose.path}
-      grantId={loose.grantId}
-      onClose={() => setLoose(null)}
-      onAdded={(projectId, relativePath) => {
-        setLoose(null);
-        openInProject({ environmentId: loose.environmentId, projectId }, relativePath, {
-          root: null,
-          // The copy is a project file now, wherever its original came from.
-          origin: "Artifacts",
-        });
-      }}
-    />
+    <>
+      {loose && (
+        <LooseFile
+          key={loose.path}
+          environmentId={loose.environmentId}
+          path={loose.path}
+          grantId={loose.grantId}
+          onClose={() => setLoose(null)}
+          onAdded={(projectId, relativePath) => {
+            setLoose(null);
+            openInProject({ environmentId: loose.environmentId, projectId }, relativePath, {
+              root: null,
+              // The copy is a project file now, wherever its original came from.
+              origin: "Artifacts",
+            });
+          }}
+        />
+      )}
+      {next && (
+        <FeatureSlot
+          feature={ReceiveLinkDialog}
+          placement="overlay"
+          onDismiss={() => setIncoming((queue) => queue.filter((item) => item.id !== next.id))}
+        >
+          <ReceiveLinkDialog
+            key={next.id}
+            environmentId={next.machine}
+            initialLink={next.link}
+            onClose={() => setIncoming((queue) => queue.filter((item) => item.id !== next.id))}
+            refreshList={() =>
+              registry.refresh(shareBundles.list({ environmentId: next.machine, input: {} }))
+            }
+            onView={(bundle) =>
+              void navigate({ to: "/shared", search: { machine: next.machine, bundle } })
+            }
+          />
+        </FeatureSlot>
+      )}
+    </>
   );
 }
 

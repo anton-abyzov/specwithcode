@@ -199,7 +199,7 @@ describe("ChatGPT voice on the desktop (1953, route B)", () => {
     });
     expect(r.delivered).toHaveLength(1);
     expect(r.note).not.toHaveBeenCalled();
-    expect(await r.relay.say("Opened Downloads.")).toBe(false);
+    expect(await r.relay.say("Opened Downloads.").taken).toBe(false);
     // The next utterance is heard from its start and binds.
     r.relay.utteranceOpened(2);
     await flush();
@@ -313,7 +313,7 @@ describe("ChatGPT voice on the desktop (1953, route B)", () => {
     expect(r.delivered).toEqual([expect.objectContaining({ text: "what time is it" })]);
     expect(r.note).not.toHaveBeenCalled();
     // Its reply is spoken on this Mac.
-    expect(await r.relay.say("It is noon.")).toBe(false);
+    expect(await r.relay.say("It is noon.").taken).toBe(false);
   });
 
   it("speaks every released line on this Mac, sends none, and never plays the model", async () => {
@@ -330,9 +330,9 @@ describe("ChatGPT voice on the desktop (1953, route B)", () => {
     });
     expect(r.delivered).toEqual([expect.objectContaining({ text: "What is 2 + 2?" })]);
     // ChatGPT voice said its own words for a line in the live check: this Mac speaks them all.
-    expect(await r.relay.say("2 + 2 is 4.")).toBe(false);
+    expect(await r.relay.say("2 + 2 is 4.").taken).toBe(false);
     r.relay.typed();
-    expect(await r.relay.say("Opened Notes.")).toBe(false);
+    expect(await r.relay.say("Opened Notes.").taken).toBe(false);
     await flush();
     expect(r.sent.filter((body) => body.m === "say")).toEqual([]);
     // Even a line chunk keeps the gate shut, and nothing of the model reaches the helper.
@@ -386,7 +386,7 @@ describe("ChatGPT voice on the desktop (1953, route B)", () => {
     r.relay.utteranceOpened(2);
     r.relay.input(pcm(960));
     expect(r.window).toHaveBeenCalledTimes(1);
-    expect(await r.relay.say("Opened Safari.")).toBe(false);
+    expect(await r.relay.say("Opened Safari.").taken).toBe(false);
   });
 
   it("falls back when the window fails, when it makes no offer, and when nothing connects in time", async () => {

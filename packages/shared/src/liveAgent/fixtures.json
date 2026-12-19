@@ -415,6 +415,16 @@
       "valid": true
     },
     {
+      "name": "confirm with a note",
+      "line": "{\"id\":9,\"op\":\"confirm\",\"obs\":\"o1\",\"text\":\"Press \\u201cSend\\u201d\",\"seconds\":8,\"x\":10,\"y\":20,\"action\":{\"verb\":\"pressElement\",\"n\":3},\"note\":\"This sends it now.\"}",
+      "valid": true
+    },
+    {
+      "name": "confirm with a note on two lines",
+      "line": "{\"id\":9,\"op\":\"confirm\",\"obs\":\"o1\",\"text\":\"Press \\u201cSend\\u201d\",\"seconds\":8,\"note\":\"This sends it now.\\nApprove.\"}",
+      "valid": false
+    },
+    {
       "name": "confirm with its action",
       "line": "{\"id\":9,\"op\":\"confirm\",\"obs\":\"o1\",\"text\":\"Press \\u201cSend\\u201d\",\"seconds\":8,\"x\":10,\"y\":20,\"action\":{\"verb\":\"pressElement\",\"n\":3}}",
       "valid": true
@@ -692,6 +702,21 @@
     {
       "name": "no implicit microphone",
       "line": "{\"id\":127,\"op\":\"listen\"}",
+      "valid": false
+    },
+    {
+      "name": "refusal stops microphone and forgets key",
+      "line": "{\"id\":127,\"op\":\"listen\",\"on\":false,\"reason\":\"OpenAI speech stopped.\",\"forgetKey\":true}",
+      "valid": true
+    },
+    {
+      "name": "forgetKey requires listen off",
+      "line": "{\"id\":127,\"op\":\"listen\",\"on\":true,\"forgetKey\":true}",
+      "valid": false
+    },
+    {
+      "name": "forgetKey must be true",
+      "line": "{\"id\":127,\"op\":\"listen\",\"on\":false,\"forgetKey\":false}",
       "valid": false
     },
     {
@@ -1299,11 +1324,6 @@
     {
       "name": "permissions without input monitoring",
       "line": "{\"id\":2,\"op\":\"permissions\",\"permissions\":{\"microphone\":\"granted\",\"speech\":\"granted\",\"screen\":\"relaunch\",\"accessibility\":\"missing\"}}",
-      "type": null
-    },
-    {
-      "name": "unknown capability",
-      "line": "{\"id\":1,\"op\":\"hello\",\"version\":7,\"capabilities\":[\"drive\"],\"permissions\":{\"microphone\":\"granted\",\"speech\":\"granted\",\"screen\":\"relaunch\",\"accessibility\":\"missing\",\"inputMonitoring\":\"notRequired\"}}",
       "type": null
     },
     {
@@ -3735,6 +3755,16 @@
       "name": "voiceStop fallback false",
       "line": "{\"id\":167,\"op\":\"voiceStop\",\"fallback\":false}",
       "valid": false
+    },
+    {
+      "name": "heard off",
+      "line": "{\"id\":168,\"op\":\"heard\",\"visible\":false}",
+      "valid": true
+    },
+    {
+      "name": "heard without visible",
+      "line": "{\"id\":169,\"op\":\"heard\"}",
+      "valid": false
     }
   ],
   "helperMessagesVoice": [
@@ -3787,6 +3817,11 @@
       "name": "speechFallback from GPT-Live",
       "line": "{\"event\":\"speechFallback\",\"from\":\"openai-live\",\"reason\":\"connect_failed\"}",
       "type": "event"
+    },
+    {
+      "name": "heard applied",
+      "line": "{\"id\":168,\"op\":\"heard\",\"visible\":false}",
+      "type": "reply"
     }
   ],
   "oneAppChords": {

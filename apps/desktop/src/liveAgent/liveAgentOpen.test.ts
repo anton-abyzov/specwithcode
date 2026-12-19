@@ -217,6 +217,36 @@ describe("resolveOpen", () => {
     expect(await plan("open Lincoln", { apps })).toMatchObject({ kind: "ask", end: "not_found" });
     expect(await plan("open Google Earth", { apps })).toMatchObject({ kind: "ask" });
   });
+
+  it("passes Persi GitHub repo requests to the site path while keeping local Persi repo opens", async () => {
+    const pass = { kind: "pass", resolved: { kind: "none" } };
+    const projects = async () => [
+      ...PROJECTS,
+      { name: "Persi", path: "/Users/someone/code/persi" },
+      { name: "Releases", path: "/Users/someone/code/releases" },
+    ];
+    expect(await plan("Open Persi GitHub repo", { projects })).toEqual(pass);
+    expect(await plan("Open the Persi repo on GitHub", { projects })).toEqual(pass);
+    expect(await plan("Open Persi GitHub repo in Chrome", { projects })).toEqual(pass);
+    expect(await plan("Open the Persi repo", { projects })).toMatchObject({
+      kind: "run",
+      steps: [{ command: { verb: "openFolder", path: "/Users/someone/code/persi", app: null } }],
+    });
+    expect(await plan("Open the releases folder", { projects })).toMatchObject({
+      kind: "run",
+      steps: [{ command: { verb: "openFolder", path: "/Users/someone/code/releases", app: null } }],
+    });
+    const literalProject = async () => [
+      ...PROJECTS,
+      { name: "Persi GitHub", path: "/Users/someone/code/persi-github" },
+    ];
+    expect(await plan("Open Persi GitHub repo", { projects: literalProject })).toMatchObject({
+      kind: "run",
+      steps: [
+        { command: { verb: "openFolder", path: "/Users/someone/code/persi-github", app: null } },
+      ],
+    });
+  });
 });
 
 it("overlaps index reads on a fast launch and keeps disk search lazy", async () => {

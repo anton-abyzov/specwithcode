@@ -6,6 +6,7 @@ import {
   launchTarget,
   matchInstant,
   namesAppIn,
+  matchSite,
   onlyLaunches,
   type InstantContext,
 } from "./instantCommands.ts";
@@ -484,5 +485,55 @@ describe("instant grammar: counted keys and pages (t98)", () => {
     expect(lines("scroll down 2 pages", base)).toEqual(["scroll 100 200 0 1280"]);
     expect(lines("scroll up one page", base)).toEqual(["scroll 100 200 0 -640"]);
     expect(lines("scroll down 9 pages", base)).toBeUndefined();
+  });
+});
+
+describe("instant grammar: Persi GitHub destinations (M3-09)", () => {
+  const releases = 'visit "https://github.com/anton-abyzov/persi/releases"';
+  const repo = 'visit "https://github.com/anton-abyzov/persi"';
+
+  it("resolves Persi releases phrasings directly (one row per branch)", () => {
+    for (const text of [
+      "Open https://github.com/anton-abyzov/persi/releases/",
+      "Open Persi\u2019s GitHub releases page",
+      "Open Persi releases website",
+      "Open GitHub releases page as for Persi",
+      "Open GitHub releases pages just for Persi",
+    ]) {
+      expect(lines(text, base), text).toEqual([releases]);
+      expect(onlyLaunches(text), text).toBe(true);
+    }
+
+    expect(lines("Open GitHub releases page as for Persi in Chrome", base)).toEqual([
+      'visit "https://github.com/anton-abyzov/persi/releases" "Google Chrome"',
+    ]);
+  });
+
+  it("resolves explicit Persi GitHub repository phrasings (one row per branch)", () => {
+    for (const text of [
+      "Open github.com/anton-abyzov/persi",
+      "Open the Persi project on GitHub",
+      "Open Persi on github.com",
+      "Open Persi GitHub repo",
+      "Open GitHub page for Persi",
+    ]) {
+      expect(lines(text, base), text).toEqual([repo]);
+    }
+  });
+
+  it("leaves ambiguous, unrelated, local-folder and sensitive requests unmatched", () => {
+    for (const text of [
+      "Open GitHub releases page",
+      "Open the releases folder",
+      "Open the Persi repo",
+      "Open GitHub releases for React",
+      "Open Persy on GitHub",
+      "Open GitHub releases for Percy",
+      "Open the app releases page for Persi",
+      "Open github.com/anton-abyzov/persi/issues",
+      "Open GitHub releases page for Persi and delete the latest release",
+    ]) {
+      expect(matchSite(text), text).toBeNull();
+    }
   });
 });

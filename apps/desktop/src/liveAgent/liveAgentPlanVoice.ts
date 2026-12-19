@@ -37,7 +37,7 @@ import {
 
 import type { PlanVoiceStreamResult } from "./LiveAgentServer.ts";
 import type { OpenVoiceWindow, VoiceWindow } from "./LiveAgentVoiceWindow.ts";
-import type { FinalEvent, VoiceHelperRequest } from "./liveAgentVoice.ts";
+import type { FinalEvent, VoiceHelperRequest, VoiceLine } from "./liveAgentVoice.ts";
 
 /**
  * The seam the session drives, whichever voice serves: GPT-Live (`VoiceRelay`) or ChatGPT voice
@@ -49,7 +49,8 @@ export interface LiveVoice {
   utteranceOpened(utterance: number): void;
   final(event: FinalEvent, deliver: (event: FinalEvent) => void): void;
   typed(): void;
-  say(text: string): Promise<boolean>;
+  say(text: string): VoiceLine;
+  macLine(): () => boolean;
   playing(on: boolean): void;
   interrupt(): void;
   close(): void;
@@ -307,9 +308,18 @@ export class PlanVoiceRelay implements LiveVoice {
   /** A typed request: nothing to bind, and this Mac speaks its replies as every other. */
   typed(): void {}
 
-  /** A line the planner released: always false, so this Mac speaks it. ChatGPT voice only listens. */
-  say(_text: string): Promise<boolean> {
-    return Promise.resolve(false);
+  /** A line the planner released: always not taken, so this Mac speaks it. ChatGPT voice only listens. */
+  say(_text: string): VoiceLine {
+    return {
+      taken: Promise.resolve(false),
+      heard: Promise.resolve(false),
+      passed: () => false,
+    };
+  }
+
+  /** Every line in ChatGPT voice speaks on this Mac. */
+  macLine(): () => boolean {
+    return () => false;
   }
 
   /** The helper's `voicePlaying`: the outgoing track sends silence while it plays. */

@@ -48,7 +48,7 @@ Settings > Skills manages versions and agent visibility. Claude plugin skills us
 
 A project can add local MCP servers as connections. **Check connection** discovers their tools, and you grant each tool one by one; see [project orchestration](../studio/project-orchestration.md).
 
-**Settings → Integrations → MCP servers** includes a read-only [MCP connections library](../connections-library.md) for Codex and Claude Code on each machine. Project **Environment** adds project declarations and overrides alongside Persi-managed tool grants. Configuration is shown separately from unverified authentication and session availability.
+Search Settings for [MCP connections](../connections-library.md) to manage servers on each machine. Select **Check sign-in** on a web server’s row to see which tools need approval. Project **Environment** also shows project declarations, overrides and tool grants.
 
 ## The local service
 

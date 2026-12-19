@@ -16,6 +16,7 @@ import {
   isAllowedBaseUrl,
   parseConfigPatch,
   showsInRecordings,
+  showsHeard,
   speechAudioRecipients,
   speechBackendOf,
   STEP_TIME_PHRASE,
@@ -70,7 +71,6 @@ import {
   DECIDER_MEASURED,
   JEV_SUGGESTED,
   MISSING_DECISIONS_KEY,
-  MODEL_ROLE_SHORT,
   SAFETY_CHECK_ROLE,
   SAFETY_CHECK_ROLE_SHORT,
   claudeModelLabel,
@@ -85,15 +85,19 @@ import {
 import { LiveAgentTextWindowRows } from "./LiveAgentTextWindowRows";
 import { JarvisSpeechWave } from "./JarvisSpeechWave";
 import {
+  hasSpeechKey,
   liveVoiceBilling,
   liveVoiceConsent,
   planVoiceBilling,
   planVoiceConsent,
   speechBilling,
+  speechKeyFrom,
   speechKeySource,
   usesSpeechKey,
 } from "./jarvisSpeech";
 import { SpeechBackendChoice, usePlanVoiceCheck } from "./SpeechBackendChoice";
+import { JarvisJobsGlance, type JarvisGlanceRow } from "./JarvisJobsGlance";
+import { jarvisModelRoles } from "./jarvisModelRoles";
 import { localSpeechOption, WithLocalSpeech } from "./LocalSpeechModel";
 import { voiceGrantMet } from "./speechAccess";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
@@ -751,6 +755,35 @@ function LiveAgentControls({
         : config.provider === "openai"
           ? tx("{model} with your OpenAI key", { model: plannerName })
           : tx("{model} on your own server", { model: plannerName });
+  // Who does what: the three jobs, then the safety check. Only the model and the check have a
+  // Change here; hearing and speaking are set in the rows right below.
+  const buildGlanceRows = (local: boolean): readonly JarvisGlanceRow[] => {
+    const [plansJob, hearsJob, speaksJob] = jarvisModelRoles(
+      config,
+      { planner: modelNow, cloud, local, live, plan: planVoice },
+      tx,
+    );
+    return [
+      {
+        ...plansJob!,
+        id: "model",
+        changeLabel: tx("Change the planning model"),
+        onChange: () => goToStep(modelStep),
+      },
+      { ...hearsJob!, id: "hears" },
+      { ...speaksJob!, id: "speaks" },
+      {
+        id: "check",
+        label: tx("Safety check"),
+        role: tx(SAFETY_CHECK_ROLE_SHORT),
+        value: deciderTitle(config.decider, tx),
+        ...(blockingReason === "no_decision_key"
+          ? { alert: statusReasonText(blockingReason, config.decider, tx) }
+          : {}),
+        onChange: () => goToStep("decider"),
+      },
+    ];
+  };
   function goToStep(id: string) {
     if (id === "setup") return showHandsWelcome();
     const row = document.getElementById("live-agent-" + id);
@@ -772,6 +805,11 @@ function LiveAgentControls({
           shortcut={config.shortcut}
           practice={practice}
           report={permissions}
+          speechBackup={
+            speech === "openai-realtime" &&
+            permissions?.speechBackup === true &&
+            hasSpeechKey(config)
+          }
           onTry={() => void tryVoice()}
           onPermission={(name, action) => void runPermissionAction(name, action)}
         />
@@ -822,42 +860,23 @@ function LiveAgentControls({
           </Button>
         </div>
       ) : null}
-      {config.enabled ? (
-        <AtAGlance
-          busy={busy}
-          rows={[
-            {
-              id: "model",
-              label: tx("Model"),
-              role: tx(MODEL_ROLE_SHORT),
-              value: modelNow,
-              onChange: () => goToStep(modelStep),
-            },
-            {
-              id: "check",
-              label: tx("Safety check"),
-              role: tx(SAFETY_CHECK_ROLE_SHORT),
-              value: deciderTitle(config.decider, tx),
-              ...(blockingReason === "no_decision_key"
-                ? { alert: statusReasonText(blockingReason, config.decider, tx) }
-                : {}),
-              onChange: () => goToStep("decider"),
-            },
-          ]}
-        />
-      ) : null}
       <WithLocalSpeech>
         {(local) => (
-          <SpeechBackendChoice
-            config={config}
-            busy={busy}
-            cloud={cloud}
-            live={live}
-            plan={planVoice}
-            planCheck={planVoiceCheck}
-            save={saveSpeechChoice}
-            extra={local ? [localSpeechOption(local, config, tx)] : []}
-          />
+          <>
+            {config.enabled ? (
+              <JarvisJobsGlance busy={busy} rows={buildGlanceRows(Boolean(local))} />
+            ) : null}
+            <SpeechBackendChoice
+              config={config}
+              busy={busy}
+              cloud={cloud}
+              live={live}
+              plan={planVoice}
+              planCheck={planVoiceCheck}
+              save={saveSpeechChoice}
+              extra={local ? [localSpeechOption(local, config, tx)] : []}
+            />
+          </>
         )}
       </WithLocalSpeech>
       <SettingsRow
@@ -1060,7 +1079,7 @@ function LiveAgentControls({
                           {model.label}
                           {model.value === FASTEST_VISION_MODEL ? (
                             <span className="ms-2 rounded-full bg-success/12 px-2 py-0.5 text-2xs font-medium text-success-foreground">
-                              {tx("Fastest")}
+                              {tx("Fastest for planning")}
                             </span>
                           ) : null}
                         </span>
@@ -1212,12 +1231,45 @@ function LiveAgentControls({
               blockingReason === "no_decision_key" && config.decider === "openai-decisions"
                 ? `${tx(MISSING_DECISIONS_KEY)} `
                 : ""
-            }${tx(
-              "OpenAI Decisions needs an OpenAI API key. Kept in this Mac's secret store and sent only to OpenAI for checks. It is never shown again.",
-            )} ${decisionsKeySource(config, tx)}`}
+            }${
+              speech === "openai-realtime" && speechKeyFrom(config) === "decisions"
+                ? tx(
+                    "OpenAI Decisions needs an OpenAI API key. Kept in this Mac's secret store and sent only to OpenAI, for checks and for OpenAI speech. It is never shown again.",
+                  )
+                : tx(
+                    "OpenAI Decisions needs an OpenAI API key. Kept in this Mac's secret store and sent only to OpenAI for checks. It is never shown again.",
+                  )
+            } ${decisionsKeySource(
+              config,
+              tx,
+              speech === "openai-realtime" && speechKeyFrom(config) === "decisions",
+            )}`}
             hasKey={config.hasDecisionsKey === true}
             disabled={busy}
             onSave={(decisionsApiKey) => save({ decisionsApiKey })}
+          />
+        ) : null}
+
+        {/* An OpenAI key saved while the model was OpenAI stays on this Mac after the model
+          moved, and it can pay for OpenAI speech (M3-06): it stays visible and removable. */}
+        {config.hasEarlierOpenAIKey === true ? (
+          <KeyRow
+            id="live-agent-earlier-openai-key"
+            title={tx("OpenAI API key from an earlier model")}
+            description={
+              speech === "openai-realtime" && speechKeyFrom(config) === "model"
+                ? tx(
+                    "Saved while the model was OpenAI and kept in this Mac's secret store. OpenAI speech uses it now, and it is sent only to OpenAI. Removing it asks you to agree again before speech uses another key.",
+                  )
+                : tx(
+                    "Saved while the model was OpenAI and kept in this Mac's secret store. It is not used now, but OpenAI speech would use it if no other OpenAI key is saved. Remove it if you no longer need it.",
+                  )
+            }
+            hasKey
+            removeOnly
+            disabled={busy}
+            // Only the key this window saw: another window may have made the slot active since.
+            onSave={(apiKey) => save({ apiKey, expectedVersion: config.version })}
           />
         ) : null}
 
@@ -1289,6 +1341,22 @@ function LiveAgentControls({
         <summary className="cursor-pointer px-4 py-3 text-sm font-medium">
           {tx("More options")}
         </summary>
+        <SettingsRow
+          id="live-agent-heard"
+          title={tx("Show what {name} heard", { name: LIVE_AGENT_NAME })}
+          description={tx(
+            "On by default. When off, the bar, the bubble and the practice check show only {name}'s replies, not your words. It changes only what shows on this Mac, for every speech choice.",
+            { name: LIVE_AGENT_NAME },
+          )}
+          control={
+            <Switch
+              checked={showsHeard(config)}
+              disabled={busy}
+              aria-label={tx("Show what {name} heard", { name: LIVE_AGENT_NAME })}
+              onCheckedChange={(showHeard) => void save({ showHeard })}
+            />
+          }
+        />
         <SettingsRow
           id="live-agent-recordings"
           title={tx("Show {name} in screen recordings", { name: LIVE_AGENT_NAME })}
@@ -1389,11 +1457,7 @@ function LiveAgentControls({
             description={
               <span className="grid gap-1">
                 {checkingVoice ? (
-                  <span>
-                    {tx(
-                      "Finish voice practice with the square on the floating bar before starting.",
-                    )}
-                  </span>
+                  <span>{tx("Click Stop to finish voice practice before starting.")}</span>
                 ) : null}
                 {blockingReason !== undefined ? (
                   <span>
@@ -1415,7 +1479,7 @@ function LiveAgentControls({
                     {tx("Esc twice or Stop ends a session at once.")}
                     <InfoTip label={tx("About {topic}", { topic: tx("Stop") })}>
                       {tx(
-                        "Stop is the square on the floating bar. Esc twice works in any app. Moving the pointer only pauses.",
+                        "Click Stop on the floating bar. Esc twice works in any app. Moving the pointer only pauses.",
                       )}
                     </InfoTip>
                   </span>
@@ -1468,6 +1532,8 @@ function VoiceIntroduction(props: {
   readonly shortcut: string;
   readonly practice: "idle" | "access" | "opened";
   readonly report: LiveAgentPermissionReport | null;
+  /** OpenAI speech hears requests; Apple speech is only its backup and this practice's ear. */
+  readonly speechBackup?: boolean;
   readonly onTry: () => void;
   readonly onPermission: (name: LiveAgentPermissionName, action: "request" | "openPane") => void;
 }) {
@@ -1528,6 +1594,13 @@ function VoiceIntroduction(props: {
       {missing.length ? (
         <div className="mx-auto mt-4 grid max-w-sm gap-2 text-left text-sm">
           <p>{tx("Allow both to practice. You can also skip voice and type.")}</p>
+          {props.speechBackup && missing.includes("speech") && (
+            <p data-speech-backup="" className="text-muted-foreground">
+              {tx(
+                "This practice listens with Apple speech on this Mac. OpenAI speech hears your requests without it; Apple speech is only its backup.",
+              )}
+            </p>
+          )}
           {missing.map((name) => {
             const state = props.report!.permissions[name];
             const request = state === "missing";
@@ -1565,7 +1638,7 @@ function VoiceIntroduction(props: {
       <p className="mx-auto mt-2 max-w-md text-compact text-muted-foreground" role="status">
         {opened
           ? tx(
-              "Click the mic on the floating bar and say the phrase. Click the square to finish. You can change settings below while you practice.",
+              "Click the mic on the floating bar and say the phrase. Click Stop to finish. You can change settings below while you practice.",
             )
           : tx(
               "Practice runs on this Mac with sample answers. It cannot see your screen, control apps or test an OpenAI key.",
@@ -1580,58 +1653,6 @@ function VoiceIntroduction(props: {
         </p>
       ) : null}
     </div>
-  );
-}
-
-/**
- * The model and the safety check side by side at the top of Persi Jarvis settings: what each one
- * does, what is chosen now, and a Change that goes to its row. Quick to reach from the sidebar.
- */
-function AtAGlance(props: {
-  readonly busy: boolean;
-  readonly rows: ReadonlyArray<{
-    readonly id: string;
-    readonly label: string;
-    readonly role: string;
-    readonly value: string;
-    readonly alert?: string;
-    readonly onChange: () => void;
-  }>;
-}) {
-  const tx = useTx();
-  return (
-    <dl
-      id="live-agent-glance"
-      data-live-agent-glance
-      className="grid gap-3 border-b border-border/60 px-4 py-3"
-    >
-      {props.rows.map((row) => (
-        <div
-          key={row.id}
-          data-glance={row.id}
-          className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1"
-        >
-          <div className="grid min-w-0 flex-1 gap-0.5">
-            <dt className="text-xs text-muted-foreground">{`${row.label} · ${row.role}`}</dt>
-            <dd className="text-sm font-medium">{row.value}</dd>
-            {row.alert ? (
-              <dd role="alert" className="text-xs text-warning-foreground">
-                {row.alert}
-              </dd>
-            ) : null}
-          </div>
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={props.busy}
-            aria-label={tx("Change {topic}", { topic: row.label })}
-            onClick={row.onChange}
-          >
-            {tx("Change")}
-          </Button>
-        </div>
-      ))}
-    </dl>
   );
 }
 
@@ -1761,22 +1782,30 @@ function TextRow(props: {
   );
 }
 
-/** Which key the OpenAI Decisions checks use with this config, in one sentence. */
+/**
+ * Which key the OpenAI Decisions checks use with this config, in one sentence. `paysForSpeech`:
+ * OpenAI speech is chosen and this slot's key pays for it (M3-06).
+ */
 export function decisionsKeySource(
   config: Pick<LiveAgentConfig, "decider" | "provider" | "hasKey" | "hasDecisionsKey">,
   tx: ReturnType<typeof useTx>,
+  paysForSpeech = false,
 ): string {
   const own = config.hasDecisionsKey === true;
   if (config.decider !== "openai-decisions")
     return own
-      ? tx(
-          "Not used now: checks are not set to OpenAI Decisions. Remove it if you no longer need it.",
-        )
+      ? paysForSpeech
+        ? tx("Checks do not use it: they are not set to OpenAI Decisions. OpenAI speech uses it.")
+        : tx(
+            "Not used now: checks are not set to OpenAI Decisions. Remove it if you no longer need it.",
+          )
       : tx("Not used now.");
   if (own)
-    return config.provider === "openai"
-      ? tx("Checks use this key, not the model's key.")
-      : tx("Checks use this key.");
+    return paysForSpeech
+      ? tx("Checks and OpenAI speech use this key.")
+      : config.provider === "openai"
+        ? tx("Checks use this key, not the model's key.")
+        : tx("Checks use this key.");
   return config.provider === "openai" && config.hasKey
     ? tx("Checks use the model's OpenAI key.")
     : tx("No key for checks yet.");
@@ -1788,6 +1817,8 @@ export function KeyRow(props: {
   readonly description: string;
   readonly hasKey: boolean;
   readonly emptyLabel?: string | undefined;
+  /** A key this slot can no longer take a new value for: it can only be removed. */
+  readonly removeOnly?: boolean;
   readonly disabled: boolean;
   readonly onSave: (apiKey: string) => Promise<boolean>;
 }) {
@@ -1844,14 +1875,16 @@ export function KeyRow(props: {
           <span role="status" className="text-sm font-medium">
             {props.hasKey ? tx("Saved") : (props.emptyLabel ?? tx("No key saved"))}
           </span>
-          <Button
-            size="xs"
-            variant="outline"
-            disabled={props.disabled}
-            onClick={() => setEditing(true)}
-          >
-            {props.hasKey ? tx("Replace") : tx("Add key")}
-          </Button>
+          {props.removeOnly ? null : (
+            <Button
+              size="xs"
+              variant="outline"
+              disabled={props.disabled}
+              onClick={() => setEditing(true)}
+            >
+              {props.hasKey ? tx("Replace") : tx("Add key")}
+            </Button>
+          )}
           {props.hasKey ? (
             <Button
               size="xs"

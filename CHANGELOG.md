@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Check sign-in on an MCP server’s row.** In **MCP connections**, select **Check sign-in** to see each tool’s status and sign in where needed. **Manage** in the catalog opens the existing server.
+
 - **Run tests in VS Code with Persi Jarvis on Mac.** With Visual Studio Code in front, say “run the test”, “run the tests in this file” or “run all tests”. Persi Jarvis opens the Testing view, starts the run with VS Code's own commands, waits for that run and says which tests passed or failed and why. It runs nothing while a file has unsaved changes, never reports an older result, and uses no model.
 
 - **Empty the Complex track.** In **Settings > Models > Tracks**, removing the last Complex model now leaves the track with no models. Before, the X did nothing and the built-in models came back. The card says where hard work goes, and **Use the built-in order** brings the built-in models back. A new switch on the card, **Use Daily when Complex has no model**, is on by default. While it is on, hard work starts on the first Daily model that can take it, skipping free models and sources billed per use. Off, hard work waits for a Complex model or a model you name. A project can set its own Complex list and switch ([Models for one project](docs/user/project-settings.md#models-for-one-project)).

@@ -92,7 +92,7 @@ export const LIVE_AGENT_PLAN_TIER_TEXT: Record<
   },
   ultrafast: {
     label: "Ultrafast",
-    sentence: "Fastest answers. Uses your plan fastest. Only some models offer it.",
+    sentence: "Uses your plan fastest. Only some models offer it.",
   },
 };
 

@@ -237,6 +237,11 @@ struct AgentTests {
     expect(!AgentWire.recordFits(String(repeating: "a", count: AgentWire.maxRecordBytes)), "cap refuses")
     expect(AgentWire.encode(["id": 1, "op": "act", "outcome": "maybe", "t": 1]) == nil, "unknown outcome")
     expect(AgentWire.encode(["event": "stop", "reason": "pipe_closed"]) != nil, "pipe_closed stop")
+    // The helper never sends a capability outside the contract; the desktop drops one it does not know.
+    expect(AgentWire.encode(["id": 1, "op": "hello", "version": AgentWire.version, "capabilities": ["drive"],
+                             "permissions": ["microphone": "granted", "speech": "granted", "screen": "relaunch",
+                                             "accessibility": "missing", "inputMonitoring": "notRequired"]]) == nil,
+           "unknown capability is never sent")
     expect(AgentWire.encode(["id": 1, "op": "ink", "drawn": true, "url": "a/b"]) == nil, "extra key refused")
     expect(AgentWire.encode(["event": "final", "utterance": 1, "revision": 2, "text": ""]) != nil,
            "an empty final is a cancel")
@@ -246,6 +251,39 @@ struct AgentTests {
            "booleans are not ids")
     expect(AgentText.prefix("ab\u{1F600}c", units: 3) == "ab", "UTF-16 prefix keeps whole characters")
     expect(AgentText.line("  a\u{0007}b\u{2028}c  ", max: 10) == "a b c", "control characters fold to spaces")
+    // M3-08: one row per measured shape in JarvisTerms; everything else stays byte for byte.
+    for (heard, final, meant) in [
+      ("Open the hub releases page for Persi", true, "Open the GitHub releases page for Persi"),
+      ("Open up releases page for person", true, "Open GitHub releases page for Persi"),
+      ("Open GitHub releases pages as for Pessy.", false, "Open GitHub releases pages as for Persi."),
+      ("Percy Jarvis, open GitHub", false, "Persi Jarvis, open GitHub"),
+      ("Percy Jarvis. Open up releases page for person", true, "Persi Jarvis. Open up releases page for person"),
+    ] {
+      let fixed = JarvisTerms.correct(heard, final: final)
+      expect(fixed == meant, "term fix: \(heard) -> \(fixed)")
+    }
+    // One row per guard: a plain sentence, then each way a shape must not match.
+    for (said, final) in [
+      ("Percy Jackson is a book", true),
+      ("Press Jarvis button", true),
+      ("Open up releases page on GitLab", true),
+      ("Open the up releases page for person", true),
+      ("Show up releases page for person", true),
+      ("Open the hub releases page for Docker", true),
+      ("Percy Jarvis: open GitHub", true),
+      ("Open GitHub releases page for person...", true),
+      ("Jarvis: open up releases page for person", true),
+      ("Type open the hub releases page for person", true),
+      ("Open up, releases page for person", true),
+      ("Open GitHub releases page for person,", true),
+      ("Open GitHub releases page for person who filed it", true),
+      ("Open GitHub releases page for person\u{2019}s", true),
+      ("Open GitHub releases page for person", false),
+      ("Open\tGitHub releases page for person", true),
+    ] {
+      let fixed = JarvisTerms.correct(said, final: final)
+      expect(fixed == said, "term fix leaves: \(said) -> \(fixed)")
+    }
 
     var splitter = AgentLineSplitter(cap: 8)
     expect(splitter.push(Data("ab".utf8)).isEmpty, "partial line waits")
@@ -1293,6 +1331,15 @@ struct AgentTests {
     expect(AgentWire.parseRequest(#"{"id":4,"op":"listen","on":true,"shortcut":true}"#) != nil &&
            AgentWire.parseRequest(#"{"id":4,"op":"listen","on":false,"shortcut":true}"#) == nil,
            "only a microphone request can confirm a talk key")
+    // M3-07 micStop: the desktop may say why it turns the mic off and forget the speech secret; never with on, never empty.
+    expect(AgentWire.parseRequest(#"{"id":5,"op":"listen","on":false,"reason":"OpenAI speech stopped.","forgetKey":true}"#) != nil
+           && AgentWire.parseRequest(#"{"id":5,"op":"listen","on":true,"reason":"x"}"#) == nil
+           && AgentWire.parseRequest(#"{"id":5,"op":"listen","on":false,"reason":""}"#) == nil
+           && AgentWire.parseRequest(#"{"id":5,"op":"listen","on":false,"reason":7}"#) == nil
+           && AgentWire.parseRequest(#"{"id":5,"op":"listen","on":true,"forgetKey":true}"#) == nil
+           && AgentWire.parseRequest(#"{"id":5,"op":"listen","on":false,"forgetKey":false}"#) == nil,
+           "listen off carries a short reason and optional forgetKey:true only")
+    expect(AgentWire.capabilities.contains("micStop"), "the contract lists micStop")
     for (chord,code,mods) in [("Control+Alt+H", Int64(4), CGEventFlags([.maskControl, .maskAlternate])),
                                ("Alt+Space", 49, [.maskAlternate]), ("Command+Shift+Space", 49, [.maskCommand, .maskShift])] {
       var answer = TakeoverMachine()
@@ -1480,6 +1527,14 @@ struct AgentTests {
   /// point and guide clicks leave it out, it follows the recordings setting, and it never takes
   /// the keyboard. Dragging it is neither a guide hit nor the target.
   @MainActor static func textWindow() {
+    let parent = NSView(frame: CGRect(x: 0, y: 0, width: 400, height: 120))
+    let pill = CompanionPillRoot(frame: CGRect(x: 50, y: 20, width: 280, height: 64))
+    parent.addSubview(pill)
+    let control = NSView(frame: CGRect(x: 100, y: 20, width: 80, height: 24))
+    pill.addSubview(control)
+    expect(pill.hitTest(CGPoint(x: 53, y: 23)) == nil, "transparent pill corner takes no click")
+    expect(pill.hitTest(CGPoint(x: 190, y: 52)) === control, "pill control still takes a click")
+
     for speech in [false, true] {
       let offered = AgentController.helloCapabilities(speech: speech)
       expect(offered.contains("textWindow") && offered.contains("recordable"), "hello offers the text window")
@@ -1491,6 +1546,15 @@ struct AgentTests {
     let suite = "dev.persi.tests.agent.textwindow.\(getpid())"
     let window = LiveTextWindow(defaults: UserDefaults(suiteName: suite))
     defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+    window.setReply("Previous answer")
+    window.setRequest("make this")
+    expect(window.reply == "Previous answer", "partial speech keeps the previous reply")
+    window.beginRequest()
+    window.setRequest("make this bigger")
+    expect(window.reply.isEmpty && window.requestReply == "Previous answer",
+           "the displayed reply clears but the window choice can still resize it")
+    window.beginRequest()
+    expect(window.requestReply.isEmpty, "a later request cannot revive an old reply")
     let panels = NSApplication.shared.windows.filter { $0.title == "\(AgentNames.name) text" }
     expect(panels.count >= 1, "the text window is one of this helper's windows")
     for panel in panels {
@@ -2382,7 +2446,7 @@ struct AgentTests {
            !AgentVoiceCheck.answer("Find 90 minutes for us").contains("Everyone is free"), "only the sample duration matches")
     expect(AgentVoiceCheck.answer("Can you hear me?").hasPrefix("Yes"), "a real final gets an audible answer")
     expect(AgentVoiceCheck.answer("").contains("try again"), "no false positive for an empty final")
-    expect(AgentVoiceCheck.answer("How do I stop?").contains("square"), "teaches Stop")
+    expect(AgentVoiceCheck.answer("How do I stop?").contains("Click Stop"), "teaches Stop")
     expect(AgentVoiceCheck.answer("Did you hear LinkedIn?").contains("LinkedIn") &&
            !AgentVoiceCheck.answer("Did you hear Lincoln?").contains("LinkedIn"), "no silent name correction")
     expect(!AgentVoiceCheck.answer("private sample").contains("private"), "never read unknown words out loud")

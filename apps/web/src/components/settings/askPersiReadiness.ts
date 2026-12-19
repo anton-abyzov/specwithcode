@@ -3,6 +3,7 @@ import type {
   LiveAgentStatus,
 } from "@specweave-studio/shared/liveAgent/protocol";
 import { accessSummary, type AccessGroup } from "./AskPersiAccess";
+import type { AppleSpeechRole } from "./speechAccess";
 
 export type AccessCheck = "idle" | "checking" | "failed";
 
@@ -32,9 +33,11 @@ export function setupReadiness(input: {
   check: AccessCheck;
   status: Pick<LiveAgentStatus, "ready" | "reason" | "recipients"> | undefined;
   consent: boolean;
+  /** What Apple speech is to the chosen speech route; as a backup it never holds Hear back. */
+  speechRole?: AppleSpeechRole;
 }): SetupReadiness & { access: ReturnType<typeof accessSummary> } {
   const { report, check, status, consent } = input;
-  const access = accessSummary(check === "idle" ? report : null);
+  const access = accessSummary(check === "idle" ? report : null, input.speechRole);
   if (check === "failed") return { access, kind: "unknown" };
   if (!access.read || !status) return { access, kind: "checking" };
   if (!access.ready) {

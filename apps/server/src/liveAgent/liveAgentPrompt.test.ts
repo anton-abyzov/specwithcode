@@ -168,3 +168,7 @@ it("keeps the prompt, coordinates and parser on one grid only for the measured O
     command: { verb: "click", x: 736, y: 211 },
   });
 });
+
+it("includes Persi's official releases URL in the planner text (M3-09)", () => {
+  expect(systemText()).toContain("https://github.com/anton-abyzov/persi/releases");
+});
