@@ -522,6 +522,35 @@ struct SpeechTrace: Equatable {
   }
 }
 
+/// What Apple's recognizer, and so the Speech Recognition grant, is to a speech backend.
+enum AppleSpeechRole: Equatable {
+  /// Apple's recognizer hears every request: without the grant there is no voice.
+  case required
+  /// Another backend hears; Apple's recognizer stands in only for a turn it cannot serve. The
+  /// grant is still reported and offered, as the backup, but voice runs without it.
+  case backup
+  /// The backend replaces Apple's recognizer: the grant is neither reported nor asked for.
+  case none
+
+  /// The one decision, keyed on the speech backend id the desktop sent in hello. `fellBack` is
+  /// true once a chosen backend was given up for Apple's recognizer. Pure; CloudSpeechTests pins it.
+  static func of(_ backend: String?, fellBack: Bool) -> AppleSpeechRole {
+    if fellBack { return .required }
+    switch backend {
+    case nil, "apple": return .required
+    case "openai-realtime": return .backup
+    // A backend chosen to replace Apple's recognizer, such as the local speech model.
+    default: return .none
+    }
+  }
+
+  /// The role for the backend the desktop chose in hello.
+  static var current: AppleSpeechRole {
+    if #available(macOS 14, *) { return LiveAgentSpeech.appleRole }
+    return .required
+  }
+}
+
 /// The on-device recognizer. Its recognizer delivers on the speech queue, so segments need no hop.
 @available(macOS 14, *)
 final class AppleSpeechBackend: SpeechBackend {
@@ -723,15 +752,22 @@ final class LiveAgentSpeech {
   private(set) static var fallback: String?
   /// The chosen backend was given up: its id and the reason. Called once per choice.
   static var onFallback: ((String, String) -> Void)?
-  /// Apple's recognizer does the work: it is the choice, or the choice could not run.
+  /// A cloud backend that hears with Apple's recognizer under it as the backup, by id; nil otherwise.
+  private(set) static var cloud: String?
+  /// Apple's recognizer does the work or backs it up: it is the choice, or the choice could not run.
   static var usesApple: Bool { chosen == nil || fallback != nil }
+  /// What Apple's recognizer is to the backend in use.
+  static var appleRole: AppleSpeechRole { AppleSpeechRole.of(chosen?.id ?? cloud, fellBack: fallback != nil) }
+  /// The Speech Recognition grant. Tests replace it; nothing else does.
+  static var speechStatus: () -> SFSpeechRecognizerAuthorizationStatus = { SFSpeechRecognizer.authorizationStatus() }
   /// Shown when the chosen backend was given up and Apple's recognizer is not allowed either.
   static let noFallback = "The local speech model could not start. Allow Speech Recognition or type."
   static let localNotReady = "The local speech model is not ready. Type instead."
   static let fallbackNote = "The local speech model could not start. Using Apple speech on this Mac."
 
-  static func choose(_ backend: SpeechBackend?) {
+  static func choose(_ backend: SpeechBackend?, cloud: String? = nil) {
     chosen = backend
+    self.cloud = backend == nil ? cloud : nil
     fallback = nil
   }
 
@@ -743,9 +779,10 @@ final class LiveAgentSpeech {
     onFallback?(chosen.id, reason)
   }
 
-  /// Speech Recognition is asked for only when Apple's recognizer does the work.
-  static var speechAccess: Bool { !usesApple || SFSpeechRecognizer.authorizationStatus() == .authorized }
-  static var appleReady: Bool { SFSpeechRecognizer.authorizationStatus() == .authorized && makeRecognizer() != nil }
+  /// Speech Recognition is required only when Apple's recognizer does the work. As a backup it
+  /// helps when allowed and never stops voice when it is not.
+  static var speechAccess: Bool { appleRole != .required || speechStatus() == .authorized }
+  static var appleReady: Bool { speechStatus() == .authorized && makeRecognizer() != nil }
 
   static var authorized: Bool {
     #if LIVE_SPEECH_FIXTURE
@@ -755,7 +792,15 @@ final class LiveAgentSpeech {
       && AVCaptureDevice.authorizationStatus(for: .audio) == .authorized && LiveSpeech.hostDeclaresVoice()
   }
 
-  static var available: Bool { authorized && (usesApple ? makeRecognizer() != nil : chosen?.ready == true) }
+  /// With Apple as the backup, a turn neither OpenAI nor the recognizer here can serve fails on its own.
+  static var available: Bool {
+    guard authorized else { return false }
+    switch appleRole {
+    case .required: return makeRecognizer() != nil
+    case .backup: return true
+    case .none: return chosen?.ready == true
+    }
+  }
 
   static var unavailableReason: String {
     if AVCaptureDevice.authorizationStatus(for: .audio) != .authorized { return "Allow microphone access or type." }
@@ -763,10 +808,11 @@ final class LiveAgentSpeech {
       if !LiveSpeech.hostDeclaresVoice() { return "Voice is unavailable in this build. Type instead." }
       return localNotReady
     }
-    if SFSpeechRecognizer.authorizationStatus() != .authorized {
+    if speechStatus() != .authorized && appleRole == .required {
       return fallback == nil ? "Allow Speech Recognition or type." : noFallback
     }
     if !LiveSpeech.hostDeclaresVoice() { return "Voice is unavailable in this build. Type instead." }
+    if appleRole == .backup { return "Speech is unavailable. Try again or type." }
     let options = recognizers()
     if options.isEmpty { return "Speech is unavailable for this language. Type instead." }
     if !options.contains(where: { $0.supportsOnDeviceRecognition }) {
@@ -844,7 +890,7 @@ final class LiveAgentSpeech {
     }
     #if LIVE_SPEECH_FIXTURE
     if let clip = Self.fixtureAudio {
-      recognizer = Self.usesApple ? Self.makeRecognizer() : nil
+      recognizer = Self.usesApple && Self.speechStatus() == .authorized ? Self.makeRecognizer() : nil
       recognizer?.queue = operations
       let recognizer = self.recognizer
       queue.async { [weak self] in self?.apple.recognizer = recognizer }
@@ -862,7 +908,7 @@ final class LiveAgentSpeech {
   static var fixtureAudio: [AVAudioPCMBuffer]?
 
   private func feed(_ clip: [AVAudioPCMBuffer]) {
-    guard !Self.usesApple || recognizer?.isAvailable == true else { onFailure?(Self.noRecognizer); return }
+    guard Self.appleRole != .required || recognizer?.isAvailable == true else { onFailure?(Self.noRecognizer); return }
     guard let first = clip.first, let quiet = AVAudioPCMBuffer(pcmFormat: first.format, frameCapacity: 1024) else {
       onFailure?(Self.noInput)
       return
@@ -994,13 +1040,17 @@ final class LiveAgentSpeech {
     guard Self.authorized else { onFailure?(Self.unavailableReason); return }
     let source = engineGeneration
     if Self.usesApple {
+      // As the backup, the recognizer runs only when allowed; without it OpenAI hears alone.
       if recognizer?.isAvailable != true {
-        recognizer = Self.makeRecognizer()
+        recognizer = Self.speechStatus() == .authorized ? Self.makeRecognizer() : nil
         recognizer?.queue = operations
         let recognizer = self.recognizer
         queue.async { [weak self] in self?.apple.recognizer = recognizer }
       }
-      guard recognizer != nil else { recover(source, "recognizer", recognition: true); return }
+      guard recognizer != nil || Self.appleRole == .backup else {
+        recover(source, "recognizer", recognition: true)
+        return
+      }
     }
     startedAt = ProcessInfo.processInfo.systemUptime
     let engine = AVAudioEngine()

@@ -409,6 +409,14 @@ enum AgentPermissionState: String {
 
 typealias AgentPermissionMap = [AgentPermission: AgentPermissionState]
 
+extension Dictionary where Key == AgentPermission, Value == AgentPermissionState {
+  /// Voice can use Speech Recognition as it stands: granted, not needed, or only Apple's backup
+  /// under another backend, which then hears alone.
+  func speechMet(_ role: AppleSpeechRole = .current) -> Bool {
+    role == .backup || self[.speech]?.met == true
+  }
+}
+
 enum AgentPermissionReport {
   static func json(_ map: AgentPermissionMap) -> AgentJSONObject {
     var result = AgentJSONObject()
@@ -440,9 +448,9 @@ enum AgentPermissionReport {
   /// Losing voice retires any unfinished utterance. Losing control, capture or the stop
   /// tap ends the entire session. Reauthorization alone never starts a new microphone.
   static func update(_ mode: AgentMode, _ map: AgentPermissionMap, listening: Bool,
-                     settingUp: Bool) -> Update {
+                     settingUp: Bool, role: AppleSpeechRole = .current) -> Update {
     guard ready(mode, map) else { return .stopSession }
-    let granted = map[.microphone] == .granted && map[.speech]?.met == true
+    let granted = map[.microphone] == .granted && map.speechMet(role)
     if listening && !granted { return .disableVoice }
     if !listening && settingUp && granted { return .finishVoiceSetup }
     return .keep
@@ -2957,6 +2965,14 @@ struct VoiceCheckHearing {
 @available(macOS 14, *)
 @MainActor
 final class AgentVoiceCheck {
+  /// The check listens with Apple's recognizer here, also when OpenAI hears the session with it as
+  /// the backup, so it needs Speech Recognition even then.
+  private static var allowed: Bool {
+    LiveAgentSpeech.authorized && (LiveAgentSpeech.appleRole != .backup || LiveAgentSpeech.speechStatus() == .authorized)
+  }
+  private static var canHear: Bool {
+    LiveAgentSpeech.available && (LiveAgentSpeech.appleRole != .backup || LiveAgentSpeech.appleReady)
+  }
   /// Made when first shown: a silent inline check never builds the floating bar.
   private var companion: LiveCompanion?
   private var panel: LiveCompanion {
@@ -2993,8 +3009,8 @@ final class AgentVoiceCheck {
   }
 
   private func listenInline() {
-    guard LiveAgentSpeech.available else {
-      onSignal?(LiveAgentSpeech.authorized ? "noRecognizer" : "noPermission")
+    guard Self.canHear else {
+      onSignal?(Self.allowed ? "noRecognizer" : "noPermission")
       finish()
       return
     }
@@ -3118,7 +3134,7 @@ final class AgentVoiceCheck {
     // Both the mic and the permission hint interrupt the prompt. Its didCancel
     // may arrive after the mic has already gone off again.
     promptID += 1
-    guard LiveAgentSpeech.available else {
+    guard Self.canHear else {
       panel.voiceUnavailable("Speech unavailable")
       panel.say("Check microphone and speech permissions and on-device dictation.", speak: false) { _ in }
       return
@@ -3164,7 +3180,7 @@ final class AgentVoiceCheck {
   }
 
   func tick() {
-    if mic != nil && !LiveAgentSpeech.authorized {
+    if mic != nil && !Self.allowed {
       if inline != nil {
         endMic()
         onSignal?("noPermission")
@@ -3419,7 +3435,7 @@ final class AgentController {
         // Only the activating panel click may be cleared. A newer input always wins.
         self.takeover.finishDictation()
         self.enableVoice(self.turn.clickMode)
-      } else if self.lastPermissions[.microphone] != .granted || self.lastPermissions[.speech]?.met != true {
+      } else if self.lastPermissions[.microphone] != .granted || !self.lastPermissions.speechMet() {
         self.permissions.showChecklist(mode: self.mode, map: self.lastPermissions)
       } else {
         self.endVoice(.failure(LiveAgentSpeech.unavailableReason, access: self.lastPermissions))
@@ -4174,7 +4190,7 @@ final class AgentController {
     // under it, so it is not a choice that replaces Apple's.
     var fellBack: String?
     if speechBackend == OpenAISpeechBackend.id {
-      LiveAgentSpeech.choose(nil)
+      LiveAgentSpeech.choose(nil, cloud: OpenAISpeechBackend.id)
       let backend = OpenAISpeechBackend(apple: speech.apple, link: makeSpeechLink(speech.queue))
       // A preference alone cannot send audio. Show the destination while the link has
       // a credential, including when an individual transcript falls back after sending.

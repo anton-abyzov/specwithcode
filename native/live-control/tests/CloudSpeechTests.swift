@@ -1129,6 +1129,7 @@ struct CloudSpeechTests {
     send(#"{"id":2,"op":"hello","version":\#(AgentWire.version),"mode":"guide","speechBackend":"openai-realtime"}"#)
     until("hello") { lines().count == 2 }
     expect(lines()[1].contains("\"cloudSpeech\""), "hello lists cloudSpeech")
+    expect(LiveAgentSpeech.appleRole == .backup, "hello with OpenAI keeps Apple's recognizer as the backup only")
     send(#"{"id":3,"op":"speechKey","secret":"ek_test_SYNTHETIC","model":"gpt-live-transcribe"}"#)
     until("speechKey") { lines().count == 3 }
     let reply = (try? JSONSerialization.jsonObject(with: Data(lines()[2].utf8))) as? [String: Any] ?? [:]
@@ -1177,6 +1178,42 @@ struct CloudSpeechTests {
     refused.stop()
   }
 
+  /// M3-03: on the OpenAI route Speech Recognition is Apple's backup. It is still reported, and
+  /// offered, but a denied grant neither blocks voice nor counts as missing. Apple and a fallen-back
+  /// choice still need it. No grant is read or changed: the status is replaced in-process.
+  @MainActor static func appleBackup() {
+    expect(AppleSpeechRole.of(nil, fellBack: false) == .required, "no choice is Apple's recognizer")
+    expect(AppleSpeechRole.of("apple", fellBack: false) == .required, "Apple is required")
+    expect(AppleSpeechRole.of("openai-realtime", fellBack: false) == .backup, "OpenAI uses Apple as the backup")
+    expect(AppleSpeechRole.of("parakeet-v3", fellBack: false) == .none, "the local model replaces Apple")
+    expect(AppleSpeechRole.of("parakeet-v3", fellBack: true) == .required, "a fallen-back choice needs Apple")
+    let real = LiveAgentSpeech.speechStatus
+    defer { LiveAgentSpeech.speechStatus = real; LiveAgentSpeech.choose(nil) }
+    LiveAgentSpeech.speechStatus = { .denied }
+    LiveAgentSpeech.choose(nil)
+    let appleNeeds = LivePermissions.speechNeeded
+    expect(!LiveAgentSpeech.speechAccess && appleNeeds, "Apple: denied Speech blocks voice")
+    LiveAgentSpeech.choose(nil, cloud: OpenAISpeechBackend.id)
+    expect(LiveAgentSpeech.appleRole == .backup && LiveAgentSpeech.speechAccess, "OpenAI: denied Speech does not block")
+    let cloudNeeds = LivePermissions.speechNeeded
+    expect(cloudNeeds, "OpenAI: Speech Recognition is still reported, as the backup")
+    LiveAgentSpeech.choose(nil)
+    expect(LiveAgentSpeech.cloud == nil, "a later Apple choice clears the cloud route")
+    let denied: AgentPermissionMap = [.screen: .granted, .inputMonitoring: .granted, .microphone: .granted,
+                                      .speech: .denied]
+    expect(MicStatus.missing(denied, role: .required) == .speech, "Apple: denied Speech is missing")
+    expect(MicStatus.missing(denied, role: .backup) == nil, "OpenAI: denied Speech is not missing")
+    var mute = denied
+    mute[.microphone] = .denied
+    expect(MicStatus.missing(mute, role: .backup) == .microphone, "OpenAI still needs the microphone")
+    expect(AgentPermissionReport.update(.guide, denied, listening: true, settingUp: false, role: .required)
+      == .disableVoice, "Apple: losing Speech ends voice")
+    expect(AgentPermissionReport.update(.guide, denied, listening: true, settingUp: false, role: .backup)
+      == .keep, "OpenAI: denied Speech keeps voice")
+    expect(AgentPermissionReport.update(.guide, denied, listening: false, settingUp: true, role: .backup)
+      == .finishVoiceSetup, "OpenAI: voice setup finishes without Speech")
+  }
+
   @MainActor static func main() {
     converter()
     cloudTurn()
@@ -1199,6 +1236,7 @@ struct CloudSpeechTests {
     noKey()
     cancel()
     fallbackThenFinal()
+    appleBackup()
     controller()
     print("Cloud speech checks passed (\(checks) checks). Local server only; no audio input, network or secret used.")
     exit(0)
