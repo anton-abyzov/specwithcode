@@ -398,7 +398,7 @@ fn bare_keyboard_hook_calls() -> u64 {
         let _ = PostThreadMessageW(id, WM_QUIT, WPARAM(0), LPARAM(0));
     }
     let _ = thread.join();
-    BARE_CALLS.load(std::sync::atomic::Ordering::Relaxed)
+    BARE_CALLS.swap(0, std::sync::atomic::Ordering::Relaxed)
 }
 
 fn next_event(events: &Receiver<Event>, within: Duration) -> Option<Event> {
@@ -431,6 +431,13 @@ fn wait_until(what: &str, check: impl Fn() -> bool) {
 fn acts_in_a_scratch_window_with_the_takeover_rule() {
     require_desktop();
     let s = scratch();
+    // Diagnosis: whether this desktop calls a keyboard hook at all before the helper registers
+    // its own hooks and Raw Input.
+    std::thread::sleep(Duration::from_millis(300));
+    println!(
+        "hooks: before install, a bare keyboard hook saw {} calls for one key",
+        bare_keyboard_hook_calls()
+    );
     let (hooks, events) = Hooks::install().expect("both low level hooks install");
     let hooks = Arc::new(hooks);
     println!("hooks: raw input escape channel {}", hooks.raw_input());
