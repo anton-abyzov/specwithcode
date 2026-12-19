@@ -1,3 +1,5 @@
+import { handsSettingsLocation } from "./settings/settingsScopeNavigation";
+import { usePrimaryEnvironment } from "../state/environments";
 import { useTx } from "../i18n";
 import { useAtomValue } from "@effect/atom-react";
 import { DESKTOP_FEEDBACK_ACTIONS } from "@specweave-studio/contracts";
@@ -354,9 +356,14 @@ export function AppSidebarLayout({ children }: { children: ReactNode }) {
     window.addEventListener(HANDS_WELCOME, welcome);
     return () => window.removeEventListener(HANDS_WELCOME, welcome);
   }, []);
+  const thisMac = usePrimaryEnvironment()?.environmentId ?? null;
   const openFeedback = useOpenFeedback();
   useEffect(() => {
     const unsubscribe = onDesktopMenuAction(window.desktopBridge, (action) => {
+      if (action === "open-jarvis-preferences") {
+        const where = handsSettingsLocation(thisMac);
+        void navigate({ ...where, search: where.search as never });
+      }
       if (action === "open-settings") {
         const isSettingsRoute = /^\/settings(\/|$)/.test(pathname);
         if (!isSettingsRoute) {
@@ -386,7 +393,7 @@ export function AppSidebarLayout({ children }: { children: ReactNode }) {
     return () => {
       unsubscribe?.();
     };
-  }, [navigate, openFeedback, pathname]);
+  }, [navigate, openFeedback, pathname, thisMac]);
 
   return (
     <UnreachableHostsProvider>

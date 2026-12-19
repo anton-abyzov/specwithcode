@@ -1305,6 +1305,17 @@ private final class CompanionSurface: NSPanel {
   }
 }
 
+/// The padding for the halo and the transparent corners are outside the controls.
+/// The separate approval and handoff panels keep their own hit testing.
+final class CompanionPillRoot: NSView {
+  override func hitTest(_ point: NSPoint) -> NSView? {
+    let pill = frame.insetBy(dx: CompanionLayout.halo, dy: CompanionLayout.halo)
+    let radius = pill.height / 2
+    guard NSBezierPath(roundedRect: pill, xRadius: radius, yRadius: radius).contains(point) else { return nil }
+    return super.hitTest(point)
+  }
+}
+
 /// A high-contrast writing surface, including over moving or brightly coloured windows. The pill
 /// is a capsule; the reply is a dark card. `warn` rings the pill in gold while it needs a click.
 private final class CompanionCard: NSView {
@@ -1680,7 +1691,7 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
   private let detail = NSTextField(labelWithString: "")
   private let keys = CompanionKeys()
   private let textDrag = CompanionTextDrag()
-  private let root = NSView()
+  private let root = CompanionPillRoot()
   private var mode: AgentMode = .guide
   private var possible: [AgentMode] = []
   private var expanded = false
@@ -2566,7 +2577,11 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
   func setState(_ raw: String, label: String?, transcript text: String?, recipient name: String?) {
     let was = (state, override)
     state = CompanionState(rawValue: raw) ?? .idle
-    if text != nil && state == .thinking { target = nil }
+    if text != nil && state == .thinking {
+      target = nil
+      bubbleHide?.cancel()
+      bubble.orderOut(nil)
+    }
     override = label
     endNotice(on: .state(state, label: label, was: was.0, wasLabel: was.1))
     if state == .thinking || label != nil { voiceNotice = nil }

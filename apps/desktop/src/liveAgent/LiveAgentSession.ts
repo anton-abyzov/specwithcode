@@ -134,6 +134,7 @@ export type SessionServer = Pick<
   Partial<Pick<LiveAgentServer, "voiceSample" | "speechSecret">>;
 
 export interface LiveAgentSessionDeps {
+  readonly openSettings?: () => Promise<void>;
   readonly hostGranted?: (name: "accessibility" | "screen") => boolean;
   readonly host: Host;
   readonly server: SessionServer;
@@ -1294,6 +1295,13 @@ export class LiveAgentSessions {
             live.state = body.state;
             return pipe.notify(body);
           },
+        },
+        ...(this.#deps.openSettings ? { openSettings: this.#deps.openSettings } : {}),
+        modelChanged: (message) => {
+          if (this.#live !== live) return;
+          // Changing models revokes the grant. Keep the readback after the pill closes.
+          this.#deps.notify(message);
+          this.stop();
         },
         installedApp: installedMacApp,
         capabilities: live.capabilities,

@@ -3597,7 +3597,10 @@ final class AgentController {
       start(id, mode: mode, speak: speak, recipients: recipients, scope: share)
     case .state(let state, let label, let transcript, let recipient):
       guard phase == .running else { return }
-      if let transcript { textWindow.setRequest(transcript) }
+      if let transcript {
+        if state == "thinking" { textWindow.setReply("") }
+        textWindow.setRequest(transcript)
+      }
       companion.setState(state, label: label, transcript: transcript, recipient: recipient)
       takeover.setWorking(state == "working")
     case .cancel: cancel(id)

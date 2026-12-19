@@ -66,9 +66,10 @@ export function FirstCallHint({
         { name: LIVE_AGENT_NAME },
       );
   return (
-    <Popover open={open} onOpenChange={(next) => (next ? undefined : onDismiss())}>
+    <Popover modal={false} open={open} onOpenChange={(next) => (next ? undefined : onDismiss())}>
       <PopoverPopup
         data-first-call="hint"
+        finalFocus={false}
         anchor={anchor}
         side="top"
         align="end"
@@ -188,10 +189,12 @@ export function FirstCallCoach({
     if (request === press.current) setShown(result === "shown" ? "idle" : result);
   };
   return (
-    <Popover open={open} onOpenChange={closeOnEscape(onDone)}>
+    <Popover modal={false} open={open} onOpenChange={closeOnEscape(onDone)}>
       <PopoverPopup
         ref={popup}
         data-first-call="coach"
+        initialFocus={false}
+        finalFocus={false}
         anchor={anchor}
         side="top"
         align="end"

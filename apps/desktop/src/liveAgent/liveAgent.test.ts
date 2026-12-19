@@ -498,6 +498,7 @@ function loopRig(
     answers?: Partial<Record<HelperReplyOp, Answer>>;
     turns?: TurnScript[];
     grants?: (clock: { now: number }) => LoopGrants;
+    openSettings?: () => Promise<void>;
     server?: (base: LoopServer) => LoopServer;
     installedApp?: (name: string) => Promise<boolean>;
     capabilities?: readonly LiveAgentCapability[];
@@ -553,6 +554,7 @@ function loopRig(
         },
       },
       server,
+      ...(options.openSettings ? { openSettings: options.openSettings } : {}),
       ...(options.installedApp ? { installedApp: options.installedApp } : {}),
       ...(options.capabilities ? { capabilities: options.capabilities } : {}),
       ...(options.followUp ? { followUp: options.followUp } : {}),
@@ -605,6 +607,175 @@ function loopRig(
     turnRequests,
   };
 }
+
+describe("local Jarvis requests", () => {
+  it("opens only the dedicated local settings on final speech, without a screen or planner", async () => {
+    const openSettings = vi.fn(async () => {});
+    const r = loopRig("act", { openSettings });
+    const words = { utterance: 1, revision: 1, text: "Jarvis, open your settings" };
+    r.loop.handle({ event: "partial", ...words });
+    r.advance(500);
+    await flush();
+    expect(openSettings).not.toHaveBeenCalled();
+    r.loop.handle({ event: "final", ...words });
+    await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+    expect(openSettings).toHaveBeenCalledOnce();
+    r.typed("What's your name?");
+    await vi.waitFor(() => expect(r.rows).toHaveLength(2));
+    expect(r.sent.at(-1)).toMatchObject({ op: "say", text: "I'm Persi Jarvis." });
+    expect(r.count("observe")).toBe(0);
+    expect(r.turnRequests).toHaveLength(0);
+  });
+
+  it("uses listed measurements, preserves the saved tier and reads back its effective speed", async () => {
+    const model = "gpt-6.3-astra";
+    const fastest = "gpt-6.1-terra";
+    const status = {
+      state: "ready",
+      sentence: "Ready",
+      next: "Ready",
+      action: "none",
+      model,
+      effort: "low",
+      version: "0.177.3",
+      resetsAtMs: null,
+      checkedAtMs: 1,
+      tier: "ultrafast",
+      models: [model, fastest].map((id) => ({
+        id,
+        label: id,
+        result: "tested",
+        note: "Tested",
+        faster: true,
+        ultrafast: false,
+      })),
+    };
+    const planChoose = vi.fn(async () => ({ ok: true, value: { ...status, model: fastest } }));
+    const r = loopRig("act", {
+      grants: () => ({
+        grant: { ...grant, provider: "codex-plan", model },
+        check: async () => true,
+      }),
+      server: (base) => ({
+        ...base,
+        planStatus: async () => ({ ok: true, value: status }),
+        planChoose,
+      }),
+    });
+    for (const text of [
+      "Can you use the fastest model?",
+      "Speak faster",
+      "Set model speed to ultrafast",
+    ]) {
+      const count = r.rows.length;
+      r.typed(text);
+      await vi.waitFor(() => expect(r.rows).toHaveLength(count + 1));
+    }
+    expect(planChoose).not.toHaveBeenCalled();
+    const words = { utterance: 2, revision: 1, text: "Use the fastest model." };
+    r.loop.handle({ event: "partial", ...words });
+    r.advance(500);
+    await flush();
+    expect(planChoose).not.toHaveBeenCalled();
+    r.loop.handle({ event: "final", ...words });
+    await vi.waitFor(() => expect(r.rows).toHaveLength(4));
+    expect(planChoose).toHaveBeenCalledExactlyOnceWith({ model: fastest });
+    expect(r.sent.at(-1)).toMatchObject({
+      op: "say",
+      text: expect.stringContaining("terra at Faster"),
+    });
+    expect(r.turnRequests).toHaveLength(0);
+  });
+
+  it("saves an explicit supported tier only while the request still owns its grant", async () => {
+    const model = "gpt-6.1-terra";
+    const status = {
+      state: "ready",
+      sentence: "Ready",
+      next: "Ready",
+      action: "none",
+      model,
+      effort: "low",
+      version: "0.177.3",
+      resetsAtMs: null,
+      checkedAtMs: 1,
+      tier: "standard",
+      models: [
+        {
+          id: model,
+          label: "Terra",
+          result: "tested",
+          note: "Tested",
+          faster: true,
+          ultrafast: false,
+        },
+      ],
+    };
+    const held = Promise.withResolvers<unknown>();
+    const planStatus = vi
+      .fn()
+      .mockReturnValueOnce(held.promise)
+      .mockResolvedValue({ ok: true, value: status });
+    const planChoose = vi.fn(async () => ({ ok: true, value: { ...status, tier: "faster" } }));
+    const r = loopRig("act", {
+      grants: () => ({
+        grant: { ...grant, provider: "codex-plan", model },
+        check: async () => true,
+      }),
+      server: (base) => ({ ...base, planStatus, planChoose }),
+    });
+    r.typed("Set model speed to faster");
+    await vi.waitFor(() => expect(planStatus).toHaveBeenCalledOnce());
+    r.typed("Who are you?");
+    held.resolve({ ok: true, value: status });
+    await vi.waitFor(() => expect(r.rows).toHaveLength(2));
+    expect(planChoose).not.toHaveBeenCalled();
+    r.typed("Set model speed to faster");
+    await vi.waitFor(() => expect(r.rows).toHaveLength(3));
+    expect(planChoose).toHaveBeenCalledExactlyOnceWith({ tier: "faster" });
+    expect(r.sent.at(-1)).toMatchObject({ op: "say", text: "Terra at Faster." });
+  });
+
+  it.each([0, -80, 80])(
+    "requires real page movement after rejected scrolls (offset %i)",
+    async (offset) => {
+      let acts = 0;
+      const r = loopRig("act", {
+        answers: {
+          observe: () =>
+            frameBody({
+              obs: "obs-" + acts,
+              t: acts === 3 ? 40 : 10,
+              window: { id: 7, title: "Page", frame: { x: 0, y: 0, w: 900, h: 700 } },
+              elements: [1, 2].map((n) => ({
+                n,
+                name: "Row " + n,
+                role: "AXLink",
+                x: 150,
+                y: 200 + n * 80 + (acts === 3 ? offset : 0),
+                w: 100,
+                h: 20,
+              })),
+            }),
+          act: () =>
+            ++acts < 3
+              ? { outcome: "stale_target", reason: "outside_window", t: 15 }
+              : { outcome: "done", t: 20 },
+        },
+        turns: [
+          stream("scroll 1000 300 0 300\n"),
+          stream("scroll 1100 300 0 300\n"),
+          stream('press pagedown\ndone "Done."\n'),
+        ],
+      });
+      r.typed("scroll the page down");
+      await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+      expect(acts).toBe(3);
+      expect(r.rows[0]?.outcome).toBe(offset < 0 ? "done" : "unverified");
+      expect(r.count("say")).toBe(offset < 0 ? 0 : 1);
+    },
+  );
+});
 
 describe("the turn loop", () => {
   it.each(["typed", "voice"])(

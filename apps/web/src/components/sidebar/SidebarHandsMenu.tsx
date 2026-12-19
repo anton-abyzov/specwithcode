@@ -112,7 +112,7 @@ export function SidebarHandsMenu({
     });
   };
   return (
-    <Menu open={open} onOpenChange={(next) => onOpenChange(next)}>
+    <Menu modal={false} open={open} onOpenChange={(next) => onOpenChange(next)}>
       <MenuPopup anchor={anchor} side="top" align="end" width="lg" finalFocus={anchor}>
         <MenuGroup>
           <MenuGroupLabel>{LIVE_AGENT_NAME}</MenuGroupLabel>

@@ -248,6 +248,22 @@ for (const pass of ["light", "dark", "reduced"].filter((p) => !only[0] || only.i
 
     // The sidebar button, its chevron leaning toward the pointer, and the flight into the window.
     const sidebarButton = page.getByRole("button", { name: "Open Persi Jarvis" });
+    if (width === 960 && pass === "light") {
+      await page.goto(`${origin}/?state=revoked&sidebar=1&navigation=1&guide=hinted`);
+      await sidebarButton.click();
+      const search = page.getByRole("textbox", { name: "Search" });
+      await search.click(); // Releases the delayed start with focus already in the app.
+      await page.locator('[data-first-call="coach"]').waitFor();
+      if (!(await search.evaluate((input) => input === document.activeElement)))
+        failures.push("First-call tips took focus from Search");
+      await page.getByRole("button", { name: "Settings", exact: true }).click();
+      await page.getByRole("heading", { name: "Settings", exact: true }).waitFor();
+      await sidebarButton.click({ button: "right" });
+      await page.getByRole("menu").waitFor();
+      await page.getByRole("button", { name: "Threads", exact: true }).click();
+      await page.getByRole("heading", { name: "Threads", exact: true }).waitFor();
+      await page.screenshot({ path: NodePath.join(output, "active-navigation.png") });
+    }
     const fromSidebar = async () => {
       await page.goto(`${origin}/?state=fresh&theme=${theme}&sidebar=1`);
       await sidebarButton.waitFor();

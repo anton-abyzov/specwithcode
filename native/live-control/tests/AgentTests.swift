@@ -1509,6 +1509,12 @@ struct AgentTests {
   /// point and guide clicks leave it out, it follows the recordings setting, and it never takes
   /// the keyboard. Dragging it is neither a guide hit nor the target.
   @MainActor static func textWindow() {
+    let pill = CompanionPillRoot(frame: CGRect(x: 0, y: 0, width: 280, height: 64))
+    let control = NSView(frame: CGRect(x: 100, y: 20, width: 80, height: 24))
+    pill.addSubview(control)
+    expect(pill.hitTest(CGPoint(x: 3, y: 3)) == nil, "transparent pill corner takes no click")
+    expect(pill.hitTest(CGPoint(x: 140, y: 32)) === control, "pill control still takes a click")
+
     for speech in [false, true] {
       let offered = AgentController.helloCapabilities(speech: speech)
       expect(offered.contains("textWindow") && offered.contains("recordable"), "hello offers the text window")

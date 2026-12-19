@@ -225,6 +225,8 @@ export const make = Effect.gen(function* () {
         )
       : null;
   const sessions = new LiveAgentSessions({
+    openSettings: () =>
+      run(desktop.dispatchMenuAction("open-jarvis-preferences", { reveal: true, target: "main" })),
     ...(rehearsal ? { rehearsal } : {}),
     host: environment,
     hostGranted: (name) =>
