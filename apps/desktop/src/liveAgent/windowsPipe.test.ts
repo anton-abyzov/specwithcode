@@ -1,3 +1,4 @@
+// @effect-diagnostics nodeBuiltinImport:off -- The test spawns a real helper and reads its slot 3 stream.
 /**
  * Persi Jarvis on Windows, the pipe (increment 1954, T-01): Node spawns the Rust helper
  * `persi-live-control.exe` the way Electron main spawns the macOS helper, stdin as the liveness
@@ -8,7 +9,6 @@
  * there), so the desktop suite on macOS and Linux skips it.
  */
 import * as NodeChildProcess from "node:child_process";
-import * as NodeEvents from "node:events";
 import * as NodeReadline from "node:readline";
 import type * as NodeStream from "node:stream";
 
@@ -26,9 +26,11 @@ afterEach(() => {
 /** Resolves with the promise, or fails once `ms` pass without it. */
 async function within<T>(promise: Promise<T>, ms: number, what: string): Promise<T> {
   const signal = AbortSignal.timeout(ms);
-  const late = NodeEvents.once(signal, "abort").then(() => {
-    throw new Error(`no ${what} within ${ms} ms`);
-  });
+  const late = new Promise<never>((_, reject) =>
+    signal.addEventListener("abort", () => reject(new Error(`no ${what} within ${ms} ms`)), {
+      once: true,
+    }),
+  );
   return Promise.race([promise, late]);
 }
 
@@ -43,7 +45,9 @@ function spawnHelper(
     windowsHide: true,
   });
   children.push(child);
-  const exited = NodeEvents.once(child, "exit") as Promise<[number | null, string | null]>;
+  const exited = new Promise<[number | null, string | null]>((resolve) =>
+    child.once("exit", (code, signal) => resolve([code, signal])),
+  );
   return { child, exited };
 }
 
