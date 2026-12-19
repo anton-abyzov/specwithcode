@@ -166,30 +166,42 @@ const configureMenu = (
   );
 
 describe("DesktopApplicationMenu", () => {
-  it.effect("passes the private selector into the Mac menu launch, without invoking it", () =>
-    Effect.gen(function* () {
-      const selected = yield* Deferred.make<string>();
-      const menu = yield* Deferred.make<readonly Electron.MenuItemConstructorOptions[]>();
-      const ask = vi.fn(async () => null);
-      yield* configureMenu(selected, menu, "darwin", ask);
-      const file = (yield* Deferred.await(menu)).find((item) => item.label === "File");
-      if (!Array.isArray(file?.submenu)) throw new Error("Missing Mac file menu");
-      const item = file.submenu.find((entry) => entry.label === "Live Control…");
-      assert.equal(item?.accelerator, "Control+Command+L");
-      item?.click?.({} as Electron.MenuItem, {} as Electron.BrowserWindow, {} as KeyboardEvent);
-      assert.equal(openPilot.mock.calls.length, 1);
-      assert.equal(openPilot.mock.calls[0]?.[2], ask);
-      assert.equal(ask.mock.calls.length, 0);
-    }),
+  it.effect(
+    "passes the private selector and Persi Jarvis handoff into the Mac menu launch, without invoking them",
+    () =>
+      Effect.gen(function* () {
+        openPilot.mockClear();
+        const selected = yield* Deferred.make<string>();
+        const menu = yield* Deferred.make<readonly Electron.MenuItemConstructorOptions[]>();
+        const ask = vi.fn(async () => null);
+        yield* configureMenu(selected, menu, "darwin", ask);
+        const file = (yield* Deferred.await(menu)).find((item) => item.label === "File");
+        if (!Array.isArray(file?.submenu)) throw new Error("Missing Mac file menu");
+        const item = file.submenu.find((entry) => entry.label === "Live Control…");
+        assert.equal(item?.accelerator, "Control+Command+L");
+        item?.click?.({} as Electron.MenuItem, {} as Electron.BrowserWindow, {} as KeyboardEvent);
+        assert.equal(openPilot.mock.calls.length, 1);
+        assert.equal(openPilot.mock.calls[0]?.[2], ask);
+        assert.equal(ask.mock.calls.length, 0);
+        const onExitToJarvis = openPilot.mock.calls[0]?.[3] as (() => void) | undefined;
+        if (typeof onExitToJarvis !== "function") {
+          throw new Error("Expected Live Control exit-42 callback to be passed");
+        }
+        onExitToJarvis();
+        assert.equal(yield* Deferred.await(selected), "open-live-agent-settings");
+      }),
   );
-  it.effect("opens Hands setup from File on a Mac that has not opted in", () =>
+  it.effect("shows a single Persi Jarvis entry on Mac and opens setup when not opted in", () =>
     Effect.gen(function* () {
       const selected = yield* Deferred.make<string>();
       const menu = yield* Deferred.make<readonly Electron.MenuItemConstructorOptions[]>();
       yield* configureMenu(selected, menu, "darwin");
       const file = (yield* Deferred.await(menu)).find((item) => item.label === "File");
       if (!Array.isArray(file?.submenu)) throw new Error("Missing Mac file menu");
-      const item = file.submenu.find((entry) => entry.label === "Persi Jarvis…");
+      assert.isUndefined(file.submenu.find((entry) => entry.label === "Ask Persi in Project…"));
+      const jarvisItems = file.submenu.filter((entry) => entry.label === "Persi Jarvis…");
+      assert.equal(jarvisItems.length, 1);
+      const item = jarvisItems[0];
       if (!item?.click) throw new Error("Missing Hands menu item");
       item.click({} as Electron.MenuItem, {} as Electron.BrowserWindow, {} as KeyboardEvent);
       assert.equal(yield* Deferred.await(selected), "open-live-agent-settings");
@@ -222,7 +234,7 @@ describe("DesktopApplicationMenu", () => {
   );
 
   it.effect.each([
-    ["Ask Persi in Project…", "ask-project-persi"],
+    ["Persi Jarvis…", "ask-project-persi"],
     ["Leave This Machine...", "away-mode:leave"],
     ["Bring Work Back", "away-mode:back"],
   ] as const)("routes File > %s to the renderer", ([label, action]) =>

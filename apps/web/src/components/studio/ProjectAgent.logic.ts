@@ -1,4 +1,5 @@
 import type { EnvironmentThreadShell } from "@specweave-studio/client-runtime/state/shell";
+import { LIVE_AGENT_NAME } from "@specweave-studio/shared/liveAgent/names";
 import type {
   EnvironmentId,
   MessageId,
@@ -82,7 +83,7 @@ export function projectTurn(input: {
             createThread: {
               ...common,
               projectId,
-              title: "Ask Persi",
+              title: LIVE_AGENT_NAME,
               branch: null,
               worktreePath: null,
             },
@@ -182,10 +183,26 @@ export function watchAgentReply(input: {
   });
 }
 
-/** The Ask Persi button's tooltip names the project it asks about. */
+/** The Persi Jarvis fallback button tooltip names the project it asks about. */
 export function askPersiTip(projectName: string | null | undefined): string {
   const name = projectName?.trim();
-  return name ? `Ask Persi about ${name}` : "Ask Persi about this project";
+  return name ? `Open ${LIVE_AGENT_NAME} for ${name}` : `Open ${LIVE_AGENT_NAME}`;
+}
+
+/**
+ * On a Mac showing its own machine, desktop Persi Jarvis (sidebar, File > Persi Jarvis…,
+ * shortcut) is the single entry point for local projects. Keep the in-app Persi Jarvis dialog
+ * for remote machine projects and non-Mac / web clients where macOS Persi Jarvis is unavailable.
+ */
+export function showProjectAgentFallback(input: {
+  readonly handsOnThisMac: boolean;
+  readonly projectEnvironmentId: EnvironmentId;
+  readonly primaryEnvironmentId: EnvironmentId | null;
+}): boolean {
+  if (!input.handsOnThisMac) return true;
+  return (
+    input.primaryEnvironmentId === null || input.projectEnvironmentId !== input.primaryEnvironmentId
+  );
 }
 
 export interface LocalJarvisEntry {
