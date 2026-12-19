@@ -318,8 +318,11 @@ struct CompanionLine: Equatable {
   var tone: Tone = .calm
   var keys = 0
   // The expanded bar normally hides the second line in favor of its input field.
-  // Keep the next action visible when a one-shot request leaves the mic off.
+  // Keep the next action visible when the mic is off.
   var showsMicAction = false
+  /// The way to speak again, on its own line under a reply or question, so a long line never
+  /// pushes it out of view (M3-07). Nil when there is no next voice step to name.
+  var next: String?
 
   struct Inputs {
     var state = CompanionState.idle
@@ -338,6 +341,80 @@ struct CompanionLine: Equatable {
     var escapeHint = false
     var stopped = false
     var practicing = false
+    /// Microphone, speech access and the chosen recognizer allow a voice turn now. Without it the
+    /// bar never says to press the shortcut or click the mic: that press would fail.
+    var voiceReady = true
+    /// Persi's own line plays: a paused mic waits for it, and the shortcut cuts it.
+    var speaking = false
+    /// The talk shortcut this session holds, as the pill names it (\u{2303}\u{2325}H), or nil when
+    /// none is registered: then only the mic and typing are offered.
+    var talk: String?
+  }
+
+  /// The one-line next step with the mic off: it names the shortcut that works now, or only the
+  /// mic and typing when none is held.
+  static func nextStep(talk: String?) -> String {
+    guard let talk else { return "Click the mic to turn it on, or type." }
+    return "Press \(talk) or click the mic to turn it on, or type."
+  }
+
+  /// The mic line with the real shortcut: how to stop a mic that stays on, how to cut Persi's line
+  /// while the mic waits on it, and why a mic went off after 2 minutes of quiet.
+  static func micDetail(_ mic: MicStatus, talk: String?, speaking: Bool) -> String {
+    switch mic {
+    case .continuous:
+      return talk.map { "Listening. Press \($0), click the mic or press Esc to stop." } ?? mic.detail
+    case .paused where speaking:
+      return "Back on when Persi finishes." + (talk.map { " Press \($0) to interrupt." } ?? "")
+    case .quiet:
+      // One line at 175% with a three-symbol chord.
+      return ListenTurn.quietStopDetail + (talk.map { " Press \($0) or click the mic." }
+        ?? " Click the mic to turn it on.")
+    case .timeout:
+      return talk.map { "Mic off. Retry with the mic or \($0), or type." } ?? "Mic off. Retry with the mic, or type."
+    case .off: return nextStep(talk: talk)
+    default: return mic.detail
+    }
+  }
+
+  /// What VoiceOver hears when the mic changes: the same words the pill shows, with the real chord.
+  static func micAnnouncement(_ mic: MicStatus, talk: String?, voiceReady: Bool) -> String {
+    let detail: String
+    switch mic {
+    case .off: detail = voiceReady ? nextStep(talk: talk) : "Type a request."
+    case .quiet: detail = voiceReady ? micDetail(mic, talk: talk, speaking: false) : ListenTurn.quietStopDetail + " Type a request."
+    default: detail = micDetail(mic, talk: talk, speaking: false)
+    }
+    return mic.title + ". " + detail
+  }
+
+  /// The mic's next step with the mic off: the quiet reason stays in view even when only typing
+  /// works now.
+  static func offStep(_ mic: MicStatus, talk: String?, ready: Bool) -> String {
+    if mic == .quiet {
+      return ready ? micDetail(mic, talk: talk, speaking: false) : ListenTurn.quietStopDetail + " Type a request."
+    }
+    return ready ? nextStep(talk: talk) : "Type a request"
+  }
+
+  /// A canonical accelerator from the desktop ("Control+Alt+H") as macOS writes it ("\u{2303}\u{2325}H").
+  static func shortcutLabel(_ canonical: String?) -> String? {
+    guard let canonical, !canonical.isEmpty else { return nil }
+    let symbols = ["control": "\u{2303}", "ctrl": "\u{2303}", "alt": "\u{2325}", "option": "\u{2325}",
+                   "shift": "\u{21E7}", "command": "\u{2318}", "cmd": "\u{2318}", "super": "\u{2318}", "meta": "\u{2318}"]
+    let parts = canonical.split(separator: "+").map(String.init)
+    guard let key = parts.last, parts.count > 1 else { return nil }
+    let modifiers = parts.dropLast().map { symbols[$0.lowercased()] }
+    guard !modifiers.contains(where: { $0 == nil }) else { return nil }
+    return modifiers.compactMap { $0 }.joined() + key.uppercased()
+  }
+
+  /// What VoiceOver reads for the pill: each line a sentence, once.
+  var spoken: String {
+    [title, detail, next ?? ""].map { $0.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespaces) }
+      .filter { !$0.isEmpty }
+      .map { $0.last.map { ".!?".contains($0) } == true ? $0 : $0 + "." }
+      .joined(separator: " ")
   }
 
   static let micSilent = "The microphone stopped sending sound."
@@ -360,7 +437,7 @@ struct CompanionLine: Equatable {
   /// question, a click Persi needs, an error, a mic warning, or the mic it asked for. Other flashes
   /// keep their time.
   static func ends(_ notice: String, on change: NoticeChange) -> Bool {
-    guard notice == ListenTurn.keepOnNotice || notice == ListenTurn.draftNotice else { return false }
+    guard ListenTurn.isKeepOnNotice(notice) || notice == ListenTurn.draftNotice else { return false }
     switch change {
     case let .state(state, label, was, wasLabel):
       return (label != nil && label != wasLabel) || (state != was && (state == .waiting || state == .error))
@@ -374,7 +451,7 @@ struct CompanionLine: Equatable {
     if practicing { return on ? ("Turn microphone off", "Turn microphone off") : ("Start microphone", "Start microphone") }
     if on { return ("Turn microphone off", "Turn the microphone off. Persi Jarvis stays open and you can type.") }
     if retry { return ("Try listening again", "Try listening again or type your request.") }
-    return ("Keep microphone on", "Keep the microphone on between requests, until you turn it off or the session ends.")
+    return ("Turn microphone on", "Turn the microphone on. It stays on until you turn it off.")
   }
 
   static func make(_ input: Inputs) -> CompanionLine {
@@ -383,17 +460,35 @@ struct CompanionLine: Equatable {
     // Keep questions, approvals and the first Esc hint readable alongside the real input state.
     if input.escapeHint || input.paused || input.notice != nil || input.override != nil ||
         [.thinking, .working, .waiting, .paused].contains(input.state) ||
-        ([.done, .error].contains(input.state) && mic == .off) {
+        ([.done, .error].contains(input.state) && (mic == .off || mic == .quiet)) {
       line.title += " · " + mic.title
-      if mic == .off && input.override == nil && input.notice == nil && !input.escapeHint && !input.paused
-          && [.done, .error].contains(input.state) {
-        // After a request the mic is off: say how to speak again, never "Talk".
-        line.detail = mic.detail
-        line.showsMicAction = true
+      if mic == .paused && input.speaking && input.notice == nil && !input.escapeHint && !input.paused {
+        // Persi's reply plays while the mic waits: the reply stays, and the next line says the
+        // mic comes back and how to cut in.
+        line.next = micDetail(mic, talk: input.talk, speaking: true)
+      }
+      let off = mic == .off || mic == .quiet
+      let step = offStep(mic, talk: input.talk, ready: input.voiceReady)
+      let settled = off && input.notice == nil && input.voiceNotice == nil && !input.escapeHint
+        && !input.paused && !input.muted
+      if settled && input.override == nil && [.done, .error].contains(input.state) {
+        // After a request the mic is off: say how to speak again, never "Talk", and never a
+        // press that would fail.
+        line.detail = step
+        line.showsMicAction = input.voiceReady
+      } else if settled && input.override != nil
+        && ((input.voiceReady && [.idle, .done].contains(input.state))
+          || (mic == .quiet && [.idle, .done, .error].contains(input.state))) {
+        // A reply or a question with the mic off: the line stays as it is and the next step gets
+        // its own line, so the stop reads as finished, never as a disabled mic (M3-07). An error
+        // keeps its own fix in view, except the quiet stop, which always says why the mic is off.
+        line.next = step
+        line.showsMicAction = input.voiceReady
       }
       if mic.warning && !input.escapeHint && input.notice == nil && input.state != .waiting {
         // Keep a question or action label above recovery instructions, even while paused.
-        line.detail = input.override.map { $0 + "\n" + mic.detail } ?? mic.detail
+        let fix = micDetail(mic, talk: input.talk, speaking: false)
+        line.detail = input.override.map { $0 + "\n" + fix } ?? fix
         line.tone = .warn
       }
       return line
@@ -402,8 +497,14 @@ struct CompanionLine: Equatable {
     if let notice = input.voiceNotice, [.listening, .continuous, .paused].contains(mic) {
       return CompanionLine(title: mic.title, detail: notice)
     }
+    if mic == .off || mic == .quiet {
+      // Ready with the mic off: name the press that works now, or only typing when none does.
+      let ready = input.voiceReady && !input.muted
+      return CompanionLine(title: mic.title, detail: offStep(mic, talk: input.talk, ready: ready),
+                           showsMicAction: ready)
+    }
     return CompanionLine(title: mic.title, detail: mic == .words && !input.transcript.isEmpty
-      ? input.transcript : mic.detail, tone: mic.warning ? .warn : .calm, showsMicAction: mic == .off)
+      ? input.transcript : micDetail(mic, talk: input.talk, speaking: input.speaking), tone: mic.warning ? .warn : .calm)
   }
 
   private static func content(_ input: Inputs) -> CompanionLine {
@@ -1698,6 +1799,8 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
   private let badge = CompanionBadge()
   private let status = CompanionStatus(labelWithString: "")
   private let detail = NSTextField(labelWithString: "")
+  /// The next voice step under a reply or question: its own line, so the reply cannot push it out.
+  private let nextLine = NSTextField(labelWithString: "")
   private let keys = CompanionKeys()
   private let textDrag = CompanionTextDrag()
   private let root = CompanionPillRoot()
@@ -1814,6 +1917,8 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
   private var handoffDone: ((String, String) -> Void)?
 
   private var state = CompanionState.idle
+  /// A task runs: Persi thinks, acts or waits on the owner's answer.
+  var busy: Bool { [.thinking, .working, .waiting].contains(state) }
   private var micStatus = MicStatus.off
   private var continuous = false
   private var listening = false
@@ -1821,6 +1926,14 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
   private var paused = false
   private var speechAvailable = false
   private var voiceNotice: String?
+  /// A voice turn can start now (grants and recognizer). Set by the agent from its permission check.
+  var voiceReady = false {
+    didSet { if voiceReady != oldValue { render() } }
+  }
+  /// The talk shortcut this session holds, as the pill writes it, or nil when none is registered.
+  var talk: String? {
+    didSet { if talk != oldValue { render() } }
+  }
   private var micSilent = false
   private var override: String?
 
@@ -1901,7 +2014,7 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     field.target = typed
     field.action = #selector(AgentClosure.fire(_:))
     place(field, in: glass, 112, 11, Self.width - 214, 25)
-    for label in [status, detail, recipient] {
+    for label in [status, detail, recipient, nextLine] {
       label.font = .systemFont(ofSize: CompanionLayout.minimumText)
       label.textColor = PersiPalette.hudSub
       label.lineBreakMode = .byTruncatingTail
@@ -1912,6 +2025,10 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     recipient.alignment = .right
     keys.isHidden = true
     keys.setAccessibilityElement(false)
+    // The status label reads the whole line once; the lines under it would repeat it.
+    detail.setAccessibilityElement(false)
+    nextLine.setAccessibilityElement(false)
+    nextLine.isHidden = true
     glass.addSubview(keys)
     textDrag.toggle = badge.toggle
     textDrag.resize = { [weak self] up in self?.dragTextSize(up) }
@@ -2099,9 +2216,9 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     if micStatus.warning && !confirming && !handingOff { expanded = true }
     if micStatus.warning { endNotice(on: .warning) }
     render()
-    if changed && panel.isVisible && (micStatus.warning || [.listening, .continuous, .off].contains(micStatus)) {
+    if changed && panel.isVisible && (micStatus.warning || [.listening, .continuous, .off, .quiet].contains(micStatus)) {
       NSAccessibility.post(element: panel, notification: .announcementRequested, userInfo: [
-        .announcement: micStatus.title + ". " + micStatus.detail,
+        .announcement: CompanionLine.micAnnouncement(micStatus, talk: talk, voiceReady: voiceReady),
         .priority: NSAccessibilityPriorityLevel.medium.rawValue,
       ])
     }
@@ -2388,18 +2505,38 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     input.stopped = stopped
     input.practicing = practicing
     input.mic = practicing ? nil : micStatus
+    input.voiceReady = voiceReady
+    input.talk = talk
+    input.speaking = speakingLine
     line = CompanionLine.make(input)
     status.stringValue = line.title
     detail.stringValue = line.detail
     detail.toolTip = line.detail
+    nextLine.stringValue = line.next ?? ""
+    nextLine.toolTip = line.next
     keys.trailing = line.detail
     keys.lit = line.keys > 0 ? 1 : 0
     glass.warn = line.tone == .warn || ringing != nil
-    status.setAccessibilityLabel(line.title + ". " + line.detail)
+    status.setAccessibilityLabel(line.spoken)
     if !stopped && (shown == .idle || shown == .listening || shown == .done || shown == .error) { foldHome() }
     updatePulse(shown)
     layoutStatus()
     updateInput()
+  }
+
+  /// For tests: whether the primary detail line shows in full inside the pill.
+  var detailFits: Bool {
+    !detail.isHidden && !detail.stringValue.isEmpty
+      && ceil(detail.intrinsicContentSize.width) <= detail.frame.width + 0.5
+      && detail.frame.maxY <= glass.frame.maxY
+  }
+
+  /// For tests: whether the next-step line shows in full, under the reply and inside the pill.
+  var nextStepLayout: (shown: Bool, fits: Bool, below: Bool) {
+    let fits = ceil(nextLine.intrinsicContentSize.width) <= nextLine.frame.width + 0.5
+      && nextLine.frame.maxY <= glass.frame.maxY
+    let above = detail.isHidden ? status.frame : detail.frame
+    return (!nextLine.isHidden && !nextLine.stringValue.isEmpty, fits, nextLine.frame.minY >= above.maxY)
   }
 
   private static func lineHeight(_ font: NSFont) -> CGFloat { ceil(font.ascender - font.descender + font.leading) + 1 }
@@ -2422,6 +2559,7 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     status.font = expanded ? NSFont.systemFont(ofSize: text, weight: .medium) : titleFont
     status.textColor = expanded ? PersiPalette.hudSub : PersiPalette.hudInk
     detail.font = subFont
+    nextLine.font = subFont
     recipient.font = subFont
     keys.size = text
     field.font = .systemFont(ofSize: max(16, 16 * type))
@@ -2438,7 +2576,10 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     detail.maximumNumberOfLines = twoLines ? 2 : 1
     let detailHeight = twoLines ? 2 * second + 2 : second
     let extra = guidance ? detailHeight + 2 : 0
-    let h = ceil(max((expanded ? 56 : 48) * ui, first + lead + second + extra + 12 * ui))
+    // The next voice step takes a line of its own, collapsed or expanded (M3-07).
+    let hasNext = line.next != nil && !stopped
+    let nextHeight = hasNext ? second + 2 : 0
+    let h = ceil(max((expanded ? 56 : 48) * ui, first + lead + second + extra + nextHeight + 12 * ui))
     let markSide = ceil(min(h - 10 * ui, 30 * ui * max(1, type * 0.85)))
     let controlHeight = ceil(min(h - 14 * ui, max(34 * ui, text * 2.3)))
     let showControls = !stopped
@@ -2452,7 +2593,8 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     let recipientWidth = ceil(recipient.intrinsicContentSize.width) + 4
     let lineWidth = line.keys > 0 ? CompanionKeys.width(text, trailing: line.detail) : ceil(detail.intrinsicContentSize.width) + 4
     let titleWidth = ceil(status.intrinsicContentSize.width) + 4 + gap * 2 + recipientWidth
-    let textNeed = max(titleWidth, expanded && !guidance ? 0 : lineWidth) + 4
+    let nextWidth = hasNext ? ceil(nextLine.intrinsicContentSize.width) + 4 : 0
+    let textNeed = max(titleWidth, expanded && !guidance ? 0 : lineWidth, nextWidth) + 4
     let separation = 14 * ui
     let controls = showControls ? mic + separation + stopWidth : 0
     // Leave the full text and controls available on a small display.
@@ -2504,7 +2646,7 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     speechWave.frame = CGRect(x: leading, y: m + (h - waveHeight) / 2, width: waveWidth, height: waveHeight)
     let x0 = leading + (showWave ? waveWidth + gap : 0)
     let available = max(0, (showControls ? mute.frame.minX : m + capsule - right) - inner - x0)
-    let top = m + floor((h - first - lead - second - extra) / 2)
+    let top = m + floor((h - first - lead - second - extra - nextHeight) / 2)
     finish.isHidden = !expanded || dictation == nil || finishing == dictation || !listening || muted || !field.stringValue.isEmpty
       || confirming || handingOff || available < 160 * ui || stopped
     finish.font = .systemFont(ofSize: text, weight: .medium)
@@ -2536,6 +2678,9 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
       detail.isHidden = line.keys > 0
       keys.isHidden = line.keys == 0
     }
+    let nextTop = expanded ? top + first + second + extra + 2 : top + first + lead + second + 2
+    nextLine.frame = CGRect(x: x0, y: nextTop, width: available, height: second)
+    nextLine.isHidden = !hasNext
     recipient.isHidden = stopped
     textDrag.frame = CGRect(x: x0, y: m, width: available, height: h)
     textDrag.isHidden = expanded || stopped || practicing
@@ -2575,7 +2720,7 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     mute.setAccessibilityHelp(mute.toolTip)
     if !live { micDisc.level = 0 }
     let prompt = practicing ? (live ? "Say “Can you hear me?”" : "Click the mic to try your voice")
-                            : (micStatus.warning || line.showsMicAction ? "Type a request" : micStatus == .off ? MicStatus.offPrompt
+                            : (micStatus.warning || line.showsMicAction ? "Type a request" : micStatus == .off || micStatus == .quiet ? MicStatus.offPrompt
                                : micStatus == .continuous ? "Talk or type a request" : micStatus.detail)
     field.placeholderAttributedString = NSAttributedString(
       string: transcript.isEmpty ? prompt : transcript,
@@ -3055,7 +3200,8 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
   private func voiceFinished(_ token: Int, _ spoken: Bool) {
     let done = saying.removeValue(forKey: token)
     // Only the current line ending turns listening back on, after its quiet tail.
-    if turns.finish(token) { onSpeaking?(false); animateMark() }
+    // The pill stops offering "Press ⌃⌥H to interrupt" the moment the voice stops.
+    if turns.finish(token) { onSpeaking?(false); animateMark(); render() }
     done?(spoken)
   }
 
@@ -3334,7 +3480,7 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
 extension LiveCompanion {
   enum Look: String, CaseIterable {
     case replySpeaking, startMic, firstTurn, reduced, hearing, words, persistent, timeout, denied, speechDenied, noMic, micFailed, recognitionFailed
-    case pausedMic, timeoutWithQuestion, nextTurnReply, keepOn, nextTurnTyping, keepOnTyping, draftNotice
+    case pausedMic, timeoutWithQuestion, nextTurnReply, longQuestion, longQuestionTyping, replyPaused, quietStop, quietStopReply, keepOn, nextTurnTyping, keepOnTyping, draftNotice
     case ready, listeningQuiet, listening, listeningLoud, thinking, acting, done, pointing, pointingRight, needsClick,
          escape, stopped, typing, choosing, micError, answerTopLeft, answerTopRight, answerBottomLeft, answerBottomRight, calloutCorner
     // A reply as wide as its words, a short question, and the approval card with its effect line.
@@ -3404,12 +3550,14 @@ extension LiveCompanion {
     placement = CompanionPlacement(["font": Double(font), "scale": 1, "x": 0.5, "y": 1])
     practicing = false
     flash = nil
-    expanded = [.typing, .choosing, .micError, .nextTurnTyping, .keepOnTyping, .draftNotice].contains(look)
+    expanded = [.typing, .choosing, .micError, .nextTurnTyping, .keepOnTyping, .draftNotice, .longQuestionTyping].contains(look)
+    talk = "\u{2303}\u{2325}H"
+    voiceReady = true
     stopped = look == .stopped
     let inputs: [Look: MicStatus] = [
       .startMic: .starting, .firstTurn: .listening, .reduced: .listening, .hearing: .hearing,
       .words: .words, .persistent: .continuous, .timeout: .timeout, .denied: .microphone,
-      .pausedMic: .paused, .timeoutWithQuestion: .timeout,
+      .pausedMic: .paused, .timeoutWithQuestion: .timeout, .replyPaused: .paused,
       .speechDenied: .speech, .noMic: .noInput, .micFailed: .failed, .recognitionFailed: .recognition,
     ]
     if inputs[look] != nil { expanded = true }
@@ -3445,7 +3593,7 @@ extension LiveCompanion {
       dictation = 1
     case .choosing:
       state = .idle
-      override = "I found two apps called Reader. Say first or second."
+      override = "I found two apps called Reader. Which one, first or second?"
     case .micError:
       state = .idle
       speechAvailable = false
@@ -3459,6 +3607,21 @@ extension LiveCompanion {
       state = .working
     case .done:
       state = .done
+    case .replyPaused:
+      // M3-07: Persi's reply plays while the mic that stays on waits for it.
+      state = .done
+      override = "The latest release is here."
+    case .quietStop:
+      state = .done
+      micStatus = .quiet
+    case .quietStopReply:
+      state = .done
+      override = "Calendar is open."
+      micStatus = .quiet
+    case .longQuestion, .longQuestionTyping:
+      // The longest line the desktop sends (110), then the next step on its own line (M3-07).
+      state = .idle
+      override = "I found two windows called Release notes, one in Safari and one in Chrome. Which window do you mean?"
     case .nextTurnReply:
       state = .done
       override = "Calendar is open."
@@ -3468,7 +3631,7 @@ extension LiveCompanion {
       continuous = true
       speechAvailable = true
       listening = true
-      flash = (ListenTurn.keepOnNotice, DispatchWorkItem {})
+      flash = (ListenTurn.keepOnNotice(talk: talk), DispatchWorkItem {})
     case .nextTurnTyping:
       state = .done
     case .draftNotice:
@@ -3512,9 +3675,13 @@ extension LiveCompanion {
     input.pointing = flying ? pointing : nil
     input.escapeHint = hinting != nil
     input.stopped = stopped
+    input.voiceReady = voiceReady
+    input.talk = talk
+    input.speaking = speakingLine || look == .replyPaused
     line = CompanionLine.make(input)
     status.stringValue = line.title
     detail.stringValue = line.detail
+    nextLine.stringValue = line.next ?? ""
     keys.trailing = line.detail
     keys.lit = line.keys > 0 ? 1 : 0
     glass.warn = line.tone == .warn

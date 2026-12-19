@@ -53,7 +53,7 @@ enum AgentWire {
                              "handoff", "apps", "folders", "openContext", "focusFrame", "facts", "waitTarget",
                              "micWatch", "quiet", "recordable", "listen", "textWindow", "cloudSpeech",
                              "localSpeech", "speechBackup", "labels", "chords", "files", "showInput", "windowTargets",
-                             "talkShortcut", "confirmNote"]
+                             "talkShortcut", "confirmNote", "micStop"]
   static let withheld = ["secure_input", "locked", "persi_front", "denied_app", "no_permission", "no_display",
                          "no_frame", "stopped", "other_app", "shared_app_away"]
   static let actOutcomes = ["done", "refused", "stale_target", "unknown_effect", "stopped"]
@@ -1165,7 +1165,7 @@ struct AgentRequest {
     case hitTest(obs: String, x: Int, y: Int)
     /// Show the overlay windows to screen recordings and sharing (`true`) or hide them (`false`).
     case recordable(on: Bool)
-    case listen(on: Bool, shortcut: Bool = false)
+    case listen(on: Bool, shortcut: Bool = false, reason: String? = nil, forgetKey: Bool = false)
     /// The separate text window: shown or not, font, size and the reset counter (display only).
     case textWindow(visible: Bool, font: String, size: Int, reset: Int)
     /// Capability `cloudSpeech`: a short-lived secret for a cloud speech backend. Never logged.
@@ -1302,9 +1302,11 @@ struct AgentRequest {
       result["x"] = x
       result["y"] = y
     case .recordable(let on): result["on"] = on
-    case .listen(let on, let shortcut):
+    case .listen(let on, let shortcut, let reason, let forgetKey):
       result["on"] = on
       if shortcut { result["shortcut"] = true }
+      if let reason { result["reason"] = reason }
+      if forgetKey { result["forgetKey"] = true }
     case .textWindow(let visible, let font, let size, let reset):
       result["visible"] = visible
       result["font"] = font
@@ -1493,9 +1495,14 @@ struct AgentRequest {
       guard J.keys(v, ["id", "op", "on"]), let on = J.bool(v["on"]) else { return nil }
       return make(.recordable(on: on))
     case "listen":
-      guard J.keys(v, ["id", "op", "on"], ["shortcut"]), let on = J.bool(v["on"]),
-            v["shortcut"] == nil || (on && J.bool(v["shortcut"]) == true) else { return nil }
-      return make(.listen(on: on, shortcut: v["shortcut"] != nil))
+      // `reason` and `forgetKey` (capability `micStop`): why the desktop turns the mic off, shown
+      // on the pill, and that the OpenAI speech secret is no longer to be used.
+      guard J.keys(v, ["id", "op", "on"], ["shortcut", "reason", "forgetKey"]), let on = J.bool(v["on"]),
+            v["shortcut"] == nil || (on && J.bool(v["shortcut"]) == true),
+            v["reason"] == nil || (!on && J.label(v["reason"], 160) != nil),
+            v["forgetKey"] == nil || (!on && J.bool(v["forgetKey"]) == true) else { return nil }
+      return make(.listen(on: on, shortcut: v["shortcut"] != nil, reason: v["reason"] as? String,
+                          forgetKey: v["forgetKey"] != nil))
     case "showInput":
       guard J.keys(v, ["id", "op", "hold"], ["card"]), let hold = J.bool(v["hold"]) else { return nil }
       guard let card = v["card"] else { return make(.showInput(hold: hold)) }
@@ -2705,6 +2712,38 @@ enum AgentRules {
     handoffOpen || voiceSetup ? 330 : 120
   }
 
+  /// A spoken final with words is a new request, except while an approval card waits on a click.
+  static func speechStartsRequest(clean: String, confirming: Bool) -> Bool { !clean.isEmpty && !confirming }
+
+  /// A press or click could start voice now: every grant is there and the recognizer is ready.
+  static func voiceReady(missing: MicStatus?, available: Bool) -> Bool { missing == nil && available }
+
+  /// Typing while a mic click waits on a permission grant drops that click, whatever mode the mic
+  /// would open in: a grant that lands later never turns the mic on under a typed draft.
+  static func typingDropsPendingMic(requested: Bool, listening: Bool, checklistVisible: Bool) -> Bool {
+    requested && !listening && checklistVisible
+  }
+
+  /// What an idle limit with no request ends. A mic that stays on turns off and the session stays;
+  /// otherwise the session stops. Speech start, words, a desktop request, typing and turning the
+  /// mic on reset the clock (`lastRequest`); a `state` update does not. A task that runs (thinking,
+  /// working or waiting on the owner) never loses its mic to the quiet stop.
+  enum IdleAction: Equatable { case endMic, stop }
+  static func idleAction(micOn: Bool, busy: Bool = false) -> IdleAction? {
+    micOn ? (busy ? nil : .endMic) : .stop
+  }
+
+  /// One idle check: what to end now, and the clock after it. While a task runs with the mic on,
+  /// the quiet clock stays fresh so the owner gets a full idle limit after it finishes. Ending only
+  /// the mic starts the clock again, so the session waits another full limit.
+  static func idle(now: Double, lastRequest: Double, limit: Double, micOn: Bool,
+                   busy: Bool) -> (action: IdleAction?, lastRequest: Double) {
+    if busy && micOn { return (nil, now) }
+    guard now - lastRequest > limit else { return (nil, lastRequest) }
+    let action = idleAction(micOn: micOn, busy: busy)
+    return (action, action == .endMic ? now : lastRequest)
+  }
+
   /// After an approval the step goes only to the app it was approved in.
   static func approvedFront(approved: Bool, frontPid: pid_t, observedPid: pid_t) -> String? {
     approved && frontPid != observedPid ? "stale_target" : nil
@@ -3349,6 +3388,8 @@ final class AgentController {
   private var turn = ListenTurn()
   /// The mic-silent warning the desktop was last told about.
   private var micSilentSent = false
+  /// Ends the mic if the owed final never arrives.
+  private var owedStop: DispatchWorkItem?
   private var voiceRequested = false
   /// A mic press waiting for OpenAI's first key; "Starting mic" shows meanwhile.
   private var voiceAwaitingKey = false
@@ -3362,7 +3403,9 @@ final class AgentController {
   /// The separate text window. Owned here, so the voice check's own pill never drives it.
   private let textWindow = LiveTextWindow()
   private let ink = LiveInk()
-  private var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
+  /// Tests override the monotonic clock without sleeping.
+  var testClock: (() -> TimeInterval)?
+  private var now: TimeInterval { testClock?() ?? ProcessInfo.processInfo.systemUptime }
 
   init(channel: AgentChannel) {
     self.channel = channel
@@ -3392,7 +3435,9 @@ final class AgentController {
       guard let self else { return }
       // Said once, when a mic kept on first listens, a retried start included; never for a mic
       // that never started.
-      if self.turn.engine(listening, at: self.now) { self.companion.notice(ListenTurn.keepOnNotice) }
+      if self.turn.engine(listening, at: self.now) {
+        self.companion.notice(ListenTurn.keepOnNotice(talk: self.companion.talk))
+      }
       self.companion.showMic(self.turn)
       self.companion.setListening(listening)
       if !listening { self.micSilent(false) }
@@ -3423,6 +3468,11 @@ final class AgentController {
       self.emit(["event": "quiet", "utterance": utterance, "revision": revision])
     }
     speech.onEnd = { [weak self] utterance, reason in self?.utteranceEnds[utterance] = reason }
+    // The words spoken before a stop ran: the owed stop comes now.
+    speech.onDrained = { [weak self] in
+      guard let self, let owed = self.turn.owed else { return }
+      self.endVoice(owed)
+    }
     speech.onTrace = { [weak self] utterance, trace in self?.speechTraces[utterance] = trace }
     speech.onMic = { [weak self] flowing in
       guard let self else { return }
@@ -3677,6 +3727,7 @@ final class AgentController {
     case .permissions(let action, let name, let sample, let inline): permissionsRequest(id, action: action, name: name, sample: sample, inline: inline)
     case .start(let mode, let speak, let recipients, let share, let shortcut):
       takeover.configureTalk(shortcut)
+      companion.talk = CompanionLine.shortcutLabel(shortcut)
       start(id, mode: mode, speak: speak, recipients: recipients, scope: share)
     case .state(let state, let label, let transcript, let recipient):
       guard phase == .running else { return }
@@ -3699,7 +3750,12 @@ final class AgentController {
     // Whatever state the desktop sent last, the person now moves to the pill to answer it.
     if AgentRules.answeredByPerson(request.op) { takeover.setWorking(false) }
     switch request.body {
-    case .listen(let on, let shortcut):
+    case .listen(let on, let shortcut, let reason, let forgetKey):
+      // Before anything else, even a phase change or missing grant: a refused secret is never used again.
+      if forgetKey {
+        cloudSpeech?.link.forget()
+        companion.setSpeechKeyAvailable(false)
+      }
       // An OS callback can account for exactly one matching talk key, never a second
       // shortcut, a missed event or another input. The actual quiet and press gates stand.
       if shortcut, let stamp = takeover.confirmTalk(since: windowOffer?.outsidePresses) {
@@ -3715,22 +3771,39 @@ final class AgentController {
         reply(id, "listen", ["listening": turn.status.live])
         return
       }
-      switch ListenTurn.request(on: on, listening: listeningEnabled, missing: MicStatus.missing(lastPermissions),
-                                draft: companion.hasDraft) {
+      switch ListenTurn.request(on: on, shortcut: shortcut, listening: listeningEnabled, requested: voiceRequested,
+                                status: turn.status, speaking: companion.speakingLine,
+                                resuming: speech.tailPending, missing: MicStatus.missing(lastPermissions),
+                                draft: companion.hasDraft, hasReason: reason != nil) {
       case .keep:
-        // A press while the mic stays on: Persi's line ends, and listening resumes after its tail.
+        // The setup action while the mic is on: Persi's line ends, and listening resumes after its tail.
         companion.yieldVoice()
+      case .interrupt:
+        // "I want to talk now": a line still playing ends and listens after its tail; a press in
+        // the tail itself listens at once.
+        if companion.speakingLine { companion.yieldVoice() } else { speech.resume(after: 0) }
       case .missing(let missing): endVoice(missing)
       case .enable:
         voiceRequested = true
-        enableVoice(.once)
+        enableVoice(.continuous)
       case .draft:
         // The press is not lost silently: the words stay, and the pill says what to do.
         endVoice()
         companion.notice(ListenTurn.draftNotice)
-      case .off: endVoice()
+      case .stop:
+        // The shortcut is the owner's own stop for a mic that stays on. Words already spoken
+        // still run first; a second press while they finish stops at once.
+        if turn.owed != nil { endVoice() } else { finishThenEnd(.off) }
+      case .cancel:
+        // A mic asked for and not started yet: the same as Esc, so a grant cannot turn it on later.
+        if permissions.checklistVisible { permissions.hideChecklist() }
+        endVoice()
+      case .off:
+        // A refusal is named as it is: a missing grant never stands in for it.
+        let status = reason.map { MicStatus.diagnostic($0) } ?? .off
+        if reason != nil && listeningEnabled { finishThenEnd(status) } else { endVoice(status) }
       }
-      reply(id, "listen", ["listening": turn.status.live])
+      reply(id, "listen", ["listening": turn.status.live && turn.owed == nil])
     case .windowTargets: windowTargets(id)
     case .selectWindow(let ticket, let target, let larger):
       selectWindow(id, ticket: ticket, target: target, larger: larger)
@@ -4248,6 +4321,8 @@ final class AgentController {
     capabilities.append("files")
     // confirmNote: the approval card shows what the step does, or why it asks, under its title.
     capabilities += ["showInput", "windowTargets", "talkShortcut", "confirmNote"]
+    // micStop: the talk shortcut toggles a mic that stays on, and `listen` off may say why.
+    capabilities.append("micStop")
     // t83: drag, draw, text and path ink that can stay, window places, the drop hit test and the
     // window frame. Held keys, insert and zoom are not in this helper.
     return capabilities + AgentWire.gestureCapabilities
@@ -4318,11 +4393,59 @@ final class AgentController {
         endVoice(turn.status)
       }
     }
+    checkIdle()
+  }
+
+  private func checkIdle() {
+    guard phase == .running else { return }
     let handoffOpen = pending.values.contains { $0.op == "handoff" }
     let idleLimit = AgentRules.idleLimit(handoffOpen: handoffOpen, voiceSetup: permissions.checklistVisible)
-    if phase == .running && now - lastRequest > idleLimit {
-      stop("idle_timeout")
+    let idle = AgentRules.idle(now: now, lastRequest: lastRequest, limit: idleLimit,
+                               micOn: listeningEnabled && turn.mode == .continuous, busy: companion.busy)
+    lastRequest = idle.lastRequest
+    switch idle.action {
+    case .endMic:
+      // The mic that stays on turns off and says why. The session waits another idle limit.
+      endVoice(.quiet)
+    case .stop: stop("idle_timeout")
+    case nil: break
     }
+  }
+
+  /// Controller-level test seam: runs the real idle check with a continuous mic on or off.
+  func testCheckIdle(startAt: TimeInterval, now current: TimeInterval, micOn: Bool, busy: Bool,
+                     reuseState: Bool = false) -> (status: MicStatus, listening: Bool, lastRequest: TimeInterval, stopped: Bool) {
+    if !reuseState {
+      phase = .running
+      lastRequest = startAt
+      if micOn {
+        let access: AgentPermissionMap = [.microphone: .granted, .speech: .granted]
+        _ = turn.begin(.continuous, at: startAt, access: access)
+        _ = turn.engine(true, at: startAt)
+        listeningEnabled = true
+        voiceRequested = true
+      } else {
+        turn.end(.off)
+        listeningEnabled = false
+        voiceRequested = false
+      }
+    }
+    companion.setState(busy ? "working" : "done", label: nil, transcript: nil, recipient: nil)
+    testClock = { current }
+    checkIdle()
+    return (turn.status, listeningEnabled, lastRequest, phase == .stopped)
+  }
+
+  /// Controller-level test seam: runs the real `typing()` handler while a mic click awaits a grant.
+  func testTypingCancelsPendingMic() -> (wasVisible: Bool, requested: Bool, checklistVisible: Bool, status: MicStatus) {
+    phase = .running
+    turn.end(.off)
+    voiceRequested = true
+    listeningEnabled = false
+    permissions.showChecklist(mode: .guide, map: [.microphone: .denied])
+    let wasVisible = permissions.checklistVisible
+    typing()
+    return (wasVisible, voiceRequested, permissions.checklistVisible, turn.status)
   }
 
   /// Sends the permission report when it changed. Nothing else follows from it here.
@@ -4350,6 +4473,9 @@ final class AgentController {
     guard phase != .stopped else { return }
     let map = reportPermissions()
     permissions.updateChecklist(mode: mode, map: map)
+    // The pill names a voice step only while a press could start one (M3-07): the same test
+    // `enableVoice` makes.
+    companion.voiceReady = AgentRules.voiceReady(missing: MicStatus.missing(map), available: LiveAgentSpeech.available)
     guard phase == .running else { return }
     let hears = LiveAgentSpeech.appleRole != .backup
       || LiveAgentSpeech.canHear(.backup, recognizer: map[.speech] == .granted, cloudKey: LiveAgentSpeech.cloudKey)
@@ -4423,7 +4549,26 @@ final class AgentController {
     cloudSpeech?.link.warm()
   }
 
+  /// The open utterance's audio ends now; every open utterance's final runs, then the mic turns
+  /// off with `reason`. A drain that never comes still turns it off, after the 2 s expiry.
+  private func finishThenEnd(_ reason: MicStatus) {
+    turn.owe(reason)
+    speech.finishOpen()
+    companion.showMic(turn)
+    owedStop?.cancel()
+    let work = DispatchWorkItem { [weak self] in
+      MainActor.assumeIsolated {
+        guard let self, let owed = self.turn.owed else { return }
+        self.endVoice(owed)
+      }
+    }
+    owedStop = work
+    DispatchQueue.main.asyncAfter(deadline: .now() + 3, execute: work)
+  }
+
   private func endVoice(_ reason: MicStatus = .off) {
+    owedStop?.cancel()
+    owedStop = nil
     let active = listeningEnabled
     let awaiting = voiceAwaitingKey
     if active { companion.clearNotice() }
@@ -4454,7 +4599,8 @@ final class AgentController {
 
   private func typing() {
     guard phase == .running else { return }
-    if voiceRequested && !listeningEnabled && permissions.checklistVisible && turn.clickMode == .once {
+    if AgentRules.typingDropsPendingMic(requested: voiceRequested, listening: listeningEnabled,
+                                        checklistVisible: permissions.checklistVisible) {
       // A typed draft also wins over a retry that is waiting for a permission grant.
       voiceRequested = false
       permissions.hideChecklist()
@@ -4628,6 +4774,9 @@ final class AgentController {
       self.warmWebAccess()
       self.permissions.hideChecklist()
       self.input.refreshKeyboardLayout()
+      // Before the pill first shows, so it never offers a press that would fail.
+      self.companion.voiceReady = AgentRules.voiceReady(missing: MicStatus.missing(self.lastPermissions),
+                                                        available: LiveAgentSpeech.available)
       self.companion.show(mode: self.mode, possible: AgentPermissionReport.possibleModes(self.lastPermissions),
                           recipients: recipients)
       self.textWindow.start()
@@ -5503,14 +5652,19 @@ final class AgentController {
     let answer = answeringWindow && kind == "final" ? ReplyAdjustment.answerResize(words) : nil
     let clean = answer ?? routed.text
     let change = answer == nil ? routed.change : nil
+    // While an approval card is open, speech starts nothing (M3-07): a voice in the room never
+    // closes the card or clears what an approval would run. The desktop still hears it, for the
+    // stop phrase.
+    let held = companion.confirming || approval != nil
+    let starts = AgentRules.speechStartsRequest(clean: clean, confirming: held)
     // "Bigger" and the like change the reply's look, partial or final: `clean` is empty for them,
     // and an empty request keeps the last one shown.
-    textWindow.setRequest(clean)
+    if !held { textWindow.setRequest(clean) }
     if kind == "partial" { companion.setPartial(words, utterance: utterance) } else {
       companion.endDictation(utterance, empty: words.isEmpty)
       if !words.isEmpty { lastRequest = now }
       if let change { adjustReply(change, words: words) }
-      if !clean.isEmpty { newRequest() }
+      if starts { newRequest() }
     }
     var event: AgentJSONObject = ["event": kind, "utterance": utterance, "revision": revision, "text": clean]
     if kind == "final", !clean.isEmpty,

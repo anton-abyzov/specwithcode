@@ -626,6 +626,11 @@ export const LIVE_AGENT_CAPABILITIES = [
   "talkShortcut",
   /** Shows `confirm`'s `note` on its own line under the step. Without it the desktop sends none. */
   "confirmNote",
+  /**
+   * The talk shortcut toggles a mic that stays on until the owner stops it, and `listen` off may
+   * carry the `reason` the pill shows (an OpenAI speech refusal).
+   */
+  "micStop",
 ] as const;
 /**
  * Capabilities of the t83 gestures, kept in their own list until the helper lane joins the two:
@@ -1046,8 +1051,16 @@ export type HelperRequest =
    * overlays either way: its capture opts in other processes only.
    */
   | Req<"recordable", { readonly on: boolean }>
-  /** Open the input bar. Only an explicit true requests a single microphone turn. */
-  | Req<"listen", { readonly on: boolean; readonly shortcut?: true }>
+  /** Open the input bar. Explicit true turns the mic on (or toggles it with shortcut); false turns it off. */
+  | Req<
+      "listen",
+      {
+        readonly on: boolean;
+        readonly shortcut?: true;
+        readonly reason?: string;
+        readonly forgetKey?: true;
+      }
+    >
   /**
    * Capability `textWindow`: the separate text window's settings, display only. It shows during a
    * session when `visible`. A `reset` different from the helper's saved one puts its frame back to
@@ -2177,9 +2190,12 @@ function readRequest(v: Rec): HelperRequest | null {
         );
       case "listen":
         return (
-          keys(v, ["id", "op", "on"], ["shortcut"]) &&
+          keys(v, ["id", "op", "on"], ["shortcut", "reason", "forgetKey"]) &&
           bool(v.on) &&
-          (v.shortcut === undefined || (v.on === true && v.shortcut === true))
+          (v.shortcut === undefined || (v.on === true && v.shortcut === true)) &&
+          (v.reason === undefined ||
+            (v.on === false && typeof v.reason === "string" && v.reason.length > 0 && v.reason.length <= 160)) &&
+          (v.forgetKey === undefined || (v.on === false && v.forgetKey === true))
         );
       case "recordable":
         return keys(v, ["id", "op", "on"]) && bool(v.on);
