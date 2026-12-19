@@ -22,6 +22,7 @@ import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as PubSub from "effect/PubSub";
 import * as Queue from "effect/Queue";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
@@ -931,12 +932,16 @@ it.effect(
       const originalGetThreadRecords = projections.getThreadRecords;
       let failedOnce = false;
       (projections as { getThreadRecords: typeof projections.getThreadRecords }).getThreadRecords =
-        ((threadId: ThreadId, tables: readonly string[]) => {
+        ((
+          threadId: ThreadId,
+          tables: readonly string[],
+          filter?: ProjectionStore.ProjectionRecordFilter,
+        ) => {
           if (!failedOnce && threadId === parentThreadId && tables.includes("subagents")) {
             failedOnce = true;
             return Effect.fail(new Error("transient parent read failure") as never);
           }
-          return originalGetThreadRecords(threadId, tables as never);
+          return originalGetThreadRecords(threadId, tables as never, filter);
         }) as typeof projections.getThreadRecords;
 
       // First archive persists thread.archived on child, then surfaces the disposal failure.
@@ -968,6 +973,227 @@ it.effect(
       );
       assert.equal(
         afterRetry.subagents.find((t) => t.id === claimedSibling.taskId)?.completionDelivery?.state,
+        "claimed",
+      );
+    }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect(
+  "disposes pending delivery for provider-sourced app-owned children on archive and retry alongside native and claimed siblings",
+  () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const sink = yield* EventSink.EventSinkV2;
+      const sql = yield* SqlClient.SqlClient;
+      const { threadId: parentThreadId, run: parentRun } =
+        yield* completedThread("provider-parent");
+      const now = yield* DateTime.now;
+
+      const createProviderAppOwnedChild = (name: string, deliveryState: "pending" | "claimed") =>
+        Effect.gen(function* () {
+          const childThreadId = ThreadId.make(`thread:receipt:provider-child:${name}`);
+          const taskId = NodeId.make(`task:receipt:provider:${name}`);
+          yield* sink.write({
+            events: [
+              {
+                id: EventId.make(`receipt:provider:${name}:created`),
+                type: "thread.created",
+                threadId: childThreadId,
+                occurredAt: now,
+                payload: {
+                  createdBy: "agent",
+                  creationSource: "provider",
+                  id: childThreadId,
+                  projectId,
+                  title: `Provider Child ${name}`,
+                  providerInstanceId: instanceId,
+                  modelSelection,
+                  runtimeMode: "full-access",
+                  interactionMode: "default",
+                  branch: "main",
+                  worktreePath: null,
+                  activeProviderThreadId: null,
+                  lineage: {
+                    parentThreadId,
+                    relationshipToParent: "subagent",
+                    rootThreadId: parentThreadId,
+                  },
+                  forkedFrom: { type: "node", nodeId: taskId },
+                  createdAt: now,
+                  updatedAt: now,
+                  archivedAt: null,
+                  settledOverride: null,
+                  settledAt: null,
+                  lastVisitedAt: null,
+                  deletedAt: null,
+                },
+              },
+              {
+                id: EventId.make(`receipt:provider:${name}:subagent`),
+                type: "subagent.updated",
+                threadId: parentThreadId,
+                runId: parentRun.id,
+                nodeId: taskId,
+                driver: adapter.driver,
+                providerInstanceId: instanceId,
+                occurredAt: now,
+                payload: {
+                  id: taskId,
+                  threadId: parentThreadId,
+                  runId: parentRun.id,
+                  parentNodeId:
+                    parentRun.rootNodeId ?? NodeId.make(`receipt:provider:root:${name}`),
+                  origin: "app_owned",
+                  createdBy: "agent",
+                  driver: adapter.driver,
+                  providerInstanceId: instanceId,
+                  providerThreadId: null,
+                  childThreadId,
+                  nativeTaskRef: null,
+                  prompt: "Do scoped work",
+                  title: `Provider Child ${name}`,
+                  model: modelSelection.model,
+                  completionWake: "always",
+                  completionDelivery: {
+                    state: deliveryState,
+                    observedByRunId: null,
+                    ...(deliveryState === "claimed" ? { claimedByRunId: parentRun.id } : {}),
+                  },
+                  status: "completed",
+                  result: "Done",
+                  startedAt: now,
+                  completedAt: now,
+                  updatedAt: now,
+                },
+              },
+            ],
+          });
+          return { childThreadId, taskId };
+        });
+
+      const directPending = yield* createProviderAppOwnedChild("direct-pending", "pending");
+      const retryPending = yield* createProviderAppOwnedChild("retry-pending", "pending");
+      const claimedSibling = yield* createProviderAppOwnedChild("claimed", "claimed");
+
+      // Also attach a provider-native child with a minimal synthetic row (payload_json='{}'),
+      // matching Orchestrator.inactiveArchive.test.ts: archiving any sibling must never decode it.
+      const nativeChildId = ThreadId.make("thread:receipt:provider-child:native");
+      yield* sink.write({
+        events: [
+          {
+            id: EventId.make("receipt:provider:native:created"),
+            type: "thread.created",
+            threadId: nativeChildId,
+            occurredAt: now,
+            payload: {
+              createdBy: "agent",
+              creationSource: "provider",
+              id: nativeChildId,
+              projectId,
+              title: "Provider Native Child",
+              providerInstanceId: instanceId,
+              modelSelection,
+              runtimeMode: "full-access",
+              interactionMode: "default",
+              branch: "main",
+              worktreePath: null,
+              activeProviderThreadId: null,
+              lineage: {
+                parentThreadId,
+                relationshipToParent: "subagent",
+                rootThreadId: parentThreadId,
+              },
+              forkedFrom: null,
+              createdAt: now,
+              updatedAt: now,
+              archivedAt: null,
+              settledOverride: null,
+              settledAt: null,
+              lastVisitedAt: null,
+              deletedAt: null,
+            },
+          },
+        ],
+      });
+      yield* sql`INSERT INTO orchestration_v2_projection_subagents (subagent_id,thread_id,run_id,parent_node_id,provider,provider_thread_id,child_thread_id,origin,status,started_at,completed_at,updated_at,payload_json)
+        VALUES ('subagent:provider:native',${parentThreadId},NULL,'node','codex',NULL,${nativeChildId},'provider_native','completed','1970-01-01T00:00:00.000Z','1970-01-01T00:00:00.000Z','1970-01-01T00:00:00.000Z','{}')`;
+
+      // 1. Direct archive of provider-sourced app-owned pending child disposes its delivery.
+      yield* orchestrator.dispatch({
+        type: "thread.archive",
+        commandId: CommandId.make("receipt:provider:archive-direct"),
+        threadId: directPending.childThreadId,
+      });
+      const afterDirect = yield* projections.getThreadRecords(parentThreadId, ["subagents"], {
+        subagentOrigin: "app_owned",
+      });
+      assert.equal(
+        afterDirect.subagents.find((t) => t.id === directPending.taskId)?.completionDelivery?.state,
+        "disposed",
+      );
+      assert.equal(
+        afterDirect.subagents.find((t) => t.id === claimedSibling.taskId)?.completionDelivery
+          ?.state,
+        "claimed",
+      );
+
+      // 2. Archiving the provider-native child succeeds without decoding '{}' or touching siblings.
+      yield* orchestrator.dispatch({
+        type: "thread.archive",
+        commandId: CommandId.make("receipt:provider:archive-native"),
+        threadId: nativeChildId,
+      });
+
+      // 3. Retry recovery on a provider-sourced app-owned child after a transient parent read error.
+      const originalGetThreadRecords = projections.getThreadRecords;
+      let failedOnce = false;
+      (projections as { getThreadRecords: typeof projections.getThreadRecords }).getThreadRecords =
+        ((
+          threadId: ThreadId,
+          tables: readonly string[],
+          filter?: ProjectionStore.ProjectionRecordFilter,
+        ) => {
+          if (!failedOnce && threadId === parentThreadId && tables.includes("subagents")) {
+            failedOnce = true;
+            return Effect.fail(new Error("transient parent read failure") as never);
+          }
+          return originalGetThreadRecords(threadId, tables as never, filter);
+        }) as typeof projections.getThreadRecords;
+
+      const firstExit = yield* Effect.exit(
+        orchestrator.dispatch({
+          type: "thread.archive",
+          commandId: CommandId.make("receipt:provider:archive-retry-1"),
+          threadId: retryPending.childThreadId,
+        }),
+      );
+      assert.equal(Exit.isFailure(firstExit), true);
+      const afterRetryFailure = yield* projections.getThreadRecords(parentThreadId, ["subagents"], {
+        subagentOrigin: "app_owned",
+      });
+      assert.equal(
+        afterRetryFailure.subagents.find((t) => t.id === retryPending.taskId)?.completionDelivery
+          ?.state,
+        "pending",
+      );
+
+      yield* orchestrator.dispatch({
+        type: "thread.archive",
+        commandId: CommandId.make("receipt:provider:archive-retry-2"),
+        threadId: retryPending.childThreadId,
+      });
+      const afterRetrySuccess = yield* projections.getThreadRecords(parentThreadId, ["subagents"], {
+        subagentOrigin: "app_owned",
+      });
+      assert.equal(
+        afterRetrySuccess.subagents.find((t) => t.id === retryPending.taskId)?.completionDelivery
+          ?.state,
+        "disposed",
+      );
+      assert.equal(
+        afterRetrySuccess.subagents.find((t) => t.id === claimedSibling.taskId)?.completionDelivery
+          ?.state,
         "claimed",
       );
     }).pipe(Effect.provide(layerTest)),

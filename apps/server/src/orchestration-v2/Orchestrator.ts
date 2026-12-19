@@ -2982,7 +2982,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         .getThreadRecords(
           command.parentThreadId,
           ["subagents", "runs", "messages", "nodes", "attempts", "turnItems", "contextTransfers"],
-          { turnItemTypes: [], messageRoles: ["user"] },
+          { turnItemTypes: [], messageRoles: ["user"], subagentOrigin: "app_owned" },
         )
         .pipe(
           Effect.mapError(
@@ -14330,9 +14330,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       .withLock(
         parentThreadId,
         Effect.gen(function* () {
-          const { subagents } = yield* projectionStore.getThreadRecords(parentThreadId, [
-            "subagents",
-          ]);
+          const { subagents } = yield* projectionStore.getThreadRecords(
+            parentThreadId,
+            ["subagents"],
+            {
+              subagentChildThreadId: childThreadId,
+              subagentOrigin: "app_owned",
+            },
+          );
           const pendingTasks = subagents.filter(
             (task) =>
               task.origin === "app_owned" &&
@@ -14414,8 +14419,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               if (
                 archivedThread === null ||
                 archivedThread.lineage.relationshipToParent !== "subagent" ||
-                archivedThread.lineage.parentThreadId === null ||
-                archivedThread.creationSource === "provider"
+                archivedThread.lineage.parentThreadId === null
               ) {
                 return Effect.succeed(result);
               }
@@ -14441,8 +14445,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                   existing === null ||
                   existing.archivedAt === null ||
                   existing.lineage.relationshipToParent !== "subagent" ||
-                  existing.lineage.parentThreadId === null ||
-                  existing.creationSource === "provider"
+                  existing.lineage.parentThreadId === null
                 ) {
                   return yield* Effect.fail(error);
                 }
